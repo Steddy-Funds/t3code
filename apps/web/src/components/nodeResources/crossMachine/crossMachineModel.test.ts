@@ -1,6 +1,6 @@
 import type { MachineIndicatorView } from "@t3tools/client-runtime/state/machineFormat";
 import type { MachineProcessRow } from "@t3tools/client-runtime/state/machineProcessFrames";
-import type { GpuDeviceSample } from "@t3tools/contracts";
+import { EnvironmentId, type GpuDeviceSample } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -10,6 +10,7 @@ import {
   crossMachineGroup,
   groupCoreRow,
   groupCoreSeries,
+  linkedMachinesThrough,
   loadPerCore,
   orderCrossMachines,
   resampleSeries,
@@ -305,5 +306,51 @@ describe("topOwnerShare", () => {
   it("is null when no row has an owner", () => {
     expect(topOwnerShare([row(null, 10)], byThread)).toBeNull();
     expect(topOwnerShare([], byThread)).toBeNull();
+  });
+});
+
+describe("linkedMachinesThrough", () => {
+  const id = EnvironmentId.make;
+  const laptop = id("laptop");
+  const box = id("box");
+  const cloud = id("cloud");
+  const worker = id("worker");
+  const link = (environmentId: EnvironmentId, label: string) => ({ environmentId, label });
+
+  it("lists a relay's links the client does not reach, each through the first relay", () => {
+    expect(
+      linkedMachinesThrough({
+        relays: [
+          {
+            environmentId: box,
+            label: "Box",
+            connected: true,
+            links: [link(laptop, "Laptop"), link(worker, "w1")],
+          },
+          {
+            environmentId: cloud,
+            label: "Cloud",
+            connected: true,
+            links: [link(worker, "w1"), link(box, "Box")],
+          },
+        ],
+        direct: new Set([laptop, box, cloud]),
+      }),
+    ).toEqual([{ environmentId: worker, label: "w1", viaEnvironmentId: box, viaLabel: "Box" }]);
+  });
+
+  it("reads nothing through a relay the client lost, moving its machines to one it has", () => {
+    const relays = [
+      { environmentId: box, label: "Box", connected: false, links: [link(worker, "w1")] },
+      { environmentId: cloud, label: "Cloud", connected: true, links: [link(worker, "w1")] },
+    ];
+    expect(linkedMachinesThrough({ relays, direct: new Set() })).toEqual([
+      { environmentId: worker, label: "w1", viaEnvironmentId: cloud, viaLabel: "Cloud" },
+    ]);
+    expect(linkedMachinesThrough({ relays: relays.slice(0, 1), direct: new Set() })).toEqual([]);
+  });
+
+  it("lists nothing without relays", () => {
+    expect(linkedMachinesThrough({ relays: [], direct: new Set([laptop]) })).toEqual([]);
   });
 });

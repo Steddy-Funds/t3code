@@ -437,6 +437,9 @@ import {
 } from "./resourceTelemetry.ts";
 import {
   BucketEditedError,
+  LinkedMachineFrame,
+  LinkedMachineInput,
+  LinkedMachineReadError,
   MachineBucketLimitError,
   MachineClaimsReleaseInput,
   MachineProcessFrame,
@@ -682,6 +685,7 @@ export const WS_METHODS = {
   peerLinksSubscribeThread: "peerLinks.subscribeThread",
   peerLinksThreadHistoryPage: "peerLinks.threadHistoryPage",
   peerLinksThreadItem: "peerLinks.threadItem",
+  peerLinksSubscribeMachine: "peerLinks.subscribeMachine",
   peerLinksPairClient: "peerLinks.pairClient",
   peerLinksPairLink: "peerLinks.pairLink",
   serverGetSettings: "server.getSettings",
@@ -1083,6 +1087,14 @@ const WsPeerLinksThreadItemRpc = Rpc.make(WS_METHODS.peerLinksThreadItem, {
   payload: PeerLinkThreadItemInput,
   success: OrchestrationV2RpcSchemas.getTurnItem.output,
   error: Schema.Union([PeerLinkThreadReadError, EnvironmentAuthorizationError]),
+});
+
+/** A linked machine's status, read over this environment's link to it. */
+const WsPeerLinksSubscribeMachineRpc = Rpc.make(WS_METHODS.peerLinksSubscribeMachine, {
+  payload: LinkedMachineInput,
+  success: LinkedMachineFrame,
+  error: Schema.Union([LinkedMachineReadError, EnvironmentAuthorizationError]),
+  stream: true,
 });
 
 const WsPeerLinksPairClientRpc = Rpc.make(WS_METHODS.peerLinksPairClient, {
@@ -2771,6 +2783,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsPeerLinksSubscribeThreadRpc,
   WsPeerLinksThreadHistoryPageRpc,
   WsPeerLinksThreadItemRpc,
+  WsPeerLinksSubscribeMachineRpc,
   WsPeerLinksPairClientRpc,
   WsPeerLinksPairLinkRpc,
   WsServerDiscoverSourceControlRpc,

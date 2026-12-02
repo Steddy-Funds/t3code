@@ -151,7 +151,7 @@ function MachineBurnRate({ environmentId }: { readonly environmentId: Environmen
   return tokensPerMinute > 0 ? <BurnRateValue tokensPerMinute={tokensPerMinute} /> : null;
 }
 
-function VerdictCell({
+export function VerdictCell({
   view,
   totals,
 }: {
@@ -169,7 +169,7 @@ function VerdictCell({
   return <span className="truncate tabular-nums">load {load.toFixed(1)}/core</span>;
 }
 
-function PoolCell({
+export function PoolCell({
   percent,
   tripped,
   text,
@@ -208,7 +208,7 @@ function PoolCell({
   );
 }
 
-function VramCell({
+export function VramCell({
   snapshot,
   tripped,
 }: {
@@ -287,6 +287,6 @@ function TopConsumerCell({
   );
 }
 
-function Empty() {
+export function Empty() {
   return <span />;
 }

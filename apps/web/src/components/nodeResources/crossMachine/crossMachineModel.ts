@@ -3,7 +3,12 @@ import {
   type MachineIndicatorView,
 } from "@t3tools/client-runtime/state/machineFormat";
 import type { MachineProcessRow } from "@t3tools/client-runtime/state/machineProcessFrames";
-import type { GpuDeviceSample, MachineTotalsSummary } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  GpuDeviceSample,
+  MachineTotalsSummary,
+  PeerLinkName,
+} from "@t3tools/contracts";
 
 import { totalsBy } from "../ownership/processOwners";
 
@@ -155,4 +160,45 @@ export function topOwnerShare(
     if (top === null || totals.cpu > top.cpu) top = { key, cpu: totals.cpu };
   }
   return top === null ? null : { key: top.key, text: `≥${formatPercent(top.cpu)}` };
+}
+
+export interface LinkedMachine {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  /** The connected environment whose link reads it. */
+  readonly viaEnvironmentId: EnvironmentId;
+  readonly viaLabel: string;
+}
+
+/**
+ * The machines the relays link to that this client does not reach itself, each read through the
+ * first connected relay that links to it. A machine the client is connected to is never read
+ * through a link: its own row says more. One hop only: a relay's links, never theirs. A relay this
+ * client lost reads nothing, so its machines move to another relay or leave until it is back.
+ */
+export function linkedMachinesThrough(input: {
+  readonly relays: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly label: string;
+    readonly connected: boolean;
+    readonly links: ReadonlyArray<PeerLinkName>;
+  }>;
+  readonly direct: ReadonlySet<EnvironmentId>;
+}): ReadonlyArray<LinkedMachine> {
+  const seen = new Set(input.direct);
+  const machines: LinkedMachine[] = [];
+  for (const relay of input.relays) {
+    if (!relay.connected) continue;
+    for (const link of relay.links) {
+      if (seen.has(link.environmentId)) continue;
+      seen.add(link.environmentId);
+      machines.push({
+        environmentId: link.environmentId,
+        label: link.label,
+        viaEnvironmentId: relay.environmentId,
+        viaLabel: relay.label,
+      });
+    }
+  }
+  return machines;
 }

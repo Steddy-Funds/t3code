@@ -212,6 +212,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   oneTimeSchedules: Schema.optionalKey(Schema.Boolean),
   /** Serves `subscribeMachine`; without it clients show the plain icon and never call it. */
   machineResources: Schema.optionalKey(Schema.Boolean),
+  /** Relays its linked machines' status to its clients (`peerLinks.subscribeMachine`). */
+  linkedMachines: Schema.optionalKey(Schema.Boolean),
   /** Saves `machineResources.buckets` and releases claims; older servers drop bucket patches silently. */
   machineOwnership: Schema.optionalKey(Schema.Boolean),
   /** `serverSignalProcess` accepts SIGTERM and signals host-wide processes; older servers take only INT/KILL. */

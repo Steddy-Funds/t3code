@@ -3,6 +3,7 @@ import type { MachineIndicator } from "@t3tools/client-runtime/state/machineIndi
 import type { MachineProcessTable } from "@t3tools/client-runtime/state/machineProcessFrames";
 import {
   EnvironmentId,
+  type LinkedMachineFrame,
   MachineBucketId,
   type MachineStatusSnapshot,
   ThreadId,
@@ -25,6 +26,13 @@ const state = vi.hoisted(() => ({
   requested: new Set<string>(),
   /** Replaces the T3 server's lone row, such as with owned rows. */
   processRows: null as MachineProcessTable["rows"] | null,
+  linked: [] as Array<{
+    environmentId: string;
+    label: string;
+    viaEnvironmentId: string;
+    viaLabel: string;
+  }>,
+  linkedFrames: new Map<string, LinkedMachineFrame>(),
 }));
 
 vi.mock(import("../capableMachines"), async () => {
@@ -60,8 +68,16 @@ vi.mock(import("~/state/machineResources"), async () => {
         tracked(`processes:${id}:${input.intervalMs}:${input.top}`, () =>
           state.processRows === null ? T3_SERVER : { ...T3_SERVER, rows: state.processRows },
         ),
+      linkedMachine: (via: string, input: { environmentId: string; intervalMs: number }) =>
+        tracked(`linked:${via}:${input.environmentId}:${input.intervalMs}`, () =>
+          state.linkedFrames.get(input.environmentId),
+        ),
     } as never,
   };
+});
+vi.mock(import("./linkedMachines"), async (original) => {
+  const { Atom } = await import("effect/reactivity");
+  return { ...(await original()), linkedMachinesAtom: Atom.make(() => state.linked) as never };
 });
 vi.mock(import("~/state/environments"), async (original) => ({
   ...(await original()),
@@ -169,6 +185,29 @@ function setup(machines: ReadonlyArray<Machine>, { canReadDiagnostics = true } =
   state.mounted.clear();
   state.requested.clear();
   state.processRows = null;
+  state.linked = [];
+  state.linkedFrames.clear();
+}
+
+const W1_STRESSED: LinkedMachineFrame = {
+  type: "status",
+  status: {
+    verdict: "stressed",
+    reason: { rule: "load", value: 3, threshold: 2, heldForMs: 60_000 },
+    sampleAgeMs: 0,
+    totals: totals(24),
+    perCore: [90, 95],
+  },
+};
+
+function link(id: string, frame: LinkedMachineFrame) {
+  state.linked.push({
+    environmentId: id,
+    label: id.toUpperCase(),
+    viaEnvironmentId: "alpha",
+    viaLabel: "ALPHA",
+  });
+  state.linkedFrames.set(id, frame);
 }
 
 async function renderList() {
@@ -379,6 +418,37 @@ describe("CrossMachineList", () => {
     const requested = [...state.requested];
     expect(requested.filter((key) => /:(charlie|echo):/.test(key))).toEqual([]);
     expect(requested.filter((key) => key.includes(":delta:"))).not.toEqual([]);
+  });
+
+  it("lists a machine read through a link in its group, naming the machine it is read through", async () => {
+    setup([OK]);
+    link("w1", W1_STRESSED);
+    await using list = await renderList();
+    const linkedRow = () =>
+      [...list.screen.container.querySelectorAll("li")].find((item) =>
+        item.textContent?.startsWith("W1"),
+      );
+
+    await vi.waitFor(() => expect(linkedRow()?.textContent).toContain("via ALPHA"));
+    expect(linkedRow()?.children[2]?.textContent).toMatch(/^Stressed/);
+    // Its task manager is the other machine's to open, so the row links nowhere.
+    expect(linkedRow()?.querySelector("a")).toBeNull();
+    expect(list.header()).toContain("1 stressed");
+    // A linked read runs a tool there, so it never goes faster than every 5 s.
+    await userEvent.click(list.screen.getByRole("button", { name: "2 s" }));
+    await vi.waitFor(() => expect(live("linked:")).toEqual(["linked:alpha:w1:5000"]));
+  });
+
+  it("shows a linked machine that did not answer as unreachable", async () => {
+    setup([OK]);
+    link("w2", { type: "unavailable", message: "W2 did not answer." });
+    await using list = await renderList();
+
+    await vi.waitFor(() => expect(list.header()).toContain("1 unreachable"));
+    const row = [...list.screen.container.querySelectorAll("li")].find((item) =>
+      item.textContent?.startsWith("W2"),
+    );
+    expect(row?.children[2]?.textContent).toBe("Unreachable");
   });
 
   it("opens no process stream without diagnostics access", async () => {

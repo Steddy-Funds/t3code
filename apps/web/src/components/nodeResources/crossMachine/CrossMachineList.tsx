@@ -17,9 +17,12 @@ import {
   crossMachineSnapshotAtom,
   type TopConsumerBy,
 } from "./CrossMachineRow";
+import { LinkedMachineRow } from "./LinkedMachineRow";
+import { linkedMachineFrameAtom, linkedMachinesAtom, linkedMachineStatus } from "./linkedMachines";
 import {
   CROSS_MACHINE_GROUPS,
   type CrossMachineGroup,
+  type LinkedMachine,
   crossMachineGroup,
   loadPerCore,
   orderCrossMachines,
@@ -45,6 +48,8 @@ interface OrderedMachine {
   readonly label: string;
   readonly group: CrossMachineGroup;
   readonly unreachable: boolean;
+  /** Set for a machine read through another one's link. */
+  readonly linked: LinkedMachine | null;
 }
 
 const sameOrder = (a: ReadonlyArray<OrderedMachine>, b: ReadonlyArray<OrderedMachine>) =>
@@ -54,7 +59,8 @@ const sameOrder = (a: ReadonlyArray<OrderedMachine>, b: ReadonlyArray<OrderedMac
       machine.environmentId === b[index]?.environmentId &&
       machine.label === b[index]?.label &&
       machine.group === b[index]?.group &&
-      machine.unreachable === b[index]?.unreachable,
+      machine.unreachable === b[index]?.unreachable &&
+      machine.linked === b[index]?.linked,
   );
 
 // Reads the same per-machine streams the rows do, so ordering by load opens nothing extra.
@@ -69,12 +75,39 @@ const orderedMachinesAtom = Atom.family((tickMs: number) =>
         ),
       );
       return {
-        item: { ...identity, unreachable: view.unreachable },
+        item: { ...identity, unreachable: view.unreachable, linked: null },
         group: crossMachineGroup(view),
         load: loadPerCore(snapshot?.totals ?? null),
       };
     });
-    return orderCrossMachines(entries).map((entry) => ({ ...entry.item, group: entry.group }));
+    const linked = get(linkedMachinesAtom).map((machine) => {
+      const result = get(linkedMachineFrameAtom(machine, tickMs, visible));
+      const status = linkedMachineStatus(result);
+      const unreachable =
+        AsyncResult.isFailure(result) ||
+        Option.getOrNull(AsyncResult.value(result))?.type === "unavailable";
+      return {
+        item: {
+          environmentId: machine.environmentId,
+          label: machine.label,
+          unreachable,
+          linked: machine,
+        },
+        group: crossMachineGroup({
+          verdict: status?.verdict ?? "unknown",
+          unreachable,
+          lastSeen: null,
+          reason: status?.reason ?? null,
+        }),
+        load: loadPerCore(status?.totals ?? null),
+      };
+    });
+    return orderCrossMachines<Omit<OrderedMachine, "group">>([...entries, ...linked]).map(
+      (entry) => ({
+        ...entry.item,
+        group: entry.group,
+      }),
+    );
   }).pipe(Atom.withEquality(sameOrder), Atom.withLabel(`web-cross-machine-order:${tickMs}`)),
 );
 
@@ -154,15 +187,23 @@ export function CrossMachineList() {
                 <li className="px-3 pt-3 pb-1 text-2xs font-semibold text-muted-foreground">
                   {GROUP_LABELS[group]} · {members.length}
                 </li>
-                {members.map((machine) => (
-                  <CrossMachineRow
-                    key={machine.environmentId}
-                    environmentId={machine.environmentId}
-                    label={machine.label}
-                    tickMs={tickMs}
-                    topBy={topBy}
-                  />
-                ))}
+                {members.map((machine) =>
+                  machine.linked === null ? (
+                    <CrossMachineRow
+                      key={machine.environmentId}
+                      environmentId={machine.environmentId}
+                      label={machine.label}
+                      tickMs={tickMs}
+                      topBy={topBy}
+                    />
+                  ) : (
+                    <LinkedMachineRow
+                      key={machine.environmentId}
+                      machine={machine.linked}
+                      tickMs={tickMs}
+                    />
+                  ),
+                )}
               </Fragment>
             );
           })}

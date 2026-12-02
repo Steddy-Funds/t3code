@@ -44,6 +44,11 @@ side lists and revokes it in Sharing & access like any other session, and owns i
 - **Clients read linked threads as standard thread streams.**
   [`PeerThreadRelay`](../../apps/server/src/peer/PeerThreadRelay.ts) proxies the same stream format
   read-only so there is no second transcript schema to maintain.
+- **Linked machines' status is one hop, through the linked machine's own read.**
+  [`PeerMachineRelay`](../../apps/server/src/peer/PeerMachineRelay.ts) calls the linked machine's
+  `t3_machine_read` with the narrowest mode limit and no `environmentId`, so the link's session
+  can do nothing else for it and the read never goes on to a machine that one links to. It asks
+  for no processes, and keeps none of the buckets or thread titles the tool answers with.
 
 ## Hosted web is a client
 

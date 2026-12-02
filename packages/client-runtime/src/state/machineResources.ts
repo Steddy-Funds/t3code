@@ -1,5 +1,6 @@
 import {
   type EnvironmentId,
+  type LinkedMachineInput,
   type MachineStatusSnapshot,
   type SubscribeMachineInput,
   type SubscribeMachineProcessesInput,
@@ -25,6 +26,7 @@ import {
 
 const MACHINE_STATUS_LABEL = "machine:status";
 const MACHINE_PROCESSES_LABEL = "machine:processes";
+const LINKED_MACHINE_LABEL = "machine:linked";
 
 export function createMachineResourcesAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
@@ -99,5 +101,15 @@ export function createMachineResourcesAtoms<R, E>(
   const threadResources = (environmentId: EnvironmentId, threadId: ThreadId) =>
     threadResourcesQuery({ environmentId, input: { threadId } });
 
-  return { machine, machineProcesses, releaseClaim, threadResources };
+  // Each read runs a tool on the linked machine, so the stream stops with its last view.
+  const linked = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: LINKED_MACHINE_LABEL,
+    tag: WS_METHODS.peerLinksSubscribeMachine,
+    idleTtlMs: 0,
+  });
+  /** A machine `viaEnvironmentId` links to, read over that link. */
+  const linkedMachine = (viaEnvironmentId: EnvironmentId, input: LinkedMachineInput) =>
+    linked({ environmentId: viaEnvironmentId, input });
+
+  return { machine, machineProcesses, releaseClaim, threadResources, linkedMachine };
 }

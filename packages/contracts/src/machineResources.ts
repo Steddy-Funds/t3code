@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
 import {
+  EnvironmentId,
   ForwardCompatibleArray,
   ForwardCompatibleUnion,
   NonNegativeInt,
@@ -486,6 +487,55 @@ export const SubscribeMachineInput = Schema.Struct({
   ),
 });
 export type SubscribeMachineInput = typeof SubscribeMachineInput.Type;
+
+/** Each read runs the linked machine's `t3_machine_read`, so reads stay this far apart. */
+export const LINKED_MACHINE_MIN_INTERVAL_MS = 5_000;
+const LINKED_MACHINE_MAX_INTERVAL_MS = 60_000;
+
+/** A machine this environment links to, read over the link it holds. */
+export const LinkedMachineInput = Schema.Struct({
+  environmentId: EnvironmentId,
+  intervalMs: Schema.optionalKey(
+    Schema.Int.check(
+      Schema.isBetween({
+        minimum: LINKED_MACHINE_MIN_INTERVAL_MS,
+        maximum: LINKED_MACHINE_MAX_INTERVAL_MS,
+      }),
+    ),
+  ),
+});
+export type LinkedMachineInput = typeof LinkedMachineInput.Type;
+
+/** What the linked machine's `t3_machine_read` reports, without its processes, buckets or threads. */
+export const LinkedMachineStatus = Schema.Struct({
+  verdict: MachineVerdict,
+  reason: Schema.NullOr(MachineVerdictReason),
+  sampleAgeMs: NonNegativeInt,
+  totals: Schema.NullOr(MachineTotalsSummary),
+  perCore: Schema.Array(Schema.Number),
+  gpus: Schema.optionalKey(Schema.Array(GpuDeviceSample)),
+});
+export type LinkedMachineStatus = typeof LinkedMachineStatus.Type;
+
+/** One read: the status, or why the linked machine did not give one this time. */
+export const LinkedMachineFrame = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("status"), status: LinkedMachineStatus }),
+  Schema.Struct({ type: Schema.Literal("unavailable"), message: Schema.String }),
+]);
+export type LinkedMachineFrame = typeof LinkedMachineFrame.Type;
+
+/** Why no linked machine can be read through this environment at all. */
+export class LinkedMachineReadError extends Schema.TaggedError<LinkedMachineReadError>()(
+  "LinkedMachineReadError",
+  {
+    reason: Schema.Literals([
+      /** Linked environments is off here. */
+      "disabled",
+      "unknown_link",
+    ]),
+    message: Schema.String,
+  },
+) {}
 
 export const MachineProcessSource = Schema.Literals(["t3", "host"]);
 export type MachineProcessSource = typeof MachineProcessSource.Type;

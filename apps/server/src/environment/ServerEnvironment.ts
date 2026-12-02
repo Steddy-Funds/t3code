@@ -316,6 +316,7 @@ export const make = Effect.gen(function* () {
       triage: true,
       oneTimeSchedules: true,
       machineResources: true,
+      linkedMachines: true,
       machineOwnership: true,
       processSigterm: true,
       loadSchedules: true,

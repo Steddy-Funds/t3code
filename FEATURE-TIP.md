@@ -80,6 +80,7 @@ upstream; a feature can, from its own branch, when Akiva decides.
 | Cursor turns start on Linux again: the server's process launcher may spawn a provider (upstream's open fix, narrowed to the launcher)             | #117 | 0a29747 |
 | A Claude session's frames no longer stall after a foreground command on a host with many project folders (the live-output tail's scan)            | #109 | eb9fe3c |
 | A Claude wake run stays open for the turn after an aborted one: a prompt sent as a turn ends no longer runs with no run in T3                     | #115 | b6ca5b7 |
+| Antigravity usage meters read from configured CLIProxyAPI hubs (fork-only; keeps local Google internal API probing off)                           | #118 | 1e19d5e |
 
 Held: #38 (pods notes in the t3-orchestration skill). It edits
 `.agents/skills/t3-orchestration/`, which exists only on
@@ -118,6 +119,7 @@ The Mac runs this tip, which already has them all.
 - #117 Cursor worker registration under the Linux process launcher (`ProviderProcesses.register`): the whole branch, which starts from `main` (`4a4bede`). Revert it when upstream's own fix (its PR 41936 or 42692) comes in with a sync
 - #109 Claude live-output tail scan (the tail looks in the session's own project folder first, then searches the others once, capped): server half only (`b852016`, one commit), since the branch carries the tip
 - #115 Claude wake run after an aborted turn (the wake run's drain in `startTurn`): server half only (`518d32e`, one commit), since the branch carries the tip
+- #118 Antigravity usage meters from CLIProxyAPI hubs (`antigravityQuotaSummary`, `cliproxyApi`, `UsageLimitSources`, shared/web quota filtering): the whole branch, which starts from `main` (`ea3dcd5`)
 
 A feature that changes `apps/server`, or a contract the server reads, is
 merged there too: its branch head with `--no-ff`, never this tip.

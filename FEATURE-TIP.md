@@ -81,6 +81,7 @@ upstream; a feature can, from its own branch, when Akiva decides.
 | A Claude session's frames no longer stall after a foreground command on a host with many project folders (the live-output tail's scan)            | #109 | eb9fe3c |
 | A Claude wake run stays open for the turn after an aborted one: a prompt sent as a turn ends no longer runs with no run in T3                     | #115 | b6ca5b7 |
 | Antigravity usage meters read from configured CLIProxyAPI hubs (fork-only; keeps local Google internal API probing off)                           | #118 | 1e19d5e |
+| All machines lists machines a connected environment links to, read through its link (one hop); status only, no processes or threads               | #119 | 498dcd1 |
 
 Held: #38 (pods notes in the t3-orchestration skill). It edits
 `.agents/skills/t3-orchestration/`, which exists only on

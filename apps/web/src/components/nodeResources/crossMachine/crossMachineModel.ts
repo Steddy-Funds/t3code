@@ -172,13 +172,15 @@ export interface LinkedMachine {
 
 /**
  * The machines the relays link to that this client does not reach itself, each read through the
- * first relay that links to it. A machine the client is connected to is never read through a link:
- * its own row says more. One hop only: a relay's links, never theirs.
+ * first connected relay that links to it. A machine the client is connected to is never read
+ * through a link: its own row says more. One hop only: a relay's links, never theirs. A relay this
+ * client lost reads nothing, so its machines move to another relay or leave until it is back.
  */
 export function linkedMachinesThrough(input: {
   readonly relays: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly label: string;
+    readonly connected: boolean;
     readonly links: ReadonlyArray<PeerLinkName>;
   }>;
   readonly direct: ReadonlySet<EnvironmentId>;
@@ -186,6 +188,7 @@ export function linkedMachinesThrough(input: {
   const seen = new Set(input.direct);
   const machines: LinkedMachine[] = [];
   for (const relay of input.relays) {
+    if (!relay.connected) continue;
     for (const link of relay.links) {
       if (seen.has(link.environmentId)) continue;
       seen.add(link.environmentId);

@@ -251,5 +251,5 @@ export function createMachineIndicatorAtoms(input: {
     };
   }
 
-  return { machineIndicatorAtom, machineCapableAtom, startMachineStatus };
+  return { machineIndicatorAtom, machineCapableAtom, machineAvailabilityAtom, startMachineStatus };
 }

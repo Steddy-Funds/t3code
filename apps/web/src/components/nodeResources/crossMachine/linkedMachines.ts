@@ -9,12 +9,13 @@ import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
-import { machineResources } from "~/state/machineResources";
+import { machineIndicator, machineResources } from "~/state/machineResources";
 import { peerLinkEnvironment } from "~/state/peerLinks";
 import { environmentSummaries } from "~/state/presentation";
 import { serverEnvironment } from "~/state/server";
 import { environmentSession, sessionHasScope } from "~/state/session";
 
+import { capableMachinesAtom } from "../capableMachines";
 import { type LinkedMachine, linkedMachinesThrough } from "./crossMachineModel";
 
 const sameMachines = (a: ReadonlyArray<LinkedMachine>, b: ReadonlyArray<LinkedMachine>) =>
@@ -44,16 +45,21 @@ export const linkedMachinesAtom = Atom.make((get): ReadonlyArray<LinkedMachine> 
       peerLinkEnvironment.names({ environmentId: identity.environmentId, input: {} }),
     );
     if (!AsyncResult.isSuccess(names)) return [];
-    return [{ ...identity, links: names.value.links }];
+    const { connection } = get(machineIndicator.machineAvailabilityAtom(identity.environmentId));
+    return [{ ...identity, connected: connection === "connected", links: names.value.links }];
   });
+  // Only machines that get a row of their own: a disabled saved connection hides nothing.
   return linkedMachinesThrough({
     relays,
-    direct: new Set(identities.map((identity) => identity.environmentId)),
+    direct: new Set(get(capableMachinesAtom).map((machine) => machine.environmentId)),
   });
 }).pipe(Atom.withEquality(sameMachines), Atom.withLabel("web-linked-machines"));
 
 type FrameResult = AsyncResult.AsyncResult<LinkedMachineFrame, unknown>;
 const NO_FRAME: Atom.Atom<FrameResult> = Atom.make(AsyncResult.initial());
+
+/** Linked reads are never closer together than this, so the core grid counts in it too. */
+export const linkedTickMs = (tickMs: number) => Math.max(tickMs, LINKED_MACHINE_MIN_INTERVAL_MS);
 
 /** Shared by the row and the view's ordering, so both read one stream per linked machine. */
 export function linkedMachineFrameAtom(
@@ -64,7 +70,7 @@ export function linkedMachineFrameAtom(
   return visible
     ? machineResources.linkedMachine(machine.viaEnvironmentId, {
         environmentId: machine.environmentId,
-        intervalMs: Math.max(tickMs, LINKED_MACHINE_MIN_INTERVAL_MS),
+        intervalMs: linkedTickMs(tickMs),
       })
     : NO_FRAME;
 }

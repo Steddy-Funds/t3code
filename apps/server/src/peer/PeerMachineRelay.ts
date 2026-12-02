@@ -6,6 +6,7 @@ import {
   LinkedMachineReadError,
   LinkedMachineStatus,
 } from "@t3tools/contracts";
+import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -25,6 +26,9 @@ const READ_ONLY_LIMITS = { runtimeMode: "approval-required", interactionMode: "p
 
 /** A tool call over a link is otherwise unbounded; a status read that takes this long is lost. */
 const READ_TIMEOUT = Duration.seconds(15);
+
+/** A read this much younger than the interval is still the current one for another viewer. */
+const SHARE_SLACK_MS = 500;
 
 /**
  * Relays the status of a machine this environment links to, to a client of this environment.
@@ -79,12 +83,29 @@ const make = Effect.gen(function* () {
             arguments: {},
             limits: READ_ONLY_LIMITS,
             success: LinkedMachineStatus,
+            requires: {
+              capability: "machineResources",
+              refused: "runs a T3 Code version that does not report its resources.",
+            },
           })
           .pipe(
             Effect.map((status): LinkedMachineFrame => ({ type: "status", status })),
-            // The client keeps listening: the next read may answer.
+            // Fixed words only: the link's own errors name its addresses, which a reader of
+            // status may not see (`PeerLinkName`). The relay keeps them in the link's last error.
             Effect.catch((error) =>
-              Effect.succeed<LinkedMachineFrame>({ type: "unavailable", message: error.message }),
+              // A refusal (revoked, expired, too old) answers the same every time: stop asking.
+              error.code === "capability_denied" || error.code === "invalid_request"
+                ? Effect.fail(
+                    new LinkedMachineReadError({
+                      reason: "rejected",
+                      message: `${label} refused the read. Its link may have been revoked or have expired, or it runs an older T3 Code.`,
+                    }),
+                  )
+                : // The client keeps listening: the next read may answer.
+                  Effect.succeed<LinkedMachineFrame>({
+                    type: "unavailable",
+                    message: `${label} did not answer.`,
+                  }),
             ),
             Effect.timeoutOrElse({
               duration: READ_TIMEOUT,
@@ -98,11 +119,19 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  // Every view of a machine shares one read per interval, so more viewers or relays' clients
+  // never make the linked machine walk its processes more often.
+  const reads = yield* Cache.make({
+    lookup: read,
+    capacity: 256,
+    timeToLive: Duration.millis(LINKED_MACHINE_MIN_INTERVAL_MS - SHARE_SLACK_MS),
+  });
+
   const subscribe: PeerMachineRelay["Service"]["subscribe"] = (input) =>
     Stream.fromEffectSchedule(
-      read(input.environmentId),
+      Cache.get(reads, input.environmentId),
       Schedule.spaced(Duration.millis(input.intervalMs ?? LINKED_MACHINE_MIN_INTERVAL_MS)),
-    );
+    ).pipe(Stream.withSpan("PeerMachineRelay.subscribe"));
 
   return PeerMachineRelay.of({ subscribe });
 });

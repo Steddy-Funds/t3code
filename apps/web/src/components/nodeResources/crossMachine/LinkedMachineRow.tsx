@@ -18,7 +18,12 @@ import { documentVisibleAtom } from "../documentVisible";
 import { CrossMachineCores } from "./CrossMachineCores";
 import { CROSS_MACHINE_GRID, Empty, PoolCell, VerdictCell, VramCell } from "./CrossMachineRow";
 import type { LinkedMachine } from "./crossMachineModel";
-import { linkedMachineFrameAtom, linkedMachineStatus, linkedSnapshotAtom } from "./linkedMachines";
+import {
+  linkedMachineFrameAtom,
+  linkedMachineStatus,
+  linkedSnapshotAtom,
+  linkedTickMs,
+} from "./linkedMachines";
 
 /**
  * A machine read through another one's link: its verdict, cores, memory and VRAM. Its processes,
@@ -75,7 +80,7 @@ export function LinkedMachineRow({
         </Tooltip>
       )}
       <div className={cn(stale && "opacity-50")}>
-        <CrossMachineCores source={linkedSnapshotAtom(source)} tickMs={tickMs} />
+        <CrossMachineCores source={linkedSnapshotAtom(source)} tickMs={linkedTickMs(tickMs)} />
       </div>
       {totals ? (
         <PoolCell

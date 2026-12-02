@@ -321,12 +321,33 @@ describe("linkedMachinesThrough", () => {
     expect(
       linkedMachinesThrough({
         relays: [
-          { environmentId: box, label: "Box", links: [link(laptop, "Laptop"), link(worker, "w1")] },
-          { environmentId: cloud, label: "Cloud", links: [link(worker, "w1"), link(box, "Box")] },
+          {
+            environmentId: box,
+            label: "Box",
+            connected: true,
+            links: [link(laptop, "Laptop"), link(worker, "w1")],
+          },
+          {
+            environmentId: cloud,
+            label: "Cloud",
+            connected: true,
+            links: [link(worker, "w1"), link(box, "Box")],
+          },
         ],
         direct: new Set([laptop, box, cloud]),
       }),
     ).toEqual([{ environmentId: worker, label: "w1", viaEnvironmentId: box, viaLabel: "Box" }]);
+  });
+
+  it("reads nothing through a relay the client lost, moving its machines to one it has", () => {
+    const relays = [
+      { environmentId: box, label: "Box", connected: false, links: [link(worker, "w1")] },
+      { environmentId: cloud, label: "Cloud", connected: true, links: [link(worker, "w1")] },
+    ];
+    expect(linkedMachinesThrough({ relays, direct: new Set() })).toEqual([
+      { environmentId: worker, label: "w1", viaEnvironmentId: cloud, viaLabel: "Cloud" },
+    ]);
+    expect(linkedMachinesThrough({ relays: relays.slice(0, 1), direct: new Set() })).toEqual([]);
   });
 
   it("lists nothing without relays", () => {

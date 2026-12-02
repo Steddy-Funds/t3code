@@ -283,6 +283,7 @@ it.effect("reads a linked environment's thread only for a client that may read t
       WS_METHODS.peerLinksThreadHistoryPage,
       WS_METHODS.peerLinksThreadItem,
       WS_METHODS.peerLinksNames,
+      WS_METHODS.peerLinksSubscribeMachine,
     ] as const;
     const group = WsRpcGroup.omit(
       ...[...WsRpcGroup.requests.keys()].filter(
@@ -312,6 +313,11 @@ it.effect("reads a linked environment's thread only for a client that may read t
       // A thread link resolves to the linked environment by its name.
       [WS_METHODS.peerLinksNames]: () =>
         Effect.succeed({ links: [{ environmentId: input.environmentId, label: "Box" }] }),
+      [WS_METHODS.peerLinksSubscribeMachine]: ({ environmentId }) =>
+        Stream.sync(() => {
+          read.push(environmentId);
+          return { type: "unavailable" as const, message: "Box did not answer." };
+        }),
     });
     // Managing links and writing settings here say nothing about reading threads.
     const outsider = yield* RpcTest.makeClient(group).pipe(
@@ -343,6 +349,11 @@ it.effect("reads a linked environment's thread only for a client that may read t
         Effect.flip,
       ),
     ).toMatchObject(refused);
+    expect(
+      yield* outsider[WS_METHODS.peerLinksSubscribeMachine]({
+        environmentId: input.environmentId,
+      }).pipe(Stream.runCollect, Effect.flip),
+    ).toMatchObject(refused);
     expect(read).toEqual([]);
     expect(yield* outsider[WS_METHODS.peerLinksNames]({}).pipe(Effect.flip)).toMatchObject({
       requiredPermission: AuthOrchestrationReadScope,
@@ -355,6 +366,10 @@ it.effect("reads a linked environment's thread only for a client that may read t
       Array.from(yield* reader[WS_METHODS.peerLinksSubscribeThread](input).pipe(Stream.runCollect)),
     ).toEqual([{ kind: "synchronized" }]);
     expect(read).toEqual([input.threadId]);
+    yield* reader[WS_METHODS.peerLinksSubscribeMachine]({
+      environmentId: input.environmentId,
+    }).pipe(Stream.take(1), Stream.runDrain);
+    expect(read).toEqual([input.threadId, input.environmentId]);
     expect((yield* reader[WS_METHODS.peerLinksNames]({})).links).toEqual([
       { environmentId: input.environmentId, label: "Box" },
     ]);

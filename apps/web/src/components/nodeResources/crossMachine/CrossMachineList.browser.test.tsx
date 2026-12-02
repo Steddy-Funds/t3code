@@ -68,36 +68,16 @@ vi.mock(import("~/state/machineResources"), async () => {
         tracked(`processes:${id}:${input.intervalMs}:${input.top}`, () =>
           state.processRows === null ? T3_SERVER : { ...T3_SERVER, rows: state.processRows },
         ),
+      linkedMachine: (via: string, input: { environmentId: string; intervalMs: number }) =>
+        tracked(`linked:${via}:${input.environmentId}:${input.intervalMs}`, () =>
+          state.linkedFrames.get(input.environmentId),
+        ),
     } as never,
   };
 });
 vi.mock(import("./linkedMachines"), async (original) => {
-  const { Atom, AsyncResult } = await import("effect/reactivity");
-  const atoms = new Map<string, Atom.Atom<unknown>>();
-  return {
-    ...(await original()),
-    linkedMachinesAtom: Atom.make(() => state.linked) as never,
-    // Keyed "linked:<via>:<id>:<intervalMs>", like the machine streams above.
-    linkedMachineFrameAtom: ((
-      machine: { environmentId: string; viaEnvironmentId: string },
-      tickMs: number,
-      visible: boolean,
-    ) => {
-      const key = `linked:${machine.viaEnvironmentId}:${machine.environmentId}:${Math.max(tickMs, 5000)}`;
-      if (!visible) return Atom.make(AsyncResult.initial());
-      state.requested.add(key);
-      let atom = atoms.get(key);
-      if (!atom) {
-        atom = Atom.make((get) => {
-          state.mounted.add(key);
-          get.addFinalizer(() => state.mounted.delete(key));
-          return AsyncResult.success(state.linkedFrames.get(machine.environmentId));
-        });
-        atoms.set(key, atom);
-      }
-      return atom;
-    }) as never,
-  };
+  const { Atom } = await import("effect/reactivity");
+  return { ...(await original()), linkedMachinesAtom: Atom.make(() => state.linked) as never };
 });
 vi.mock(import("~/state/environments"), async (original) => ({
   ...(await original()),

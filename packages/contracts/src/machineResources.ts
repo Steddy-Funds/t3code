@@ -532,6 +532,8 @@ export class LinkedMachineReadError extends Schema.TaggedError<LinkedMachineRead
       /** Linked environments is off here. */
       "disabled",
       "unknown_link",
+      /** The linked machine refuses the read: the link was revoked or expired, or it is too old. */
+      "rejected",
     ]),
     message: Schema.String,
   },

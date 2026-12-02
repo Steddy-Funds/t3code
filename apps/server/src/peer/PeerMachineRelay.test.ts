@@ -26,7 +26,7 @@ import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMachineRelay from "./PeerMachineRelay.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./PeerLinks.testkit.ts";
 
-const box = descriptorOf("environment-box", "Box");
+const box = descriptorOf("environment-box", "Box", { machineResources: true });
 
 const status: LinkedMachineStatus = {
   verdict: "stressed",
@@ -144,10 +144,57 @@ it.effect("keeps reading after a read the linked machine refused", () =>
         Effect.forkScoped,
       );
 
-      expect(yield* Queue.take(frames)).toEqual({ type: "unavailable", message: "No sample." });
+      expect(yield* Queue.take(frames)).toEqual({
+        type: "unavailable",
+        message: "Box did not answer.",
+      });
       // The next read waits out the interval, then answers.
       yield* TestClock.adjust("5 seconds");
       expect(yield* Queue.take(frames)).toEqual({ type: "status", status });
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("stops reading once the linked machine refuses the link", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { peer, seen } = yield* serveBox(() =>
+        Effect.fail(
+          new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "This credential belongs to another environment.",
+          }),
+        ),
+      );
+      const context = yield* linkingRelay();
+      yield* linkTo(Context.get(context, PeerLinks.PeerLinks), peer);
+      const relay = Context.get(context, PeerMachineRelay.PeerMachineRelay);
+
+      const exit = yield* relay
+        .subscribe({ environmentId: box.environmentId })
+        .pipe(Stream.runCollect, Effect.exit);
+
+      expect(failureReason(exit)).toBe("rejected");
+      expect(yield* Ref.get(seen)).toHaveLength(1);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("shares one read among everyone watching the same machine", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { peer, seen } = yield* serveBox(() => Effect.void);
+      const context = yield* linkingRelay();
+      yield* linkTo(Context.get(context, PeerLinks.PeerLinks), peer);
+      const relay = Context.get(context, PeerMachineRelay.PeerMachineRelay);
+      const first = relay.subscribe({ environmentId: box.environmentId }).pipe(Stream.take(1));
+
+      const frames = yield* Effect.forEach([first, first, first], Stream.runCollect, {
+        concurrency: "unbounded",
+      });
+
+      expect(frames.flat()).toHaveLength(3);
+      expect(yield* Ref.get(seen)).toHaveLength(1);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

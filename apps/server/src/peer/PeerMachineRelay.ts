@@ -34,7 +34,8 @@ const SHARE_SLACK_MS = 500;
  * Relays the status of a machine this environment links to, to a client of this environment.
  * Each read is the linked machine's own `t3_machine_read`, made over the link this environment
  * already holds and with nothing else asked of it: no processes, no `environmentId`, so the read
- * never goes on to a machine that one links to.
+ * never goes on to a machine that one links to. A read is use of the link, so watching a machine
+ * renews its session like any other call; revoking it there ends the reads.
  */
 export class PeerMachineRelay extends Context.Service<
   PeerMachineRelay,

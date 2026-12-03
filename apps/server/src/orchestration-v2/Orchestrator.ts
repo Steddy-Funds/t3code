@@ -885,7 +885,7 @@ function threadCreateInitialMessage(
   };
 }
 
-// Provider wakes can start follow-up work; monitor updates only report progress.
+// Provider wakes and grandchild completions can start follow-up work; monitor updates only report progress.
 // Dispatch takes the parent's lock for follow-ups because intake writes the parent.
 function mayStartSubagentFollowup(
   command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
@@ -893,6 +893,7 @@ function mayStartSubagentFollowup(
   if (command.scheduledTaskId !== undefined || command.restartContinuationOfRunId !== undefined)
     return false;
   if (isCompactionCommandMessage({ role: "user", ...command })) return false;
+  if (command.delegatedCompletion !== undefined) return true;
   if (command.notification !== undefined)
     return (
       command.notification.source.kind !== "monitor" || command.notification.outcome !== "updated"
@@ -10551,15 +10552,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (!startsAttempt) return;
     const child = yield* projectionStore.getThread(command.threadId);
     const parentThreadId = child.lineage.parentThreadId;
-    // A send with no sender thread comes from a client acting for the owner, like a user send.
+    // Skip self-queued sends (a child queueing work on its own thread continues its running task).
+    // Parent sends, unscoped MCP sends, peer/cross-thread MCP sends, provider wakes, and grandchild
+    // completion deliveries all track a follow-up so the child's resulting reply rings its parent.
     if (
       child.lineage.relationshipToParent !== "subagent" ||
       parentThreadId === null ||
       (command.notification === undefined &&
+        command.delegatedCompletion === undefined &&
         command.createdBy !== "user" &&
         command.usageLimitContinuationOfRunId === undefined &&
-        command.senderThreadId !== undefined &&
-        command.senderThreadId !== parentThreadId)
+        command.senderThreadId === child.id)
     )
       return;
     const run =
@@ -10575,15 +10578,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         (row) => row.id === message.runId,
       );
     if (run === undefined || run.delegatedTaskId !== undefined) return;
-    // A wake continues the latest follow-up while it is open, as it continues the original task.
+    // A wake or grandchild completion continues an open follow-up rather than creating a duplicate row.
     const latestFollowupId =
-      command.notification === undefined
+      command.notification === undefined && command.delegatedCompletion === undefined
         ? undefined
-        : (yield* projectionStore
-            .getThreadRecords(command.threadId, ["runs"])
-            .pipe(mapDispatchError(command))).runs
-            .filter((row) => row.id !== run.id && row.delegatedTaskId !== undefined)
-            .toSorted((a, b) => b.ordinal - a.ordinal)[0]?.delegatedTaskId;
+        : yield* projectionStore.getThreadRecords(command.threadId, ["runs"]).pipe(
+            mapDispatchError(command),
+            Effect.map(({ runs }) => {
+              if (command.delegatedCompletion !== undefined) {
+                const sourceTaskId = runs.find(
+                  (row) => row.id === command.delegatedCompletion!.parentRunId,
+                )?.delegatedTaskId;
+                if (sourceTaskId !== undefined) return sourceTaskId;
+              }
+              return runs
+                .filter((row) => row.id !== run.id && row.delegatedTaskId !== undefined)
+                .toSorted((a, b) => b.ordinal - a.ordinal)[0]?.delegatedTaskId;
+            }),
+          );
     const parent = yield* projectionStore
       .getThreadRecords(parentThreadId, ["runs", "subagents"], {
         // Every run followUpOwnerRun can pick, so a long parent's history stays unread.

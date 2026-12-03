@@ -1218,6 +1218,139 @@ it("readThread and sendToThread reach threads in other projects", async () => {
   }).pipe(Effect.provide(layer), Effect.runPromise);
 });
 
+it("sendToThread returns taskId only when the caller owns the delegated task", async () => {
+  const ownerThreadId = ThreadId.make("thread-subagent-owner");
+  const subagentThreadId = ThreadId.make("thread-subagent-child");
+  const followupTaskId = NodeId.make("node-followup-task");
+  const subagentProjection = {
+    thread: {
+      ...baseThread({
+        threadId: subagentThreadId,
+        title: "Delegated child",
+        instanceId: parentInstanceId,
+        model: "gpt-5.4",
+      }),
+      lineage: {
+        parentThreadId: ownerThreadId,
+        relationshipToParent: "subagent" as const,
+        sideChat: false,
+      },
+    },
+    runs: [],
+    visibleTurnItems: [],
+    providerTurns: [],
+    runtimeRequests: [],
+    messages: [],
+    contextTransfers: [],
+    subagents: [],
+    updatedAt: now,
+  } as unknown as OrchestrationV2ThreadProjection;
+  const ownerProjection = {
+    thread: baseThread({
+      threadId: ownerThreadId,
+      title: "Owner",
+      instanceId: parentInstanceId,
+      model: "gpt-5.4",
+    }),
+    runs: [{ ...makeRun({ id: activeRunId, ordinal: 1, status: "running" }), rootNodeId: taskId }],
+    visibleTurnItems: [],
+    providerTurns: [],
+    runtimeRequests: [],
+    messages: [],
+    contextTransfers: [],
+    subagents: [],
+    updatedAt: now,
+  } as unknown as OrchestrationV2ThreadProjection;
+  const peerProjection = {
+    thread: baseThread({
+      threadId: parentThreadId,
+      title: "Peer",
+      instanceId: parentInstanceId,
+      model: "gpt-5.4",
+    }),
+    runs: [{ ...makeRun({ id: activeRunId, ordinal: 1, status: "running" }), rootNodeId: taskId }],
+    visibleTurnItems: [],
+    providerTurns: [],
+    runtimeRequests: [],
+    messages: [],
+    contextTransfers: [],
+    subagents: [],
+    updatedAt: now,
+  } as unknown as OrchestrationV2ThreadProjection;
+
+  const byThreadId = new Map<ThreadId, OrchestrationV2ThreadProjection>([
+    [subagentThreadId, subagentProjection],
+    [ownerThreadId, ownerProjection],
+    [parentThreadId, peerProjection],
+  ]);
+
+  const layer = layerOrchestratorService.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.mock(Orchestrator.OrchestratorV2)({
+          getThreadProjection: (threadId) => Effect.succeed(byThreadId.get(threadId)!),
+          getThreadRecords: (threadId) => Effect.succeed(byThreadId.get(threadId)! as never),
+          getThreadShell: (threadId) =>
+            Effect.succeed(
+              threadId === subagentThreadId
+                ? liveThreadShell(subagentThreadId, { activeRunId: null })
+                : liveThreadShell(threadId),
+            ),
+        } satisfies Partial<Orchestrator.OrchestratorV2["Service"]>),
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          getThreadRecords: (threadId) => Effect.succeed(byThreadId.get(threadId)! as never),
+          getProjectThreadRecords: (input) =>
+            Effect.succeed(byThreadId.get(input.threadId)! as never),
+          getThreadShell: (threadId) =>
+            Effect.succeed(
+              threadId === subagentThreadId
+                ? liveThreadShell(subagentThreadId, { activeRunId: null })
+                : liveThreadShell(threadId),
+            ),
+          sendToThread: () =>
+            Effect.succeed({
+              run: { id: "run-followup", status: "queued", delegatedTaskId: followupTaskId },
+              delivery: "started",
+            } as unknown as ThreadManagementService.ThreadManagementSendResult),
+        } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
+        ServerSettings.layerTest(),
+        Layer.mock(ProviderRegistry.ProviderRegistry)({
+          getProviders: Effect.succeed([]),
+        } satisfies Partial<ProviderRegistry.ProviderRegistry["Service"]>),
+        Layer.mock(ProjectService.ProjectService)({}),
+        Layer.mock(SecretRequests.SecretRequests)({}),
+        Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+        Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
+          list: () => Effect.succeed([]),
+        } satisfies Partial<ProviderAdapterRegistry.ProviderAdapterRegistryV2["Service"]>),
+        NodeCrypto.layer,
+      ),
+    ),
+  );
+
+  await Effect.gen(function* () {
+    const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+    // Peer caller does not own the subagent's parent task -> taskId must be omitted.
+    const peerSent = yield* service.sendToThread(makeScope(), {
+      threadId: subagentThreadId,
+      message: "peer ping",
+    });
+    expect(peerSent.taskId).toBeUndefined();
+
+    // Parent owner receives the follow-up taskId.
+    const ownerScope = {
+      ...makeScope(),
+      thread: { ...makeScope().thread!, threadId: ownerThreadId },
+    };
+    const ownerSent = yield* service.sendToThread(ownerScope, {
+      threadId: subagentThreadId,
+      message: "owner ping",
+    });
+    expect(ownerSent.taskId).toBe(followupTaskId);
+  }).pipe(Effect.provide(layer), Effect.runPromise);
+});
+
 it("requestSecret saves a pasted value to a file without opening a card", async () => {
   const projection = {
     thread: baseThread({

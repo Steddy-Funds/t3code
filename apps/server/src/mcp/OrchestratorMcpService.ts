@@ -3806,12 +3806,20 @@ const make = Effect.gen(function* () {
                 ),
           ),
         );
+      // Only expose a delegated task id to the thread that owns it (the subagent's parent, or an
+      // unscoped local client); a peer caller cannot inspect or cancel another thread's task.
+      const ownsTask =
+        result.run.delegatedTaskId !== undefined &&
+        (parent === undefined
+          ? scope.client?.senderThread === undefined
+          : target.thread.lineage.relationshipToParent === "subagent" &&
+            target.thread.lineage.parentThreadId === parent.thread.id);
       return {
         threadId: input.threadId,
         link: threadLinkFor(scope, input.threadId, target.thread.title),
         messageId,
         runId: result.run.id,
-        ...(result.run.delegatedTaskId === undefined ? {} : { taskId: result.run.delegatedTaskId }),
+        ...(ownsTask ? { taskId: result.run.delegatedTaskId } : {}),
         status: result.run.status,
         delivery: result.delivery,
       } satisfies OrchestratorMcpThreadSendResult;

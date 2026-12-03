@@ -884,8 +884,22 @@ function mayStartSubagentFollowup(
     );
   return (
     command.createdBy === "user" ||
-    command.creationSource === "mcp" ||
+    (command.creationSource === "mcp" && command.senderThreadId !== command.threadId) ||
     command.usageLimitContinuationOfRunId !== undefined
+  );
+}
+
+// Commands that can trigger requeueUnreadSteers before dispatching their own message; on a
+// subagent thread, requeuing an unread grandchild completion or peer steer writes the parent.
+function mayRequeueUnreadSteers(
+  command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+): boolean {
+  return (
+    command.restartContinuationOfRunId === undefined &&
+    command.steerFollowUpOfRunId === undefined &&
+    (command.dispatchMode.type === "start_immediately" ||
+      command.dispatchMode.type === "queue_after_active" ||
+      command.dispatchMode.type === "defer_start")
   );
 }
 
@@ -10377,23 +10391,53 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     if (run === undefined || run.delegatedTaskId !== undefined) return;
     // A wake or grandchild completion continues an open follow-up rather than creating a duplicate row.
-    const latestFollowupId =
-      command.notification === undefined && command.delegatedCompletion === undefined
+    // For grandchild completions, resolve ownership strictly along the parentRunId causal chain so
+    // an untagged/settled run never hijacks an unrelated peer follow-up; keep the latest-run heuristic
+    // scoped to provider notifications that carry no source run.
+    const completion = command.delegatedCompletion;
+    const childFollowupRecords =
+      command.notification === undefined &&
+      completion === undefined &&
+      run.steerWhenReadyRunId === undefined
         ? undefined
-        : yield* projectionStore.getThreadRecords(command.threadId, ["runs"]).pipe(
-            mapDispatchError(command),
-            Effect.map(({ runs }) => {
-              if (command.delegatedCompletion !== undefined) {
-                const sourceTaskId = runs.find(
-                  (row) => row.id === command.delegatedCompletion!.parentRunId,
-                )?.delegatedTaskId;
-                if (sourceTaskId !== undefined) return sourceTaskId;
-              }
-              return runs
-                .filter((row) => row.id !== run.id && row.delegatedTaskId !== undefined)
-                .toSorted((a, b) => b.ordinal - a.ordinal)[0]?.delegatedTaskId;
-            }),
-          );
+        : yield* projectionStore
+            .getThreadRecords(
+              command.threadId,
+              completion === undefined ? ["runs"] : ["runs", "messages"],
+              completion === undefined
+                ? undefined
+                : { messageRoles: ["user"], delegatedTaskMessagesOnly: true },
+            )
+            .pipe(mapDispatchError(command));
+    const latestFollowupId = (() => {
+      if (childFollowupRecords === undefined) return undefined;
+      if (completion !== undefined) {
+        const runsById = new Map(childFollowupRecords.runs.map((row) => [row.id, row]));
+        const parentByRunId = new Map<RunId, RunId>();
+        for (const msg of childFollowupRecords.messages) {
+          if (msg.runId !== null && msg.delegatedCompletion !== undefined) {
+            parentByRunId.set(msg.runId, msg.delegatedCompletion.parentRunId);
+          }
+        }
+        const visited = new Set<RunId>();
+        let cursor: RunId | undefined = completion.parentRunId;
+        while (cursor !== undefined && !visited.has(cursor)) {
+          visited.add(cursor);
+          const source = runsById.get(cursor);
+          if (source === undefined) return undefined;
+          if (source.delegatedTaskId !== undefined) return source.delegatedTaskId;
+          cursor =
+            source.restartContinuationOfRunId ??
+            source.usageLimitContinuationOfRunId ??
+            parentByRunId.get(source.id);
+        }
+        return undefined;
+      }
+      if (command.notification === undefined) return undefined;
+      return childFollowupRecords.runs
+        .filter((row) => row.id !== run.id && row.delegatedTaskId !== undefined)
+        .toSorted((a, b) => b.ordinal - a.ordinal)[0]?.delegatedTaskId;
+    })();
     const parent = yield* projectionStore
       .getThreadRecords(parentThreadId, ["runs", "subagents"], {
         // Every run followUpOwnerRun can pick, so a long parent's history stays unread.
@@ -10421,6 +10465,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         task.result === null,
     );
     if (openFollowup !== undefined) {
+      const steerTargetTaskId =
+        run.steerWhenReadyRunId === undefined
+          ? undefined
+          : childFollowupRecords?.runs.find((row) => row.id === run.steerWhenReadyRunId)
+              ?.delegatedTaskId;
+      const { steerWhenReadyRunId: _, ...runWithoutDeferredSteer } = run;
+      const updatedRun =
+        run.steerWhenReadyRunId !== undefined && steerTargetTaskId !== openFollowup.id
+          ? { ...runWithoutDeferredSteer, delegatedTaskId: openFollowup.id }
+          : { ...run, delegatedTaskId: openFollowup.id };
       yield* emit(
         events,
         command,
@@ -10429,7 +10483,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         threadId: child.id,
         runId: run.id,
         occurredAt: message.createdAt,
-        payload: { ...run, delegatedTaskId: openFollowup.id },
+        payload: updatedRun,
       });
       return;
     }
@@ -10506,12 +10560,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       result: null,
     };
     const emitEvent = emit(events, command);
+    // A run that owns a brand-new delegated follow-up must stay its own turn so deferred steer
+    // promotion cannot cancel it into an active turn owned by a different task.
+    const { steerWhenReadyRunId: _, ...runForNewTask } = run;
     yield* emitEvent({
       type: "run.updated",
       threadId: child.id,
       runId: run.id,
       occurredAt: now,
-      payload: { ...run, delegatedTaskId: taskId },
+      payload: { ...runForNewTask, delegatedTaskId: taskId },
     });
     yield* emitEvent({
       type: "node.updated",
@@ -12223,6 +12280,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandId: command.commandId,
         commandType: command.type,
         cause: "A message that asks for a result can't steer the current turn.",
+      });
+    }
+    // Promoting a queued run that owns a different delegated follow-up cancels that run and
+    // would report cancellation to the parent while the active turn handles the message.
+    if (
+      queuedRun.delegatedTaskId !== undefined &&
+      queuedRun.delegatedTaskId !== target?.delegatedTaskId
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "A queued follow-up for its own delegated task must run as its own turn.",
       });
     }
     // A steered command replaces the turn's task, so promoting one only moves it first.
@@ -16586,14 +16655,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // A restart continuation resumes the ended run, so it must not be overtaken by the queue.
     // A steer follow-up takes its place first and starts the queue after it commits. A send that
     // beats the run-end reaction places the ended run's unread steers before it starts anything.
-    if (
-      command.type === "message.dispatch" &&
-      command.restartContinuationOfRunId === undefined &&
-      command.steerFollowUpOfRunId === undefined &&
-      (command.dispatchMode.type === "start_immediately" ||
-        command.dispatchMode.type === "queue_after_active" ||
-        command.dispatchMode.type === "defer_start")
-    ) {
+    if (command.type === "message.dispatch" && mayRequeueUnreadSteers(command)) {
       yield* mapDispatchError(command)(
         requeueUnreadSteers(command.threadId).pipe(
           Effect.andThen(startNextQueuedRun(command.threadId, { latestRunEnded: true })),
@@ -16891,7 +16953,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (message?.type === "message.dispatch")
       return yield* messageIntake.withLock(
         message.threadId,
-        mayStartSubagentFollowup(message)
+        mayStartSubagentFollowup(message) || mayRequeueUnreadSteers(message)
           ? withSubagentParentLock(message.threadId, dispatch)
           : dispatch,
       );
@@ -16987,8 +17049,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               }),
             ),
           );
-        yield* threadDispatch
-          .withLock(
+        yield* withSubagentParentLock(
+          threadId,
+          threadDispatch.withLock(
             threadId,
             (run.status === "completed"
               ? releaseUnattendedHolds(threadId, run.id)
@@ -17008,12 +17071,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 }),
               ),
             ),
-          )
-          .pipe(
-            Effect.catchCause((cause) =>
-              Effect.logWarning("Failed to start the next queued V2 run", { threadId, cause }),
-            ),
-          );
+          ),
+        ).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Failed to start the next queued V2 run", { threadId, cause }),
+          ),
+        );
       }
       yield* updateDelegatedParentTask(threadId, run.id);
     },
@@ -17254,7 +17317,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         Effect.forEach(
           threadIds,
           (threadId) =>
-            threadDispatch.withLock(threadId, requeueUnreadSteers(threadId)).pipe(
+            withSubagentParentLock(
+              threadId,
+              threadDispatch.withLock(threadId, requeueUnreadSteers(threadId)),
+            ).pipe(
               Effect.catchCause((cause) =>
                 Effect.logWarning("Failed to requeue an unread steer during recovery", {
                   threadId,

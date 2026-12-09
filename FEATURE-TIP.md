@@ -84,6 +84,7 @@ upstream; a feature can, from its own branch, when Akiva decides.
 | All machines lists machines a connected environment links to, read through its link (one hop); status only, no processes or threads               | #119 | 498dcd1 |
 | Agents open side chats over MCP (`t3_thread_transfer` fork `sideChat`); an agent-opened side chat is framed for the asking agent, not the user    | #121 | f7c166b |
 | .diff and .patch files open in the file viewer as a diff (split/unified per the diff layout setting), with a toggle back to the source            | #122 | 4daa1ed |
+| Patch files open in the JetBrains side-by-side diff when that setting is on (built on #82, #122)                                                  | #123 | f2782f2 |
 
 Held: #38 (pods notes in the t3-orchestration skill). It edits
 `.agents/skills/t3-orchestration/`, which exists only on

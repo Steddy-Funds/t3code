@@ -913,6 +913,64 @@ it.effect("an MCP pin lands above every existing pin, as a client pin does", () 
   );
 });
 
+it.effect("an MCP fork opens a side chat only when asked, and only as a fork", () => {
+  const dispatched: Array<OrchestrationV2ServerCommand> = [];
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const transfer = (args: Record<string, unknown>) =>
+      server
+        .callTool({ name: "t3_thread_transfer", arguments: { threadId: "asked-thread", ...args } })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, clientScope("auto")),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+
+    expect((yield* transfer({ action: "fork", sideChat: true })).isError).toBe(false);
+    expect(dispatched[0]).toMatchObject({
+      type: "thread.fork",
+      sourceThreadId: "asked-thread",
+      sideChat: true,
+      createdBy: "agent",
+      creationSource: "mcp",
+    });
+
+    expect((yield* transfer({ action: "fork" })).isError).toBe(false);
+    expect(dispatched[1]).not.toHaveProperty("sideChat");
+
+    const mergeBack = yield* transfer({
+      action: "merge_back",
+      targetThreadId: "other-thread",
+      sideChat: true,
+    });
+    expect(declaredFailure(mergeBack)).toMatchObject({ code: "invalid_request" });
+    expect(dispatched).toHaveLength(2);
+  }).pipe(
+    Effect.provide(
+      layerThreadToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(NodeCrypto.layer),
+        Layer.provide(
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadShell: (id) =>
+              Effect.succeed(McpToolAccessTestkit.liveThreadShell(id, { runtimeMode: "auto" })),
+            getProjectThreadRecords: ({ threadId: id }) =>
+              Effect.succeed(
+                McpToolAccessTestkit.idleThreadProjection(
+                  McpToolAccessTestkit.liveThreadShell(id, { runtimeMode: "auto" }),
+                ),
+              ),
+            listActiveShellIndex: () => Effect.succeed([]),
+            dispatch: (command) => {
+              dispatched.push(command);
+              return Effect.succeed({ sequence: dispatched.length, storedEvents: [] });
+            },
+          }),
+        ),
+      ),
+    ),
+  );
+});
+
 it.effect("search names the calling thread, so an agent can tell its own match apart", () =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;

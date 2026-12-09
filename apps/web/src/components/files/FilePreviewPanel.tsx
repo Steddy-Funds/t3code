@@ -132,6 +132,7 @@ import { projectFileCacheKey } from "./fileContentRevision";
 import {
   filePreviewReadErrorMessage,
   isMarkdownPreviewFile,
+  isPatchPreviewFile,
   resolveFilePreviewPath,
   shouldShowFileExplorer,
   workspaceAssetResource,
@@ -172,6 +173,9 @@ interface FilePreviewPanelProps {
   workspaceMutationId: string | null;
 }
 
+const PatchFilePreview = lazy(() =>
+  import("./PatchFilePreview").then((module) => ({ default: module.PatchFilePreview })),
+);
 const MermaidFilePreview = lazy(() =>
   import("./MermaidFilePreview").then((module) => ({ default: module.MermaidFilePreview })),
 );
@@ -180,6 +184,7 @@ const FILE_EXPLORER_STORAGE_KEY = "t3code.fileExplorerOpen";
 const RENDER_MARKDOWN_STORAGE_KEY = "t3code.renderMarkdown";
 const RENDER_BROWSER_FILE_STORAGE_KEY = "t3code.renderBrowserFile";
 const RENDER_TABLE_STORAGE_KEY = "t3code.renderTable";
+const RENDER_PATCH_STORAGE_KEY = "t3code.renderPatch";
 type FilePostRender = <LAnnotation>(
   fileContainer: HTMLElement,
   instance: FileInstance<LAnnotation, undefined>,
@@ -1210,7 +1215,7 @@ function RenderedMarkdownSurface({
 }
 
 function renderedToggleLabel(
-  mode: "markdown" | "mermaid" | "html" | "table",
+  mode: "markdown" | "mermaid" | "html" | "table" | "patch",
   rendered: boolean,
   resolve: MessageResolver,
 ): string {
@@ -1218,6 +1223,8 @@ function renderedToggleLabel(
     return rendered ? resolve(msg("Show Mermaid source")) : resolve(msg("Show rendered diagram"));
   if (mode === "markdown")
     return rendered ? resolve(msg("Show markdown source")) : resolve(msg("Show rendered markdown"));
+  if (mode === "patch")
+    return rendered ? resolve(msg("Show patch source")) : resolve(msg("Show diff"));
   if (mode === "table") return rendered ? resolve(msg("Show source")) : resolve(msg("Show table"));
   return rendered ? resolve(msg("Show HTML source")) : resolve(msg("Show rendered page"));
 }
@@ -1353,6 +1360,12 @@ export default function FilePreviewPanel({
     true,
     Schema.Boolean,
   );
+  const isPatch = previewPath !== null && isPatchPreviewFile(previewPath);
+  const [renderPatchPreferred, setRenderPatchPreferred] = useLocalStorage(
+    RENDER_PATCH_STORAGE_KEY,
+    true,
+    Schema.Boolean,
+  );
   const tableDelimiter =
     previewPath && attachment === undefined ? filePreviewDelimiter({ name: previewPath }) : null;
   const revealHandled =
@@ -1363,25 +1376,31 @@ export default function FilePreviewPanel({
   const renderMermaid = isMermaid && renderMermaidPreferred && revealHandled;
   const renderBrowserFile = isPdf || (isHtml && renderBrowserFilePreferred && revealHandled);
   const renderTable = tableDelimiter !== null && renderTablePreferred && revealHandled;
-  const renderedMode = isMermaid
-    ? ("mermaid" as const)
-    : isMarkdown
-      ? ("markdown" as const)
-      : tableDelimiter
-        ? ("table" as const)
-        : isHtml
-          ? ("html" as const)
-          : null;
+  const patchRenderable = isPatch && attachment === undefined && file.data?.truncated !== true;
+  const renderPatch = patchRenderable && renderPatchPreferred && revealHandled;
+  const renderedMode = isPatch
+    ? ("patch" as const)
+    : isMermaid
+      ? ("mermaid" as const)
+      : isMarkdown
+        ? ("markdown" as const)
+        : tableDelimiter
+          ? ("table" as const)
+          : isHtml
+            ? ("html" as const)
+            : null;
   const canToggleRendered =
     previewPath !== null &&
     attachment === undefined &&
     renderedMode !== null &&
-    (!isMarkdown || markdownRenderable);
+    (!isMarkdown || markdownRenderable) &&
+    (!isPatch || patchRenderable);
   const showsRawText =
     previewPath !== null &&
     file.data !== null &&
     !(isMarkdown && renderMarkdown) &&
     !renderMermaid &&
+    !renderPatch &&
     !(tableDelimiter && renderTable) &&
     !renderBrowserFile &&
     !isDocument;
@@ -1395,6 +1414,7 @@ export default function FilePreviewPanel({
     !isDocument &&
     !renderBrowserFile &&
     !renderMermaid &&
+    !renderPatch &&
     !(isMarkdown && renderMarkdown) &&
     !(tableDelimiter && renderTable);
   const copyableContents =
@@ -1462,20 +1482,24 @@ export default function FilePreviewPanel({
     if (!path || path.endsWith("/")) return;
     requestWorkspaceFocus({ area: "panel", selector: "[data-file-content-focus]" });
   };
-  const rendered = isMermaid
-    ? renderMermaid
-    : isMarkdown
-      ? renderMarkdown
-      : tableDelimiter
-        ? renderTable
-        : renderBrowserFile;
-  const setRenderedPreferred = isMermaid
-    ? setRenderMermaidPreferred
-    : isMarkdown
-      ? setRenderMarkdownPreferred
-      : tableDelimiter
-        ? setRenderTablePreferred
-        : setRenderBrowserFilePreferred;
+  const rendered = isPatch
+    ? renderPatch
+    : isMermaid
+      ? renderMermaid
+      : isMarkdown
+        ? renderMarkdown
+        : tableDelimiter
+          ? renderTable
+          : renderBrowserFile;
+  const setRenderedPreferred = isPatch
+    ? setRenderPatchPreferred
+    : isMermaid
+      ? setRenderMermaidPreferred
+      : isMarkdown
+        ? setRenderMarkdownPreferred
+        : tableDelimiter
+          ? setRenderTablePreferred
+          : setRenderBrowserFilePreferred;
   const canOpenInBrowser =
     canOperatePreview &&
     previewPath !== null &&
@@ -1847,7 +1871,16 @@ export default function FilePreviewPanel({
               <Spinner size="lg" />
             </div>
           ) : relativePath && file.data ? (
-            renderMermaid ? (
+            renderPatch ? (
+              <Suspense fallback={<FileSurfaceLoading />}>
+                <PatchFilePreview
+                  name={relativePath}
+                  text={file.data.contents}
+                  cacheKey={projectFileCacheKey(cwd, relativePath, file.data.contents)}
+                  wordWrap={wordWrap}
+                />
+              </Suspense>
+            ) : renderMermaid ? (
               <Suspense fallback={<FileSurfaceLoading />}>
                 <MermaidFilePreview text={file.data.contents} />
               </Suspense>

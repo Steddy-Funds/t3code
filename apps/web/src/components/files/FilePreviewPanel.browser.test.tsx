@@ -59,6 +59,8 @@ vi.mock(import("~/remoteOpen"), async (original) => ({
 vi.mock(import("~/hooks/useTheme"), async (original) => ({
   ...(await original()),
   useTheme: () => ({ resolvedTheme: "dark" }) as never,
+  // Other tests preload Shiki, which has no copy of the Zed-only light theme.
+  useRenderedAppearance: () => "dark",
 }));
 vi.mock(import("~/hooks/useWorkspaceMutationRefresh"), () => ({
   useWorkspaceMutationRefresh: vi.fn(),
@@ -743,5 +745,75 @@ describe("rendered Markdown relative images", () => {
     expect(state.assetResources).toContainEqual(
       expect.objectContaining({ _tag: "media-file", path: expectedPath }),
     );
+  });
+});
+
+describe("patch file previews", () => {
+  const patch = [
+    "diff --git a/src/app.ts b/src/app.ts",
+    "index 1111111..2222222 100644",
+    "--- a/src/app.ts",
+    "+++ b/src/app.ts",
+    "@@ -1,2 +1,2 @@",
+    " const name = 'app';",
+    "-export const greeting = 'hello';",
+    "+export const greeting = 'goodbye';",
+    "",
+  ].join("\n");
+  const preview = (relativePath: string, contents: string) => {
+    state.file = { relativePath, contents, byteLength: contents.length, truncated: false };
+    return (
+      <div style={{ height: 400, display: "flex", flexDirection: "column" }}>
+        {filePreview(relativePath)}
+      </div>
+    );
+  };
+  const withAppCss = () => {
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    return { [Symbol.dispose]: () => style.remove() };
+  };
+  const shadowText = () =>
+    [...document.querySelectorAll("diffs-container")]
+      .map((block) => block.shadowRoot?.textContent ?? "")
+      .join("\n");
+
+  it("shows a .patch file as a diff and toggles back to its source", async () => {
+    using _settings = setup();
+    const previous = localStorage.getItem("t3code.renderPatch");
+    localStorage.removeItem("t3code.renderPatch");
+    using _restore = {
+      [Symbol.dispose]() {
+        if (previous === null) localStorage.removeItem("t3code.renderPatch");
+        else localStorage.setItem("t3code.renderPatch", previous);
+      },
+    };
+    using _style = withAppCss();
+    await using screen = await render(preview("fix.patch", patch));
+    await vi.waitFor(() => {
+      const blocks = [...document.querySelectorAll("diffs-container")];
+      const additions = blocks.flatMap((block) => [
+        ...(block.shadowRoot?.querySelectorAll('[data-line-type="change-addition"]') ?? []),
+      ]);
+      expect(additions.map((line) => line.textContent).join("")).toContain("goodbye");
+      expect(shadowText()).toContain("src/app.ts");
+      expect(shadowText()).not.toContain("diff --git");
+    });
+
+    await screen.getByRole("button", { name: "Show patch source" }).click();
+    await vi.waitFor(() => expect(shadowText()).toContain("diff --git a/src/app.ts"));
+    await expect.element(screen.getByRole("button", { name: "Show diff" })).toBeVisible();
+  });
+
+  it("shows a .diff file that is not a patch as text, saying why", async () => {
+    using _settings = setup();
+    const notes = "These notes only happen to end in .diff\n";
+    using _style = withAppCss();
+    await using screen = await render(preview("notes.diff", notes));
+    await expect
+      .element(screen.getByText("Unsupported diff format. Showing raw patch."))
+      .toBeVisible();
+    await vi.waitFor(() => expect(shadowText()).toContain("These notes only happen"));
   });
 });

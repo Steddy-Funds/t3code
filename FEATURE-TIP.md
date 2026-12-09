@@ -82,6 +82,7 @@ upstream; a feature can, from its own branch, when Akiva decides.
 | A Claude wake run stays open for the turn after an aborted one: a prompt sent as a turn ends no longer runs with no run in T3                     | #115 | b6ca5b7 |
 | Antigravity usage meters read from configured CLIProxyAPI hubs (fork-only; keeps local Google internal API probing off)                           | #118 | 1e19d5e |
 | All machines lists machines a connected environment links to, read through its link (one hop); status only, no processes or threads               | #119 | 498dcd1 |
+| Agents open side chats over MCP (`t3_thread_transfer` fork `sideChat`); an agent-opened side chat is framed for the asking agent, not the user    | #121 | f7c166b |
 
 Held: #38 (pods notes in the t3-orchestration skill). It edits
 `.agents/skills/t3-orchestration/`, which exists only on
@@ -121,6 +122,7 @@ The Mac runs this tip, which already has them all.
 - #109 Claude live-output tail scan (the tail looks in the session's own project folder first, then searches the others once, capped): server half only (`b852016`, one commit), since the branch carries the tip
 - #115 Claude wake run after an aborted turn (the wake run's drain in `startTurn`): server half only (`518d32e`, one commit), since the branch carries the tip
 - #118 Antigravity usage meters from CLIProxyAPI hubs (`antigravityQuotaSummary`, `cliproxyApi`, `UsageLimitSources`, shared/web quota filtering): the whole branch, which starts from `main` (`ea3dcd5`)
+- #121 Agent side chats (`sideChat` on `t3_thread_transfer` fork, the agent-opened side chat framing): the whole branch, which starts from `main` (`f7c166b`)
 
 A feature that changes `apps/server`, or a contract the server reads, is
 merged there too: its branch head with `--no-ff`, never this tip.

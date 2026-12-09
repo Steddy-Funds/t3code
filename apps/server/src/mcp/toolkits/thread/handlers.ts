@@ -188,6 +188,12 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           const { threads, projection } = yield* readThread(input.threadId);
           const commandId = yield* newCommandId();
           if (input.action === "merge_back") {
+            if (input.sideChat === true) {
+              return yield* new OrchestratorMcpFailure({
+                code: "invalid_request",
+                message: "`sideChat` goes with `action: fork` only.",
+              });
+            }
             const targetThreadId = yield* required(input.targetThreadId, "targetThreadId");
             yield* readThread(targetThreadId);
             const result = yield* threads
@@ -212,6 +218,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
               targetThreadId,
               sourcePoint,
               ...(input.title === undefined ? {} : { title: input.title }),
+              ...(input.sideChat === true ? { sideChat: true } : {}),
               createdBy: "agent",
               creationSource: "mcp",
             })

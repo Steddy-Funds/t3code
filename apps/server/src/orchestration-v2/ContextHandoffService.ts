@@ -98,6 +98,8 @@ export interface ContextHandoffServiceV2Shape {
     readonly toProviderInstanceId: ProviderInstanceId;
     readonly coveredRunOrdinals: OrchestrationV2ContextHandoff["coveredRunOrdinals"];
     readonly parentItems: ReadonlyArray<OrchestrationV2TurnItem>;
+    /** An agent opened it (MCP), to ask the main thread's context questions. */
+    readonly openedByAgent?: boolean;
     readonly createdAt: DateTime.Utc;
   }) => Effect.Effect<OrchestrationV2ContextHandoff, ContextHandoffServiceV2Error>;
 }
@@ -276,9 +278,11 @@ const SIDE_CHAT_CONTEXT_MAX_CHARS = 8_000;
 export function makeSideChatContext(input: {
   readonly parentThreadId: ThreadId;
   readonly digest: ReadonlyArray<string | OrchestrationV2TurnItem>;
+  readonly openedByAgent?: boolean;
 }): string {
-  const framing =
-    "You are in a side chat beside the main thread. The main thread may still be running in the same worktree. Answer the user's questions; do not continue or redo the main thread's task.";
+  const framing = input.openedByAgent
+    ? `You are in a side chat beside the main thread, opened by another agent to ask about its work. The main thread may still be running in the same worktree. Answer the agent's questions from what the main thread knows, and reply to the thread the agent names; do not edit files, and do not continue or redo the main thread's task. When the exchange settles something the main thread must act on or know, tell it in one short message with t3_thread_send to thread ${input.parentThreadId} (mode queue); otherwise send it nothing.`
+    : "You are in a side chat beside the main thread. The main thread may still be running in the same worktree. Answer the user's questions; do not continue or redo the main thread's task.";
   const header = "Main thread activity since this side chat's starting point:";
   const truncated = "- Earlier items truncated.";
   const footer = `Use t3_thread_read on thread ${input.parentThreadId} to see the main thread's live state.`;
@@ -626,6 +630,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
         summaryText: makeSideChatContext({
           parentThreadId: input.parentThreadId,
           digest: input.parentItems,
+          ...(input.openedByAgent === true ? { openedByAgent: true } : {}),
         }),
         createdByProviderInstanceId: null,
         createdAt: input.createdAt,

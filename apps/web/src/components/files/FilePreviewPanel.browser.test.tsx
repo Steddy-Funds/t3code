@@ -145,7 +145,8 @@ vi.mock(import("./FileBrowserPanel"), () => ({
     </div>
   ),
 }));
-vi.mock(import("../DiffWorkerPoolProvider"), () => ({
+vi.mock(import("../DiffWorkerPoolProvider"), async (original) => ({
+  ...(await original()),
   DiffWorkerPoolProvider: ({ children }: { children?: ReactNode }) => <>{children}</>,
 }));
 vi.mock(import("./projectFilesQueryState"), async (original) => ({
@@ -950,6 +951,37 @@ describe("patch file previews", () => {
     await screen.getByRole("button", { name: "Show patch source" }).click();
     await vi.waitFor(() => expect(shadowText()).toContain("diff --git a/src/app.ts"));
     await expect.element(screen.getByRole("button", { name: "Show diff" })).toBeVisible();
+  });
+
+  it("shows each file of a patch in the side-by-side view when that setting is on", async () => {
+    using _settings = setup();
+    using _style = withAppCss();
+    const { updateClientSettings } = await import("~/hooks/useSettings");
+    await updateClientSettings({ diffSideBySide: true });
+    await using _restore = {
+      [Symbol.asyncDispose]: () => updateClientSettings({ diffSideBySide: false }),
+    };
+    const twoFiles = `${patch}${[
+      "diff --git a/README.md b/README.md",
+      "--- a/README.md",
+      "+++ b/README.md",
+      "@@ -1 +1 @@",
+      "-Says hello.",
+      "+Says hello, politely.",
+      "",
+    ].join("\n")}`;
+    await using screen = await render(
+      <div style={{ width: 900, height: 400, display: "flex", flexDirection: "column" }}>
+        {preview("fix.patch", twoFiles)}
+      </div>,
+    );
+    const title = () => document.querySelector("[data-sbs-file-title]")?.textContent;
+    await vi.waitFor(() => expect(title()).toContain("src/app.ts"));
+    expect(document.querySelectorAll("diffs-container")).toHaveLength(0);
+    await vi.waitFor(() => expect(document.body.textContent).toContain("goodbye"));
+    await screen.getByRole("button", { name: "Next file" }).click();
+    await vi.waitFor(() => expect(title()).toContain("README.md"));
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Says hello, politely."));
   });
 
   it("shows a .diff file that is not a patch as text, saying why", async () => {

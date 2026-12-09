@@ -9471,6 +9471,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               toProviderInstanceId: modelSelection.instanceId,
               coveredRunOrdinals: visibleDeltaRunOrdinals(sourceProjection, sideChatParentItems),
               parentItems: sideChatParentItems,
+              ...(projection.thread.createdBy === "agent" ? { openedByAgent: true } : {}),
               createdAt: now,
             })
             .pipe(mapDispatchError(command));

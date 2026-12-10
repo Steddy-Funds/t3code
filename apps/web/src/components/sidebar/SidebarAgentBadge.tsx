@@ -6,6 +6,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { BotIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
+import { useGT } from "gt-react";
 import { useState, type MouseEvent } from "react";
 
 import { getClientSettings, updateClientSettings } from "../../hooks/useSettings";
@@ -33,6 +34,7 @@ export function SidebarAgentBadge(props: {
   fullLineage: boolean;
   onThreadActivate: (threadRef: ScopedThreadRef) => void;
 }) {
+  const gt = useGT();
   const { agents } = props;
   const [open, setOpen] = useState(false);
   const openThread = (threadRef: ScopedThreadRef) => {
@@ -77,7 +79,7 @@ export function SidebarAgentBadge(props: {
         {/* The popup's viewport hugs its content, so the width lives here. */}
         <div className="w-64 max-w-[calc(100vw-3rem)]">
           <div className="flex items-center justify-between gap-2 pb-1.5">
-            <span className="font-medium text-foreground text-xs">Agents</span>
+            <span className="font-medium text-foreground text-xs">{gt("Agents")}</span>
             <ToggleGroup
               value={[props.fullLineage ? "lineage" : "active"]}
               onValueChange={(value) => {
@@ -85,8 +87,12 @@ export function SidebarAgentBadge(props: {
                 if (next !== undefined) setFullLineage(next === "lineage");
               }}
             >
-              <ToggleGroupItem value="active">Active</ToggleGroupItem>
-              <ToggleGroupItem value="lineage">Lineage</ToggleGroupItem>
+              <ToggleGroupItem value="active">
+                {gt("Active", { $context: "agent lineage scope" })}
+              </ToggleGroupItem>
+              <ToggleGroupItem value="lineage">
+                {gt("Lineage", { $context: "agent lineage scope" })}
+              </ToggleGroupItem>
             </ToggleGroup>
           </div>
           <div className="-mx-1 max-h-[calc(var(--available-height)-3rem)] overflow-y-auto overscroll-contain px-1">
@@ -131,6 +137,7 @@ function AgentLineageRows(props: {
   burnRates: ReadonlyMap<string, number>;
   onOpenThread: (threadRef: ScopedThreadRef) => void;
 }) {
+  const gt = useGT();
   const { tree } = props;
   const { node } = tree;
   // An agent that stopped stays listed while its five-minute rate winds down.
@@ -159,9 +166,13 @@ function AgentLineageRows(props: {
           tree.working ? "text-foreground" : "text-muted-foreground",
         )}
       >
-        {node?.thread.title ?? "Starting agent"}
+        {node?.thread.title ?? gt("Starting agent")}
       </span>
-      <span className="sr-only">{tree.working ? ", working" : ", idle"}</span>
+      <span className="sr-only">
+        {tree.working
+          ? gt(", working", { $context: "screen reader status suffix" })
+          : gt(", idle", { $context: "screen reader status suffix" })}
+      </span>
       {node === null ? null : (
         <LineageBurnRate threadRef={scopeThreadRef(node.environmentId, node.thread.id)} />
       )}

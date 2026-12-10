@@ -37,7 +37,7 @@ export function sortThreadsByBurnRate<T>(
   keyOf: (thread: T) => string,
 ): readonly T[] {
   if (rates.size === 0) return threads;
-  return threads.toSorted((a, b) => (rates.get(keyOf(b)) ?? 0) - (rates.get(keyOf(a)) ?? 0));
+  return [...threads].sort((a, b) => (rates.get(keyOf(b)) ?? 0) - (rates.get(keyOf(a)) ?? 0));
 }
 
 export type PullRequestShelfThread = {
@@ -106,10 +106,10 @@ export function shortProjectDisplayNames(
 
 // Ids are stored in client settings and mobile preferences, so never rename one.
 export const SIDEBAR_DETAILS_ITEMS = [
-  { id: "branch", label: "Branch", defaultOn: true },
-  { id: "model", label: "Model", defaultOn: true },
-  { id: "machine", label: "Machine", defaultOn: true },
-  { id: "agentLineage", label: "Full agent lineage", defaultOn: false },
+  { id: "branch", defaultOn: true },
+  { id: "model", defaultOn: true },
+  { id: "machine", defaultOn: true },
+  { id: "agentLineage", defaultOn: false },
 ] as const;
 
 export type SidebarDetailsItem = (typeof SIDEBAR_DETAILS_ITEMS)[number];

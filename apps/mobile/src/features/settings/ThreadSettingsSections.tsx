@@ -33,6 +33,7 @@ import { SettingsScreen } from "./components/SettingsScreen";
 import { planAutoSettleSettingsSync, type AutoSettleSettings } from "./autoSettleSettingsSync";
 import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
 import { useThreadListV2ShelfPreferences } from "../threads/use-thread-list-v2-shelf-preferences";
+import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import {
   managedSettingReason,
   resolveMobileSettingsTargets,
@@ -263,7 +264,7 @@ export function WorkingSectionSettings() {
       <View className="gap-3">
         <SettingsSection title={gt("Sidebar")}>
           <SettingsSwitchRow
-            icon="arrow.triangle.pull"
+            icon={PullRequestGlyph.pullRequest}
             label={gt("PR review section")}
             subtitle={gt(
               "Fold threads watching pull requests into a PR review section with Draft and Open filters.",

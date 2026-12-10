@@ -667,7 +667,10 @@ export function buildThreadListV2ListItems(input: {
   }));
   const shelves = (input.shelves ?? []).filter((shelf) => shelf.count > 0);
   const firstShelfIndex = shelves[0]?.headerIndex ?? threadItems.length;
-  const result: ThreadListV2ListItem[] = [...pendingItems, ...threadItems.slice(0, firstShelfIndex)];
+  const result: ThreadListV2ListItem[] = [
+    ...pendingItems,
+    ...threadItems.slice(0, firstShelfIndex),
+  ];
   const shelfDisabled = input.shelfPreferencesLoading === true;
   const shelfExpanded = (shelf: ThreadListV2Shelf): boolean => {
     switch (shelf) {

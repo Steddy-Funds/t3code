@@ -11,8 +11,10 @@ import {
   type SnoozeReasonSetting,
   type ThreadSnoozeReason,
 } from "@t3tools/contracts";
+import { msg } from "gt-react";
 import { create } from "zustand";
 
+import { m } from "../i18n/messages";
 import { endGlintChain, isGlintAvailable, presentGlint, takeGlintChain } from "../lib/glint";
 
 export { promptSnoozeReasons, snoozeChoiceOrigin, snoozeReasonAnswer, type SnoozeChoice };
@@ -59,7 +61,7 @@ export function glintSnoozeReasonParams(reasons: ReadonlyArray<SnoozeReasonSetti
     return null;
   }
   return {
-    title: "Why snooze?",
+    title: m(msg("Why snooze?")),
     options: reasons.map((reason) => ({
       id: reason.id,
       label: reason.label,

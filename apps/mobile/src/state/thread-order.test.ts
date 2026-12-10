@@ -1,5 +1,5 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { BACKGROUNDED_THREAD_TAG, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { Atom } from "effect/reactivity";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -31,6 +31,12 @@ vi.mock("./server", async () => {
 vi.mock("./use-thread-outbox", async () => {
   const { Atom } = await import("effect/reactivity");
   return { queuedThreadKeysAtom: Atom.make(new Set<string>()).pipe(Atom.keepAlive) };
+});
+vi.mock("./preferences", async () => {
+  const { AsyncResult, Atom } = await import("effect/reactivity");
+  return {
+    mobilePreferencesAtom: Atom.make(AsyncResult.success({})).pipe(Atom.keepAlive),
+  };
 });
 
 type ServerConfigs = Atom.Type<typeof environmentServerConfigsAtom>;
@@ -145,6 +151,23 @@ describe("shared mobile pending move", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("ignores backgrounded threads while the backgrounded shelf is enabled", () => {
+    const { rows, start, upsert } = fixture();
+    const backgrounded = makeThreadShellFixture({
+      id: ThreadId.make("bg"),
+      environmentId: EnvironmentId.make("env"),
+      createdAt: "2026-06-01T00:00:00.000Z",
+      source: { tags: [BACKGROUNDED_THREAD_TAG] },
+    });
+    appAtomRegistry.set(shellsAtom, [...rows, backgrounded]);
+    const move = start();
+    move.complete();
+    expect(getPendingThreadOrder()).not.toBeNull();
+    upsert("b", "aa");
+    upsert("a", "bb");
+    expect(getPendingThreadOrder()).toBeNull();
   });
 
   it("tears down a superseded hold's clocks when another hold begins", () => {

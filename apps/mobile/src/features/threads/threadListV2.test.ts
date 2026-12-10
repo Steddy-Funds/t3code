@@ -943,13 +943,7 @@ describe("buildThreadListV2ListItems", () => {
 
     expect(
       items.map((item) => (item.type === "v2-shelf" ? `v2-${item.shelf}-shelf` : item.type)),
-    ).toEqual([
-      "v2-pending",
-      "v2-thread",
-      "v2-snoozed-shelf",
-      "v2-settled-shelf",
-      "v2-thread",
-    ]);
+    ).toEqual(["v2-pending", "v2-thread", "v2-snoozed-shelf", "v2-settled-shelf", "v2-thread"]);
     expect(threadJumpTarget(items, "thread.jump.1")).toMatchObject({
       type: "v2-pending",
       pendingTask: { key: "pending-task:queued" },

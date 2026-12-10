@@ -433,11 +433,14 @@ function WorkingShelfBurnRate(props: {
   const liveRate = useScopeBurnRate(props.environmentId);
   const rate = props.burnRate ?? liveRate;
   if (rate <= 0) return null;
-  const label = `${formatTokens(rate)}/m`;
+  const formatted = formatTokens(rate);
+  const label = `${formatted}/m`;
   return (
     <View
       accessible
-      accessibilityLabel={gt("{rate} tokens per minute across working threads", { rate: label })}
+      accessibilityLabel={gt("{rate} tokens per minute across working threads", {
+        rate: formatted,
+      })}
       className="flex-row items-center gap-0.5"
     >
       <SymbolView
@@ -474,11 +477,7 @@ function ShelfControlPill(props: {
       onPress={props.onPress}
       className={cn(
         "min-h-[28px] flex-row items-center gap-1 rounded-full px-2.5 py-1",
-        props.selected
-          ? "bg-primary/15"
-          : props.sidebarPane
-            ? "bg-drawer-border/50"
-            : "bg-subtle",
+        props.selected ? "bg-primary/15" : props.sidebarPane ? "bg-drawer-border/50" : "bg-subtle",
       )}
       style={({ pressed }) => ({ opacity: pressed ? 0.65 : 1 })}
     >
@@ -615,11 +614,12 @@ function ThreadRowBurnRate(props: {
     (summary) => summary.live,
   );
   if (liveAgents <= 0 || burnRate <= 0) return null;
-  const label = `${formatTokens(burnRate)}/m`;
+  const formatted = formatTokens(burnRate);
+  const label = `${formatted}/m`;
   const badge = (
     <View
       accessible
-      accessibilityLabel={gt("{rate} tokens per minute", { rate: label })}
+      accessibilityLabel={gt("{rate} tokens per minute", { rate: formatted })}
       className="flex-row items-center gap-0.5"
     >
       <SymbolView
@@ -1065,10 +1065,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     thread: EnvironmentThreadShell,
     priority: ThreadPriorityChoice,
   ) => void;
-  readonly onSetThreadAutonomy?: (
-    thread: EnvironmentThreadShell,
-    autonomy: ThreadAutonomy,
-  ) => void;
+  readonly onSetThreadAutonomy?: (thread: EnvironmentThreadShell, autonomy: ThreadAutonomy) => void;
   readonly settlementSupported: boolean;
   readonly snoozeSupported: boolean;
   readonly snoozePresets: ReadonlyArray<SnoozePresetSetting> | undefined;
@@ -1968,10 +1965,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         </View>
       ) : null}
       {hasStaticMetaRow ? (
-        <View
-          className="mt-1 flex-row items-center gap-2"
-          style={{ paddingLeft: titleTextInset }}
-        >
+        <View className="mt-1 flex-row items-center gap-2" style={{ paddingLeft: titleTextInset }}>
           {hasErrorLine ? (
             <Text
               className={cn(

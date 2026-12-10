@@ -3863,7 +3863,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       role="presentation"
                       className={cn(
                         "relative flex flex-col gap-px",
-                        sidebarListItems.length > 0 && "flex-1",
+                        // The created view's days follow the pinned section instead of the shelves.
+                        sidebarListItems.length > 0 && !createdView && "flex-1",
                         actionSweep !== null && "**:pointer-events-none",
                         // Projected rows (two boundary labels, two hints) extend the scroll range; a range that
                         // shrinks as the target changes clamps scrollTop and flips the target under a still pointer.

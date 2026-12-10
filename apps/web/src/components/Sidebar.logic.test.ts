@@ -27,6 +27,7 @@ import {
   sortInboxThreadsByReturn,
   resolveSidebarDropTarget,
   planSidebarThreadDrop,
+  groupThreadsByCreatedDay,
   resolveSidebarReorderableThreadKeys,
   sortPinnedThreadsForSidebar,
   sortScopedProjectsForSidebar,
@@ -1854,5 +1855,35 @@ describe("filterSidebarProjectScopeItems", () => {
 
     expect(filter("")).toEqual([ADD_PROJECT_SCOPE_ITEM_VALUE, "all", "p1"]);
     expect(filter("project")).toEqual(["p1"]);
+  });
+});
+
+describe("groupThreadsByCreatedDay", () => {
+  const at = (id: string, year: number, month: number, day: number, hour: number) => ({
+    id,
+    createdAt: new Date(year, month - 1, day, hour).toISOString(),
+  });
+
+  it("lists newest first in runs of the same local day", () => {
+    const days = groupThreadsByCreatedDay(
+      [
+        at("monday-morning", 2026, 12, 7, 9),
+        at("tuesday", 2026, 12, 8, 15),
+        at("monday-night", 2026, 12, 7, 23),
+      ],
+      null,
+    );
+    expect(days.map((day) => day.threads.map((thread) => thread.id))).toEqual([
+      ["tuesday"],
+      ["monday-night", "monday-morning"],
+    ]);
+  });
+
+  it("drops threads created before the loaded range, which may have gaps", () => {
+    const days = groupThreadsByCreatedDay(
+      [at("inside", 2026, 12, 8, 12), at("before", 2026, 12, 6, 12)],
+      new Date(2026, 11, 7, 0).toISOString(),
+    );
+    expect(days.flatMap((day) => day.threads.map((thread) => thread.id))).toEqual(["inside"]);
   });
 });

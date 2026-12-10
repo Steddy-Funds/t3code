@@ -550,6 +550,30 @@ describe("createPinChipsAtom", () => {
     expect(incident.owed).toEqual([key("a")]);
   });
 
+  it("caps the snooze timer for a long snooze, and an early wake re-arms once", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse("2026-06-20T04:30:00.000Z"));
+    const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
+    const maxDelay = 2_147_483_647;
+    const snoozed = shell("a", {
+      tags: ["pin:incident"],
+      overrides: {
+        snoozedUntil: at("2026-07-20T04:30:00.000Z"),
+        snoozedAt: at("2026-06-20T04:00:00.000Z"),
+      },
+    });
+    const { registry, chipsAtom } = setup([snoozed]);
+    expect(chipOf(registry.get(chipsAtom), "incident").snoozed).toEqual([key("a")]);
+    const delays = () => setTimeoutSpy.mock.calls.map((call) => call[1]);
+    expect(delays()).toEqual([maxDelay]);
+
+    vi.advanceTimersByTime(maxDelay);
+    expect(chipOf(registry.get(chipsAtom), "incident").snoozed).toEqual([key("a")]);
+    const remaining = Date.parse("2026-07-20T04:30:00.000Z") - Date.now();
+    expect(delays()).toEqual([maxDelay, remaining]);
+    setTimeoutSpy.mockRestore();
+  });
+
   it("rebuilds when a pinned thread changes class", () => {
     const { registry, threadShellsAtom, chipsAtom } = setup([shell("a")]);
     const first = registry.get(chipsAtom);

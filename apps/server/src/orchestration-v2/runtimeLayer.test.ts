@@ -3,6 +3,7 @@ import { PullRequestUnavailableError, SourceControlProviderKind } from "@t3tools
 import { limitRecoveryCommand } from "./UsageLimitRecoveryWorker.ts";
 import * as LoadPauseDocker from "./LoadPauseDocker.ts";
 import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchestrationV2Timeline";
+import { pinOrderKeyBetween } from "@t3tools/shared/pinOrderKey";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -15141,7 +15142,8 @@ it.layer(layerTest)("OrchestrationV2 pin classes", (it) => {
 
       const unknown = yield* Effect.flip(pin("nope"));
       assert.equal(unknown._tag, "ThreadManagementUnknownPinTagError");
-      assert.include(unknown.message, "incident, focus, follow-up, pin");
+      assert.include(unknown.message, "Its classes: incident, focus, follow-up;");
+      assert.notInclude(unknown.message, "follow-up, pin");
       const untouched = yield* read;
       assert.isTrue(untouched.pinnedAt == null);
 
@@ -15164,6 +15166,42 @@ it.layer(layerTest)("OrchestrationV2 pin classes", (it) => {
 
       yield* pin("pin");
       assert.deepEqual((yield* read).tags, ["backgrounded"]);
+    }),
+  );
+  it.effect("pinThread puts a new pin above every keyed pin and leaves a pinned thread's key", () =>
+    Effect.gen(function* () {
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+      const events = yield* EventSink.EventSinkV2;
+      const top = yield* createThread("order-top");
+      const keyless = yield* createThread("order-keyless");
+      const stale = yield* createThread("order-stale");
+      const fresh = yield* createThread("order-fresh");
+      yield* top.send({ type: "thread.pin", orderKey: "ab" });
+      yield* keyless.send({ type: "thread.pin" });
+      const staleThread = yield* stale.read;
+      // An unpinned thread's leftover key must not count.
+      yield* events.write({
+        events: [
+          {
+            id: EventId.make("pin-classes:order-stale:key"),
+            type: "thread.tags-updated",
+            threadId: stale.threadId,
+            occurredAt: staleThread.updatedAt,
+            payload: { ...staleThread, pinnedAt: null, pinOrderKey: "aab" },
+          },
+        ],
+      });
+      let step = 0;
+      const pin = (threadId: ThreadId) =>
+        threads.pinThread({
+          threadId,
+          commandId: CommandId.make(`pin-classes:order:${(step += 1)}`),
+        });
+
+      yield* pin(fresh.threadId);
+      assert.equal((yield* fresh.read).pinOrderKey, pinOrderKeyBetween(null, "ab"));
+      yield* pin(top.threadId);
+      assert.equal((yield* top.read).pinOrderKey, "ab");
     }),
   );
 });

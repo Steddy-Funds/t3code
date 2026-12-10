@@ -931,9 +931,14 @@ it.effect("an MCP pin sends its tag to pinThread, and an unknown slug names the 
       { threadId: "pin-target", tag: "incident" },
     ]);
 
+    expect(declaredFailure(yield* pin({ action: "unpin", tag: "focus" }))).toMatchObject({
+      code: "invalid_request",
+    });
+    expect(pins).toHaveLength(2);
+
     const unknown = declaredFailure(yield* pin({ tag: "nope" }));
     expect(unknown).toMatchObject({ code: "invalid_request" });
-    expect(unknown.message).toContain("incident, focus, follow-up, pin");
+    expect(unknown.message).toContain("Its classes: incident, focus, follow-up;");
   }).pipe(
     Effect.provide(
       layerThreadToolkit.pipe(

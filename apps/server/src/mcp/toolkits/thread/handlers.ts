@@ -410,6 +410,12 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
   ),
   t3_thread_organize: writesThread((input) =>
     Effect.gen(function* () {
+      if (input.tag !== undefined && input.action !== "pin") {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "`tag` goes with `action: pin` only.",
+        });
+      }
       const { threads, projection, caller } = yield* readThread(input.threadId);
       const common = { commandId: yield* newCommandId(), threadId: projection.thread.id };
       if (input.action === "settle") {

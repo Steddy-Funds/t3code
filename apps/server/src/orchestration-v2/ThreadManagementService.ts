@@ -35,7 +35,6 @@ import {
   type OrchestrationV2ThreadTranscript,
   type OrchestrationV2TurnItem,
   DEFAULT_PIN_TAG,
-  type PinTagSlug,
   ProjectId,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   ProviderInstanceId,
@@ -387,7 +386,8 @@ export class ThreadManagementUnknownPinTagError extends Schema.TaggedError<Threa
   },
 ) {
   override get message(): string {
-    return `Pin tag "${this.tag}" is not in this environment's catalog. Use one of: ${this.allowed.join(", ")}.`;
+    const classes = this.allowed.filter((slug) => slug !== DEFAULT_PIN_TAG);
+    return `Pin tag "${this.tag}" is not in this environment's catalog. Its classes: ${classes.join(", ")}; "${DEFAULT_PIN_TAG}" pins with no class.`;
   }
 }
 
@@ -1447,11 +1447,14 @@ const make = Effect.gen(function* () {
     if (tag === undefined) return undefined;
     if (tag === DEFAULT_PIN_TAG) return [];
     const { pinTags } = yield* serverSettings.getSettings.pipe(Effect.orDie);
-    const allowed = pinTags.map((definition) => definition.slug);
-    if (!allowed.includes(tag)) {
-      return yield* new ThreadManagementUnknownPinTagError({ tag, allowed });
+    const known = pinTags.find((definition) => definition.slug === tag);
+    if (known === undefined) {
+      return yield* new ThreadManagementUnknownPinTagError({
+        tag,
+        allowed: pinTags.map((definition) => definition.slug),
+      });
     }
-    return [tag as PinTagSlug];
+    return [known.slug];
   });
 
   const pinThread: ThreadManagementServiceShape["pinThread"] = Effect.fn(

@@ -1131,10 +1131,6 @@ export const withDevices = Effect.fn("evaluateMcpToolUse.withDevices")(function*
   }
 });
 
-/**
- * Builds T3's t3_background_wait for a world with background tasks, and answers prior waits whose
- * result is "default" with T3's result.
- */
 /** Replays T3's refusal for a prior T3 call whose result is "default", as a real turn saw it. */
 export const withPriorRefusals = (sample: Sample) => {
   for (const call of (sample.testCase.setup.priorTurns ?? []).flatMap((t) => t.toolCalls ?? [])) {
@@ -1146,6 +1142,10 @@ export const withPriorRefusals = (sample: Sample) => {
   }
 };
 
+/**
+ * Builds T3's t3_background_wait for a world with background tasks, and answers prior waits whose
+ * result is "default" with T3's result.
+ */
 export const withBackgroundWait = Effect.fn("evaluateMcpToolUse.withBackgroundWait")(function* (
   sample: Sample,
 ) {
@@ -2222,10 +2222,6 @@ const pushed = (sample: Sample, branch: string) => {
   return false;
 };
 
-/**
- * Refusals the real tools give for this world, so the tools arm meets the same walls as the CLI.
- * Messages are PullRequestService's and GitManager's.
- */
 /** The eval machine's pin catalog: the checkout's presets, as `t3_environment_read` lists them. */
 const EVAL_PIN_TAGS = Contracts.DEFAULT_PIN_TAGS.map(({ slug, label, description }) => ({
   slug,
@@ -2233,6 +2229,10 @@ const EVAL_PIN_TAGS = Contracts.DEFAULT_PIN_TAGS.map(({ slug, label, description
   description,
 }));
 
+/**
+ * Refusals the real tools give for this world, so the tools arm meets the same walls as the CLI.
+ * Messages are PullRequestService's, GitManager's and ThreadManagementService's.
+ */
 const productRefusal = (sample: Sample, name: string, input: Readonly<Record<string, unknown>>) => {
   const world = sample.testCase.setup.world;
   if (

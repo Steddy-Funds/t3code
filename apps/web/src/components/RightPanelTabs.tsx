@@ -49,6 +49,7 @@ import {
   ChevronRight,
   FileDiff,
   Files,
+  Images,
   Globe2,
   MessagesSquare,
   Plus,
@@ -600,6 +601,8 @@ function surfaceTitle(
   switch (surface.kind) {
     case "diff":
       return resolve(msg("Diff"));
+    case "images":
+      return resolve(msg("Images"));
     case "files":
       return resolve(msg("Files"));
     case "file":
@@ -695,6 +698,8 @@ function SurfaceIcon({
       return <PreviewFavicon capturedUrl={previewCapturedUrl} url={previewUrl} />;
     case "diff":
       return <FileDiff className="size-3 shrink-0" />;
+    case "images":
+      return <Images className="size-3 shrink-0" />;
     case "files":
       return <Files className="size-3 shrink-0" />;
     case "file":

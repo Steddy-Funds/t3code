@@ -837,7 +837,7 @@ export function useComposerSend(input: ComposerSendInput) {
       reviewComments: composerReviewComments,
       threadContexts: composerThreadContexts,
       environmentContexts: composerEnvironmentContexts,
-    } = reviewSend ? reviewSendContent(reviewSend.comments) : sendCtx;
+    } = reviewSend ? reviewSendContent(reviewSend.comments, reviewSend.images) : sendCtx;
     const {
       selectedProvider: ctxSelectedProvider,
       selectedModel: ctxSelectedModel,
@@ -1888,12 +1888,17 @@ export function useComposerSend(input: ComposerSendInput) {
    */
   const sendReviewComments = async (
     comments: ReadonlyArray<ReviewCommentContext>,
+    options?: {
+      readonly images?: ReadonlyArray<ComposerImageAttachment>;
+      /** The caller keeps the comments itself when the send does not go. */
+      readonly keepOutOfDraft?: boolean;
+    },
   ): Promise<ReviewSendOutcome> => {
     let outcome = await onSendWithRouting(
       undefined,
       composerRef.current?.getSendContext().dispatchMode ?? "auto",
       "foreground",
-      { kind: "review-comments", comments },
+      { kind: "review-comments", comments, images: options?.images },
     );
     if (!outcome) {
       outcome = {
@@ -1902,7 +1907,7 @@ export function useComposerSend(input: ComposerSendInput) {
       };
       notifyReviewCommentsKept(outcome.reason, comments.length);
     }
-    if (outcome.status === "refused" || outcome.status === "failed") {
+    if (!options?.keepOutOfDraft && (outcome.status === "refused" || outcome.status === "failed")) {
       // Never the draft of a queued message under edit: cancelling that edit would drop them.
       const store = useComposerDraftStore.getState();
       for (const comment of comments) {

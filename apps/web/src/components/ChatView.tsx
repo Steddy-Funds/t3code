@@ -310,6 +310,7 @@ import { useEnvironmentShellHasSnapshot } from "../state/shell";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
 import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
 import { ExpandedImageDialogHost, openExpandedImagePreview } from "./chat/ExpandedImageDialog";
+import { ImageCommentsProvider } from "./chat/imageComments/ImageCommentsContext";
 import {
   BranchRestoreConfirmHost,
   DeviceSetupDialogHost,
@@ -4451,6 +4452,18 @@ export default function ChatView(props: ChatViewProps) {
       <ExpandedImageDialogHost threadKey={routeThreadKey} />
     </div>
   );
+  // Older servers drop a pin's place on the image, so pins wait for one that keeps it.
+  const imageCommentsBinding =
+    canOperateThread &&
+    isServerThread &&
+    activeThreadRef !== null &&
+    serverConfig?.environment.capabilities.imageComments === true
+      ? {
+          threadRef: activeThreadRef,
+          workspaceRoot: activeWorkspaceRoot,
+          send: sendReviewCommentsStable,
+        }
+      : null;
   return (
     <FileMetadataThreadProvider
       threadRef={activeThreadRef}
@@ -4458,7 +4471,7 @@ export default function ChatView(props: ChatViewProps) {
       checkpoints={serverProjection?.checkpoints}
       checkpointScopes={serverProjection?.checkpointScopes}
     >
-      {content}
+      <ImageCommentsProvider binding={imageCommentsBinding}>{content}</ImageCommentsProvider>
     </FileMetadataThreadProvider>
   );
 }

@@ -30,7 +30,6 @@ import {
   AuthTerminalReadScope,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
-  isBackgroundedThread,
   isProviderNativeSubagentThread,
   MessageId,
   ThreadId,
@@ -132,7 +131,6 @@ import { openSettings } from "../settings/settings-navigation";
 import { ThreadInspectorHeader, type ThreadInspectorPresentation } from "./thread-inspector-header";
 import { InspectorContentScope, ThreadInspectorPreview } from "./thread-inspector-preview";
 import { useStartSideChat } from "./useStartSideChat";
-import { useThreadListV2ShelfPreferences } from "./use-thread-list-v2-shelf-preferences";
 import { useThreadStatusAnnouncements } from "./useThreadStatusAnnouncements";
 import type { ThreadInspectorMode, ThreadInspectorTarget } from "./thread-inspector-navigation";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
@@ -400,12 +398,9 @@ function ThreadRouteContent(
   const gitState = useSelectedThreadGitState();
   const gitActions = useSelectedThreadGitActions();
   const requests = useSelectedThreadRequests();
-  const { backgroundedShelfEnabled } = useThreadListV2ShelfPreferences();
   useThreadStatusAnnouncements({
     threadKey:
-      selectedThread === null ||
-      isProviderNativeSubagentThread(selectedThread.source) ||
-      (backgroundedShelfEnabled && isBackgroundedThread(selectedThread.source))
+      selectedThread === null || isProviderNativeSubagentThread(selectedThread.source)
         ? null
         : scopedThreadKey(selectedThread.environmentId, selectedThread.id),
     // A preview beside its host names its thread, so the two threads' statuses can't be confused.

@@ -411,8 +411,11 @@ export function getThreadListV2OrderedSection(input: {
   readonly snoozeEnvironmentIds?: ReadonlySet<EnvironmentId>;
   readonly queuedThreadKeys?: ReadonlySet<string>;
   readonly backgroundedShelfEnabled?: boolean;
+  readonly reviewShelfEnabled?: boolean;
+  readonly isWorking?: (thread: EnvironmentThreadShell) => boolean;
 }): EnvironmentThreadShell[] {
   const queuedThreadKeys = input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined;
+  const checkWorking = input.isWorking ?? isThreadWorking;
   const threads = input.threads.filter((thread) => {
     if (thread.archivedAt !== null || !isListedThreadLineage(thread.lineage)) return false;
     if (
@@ -431,7 +434,16 @@ export function getThreadListV2OrderedSection(input: {
     ) {
       return false;
     }
-    return (thread.pinnedAt != null) === (input.section === "pinned");
+    if ((thread.pinnedAt != null) !== (input.section === "pinned")) return false;
+    if (
+      input.section === "active" &&
+      input.reviewShelfEnabled === true &&
+      checkWorking(thread) &&
+      threadWatchesPullRequest(thread)
+    ) {
+      return false;
+    }
+    return true;
   });
   const ordered =
     input.section === "pinned"
@@ -450,6 +462,7 @@ export interface ThreadListV2Item {
   readonly snoozed: boolean;
   readonly backgrounded: boolean;
   readonly pinned: boolean;
+  readonly review: boolean;
   readonly wokeAt: string | null;
   readonly isLast: boolean;
 }
@@ -512,7 +525,6 @@ export interface ThreadListV2ShelfListItem {
   readonly filter?: PullRequestShelfFilter;
   readonly filterCounts?: Readonly<Record<PullRequestShelfFilter, number>>;
   readonly sort?: WorkingShelfSort;
-  readonly burnRate?: number;
 }
 
 export type ThreadListV2ListItem =
@@ -541,6 +553,7 @@ export function threadListV2ListItemsAreEqual(
         previous.item.snoozed === item.item.snoozed &&
         previous.item.backgrounded === item.item.backgrounded &&
         previous.item.pinned === item.item.pinned &&
+        previous.item.review === item.item.review &&
         previous.item.wokeAt === item.item.wokeAt &&
         previous.snoozeWakeLabelText === item.snoozeWakeLabelText &&
         previous.timeLabel === item.timeLabel &&
@@ -569,8 +582,7 @@ export function threadListV2ListItemsAreEqual(
         previous.filterCounts?.all === item.filterCounts?.all &&
         previous.filterCounts?.draft === item.filterCounts?.draft &&
         previous.filterCounts?.open === item.filterCounts?.open &&
-        previous.sort === item.sort &&
-        previous.burnRate === item.burnRate
+        previous.sort === item.sort
       );
   }
 }
@@ -613,7 +625,6 @@ export function buildThreadListV2ListItems(input: {
   readonly reviewFilterCounts?: Readonly<Record<PullRequestShelfFilter, number>>;
   readonly workingShelfExpanded?: boolean;
   readonly workingShelfSort?: WorkingShelfSort;
-  readonly workingBurnRate?: number;
   readonly snoozedShelfExpanded?: boolean;
   readonly backgroundedShelfExpanded?: boolean;
   readonly settledShelfExpanded?: boolean;
@@ -641,7 +652,7 @@ export function buildThreadListV2ListItems(input: {
         ? input.snoozeLabelNow
         : undefined;
     const move =
-      item.variant === "card"
+      item.variant === "card" && !item.review
         ? input.moveAvailability?.get(`${item.thread.environmentId}:${item.thread.id}`)
         : undefined;
     return {
@@ -709,7 +720,6 @@ export function buildThreadListV2ListItems(input: {
       ...(meta.shelf === "working"
         ? {
             sort: input.workingShelfSort ?? "recent",
-            ...(input.workingBurnRate === undefined ? {} : { burnRate: input.workingBurnRate }),
           }
         : {}),
     });
@@ -794,6 +804,7 @@ export function buildThreadListV2Items(input: {
           getThreadListV2OrderedSection({
             ...input,
             backgroundedShelfEnabled,
+            reviewShelfEnabled,
             section: input.pendingOrder.section,
             pendingOrder: null,
           }),
@@ -895,6 +906,7 @@ export function buildThreadListV2Items(input: {
     const snoozedThreads = new Set(snoozed);
     const backgroundedThreads = new Set(backgrounded);
     const pinnedThreads = new Set(pinned);
+    const reviewThreads = new Set(review);
     const threadByKey = new Map(
       listedThreads.map((thread) => [
         threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id }),
@@ -913,6 +925,7 @@ export function buildThreadListV2Items(input: {
         snoozed: snoozedThreads.has(thread),
         backgrounded: backgroundedThreads.has(thread),
         pinned: pinnedThreads.has(thread),
+        review: reviewThreads.has(thread),
         wokeAt: slim.has(thread) ? null : resolveThreadListV2WokeAt(thread, { now }),
         isLast: index === results.length - 1,
       })),
@@ -1023,6 +1036,7 @@ export function buildThreadListV2Items(input: {
       snoozed: false,
       backgrounded: false,
       pinned: true,
+      review: false,
       wokeAt: resolveThreadListV2WokeAt(thread, { now }),
       isLast: false,
     });
@@ -1034,6 +1048,7 @@ export function buildThreadListV2Items(input: {
       snoozed: false,
       backgrounded: false,
       pinned: false,
+      review: false,
       wokeAt: resolveThreadListV2WokeAt(thread, { now }),
       isLast: false,
     });
@@ -1047,6 +1062,7 @@ export function buildThreadListV2Items(input: {
         snoozed: false,
         backgrounded: false,
         pinned: false,
+        review: true,
         wokeAt: resolveThreadListV2WokeAt(thread, { now }),
         isLast: false,
       });
@@ -1061,6 +1077,7 @@ export function buildThreadListV2Items(input: {
         snoozed: false,
         backgrounded: false,
         pinned: false,
+        review: false,
         wokeAt: resolveThreadListV2WokeAt(thread, { now }),
         isLast: false,
       });
@@ -1075,6 +1092,7 @@ export function buildThreadListV2Items(input: {
         snoozed: true,
         backgrounded: false,
         pinned: false,
+        review: false,
         wokeAt: null,
         isLast: false,
       });
@@ -1093,6 +1111,7 @@ export function buildThreadListV2Items(input: {
         snoozed: false,
         backgrounded: true,
         pinned: false,
+        review: false,
         wokeAt: null,
         isLast: false,
       });
@@ -1107,6 +1126,7 @@ export function buildThreadListV2Items(input: {
         snoozed: false,
         backgrounded: false,
         pinned: false,
+        review: false,
         wokeAt: null,
         isLast: false,
       });

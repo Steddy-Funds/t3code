@@ -99,4 +99,15 @@ describe("formatThreadUsageSummary", () => {
       )?.priced,
     ).toBe(false);
   });
+
+  it("marks partial costs with a trailing plus when some turns are unpriced or unmeasured", () => {
+    expect(
+      formatThreadUsageSummary(
+        makeUsage({
+          thread: makeScope({ providerTurns: 2, unpricedTurns: 1, costUsd: 0.12 }),
+          lineage: makeScope({ providerTurns: 2, unpricedTurns: 1, costUsd: 0.12 }),
+        }),
+      )?.line,
+    ).toBe("$0.12+ · 412K · 2 turns · 23m");
+  });
 });

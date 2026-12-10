@@ -101,6 +101,18 @@ export function ThreadServedSitesBar(props: {
     });
   };
 
+  const confirmTeardownDismiss = (site: ServedSite) => {
+    Dialog.confirm({
+      title: gt("Dismiss site?"),
+      message: gt("Stop retrying; the public or tailnet route may stay up."),
+      confirmText: gt("Dismiss"),
+      destructive: true,
+      onConfirm: () => {
+        void dismiss(site);
+      },
+    });
+  };
+
   return (
     <View className="gap-1 px-4 pb-2">
       {sites.map((site) => {
@@ -197,7 +209,10 @@ export function ThreadServedSitesBar(props: {
                   label={gt("Dismiss")}
                   tone="text"
                   disabled={busy}
-                  onPress={() => void dismiss(site)}
+                  onPress={() => {
+                    if (tearingDown) confirmTeardownDismiss(site);
+                    else void dismiss(site);
+                  }}
                 />
               ) : null}
             </View>

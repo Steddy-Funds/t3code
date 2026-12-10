@@ -2045,6 +2045,83 @@ describe("backgrounded, review, and burn-rate shelves", () => {
       }),
     ).toEqual({ primary: "foreground", secondary: null });
   });
+
+  it("keeps PR review threads out of active ordering when Working is off and Review is on", () => {
+    const a = makeThread({
+      id: ThreadId.make("a"),
+      title: "A",
+      activeOrderKey: "a0",
+      createdAt: "2026-06-01T01:00:00.000Z",
+    });
+    const reviewThread = makeThread({
+      id: ThreadId.make("r"),
+      title: "Review PR",
+      activeOrderKey: "a1",
+      runtime: running,
+      createdAt: "2026-06-01T02:00:00.000Z",
+      pullRequests: [makeWatchedPr(false)],
+    });
+    const b = makeThread({
+      id: ThreadId.make("b"),
+      title: "B",
+      activeOrderKey: "a2",
+      createdAt: "2026-06-01T03:00:00.000Z",
+    });
+    const threads = [a, reviewThread, b];
+
+    const ordered = getThreadListV2OrderedSection({
+      threads,
+      section: "active",
+      now: NOW,
+      reviewShelfEnabled: true,
+    });
+    expect(ordered.map((thread) => thread.id)).toEqual(["a", "b"]);
+
+    const movePlan = createThreadMovePlanner({
+      allThreads: threads,
+      ordered,
+      section: "active",
+      reorderableEnvironmentIds: new Set([environmentId]),
+    })(`${environmentId}:a`, "down");
+    expect(movePlan).not.toBeNull();
+    const afterKeys = new Map(
+      ordered.map((thread) => [
+        `${thread.environmentId}:${thread.id}`,
+        thread.activeOrderKey ?? "",
+      ]),
+    );
+    for (const assignment of movePlan ?? []) afterKeys.set(assignment.id, assignment.orderKey);
+    expect(afterKeys.get(`${environmentId}:a`)! > afterKeys.get(`${environmentId}:b`)!).toBe(true);
+
+    const layout = buildThreadListV2Items({
+      threads,
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+      reviewShelfEnabled: true,
+      reviewShelfExpanded: true,
+      workingShelfEnabled: false,
+    });
+    expect(layout.items.find((item) => item.thread.id === "r")).toMatchObject({ review: true });
+    expect(layout.items.find((item) => item.thread.id === "a")).toMatchObject({ review: false });
+    expect(layout.items.find((item) => item.thread.id === "b")).toMatchObject({ review: false });
+
+    const listItems = buildThreadListV2ListItems({
+      items: layout.items,
+      pendingTasks: [],
+      shelves: layout.shelves,
+      reviewShelfExpanded: true,
+      moveAvailability: new Map<string, ThreadMoveAvailability>([
+        [`${environmentId}:a`, { canMoveUp: false, canMoveDown: true }],
+        [`${environmentId}:b`, { canMoveUp: true, canMoveDown: false }],
+        [`${environmentId}:r`, { canMoveUp: true, canMoveDown: true }],
+      ]),
+    });
+    const reviewRow = listItems.find(
+      (entry) => entry.type === "v2-thread" && entry.item.thread.id === "r",
+    );
+    expect(reviewRow).toMatchObject({ canMoveUp: false, canMoveDown: false });
+  });
 });
 
 describe("queued messages keep a settled thread active", () => {

@@ -36,8 +36,9 @@ export function formatThreadUsageSummary(
 
   const measured = scope.providerTurns - scope.unmeasuredTurns;
   const priced = usage.pricing.status !== "unavailable" && measured > scope.unpricedTurns;
+  const partialCost = priced && (scope.unpricedTurns > 0 || scope.unmeasuredTurns > 0);
   const cost = priced
-    ? formatCompactUsd(scope.costUsd)
+    ? `${formatCompactUsd(scope.costUsd)}${partialCost ? "+" : ""}`
     : resolve(msg("Unpriced", { $context: "thread cost unavailable" }));
   const tokens = formatTokens(totalTokens(scope));
   const turns = resolve(msg("{count, plural, one {{turns} turn} other {{turns} turns}}"), {

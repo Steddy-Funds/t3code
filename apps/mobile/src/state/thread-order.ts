@@ -69,6 +69,8 @@ export function beginPendingThreadOrder(pending: PendingThreadOrder) {
     const preferences = appAtomRegistry.get(mobilePreferencesAtom);
     const backgroundedShelfEnabled =
       AsyncResult.isSuccess(preferences) && preferences.value.backgroundedShelfEnabled !== false;
+    const reviewShelfEnabled =
+      AsyncResult.isSuccess(preferences) && preferences.value.reviewShelfEnabled !== false;
     const nowMs = Date.now();
     const ordered = getThreadListV2OrderedSection({
       threads,
@@ -78,6 +80,7 @@ export function beginPendingThreadOrder(pending: PendingThreadOrder) {
       settlementEnvironmentIds: new Set(configs.keys()),
       snoozeEnvironmentIds: new Set(configs.keys()),
       backgroundedShelfEnabled,
+      reviewShelfEnabled,
     });
     const next = reconcilePendingThreadOrder(current, ordered);
     if (next === null) {

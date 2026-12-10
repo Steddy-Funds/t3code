@@ -902,6 +902,8 @@ export function useThreadListActions(): {
     const preferences = appAtomRegistry.get(mobilePreferencesAtom);
     const backgroundedShelfEnabled =
       AsyncResult.isSuccess(preferences) && preferences.value.backgroundedShelfEnabled !== false;
+    const reviewShelfEnabled =
+      AsyncResult.isSuccess(preferences) && preferences.value.reviewShelfEnabled !== false;
     const ordered = getThreadListV2OrderedSection({
       threads: shells,
       section,
@@ -910,6 +912,7 @@ export function useThreadListActions(): {
       settlementEnvironmentIds: new Set(configs.keys()),
       snoozeEnvironmentIds: new Set(configs.keys()),
       backgroundedShelfEnabled,
+      reviewShelfEnabled,
     });
     const assignments = createThreadMovePlanner({
       allThreads: shells,

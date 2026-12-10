@@ -546,7 +546,6 @@ export function HomeScreen(props: HomeScreenProps) {
           {...(item.filterCounts === undefined ? {} : { filterCounts: item.filterCounts })}
           onFilterChange={item.shelf === "review" ? setReviewFilter : undefined}
           {...(item.sort === undefined ? {} : { sort: item.sort })}
-          {...(item.burnRate === undefined ? {} : { burnRate: item.burnRate })}
           onSortChange={item.shelf === "working" ? setWorkingSort : undefined}
           onToggle={() => toggleShelf(item.shelf)}
         />
@@ -607,9 +606,11 @@ export function HomeScreen(props: HomeScreenProps) {
         autoSettleOptOutSupported={autoSettleOptOutEnvironmentIds.has(thread.environmentId)}
         loadPrioritySupported={loadPriorityEnvironmentIds.has(thread.environmentId)}
         reorderSupported={
-          item.item.pinned
-            ? pinReorderEnvironmentIds.has(thread.environmentId)
-            : !workingShelfEnabled && activeReorderEnvironmentIds.has(thread.environmentId)
+          item.item.review
+            ? false
+            : item.item.pinned
+              ? pinReorderEnvironmentIds.has(thread.environmentId)
+              : !workingShelfEnabled && activeReorderEnvironmentIds.has(thread.environmentId)
         }
         canMoveUp={item.canMoveUp}
         canMoveDown={item.canMoveDown}
@@ -640,6 +641,7 @@ export function HomeScreen(props: HomeScreenProps) {
     listEnvironments,
     savedConnectionsById: props.savedConnectionsById,
     searchQuery: props.searchQuery,
+    selectedEnvironmentId: props.selectedEnvironmentId,
     selectedThreadKey,
     threadSearchMatchByKey,
     workingShelfEnabled,

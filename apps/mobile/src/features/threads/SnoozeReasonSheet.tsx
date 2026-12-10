@@ -25,6 +25,7 @@ import { Button } from "../../components/ui/Button";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
+import { restartThreadUndoNoticeExpiry } from "../home/thread-undo-notice";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useAtomCommand } from "../../state/use-atom-command";
 
@@ -68,7 +69,7 @@ export function SnoozeReasonSheet({ route }: StaticScreenProps<SnoozeReasonRoute
   const sendRecord = (reason: ThreadSnoozeReason | null) => {
     if (recordedRef.current) return;
     recordedRef.current = true;
-    if (reason === null && picker === undefined) return;
+    // Explicit null marks a skipped prompt (vs omitted when no prompt was shown).
     void recordSnooze({
       environmentId,
       input: {
@@ -76,16 +77,17 @@ export function SnoozeReasonSheet({ route }: StaticScreenProps<SnoozeReasonRoute
         snoozeId,
         ...(picker === undefined ? {} : { picker }),
         ...(presetLabel === undefined ? {} : { presetLabel }),
-        ...(reason === null ? {} : { reason }),
+        reason,
       },
     });
   };
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records the snooze picker (and any typed Other note) if the sheet is dismissed without pressing a button
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records the snooze answer (or skip) and restarts the covered Undo timer when the sheet closes
   useEffect(() => {
     return () => {
       const latest = draftRef.current;
       sendRecord(latest.other ? snoozeReasonAnswer(latest.other, latest.note) : null);
+      restartThreadUndoNoticeExpiry();
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- runs only on unmount when the sheet closes
   }, []);

@@ -40,9 +40,9 @@ import {
   formatWorkingDurationLabel,
   resolveThreadWorkingStartedAt,
 } from "@t3tools/client-runtime/state/models";
+import type { AgentTreeSummary } from "@t3tools/client-runtime/state/threads";
 import {
   AuthOrchestrationOperateScope,
-  effectiveThreadPriority,
   isBackgroundedThread,
   threadAutonomy,
   type EnvironmentId,
@@ -112,6 +112,7 @@ import {
   type ThreadListV2Shelf,
   type ThreadListV2Status,
 } from "./threadListV2";
+import type { MessageResolver } from "../../i18n/messages";
 import { QueuedMessageIcon } from "./queued-message-icon";
 import {
   resolveThreadWait,
@@ -184,8 +185,11 @@ const WAIT_LABEL_BY_REASON: Partial<Record<ThreadWaitReason, Omit<StatusLabel, "
   pull_request: { ...STATUS_LABEL_BY_STATUS.waiting!, icon: PullRequestGlyph.pullRequest },
 };
 
-function waitingStatusLabel(thread: Parameters<typeof resolveThreadWait>[0]): StatusLabel {
-  const wait = resolveThreadWait(thread);
+function waitingStatusLabel(
+  thread: Parameters<typeof resolveThreadWait>[0],
+  resolve: MessageResolver,
+): StatusLabel {
+  const wait = resolveThreadWait(thread, resolve);
   return {
     ...STATUS_LABEL_BY_STATUS.waiting!,
     ...WAIT_LABEL_BY_REASON[wait.reason],
@@ -427,21 +431,17 @@ const WORKING_SORTS: ReadonlyArray<{
 
 function WorkingShelfBurnRate(props: {
   readonly environmentId: EnvironmentId | null;
-  readonly burnRate?: number;
   readonly sidebarPane: boolean;
 }) {
   const gt = useGT();
-  const liveRate = useScopeBurnRate(props.environmentId);
-  const rate = props.burnRate ?? liveRate;
+  const rate = useScopeBurnRate(props.environmentId);
   if (rate <= 0) return null;
   const formatted = formatTokens(rate);
   const label = `${formatted}/m`;
   return (
     <View
       accessible
-      accessibilityLabel={gt("{rate} tokens per minute across working threads", {
-        rate: formatted,
-      })}
+      accessibilityLabel={gt("{rate} tokens per minute", { rate: formatted })}
       className="flex-row items-center gap-0.5"
     >
       <SymbolView
@@ -524,7 +524,6 @@ export const ThreadListV2ShelfHeader = memo(function ThreadListV2ShelfHeader(pro
   readonly filterCounts?: Readonly<Record<PullRequestShelfFilter, number>>;
   readonly onFilterChange?: (filter: PullRequestShelfFilter) => void;
   readonly sort?: WorkingShelfSort;
-  readonly burnRate?: number;
   readonly onSortChange?: (sort: WorkingShelfSort) => void;
 }) {
   const gt = useGT();
@@ -546,7 +545,6 @@ export const ThreadListV2ShelfHeader = memo(function ThreadListV2ShelfHeader(pro
           props.shelf === "working" ? (
             <WorkingShelfBurnRate
               environmentId={props.environmentId ?? null}
-              {...(props.burnRate === undefined ? {} : { burnRate: props.burnRate })}
               sidebarPane={sidebarPane}
             />
           ) : undefined
@@ -599,21 +597,22 @@ const DEFAULT_CARD_DETAILS: SidebarDetailsVisibility = resolveSidebarDetailsVisi
 function ThreadRowLiveMetaBadges(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
+  readonly agents: AgentTreeSummary;
   readonly fullLineage: boolean;
   readonly selected: boolean;
   readonly mutedForegroundClassName: string;
   readonly mutedIconTintClassName: string;
+  readonly onOpenAgents: () => void;
   readonly standalone?: boolean;
   readonly inset?: number;
 }) {
   const gt = useGT();
-  const navigation = useNavigation();
   const ref = useMemo(
     () => scopeThreadRef(props.environmentId, props.threadId),
     [props.environmentId, props.threadId],
   );
   const burnRate = useTreeBurnRate(ref);
-  const agents = useAtomValue(environmentThreadShells.agentTreeSummaryAtom(ref));
+  const { agents } = props;
   const showBurn = agents.live > 0 && burnRate > 0;
   const showAgents = showsAgentBadge(agents, props.fullLineage);
   if (!showBurn && !showAgents) return null;
@@ -666,13 +665,7 @@ function ThreadRowLiveMetaBadges(props: {
           accessibilityRole="button"
           accessibilityLabel={agentLabel}
           accessibilityHint={gt("Shows this thread's agents")}
-          onPress={() => {
-            navigation.navigate("ThreadAgents", {
-              environmentId: props.environmentId,
-              threadId: props.threadId,
-              view: props.fullLineage ? "lineage" : "active",
-            });
-          }}
+          onPress={props.onOpenAgents}
           // Handle long-press so opening the iOS row menu cannot also open the sheet on release.
           onLongPress={() => undefined}
           style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
@@ -1228,19 +1221,20 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const isUnread = !backgroundedRow && status === "ready" && threadHasUnseenCompletion(thread);
   const workingLabel = STATUS_LABEL_BY_STATUS[status];
   const showsWoke = !backgroundedRow && status === "ready" && props.wokeAt !== null;
+  const waitingLabel = status === "waiting" ? waitingStatusLabel(thread, m) : undefined;
   const statusEntry =
     (status === "working" && workingLabel !== undefined && thread.goal?.status === "active"
       ? {
           ...workingLabel,
           label: msg("Goal", { $context: "thread status, working toward a goal" }),
         }
-      : status === "waiting"
-        ? waitingStatusLabel(thread)
-        : workingLabel) ?? (isUnread ? DONE_STATUS_LABEL : undefined);
-  const statusLabel = statusEntry && {
-    ...statusEntry,
-    label: statusEntry.label === null ? null : m(statusEntry.label),
-  };
+      : workingLabel) ?? (isUnread ? DONE_STATUS_LABEL : undefined);
+  const statusLabel =
+    waitingLabel ??
+    (statusEntry && {
+      ...statusEntry,
+      label: statusEntry.label === null ? null : m(statusEntry.label),
+    });
   const recede = shouldRecedeThreadRow({ status, selected });
   const pendingSync = useAtomValue(
     threadEnvironment.pendingSyncAtom(thread.environmentId),
@@ -1281,13 +1275,28 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       input: { threadId: thread.id, visitedAt: props.wokeAt },
     });
   }, [props.wokeAt, thread.environmentId, thread.id, visitThread]);
+  const navigation = useNavigation();
+  const threadRef = useMemo(
+    () => scopeThreadRef(thread.environmentId, thread.id),
+    [thread.environmentId, thread.id],
+  );
+  const agents = useAtomValue(environmentThreadShells.agentTreeSummaryAtom(threadRef));
+  const hasAgentBadge = showsAgentBadge(agents, details.agentLineage);
+  const handleOpenAgents = useCallback(() => {
+    navigation.navigate("ThreadAgents", {
+      environmentId: thread.environmentId,
+      threadId: thread.id,
+      view: details.agentLineage ? "lineage" : "active",
+    });
+  }, [details.agentLineage, navigation, thread.environmentId, thread.id]);
   // VoiceOver cannot focus buttons inside the accessible row.
   const rowAccessibilityActions = useMemo(
     () => [
+      ...(hasAgentBadge ? [{ name: "openAgents", label: gt("Open agents") }] : []),
       ...(prBadgeLabel ? [{ name: "openPullRequests", label: prBadgeLabel }] : []),
       ...(showsWoke ? [{ name: "dismissWoke", label: gt("Dismiss Woke notification") }] : []),
     ],
-    [gt, prBadgeLabel, showsWoke],
+    [gt, hasAgentBadge, prBadgeLabel, showsWoke],
   );
 
   const handleDelete = useCallback(() => onDeleteThread(thread), [onDeleteThread, thread]);
@@ -1298,7 +1307,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     !useEnvironmentScopeDenied(thread.environmentId, AuthOrchestrationOperateScope) &&
     !canOperateThread;
   const canShareWithGuest = useCanShareWithGuest(thread.environmentId);
-  const navigation = useNavigation();
   const handleRegenerateTitle = useCallback(
     () => onRegenerateThreadTitle(thread),
     [onRegenerateThreadTitle, thread],
@@ -1441,10 +1449,9 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const priorityMenuItems = useMemo<MenuAction[]>(() => {
     if (props.loadPrioritySupported !== true || !onSetThreadPriority) return [];
     const choice = threadPriorityChoice(thread.source);
-    const effective =
-      effectiveThreadPriority(thread.source) === "low"
-        ? gt("Low", { $context: "thread priority" })
-        : gt("Normal", { $context: "thread priority" });
+    const effective = isBackgroundedThread(thread.source)
+      ? gt("Low", { $context: "thread priority" })
+      : gt("Normal", { $context: "thread priority" });
     return [
       {
         id: "priority",
@@ -2088,10 +2095,12 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           <ThreadRowLiveMetaBadges
             environmentId={thread.environmentId}
             threadId={thread.id}
+            agents={agents}
             fullLineage={details.agentLineage}
             selected={selected}
             mutedForegroundClassName={rowAppearance.tertiaryForegroundClassName}
             mutedIconTintClassName={rowAppearance.mutedIconTintClassName}
+            onOpenAgents={handleOpenAgents}
           />
           {pr ? (
             <Pressable
@@ -2176,10 +2185,12 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         <ThreadRowLiveMetaBadges
           environmentId={thread.environmentId}
           threadId={thread.id}
+          agents={agents}
           fullLineage={details.agentLineage}
           selected={selected}
           mutedForegroundClassName={rowAppearance.tertiaryForegroundClassName}
           mutedIconTintClassName={rowAppearance.mutedIconTintClassName}
+          onOpenAgents={handleOpenAgents}
           standalone
           inset={titleTextInset}
         />
@@ -2206,6 +2217,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         accessibilityState={{ selected }}
         accessibilityActions={rowAccessibilityActions}
         onAccessibilityAction={(event) => {
+          if (event.nativeEvent.actionName === "openAgents") handleOpenAgents();
           if (event.nativeEvent.actionName === "openPullRequests") handleOpenPullRequests();
           if (event.nativeEvent.actionName === "dismissWoke") handleAcknowledgeWoke();
         }}

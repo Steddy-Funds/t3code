@@ -115,6 +115,8 @@ export function useThreadListV2(input: {
           snoozeEnvironmentIds: input.snoozeEnvironmentIds,
           queuedThreadKeys: input.queuedThreadKeys,
           backgroundedShelfEnabled,
+          reviewShelfEnabled,
+          isWorking: inbox.isWorking,
         }),
       });
     return new Map([
@@ -132,6 +134,8 @@ export function useThreadListV2(input: {
     input.queuedThreadKeys,
     workingShelfEnabled,
     backgroundedShelfEnabled,
+    reviewShelfEnabled,
+    inbox.isWorking,
   ]);
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const scopes = useMemo(

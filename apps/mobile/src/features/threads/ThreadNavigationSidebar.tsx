@@ -377,6 +377,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   // Recycle equality needs project/search data for titles and favicons; keep the minute clock on items to limit updates.
   const listExtraData = {
     activeNewTask,
+    selectedEnvironmentId: options.selectedEnvironmentId,
     selectedThreadKey: selectedThreadKey ?? "",
     projectByKey,
     projectTitleByProjectKey,
@@ -495,9 +496,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             autoSettleOptOutSupported={autoSettleOptOutEnvironmentIds.has(thread.environmentId)}
             loadPrioritySupported={loadPriorityEnvironmentIds.has(thread.environmentId)}
             reorderSupported={
-              item.item.pinned
-                ? pinReorderEnvironmentIds.has(thread.environmentId)
-                : !workingShelfEnabled && activeReorderEnvironmentIds.has(thread.environmentId)
+              item.item.review
+                ? false
+                : item.item.pinned
+                  ? pinReorderEnvironmentIds.has(thread.environmentId)
+                  : !workingShelfEnabled && activeReorderEnvironmentIds.has(thread.environmentId)
             }
             canMoveUp={item.canMoveUp}
             canMoveDown={item.canMoveDown}
@@ -529,7 +532,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             {...(item.filterCounts === undefined ? {} : { filterCounts: item.filterCounts })}
             onFilterChange={item.shelf === "review" ? setReviewFilter : undefined}
             {...(item.sort === undefined ? {} : { sort: item.sort })}
-            {...(item.burnRate === undefined ? {} : { burnRate: item.burnRate })}
             onSortChange={item.shelf === "working" ? setWorkingSort : undefined}
             onToggle={() => toggleShelf(item.shelf)}
             pane="sidebar"

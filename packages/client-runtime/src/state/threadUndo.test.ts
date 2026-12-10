@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { pinUndoInput, planThreadUndo } from "./threadUndo.ts";
+import { pinUndoInput, pinUndoRevealedClass, planThreadUndo } from "./threadUndo.ts";
 
 const pinned = (tags: ReadonlyArray<string>) => ({
   pinnedAt: "2026-06-20T00:00:00.000Z",
@@ -47,5 +47,20 @@ describe("pinUndoInput", () => {
     expect(pinUndoInput(step, { pinnedAt: "2026-06-20T01:00:00.000Z" })).toEqual({
       orderKey: "K",
     });
+  });
+});
+
+describe("pinUndoRevealedClass", () => {
+  it("names the class an unpinned thread returns to, plain when it had none", () => {
+    expect(pinUndoRevealedClass({ action: "pin", pinTags: ["focus"] }, { pinnedAt: null })).toBe(
+      "focus",
+    );
+    expect(pinUndoRevealedClass({ action: "pin", pinTags: [] }, { pinnedAt: null })).toBe("pin");
+    expect(pinUndoRevealedClass({ action: "pin" }, null)).toBe("pin");
+  });
+
+  it("reveals nothing for a thread pinned again meanwhile", () => {
+    const step = { action: "pin" as const, pinTags: ["focus"] };
+    expect(pinUndoRevealedClass(step, { pinnedAt: "2026-06-20T01:00:00.000Z" })).toBeNull();
   });
 });

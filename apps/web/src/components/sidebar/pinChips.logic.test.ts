@@ -6,6 +6,7 @@ import {
   dropPinClass,
   filterPinnedRowsByChips,
   foldPinChips,
+  narrowPinChipRows,
   PIN_CHIP_FOLD_WIDTH,
   PIN_CHIP_GAP,
   pinChipCountLabel,
@@ -163,5 +164,15 @@ describe("pinChipFilled", () => {
     expect(pinChipFilled(chip("incident", ["i1"], 0))).toBe(false);
     expect(pinChipFilled(chip("focus", ["f1"], 3))).toBe(false);
     expect(pinChipFilled(chip("follow-up", ["u1"], 3))).toBe(false);
+  });
+});
+
+describe("narrowPinChipRows", () => {
+  it("keeps only the rows the sidebar lists, and the same list when nothing is outside", () => {
+    const chips = [chip("incident", ["i1", "i2"]), chip("focus", ["f1"])];
+    const narrowed = narrowPinChipRows(chips, new Set(["i2", "f1"]));
+    expect(narrowed.map((each) => each.rows)).toEqual([["i2"], ["f1"]]);
+    expect(narrowed[1]).toBe(chips[1]);
+    expect(narrowPinChipRows(chips, new Set(["i1", "i2", "f1"]))).toBe(chips);
   });
 });

@@ -177,7 +177,7 @@ describe("unpin Undo", () => {
     expect(announce).not.toHaveBeenCalledWith("Pinned 1 thread");
     expect(commands.pin).toHaveBeenCalledExactlyOnceWith({
       environmentId: target.environmentId,
-      input: { threadId: target.threadId, orderKey: "a0", pinTags: [] },
+      input: { threadId: target.threadId, orderKey: "a0" },
     });
     expect(commands.snooze).toHaveBeenCalledExactlyOnceWith({
       environmentId: target.environmentId,
@@ -311,7 +311,7 @@ describe("settle and snooze Undo", () => {
     expect(commands.unsettle).toHaveBeenCalledOnce();
     expect(commands.pin).toHaveBeenCalledExactlyOnceWith({
       environmentId: target.environmentId,
-      input: { threadId: target.threadId, orderKey: "a0", pinTags: [] },
+      input: { threadId: target.threadId, orderKey: "a0" },
     });
     expect(commands.snooze).toHaveBeenCalledExactlyOnceWith({
       environmentId: target.environmentId,

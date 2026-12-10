@@ -4256,6 +4256,7 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   getThreadFamily: "orchestration.getThreadFamily",
   getThreadTitles: "orchestration.getThreadTitles",
   getThreadLinkMetadata: "orchestration.getThreadLinkMetadata",
+  getThreadOpeningPrompt: "orchestration.getThreadOpeningPrompt",
   getWorktreeThreadIds: "orchestration.getWorktreeThreadIds",
   getOlderSettledThreads: "orchestration.getOlderSettledThreads",
   getThreadProjection: "orchestration.getThreadProjection",
@@ -4413,6 +4414,16 @@ export const OrchestrationV2ThreadLinkMetadata = Schema.Struct({
   projectId: Schema.NullOr(ProjectId),
 });
 export type OrchestrationV2ThreadLinkMetadata = typeof OrchestrationV2ThreadLinkMetadata.Type;
+
+export const OrchestrationV2GetThreadOpeningPromptInput = Schema.Struct({
+  threadId: ThreadId,
+});
+
+/** The start of the thread's first user message, or null when it has none with text. */
+export const OrchestrationV2ThreadOpeningPrompt = Schema.Struct({
+  text: Schema.NullOr(Schema.String),
+});
+export type OrchestrationV2ThreadOpeningPrompt = typeof OrchestrationV2ThreadOpeningPrompt.Type;
 
 export const OrchestrationV2GetWorktreeThreadIdsInput = Schema.Struct({
   worktreePath: TrimmedNonEmptyString,
@@ -4950,6 +4961,10 @@ export const OrchestrationV2RpcSchemas = {
   getThreadLinkMetadata: {
     input: OrchestrationV2GetThreadTitlesInput,
     output: Schema.Record(ThreadId, OrchestrationV2ThreadLinkMetadata),
+  },
+  getThreadOpeningPrompt: {
+    input: OrchestrationV2GetThreadOpeningPromptInput,
+    output: OrchestrationV2ThreadOpeningPrompt,
   },
   getWorktreeThreadIds: {
     input: OrchestrationV2GetWorktreeThreadIdsInput,

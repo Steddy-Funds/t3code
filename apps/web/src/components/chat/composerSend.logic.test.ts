@@ -1,7 +1,8 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { describe, expect, it } from "vite-plus/test";
-import type { ComposerThreadDraftState } from "../../composerDraftStore";
+import type { ComposerImageAttachment, ComposerThreadDraftState } from "../../composerDraftStore";
+import type { ReviewCommentContext } from "../../reviewCommentContext";
 import { formatInlineContextReference } from "../../lib/composerContextReferences";
 import { threadContextReference } from "../../lib/composerContextRecords";
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
@@ -11,6 +12,7 @@ import {
   loadBalancingSendWarning,
   multipleModelSendBlock,
   referencedThreadContexts,
+  reviewSendContent,
 } from "./composerSend.logic";
 
 const local = EnvironmentId.make("local");
@@ -164,5 +166,33 @@ describe("approvalRedirectNotice", () => {
   it("stays quiet when the decline failed or the user left the thread", () => {
     expect(approvalRedirectNotice({ ...settled, declined: false })).toBeNull();
     expect(approvalRedirectNotice(settled)).toBeNull();
+  });
+});
+
+describe("reviewSendContent", () => {
+  const comment: ReviewCommentContext = {
+    id: "ctx_1",
+    sectionId: "image:0",
+    sectionTitle: "Image comment",
+    filePath: "mock.png",
+    startIndex: 0,
+    endIndex: 0,
+    rangeLabel: "pin 1",
+    text: "Make this bigger.",
+    diff: "",
+  };
+  const marked: ComposerImageAttachment = {
+    type: "image",
+    id: "marked_1",
+    name: "mock-pins.png",
+    mimeType: "image/png",
+    sizeBytes: 3,
+    previewUrl: "blob:marked",
+    file: new File(["x"], "mock-pins.png", { type: "image/png" }),
+  };
+
+  it("carries the pictures its comments point at, and none by default", () => {
+    expect(reviewSendContent([comment], [marked]).images).toEqual([marked]);
+    expect(reviewSendContent([comment]).images).toEqual([]);
   });
 });

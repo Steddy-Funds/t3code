@@ -38,9 +38,9 @@ export function resolveBackgroundThreadRequest(
 ): Pick<BackgroundThreadSnapshot, "request" | "requestId"> {
   const ownRequestId = thread.source.pendingRuntimeRequest?.id ?? null;
   if (thread.hasPendingApprovals) return { request: "approval", requestId: ownRequestId };
-  if (thread.pendingSubagentRequest === "approval") return { request: "approval", requestId: null };
+  if (thread.pendingSubagentRequest?.kind === "approval") return { request: "approval", requestId: null };
   if (thread.hasPendingUserInput) return { request: "input", requestId: ownRequestId };
-  if (thread.pendingSubagentRequest === "user_input") return { request: "input", requestId: null };
+  if (thread.pendingSubagentRequest?.kind === "user_input") return { request: "input", requestId: null };
   return { request: null, requestId: null };
 }
 

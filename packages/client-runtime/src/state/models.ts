@@ -15,6 +15,7 @@ import type {
   ProviderDriverKind,
   ProviderInstanceId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -276,7 +277,12 @@ export function scopeProject(
   return { ...project, environmentId };
 }
 
-export type PendingSubagentRequest = "approval" | "user_input";
+/** A subagent's or side chat's open request, shown on the thread it asks; its own id and time. */
+export interface PendingSubagentRequest {
+  readonly kind: "approval" | "user_input";
+  readonly id: RuntimeRequestId;
+  readonly createdAt: string;
+}
 
 export function presentThreadShell(
   environmentId: EnvironmentId,

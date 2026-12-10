@@ -1041,10 +1041,10 @@ type SidebarThreadStatusInput = Pick<
 >;
 
 export function resolveSidebarThreadStatus(thread: SidebarThreadStatusInput): SidebarThreadStatus {
-  if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") {
+  if (thread.hasPendingApprovals || thread.pendingSubagentRequest?.kind === "approval") {
     return "approval";
   }
-  if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
+  if (thread.hasPendingUserInput || thread.pendingSubagentRequest?.kind === "user_input") {
     return "input";
   }
   // A guest is waiting on the owner; the agent's own requests come first.
@@ -1314,7 +1314,7 @@ export function resolveThreadStatusPill(input: {
 }): ThreadStatusPill | null {
   const { thread } = input;
 
-  if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") {
+  if (thread.hasPendingApprovals || thread.pendingSubagentRequest?.kind === "approval") {
     return {
       label: msg("Pending Approval"),
       colorClass: "text-amber-600 dark:text-amber-300/90",
@@ -1323,7 +1323,7 @@ export function resolveThreadStatusPill(input: {
     };
   }
 
-  if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
+  if (thread.hasPendingUserInput || thread.pendingSubagentRequest?.kind === "user_input") {
     return {
       label: msg("Awaiting Input"),
       colorClass: "text-indigo-600 dark:text-indigo-300/90",

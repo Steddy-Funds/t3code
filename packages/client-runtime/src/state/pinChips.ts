@@ -123,22 +123,15 @@ interface Waiting {
   readonly key: string;
 }
 
-/**
- * What the thread waits on the user for, with when it began. A child's request reaches the
- * parent without its time, so it counts from the parent's last change.
- */
+/** What the thread waits on the user for, with when it began; a child's request by its own time. */
 function waitingOn(thread: EnvironmentThreadShell): ReadonlyArray<Waiting> {
   const waiting: Waiting[] = [];
   const request = thread.source.pendingRuntimeRequest;
   if (request !== null) {
     waiting.push({ since: DateTime.formatIso(request.createdAt), key: request.id });
   }
-  if (thread.pendingSubagentRequest != null) {
-    waiting.push({
-      since: thread.updatedAt,
-      key: `child-${thread.pendingSubagentRequest}:${thread.updatedAt}`,
-    });
-  }
+  const child = thread.pendingSubagentRequest;
+  if (child != null) waiting.push({ since: child.createdAt, key: child.id });
   const run = thread.latestRun;
   if (run !== null && run.completedAt !== null && runNeedsUser(thread)) {
     waiting.push({ since: run.completedAt, key: run.runId });

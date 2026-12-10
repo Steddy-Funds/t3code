@@ -1,0 +1,61 @@
+import { describe, expect, it, vi } from "vite-plus/test";
+
+vi.mock("expo-secure-store", () => ({
+  getItemAsync: vi.fn(),
+  setItemAsync: vi.fn(),
+  deleteItemAsync: vi.fn(),
+}));
+vi.mock("./mobile-database", () => ({ MobileDatabase: {} }));
+
+import { sanitizePreferences, type Preferences } from "./mobile-preferences";
+
+describe("sanitizePreferences", () => {
+  it("loads stored JSON without any of the new thread-management keys", () => {
+    const legacy = {
+      workingShelfEnabled: true,
+      threadListWorkingShelfExpanded: false,
+      themeMode: "dark",
+    } as Preferences;
+
+    expect(sanitizePreferences(legacy)).toEqual({
+      workingShelfEnabled: true,
+      threadListWorkingShelfExpanded: false,
+      themeMode: "dark",
+    });
+  });
+
+  it("keeps valid thread-management preferences and drops invalid values", () => {
+    const valid = sanitizePreferences({
+      backgroundedShelfEnabled: false,
+      reviewShelfEnabled: true,
+      threadListBackgroundedShelfExpanded: true,
+      threadListReviewShelfExpanded: false,
+      threadListReviewShelfFilter: "draft",
+      threadListWorkingShelfSort: "burn",
+      threadCardDetails: { branch: false, agentLineage: true },
+      snoozeReasonPromptEnabled: false,
+    });
+    expect(valid).toEqual({
+      backgroundedShelfEnabled: false,
+      reviewShelfEnabled: true,
+      threadListBackgroundedShelfExpanded: true,
+      threadListReviewShelfExpanded: false,
+      threadListReviewShelfFilter: "draft",
+      threadListWorkingShelfSort: "burn",
+      threadCardDetails: { branch: false, agentLineage: true },
+      snoozeReasonPromptEnabled: false,
+    });
+
+    const malformed = sanitizePreferences({
+      backgroundedShelfEnabled: "yes" as never,
+      reviewShelfEnabled: 1 as never,
+      threadListReviewShelfFilter: "merged" as never,
+      threadListWorkingShelfSort: "alphabetical" as never,
+      threadCardDetails: { branch: false, bad: "nope" as never },
+      snoozeReasonPromptEnabled: null as never,
+    });
+    expect(malformed).toEqual({
+      threadCardDetails: { branch: false },
+    });
+  });
+});

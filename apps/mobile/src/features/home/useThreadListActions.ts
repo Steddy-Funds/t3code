@@ -5,7 +5,10 @@ import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { showThreadUndoNotice } from "./thread-undo-notice";
 import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
 import type { ThreadPriorityChoice } from "@t3tools/client-runtime/state/loadPause";
-import type { SnoozeChoice } from "@t3tools/client-runtime/state/thread-shelves";
+import {
+  snoozeChoiceOrigin,
+  type SnoozeChoice,
+} from "@t3tools/client-runtime/state/thread-shelves";
 import {
   AuthOrchestrationOperateScope,
   BACKGROUNDED_THREAD_TAG,
@@ -21,11 +24,13 @@ import { useRef } from "react";
 import { withThreadDismissal } from "./thread-dismissal";
 import * as Dialog from "../../components/ui/Dialog";
 import { m } from "../../i18n/messages";
+import { rootNavigationRef } from "../../lib/rootNavigation";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { uuidv4 } from "../../lib/uuid";
 import { refreshArchivedThreadsForEnvironment } from "../archive/useArchivedThreadSnapshots";
 import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { orchestrationEnvironment } from "../../state/orchestration";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { environmentServerConfigsAtom } from "../../state/server";
 import { connectedEnvironmentIdsAtom } from "../../state/presentation";
@@ -306,6 +311,9 @@ export function useThreadListActions(): {
   const setAutonomyMutation = useAtomCommand(threadEnvironment.setAutonomy, {
     reportFailure: false,
   });
+  const recordSnoozeMutation = useAtomCommand(orchestrationEnvironment.recordSnooze, {
+    reportFailure: false,
+  });
   const updateThreadMetadata = useAtomCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
   });
@@ -403,7 +411,7 @@ export function useThreadListActions(): {
   const snoozeThread = async (
     thread: EnvironmentThreadShell,
     snoozedUntil: string,
-    _choice?: SnoozeChoice,
+    choice?: SnoozeChoice,
   ) => {
     if (!checkThreadOperationPermission(thread, m(msg("Could not snooze thread")), true)) {
       return false;
@@ -467,6 +475,28 @@ export function useThreadListActions(): {
         return false;
       }
       offerUndo(thread, "Snoozed", claim, ThreadUndo.planThreadUndo("snooze"));
+      const origin = choice === undefined ? undefined : snoozeChoiceOrigin(choice);
+      const preferences = appAtomRegistry.get(mobilePreferencesAtom);
+      const promptEnabled =
+        !AsyncResult.isSuccess(preferences) ||
+        preferences.value.snoozeReasonPromptEnabled !== false;
+      if (promptEnabled && rootNavigationRef.isReady()) {
+        rootNavigationRef.navigate("SnoozeReason", {
+          environmentId: thread.environmentId,
+          threadId: thread.id,
+          snoozeId: commandId,
+          ...(origin === undefined ? {} : origin),
+        });
+      } else if (origin !== undefined) {
+        void recordSnoozeMutation({
+          environmentId: thread.environmentId,
+          input: {
+            threadId: thread.id,
+            snoozeId: commandId,
+            ...origin,
+          },
+        });
+      }
       return true;
     })();
     snoozeInFlightThreadKeys.current.delete(key);
@@ -1016,8 +1046,9 @@ export function useThreadListActions(): {
       (thread: EnvironmentThreadShell, priority: ThreadPriorityChoice) =>
         setThreadPriority(liveThread(thread), priority),
     ),
-    setThreadAutonomy: useStableCallback((thread: EnvironmentThreadShell, autonomy: ThreadAutonomy) =>
-      setThreadAutonomy(liveThread(thread), autonomy),
+    setThreadAutonomy: useStableCallback(
+      (thread: EnvironmentThreadShell, autonomy: ThreadAutonomy) =>
+        setThreadAutonomy(liveThread(thread), autonomy),
     ),
     moveThread: useStableCallback(moveThread),
     renameThread: useStableCallback((thread: EnvironmentThreadShell) =>

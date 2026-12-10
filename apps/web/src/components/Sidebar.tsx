@@ -4075,7 +4075,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                   key="pinned-divider"
                                   marker="pinned-divider"
                                   label={gt("Active", { $context: "sidebar section" })}
-                                  visible={from !== null}
+                                  // The created view takes no drop below the pinned section.
+                                  visible={from !== null && !createdView}
                                   isDropTarget={dragTargetSection === "active"}
                                   rule={displayedPinnedThreads.length > 0}
                                 />,
@@ -4252,7 +4253,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 }}
               >
                 <div className="flex flex-col gap-2">
-                  {createdDays.length === 0 ? (
+                  {/* Pinned rows draw above in their own list; the empty line speaks only for an empty view. */}
+                  {createdDays.length === 0 && displayedPinnedThreads.length === 0 ? (
                     <p className="px-2 py-6 text-center text-xs text-sidebar-muted-foreground">
                       {createdHasOlder ? gt("No threads created recently") : gt("No threads yet")}
                     </p>

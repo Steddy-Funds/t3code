@@ -179,6 +179,43 @@ export const PreviewAnnotationContextRecord = Schema.Struct({
 });
 export type PreviewAnnotationContextRecord = typeof PreviewAnnotationContextRecord.Type;
 
+/** The image a pin sits on, by identity only: no bytes, and no thread id, so a fork keeps it. */
+export const CommentedImage = Schema.Union([
+  Schema.Struct({ source: Schema.Literal("attachment"), attachmentId: ContextAttachmentId }),
+  Schema.Struct({
+    source: Schema.Literal("file"),
+    path: TrimmedNonEmptyString.check(Schema.isMaxLength(4_096)),
+  }),
+  Schema.Struct({
+    source: Schema.Literal("tool-output"),
+    itemId: TurnItemId,
+    index: NonNegativeInt,
+  }),
+  Schema.Struct({
+    source: Schema.Literal("url"),
+    url: TrimmedNonEmptyString.check(Schema.isMaxLength(4_096)),
+  }),
+]);
+export type CommentedImage = typeof CommentedImage.Type;
+
+const UnitInterval = Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }));
+
+/**
+ * Where a review comment sits on an image instead of on lines. `x` and `y` are fractions of the
+ * image from its top left, so they hold at any zoom or size.
+ */
+export const ImageCommentAnchor = Schema.Struct({
+  image: CommentedImage,
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
+  x: UnitInterval,
+  y: UnitInterval,
+  /** The number drawn on the pin. */
+  pin: PositiveInt,
+  /** The image record on the same message: the picture with its pins drawn on. */
+  markedContextId: Schema.optionalKey(ComposerContextId),
+});
+export type ImageCommentAnchor = typeof ImageCommentAnchor.Type;
+
 export const ReviewCommentContextRecord = Schema.Struct({
   ...recordBase,
   kind: Schema.Literal("review-comment"),
@@ -192,6 +229,7 @@ export const ReviewCommentContextRecord = Schema.Struct({
   diff: BoundedString(COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS),
   fenceLanguage: Schema.optionalKey(BoundedString(64)),
   pullRequest: Schema.optionalKey(PullRequestContextMetadata),
+  image: Schema.optionalKey(ImageCommentAnchor),
 }).check(Schema.makeFilter((record) => record.endIndex >= record.startIndex));
 export type ReviewCommentContextRecord = typeof ReviewCommentContextRecord.Type;
 

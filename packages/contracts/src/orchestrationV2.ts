@@ -1,4 +1,4 @@
-import { OrchestrationMessageContext } from "./composerContext.ts";
+import { ImageCommentAnchor, OrchestrationMessageContext } from "./composerContext.ts";
 import { withRecordIdTable } from "./orchestrationV2IdTable.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -1979,6 +1979,7 @@ export const OrchestrationV2ReviewReply = Schema.Struct({
     text: Schema.String,
     diff: Schema.String,
     fenceLanguage: Schema.optional(Schema.String),
+    image: Schema.optional(ImageCommentAnchor),
   }),
   runId: RunId,
 });

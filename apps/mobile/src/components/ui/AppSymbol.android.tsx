@@ -49,6 +49,7 @@ import IconClock from "@tabler/icons-react-native/IconClock";
 import IconClipboard from "@tabler/icons-react-native/IconClipboard";
 import IconCode from "@tabler/icons-react-native/IconCode";
 import IconCopy from "@tabler/icons-react-native/IconCopy";
+import IconCpu from "@tabler/icons-react-native/IconCpu";
 import IconDatabase from "@tabler/icons-react-native/IconDatabase";
 import IconDeviceDesktop from "@tabler/icons-react-native/IconDeviceDesktop";
 import IconDeviceLaptop from "@tabler/icons-react-native/IconDeviceLaptop";
@@ -66,6 +67,8 @@ import IconFileText from "@tabler/icons-react-native/IconFileText";
 import IconFileDiff from "@tabler/icons-react-native/IconFileDiff";
 import IconFilter from "@tabler/icons-react-native/IconFilter";
 import IconFilterFilled from "@tabler/icons-react-native/IconFilterFilled";
+import IconFlag from "@tabler/icons-react-native/IconFlag";
+import IconFlame from "@tabler/icons-react-native/IconFlame";
 import IconFlask from "@tabler/icons-react-native/IconFlask";
 import IconFolder from "@tabler/icons-react-native/IconFolder";
 import IconFolderOpen from "@tabler/icons-react-native/IconFolderOpen";
@@ -199,6 +202,7 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   tag: IconTag,
   ticket: IconTicket,
   cloud: IconCloud,
+  cpu: IconCpu,
   cube: IconBox,
   "chevron.down": IconChevronDown,
   "chevron.left": IconChevronLeft,
@@ -219,6 +223,8 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   "exclamationmark.circle": IconAlertCircle,
   eye: IconEye,
   "eye.slash": IconEyeOff,
+  flag: IconFlag,
+  flame: IconFlame,
   flask: IconFlask,
   folder: IconFolder,
   "folder.badge.plus": IconFolderPlus,

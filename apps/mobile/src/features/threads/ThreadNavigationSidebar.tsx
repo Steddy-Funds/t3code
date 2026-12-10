@@ -64,11 +64,10 @@ import { WorkspaceSidebarColumn } from "../layout/workspace/WorkspaceSidebarColu
 import {
   ThreadListV2PendingRow,
   ThreadListV2Row,
-  ThreadListV2SettledShelfHeader,
+  ThreadListV2ShelfHeader,
   ThreadListV2ShowMoreRow,
-  ThreadListV2SnoozedShelfHeader,
-  ThreadListV2WorkingShelfHeader,
 } from "./thread-list-v2-items";
+import { useWorkingShelfBurnRates } from "../../state/tokenBurnRates";
 import { useThreadRowProviderInstanceResolver } from "./thread-provider-instance";
 import type { ThreadPrPresentation } from "../../state/thread-pr-presentation";
 import { ThreadPrDemandProvider } from "../../state/thread-pr-demand";
@@ -146,6 +145,9 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     pinThread,
     unpinThread,
     setThreadAutoSettle,
+    setThreadBackgrounded,
+    setThreadPriority,
+    setThreadAutonomy,
     moveThread,
     renameThread,
     regenerateThreadTitle,
@@ -247,14 +249,22 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     setSettledVisibleCount((count) => count + THREAD_LIST_V2_SETTLED_PAGE_COUNT);
   const {
     loaded: shelfPreferencesLoaded,
-    settledShelfExpanded,
-    snoozedShelfExpanded,
+    reviewShelfEnabled,
+    reviewShelfExpanded,
+    reviewShelfFilter,
     workingShelfEnabled,
     workingShelfExpanded,
-    toggleSettledShelf,
-    toggleSnoozedShelf,
-    toggleWorkingShelf,
+    workingShelfSort,
+    snoozedShelfExpanded,
+    backgroundedShelfEnabled,
+    backgroundedShelfExpanded,
+    settledShelfExpanded,
+    threadCardDetails,
+    toggleShelf,
+    setReviewFilter,
+    setWorkingSort,
   } = useThreadListV2ShelfPreferences();
+  const workingBurnRates = useWorkingShelfBurnRates(workingShelfSort === "burn");
   const now = useThreadListNow(threads);
   const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
   const {
@@ -265,6 +275,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     snoozePresetsByEnvironmentId,
     pinningEnvironmentIds,
     autoSettleOptOutEnvironmentIds,
+    loadPriorityEnvironmentIds,
     pinReorderEnvironmentIds,
     activeReorderEnvironmentIds,
     titleRegenerationEnvironmentIds,
@@ -292,8 +303,15 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     now,
     pendingOrder,
     shelfPreferencesLoaded,
+    reviewShelfEnabled,
+    reviewShelfExpanded,
+    reviewShelfFilter,
     workingShelfEnabled,
     workingShelfExpanded,
+    workingShelfSort,
+    burnRates: workingBurnRates,
+    backgroundedShelfEnabled,
+    backgroundedShelfExpanded,
     snoozedShelfExpanded,
     settledShelfExpanded,
     selectedThreadKey,
@@ -366,6 +384,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     listEnvironments,
     threadSearchMatchByKey,
     workingShelfEnabled,
+    backgroundedShelfEnabled,
+    threadCardDetails,
   };
   useThreadJumpShortcuts(listItems, handleSelectThread, props.onOpenPendingTask);
   const sidebarItemsAreEqual = (previous: SidebarListItem, item: SidebarListItem): boolean => {
@@ -423,7 +443,10 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             variant={item.item.variant}
             hasQueuedMessages={item.hasQueuedMessages}
             snoozed={item.item.snoozed}
+            backgrounded={item.item.backgrounded}
+            backgroundedShelfEnabled={backgroundedShelfEnabled}
             pinned={item.item.pinned}
+            details={threadCardDetails}
             wokeAt={item.item.wokeAt}
             snoozePresetMinute={item.snoozePresetMinute ?? ""}
             snoozeWakeLabelText={item.snoozeWakeLabelText}
@@ -470,6 +493,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             snoozePresets={snoozePresetsByEnvironmentId.get(thread.environmentId)}
             pinningSupported={pinningEnvironmentIds.has(thread.environmentId)}
             autoSettleOptOutSupported={autoSettleOptOutEnvironmentIds.has(thread.environmentId)}
+            loadPrioritySupported={loadPriorityEnvironmentIds.has(thread.environmentId)}
             reorderSupported={
               item.item.pinned
                 ? pinReorderEnvironmentIds.has(thread.environmentId)
@@ -483,6 +507,9 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             onPinThread={pinThread}
             onUnpinThread={unpinThread}
             onSetThreadAutoSettle={setThreadAutoSettle}
+            onSetThreadBackgrounded={setThreadBackgrounded}
+            onSetThreadPriority={setThreadPriority}
+            onSetThreadAutonomy={setThreadAutonomy}
             onMoveThread={moveThread}
             onSwipeableClose={handleSwipeableClose}
             onSwipeableWillOpen={handleSwipeableWillOpen}
@@ -490,33 +517,21 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           />
         );
       }
-      case "v2-working-shelf":
+      case "v2-shelf":
         return (
-          <ThreadListV2WorkingShelfHeader
+          <ThreadListV2ShelfHeader
+            shelf={item.shelf}
             count={item.count}
             disabled={item.disabled}
             expanded={item.expanded}
-            onToggle={toggleWorkingShelf}
-            pane="sidebar"
-          />
-        );
-      case "v2-snoozed-shelf":
-        return (
-          <ThreadListV2SnoozedShelfHeader
-            count={item.count}
-            disabled={item.disabled}
-            expanded={item.expanded}
-            onToggle={toggleSnoozedShelf}
-            pane="sidebar"
-          />
-        );
-      case "v2-settled-shelf":
-        return (
-          <ThreadListV2SettledShelfHeader
-            count={item.count}
-            disabled={item.disabled}
-            expanded={item.expanded}
-            onToggle={toggleSettledShelf}
+            environmentId={options.selectedEnvironmentId}
+            {...(item.filter === undefined ? {} : { filter: item.filter })}
+            {...(item.filterCounts === undefined ? {} : { filterCounts: item.filterCounts })}
+            onFilterChange={item.shelf === "review" ? setReviewFilter : undefined}
+            {...(item.sort === undefined ? {} : { sort: item.sort })}
+            {...(item.burnRate === undefined ? {} : { burnRate: item.burnRate })}
+            onSortChange={item.shelf === "working" ? setWorkingSort : undefined}
+            onToggle={() => toggleShelf(item.shelf)}
             pane="sidebar"
           />
         );
@@ -621,7 +636,9 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 drawDistance={500}
                 estimatedItemSize={64}
                 extraData={listExtraData}
-                getItemType={(item) => item.type}
+                getItemType={(item) =>
+                  item.type === "v2-shelf" ? `v2-shelf:${item.shelf}` : item.type
+                }
                 itemsAreEqual={sidebarItemsAreEqual}
                 keyExtractor={(item) => item.key}
                 renderItem={renderListItem}
@@ -678,7 +695,9 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 drawDistance={500}
                 estimatedItemSize={64}
                 extraData={listExtraData}
-                getItemType={(item) => item.type}
+                getItemType={(item) =>
+                  item.type === "v2-shelf" ? `v2-shelf:${item.shelf}` : item.type
+                }
                 itemsAreEqual={sidebarItemsAreEqual}
                 keyExtractor={(item) => item.key}
                 renderItem={renderListItem}

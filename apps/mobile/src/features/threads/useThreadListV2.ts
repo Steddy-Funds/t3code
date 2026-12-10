@@ -1,4 +1,8 @@
 import type { OlderSettledScope } from "@t3tools/client-runtime/state/threads";
+import type {
+  PullRequestShelfFilter,
+  WorkingShelfSort,
+} from "@t3tools/client-runtime/state/thread-shelves";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useMemo, useSyncExternalStore } from "react";
 
@@ -61,13 +65,25 @@ export function useThreadListV2(input: {
   readonly now: string;
   readonly pendingOrder: LayoutInput["pendingOrder"];
   readonly shelfPreferencesLoaded: boolean;
+  readonly reviewShelfEnabled?: boolean;
+  readonly reviewShelfExpanded?: boolean;
+  readonly reviewShelfFilter?: PullRequestShelfFilter;
   readonly workingShelfEnabled: boolean;
   readonly workingShelfExpanded: boolean;
+  readonly workingShelfSort?: WorkingShelfSort;
+  readonly burnRates?: ReadonlyMap<string, number>;
+  readonly backgroundedShelfEnabled?: boolean;
+  readonly backgroundedShelfExpanded?: boolean;
   readonly snoozedShelfExpanded: boolean;
   readonly settledShelfExpanded: boolean;
   readonly selectedThreadKey: string | null;
 }) {
-  const { threads, workingShelfEnabled } = input;
+  const {
+    threads,
+    workingShelfEnabled,
+    reviewShelfEnabled = false,
+    backgroundedShelfEnabled = false,
+  } = input;
   const layoutTime = useMemo(
     () => threadListV2LayoutTime({ threads, now: input.now, searchQuery: input.searchQuery }),
     [threads, input.now, input.searchQuery],
@@ -78,8 +94,8 @@ export function useThreadListV2(input: {
     threadListInboxReturns.getSnapshot,
   );
   const inbox = useMemo(
-    () => observeInbox(workingShelfEnabled ? threads : null, inboxVersion),
-    [threads, workingShelfEnabled, inboxVersion],
+    () => observeInbox(workingShelfEnabled || reviewShelfEnabled ? threads : null, inboxVersion),
+    [threads, workingShelfEnabled, reviewShelfEnabled, inboxVersion],
   );
   // Compute move availability per section; per-row planning is quadratic.
   const moveAvailability = useMemo(() => {
@@ -98,6 +114,7 @@ export function useThreadListV2(input: {
           settlementEnvironmentIds: input.settlementEnvironmentIds,
           snoozeEnvironmentIds: input.snoozeEnvironmentIds,
           queuedThreadKeys: input.queuedThreadKeys,
+          backgroundedShelfEnabled,
         }),
       });
     return new Map([
@@ -114,6 +131,7 @@ export function useThreadListV2(input: {
     input.snoozeEnvironmentIds,
     input.queuedThreadKeys,
     workingShelfEnabled,
+    backgroundedShelfEnabled,
   ]);
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const scopes = useMemo(
@@ -146,8 +164,23 @@ export function useThreadListV2(input: {
         queuedThreadKeys: input.queuedThreadKeys,
         settledLimit: input.settledLimit,
         now: layoutTime,
+        reviewShelfEnabled,
+        ...(input.reviewShelfExpanded === undefined
+          ? {}
+          : { reviewShelfExpanded: input.reviewShelfExpanded }),
+        ...(input.reviewShelfFilter === undefined
+          ? {}
+          : { reviewShelfFilter: input.reviewShelfFilter }),
         workingShelfEnabled,
         workingShelfExpanded: input.workingShelfExpanded,
+        ...(input.workingShelfSort === undefined
+          ? {}
+          : { workingShelfSort: input.workingShelfSort }),
+        ...(input.burnRates === undefined ? {} : { burnRates: input.burnRates }),
+        backgroundedShelfEnabled,
+        ...(input.backgroundedShelfExpanded === undefined
+          ? {}
+          : { backgroundedShelfExpanded: input.backgroundedShelfExpanded }),
         inboxReturnAt: inbox.returnedAt,
         isWorking: inbox.isWorking,
         snoozedShelfExpanded: input.snoozedShelfExpanded,
@@ -178,8 +211,15 @@ export function useThreadListV2(input: {
       input.queuedThreadKeys,
       input.settledLimit,
       layoutTime,
+      reviewShelfEnabled,
+      input.reviewShelfExpanded,
+      input.reviewShelfFilter,
       workingShelfEnabled,
       input.workingShelfExpanded,
+      input.workingShelfSort,
+      input.burnRates,
+      backgroundedShelfEnabled,
+      input.backgroundedShelfExpanded,
       inbox.returnedAt,
       inbox.isWorking,
       input.snoozedShelfExpanded,
@@ -215,15 +255,23 @@ export function useThreadListV2(input: {
       buildThreadListV2ListItems({
         items: layout.items,
         pendingTasks,
-        workingCount: layout.workingCount,
+        shelves: layout.shelves,
+        ...(input.reviewShelfExpanded === undefined
+          ? {}
+          : { reviewShelfExpanded: input.reviewShelfExpanded }),
+        ...(input.reviewShelfFilter === undefined
+          ? {}
+          : { reviewShelfFilter: input.reviewShelfFilter }),
+        reviewFilterCounts: layout.reviewFilterCounts,
         workingShelfExpanded: input.workingShelfExpanded,
-        workingShelfHeaderIndex: layout.workingShelfHeaderIndex,
-        snoozedCount: layout.snoozedCount,
+        ...(input.workingShelfSort === undefined
+          ? {}
+          : { workingShelfSort: input.workingShelfSort }),
         snoozedShelfExpanded: input.snoozedShelfExpanded,
-        snoozedShelfHeaderIndex: layout.snoozedShelfHeaderIndex,
-        settledCount: layout.settledCount,
+        ...(input.backgroundedShelfExpanded === undefined
+          ? {}
+          : { backgroundedShelfExpanded: input.backgroundedShelfExpanded }),
         settledShelfExpanded: input.settledShelfExpanded,
-        settledShelfHeaderIndex: layout.settledShelfHeaderIndex,
         snoozeLabelNow: `${input.now.slice(0, 16)}:00.000Z`,
         snoozeEnvironmentIds: input.snoozeEnvironmentIds,
         queuedThreadKeys: input.queuedThreadKeys,
@@ -234,8 +282,12 @@ export function useThreadListV2(input: {
     [
       layout,
       pendingTasks,
+      input.reviewShelfExpanded,
+      input.reviewShelfFilter,
       input.workingShelfExpanded,
+      input.workingShelfSort,
       input.snoozedShelfExpanded,
+      input.backgroundedShelfExpanded,
       input.settledShelfExpanded,
       input.now,
       input.snoozeEnvironmentIds,

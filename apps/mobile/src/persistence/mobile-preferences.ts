@@ -6,6 +6,10 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { SavedViewIdentity } from "@t3tools/client-runtime/saved-views";
+import type {
+  PullRequestShelfFilter,
+  WorkingShelfSort,
+} from "@t3tools/client-runtime/state/thread-shelves";
 import {
   EnvironmentId,
   IssueInvolvement,
@@ -173,6 +177,10 @@ export interface Preferences {
   readonly projectGroupingMode?: SidebarProjectGroupingMode;
   readonly toolCallVisibility?: ToolCallVisibility;
   readonly workingShelfEnabled?: boolean;
+  readonly backgroundedShelfEnabled?: boolean;
+  readonly reviewShelfEnabled?: boolean;
+  readonly threadCardDetails?: Readonly<Record<string, boolean>>;
+  readonly snoozeReasonPromptEnabled?: boolean;
   /** The kind of question the Workflows tab's Needs you list was last narrowed to. */
   readonly workflowQuestionKind?: string;
   readonly useLastProjectForNewThreads?: boolean;
@@ -184,6 +192,10 @@ export interface Preferences {
   readonly threadListSettledShelfExpanded?: boolean;
   readonly threadListSnoozedShelfExpanded?: boolean;
   readonly threadListWorkingShelfExpanded?: boolean;
+  readonly threadListBackgroundedShelfExpanded?: boolean;
+  readonly threadListReviewShelfExpanded?: boolean;
+  readonly threadListReviewShelfFilter?: PullRequestShelfFilter;
+  readonly threadListWorkingShelfSort?: WorkingShelfSort;
   readonly threadListFilters?: ThreadListFilters;
   readonly pullRequestListFilters?: PullRequestListPreferences;
   readonly workspaceSelections?: WorkspaceSelections;
@@ -267,6 +279,10 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     projectGroupingMode?: SidebarProjectGroupingMode;
     toolCallVisibility?: ToolCallVisibility;
     workingShelfEnabled?: boolean;
+    backgroundedShelfEnabled?: boolean;
+    reviewShelfEnabled?: boolean;
+    threadCardDetails?: Readonly<Record<string, boolean>>;
+    snoozeReasonPromptEnabled?: boolean;
     workflowQuestionKind?: string;
     useLastProjectForNewThreads?: boolean;
     lastThreadProject?: typeof ThreadProject.Type;
@@ -274,6 +290,10 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     threadListSettledShelfExpanded?: boolean;
     threadListSnoozedShelfExpanded?: boolean;
     threadListWorkingShelfExpanded?: boolean;
+    threadListBackgroundedShelfExpanded?: boolean;
+    threadListReviewShelfExpanded?: boolean;
+    threadListReviewShelfFilter?: PullRequestShelfFilter;
+    threadListWorkingShelfSort?: WorkingShelfSort;
     threadListFilters?: ThreadListFilters;
     pullRequestListFilters?: PullRequestListPreferences;
     workspaceSelections?: WorkspaceSelections;
@@ -416,6 +436,26 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (typeof parsed.workingShelfEnabled === "boolean") {
     preferences.workingShelfEnabled = parsed.workingShelfEnabled;
   }
+  if (typeof parsed.backgroundedShelfEnabled === "boolean") {
+    preferences.backgroundedShelfEnabled = parsed.backgroundedShelfEnabled;
+  }
+  if (typeof parsed.reviewShelfEnabled === "boolean") {
+    preferences.reviewShelfEnabled = parsed.reviewShelfEnabled;
+  }
+  if (
+    typeof parsed.threadCardDetails === "object" &&
+    parsed.threadCardDetails !== null &&
+    !Array.isArray(parsed.threadCardDetails)
+  ) {
+    preferences.threadCardDetails = Object.fromEntries(
+      Object.entries(parsed.threadCardDetails).filter(
+        (entry): entry is [string, boolean] => typeof entry[1] === "boolean",
+      ),
+    );
+  }
+  if (typeof parsed.snoozeReasonPromptEnabled === "boolean") {
+    preferences.snoozeReasonPromptEnabled = parsed.snoozeReasonPromptEnabled;
+  }
   if (typeof parsed.workflowQuestionKind === "string") {
     preferences.workflowQuestionKind = parsed.workflowQuestionKind;
   }
@@ -444,6 +484,25 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.threadListWorkingShelfExpanded === "boolean") {
     preferences.threadListWorkingShelfExpanded = parsed.threadListWorkingShelfExpanded;
+  }
+  if (typeof parsed.threadListBackgroundedShelfExpanded === "boolean") {
+    preferences.threadListBackgroundedShelfExpanded = parsed.threadListBackgroundedShelfExpanded;
+  }
+  if (typeof parsed.threadListReviewShelfExpanded === "boolean") {
+    preferences.threadListReviewShelfExpanded = parsed.threadListReviewShelfExpanded;
+  }
+  if (
+    parsed.threadListReviewShelfFilter === "all" ||
+    parsed.threadListReviewShelfFilter === "draft" ||
+    parsed.threadListReviewShelfFilter === "open"
+  ) {
+    preferences.threadListReviewShelfFilter = parsed.threadListReviewShelfFilter;
+  }
+  if (
+    parsed.threadListWorkingShelfSort === "recent" ||
+    parsed.threadListWorkingShelfSort === "burn"
+  ) {
+    preferences.threadListWorkingShelfSort = parsed.threadListWorkingShelfSort;
   }
   if (isThreadListFilters(parsed.threadListFilters)) {
     preferences.threadListFilters = parsed.threadListFilters;

@@ -1,55 +1,118 @@
 import { useAtomValue } from "@effect/atom-react";
+import {
+  resolveSidebarDetailsVisibility,
+  setSidebarDetailsItem,
+  type PullRequestShelfFilter,
+  type SidebarDetailsItemId,
+  type WorkingShelfSort,
+} from "@t3tools/client-runtime/state/thread-shelves";
 import { AsyncResult } from "effect/reactivity";
 
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
+import type { ThreadListV2Shelf } from "./threadListV2";
 
 export function useThreadListV2ShelfPreferences() {
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const loaded = AsyncResult.isSuccess(preferencesResult);
-  const snoozedShelfExpanded =
-    loaded && preferencesResult.value.threadListSnoozedShelfExpanded === true;
-  const settledShelfExpanded =
-    loaded && preferencesResult.value.threadListSettledShelfExpanded === true;
-  const workingShelfEnabled = loaded && preferencesResult.value.workingShelfEnabled !== false;
-  const workingShelfExpanded =
-    loaded && preferencesResult.value.threadListWorkingShelfExpanded === true;
+  const value = loaded ? preferencesResult.value : undefined;
+
+  const reviewShelfEnabled = loaded && value?.reviewShelfEnabled !== false;
+  const workingShelfEnabled = loaded && value?.workingShelfEnabled !== false;
+  const backgroundedShelfEnabled = loaded && value?.backgroundedShelfEnabled !== false;
+  const snoozeReasonPromptEnabled = loaded && value?.snoozeReasonPromptEnabled !== false;
+
+  // Review starts expanded like desktop; the rest start collapsed so the inbox stays focused.
+  const reviewShelfExpanded = loaded && value?.threadListReviewShelfExpanded !== false;
+  const workingShelfExpanded = loaded && value?.threadListWorkingShelfExpanded === true;
+  const snoozedShelfExpanded = loaded && value?.threadListSnoozedShelfExpanded === true;
+  const backgroundedShelfExpanded = loaded && value?.threadListBackgroundedShelfExpanded === true;
+  const settledShelfExpanded = loaded && value?.threadListSettledShelfExpanded === true;
+
+  const reviewShelfFilter: PullRequestShelfFilter = value?.threadListReviewShelfFilter ?? "all";
+  const workingShelfSort: WorkingShelfSort = value?.threadListWorkingShelfSort ?? "recent";
+  const threadCardDetails = resolveSidebarDetailsVisibility({
+    sidebarDetailsItems: value?.threadCardDetails ?? {},
+  });
 
   // Transforms read optimistic state so same-frame presses toggle twice.
-  const toggleSnoozedShelf = () => {
+  const toggleShelf = (shelf: ThreadListV2Shelf) => {
     if (!loaded) return;
     void savePreferences({
-      transform: (current) => ({
-        threadListSnoozedShelfExpanded: current.threadListSnoozedShelfExpanded !== true,
-      }),
+      transform: (current) => {
+        switch (shelf) {
+          case "review":
+            return {
+              threadListReviewShelfExpanded: current.threadListReviewShelfExpanded === false,
+            };
+          case "working":
+            return {
+              threadListWorkingShelfExpanded: current.threadListWorkingShelfExpanded !== true,
+            };
+          case "snoozed":
+            return {
+              threadListSnoozedShelfExpanded: current.threadListSnoozedShelfExpanded !== true,
+            };
+          case "backgrounded":
+            return {
+              threadListBackgroundedShelfExpanded:
+                current.threadListBackgroundedShelfExpanded !== true,
+            };
+          case "settled":
+            return {
+              threadListSettledShelfExpanded: current.threadListSettledShelfExpanded !== true,
+            };
+        }
+      },
     });
   };
-  const toggleSettledShelf = () => {
+
+  const setReviewFilter = (filter: PullRequestShelfFilter) => {
     if (!loaded) return;
-    void savePreferences({
-      transform: (current) => ({
-        threadListSettledShelfExpanded: current.threadListSettledShelfExpanded !== true,
-      }),
-    });
+    void savePreferences({ threadListReviewShelfFilter: filter });
   };
-  const toggleWorkingShelf = () => {
+
+  const setWorkingSort = (sort: WorkingShelfSort) => {
+    if (!loaded) return;
+    void savePreferences({ threadListWorkingShelfSort: sort });
+  };
+
+  const setCardDetail = (id: SidebarDetailsItemId, on: boolean) => {
     if (!loaded) return;
     void savePreferences({
       transform: (current) => ({
-        threadListWorkingShelfExpanded: current.threadListWorkingShelfExpanded !== true,
+        threadCardDetails: setSidebarDetailsItem(
+          { sidebarDetailsItems: current.threadCardDetails ?? {} },
+          id,
+          on,
+        ),
       }),
     });
   };
 
   return {
     loaded,
-    settledShelfExpanded,
-    snoozedShelfExpanded,
+    reviewShelfEnabled,
     workingShelfEnabled,
+    backgroundedShelfEnabled,
+    snoozeReasonPromptEnabled,
+    reviewShelfExpanded,
     workingShelfExpanded,
-    toggleSettledShelf,
-    toggleSnoozedShelf,
-    toggleWorkingShelf,
+    snoozedShelfExpanded,
+    backgroundedShelfExpanded,
+    settledShelfExpanded,
+    reviewShelfFilter,
+    workingShelfSort,
+    threadCardDetails,
+    toggleShelf,
+    toggleReviewShelf: () => toggleShelf("review"),
+    toggleWorkingShelf: () => toggleShelf("working"),
+    toggleSnoozedShelf: () => toggleShelf("snoozed"),
+    toggleBackgroundedShelf: () => toggleShelf("backgrounded"),
+    toggleSettledShelf: () => toggleShelf("settled"),
+    setReviewFilter,
+    setWorkingSort,
+    setCardDetail,
   } as const;
 }

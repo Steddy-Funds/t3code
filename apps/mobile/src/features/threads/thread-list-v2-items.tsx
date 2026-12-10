@@ -13,24 +13,43 @@ import { RowPressable } from "../../components/ui/RowPressable";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { threadArrangementOpenAtom } from "../../state/thread-order";
-import { threadEnvironment } from "../../state/threads";
+import { threadEnvironment, environmentThreadShells } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useScopeBurnRate, useTreeBurnRate } from "../../state/tokenBurnRates";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
 import type { ThreadMoveDestination } from "./threadOrder";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  threadPriorityChoice,
+  type ThreadPriorityChoice,
+} from "@t3tools/client-runtime/state/loadPause";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state/thread-search";
 import {
+  resolveSidebarDetailsVisibility,
+  type PullRequestShelfFilter,
+  type SidebarDetailsVisibility,
+  type SnoozeChoice,
+  type WorkingShelfSort,
+} from "@t3tools/client-runtime/state/thread-shelves";
+import {
   formatWorkingDurationLabel,
   resolveThreadWorkingStartedAt,
 } from "@t3tools/client-runtime/state/models";
 import {
   AuthOrchestrationOperateScope,
+  effectiveThreadPriority,
+  isBackgroundedThread,
+  threadAutonomy,
   type EnvironmentId,
   type EnvironmentMachineKind,
+  type ThreadAutonomy,
+  type ThreadId,
 } from "@t3tools/contracts";
+import { formatTokens } from "@t3tools/shared/usageFormat";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
@@ -38,7 +57,7 @@ import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import type { MenuAction } from "@react-native-menu/menu";
 import { useNavigation } from "@react-navigation/native";
 import { msg, T, useGT, useMessages } from "gt-react-native";
-import { memo, useCallback, useMemo, useState, type ComponentProps } from "react";
+import { memo, useCallback, useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import { Platform, Pressable, Text as RNText, useWindowDimensions, View } from "react-native";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 
@@ -89,6 +108,7 @@ import {
   resolveThreadListV2SwipeActions,
   layoutThreadListV2RowMenuActions,
   threadListV2RowAccessibilityLabel,
+  type ThreadListV2Shelf,
   type ThreadListV2Status,
 } from "./threadListV2";
 import { QueuedMessageIcon } from "./queued-message-icon";
@@ -260,6 +280,7 @@ function ThreadListV2Section(props: {
   readonly label: string;
   readonly pane?: "screen" | "sidebar";
   readonly tone?: "default" | "snoozed";
+  readonly accessory?: ReactNode;
   readonly disclosure?: {
     readonly expanded: boolean;
     readonly disabled?: boolean;
@@ -294,6 +315,7 @@ function ThreadListV2Section(props: {
           snoozed ? "bg-primary/20" : sidebarPane ? "bg-drawer-border" : "bg-border",
         )}
       />
+      {props.accessory}
       {props.disclosure ? (
         <SymbolView
           name="chevron.down"
@@ -340,17 +362,23 @@ const ThreadListV2SectionDivider = memo(function ThreadListV2SectionDivider(prop
   return <ThreadListV2Section {...props} />;
 });
 
-type ThreadListV2ShelfHeaderProps = {
-  readonly count: number;
-  readonly disabled?: boolean;
-  readonly expanded: boolean;
-  readonly onToggle: () => void;
-  readonly pane?: "screen" | "sidebar";
-};
-
 const TRIAGE_MENU_ACTION_IDS = new Set(["settle", "snooze", "unsettle", "unsnooze"]);
 
-const SHELF_COPY = {
+const SHELF_COPY: Record<
+  ThreadListV2Shelf,
+  {
+    readonly label: string;
+    readonly count: string;
+    readonly collapse: string;
+    readonly expand: string;
+  }
+> = {
+  review: {
+    label: msg("PR review", { $context: "thread list section" }),
+    count: msg("{count, plural, one {{count} PR review thread} other {{count} PR review threads}}"),
+    collapse: msg("Collapses the PR review threads."),
+    expand: msg("Expands the PR review threads."),
+  },
   working: {
     label: msg("Working", { $context: "thread list section" }),
     count: msg("{count, plural, one {{count} working thread} other {{count} working threads}}"),
@@ -363,54 +391,271 @@ const SHELF_COPY = {
     collapse: msg("Collapses the snoozed threads."),
     expand: msg("Expands the snoozed threads."),
   },
+  backgrounded: {
+    label: msg("Backgrounded", { $context: "thread list section" }),
+    count: msg(
+      "{count, plural, one {{count} backgrounded thread} other {{count} backgrounded threads}}",
+    ),
+    collapse: msg("Collapses the backgrounded threads."),
+    expand: msg("Expands the backgrounded threads."),
+  },
   settled: {
     label: msg("Settled", { $context: "thread list section" }),
     count: msg("{count, plural, one {{count} settled thread} other {{count} settled threads}}"),
     collapse: msg("Collapses the settled threads."),
     expand: msg("Expands the settled threads."),
   },
-} as const;
+};
 
-function ThreadListV2ShelfHeader(
-  props: ThreadListV2ShelfHeaderProps & { readonly kind: keyof typeof SHELF_COPY },
-) {
+const REVIEW_FILTERS: ReadonlyArray<{
+  readonly value: PullRequestShelfFilter;
+  readonly label: string;
+}> = [
+  { value: "all", label: msg("All", { $context: "PR review shelf filter" }) },
+  { value: "draft", label: msg("Draft", { $context: "PR review shelf filter" }) },
+  { value: "open", label: msg("Open", { $context: "PR review shelf filter" }) },
+];
+
+const WORKING_SORTS: ReadonlyArray<{
+  readonly value: WorkingShelfSort;
+  readonly label: string;
+}> = [
+  { value: "recent", label: msg("Recent", { $context: "working shelf sort" }) },
+  { value: "burn", label: msg("Burn rate", { $context: "working shelf sort" }) },
+];
+
+function WorkingShelfBurnRate(props: {
+  readonly environmentId: EnvironmentId | null;
+  readonly burnRate?: number;
+  readonly sidebarPane: boolean;
+}) {
   const gt = useGT();
-  const m = useMessages();
-  const copy = SHELF_COPY[props.kind];
-  const label = m(copy.label);
+  const liveRate = useScopeBurnRate(props.environmentId);
+  const rate = props.burnRate ?? liveRate;
+  if (rate <= 0) return null;
+  const label = `${formatTokens(rate)}/m`;
   return (
-    <ThreadListV2Section
-      label={props.expanded ? label : gt("{label} ({count})", { label, count: props.count })}
-      pane={props.pane}
-      tone={props.kind === "snoozed" ? "snoozed" : "default"}
-      disclosure={{
-        expanded: props.expanded,
-        disabled: props.disabled,
-        onToggle: props.onToggle,
-        accessibilityLabel: m(copy.count, { count: props.count }),
-        accessibilityHint: m(props.expanded ? copy.collapse : copy.expand),
-      }}
-    />
+    <View
+      accessible
+      accessibilityLabel={gt("{rate} tokens per minute across working threads", { rate: label })}
+      className="flex-row items-center gap-0.5"
+    >
+      <SymbolView
+        name="flame"
+        size={11}
+        tintColorClassName="accent-warning-foreground"
+        type="monochrome"
+      />
+      <Text
+        className={cn(
+          "text-xs font-t3-medium tabular-nums",
+          props.sidebarPane ? "text-drawer-foreground-muted" : "text-foreground-tertiary",
+        )}
+      >
+        {label}
+      </Text>
+    </View>
   );
 }
 
-export const ThreadListV2WorkingShelfHeader = memo(function ThreadListV2WorkingShelfHeader(
-  props: ThreadListV2ShelfHeaderProps,
-) {
-  return <ThreadListV2ShelfHeader {...props} kind="working" />;
+function ShelfControlPill(props: {
+  readonly label: string;
+  readonly count?: number;
+  readonly selected: boolean;
+  readonly disabled?: boolean;
+  readonly sidebarPane: boolean;
+  readonly onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: props.selected, disabled: props.disabled }}
+      disabled={props.disabled}
+      onPress={props.onPress}
+      className={cn(
+        "min-h-[28px] flex-row items-center gap-1 rounded-full px-2.5 py-1",
+        props.selected
+          ? "bg-primary/15"
+          : props.sidebarPane
+            ? "bg-drawer-border/50"
+            : "bg-subtle",
+      )}
+      style={({ pressed }) => ({ opacity: pressed ? 0.65 : 1 })}
+    >
+      <Text
+        className={cn(
+          "text-xs font-t3-medium",
+          props.selected
+            ? "text-primary"
+            : props.sidebarPane
+              ? "text-drawer-foreground-muted"
+              : "text-foreground-muted",
+        )}
+      >
+        {props.label}
+      </Text>
+      {props.count !== undefined ? (
+        <Text
+          className={cn(
+            "text-xs tabular-nums",
+            props.selected
+              ? "text-primary/80"
+              : props.sidebarPane
+                ? "text-drawer-foreground-muted/75"
+                : "text-foreground-tertiary",
+          )}
+        >
+          {props.count}
+        </Text>
+      ) : null}
+    </Pressable>
+  );
+}
+
+export const ThreadListV2ShelfHeader = memo(function ThreadListV2ShelfHeader(props: {
+  readonly shelf: ThreadListV2Shelf;
+  readonly count: number;
+  readonly disabled?: boolean;
+  readonly expanded: boolean;
+  readonly onToggle: () => void;
+  readonly pane?: "screen" | "sidebar";
+  readonly environmentId?: EnvironmentId | null;
+  readonly filter?: PullRequestShelfFilter;
+  readonly filterCounts?: Readonly<Record<PullRequestShelfFilter, number>>;
+  readonly onFilterChange?: (filter: PullRequestShelfFilter) => void;
+  readonly sort?: WorkingShelfSort;
+  readonly burnRate?: number;
+  readonly onSortChange?: (sort: WorkingShelfSort) => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const copy = SHELF_COPY[props.shelf];
+  const label = m(copy.label);
+  const sidebarPane = props.pane === "sidebar";
+  const pillContainerClassName = cn(
+    "mb-1.5 flex-row flex-wrap items-center gap-1.5",
+    sidebarPane ? "px-3" : "px-5",
+  );
+  return (
+    <View>
+      <ThreadListV2Section
+        label={props.expanded ? label : gt("{label} ({count})", { label, count: props.count })}
+        pane={props.pane}
+        tone={props.shelf === "snoozed" ? "snoozed" : "default"}
+        accessory={
+          props.shelf === "working" ? (
+            <WorkingShelfBurnRate
+              environmentId={props.environmentId ?? null}
+              {...(props.burnRate === undefined ? {} : { burnRate: props.burnRate })}
+              sidebarPane={sidebarPane}
+            />
+          ) : undefined
+        }
+        disclosure={{
+          expanded: props.expanded,
+          disabled: props.disabled,
+          onToggle: props.onToggle,
+          accessibilityLabel: m(copy.count, { count: props.count }),
+          accessibilityHint: m(props.expanded ? copy.collapse : copy.expand),
+        }}
+      />
+      {props.shelf === "review" && props.expanded && props.onFilterChange ? (
+        <View className={pillContainerClassName}>
+          {REVIEW_FILTERS.map((entry) => (
+            <ShelfControlPill
+              key={entry.value}
+              label={m(entry.label)}
+              count={props.filterCounts?.[entry.value] ?? 0}
+              selected={(props.filter ?? "all") === entry.value}
+              disabled={props.disabled}
+              sidebarPane={sidebarPane}
+              onPress={() => props.onFilterChange?.(entry.value)}
+            />
+          ))}
+        </View>
+      ) : null}
+      {props.shelf === "working" && props.expanded && props.count > 1 && props.onSortChange ? (
+        <View className={pillContainerClassName}>
+          {WORKING_SORTS.map((entry) => (
+            <ShelfControlPill
+              key={entry.value}
+              label={m(entry.label)}
+              selected={(props.sort ?? "recent") === entry.value}
+              disabled={props.disabled}
+              sidebarPane={sidebarPane}
+              onPress={() => props.onSortChange?.(entry.value)}
+            />
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
 });
 
-export const ThreadListV2SnoozedShelfHeader = memo(function ThreadListV2SnoozedShelfHeader(
-  props: ThreadListV2ShelfHeaderProps,
-) {
-  return <ThreadListV2ShelfHeader {...props} kind="snoozed" />;
+const DEFAULT_CARD_DETAILS: SidebarDetailsVisibility = resolveSidebarDetailsVisibility({
+  sidebarDetailsItems: {},
 });
 
-export const ThreadListV2SettledShelfHeader = memo(function ThreadListV2SettledShelfHeader(
-  props: ThreadListV2ShelfHeaderProps,
-) {
-  return <ThreadListV2ShelfHeader {...props} kind="settled" />;
-});
+function ThreadRowBurnRate(props: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly selected: boolean;
+  readonly mutedForegroundClassName: string;
+  readonly standalone?: boolean;
+  readonly inset?: number;
+}) {
+  const gt = useGT();
+  const ref = useMemo(
+    () => scopeThreadRef(props.environmentId, props.threadId),
+    [props.environmentId, props.threadId],
+  );
+  const burnRate = useTreeBurnRate(ref);
+  const liveAgents = useAtomValue(
+    environmentThreadShells.agentTreeSummaryAtom(ref),
+    (summary) => summary.live,
+  );
+  if (liveAgents <= 0 || burnRate <= 0) return null;
+  const label = `${formatTokens(burnRate)}/m`;
+  const badge = (
+    <View
+      accessible
+      accessibilityLabel={gt("{rate} tokens per minute", { rate: label })}
+      className="flex-row items-center gap-0.5"
+    >
+      <SymbolView
+        name="flame"
+        size={12}
+        tintColorClassName={
+          props.selected
+            ? selectedThreadRowColors.mutedIconTintClassName
+            : "accent-warning-foreground"
+        }
+        type="monochrome"
+      />
+      <Text
+        className={cn(
+          "text-xs tabular-nums",
+          props.selected
+            ? selectedThreadRowColors.mutedForegroundClassName
+            : props.mutedForegroundClassName,
+        )}
+      >
+        {label}
+      </Text>
+    </View>
+  );
+  if (props.standalone) {
+    return (
+      <View
+        className="mt-1 flex-row items-center justify-end"
+        style={{ paddingLeft: props.inset ?? 0 }}
+      >
+        {badge}
+      </View>
+    );
+  }
+  return badge;
+}
 
 export const ThreadListV2ShowMoreRow = memo(function ThreadListV2ShowMoreRow(props: {
   readonly pane?: "screen" | "sidebar";
@@ -774,7 +1019,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   readonly variant: "card" | "slim";
   readonly hasQueuedMessages?: boolean;
   readonly snoozed?: boolean;
+  readonly backgrounded?: boolean;
+  readonly backgroundedShelfEnabled?: boolean;
   readonly pinned?: boolean;
+  readonly details?: SidebarDetailsVisibility;
   readonly wokeAt: string | null;
   readonly snoozeWakeLabelText?: string;
   readonly timeLabel: string;
@@ -798,18 +1046,35 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   readonly onRenameThread: (thread: EnvironmentThreadShell) => void;
   readonly onRegenerateThreadTitle: (thread: EnvironmentThreadShell) => void;
   readonly onSettleThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
-  readonly onSnoozeThread: (thread: EnvironmentThreadShell, snoozedUntil: string) => void;
+  readonly onSnoozeThread: (
+    thread: EnvironmentThreadShell,
+    snoozedUntil: string,
+    choice?: SnoozeChoice,
+  ) => void;
   readonly onUnsnoozeThread: (thread: EnvironmentThreadShell) => void;
   readonly onUnsettleThread: (thread: EnvironmentThreadShell) => void;
   readonly onArchiveThread: (thread: EnvironmentThreadShell) => void;
   readonly onPinThread: (thread: EnvironmentThreadShell) => void;
   readonly onUnpinThread: (thread: EnvironmentThreadShell) => void;
   readonly onSetThreadAutoSettle: (thread: EnvironmentThreadShell, enabled: boolean) => void;
+  readonly onSetThreadBackgrounded?: (
+    thread: EnvironmentThreadShell,
+    backgrounded: boolean,
+  ) => void;
+  readonly onSetThreadPriority?: (
+    thread: EnvironmentThreadShell,
+    priority: ThreadPriorityChoice,
+  ) => void;
+  readonly onSetThreadAutonomy?: (
+    thread: EnvironmentThreadShell,
+    autonomy: ThreadAutonomy,
+  ) => void;
   readonly settlementSupported: boolean;
   readonly snoozeSupported: boolean;
   readonly snoozePresets: ReadonlyArray<SnoozePresetSetting> | undefined;
   readonly pinningSupported: boolean;
   readonly autoSettleOptOutSupported: boolean;
+  readonly loadPrioritySupported?: boolean;
   readonly titleRegenerationSupported: boolean;
   readonly reorderSupported?: boolean;
   readonly onMoveThread?: (
@@ -855,10 +1120,15 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     onPinThread,
     onUnpinThread,
     onSetThreadAutoSettle,
+    onSetThreadBackgrounded,
+    onSetThreadPriority,
+    onSetThreadAutonomy,
     onMoveThread,
   } = props;
   const snoozedRow = props.snoozed === true;
+  const backgroundedRow = props.backgrounded === true;
   const pinnedRow = props.pinned === true;
+  const details = props.details ?? DEFAULT_CARD_DETAILS;
   const dormant = useSwipeRowDormant(props.activationKey);
 
   const selectThread = () => onSelectThread(thread);
@@ -896,9 +1166,9 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
 
   const rawStatus = resolveThreadListV2Status(thread);
   const status = resolveThreadListV2RowStatus(thread);
-  const isUnread = status === "ready" && threadHasUnseenCompletion(thread);
+  const isUnread = !backgroundedRow && status === "ready" && threadHasUnseenCompletion(thread);
   const workingLabel = STATUS_LABEL_BY_STATUS[status];
-  const showsWoke = status === "ready" && props.wokeAt !== null;
+  const showsWoke = !backgroundedRow && status === "ready" && props.wokeAt !== null;
   const statusEntry =
     (status === "working" && workingLabel !== undefined && thread.goal?.status === "active"
       ? {
@@ -984,7 +1254,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     setCustomSnoozeOpen(false);
   }
   const handleSnooze = useCallback(
-    (snoozedUntil: string) => onSnoozeThread(thread, snoozedUntil),
+    (snoozedUntil: string, choice?: SnoozeChoice) => onSnoozeThread(thread, snoozedUntil, choice),
     [onSnoozeThread, thread],
   );
   const handleUnsnooze = useCallback(() => onUnsnoozeThread(thread), [onUnsnoozeThread, thread]);
@@ -995,11 +1265,23 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     (enabled: boolean) => onSetThreadAutoSettle(thread, enabled),
     [onSetThreadAutoSettle, thread],
   );
+  const handleSetBackgrounded = useCallback(
+    (backgrounded: boolean) => onSetThreadBackgrounded?.(thread, backgrounded),
+    [onSetThreadBackgrounded, thread],
+  );
+  const handleSetPriority = useCallback(
+    (priority: ThreadPriorityChoice) => onSetThreadPriority?.(thread, priority),
+    [onSetThreadPriority, thread],
+  );
+  const handleSetAutonomy = useCallback(
+    (autonomy: ThreadAutonomy) => onSetThreadAutonomy?.(thread, autonomy),
+    [onSetThreadAutonomy, thread],
+  );
   const handleMoveUp = useCallback(() => onMoveThread?.(thread, "up"), [onMoveThread, thread]);
   const handleMoveDown = useCallback(() => onMoveThread?.(thread, "down"), [onMoveThread, thread]);
   const handleArchive = useCallback(() => onArchiveThread(thread), [onArchiveThread, thread]);
 
-  const canUnsettle = variant === "slim";
+  const canUnsettle = variant === "slim" && !backgroundedRow;
   // The gate's only time-dependent edge is the queued-turn grace window, so its
   // expiry is known without a clock: evaluate at the message's own timestamp.
   // A gate held by runtime status has no expiry, and no clock tick opens it.
@@ -1015,6 +1297,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     snoozeSupported: props.snoozeSupported,
     snoozable: canSnooze(thread, { now: snoozeGateNow }),
     snoozed: snoozedRow,
+    backgrounded: backgroundedRow,
   });
   const snoozePresets = resolveThreadListV2SnoozePresets(
     {
@@ -1096,6 +1379,83 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         : [],
     [gt, props.autoSettleOptOutSupported, thread.autoSettleDisabledAt],
   );
+  const priorityMenuItems = useMemo<MenuAction[]>(() => {
+    if (props.loadPrioritySupported !== true || !onSetThreadPriority) return [];
+    const choice = threadPriorityChoice(thread.source);
+    const effective =
+      effectiveThreadPriority(thread.source) === "low"
+        ? gt("Low", { $context: "thread priority" })
+        : gt("Normal", { $context: "thread priority" });
+    return [
+      {
+        id: "priority",
+        title: gt("Priority", { $context: "thread load priority submenu" }),
+        image: "flag",
+        subactions: [
+          {
+            id: "priority:default",
+            title: gt("Default ({effective})", { effective }),
+            state: choice === "default" ? "on" : "off",
+          },
+          {
+            id: "priority:normal",
+            title: gt("Normal", { $context: "thread priority" }),
+            state: choice === "normal" ? "on" : "off",
+          },
+          {
+            id: "priority:low",
+            title: gt("Low", { $context: "thread priority" }),
+            state: choice === "low" ? "on" : "off",
+          },
+        ],
+      } satisfies MenuAction,
+    ];
+  }, [gt, onSetThreadPriority, props.loadPrioritySupported, thread.source]);
+  const autonomyMenuItems = useMemo<MenuAction[]>(() => {
+    if (!props.settlementSupported || !onSetThreadAutonomy) return [];
+    const autonomy = threadAutonomy(thread.source);
+    return [
+      {
+        id: "autonomy",
+        title: gt("Autonomy", { $context: "thread autonomy submenu" }),
+        image: "bolt.circle",
+        subactions: [
+          {
+            id: "autonomy:default",
+            title: gt("Inherit", { $context: "thread autonomy inherits parent or default" }),
+            state: autonomy === "default" ? "on" : "off",
+          },
+          {
+            id: "autonomy:on",
+            title: gt("On", { $context: "thread autonomy enabled" }),
+            state: autonomy === "on" ? "on" : "off",
+          },
+          {
+            id: "autonomy:off",
+            title: gt("Off", { $context: "thread autonomy disabled" }),
+            state: autonomy === "off" ? "on" : "off",
+          },
+        ],
+      } satisfies MenuAction,
+    ];
+  }, [gt, onSetThreadAutonomy, props.settlementSupported, thread.source]);
+  const isBackgrounded = isBackgroundedThread(thread.source);
+  const backgroundMenuItems = useMemo<MenuAction[]>(() => {
+    if (props.backgroundedShelfEnabled !== true || !onSetThreadBackgrounded) return [];
+    return [
+      isBackgrounded
+        ? {
+            id: "foreground",
+            title: gt("Return to inbox"),
+            image: "tray.and.arrow.up",
+          }
+        : {
+            id: "background",
+            title: gt("Background", { $context: "verb, move thread to backgrounded section" }),
+            image: "tray.and.arrow.down",
+          },
+    ];
+  }, [gt, isBackgrounded, onSetThreadBackgrounded, props.backgroundedShelfEnabled]);
   const canTurnIntoProject = canTurnThreadIntoProject(thread);
   const titleMenuItems = useMemo<MenuAction[]>(
     () => [
@@ -1146,6 +1506,11 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
               title: getThreadListV2NewBranchMenuTitle(thread.branch, m),
               image: "square.and.pencil",
             },
+            {
+              id: "copy-branch",
+              title: gt("Copy branch"),
+              image: "doc.on.doc",
+            },
           ]
         : []),
       { id: "copy-thread", title: gt("Copy thread"), image: "text.bubble" },
@@ -1153,7 +1518,31 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       ...(canShareWithGuest
         ? [{ id: "share-guest", title: gt("Share with guest"), image: "person.badge.plus" }]
         : []),
+      ...backgroundMenuItems,
     ];
+    const secondaryShared = [
+      ...titleMenuItems,
+      ...autoSettleMenuItems,
+      ...priorityMenuItems,
+      ...autonomyMenuItems,
+    ];
+    if (backgroundedRow) {
+      return layoutThreadListV2RowMenuActions(
+        {
+          nested,
+          direct,
+          reorder: [],
+          pin: [],
+          secondary: [
+            ...(props.settlementSupported ? [localized(CARD_MENU_ACTIONS[0]!)] : []),
+            ...secondaryShared,
+            localized(LEGACY_MENU_ACTIONS[0]!),
+            localized(CARD_MENU_ACTIONS[1]!),
+          ],
+        },
+        m,
+      );
+    }
     if (snoozedRow) {
       return layoutThreadListV2RowMenuActions(
         {
@@ -1162,8 +1551,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           reorder: [],
           pin: [],
           secondary: [
-            ...titleMenuItems,
-            ...autoSettleMenuItems,
+            ...secondaryShared,
             localized(LEGACY_MENU_ACTIONS[0]!),
             localized(SNOOZED_MENU_ACTIONS[1]!),
           ],
@@ -1193,8 +1581,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           ),
           pin: pinMenuItems,
           secondary: [
-            ...titleMenuItems,
-            ...autoSettleMenuItems,
+            ...secondaryShared,
             localized(LEGACY_MENU_ACTIONS[0]!),
             localized(SLIM_MENU_ACTIONS[1]!),
           ],
@@ -1222,8 +1609,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         reorder: reorderMenuItems,
         pin: pinMenuItems,
         secondary: [
-          ...titleMenuItems,
-          ...autoSettleMenuItems,
+          ...secondaryShared,
           localized(LEGACY_MENU_ACTIONS[0]!),
           localized(CARD_MENU_ACTIONS[1]!),
         ],
@@ -1232,9 +1618,13 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     );
   }, [
     autoSettleMenuItems,
+    autonomyMenuItems,
+    backgroundMenuItems,
+    backgroundedRow,
     canShareWithGuest,
     canUnsettle,
     pinMenuItems,
+    priorityMenuItems,
     props.settlementSupported,
     reorderMenuItems,
     snoozePresetActions,
@@ -1248,6 +1638,17 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const handleMenuAction = useCallback(
     ({ nativeEvent }: { readonly nativeEvent: { readonly event: string } }) => {
       if (nativeEvent.event === "new-thread-on-branch") onNewThreadOnBranch(thread);
+      if (nativeEvent.event === "copy-branch" && thread.branch) {
+        copyTextWithHaptic(thread.branch, { target: "branch" });
+      }
+      if (nativeEvent.event === "background") handleSetBackgrounded(true);
+      if (nativeEvent.event === "foreground") handleSetBackgrounded(false);
+      if (nativeEvent.event === "priority:default") handleSetPriority("default");
+      if (nativeEvent.event === "priority:normal") handleSetPriority("normal");
+      if (nativeEvent.event === "priority:low") handleSetPriority("low");
+      if (nativeEvent.event === "autonomy:default") handleSetAutonomy("default");
+      if (nativeEvent.event === "autonomy:on") handleSetAutonomy("on");
+      if (nativeEvent.event === "autonomy:off") handleSetAutonomy("off");
       if (nativeEvent.event === "settle") handleSettle();
       if (nativeEvent.event === "unsettle") handleUnsettle();
       if (nativeEvent.event === "unsnooze") handleUnsnooze();
@@ -1300,7 +1701,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         presets: props.snoozePresets,
       });
       if (snoozeSelection._tag === "selected") {
-        handleSnooze(snoozeSelection.preset.snoozedUntil);
+        handleSnooze(snoozeSelection.preset.snoozedUntil, {
+          snoozedUntil: snoozeSelection.preset.snoozedUntil,
+          label: snoozeSelection.preset.label,
+        });
       } else if (snoozeSelection._tag === "expired") {
         Dialog.alert(
           gt("Could not snooze thread"),
@@ -1324,6 +1728,9 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       handleSettle,
       handleSnooze,
       handleSetAutoSettle,
+      handleSetBackgrounded,
+      handleSetPriority,
+      handleSetAutonomy,
       handleUnpin,
       handleUnsettle,
       handleUnsnooze,
@@ -1342,6 +1749,16 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         swipeHint: gt("Opens the thread. Swipe left to archive."),
         swipeSnoozeHint: gt("Opens the thread. Swipe left for archive and snooze actions."),
         onPress: handleArchive,
+      };
+    }
+    if (swipeActions.primary === "foreground") {
+      return {
+        accessibilityLabel: gt("Return {title} to inbox", { title: thread.title }),
+        icon: "tray.and.arrow.up" as const,
+        label: gt("Return", { $context: "verb, return backgrounded thread to inbox" }),
+        swipeHint: gt("Opens the thread. Swipe left to return to inbox."),
+        swipeSnoozeHint: gt("Opens the thread. Swipe left to return to inbox."),
+        onPress: () => handleSetBackgrounded(false),
       };
     }
     if (swipeActions.primary === "unsnooze") {
@@ -1374,6 +1791,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   }, [
     gt,
     handleArchive,
+    handleSetBackgrounded,
     handleSettle,
     handleUnsettle,
     handleUnsnooze,
@@ -1406,6 +1824,13 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       : primaryAction.swipeSnoozeHint;
 
   const titleTextInset = props.project ? projectIconSize + 8 : 0;
+  const hasErrorLine =
+    (rawStatus === "failed" || rawStatus === "limited") && Boolean(thread.runtime?.lastError);
+  const showMachineMeta = details.machine && props.environmentLabel !== null;
+  const showBranchMeta = details.branch && Boolean(thread.branch);
+  const showModelMeta = details.model && providerInstance !== null;
+  const hasStaticMetaRow =
+    hasErrorLine || showMachineMeta || showBranchMeta || pr !== null || showModelMeta;
   const cardContent = (
     <>
       <View className="flex-row items-start gap-2">
@@ -1542,129 +1967,163 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           />
         </View>
       ) : null}
-      <View className="mt-1 flex-row items-center gap-2" style={{ paddingLeft: titleTextInset }}>
-        {(rawStatus === "failed" || rawStatus === "limited") && thread.runtime?.lastError ? (
-          <Text
-            className={cn(
-              "flex-1 text-xs",
-              selected
-                ? selectedThreadRowColors.mutedForegroundClassName
-                : status === "limited"
-                  ? "text-warning-foreground"
-                  : "text-danger-foreground",
-            )}
-            numberOfLines={1}
-          >
-            {thread.runtime.lastError}
-          </Text>
-        ) : props.environmentLabel ? (
-          <View className="min-w-0 flex-1 flex-row items-center gap-1">
-            {props.environmentMachine ? (
-              <EnvironmentMachineSymbol
-                environmentId={thread.environmentId}
-                kind={props.environmentMachine}
-                size={machineIconSize}
-                tintColorClassName={
-                  selected
-                    ? selectedThreadRowColors.mutedIconTintClassName
-                    : rowAppearance.tertiaryIconTintClassName
-                }
-              />
-            ) : null}
+      {hasStaticMetaRow ? (
+        <View
+          className="mt-1 flex-row items-center gap-2"
+          style={{ paddingLeft: titleTextInset }}
+        >
+          {hasErrorLine ? (
             <Text
               className={cn(
-                "shrink text-xs",
+                "flex-1 text-xs",
                 selected
                   ? selectedThreadRowColors.mutedForegroundClassName
-                  : rowAppearance.tertiaryForegroundClassName,
+                  : status === "limited"
+                    ? "text-warning-foreground"
+                    : "text-danger-foreground",
               )}
               numberOfLines={1}
             >
-              {props.environmentLabel}
+              {thread.runtime?.lastError}
             </Text>
-          </View>
-        ) : (
-          <View className="flex-1" />
-        )}
-        {pr ? (
-          <Pressable
-            // Padding cancelled by negative margin grows the touch target into
-            // the row padding without moving the badge.
-            className="-m-2.5 flex-row items-center gap-1 p-2.5"
-            accessibilityRole="button"
-            accessibilityLabel={prBadgeLabel ?? undefined}
-            onPress={handleOpenPullRequests}
-            // Handle long-press so opening the iOS row menu cannot also open the PR on release.
-            onLongPress={() => undefined}
-            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
-          >
-            <SymbolView
-              name={
-                pr.kind === "stack"
-                  ? PullRequestGlyph.stack
-                  : pr.state === null
-                    ? PullRequestGlyph.pullRequest
-                    : pullRequestStatus({ state: pr.state, isDraft: pr.isDraft }).icon
-              }
-              size={12}
-              tintColorClassName={
-                pr.state === null || pr.isDraft
-                  ? rowAppearance.mutedIconTintClassName
-                  : pr.state === "open"
-                    ? "accent-adaptive-emerald-600-400"
-                    : pr.state === "closed"
-                      ? "accent-adaptive-rose-600-400"
-                      : "accent-adaptive-violet-600-400"
-              }
-            />
-            <Text
-              accessibilityLabel={pr.accessibilityLabel}
-              className={cn("text-xs", pr.textClassName)}
-              style={{ fontFamily: MONO_FONT }}
-            >
-              {pr.label}
-            </Text>
-          </Pressable>
-        ) : null}
-        {providerInstance ? (
-          <View className="flex-row items-center">
-            {providerDrivers.slice(0, -1).map(
-              (driver, index) => (
-                /* oxlint-disable react/no-array-index-key -- Provider history can repeat a driver; these decorative icons have no local state. */ <View
-                  key={`${driver}:${index}`}
-                  className="-mr-1 opacity-30"
-                >
-                  <ProviderIcon provider={driver} size={12} />
-                </View>
-              ) /* oxlint-enable react/no-array-index-key */,
-            )}
-            <ProviderInstanceIcon
-              iconUrl={providerIconUrl}
-              provider={providerInstance.driverKind}
-              size={14}
-              displayName={providerInstance.displayName}
-              accentColor={providerInstance.accentColor}
-              showBadge={providerInstance.showBadge}
-              surfaceColor={rowAppearance.providerIconSurfaceColor}
-            />
-            {providerNameLabel ? (
+          ) : showMachineMeta || showBranchMeta ? (
+            <View className="min-w-0 flex-1 flex-row items-center gap-1">
+              {showMachineMeta && props.environmentMachine ? (
+                <EnvironmentMachineSymbol
+                  environmentId={thread.environmentId}
+                  kind={props.environmentMachine}
+                  size={machineIconSize}
+                  tintColorClassName={
+                    selected
+                      ? selectedThreadRowColors.mutedIconTintClassName
+                      : rowAppearance.tertiaryIconTintClassName
+                  }
+                />
+              ) : null}
               <Text
                 className={cn(
-                  "ml-1.5 text-xs",
+                  "shrink text-xs",
                   selected
                     ? selectedThreadRowColors.mutedForegroundClassName
                     : rowAppearance.tertiaryForegroundClassName,
                 )}
-                ellipsizeMode="middle"
                 numberOfLines={1}
-                style={{ maxWidth: 140 }}
               >
-                {providerNameLabel}
+                {showMachineMeta ? props.environmentLabel : null}
+                {showMachineMeta && showBranchMeta ? "  ·  " : null}
+                {showBranchMeta ? (
+                  <Text
+                    className={cn(
+                      "text-xs",
+                      selected
+                        ? selectedThreadRowColors.mutedForegroundClassName
+                        : rowAppearance.mutedForegroundClassName,
+                    )}
+                    style={{ fontFamily: MONO_FONT }}
+                  >
+                    {thread.branch}
+                  </Text>
+                ) : null}
               </Text>
-            ) : null}
-          </View>
-        ) : null}
-      </View>
+            </View>
+          ) : (
+            <View className="flex-1" />
+          )}
+          <ThreadRowBurnRate
+            environmentId={thread.environmentId}
+            threadId={thread.id}
+            selected={selected}
+            mutedForegroundClassName={rowAppearance.tertiaryForegroundClassName}
+          />
+          {pr ? (
+            <Pressable
+              // Padding cancelled by negative margin grows the touch target into
+              // the row padding without moving the badge.
+              className="-m-2.5 flex-row items-center gap-1 p-2.5"
+              accessibilityRole="button"
+              accessibilityLabel={prBadgeLabel ?? undefined}
+              onPress={handleOpenPullRequests}
+              // Handle long-press so opening the iOS row menu cannot also open the PR on release.
+              onLongPress={() => undefined}
+              style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+            >
+              <SymbolView
+                name={
+                  pr.kind === "stack"
+                    ? PullRequestGlyph.stack
+                    : pr.state === null
+                      ? PullRequestGlyph.pullRequest
+                      : pullRequestStatus({ state: pr.state, isDraft: pr.isDraft }).icon
+                }
+                size={12}
+                tintColorClassName={
+                  pr.state === null || pr.isDraft
+                    ? rowAppearance.mutedIconTintClassName
+                    : pr.state === "open"
+                      ? "accent-adaptive-emerald-600-400"
+                      : pr.state === "closed"
+                        ? "accent-adaptive-rose-600-400"
+                        : "accent-adaptive-violet-600-400"
+                }
+              />
+              <Text
+                accessibilityLabel={pr.accessibilityLabel}
+                className={cn("text-xs", pr.textClassName)}
+                style={{ fontFamily: MONO_FONT }}
+              >
+                {pr.label}
+              </Text>
+            </Pressable>
+          ) : null}
+          {showModelMeta ? (
+            <View className="flex-row items-center">
+              {providerDrivers.slice(0, -1).map(
+                (driver, index) => (
+                  /* oxlint-disable react/no-array-index-key -- Provider history can repeat a driver; these decorative icons have no local state. */ <View
+                    key={`${driver}:${index}`}
+                    className="-mr-1 opacity-30"
+                  >
+                    <ProviderIcon provider={driver} size={12} />
+                  </View>
+                ) /* oxlint-enable react/no-array-index-key */,
+              )}
+              <ProviderInstanceIcon
+                iconUrl={providerIconUrl}
+                provider={providerInstance.driverKind}
+                size={14}
+                displayName={providerInstance.displayName}
+                accentColor={providerInstance.accentColor}
+                showBadge={providerInstance.showBadge}
+                surfaceColor={rowAppearance.providerIconSurfaceColor}
+              />
+              {providerNameLabel ? (
+                <Text
+                  className={cn(
+                    "ml-1.5 text-xs",
+                    selected
+                      ? selectedThreadRowColors.mutedForegroundClassName
+                      : rowAppearance.tertiaryForegroundClassName,
+                  )}
+                  ellipsizeMode="middle"
+                  numberOfLines={1}
+                  style={{ maxWidth: 140 }}
+                >
+                  {providerNameLabel}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+        </View>
+      ) : (
+        <ThreadRowBurnRate
+          environmentId={thread.environmentId}
+          threadId={thread.id}
+          selected={selected}
+          mutedForegroundClassName={rowAppearance.tertiaryForegroundClassName}
+          standalone
+          inset={titleTextInset}
+        />
+      )}
     </>
   );
 
@@ -1755,7 +2214,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             >
               {thread.title}
             </Text>
-            {providerNameLabel ? (
+            {details.model && providerNameLabel ? (
               <Text
                 className={cn(
                   "text-xs",
@@ -1804,7 +2263,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   return (
     <View collapsable={false}>
       {customSnoozeOpen && (
-        <CustomSnoozeSheet onClose={() => setCustomSnoozeOpen(false)} onSnooze={handleSnooze} />
+        <CustomSnoozeSheet
+          onClose={() => setCustomSnoozeOpen(false)}
+          onSnooze={(snoozedUntil) => handleSnooze(snoozedUntil, { snoozedUntil })}
+        />
       )}
       <ThreadSwipeable
         dormant={dormant}
@@ -1821,7 +2283,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         onSwipeableWillOpen={props.onSwipeableWillOpen}
         primaryAction={primaryAction}
         secondaryAction={secondaryAction}
-        resetKey={`${thread.environmentId}:${thread.id}:${variant}:${snoozedRow}:${thread.settledAt}:${thread.unsettledAt}:${thread.snoozedUntil}:${thread.pinnedAt}`}
+        resetKey={`${thread.environmentId}:${thread.id}:${variant}:${snoozedRow}:${backgroundedRow}:${thread.settledAt}:${thread.unsettledAt}:${thread.snoozedUntil}:${thread.pinnedAt}`}
         simultaneousWith={props.simultaneousSwipeGesture}
         threadTitle={thread.title}
       >

@@ -82,7 +82,7 @@ describe("ServerSettings.pinTags", () => {
 
   it("drops a bad entry alone and appends pin when it is missing", () => {
     const settings = decodeServerSettings({
-      pinTags: [definition("deploys"), { slug: "broken" }, definition("reviews")],
+      pinTags: [definition("deploys"), { slug: "Broken Slug" }, definition("reviews")],
       hideTaggedThreads: true,
     });
     expect(settings.pinTags.map((tag) => tag.slug)).toEqual(["deploys", "reviews", "pin"]);
@@ -105,6 +105,41 @@ describe("ServerSettings.pinTags", () => {
     expect(pinTags[0]?.slug).toBe("c0");
   });
 
+  it("keeps a hand-edited or newer class whose fields this build cannot read", () => {
+    const pinTags = decodeServerSettings({
+      pinTags: [
+        definition("deploys", {
+          label: "",
+          description: "x".repeat(300),
+          icon: "Not An Icon",
+          color: "teal-9",
+          countMode: "some",
+          alert: "loud",
+          autoAdd: "yes",
+        }),
+      ],
+    }).pinTags;
+    expect(pinTags[0]).toEqual({
+      ...definition("deploys"),
+      label: "deploys",
+      description: "x".repeat(200),
+      icon: "pin",
+      color: "gray",
+      countMode: "total",
+      alert: "normal",
+      autoAdd: false,
+    });
+    const roundTrip = decodeServerSettings(
+      Schema.encodeSync(ServerSettings)(decodeServerSettings({ pinTags })),
+    );
+    expect(roundTrip.pinTags[0]?.slug).toBe("deploys");
+  });
+
+  it("still drops a class whose slug is not one", () => {
+    const pinTags = decodeServerSettings({ pinTags: [definition("Not A Slug")] }).pinTags;
+    expect(pinTags.map((tag) => tag.slug)).toEqual(["pin"]);
+  });
+
   it("falls back to the presets when the value is not a list", () => {
     expect(decodeServerSettings({ pinTags: "incident" }).pinTags).toEqual(DEFAULT_PIN_TAGS);
   });
@@ -120,6 +155,17 @@ describe("ServerSettings.pinTags", () => {
     expect(Exit.isSuccess(decodePatch({ pinTags: [definition("deploys")] }))).toBe(true);
     const tooMany = Array.from({ length: MAX_PIN_TAGS + 1 }, (_, index) => definition(`c${index}`));
     expect(Exit.isFailure(decodePatch({ pinTags: tooMany }))).toBe(true);
+  });
+
+  it("takes a full patch only when pin is one of its classes", () => {
+    const decodePatch = Schema.decodeUnknownExit(ServerSettingsPatch);
+    const custom = (count: number) =>
+      Array.from({ length: count }, (_, index) => definition(`c${index}`));
+    expect(Exit.isFailure(decodePatch({ pinTags: custom(MAX_PIN_TAGS) }))).toBe(true);
+    expect(
+      Exit.isSuccess(decodePatch({ pinTags: [...custom(MAX_PIN_TAGS - 1), definition("pin")] })),
+    ).toBe(true);
+    expect(Exit.isSuccess(decodePatch({ pinTags: custom(MAX_PIN_TAGS - 1) }))).toBe(true);
   });
 });
 

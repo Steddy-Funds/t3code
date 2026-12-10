@@ -47,7 +47,7 @@ import {
 import { GuestBubbleTint, GuestMessageName } from "./guestMessageStyle";
 import { ThreadGuestPendingMessage, useThreadGuestShare } from "./ThreadGuestShareBar";
 import { LinkRequestCard } from "./LinkRequestCard";
-import { ReviewNoteCard } from "./ReviewNoteCard";
+import { ReviewNoteCard, ReviewReplyCard } from "./ReviewNoteCard";
 import { FeedbackRequestCard } from "./FeedbackRequestCard";
 import { SecretRequestCard } from "./SecretRequestCard";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -2146,6 +2146,10 @@ function renderFeedEntry(
 
   if (entry.type === "review-note") {
     return <ReviewNoteCard note={entry.note} />;
+  }
+
+  if (entry.type === "review-reply") {
+    return <ReviewReplyCard reply={entry.reply} />;
   }
 
   if (entry.type === "sent-message") {

@@ -277,6 +277,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                     src={item.src}
                     open={openPin}
                     onOpenChange={setOpenPin}
+                    card="beside"
                   />
                 ) : null}
               </ZoomableImage>

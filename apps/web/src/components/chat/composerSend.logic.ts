@@ -10,7 +10,10 @@ import {
   collectInlineContextIds,
   ensureInlineContextReferences,
 } from "../../lib/composerContextReferences";
-import { reviewCommentContextReference } from "../../lib/composerContextRecords";
+import {
+  imageContextReference,
+  reviewCommentContextReference,
+} from "../../lib/composerContextRecords";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
 
 /** Compare immutable user content without copying image bytes or upload metadata. */
@@ -49,6 +52,8 @@ export type DirectComposerSend =
       readonly comments: ReadonlyArray<ReviewCommentContext>;
       /** Pictures the comments point at, such as an image with its pins drawn on. */
       readonly images?: ReadonlyArray<ComposerImageAttachment> | undefined;
+      /** The caller keeps the comments when the send does not go; they never enter the draft. */
+      readonly keepOutOfDraft?: boolean | undefined;
     };
 
 /**
@@ -69,7 +74,11 @@ export function reviewSendContent(
   images: ReadonlyArray<ComposerImageAttachment> = [],
 ) {
   return {
-    prompt: ensureInlineContextReferences("", comments.map(reviewCommentContextReference)),
+    // The marked copies are referenced too, so each pin's `ref=` resolves to its picture.
+    prompt: ensureInlineContextReferences("", [
+      ...comments.map(reviewCommentContextReference),
+      ...images.map(imageContextReference),
+    ]),
     images,
     files: [],
     terminalContexts: [],

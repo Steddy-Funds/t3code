@@ -7,7 +7,13 @@ import { Button } from "~/components/ui/button";
 import type { CommentedImageGroup } from "~/imageComments";
 
 import { useImageComments, type ImageComments } from "./ImageCommentsContext";
-import { ImagePinLayer, PendingPinsBar, type OpenPin } from "./ImagePinLayer";
+import {
+  ImagePinLayer,
+  PendingPinsBar,
+  PinCardContent,
+  PinCardInFlow,
+  type OpenPin,
+} from "./ImagePinLayer";
 
 /** Where the panel can read a commented image: its own source, else where the viewer last read it. */
 function useCommentedImageUrl(comments: ImageComments, group: CommentedImageGroup) {
@@ -75,6 +81,14 @@ function ImageDetail(props: {
   const { comments, group } = props;
   const url = useCommentedImageUrl(comments, group);
   const [open, setOpen] = useState<OpenPin | null>(null);
+  const surface = {
+    comments,
+    image: group.image,
+    name: group.name,
+    src: url,
+    open,
+    onOpenChange: setOpen,
+  };
   return (
     <div className="flex min-h-0 flex-col gap-2">
       <div className="flex items-center gap-1">
@@ -92,28 +106,28 @@ function ImageDetail(props: {
               return;
             }
             const bounds = event.currentTarget.getBoundingClientRect();
+            if (bounds.width === 0 || bounds.height === 0) return;
             setOpen({
               kind: "new",
-              x: (event.clientX - bounds.left) / bounds.width,
-              y: (event.clientY - bounds.top) / bounds.height,
+              x: Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width)),
+              y: Math.min(1, Math.max(0, (event.clientY - bounds.top) / bounds.height)),
             });
           }}
         >
           <img src={url} alt={group.name} className="block w-full rounded-md" draggable={false} />
-          <ImagePinLayer
-            comments={comments}
-            image={group.image}
-            name={group.name}
-            src={url}
-            open={open}
-            onOpenChange={setOpen}
-          />
+          <ImagePinLayer {...surface} card="host" />
         </div>
       ) : (
         <p className="text-xs text-muted-foreground">
           <T>This image can't be loaded here. Its pins and replies are below.</T>
         </p>
       )}
+      {/* The panel is too narrow to float a card beside a pin, so it opens under the image. */}
+      {open ? (
+        <PinCardInFlow>
+          <PinCardContent {...surface} />
+        </PinCardInFlow>
+      ) : null}
       <ol className="space-y-1.5 text-sm">
         {group.sent.map((thread) => {
           const replies = comments.conversationOf(thread.id);

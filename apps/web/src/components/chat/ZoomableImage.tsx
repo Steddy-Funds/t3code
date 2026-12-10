@@ -183,7 +183,7 @@ export function ZoomableImage({
   };
 
   return (
-    <div className="relative min-w-0">
+    <div className="min-w-0">
       <div
         ref={attachViewport}
         role="region"
@@ -218,6 +218,8 @@ export function ZoomableImage({
           changeZoom(zoom > 1 ? 1 : 2, { x: event.clientX, y: event.clientY });
         }}
         onKeyDown={(event) => {
+          // Keys on a pin or its card belong to them, not to the zoom.
+          if (event.target !== event.currentTarget) return;
           if (event.ctrlKey || event.metaKey || event.altKey) return;
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
@@ -300,7 +302,8 @@ export function ZoomableImage({
         </div>
       </div>
       {onPin ? (
-        <div className="absolute end-2 bottom-2 z-10 flex items-center gap-0.5 rounded-md bg-black/60 p-0.5 text-white text-xs">
+        // Under the image, not over it: on a small image an overlay would cover where pins go.
+        <div className="mx-auto mt-1.5 flex w-fit items-center gap-0.5 rounded-md bg-black/60 p-0.5 text-white text-xs">
           <Button
             type="button"
             size="icon-xs"

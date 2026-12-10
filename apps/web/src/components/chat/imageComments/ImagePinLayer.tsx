@@ -2,13 +2,13 @@ import type { CommentedImage } from "@t3tools/contracts";
 import { commentedImageKey, type ImageCommentThread } from "@t3tools/shared/reviewNote";
 import { T, useGT } from "gt-react";
 import { Trash2 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
 import { DiffCommentAnnotation } from "~/components/diffs/DiffCommentAnnotation";
 import { Button } from "~/components/ui/button";
-import { pendingPinNumber, type PendingImagePin } from "~/imageComments";
-import { randomUUID } from "~/lib/utils";
-import { cn } from "~/lib/utils";
+import { Popover, PopoverPopup } from "~/components/ui/popover";
+import { nextPinNumber, pendingPinNumber, type PendingImagePin } from "~/imageComments";
+import { cn, randomUUID } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 
 import type { ImageComments } from "./ImageCommentsContext";
@@ -17,6 +17,15 @@ export type OpenPin =
   | { readonly kind: "new"; readonly x: number; readonly y: number }
   | { readonly kind: "pending"; readonly id: string }
   | { readonly kind: "sent"; readonly id: string };
+
+interface PinSurfaceProps {
+  readonly comments: ImageComments;
+  readonly image: CommentedImage;
+  readonly name: string;
+  readonly src: string | null;
+  readonly open: OpenPin | null;
+  readonly onOpenChange: (open: OpenPin | null) => void;
+}
 
 function PinMarker(props: {
   readonly x: number;
@@ -56,30 +65,52 @@ function PinMarker(props: {
   );
 }
 
-/** A card beside a pin, on whichever side has room. */
-function PinCard(props: { readonly x: number; readonly y: number; readonly children: ReactNode }) {
+const pinCardPointerProps = {
+  onPointerDown: (event: { stopPropagation: () => void }) => event.stopPropagation(),
+  onClick: (event: { stopPropagation: () => void }) => event.stopPropagation(),
+  // Arrow keys move the caret here, not to the next image.
+  onKeyDown: (event: { stopPropagation: () => void }) => event.stopPropagation(),
+};
+
+/**
+ * A card beside a pin, in a popover: the image's scroll box would clip a card placed inside it,
+ * and the popover flips and shifts to stay on screen.
+ */
+function PinCardBeside(props: {
+  readonly x: number;
+  readonly y: number;
+  readonly onClose: () => void;
+  readonly children: ReactNode;
+}) {
+  const anchorRef = useRef<HTMLSpanElement>(null);
   return (
-    <div
-      data-pin-layer-item
-      role="dialog"
-      className="absolute z-20 w-72 max-w-[80vw] overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-xl"
-      style={{
-        ...(props.x > 0.6
-          ? { right: `calc(${(1 - props.x) * 100}% + 18px)` }
-          : { left: `calc(${props.x * 100}% + 18px)` }),
-        ...(props.y > 0.6
-          ? { bottom: `calc(${(1 - props.y) * 100}% - 12px)` }
-          : { top: `calc(${props.y * 100}% - 12px)` }),
-      }}
-      onPointerDown={(event) => event.stopPropagation()}
-      onClick={(event) => event.stopPropagation()}
-      onKeyDown={(event) => {
-        // Arrow keys move the caret here, not to the next image.
-        event.stopPropagation();
-      }}
-    >
-      {props.children}
-    </div>
+    <>
+      <span
+        ref={anchorRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute size-6 -translate-x-1/2 -translate-y-1/2"
+        style={{ left: `${props.x * 100}%`, top: `${props.y * 100}%` }}
+      />
+      <Popover
+        open
+        onOpenChange={(open) => {
+          if (!open) props.onClose();
+        }}
+      >
+        <PopoverPopup
+          anchor={anchorRef}
+          side="right"
+          align="start"
+          sideOffset={10}
+          width="md"
+          padding="none"
+        >
+          <div data-pin-layer-item role="group" {...pinCardPointerProps}>
+            {props.children}
+          </div>
+        </PopoverPopup>
+      </Popover>
+    </>
   );
 }
 
@@ -138,46 +169,153 @@ function SentPinThread(props: {
   );
 }
 
-/** Pins over one image in the viewer: sent ones with their threads, pending ones to edit or send. */
-export function ImagePinLayer(props: {
+/** A pending pin's editor: changes are kept only on Done or Send now. */
+function PendingPinEditor(props: {
   readonly comments: ImageComments;
-  readonly image: CommentedImage;
-  readonly name: string;
-  readonly src: string;
-  readonly open: OpenPin | null;
-  readonly onOpenChange: (open: OpenPin | null) => void;
+  readonly pin: PendingImagePin;
+  readonly number: number;
+  readonly onClose: () => void;
 }) {
   const gt = useGT();
-  const { comments, open, onOpenChange } = props;
-  const group = comments.groupOf(props.image);
-  const [draft, setDraft] = useState("");
-  const close = () => {
-    setDraft("");
-    onOpenChange(null);
-  };
-  const sent = group?.sent ?? [];
-  const pending = group?.pending ?? [];
-  const nextNumber = sent.length + pending.length + 1;
+  const { comments, pin, onClose } = props;
+  const [text, setText] = useState(pin.text);
+  return (
+    <>
+      <div className="flex items-center justify-between border-b px-3 py-1.5 text-2xs text-muted-foreground">
+        <span>{gt("Pending pin {number}", { number: props.number })}</span>
+        <Button
+          variant="ghost-muted"
+          size="icon-xs"
+          aria-label={gt("Delete pin")}
+          onClick={() => {
+            comments.pending.remove([pin.id]);
+            onClose();
+          }}
+        >
+          <Trash2 className="size-3" />
+        </Button>
+      </div>
+      <DiffCommentAnnotation
+        kind="draft"
+        rangeLabel={`pin ${props.number}`}
+        text={text}
+        onTextChange={setText}
+        submitLabel={gt("Done")}
+        shortcutHint={<T>⌘/Ctrl Enter to keep</T>}
+        pending={comments.sending}
+        onCancel={onClose}
+        onComment={(value) => {
+          comments.pending.update(pin.id, { text: value });
+          onClose();
+        }}
+        secondaryAction={{
+          label: gt("Send now"),
+          shiftEnter: true,
+          onAction: (value) => {
+            comments.pending.update(pin.id, { text: value });
+            onClose();
+            void comments.sendPins([{ ...pin, text: value }]);
+          },
+        }}
+      />
+    </>
+  );
+}
 
-  const addPending = (text: string): PendingImagePin | null => {
-    if (open?.kind !== "new" || !text.trim()) return null;
+function NewPinEditor(props: PinSurfaceProps & { readonly x: number; readonly y: number }) {
+  const gt = useGT();
+  const { comments } = props;
+  const [draft, setDraft] = useState("");
+  const number = nextPinNumber(comments.groupOf(props.image));
+  const add = (text: string): PendingImagePin | null => {
+    if (!text.trim()) return null;
     const pin: PendingImagePin = {
       id: randomUUID(),
       image: props.image,
       name: props.name,
-      x: open.x,
-      y: open.y,
+      x: props.x,
+      y: props.y,
       text: text.trim(),
-      src: props.src,
+      ...(props.src ? { src: props.src } : {}),
     };
     comments.pending.add(pin);
-    close();
+    props.onOpenChange(null);
     return pin;
   };
+  return (
+    <DiffCommentAnnotation
+      kind="draft"
+      rangeLabel={`pin ${number}`}
+      text={draft}
+      onTextChange={setDraft}
+      placeholder={gt("Comment on this spot…")}
+      submitLabel={gt("Add")}
+      shortcutHint={<T>⌘/Ctrl Enter to add</T>}
+      pending={comments.sending}
+      onCancel={() => props.onOpenChange(null)}
+      onComment={(text) => void add(text)}
+      secondaryAction={{
+        label: gt("Send now"),
+        shiftEnter: true,
+        onAction: (text) => {
+          const pin = add(text);
+          if (pin) void comments.sendPins([pin]);
+        },
+      }}
+    />
+  );
+}
 
-  const openPending = open?.kind === "pending" ? pending.find((pin) => pin.id === open.id) : null;
-  const openSent = open?.kind === "sent" ? sent.find((thread) => thread.id === open.id) : null;
+/** What an open pin shows: a new pin's editor, a pending pin's editor, or a sent pin's thread. */
+export function PinCardContent(props: PinSurfaceProps) {
+  const { comments, open, onOpenChange } = props;
+  const group = comments.groupOf(props.image);
+  const close = () => onOpenChange(null);
+  if (open === null) return null;
+  if (open.kind === "new") {
+    return <NewPinEditor key={`${open.x}:${open.y}`} {...props} x={open.x} y={open.y} />;
+  }
+  if (open.kind === "pending") {
+    const pin = group?.pending.find((candidate) => candidate.id === open.id);
+    if (!group || !pin) return null;
+    return (
+      <PendingPinEditor
+        key={pin.id}
+        comments={comments}
+        pin={pin}
+        number={pendingPinNumber(group, pin.id)}
+        onClose={close}
+      />
+    );
+  }
+  const thread = group?.sent.find((candidate) => candidate.id === open.id);
+  if (!thread) return null;
+  return <SentPinThread key={thread.id} comments={comments} thread={thread} onClose={close} />;
+}
 
+/** Where the open pin sits, for a card placed beside it. */
+function openPinPoint(props: PinSurfaceProps): { x: number; y: number } | null {
+  const { open } = props;
+  if (open === null) return null;
+  if (open.kind === "new") return open;
+  const group = props.comments.groupOf(props.image);
+  if (open.kind === "pending") return group?.pending.find((pin) => pin.id === open.id) ?? null;
+  const thread = group?.sent.find((candidate) => candidate.id === open.id);
+  return thread ? thread.anchor : null;
+}
+
+/**
+ * Pins over one image: sent ones with their threads, pending ones to edit or send. With
+ * `card: "beside"` the open pin's card floats next to it; otherwise the host renders
+ * `PinCardContent` where it has room.
+ */
+export function ImagePinLayer(props: PinSurfaceProps & { readonly card: "beside" | "host" }) {
+  const gt = useGT();
+  const { comments, open, onOpenChange } = props;
+  const group = comments.groupOf(props.image);
+  const sent = group?.sent ?? [];
+  const pending = group?.pending ?? [];
+  const point = props.card === "beside" ? openPinPoint(props) : null;
   return (
     <div className="pointer-events-none absolute inset-0 [&>*]:pointer-events-auto">
       {sent.map((thread) => (
@@ -188,7 +326,7 @@ export function ImagePinLayer(props: {
           number={thread.anchor.pin}
           state="sent"
           answered={comments.conversationOf(thread.id).some((entry) => entry.kind === "reply")}
-          active={openSent?.id === thread.id}
+          active={open?.kind === "sent" && open.id === thread.id}
           label={gt("Pin {number}: {comment}", {
             number: thread.anchor.pin,
             comment: thread.comment,
@@ -204,7 +342,7 @@ export function ImagePinLayer(props: {
               y={pin.y}
               number={pendingPinNumber(group, pin.id)}
               state="pending"
-              active={openPending?.id === pin.id}
+              active={open?.kind === "pending" && open.id === pin.id}
               label={gt("Pending pin {number}: {comment}", {
                 number: pendingPinNumber(group, pin.id),
                 comment: pin.text,
@@ -214,83 +352,33 @@ export function ImagePinLayer(props: {
           ))
         : null}
       {open?.kind === "new" ? (
-        <>
-          <PinMarker
-            x={open.x}
-            y={open.y}
-            number={nextNumber}
-            state="new"
-            active
-            label={gt("New pin {number}", { number: nextNumber })}
-          />
-          <PinCard x={open.x} y={open.y}>
-            <DiffCommentAnnotation
-              kind="draft"
-              rangeLabel={`pin ${nextNumber}`}
-              text={draft}
-              onTextChange={setDraft}
-              placeholder={gt("Comment on this spot…")}
-              submitLabel={gt("Add")}
-              shortcutHint={<T>⌘/Ctrl Enter to add</T>}
-              pending={comments.sending}
-              onCancel={close}
-              onComment={(text) => void addPending(text)}
-              secondaryAction={{
-                label: gt("Send now"),
-                shiftEnter: true,
-                onAction: (text) => {
-                  const pin = addPending(text);
-                  if (pin) void comments.sendPins([pin]);
-                },
-              }}
-            />
-          </PinCard>
-        </>
+        <PinMarker
+          x={open.x}
+          y={open.y}
+          number={nextPinNumber(group)}
+          state="new"
+          active
+          label={gt("New pin {number}", { number: nextPinNumber(group) })}
+        />
       ) : null}
-      {openPending && group ? (
-        <PinCard x={openPending.x} y={openPending.y}>
-          <div className="flex items-center justify-between border-b px-3 py-1.5 text-2xs text-muted-foreground">
-            <span>
-              {gt("Pending pin {number}", { number: pendingPinNumber(group, openPending.id) })}
-            </span>
-            <Button
-              variant="ghost-muted"
-              size="icon-xs"
-              aria-label={gt("Delete pin")}
-              onClick={() => {
-                comments.pending.remove([openPending.id]);
-                close();
-              }}
-            >
-              <Trash2 className="size-3" />
-            </Button>
-          </div>
-          <DiffCommentAnnotation
-            kind="draft"
-            rangeLabel={`pin ${pendingPinNumber(group, openPending.id)}`}
-            text={openPending.text}
-            onTextChange={(text) => comments.pending.update(openPending.id, { text })}
-            submitLabel={gt("Done")}
-            shortcutHint={<T>⌘/Ctrl Enter to keep</T>}
-            pending={comments.sending}
-            onCancel={close}
-            onComment={close}
-            secondaryAction={{
-              label: gt("Send now"),
-              shiftEnter: true,
-              onAction: () => {
-                close();
-                void comments.sendPins([openPending]);
-              },
-            }}
-          />
-        </PinCard>
+      {point ? (
+        <PinCardBeside x={point.x} y={point.y} onClose={() => onOpenChange(null)}>
+          <PinCardContent {...props} />
+        </PinCardBeside>
       ) : null}
-      {openSent ? (
-        <PinCard x={openSent.anchor.x} y={openSent.anchor.y}>
-          <SentPinThread comments={comments} thread={openSent} onClose={close} />
-        </PinCard>
-      ) : null}
+    </div>
+  );
+}
+
+/** A card in the flow of its host, for a surface too narrow to float one beside a pin. */
+export function PinCardInFlow(props: { readonly children: ReactNode }) {
+  return (
+    <div
+      data-pin-layer-item
+      className="overflow-hidden rounded-lg border bg-popover text-popover-foreground"
+      {...pinCardPointerProps}
+    >
+      {props.children}
     </div>
   );
 }

@@ -424,19 +424,26 @@ export function useComposerSend(input: ComposerSendInput) {
   // A review surface can cover the composer, so it gets the reason as a toast.
   const notifyReviewCommentsKept = (
     reason: string,
-    count: number,
+    send: {
+      readonly comments: ReadonlyArray<unknown>;
+      readonly keepOutOfDraft?: boolean | undefined;
+    },
     type: "warning" | "error" = "warning",
   ) => {
+    const count = send.comments.length;
     toastManager.add(
       stackedThreadToast({
         type,
         title: count === 1 ? m(msg("Comment not sent")) : m(msg("Comments not sent")),
-        description: m(
-          msg("{reason} {count, plural, one {It is} other {They are}} in your message draft.", {
-            reason,
-            count,
-          }),
-        ),
+        // A caller that keeps its comments itself (a pin stays pending) has them where they were.
+        description: send.keepOutOfDraft
+          ? reason
+          : m(
+              msg("{reason} {count, plural, one {It is} other {They are}} in your message draft.", {
+                reason,
+                count,
+              }),
+            ),
       }),
     );
   };
@@ -456,7 +463,7 @@ export function useComposerSend(input: ComposerSendInput) {
     const directAnnotation = direct?.kind === "preview-annotation" ? direct : undefined;
     const reviewSend = direct?.kind === "review-comments" ? direct : undefined;
     const refuse = (reason: string, alreadyShown = false): ReviewSendOutcome => {
-      if (reviewSend && !alreadyShown) notifyReviewCommentsKept(reason, reviewSend.comments.length);
+      if (reviewSend && !alreadyShown) notifyReviewCommentsKept(reason, reviewSend);
       return { status: "refused", reason };
     };
     // What the user pressed send on; uploads below can take a while, and a redirect must not
@@ -1846,7 +1853,7 @@ export function useComposerSend(input: ComposerSendInput) {
       const error = isAtomCommandInterrupted(failure) ? null : squashAtomCommandFailure(failure);
       const reason =
         error instanceof Error ? error.message : m(msg("The message could not be sent."));
-      if (reviewSend) notifyReviewCommentsKept(reason, reviewSend.comments.length, "error");
+      if (reviewSend) notifyReviewCommentsKept(reason, reviewSend, "error");
       return { status: "failed", reason };
     }
     return { status: shouldQueueBehindActiveRun ? "queued" : "dispatched" };
@@ -1892,22 +1899,35 @@ export function useComposerSend(input: ComposerSendInput) {
       readonly images?: ReadonlyArray<ComposerImageAttachment>;
       /** The caller keeps the comments itself when the send does not go. */
       readonly keepOutOfDraft?: boolean;
+      /** The thread the comments were written for; another thread showing now refuses them. */
+      readonly threadRef?: ScopedThreadRef;
     },
   ): Promise<ReviewSendOutcome> => {
+    const keepOutOfDraft = options?.keepOutOfDraft === true;
+    const intended = options?.threadRef;
+    if (
+      intended &&
+      (activeThread?.id !== intended.threadId ||
+        activeThread.environmentId !== intended.environmentId)
+    ) {
+      const reason = m(msg("You moved to another thread before they went."));
+      notifyReviewCommentsKept(reason, { comments, keepOutOfDraft });
+      return { status: "refused", reason };
+    }
     let outcome = await onSendWithRouting(
       undefined,
       composerRef.current?.getSendContext().dispatchMode ?? "auto",
       "foreground",
-      { kind: "review-comments", comments, images: options?.images },
+      { kind: "review-comments", comments, images: options?.images, keepOutOfDraft },
     );
     if (!outcome) {
       outcome = {
         status: "refused",
         reason: m(msg("This thread can't take a message right now.")),
       };
-      notifyReviewCommentsKept(outcome.reason, comments.length);
+      notifyReviewCommentsKept(outcome.reason, { comments, keepOutOfDraft });
     }
-    if (!options?.keepOutOfDraft && (outcome.status === "refused" || outcome.status === "failed")) {
+    if (!keepOutOfDraft && (outcome.status === "refused" || outcome.status === "failed")) {
       // Never the draft of a queued message under edit: cancelling that edit would drop them.
       const store = useComposerDraftStore.getState();
       for (const comment of comments) {

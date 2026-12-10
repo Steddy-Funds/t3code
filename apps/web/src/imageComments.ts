@@ -2,6 +2,7 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { resolveMediaSource } from "@t3tools/client-runtime/media-source";
 import {
   CommentedImage,
+  PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   type AssetResource,
   type ImageCommentAnchor,
   type ScopedThreadRef,
@@ -16,6 +17,7 @@ import {
 } from "@t3tools/shared/reviewNote";
 import * as Schema from "effect/Schema";
 
+import type { ReviewSendOutcome } from "./components/chat/composerSend.logic";
 import type { ComposerImageAttachment } from "./composerDraftStore";
 import { useLocalStorage } from "./hooks/useLocalStorage";
 import type { ReviewCommentContext } from "./reviewCommentContext";
@@ -105,10 +107,59 @@ export function useThreadImageComments(ref: ScopedThreadRef | null) {
   };
 }
 
-/** The number a pending pin shows: after the image's sent pins, in the order it was written. */
+const highestSentPin = (group: Pick<CommentedImageGroup, "sent">) =>
+  group.sent.reduce((highest, thread) => Math.max(highest, thread.anchor.pin), 0);
+
+/** The number a pending pin shows: after the image's highest sent pin, in the order it was written. */
 export function pendingPinNumber(group: CommentedImageGroup, pinId: string): number {
-  return group.sent.length + group.pending.findIndex((pin) => pin.id === pinId) + 1;
+  return highestSentPin(group) + group.pending.findIndex((pin) => pin.id === pinId) + 1;
 }
+
+/** The number the image's next new pin takes. */
+export const nextPinNumber = (group: CommentedImageGroup | undefined) =>
+  group ? highestSentPin(group) + group.pending.length + 1 : 1;
+
+/**
+ * The pins a send takes, by image, each with its number. A pin written in the same tick is not in
+ * the rendered groups yet, so it joins its image's pending list here. A pin with no words is left.
+ */
+export function planPinSend(
+  groupOf: (image: CommentedImage) => CommentedImageGroup | undefined,
+  pins: ReadonlyArray<PendingImagePin>,
+): ReadonlyArray<{
+  readonly group: CommentedImageGroup;
+  readonly numbered: ReadonlyArray<{ readonly pin: PendingImagePin; readonly number: number }>;
+}> {
+  const byImage = new Map<string, { group: CommentedImageGroup; pins: PendingImagePin[] }>();
+  for (const pin of pins) {
+    if (!pin.text.trim()) continue;
+    const imageKey = commentedImageKey(pin.image);
+    const entry = byImage.get(imageKey) ?? {
+      group: groupOf(pin.image) ?? {
+        imageKey,
+        image: pin.image,
+        name: pin.name,
+        sent: [],
+        pending: [],
+      },
+      pins: [],
+    };
+    if (!entry.group.pending.some((pending) => pending.id === pin.id)) {
+      entry.group = { ...entry.group, pending: [...entry.group.pending, pin] };
+    }
+    entry.pins.push(pin);
+    byImage.set(imageKey, entry);
+  }
+  return [...byImage.values()].map(({ group, pins: imagePins }) => ({
+    group,
+    numbered: imagePins.map((pin) => ({ pin, number: pendingPinNumber(group, pin.id) })),
+  }));
+}
+
+const IMAGE_NAME_MAX_CHARS = 255;
+
+/** An image's name as a record holds it: trimmed, within the schema's 255 characters. */
+const anchorName = (name: string) => name.trim().slice(0, IMAGE_NAME_MAX_CHARS).trim() || "image";
 
 /** The review comment a pending pin becomes when sent. */
 export function pinReviewComment(input: {
@@ -119,7 +170,7 @@ export function pinReviewComment(input: {
   const { pin } = input;
   const image: ImageCommentAnchor = {
     image: pin.image,
-    name: pin.name,
+    name: anchorName(pin.name),
     x: Math.min(1, Math.max(0, pin.x)),
     y: Math.min(1, Math.max(0, pin.y)),
     pin: input.number,
@@ -132,7 +183,7 @@ export function pinReviewComment(input: {
     sectionId: imageCommentSectionId(pin.image),
     // oxlint-disable-next-line t3code/no-untranslated-copy -- stored in the review comment record sent to the agent
     sectionTitle: "Image comment",
-    filePath: pin.name,
+    filePath: anchorName(pin.name),
     startIndex: 0,
     endIndex: 0,
     rangeLabel: `pin ${input.number}`,
@@ -175,10 +226,12 @@ export function commentedImageSource(
       return { resource: { _tag: "attachment", attachmentId: image.attachmentId } };
     case "file":
     case "url": {
+      // A file anchor holds a decoded path: it must not be parsed as a URL again.
       const media = resolveMediaSource(image.source === "file" ? image.path : image.url, {
         threadId: input.threadId,
         workspaceRoot: input.workspaceRoot,
         imageEmbed: true,
+        ...(image.source === "file" ? { resolvedFilePath: image.path } : {}),
       });
       if (media === null || media.access === "unavailable") return null;
       return media.access === "direct" ? { url: media.uri } : { resource: media.resource };
@@ -234,15 +287,25 @@ export async function drawMarkedCopy(input: {
       context.textBaseline = "middle";
       context.fillText(String(pin.number), x, y + 1);
     }
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
-    if (!blob) return null;
-    const baseName = input.name.replace(/\.[^.]+$/u, "") || "image";
-    const file = new File([blob], `${baseName}-pins.png`, { type: "image/png" });
+    const encode = (type: string, quality?: number) =>
+      new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
+    // A detailed photo can pass the attachment limit as a PNG; JPEG keeps it under.
+    let blob = await encode("image/png");
+    if (blob && blob.size > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES)
+      blob = await encode("image/jpeg", 0.85);
+    if (!blob || blob.size > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES) return null;
+    const extension = blob.type === "image/jpeg" ? "jpg" : "png";
+    const suffix = `-pins.${extension}`;
+    const baseName =
+      anchorName(input.name)
+        .replace(/\.[^.]+$/u, "")
+        .slice(0, IMAGE_NAME_MAX_CHARS - suffix.length) || "image";
+    const file = new File([blob], `${baseName}${suffix}`, { type: blob.type });
     return {
       type: "image",
       id: input.id,
       name: file.name,
-      mimeType: "image/png",
+      mimeType: blob.type,
       sizeBytes: file.size,
       previewUrl: URL.createObjectURL(file),
       file,
@@ -251,4 +314,74 @@ export async function drawMarkedCopy(input: {
     // A tainted canvas or an image that no longer loads: the pins still go, as words.
     return null;
   }
+}
+
+/** Sends review comments to a thread: `sendReviewComments` from the composer's send. */
+export type SendReviewComments = (
+  comments: ReadonlyArray<ReviewCommentContext>,
+  options?: {
+    readonly images?: ReadonlyArray<ComposerImageAttachment>;
+    readonly keepOutOfDraft?: boolean;
+    readonly threadRef?: ScopedThreadRef;
+  },
+) => Promise<ReviewSendOutcome>;
+
+const sent = (outcome: ReviewSendOutcome) =>
+  outcome.status === "dispatched" || outcome.status === "queued";
+
+/**
+ * One message with these pending pins and a marked copy of each image they sit on. The pins
+ * leave the pending store only once the message dispatched or queued.
+ */
+export async function sendPendingPins(input: {
+  readonly pins: ReadonlyArray<PendingImagePin>;
+  readonly groupOf: (image: CommentedImage) => CommentedImageGroup | undefined;
+  readonly threadRef: ScopedThreadRef;
+  readonly send: SendReviewComments;
+  /** Where to read the image now; the URL saved with a pin may have expired. */
+  readonly freshSrc: (group: CommentedImageGroup) => Promise<string | null>;
+  readonly removePending: (ids: ReadonlyArray<string>) => void;
+  readonly newId: () => string;
+}): Promise<ReviewSendOutcome | null> {
+  const plan = planPinSend(input.groupOf, input.pins);
+  if (plan.length === 0) return null;
+  const comments: ReviewCommentContext[] = [];
+  const images: ComposerImageAttachment[] = [];
+  for (const { group, numbered } of plan) {
+    const markedId = `pins-${input.newId()}`;
+    const draw = (src: string) =>
+      drawMarkedCopy({
+        id: markedId,
+        src,
+        name: group.name,
+        pins: [
+          ...group.sent.map((thread) => ({
+            x: thread.anchor.x,
+            y: thread.anchor.y,
+            number: thread.anchor.pin,
+          })),
+          ...numbered.map(({ pin, number }) => ({ x: pin.x, y: pin.y, number })),
+        ],
+      });
+    const fresh = await input.freshSrc(group).catch(() => null);
+    const saved = numbered.findLast(({ pin }) => pin.src)?.pin.src;
+    const marked = (fresh ? await draw(fresh) : null) ?? (saved ? await draw(saved) : null);
+    if (marked) images.push(marked);
+    for (const { pin, number } of numbered) {
+      comments.push(
+        pinReviewComment({ pin, number, markedContextId: marked ? markedId : undefined }),
+      );
+    }
+  }
+  const outcome = await input.send(comments, {
+    images,
+    keepOutOfDraft: true,
+    threadRef: input.threadRef,
+  });
+  if (sent(outcome)) {
+    input.removePending(plan.flatMap(({ numbered }) => numbered.map(({ pin }) => pin.id)));
+  } else {
+    for (const image of images) URL.revokeObjectURL(image.previewUrl);
+  }
+  return outcome;
 }

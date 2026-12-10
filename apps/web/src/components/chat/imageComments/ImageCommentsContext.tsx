@@ -1,5 +1,5 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import type { ImageCommentThread } from "@t3tools/shared/reviewNote";
+import { commentedImageKey, type ImageCommentThread } from "@t3tools/shared/reviewNote";
 import { createContext, use, useState, type ReactNode } from "react";
 
 import type { ComposerImageAttachment } from "~/composerDraftStore";
@@ -63,11 +63,28 @@ export function useImageComments() {
       const images: ComposerImageAttachment[] = [];
       const byImage = new Map<string, { group: CommentedImageGroup; pins: PendingImagePin[] }>();
       for (const pin of pins) {
-        const group = comments.groupOf(pin.image);
-        if (!group) continue;
-        const entry = byImage.get(group.imageKey) ?? { group, pins: [] };
-        entry.pins.push(pin);
-        byImage.set(group.imageKey, entry);
+        // A pin added in this same tick (Send now) is not in the rendered groups yet.
+        const known = comments.groupOf(pin.image);
+        const group: CommentedImageGroup = known
+          ? known.pending.some((pending) => pending.id === pin.id)
+            ? known
+            : { ...known, pending: [...known.pending, pin] }
+          : {
+              imageKey: commentedImageKey(pin.image),
+              image: pin.image,
+              name: pin.name,
+              sent: [],
+              pending: [pin],
+            };
+        const entry = byImage.get(group.imageKey);
+        if (entry) {
+          entry.pins.push(pin);
+          if (!entry.group.pending.some((pending) => pending.id === pin.id)) {
+            entry.group = { ...entry.group, pending: [...entry.group.pending, pin] };
+          }
+        } else {
+          byImage.set(group.imageKey, { group, pins: [pin] });
+        }
       }
       for (const { group, pins: imagePins } of byImage.values()) {
         const numbered = imagePins.map((pin) => ({ pin, number: pendingPinNumber(group, pin.id) }));
@@ -95,6 +112,7 @@ export function useImageComments() {
           );
         }
       }
+      if (sentComments.length === 0) return;
       const outcome = await binding.send(sentComments, { images, keepOutOfDraft: true });
       if (succeeded(outcome)) comments.pending.remove(pins.map((pin) => pin.id));
       else for (const image of images) URL.revokeObjectURL(image.previewUrl);

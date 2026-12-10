@@ -34,7 +34,7 @@ import { useComposerDraftStore } from "../composerDraftStore";
 import { environmentSession, readEnvironmentScope } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentServerConfigsAtom } from "../state/server";
-import { pinTagCatalogsAtom, revealPinnedClass } from "../state/pinChips";
+import { readPinTagCatalog, revealPinnedClass } from "../state/pinTagCatalogs";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { orchestrationEnvironment } from "../state/orchestration";
 import { projectEnvironment } from "../state/projects";
@@ -852,7 +852,11 @@ export function useThreadActions() {
     target: ScopedThreadRef,
     opts: { orderKey?: string; tag?: PinTagSlug } = {},
   ) => {
-    const catalog = appAtomRegistry.get(pinTagCatalogsAtom).get(target.environmentId) ?? null;
+    const thread = readThreadShell(target);
+    const alreadyPinned = thread?.pinnedAt != null;
+    // An untagged pin of an unpinned thread is plain; nothing else needs the catalog.
+    const catalog =
+      opts.tag === undefined && !alreadyPinned ? null : readPinTagCatalog(target.environmentId);
     // The orchestrator stores any slug it is sent; only this node's catalog is offered.
     const tag =
       opts.tag === undefined || catalog === null
@@ -860,13 +864,12 @@ export function useThreadActions() {
         : catalog.some((definition) => definition.slug === opts.tag)
           ? opts.tag
           : DEFAULT_PIN_TAG;
-    const thread = readThreadShell(target);
     revealPinnedClass(
       tag ??
-        (thread == null
-          ? DEFAULT_PIN_TAG
-          : (effectivePinClass({ pinnedAt: thread.pinnedAt, tags: thread.source.tags }, catalog) ??
-            DEFAULT_PIN_TAG)),
+        (thread != null && alreadyPinned
+          ? (effectivePinClass({ pinnedAt: thread.pinnedAt, tags: thread.source.tags }, catalog) ??
+            DEFAULT_PIN_TAG)
+          : DEFAULT_PIN_TAG),
     );
     const result = await sendPin(target, {
       ...(opts.orderKey === undefined ? {} : { orderKey: opts.orderKey }),

@@ -43,7 +43,7 @@ import {
   useProjects,
 } from "../state/entities";
 import { usePrimaryEnvironmentId } from "../state/environments";
-import { readPinTagMenuState } from "../state/pinChips";
+import { readPinTagMenuState } from "../state/pinTagCatalogs";
 import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import {

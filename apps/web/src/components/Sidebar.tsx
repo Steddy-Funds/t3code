@@ -282,7 +282,8 @@ import {
   pinClassByThreadKey,
   widenPinnedDropOrder,
 } from "./sidebar/pinChips.logic";
-import { clickPinChip, readPinTagMenuState, usePinChipSelection } from "../state/pinChips";
+import { clickPinChip, usePinChipSelection } from "../state/pinChips";
+import { readPinTagMenuState } from "../state/pinTagCatalogs";
 import { TooltipScrollDismissArea } from "./ui/tooltip";
 import {
   composerDraftHasUserContent,

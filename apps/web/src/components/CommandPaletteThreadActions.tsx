@@ -27,7 +27,7 @@ import {
 } from "lucide-react";
 
 import { useThreadActionMenu } from "../hooks/useThreadActionMenu";
-import { pinTagCatalogsAtom } from "../state/pinChips";
+import { pinTagCatalogsAtom } from "../state/pinTagCatalogs";
 import { PinClassIcon } from "./sidebar/PinClassIcon";
 import {
   ADDON_ICON_CLASS,

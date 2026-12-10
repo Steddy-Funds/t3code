@@ -211,6 +211,21 @@ export function buildPinAsMenuItem<T extends string>(
   };
 }
 
+/** Disables an item and its submenu together. */
+export function disableMenuItem<T extends string>(
+  item: ContextMenuItem<T>,
+  disabled: boolean,
+): ContextMenuItem<T> {
+  if (!disabled) return item;
+  return {
+    ...item,
+    disabled: true,
+    ...(item.children
+      ? { children: item.children.map((child) => ({ ...child, disabled: true })) }
+      : {}),
+  };
+}
+
 export function buildThreadActionMenuItems(
   state: ThreadActionMenuState,
   resolve: MessageResolver = m,

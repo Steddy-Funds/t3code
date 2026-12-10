@@ -68,7 +68,10 @@ export function readPinTagMenuState(
   const catalog = threads[0] === undefined ? undefined : catalogs.get(threads[0].environmentId);
   if (catalog === undefined) return undefined;
   const slugsOf = (definitions: ReadonlyArray<PinTagDefinition> | undefined) =>
-    definitions?.map((definition) => definition.slug).join("\n");
+    definitions
+      ?.map((definition) => definition.slug)
+      .toSorted()
+      .join("\n");
   if (threads.some((thread) => slugsOf(catalogs.get(thread.environmentId)) !== slugsOf(catalog))) {
     return undefined;
   }

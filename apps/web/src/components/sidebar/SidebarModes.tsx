@@ -151,7 +151,8 @@ export function SidebarModes({
             size="sm"
             variant="ghost"
             className="-ms-1.5 shrink-0 gap-1 px-1.5"
-            onClick={leaveTree}
+            // Back to Threads in place; the shortcut's leaveTree also closes a sidebar it opened.
+            onClick={() => useProjectPaneStore.getState().setMode("threads")}
           >
             <ArrowLeftIcon className="size-3.5" />
             {gt("Threads", { $context: "sidebar mode, back to the thread list" })}

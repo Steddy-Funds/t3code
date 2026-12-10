@@ -183,6 +183,7 @@ import {
   buildDraftActionMenuItems,
   buildPinAsMenuItem,
   buildThreadActionMenuItems,
+  disableMenuItem,
   isThreadTriageAction,
   pinAsTag,
   threadActionRequiresOperate,
@@ -277,10 +278,10 @@ import { SidebarModes } from "./sidebar/SidebarModes";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarPinChips } from "./sidebar/SidebarPinChips";
 import {
-  dropPinClass,
   filterPinnedRowsByChips,
   narrowPinChipRows,
   pinClassByThreadKey,
+  pinDropTag,
   widenPinnedDropOrder,
 } from "./sidebar/pinChips.logic";
 import {
@@ -289,7 +290,7 @@ import {
   type PinSeenEntries,
   resolvePinSelection,
 } from "@t3tools/client-runtime/state/pin-chips";
-import { usePinChips } from "../state/pinChips";
+import { provideSidebarShownPinClasses, usePinChips } from "../state/pinChips";
 import { readPinTagMenuState } from "../state/pinTagCatalogs";
 import { TooltipScrollDismissArea } from "./ui/tooltip";
 import {
@@ -678,6 +679,7 @@ function useSidebarThreads(input: {
     threadShellKey,
     pinClassByKey,
     shownPinClasses,
+    shelfRouteThreadKey,
   );
   const orderedThreads = [
     ...displayedPinnedThreads,
@@ -1651,6 +1653,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
 
   const orderedThreadKeysRef = useRef(orderedThreadKeys);
+  const shownPinClassesRef = useRef(shownPinClasses);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- lends pin actions this sidebar's scoped shown set while it is mounted
+  useEffect(() => provideSidebarShownPinClasses(() => shownPinClassesRef.current), []);
   // Read changing maps/sets through refs so streamed events preserve row callbacks.
   const threadByKeyRef = useRef(threadByKey);
   const settledThreadKeysRef = useRef(settledThreadKeys);
@@ -2018,7 +2023,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const key = contextDragKeyRef.current;
     if (key === null) return [];
     const selected = useThreadSelectionStore.getState().selectedThreadKeys;
-    const keys = selected.has(key) ? [...selected] : [key];
+    const drawnThreadKeys = new Set(orderedThreadKeysRef.current);
+    const keys = selected.has(key)
+      ? [...selected].filter((candidate) => drawnThreadKeys.has(candidate))
+      : [key];
     return keys.flatMap((candidate) => {
       const ref = parseScopedThreadKey(candidate);
       return ref ? [ref] : [];
@@ -2072,6 +2080,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   useLayoutEffect(() => {
     projectGroupsRef.current = projectGroups;
     orderedThreadKeysRef.current = orderedThreadKeys;
+    shownPinClassesRef.current = shownPinClasses;
     threadByKeyRef.current = threadByKey;
     settledThreadKeysRef.current = settledThreadKeys;
     snoozedThreadKeysRef.current = snoozedThreadKeys;
@@ -2505,24 +2514,27 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           if (plan.unsnooze && !(await run(unsnoozeThread(threadRef), gt("Failed to wake thread"))))
             return;
           break;
-        case "pin":
+        case "pin": {
+          // Only a drop that pins takes a class; a pin woken from its shelf keeps its own.
+          const tag = pinDropTag({
+            alreadyPinned: activeThread.pinnedAt != null,
+            shown: shownPinClasses,
+            droppedOrder: target.displayedPinnedOrder,
+            movedKey: activeKey,
+            classByKey: pinClassByKey,
+          });
           if (
             !(await run(
               pinThread(threadRef, {
                 ...(plan.orderKey === undefined ? {} : { orderKey: plan.orderKey }),
-                // Only a drop that pins takes a class; a reorder inside Pinned keeps its own.
-                tag: dropPinClass({
-                  shown: shownPinClasses,
-                  droppedOrder: target.displayedPinnedOrder,
-                  movedKey: activeKey,
-                  classByKey: pinClassByKey,
-                }),
+                ...(tag === undefined ? {} : { tag }),
               }),
               gt("Failed to pin thread"),
             ))
           )
             return;
           break;
+        }
         case "reorder-pinned":
           break;
       }
@@ -2607,8 +2619,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const api = readLocalApi();
       if (!api) return;
       const selectedThreadKeys = [...useThreadSelectionStore.getState().selectedThreadKeys];
-      const threadKeys = selectedThreadKeys.filter((threadKey) =>
-        threadByKeyRef.current.has(threadKey),
+      // threadByKey keeps pins chips hide (for drag planning); act only on drawn rows.
+      const drawnThreadKeys = new Set(orderedThreadKeysRef.current);
+      const threadKeys = selectedThreadKeys.filter(
+        (threadKey) => drawnThreadKeys.has(threadKey) && threadByKeyRef.current.has(threadKey),
       );
       if (threadKeys.length === 0) return;
       const count = threadKeys.length;
@@ -2660,15 +2674,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           [
             ...(pinTagMenuState
               ? [
-                  {
-                    ...buildPinAsMenuItem(
+                  disableMenuItem(
+                    buildPinAsMenuItem(
                       pinTagMenuState,
                       gt("Pin as ({count})", { count }),
                       (slug) => `pin-as:${slug}`,
                       "pin-as",
                     ),
-                    disabled: !canOperateThreads(pinnableSelectedThreads),
-                  },
+                    !canOperateThreads(pinnableSelectedThreads),
+                  ),
                 ]
               : []),
             ...(unpinMenuItem

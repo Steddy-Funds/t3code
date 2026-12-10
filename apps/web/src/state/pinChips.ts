@@ -73,15 +73,22 @@ export function readPinChips(): ReadonlyArray<PinChip> {
   return appAtomRegistry.get(pinChipsAtom);
 }
 
-function readShownPinClasses(chips: ReadonlyArray<PinChip>): ReadonlyArray<PinTagSlug> {
-  const { pinChipPicked, pinChipSeen } = useUiStateStore.getState();
-  return resolvePinSelection(chips, pinChipPicked, pinChipSeen);
+let readSidebarShownPinClasses: (() => ReadonlyArray<PinTagSlug>) | null = null;
+
+/** The mounted sidebar's shown set, narrowed to its scope; pin reveals build on it. */
+export function provideSidebarShownPinClasses(read: () => ReadonlyArray<PinTagSlug>): () => void {
+  readSidebarShownPinClasses = read;
+  return () => {
+    if (readSidebarShownPinClasses === read) readSidebarShownPinClasses = null;
+  };
 }
 
-// Pin actions see every listed row's chip, not the sidebar's project scope: at worst a chip the
-// scope hides is marked open too.
 providePinClassReveal((slug) => {
-  const picked = revealPinClass(readShownPinClasses(readPinChips()), slug);
+  const { pinChipPicked, pinChipSeen } = useUiStateStore.getState();
+  const shown =
+    readSidebarShownPinClasses?.() ??
+    resolvePinSelection(readPinChips(), pinChipPicked, pinChipSeen);
+  const picked = revealPinClass(pinChipPicked, shown, slug);
   if (picked !== null) useUiStateStore.getState().setPinChipSelection({ picked });
 });
 

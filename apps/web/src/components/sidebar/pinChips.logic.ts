@@ -31,18 +31,20 @@ export function pinClassByThreadKey(
 }
 
 /**
- * The pinned rows the shown chips let through, in order. A row no chip holds yet (a drop the
- * server has not echoed) stays, so it never blinks out of sight.
+ * The pinned rows the shown chips let through, in order. The open thread's row stays, as every
+ * collapsed shelf keeps it, and so does a row no chip holds yet (a drop the server has not echoed).
  */
 export function filterPinnedRowsByChips<T>(
   rows: ReadonlyArray<T>,
   keyOf: (row: T) => string,
   classByKey: ReadonlyMap<string, PinTagSlug>,
   shown: ReadonlyArray<PinTagSlug>,
+  routeKey: string | null,
 ): ReadonlyArray<T> {
   const filtered = rows.filter((row) => {
-    const slug = classByKey.get(keyOf(row));
-    return slug === undefined || shown.includes(slug);
+    const key = keyOf(row);
+    const slug = classByKey.get(key);
+    return slug === undefined || shown.includes(slug) || key === routeKey;
   });
   return filtered.length === rows.length ? rows : filtered;
 }
@@ -108,15 +110,25 @@ export function dropPinClass(input: {
   return beside === undefined ? DEFAULT_PIN_TAG : (input.classByKey.get(beside) ?? DEFAULT_PIN_TAG);
 }
 
+/** A drop's class, only for a thread the drop pins: a pin woken from its shelf keeps its own. */
+export function pinDropTag(
+  input: Parameters<typeof dropPinClass>[0] & { readonly alreadyPinned: boolean },
+): PinTagSlug | undefined {
+  return input.alreadyPinned ? undefined : dropPinClass(input);
+}
+
 /**
  * What the user picked after they pin a thread as `slug`, so it never drops out of sight: the
- * shown set plus the class. Null when it already shows.
+ * shown set plus the class. Nothing picked yet is fixed too, since the default can move.
+ * Null when there is nothing to write.
  */
 export function revealPinClass(
+  picked: ReadonlyArray<PinTagSlug> | null,
   shown: ReadonlyArray<PinTagSlug>,
   slug: PinTagSlug,
 ): ReadonlyArray<PinTagSlug> | null {
-  return shown.includes(slug) ? null : [...shown, slug];
+  if (shown.includes(slug)) return picked === null ? shown : null;
+  return [...shown, slug];
 }
 
 export const PIN_CHIP_GAP = 4;

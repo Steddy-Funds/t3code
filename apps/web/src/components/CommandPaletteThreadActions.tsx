@@ -81,6 +81,8 @@ export function useCommandPaletteThreadActions(input: {
   if (!menu) return [];
 
   // One row per tag, found by its label or slug, so pinning as a tag takes no second step.
+  // The shortcut toggles: on a pinned thread it unpins, so only an unpinned thread's Pin row shows it.
+  const pinned = menu.items.some((candidate) => candidate.id === "unpin");
   const pinAsRows = (item: ContextMenuItem<ThreadActionMenuId>): CommandPaletteActionItem[] =>
     (item.children ?? []).flatMap((child) => {
       const slug = pinAsTag(child.id);
@@ -99,7 +101,7 @@ export function useCommandPaletteThreadActions(input: {
             <PinIcon className={ITEM_ICON_CLASS} />
           ),
           ...(item.disabled ? { disabled: true } : {}),
-          ...(plain ? { shortcutCommand: "thread.pin" as const } : {}),
+          ...(plain && !pinned ? { shortcutCommand: "thread.pin" as const } : {}),
           ...(child.checked ? { checked: true } : {}),
           run: () => menu.run(child.id),
         },

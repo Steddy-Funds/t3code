@@ -272,6 +272,8 @@ export interface PinChipSettings {
   readonly lastVisitedAt: (thread: EnvironmentThreadShell) => string | null;
 }
 
+const MAX_TIMER_DELAY = 2_147_483_647;
+
 function nextSnoozeEnd(threads: ReadonlyArray<EnvironmentThreadShell>, now: number): number | null {
   let next: number | null = null;
   for (const thread of threads) {
@@ -305,7 +307,8 @@ export function createPinChipsAtom(input: {
     const now = Date.now();
     const snoozeEnd = nextSnoozeEnd(pinned, now);
     if (snoozeEnd !== null) {
-      const timer = setTimeout(() => get.refreshSelf(), snoozeEnd - now);
+      // A longer delay fires at once; the early wake finds the list fresh and re-arms.
+      const timer = setTimeout(() => get.refreshSelf(), Math.min(snoozeEnd - now, MAX_TIMER_DELAY));
       get.addFinalizer(() => clearTimeout(timer));
     }
     if (

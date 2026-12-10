@@ -1508,14 +1508,21 @@ export function sortScopedProjectsForSidebar<
  * The "By date created" list: newest first, cut at `completeSince` (the oldest moment every thread
  * is loaded for), in runs of the same local calendar day.
  */
-export function groupThreadsByCreatedDay<T extends { readonly createdAt: string }>(
+export function groupThreadsByCreatedDay<
+  T extends Pick<SidebarThreadSummary, "createdAt" | "environmentId" | "id">,
+>(
   threads: readonly T[],
   completeSince: string | null,
+  keepThreadKey: string | null = null,
 ): Array<{ readonly dayKey: string; readonly threads: T[] }> {
   const sinceMs = completeSince === null ? Number.NEGATIVE_INFINITY : Date.parse(completeSince);
   const dated = threads.flatMap((thread) => {
     const ms = Date.parse(thread.createdAt);
-    return Number.isNaN(ms) || ms < sinceMs ? [] : [{ thread, ms }];
+    if (Number.isNaN(ms)) return [];
+    const kept =
+      keepThreadKey !== null &&
+      scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)) === keepThreadKey;
+    return ms < sinceMs && !kept ? [] : [{ thread, ms }];
   });
   dated.sort((left, right) => right.ms - left.ms);
   const days: Array<{ readonly dayKey: string; readonly threads: T[] }> = [];

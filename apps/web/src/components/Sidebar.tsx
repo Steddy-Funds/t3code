@@ -525,6 +525,7 @@ function useSidebarThreads(input: {
     scopes: olderSettledScopes([...serverConfigs.keys()], scopedProjectKeys),
     expanded: settledShelfExpanded || createdView,
     visibleCount: createdView ? createdVisibleCount : settledVisibleCount,
+    createdView,
   });
   const listedSettledThreads = settledThreads.filter(olderSettledShelf.isListed);
   useOlderSettledShelfGrowth(olderSettledShelf, listedSettledThreads);
@@ -581,7 +582,8 @@ function useSidebarThreads(input: {
     ...visibleSnoozedThreads,
     ...renderedSettledThreads,
   ];
-  // A thread settles after it is created, so every thread created since the frontier is loaded.
+  // A thread settles after it is created, so every thread created since then is loaded.
+  const createdSince = olderSettledShelf.completeSince;
   const createdDays = createdView
     ? groupThreadsByCreatedDay(
         [
@@ -591,7 +593,9 @@ function useSidebarThreads(input: {
           ...snoozedThreads,
           ...listedSettledThreads,
         ],
-        olderSettledShelf.frontier?.settledAt ?? null,
+        createdSince,
+        // The open thread keeps its row, as on the shelves, even when it is older than the range.
+        routeRowThreadKey,
       )
     : EMPTY_CREATED_DAYS;
   const sectionByThreadKey = new Map<string, SidebarSection>();
@@ -625,7 +629,7 @@ function useSidebarThreads(input: {
         count: current.count + SETTLED_TAIL_PAGE_COUNT,
       })),
     createdDays,
-    createdHasOlder: olderSettledShelf.frontier !== null,
+    createdHasOlder: createdSince !== null,
     showOlderCreated: () =>
       setCreatedTail({
         scopeKey: projectScopeKey,
@@ -3519,13 +3523,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 {createdHasOlder ? (
                   <button
                     type="button"
-                    onClick={showOlderCreated}
-                    disabled={olderSettledShelf.loading}
-                    className="mx-2.5 cursor-pointer self-start rounded-md px-1 py-1 text-xs text-sidebar-muted-foreground transition-colors hover:text-sidebar-foreground disabled:cursor-default disabled:opacity-60"
+                    aria-disabled={olderSettledShelf.loading}
+                    onClick={() => {
+                      if (olderSettledShelf.loading) return;
+                      olderSettledShelf.retry();
+                      showOlderCreated();
+                    }}
+                    className="flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground aria-disabled:cursor-default"
                   >
+                    <ChevronDownIcon aria-hidden className="size-4 shrink-0" />
                     {olderSettledShelf.loading
-                      ? gt("Loading older threads…")
-                      : gt("Show older threads")}
+                      ? gt("Loading")
+                      : olderSettledShelf.failed
+                        ? gt("Could not load older threads. Retry")
+                        : gt("Show older threads")}
                   </button>
                 ) : null}
               </div>

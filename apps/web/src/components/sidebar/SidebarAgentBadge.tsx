@@ -1,3 +1,4 @@
+import { showsAgentBadge } from "@t3tools/client-runtime/state/thread-shelves";
 import type { AgentTree } from "@t3tools/client-runtime/state/thread-relationships";
 import type { AgentLineageNode, AgentTreeSummary } from "@t3tools/client-runtime/state/threads";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -24,10 +25,7 @@ function setFullLineage(on: boolean) {
   });
 }
 
-/** Active agents show from two, the thread and one more; lineage from one agent below it. */
-export function showsAgentBadge(agents: AgentTreeSummary, fullLineage: boolean): boolean {
-  return fullLineage ? agents.size > 1 : agents.live >= 2;
-}
+export { showsAgentBadge };
 
 export function SidebarAgentBadge(props: {
   threadRef: ScopedThreadRef;

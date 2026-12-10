@@ -20,6 +20,7 @@ import {
   threadSearchSubject,
 } from "@t3tools/client-runtime/state/thread-search";
 import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@t3tools/shared/paletteSearch";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import {
   createInboxReturnTracker,
   isThreadWorking,
@@ -280,6 +281,7 @@ export function resolveThreadListV2Status(
     | "pendingGuestMessageCount"
     | "runtime"
     | "blockedOnThreadWait"
+    | "pendingBackgroundTasks"
   >,
 ): ThreadListV2Status {
   if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") {
@@ -306,6 +308,9 @@ export function resolveThreadListV2Status(
   }
   if (thread.runtime?.status === "failed") {
     return thread.runtime.lastErrorClass === "usage_limit" ? "limited" : "failed";
+  }
+  if (backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])) {
+    return "waiting";
   }
   return "ready";
 }
@@ -342,7 +347,7 @@ export function threadListV2RowAccessibilityLabel(
     .join(", ");
 }
 
-/** Row status: a failure the user has already opened settles to ready, like Done. */
+/** Row status: a failure the user has already opened settles to ready, or waiting if background work holds it. */
 export function resolveThreadListV2RowStatus(
   thread: Parameters<typeof resolveThreadListV2Status>[0] &
     Pick<EnvironmentThreadShell, "latestRun" | "lastVisitedAt">,
@@ -350,7 +355,8 @@ export function resolveThreadListV2RowStatus(
   const status = resolveThreadListV2Status(thread);
   // A runtime failure without a failed run has nothing to date it, so it stays.
   if (status !== "failed" || thread.latestRun?.status !== "failed") return status;
-  return hasUnseenRunFailure(thread) ? status : "ready";
+  if (hasUnseenRunFailure(thread)) return status;
+  return backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) ? "waiting" : "ready";
 }
 
 function parseTimestampMs(isoDate: string): number {

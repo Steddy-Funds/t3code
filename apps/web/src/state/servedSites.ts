@@ -1,4 +1,7 @@
-import { createServedSitesEnvironmentAtoms } from "@t3tools/client-runtime/state/servedSites";
+import {
+  createServedSitesEnvironmentAtoms,
+  servedSiteUrl as siteUrl,
+} from "@t3tools/client-runtime/state/servedSites";
 import {
   type EnvironmentId,
   isServedSiteTearingDown,
@@ -15,8 +18,7 @@ import { useEnvironmentQuery } from "./query";
 
 export const servedSitesEnvironment = createServedSitesEnvironmentAtoms(connectionAtomRuntime);
 
-export const siteUrl = (site: ServedSite) =>
-  site.visibility === "public" ? (site.publicUrl ?? site.tailnetUrl) : site.tailnetUrl;
+export { siteUrl };
 
 const NO_SITES: ReadonlyArray<ServedSite> = [];
 

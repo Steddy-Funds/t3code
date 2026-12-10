@@ -190,6 +190,19 @@ describe("resolveThreadListV2Status", () => {
     expect(resolveThreadListV2Status(failed)).toBe("failed");
     expect(resolveThreadListV2RowStatus(failed)).toBe("ready");
     expect(resolveThreadListV2RowStatus({ ...failed, lastVisitedAt: null })).toBe("failed");
+    expect(
+      resolveThreadListV2RowStatus({
+        ...failed,
+        pendingBackgroundTasks: [{ taskId: "bg-1", kind: "command", awaited: true }],
+      }),
+    ).toBe("waiting");
+    expect(
+      resolveThreadListV2Status({
+        ...failed,
+        runtime: null,
+        pendingBackgroundTasks: [{ taskId: "bg-1", kind: "command", awaited: true }],
+      }),
+    ).toBe("waiting");
   });
 
   it("shows a waiting guest message as Request, after the agent's own requests", () => {

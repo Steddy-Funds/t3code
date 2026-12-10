@@ -9,6 +9,7 @@ const SANITIZED_HTML_SELECTOR = [
   "style",
   "svg",
   '[aria-hidden="true"]',
+  '[data-citation-exclude="true"]',
   ...SKIPPED_CLASS_NAMES.map((className) => `.${className}`),
 ].join(", ");
 
@@ -24,6 +25,7 @@ export interface MarkdownClipboardPayload {
 function isSkippedElement(element: Element): boolean {
   if (SKIPPED_TAGS.has(element.tagName) || element.localName === "svg") return true;
   if (element.getAttribute("aria-hidden") === "true") return true;
+  if (element.getAttribute("data-citation-exclude") === "true") return true;
   return SKIPPED_CLASS_NAMES.some((className) => element.classList.contains(className));
 }
 

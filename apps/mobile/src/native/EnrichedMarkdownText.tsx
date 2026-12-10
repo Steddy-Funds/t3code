@@ -24,7 +24,9 @@ import {
   type MarkdownStyle,
   type TextSelectionMenuConfig,
 } from "react-native-enriched-markdown";
+import { extractDocFencesFromText, type ExtractedDocFence } from "@t3tools/shared/docDiff";
 import { codeFenceRenderer } from "./codeBlockMarkdown";
+import { DocDiffCodeBlock } from "./DocDiffCodeBlock";
 import { HighlightedCodeBlock } from "./HighlightedCodeBlock";
 import { MermaidCodeBlock } from "./MermaidCodeBlock";
 import type { SelectableMarkdownTextProps } from "./SelectableMarkdownText.types";
@@ -192,8 +194,42 @@ function codeBlockElement(
   scheme: HighlightScheme,
   accessibilityLabels: AccessibilityLabels,
   selectionMenuConfig: TextSelectionMenuConfig,
+  docFences: ReadonlyArray<ExtractedDocFence>,
+  onCiteText: ((text: string) => void) | undefined,
 ): ReactElement | undefined {
   const renderer = codeFenceRenderer(block.language, mathRenderingEnabled);
+  if (renderer.kind === "doc") {
+    const normalized = block.code.replace(/\n$/, "");
+    const matched = docFences.find((fence) => fence.rawCode === normalized);
+    const spaceIndex = block.language.search(/\s/);
+    const inlineMeta = spaceIndex >= 0 ? block.language.slice(spaceIndex + 1).trim() : undefined;
+    const rawMeta =
+      inlineMeta ||
+      (matched
+        ? [
+            matched.meta.title ? `title="${matched.meta.title}"` : "",
+            matched.meta.version ? `version=${matched.meta.version}` : "",
+            matched.meta.base.kind === "thread"
+              ? `base=${matched.meta.base.ref}`
+              : matched.meta.base.kind === "file"
+                ? `base=file:${matched.meta.base.path}${matched.meta.base.revision ? `@${matched.meta.base.revision}` : ""}`
+                : "",
+          ]
+            .filter(Boolean)
+            .join(" ")
+        : undefined);
+    return (
+      <DocDiffCodeBlock
+        code={block.code}
+        rawMeta={rawMeta}
+        fenceIndex={matched?.fenceIndex ?? 0}
+        complete={block.isComplete}
+        dark={scheme === "dark"}
+        textStyle={textStyle}
+        onCiteText={onCiteText}
+      />
+    );
+  }
   if (renderer.kind === "mermaid") {
     return block.isComplete ? (
       <MermaidCodeBlock code={block.code} textStyle={textStyle} />
@@ -411,6 +447,10 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     () => ({ ...baseMarkdownStyle, linkVariants }),
     [baseMarkdownStyle, linkVariants],
   );
+  const docFences = useMemo(
+    () => (props.markdown.includes("doc") ? extractDocFencesFromText(props.markdown) : []),
+    [props.markdown],
+  );
   const renderers = {
     image: renderImage
       ? (block: MarkdownImageBlock) => {
@@ -431,6 +471,8 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
         themeAppearance,
         accessibilityLabels,
         selectionMenuConfig,
+        docFences,
+        props.onCiteText,
       ),
   };
   const resolveNativeImageSource = useRetryingImageSource(resolveImageSource);

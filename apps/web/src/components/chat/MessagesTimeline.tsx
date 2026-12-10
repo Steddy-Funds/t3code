@@ -7,6 +7,12 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import { AudioPreviewUnmountContext } from "../files/AudioPreview";
 import { ThreadFindTimelineContext } from "./ThreadFindProvider";
+import {
+  ThreadDocContext,
+  useStableThreadDocEntries,
+  type DocUnitReplyInput,
+  type ThreadDocContextValue,
+} from "./threadDocContext";
 import { MarkdownFindContext } from "./markdownFindContext";
 import { useChatCanvas } from "./ChatCanvasContext";
 import { WorkLogBlock } from "./WorkLog";
@@ -16,7 +22,7 @@ import { deriveTimelineMinimapItems } from "./timelineMinimapItems";
 import {
   type AssistantCitation,
   type EnvironmentId,
-  type MessageId,
+  MessageId,
   type OrchestrationV2TurnItem,
   type RunAttemptId,
   type ServerProviderSkill,
@@ -816,6 +822,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   // Run status/timestamps change per stream event; keep them out of shared row context.
   const runs = useStableHandoffRuns(runsProp);
+  const threadDocEntries = useStableThreadDocEntries(timelineEntries);
   const minimapItems = deriveTimelineMinimapItems(rows);
   const minimapRowIndices = minimapItems.map((item) => item.rowIndex);
   const restoreRowIndex =
@@ -1170,17 +1177,83 @@ const ConversationTimeline = memo(function ConversationTimeline({
               section && source.contains(section) ? section : source,
             )
           : null;
-      // A virtualized-away message, or one with no readable text such as a diagram, is quoted.
+      // A virtualized-away message, or one with no readable text such as a diagram or removed diff stub, is quoted.
+      const docDiffReplyText = section?.dataset.docDiffReplyText;
       onReplyToMessage(
         selector
           ? {
               kind: "citation",
               citation: { version: 1, ...citationThreadRef, messageId, ...selector },
             }
-          : { kind: "quote", text: sectionMarkdown ?? row.message.text },
+          : { kind: "quote", text: docDiffReplyText || sectionMarkdown || row.message.text },
       );
     },
   );
+  const jumpToDoc = useStableCallback((sourceMessageId: string, sourceDocKey: string) => {
+    const targetIndex = rows.findIndex(
+      (candidate) =>
+        (candidate.kind === "message" && candidate.message.id === sourceMessageId) ||
+        (candidate.kind === "sent-message" && candidate.id === sourceMessageId),
+    );
+    const flashDoc = (attemptsLeft: number) => {
+      const target = timelineViewportElement?.querySelector<HTMLElement>(
+        `[data-doc-key="${CSS.escape(sourceDocKey)}"]`,
+      );
+      if (target) {
+        target.scrollIntoView({
+          block: "center",
+          behavior: prefersReducedMotion ? "auto" : "smooth",
+        });
+        target.removeAttribute("data-doc-flash");
+        void target.offsetWidth;
+        target.setAttribute("data-doc-flash", "true");
+        window.setTimeout(() => {
+          target.removeAttribute("data-doc-flash");
+        }, 1450);
+        return;
+      }
+      if (attemptsLeft > 0) {
+        requestAnimationFrame(() => flashDoc(attemptsLeft - 1));
+      }
+    };
+    if (targetIndex >= 0) {
+      navigateTimeline();
+      void listRef.current?.scrollToIndex({
+        index: targetIndex,
+        animated: !prefersReducedMotion,
+        viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+      });
+    }
+    flashDoc(12);
+  });
+  const replyToDocUnit = useStableCallback((input: DocUnitReplyInput) => {
+    if (!onReplyToMessage || !citationThreadRef) return;
+    if (input.messageId && input.unitElement && input.newText.trim()) {
+      const source = timelineViewportElement?.querySelector<HTMLElement>(
+        `[data-assistant-citation-source="${CSS.escape(input.messageId)}"]`,
+      );
+      const selector =
+        source && source.contains(input.unitElement)
+          ? captureAssistantMessageSelector(source, input.unitElement)
+          : null;
+      if (selector) {
+        onReplyToMessage({
+          kind: "citation",
+          citation: {
+            version: 1,
+            ...citationThreadRef,
+            messageId: MessageId.make(input.messageId),
+            ...selector,
+          },
+        });
+        return;
+      }
+    }
+    const text = input.newText.trim() || input.oldText.trim();
+    if (text) {
+      onReplyToMessage({ kind: "quote", text });
+    }
+  });
   // Built from props after the last hook so the compiler can memoize the row context; a map
   // made before a hook would rebuild it, and re-render every row, on each streamed update.
   const pendingApprovalsByRequestId = new Map(
@@ -1466,6 +1539,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
       return next;
     });
   });
+  const threadDocContext: ThreadDocContextValue = {
+    entries: threadDocEntries,
+    onJumpToDoc: jumpToDoc,
+    onReplyToDocUnit: onReplyToMessage && citationThreadRef ? replyToDocUnit : undefined,
+  };
   const renderItem = ({ item }: { item: MessagesTimelineRow }) => (
     <TimelineRowCtx value={sharedState}>
       <div
@@ -1543,90 +1621,95 @@ const ConversationTimeline = memo(function ConversationTimeline({
     <>
       {activityAnnouncer}
       <MarkdownFindContext value={findActive}>
-        <TimelineRowActivityCtx value={activityState}>
-          <TooltipScrollDismissArea
-            ref={attachTimelineViewportElement}
-            className="relative h-full min-h-0"
-            data-assistant-citation-viewport="true"
-          >
-            {onReplyToMessage && citationThreadRef ? (
-              <MessageSwipeReply viewport={timelineViewportElement} onReply={replyToMessage} />
-            ) : null}
-            {onCiteAssistantText && citationThreadRef ? (
-              <AssistantSelectionToolbar
-                viewport={timelineViewportElement}
-                threadRef={citationThreadRef}
-                onCite={onCiteAssistantText}
+        <ThreadDocContext value={threadDocContext}>
+          <TimelineRowActivityCtx value={activityState}>
+            <TooltipScrollDismissArea
+              ref={attachTimelineViewportElement}
+              className="relative h-full min-h-0"
+              data-assistant-citation-viewport="true"
+            >
+              {onReplyToMessage && citationThreadRef ? (
+                <MessageSwipeReply viewport={timelineViewportElement} onReply={replyToMessage} />
+              ) : null}
+              {onCiteAssistantText && citationThreadRef ? (
+                <AssistantSelectionToolbar
+                  viewport={timelineViewportElement}
+                  threadRef={citationThreadRef}
+                  onCite={onCiteAssistantText}
+                />
+              ) : null}
+              <LegendList<MessagesTimelineRow>
+                ref={setTimelineList}
+                data={rows}
+                extraData={listExtraData}
+                keyExtractor={keyExtractor}
+                getItemType={getItemType}
+                renderItem={renderItem}
+                estimatedItemSize={90}
+                initialScrollAtEnd={
+                  !findActive && citationRequest === null && rememberedPosition?.atEnd !== false
+                }
+                // Legend needs a data refresh to mount new pins without a scroll event.
+                dataVersion={`${readyCitationRequest?.key ?? listIdentityKey}:${alwaysRenderKeys.join(",")}`}
+                {...(alwaysRender ? { alwaysRender } : {})}
+                onLoad={handleListLoad}
+                {...(anchoredEndSpace ? { anchoredEndSpace } : {})}
+                contentInsetEndAdjustment={anchoredEndSpace ? contentInsetEndAdjustment : 0}
+                maintainScrollAtEnd={
+                  citationPositioning ||
+                  (restoringThreadPosition && rememberedPosition?.atEnd === false) ||
+                  anchoredEndSpace ||
+                  !liveFollowEnabled ||
+                  fullscreenAppRowId !== null
+                    ? false
+                    : isWorking &&
+                        !syncing &&
+                        !prefersReducedMotion &&
+                        settlingListIdentity === null
+                      ? TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH
+                      : TIMELINE_MAINTAIN_SCROLL_AT_END
+                }
+                // A restore owns the scroll position until it lands. Anchoring would
+                // move it for the previous thread's header as the list swaps threads.
+                maintainVisibleContentPosition={
+                  findActive || citationPositioning || restoringThreadPosition
+                    ? false
+                    : maintainVisibleContentPosition
+                }
+                maintainScrollAtEndThreshold={1}
+                onScroll={handleScroll}
+                onItemSizeChanged={scheduleMinimapRefresh}
+                onMetricsChange={scheduleMinimapRefresh}
+                // Keyboard scrolling only moves the focused element; F6 and clicks land here.
+                tabIndex={-1}
+                data-workspace-focus-default
+                className={cn(
+                  "messages-timeline-scroll scrollbar-gutter-both h-full min-h-0 overflow-x-hidden overscroll-y-contain [overflow-anchor:none]",
+                  topFadeEnabled && "topbar-scroll-fade",
+                )}
+                ListHeaderComponent={listHeader}
+                ListFooterComponent={timelineListFooter}
               />
-            ) : null}
-            <LegendList<MessagesTimelineRow>
-              ref={setTimelineList}
-              data={rows}
-              extraData={listExtraData}
-              keyExtractor={keyExtractor}
-              getItemType={getItemType}
-              renderItem={renderItem}
-              estimatedItemSize={90}
-              initialScrollAtEnd={
-                !findActive && citationRequest === null && rememberedPosition?.atEnd !== false
-              }
-              // Legend needs a data refresh to mount new pins without a scroll event.
-              dataVersion={`${readyCitationRequest?.key ?? listIdentityKey}:${alwaysRenderKeys.join(",")}`}
-              {...(alwaysRender ? { alwaysRender } : {})}
-              onLoad={handleListLoad}
-              {...(anchoredEndSpace ? { anchoredEndSpace } : {})}
-              contentInsetEndAdjustment={anchoredEndSpace ? contentInsetEndAdjustment : 0}
-              maintainScrollAtEnd={
-                citationPositioning ||
-                (restoringThreadPosition && rememberedPosition?.atEnd === false) ||
-                anchoredEndSpace ||
-                !liveFollowEnabled ||
-                fullscreenAppRowId !== null
-                  ? false
-                  : isWorking && !syncing && !prefersReducedMotion && settlingListIdentity === null
-                    ? TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH
-                    : TIMELINE_MAINTAIN_SCROLL_AT_END
-              }
-              // A restore owns the scroll position until it lands. Anchoring would
-              // move it for the previous thread's header as the list swaps threads.
-              maintainVisibleContentPosition={
-                findActive || citationPositioning || restoringThreadPosition
-                  ? false
-                  : maintainVisibleContentPosition
-              }
-              maintainScrollAtEndThreshold={1}
-              onScroll={handleScroll}
-              onItemSizeChanged={scheduleMinimapRefresh}
-              onMetricsChange={scheduleMinimapRefresh}
-              // Keyboard scrolling only moves the focused element; F6 and clicks land here.
-              tabIndex={-1}
-              data-workspace-focus-default
-              className={cn(
-                "messages-timeline-scroll scrollbar-gutter-both h-full min-h-0 overflow-x-hidden overscroll-y-contain [overflow-anchor:none]",
-                topFadeEnabled && "topbar-scroll-fade",
-              )}
-              ListHeaderComponent={listHeader}
-              ListFooterComponent={timelineListFooter}
-            />
-            <TimelineMinimap
-              items={minimapItems}
-              hasPersistentGutter={minimapHasPersistentGutter}
-              hitStrip={minimapHitStrip}
-              currentIndex={minimapCurrentIndex}
-              atEnd={minimapAtEnd}
-              stripMap={minimapStripMap}
-              onWheel={forwardMinimapWheel}
-              onSelect={(item) => {
-                navigateTimeline();
-                void listRef.current?.scrollToIndex({
-                  index: item.rowIndex,
-                  animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-                  viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
-                });
-              }}
-            />
-          </TooltipScrollDismissArea>
-        </TimelineRowActivityCtx>
+              <TimelineMinimap
+                items={minimapItems}
+                hasPersistentGutter={minimapHasPersistentGutter}
+                hitStrip={minimapHitStrip}
+                currentIndex={minimapCurrentIndex}
+                atEnd={minimapAtEnd}
+                stripMap={minimapStripMap}
+                onWheel={forwardMinimapWheel}
+                onSelect={(item) => {
+                  navigateTimeline();
+                  void listRef.current?.scrollToIndex({
+                    index: item.rowIndex,
+                    animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+                    viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+                  });
+                }}
+              />
+            </TooltipScrollDismissArea>
+          </TimelineRowActivityCtx>
+        </ThreadDocContext>
       </MarkdownFindContext>
     </>
   );

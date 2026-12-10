@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { planThreadUndo } from "./threadUndo.ts";
+import { pinUndoInput, planThreadUndo } from "./threadUndo.ts";
 
 const pinned = (tags: ReadonlyArray<string>) => ({
   pinnedAt: "2026-06-20T00:00:00.000Z",
@@ -33,5 +33,19 @@ describe("planThreadUndo", () => {
 
   it("leaves the class out when the thread is unknown", () => {
     expect(planThreadUndo("unpin", null)).toEqual([{ action: "pin" }]);
+  });
+});
+
+describe("pinUndoInput", () => {
+  const step = { action: "pin" as const, orderKey: "K", pinTags: ["focus"] };
+
+  it("restores the class on a thread that is still unpinned", () => {
+    expect(pinUndoInput(step, { pinnedAt: null })).toEqual({ orderKey: "K", pinTags: ["focus"] });
+  });
+
+  it("leaves a class another device set meanwhile", () => {
+    expect(pinUndoInput(step, { pinnedAt: "2026-06-20T01:00:00.000Z" })).toEqual({
+      orderKey: "K",
+    });
   });
 });

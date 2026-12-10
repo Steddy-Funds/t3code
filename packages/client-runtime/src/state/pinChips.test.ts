@@ -9,7 +9,7 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { Atom, AtomRegistry } from "effect/reactivity";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { threadKey } from "./entities.ts";
 import {
@@ -257,16 +257,26 @@ describe("resolvePinChips", () => {
 
     it("owes a run stopped by a usage limit or ending on a plan to accept", () => {
       const chips = resolve([
-        shell("limited", {
-          activity: "done",
-          overrides: { lastErrorClass: "usage_limit" },
-        }),
+        shell("limited", { overrides: { lastErrorClass: "usage_limit" } }),
         shell("plan", {
           activity: "done",
           overrides: { interactionMode: "plan", hasActionableProposedPlan: true },
         }),
       ]);
       expect(chipOf(chips, "pin").owed).toEqual([key("limited"), key("plan")]);
+    });
+
+    it("owes nothing for a run that completed after an earlier usage limit", () => {
+      const chips = resolve([
+        shell("recovered", {
+          activity: "done",
+          overrides: {
+            lastErrorClass: "usage_limit",
+            usageLimitResetAt: "2026-06-20T01:30:00.000Z",
+          },
+        }),
+      ]);
+      expect(chipOf(chips, "pin").owed).toEqual([]);
     });
 
     it("is settled by a visit on another device before this client loads", () => {
@@ -400,6 +410,56 @@ describe("resolvePinSelection", () => {
   it("shows nothing when there are no chips", () => {
     expect(resolvePinSelection([], null, {})).toEqual([]);
   });
+
+  it("reads a class named like an object property as unseen", () => {
+    const constructorClass = { ...DEFAULT_PIN_TAGS[0]!, slug: "constructor", label: "Ctor" };
+    const chips = resolve([shell("a", { tags: ["pin:constructor"] })], {
+      catalogs: new Map([[primary, [constructorClass, ...DEFAULT_PIN_TAGS]]]),
+    });
+    expect(resolvePinSelection(chips, null, {})).toEqual(["constructor"]);
+  });
+
+  it("chooses the default from the rows the sidebar lists", () => {
+    const chips = resolve([
+      shell("i", { tags: ["pin:incident"] }),
+      shell("f1", { tags: ["pin:focus"] }),
+      shell("f2", { tags: ["pin:focus"] }),
+    ]);
+    const listed = new Set([key("f1"), key("f2")]);
+    const narrowed = chips.map((chip) => ({
+      ...chip,
+      rows: chip.rows.filter((row) => listed.has(row)),
+    }));
+    expect(resolvePinSelection(narrowed, null, {})).toEqual(["focus"]);
+  });
+
+  it("keeps a collapsed chip shut when the newer of two owed items clears", () => {
+    const both = shell("a", {
+      tags: ["pin:incident"],
+      activity: "question",
+      overrides: { status: "failed", latestRunCompletedAt: at("2026-06-20T02:00:00.000Z") },
+    });
+    const before = resolve([both]);
+    const { picked, seen } = nextPinSelection(["incident"], before, "incident", false);
+    const runOnly = shell("a", { tags: ["pin:incident"] });
+    expect(resolvePinSelection(resolve([runOnly]), picked, seen)).toEqual([]);
+  });
+
+  it("reopens a collapsed chip for a second child approval", () => {
+    const parent = (updatedAt: string) =>
+      shell("parent", {
+        tags: ["pin:incident"],
+        activity: "done",
+        childRequest: "approval",
+        visited: "2026-06-20T04:00:00.000Z",
+        overrides: { updatedAt: at(updatedAt) },
+      });
+    const first = resolve([parent("2026-06-20T05:00:00.000Z")]);
+    const { picked, seen } = nextPinSelection(["incident"], first, "incident", false);
+    expect(resolvePinSelection(first, picked, seen)).toEqual([]);
+    const second = resolve([parent("2026-06-20T06:00:00.000Z")]);
+    expect(resolvePinSelection(second, picked, seen)).toEqual(["incident"]);
+  });
 });
 
 describe("nextPinSelection", () => {
@@ -430,6 +490,10 @@ describe("nextPinSelection", () => {
 });
 
 describe("createPinChipsAtom", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   const settings: PinChipSettings = {
     catalogs,
     primaryEnvironmentId: primary,
@@ -465,6 +529,25 @@ describe("createPinChipsAtom", () => {
       shell("a", { activity: "working", overrides: { title: "Renamed" } }),
     ]);
     expect(registry.get(chipsAtom)).toBe(first);
+  });
+
+  it("moves a member out of snoozed when its snooze ends with no shell change", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse("2026-06-20T04:30:00.000Z"));
+    const snoozed = shell("a", {
+      tags: ["pin:incident"],
+      overrides: {
+        snoozedUntil: at("2026-06-20T05:00:00.000Z"),
+        snoozedAt: at("2026-06-20T04:00:00.000Z"),
+      },
+    });
+    const { registry, chipsAtom } = setup([snoozed]);
+    expect(chipOf(registry.get(chipsAtom), "incident").snoozed).toEqual([key("a")]);
+    vi.advanceTimersByTime(31 * 60_000);
+    const incident = chipOf(registry.get(chipsAtom), "incident");
+    expect(incident.snoozed).toEqual([]);
+    expect(incident.rows).toEqual([key("a")]);
+    expect(incident.owed).toEqual([key("a")]);
   });
 
   it("rebuilds when a pinned thread changes class", () => {

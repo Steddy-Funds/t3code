@@ -7,6 +7,7 @@ import {
   filterPinnedRowsByChips,
   foldPinChips,
   narrowPinChipRows,
+  pinDropTag,
   PIN_CHIP_FOLD_WIDTH,
   PIN_CHIP_GAP,
   pinChipCountLabel,
@@ -41,7 +42,7 @@ describe("filterPinnedRowsByChips", () => {
   ]);
   const rows = ["i1", "f1", "unechoed", "i2", "p1"];
   const filter = (shown: ReadonlyArray<PinTagSlug>) =>
-    filterPinnedRowsByChips(rows, (row) => row, classes, shown);
+    filterPinnedRowsByChips(rows, (row) => row, classes, shown, null);
 
   it("keeps the shown classes in order, and a row no chip holds yet", () => {
     expect(filter(["incident"])).toEqual(["i1", "unechoed", "i2"]);
@@ -116,8 +117,8 @@ describe("dropPinClass", () => {
 
 describe("revealPinClass", () => {
   it("adds the class only when it is hidden", () => {
-    expect(revealPinClass(["incident"], "focus")).toEqual(["incident", "focus"]);
-    expect(revealPinClass(["incident", "focus"], "focus")).toBeNull();
+    expect(revealPinClass(["incident"], ["incident"], "focus")).toEqual(["incident", "focus"]);
+    expect(revealPinClass(["incident", "focus"], ["incident", "focus"], "focus")).toBeNull();
   });
 });
 
@@ -174,5 +175,32 @@ describe("narrowPinChipRows", () => {
     expect(narrowed.map((each) => each.rows)).toEqual([["i2"], ["f1"]]);
     expect(narrowed[1]).toBe(chips[1]);
     expect(narrowPinChipRows(chips, new Set(["i1", "i2", "f1"]))).toBe(chips);
+  });
+});
+
+describe("review fixes", () => {
+  it("revealPinClass writes the shown set plus the class while nothing is picked", () => {
+    expect(revealPinClass(null, ["pin"], "pin")).toEqual(["pin"]);
+    expect(revealPinClass(null, ["focus"], "follow-up")).toEqual(["focus", "follow-up"]);
+    expect(revealPinClass(["pin"], ["pin"], "pin")).toBeNull();
+    // The sidebar's scoped shown set is what gets kept, not a global default.
+    expect(revealPinClass(null, ["pin"], "follow-up")).toEqual(["pin", "follow-up"]);
+  });
+
+  it("filterPinnedRowsByChips keeps the open thread's row whatever its class", () => {
+    const classes = pinClassByThreadKey([chip("incident", ["i1"]), chip("focus", ["f1"])]);
+    const kept = filterPinnedRowsByChips(["i1", "f1"], (key) => key, classes, ["incident"], "f1");
+    expect(kept).toEqual(["i1", "f1"]);
+  });
+
+  it("pinDropTag classes only a thread that is not pinned yet", () => {
+    const input = {
+      shown: ["focus"],
+      droppedOrder: ["s1"],
+      movedKey: "s1",
+      classByKey: new Map<string, PinTagSlug>([["s1", "incident"]]),
+    };
+    expect(pinDropTag({ ...input, alreadyPinned: true })).toBeUndefined();
+    expect(pinDropTag({ ...input, alreadyPinned: false })).toBe("focus");
   });
 });

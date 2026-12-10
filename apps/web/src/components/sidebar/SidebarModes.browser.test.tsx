@@ -141,4 +141,17 @@ describe("SidebarModes", () => {
     await userEvent.click(page.getByRole("button", { name: "Threads", exact: true }));
     expect(useProjectPaneStore.getState().mode).toBe("threads");
   });
+
+  it("keeps a sidebar the pane opened when its Threads button goes back", async () => {
+    const { setOpen } = setup({ open: false });
+    await using _screen = await render(
+      <SidebarModes header={null} footer={null}>
+        <button type="button">Thread one</button>
+      </SidebarModes>,
+    );
+    useProjectPaneStore.setState({ mode: "project", sidebarOpenedForPane: true });
+    await userEvent.click(page.getByRole("button", { name: "Threads", exact: true }));
+    expect(useProjectPaneStore.getState().mode).toBe("threads");
+    expect(vi.mocked(setOpen)).not.toHaveBeenCalledWith(false);
+  });
 });

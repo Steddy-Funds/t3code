@@ -5,6 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { OrchestrationV2Command } from "./orchestrationV2.ts";
 import {
   DEFAULT_PIN_TAGS,
+  effectivePinClass,
   MAX_PIN_TAGS,
   PinTagDefinition,
   pinTagOf,
@@ -149,6 +150,34 @@ describe("thread.pin", () => {
 
   it("refuses a slug that is not a pin class", () => {
     expect(Exit.isFailure(decodeCommand({ ...base, pinTags: ["Not A Slug"] }))).toBe(true);
+  });
+
+  it("refuses more than one class", () => {
+    expect(Exit.isFailure(decodeCommand({ ...base, pinTags: ["incident", "focus"] }))).toBe(true);
+  });
+});
+
+describe("effectivePinClass", () => {
+  const pinnedAt = "2026-12-01T00:00:00.000Z";
+
+  it("is null for an unpinned thread", () => {
+    expect(effectivePinClass({ pinnedAt: null, tags: ["pin:focus"] }, DEFAULT_PIN_TAGS)).toBe(null);
+  });
+
+  it("keeps a class the thread's own catalog has", () => {
+    expect(effectivePinClass({ pinnedAt, tags: ["pin:focus"] }, DEFAULT_PIN_TAGS)).toBe("focus");
+  });
+
+  it("reads a class its own catalog removed, or an unknown catalog, as pin", () => {
+    const withoutFocus = DEFAULT_PIN_TAGS.filter((tag) => tag.slug !== "focus");
+    expect(effectivePinClass({ pinnedAt, tags: ["pin:focus"] }, withoutFocus)).toBe("pin");
+    expect(effectivePinClass({ pinnedAt, tags: ["pin:focus"] }, undefined)).toBe("pin");
+  });
+
+  it("takes the first of several stored classes", () => {
+    expect(
+      effectivePinClass({ pinnedAt, tags: ["pin:follow-up", "pin:incident"] }, DEFAULT_PIN_TAGS),
+    ).toBe("follow-up");
   });
 });
 

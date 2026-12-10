@@ -1859,8 +1859,10 @@ describe("filterSidebarProjectScopeItems", () => {
 });
 
 describe("groupThreadsByCreatedDay", () => {
+  const environmentId = EnvironmentId.make("env-created");
   const at = (id: string, year: number, month: number, day: number, hour: number) => ({
-    id,
+    environmentId,
+    id: ThreadId.make(id),
     createdAt: new Date(year, month - 1, day, hour).toISOString(),
   });
 
@@ -1885,5 +1887,18 @@ describe("groupThreadsByCreatedDay", () => {
       new Date(2026, 11, 7, 0).toISOString(),
     );
     expect(days.flatMap((day) => day.threads.map((thread) => thread.id))).toEqual(["inside"]);
+  });
+
+  it("keeps the open thread when it is older than the loaded range", () => {
+    const open = at("open", 2026, 12, 1, 12);
+    const days = groupThreadsByCreatedDay(
+      [at("inside", 2026, 12, 8, 12), open, at("other-old", 2026, 12, 2, 12)],
+      new Date(2026, 11, 7, 0).toISOString(),
+      scopedThreadKey(scopeThreadRef(open.environmentId, open.id)),
+    );
+    expect(days.flatMap((day) => day.threads.map((thread) => thread.id))).toEqual([
+      "inside",
+      "open",
+    ]);
   });
 });

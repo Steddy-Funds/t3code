@@ -360,7 +360,10 @@ describe("provider projection", () => {
         { source: "tool-output", itemId: "turn-item-1", index: 0 },
         "source: tool output turn-item-1 #1\n",
       ],
-      [{ source: "url", url: "https://example.com/m.png" }, "source: url https://example.com/m.png\n"],
+      [
+        { source: "url", url: "https://example.com/m.png" },
+        "source: url https://example.com/m.png\n",
+      ],
     ])("reads a %j source", (image, line) => {
       expect(project(pinRecord({ image }))).toContain(line);
     });

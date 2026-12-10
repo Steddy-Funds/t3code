@@ -459,10 +459,13 @@ function ThreadDetailsImages() {
       >
         <ImagesIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
         <span className={cn("ml-0.5", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-          {gt("Images · {images, plural, one {# image} other {# images}}, {pins, plural, one {# pin} other {# pins}}", {
-            images: comments.groups.length,
-            pins,
-          })}
+          {gt(
+            "Images · {images, plural, one {# image} other {# images}}, {pins, plural, one {# pin} other {# pins}}",
+            {
+              images: comments.groups.length,
+              pins,
+            },
+          )}
         </span>
       </ThreadDetailsControl>
     </ThreadDetailsSection>

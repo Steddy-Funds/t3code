@@ -124,10 +124,9 @@ export function useImageComments() {
   /** A follow-up under a sent pin, sent at once. Resolves to whether it went. */
   const sendFollowUp = async (thread: ImageCommentThread, text: string) => {
     if (!text.trim()) return false;
-    const outcome = await binding.send(
-      [pinFollowUpComment({ id: randomUUID(), thread, text })],
-      { keepOutOfDraft: true },
-    );
+    const outcome = await binding.send([pinFollowUpComment({ id: randomUUID(), thread, text })], {
+      keepOutOfDraft: true,
+    });
     return succeeded(outcome);
   };
 

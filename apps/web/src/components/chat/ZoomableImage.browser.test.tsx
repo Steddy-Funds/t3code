@@ -71,13 +71,13 @@ describe("ZoomableImage pins", () => {
     await using screen = await render(<Subject onPin={() => {}} />, { router: false });
     await expect.element(screen.getByTestId("pin-item")).toBeInTheDocument();
     await expect.element(screen.getByRole("button", { name: "Zoom out" })).toBeVisible();
-    await expect.element(screen.getByRole("button", { name: "Fit to window" })).toHaveTextContent(
-      "100%",
-    );
+    await expect
+      .element(screen.getByRole("button", { name: "Fit to window" }))
+      .toHaveTextContent("100%");
     await userEvent.click(screen.getByRole("button", { name: "Zoom in" }));
     await expect.element(screen.getByText("150% zoom")).toBeInTheDocument();
-    await expect.element(screen.getByRole("button", { name: "Fit to window" })).toHaveTextContent(
-      "150%",
-    );
+    await expect
+      .element(screen.getByRole("button", { name: "Fit to window" }))
+      .toHaveTextContent("150%");
   });
 });

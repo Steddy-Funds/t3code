@@ -1,6 +1,10 @@
 import type { CommentedImage } from "@t3tools/contracts";
 import { toKindScopedComposerContextId } from "@t3tools/shared/composerContextReferences";
-import { commentedImageKey, imageCommentSectionId, type ImageCommentThread } from "@t3tools/shared/reviewNote";
+import {
+  commentedImageKey,
+  imageCommentSectionId,
+  type ImageCommentThread,
+} from "@t3tools/shared/reviewNote";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -115,10 +119,7 @@ describe("commentedImageSource", () => {
 
   it("has nothing to read for a tool output", () => {
     expect(
-      commentedImageSource(
-        { source: "tool-output", itemId: "item_1" as never, index: 0 },
-        {},
-      ),
+      commentedImageSource({ source: "tool-output", itemId: "item_1" as never, index: 0 }, {}),
     ).toBeNull();
   });
 });

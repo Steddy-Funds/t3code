@@ -55,7 +55,8 @@ function usePendingImagePins(ref: ScopedThreadRef | null) {
       if (ref) setPins((current) => [...current, pin]);
     },
     update: (id: string, patch: Partial<Pick<PendingImagePin, "text" | "x" | "y">>) => {
-      if (ref) setPins((current) => current.map((pin) => (pin.id === id ? { ...pin, ...patch } : pin)));
+      if (ref)
+        setPins((current) => current.map((pin) => (pin.id === id ? { ...pin, ...patch } : pin)));
     },
     remove: (ids: ReadonlyArray<string>) => {
       if (ref) setPins((current) => current.filter((pin) => !ids.includes(pin.id)));

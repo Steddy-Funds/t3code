@@ -266,7 +266,10 @@ describe("buildReviewThreads", () => {
 
 describe("image pins in buildReviewThreads", () => {
   type CommentEntry = Extract<ReviewTimelineEntry, { kind: "comment" }>;
-  const anchor = (pin: number, image: CommentedImage = file("docs/mock.png")): ImageCommentAnchor => ({
+  const anchor = (
+    pin: number,
+    image: CommentedImage = file("docs/mock.png"),
+  ): ImageCommentAnchor => ({
     image,
     name: "mock.png",
     x: 0.25,

@@ -23,6 +23,8 @@ function makeUiState(overrides: Partial<UiState> = {}): UiState {
     threadLastVisitedAtById: {},
     defaultAdvertisedEndpointKey: null,
     pullRequestMergeMethod: "merge",
+    pinChipPicked: null,
+    pinChipSeen: {},
     ...overrides,
   };
 }

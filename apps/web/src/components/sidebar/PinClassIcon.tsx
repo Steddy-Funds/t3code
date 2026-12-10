@@ -1,0 +1,43 @@
+import type { PinTagDefinition } from "@t3tools/contracts";
+import { CrosshairIcon, type LucideIcon, PinIcon, ReplyIcon, SirenIcon } from "lucide-react";
+import { createElement, lazy, Suspense } from "react";
+
+import { cn } from "~/lib/utils";
+import { projectIconColorClassName } from "../../projectIconColors";
+
+// The presets render without loading every Lucide icon; a custom class's icon loads them once.
+const PRESET_ICONS: Readonly<Record<string, LucideIcon>> = {
+  crosshair: CrosshairIcon,
+  pin: PinIcon,
+  reply: ReplyIcon,
+  siren: SirenIcon,
+};
+
+const LazyLucideIcon = lazy(() =>
+  import("../../lib/lucideIconByName").then(({ lucideIconByName }) => ({
+    default: function LazyLucideIcon(props: { name: string; className: string }) {
+      return createElement(lucideIconByName(props.name) ?? PinIcon, {
+        className: props.className,
+        "aria-hidden": true,
+      });
+    },
+  })),
+);
+
+/** A pin class's Lucide icon in its colour. */
+export function PinClassIcon({
+  definition,
+  className,
+}: {
+  definition: Pick<PinTagDefinition, "icon" | "color">;
+  className?: string;
+}) {
+  const iconClassName = cn("shrink-0", projectIconColorClassName(definition.color), className);
+  const Preset = PRESET_ICONS[definition.icon];
+  if (Preset !== undefined) return <Preset aria-hidden className={iconClassName} />;
+  return (
+    <Suspense fallback={<PinIcon aria-hidden className={iconClassName} />}>
+      <LazyLucideIcon name={definition.icon} className={iconClassName} />
+    </Suspense>
+  );
+}

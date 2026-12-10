@@ -1,7 +1,9 @@
+import { DEFAULT_PIN_TAGS } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildThreadActionMenuItems,
+  pinAsTag,
   threadActionRequiresOperate,
   type ThreadActionMenuState,
 } from "./threadActionMenu.logic";
@@ -140,6 +142,57 @@ describe("buildThreadActionMenuItems", () => {
   ])("omits mark unread %s", (_, overrides) => {
     const items = buildThreadActionMenuItems({ ...baseState, ...overrides });
     expect(items.map((item) => item.id)).not.toContain("mark-unread");
+  });
+
+  it.each([
+    [false, null, ["pin-as"]],
+    [true, "focus", ["pin-as", "unpin"]],
+  ] as const)(
+    "offers Pin as with the catalog where the node has pin classes (pinned: %s)",
+    (isPinned, current, pinIds) => {
+      const items = buildThreadActionMenuItems({
+        ...baseState,
+        isPinned,
+        pinTags: { options: DEFAULT_PIN_TAGS, current },
+      });
+      const ids = items.map((item) => item.id);
+      expect(ids.filter((id) => id === "pin" || id.startsWith("pin-as") || id === "unpin")).toEqual(
+        pinIds,
+      );
+      const pinAs = items.find((item) => item.id === "pin-as");
+      expect(pinAs?.children?.map((child) => child.id)).toEqual(
+        DEFAULT_PIN_TAGS.map((tag) => `pin-as:${tag.slug}`),
+      );
+      expect(pinAs?.children?.filter((child) => child.checked).map((child) => child.id)).toEqual(
+        current === null ? [] : [`pin-as:${current}`],
+      );
+
+      const locked = buildThreadActionMenuItems({
+        ...baseState,
+        canOperate: false,
+        isPinned,
+        pinTags: { options: DEFAULT_PIN_TAGS, current },
+      }).find((item) => item.id === "pin-as");
+      expect(locked?.disabled).toBe(true);
+      expect(locked?.children?.every((child) => child.disabled)).toBe(true);
+    },
+  );
+
+  it.each([false, true])(
+    "keeps plain Pin and Unpin without pin classes (pinned: %s)",
+    (isPinned) => {
+      const ids = buildThreadActionMenuItems({ ...baseState, isPinned }).map((item) => item.id);
+      expect(ids).toContain(isPinned ? "unpin" : "pin");
+      expect(ids).not.toContain(isPinned ? "pin" : "unpin");
+      expect(ids).not.toContain("pin-as");
+    },
+  );
+
+  it("reads the class a Pin as choice names", () => {
+    expect(pinAsTag("pin-as:follow-up")).toBe("follow-up");
+    expect(pinAsTag("pin-as")).toBeNull();
+    expect(pinAsTag("pin")).toBeNull();
+    expect(pinAsTag("unpin")).toBeNull();
   });
 
   it("disables only rename where no inline title editor exists", () => {

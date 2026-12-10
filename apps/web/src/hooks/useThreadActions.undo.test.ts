@@ -68,6 +68,7 @@ const threadShell = vi.hoisted(() => ({
   projectId: "project",
   environmentId: "undo-env",
   session: null,
+  source: { tags: [] as string[] },
 }));
 // Archived rows have no loaded shell, so deleting one takes the unresolved path.
 const shellLoaded = vi.hoisted(() => ({ current: true }));
@@ -176,7 +177,7 @@ describe("unpin Undo", () => {
     expect(announce).not.toHaveBeenCalledWith("Pinned 1 thread");
     expect(commands.pin).toHaveBeenCalledExactlyOnceWith({
       environmentId: target.environmentId,
-      input: { threadId: target.threadId, orderKey: "a0" },
+      input: { threadId: target.threadId, orderKey: "a0", pinTags: [] },
     });
     expect(commands.snooze).toHaveBeenCalledExactlyOnceWith({
       environmentId: target.environmentId,
@@ -310,7 +311,7 @@ describe("settle and snooze Undo", () => {
     expect(commands.unsettle).toHaveBeenCalledOnce();
     expect(commands.pin).toHaveBeenCalledExactlyOnceWith({
       environmentId: target.environmentId,
-      input: { threadId: target.threadId, orderKey: "a0" },
+      input: { threadId: target.threadId, orderKey: "a0", pinTags: [] },
     });
     expect(commands.snooze).toHaveBeenCalledExactlyOnceWith({
       environmentId: target.environmentId,

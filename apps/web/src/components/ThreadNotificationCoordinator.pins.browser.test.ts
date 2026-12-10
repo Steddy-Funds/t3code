@@ -1243,6 +1243,79 @@ describe("the pin reminder", () => {
       await vi.advanceTimersByTimeAsync(11 * MINUTE);
       expect(state.sound).not.toHaveBeenCalled();
     });
+
+    it("does not loop the clock for a member snoozed 30 days, which no timer can wait for", async () => {
+      // A browser timer holds at most 2^31-1 ms (about 24.8 days); a longer delay fires at once.
+      const MAX_TIMER = 2 ** 31 - 1;
+      const LONG_WAIT = 24 * 60 * MINUTE;
+      using _timers = fakeClock();
+      await using app = setup();
+      using _locks = stubNavigatorLocks(undefined);
+      using timeouts = vi.spyOn(globalThis, "setTimeout");
+      state.mode = "sound";
+      app.catalog("one", ping);
+      app.shells(
+        "one",
+        threadShell("a", {
+          phase: "asking",
+          tags,
+          snoozedUntil: BASE + 30 * 24 * 60 * MINUTE,
+          snoozedAt: BASE - MINUTE,
+        }),
+      );
+      app.chips(chip("ping", [snoozedKey], { snoozed: [snoozedKey] }));
+      app.start();
+      await vi.advanceTimersByTimeAsync(1_000);
+      const delays = timeouts.mock.calls.map(([, delay]) => delay ?? 0);
+      // The reminder asks for no delay a timer cannot hold ...
+      expect(delays.filter((delay) => delay > MAX_TIMER).length).toBe(0);
+      // ... and does not set its long wait again and again as the timer fires early.
+      expect(delays.filter((delay) => delay > LONG_WAIT).length).toBeLessThanOrEqual(1);
+      expect(state.sound).not.toHaveBeenCalled();
+    });
+
+    it("waits out a 30-day snooze in capped wakes, ringing nothing until it ends", async () => {
+      const MAX_TIMER = 2 ** 31 - 1;
+      const SNOOZE = 30 * 24 * 60 * MINUTE;
+      using _timers = fakeClock();
+      await using app = setup();
+      using _locks = stubNavigatorLocks(undefined);
+      using timeouts = vi.spyOn(globalThis, "setTimeout");
+      state.mode = "sound";
+      app.catalog("one", ping);
+      app.shells(
+        "one",
+        threadShell("a", {
+          phase: "asking",
+          tags,
+          snoozedUntil: BASE + SNOOZE,
+          snoozedAt: BASE - MINUTE,
+        }),
+      );
+      app.chips(chip("ping", [snoozedKey], { snoozed: [snoozedKey] }));
+      app.start();
+      // The app's own timers (connection retries) would all run through a 30-day advance, so the
+      // clock jumps to each wake and runs only the reminder's own timer callback.
+      const longWaits = () =>
+        timeouts.mock.calls.filter(([, delay]) => (delay ?? 0) > 60 * MINUTE) as Array<
+          [() => void, number]
+        >;
+      expect(longWaits().map(([, delay]) => delay)).toEqual([MAX_TIMER]);
+      // A capped wake derives again and waits for what is left of the snooze.
+      vi.setSystemTime(BASE + MAX_TIMER);
+      longWaits()[0]![0]();
+      expect(longWaits().map(([, delay]) => delay)).toEqual([MAX_TIMER, SNOOZE - MAX_TIMER]);
+      expect(state.sound).not.toHaveBeenCalled();
+      // The snooze ends: the thread is owed from then, so it rings five minutes on, not before.
+      vi.setSystemTime(BASE + SNOOZE);
+      longWaits()[1]![0]();
+      expect(longWaits()).toHaveLength(2);
+      expect(state.sound).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(5 * MINUTE - 1);
+      expect(state.sound).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(soundCalls()).toEqual(["input"]);
+    });
   });
 
   describe("the reminder lock", () => {

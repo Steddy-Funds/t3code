@@ -27,21 +27,21 @@ const state = vi.hoisted(() => ({
   scopeKind: "all" as "all" | "environment" | "project" | "checkout",
   targetId: null as string | null,
   notificationMode: "notifications" as string,
-  chips: [] as Array<{ slug: string; members: unknown[] }>,
+  // Every pinned thread shell, unfiltered: what the delete and reset questions count.
+  threadShells: [] as Array<{
+    environmentId: string;
+    id: string;
+    pinnedAt: string | null;
+    source: { tags: string[] };
+  }>,
   saves: [] as Array<ReadonlyArray<PinTagDefinition>>,
+  // While held, a save is shown in `targets` only (as the real scope context does for a write in
+  // flight) and reaches the environments' own settings when `releaseSaves` runs.
+  holdSaves: false,
+  inFlight: [] as Array<ReadonlyArray<PinTagDefinition>>,
   rerender: null as (() => Promise<void>) | null,
 }));
 
-vi.mock(import("../../state/pinChips"), async () => {
-  const { Atom } = await import("effect/reactivity");
-  return {
-    usePinChips: (() => state.chips) as never,
-    readPinChips: (() => state.chips) as never,
-    pinTagCatalogs: (() => new Map()) as never,
-    pinChipsAtom: Atom.make<ReadonlyArray<unknown>>([]) as never,
-    pinTagCatalogsAtom: Atom.make(new Map()) as never,
-  };
-});
 vi.mock(import("./SettingsScopeContext"), async (original) => ({
   ...(await original()),
   useSettingsScope: (() => {
@@ -53,14 +53,33 @@ vi.mock(import("./SettingsScopeContext"), async (original) => ({
         settings: { pinTags: environment.pinTags },
       },
     }));
+    // `targets` carry the settings with writes in flight applied; the environments' own do not.
+    const written = (environmentId: string) =>
+      state.targetId === null || environmentId === state.targetId;
+    const targets = state.environments
+      .filter((environment) => environment.supported)
+      .map((environment) => ({
+        environmentId: environment.environmentId,
+        label: environment.label,
+        projectId: null,
+        settings: {
+          pinTags: written(environment.environmentId)
+            ? (state.inFlight.at(-1) ?? environment.pinTags)
+            : environment.pinTags,
+        },
+        sources: {},
+      }));
     return {
       scope: { kind: state.scopeKind },
       environments,
       connectedEnvironments: environments,
-      targets: environments,
-      target: environments.find((environment) => environment.environmentId === state.targetId),
+      targets,
+      target: targets.find((target) => target.environmentId === state.targetId),
     };
   }) as never,
+}));
+vi.mock(import("../../state/entities"), () => ({
+  useThreadShells: (() => state.threadShells) as never,
 }));
 vi.mock(import("./useScopedSettings"), async (original) => ({
   ...(await original()),
@@ -74,11 +93,12 @@ vi.mock(import("./useScopedSettings"), async (original) => ({
     const { pinTags } = patch;
     if (pinTags === undefined) return;
     state.saves.push(pinTags);
-    for (const environment of state.environments) {
-      const written = state.targetId === null || environment.environmentId === state.targetId;
-      if (environment.supported && written) environment.pinTags = pinTags;
+    if (state.holdSaves) {
+      state.inFlight.push(pinTags);
+      void state.rerender?.();
+      return;
     }
-    void state.rerender?.();
+    applySave(pinTags);
   },
   useClearScopedSettings: () => vi.fn(),
 }));
@@ -94,6 +114,22 @@ vi.mock(import("./settingsLayout"), async (original) => ({
 
 import { PinTagsSettingsPanel } from "./PinTagsSettings";
 
+/** The server takes the write: the environments it targets now hold `pinTags`. */
+function applySave(pinTags: ReadonlyArray<PinTagDefinition>) {
+  for (const environment of state.environments) {
+    const written = state.targetId === null || environment.environmentId === state.targetId;
+    if (environment.supported && written) environment.pinTags = pinTags;
+  }
+  void state.rerender?.();
+}
+
+/** Every held save returns: the last list is what the environments now hold. */
+function releaseSaves() {
+  const last = state.inFlight.at(-1);
+  state.inFlight = [];
+  if (last !== undefined) applySave(last);
+}
+
 const tag = (slug: string, fields: Partial<PinTagDefinition> = {}): PinTagDefinition => ({
   ...PLAIN_PIN_TAG_DEFINITION,
   slug,
@@ -106,6 +142,21 @@ const catalogOf = (size: number): ReadonlyArray<PinTagDefinition> => [
   PLAIN_PIN_TAG_DEFINITION,
 ];
 
+const PINNED_AT = "2026-12-01T00:00:00.000Z";
+/** A thread shell as `useThreadShells` yields it: pinned (unless `pinnedAt` is null) with classes. */
+const pinnedShell = (
+  environmentId: string,
+  id: string,
+  slugs: ReadonlyArray<string>,
+  pinnedAt: string | null = PINNED_AT,
+) => ({ environmentId, id, pinnedAt, source: { tags: slugs.map((slug) => `pin:${slug}`) } });
+
+/** `count` pinned shells in env-a carrying `slug`. */
+const pinnedAs = (slug: string, count: number, environmentId = "env-a") =>
+  Array.from({ length: count }, (_, index) =>
+    pinnedShell(environmentId, `${slug}-${index}`, [slug]),
+  );
+
 interface MountOptions {
   readonly environments?: ReadonlyArray<
     Partial<MockEnvironment> & Pick<MockEnvironment, "environmentId">
@@ -114,13 +165,19 @@ interface MountOptions {
   readonly scopeKind?: typeof state.scopeKind;
   readonly targetId?: string | null;
   readonly notificationMode?: string;
-  readonly chips?: typeof state.chips;
+  readonly threadShells?: typeof state.threadShells;
+  /** Saves stay in flight until `releaseSaves`. */
+  readonly holdSaves?: boolean;
 }
 
 const isPinTagsPatch = Schema.is(PinTagsPatch);
 let initial: ReadonlyArray<PinTagDefinition> = DEFAULT_PIN_TAGS;
 
+let liveSession: AsyncDisposable | null = null;
+
 async function mount(options: MountOptions = {}) {
+  // A test that failed or timed out may have left its screen up: clear it before this one.
+  await Promise.resolve(liveSession?.[Symbol.asyncDispose]()).catch(() => undefined);
   const environments = options.environments ?? [
     { environmentId: "env-a", pinTags: options.pinTags ?? DEFAULT_PIN_TAGS },
   ];
@@ -133,19 +190,39 @@ async function mount(options: MountOptions = {}) {
   state.scopeKind = options.scopeKind ?? "all";
   state.targetId = options.targetId ?? null;
   state.notificationMode = options.notificationMode ?? "notifications";
-  state.chips = options.chips ?? [];
+  state.threadShells = options.threadShells ?? [];
+  state.holdSaves = options.holdSaves ?? false;
+  state.inFlight = [];
   initial = state.environments.find((environment) => environment.supported)?.pinTags ?? [];
-  state.saves = [];
+  // A test that timed out is not aborted: its disposer runs during a later test. Each mount
+  // keeps its own saves and clears `rerender` only while it still owns it.
+  const saves: Array<ReadonlyArray<PinTagDefinition>> = [];
+  state.saves = saves;
   // The count badge shows from the `sm` breakpoint and the editor is two columns from `lg`.
   await page.viewport(1280, 900);
   const screen = await render(<PinTagsSettingsPanel />);
-  state.rerender = () => screen.rerender(<PinTagsSettingsPanel />);
-  return {
+  // A rerender still in flight when the screen is disposed overlaps two `act` scopes and leaves
+  // React unable to flush the next test's render, so the disposer waits for them.
+  const rerenders = new Set<Promise<void>>();
+  const rerender = () => {
+    const pending = screen
+      .rerender(<PinTagsSettingsPanel />)
+      .finally(() => rerenders.delete(pending));
+    rerenders.add(pending);
+    return pending;
+  };
+  state.rerender = rerender;
+  let disposed = false;
+  const session = {
     async [Symbol.asyncDispose]() {
-      state.rerender = null;
+      if (disposed) return;
+      disposed = true;
+      if (state.rerender === rerender) state.rerender = null;
+      if (liveSession === session) liveSession = null;
       try {
+        await Promise.allSettled(rerenders);
         // `PinTagsPatch` rejects a full list without `pin`; the server drops the whole write.
-        for (const saved of state.saves) {
+        for (const saved of saves) {
           expect(isPinTagsPatch(saved)).toBe(true);
           expect(saved.some((definition) => definition.slug === "pin")).toBe(true);
         }
@@ -154,6 +231,8 @@ async function mount(options: MountOptions = {}) {
       }
     },
   };
+  liveSession = session;
+  return session;
 }
 
 const grip = (label: string) => page.getByRole("button", { name: `Reorder ${label}`, exact: true });
@@ -297,15 +376,17 @@ describe("PinTagsSettingsPanel delete", () => {
     await vi.waitFor(() => expect(rowLabels()).toEqual(["Incident", "Focus", "Pinned"]));
   });
 
-  it("deletes at once when its chip has no members", async () => {
-    await using _screen = await mount({ chips: [{ slug: "focus", members: [] }] });
+  it("deletes at once when no pinned thread carries it", async () => {
+    await using _screen = await mount({
+      threadShells: [pinnedShell("env-a", "t1", ["incident"]), pinnedShell("env-a", "t2", [])],
+    });
     await userEvent.click(deleteButton("Focus"));
     expect(dialog().elements()).toHaveLength(0);
     expect(state.saves).toHaveLength(1);
   });
 
   it("asks first when pinned threads carry the class, and says how many stay pinned", async () => {
-    await using _screen = await mount({ chips: [{ slug: "focus", members: [{}, {}] }] });
+    await using _screen = await mount({ threadShells: pinnedAs("focus", 2) });
     await userEvent.click(deleteButton("Focus"));
     await expect.element(dialog()).toBeVisible();
     await expectText(dialog(), "Delete Focus?");
@@ -314,24 +395,21 @@ describe("PinTagsSettingsPanel delete", () => {
   });
 
   it("says thread, not threads, for one", async () => {
-    await using _screen = await mount({ chips: [{ slug: "focus", members: [{}] }] });
+    await using _screen = await mount({ threadShells: pinnedAs("focus", 1) });
     await userEvent.click(deleteButton("Focus"));
     await expectText(dialog(), "1 thread is pinned as Focus. It stays pinned, as plain Pin.");
   });
 
   it("counts the members of the class being deleted, not of another", async () => {
     await using _screen = await mount({
-      chips: [
-        { slug: "incident", members: [{}, {}, {}] },
-        { slug: "focus", members: [{}, {}] },
-      ],
+      threadShells: [...pinnedAs("incident", 3), ...pinnedAs("focus", 2)],
     });
     await userEvent.click(deleteButton("Incident"));
     await expectText(dialog(), "3 threads are pinned as Incident.");
   });
 
   it("saves without the class only on Delete tag", async () => {
-    await using _screen = await mount({ chips: [{ slug: "focus", members: [{}, {}] }] });
+    await using _screen = await mount({ threadShells: pinnedAs("focus", 2) });
     await userEvent.click(deleteButton("Focus"));
     await userEvent.click(page.getByRole("button", { name: "Delete tag", exact: true }));
     expect(state.saves).toEqual([
@@ -342,7 +420,7 @@ describe("PinTagsSettingsPanel delete", () => {
   });
 
   it("saves nothing when the question is cancelled", async () => {
-    await using _screen = await mount({ chips: [{ slug: "focus", members: [{}, {}] }] });
+    await using _screen = await mount({ threadShells: pinnedAs("focus", 2) });
     await userEvent.click(deleteButton("Focus"));
     await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
     await vi.waitFor(() => expect(dialog().elements()).toHaveLength(0));
@@ -373,9 +451,8 @@ describe("PinTagsSettingsPanel editor", () => {
     await expect
       .element(page.getByRole("textbox", { name: "Label", exact: true }))
       .toHaveValue("Incident");
-    await expect
-      .element(page.getByRole("textbox", { name: "Slug", exact: true }))
-      .toHaveValue("incident");
+    await expectText(page.getByLabelText("Slug", { exact: true }), "incident");
+    expect(page.getByRole("textbox", { name: "Slug", exact: true }).elements()).toHaveLength(0);
     await expect
       .element(page.getByRole("textbox", { name: "Description", exact: true }))
       .toHaveValue(DEFAULT_PIN_TAGS[0]!.description);
@@ -471,13 +548,11 @@ describe("PinTagsSettingsPanel editor", () => {
     expect(state.saves).toEqual([]);
   });
 
-  it("keeps the slug read-only", async () => {
+  it("shows the slug of an existing tag as text, not a field", async () => {
     await using _screen = await mount();
     await openEditor("Focus");
-    const slug = page.getByRole("textbox", { name: "Slug", exact: true });
-    await expect.element(slug).toHaveAttribute("readonly");
-    await userEvent.type(slug, "zzz");
-    await expect.element(slug).toHaveValue("focus");
+    expect(page.getByRole("textbox", { name: "Slug", exact: true }).elements()).toHaveLength(0);
+    await expectText(page.getByLabelText("Slug", { exact: true }), "focus");
     await userEvent.tab();
     expect(state.saves).toEqual([]);
     await expect
@@ -1062,9 +1137,12 @@ describe("PinTagsSettingsPanel scope", () => {
     });
     await expect.element(grip("Focus")).toBeInTheDocument();
     const notice = differingNotice();
-    await expectText(
-      notice,
-      "Work server has different pin tags. Edits here replace its list with this one.",
+    await expectText(notice, "Work server has different pin tags");
+    await expectText(notice, "Use these everywhere");
+    const tip = notice.getByLabelText(/Set differently on Work server: focus\./);
+    await expect.element(tip).toBeInTheDocument();
+    expect(tip.element().getAttribute("aria-label")).toContain(
+      "Use these everywhere replaces those lists with this one.",
     );
     expect(rowLabels()).toEqual(["Incident", "Focus", "Follow-up", "Pinned"]);
   });
@@ -1080,6 +1158,8 @@ describe("PinTagsSettingsPanel scope", () => {
     });
     const notice = differingNotice();
     await expectText(notice, "Work server, Cloud box has different pin tags");
+    const tip = notice.element().querySelector("[aria-label]")!.getAttribute("aria-label")!;
+    expect(tip).toContain("Missing on Cloud box: incident, focus, follow-up.");
     expect(notice.element().textContent).not.toContain("Twin");
   });
 
@@ -1185,5 +1265,218 @@ describe("PinTagsSettingsPanel scope", () => {
     expect(page.getByTestId("scope-notice").elements()).toHaveLength(0);
     await userEvent.click(deleteButton("Follow-up"));
     expect(state.saves).toEqual([envB.filter((definition) => definition.slug !== "follow-up")]);
+  });
+});
+
+describe("PinTagsSettingsPanel saves in flight", () => {
+  const autoAdd = () => page.getByRole("switch", { name: "Auto-add to filter", exact: true });
+  const slugsOf = (list: ReadonlyArray<PinTagDefinition>) =>
+    list.map((definition) => definition.slug);
+
+  it("keeps the first edit when a second is made before the first save returns", async () => {
+    await using _screen = await mount({ holdSaves: true });
+    await openEditor("Focus");
+    await userEvent.click(segment("Alert", "Urgent"));
+    expect(state.saves).toHaveLength(1);
+    await userEvent.click(autoAdd());
+    expect(state.saves).toHaveLength(2);
+    expect(state.saves[1]!.find((definition) => definition.slug === "focus")).toMatchObject({
+      alert: "urgent",
+      autoAdd: true,
+    });
+    expect(slugsOf(state.saves[1]!)).toEqual(slugsOf(DEFAULT_PIN_TAGS));
+    releaseSaves();
+    await vi.waitFor(() =>
+      expect(state.environments[0]!.pinTags!.find((d) => d.slug === "focus")).toMatchObject({
+        alert: "urgent",
+        autoAdd: true,
+      }),
+    );
+  });
+
+  it("keeps an added tag when another tag is edited before the add returns", async () => {
+    await using _screen = await mount({ holdSaves: true });
+    await userEvent.click(addButton());
+    await userEvent.type(page.getByRole("textbox", { name: "Label", exact: true }), "Billing");
+    await userEvent.click(addTagButton());
+    expect(state.saves).toHaveLength(1);
+    await openEditor("Focus");
+    await userEvent.click(autoAdd());
+    expect(state.saves).toHaveLength(2);
+    expect(slugsOf(state.saves[1]!)).toEqual([...slugsOf(DEFAULT_PIN_TAGS), "billing"]);
+    expect(state.saves[1]!.find((definition) => definition.slug === "focus")!.autoAdd).toBe(true);
+  });
+
+  it("keeps an edit made before a delete returns", async () => {
+    await using _screen = await mount({ holdSaves: true });
+    await openEditor("Focus");
+    await userEvent.click(segment("Alert", "Urgent"));
+    await userEvent.click(deleteButton("Follow-up"));
+    expect(state.saves).toHaveLength(2);
+    expect(slugsOf(state.saves[1]!)).toEqual(["incident", "focus", "pin"]);
+    expect(state.saves[1]!.find((definition) => definition.slug === "focus")!.alert).toBe("urgent");
+  });
+});
+
+describe("PinTagsSettingsPanel Play sound", () => {
+  const playSound = () => page.getByRole("button", { name: "Play sound", exact: true });
+
+  it.each(["off", "notifications"])(
+    "is disabled when this device's notification mode is %s (no sound)",
+    async (notificationMode) => {
+      await using _screen = await mount({ notificationMode });
+      await openEditor("Focus");
+      await expectDisabled(playSound());
+    },
+  );
+
+  it.each(["sound", "notifications-and-sound"])(
+    "is enabled when this device's notification mode is %s",
+    async (notificationMode) => {
+      await using _screen = await mount({ notificationMode });
+      await openEditor("Focus");
+      await expectEnabled(playSound());
+    },
+  );
+});
+
+describe("PinTagsSettingsPanel delete question counts pinned threads", () => {
+  it("still asks when the only pinned thread of the class is hidden by the tag filter", async () => {
+    // No chip member: the filter hides the thread, but it is pinned as Focus.
+    await using _screen = await mount({
+      threadShells: [pinnedShell("env-a", "thread-1", ["focus"])],
+    });
+    await userEvent.click(deleteButton("Focus"));
+    await expect.element(dialog()).toBeVisible();
+    await expectText(dialog(), "1 thread is pinned as Focus. It stays pinned, as plain Pin.");
+    expect(state.saves).toEqual([]);
+  });
+
+  it("counts only the class being deleted, across every environment that can store it", async () => {
+    await using _screen = await mount({
+      environments: [{ environmentId: "env-a" }, { environmentId: "env-b" }],
+      threadShells: [
+        pinnedShell("env-a", "thread-1", ["focus"]),
+        pinnedShell("env-b", "thread-2", ["focus"]),
+        pinnedShell("env-b", "thread-3", ["focus"]),
+        pinnedShell("env-b", "thread-4", ["incident"]),
+      ],
+    });
+    await userEvent.click(deleteButton("Focus"));
+    await expectText(dialog(), "3 threads are pinned as Focus.");
+  });
+
+  it("leaves out threads of an environment that cannot store pin tags", async () => {
+    await using _screen = await mount({
+      environments: [
+        { environmentId: "env-a" },
+        { environmentId: "env-old", supported: false, pinTags: undefined },
+      ],
+      threadShells: [
+        pinnedShell("env-a", "thread-1", ["focus"]),
+        pinnedShell("env-a", "thread-2", ["focus"]),
+        pinnedShell("env-old", "thread-3", ["focus"]),
+      ],
+    });
+    await userEvent.click(deleteButton("Focus"));
+    await expectText(dialog(), "2 threads are pinned as Focus.");
+  });
+
+  it("leaves out other environments' threads in single-environment scope", async () => {
+    await using _screen = await mount({
+      scopeKind: "environment",
+      targetId: "env-a",
+      environments: [{ environmentId: "env-a" }],
+      threadShells: [
+        pinnedShell("env-a", "thread-1", ["focus"]),
+        pinnedShell("env-b", "thread-2", ["focus"]),
+        pinnedShell("env-b", "thread-3", ["focus"]),
+      ],
+    });
+    await userEvent.click(deleteButton("Focus"));
+    await expectText(dialog(), "1 thread is pinned as Focus. It stays pinned, as plain Pin.");
+  });
+
+  it("deletes at once in single-environment scope when only other environments' threads carry it", async () => {
+    await using _screen = await mount({
+      scopeKind: "environment",
+      targetId: "env-a",
+      environments: [{ environmentId: "env-a" }],
+      threadShells: [pinnedShell("env-b", "thread-1", ["focus"])],
+    });
+    await userEvent.click(deleteButton("Focus"));
+    expect(dialog().elements()).toHaveLength(0);
+    expect(state.saves).toHaveLength(1);
+  });
+
+  it("does not count a thread that is no longer pinned", async () => {
+    await using _screen = await mount({
+      threadShells: [pinnedShell("env-a", "thread-1", ["focus"], null)],
+    });
+    await userEvent.click(deleteButton("Focus"));
+    expect(dialog().elements()).toHaveLength(0);
+    expect(state.saves).toHaveLength(1);
+  });
+});
+
+describe("PinTagsSettingsPanel reset question", () => {
+  const withBilling = [...DEFAULT_PIN_TAGS.slice(0, 3), tag("billing"), DEFAULT_PIN_TAGS[3]!];
+  const renamed = DEFAULT_PIN_TAGS.map((definition) =>
+    definition.slug === "focus" ? { ...definition, label: "Deep work" } : definition,
+  );
+  // The confirm button's wording is the lane's; it starts with Reset.
+  const confirmReset = () => dialog().getByRole("button", { name: /^reset/i });
+
+  it("asks first when a custom class it removes has pinned threads", async () => {
+    await using _screen = await mount({
+      pinTags: withBilling,
+      threadShells: [pinnedShell("env-a", "thread-1", ["billing"])],
+    });
+    await userEvent.click(resetButton());
+    await expect.element(dialog()).toBeVisible();
+    expect(state.saves).toEqual([]);
+  });
+
+  it("saves the defaults when the question is confirmed", async () => {
+    await using _screen = await mount({
+      pinTags: withBilling,
+      threadShells: [pinnedShell("env-a", "thread-1", ["billing"])],
+    });
+    await userEvent.click(resetButton());
+    await userEvent.click(confirmReset());
+    expect(state.saves).toEqual([DEFAULT_PIN_TAGS]);
+    await vi.waitFor(() => expect(dialog().elements()).toHaveLength(0));
+  });
+
+  it("saves nothing when the question is cancelled", async () => {
+    await using _screen = await mount({
+      pinTags: withBilling,
+      threadShells: [pinnedShell("env-a", "thread-1", ["billing"])],
+    });
+    await userEvent.click(resetButton());
+    await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
+    await vi.waitFor(() => expect(dialog().elements()).toHaveLength(0));
+    expect(state.saves).toEqual([]);
+    expect(rowLabels()).toContain("Billing");
+  });
+
+  it("saves at once when no pinned thread carries a class it removes", async () => {
+    await using _screen = await mount({
+      pinTags: withBilling,
+      threadShells: [pinnedShell("env-a", "thread-1", ["focus"])],
+    });
+    await userEvent.click(resetButton());
+    expect(dialog().elements()).toHaveLength(0);
+    expect(state.saves).toEqual([DEFAULT_PIN_TAGS]);
+  });
+
+  it("saves at once when the list only changes a default class, even if threads carry it", async () => {
+    await using _screen = await mount({
+      pinTags: renamed,
+      threadShells: [pinnedShell("env-a", "thread-1", ["focus"])],
+    });
+    await userEvent.click(resetButton());
+    expect(dialog().elements()).toHaveLength(0);
+    expect(state.saves).toEqual([DEFAULT_PIN_TAGS]);
   });
 });

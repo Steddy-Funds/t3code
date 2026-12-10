@@ -259,6 +259,17 @@ describe("pinTagScopeState", () => {
   const mine = [tag("a"), tag("pin")];
   const other = [tag("b"), tag("pin")];
 
+  const difference = (
+    label: string,
+    fields: Partial<{
+      onlyThere: string[];
+      missingThere: string[];
+      changed: string[];
+      reordered: boolean;
+    }> = {},
+  ) => ({ label, onlyThere: [], missingThere: [], changed: [], reordered: false, ...fields });
+  const otherVsMine = { onlyThere: ["b"], missingThere: ["a"] };
+
   it("takes the representative's catalog and finds nothing differing when all agree", () => {
     const state = pinTagScopeState([environment("one", mine), environment("two", mine)], "two");
     expect(state).toEqual({ catalog: mine, differing: [], unsupported: [] });
@@ -270,14 +281,14 @@ describe("pinTagScopeState", () => {
       "one",
     );
     expect(state.catalog).toBe(mine);
-    expect(state.differing).toEqual(["TWO"]);
+    expect(state.differing).toEqual([difference("TWO", otherVsMine)]);
   });
 
   it("measures the difference against the chosen representative", () => {
     const environments = [environment("one", mine), environment("two", other)];
     expect(pinTagScopeState(environments, "two")).toMatchObject({
       catalog: other,
-      differing: ["ONE"],
+      differing: [difference("ONE", { onlyThere: ["a"], missingThere: ["b"] })],
     });
   });
 
@@ -295,7 +306,7 @@ describe("pinTagScopeState", () => {
     expect(state.differing).toEqual([]);
   });
 
-  it("sees a change of field, order or length as a difference", () => {
+  it("says what differs: classes only there, classes missing there, changed classes, or a new order", () => {
     const environments = [
       environment("one", mine),
       environment("reordered", [...mine].toReversed()),
@@ -303,10 +314,33 @@ describe("pinTagScopeState", () => {
       environment("longer", [...mine, tag("c")]),
     ];
     expect(pinTagScopeState(environments, "one").differing).toEqual([
-      "REORDERED",
-      "EDITED",
-      "LONGER",
+      difference("REORDERED", { reordered: true }),
+      difference("EDITED", { changed: ["a"] }),
+      difference("LONGER", { onlyThere: ["c"] }),
     ]);
+  });
+
+  it("reports each kind of difference together, in list order", () => {
+    const shown = [tag("a"), tag("b"), tag("c"), tag("pin")];
+    const there = [tag("pin"), tag("c", { label: "C!" }), tag("a"), tag("z"), tag("y")];
+    expect(
+      pinTagScopeState([environment("one", shown), environment("two", there)], "one").differing,
+    ).toEqual([
+      difference("TWO", {
+        onlyThere: ["z", "y"],
+        missingThere: ["b"],
+        changed: ["c"],
+        reordered: true,
+      }),
+    ]);
+  });
+
+  it("does not call a missing or extra class a reorder", () => {
+    const shown = [tag("a"), tag("b"), tag("pin")];
+    const there = [tag("a"), tag("x"), tag("pin")];
+    expect(
+      pinTagScopeState([environment("one", shown), environment("two", there)], "one").differing,
+    ).toEqual([difference("TWO", { onlyThere: ["x"], missingThere: ["b"] })]);
   });
 
   it("falls back to the first supporting environment when the representative is null or unknown", () => {
@@ -318,7 +352,7 @@ describe("pinTagScopeState", () => {
     for (const representativeId of [null, "missing"]) {
       const state = pinTagScopeState(environments, representativeId);
       expect(state.catalog).toBe(mine);
-      expect(state.differing).toEqual(["TWO"]);
+      expect(state.differing).toEqual([difference("TWO", otherVsMine)]);
     }
   });
 

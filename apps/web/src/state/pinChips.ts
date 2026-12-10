@@ -2,7 +2,6 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   createPinChipsAtom,
-  nextPinSelection,
   type PinChip,
   type PinChipSettings,
   resolvePinSelection,
@@ -74,30 +73,13 @@ export function readPinChips(): ReadonlyArray<PinChip> {
   return appAtomRegistry.get(pinChipsAtom);
 }
 
-/** The chips and the classes shown open, derived in render from what this client picked and saw. */
-export function usePinChipSelection(): {
-  readonly chips: ReadonlyArray<PinChip>;
-  readonly shown: ReadonlyArray<PinTagSlug>;
-} {
-  const chips = usePinChips();
-  const picked = useUiStateStore((state) => state.pinChipPicked);
-  const seen = useUiStateStore((state) => state.pinChipSeen);
-  return { chips, shown: resolvePinSelection(chips, picked, seen) };
-}
-
 function readShownPinClasses(chips: ReadonlyArray<PinChip>): ReadonlyArray<PinTagSlug> {
   const { pinChipPicked, pinChipSeen } = useUiStateStore.getState();
   return resolvePinSelection(chips, pinChipPicked, pinChipSeen);
 }
 
-/** A chip click: plain switches to the chip like a tab, multi (Cmd, Ctrl or Shift) toggles it. */
-export function clickPinChip(slug: PinTagSlug, multi: boolean): void {
-  const chips = readPinChips();
-  useUiStateStore
-    .getState()
-    .setPinChipSelection(nextPinSelection(readShownPinClasses(chips), chips, slug, multi));
-}
-
+// Pin actions see every listed row's chip, not the sidebar's project scope: at worst a chip the
+// scope hides is marked open too.
 providePinClassReveal((slug) => {
   const picked = revealPinClass(readShownPinClasses(readPinChips()), slug);
   if (picked !== null) useUiStateStore.getState().setPinChipSelection({ picked });

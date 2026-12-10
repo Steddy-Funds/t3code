@@ -279,10 +279,17 @@ import { SidebarPinChips } from "./sidebar/SidebarPinChips";
 import {
   dropPinClass,
   filterPinnedRowsByChips,
+  narrowPinChipRows,
   pinClassByThreadKey,
   widenPinnedDropOrder,
 } from "./sidebar/pinChips.logic";
-import { clickPinChip, usePinChipSelection } from "../state/pinChips";
+import {
+  nextPinSelection,
+  type PinChip,
+  type PinSeenEntries,
+  resolvePinSelection,
+} from "@t3tools/client-runtime/state/pin-chips";
+import { usePinChips } from "../state/pinChips";
 import { readPinTagMenuState } from "../state/pinTagCatalogs";
 import { TooltipScrollDismissArea } from "./ui/tooltip";
 import {
@@ -479,8 +486,9 @@ function useSidebarThreads(input: {
   readonly folderGroups: readonly SidebarProjectSnapshot[] | null;
   // Keeps folders with no active threads, so a project the user filtered to or pinned can start one.
   readonly keepEmptyFolders: (group: SidebarProjectSnapshot) => boolean;
-  readonly pinClassByKey: ReadonlyMap<string, PinTagSlug>;
-  readonly shownPinClasses: ReadonlyArray<PinTagSlug>;
+  readonly pinChips: ReadonlyArray<PinChip>;
+  readonly pinChipPicked: ReadonlyArray<PinTagSlug> | null;
+  readonly pinChipSeen: PinSeenEntries;
 }) {
   const {
     projectScopeKey,
@@ -494,8 +502,9 @@ function useSidebarThreads(input: {
     departingThreadKey,
     folderGroups,
     keepEmptyFolders: keepEmpty,
-    pinClassByKey,
-    shownPinClasses,
+    pinChips,
+    pinChipPicked,
+    pinChipSeen,
   } = input;
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
   // Folders already separate the work, so boring mode has no Working shelf.
@@ -658,6 +667,12 @@ function useSidebarThreads(input: {
         });
   // Chips hide pinned rows from what is drawn, selected and stepped through; drag planning and
   // threadByKey keep every pinned thread, so a key never lands on a hidden row's.
+  const pinClassByKey = pinClassByThreadKey(pinChips);
+  const shownPinClasses = resolvePinSelection(
+    narrowPinChipRows(pinChips, new Set(pinnedThreads.map(threadShellKey))),
+    pinChipPicked,
+    pinChipSeen,
+  );
   const displayedPinnedThreads = filterPinnedRowsByChips(
     pinnedThreads,
     threadShellKey,
@@ -736,6 +751,8 @@ function useSidebarThreads(input: {
     visibleBackgroundedThreads,
     visibleWorkingThreads,
     displayedPinnedThreads,
+    pinClassByKey,
+    shownPinClasses,
     orderedThreadKeys: orderedThreads.map(threadShellKey),
     threadByKey: new Map(
       [...pinnedThreads, ...orderedThreads].map(
@@ -1275,8 +1292,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ),
         );
   const threads = useQuietThreadShells();
-  const { chips: pinChips, shown: shownPinClasses } = usePinChipSelection();
-  const pinClassByKey = pinClassByThreadKey(pinChips);
+  const pinChips = usePinChips();
+  const pinChipPicked = useUiStateStore((store) => store.pinChipPicked);
+  const pinChipSeen = useUiStateStore((store) => store.pinChipSeen);
+  const setPinChipSelection = useUiStateStore((store) => store.setPinChipSelection);
   const pinDefinitionBySlug = new Map(pinChips.map((chip) => [chip.slug, chip.definition]));
   const searchBarEnabled = useClientSettings((s) => s.sidebarSearchBar);
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
@@ -1487,6 +1506,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     workingShelfEnabled,
     pinnedThreads,
     displayedPinnedThreads,
+    pinClassByKey,
+    shownPinClasses,
     draggableThreadKeys,
     activeReorderableThreadKeys,
     activeThreads,
@@ -1551,8 +1572,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       : null,
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
-    pinClassByKey,
-    shownPinClasses,
+    pinChips,
+    pinChipPicked,
+    pinChipSeen,
   });
 
   // Ranked across environments as the palette ranks them, so one
@@ -3621,7 +3643,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     <SidebarPinChips
                       chips={pinChips}
                       shown={shownPinClasses}
-                      onChipClick={clickPinChip}
+                      onChipClick={(slug, multi) =>
+                        setPinChipSelection(
+                          nextPinSelection(shownPinClasses, pinChips, slug, multi),
+                        )
+                      }
                     />
                   )
                 }

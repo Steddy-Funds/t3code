@@ -1,6 +1,24 @@
 import type { PinChip } from "@t3tools/client-runtime/state/pin-chips";
 import { DEFAULT_PIN_TAG, type PinTagSlug } from "@t3tools/contracts";
 
+/**
+ * Chips whose rows are only the pinned rows this sidebar lists (its project scope, and its
+ * config-loaded snooze gate), so the default tab and auto-add follow what can be drawn.
+ */
+export function narrowPinChipRows<C extends Pick<PinChip, "rows">>(
+  chips: ReadonlyArray<C>,
+  listedKeys: ReadonlySet<string>,
+): ReadonlyArray<C> {
+  let changed = false;
+  const narrowed = chips.map((chip) => {
+    const rows = chip.rows.filter((key) => listedKeys.has(key));
+    if (rows.length === chip.rows.length) return chip;
+    changed = true;
+    return { ...chip, rows };
+  });
+  return changed ? narrowed : chips;
+}
+
 /** Each chip member's class, keyed by its scoped thread key. */
 export function pinClassByThreadKey(
   chips: ReadonlyArray<Pick<PinChip, "slug" | "members">>,

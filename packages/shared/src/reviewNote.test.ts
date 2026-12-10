@@ -1,5 +1,7 @@
 import {
+  type CommentedImage,
   ComposerContextId,
+  type ImageCommentAnchor,
   REVIEW_NOTE_TOOL_NAME,
   REVIEW_REPLY_TOOL_NAME,
   RunId,
@@ -10,6 +12,8 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   answeredReviewNoteIds,
   buildReviewThreads,
+  commentedImageKey,
+  imageCommentSectionId,
   type ReviewNote,
   reviewNoteFromToolItem,
   reviewNoteSectionId,
@@ -257,6 +261,137 @@ describe("buildReviewThreads", () => {
     expect(alone.threads.map(({ id, pathBase }) => [id, pathBase])).toEqual([
       ["ctx_follow", "workspace"],
     ]);
+  });
+});
+
+describe("image pins in buildReviewThreads", () => {
+  type CommentEntry = Extract<ReviewTimelineEntry, { kind: "comment" }>;
+  const anchor = (pin: number, image: CommentedImage = file("docs/mock.png")): ImageCommentAnchor => ({
+    image,
+    name: "mock.png",
+    x: 0.25,
+    y: 0.5,
+    pin,
+  });
+  const file = (path: string): CommentedImage => ({ source: "file", path });
+  const comment = (contextId: string, record: Partial<CommentEntry["record"]>): CommentEntry => ({
+    kind: "comment",
+    contextId,
+    record: {
+      sectionId: "turn:1",
+      filePath: "server/src/app.ts",
+      rangeLabel: "L1",
+      startIndex: 0,
+      endIndex: 0,
+      text: `Comment ${contextId}`,
+      diff: "@@ -1,1 +1,1 @@\n+one",
+      ...record,
+    },
+  });
+  const pinComment = (contextId: string, pin = 1) =>
+    comment(contextId, {
+      sectionId: imageCommentSectionId(file("docs/mock.png")),
+      filePath: "mock.png",
+      rangeLabel: `Pin ${pin}`,
+      diff: "",
+      image: anchor(pin),
+    });
+  const reply = (id: string, copy: CommentEntry): ReviewTimelineEntry => ({
+    kind: "reply",
+    reply: {
+      id: TurnItemId.make(`turn-item:review-reply:thread-1:${id}`),
+      kind: "review_reply",
+      commentId: copy.contextId,
+      reply: `Reply ${id}`,
+      comment: copy.record,
+      runId: RunId.make("run-2"),
+    },
+  });
+
+  it("opens an image thread for a pin, and counts it in no file's comments", () => {
+    const pin = pinComment("ctx_pin");
+    const { threads, imageThreads, sentComments } = buildReviewThreads([], [pin]);
+    expect(imageThreads).toEqual([
+      {
+        kind: "image_comment_thread",
+        id: "ctx_pin",
+        sectionId: reviewThreadSectionId("ctx_pin", "workspace"),
+        imageKey: commentedImageKey(file("docs/mock.png")),
+        anchor: anchor(1),
+        comment: "Comment ctx_pin",
+      },
+    ]);
+    expect(threads).toEqual([]);
+    expect(sentComments).toEqual([]);
+  });
+
+  it("joins a follow-up and an agent's reply to the pin's conversation", () => {
+    const pin = pinComment("ctx_pin");
+    const [thread] = buildReviewThreads([], [pin]).imageThreads;
+    const followUp = comment("ctx_follow", { sectionId: thread!.sectionId });
+    const { conversations, imageThreads, threads, sentComments } = buildReviewThreads(
+      [],
+      [pin, reply("r1", pin), followUp, reply("r2", followUp)],
+    );
+    expect(imageThreads.map((entry) => entry.id)).toEqual(["ctx_pin"]);
+    expect(threads).toEqual([]);
+    expect(conversations.get("ctx_pin")?.map((entry) => [entry.kind, entry.text])).toEqual([
+      ["reply", "Reply r1"],
+      ["comment", "Comment ctx_follow"],
+      ["reply", "Reply r2"],
+    ]);
+    expect(sentComments).toEqual([]);
+  });
+
+  it("opens the image thread from a reply's copy when the pin's message is not loaded", () => {
+    const { imageThreads, threads, conversations, sentComments } = buildReviewThreads(
+      [],
+      [reply("r1", pinComment("ctx_pin", 3))],
+    );
+    expect(imageThreads.map(({ id, anchor: opened }) => [id, opened.pin])).toEqual([
+      ["ctx_pin", 3],
+    ]);
+    expect(threads).toEqual([]);
+    expect(conversations.get("ctx_pin")?.map((entry) => entry.text)).toEqual(["Reply r1"]);
+    expect(sentComments).toEqual([]);
+  });
+
+  it("keeps a line comment and a pin in their own lists", () => {
+    const { threads, imageThreads, sentComments } = buildReviewThreads(
+      [],
+      [comment("ctx_line", {}), pinComment("ctx_pin")],
+    );
+    expect(threads.map((thread) => thread.id)).toEqual(["ctx_line"]);
+    expect(imageThreads.map((thread) => thread.id)).toEqual(["ctx_pin"]);
+    expect(sentComments).toEqual([{ path: "server/src/app.ts", pathBase: "diff" }]);
+  });
+});
+
+describe("commentedImageKey and imageCommentSectionId", () => {
+  const sources: ReadonlyArray<CommentedImage> = [
+    { source: "attachment", attachmentId: "x" },
+    { source: "file", path: "x" },
+    { source: "url", url: "x" },
+    { source: "tool-output", itemId: TurnItemId.make("x"), index: 0 },
+  ];
+
+  it("tells sources and ids apart", () => {
+    const keys = [
+      ...sources,
+      { source: "attachment", attachmentId: "y" },
+      { source: "tool-output", itemId: TurnItemId.make("x"), index: 1 },
+      { source: "tool-output", itemId: TurnItemId.make("y"), index: 0 },
+    ].map((image) => commentedImageKey(image as CommentedImage));
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it("gives one image one section id, different images different ones, within 255 characters", () => {
+    const sections = sources.map(imageCommentSectionId);
+    expect(new Set(sections).size).toBe(sources.length);
+    expect(imageCommentSectionId({ source: "file", path: "x" })).toBe(sections[1]);
+    const long = imageCommentSectionId({ source: "file", path: "a/".repeat(2_000) });
+    expect(long.length).toBeLessThanOrEqual(255);
+    expect(long).not.toBe(imageCommentSectionId({ source: "file", path: "a/".repeat(1_999) }));
   });
 });
 

@@ -301,6 +301,85 @@ describe("provider projection", () => {
     },
   );
 
+  describe("a pin on an image", () => {
+    const pinRecord = (
+      anchor: Record<string, unknown>,
+      overrides: Record<string, unknown> = {},
+    ): ComposerContextRecord =>
+      ({
+        version: 1,
+        contextId: ctx("ctx_p"),
+        kind: "review-comment",
+        label: "Pin 2",
+        sectionId: "image:0123",
+        sectionTitle: "mock.png",
+        filePath: "mock.png",
+        startIndex: 0,
+        endIndex: 0,
+        rangeLabel: "Pin 2",
+        text: "  Make this bigger.  ",
+        diff: "",
+        image: {
+          image: { source: "file", path: "docs/mock.png" },
+          name: "mock.png",
+          x: 0.256,
+          y: 0.5,
+          pin: 2,
+          ...anchor,
+        },
+        ...overrides,
+      }) as ComposerContextRecord;
+    const project = (record: ComposerContextRecord, reviewReplies?: boolean) =>
+      projectComposerContextForProvider(
+        { text: "[Pin](t3-context://v1/review-comment/ctx_p)", records: [record] },
+        { reviewReplies },
+      );
+
+    it("names the image, its source, and where the pin sits, with no line range", () => {
+      const projected = project(pinRecord({ markedContextId: "ctx_marked" }), true);
+      expect(projected).toContain(
+        [
+          "image: mock.png",
+          "source: file docs/mock.png",
+          "pin 2 at 26% from the left, 50% from the top",
+          "marked copy with numbered pins: ref=ctx_marked",
+          "comment:",
+          "  Make this bigger.",
+          "Answer it inline: reply_to_review_comment with this entry's id.",
+          "</context>",
+        ].join("\n"),
+      );
+      expect(projected).not.toContain("range:");
+      expect(projected).not.toContain("diff:");
+    });
+
+    it.each([
+      [{ source: "attachment", attachmentId: "att_1" }, "source: attachment att_1\n"],
+      [{ source: "file", path: "docs/mock.png" }, "source: file docs/mock.png\n"],
+      [
+        { source: "tool-output", itemId: "turn-item-1", index: 0 },
+        "source: tool output turn-item-1 #1\n",
+      ],
+      [{ source: "url", url: "https://example.com/m.png" }, "source: url https://example.com/m.png\n"],
+    ])("reads a %j source", (image, line) => {
+      expect(project(pinRecord({ image }))).toContain(line);
+    });
+
+    it("leaves out the marked copy and the reply hint when they do not apply", () => {
+      const projected = project(pinRecord({}));
+      expect(projected).not.toContain("marked copy");
+      expect(projected).not.toContain("reply_to_review_comment");
+    });
+
+    it("leaves a line comment's projection as it was", () => {
+      const line = pinRecord({}, { image: undefined, filePath: "src/app.ts", rangeLabel: "L1" });
+      const projected = project(line, true);
+      expect(projected).toContain("file: src/app.ts\nrange: L1 (0-0)");
+      expect(projected).not.toContain("image:");
+      expect(projected).not.toContain("pin ");
+    });
+  });
+
   it("emits no terminal lines when the captured range is inverted", () => {
     const projected = projectComposerContextForProvider({
       text: "[log](t3-context://v1/terminal/ctx_t)",

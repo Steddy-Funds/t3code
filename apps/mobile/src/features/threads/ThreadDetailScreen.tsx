@@ -39,6 +39,7 @@ import { useKeyboardScrollToEnd } from "@legendapp/list/keyboard";
 import { resolveProviderSkillsForCwd } from "@t3tools/client-runtime/providerSkills";
 import type { LegendListRef } from "@legendapp/list/react-native";
 import { NativeLayoutObserver } from "../../native/NativeLayoutObserver";
+import { formatMobileReplyQuote } from "../../native/threadDocContext";
 import {
   deriveBottomControlInsets,
   deriveContentSideInsets,
@@ -1461,6 +1462,27 @@ function ThreadDetailBody(
     composerEditorRef.current?.focus();
   };
 
+  const handleInsertQuoteText = (rawText: string) => {
+    if (!canCiteAssistantText || props.composerDraftKey === null) return;
+    const formatted = formatMobileReplyQuote(rawText);
+    if (!formatted) return;
+    const target = captureComposerDraftInsertion(props.composerDraftKey);
+    const prefix = target.start > 0 && target.text[target.start - 1] !== "\n" ? "\n" : "";
+    const value = `${prefix}${formatted}`;
+    const text = target.text.slice(0, target.start) + value + target.text.slice(target.end);
+    if (!assistantCitationDraftWithinLimit(text)) {
+      Dialog.alert(
+        gt("Could not add quote"),
+        gt(
+          "This quote would make the message too long to send. Shorten the draft or select less text.",
+        ),
+      );
+      return;
+    }
+    insertComposerDraftText(props.composerDraftKey, value, target);
+    composerEditorRef.current?.focus();
+  };
+
   const handleUseArtifactTemplate = (template: CodexArtifactTemplate) => {
     const draftMessage =
       props.composerDraftKey === null ? "" : getComposerDraftSnapshot(props.composerDraftKey).text;
@@ -1604,6 +1626,7 @@ function ThreadDetailBody(
                   onIsAtEndChange={setIsAtEnd}
                   skills={selectedProviderSkills}
                   onCiteAssistantText={canCiteAssistantText ? handleCiteAssistantText : undefined}
+                  onInsertQuoteText={canCiteAssistantText ? handleInsertQuoteText : undefined}
                   onUseArtifactTemplate={handleUseArtifactTemplate}
                 />
               </ColumnWidth>

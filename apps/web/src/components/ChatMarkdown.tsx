@@ -207,6 +207,12 @@ import type { Element as HastElement } from "hast";
 import { matchInlineSkills } from "@t3tools/shared/inlineSkills";
 import { collectComposerModelMentions } from "@t3tools/client-runtime/composer-model-mentions";
 import { splitMarkdownBlocks } from "./chat/markdownStreamBlocks";
+import {
+  DOC_FENCE_HINT_REGEX,
+  extractDocFencesFromText,
+  isDocFenceLanguage,
+} from "@t3tools/shared/docDiff";
+import { MarkdownDocBlock } from "./chat/MarkdownDocBlock";
 import { MarkdownMermaidCodeBlock } from "./chat/MarkdownMermaidCodeBlock";
 import { MarkdownTable } from "./chat/MarkdownTable";
 import { MarkdownDetails } from "./chat/MarkdownDetails";
@@ -1138,6 +1144,7 @@ const ChatMarkdownRendererContext = React.createContext<
 
 // Isolate streamed source text from the renderer context; only offset-based renderers need it.
 const ChatMarkdownTextContext = React.createContext("");
+const ChatMarkdownDocFenceOffsetContext = React.createContext(0);
 
 // A quote card is a block. These say nothing else shares its paragraph or list item on that side.
 const LIST_MARKER = String.raw`(?:[-*+]|\d+[.)])[ \t]+`;
@@ -1838,17 +1845,49 @@ const CHAT_MARKDOWN_COMPONENTS = {
   },
   pre: function MarkdownPre({ node, children, ...props }) {
     const gt = useGT();
-    const { resolvedTheme, diffThemeName, expandMedia, isStreaming, onRunShellCommand } = use(
-      ChatMarkdownRendererContext,
-    );
+    const {
+      resolvedTheme,
+      diffThemeName,
+      expandMedia,
+      isStreaming,
+      onRunShellCommand,
+      cwd,
+      environmentId,
+    } = use(ChatMarkdownRendererContext);
     const text = use(ChatMarkdownTextContext);
+    const docFenceOffset = use(ChatMarkdownDocFenceOffsetContext);
     const codeBlock = extractCodeBlock(children);
     if (!codeBlock) {
       return <pre {...props}>{children}</pre>;
     }
 
     const language = extractFenceLanguage(codeBlock.className);
-    const fenceTitle = extractFenceTitle(extractPreCodeMeta(node));
+    const rawMeta = extractPreCodeMeta(node);
+    const fenceTitle = extractFenceTitle(rawMeta);
+    if (isDocFenceLanguage(language)) {
+      const nodeOffset = node?.position?.start.offset;
+      const blockFences = extractDocFencesFromText(text);
+      const normalizedCode = codeBlock.code.replace(/\n$/, "");
+      let localIndex = -1;
+      if (nodeOffset !== undefined) {
+        localIndex = blockFences.findIndex(
+          (fence) => Math.abs(fence.startOffset - nodeOffset) <= 3,
+        );
+      }
+      if (localIndex < 0) {
+        localIndex = blockFences.findIndex((fence) => fence.rawCode === normalizedCode);
+      }
+      return (
+        <MarkdownDocBlock
+          code={codeBlock.code}
+          rawMeta={rawMeta}
+          fenceIndex={docFenceOffset + (localIndex >= 0 ? localIndex : 0)}
+          isStreaming={isStreaming && !isClosedCodeFence(node, text, codeBlock.code)}
+          cwd={cwd}
+          environmentId={environmentId}
+        />
+      );
+    }
     const highlightedCode = (
       <RenderErrorBoundary
         resetKeys={[codeBlock.code, language, diffThemeName, isStreaming]}
@@ -2052,11 +2091,13 @@ const MarkdownSource = memo(function MarkdownSource({
   text,
   markdown,
   cache,
+  docFenceOffset = 0,
 }: {
   text: string;
   markdown: WordsHastOptions;
   /** The text will not change again; streamed text would only fill the cache with prefixes. */
   cache: boolean;
+  docFenceOffset?: number;
 }) {
   const render = markdownRenderer(markdown);
   const entry = render.parse(text);
@@ -2067,9 +2108,11 @@ const MarkdownSource = memo(function MarkdownSource({
   const islandState = use(ChatMarkdownRendererContext);
   return (
     <ChatMarkdownTextContext value={text}>
-      {islandState
-        ? renderHastWithIslands(entry.tree, markdownIslandOptions(islandState))
-        : render.element(entry)}
+      <ChatMarkdownDocFenceOffsetContext value={docFenceOffset}>
+        {islandState
+          ? renderHastWithIslands(entry.tree, markdownIslandOptions(islandState))
+          : render.element(entry)}
+      </ChatMarkdownDocFenceOffsetContext>
     </ChatMarkdownTextContext>
   );
 });
@@ -2112,6 +2155,17 @@ function ChatMarkdown({
     insights: renderInsights && text.includes("★ Insight"),
   });
   const blocks = streamingBlocks ?? [text];
+  let runningDocFences = 0;
+  const blockDocFenceOffsets =
+    blocks.length > 1
+      ? blocks.map((source) => {
+          const offset = runningDocFences;
+          if (DOC_FENCE_HINT_REGEX.test(source)) {
+            runningDocFences += extractDocFencesFromText(source).length;
+          }
+          return offset;
+        })
+      : null;
 
   return (
     <Root
@@ -2134,6 +2188,7 @@ function ChatMarkdown({
             key={index}
             text={source}
             markdown={markdown}
+            docFenceOffset={blockDocFenceOffsets?.[index] ?? 0}
             // Every block before the last is finished, so its parse can be reused.
             cache={!props.isStreaming || index < blocks.length - 1}
           />

@@ -1,5 +1,8 @@
 import { expect, it } from "vite-plus/test";
-import { collectMobileAssistantTextSelectors } from "./assistantCitationSelection";
+import {
+  collectMobileAssistantTextSelectors,
+  findFirstMobileAssistantTextSelector,
+} from "./assistantCitationSelection";
 import {
   findAssistantCitationText,
   serializeAssistantCitation,
@@ -105,4 +108,24 @@ it("uses the web math representation around a selected passage", () => {
     "after",
   );
   expect(display?.selector.prefix).toBe("Before \\[ x \\] ");
+});
+
+it("resolves formatted revised text inside doc fences while excluding inline before baselines", () => {
+  const markdown = [
+    "Updated the policy:",
+    "",
+    '```doc title="Refund Policy.md"',
+    "<<<before",
+    "Refunds take 14 calendar days.",
+    ">>>",
+    "Refunds take **30 calendar days**.",
+    "```",
+  ].join("\n");
+
+  const found = findFirstMobileAssistantTextSelector(markdown, "30 calendar days");
+  expect(found).not.toBeNull();
+  expect(found!.text).toBe("30 calendar days");
+
+  // Removed-only baseline text is excluded so reply falls back cleanly to a plain quote.
+  expect(findFirstMobileAssistantTextSelector(markdown, "14 calendar days")).toBeNull();
 });

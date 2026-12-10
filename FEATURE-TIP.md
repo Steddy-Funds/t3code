@@ -86,6 +86,7 @@ upstream; a feature can, from its own branch, when Akiva decides.
 | .diff and .patch files open in the file viewer as a diff (split/unified per the diff layout setting), with a toggle back to the source            | #122 | 4daa1ed |
 | Patch files open in the JetBrains side-by-side diff when that setting is on (built on #82, #122)                                                  | #123 | f2782f2 |
 | A patch with several files shows a file tree that jumps the diff, or the side-by-side view, to the picked file (built on #122, #123)               | #125 | 7e8cbf5 |
+| Inline document diffs for ` ```doc ` fences on web and mobile (Changes/Redline/Clean, Was popover, base jump, swipe/Cite replies; built on #39)    | #126 | 03cc181 |
 
 Held: #38 (pods notes in the t3-orchestration skill). It edits
 `.agents/skills/t3-orchestration/`, which exists only on
@@ -126,6 +127,7 @@ The Mac runs this tip, which already has them all.
 - #115 Claude wake run after an aborted turn (the wake run's drain in `startTurn`): server half only (`518d32e`, one commit), since the branch carries the tip
 - #118 Antigravity usage meters from CLIProxyAPI hubs (`antigravityQuotaSummary`, `cliproxyApi`, `UsageLimitSources`, shared/web quota filtering): the whole branch, which starts from `main` (`ea3dcd5`)
 - #121 Agent side chats (`sideChat` on `t3_thread_transfer` fork, the agent-opened side chat framing): the whole branch, which starts from `main` (`f7c166b`)
+- #126 Document diffs in agent messages (`runtimeInstructions` doc-fence authoring guidance and `agentContextBudget`): server half only (`08b635d`, one commit), since the branch carries the tip
 
 A feature that changes `apps/server`, or a contract the server reads, is
 merged there too: its branch head with `--no-ff`, never this tip.

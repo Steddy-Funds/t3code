@@ -207,7 +207,11 @@ import type { Element as HastElement } from "hast";
 import { matchInlineSkills } from "@t3tools/shared/inlineSkills";
 import { collectComposerModelMentions } from "@t3tools/client-runtime/composer-model-mentions";
 import { splitMarkdownBlocks } from "./chat/markdownStreamBlocks";
-import { extractDocFencesFromText, isDocFenceLanguage } from "@t3tools/shared/docDiff";
+import {
+  DOC_FENCE_HINT_REGEX,
+  extractDocFencesFromText,
+  isDocFenceLanguage,
+} from "@t3tools/shared/docDiff";
 import { MarkdownDocBlock } from "./chat/MarkdownDocBlock";
 import { MarkdownMermaidCodeBlock } from "./chat/MarkdownMermaidCodeBlock";
 import { MarkdownTable } from "./chat/MarkdownTable";
@@ -2156,7 +2160,7 @@ function ChatMarkdown({
     blocks.length > 1
       ? blocks.map((source) => {
           const offset = runningDocFences;
-          if (source.includes("doc")) {
+          if (DOC_FENCE_HINT_REGEX.test(source)) {
             runningDocFences += extractDocFencesFromText(source).length;
           }
           return offset;

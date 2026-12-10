@@ -348,4 +348,330 @@ describe("MarkdownDocBlock", () => {
       "Wire transfer refunds incur a $25 fee.",
     );
   });
+
+  it("avoids double spaces on pure deletions in both citations and clipboard", async () => {
+    const md = [
+      '```doc title="Note"',
+      "<<<before",
+      "We ship very fast today.",
+      ">>>",
+      "We ship fast today.",
+      "```",
+    ].join("\n");
+    const threadRef = {
+      environmentId: EnvironmentId.make("env-1"),
+      threadId: ThreadId.make("thread-1"),
+    };
+    await using screen = await render(
+      <div data-assistant-citation-viewport="true" style={{ width: 720 }}>
+        <AssistantCitationSource
+          messageId={MessageId.make("msg-del-space")}
+          threadRef={threadRef}
+          itemKey="msg-del-space"
+          request={null}
+          listRef={{ current: null }}
+        >
+          <ChatMarkdown text={md} cwd={undefined} />
+        </AssistantCitationSource>
+      </div>,
+    );
+
+    const viewport = screen.container.querySelector<HTMLElement>(
+      "[data-assistant-citation-viewport]",
+    )!;
+    const card = screen.container.querySelector<HTMLElement>("[data-doc-diff='true']")!;
+    const selection = window.getSelection()!;
+
+    for (const modeName of ["Changes", "Redline"] as const) {
+      const btn = [...card.querySelectorAll<HTMLButtonElement>(".doc-diff-seg button")].find(
+        (el) => el.textContent === modeName,
+      )!;
+      await userEvent.click(btn);
+      const para = card.querySelector<HTMLElement>(".doc-diff-body p")!;
+      const range = document.createRange();
+      range.selectNodeContents(para);
+      selection.removeAllRanges();
+      selection.addRange(range);
+
+      const captured = captureAssistantTextSelection(viewport, selection);
+      expect(captured).not.toBeNull();
+      expect(captured!.selector.text).toBe("We ship fast today.");
+      expect(captured!.selector.text).not.toContain("  ");
+
+      const clipboard = chatMarkdownClipboardPayload(selection);
+      expect(clipboard).not.toBeNull();
+      expect(clipboard!.text).toBe("We ship fast today.");
+      expect(clipboard!.text).not.toContain("  ");
+      selection.removeAllRanges();
+    }
+  });
+
+  it("excludes whole-deleted tables in Redline and strips reply/copy metadata from HTML clipboard", async () => {
+    const md = [
+      "Intro prose above the card.",
+      "",
+      '```doc title="Cleanup"',
+      "<<<before",
+      "First sentence stays.",
+      "",
+      "Removed secret paragraph.",
+      "",
+      "| Plan | Price |",
+      "| --- | --- |",
+      "| Legacy | $99 |",
+      "",
+      "Second paragraph stays.",
+      ">>>",
+      "First sentence stays.",
+      "",
+      "Second paragraph stays.",
+      "```",
+    ].join("\n");
+    const threadRef = {
+      environmentId: EnvironmentId.make("env-1"),
+      threadId: ThreadId.make("thread-1"),
+    };
+    await using screen = await render(
+      <div data-assistant-citation-viewport="true" style={{ width: 720 }}>
+        <AssistantCitationSource
+          messageId={MessageId.make("msg-clip")}
+          threadRef={threadRef}
+          itemKey="msg-clip"
+          request={null}
+          listRef={{ current: null }}
+        >
+          <ChatMarkdown text={md} cwd={undefined} />
+        </AssistantCitationSource>
+      </div>,
+    );
+
+    const viewport = screen.container.querySelector<HTMLElement>(
+      "[data-assistant-citation-viewport]",
+    )!;
+    const card = screen.container.querySelector<HTMLElement>("[data-doc-diff='true']")!;
+    const selection = window.getSelection()!;
+
+    // 1. Partial selection from preceding prose into the doc card's first sentence does NOT copy the whole card.
+    const introP = screen.container.querySelector<HTMLElement>(".chat-markdown > p")!;
+    const docParas = [...card.querySelectorAll<HTMLElement>(".doc-diff-body p")];
+    const firstDocPara = docParas.find((p) => p.textContent?.includes("First sentence stays."))!;
+    const partialRange = document.createRange();
+    partialRange.setStart(introP.firstChild!, 0);
+    partialRange.setEnd(firstDocPara, firstDocPara.childNodes.length);
+    selection.removeAllRanges();
+    selection.addRange(partialRange);
+    const partialClip = chatMarkdownClipboardPayload(selection);
+    expect(partialClip).not.toBeNull();
+    expect(partialClip!.text).toContain("Intro prose above the card.");
+    expect(partialClip!.text).toContain("First sentence stays.");
+    expect(partialClip!.text).not.toContain("Second paragraph stays.");
+    selection.removeAllRanges();
+
+    // 2. Selecting across removed paragraph + removed table in Redline excludes both from citation & both clipboard formats.
+    const redlineBtn = [...card.querySelectorAll<HTMLButtonElement>(".doc-diff-seg button")].find(
+      (btn) => btn.textContent === "Redline",
+    )!;
+    await userEvent.click(redlineBtn);
+
+    const delTable = card.querySelector<HTMLElement>(".doc-diff-del-tbl");
+    expect(delTable).not.toBeNull();
+    expect(delTable!.getAttribute("data-citation-exclude")).toBe("true");
+
+    const body = card.querySelector<HTMLElement>(".doc-diff-body")!;
+    const bodyRange = document.createRange();
+    bodyRange.selectNodeContents(body);
+    selection.removeAllRanges();
+    selection.addRange(bodyRange);
+
+    const captured = captureAssistantTextSelection(viewport, selection);
+    expect(captured).not.toBeNull();
+    expect(captured!.selector.text).toContain("First sentence stays.");
+    expect(captured!.selector.text).toContain("Second paragraph stays.");
+    expect(captured!.selector.text).not.toContain("Removed secret paragraph.");
+    expect(captured!.selector.text).not.toContain("Legacy");
+
+    const clip = chatMarkdownClipboardPayload(selection);
+    expect(clip).not.toBeNull();
+    expect(clip!.text).not.toContain("Removed secret paragraph.");
+    expect(clip!.text).not.toContain("Legacy");
+    expect(clip!.html).not.toContain("Removed secret paragraph.");
+    expect(clip!.html).not.toContain("data-doc-diff-reply-text");
+    expect(clip!.html).not.toContain("data-markdown-copy");
+    selection.removeAllRanges();
+  });
+
+  it("allows citing stacked table cells at narrow widths without duplicating cells at wide widths", async () => {
+    const md = [
+      '```doc title="Pricing"',
+      "<<<before",
+      "| Plan | Price |",
+      "| --- | --- |",
+      "| Pro | $20 |",
+      ">>>",
+      "| Plan | Price |",
+      "| --- | --- |",
+      "| Pro | $29 |",
+      "```",
+    ].join("\n");
+    const threadRef = {
+      environmentId: EnvironmentId.make("env-1"),
+      threadId: ThreadId.make("thread-1"),
+    };
+
+    // Narrow 500px card: stacked cells are active and citable.
+    await using narrowScreen = await render(
+      <div data-assistant-citation-viewport="true" style={{ width: 500 }}>
+        <AssistantCitationSource
+          messageId={MessageId.make("msg-tbl-narrow")}
+          threadRef={threadRef}
+          itemKey="msg-tbl-narrow"
+          request={null}
+          listRef={{ current: null }}
+        >
+          <ChatMarkdown text={md} cwd={undefined} />
+        </AssistantCitationSource>
+      </div>,
+    );
+    const narrowViewport = narrowScreen.container.querySelector<HTMLElement>(
+      "[data-assistant-citation-viewport]",
+    )!;
+    const narrowStack = await vi.waitFor(() => {
+      const stack = narrowScreen.container.querySelector<HTMLElement>(".doc-diff-tbl-stack")!;
+      expect(stack.hasAttribute("data-citation-exclude")).toBe(false);
+      return stack;
+    });
+    const narrowWrap = narrowScreen.container.querySelector<HTMLElement>(".doc-diff-tbl-wrap")!;
+    expect(narrowWrap.getAttribute("data-citation-exclude")).toBe("true");
+
+    const valueNode = narrowStack.querySelector<HTMLElement>(".doc-diff-v")!;
+    const selection = window.getSelection()!;
+    const range = document.createRange();
+    range.selectNodeContents(valueNode);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const cited = captureAssistantTextSelection(narrowViewport, selection);
+    expect(cited).not.toBeNull();
+    expect(cited!.selector.text).toBe("$29");
+    selection.removeAllRanges();
+
+    // Wide 720px card: stacked copy is excluded so copying the table emits "$29" once.
+    await using wideScreen = await render(
+      <div style={{ width: 720 }}>
+        <ChatMarkdown text={md} cwd={undefined} />
+      </div>,
+    );
+    const wideCard = wideScreen.container.querySelector<HTMLElement>("[data-doc-diff='true']")!;
+    const wideBody = wideCard.querySelector<HTMLElement>(".doc-diff-body")!;
+    const wideRange = document.createRange();
+    wideRange.selectNodeContents(wideBody);
+    selection.removeAllRanges();
+    selection.addRange(wideRange);
+    const wideClip = chatMarkdownClipboardPayload(selection);
+    expect(wideClip).not.toBeNull();
+    expect(wideClip!.text.match(/\$29/g)).toHaveLength(1);
+    selection.removeAllRanges();
+  });
+
+  it("renumbers surviving ordered list items and targets rewrite stubs and whole-deleted list items on swipe", async () => {
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, swipeReplyTarget: "section" });
+    onTestFinished(() => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS));
+    const onReply = vi.fn();
+
+    const md = [
+      '```doc title="Checklist"',
+      "<<<before",
+      "## Release Window",
+      "",
+      "Scheduled downtime alert: We are shutting down the API cluster on Saturday, Dec 12 at 11:00 PM ET for mandatory database migration work. All requests will fail with 503 errors for roughly 45 minutes.",
+      "",
+      "## Steps",
+      "",
+      "1. Alpha step",
+      "2. Beta removed step",
+      "3. Gamma step",
+      "",
+      "- Legacy item one",
+      "- Legacy item two",
+      ">>>",
+      "## Release Window",
+      "",
+      "Scheduled maintenance: We'll pause API traffic on Sunday, Dec 13 at 2:00 AM ET for a routine database upgrade. Requests will briefly pause for about 20 minutes.",
+      "",
+      "## Steps",
+      "",
+      "1. Alpha step",
+      "2. Gamma step",
+      "```",
+    ].join("\n");
+
+    await using screen = await render(
+      <div data-testid="viewport" style={{ width: 700, height: 600, overflow: "auto" }}>
+        <div data-message-id="msg-ol" data-message-role="assistant">
+          <div data-swipe-reply-surface="true">
+            <ChatMarkdown text={md} cwd={undefined} />
+          </div>
+        </div>
+      </div>,
+    );
+    const viewport = screen.container.querySelector<HTMLElement>('[data-testid="viewport"]')!;
+    await using _swipe = await render(<MessageSwipeReply viewport={viewport} onReply={onReply} />);
+
+    const card = screen.container.querySelector<HTMLElement>("[data-doc-diff='true']")!;
+
+    // Ordered list surviving item "Gamma step" has value=2 (not 3).
+    const gammaLi = [...card.querySelectorAll<HTMLLIElement>("ol li")].find((li) =>
+      li.textContent?.includes("Gamma step"),
+    );
+    expect(gammaLi).toBeDefined();
+    expect(gammaLi!.value).toBe(2);
+
+    // Swiping the rewrite's struck stub targets the stub itself with oldText, not the revised paragraph.
+    const rewriteStub = card.querySelector<HTMLElement>(
+      '.doc-diff-rw > .doc-diff-stub[data-doc-diff-block="true"]',
+    );
+    expect(rewriteStub).not.toBeNull();
+    using _timers = fakeTimers();
+    await act(() => {
+      for (let i = 0; i < 8; i++) {
+        rewriteStub!.dispatchEvent(
+          new WheelEvent("wheel", { deltaX: -10, deltaY: 0, bubbles: true }),
+        );
+      }
+    });
+    await act(() => {
+      vi.advanceTimersByTime(SWIPE_REPLY_RELEASE_IDLE_MS);
+    });
+    expect(onReply).toHaveBeenCalledTimes(1);
+    const swipedStub = onReply.mock.calls[0]?.[1] as HTMLElement;
+    expect(swipedStub).toBe(rewriteStub);
+    expect(swipedStub.dataset.docDiffReplyText).toContain("Saturday, Dec 12 at 11:00 PM");
+
+    // In Redline, swiping an item in a whole-deleted list targets that item with its own reply text.
+    const redlineBtn = [...card.querySelectorAll<HTMLButtonElement>(".doc-diff-seg button")].find(
+      (btn) => btn.textContent === "Redline",
+    )!;
+    await userEvent.click(redlineBtn);
+
+    const deletedListItem = [...card.querySelectorAll<HTMLLIElement>(".doc-diff-rm ul li")].find(
+      (li) => li.textContent?.includes("Legacy item two"),
+    );
+    expect(deletedListItem).toBeDefined();
+    await act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    await act(() => {
+      for (let i = 0; i < 8; i++) {
+        deletedListItem!.dispatchEvent(
+          new WheelEvent("wheel", { deltaX: -10, deltaY: 0, bubbles: true }),
+        );
+      }
+    });
+    await act(() => {
+      vi.advanceTimersByTime(SWIPE_REPLY_RELEASE_IDLE_MS);
+    });
+    expect(onReply).toHaveBeenCalledTimes(2);
+    const swipedDelLi = onReply.mock.calls[1]?.[1] as HTMLElement;
+    expect(swipedDelLi).toBe(deletedListItem);
+    expect(swipedDelLi.dataset.docDiffReplyText).toBe("Legacy item two");
+  });
 });

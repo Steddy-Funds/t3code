@@ -24,7 +24,11 @@ import {
   type MarkdownStyle,
   type TextSelectionMenuConfig,
 } from "react-native-enriched-markdown";
-import { extractDocFencesFromText, type ExtractedDocFence } from "@t3tools/shared/docDiff";
+import {
+  DOC_FENCE_HINT_REGEX,
+  extractDocFencesFromText,
+  type ExtractedDocFence,
+} from "@t3tools/shared/docDiff";
 import { codeFenceRenderer } from "./codeBlockMarkdown";
 import { DocDiffCodeBlock } from "./DocDiffCodeBlock";
 import { HighlightedCodeBlock } from "./HighlightedCodeBlock";
@@ -182,6 +186,35 @@ function enrichedStyle(
   };
 }
 
+function createDocFenceMatcher(
+  docFences: ReadonlyArray<ExtractedDocFence>,
+): (block: MarkdownCodeBlock) => ExtractedDocFence | undefined {
+  const used = new Set<number>();
+  const byBlockId = new Map<string, ExtractedDocFence>();
+  return (block) => {
+    const existing = byBlockId.get(block.id);
+    if (existing) return existing;
+    const normalized = block.code.replace(/\n$/, "");
+    const spaceIndex = block.language.search(/\s/);
+    const inlineMeta = spaceIndex >= 0 ? block.language.slice(spaceIndex + 1).trim() : "";
+    const exact = docFences.find(
+      (fence) =>
+        !used.has(fence.fenceIndex) &&
+        fence.rawCode === normalized &&
+        (!inlineMeta || fence.rawMeta === inlineMeta),
+    );
+    const byBody =
+      exact ??
+      docFences.find((fence) => !used.has(fence.fenceIndex) && fence.rawCode === normalized);
+    const matched = byBody ?? docFences.find((fence) => !used.has(fence.fenceIndex));
+    if (matched) {
+      used.add(matched.fenceIndex);
+      byBlockId.set(block.id, matched);
+    }
+    return matched;
+  };
+}
+
 /**
  * Diagram and math fences, as web draws them, and code enriched-markdown cannot colour.
  * Diagrams and math stay native until the library reports them complete; fallback code keeps one block throughout.
@@ -194,30 +227,15 @@ function codeBlockElement(
   scheme: HighlightScheme,
   accessibilityLabels: AccessibilityLabels,
   selectionMenuConfig: TextSelectionMenuConfig,
-  docFences: ReadonlyArray<ExtractedDocFence>,
+  matchDocFence: (block: MarkdownCodeBlock) => ExtractedDocFence | undefined,
   onCiteText: ((text: string) => void) | undefined,
 ): ReactElement | undefined {
   const renderer = codeFenceRenderer(block.language, mathRenderingEnabled);
   if (renderer.kind === "doc") {
-    const normalized = block.code.replace(/\n$/, "");
-    const matched = docFences.find((fence) => fence.rawCode === normalized);
+    const matched = matchDocFence(block);
     const spaceIndex = block.language.search(/\s/);
     const inlineMeta = spaceIndex >= 0 ? block.language.slice(spaceIndex + 1).trim() : undefined;
-    const rawMeta =
-      inlineMeta ||
-      (matched
-        ? [
-            matched.meta.title ? `title="${matched.meta.title}"` : "",
-            matched.meta.version ? `version=${matched.meta.version}` : "",
-            matched.meta.base.kind === "thread"
-              ? `base=${matched.meta.base.ref}`
-              : matched.meta.base.kind === "file"
-                ? `base=file:${matched.meta.base.path}${matched.meta.base.revision ? `@${matched.meta.base.revision}` : ""}`
-                : "",
-          ]
-            .filter(Boolean)
-            .join(" ")
-        : undefined);
+    const rawMeta = inlineMeta || matched?.rawMeta || undefined;
     return (
       <DocDiffCodeBlock
         code={block.code}
@@ -448,9 +466,11 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     [baseMarkdownStyle, linkVariants],
   );
   const docFences = useMemo(
-    () => (props.markdown.includes("doc") ? extractDocFencesFromText(props.markdown) : []),
+    () =>
+      DOC_FENCE_HINT_REGEX.test(props.markdown) ? extractDocFencesFromText(props.markdown) : [],
     [props.markdown],
   );
+  const matchDocFence = createDocFenceMatcher(docFences);
   const renderers = {
     image: renderImage
       ? (block: MarkdownImageBlock) => {
@@ -471,7 +491,7 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
         themeAppearance,
         accessibilityLabels,
         selectionMenuConfig,
-        docFences,
+        matchDocFence,
         props.onCiteText,
       ),
   };

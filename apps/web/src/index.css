@@ -3698,6 +3698,22 @@ code {
   margin: 0.125rem 0;
 }
 
+.doc-diff-body ol > li.doc-diff-rm,
+.doc-diff-body ol > li.doc-diff-stub {
+  list-style-type: none;
+}
+
+.doc-diff-del-tbl {
+  color: var(--muted-foreground);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.doc-diff-del-tbl .doc-diff-del {
+  background: none;
+  color: var(--muted-foreground);
+}
+
 .doc-diff-body blockquote {
   border-inline-start: 2px solid var(--border);
   padding-inline-start: 0.75rem;

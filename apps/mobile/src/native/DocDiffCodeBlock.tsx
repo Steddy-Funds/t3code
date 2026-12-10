@@ -1,3 +1,5 @@
+import { resolveFilesystemReadAccess } from "@t3tools/client-runtime/state/filesystem";
+import type { ProjectReadFileResult } from "@t3tools/contracts";
 import {
   computeDocDiffView,
   docRenderItemFingerprint,
@@ -23,11 +25,21 @@ import { useGT } from "gt-react-native";
 import { Fragment, use, useState, type ReactNode } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { m } from "../i18n/messages";
 import { copyTextWithHaptic } from "../lib/copyTextWithHaptic";
 import { themeColorWithAlpha } from "../lib/mobileTheme";
+import { useEnvironmentPresentation } from "../state/presentation";
+import { projectEnvironment } from "../state/projects";
+import { useEnvironmentQuery } from "../state/query";
+import { environmentSession } from "../state/session";
 import { CodeBlockFrame, CodeBlockHeaderButton } from "./CodeBlockFrame";
 import type { NativeMarkdownTextStyle } from "./SelectableMarkdownText.types";
-import { MobileCurrentMessageIdContext, MobileThreadDocContext } from "./threadDocContext";
+import {
+  isMobileDiffTextSelectable,
+  MobileCurrentMessageIdContext,
+  MobileThreadDocContext,
+  resolveMobileWorkspaceBasePath,
+} from "./threadDocContext";
 
 const MONOSPACE = Platform.OS === "ios" ? "Menlo" : "monospace";
 const DOC_MODES: ReadonlyArray<DocDiffMode> = ["changes", "redline", "clean"];
@@ -159,6 +171,7 @@ function renderMobileSegments(
                   textDecorationLine: "line-through",
                 }}
               >
+                {!seg.lead ? seg.delLead : ""}
                 {renderMobileTokens(seg.deleted, textStyle, true)}
               </Text>
             ) : null}
@@ -187,7 +200,6 @@ function renderMobileSegments(
     if (!hasRuns) {
       return (
         <Fragment key={key}>
-          {seg.lead}
           <Text onPress={onPress} style={{ color: palette.delBar, fontWeight: "700" }}>
             {"|"}
           </Text>
@@ -257,10 +269,12 @@ function inlineKindLabel(kind: DocDiffInlineLabelKind, gt: ReturnType<typeof use
 function MobilePlainBlock({
   block,
   textStyle,
+  selectable = true,
   wrapStyle,
 }: {
   readonly block: DocBlock;
   readonly textStyle: NativeMarkdownTextStyle;
+  readonly selectable?: boolean;
   readonly wrapStyle?: {
     backgroundColor?: string;
     color?: string;
@@ -283,7 +297,7 @@ function MobilePlainBlock({
             : textStyle.fontSize;
       return (
         <Text
-          selectable
+          selectable={selectable}
           style={[
             baseText,
             {
@@ -302,14 +316,17 @@ function MobilePlainBlock({
     }
     case "para":
       return (
-        <Text selectable style={[baseText, wrapStyle]}>
+        <Text selectable={selectable} style={[baseText, wrapStyle]}>
           {renderMobileTokens(block.inline, textStyle, true)}
         </Text>
       );
     case "quote":
       return (
         <View style={[styles.quote, { borderLeftColor: textStyle.quoteMarkerColor }]}>
-          <Text selectable style={[baseText, { color: textStyle.mutedColor }, wrapStyle]}>
+          <Text
+            selectable={selectable}
+            style={[baseText, { color: textStyle.mutedColor }, wrapStyle]}
+          >
             {renderMobileTokens(block.inline, textStyle, true)}
           </Text>
         </View>
@@ -323,7 +340,7 @@ function MobilePlainBlock({
                 <Text style={[baseText, styles.bullet, { color: textStyle.mutedColor }]}>
                   {block.ordered ? `${block.start + index}.` : "•"}
                 </Text>
-                <Text selectable style={[baseText, styles.listText, wrapStyle]}>
+                <Text selectable={selectable} style={[baseText, styles.listText, wrapStyle]}>
                   {renderMobileTokens(item.inline, textStyle, true)}
                 </Text>
               </View>
@@ -349,7 +366,7 @@ function MobilePlainBlock({
                   : null,
               ]}
             >
-              <Text selectable style={[baseText, { fontWeight: "500" }, wrapStyle]}>
+              <Text selectable={selectable} style={[baseText, { fontWeight: "500" }, wrapStyle]}>
                 {row[0] ? renderMobileTokens(row[0].inline, textStyle, true) : null}
               </Text>
               {keyedDocItems(row.slice(1), (cell) => tokensToText(cell.inline)).map(
@@ -366,7 +383,7 @@ function MobilePlainBlock({
                         : ""}
                     </Text>
                     <Text
-                      selectable
+                      selectable={selectable}
                       style={[
                         baseText,
                         { fontSize: textStyle.fontSize * 0.9, flexShrink: 1, textAlign: "right" },
@@ -385,7 +402,7 @@ function MobilePlainBlock({
     case "code":
       return (
         <Text
-          selectable
+          selectable={selectable}
           style={{
             color: textStyle.codeColor,
             fontFamily: MONOSPACE,
@@ -412,6 +429,19 @@ function MobileDiffTableCell({
   readonly palette: DocPalette;
   readonly onSelectUnit: (unitId: number) => void;
 }) {
+  if (cell.deleted) {
+    return (
+      <Text
+        style={{
+          color: palette.delFg,
+          backgroundColor: palette.delBg,
+          textDecorationLine: "line-through",
+        }}
+      >
+        {renderMobileTokens(cell.tokens, textStyle, true)}
+      </Text>
+    );
+  }
   if (cell.inserted) {
     return (
       <Text style={{ backgroundColor: palette.addBg }}>
@@ -425,28 +455,60 @@ function MobileDiffTableCell({
   return <>{renderMobileTokens(cell.tokens, textStyle, true)}</>;
 }
 
+function MobileStubActions({
+  oldText,
+  textStyle,
+  onReplyText,
+}: {
+  readonly oldText: string;
+  readonly textStyle: NativeMarkdownTextStyle;
+  readonly onReplyText?: ((newText: string, oldText: string) => void) | undefined;
+}) {
+  const gt = useGT();
+  return (
+    <View style={styles.stubActions}>
+      <Pressable accessibilityRole="button" onPress={() => copyTextWithHaptic(oldText)}>
+        <Text style={{ color: textStyle.linkColor, fontSize: textStyle.fontSize * 0.8 }}>
+          {gt("Copy original")}
+        </Text>
+      </Pressable>
+      {onReplyText ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            void Haptics.selectionAsync();
+            onReplyText("", oldText);
+          }}
+        >
+          <Text style={{ color: textStyle.linkColor, fontSize: textStyle.fontSize * 0.8 }}>
+            {gt("Reply", { $context: "verb, reply to this change" })}
+          </Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
 function MobileDiffListItem({
   item,
-  index,
-  ordered,
-  start,
+  marker,
   mode,
   textStyle,
   palette,
   openStubs,
   onToggleStub,
   onSelectUnit,
+  onReplyText,
 }: {
   readonly item: DocDiffListItem;
-  readonly index: number;
-  readonly ordered: boolean;
-  readonly start: number;
+  readonly marker: string;
   readonly mode: DocDiffMode;
   readonly textStyle: NativeMarkdownTextStyle;
   readonly palette: DocPalette;
   readonly openStubs: ReadonlySet<string>;
   readonly onToggleStub: (key: string) => void;
   readonly onSelectUnit: (unitId: number) => void;
+  readonly onReplyText?: ((newText: string, oldText: string) => void) | undefined;
 }) {
   const baseText = {
     color: textStyle.color,
@@ -454,7 +516,6 @@ function MobileDiffListItem({
     fontSize: textStyle.fontSize,
     lineHeight: textStyle.lineHeight,
   };
-  const marker = ordered ? `${start + index}.` : "•";
   if (item.kind === "eq") {
     return (
       <View style={styles.listRow}>
@@ -469,7 +530,10 @@ function MobileDiffListItem({
     return (
       <View style={[styles.listRow, styles.changedBar, { borderLeftColor: palette.barColor }]}>
         <Text style={[baseText, styles.bullet, { color: textStyle.mutedColor }]}>{marker}</Text>
-        <Text selectable style={[baseText, styles.listText]}>
+        <Text
+          selectable={isMobileDiffTextSelectable(mode, true)}
+          style={[baseText, styles.listText]}
+        >
           {renderMobileSegments(item.segments, mode, textStyle, palette, onSelectUnit)}
         </Text>
       </View>
@@ -494,7 +558,17 @@ function MobileDiffListItem({
   const open = openStubs.has(item.stubKey);
   if (mode === "redline") {
     return (
-      <View style={[styles.listRow, styles.changedBar, { borderLeftColor: palette.delBar }]}>
+      <Pressable
+        onLongPress={
+          onReplyText
+            ? () => {
+                void Haptics.selectionAsync();
+                onReplyText("", item.text);
+              }
+            : undefined
+        }
+        style={[styles.listRow, styles.changedBar, { borderLeftColor: palette.delBar }]}
+      >
         <Text style={[baseText, styles.bullet, { color: textStyle.mutedColor }]}>{marker}</Text>
         <Text
           style={[
@@ -505,26 +579,39 @@ function MobileDiffListItem({
         >
           {renderMobileTokens(item.tokens, textStyle, true)}
         </Text>
-      </View>
+      </Pressable>
     );
   }
   return (
-    <Pressable
-      onPress={() => onToggleStub(item.stubKey)}
-      style={[styles.listRow, styles.changedBar, { borderLeftColor: palette.barColor }]}
-    >
-      <Text style={[baseText, styles.bullet, { color: textStyle.mutedColor }]}>{marker}</Text>
-      <Text
-        numberOfLines={open ? undefined : 1}
-        style={[
-          baseText,
-          styles.listText,
-          { color: textStyle.mutedColor, textDecorationLine: "line-through" },
-        ]}
+    <View style={[styles.changedBar, { borderLeftColor: palette.barColor }]}>
+      <Pressable
+        onPress={() => onToggleStub(item.stubKey)}
+        onLongPress={
+          onReplyText
+            ? () => {
+                void Haptics.selectionAsync();
+                onReplyText("", item.text);
+              }
+            : undefined
+        }
+        style={styles.listRow}
       >
-        {item.text}
-      </Text>
-    </Pressable>
+        <Text style={[baseText, styles.bullet, { color: textStyle.mutedColor }]}>{marker}</Text>
+        <Text
+          numberOfLines={open ? undefined : 1}
+          style={[
+            baseText,
+            styles.listText,
+            { color: textStyle.mutedColor, textDecorationLine: "line-through" },
+          ]}
+        >
+          {item.text}
+        </Text>
+      </Pressable>
+      {open ? (
+        <MobileStubActions oldText={item.text} textStyle={textStyle} onReplyText={onReplyText} />
+      ) : null}
+    </View>
   );
 }
 
@@ -536,6 +623,7 @@ function MobileDiffItem({
   openStubs,
   onToggleStub,
   onSelectUnit,
+  onReplyText,
 }: {
   readonly item: DocDiffRenderItem;
   readonly mode: DocDiffMode;
@@ -544,6 +632,7 @@ function MobileDiffItem({
   readonly openStubs: ReadonlySet<string>;
   readonly onToggleStub: (key: string) => void;
   readonly onSelectUnit: (unitId: number) => void;
+  readonly onReplyText?: ((newText: string, oldText: string) => void) | undefined;
 }) {
   const baseText = {
     color: textStyle.color,
@@ -577,28 +666,58 @@ function MobileDiffItem({
     case "del": {
       if (mode === "redline") {
         return (
-          <View style={[styles.block, styles.changedBar, { borderLeftColor: palette.delBar }]}>
+          <Pressable
+            onLongPress={
+              onReplyText
+                ? () => {
+                    void Haptics.selectionAsync();
+                    onReplyText("", item.text);
+                  }
+                : undefined
+            }
+            style={[styles.block, styles.changedBar, { borderLeftColor: palette.delBar }]}
+          >
             <MobilePlainBlock
               block={item.block}
               textStyle={textStyle}
+              selectable={false}
               wrapStyle={{ color: textStyle.mutedColor, textDecorationLine: "line-through" }}
             />
-          </View>
+          </Pressable>
         );
       }
       const open = openStubs.has(item.stubKey);
       return (
-        <Pressable
-          onPress={() => onToggleStub(item.stubKey)}
-          style={[styles.block, styles.changedBar, { borderLeftColor: palette.barColor }]}
-        >
-          <Text
-            numberOfLines={open ? undefined : 1}
-            style={[baseText, { color: textStyle.mutedColor, textDecorationLine: "line-through" }]}
+        <View style={[styles.block, styles.changedBar, { borderLeftColor: palette.barColor }]}>
+          <Pressable
+            onPress={() => onToggleStub(item.stubKey)}
+            onLongPress={
+              onReplyText
+                ? () => {
+                    void Haptics.selectionAsync();
+                    onReplyText("", item.text);
+                  }
+                : undefined
+            }
           >
-            {item.text}
-          </Text>
-        </Pressable>
+            <Text
+              numberOfLines={open ? undefined : 1}
+              style={[
+                baseText,
+                { color: textStyle.mutedColor, textDecorationLine: "line-through" },
+              ]}
+            >
+              {item.text}
+            </Text>
+          </Pressable>
+          {open ? (
+            <MobileStubActions
+              oldText={item.text}
+              textStyle={textStyle}
+              onReplyText={onReplyText}
+            />
+          ) : null}
+        </View>
       );
     }
     case "mod-heading": {
@@ -618,7 +737,7 @@ function MobileDiffItem({
           ]}
         >
           <Text
-            selectable
+            selectable={isMobileDiffTextSelectable(mode, true)}
             style={[
               baseText,
               {
@@ -638,7 +757,7 @@ function MobileDiffItem({
     case "mod-para":
       return (
         <View style={[styles.block, styles.changedBar, { borderLeftColor: palette.barColor }]}>
-          <Text selectable style={baseText}>
+          <Text selectable={isMobileDiffTextSelectable(mode, true)} style={baseText}>
             {renderMobileSegments(item.segments, mode, textStyle, palette, onSelectUnit)}
           </Text>
         </View>
@@ -647,7 +766,10 @@ function MobileDiffItem({
       return (
         <View style={[styles.block, styles.changedBar, { borderLeftColor: palette.barColor }]}>
           <View style={[styles.quote, { borderLeftColor: textStyle.quoteMarkerColor }]}>
-            <Text selectable style={[baseText, { color: textStyle.mutedColor }]}>
+            <Text
+              selectable={isMobileDiffTextSelectable(mode, true)}
+              style={[baseText, { color: textStyle.mutedColor }]}
+            >
               {renderMobileSegments(item.segments, mode, textStyle, palette, onSelectUnit)}
             </Text>
           </View>
@@ -657,7 +779,17 @@ function MobileDiffItem({
       if (mode === "redline") {
         return (
           <View style={styles.block}>
-            <View style={[styles.changedBar, { borderLeftColor: palette.delBar, marginBottom: 6 }]}>
+            <Pressable
+              onLongPress={
+                onReplyText
+                  ? () => {
+                      void Haptics.selectionAsync();
+                      onReplyText("", item.oldText);
+                    }
+                  : undefined
+              }
+              style={[styles.changedBar, { borderLeftColor: palette.delBar, marginBottom: 6 }]}
+            >
               <Text
                 style={[
                   baseText,
@@ -671,7 +803,7 @@ function MobileDiffItem({
                   palette.delFg,
                 )}
               </Text>
-            </View>
+            </Pressable>
             <View style={[styles.changedBar, { borderLeftColor: palette.addFg }]}>
               <Text selectable style={baseText}>
                 {renderMobileFactTokens(item.newFactTokens, textStyle, palette.addBg)}
@@ -683,7 +815,17 @@ function MobileDiffItem({
       const open = openStubs.has(item.stubKey);
       return (
         <View style={[styles.block, styles.changedBar, { borderLeftColor: palette.barColor }]}>
-          <Pressable onPress={() => onToggleStub(item.stubKey)}>
+          <Pressable
+            onPress={() => onToggleStub(item.stubKey)}
+            onLongPress={
+              onReplyText
+                ? () => {
+                    void Haptics.selectionAsync();
+                    onReplyText("", item.oldText);
+                  }
+                : undefined
+            }
+          >
             <Text
               numberOfLines={open ? undefined : 1}
               style={[
@@ -698,161 +840,241 @@ function MobileDiffItem({
               {item.oldText}
             </Text>
           </Pressable>
+          {open ? (
+            <MobileStubActions
+              oldText={item.oldText}
+              textStyle={textStyle}
+              onReplyText={onReplyText}
+            />
+          ) : null}
           <Text selectable style={baseText}>
             {renderMobileFactTokens(item.newFactTokens, textStyle, palette.addBg)}
           </Text>
         </View>
       );
     }
-    case "mod-list":
-      return (
-        <View style={[styles.block, styles.list]}>
-          {keyedDocItems(item.items, (listItem) => {
-            switch (listItem.kind) {
-              case "eq":
-                return `eq:${tokensToText(listItem.tokens)}`;
-              case "ins":
-                return `ins:${listItem.unitId}:${tokensToText(listItem.tokens)}`;
-              case "del":
-                return `del:${listItem.stubKey}`;
-              case "mod":
-                return `mod:${listItem.segments.map((s) => (s.kind === "unit" ? s.unitId : tokensToText(s.tokens))).join("|")}`;
-            }
-          }).map(({ key, item: listItem }, index) => (
-            <MobileDiffListItem
-              key={key}
-              item={listItem}
-              index={index}
-              ordered={item.ordered}
-              start={item.start}
-              mode={mode}
-              textStyle={textStyle}
-              palette={palette}
-              openStubs={openStubs}
-              onToggleStub={onToggleStub}
-              onSelectUnit={onSelectUnit}
-            />
-          ))}
-        </View>
-      );
+    case "mod-list": {
+      const keyed = keyedDocItems(item.items, (listItem) => {
+        switch (listItem.kind) {
+          case "eq":
+            return `eq:${tokensToText(listItem.tokens)}`;
+          case "ins":
+            return `ins:${listItem.unitId}:${tokensToText(listItem.tokens)}`;
+          case "del":
+            return `del:${listItem.stubKey}`;
+          case "mod":
+            return `mod:${listItem.segments.map((s) => (s.kind === "unit" ? s.unitId : tokensToText(s.tokens))).join("|")}`;
+        }
+      });
+      const rows: ReactNode[] = [];
+      let liveNumber = item.start;
+      for (const { key, item: listItem } of keyed) {
+        const marker = item.ordered ? (listItem.kind === "del" ? "–" : `${liveNumber++}.`) : "•";
+        rows.push(
+          <MobileDiffListItem
+            key={key}
+            item={listItem}
+            marker={marker}
+            mode={mode}
+            textStyle={textStyle}
+            palette={palette}
+            openStubs={openStubs}
+            onToggleStub={onToggleStub}
+            onSelectUnit={onSelectUnit}
+            onReplyText={onReplyText}
+          />,
+        );
+      }
+      return <View style={[styles.block, styles.list]}>{rows}</View>;
+    }
     case "mod-table": {
-      const rows = item.rows.filter((row) => row.kind === "row" || mode === "redline");
-      const keyedRows = keyedDocItems(rows, (row) =>
+      const keyedRows = keyedDocItems(item.rows, (row) =>
         row.kind === "del"
-          ? `del:${row.cells.map((tokens) => tokensToText(tokens)).join("|")}`
+          ? `del:${row.stubKey}`
           : `row:${row.cells.map((cell) => tokensToText(cell.tokens)).join("|")}`,
       );
       return (
         <View style={[styles.block, styles.changedBar, { borderLeftColor: palette.barColor }]}>
           <View style={styles.stackTable}>
-            {keyedRows.map(({ key: rowKey, item: row }, rowIndex) => (
-              <View
-                key={rowKey}
-                style={[
-                  styles.stackRow,
-                  rowIndex < rows.length - 1
-                    ? {
-                        borderBottomWidth: StyleSheet.hairlineWidth,
-                        borderBottomColor: textStyle.dividerColor,
+            {keyedRows.map(({ key: rowKey, item: row }, rowIndex) => {
+              const rowBorderStyle =
+                rowIndex < keyedRows.length - 1
+                  ? {
+                      borderBottomWidth: StyleSheet.hairlineWidth,
+                      borderBottomColor: textStyle.dividerColor,
+                    }
+                  : null;
+              if (row.kind === "del") {
+                if (mode === "redline") {
+                  return (
+                    <Pressable
+                      key={rowKey}
+                      onLongPress={
+                        onReplyText
+                          ? () => {
+                              void Haptics.selectionAsync();
+                              onReplyText("", row.text);
+                            }
+                          : undefined
                       }
-                    : null,
-                ]}
-              >
-                {row.kind === "del" ? (
-                  <>
-                    <Text
                       style={[
-                        baseText,
-                        {
-                          color: textStyle.mutedColor,
-                          textDecorationLine: "line-through",
-                          fontWeight: "500",
-                        },
+                        styles.stackRow,
+                        styles.changedBar,
+                        { borderLeftColor: palette.delBar },
+                        rowBorderStyle,
                       ]}
                     >
-                      {row.cells[0] ? renderMobileTokens(row.cells[0], textStyle, true) : null}
+                      <Text
+                        style={[
+                          baseText,
+                          {
+                            color: textStyle.mutedColor,
+                            textDecorationLine: "line-through",
+                            fontWeight: "500",
+                          },
+                        ]}
+                      >
+                        {row.cells[0] ? renderMobileTokens(row.cells[0], textStyle, true) : null}
+                      </Text>
+                      {keyedDocItems(row.cells.slice(1), (tokens) => tokensToText(tokens)).map(
+                        ({ key: cellKey, item: tokens }, offset) => (
+                          <View key={cellKey} style={styles.kvRow}>
+                            <Text
+                              style={[
+                                baseText,
+                                {
+                                  color: textStyle.mutedColor,
+                                  fontSize: textStyle.fontSize * 0.9,
+                                },
+                              ]}
+                            >
+                              {item.header[offset + 1]
+                                ? tokensToText(item.header[offset + 1]!.tokens)
+                                : ""}
+                            </Text>
+                            <Text
+                              style={[
+                                baseText,
+                                {
+                                  color: textStyle.mutedColor,
+                                  textDecorationLine: "line-through",
+                                  fontSize: textStyle.fontSize * 0.9,
+                                },
+                              ]}
+                            >
+                              {renderMobileTokens(tokens, textStyle, true)}
+                            </Text>
+                          </View>
+                        ),
+                      )}
+                    </Pressable>
+                  );
+                }
+                const open = openStubs.has(row.stubKey);
+                return (
+                  <View key={rowKey} style={[styles.stackRow, rowBorderStyle]}>
+                    <Pressable
+                      onPress={() => onToggleStub(row.stubKey)}
+                      onLongPress={
+                        onReplyText
+                          ? () => {
+                              void Haptics.selectionAsync();
+                              onReplyText("", row.text);
+                            }
+                          : undefined
+                      }
+                    >
+                      <Text
+                        numberOfLines={open ? undefined : 1}
+                        style={[
+                          baseText,
+                          { color: textStyle.mutedColor, textDecorationLine: "line-through" },
+                        ]}
+                      >
+                        {row.text}
+                      </Text>
+                    </Pressable>
+                    {open ? (
+                      <MobileStubActions
+                        oldText={row.text}
+                        textStyle={textStyle}
+                        onReplyText={onReplyText}
+                      />
+                    ) : null}
+                  </View>
+                );
+              }
+              const visibleCells = row.cells
+                .map((cell, colIndex) => ({ cell, colIndex }))
+                .filter(({ cell }) => mode === "redline" || !cell.deleted);
+              const firstCell = visibleCells[0];
+              const restCells = visibleCells.slice(1);
+              return (
+                <View
+                  key={rowKey}
+                  style={[
+                    styles.stackRow,
+                    row.inserted ? { backgroundColor: palette.addBg } : null,
+                    rowBorderStyle,
+                  ]}
+                >
+                  {firstCell ? (
+                    <Text
+                      selectable={isMobileDiffTextSelectable(
+                        mode,
+                        Boolean(firstCell.cell.changed || firstCell.cell.deleted),
+                      )}
+                      style={[baseText, { fontWeight: "500" }]}
+                    >
+                      <MobileDiffTableCell
+                        cell={firstCell.cell}
+                        mode={mode}
+                        textStyle={textStyle}
+                        palette={palette}
+                        onSelectUnit={onSelectUnit}
+                      />
                     </Text>
-                    {keyedDocItems(row.cells.slice(1), (tokens) => tokensToText(tokens)).map(
-                      ({ key: cellKey, item: tokens }, offset) => (
-                        <View key={cellKey} style={styles.kvRow}>
-                          <Text
-                            style={[
-                              baseText,
-                              { color: textStyle.mutedColor, fontSize: textStyle.fontSize * 0.9 },
-                            ]}
-                          >
-                            {item.header[offset + 1]
-                              ? tokensToText(item.header[offset + 1]!.tokens)
-                              : ""}
-                          </Text>
-                          <Text
-                            style={[
-                              baseText,
-                              {
-                                color: textStyle.mutedColor,
-                                textDecorationLine: "line-through",
-                                fontSize: textStyle.fontSize * 0.9,
-                              },
-                            ]}
-                          >
-                            {renderMobileTokens(tokens, textStyle, true)}
-                          </Text>
-                        </View>
-                      ),
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <Text selectable style={[baseText, { fontWeight: "500" }]}>
-                      {row.cells[0] ? (
+                  ) : null}
+                  {keyedDocItems(
+                    restCells,
+                    ({ cell, colIndex }) => `${colIndex}:${tokensToText(cell.tokens)}`,
+                  ).map(({ key: cellKey, item: { cell, colIndex } }) => (
+                    <View key={cellKey} style={styles.kvRow}>
+                      <Text
+                        style={[
+                          baseText,
+                          { color: textStyle.mutedColor, fontSize: textStyle.fontSize * 0.9 },
+                        ]}
+                      >
+                        {item.header[colIndex] ? tokensToText(item.header[colIndex]!.tokens) : ""}
+                      </Text>
+                      <Text
+                        selectable={isMobileDiffTextSelectable(
+                          mode,
+                          Boolean(cell.changed || cell.deleted),
+                        )}
+                        style={[
+                          baseText,
+                          {
+                            fontSize: textStyle.fontSize * 0.9,
+                            flexShrink: 1,
+                            textAlign: "right",
+                          },
+                        ]}
+                      >
                         <MobileDiffTableCell
-                          cell={row.cells[0]}
+                          cell={cell}
                           mode={mode}
                           textStyle={textStyle}
                           palette={palette}
                           onSelectUnit={onSelectUnit}
                         />
-                      ) : null}
-                    </Text>
-                    {keyedDocItems(row.cells.slice(1), (cell) => tokensToText(cell.tokens)).map(
-                      ({ key: cellKey, item: cell }, offset) => (
-                        <View key={cellKey} style={styles.kvRow}>
-                          <Text
-                            style={[
-                              baseText,
-                              { color: textStyle.mutedColor, fontSize: textStyle.fontSize * 0.9 },
-                            ]}
-                          >
-                            {item.header[offset + 1]
-                              ? tokensToText(item.header[offset + 1]!.tokens)
-                              : ""}
-                          </Text>
-                          <Text
-                            selectable
-                            style={[
-                              baseText,
-                              {
-                                fontSize: textStyle.fontSize * 0.9,
-                                flexShrink: 1,
-                                textAlign: "right",
-                              },
-                            ]}
-                          >
-                            <MobileDiffTableCell
-                              cell={cell}
-                              mode={mode}
-                              textStyle={textStyle}
-                              palette={palette}
-                              onSelectUnit={onSelectUnit}
-                            />
-                          </Text>
-                        </View>
-                      ),
-                    )}
-                  </>
-                )}
-              </View>
-            ))}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              );
+            })}
           </View>
         </View>
       );
@@ -907,7 +1129,50 @@ export function DocDiffCodeBlock(props: {
         })
       : null;
 
-  const before = split.inlineBefore ?? threadBase?.before ?? null;
+  const workspaceBasePath = resolveMobileWorkspaceBasePath({
+    meta,
+    hasInlineBefore: split.inlineBefore !== null,
+    hasThreadBase: threadBase !== null,
+  });
+  const canQueryFileBase =
+    workspaceBasePath !== null &&
+    threadDocCtx !== null &&
+    threadDocCtx.workspaceRoot !== null &&
+    threadDocCtx.workspaceRoot !== "";
+  const fileEnvironment = useEnvironmentPresentation(
+    canQueryFileBase ? threadDocCtx.environmentId : null,
+  );
+  const fileAccessSession = useEnvironmentQuery(
+    canQueryFileBase ? environmentSession.sessionStateAtom(threadDocCtx.environmentId) : null,
+  );
+  const fileAccess = resolveFilesystemReadAccess(
+    {
+      isCatalogReady: fileEnvironment.isReady,
+      connection: fileEnvironment.presentation?.connection ?? null,
+      session: fileAccessSession.data,
+      sessionError: fileAccessSession.error,
+    },
+    m,
+  );
+  const workspaceFileQuery = useEnvironmentQuery(
+    canQueryFileBase && fileAccess.canReadFiles && threadDocCtx.workspaceRoot
+      ? projectEnvironment.readFile({
+          environmentId: threadDocCtx.environmentId,
+          input: {
+            cwd: threadDocCtx.workspaceRoot,
+            relativePath: workspaceBasePath,
+            allowMissing: true,
+          },
+        })
+      : null,
+  );
+  const workspaceFileData = workspaceFileQuery.data as ProjectReadFileResult | null;
+  const fileBefore =
+    workspaceFileData !== null && workspaceFileData.exists !== false && !workspaceFileData.truncated
+      ? workspaceFileData.contents
+      : null;
+
+  const before = split.inlineBefore ?? threadBase?.before ?? fileBefore ?? null;
   const view = computeDocDiffView({
     before,
     after: split.after,
@@ -917,8 +1182,8 @@ export function DocDiffCodeBlock(props: {
   });
 
   const palette = docPaletteFor(dark, textStyle);
-  const modeLabel = (m: DocDiffMode) => {
-    switch (m) {
+  const modeLabel = (mMode: DocDiffMode) => {
+    switch (mMode) {
       case "changes":
         return gt("Changes", { $context: "document diff view showing changes" });
       case "redline":
@@ -928,12 +1193,67 @@ export function DocDiffCodeBlock(props: {
     }
   };
 
+  const titleLabel = meta.title ?? gt("Document");
   const versionBadge = meta.version
     ? threadBase?.baseVersion
       ? `${threadBase.baseVersion} → ${meta.version}`
       : meta.version
     : null;
-  const headerLabel = [meta.title ?? gt("Document"), versionBadge].filter(Boolean).join(" · ");
+  const headerLabel = [titleLabel, versionBadge].filter(Boolean).join(" · ");
+  const labelColor = themeColorWithAlpha(textStyle.codeColor, 0.6);
+  const labelSize = textStyle.fontSize * 0.9 * 0.85;
+  const onJumpToDoc = threadDocCtx?.onJumpToDoc;
+  const headerSlot =
+    meta.version && threadBase?.baseVersion && onJumpToDoc ? (
+      <View style={styles.headerLabelRow}>
+        <Text
+          numberOfLines={1}
+          style={[styles.headerLabelText, { color: labelColor, fontSize: labelSize }]}
+        >
+          {`${titleLabel} · `}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          hitSlop={6}
+          onPress={() => {
+            void Haptics.selectionAsync();
+            onJumpToDoc(threadBase.sourceMessageId, threadBase.sourceDocKey);
+          }}
+        >
+          <Text
+            style={[
+              styles.headerLabelText,
+              {
+                color: textStyle.linkColor,
+                fontSize: labelSize,
+                textDecorationLine: "underline",
+              },
+            ]}
+          >
+            {threadBase.baseVersion}
+          </Text>
+        </Pressable>
+        <Text style={[styles.headerLabelText, { color: labelColor, fontSize: labelSize }]}>
+          {` → ${meta.version}`}
+        </Text>
+      </View>
+    ) : undefined;
+
+  const canReply = Boolean(threadDocCtx?.onReplyToDocUnit || onCiteText);
+  const replyToText = canReply
+    ? (newText: string, oldText: string) => {
+        if (threadDocCtx?.onReplyToDocUnit) {
+          threadDocCtx.onReplyToDocUnit({
+            messageId: currentMessageId,
+            newText,
+            oldText,
+          });
+          return;
+        }
+        const quote = newText || oldText;
+        if (quote) onCiteText?.(quote);
+      }
+    : undefined;
 
   const activeUnit: Extract<DocDiffUnit, { scope: "inline" }> | null =
     selectedUnitId !== null &&
@@ -970,12 +1290,21 @@ export function DocDiffCodeBlock(props: {
   const renderSection = (section: DocDiffSection) => {
     if (section.foldable && section.heading) {
       const open = openFolds.has(section.key);
+      const headingText = tokensToText(section.heading.inline);
       return (
         <View key={section.key} style={styles.block}>
           <Pressable
             accessibilityRole="button"
             accessibilityState={{ expanded: open }}
             onPress={() => toggleFold(section.key)}
+            onLongPress={
+              replyToText
+                ? () => {
+                    void Haptics.selectionAsync();
+                    replyToText(headingText, headingText);
+                  }
+                : undefined
+            }
             style={styles.foldRow}
           >
             <Text style={{ color: textStyle.mutedColor, fontSize: textStyle.fontSize * 0.85 }}>
@@ -991,7 +1320,7 @@ export function DocDiffCodeBlock(props: {
                 flexShrink: 1,
               }}
             >
-              {tokensToText(section.heading.inline)}
+              {headingText}
             </Text>
           </Pressable>
           {open ? (
@@ -1009,6 +1338,7 @@ export function DocDiffCodeBlock(props: {
                     onSelectUnit={(id) =>
                       setSelectedUnitId((current) => (current === id ? null : id))
                     }
+                    onReplyText={replyToText}
                   />
                 ),
               )}
@@ -1029,6 +1359,7 @@ export function DocDiffCodeBlock(props: {
             openStubs={openStubs}
             onToggleStub={toggleStub}
             onSelectUnit={(id) => setSelectedUnitId((current) => (current === id ? null : id))}
+            onReplyText={replyToText}
           />
         ))}
       </Fragment>
@@ -1038,6 +1369,7 @@ export function DocDiffCodeBlock(props: {
   return (
     <CodeBlockFrame
       label={headerLabel}
+      labelSlot={headerSlot}
       textStyle={textStyle}
       actions={
         <>
@@ -1108,12 +1440,11 @@ export function DocDiffCodeBlock(props: {
                     </Text>
                   </Pressable>
                 ) : null}
-                {onCiteText ? (
+                {replyToText ? (
                   <Pressable
                     accessibilityRole="button"
                     onPress={() => {
-                      const quote = activeUnit.newText || activeUnit.oldText;
-                      if (quote) onCiteText(quote);
+                      replyToText(activeUnit.newText, activeUnit.oldText);
                       setSelectedUnitId(null);
                     }}
                   >
@@ -1225,5 +1556,21 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
+  },
+  stubActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    marginTop: 4,
+    marginBottom: 2,
+  },
+  headerLabelRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexShrink: 1,
+  },
+  headerLabelText: {
+    fontWeight: "500",
+    flexShrink: 1,
   },
 });

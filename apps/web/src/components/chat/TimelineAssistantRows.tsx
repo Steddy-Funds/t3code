@@ -23,6 +23,7 @@ import { cn } from "~/lib/utils";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
 import { readThreadTurnItems } from "../../state/entities";
 import { useV2ItemSupport } from "../../state/v2ItemSupport";
+import { stripDocFencesToCleanMarkdown } from "@t3tools/shared/docDiff";
 import { CurrentMessageIdContext } from "./threadDocContext";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
 import {
@@ -333,7 +334,7 @@ function AssistantCopyButton({
   streaming: boolean;
 }) {
   const assistantCopyState = resolveAssistantMessageCopyState({
-    text: message.text ?? null,
+    text: message.text ? stripDocFencesToCleanMarkdown(message.text) : null,
     showCopyButton,
     streaming,
   });

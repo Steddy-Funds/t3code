@@ -7,7 +7,10 @@ import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { Sheet } from "../../components/ui/Sheet";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
-import { collectMobileAssistantTextSelectors } from "../../lib/assistantCitationSelection";
+import {
+  collectMobileAssistantTextSelectors,
+  findFirstMobileAssistantTextSelector,
+} from "../../lib/assistantCitationSelection";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { ASSISTANT_CITATION_MAX_TEXT_LENGTH, type AssistantCitation } from "@t3tools/contracts";
@@ -78,7 +81,7 @@ import {
   type ChatFileAttachment,
   type ChatImageAttachment,
   type EnvironmentId,
-  type MessageId,
+  MessageId,
   type OrchestrationV2ProjectedTurnItem,
   type RunId,
   type ScheduledTaskId,
@@ -197,10 +200,16 @@ import { downloadAndShareAttachment } from "../../lib/attachmentDownload";
 import { splitMarkdownDetails } from "../../lib/markdownDetails";
 import { markdownReferenceDefinitions, withReferenceDefinitions } from "../../lib/markdownDocument";
 import { hasWideMarkdownBlock } from "../../lib/wideMarkdownBlocks";
-import { extractThreadDocFences } from "@t3tools/shared/docDiff";
+import { stripDocFencesToCleanMarkdown } from "@t3tools/shared/docDiff";
+import { useStableCallback } from "../../lib/useStableCallback";
 import {
   MobileCurrentMessageIdContext,
   MobileThreadDocContext,
+  resolveMobileDocUnitReply,
+  useStableMobileThreadDocEntries,
+  type MobileDocUnitReplyInput,
+  type MobileThreadDocContextValue,
+  type MobileThreadDocMessageSource,
 } from "../../native/threadDocContext";
 import {
   SelectableMarkdownText,
@@ -427,6 +436,7 @@ export interface ThreadFeedProps {
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill>;
   readonly onUseArtifactTemplate?: (template: CodexArtifactTemplate) => void;
   readonly onCiteAssistantText?: (citation: AssistantCitation) => void;
+  readonly onInsertQuoteText?: (text: string) => void;
 }
 
 const USER_MESSAGE_COPY_MENU_ACTIONS = [
@@ -2727,7 +2737,7 @@ function renderFeedEntry(
           <View className="mt-1 flex-row items-center gap-1">
             <CopyTextButton
               accessibilityLabel={m(msg("Copy message"))}
-              text={renderedText}
+              text={stripDocFencesToCleanMarkdown(renderedText)}
               tintColor={iconSubtleColor}
               buttonSize={props.replyActionSize.button}
               iconSize={props.replyActionSize.icon}
@@ -4216,23 +4226,80 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     }
   }, [textSizeKey, contentWidth, hasHtmlRenders, listRef]);
 
-  const threadDocContext = useMemo(() => {
-    const docMessages: Array<{ readonly id: string; readonly text: string }> = [];
-    for (const entry of props.feed) {
-      if (
-        entry.type === "message" &&
-        !entry.message.streaming &&
-        entry.message.text.includes("doc")
-      ) {
-        docMessages.push({ id: entry.message.id, text: entry.message.text });
-      } else if (entry.type === "sent-message" && entry.text.includes("doc")) {
-        docMessages.push({ id: entry.id, text: entry.text });
+  const threadDocEntries = useStableMobileThreadDocEntries(props.feed, (feed) => {
+    const messages: MobileThreadDocMessageSource[] = [];
+    for (const entry of feed) {
+      if (entry.type === "message" && !entry.message.streaming) {
+        messages.push({ id: entry.message.id, text: entry.message.text });
+      } else if (entry.type === "sent-message") {
+        messages.push({ id: entry.id, text: entry.text });
       }
     }
-    return {
-      entries: docMessages.length === 0 ? [] : extractThreadDocFences(docMessages),
-    };
-  }, [props.feed]);
+    return messages;
+  });
+  const handleJumpToDoc = useStableCallback((sourceMessageId: string, _sourceDocKey: string) => {
+    const index = presentedFeed.findIndex(
+      (entry) =>
+        (entry.type === "message" && entry.message.id === sourceMessageId) ||
+        (entry.type === "sent-message" && entry.id === sourceMessageId),
+    );
+    if (index >= 0) {
+      void listRef.current?.scrollToIndex({ index, viewPosition: 0.2, animated: true });
+    }
+  });
+  const handleReplyToDocUnit = useStableCallback((input: MobileDocUnitReplyInput) => {
+    const target =
+      input.messageId && props.onCiteAssistantText && props.threadId
+        ? props.feed.find(
+            (entry) =>
+              entry.type === "message" &&
+              entry.message.role === "assistant" &&
+              entry.message.id === input.messageId,
+          )
+        : undefined;
+    const outcome = resolveMobileDocUnitReply({
+      newText: input.newText,
+      oldText: input.oldText,
+      assistantMessageText: target?.type === "message" ? target.message.text : null,
+      findSelector: findFirstMobileAssistantTextSelector,
+    });
+    if (
+      outcome.kind === "citation" &&
+      input.messageId &&
+      props.onCiteAssistantText &&
+      props.threadId
+    ) {
+      props.onCiteAssistantText({
+        version: 1,
+        environmentId: props.environmentId,
+        threadId: props.threadId,
+        messageId: MessageId.make(input.messageId),
+        ...outcome.selector,
+      });
+      return;
+    }
+    if (outcome.kind === "quote") {
+      props.onInsertQuoteText?.(outcome.text);
+    }
+  });
+  const canReplyToDocUnit = Boolean(props.onCiteAssistantText || props.onInsertQuoteText);
+  const threadDocContext = useMemo<MobileThreadDocContextValue>(
+    () => ({
+      entries: threadDocEntries,
+      environmentId: props.environmentId,
+      workspaceRoot: props.workspaceRoot ?? null,
+      onJumpToDoc: handleJumpToDoc,
+      onReplyToDocUnit: canReplyToDocUnit ? handleReplyToDocUnit : undefined,
+    }),
+    [
+      threadDocEntries,
+      props.environmentId,
+      props.workspaceRoot,
+      canReplyToDocUnit,
+      handleJumpToDoc,
+      handleReplyToDocUnit,
+    ],
+  );
 
   const renderItem = (info: { item: GroupedThreadFeedRow; index: number }) => (
     <MobileCurrentMessageIdContext

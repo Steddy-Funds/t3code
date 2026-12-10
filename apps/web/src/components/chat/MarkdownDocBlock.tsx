@@ -4,6 +4,7 @@ import {
   computeDocDiffView,
   docEntryKey,
   docRenderItemFingerprint,
+  isWorkspaceRelativeDocPath,
   keyedDocItems,
   parseDocFenceMeta,
   renderDocCleanHtml,
@@ -47,6 +48,7 @@ import {
 import { createPortal } from "react-dom";
 
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
+import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { projectEnvironment } from "~/state/projects";
 import { useEnvironmentQuery } from "~/state/query";
@@ -253,6 +255,7 @@ function DocInlineSegments({
               >
                 {seg.deleted.length > 0 ? (
                   <del className="doc-diff-del" data-citation-exclude="true">
+                    {!seg.lead ? seg.delLead : ""}
                     {renderDocTokens(seg.deleted, true)}
                   </del>
                 ) : null}
@@ -272,7 +275,6 @@ function DocInlineSegments({
         if (!hasRuns) {
           return (
             <Fragment key={key}>
-              {seg.lead}
               <span
                 className={cn("doc-diff-u doc-diff-delmark", focused && "doc-diff-focus")}
                 data-doc-unit={seg.unitId}
@@ -314,23 +316,29 @@ function DocPlainTable({
   header,
   rows,
   showCaret,
+  narrow,
+  highlight,
 }: {
   header: ReadonlyArray<{ readonly inline: ReadonlyArray<DocToken> }>;
   rows: ReadonlyArray<ReadonlyArray<{ readonly inline: ReadonlyArray<DocToken> }>>;
   showCaret: boolean;
+  narrow: boolean;
+  highlight?: "ins" | "del" | undefined;
 }) {
   const keyedHeader = keyedDocItems(header, (cell) => tokensToText(cell.inline));
   const keyedRows = keyedDocItems(rows, (row) =>
     row.map((cell) => tokensToText(cell.inline)).join("|"),
   );
-  return (
+  const content = (
     <>
-      <div className="doc-diff-tbl-wrap">
+      <div className="doc-diff-tbl-wrap" data-citation-exclude={narrow ? "true" : undefined}>
         <table>
           <thead>
             <tr>
               {keyedHeader.map(({ key, item: cell }) => (
-                <th key={key}>{renderDocTokens(cell.inline, true)}</th>
+                <th key={key}>
+                  {wrapHighlightedContent(renderDocTokens(cell.inline, true), highlight)}
+                </th>
               ))}
             </tr>
           </thead>
@@ -342,7 +350,7 @@ function DocPlainTable({
                 <tr key={rowKey}>
                   {keyedCells.map(({ key: cellKey, item: cell }, colIndex) => (
                     <td key={cellKey}>
-                      {renderDocTokens(cell.inline, true)}
+                      {wrapHighlightedContent(renderDocTokens(cell.inline, true), highlight)}
                       {showCaret && isLastRow && colIndex === row.length - 1 ? (
                         <span
                           aria-hidden="true"
@@ -358,22 +366,26 @@ function DocPlainTable({
           </tbody>
         </table>
       </div>
-      <div className="doc-diff-tbl-stack" data-citation-exclude="true">
+      <div className="doc-diff-tbl-stack" data-citation-exclude={narrow ? undefined : "true"}>
         {keyedRows.map(({ key: rowKey, item: row }) => {
           const tailCells = keyedDocItems(row.slice(1), (cell) => tokensToText(cell.inline));
           return (
             <div key={rowKey} className="doc-diff-srow">
               <div className="doc-diff-srow-h">
-                {row[0] ? renderDocTokens(row[0].inline, true) : null}
+                {row[0]
+                  ? wrapHighlightedContent(renderDocTokens(row[0].inline, true), highlight)
+                  : null}
               </div>
               {tailCells.map(({ key: cellKey, item: cell }, colOffset) => (
                 <div key={cellKey} className="doc-diff-kv">
-                  <span className="doc-diff-k">
+                  <span className="doc-diff-k" data-citation-exclude="true">
                     {header[colOffset + 1]
                       ? renderDocTokens(header[colOffset + 1]!.inline, true)
                       : ""}
                   </span>
-                  <span className="doc-diff-v">{renderDocTokens(cell.inline, true)}</span>
+                  <span className="doc-diff-v">
+                    {wrapHighlightedContent(renderDocTokens(cell.inline, true), highlight)}
+                  </span>
                 </div>
               ))}
             </div>
@@ -382,6 +394,15 @@ function DocPlainTable({
       </div>
     </>
   );
+
+  if (highlight === "del") {
+    return (
+      <div className="doc-diff-del-tbl" data-citation-exclude="true">
+        {content}
+      </div>
+    );
+  }
+  return content;
 }
 
 function wrapHighlightedContent(content: ReactNode, highlight?: "ins" | "del"): ReactNode {
@@ -402,10 +423,12 @@ function DocPlainBlockContent({
   block,
   showCaret,
   highlight,
+  narrow = false,
 }: {
   block: DocBlock;
   showCaret?: boolean;
   highlight?: "ins" | "del";
+  narrow?: boolean;
 }) {
   const caret = showCaret ? (
     <span aria-hidden="true" data-citation-exclude="true" className="doc-diff-caret" />
@@ -438,7 +461,11 @@ function DocPlainBlockContent({
     case "list": {
       const keyedItems = keyedDocItems(block.items, (item) => tokensToText(item.inline));
       const items = keyedItems.map(({ key, item }, index) => (
-        <li key={key}>
+        <li
+          key={key}
+          data-citation-exclude={highlight === "del" ? "true" : undefined}
+          data-doc-diff-reply-text={highlight === "del" ? tokensToText(item.inline) : undefined}
+        >
           {wrapHighlightedContent(renderDocTokens(item.inline, true), highlight)}
           {index === block.items.length - 1 ? caret : null}
         </li>
@@ -451,7 +478,13 @@ function DocPlainBlockContent({
     }
     case "table":
       return (
-        <DocPlainTable header={block.header} rows={block.rows} showCaret={Boolean(showCaret)} />
+        <DocPlainTable
+          header={block.header}
+          rows={block.rows}
+          showCaret={Boolean(showCaret)}
+          narrow={narrow}
+          highlight={highlight}
+        />
       );
     case "code":
       return (
@@ -474,6 +507,13 @@ function DocDiffCellContent({
   mode: DocDiffMode;
   interactions: UnitInteractions;
 }) {
+  if (cell.deleted) {
+    return (
+      <del className="doc-diff-del" data-citation-exclude="true">
+        {renderDocTokens(cell.tokens, true)}
+      </del>
+    );
+  }
   if (cell.inserted) {
     return <span className="doc-diff-ins">{renderDocTokens(cell.tokens, true)}</span>;
   }
@@ -497,18 +537,20 @@ function DocDiffListItemRow({
   item,
   mode,
   interactions,
+  orderedValue,
 }: {
   item: DocDiffListItem;
   mode: DocDiffMode;
   interactions: UnitInteractions;
+  orderedValue?: number | undefined;
 }) {
   if (item.kind === "eq") {
-    return <li>{renderDocTokens(item.tokens, true)}</li>;
+    return <li value={orderedValue}>{renderDocTokens(item.tokens, true)}</li>;
   }
   if (item.kind === "mod") {
     const focused = hasFocusedSegment(item.segments, interactions.focusedUnitId);
     return (
-      <li className={cn("doc-diff-chg", focused && "doc-diff-focus")}>
+      <li value={orderedValue} className={cn("doc-diff-chg", focused && "doc-diff-focus")}>
         <span aria-hidden="true" data-citation-exclude="true" className="doc-diff-bar" />
         <DocInlineSegments segments={item.segments} mode={mode} interactions={interactions} />
       </li>
@@ -518,6 +560,7 @@ function DocDiffListItemRow({
     const focused = interactions.focusedUnitId === item.unitId;
     return (
       <li
+        value={orderedValue}
         className={cn("doc-diff-chg doc-diff-add", focused && "doc-diff-focus")}
         data-doc-unit={item.unitId}
       >
@@ -532,6 +575,7 @@ function DocDiffListItemRow({
       <li
         className={cn("doc-diff-chg doc-diff-rm", focused && "doc-diff-focus")}
         data-doc-unit={item.unitId}
+        data-citation-exclude="true"
         data-doc-diff-reply-text={item.text}
       >
         <span aria-hidden="true" data-citation-exclude="true" className="doc-diff-bar" />
@@ -553,6 +597,7 @@ function DocDiffListItemRow({
             focused && "doc-diff-focus",
           )}
           data-doc-unit={item.unitId}
+          data-citation-exclude="true"
           data-doc-diff-reply-text={item.text}
           onClick={() => interactions.onToggleStub(item.stubKey, item.unitId)}
         >
@@ -570,10 +615,12 @@ function DocDiffItemView({
   item,
   mode,
   interactions,
+  narrow,
 }: {
   item: DocDiffRenderItem;
   mode: DocDiffMode;
   interactions: UnitInteractions;
+  narrow: boolean;
 }) {
   switch (item.kind) {
     case "eq":
@@ -582,7 +629,7 @@ function DocDiffItemView({
           className={cn("doc-diff-blk", item.block.type === "heading" && "doc-diff-hd")}
           data-doc-diff-block="true"
         >
-          <DocPlainBlockContent block={item.block} />
+          <DocPlainBlockContent block={item.block} narrow={narrow} />
         </div>
       );
     case "ins": {
@@ -598,7 +645,7 @@ function DocDiffItemView({
           data-doc-unit={item.unitId}
         >
           <span aria-hidden="true" data-citation-exclude="true" className="doc-diff-bar" />
-          <DocPlainBlockContent block={item.block} highlight="ins" />
+          <DocPlainBlockContent block={item.block} highlight="ins" narrow={narrow} />
         </div>
       );
     }
@@ -617,7 +664,7 @@ function DocDiffItemView({
             data-doc-diff-reply-text={item.text}
           >
             <span aria-hidden="true" data-citation-exclude="true" className="doc-diff-bar" />
-            <DocPlainBlockContent block={item.block} highlight="del" />
+            <DocPlainBlockContent block={item.block} highlight="del" narrow={narrow} />
           </div>
         );
       }
@@ -724,7 +771,6 @@ function DocDiffItemView({
       return (
         <div
           className={cn("doc-diff-blk doc-diff-chg doc-diff-rw", focused && "doc-diff-focus")}
-          data-doc-diff-block="true"
           data-doc-unit={item.unitId}
         >
           <span aria-hidden="true" data-citation-exclude="true" className="doc-diff-bar" />
@@ -733,14 +779,16 @@ function DocDiffItemView({
             render={
               <div
                 className={cn("doc-diff-stub", open && "doc-diff-open")}
+                data-doc-diff-block="true"
                 data-citation-exclude="true"
+                data-doc-diff-reply-text={item.oldText}
                 onClick={() => interactions.onToggleStub(item.stubKey, item.unitId)}
               >
                 <span className="doc-diff-stub-text">{item.oldText}</span>
               </div>
             }
           />
-          <p>{renderFactTokens(item.newFactTokens, "doc-diff-fact")}</p>
+          <p data-doc-diff-block="true">{renderFactTokens(item.newFactTokens, "doc-diff-fact")}</p>
         </div>
       );
     }
@@ -757,9 +805,20 @@ function DocDiffItemView({
             return `mod:${listItem.segments.map((s) => (s.kind === "unit" ? s.unitId : tokensToText(s.tokens))).join("|")}`;
         }
       });
-      const rows = keyedListItems.map(({ key, item: listItem }) => (
-        <DocDiffListItemRow key={key} item={listItem} mode={mode} interactions={interactions} />
-      ));
+      const rows: ReactNode[] = [];
+      let liveNumber = item.start;
+      for (const { key, item: listItem } of keyedListItems) {
+        const orderedValue = item.ordered && listItem.kind !== "del" ? liveNumber++ : undefined;
+        rows.push(
+          <DocDiffListItemRow
+            key={key}
+            item={listItem}
+            mode={mode}
+            interactions={interactions}
+            orderedValue={orderedValue}
+          />,
+        );
+      }
       return (
         <div className="doc-diff-blk" data-doc-diff-block="true">
           {item.ordered ? (
@@ -771,25 +830,32 @@ function DocDiffItemView({
       );
     }
     case "mod-table": {
-      const visibleRows = item.rows.filter((row) => row.kind === "row" || mode === "redline");
-      const keyedHeader = keyedDocItems(item.header, (cell) => tokensToText(cell.tokens));
-      const keyedVisibleRows = keyedDocItems(visibleRows, (row) =>
+      const visibleColIndices: number[] = [];
+      item.header.forEach((cell, colIndex) => {
+        if (mode === "redline" || !cell.deleted) visibleColIndices.push(colIndex);
+      });
+      const visibleHeader = visibleColIndices.map((colIndex) => item.header[colIndex]!);
+      const keyedHeader = keyedDocItems(visibleHeader, (cell) => tokensToText(cell.tokens));
+      const keyedRows = keyedDocItems(item.rows, (row) =>
         row.kind === "del"
-          ? `del:${row.cells.map((tokens) => tokensToText(tokens)).join("|")}`
+          ? `del:${row.stubKey}`
           : `row:${row.cells.map((cell) => tokensToText(cell.tokens)).join("|")}`,
       );
       const focused =
         interactions.focusedUnitId !== null &&
         (item.header.some(
-          (cell) => cell.segments && hasFocusedSegment(cell.segments, interactions.focusedUnitId),
+          (cell) =>
+            cell.unitId === interactions.focusedUnitId ||
+            (cell.segments && hasFocusedSegment(cell.segments, interactions.focusedUnitId)),
         ) ||
-          visibleRows.some(
-            (row) =>
-              row.kind === "row" &&
-              row.cells.some(
-                (cell) =>
-                  cell.segments && hasFocusedSegment(cell.segments, interactions.focusedUnitId),
-              ),
+          item.rows.some((row) =>
+            row.kind === "del"
+              ? row.unitId === interactions.focusedUnitId
+              : row.unitId === interactions.focusedUnitId ||
+                row.cells.some(
+                  (cell) =>
+                    cell.segments && hasFocusedSegment(cell.segments, interactions.focusedUnitId),
+                ),
           ));
       return (
         <div
@@ -797,36 +863,84 @@ function DocDiffItemView({
           data-doc-diff-block="true"
         >
           <span aria-hidden="true" data-citation-exclude="true" className="doc-diff-bar" />
-          <div className="doc-diff-tbl-wrap">
+          <div className="doc-diff-tbl-wrap" data-citation-exclude={narrow ? "true" : undefined}>
             <table>
               <thead>
                 <tr>
                   {keyedHeader.map(({ key, item: cell }) => (
-                    <th key={key}>
+                    <th
+                      key={key}
+                      data-doc-unit={cell.unitId}
+                      data-citation-exclude={cell.deleted ? "true" : undefined}
+                    >
                       <DocDiffCellContent cell={cell} mode={mode} interactions={interactions} />
                     </th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {keyedVisibleRows.map(({ key: rowKey, item: row }) =>
-                  row.kind === "del" ? (
-                    <tr key={rowKey} className="doc-diff-rm-row">
-                      {keyedDocItems(row.cells, (tokens) => tokensToText(tokens)).map(
-                        ({ key: cellKey, item: tokens }) => (
-                          <td key={cellKey}>
-                            <del className="doc-diff-del" data-citation-exclude="true">
-                              {renderDocTokens(tokens, true)}
-                            </del>
-                          </td>
-                        ),
-                      )}
-                    </tr>
-                  ) : (
-                    <tr key={rowKey}>
-                      {keyedDocItems(row.cells, (cell) => tokensToText(cell.tokens)).map(
+                {keyedRows.map(({ key: rowKey, item: row }) => {
+                  if (row.kind === "del") {
+                    const rowFocused = interactions.focusedUnitId === row.unitId;
+                    if (mode === "redline") {
+                      const delCells = visibleColIndices.map((idx) => row.cells[idx] ?? []);
+                      return (
+                        <tr
+                          key={rowKey}
+                          className={cn("doc-diff-rm-row", rowFocused && "doc-diff-focus")}
+                          data-doc-unit={row.unitId}
+                          data-citation-exclude="true"
+                          data-doc-diff-reply-text={row.text}
+                        >
+                          {keyedDocItems(delCells, (tokens) => tokensToText(tokens)).map(
+                            ({ key: cellKey, item: tokens }) => (
+                              <td key={cellKey}>
+                                <del className="doc-diff-del" data-citation-exclude="true">
+                                  {renderDocTokens(tokens, true)}
+                                </del>
+                              </td>
+                            ),
+                          )}
+                        </tr>
+                      );
+                    }
+                    const open = interactions.openStubs.has(row.stubKey);
+                    return (
+                      <tr
+                        key={rowKey}
+                        className={cn(
+                          "doc-diff-rm-row doc-diff-stub",
+                          open && "doc-diff-open",
+                          rowFocused && "doc-diff-focus",
+                        )}
+                        data-doc-unit={row.unitId}
+                        data-citation-exclude="true"
+                        data-doc-diff-reply-text={row.text}
+                        onClick={() => interactions.onToggleStub(row.stubKey, row.unitId)}
+                      >
+                        <td colSpan={Math.max(1, visibleHeader.length)}>
+                          <span className="doc-diff-stub-text">{row.text}</span>
+                        </td>
+                      </tr>
+                    );
+                  }
+                  const rowFocused =
+                    row.unitId !== undefined && interactions.focusedUnitId === row.unitId;
+                  const visibleCells = visibleColIndices
+                    .map((idx) => row.cells[idx])
+                    .filter((cell): cell is DocDiffTableCell => cell !== undefined);
+                  return (
+                    <tr
+                      key={rowKey}
+                      className={cn(rowFocused && "doc-diff-focus")}
+                      data-doc-unit={row.unitId}
+                    >
+                      {keyedDocItems(visibleCells, (cell) => tokensToText(cell.tokens)).map(
                         ({ key: cellKey, item: cell }) => (
-                          <td key={cellKey}>
+                          <td
+                            key={cellKey}
+                            data-citation-exclude={cell.deleted ? "true" : undefined}
+                          >
                             <DocDiffCellContent
                               cell={cell}
                               mode={mode}
@@ -836,63 +950,108 @@ function DocDiffItemView({
                         ),
                       )}
                     </tr>
-                  ),
-                )}
+                  );
+                })}
               </tbody>
             </table>
           </div>
-          <div className="doc-diff-tbl-stack" data-citation-exclude="true">
-            {keyedVisibleRows.map(({ key: rowKey, item: row }) =>
-              row.kind === "del" ? (
-                <div key={rowKey} className="doc-diff-srow doc-diff-rm-row">
-                  <div className="doc-diff-srow-h">
-                    <del className="doc-diff-del">
-                      {row.cells[0] ? renderDocTokens(row.cells[0], true) : null}
-                    </del>
-                  </div>
-                  {keyedDocItems(row.cells.slice(1), (tokens) => tokensToText(tokens)).map(
-                    ({ key: cellKey, item: tokens }, colOffset) => (
-                      <div key={cellKey} className="doc-diff-kv">
-                        <span className="doc-diff-k">
-                          {item.header[colOffset + 1]
-                            ? renderDocTokens(item.header[colOffset + 1]!.tokens, true)
-                            : ""}
-                        </span>
-                        <span className="doc-diff-v">
-                          <del className="doc-diff-del">{renderDocTokens(tokens, true)}</del>
-                        </span>
+          <div className="doc-diff-tbl-stack" data-citation-exclude={narrow ? undefined : "true"}>
+            {keyedRows.map(({ key: rowKey, item: row }) => {
+              if (row.kind === "del") {
+                const rowFocused = interactions.focusedUnitId === row.unitId;
+                if (mode === "redline") {
+                  const delCells = visibleColIndices.map((idx) => row.cells[idx] ?? []);
+                  return (
+                    <div
+                      key={rowKey}
+                      className={cn(
+                        "doc-diff-srow doc-diff-rm-row",
+                        rowFocused && "doc-diff-focus",
+                      )}
+                      data-doc-unit={row.unitId}
+                      data-citation-exclude="true"
+                      data-doc-diff-reply-text={row.text}
+                    >
+                      <div className="doc-diff-srow-h">
+                        <del className="doc-diff-del">
+                          {delCells[0] ? renderDocTokens(delCells[0], true) : null}
+                        </del>
                       </div>
-                    ),
-                  )}
-                </div>
-              ) : (
-                <div key={rowKey} className="doc-diff-srow">
+                      {keyedDocItems(delCells.slice(1), (tokens) => tokensToText(tokens)).map(
+                        ({ key: cellKey, item: tokens }, colOffset) => (
+                          <div key={cellKey} className="doc-diff-kv">
+                            <span className="doc-diff-k" data-citation-exclude="true">
+                              {visibleHeader[colOffset + 1]
+                                ? renderDocTokens(visibleHeader[colOffset + 1]!.tokens, true)
+                                : ""}
+                            </span>
+                            <span className="doc-diff-v">
+                              <del className="doc-diff-del">{renderDocTokens(tokens, true)}</del>
+                            </span>
+                          </div>
+                        ),
+                      )}
+                    </div>
+                  );
+                }
+                const open = interactions.openStubs.has(row.stubKey);
+                return (
+                  <div
+                    key={rowKey}
+                    className={cn(
+                      "doc-diff-srow doc-diff-rm-row doc-diff-stub",
+                      open && "doc-diff-open",
+                      rowFocused && "doc-diff-focus",
+                    )}
+                    data-doc-unit={row.unitId}
+                    data-citation-exclude="true"
+                    data-doc-diff-reply-text={row.text}
+                    onClick={() => interactions.onToggleStub(row.stubKey, row.unitId)}
+                  >
+                    <span className="doc-diff-stub-text">{row.text}</span>
+                  </div>
+                );
+              }
+              const rowFocused =
+                row.unitId !== undefined && interactions.focusedUnitId === row.unitId;
+              const visibleCells = visibleColIndices
+                .map((idx) => row.cells[idx])
+                .filter((cell): cell is DocDiffTableCell => cell !== undefined);
+              return (
+                <div
+                  key={rowKey}
+                  className={cn("doc-diff-srow", rowFocused && "doc-diff-focus")}
+                  data-doc-unit={row.unitId}
+                >
                   <div className="doc-diff-srow-h">
-                    {row.cells[0] ? (
+                    {visibleCells[0] ? (
                       <DocDiffCellContent
-                        cell={row.cells[0]}
+                        cell={visibleCells[0]}
                         mode={mode}
                         interactions={interactions}
                       />
                     ) : null}
                   </div>
-                  {keyedDocItems(row.cells.slice(1), (cell) => tokensToText(cell.tokens)).map(
+                  {keyedDocItems(visibleCells.slice(1), (cell) => tokensToText(cell.tokens)).map(
                     ({ key: cellKey, item: cell }, colOffset) => (
                       <div key={cellKey} className="doc-diff-kv">
-                        <span className="doc-diff-k">
-                          {item.header[colOffset + 1]
-                            ? renderDocTokens(item.header[colOffset + 1]!.tokens, true)
+                        <span className="doc-diff-k" data-citation-exclude="true">
+                          {visibleHeader[colOffset + 1]
+                            ? renderDocTokens(visibleHeader[colOffset + 1]!.tokens, true)
                             : ""}
                         </span>
-                        <span className="doc-diff-v">
+                        <span
+                          className="doc-diff-v"
+                          data-citation-exclude={cell.deleted ? "true" : undefined}
+                        >
                           <DocDiffCellContent cell={cell} mode={mode} interactions={interactions} />
                         </span>
                       </div>
                     ),
                   )}
                 </div>
-              ),
-            )}
+              );
+            })}
           </div>
         </div>
       );
@@ -910,6 +1069,7 @@ function DocDiffItemView({
               <DocPlainBlockContent
                 block={block}
                 showCaret={item.showCaret && index === item.blocks.length - 1}
+                narrow={narrow}
               />
             </div>
           ))}
@@ -931,6 +1091,7 @@ function FoldedSectionView({
   searching,
   mode,
   interactions,
+  narrow,
   unchangedLabel,
   onToggle,
   onReveal,
@@ -940,6 +1101,7 @@ function FoldedSectionView({
   searching: boolean;
   mode: DocDiffMode;
   interactions: UnitInteractions;
+  narrow: boolean;
   unchangedLabel: string;
   onToggle: () => void;
   onReveal: () => void;
@@ -984,7 +1146,13 @@ function FoldedSectionView({
       </div>
       {open ? (
         keyedDocItems(bodyItems, docRenderItemFingerprint).map(({ key, item }) => (
-          <DocDiffItemView key={key} item={item} mode={mode} interactions={interactions} />
+          <DocDiffItemView
+            key={key}
+            item={item}
+            mode={mode}
+            interactions={interactions}
+            narrow={narrow}
+          />
         ))
       ) : searching && bodyItems.length > 0 ? (
         <div ref={revealRef} hidden aria-hidden="true" data-citation-exclude="true">
@@ -1188,11 +1356,26 @@ export function MarkdownDocBlock({
   const [openStubs, setOpenStubs] = useState<ReadonlySet<string>>(() => new Set());
   const [popover, setPopover] = useState<PopoverState | null>(null);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  const [narrow, setNarrow] = useState(false);
 
   const openTimerRef = useRef<number | null>(null);
   const closeTimerRef = useRef<number | null>(null);
   const navPopTimerRef = useRef<number | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirrors the <=540px container query so hidden wide/stacked table variants stay excluded from citations
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const sync = (width: number) => {
+      if (width > 0) setNarrow(width <= 540);
+    };
+    sync(root.getBoundingClientRect().width);
+    return observeResize(root, (entries) => {
+      const entry = entries[0];
+      if (entry) sync(entry.contentRect.width);
+    });
+  }, []);
 
   const meta = parseDocFenceMeta(rawMeta);
   const split = splitDocFenceBody(code);
@@ -1213,6 +1396,7 @@ export function MarkdownDocBlock({
     split.inlineBefore === null &&
     threadBase === null &&
     meta.base.kind === "file" &&
+    isWorkspaceRelativeDocPath(meta.base.path) &&
     canReadFilesystem &&
     environmentId !== null &&
     cwd !== undefined;
@@ -1441,8 +1625,7 @@ export function MarkdownDocBlock({
   const title = meta.title;
   const docKey = currentMessageId ? docEntryKey(currentMessageId, fenceIndex) : undefined;
   const baseVersionLabel =
-    threadBase?.baseVersion ??
-    (meta.base.kind === "file" ? (meta.base.revision ?? meta.base.path) : null);
+    threadBase?.baseVersion ?? (meta.base.kind === "file" ? meta.base.path : null);
   const canJumpToBase = threadBase !== null && threadDocCtx !== null;
   const countLabel =
     activeCursor !== null
@@ -1637,6 +1820,7 @@ export function MarkdownDocBlock({
                 searching={searching}
                 mode={mode}
                 interactions={interactions}
+                narrow={narrow}
                 unchangedLabel={gt("Unchanged")}
                 onToggle={() => {
                   setOpenFolds((prev) => {
@@ -1664,6 +1848,7 @@ export function MarkdownDocBlock({
                       item={item}
                       mode={mode}
                       interactions={interactions}
+                      narrow={narrow}
                     />
                   ),
                 )}

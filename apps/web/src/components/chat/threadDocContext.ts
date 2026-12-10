@@ -1,5 +1,10 @@
 import { createContext, useState } from "react";
-import { extractThreadDocFences, type ThreadDocFenceEntry } from "@t3tools/shared/docDiff";
+import {
+  DOC_FENCE_HINT_REGEX,
+  docEntryKey,
+  extractDocFencesFromText,
+  type ThreadDocFenceEntry,
+} from "@t3tools/shared/docDiff";
 import type { TimelineEntry } from "../../session-logic";
 
 export interface DocUnitReplyInput {
@@ -20,33 +25,85 @@ export const ThreadDocContext = createContext<ThreadDocContextValue | null>(null
 export const CurrentMessageIdContext = createContext<string | null>(null);
 
 const EMPTY_THREAD_DOC_ENTRIES: ReadonlyArray<ThreadDocFenceEntry> = [];
+const MAX_CACHED_MESSAGES = 512;
 
-function docEntriesSignature(entries: ReadonlyArray<ThreadDocFenceEntry>): string {
-  if (entries.length === 0) return "";
-  return entries
-    .map(
-      (entry) =>
-        `${entry.docKey}\0${entry.title ?? ""}\0${entry.version ?? ""}\0${entry.body.length}\0${entry.body}`,
-    )
-    .join("\u0001");
+interface CachedMessageDocs {
+  readonly text: string;
+  readonly entries: ReadonlyArray<ThreadDocFenceEntry>;
 }
 
-function collectDocMessages(
-  timelineEntries: ReadonlyArray<TimelineEntry>,
-): ReadonlyArray<{ readonly id: string; readonly text: string }> {
-  const messages: Array<{ readonly id: string; readonly text: string }> = [];
-  for (const entry of timelineEntries) {
-    if (
-      entry.kind === "message" &&
-      !entry.message.streaming &&
-      entry.message.text.includes("doc")
-    ) {
-      messages.push({ id: entry.message.id, text: entry.message.text });
-    } else if (entry.kind === "sent-message" && entry.text.includes("doc")) {
-      messages.push({ id: entry.id, text: entry.text });
+const messageDocCache = new Map<string, CachedMessageDocs>();
+
+function cachedDocEntriesForMessage(id: string, text: string): ReadonlyArray<ThreadDocFenceEntry> {
+  const cached = messageDocCache.get(id);
+  if (cached && cached.text === text) {
+    return cached.entries;
+  }
+  const entries: ThreadDocFenceEntry[] = [];
+  if (DOC_FENCE_HINT_REGEX.test(text)) {
+    for (const fence of extractDocFencesFromText(text)) {
+      if (!fence.closed || !fence.after.trim()) continue;
+      entries.push({
+        docKey: docEntryKey(id, fence.fenceIndex),
+        messageId: id,
+        fenceIndex: fence.fenceIndex,
+        title: fence.meta.title,
+        version: fence.meta.version,
+        body: fence.after,
+      });
     }
   }
-  return messages;
+  const result = entries.length === 0 ? EMPTY_THREAD_DOC_ENTRIES : entries;
+  if (messageDocCache.size >= MAX_CACHED_MESSAGES) {
+    const oldest = messageDocCache.keys().next().value;
+    if (oldest !== undefined) messageDocCache.delete(oldest);
+  }
+  messageDocCache.set(id, { text, entries: result });
+  return result;
+}
+
+function collectThreadDocEntries(
+  timelineEntries: ReadonlyArray<TimelineEntry>,
+): ReadonlyArray<ThreadDocFenceEntry> {
+  let out: ThreadDocFenceEntry[] | null = null;
+  for (const entry of timelineEntries) {
+    let id: string | null = null;
+    let text: string | null = null;
+    if (entry.kind === "message" && !entry.message.streaming) {
+      id = entry.message.id;
+      text = entry.message.text;
+    } else if (entry.kind === "sent-message") {
+      id = entry.id;
+      text = entry.text;
+    }
+    if (id === null || text === null) continue;
+    const messageEntries = cachedDocEntriesForMessage(id, text);
+    if (messageEntries.length === 0) continue;
+    if (!out) out = [];
+    for (const doc of messageEntries) out.push(doc);
+  }
+  return out ?? EMPTY_THREAD_DOC_ENTRIES;
+}
+
+function areDocEntriesEqual(
+  prev: ReadonlyArray<ThreadDocFenceEntry>,
+  next: ReadonlyArray<ThreadDocFenceEntry>,
+): boolean {
+  if (prev === next) return true;
+  if (prev.length !== next.length) return false;
+  for (let i = 0; i < prev.length; i++) {
+    const a = prev[i]!;
+    const b = next[i]!;
+    if (
+      a.docKey !== b.docKey ||
+      a.title !== b.title ||
+      a.version !== b.version ||
+      a.body !== b.body
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /** Keeps the thread's indexed doc fences referentially stable across streaming ticks. */
@@ -55,16 +112,12 @@ export function useStableThreadDocEntries(
 ): ReadonlyArray<ThreadDocFenceEntry> {
   const [state, setState] = useState<{
     readonly source: ReadonlyArray<TimelineEntry> | null;
-    readonly signature: string;
     readonly value: ReadonlyArray<ThreadDocFenceEntry>;
-  }>({ source: null, signature: "", value: EMPTY_THREAD_DOC_ENTRIES });
+  }>({ source: null, value: EMPTY_THREAD_DOC_ENTRIES });
 
   if (state.source === timelineEntries) return state.value;
-  const messages = collectDocMessages(timelineEntries);
-  const nextEntries =
-    messages.length === 0 ? EMPTY_THREAD_DOC_ENTRIES : extractThreadDocFences(messages);
-  const signature = docEntriesSignature(nextEntries);
-  const value = signature === state.signature ? state.value : nextEntries;
-  setState({ source: timelineEntries, signature, value });
+  const nextEntries = collectThreadDocEntries(timelineEntries);
+  const value = areDocEntriesEqual(state.value, nextEntries) ? state.value : nextEntries;
+  setState({ source: timelineEntries, value });
   return value;
 }

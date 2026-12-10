@@ -736,6 +736,10 @@ function sanitizedHtmlFrom(container: Element): string {
     }
     node.remove();
   }
+  for (const el of container.querySelectorAll("[data-doc-diff-reply-text], [data-markdown-copy]")) {
+    el.removeAttribute("data-doc-diff-reply-text");
+    el.removeAttribute("data-markdown-copy");
+  }
   return `<meta charset="utf-8">${container.innerHTML}`;
 }
 
@@ -836,6 +840,48 @@ function cloneWithListMarkers(range: Range, container: Element): void {
   }
 }
 
+function isRangeContainingNode(range: Range, node: Node): boolean {
+  const nodeRange = document.createRange();
+  nodeRange.selectNode(node);
+  return (
+    range.compareBoundaryPoints(Range.START_TO_START, nodeRange) <= 0 &&
+    range.compareBoundaryPoints(Range.END_TO_END, nodeRange) >= 0
+  );
+}
+
+function stripPartialDocDiffCopyOverrides(range: Range, container: Element): void {
+  const clonedCards = container.querySelectorAll<HTMLElement>(
+    '[data-doc-diff="true"][data-markdown-copy]',
+  );
+  if (clonedCards.length === 0) return;
+  const ancestor = range.commonAncestorContainer;
+  const rootEl =
+    ancestor.nodeType === Node.ELEMENT_NODE ? (ancestor as Element) : ancestor.parentElement;
+  if (!rootEl) return;
+
+  const originalCards: Element[] = [];
+  const enclosing = rootEl.closest('[data-doc-diff="true"]');
+  if (enclosing) {
+    originalCards.push(enclosing);
+  } else {
+    for (const card of rootEl.querySelectorAll('[data-doc-diff="true"]')) {
+      if (range.intersectsNode(card)) originalCards.push(card);
+    }
+  }
+
+  for (let i = 0; i < clonedCards.length; i++) {
+    const clonedCard = clonedCards[i]!;
+    const docKey = clonedCard.getAttribute("data-doc-key");
+    const origCard =
+      (docKey
+        ? originalCards.find((candidate) => candidate.getAttribute("data-doc-key") === docKey)
+        : undefined) ?? originalCards[i];
+    if (!origCard || !isRangeContainingNode(range, origCard)) {
+      clonedCard.removeAttribute("data-markdown-copy");
+    }
+  }
+}
+
 export function chatMarkdownClipboardPayload(
   selection: Selection,
 ): MarkdownClipboardPayload | null {
@@ -846,6 +892,7 @@ export function chatMarkdownClipboardPayload(
     if (range.collapsed) continue;
     const container = document.createElement("div");
     cloneWithListMarkers(range, container);
+    stripPartialDocDiffCopyOverrides(range, container);
     // The indentation typed at a line start only shows; pasted, it would turn lines into code.
     for (const indentation of container.querySelectorAll("[data-leading-whitespace]")) {
       indentation.remove();

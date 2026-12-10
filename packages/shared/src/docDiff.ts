@@ -10,7 +10,7 @@ export type DocDiffMode = "changes" | "redline" | "clean";
 export type DocBaseRef =
   | { readonly kind: "none" }
   | { readonly kind: "thread"; readonly ref: string }
-  | { readonly kind: "file"; readonly path: string; readonly revision: string | null };
+  | { readonly kind: "file"; readonly path: string };
 
 export interface DocFenceMeta {
   readonly title: string | null;
@@ -128,6 +128,7 @@ export type DocInlineSegment =
       readonly kind: "unit";
       readonly unitId: number;
       readonly lead: string;
+      readonly delLead: string;
       readonly deleted: ReadonlyArray<DocToken>;
       readonly runs: ReadonlyArray<DocInlineChangeRun>;
     };
@@ -164,15 +165,22 @@ export interface DocDiffTableCell {
   readonly segments: ReadonlyArray<DocInlineSegment> | null;
   readonly tokens: ReadonlyArray<DocToken>;
   readonly inserted: boolean;
+  readonly deleted?: boolean | undefined;
+  readonly unitId?: number | undefined;
 }
 
 export type DocDiffTableRow =
   | {
       readonly kind: "row";
       readonly cells: ReadonlyArray<DocDiffTableCell>;
+      readonly inserted?: boolean | undefined;
+      readonly unitId?: number | undefined;
     }
   | {
       readonly kind: "del";
+      readonly unitId: number;
+      readonly stubKey: string;
+      readonly text: string;
       readonly cells: ReadonlyArray<ReadonlyArray<DocToken>>;
     };
 
@@ -245,7 +253,9 @@ export interface DocDiffView {
 export interface ExtractedDocFence {
   readonly fenceIndex: number;
   readonly startOffset: number;
+  readonly endOffset: number;
   readonly language: string;
+  readonly rawMeta: string;
   readonly meta: DocFenceMeta;
   readonly rawCode: string;
   readonly inlineBefore: string | null;
@@ -272,8 +282,25 @@ export interface ResolvedThreadDocBase {
 
 const DOC_FENCE_LANGUAGES = new Set(["doc", "docdiff"]);
 
+export const DOC_FENCE_HINT_REGEX = /^ {0,3}(?:`{3,}|~{3,})[ \t]*doc(?:diff)?(?:\s|$)/im;
+
 export function isDocFenceLanguage(language: string | undefined): boolean {
   return language !== undefined && DOC_FENCE_LANGUAGES.has(language.toLowerCase());
+}
+
+export function isWorkspaceRelativeDocPath(candidate: string): boolean {
+  const trimmed = candidate.trim();
+  if (!trimmed || trimmed.includes("\0")) return false;
+  if (
+    trimmed.startsWith("/") ||
+    trimmed.startsWith("\\") ||
+    trimmed.startsWith("~") ||
+    /^[a-zA-Z]:/.test(trimmed)
+  ) {
+    return false;
+  }
+  const segments = trimmed.split(/[/\\]+/);
+  return !segments.some((segment) => segment === "..");
 }
 
 const ATTR_PAIR_REGEX = /([a-zA-Z][\w-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s]+))/g;
@@ -283,17 +310,9 @@ function parseBaseValue(raw: string): DocBaseRef {
   const trimmed = raw.trim();
   if (!trimmed) return { kind: "none" };
   if (/^file:/i.test(trimmed)) {
-    const rest = trimmed.slice(5).trim();
-    if (!rest) return { kind: "none" };
-    const atIndex = rest.lastIndexOf("@");
-    if (atIndex > 0 && atIndex < rest.length - 1) {
-      return {
-        kind: "file",
-        path: rest.slice(0, atIndex),
-        revision: rest.slice(atIndex + 1),
-      };
-    }
-    return { kind: "file", path: rest, revision: null };
+    const path = trimmed.slice(5).trim();
+    if (!isWorkspaceRelativeDocPath(path)) return { kind: "none" };
+    return { kind: "file", path };
   }
   return { kind: "thread", ref: trimmed };
 }
@@ -341,7 +360,7 @@ export function parseDocFenceMeta(meta: string | undefined): DocFenceMeta {
 }
 
 const INLINE_BEFORE_OPEN = /^<<<before[ \t]*\r?\n/;
-const INLINE_BEFORE_CLOSE = /\r?\n>>>[ \t]*(?:\r?\n|$)/;
+const INLINE_BEFORE_CLOSE = /(?:^|\r?\n)>>>[ \t]*(?:\r?\n|$)/;
 
 export interface DocFenceBodySplit {
   readonly inlineBefore: string | null;
@@ -428,7 +447,9 @@ export function extractDocFencesFromText(text: string): ReadonlyArray<ExtractedD
         fences.push({
           fenceIndex: docFenceIndex++,
           startOffset: fenceStartOffset,
+          endOffset: lineEnd,
           language: currentLang,
+          rawMeta: currentMeta,
           meta: parseDocFenceMeta(currentMeta),
           rawCode,
           inlineBefore: split.beforeComplete ? split.inlineBefore : null,
@@ -453,7 +474,9 @@ export function extractDocFencesFromText(text: string): ReadonlyArray<ExtractedD
     fences.push({
       fenceIndex: docFenceIndex++,
       startOffset: fenceStartOffset,
+      endOffset: text.length,
       language: currentLang,
+      rawMeta: currentMeta,
       meta: parseDocFenceMeta(currentMeta),
       rawCode,
       inlineBefore: split.beforeComplete ? split.inlineBefore : null,
@@ -465,6 +488,22 @@ export function extractDocFencesFromText(text: string): ReadonlyArray<ExtractedD
   return fences;
 }
 
+export function stripDocFencesToCleanMarkdown(markdown: string): string {
+  if (!markdown || !DOC_FENCE_HINT_REGEX.test(markdown)) return markdown;
+  const fences = extractDocFencesFromText(markdown);
+  if (fences.length === 0) return markdown;
+  let out = "";
+  let cursor = 0;
+  for (const fence of fences) {
+    out += markdown.slice(cursor, fence.startOffset);
+    const split = splitDocFenceBody(fence.rawCode);
+    out += split.beforeComplete ? split.after : fence.rawCode;
+    cursor = fence.endOffset;
+  }
+  out += markdown.slice(cursor);
+  return out;
+}
+
 export function docEntryKey(messageId: string, fenceIndex: number): string {
   return `${messageId}:doc:${fenceIndex}`;
 }
@@ -474,7 +513,7 @@ export function extractThreadDocFences(
 ): ReadonlyArray<ThreadDocFenceEntry> {
   const entries: ThreadDocFenceEntry[] = [];
   for (const message of messages) {
-    if (!message.text.includes("doc")) continue;
+    if (!DOC_FENCE_HINT_REGEX.test(message.text)) continue;
     const fences = extractDocFencesFromText(message.text);
     for (const fence of fences) {
       if (!fence.closed || !fence.after.trim()) continue;
@@ -499,15 +538,11 @@ export function resolveThreadDocBase(input: {
   readonly currentBody: string;
 }): ResolvedThreadDocBase | null {
   const { entries, currentMessageId, currentFenceIndex, meta, currentBody } = input;
-  if (entries.length === 0) return null;
+  if (entries.length === 0 || currentMessageId === null) return null;
 
   const prior: ThreadDocFenceEntry[] = [];
   for (const entry of entries) {
-    if (
-      currentMessageId !== null &&
-      entry.messageId === currentMessageId &&
-      entry.fenceIndex >= currentFenceIndex
-    ) {
+    if (entry.messageId === currentMessageId && entry.fenceIndex >= currentFenceIndex) {
       break;
     }
     prior.push(entry);
@@ -755,6 +790,7 @@ const QUOTE_LINE = /^\s*>\s?(.*)$/;
 const INNER_FENCE_LINE = /^ {0,3}(`{3,}|~{3,})([^\n]*)$/;
 
 function makeBlockKey(type: DocBlock["type"], src: string): string {
+  if (type === "code") return `code:${src}`;
   return `${type}:${src.replace(/\s+/g, " ").trim()}`;
 }
 
@@ -956,53 +992,80 @@ type LcsOp<T> =
   | { readonly op: "del"; readonly a: T }
   | { readonly op: "ins"; readonly b: T };
 
-// Guard quadratic DP memory/CPU on very large sequences.
+// Guard quadratic DP memory/CPU and similarity pairing on very large sequences.
 const MAX_LCS_CELLS = 400_000;
+const MAX_SIMILARITY_PAIRS = 20_000;
 
 function lcsOps<T>(
   a: ReadonlyArray<T>,
   b: ReadonlyArray<T>,
   eq: (x: T, y: T) => boolean,
 ): LcsOp<T>[] {
-  const n = a.length;
-  const m = b.length;
-  if (n * m > MAX_LCS_CELLS) {
-    const out: LcsOp<T>[] = [];
-    for (const item of a) out.push({ op: "del", a: item });
-    for (const item of b) out.push({ op: "ins", b: item });
-    return out;
+  let prefix = 0;
+  while (prefix < a.length && prefix < b.length && eq(a[prefix]!, b[prefix]!)) {
+    prefix += 1;
+  }
+  let suffix = 0;
+  while (
+    suffix < a.length - prefix &&
+    suffix < b.length - prefix &&
+    eq(a[a.length - 1 - suffix]!, b[b.length - 1 - suffix]!)
+  ) {
+    suffix += 1;
   }
 
-  const dp: Int32Array[] = [];
-  for (let i = 0; i <= n; i++) dp.push(new Int32Array(m + 1));
-
-  for (let i = n - 1; i >= 0; i--) {
-    const row = dp[i]!;
-    const nextRow = dp[i + 1]!;
-    for (let j = m - 1; j >= 0; j--) {
-      row[j] = eq(a[i]!, b[j]!) ? nextRow[j + 1]! + 1 : Math.max(nextRow[j]!, row[j + 1]!);
-    }
+  const out: LcsOp<T>[] = [];
+  for (let i = 0; i < prefix; i++) {
+    out.push({ op: "eq", a: a[i]!, b: b[i]! });
   }
 
-  const ops: LcsOp<T>[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < n && j < m) {
-    if (eq(a[i]!, b[j]!)) {
-      ops.push({ op: "eq", a: a[i]!, b: b[j]! });
-      i += 1;
-      j += 1;
-    } else if (dp[i + 1]![j]! >= dp[i]![j + 1]!) {
-      ops.push({ op: "del", a: a[i]! });
-      i += 1;
+  const midA = a.slice(prefix, a.length - suffix);
+  const midB = b.slice(prefix, b.length - suffix);
+  const n = midA.length;
+  const m = midB.length;
+
+  if (n > 0 || m > 0) {
+    if (n * m > MAX_LCS_CELLS) {
+      for (const item of midA) out.push({ op: "del", a: item });
+      for (const item of midB) out.push({ op: "ins", b: item });
     } else {
-      ops.push({ op: "ins", b: b[j]! });
-      j += 1;
+      const dp: Int32Array[] = [];
+      for (let i = 0; i <= n; i++) dp.push(new Int32Array(m + 1));
+
+      for (let i = n - 1; i >= 0; i--) {
+        const row = dp[i]!;
+        const nextRow = dp[i + 1]!;
+        for (let j = m - 1; j >= 0; j--) {
+          row[j] = eq(midA[i]!, midB[j]!)
+            ? nextRow[j + 1]! + 1
+            : Math.max(nextRow[j]!, row[j + 1]!);
+        }
+      }
+
+      let i = 0;
+      let j = 0;
+      while (i < n && j < m) {
+        if (eq(midA[i]!, midB[j]!)) {
+          out.push({ op: "eq", a: midA[i]!, b: midB[j]! });
+          i += 1;
+          j += 1;
+        } else if (dp[i + 1]![j]! >= dp[i]![j + 1]!) {
+          out.push({ op: "del", a: midA[i]! });
+          i += 1;
+        } else {
+          out.push({ op: "ins", b: midB[j]! });
+          j += 1;
+        }
+      }
+      while (i < n) out.push({ op: "del", a: midA[i++]! });
+      while (j < m) out.push({ op: "ins", b: midB[j++]! });
     }
   }
-  while (i < n) ops.push({ op: "del", a: a[i++]! });
-  while (j < m) ops.push({ op: "ins", b: b[j++]! });
-  return ops;
+
+  for (let s = suffix - 1; s >= 0; s--) {
+    out.push({ op: "eq", a: a[a.length - 1 - s]!, b: b[b.length - 1 - s]! });
+  }
+  return out;
 }
 
 type AlignedOp<T> =
@@ -1026,6 +1089,13 @@ function alignItems<T>(
   const flush = () => {
     if (canPairLone && dels.length === 1 && ins.length === 1 && canPairLone(dels[0]!, ins[0]!)) {
       out.push({ op: "mod", a: dels[0]!, b: ins[0]! });
+      dels = [];
+      ins = [];
+      return;
+    }
+    if (dels.length * ins.length > MAX_SIMILARITY_PAIRS) {
+      for (const item of dels) out.push({ op: "del", a: item });
+      for (const item of ins) out.push({ op: "ins", b: item });
       dels = [];
       ins = [];
       return;
@@ -1299,8 +1369,8 @@ function buildInlineUnit(
     }
   }
 
-  const firstToken = seg[0]!.op === "ins" ? seg[0]!.b : seg[0]!.a;
-  const lead = skipLead ? "" : firstToken.lead;
+  const lead = skipLead ? "" : (newOps[0]?.b.lead ?? "");
+  const delLead = !skipLead && deleted.length > 0 && seg[0]?.op === "del" ? seg[0].a.lead : "";
   let kind: DocDiffInlineLabelKind = "was";
   if (deleted.length === 0 && !newOps.some((op) => op.op === "ins") && fmtOps[0]) {
     kind = detectFormatKind(fmtOps[0].a, fmtOps[0].b);
@@ -1334,7 +1404,7 @@ function buildInlineUnit(
     });
   }
 
-  return { kind: "unit", unitId, lead, deleted, runs };
+  return { kind: "unit", unitId, lead, delLead, deleted, runs };
 }
 
 function buildWordSegments(
@@ -1446,7 +1516,37 @@ function buildTableModItem(
     return { changed: false, segments: null, tokens: cb.inline, inserted: false };
   };
 
-  const header = b.header.map((cell, i) => diffCell(a.header[i], cell));
+  const header: DocDiffTableCell[] = b.header.map((cell, i) => {
+    const aCell = a.header[i];
+    if (!aCell) {
+      const text = tokensToText(cell.inline);
+      const unitId = pushUnit(ctx, { scope: "block", kind: "added", oldText: "", newText: text });
+      return { changed: true, segments: null, tokens: cell.inline, inserted: true, unitId };
+    }
+    return diffCell(aCell, cell);
+  });
+
+  const droppedColCount = Math.max(0, a.header.length - b.header.length);
+  const droppedColUnitIds: number[] = [];
+  for (let c = b.header.length; c < a.header.length; c++) {
+    const headText = tokensToText(a.header[c]?.inline ?? []);
+    const unitId = pushUnit(ctx, {
+      scope: "block",
+      kind: "removed",
+      oldText: headText,
+      newText: "",
+    });
+    droppedColUnitIds.push(unitId);
+    header.push({
+      changed: true,
+      segments: null,
+      tokens: a.header[c]?.inline ?? [],
+      inserted: false,
+      deleted: true,
+      unitId,
+    });
+  }
+
   const rowAligned = alignItems(
     a.rows,
     b.rows,
@@ -1457,12 +1557,44 @@ function buildTableModItem(
 
   const rows: DocDiffTableRow[] = rowAligned.map((op) => {
     if (op.op === "del") {
-      return { kind: "del", cells: op.a.map((cell) => cell.inline) };
+      const text = op.a.map((cell) => tokensToText(cell.inline)).join(" · ");
+      const unitId = pushUnit(ctx, { scope: "block", kind: "removed", oldText: text, newText: "" });
+      return {
+        kind: "del",
+        unitId,
+        stubKey: `tr:${op.a.map((cell) => tokensKey(cell.inline)).join("|")}`,
+        text,
+        cells: op.a.map((cell) => cell.inline),
+      };
     }
-    return {
-      kind: "row",
-      cells: op.b.map((cell, i) => diffCell(op.op === "ins" ? undefined : op.a[i], cell)),
-    };
+    if (op.op === "ins") {
+      const text = op.b.map((cell) => tokensToText(cell.inline)).join(" · ");
+      const unitId = pushUnit(ctx, { scope: "block", kind: "added", oldText: "", newText: text });
+      const cells = op.b.map((cell) => diffCell(undefined, cell));
+      for (let d = 0; d < droppedColCount; d++) {
+        cells.push({
+          changed: false,
+          segments: null,
+          tokens: [],
+          inserted: false,
+          deleted: true,
+        });
+      }
+      return { kind: "row", inserted: true, unitId, cells };
+    }
+    const cells = op.b.map((cell, i) => diffCell(op.a[i], cell));
+    for (let d = 0; d < droppedColCount; d++) {
+      const colIdx = b.header.length + d;
+      cells.push({
+        changed: true,
+        segments: null,
+        tokens: op.a[colIdx]?.inline ?? [],
+        inserted: false,
+        deleted: true,
+        unitId: droppedColUnitIds[d],
+      });
+    }
+    return { kind: "row", cells };
   });
 
   return { kind: "mod-table", header, rows };
@@ -1584,7 +1716,9 @@ export function computeDocDiffView(input: {
 
   // Always compute units when before exists so the header count stays accurate even in Clean view.
   if (!hasDiff || mode === "clean") {
-    const blocks = parseDocBlocks(after);
+    // If a finished fence had an unterminated <<<before (no >>>), show its text instead of blank.
+    const plainSource = !beforeComplete && !streaming && !after && before ? before : after;
+    const blocks = parseDocBlocks(plainSource);
     const items: DocDiffRenderItem[] =
       blocks.length > 0
         ? [{ kind: "pending-blocks", blocks, showCaret: streaming }]
@@ -1614,7 +1748,7 @@ export function computeDocDiffView(input: {
   }
 
   const settledBlocks = parseDocBlocks(settledText);
-  const aligned = alignItems(
+  let aligned = alignItems(
     oldBlocks,
     settledBlocks,
     (block) => block.key,
@@ -1623,11 +1757,18 @@ export function computeDocDiffView(input: {
     streaming ? undefined : (a, b) => a.type === b.type && a.type !== "code",
   );
 
-  // Trailing deletions haven't had a chance to arrive yet while streaming.
+  // While streaming, drop every deletion after the last eq/mod anchor so unstreamed tail blocks
+  // never flash as removed even when an unmatched insertion sits at the end.
   if (streaming) {
-    while (aligned.length > 0 && aligned[aligned.length - 1]!.op === "del") {
-      aligned.pop();
+    let lastAnchor = -1;
+    for (let idx = aligned.length - 1; idx >= 0; idx--) {
+      const kind = aligned[idx]!.op;
+      if (kind === "eq" || kind === "mod") {
+        lastAnchor = idx;
+        break;
+      }
     }
+    aligned = aligned.filter((op, idx) => idx <= lastAnchor || op.op !== "del");
   }
 
   const partialTrimmed = partialText.trim();
@@ -1639,6 +1780,7 @@ export function computeDocDiffView(input: {
 
   const ctx: BuildContext = { units: [] };
   const rawSections = groupSections(aligned);
+  const seenSectionKeys = new Map<string, number>();
   const sections: DocDiffSection[] = rawSections.map((section, index) => {
     const isLast = index === rawSections.length - 1;
     const foldable = Boolean(section.heading && section.clean && (!isLast || lastSectionClosed));
@@ -1646,8 +1788,11 @@ export function computeDocDiffView(input: {
     for (let k = section.start; k <= section.end; k++) {
       items.push(buildRenderItem(aligned[k]!, ctx));
     }
+    const baseKey = section.heading ? `f:${section.heading.key}` : `s:${index}`;
+    const count = (seenSectionKeys.get(baseKey) ?? 0) + 1;
+    seenSectionKeys.set(baseKey, count);
     return {
-      key: section.heading ? `f:${section.heading.key}` : `s:${index}`,
+      key: count === 1 ? baseKey : `${baseKey}#${count}`,
       heading: section.heading,
       foldable,
       items,

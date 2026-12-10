@@ -43,6 +43,7 @@ const EMPTY_RESPONDING_REQUEST_IDS: TimelineRowSharedState["respondingRequestIds
 const NOOP_OPEN_ATTACHMENT = (_attachment: ChatFileAttachment) => {};
 
 import { resolveChatListAnchoredEndSpace } from "@t3tools/shared/chatList";
+import { stripDocFencesToCleanMarkdown } from "@t3tools/shared/docDiff";
 import { observeVisibleAnimation } from "../../lib/visibleAnimation";
 import {
   memo,
@@ -1185,7 +1186,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
               kind: "citation",
               citation: { version: 1, ...citationThreadRef, messageId, ...selector },
             }
-          : { kind: "quote", text: docDiffReplyText || sectionMarkdown || row.message.text },
+          : {
+              kind: "quote",
+              text:
+                docDiffReplyText ||
+                sectionMarkdown ||
+                stripDocFencesToCleanMarkdown(row.message.text),
+            },
       );
     },
   );

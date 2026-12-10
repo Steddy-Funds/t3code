@@ -212,6 +212,7 @@ import {
   sortInboxThreadsByReturn,
   sortPinnedThreadsForSidebar,
   sortThreadsForSidebar,
+  groupThreadsByCreatedDay,
   sortWorkingThreadsBySend,
   useSnoozeWakeClock,
   threadShortcutContext,
@@ -260,6 +261,7 @@ import {
 import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
+import { formatDayHeading, formatShortTimestamp } from "../timestampFormat";
 import { TooltipScrollDismissArea } from "./ui/tooltip";
 import {
   composerDraftHasUserContent,
@@ -345,6 +347,9 @@ const EMPTY_DRAFT_IDS: readonly DraftId[] = [];
 
 const SETTLED_TAIL_INITIAL_COUNT = 10;
 const SETTLED_TAIL_PAGE_COUNT = 25;
+const EMPTY_CREATED_DAYS: ReturnType<typeof groupThreadsByCreatedDay<EnvironmentThreadShell>> = [];
+const CREATED_VIEW_KEY = "t3code:sidebar:created-view";
+const noop = () => {};
 const SETTLED_SHELF_EXPANDED_KEY = "t3code:sidebar:settled-expanded";
 const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar:snoozed-expanded";
 const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
@@ -443,6 +448,7 @@ function useSidebarThreads(input: {
   readonly folderGroups: readonly SidebarProjectSnapshot[] | null;
   // Keeps folders with no active threads, so a project the user filtered to or pinned can start one.
   readonly keepEmptyFolders: (group: SidebarProjectSnapshot) => boolean;
+  readonly createdView: boolean;
 }) {
   const {
     projectScopeKey,
@@ -456,6 +462,7 @@ function useSidebarThreads(input: {
     departingThreadKey,
     folderGroups,
     keepEmptyFolders: keepEmpty,
+    createdView,
   } = input;
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
   // Folders already separate the work, so boring mode has no Working shelf.
@@ -495,6 +502,9 @@ function useSidebarThreads(input: {
   }
   const settledVisibleCount =
     settledTail.scopeKey === projectScopeKey ? settledTail.count : SETTLED_TAIL_INITIAL_COUNT;
+  // Rows the created view asks the older settled pages for; 0 reads none past the shell's cut.
+  const [createdTail, setCreatedTail] = useState({ scopeKey: projectScopeKey, count: 0 });
+  const createdVisibleCount = createdTail.scopeKey === projectScopeKey ? createdTail.count : 0;
 
   const partition = partitionSidebarThreads({
     threads,
@@ -513,8 +523,8 @@ function useSidebarThreads(input: {
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
     scopes: olderSettledScopes([...serverConfigs.keys()], scopedProjectKeys),
-    expanded: settledShelfExpanded,
-    visibleCount: settledVisibleCount,
+    expanded: settledShelfExpanded || createdView,
+    visibleCount: createdView ? createdVisibleCount : settledVisibleCount,
   });
   const listedSettledThreads = settledThreads.filter(olderSettledShelf.isListed);
   useOlderSettledShelfGrowth(olderSettledShelf, listedSettledThreads);
@@ -571,6 +581,19 @@ function useSidebarThreads(input: {
     ...visibleSnoozedThreads,
     ...renderedSettledThreads,
   ];
+  // A thread settles after it is created, so every thread created since the frontier is loaded.
+  const createdDays = createdView
+    ? groupThreadsByCreatedDay(
+        [
+          ...pinnedThreads,
+          ...activeThreads,
+          ...workingThreads,
+          ...snoozedThreads,
+          ...listedSettledThreads,
+        ],
+        olderSettledShelf.frontier?.settledAt ?? null,
+      )
+    : EMPTY_CREATED_DAYS;
   const sectionByThreadKey = new Map<string, SidebarSection>();
   for (const [list, section] of [
     [pinnedThreads, "pinned"],
@@ -601,6 +624,13 @@ function useSidebarThreads(input: {
         scopeKey: current.scopeKey,
         count: current.count + SETTLED_TAIL_PAGE_COUNT,
       })),
+    createdDays,
+    createdHasOlder: olderSettledShelf.frontier !== null,
+    showOlderCreated: () =>
+      setCreatedTail({
+        scopeKey: projectScopeKey,
+        count: listedSettledThreads.length + SETTLED_TAIL_PAGE_COUNT,
+      }),
     settledShelfExpanded,
     toggleSettledShelf: () => setSettledShelfExpanded((value) => !value),
     snoozedShelfExpanded,
@@ -1333,6 +1363,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
 
+  const [createdView, setCreatedView] = useLocalStorage(CREATED_VIEW_KEY, false, Schema.Boolean);
   const {
     workingShelfEnabled,
     pinnedThreads,
@@ -1369,6 +1400,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     activeKeys,
     pinnedKeysById,
     activeKeysById,
+    createdDays,
+    createdHasOlder,
+    showOlderCreated,
   } = useSidebarThreads({
     projectScopeKey,
     scopedProjectKeys,
@@ -1387,6 +1421,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       : null,
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+    createdView,
   });
 
   // Ranked across environments as the palette ranks them, so one
@@ -3333,6 +3368,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 setSearchHighlightKey(null);
               }}
               onSearchKeyDown={handleThreadSearchKeyDown}
+              createdView={createdView}
+              onToggleCreatedView={() => setCreatedView((value) => !value)}
               isSearching={isSearchingThreads}
               searchResultCount={threadSearchResults.length}
               activeSearchResultIndex={activeSearchResultIndex}
@@ -3418,8 +3455,85 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               </p>
             )
           ) : null}
+          {!isSearchingThreads && createdView ? (
+            <DndContext
+              sensors={dndSensors}
+              autoScroll={false}
+              onDragStart={(event) => {
+                contextDragKeyRef.current = String(event.active.id);
+              }}
+            >
+              <div className="flex flex-col gap-2">
+                {createdDays.length === 0 ? (
+                  <p className="px-2 py-6 text-center text-xs text-sidebar-muted-foreground">
+                    {createdHasOlder ? gt("No threads created recently") : gt("No threads yet")}
+                  </p>
+                ) : null}
+                {createdDays.map((day) => (
+                  <section
+                    key={day.dayKey}
+                    aria-label={formatDayHeading(day.threads[0]!.createdAt)}
+                  >
+                    <h3 className="px-2.5 pt-1 pb-1 text-2xs font-medium text-sidebar-muted-foreground">
+                      {formatDayHeading(day.threads[0]!.createdAt)}
+                    </h3>
+                    <ul role="listbox" className="flex flex-col gap-px">
+                      {day.threads.map((thread) => {
+                        const threadKey = threadShellKey(thread);
+                        const projectKey = `${thread.environmentId}:${thread.projectId}` as const;
+                        return (
+                          <SidebarSearchResultRow
+                            key={threadKey}
+                            isSettled={settledThreadKeys.has(threadKey)}
+                            thread={thread}
+                            project={projectByKey.get(projectKey) ?? null}
+                            projectDisplayName={projectDisplayNameByKey.get(projectKey) ?? null}
+                            environmentLabel={
+                              environmentLabelById.get(thread.environmentId) ?? null
+                            }
+                            environmentMachine={
+                              environmentMachineById.get(thread.environmentId) ?? "server"
+                            }
+                            providerEntryByInstanceId={
+                              providerEntriesByEnvironment.get(thread.environmentId) ??
+                              EMPTY_PROVIDER_ENTRIES
+                            }
+                            isHighlighted={false}
+                            isRouteActive={routeRowThreadKey === threadKey}
+                            resultId={`sidebar-created-${thread.environmentId}-${thread.id}`}
+                            searchMatch={null}
+                            searchQuery=""
+                            timeLabel={formatShortTimestamp(thread.createdAt, timestampFormat)}
+                            onHighlight={noop}
+                            onSelect={() =>
+                              navigateToThread(scopeThreadRef(thread.environmentId, thread.id))
+                            }
+                            onContextMenu={handleSearchResultContextMenu}
+                            onFileDropThreads={handleThreadFileDrop}
+                          />
+                        );
+                      })}
+                    </ul>
+                  </section>
+                ))}
+                {createdHasOlder ? (
+                  <button
+                    type="button"
+                    onClick={showOlderCreated}
+                    disabled={olderSettledShelf.loading}
+                    className="mx-2.5 cursor-pointer self-start rounded-md px-1 py-1 text-xs text-sidebar-muted-foreground transition-colors hover:text-sidebar-foreground disabled:cursor-default disabled:opacity-60"
+                  >
+                    {olderSettledShelf.loading
+                      ? gt("Loading older threads…")
+                      : gt("Show older threads")}
+                  </button>
+                ) : null}
+              </div>
+            </DndContext>
+          ) : null}
           {/* A scope can hide every active thread; say so even when its project still has settled ones. */}
           {!isSearchingThreads &&
+          !createdView &&
           !hasProjectFolders &&
           visibleDraftSessionCount === 0 &&
           pinnedThreads.length +
@@ -3471,7 +3585,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               )}
             </div>
           ) : null}
-          {!isSearchingThreads ? (
+          {!isSearchingThreads && !createdView ? (
             <DndContext
               sensors={dndSensors}
               autoScroll={isContextDrag ? false : SIDEBAR_AUTO_SCROLL}

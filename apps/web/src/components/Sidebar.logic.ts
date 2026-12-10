@@ -1503,3 +1503,28 @@ export function sortScopedProjectsForSidebar<
       left.id.localeCompare(right.id),
   );
 }
+
+/**
+ * The "By date created" list: newest first, cut at `completeSince` (the oldest moment every thread
+ * is loaded for), in runs of the same local calendar day.
+ */
+export function groupThreadsByCreatedDay<T extends { readonly createdAt: string }>(
+  threads: readonly T[],
+  completeSince: string | null,
+): Array<{ readonly dayKey: string; readonly threads: T[] }> {
+  const sinceMs = completeSince === null ? Number.NEGATIVE_INFINITY : Date.parse(completeSince);
+  const dated = threads.flatMap((thread) => {
+    const ms = Date.parse(thread.createdAt);
+    return Number.isNaN(ms) || ms < sinceMs ? [] : [{ thread, ms }];
+  });
+  dated.sort((left, right) => right.ms - left.ms);
+  const days: Array<{ readonly dayKey: string; readonly threads: T[] }> = [];
+  for (const { thread, ms } of dated) {
+    const date = new Date(ms);
+    const dayKey = `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+    const last = days.at(-1);
+    if (last?.dayKey === dayKey) last.threads.push(thread);
+    else days.push({ dayKey, threads: [thread] });
+  }
+  return days;
+}

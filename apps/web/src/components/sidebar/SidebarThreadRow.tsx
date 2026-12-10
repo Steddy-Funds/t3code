@@ -42,6 +42,7 @@ import {
   AlarmClockIcon,
   AlarmClockOffIcon,
   ArrowRightLeftIcon,
+  CalendarPlusIcon,
   CheckIcon,
   CircleAlertIcon,
   CircleCheckIcon,
@@ -82,13 +83,19 @@ import { useNowSecond } from "../../hooks/useNowSecond";
 import { vcsEnvironment, vcsBranchRevalidation } from "../../state/vcs";
 import { useSidebarLinkedIssueState } from "../../state/issues";
 import { useEnvironmentQuery } from "../../state/query";
+import { orchestrationEnvironment } from "../../state/orchestration";
+import { useClientSettings } from "../../hooks/useSettings";
 import { threadEnvironment } from "../../state/threads";
 import {
   readEnvironmentScope,
   useEnvironmentScope,
   useEnvironmentScopeDenied,
 } from "../../state/session";
-import { formatRelativeTime, parseTimestampDate } from "../../timestampFormat";
+import {
+  formatDateTimeTimestamp,
+  formatRelativeTime,
+  parseTimestampDate,
+} from "../../timestampFormat";
 import type { SidebarThreadSummary } from "../../types";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { cn } from "~/lib/utils";
@@ -313,6 +320,14 @@ function SidebarThreadTooltip({
     .filter((instanceId) => instanceId !== modelInstanceId)
     .map((instanceId) => providerEntryByInstanceId.get(instanceId)?.displayName ?? instanceId);
   const supportsMultiplePullRequests = useSupportsMultiplePullRequests(thread.environmentId);
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  // The card mounts only while shown, so the prompt is read on hover, never for the list.
+  const openingPrompt = useEnvironmentQuery(
+    orchestrationEnvironment.threadOpeningPrompt({
+      environmentId: thread.environmentId,
+      input: { threadId: thread.id },
+    }),
+  ).data?.text;
   const gt = useGT();
   const m = useMessages();
   return (
@@ -320,13 +335,28 @@ function SidebarThreadTooltip({
       <ThreadHoverCard
         title={thread.title}
         footer={
-          supportsMultiplePullRequests && thread.pullRequests.length > 0 ? (
-            <div className="border-t border-border/60 pt-2 pl-0.5 text-xs text-muted-foreground">
-              <ThreadPullRequestsMiniList pullRequests={thread.pullRequests} />
-            </div>
-          ) : null
+          <>
+            {openingPrompt ? (
+              <div className="line-clamp-4 border-t border-border/60 pt-2 pl-0.5 text-xs whitespace-pre-line text-foreground/75 wrap-break-word">
+                {openingPrompt}
+              </div>
+            ) : null}
+            {supportsMultiplePullRequests && thread.pullRequests.length > 0 ? (
+              <div className="border-t border-border/60 pt-2 pl-0.5 text-xs text-muted-foreground">
+                <ThreadPullRequestsMiniList pullRequests={thread.pullRequests} />
+              </div>
+            ) : null}
+          </>
         }
       >
+        <div className="flex min-w-0 items-center gap-2">
+          <CalendarPlusIcon className="size-3 shrink-0 stroke-muted-foreground" />
+          <div className="min-w-0 truncate text-foreground/75">
+            <T>
+              Started <Var>{formatDateTimeTimestamp(thread.createdAt, timestampFormat)}</Var>
+            </T>
+          </div>
+        </div>
         {projectDisplayName ? (
           <div className="flex min-w-0 items-center gap-2">
             {project ? <ProjectFavicon project={project} className="size-3 shrink-0" /> : null}
@@ -1787,6 +1817,8 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
   searchQuery: string;
   /** The query `searchMatch` was found for, which lags `searchQuery` while a search runs. */
   searchMatchQuery?: string;
+  /** Shown in place of the last activity's relative time, such as when the thread was created. */
+  timeLabel?: string;
   onHighlight: () => void;
   onSelect: () => void;
   onContextMenu: (
@@ -1973,7 +2005,9 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
               />
             </span>
             <span className="min-w-8 shrink-0 text-right text-xs text-muted-foreground/55 tabular-nums">
-              <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
+              {props.timeLabel ?? (
+                <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
+              )}
             </span>
           </span>
           {props.searchMatch ? (

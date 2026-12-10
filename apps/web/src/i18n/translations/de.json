@@ -12986,5 +12986,13 @@
   "99451a5d2d40440f": "Zurückgezogen von {by}.",
   "3ee30a50b70fffab": "Zurückgezogen von {by}: {reason}",
   "92e129bf413a1220": "zurückgezogen",
-  "800966eb58181745": "Prüfe, welche Sprachen das Modell unterstützt…"
+  "800966eb58181745": "Prüfe, welche Sprachen das Modell unterstützt…",
+  "bd55aed411f34f90": "Gestern",
+  "1d55e7479f4d0d3d": "Keine kürzlich erstellten Threads",
+  "c09dc9664af6b4c8": "Noch keine Threads",
+  "0dc81224bed5a64c": "Ältere Threads werden geladen…",
+  "6bbfd1c83a48046e": "Ältere Threads anzeigen",
+  "9a3c0b851c199002": "Threads nach Erstellungsdatum",
+  "ded1cb21c5c59b01": "Zurück zu Threads nach Status",
+  "dc3f83323430a043": "Threads nach Erstellungsdatum anzeigen"
 }

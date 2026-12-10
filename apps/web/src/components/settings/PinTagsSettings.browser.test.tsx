@@ -179,6 +179,9 @@ const differingNotice = () => page.getByRole("status").filter({ hasText: "differ
 const unsupportedNotice = () =>
   page.getByRole("status").filter({ hasText: "cannot store pin tags yet" });
 
+// A DOM click, for the controls a real pointer cannot reach (a covered or off-screen button).
+const press = (locator: Locator) => (locator.element() as HTMLElement).click();
+
 const isDisabled = (element: Element) =>
   (element as HTMLButtonElement).disabled ||
   element.getAttribute("aria-disabled") === "true" ||
@@ -278,7 +281,7 @@ describe("PinTagsSettingsPanel delete", () => {
   it("disables delete for pin, and does nothing when it is pressed", async () => {
     await using _screen = await mount();
     await expectDisabled(deleteButton("Pinned"));
-    deleteButton("Pinned").element().click();
+    press(deleteButton("Pinned"));
     expect(state.saves).toEqual([]);
     expect(dialog().elements()).toHaveLength(0);
     await expectEnabled(deleteButton("Incident"));
@@ -817,7 +820,7 @@ describe("PinTagsSettingsPanel add", () => {
     await expectEnabled(addTagButton());
     await userEvent.clear(page.getByRole("textbox", { name: "Slug", exact: true }));
     await expectDisabled(addTagButton());
-    addTagButton().element().click();
+    press(addTagButton());
     expect(state.saves).toEqual([]);
   });
 
@@ -858,7 +861,7 @@ describe("PinTagsSettingsPanel add", () => {
     await userEvent.fill(page.getByRole("textbox", { name: "Slug", exact: true }), "pin");
     await expect.element(page.getByText('"pin" is already a tag')).toBeVisible();
     await expectDisabled(addTagButton());
-    addTagButton().element().click();
+    press(addTagButton());
     expect(state.saves).toEqual([]);
   });
 
@@ -907,7 +910,7 @@ describe("PinTagsSettingsPanel add", () => {
     await using _screen = await mount({ pinTags: catalogOf(MAX_PIN_TAGS) });
     await expect.element(grip("Class-0")).toBeInTheDocument();
     await expectDisabled(addButton());
-    addButton().element().click();
+    press(addButton());
     expect(addTagButton().elements()).toHaveLength(0);
   });
 

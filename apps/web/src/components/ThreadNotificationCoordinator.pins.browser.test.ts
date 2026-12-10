@@ -102,12 +102,15 @@ vi.mock(import("../threadNotifications"), async (original) => ({
 }));
 
 import { pinChipsAtom, pinTagCatalogsAtom } from "../state/pinChips";
+import { useUiStateStore } from "../uiStateStore";
 import { startThreadNotifications } from "./ThreadNotificationCoordinator";
 
 const MINUTE = 60_000;
 const BASE = Date.parse("2026-09-13T08:00:00.000Z");
 const SHELL_NOW = DateTime.makeUnsafe("2026-09-13T07:00:00.000Z");
 const PINNED_AT = DateTime.makeUnsafe("2026-09-13T06:00:00.000Z");
+/** After the shell's pending request (07:00), so a thread visited then no longer owes it. */
+const SEEN_AT = Date.parse("2026-09-13T07:30:00.000Z");
 
 const shellAtom = Atom.family((_id: string) => Atom.make<unknown>(null));
 const environmentIdsAtom = Atom.make<ReadonlyArray<string>>([]);
@@ -150,6 +153,10 @@ interface ThreadOptions {
   readonly pinned?: boolean;
   readonly snoozedUntil?: number;
   readonly snoozedAt?: number;
+  /** The server's last visit of the thread; a request newer than it is owed. */
+  readonly visitedAt?: number;
+  /** An older server sends no `lastVisitedAt` at all, so only this device's visit counts. */
+  readonly omitVisit?: boolean;
 }
 
 function threadShell(id: string, options: ThreadOptions = {}) {
@@ -188,7 +195,14 @@ function threadShell(id: string, options: ThreadOptions = {}) {
     archivedAt: null,
     settledOverride: null,
     settledAt: null,
-    lastVisitedAt: null,
+    ...(options.omitVisit
+      ? {}
+      : {
+          lastVisitedAt:
+            options.visitedAt === undefined
+              ? null
+              : DateTime.makeUnsafe(new Date(options.visitedAt).toISOString()),
+        }),
     deletedAt: null,
     tags,
     pinnedAt: pinned ? PINNED_AT : null,
@@ -221,21 +235,25 @@ const key = (environmentId: string, threadId: string) =>
     threadId: ThreadId.make(threadId),
   });
 
+/**
+ * The shared chip list supplies only a reminder's members and their order: whether a member is
+ * owed is judged from the shell the coordinator observed, so the chip never says it.
+ */
 function chip(
   slug: string,
   members: ReadonlyArray<string>,
-  options: { owed?: ReadonlyArray<string>; snoozed?: ReadonlyArray<string> } = {},
+  options: { snoozed?: ReadonlyArray<string>; working?: ReadonlyArray<string> } = {},
 ) {
   return {
     slug,
     definition: definition(slug, { alert: "normal" }),
     members,
     rows: members,
-    working: [],
+    working: options.working ?? [],
     snoozed: options.snoozed ?? [],
-    attention: members,
+    attention: members.filter((member) => !options.working?.includes(member)),
     shown: members.length,
-    owed: options.owed ?? [],
+    owed: [],
     entryKeys: members,
   };
 }
@@ -356,8 +374,26 @@ function owedPinned(app: App, pinClass: PinTagDefinition, environmentId = "one",
     ...ids.map((id) => threadShell(id, { phase: "asking", tags: [pinTagOf(pinClass.slug)] })),
   );
   const keys = ids.map((id) => key(environmentId, id));
-  app.chips(chip(pinClass.slug, keys, { owed: keys }));
+  app.chips(chip(pinClass.slug, keys));
   return keys;
+}
+
+/** The thread's last visit, kept on this device only (`useUiStateStore`); undone on dispose. */
+function localVisit(environmentId: string, threadId: string, visitedAt: number): Disposable {
+  const visitKey = key(environmentId, threadId);
+  useUiStateStore.setState((current) => ({
+    threadLastVisitedAtById: {
+      ...current.threadLastVisitedAtById,
+      [visitKey]: new Date(visitedAt).toISOString(),
+    },
+  }));
+  return {
+    [Symbol.dispose]: () =>
+      useUiStateStore.setState((current) => {
+        const { [visitKey]: _gone, ...rest } = current.threadLastVisitedAtById;
+        return { threadLastVisitedAtById: rest };
+      }),
+  };
 }
 
 function fakeClock() {
@@ -544,7 +580,6 @@ describe("alerts by pin class", () => {
       state.mode = "off";
       state.inApp = true;
       app.catalog("one", definition("ping", { alert: "urgent", sound: "bell" }));
-      app.chips(chip("ping", [key("one", "t")], { owed: [key("one", "t")] }));
       raise(app, { tags: [pinTagOf("ping")] });
       expect(soundCalls()).toEqual([]);
       expect(TestNotification.sent).toEqual([]);
@@ -556,7 +591,6 @@ describe("alerts by pin class", () => {
       state.inApp = true;
       focused = true;
       app.catalog("one", definition("ping", { alert: "urgent", sound: "bell" }));
-      app.chips(chip("ping", [key("one", "t")], { owed: [key("one", "t")] }));
       raise(app, { tags: [pinTagOf("ping")] });
       expect(state.toast).toHaveBeenCalledWith(expect.objectContaining({ timeout: 0 }));
       expect(soundCalls()).toEqual([]);
@@ -569,13 +603,23 @@ describe("urgent alerts", () => {
   const tags = [pinTagOf("incident")];
   const owedKey = key("one", "t");
 
-  /** Starts with `t` working, then has it ask; the chips say whether it is owed. */
+  /**
+   * Starts with `t` working, then has it ask. The shell says whether it is owed: the request is
+   * owed unless the thread was visited after it.
+   */
   function ask(app: App, options: { owed: boolean }) {
     app.catalog("one", urgent);
-    app.chips(chip("incident", [owedKey], { owed: options.owed ? [owedKey] : [] }));
+    app.chips(chip("incident", [owedKey]));
     app.shells("one", threadShell("t", { tags }));
     app.start();
-    app.shells("one", threadShell("t", { phase: "asking", tags }));
+    app.shells(
+      "one",
+      threadShell("t", {
+        phase: "asking",
+        tags,
+        ...(options.owed ? {} : { visitedAt: SEEN_AT }),
+      }),
+    );
   }
 
   describe("while the thread is owed", () => {
@@ -653,41 +697,119 @@ describe("urgent alerts", () => {
       expect(state.closeToast).toHaveBeenCalledWith("sticky-toast");
     });
 
-    it("closes the desktop notification and drops the badge when the chips say it is no longer owed", async () => {
+    it("closes the desktop notification and drops the badge when the thread is visited on any device", async () => {
       await using app = setup();
       ask(app, { owed: true });
-      app.chips(chip("incident", [owedKey], { owed: [] }));
+      app.shells("one", threadShell("t", { phase: "asking", tags, visitedAt: SEEN_AT }));
       expect(TestNotification.sent[0]!.close).toHaveBeenCalled();
       expect(state.badge).toHaveBeenLastCalledWith(0);
     });
 
-    it("keeps the desktop notification while a chip update still owes the thread", async () => {
+    it("closes the desktop notification and drops the badge when the request resolves", async () => {
       await using app = setup();
       ask(app, { owed: true });
-      app.chips(chip("incident", [owedKey, key("one", "other")], { owed: [owedKey] }));
+      app.shells("one", threadShell("t", { phase: "working", tags }));
+      expect(TestNotification.sent[0]!.close).toHaveBeenCalled();
+      expect(state.badge).toHaveBeenLastCalledWith(0);
+    });
+
+    it("closes the desktop notification when a visit this device made passes the request, on a server that sends no visit", async () => {
+      await using app = setup();
+      app.catalog("one", urgent);
+      app.chips(chip("incident", [owedKey]));
+      app.shells("one", threadShell("t", { tags, omitVisit: true }));
+      app.start();
+      app.shells("one", threadShell("t", { phase: "asking", tags, omitVisit: true }));
+      expect(TestNotification.sent).toHaveLength(1);
+      using _visit = localVisit("one", "t", SEEN_AT);
+      // A local visit alone wakes nothing: the next chip list or shell update sweeps.
+      app.chips(chip("incident", [owedKey]));
+      expect(TestNotification.sent[0]!.close).toHaveBeenCalled();
+      expect(state.badge).toHaveBeenLastCalledWith(0);
+    });
+
+    it("keeps the desktop notification when only this device visited but the server sends a visit", async () => {
+      await using app = setup();
+      ask(app, { owed: true });
+      using _visit = localVisit("one", "t", SEEN_AT);
+      app.chips(chip("incident", [owedKey]));
       expect(TestNotification.sent[0]!.close).not.toHaveBeenCalled();
       expect(state.badge).toHaveBeenLastCalledWith(1);
     });
 
-    it("closes the sticky toast when the chips say the thread is no longer owed", async () => {
+    it("keeps the desktop notification while a chip update leaves the thread owed on its shell", async () => {
+      await using app = setup();
+      ask(app, { owed: true });
+      app.chips(chip("incident", [owedKey, key("one", "other")]));
+      expect(TestNotification.sent[0]!.close).not.toHaveBeenCalled();
+      expect(state.badge).toHaveBeenLastCalledWith(1);
+    });
+
+    it("keeps the desktop notification when another thread changes on the shell", async () => {
+      await using app = setup();
+      ask(app, { owed: true });
+      app.shells(
+        "one",
+        threadShell("t", { phase: "asking", tags }),
+        threadShell("other", { tags }),
+      );
+      expect(TestNotification.sent[0]!.close).not.toHaveBeenCalled();
+      expect(state.badge).toHaveBeenLastCalledWith(1);
+    });
+
+    it("closes the sticky toast when the thread is visited on any device", async () => {
       await using app = setup();
       state.inApp = true;
       focused = true;
       state.toast.mockReturnValue("sticky-toast");
       ask(app, { owed: true });
       expect(state.closeToast).not.toHaveBeenCalled();
-      app.chips(chip("incident", [owedKey], { owed: [] }));
+      app.shells("one", threadShell("t", { phase: "asking", tags, visitedAt: SEEN_AT }));
       expect(state.closeToast).toHaveBeenCalledWith("sticky-toast");
     });
 
-    it("keeps the sticky toast while a chip update still owes the thread", async () => {
+    it("closes the sticky toast when the request resolves", async () => {
       await using app = setup();
       state.inApp = true;
       focused = true;
       state.toast.mockReturnValue("sticky-toast");
       ask(app, { owed: true });
-      app.chips(chip("incident", [owedKey], { owed: [owedKey] }));
+      app.shells("one", threadShell("t", { phase: "working", tags }));
+      expect(state.closeToast).toHaveBeenCalledWith("sticky-toast");
+    });
+
+    it("keeps the sticky toast while a chip update leaves the thread owed on its shell", async () => {
+      await using app = setup();
+      state.inApp = true;
+      focused = true;
+      state.toast.mockReturnValue("sticky-toast");
+      ask(app, { owed: true });
+      app.chips(chip("incident", [owedKey]));
       expect(state.closeToast).not.toHaveBeenCalled();
+    });
+
+    it("alerts stickily when the shell gains the request before the chip list has caught up", async () => {
+      await using app = setup();
+      state.inApp = true;
+      focused = true;
+      app.catalog("one", urgent);
+      // The chip list still shows the thread working, with nothing owed.
+      app.chips(chip("incident", [owedKey], { working: [owedKey] }));
+      app.shells("one", threadShell("t", { tags }));
+      app.start();
+      app.shells("one", threadShell("t", { phase: "asking", tags }));
+      expect(state.toast).toHaveBeenCalledWith(expect.objectContaining({ timeout: 0 }));
+    });
+
+    it("alerts a background desktop notification that needs interaction before the chip list has caught up", async () => {
+      await using app = setup();
+      app.catalog("one", urgent);
+      app.chips(chip("incident", [owedKey], { working: [owedKey] }));
+      app.shells("one", threadShell("t", { tags }));
+      app.start();
+      app.shells("one", threadShell("t", { phase: "asking", tags }));
+      expect(TestNotification.sent[0]!.options.requireInteraction).toBe(true);
+      expect(state.badge).toHaveBeenLastCalledWith(1);
     });
   });
 
@@ -827,7 +949,7 @@ describe("the pin reminder", () => {
       threadShell("a", { phase: "asking", tags: [pinTagOf("ping")] }),
       threadShell("b", { phase: "asking", tags: [pinTagOf("loud")] }),
     );
-    app.chips(chip("ping", [first], { owed: [first] }), chip("loud", [second], { owed: [second] }));
+    app.chips(chip("ping", [first]), chip("loud", [second]));
     app.start();
     await vi.advanceTimersByTimeAsync(5 * MINUTE);
     expect(soundCalls()).toEqual(["input"]);
@@ -840,10 +962,26 @@ describe("the pin reminder", () => {
     await using app = setup();
     using _locks = stubNavigatorLocks(undefined);
     state.mode = "sound";
-    const [owedKey] = owedPinned(app, ping);
+    owedPinned(app, ping);
     app.start();
     await vi.advanceTimersByTimeAsync(2 * MINUTE);
-    app.chips(chip("ping", [owedKey!], { owed: [] }));
+    app.shells(
+      "one",
+      threadShell("a", { phase: "asking", tags: [pinTagOf("ping")], visitedAt: SEEN_AT }),
+    );
+    await vi.advanceTimersByTimeAsync(11 * MINUTE);
+    expect(soundCalls()).toEqual([]);
+  });
+
+  it("stops when the only owed member's request resolves", async () => {
+    using _timers = fakeClock();
+    await using app = setup();
+    using _locks = stubNavigatorLocks(undefined);
+    state.mode = "sound";
+    owedPinned(app, ping);
+    app.start();
+    await vi.advanceTimersByTimeAsync(2 * MINUTE);
+    app.shells("one", threadShell("a", { phase: "working", tags: [pinTagOf("ping")] }));
     await vi.advanceTimersByTimeAsync(11 * MINUTE);
     expect(soundCalls()).toEqual([]);
   });
@@ -853,11 +991,14 @@ describe("the pin reminder", () => {
     await using app = setup();
     using _locks = stubNavigatorLocks(undefined);
     state.mode = "sound";
-    const [owedKey] = owedPinned(app, ping);
+    owedPinned(app, ping);
     app.start();
     await vi.advanceTimersByTimeAsync(5 * MINUTE);
     expect(state.sound).toHaveBeenCalledTimes(1);
-    app.chips(chip("ping", [owedKey!], { owed: [] }));
+    app.shells(
+      "one",
+      threadShell("a", { phase: "asking", tags: [pinTagOf("ping")], visitedAt: SEEN_AT }),
+    );
     await vi.advanceTimersByTimeAsync(11 * MINUTE);
     expect(state.sound).toHaveBeenCalledTimes(1);
   });
@@ -893,7 +1034,7 @@ describe("the pin reminder", () => {
     app.catalog("one", bell);
     const owed = threadShell("a", { phase: "asking", tags });
     app.shells("one", owed, threadShell("b", { tags }));
-    app.chips(chip("ping", [key("one", "a"), key("one", "b")], { owed: [key("one", "a")] }));
+    app.chips(chip("ping", [key("one", "a"), key("one", "b")]));
     app.start();
     await vi.advanceTimersByTimeAsync(3 * MINUTE);
     app.shells("one", owed, threadShell("b", { phase: "asking", tags }));
@@ -917,7 +1058,7 @@ describe("the pin reminder", () => {
     app.catalog("one", ping);
     const owed = threadShell("a", { phase: "asking", tags });
     app.shells("one", owed, threadShell("b", { tags }));
-    app.chips(chip("ping", [key("one", "a"), key("one", "b")], { owed: [key("one", "a")] }));
+    app.chips(chip("ping", [key("one", "a"), key("one", "b")]));
     app.start();
     await vi.advanceTimersByTimeAsync(3 * MINUTE);
     state.sound.mockImplementationOnce(async () => false);
@@ -956,11 +1097,7 @@ describe("the pin reminder", () => {
       app.catalog("two", ping);
       app.shells("one", threadShell("a", { phase: "asking", tags }));
       app.shells("two", threadShell("b", { phase: "asking", tags }));
-      app.chips(
-        chip("ping", [key("one", "a"), key("two", "b")], {
-          owed: [key("one", "a"), key("two", "b")],
-        }),
-      );
+      app.chips(chip("ping", [key("one", "a"), key("two", "b")]));
       app.start();
       app.shellState("one", {
         ...live(threadShell("a", { phase: "asking", tags })),

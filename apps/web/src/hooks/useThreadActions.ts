@@ -1101,8 +1101,12 @@ export function useThreadActions() {
           }
           case "unsnooze":
             return unsnoozeThread(target);
-          case "pin":
-            return sendPin(target, ThreadUndo.pinUndoInput(step, readThreadShell(target)));
+          case "pin": {
+            const current = readThreadShell(target);
+            const revealed = ThreadUndo.pinUndoRevealedClass(step, current);
+            if (revealed !== null) revealPinnedClass(revealed);
+            return sendPin(target, ThreadUndo.pinUndoInput(step, current));
+          }
           case "reorderActive":
             return reorderActiveThread(target, step.orderKey);
           case "snooze":

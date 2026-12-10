@@ -104,6 +104,15 @@ export function pinUndoInput(
   };
 }
 
+/** The class an undo pins the thread back into, so the list can show it; null if still pinned. */
+export function pinUndoRevealedClass(
+  step: Extract<ThreadUndoStep, { readonly action: "pin" }>,
+  current: { readonly pinnedAt?: string | null } | null | undefined,
+): PinTagSlug | null {
+  if (current?.pinnedAt != null) return null;
+  return step.pinTags?.[0] ?? DEFAULT_PIN_TAG;
+}
+
 /**
  * True when a step cancelled a change that was still waiting to sync. The server never applied
  * it, so the rest of the plan has nothing to restore and would fail against the offline host.

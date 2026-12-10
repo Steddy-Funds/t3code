@@ -15,6 +15,7 @@ import {
   CommandId,
   EnvironmentAuthorizationError,
   EnvironmentId,
+  type PinTagSlug,
   type ScopedThreadRef,
   ThreadId,
   sessionGrantsScope,
@@ -811,7 +812,10 @@ export function useThreadActions() {
       input: { threadId: target.threadId, tag: BACKGROUNDED_THREAD_TAG, tagged: backgrounded },
     });
 
-  const sendPin = async (target: ScopedThreadRef, opts: { orderKey?: string } = {}) => {
+  const sendPin = async (
+    target: ScopedThreadRef,
+    opts: { orderKey?: string; pinTags?: ReadonlyArray<PinTagSlug> } = {},
+  ) => {
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
       return AsyncResult.failure(
         Cause.fail(
@@ -832,6 +836,7 @@ export function useThreadActions() {
       input: {
         threadId: target.threadId,
         ...(orderKey !== undefined ? { orderKey } : {}),
+        ...(opts.pinTags !== undefined ? { pinTags: opts.pinTags } : {}),
       },
     });
   };
@@ -1065,7 +1070,7 @@ export function useThreadActions() {
           case "unsnooze":
             return unsnoozeThread(target);
           case "pin":
-            return sendPin(target, step.orderKey === undefined ? {} : { orderKey: step.orderKey });
+            return sendPin(target, ThreadUndo.pinUndoInput(step, readThreadShell(target)));
           case "reorderActive":
             return reorderActiveThread(target, step.orderKey);
           case "snooze":

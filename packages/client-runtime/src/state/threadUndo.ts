@@ -1,3 +1,5 @@
+import { DEFAULT_PIN_TAG, type PinTagSlug, pinTagSlugs } from "@t3tools/contracts";
+
 // Shared across hook instances so sidebar, header and menu actions invalidate each other.
 const currentActions = new Map<string, symbol>();
 const listeners = new Set<() => void>();
@@ -38,7 +40,11 @@ export function invalidate(kind: string, threadKey: string) {
 export type ThreadUndoStep =
   | { readonly action: "unsettle"; readonly restoreUnsettledAt?: string | null }
   | { readonly action: "unsnooze" }
-  | { readonly action: "pin"; readonly orderKey?: string }
+  | {
+      readonly action: "pin";
+      readonly orderKey?: string;
+      readonly pinTags?: ReadonlyArray<PinTagSlug>;
+    }
   | { readonly action: "reorderActive"; readonly orderKey: string }
   | { readonly action: "snooze"; readonly snoozedUntil: string };
 
@@ -52,12 +58,17 @@ export function planThreadUndo(
     readonly activeOrderKey?: string | null;
     readonly unsettledAt?: string | null;
     readonly snoozedUntil?: string | null;
+    readonly source?: { readonly tags?: ReadonlyArray<string> | undefined };
   } | null,
 ): ThreadUndoPlan {
   if (action === "snooze") return [{ action: "unsnooze" }];
+  // The class from before the change: unpin and settle strip it on the server.
+  const pinClass =
+    thread == null ? undefined : pinTagSlugs({ ...thread, tags: thread.source?.tags })[0];
   const pin: ThreadUndoStep = {
     action: "pin",
     ...(thread?.pinOrderKey != null ? { orderKey: thread.pinOrderKey } : {}),
+    ...(pinClass === undefined ? {} : { pinTags: pinClass === DEFAULT_PIN_TAG ? [] : [pinClass] }),
   };
   // Pinning clears snooze on the server; restore it after restoring pin placement.
   const snooze =
@@ -77,6 +88,20 @@ export function planThreadUndo(
       ? { action: "unsettle" }
       : { action: "unsettle", restoreUnsettledAt: thread.unsettledAt ?? null };
   return [unsettle, ...placement, ...snooze];
+}
+
+/**
+ * What an undo `pin` step sends. A thread pinned again meanwhile (on another device) keeps the
+ * class it has now: the step sends no class, which the server reads as keep.
+ */
+export function pinUndoInput(
+  step: Extract<ThreadUndoStep, { readonly action: "pin" }>,
+  current: { readonly pinnedAt?: string | null } | null | undefined,
+): { readonly orderKey?: string; readonly pinTags?: ReadonlyArray<PinTagSlug> } {
+  return {
+    ...(step.orderKey === undefined ? {} : { orderKey: step.orderKey }),
+    ...(step.pinTags === undefined || current?.pinnedAt != null ? {} : { pinTags: step.pinTags }),
+  };
 }
 
 /**

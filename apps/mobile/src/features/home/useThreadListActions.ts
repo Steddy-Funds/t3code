@@ -4,7 +4,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { showThreadUndoNotice } from "./thread-undo-notice";
 import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, type PinTagSlug } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Haptics from "expo-haptics";
 import { msg } from "gt-react-native";
@@ -306,8 +306,18 @@ export function useThreadListActions(): {
                   });
                 case "unsnooze":
                   return unsnoozeThread(thread);
-                case "pin":
-                  return pinThread(thread, step.orderKey);
+                case "pin": {
+                  const restore = ThreadUndo.pinUndoInput(
+                    step,
+                    appAtomRegistry.get(
+                      environmentThreadShells.threadShellAtom({
+                        environmentId: thread.environmentId,
+                        threadId: thread.id,
+                      }),
+                    ),
+                  );
+                  return pinThread(thread, restore.orderKey, restore.pinTags);
+                }
                 case "reorderActive": {
                   const result = await reorderActiveMutation({
                     environmentId: thread.environmentId,
@@ -487,7 +497,11 @@ export function useThreadListActions(): {
     onSucceeded?: (value: unknown) => void,
   ) =>
     (await executeAction("unsettle", thread, undefined, restoreUnsettledAt, onSucceeded)) === true;
-  const pinThread = async (thread: EnvironmentThreadShell, restoreOrderKey?: string) => {
+  const pinThread = async (
+    thread: EnvironmentThreadShell,
+    restoreOrderKey?: string,
+    restorePinTags?: ReadonlyArray<PinTagSlug>,
+  ) => {
     if (!checkThreadOperationPermission(thread, m(msg("Could not pin thread")))) return false;
     if (!environmentConfigLoaded(thread.environmentId)) {
       Dialog.alert(
@@ -517,7 +531,11 @@ export function useThreadListActions(): {
       () =>
         pinMutation({
           environmentId: thread.environmentId,
-          input: { threadId: thread.id, ...(orderKey !== undefined ? { orderKey } : {}) },
+          input: {
+            threadId: thread.id,
+            ...(orderKey !== undefined ? { orderKey } : {}),
+            ...(restorePinTags !== undefined ? { pinTags: restorePinTags } : {}),
+          },
         }),
       (result) => result._tag === "Success",
     );

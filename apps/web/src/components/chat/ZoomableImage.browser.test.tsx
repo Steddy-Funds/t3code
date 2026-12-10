@@ -80,4 +80,38 @@ describe("ZoomableImage pins", () => {
       .element(screen.getByRole("button", { name: "Fit to window" }))
       .toHaveTextContent("150%");
   });
+
+  it("leaves Enter on a focused pin-layer button to the button", async () => {
+    await using screen = await render(
+      <ZoomableImage
+        src={SRC}
+        name="mock.png"
+        mimeType="image/png"
+        onError={() => {}}
+        onPin={() => {}}
+      >
+        <button
+          type="button"
+          data-testid="pin-button"
+          data-pin-layer-item=""
+          style={{ position: "absolute", left: "50%", top: "50%", width: 24, height: 24 }}
+        />
+      </ZoomableImage>,
+      { router: false },
+    );
+    const button = screen.getByTestId("pin-button");
+    await expect.element(button).toBeInTheDocument();
+    (button.element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(screen.getByText("100% zoom")).toBeInTheDocument();
+  });
+
+  it("zooms on Enter in the viewport itself", async () => {
+    await using screen = await render(<Subject onPin={() => {}} />, { router: false });
+    await expect.element(screen.getByTestId("pin-item")).toBeInTheDocument();
+    const viewport = screen.getByRole("region");
+    (viewport.element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(screen.getByText("200% zoom")).toBeInTheDocument();
+  });
 });

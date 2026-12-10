@@ -3,9 +3,15 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { describe, expect, it } from "vite-plus/test";
 import type { ComposerImageAttachment, ComposerThreadDraftState } from "../../composerDraftStore";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
-import { formatInlineContextReference } from "../../lib/composerContextReferences";
+import {
+  collectInlineContextIds,
+  formatInlineContextReference,
+} from "../../lib/composerContextReferences";
 import { threadContextReference } from "../../lib/composerContextRecords";
-import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
+import {
+  threadContextRecord,
+  toKindScopedComposerContextId,
+} from "@t3tools/shared/composerContextReferences";
 import {
   approvalRedirectNotice,
   composerDraftContentChanged,
@@ -194,5 +200,21 @@ describe("reviewSendContent", () => {
   it("carries the pictures its comments point at, and none by default", () => {
     expect(reviewSendContent([comment], [marked]).images).toEqual([marked]);
     expect(reviewSendContent([comment]).images).toEqual([]);
+  });
+
+  it("references each marked copy in the prompt besides the comments", () => {
+    const second: ComposerImageAttachment = {
+      ...marked,
+      id: "marked_2",
+      name: "other-pins.png",
+      previewUrl: "blob:marked2",
+    };
+    const { prompt } = reviewSendContent([comment], [marked, second]);
+    const ids = collectInlineContextIds(prompt);
+    for (const id of ["marked_1", "marked_2"]) {
+      expect(ids).toContain(toKindScopedComposerContextId("image", id));
+    }
+    expect(ids.length).toBe(3);
+    expect(reviewSendContent([comment]).prompt).not.toContain("marked_");
   });
 });

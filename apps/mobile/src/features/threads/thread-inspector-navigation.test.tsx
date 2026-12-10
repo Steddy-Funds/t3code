@@ -14,6 +14,7 @@ const harness = vi.hoisted(() => ({
 }));
 
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
+vi.mock("expo-haptics", () => ({ selectionAsync: vi.fn() }));
 vi.mock("../layout/AdaptiveWorkspaceLayout", () => ({
   useWorkspacePaneState: () => ({ fileInspector: { supported: harness.inspectorSupported } }),
 }));
@@ -30,6 +31,7 @@ vi.mock("@react-navigation/native", async () => {
 });
 
 import { useOpenThreadInspector, useReturnToThread } from "./thread-inspector-navigation";
+import { useOpenAgentThread } from "./useOpenAgentThread";
 import { useOpenLinkedThread, useOpenLinkedThreadRead } from "./useOpenLinkedThread";
 
 const requireNavigation = NodeModule.createRequire(
@@ -40,7 +42,12 @@ const { StackRouter, StackActions } = requireNavigation("@react-navigation/route
   StackActions: typeof import("@react-navigation/native").StackActions;
 };
 
-function setup(fromAgents: boolean, fullscreen = false, inspectorSupported = true) {
+function setup(
+  fromAgents: boolean,
+  fullscreen = false,
+  inspectorSupported = true,
+  fromHome = false,
+) {
   harness.inspectorSupported = inspectorSupported;
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const router = StackRouter({});
@@ -66,9 +73,15 @@ function setup(fromAgents: boolean, fullscreen = false, inspectorSupported = tru
   harness.dispatch = (action) => dispatch(action as Parameters<typeof dispatch>[0]);
   harness.getState = () => state;
   harness.getRoute = () => state.routes.at(-1);
-  const source = { environmentId: "remote-environment", threadId: "parent" };
-  dispatch(StackActions.push("Thread", { ...source, prompt: "retained prompt" }));
-  const parentKey = state.routes.at(-1)!.key;
+  const source = {
+    environmentId: EnvironmentId.make("remote-environment"),
+    threadId: ThreadId.make("parent"),
+  };
+  let parentKey = "";
+  if (!fromHome) {
+    dispatch(StackActions.push("Thread", { ...source, prompt: "retained prompt" }));
+    parentKey = state.routes.at(-1)!.key;
+  }
   if (fullscreen)
     dispatch(StackActions.push("ThreadInspectorFullscreen", { ...source, threadId: "child" }));
   if (fromAgents)
@@ -76,16 +89,19 @@ function setup(fromAgents: boolean, fullscreen = false, inspectorSupported = tru
       StackActions.push("ThreadAgents", fullscreen ? { ...source, threadId: "child" } : source),
     );
   let openInspector: ReturnType<typeof useOpenThreadInspector>;
+  let openAgentThread: ReturnType<typeof useOpenAgentThread>;
   let openLinkedThread: ReturnType<typeof useOpenLinkedThread>;
   let openLinkedThreadRead: ReturnType<typeof useOpenLinkedThreadRead>;
   let returnToThread: ReturnType<typeof useReturnToThread>;
   function Probe() {
     const open = useOpenThreadInspector();
+    const openAgent = useOpenAgentThread(source);
     const openLinked = useOpenLinkedThread();
     const openLinkedRead = useOpenLinkedThreadRead();
     const returnTo = useReturnToThread();
     useLayoutEffect(() => {
       openInspector = open;
+      openAgentThread = openAgent;
       openLinkedThread = openLinked;
       openLinkedThreadRead = openLinkedRead;
       returnToThread = returnTo;
@@ -101,12 +117,18 @@ function setup(fromAgents: boolean, fullscreen = false, inspectorSupported = tru
     get state() {
       return state;
     },
-    open(target: Parameters<typeof openInspector>[1], from = source) {
+    open(
+      target: Parameters<typeof openInspector>[1],
+      from: { readonly environmentId: string; readonly threadId: string } = source,
+    ) {
       let opened = false;
       act(() => {
         opened = openInspector(from, target);
       });
       return opened;
+    },
+    openAgent(...input: Parameters<typeof openAgentThread>) {
+      act(() => openAgentThread(...input));
     },
     openLinked(threadId: string) {
       act(() => openLinkedThread({ environmentId: source.environmentId, threadId }));
@@ -261,6 +283,76 @@ it("keeps the parent when the maximized child's Agents sheet opens another child
   const originalState = screen.state;
   expect(screen.open({ type: "thread", ...child, threadId: "grandchild" }, child)).toBe(false);
   expect(screen.state).toEqual(originalState);
+});
+
+it("opens an agent thread via the parent inspector when supported", () => {
+  using screen = setup(true, false, true);
+  screen.openAgent({
+    environmentId: screen.source.environmentId,
+    threadId: ThreadId.make("child"),
+  });
+  expect(screen.state.routes.map((route) => route.name)).toEqual(["Home", "Thread"]);
+  expect(screen.state.routes.at(-1)).toMatchObject({
+    key: screen.parentKey,
+    params: {
+      ...screen.source,
+      inspector: {
+        type: "thread",
+        environmentId: screen.source.environmentId,
+        threadId: "child",
+      },
+    },
+  });
+});
+
+it("replaces ThreadAgents with Thread when opened from Home", () => {
+  using screen = setup(true, false, true, true);
+  expect(screen.state.routes.map((route) => route.name)).toEqual(["Home", "ThreadAgents"]);
+  screen.openAgent({
+    environmentId: screen.source.environmentId,
+    threadId: ThreadId.make("child"),
+  });
+  expect(screen.state.routes.map((route) => route.name)).toEqual(["Home", "Thread"]);
+  expect(screen.state.routes.at(-1)?.params).toEqual({
+    environmentId: screen.source.environmentId,
+    threadId: "child",
+  });
+});
+
+it("opens a linked agent thread as a read-only LinkedThread when no inspector is available", () => {
+  using screen = setup(true, false, false);
+  const linked = { viaEnvironmentId: screen.source.environmentId, label: "fs-17" };
+  screen.openAgent(
+    {
+      environmentId: EnvironmentId.make("linked-vm"),
+      threadId: ThreadId.make("there"),
+      linked,
+    },
+    "Remote agent",
+  );
+  expect(screen.state.routes.map((route) => route.name)).toEqual([
+    "Home",
+    "Thread",
+    "LinkedThread",
+  ]);
+  expect(screen.state.routes.at(-1)?.params).toEqual({
+    environmentId: "linked-vm",
+    threadId: "there",
+    viaEnvironmentId: screen.source.environmentId,
+    label: "fs-17",
+    title: "Remote agent",
+  });
+});
+
+it("returns to the source thread when tapping the root row from inside that thread", () => {
+  using screen = setup(true, false, true);
+  screen.openAgent(screen.source);
+  expect(screen.state.routes.map((route) => route.name)).toEqual(["Home", "Thread"]);
+  expect(screen.state.routes.at(-1)).toMatchObject({
+    key: screen.parentKey,
+    params: screen.source,
+  });
+  expect(screen.state.routes.at(-1)?.params).not.toHaveProperty("inspector");
 });
 
 it("keeps a focused inspector registered across renders and updates its content", () => {

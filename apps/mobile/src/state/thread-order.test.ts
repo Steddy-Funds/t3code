@@ -155,12 +155,15 @@ describe("shared mobile pending move", () => {
 
   it("ignores backgrounded threads while the backgrounded shelf is enabled", () => {
     const { rows, start, upsert } = fixture();
-    const backgrounded = makeThreadShellFixture({
+    const base = makeThreadShellFixture({
       id: ThreadId.make("bg"),
       environmentId: EnvironmentId.make("env"),
       createdAt: "2026-06-01T00:00:00.000Z",
-      source: { tags: [BACKGROUNDED_THREAD_TAG] },
     });
+    const backgrounded: EnvironmentThreadShell = {
+      ...base,
+      source: { ...base.source, tags: [BACKGROUNDED_THREAD_TAG] },
+    };
     appAtomRegistry.set(shellsAtom, [...rows, backgrounded]);
     const move = start();
     move.complete();

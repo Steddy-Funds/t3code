@@ -6,6 +6,7 @@ import {
   type AgentTreeNode,
   buildAgentTree,
   deriveThreadRelationshipGraph,
+  flattenAgentTree,
   immediateThreadRelationships,
   orderWebThreadLineageRows,
   resolveMergeBackTargetThreadId,
@@ -154,6 +155,58 @@ describe("thread relationships", () => {
         childrenOf,
       ).live,
     ).toBe(0);
+  });
+
+  it("flattens agent trees in depth-first order for active and lineage scopes", () => {
+    const node = (id: string, thread: Omit<AgentTreeNode["thread"], "id"> = {}): AgentTreeNode => ({
+      key: id,
+      thread: { id, ...thread },
+    });
+    const root = node("root", {
+      activityRunStatus: "running",
+      pendingBackgroundTasks: [{ kind: "subagent" }],
+    });
+    const activeChild = node("active-child", {
+      pendingBackgroundTasks: [{ kind: "subagent", childThreadId: "grandchild" }],
+    });
+    const grandchild = node("grandchild", { activityRunStatus: "running" });
+    const coolingChild = node("cooling-child");
+    const idleChild = node("idle-child");
+    const children = new Map([
+      ["root", [activeChild, coolingChild, idleChild]],
+      ["active-child", [grandchild]],
+    ]);
+    const tree = buildAgentTree(root, (parent) => children.get(parent.key) ?? []);
+    const rates = new Map([["cooling-child", 120]]);
+
+    expect(
+      flattenAgentTree(tree, "active", rates).map(({ key, depth, node: item, working }) => ({
+        key,
+        depth,
+        id: item?.thread.id ?? null,
+        working,
+      })),
+    ).toEqual([
+      { key: "root", depth: 0, id: "root", working: true },
+      { key: "root:pending:0", depth: 1, id: null, working: true },
+      { key: "active-child", depth: 1, id: "active-child", working: false },
+      { key: "grandchild", depth: 2, id: "grandchild", working: true },
+      { key: "cooling-child", depth: 1, id: "cooling-child", working: false },
+    ]);
+
+    expect(
+      flattenAgentTree(tree, "lineage", rates).map(({ depth, node: item }) => [
+        depth,
+        item?.thread.id ?? null,
+      ]),
+    ).toEqual([
+      [0, "root"],
+      [1, null],
+      [1, "active-child"],
+      [2, "grandchild"],
+      [1, "cooling-child"],
+      [1, "idle-child"],
+    ]);
   });
 
   it("does not label a missing parent with its child's running status", () => {

@@ -7,6 +7,7 @@ import {
   type WorkingShelfSort,
 } from "@t3tools/client-runtime/state/thread-shelves";
 import { AsyncResult } from "effect/reactivity";
+import { useMemo } from "react";
 
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -32,9 +33,14 @@ export function useThreadListV2ShelfPreferences() {
 
   const reviewShelfFilter: PullRequestShelfFilter = value?.threadListReviewShelfFilter ?? "all";
   const workingShelfSort: WorkingShelfSort = value?.threadListWorkingShelfSort ?? "recent";
-  const threadCardDetails = resolveSidebarDetailsVisibility({
-    sidebarDetailsItems: value?.threadCardDetails ?? {},
-  });
+  const rawCardDetails = value?.threadCardDetails;
+  const threadCardDetails = useMemo(
+    () =>
+      resolveSidebarDetailsVisibility({
+        sidebarDetailsItems: rawCardDetails ?? {},
+      }),
+    [rawCardDetails],
+  );
 
   // Transforms read optimistic state so same-frame presses toggle twice.
   const toggleShelf = (shelf: ThreadListV2Shelf) => {

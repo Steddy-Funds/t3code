@@ -30,6 +30,7 @@ import type {
 import type { EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state/thread-search";
 import {
   resolveSidebarDetailsVisibility,
+  showsAgentBadge,
   type PullRequestShelfFilter,
   type SidebarDetailsVisibility,
   type SnoozeChoice,
@@ -595,66 +596,127 @@ const DEFAULT_CARD_DETAILS: SidebarDetailsVisibility = resolveSidebarDetailsVisi
   sidebarDetailsItems: {},
 });
 
-function ThreadRowBurnRate(props: {
+function ThreadRowLiveMetaBadges(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
+  readonly fullLineage: boolean;
   readonly selected: boolean;
   readonly mutedForegroundClassName: string;
+  readonly mutedIconTintClassName: string;
   readonly standalone?: boolean;
   readonly inset?: number;
 }) {
   const gt = useGT();
+  const navigation = useNavigation();
   const ref = useMemo(
     () => scopeThreadRef(props.environmentId, props.threadId),
     [props.environmentId, props.threadId],
   );
   const burnRate = useTreeBurnRate(ref);
-  const liveAgents = useAtomValue(
-    environmentThreadShells.agentTreeSummaryAtom(ref),
-    (summary) => summary.live,
+  const agents = useAtomValue(environmentThreadShells.agentTreeSummaryAtom(ref));
+  const showBurn = agents.live > 0 && burnRate > 0;
+  const showAgents = showsAgentBadge(agents, props.fullLineage);
+  if (!showBurn && !showAgents) return null;
+
+  const formattedBurn = showBurn ? formatTokens(burnRate) : null;
+  // Lineage reads muted once every agent below the thread is idle.
+  const agentsActive = !props.fullLineage || agents.descendantsLive > 0;
+  const agentCountText = props.fullLineage ? `${agents.live}/${agents.size}` : String(agents.live);
+  const agentLabel = props.fullLineage
+    ? gt("{live} of {size} agents working", { live: agents.live, size: agents.size })
+    : gt("{count, plural, one {{count} agent working} other {{count} agents working}}", {
+        count: agents.live,
+      });
+
+  const content = (
+    <>
+      {formattedBurn ? (
+        <View
+          accessible
+          accessibilityLabel={gt("{rate} tokens per minute", { rate: formattedBurn })}
+          className="flex-row items-center gap-0.5"
+        >
+          <SymbolView
+            name="flame"
+            size={12}
+            tintColorClassName={
+              props.selected
+                ? selectedThreadRowColors.mutedIconTintClassName
+                : "accent-warning-foreground"
+            }
+            type="monochrome"
+          />
+          <Text
+            className={cn(
+              "text-xs tabular-nums",
+              props.selected
+                ? selectedThreadRowColors.mutedForegroundClassName
+                : props.mutedForegroundClassName,
+            )}
+          >
+            {`${formattedBurn}/m`}
+          </Text>
+        </View>
+      ) : null}
+      {showAgents ? (
+        <Pressable
+          // Padding cancelled by negative margin grows the touch target into
+          // the row padding without moving the badge.
+          className="-m-2.5 flex-row items-center gap-0.5 p-2.5"
+          accessibilityRole="button"
+          accessibilityLabel={agentLabel}
+          accessibilityHint={gt("Shows this thread's agents")}
+          onPress={() => {
+            navigation.navigate("ThreadAgents", {
+              environmentId: props.environmentId,
+              threadId: props.threadId,
+              view: props.fullLineage ? "lineage" : "active",
+            });
+          }}
+          // Handle long-press so opening the iOS row menu cannot also open the sheet on release.
+          onLongPress={() => undefined}
+          style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+        >
+          <SymbolView
+            name="robot"
+            size={12}
+            tintColorClassName={
+              props.selected
+                ? selectedThreadRowColors.mutedIconTintClassName
+                : agentsActive
+                  ? "accent-info-foreground"
+                  : props.mutedIconTintClassName
+            }
+            type="monochrome"
+          />
+          <Text
+            className={cn(
+              "text-xs tabular-nums",
+              props.selected
+                ? selectedThreadRowColors.mutedForegroundClassName
+                : agentsActive
+                  ? "text-info-foreground"
+                  : props.mutedForegroundClassName,
+            )}
+          >
+            {agentCountText}
+          </Text>
+        </Pressable>
+      ) : null}
+    </>
   );
-  if (liveAgents <= 0 || burnRate <= 0) return null;
-  const formatted = formatTokens(burnRate);
-  const label = `${formatted}/m`;
-  const badge = (
-    <View
-      accessible
-      accessibilityLabel={gt("{rate} tokens per minute", { rate: formatted })}
-      className="flex-row items-center gap-0.5"
-    >
-      <SymbolView
-        name="flame"
-        size={12}
-        tintColorClassName={
-          props.selected
-            ? selectedThreadRowColors.mutedIconTintClassName
-            : "accent-warning-foreground"
-        }
-        type="monochrome"
-      />
-      <Text
-        className={cn(
-          "text-xs tabular-nums",
-          props.selected
-            ? selectedThreadRowColors.mutedForegroundClassName
-            : props.mutedForegroundClassName,
-        )}
-      >
-        {label}
-      </Text>
-    </View>
-  );
+
   if (props.standalone) {
     return (
       <View
-        className="mt-1 flex-row items-center justify-end"
+        className="mt-1 flex-row items-center justify-end gap-2"
         style={{ paddingLeft: props.inset ?? 0 }}
       >
-        {badge}
+        {content}
       </View>
     );
   }
-  return badge;
+  return content;
 }
 
 export const ThreadListV2ShowMoreRow = memo(function ThreadListV2ShowMoreRow(props: {
@@ -2023,11 +2085,13 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           ) : (
             <View className="flex-1" />
           )}
-          <ThreadRowBurnRate
+          <ThreadRowLiveMetaBadges
             environmentId={thread.environmentId}
             threadId={thread.id}
+            fullLineage={details.agentLineage}
             selected={selected}
             mutedForegroundClassName={rowAppearance.tertiaryForegroundClassName}
+            mutedIconTintClassName={rowAppearance.mutedIconTintClassName}
           />
           {pr ? (
             <Pressable
@@ -2109,11 +2173,13 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           ) : null}
         </View>
       ) : (
-        <ThreadRowBurnRate
+        <ThreadRowLiveMetaBadges
           environmentId={thread.environmentId}
           threadId={thread.id}
+          fullLineage={details.agentLineage}
           selected={selected}
           mutedForegroundClassName={rowAppearance.tertiaryForegroundClassName}
+          mutedIconTintClassName={rowAppearance.mutedIconTintClassName}
           standalone
           inset={titleTextInset}
         />

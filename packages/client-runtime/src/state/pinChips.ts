@@ -1,56 +1,83 @@
 import {
   DEFAULT_PIN_TAG,
+  effectivePinClass,
   type EnvironmentId,
+  isBackgroundedThread,
   type PinTagDefinition,
   type PinTagSlug,
   PLAIN_PIN_TAG_DEFINITION,
-  pinTagSlugs,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import { Atom } from "effect/reactivity";
 
-import { threadKey } from "./entities.ts";
+import { scopedThreadKey } from "../environment/scoped.ts";
+import { arrayElementsEqual, threadKey } from "./entities.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
 import { isThreadWorking } from "./threadInbox.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
 
-export interface PinChip<T extends EnvironmentThreadShell = EnvironmentThreadShell> {
+/** Members are `environmentId:threadId` keys (scopedThreadKey), so a chip holds no thread objects. */
+export interface PinChip {
   readonly slug: PinTagSlug;
   readonly definition: PinTagDefinition;
-  readonly members: ReadonlyArray<T>;
-  readonly working: ReadonlyArray<T>;
-  readonly snoozed: ReadonlyArray<T>;
+  readonly members: ReadonlyArray<string>;
+  /** Members the sidebar lists under Pinned; snoozed and backgrounded ones sit in their own shelves. */
+  readonly rows: ReadonlyArray<string>;
+  readonly working: ReadonlyArray<string>;
+  readonly snoozed: ReadonlyArray<string>;
   /** Members neither working nor snoozed: waiting on the user. */
-  readonly attention: ReadonlyArray<T>;
+  readonly attention: ReadonlyArray<string>;
   /** The count the chip shows, by its definition's `countMode`. */
   readonly shown: number;
-  /** Attention members the user has not opened since they began waiting. */
-  readonly owed: ReadonlyArray<T>;
-  /** One per member, plus one per attention member for what it waits on; a new key is news. */
+  /** Attention members the user has not opened since what they wait on began. */
+  readonly owed: ReadonlyArray<string>;
+  /** One per member, plus one per owed member for what it waits on; a new key is news. */
   readonly entryKeys: ReadonlyArray<string>;
 }
 
+/** Each environment's catalog, in the user's environment order. */
 export type PinTagCatalogs = ReadonlyMap<EnvironmentId, ReadonlyArray<PinTagDefinition>>;
 
 export interface ResolvePinChipsOptions {
   readonly now: string;
-  /** Keys (threadKey) of threads the tag filter hides. */
+  /** threadKey keys of threads the tag filter hides. */
   readonly hiddenThreadKeys: ReadonlySet<string>;
+  readonly backgroundedShelfEnabled: boolean;
+  /** When the user last opened the thread, merged with any local mark; null is never. */
+  readonly lastVisitedAt: (thread: EnvironmentThreadShell) => string | null;
 }
 
-/** Chips in catalog order, the primary environment's first; a slug no catalog defines counts as `pin`. */
-function chipDefinitions(
+export const serverLastVisitedAt = (thread: EnvironmentThreadShell): string | null =>
+  thread.lastVisitedAt ?? null;
+
+/** A chip's look: the primary environment's definition, else the first environment's that has it. */
+export function chipDefinition(
+  slug: PinTagSlug,
   catalogs: PinTagCatalogs,
   primaryEnvironmentId: EnvironmentId | null,
-): ReadonlyMap<PinTagSlug, PinTagDefinition> {
-  const ordered = new Map<PinTagSlug, PinTagDefinition>();
+): PinTagDefinition | null {
+  const primary = primaryEnvironmentId === null ? undefined : catalogs.get(primaryEnvironmentId);
+  const own = primary?.find((definition) => definition.slug === slug);
+  if (own !== undefined) return own;
+  for (const catalog of catalogs.values()) {
+    const definition = catalog.find((candidate) => candidate.slug === slug);
+    if (definition !== undefined) return definition;
+  }
+  return slug === DEFAULT_PIN_TAG ? PLAIN_PIN_TAG_DEFINITION : null;
+}
+
+/** Chip order: the primary environment's catalog, then each other's in environment order. */
+function chipOrder(
+  catalogs: PinTagCatalogs,
+  primaryEnvironmentId: EnvironmentId | null,
+): ReadonlyArray<PinTagSlug> {
+  const order = new Set<PinTagSlug>();
   const primary = primaryEnvironmentId === null ? undefined : catalogs.get(primaryEnvironmentId);
   for (const catalog of [primary ?? [], ...catalogs.values()]) {
-    for (const definition of catalog) {
-      if (!ordered.has(definition.slug)) ordered.set(definition.slug, definition);
-    }
+    for (const definition of catalog) order.add(definition.slug);
   }
-  if (!ordered.has(DEFAULT_PIN_TAG)) ordered.set(DEFAULT_PIN_TAG, PLAIN_PIN_TAG_DEFINITION);
-  return ordered;
+  order.add(DEFAULT_PIN_TAG);
+  return [...order];
 }
 
 function isPinChipMember(thread: EnvironmentThreadShell, hiddenThreadKeys: ReadonlySet<string>) {
@@ -63,107 +90,230 @@ function isPinChipMember(thread: EnvironmentThreadShell, hiddenThreadKeys: Reado
   );
 }
 
-function waitingSince(thread: EnvironmentThreadShell): number | null {
+/** Mirrors the sidebar's section rule (resolveSidebarThreadSection) for a pinned, unsettled thread. */
+export function isPinnedShelfThread(
+  thread: EnvironmentThreadShell,
+  options: { readonly now: string; readonly backgroundedShelfEnabled: boolean },
+): boolean {
+  if (options.backgroundedShelfEnabled && isBackgroundedThread(thread.source)) return false;
+  return !effectiveSnoozed(thread, { now: options.now });
+}
+
+/** Runs that need the user: failed, stopped by a limit, or ending on a plan to accept. */
+function runNeedsUser(thread: EnvironmentThreadShell): boolean {
+  const run = thread.latestRun;
+  if (run === null || run.completedAt === null) return false;
+  if (run.status === "interrupted" || run.status === "cancelled") return false;
+  return (
+    run.status === "failed" ||
+    thread.runtime?.lastErrorClass === "usage_limit" ||
+    thread.runtime?.usageLimitResetAt != null ||
+    (thread.interactionMode === "plan" && thread.hasActionableProposedPlan)
+  );
+}
+
+interface Waiting {
+  readonly since: string;
+  readonly key: string;
+}
+
+/**
+ * What the thread waits on the user for, with when it began. A child's request reaches the
+ * parent without its time, so it counts from the parent's last change.
+ */
+function waitingOn(thread: EnvironmentThreadShell): ReadonlyArray<Waiting> {
+  const waiting: Waiting[] = [];
   const request = thread.source.pendingRuntimeRequest;
-  const candidates = [
-    thread.latestRun?.completedAt,
-    thread.pendingUserInputAt,
-    request === null ? null : DateTime.formatIso(request.createdAt),
-  ];
-  let latest: number | null = null;
-  for (const candidate of candidates) {
-    if (candidate == null) continue;
-    const ms = Date.parse(candidate);
-    if (!Number.isNaN(ms) && (latest === null || ms > latest)) latest = ms;
+  if (request !== null) {
+    waiting.push({ since: DateTime.formatIso(request.createdAt), key: request.id });
   }
-  return latest;
+  if (thread.pendingSubagentRequest != null) {
+    waiting.push({ since: thread.updatedAt, key: `child-${thread.pendingSubagentRequest}` });
+  }
+  const run = thread.latestRun;
+  if (run !== null && run.completedAt !== null && runNeedsUser(thread)) {
+    waiting.push({ since: run.completedAt, key: run.runId });
+  }
+  return waiting;
 }
 
-/** Servers without visit tracking leave `lastVisitedAt` undefined; nothing is owed there. */
-function isOwed(thread: EnvironmentThreadShell): boolean {
-  if (thread.lastVisitedAt === undefined) return false;
-  const since = waitingSince(thread);
-  if (since === null) return false;
-  if (thread.lastVisitedAt === null) return true;
-  const visitedAt = Date.parse(thread.lastVisitedAt);
-  return Number.isNaN(visitedAt) || visitedAt < since;
+function owedEntry(thread: EnvironmentThreadShell, lastVisitedAt: string | null): string | null {
+  const visitedAt = lastVisitedAt === null ? Number.NEGATIVE_INFINITY : Date.parse(lastVisitedAt);
+  let newest: { readonly at: number; readonly key: string } | null = null;
+  for (const entry of waitingOn(thread)) {
+    const at = Date.parse(entry.since);
+    if (Number.isNaN(at) || !(at > visitedAt || Number.isNaN(visitedAt))) continue;
+    if (newest === null || at > newest.at) newest = { at, key: entry.key };
+  }
+  return newest?.key ?? null;
 }
 
-function attentionEntryKey(thread: EnvironmentThreadShell, memberKey: string): string | null {
-  const waitingOn = thread.source.pendingRuntimeRequest?.id ?? thread.latestRun?.runId ?? null;
-  return waitingOn === null ? null : `${memberKey}:${waitingOn}`;
-}
-
-function shownCount(chip: Pick<PinChip, "definition" | "members" | "working" | "attention">) {
-  switch (chip.definition.countMode) {
+function shownCount(
+  definition: PinTagDefinition,
+  counts: { readonly members: number; readonly working: number; readonly attention: number },
+) {
+  switch (definition.countMode) {
     case "attention":
-      return chip.attention.length;
+      return counts.attention;
     case "working":
-      return chip.working.length;
+      return counts.working;
     case "total":
-      return chip.members.length;
+      return counts.members;
   }
 }
 
-/** One chip per pin class with members, across environments. */
-export function resolvePinChips<T extends EnvironmentThreadShell>(
-  threads: ReadonlyArray<T>,
+interface ChipBuilder {
+  readonly members: string[];
+  readonly rows: string[];
+  readonly working: string[];
+  readonly snoozed: string[];
+  readonly attention: string[];
+  readonly owed: string[];
+  readonly entryKeys: string[];
+}
+
+/**
+ * One chip per class with members, across environments. A thread's class is read against its
+ * own environment's catalog (effectivePinClass); the chip's look comes from chipDefinition.
+ */
+export function resolvePinChips(
+  threads: ReadonlyArray<EnvironmentThreadShell>,
   catalogs: PinTagCatalogs,
   primaryEnvironmentId: EnvironmentId | null,
   options: ResolvePinChipsOptions,
-): ReadonlyArray<PinChip<T>> {
-  const definitions = chipDefinitions(catalogs, primaryEnvironmentId);
-  const membersBySlug = new Map<PinTagSlug, T[]>();
+): ReadonlyArray<PinChip> {
+  const builders = new Map<PinTagSlug, ChipBuilder>();
   for (const thread of threads) {
     if (!isPinChipMember(thread, options.hiddenThreadKeys)) continue;
-    const slugs = pinTagSlugs({ pinnedAt: thread.pinnedAt, tags: thread.source.tags });
-    const chipSlugs = new Set(
-      slugs.map((slug) => (definitions.has(slug) ? slug : DEFAULT_PIN_TAG)),
+    const slug = effectivePinClass(
+      { pinnedAt: thread.pinnedAt, tags: thread.source.tags },
+      catalogs.get(thread.environmentId),
     );
-    for (const slug of chipSlugs) {
-      const members = membersBySlug.get(slug);
-      if (members === undefined) membersBySlug.set(slug, [thread]);
-      else members.push(thread);
+    if (slug === null) continue;
+    let chip = builders.get(slug);
+    if (chip === undefined) {
+      chip = {
+        members: [],
+        rows: [],
+        working: [],
+        snoozed: [],
+        attention: [],
+        owed: [],
+        entryKeys: [],
+      };
+      builders.set(slug, chip);
+    }
+    const key = scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id });
+    chip.members.push(key);
+    chip.entryKeys.push(key);
+    if (isPinnedShelfThread(thread, options)) chip.rows.push(key);
+    if (isThreadWorking(thread)) {
+      chip.working.push(key);
+    } else if (effectiveSnoozed(thread, { now: options.now })) {
+      chip.snoozed.push(key);
+    } else {
+      chip.attention.push(key);
+      const owed = owedEntry(thread, options.lastVisitedAt(thread));
+      if (owed !== null) {
+        chip.owed.push(key);
+        chip.entryKeys.push(`${key}:${owed}`);
+      }
     }
   }
 
-  const chips: PinChip<T>[] = [];
-  for (const [slug, definition] of definitions) {
-    const members = membersBySlug.get(slug);
-    if (members === undefined) continue;
-    const working: T[] = [];
-    const snoozed: T[] = [];
-    const attention: T[] = [];
-    const owed: T[] = [];
-    const entryKeys: string[] = [];
-    for (const thread of members) {
-      const memberKey = threadKey({ environmentId: thread.environmentId, threadId: thread.id });
-      entryKeys.push(memberKey);
-      if (isThreadWorking(thread)) {
-        working.push(thread);
-      } else if (effectiveSnoozed(thread, { now: options.now })) {
-        snoozed.push(thread);
-      } else {
-        attention.push(thread);
-        if (isOwed(thread)) owed.push(thread);
-        const waitingKey = attentionEntryKey(thread, memberKey);
-        if (waitingKey !== null) entryKeys.push(waitingKey);
-      }
-    }
-    const counted = { definition, members, working, attention };
-    chips.push({ slug, ...counted, snoozed, owed, entryKeys, shown: shownCount(counted) });
+  const chips: PinChip[] = [];
+  for (const slug of chipOrder(catalogs, primaryEnvironmentId)) {
+    const chip = builders.get(slug);
+    const definition = chipDefinition(slug, catalogs, primaryEnvironmentId);
+    if (chip === undefined || definition === null) continue;
+    const shown = shownCount(definition, {
+      members: chip.members.length,
+      working: chip.working.length,
+      attention: chip.attention.length,
+    });
+    chips.push({ slug, definition, ...chip, shown });
   }
   return chips;
+}
+
+function samePinChip(left: PinChip, right: PinChip): boolean {
+  return (
+    left.slug === right.slug &&
+    left.definition === right.definition &&
+    left.shown === right.shown &&
+    arrayElementsEqual(left.members, right.members) &&
+    arrayElementsEqual(left.rows, right.rows) &&
+    arrayElementsEqual(left.working, right.working) &&
+    arrayElementsEqual(left.snoozed, right.snoozed) &&
+    arrayElementsEqual(left.attention, right.attention) &&
+    arrayElementsEqual(left.owed, right.owed) &&
+    arrayElementsEqual(left.entryKeys, right.entryKeys)
+  );
+}
+
+export function samePinChips(left: ReadonlyArray<PinChip>, right: ReadonlyArray<PinChip>) {
+  return (
+    left.length === right.length && left.every((chip, index) => samePinChip(chip, right[index]!))
+  );
+}
+
+export interface PinChipSettings {
+  readonly catalogs: PinTagCatalogs;
+  readonly primaryEnvironmentId: EnvironmentId | null;
+  readonly backgroundedShelfEnabled: boolean;
+  readonly lastVisitedAt: (thread: EnvironmentThreadShell) => string | null;
+}
+
+/**
+ * The one shared chip list. A streaming unpinned thread leaves every pinned shell object as it was,
+ * so the list is not rebuilt; a rebuild that changes nothing keeps the old list's identity.
+ * A snooze that ends with no shell update is seen at the next rebuild.
+ */
+export function createPinChipsAtom(input: {
+  readonly threadShellsAtom: Atom.Atom<ReadonlyArray<EnvironmentThreadShell>>;
+  readonly hiddenThreadKeysAtom: Atom.Atom<ReadonlySet<string>>;
+  readonly settingsAtom: Atom.Atom<PinChipSettings>;
+}): Atom.Atom<ReadonlyArray<PinChip>> {
+  let previousPinned: ReadonlyArray<EnvironmentThreadShell> | null = null;
+  let previousHidden: ReadonlySet<string> | null = null;
+  let previousSettings: PinChipSettings | null = null;
+  let previousChips: ReadonlyArray<PinChip> = [];
+  return Atom.make((get) => {
+    const settings = get(input.settingsAtom);
+    const hiddenThreadKeys = get(input.hiddenThreadKeysAtom);
+    const pinned = get(input.threadShellsAtom).filter((thread) => thread.pinnedAt !== null);
+    if (
+      previousPinned !== null &&
+      settings === previousSettings &&
+      hiddenThreadKeys === previousHidden &&
+      arrayElementsEqual(pinned, previousPinned)
+    ) {
+      return previousChips;
+    }
+    previousPinned = pinned;
+    previousHidden = hiddenThreadKeys;
+    previousSettings = settings;
+    const next = resolvePinChips(pinned, settings.catalogs, settings.primaryEnvironmentId, {
+      // @effect-diagnostics-next-line globalDate:off
+      now: new Date().toISOString(),
+      hiddenThreadKeys,
+      backgroundedShelfEnabled: settings.backgroundedShelfEnabled,
+      lastVisitedAt: settings.lastVisitedAt,
+    });
+    if (!samePinChips(previousChips, next)) previousChips = next;
+    return previousChips;
+  }).pipe(Atom.withLabel("pin-chips"));
 }
 
 export type PinSeenEntries = Readonly<Record<PinTagSlug, ReadonlyArray<string>>>;
 
 /**
- * The chips shown open: what the user picked (or the first chip when nothing they picked is
- * left), plus each auto-add chip with news since the user last clicked. `[]` stays collapsed.
+ * The chips shown open: what the user picked (or, when nothing they picked is left, the first
+ * chip with rows), plus each auto-add chip with rows and news since the user last clicked.
+ * `[]` stays collapsed until something is added.
  */
 export function resolvePinSelection(
-  chips: ReadonlyArray<Pick<PinChip, "slug" | "definition" | "entryKeys">>,
+  chips: ReadonlyArray<Pick<PinChip, "slug" | "definition" | "entryKeys" | "rows">>,
   picked: ReadonlyArray<PinTagSlug> | null,
   seen: PinSeenEntries,
 ): ReadonlyArray<PinTagSlug> {
@@ -171,11 +321,14 @@ export function resolvePinSelection(
   const pickedActive = picked?.filter((slug) => active.includes(slug)) ?? [];
   const base =
     picked === null || (picked.length > 0 && pickedActive.length === 0)
-      ? active.slice(0, 1)
+      ? chips
+          .filter((chip) => chip.rows.length > 0)
+          .slice(0, 1)
+          .map((chip) => chip.slug)
       : pickedActive;
   const added = chips
     .filter((chip) => {
-      if (!chip.definition.autoAdd) return false;
+      if (!chip.definition.autoAdd || chip.rows.length === 0) return false;
       const chipSeen = seen[chip.slug] ?? [];
       return chip.entryKeys.some((key) => !chipSeen.includes(key));
     })

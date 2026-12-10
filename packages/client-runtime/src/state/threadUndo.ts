@@ -1,3 +1,5 @@
+import { DEFAULT_PIN_TAG, type PinTagSlug, pinTagSlugs } from "@t3tools/contracts";
+
 // Shared across hook instances so sidebar, header and menu actions invalidate each other.
 const currentActions = new Map<string, symbol>();
 const listeners = new Set<() => void>();
@@ -38,7 +40,11 @@ export function invalidate(kind: string, threadKey: string) {
 export type ThreadUndoStep =
   | { readonly action: "unsettle"; readonly restoreUnsettledAt?: string | null }
   | { readonly action: "unsnooze" }
-  | { readonly action: "pin"; readonly orderKey?: string }
+  | {
+      readonly action: "pin";
+      readonly orderKey?: string;
+      readonly pinTags?: ReadonlyArray<PinTagSlug>;
+    }
   | { readonly action: "reorderActive"; readonly orderKey: string }
   | { readonly action: "snooze"; readonly snoozedUntil: string };
 
@@ -52,12 +58,17 @@ export function planThreadUndo(
     readonly activeOrderKey?: string | null;
     readonly unsettledAt?: string | null;
     readonly snoozedUntil?: string | null;
+    readonly source?: { readonly tags?: ReadonlyArray<string> | undefined };
   } | null,
 ): ThreadUndoPlan {
   if (action === "snooze") return [{ action: "unsnooze" }];
+  // The class from before the change: unpin and settle strip it on the server.
+  const pinClass =
+    thread == null ? undefined : pinTagSlugs({ ...thread, tags: thread.source?.tags })[0];
   const pin: ThreadUndoStep = {
     action: "pin",
     ...(thread?.pinOrderKey != null ? { orderKey: thread.pinOrderKey } : {}),
+    ...(pinClass === undefined ? {} : { pinTags: pinClass === DEFAULT_PIN_TAG ? [] : [pinClass] }),
   };
   // Pinning clears snooze on the server; restore it after restoring pin placement.
   const snooze =

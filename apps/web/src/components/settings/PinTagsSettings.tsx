@@ -226,7 +226,7 @@ function Field({
         <label htmlFor={htmlFor}>{label}</label>
         {info ? <InfoTip label={info} /> : null}
       </div>
-      <div className="flex min-w-0 flex-wrap items-center gap-2">{children}</div>
+      <div className="flex min-w-0 items-center gap-2">{children}</div>
     </div>
   );
 }
@@ -253,7 +253,7 @@ function OptionSelect<Value extends string>({
         if (typeof next === "string" && next in labels) onChange(next as Value);
       }}
     >
-      <SelectTrigger size="sm" className="w-36" aria-label={ariaLabel}>
+      <SelectTrigger size="sm" className="w-full max-w-36 min-w-0" aria-label={ariaLabel}>
         <SelectValue>{m(labels[value])}</SelectValue>
       </SelectTrigger>
       <SelectPopup align="start" alignItemWithTrigger={false}>

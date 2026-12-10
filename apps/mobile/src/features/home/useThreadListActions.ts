@@ -306,8 +306,18 @@ export function useThreadListActions(): {
                   });
                 case "unsnooze":
                   return unsnoozeThread(thread);
-                case "pin":
-                  return pinThread(thread, step.orderKey, step.pinTags);
+                case "pin": {
+                  const restore = ThreadUndo.pinUndoInput(
+                    step,
+                    appAtomRegistry.get(
+                      environmentThreadShells.threadShellAtom({
+                        environmentId: thread.environmentId,
+                        threadId: thread.id,
+                      }),
+                    ),
+                  );
+                  return pinThread(thread, restore.orderKey, restore.pinTags);
+                }
                 case "reorderActive": {
                   const result = await reorderActiveMutation({
                     environmentId: thread.environmentId,

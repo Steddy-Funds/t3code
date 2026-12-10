@@ -1,3 +1,4 @@
+// @effect-diagnostics globalTimers:off globalDate:off - The shared chip list is an atom read by web and native clients, outside an Effect runtime.
 import {
   DEFAULT_PIN_TAG,
   effectivePinClass,
@@ -21,7 +22,11 @@ export interface PinChip {
   readonly slug: PinTagSlug;
   readonly definition: PinTagDefinition;
   readonly members: ReadonlyArray<string>;
-  /** Members the sidebar lists under Pinned; snoozed and backgrounded ones sit in their own shelves. */
+  /**
+   * Members that belong under Pinned: not snoozed, not backgrounded while that shelf is on. The
+   * list is unscoped (alerts need every member); a sidebar narrows it to the rows it lists before
+   * resolvePinSelection.
+   */
   readonly rows: ReadonlyArray<string>;
   readonly working: ReadonlyArray<string>;
   readonly snoozed: ReadonlyArray<string>;
@@ -31,7 +36,7 @@ export interface PinChip {
   readonly shown: number;
   /** Attention members the user has not opened since what they wait on began. */
   readonly owed: ReadonlyArray<string>;
-  /** One per member, plus one per owed member for what it waits on; a new key is news. */
+  /** One per member, plus one per unseen item an owed member waits on; a new key is news. */
   readonly entryKeys: ReadonlyArray<string>;
 }
 
@@ -106,8 +111,9 @@ function runNeedsUser(thread: EnvironmentThreadShell): boolean {
   if (run.status === "interrupted" || run.status === "cancelled") return false;
   return (
     run.status === "failed" ||
-    thread.runtime?.lastErrorClass === "usage_limit" ||
-    thread.runtime?.usageLimitResetAt != null ||
+    (run.status !== "completed" &&
+      (thread.runtime?.lastErrorClass === "usage_limit" ||
+        thread.runtime?.usageLimitResetAt != null)) ||
     (thread.interactionMode === "plan" && thread.hasActionableProposedPlan)
   );
 }
@@ -128,7 +134,10 @@ function waitingOn(thread: EnvironmentThreadShell): ReadonlyArray<Waiting> {
     waiting.push({ since: DateTime.formatIso(request.createdAt), key: request.id });
   }
   if (thread.pendingSubagentRequest != null) {
-    waiting.push({ since: thread.updatedAt, key: `child-${thread.pendingSubagentRequest}` });
+    waiting.push({
+      since: thread.updatedAt,
+      key: `child-${thread.pendingSubagentRequest}:${thread.updatedAt}`,
+    });
   }
   const run = thread.latestRun;
   if (run !== null && run.completedAt !== null && runNeedsUser(thread)) {
@@ -137,15 +146,15 @@ function waitingOn(thread: EnvironmentThreadShell): ReadonlyArray<Waiting> {
   return waiting;
 }
 
-function owedEntry(thread: EnvironmentThreadShell, lastVisitedAt: string | null): string | null {
+/** One key per item the user has not seen, so one clearing never looks like news. */
+function owedEntries(thread: EnvironmentThreadShell, lastVisitedAt: string | null): string[] {
   const visitedAt = lastVisitedAt === null ? Number.NEGATIVE_INFINITY : Date.parse(lastVisitedAt);
-  let newest: { readonly at: number; readonly key: string } | null = null;
-  for (const entry of waitingOn(thread)) {
-    const at = Date.parse(entry.since);
-    if (Number.isNaN(at) || !(at > visitedAt || Number.isNaN(visitedAt))) continue;
-    if (newest === null || at > newest.at) newest = { at, key: entry.key };
-  }
-  return newest?.key ?? null;
+  return waitingOn(thread)
+    .filter((entry) => {
+      const at = Date.parse(entry.since);
+      return !Number.isNaN(at) && (Number.isNaN(visitedAt) || at > visitedAt);
+    })
+    .map((entry) => entry.key);
 }
 
 function shownCount(
@@ -213,11 +222,9 @@ export function resolvePinChips(
       chip.snoozed.push(key);
     } else {
       chip.attention.push(key);
-      const owed = owedEntry(thread, options.lastVisitedAt(thread));
-      if (owed !== null) {
-        chip.owed.push(key);
-        chip.entryKeys.push(`${key}:${owed}`);
-      }
+      const owed = owedEntries(thread, options.lastVisitedAt(thread));
+      if (owed.length > 0) chip.owed.push(key);
+      for (const entry of owed) chip.entryKeys.push(`${key}:${entry}`);
     }
   }
 
@@ -261,13 +268,24 @@ export interface PinChipSettings {
   readonly catalogs: PinTagCatalogs;
   readonly primaryEnvironmentId: EnvironmentId | null;
   readonly backgroundedShelfEnabled: boolean;
+  /** The chip list reads it again only when this settings value changes: make a new one when visit marks do. */
   readonly lastVisitedAt: (thread: EnvironmentThreadShell) => string | null;
+}
+
+function nextSnoozeEnd(threads: ReadonlyArray<EnvironmentThreadShell>, now: number): number | null {
+  let next: number | null = null;
+  for (const thread of threads) {
+    if (thread.snoozedUntil == null) continue;
+    const end = Date.parse(thread.snoozedUntil);
+    if (end > now && (next === null || end < next)) next = end;
+  }
+  return next;
 }
 
 /**
  * The one shared chip list. A streaming unpinned thread leaves every pinned shell object as it was,
  * so the list is not rebuilt; a rebuild that changes nothing keeps the old list's identity.
- * A snooze that ends with no shell update is seen at the next rebuild.
+ * No shell changes when a snooze ends, so the list rebuilds itself at the next one.
  */
 export function createPinChipsAtom(input: {
   readonly threadShellsAtom: Atom.Atom<ReadonlyArray<EnvironmentThreadShell>>;
@@ -278,24 +296,33 @@ export function createPinChipsAtom(input: {
   let previousHidden: ReadonlySet<string> | null = null;
   let previousSettings: PinChipSettings | null = null;
   let previousChips: ReadonlyArray<PinChip> = [];
+  // The first snooze end after the last build; the list is stale from then on.
+  let staleAt: number | null = null;
   return Atom.make((get) => {
     const settings = get(input.settingsAtom);
     const hiddenThreadKeys = get(input.hiddenThreadKeysAtom);
     const pinned = get(input.threadShellsAtom).filter((thread) => thread.pinnedAt !== null);
+    const now = Date.now();
+    const snoozeEnd = nextSnoozeEnd(pinned, now);
+    if (snoozeEnd !== null) {
+      const timer = setTimeout(() => get.refreshSelf(), snoozeEnd - now);
+      get.addFinalizer(() => clearTimeout(timer));
+    }
     if (
       previousPinned !== null &&
       settings === previousSettings &&
       hiddenThreadKeys === previousHidden &&
-      arrayElementsEqual(pinned, previousPinned)
+      arrayElementsEqual(pinned, previousPinned) &&
+      (staleAt === null || now < staleAt)
     ) {
       return previousChips;
     }
+    staleAt = snoozeEnd;
     previousPinned = pinned;
     previousHidden = hiddenThreadKeys;
     previousSettings = settings;
     const next = resolvePinChips(pinned, settings.catalogs, settings.primaryEnvironmentId, {
-      // @effect-diagnostics-next-line globalDate:off
-      now: new Date().toISOString(),
+      now: new Date(now).toISOString(),
       hiddenThreadKeys,
       backgroundedShelfEnabled: settings.backgroundedShelfEnabled,
       lastVisitedAt: settings.lastVisitedAt,
@@ -310,7 +337,8 @@ export type PinSeenEntries = Readonly<Record<PinTagSlug, ReadonlyArray<string>>>
 /**
  * The chips shown open: what the user picked (or, when nothing they picked is left, the first
  * chip with rows), plus each auto-add chip with rows and news since the user last clicked.
- * `[]` stays collapsed until something is added.
+ * `[]` stays collapsed until something is added. Pass each chip's `rows` narrowed to the rows the
+ * caller lists (project scope, threads shown under a parent).
  */
 export function resolvePinSelection(
   chips: ReadonlyArray<Pick<PinChip, "slug" | "definition" | "entryKeys" | "rows">>,
@@ -329,7 +357,7 @@ export function resolvePinSelection(
   const added = chips
     .filter((chip) => {
       if (!chip.definition.autoAdd || chip.rows.length === 0) return false;
-      const chipSeen = seen[chip.slug] ?? [];
+      const chipSeen = Object.hasOwn(seen, chip.slug) ? seen[chip.slug]! : [];
       return chip.entryKeys.some((key) => !chipSeen.includes(key));
     })
     .map((chip) => chip.slug);

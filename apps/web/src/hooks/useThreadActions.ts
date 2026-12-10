@@ -1070,10 +1070,7 @@ export function useThreadActions() {
           case "unsnooze":
             return unsnoozeThread(target);
           case "pin":
-            return sendPin(target, {
-              ...(step.orderKey === undefined ? {} : { orderKey: step.orderKey }),
-              ...(step.pinTags === undefined ? {} : { pinTags: step.pinTags }),
-            });
+            return sendPin(target, ThreadUndo.pinUndoInput(step, readThreadShell(target)));
           case "reorderActive":
             return reorderActiveThread(target, step.orderKey);
           case "snooze":

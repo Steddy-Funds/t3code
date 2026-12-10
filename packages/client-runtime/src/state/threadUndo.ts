@@ -91,6 +91,20 @@ export function planThreadUndo(
 }
 
 /**
+ * What an undo `pin` step sends. A thread pinned again meanwhile (on another device) keeps the
+ * class it has now: the step sends no class, which the server reads as keep.
+ */
+export function pinUndoInput(
+  step: Extract<ThreadUndoStep, { readonly action: "pin" }>,
+  current: { readonly pinnedAt?: string | null } | null | undefined,
+): { readonly orderKey?: string; readonly pinTags?: ReadonlyArray<PinTagSlug> } {
+  return {
+    ...(step.orderKey === undefined ? {} : { orderKey: step.orderKey }),
+    ...(step.pinTags === undefined || current?.pinnedAt != null ? {} : { pinTags: step.pinTags }),
+  };
+}
+
+/**
  * True when a step cancelled a change that was still waiting to sync. The server never applied
  * it, so the rest of the plan has nothing to restore and would fail against the offline host.
  */

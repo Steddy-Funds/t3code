@@ -685,6 +685,36 @@ describe("reply_to_review_comment", () => {
             runId,
           },
         ]);
+        const [recorded] = yield* a.replies;
+        expect(recorded!.comment).not.toHaveProperty("image");
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("copies a pin's image anchor into the reply", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const a = yield* makeHarness();
+        const image = {
+          image: { source: "file" as const, path: "docs/mock.png" },
+          name: "mock.png",
+          x: 0.25,
+          y: 0.75,
+          pin: 2,
+          markedContextId: ComposerContextId.make("ctx_marked"),
+        };
+        yield* a.sendComments([
+          record("ctx_pin", {
+            text: "Make this bigger",
+            diff: "",
+            rangeLabel: "Pin 2",
+            image,
+          }),
+        ]);
+        replyIdOf(yield* a.reply({ commentId: "ctx_pin", reply: "Done." }));
+        const [reply] = yield* a.replies;
+        expect(reply!.commentId).toBe("ctx_pin");
+        expect(reply!.comment.image).toEqual(image);
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
   );

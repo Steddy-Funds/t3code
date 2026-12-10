@@ -483,6 +483,21 @@ File links refer to the environment's machine, including when you connect remote
 Previews use the original file, even outside the workspace. Moving or deleting it
 can break the preview, so save a copy if you need to keep it.
 
+### Comment on an image
+
+On web and desktop, click anywhere on an open image to pin a comment there. **Add**
+(`Cmd+Enter` or `Ctrl+Enter`) keeps the pin pending, so you can pin several spots,
+even on other images, and send them together with **Send N pins**. **Send now**
+(add **Shift**) sends one pin at once. Pending pins stay in this browser until you
+send or delete them.
+
+The agent gets each pin's place and a copy of the image with numbered pins drawn on
+it. With **Agent review notes** on in Settings > Labs, it answers each pin, and the
+answer shows on the pin. Click a sent pin to read its thread and reply. **Images** in
+Thread details, or **Show thread images** in the command palette, lists every image
+in the thread that has pins. The mobile app shows sent pin comments and answers in
+the conversation, but can't add pins.
+
 ## Files outside the workspace
 
 Follow an agent's file link to read a report or other file outside the workspace.

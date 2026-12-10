@@ -1,4 +1,4 @@
-import type { SnapShotSource } from "@t3tools/contracts";
+import type { CommentedImage, SnapShotSource } from "@t3tools/contracts";
 
 import type { ComposerFileAttachment } from "../../composerDraftStore";
 import { type ChatFileAttachment, type ChatImageAttachment, isVideoAttachment } from "../../types";
@@ -34,6 +34,18 @@ export interface ExpandedImageItem {
   originalUrl?: string;
   srcFragment?: string;
   actionsSource?: MediaActionSource;
+  /** What a pin on this image names; otherwise read from `actionsSource.reference`. */
+  commentImage?: CommentedImage;
+}
+
+/** The image a pin on this item sits on, or nothing when the item takes no pins. */
+export function commentedImageOf(item: ExpandedImageItem): CommentedImage | undefined {
+  if (item.type === "video") return undefined;
+  if (item.commentImage) return item.commentImage;
+  const reference = item.actionsSource?.reference;
+  if (reference?.kind === "file") return { source: "file", path: reference.path };
+  if (reference?.kind === "url") return { source: "url", url: reference.url };
+  return undefined;
 }
 
 export interface ExpandedImagePreview {
@@ -168,6 +180,8 @@ export function buildExpandedImagePreview(
   images: ReadonlyArray<ChatImageAttachment | ComposerFileAttachment>,
   selectedImageId: string,
   onCopySnapshot?: (id: string) => Promise<void>,
+  /** The images are a sent message's attachments, so pins can name them by id. */
+  options?: { readonly sent?: boolean },
 ): ExpandedImagePreview | null {
   const selected = images.find((image) => image.id === selectedImageId);
   if (selected?.type === "file" && selected.file && isVideoAttachment(selected)) {
@@ -208,6 +222,9 @@ export function buildExpandedImagePreview(
       src: image.src,
       name: image.name,
       mimeType: image.mimeType,
+      ...(options?.sent
+        ? { commentImage: { source: "attachment" as const, attachmentId: image.id } }
+        : {}),
       ...(image.source?.kind === "snap-shot"
         ? {
             source: image.source,

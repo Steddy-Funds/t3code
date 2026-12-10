@@ -4,7 +4,13 @@ import { useGT } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon, ImageIcon, TextIcon, XIcon } from "lucide-react";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
-import type { ExpandedImageItem, ExpandedImagePreview } from "./ExpandedImagePreview";
+import {
+  commentedImageOf,
+  type ExpandedImageItem,
+  type ExpandedImagePreview,
+} from "./ExpandedImagePreview";
+import { useImageComments } from "./imageComments/ImageCommentsContext";
+import { ImagePinLayer, PendingPinsBar, type OpenPin } from "./imageComments/ImagePinLayer";
 import { resolveExternalWebLinkHost } from "./externalLinkContextMenu";
 import { useAssetUrlRefresh, useAssetUrlState } from "../../assets/assetUrls";
 import { OpenMediaLink } from "../media/OpenMediaLink";
@@ -105,6 +111,15 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   const index =
     imageCount > 0 ? (((preview.index + imageOffset) % imageCount) + imageCount) % imageCount : 0;
   const item = preview.images[index];
+  const comments = useImageComments();
+  const commentImage = item && comments ? commentedImageOf(item) : undefined;
+  const [openPinState, setOpenPinState] = useState<{
+    readonly index: number;
+    readonly pin: OpenPin | null;
+  }>({ index, pin: null });
+  // An open pin belongs to the image it was opened on.
+  const openPin = openPinState.index === index ? openPinState.pin : null;
+  const setOpenPin = (pin: OpenPin | null) => setOpenPinState({ index, pin });
   const source: MediaActionSource = item?.actionsSource ?? {
     kind: item?.type === "video" ? "video" : "image",
     name: item?.name ?? gt("Media"),
@@ -169,6 +184,12 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
         // Escape belongs to an open context menu first.
         if (eventDetails.reason === "escape-key" && isContextMenuOpen()) {
           eventDetails.cancel();
+          return;
+        }
+        // Escape closes an open pin first.
+        if (eventDetails.reason === "escape-key" && openPin !== null) {
+          eventDetails.cancel();
+          setOpenPin(null);
           return;
         }
         close();
@@ -242,7 +263,24 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                 name={item.name}
                 mimeType={itemMimeType(item)}
                 onError={() => setFailedImageSrc(item.src)}
-              />
+                onPin={
+                  comments && commentImage
+                    ? (point) => setOpenPin({ kind: "new", ...point })
+                    : undefined
+                }
+              >
+                {comments && commentImage ? (
+                  <ImagePinLayer
+                    comments={comments}
+                    image={commentImage}
+                    name={item.name}
+                    src={item.src}
+                    open={openPin}
+                    onOpenChange={setOpenPin}
+                    card="beside"
+                  />
+                ) : null}
+              </ZoomableImage>
             )}
             <div className="mt-2 flex max-w-[var(--media-width)] items-center justify-center gap-1.5 text-xs text-white/80 max-sm:px-10">
               <span className="truncate" aria-live="polite" aria-atomic="true">
@@ -279,6 +317,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                 </div>
               )}
             </div>
+            {comments ? <PendingPinsBar comments={comments} className="mt-2" /> : null}
           </div>
         </MediaActions>
         {preview.images.length > 1 && (

@@ -49,6 +49,8 @@ interface DiffCommentAnnotationProps {
   focusOnMount?: boolean;
   /** Set only for pull request comments, where `@` completes the repository's users. */
   completionScope?: PullRequestCompletionScope | null;
+  /** Replaces "⌘/Ctrl Enter to send" when the primary action is not a send. */
+  shortcutHint?: ReactNode;
 }
 
 export function DiffCommentAnnotation({
@@ -69,6 +71,7 @@ export function DiffCommentAnnotation({
   secondaryAction,
   focusOnMount = true,
   completionScope = null,
+  shortcutHint,
 }: DiffCommentAnnotationProps) {
   const gt = useGT();
   const messages = useMessages();
@@ -195,7 +198,7 @@ export function DiffCommentAnnotation({
       />
       <div className="mt-1.5 flex flex-wrap items-center gap-1">
         <span className="mr-auto text-3xs text-muted-foreground/70">
-          <T>⌘/Ctrl Enter to send</T>
+          {shortcutHint ?? <T>⌘/Ctrl Enter to send</T>}
         </span>
         {/* One group, so a narrow panel wraps the buttons together and never one alone. */}
         <div className="ml-auto flex items-center gap-1">

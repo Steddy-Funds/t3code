@@ -15,6 +15,8 @@ import {
   CommandId,
   EnvironmentAuthorizationError,
   EnvironmentId,
+  DEFAULT_PIN_TAG,
+  effectivePinClass,
   type PinTagSlug,
   type ScopedThreadRef,
   ThreadId,
@@ -32,6 +34,7 @@ import { useComposerDraftStore } from "../composerDraftStore";
 import { environmentSession, readEnvironmentScope } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentServerConfigsAtom } from "../state/server";
+import { readPinTagCatalog, revealPinnedClass } from "../state/pinTagCatalogs";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { orchestrationEnvironment } from "../state/orchestration";
 import { projectEnvironment } from "../state/projects";
@@ -826,7 +829,10 @@ export function useThreadActions() {
         ),
       );
     }
-    const orderKey = opts.orderKey ?? topOfPinnedRunOrderKey();
+    // A pinned thread keeps its place when only its class changes.
+    const orderKey =
+      opts.orderKey ??
+      (readThreadShell(target)?.pinnedAt != null ? undefined : topOfPinnedRunOrderKey());
     ThreadUndo.invalidate("pin", scopedThreadKey(target));
     // Pinning clears snooze, so older Settled or Snoozed undos would fight this pin.
     ThreadUndo.invalidate("settle", scopedThreadKey(target));
@@ -841,8 +847,34 @@ export function useThreadActions() {
     });
   };
 
-  const pinThread = async (target: ScopedThreadRef, opts: { orderKey?: string } = {}) => {
-    const result = await sendPin(target, opts);
+  /** A user's pin; `tag` sets its class (`pin` is plain), on nodes that have pin classes. */
+  const pinThread = async (
+    target: ScopedThreadRef,
+    opts: { orderKey?: string; tag?: PinTagSlug } = {},
+  ) => {
+    const thread = readThreadShell(target);
+    const alreadyPinned = thread?.pinnedAt != null;
+    // An untagged pin of an unpinned thread is plain; nothing else needs the catalog.
+    const catalog =
+      opts.tag === undefined && !alreadyPinned ? null : readPinTagCatalog(target.environmentId);
+    // The orchestrator stores any slug it is sent; only this node's catalog is offered.
+    const tag =
+      opts.tag === undefined || catalog === null
+        ? undefined
+        : catalog.some((definition) => definition.slug === opts.tag)
+          ? opts.tag
+          : DEFAULT_PIN_TAG;
+    revealPinnedClass(
+      tag ??
+        (thread != null && alreadyPinned
+          ? (effectivePinClass({ pinnedAt: thread.pinnedAt, tags: thread.source.tags }, catalog) ??
+            DEFAULT_PIN_TAG)
+          : DEFAULT_PIN_TAG),
+    );
+    const result = await sendPin(target, {
+      ...(opts.orderKey === undefined ? {} : { orderKey: opts.orderKey }),
+      ...(tag === undefined ? {} : { pinTags: tag === DEFAULT_PIN_TAG ? [] : [tag] }),
+    });
     if (result._tag === "Success") announce(m(msg("Pinned 1 thread")));
     return result;
   };

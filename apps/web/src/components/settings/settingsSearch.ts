@@ -546,6 +546,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["pull request watch draft open review sidebar shelf"],
   },
   {
+    id: "sidebar-search-bar",
+    title: msg("Sidebar search bar"),
+    to: "/settings/general",
+    searchTerms: [msg("search field always visible pin tags chips header sidebar")],
+  },
+  {
     id: "backgrounded-shelf",
     title: "Background threads",
     to: "/settings/general",

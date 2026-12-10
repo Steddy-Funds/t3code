@@ -85,6 +85,7 @@ upstream; a feature can, from its own branch, when Akiva decides.
 | Agents open side chats over MCP (`t3_thread_transfer` fork `sideChat`); an agent-opened side chat is framed for the asking agent, not the user    | #121 | f7c166b |
 | .diff and .patch files open in the file viewer as a diff (split/unified per the diff layout setting), with a toggle back to the source            | #122 | 4daa1ed |
 | Patch files open in the JetBrains side-by-side diff when that setting is on (built on #82, #122)                                                  | #123 | f2782f2 |
+| A patch with several files shows a file tree that jumps the diff, or the side-by-side view, to the picked file (built on #122, #123)               | #125 | 7e8cbf5 |
 
 Held: #38 (pods notes in the t3-orchestration skill). It edits
 `.agents/skills/t3-orchestration/`, which exists only on

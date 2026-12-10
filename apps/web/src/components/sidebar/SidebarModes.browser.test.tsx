@@ -107,9 +107,10 @@ describe("SidebarModes", () => {
       pressModOne();
       await expect.element(page.getByRole("button", { name: "app.ts" })).toHaveFocus();
       expect(useProjectPaneStore.getState().mode).toBe("project");
+      // Only Project mode draws the row, as its way back.
       await expect
-        .element(page.getByRole("button", { name: "Project", exact: true }))
-        .toHaveAttribute("aria-pressed", "true");
+        .element(page.getByRole("button", { name: "Threads", exact: true }))
+        .toBeVisible();
       const threadButton = [...document.querySelectorAll("button")].find(
         (button) => button.textContent === "Thread one",
       );
@@ -119,7 +120,25 @@ describe("SidebarModes", () => {
       await expect.element(code).toHaveFocus();
       expect(useProjectPaneStore.getState().mode).toBe("threads");
       expect(threadButton?.closest("[inert]")).toBeNull();
+      await expect
+        .element(page.getByRole("button", { name: "Threads", exact: true }))
+        .not.toBeInTheDocument();
       expect(vi.mocked(setOpen).mock.calls).toEqual(sidebarToggles);
     },
   );
+
+  it("draws no mode row in Threads mode, and its back button leaves Project mode", async () => {
+    setup({ open: true });
+    await using _screen = await render(
+      <SidebarModes header={null} footer={null}>
+        <button type="button">Thread one</button>
+      </SidebarModes>,
+    );
+    await expect
+      .element(page.getByRole("button", { name: "Threads", exact: true }))
+      .not.toBeInTheDocument();
+    useProjectPaneStore.getState().setMode("project");
+    await userEvent.click(page.getByRole("button", { name: "Threads", exact: true }));
+    expect(useProjectPaneStore.getState().mode).toBe("threads");
+  });
 });

@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { AuthFilesystemWriteScope } from "@t3tools/contracts";
-import { LockIcon } from "lucide-react";
+import { useGT } from "gt-react";
+import { ArrowLeftIcon, LockIcon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
 import ProjectPane, {
@@ -14,7 +15,7 @@ import {
 import { useProjectPaneStore } from "~/components/project/projectPaneStore";
 import { Badge } from "~/components/ui/badge";
 import { useSidebar } from "~/components/ui/sidebar";
-import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
+import { Button } from "~/components/ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { provideShortcutCapability } from "~/keybindings";
@@ -89,6 +90,7 @@ export function SidebarModes({
   footer: ReactNode;
   children: ReactNode;
 }) {
+  const gt = useGT();
   const mode = useProjectPaneStore((state) => state.mode);
   const projectMode = mode === "project";
   const target = useProjectPaneTarget();
@@ -141,23 +143,22 @@ export function SidebarModes({
   return (
     <>
       {header}
-      <div className="flex h-9 shrink-0 items-center gap-2 px-(--sidebar-content-inset)">
-        <ToggleGroup
-          aria-label="Sidebar view"
-          className="shrink-0"
-          variant="segmented"
-          value={[mode]}
-          onValueChange={(value) => {
-            const next = value[0];
-            if (next === "threads" || next === "project")
-              useProjectPaneStore.getState().setMode(next);
-          }}
-        >
-          <Toggle value="threads">Threads</Toggle>
-          <Toggle value="project">Project</Toggle>
-        </ToggleGroup>
-        {projectMode && target ? <ProjectPaneLabel target={target} /> : null}
-      </div>
+      {/* Only Project mode draws a row: the pane's label and the way back to Threads. */}
+      {projectMode ? (
+        <div className="flex h-9 shrink-0 items-center gap-2 px-(--sidebar-content-inset)">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="-ms-1.5 shrink-0 gap-1 px-1.5"
+            onClick={leaveTree}
+          >
+            <ArrowLeftIcon className="size-3.5" />
+            {gt("Threads", { $context: "sidebar mode, back to the thread list" })}
+          </Button>
+          {target ? <ProjectPaneLabel target={target} /> : null}
+        </div>
+      ) : null}
       <div className="relative flex min-h-0 flex-1 flex-col">
         <div
           className={cn("flex min-h-0 flex-1 flex-col", projectMode && "invisible")}

@@ -7,6 +7,7 @@ import {
   ProviderThreadId,
   ProviderTurnId,
   REVIEW_NOTE_TOOL_NAME,
+  REVIEW_REPLY_TOOL_NAME,
   RunId,
   RunAttemptId,
   ThreadId,
@@ -201,6 +202,74 @@ it("shows the server's review note as a card outside the run fold, and a lookali
     },
   });
   expect(lookalike.map((entry) => entry.type)).toEqual(["message", "run-fold", "message"]);
+});
+
+it("shows the server's review reply as an entry outside the run fold, and a lookalike as work", () => {
+  const input = {
+    kind: "review_reply",
+    commentId: "ctx_pin_1",
+    reply: "Made the label bigger.",
+    comment: {
+      sectionId: "image:abc",
+      filePath: "mock.png",
+      rangeLabel: "pin 1",
+      startIndex: 0,
+      endIndex: 0,
+      text: "Make this bigger.",
+      diff: "",
+      image: {
+        image: { source: "file", path: "docs/mock.png" },
+        name: "mock.png",
+        x: 0.25,
+        y: 0.5,
+        pin: 1,
+      },
+    },
+    runId,
+  };
+  const reply: OrchestrationV2TurnItem = {
+    ...base("turn-item:review-reply:thread-1:r1", "2026-06-20T00:00:02.500Z", 2),
+    type: "dynamic_tool",
+    toolName: REVIEW_REPLY_TOOL_NAME,
+    input,
+  };
+  const latestRun = {
+    runId,
+    status: "completed" as const,
+    startedAt: "2026-06-20T00:00:01.000Z",
+    completedAt: "2026-06-20T00:00:03.000Z",
+  };
+  const feedWith = (item: OrchestrationV2TurnItem) =>
+    deriveThreadFeedPresentation(
+      buildThreadFeed([
+        projected(userMessage(), 0),
+        projected(command(), 1),
+        projected(item, 2),
+        projected({ ...assistantMessage(), ordinal: 3 }, 3),
+      ]),
+      latestRun,
+      new Set(),
+    );
+
+  const shown = feedWith(reply);
+  expect(shown.map((entry) => entry.type)).toEqual([
+    "message",
+    "run-fold",
+    "review-reply",
+    "message",
+  ]);
+  expect(shown[2]).toMatchObject({ reply: { id: reply.id, reply: "Made the label bigger." } });
+
+  const lookalike = feedWith({
+    ...reply,
+    id: TurnItemId.make("turn-item:provider:claude:native-item:toolu_2"),
+    nativeItemRef: {
+      driver: ProviderDriverKind.make("claude"),
+      nativeId: "toolu_2",
+      strength: "strong",
+    },
+  });
+  expect(lookalike.map((entry) => entry.type)).not.toContain("review-reply");
 });
 
 it("keeps historical plan detail accessible from its paged turn item", () => {

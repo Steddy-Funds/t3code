@@ -731,7 +731,9 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           annotationImage={annotationImage}
           attachment={attachment}
           onExpandImage={(image) => {
-            const preview = buildExpandedImagePreview(userImages, image.id, copySnapshot);
+            const preview = buildExpandedImagePreview(userImages, image.id, copySnapshot, {
+              sent: true,
+            });
             if (preview) onImageExpand(preview);
           }}
           onOpenFile={onFileOpen}
@@ -807,7 +809,9 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
                 className="block h-full w-full cursor-zoom-in"
                 aria-label={gt("Preview {label}", { label: image.name })}
                 onClick={() => {
-                  const preview = buildExpandedImagePreview(regularImages, image.id, copySnapshot);
+                  const preview = buildExpandedImagePreview(regularImages, image.id, copySnapshot, {
+                    sent: true,
+                  });
                   if (!preview) return;
                   ctx.onImageExpand(preview);
                 }}

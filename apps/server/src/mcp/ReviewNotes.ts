@@ -138,6 +138,7 @@ const replyCommentOf = (
         : text.join(""),
     diff: lines.slice(0, count).join("\n"),
     ...(record.fenceLanguage === undefined ? {} : { fenceLanguage: record.fenceLanguage }),
+    ...(record.image === undefined ? {} : { image: record.image }),
   });
   for (let count = Math.min(lines.length, MAX_EXCERPT_LINES); count >= 0; count -= 1) {
     const copy = copyOf(count);

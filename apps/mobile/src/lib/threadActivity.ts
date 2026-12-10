@@ -76,7 +76,12 @@ import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { truncate } from "@t3tools/shared/String";
 import type { HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import type { McpAppReference } from "@t3tools/shared/mcpApp";
-import { type ReviewNote, reviewNoteFromToolItem } from "@t3tools/shared/reviewNote";
+import {
+  type ReviewNote,
+  reviewNoteFromToolItem,
+  type ReviewReply,
+  reviewReplyFromToolItem,
+} from "@t3tools/shared/reviewNote";
 import {
   compactDynamicToolOutput,
   htmlRenderFromToolItem,
@@ -208,6 +213,13 @@ type RawThreadFeedEntry =
       readonly note: ReviewNote;
     }
   | {
+      readonly type: "review-reply";
+      readonly id: string;
+      readonly createdAt: string;
+      readonly runId: RunId | null;
+      readonly reply: ReviewReply;
+    }
+  | {
       readonly type: "sent-message";
       readonly id: string;
       readonly createdAt: string;
@@ -240,6 +252,7 @@ type ThreadFeedEntryContent =
           | "sent-message"
           | "machine-card"
           | "review-note"
+          | "review-reply"
           | "mcp-app";
       }
     >
@@ -1227,6 +1240,7 @@ function feedEntryFoldRunId(entry: ThreadFeedEntry, runlessKey: RunId | null): R
     entry.type === "sent-message" ||
     entry.type === "machine-card" ||
     entry.type === "review-note" ||
+    entry.type === "review-reply" ||
     entry.type === "mcp-app"
     ? (entry.runId ?? runlessKey)
     : null;
@@ -1540,6 +1554,7 @@ function staysOutOfFold(entry: ThreadFeedEntry): boolean {
     entry.type === "sent-message" ||
     entry.type === "machine-card" ||
     entry.type === "review-note" ||
+    entry.type === "review-reply" ||
     entry.type === "mcp-app" ||
     (entry.type === "activity-group" &&
       entry.activities.some(
@@ -2696,6 +2711,20 @@ export function buildThreadFeed(
         createdAt,
         runId: item.runId,
         note,
+      };
+      projectedEntriesCache.set(row, { attemptId, locale, entries: [entry] });
+      entries.push(entry);
+      entryRows.push(index);
+      continue;
+    }
+    const reply = item.type === "dynamic_tool" ? reviewReplyFromToolItem(item) : undefined;
+    if (reply) {
+      const entry: RawThreadFeedEntry = {
+        type: "review-reply",
+        id: `review-reply:${row.visibility}:${row.sourceThreadId}:${row.sourceItemId}`,
+        createdAt,
+        runId: item.runId,
+        reply,
       };
       projectedEntriesCache.set(row, { attemptId, locale, entries: [entry] });
       entries.push(entry);

@@ -45,7 +45,9 @@ import { filesystemEnvironment } from "../../state/filesystem";
 import { useEnvironmentQuery } from "../../state/query";
 import { ThreadDetailsThreadPrRows } from "./ThreadDetailsPrRows";
 import { cn } from "../../lib/utils";
-import { SlidersHorizontalIcon } from "lucide-react";
+import { ImagesIcon, SlidersHorizontalIcon } from "lucide-react";
+import { useRightPanelStore } from "../../rightPanelStore";
+import { useImageComments } from "./imageComments/ImageCommentsContext";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
@@ -330,6 +332,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 </ThreadDetailsSection>
               ) : null}
 
+              {density === "full" && !props.draftId ? <ThreadDetailsImages /> : null}
+
               {density === "full" && !props.draftId && visible.servers ? (
                 <ThreadServersPanel environmentId={props.environmentId} threadId={props.threadId} />
               ) : null}
@@ -428,6 +432,43 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         );
       }}
     </ThreadDetailsCard>
+  );
+}
+
+/** The thread's commented images, opening the Images panel. Hidden until one has a pin. */
+function ThreadDetailsImages() {
+  const gt = useGT();
+  const comments = useImageComments();
+  if (comments === null || comments.groups.length === 0) return null;
+  const pins = comments.groups.reduce(
+    (count, group) => count + group.sent.length + group.pending.length,
+    0,
+  );
+  return (
+    <ThreadDetailsSection
+      headingId="thread-details-images-heading"
+      title={gt("Images")}
+      showHeading={false}
+    >
+      <ThreadDetailsControl
+        size="xs"
+        variant="ghost"
+        part="row"
+        panel
+        onClick={() => useRightPanelStore.getState().open(comments.threadRef, "images")}
+      >
+        <ImagesIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
+        <span className={cn("ml-0.5", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+          {gt(
+            "Images · {images, plural, one {# image} other {# images}}, {pins, plural, one {# pin} other {# pins}}",
+            {
+              images: comments.groups.length,
+              pins,
+            },
+          )}
+        </span>
+      </ThreadDetailsControl>
+    </ThreadDetailsSection>
   );
 }
 

@@ -243,7 +243,7 @@ const FlagForReviewTool = Tool.make("flag_for_review", {
 
 const ReplyToReviewCommentTool = Tool.make("reply_to_review_comment", {
   description:
-    "Answers a review comment the user left on lines, shown under it in their diff. Use it for every comment a message carries, after you act on it: what you changed, or why not. Never blocks.",
+    "Answers a review comment the user left on lines or pinned on an image, shown under it. Use it for every comment a message carries, after you act on it: what you changed, or why not. Never blocks.",
   parameters: OrchestratorMcpReplyToReviewCommentInput,
   success: OrchestratorMcpReplyToReviewCommentResult,
   failure: OrchestratorMcpFailure,

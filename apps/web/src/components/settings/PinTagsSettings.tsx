@@ -204,11 +204,11 @@ function Field({
   return (
     <div
       className={cn(
-        "flex flex-col gap-1.5 sm:grid sm:grid-cols-[8rem_minmax(0,1fr)] sm:items-center sm:gap-3",
+        "flex flex-col gap-1.5 sm:grid sm:grid-cols-[9.5rem_minmax(0,1fr)] sm:items-center sm:gap-3",
         className,
       )}
     >
-      <div className="flex items-center gap-1 text-sm text-muted-foreground">
+      <div className="flex items-center gap-1 text-sm whitespace-nowrap text-muted-foreground">
         <label htmlFor={htmlFor}>{label}</label>
         {info ? <InfoTip label={info} /> : null}
       </div>
@@ -605,13 +605,13 @@ function PinTagRow({
           </span>
         </button>
         <div className="flex shrink-0 items-center gap-1.5">
-          <Badge variant="secondary" className="hidden sm:inline-flex">
+          <Badge variant="outline" className="hidden sm:inline-flex">
             {m(COUNT_MODE_LABELS[definition.countMode])}
           </Badge>
           {definition.alert === "urgent" ? (
             <Badge variant="default">{m(ALERT_LABELS.urgent)}</Badge>
           ) : definition.alert === "quiet" ? (
-            <Badge variant="secondary">{m(ALERT_LABELS.quiet)}</Badge>
+            <Badge variant="outline">{m(ALERT_LABELS.quiet)}</Badge>
           ) : null}
           {definition.autoAdd ? (
             <SharedTooltipTrigger

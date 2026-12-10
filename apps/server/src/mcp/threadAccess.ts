@@ -106,9 +106,13 @@ export const unavailable = () =>
   });
 
 export const dispatchFailure = (
-  error: OrchestratorV2Error | ThreadManagement.ThreadManagementProviderInstanceDisabledError,
+  error:
+    | OrchestratorV2Error
+    | ThreadManagement.ThreadManagementProviderInstanceDisabledError
+    | ThreadManagement.ThreadManagementUnknownPinTagError,
 ) =>
   error._tag === "ThreadManagementProviderInstanceDisabledError" ||
+  error._tag === "ThreadManagementUnknownPinTagError" ||
   error._tag === "OrchestratorRuntimeModeAboveCeilingError" ||
   error._tag === "OrchestratorProviderSelectionBusyError"
     ? new OrchestratorMcpFailure({ code: "invalid_request", message: error.message })

@@ -14959,3 +14959,211 @@ it.layer(layerQueueResumeDisabledInstanceTest)(
     );
   },
 );
+
+it.layer(layerTest)("OrchestrationV2 pin classes", (it) => {
+  const projectId = ProjectId.make("pin-classes-project");
+  const createThread = (name: string) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = ThreadId.make(`pin-classes:${name}`);
+      yield* seedProject({
+        projectId,
+        title: "Pin classes",
+        workspaceRoot: "/workspace/pin-classes",
+        defaultModelSelection: null,
+        createdAt: "2026-12-10T00:00:00.000Z",
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`pin-classes:${name}:create`),
+        threadId,
+        projectId,
+        title: name,
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.tag.set",
+        commandId: CommandId.make(`pin-classes:${name}:tag`),
+        threadId,
+        tag: "backgrounded",
+        tagged: true,
+      });
+      let step = 0;
+      const send = (
+        command: { readonly type: string } & Record<string, unknown>,
+      ): Effect.Effect<unknown, unknown, Orchestrator.OrchestratorV2> =>
+        orchestrator.dispatch({
+          ...command,
+          commandId: CommandId.make(`pin-classes:${name}:${(step += 1)}`),
+          threadId,
+        } as never);
+      const read = orchestrator.getThreadProjection(threadId).pipe(Effect.map((p) => p.thread));
+      return { threadId, send, read };
+    });
+
+  it.effect("thread.pin sets, keeps, swaps and clears the class without moving the pin", () =>
+    Effect.gen(function* () {
+      const { send, read } = yield* createThread("set-keep-swap");
+      yield* send({ type: "thread.pin", orderKey: "m", pinTags: ["incident"] });
+      const pinned = yield* read;
+      assert.isNotNull(pinned.pinnedAt);
+      assert.deepEqual(pinned.tags, ["backgrounded", "pin:incident"]);
+
+      yield* send({ type: "thread.pin", orderKey: "a" });
+      const kept = yield* read;
+      assert.deepEqual(kept.tags, ["backgrounded", "pin:incident"]);
+      assert.equal(kept.pinOrderKey, "m");
+      assert.deepEqual(kept.pinnedAt, pinned.pinnedAt);
+
+      yield* send({ type: "thread.pin", orderKey: "a", pinTags: ["focus"] });
+      const swapped = yield* read;
+      assert.deepEqual(swapped.tags, ["backgrounded", "pin:focus"]);
+      assert.equal(swapped.pinOrderKey, "m");
+      assert.deepEqual(swapped.pinnedAt, pinned.pinnedAt);
+
+      yield* send({ type: "thread.pin", pinTags: [] });
+      const plain = yield* read;
+      assert.deepEqual(plain.tags, ["backgrounded"]);
+      assert.isNotNull(plain.pinnedAt);
+      assert.equal(plain.pinOrderKey, "m");
+    }),
+  );
+
+  it.effect("a class change keeps a pinned thread snoozed; a classless re-pin still wakes it", () =>
+    Effect.gen(function* () {
+      const { send, read } = yield* createThread("snoozed");
+      yield* send({ type: "thread.pin", orderKey: "m", pinTags: ["focus"] });
+      yield* send({ type: "thread.snooze", snoozedUntil: "2099-01-01T00:00:00.000Z" });
+      const snoozed = yield* read;
+      assert.isNotNull(snoozed.snoozedUntil);
+
+      yield* send({ type: "thread.pin", pinTags: ["incident"] });
+      const reclassified = yield* read;
+      assert.deepEqual(reclassified.tags, ["backgrounded", "pin:incident"]);
+      assert.deepEqual(reclassified.snoozedUntil, snoozed.snoozedUntil);
+      assert.deepEqual(reclassified.snoozedAt, snoozed.snoozedAt);
+      assert.deepEqual(reclassified.lastSnoozeWakeAt, snoozed.lastSnoozeWakeAt);
+      assert.deepEqual(reclassified.updatedAt, snoozed.updatedAt);
+
+      yield* send({ type: "thread.pin" });
+      const woken = yield* read;
+      assert.isNull(woken.snoozedUntil);
+      assert.deepEqual(woken.tags, ["backgrounded", "pin:incident"]);
+    }),
+  );
+
+  it.effect("unpin and settle strip the class with the pin", () =>
+    Effect.gen(function* () {
+      const unpinned = yield* createThread("unpin");
+      yield* unpinned.send({ type: "thread.pin", orderKey: "m", pinTags: ["incident"] });
+      yield* unpinned.send({ type: "thread.unpin" });
+      const afterUnpin = yield* unpinned.read;
+      assert.isNull(afterUnpin.pinnedAt);
+      assert.deepEqual(afterUnpin.tags, ["backgrounded"]);
+
+      const settled = yield* createThread("settle");
+      yield* settled.send({ type: "thread.pin", orderKey: "m", pinTags: ["incident"] });
+      yield* settled.send({ type: "thread.settle" });
+      const afterSettle = yield* settled.read;
+      assert.isNull(afterSettle.pinnedAt);
+      assert.deepEqual(afterSettle.tags, ["backgrounded"]);
+    }),
+  );
+
+  it.effect("archive and unarchive keep the pin and its class; pin commands wait for unarchive", () =>
+    Effect.gen(function* () {
+      const { send, read } = yield* createThread("archive");
+      yield* send({ type: "thread.pin", orderKey: "m", pinTags: ["incident"] });
+      const before = yield* read;
+      yield* send({ type: "thread.archive" });
+      const refused = yield* Effect.flip(send({ type: "thread.pin", pinTags: ["focus"] }));
+      assert.instanceOf(refused, Orchestrator.OrchestratorDispatchError);
+      yield* send({ type: "thread.unarchive" });
+      const after = yield* read;
+      assert.deepEqual(after.pinnedAt, before.pinnedAt);
+      assert.equal(after.pinOrderKey, "m");
+      assert.deepEqual(after.tags, ["backgrounded", "pin:incident"]);
+    }),
+  );
+
+  it.effect("the generic tag writer refuses pin classes", () =>
+    Effect.gen(function* () {
+      const { send, read } = yield* createThread("tag-set");
+      const refused = yield* Effect.flip(
+        send({ type: "thread.tag.set", tag: "pin:incident", tagged: true }),
+      );
+      assert.instanceOf(refused, Orchestrator.OrchestratorDispatchError);
+      assert.deepEqual((yield* read).tags, ["backgrounded"]);
+    }),
+  );
+
+  it.effect("a classless pin drops a class left on an unpinned thread", () =>
+    Effect.gen(function* () {
+      const events = yield* EventSink.EventSinkV2;
+      const { threadId, send, read } = yield* createThread("leftover");
+      const thread = yield* read;
+      // As left by a rollback to a build that kept classes past the pin.
+      yield* events.write({
+        events: [
+          {
+            id: EventId.make("pin-classes:leftover:tags"),
+            type: "thread.tags-updated",
+            threadId,
+            occurredAt: thread.updatedAt,
+            payload: { ...thread, tags: ["backgrounded", "pin:focus"] },
+          },
+        ],
+      });
+      yield* send({ type: "thread.pin", orderKey: "m" });
+      const pinned = yield* read;
+      assert.isNotNull(pinned.pinnedAt);
+      assert.deepEqual(pinned.tags, ["backgrounded"]);
+    }),
+  );
+
+  it.effect("pinThread checks the slug against the catalog and maps tag to pinTags", () =>
+    Effect.gen(function* () {
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+      const { threadId, read } = yield* createThread("service");
+      let step = 0;
+      const pin = (tag?: string) =>
+        threads.pinThread({
+          threadId,
+          commandId: CommandId.make(`pin-classes:service:pin:${(step += 1)}`),
+          ...(tag === undefined ? {} : { tag }),
+        });
+
+      const unknown = yield* Effect.flip(pin("nope"));
+      assert.equal(unknown._tag, "ThreadManagementUnknownPinTagError");
+      assert.include(unknown.message, "incident, focus, follow-up, pin");
+      const untouched = yield* read;
+      assert.isTrue(untouched.pinnedAt == null);
+
+      yield* pin();
+      const plain = yield* read;
+      assert.isNotNull(plain.pinnedAt);
+      assert.isNotNull(plain.pinOrderKey);
+      assert.deepEqual(plain.tags, ["backgrounded"]);
+
+      yield* pin("incident");
+      const classed = yield* read;
+      assert.deepEqual(classed.tags, ["backgrounded", "pin:incident"]);
+      assert.equal(classed.pinOrderKey, plain.pinOrderKey);
+
+      yield* pin();
+      const kept = yield* read;
+      assert.deepEqual(kept.tags, ["backgrounded", "pin:incident"]);
+      assert.deepEqual(kept.pinnedAt, plain.pinnedAt);
+      assert.equal(kept.pinOrderKey, plain.pinOrderKey);
+
+      yield* pin("pin");
+      assert.deepEqual((yield* read).tags, ["backgrounded"]);
+    }),
+  );
+});

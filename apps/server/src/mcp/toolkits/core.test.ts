@@ -23,7 +23,6 @@ import {
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
-import { pinOrderKeyBetween } from "@t3tools/shared/pinOrderKey";
 import * as DateTime from "effect/DateTime";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as Deferred from "effect/Deferred";
@@ -499,6 +498,7 @@ it.effect("records only failed calls of tools that hand off no work", () => {
               ),
             listActiveShellIndex: () => Effect.succeed([]),
             dispatch: () => Effect.succeed({ sequence: 1 } as never),
+            pinThread: () => Effect.succeed({ sequence: 1 }),
           }),
         ),
         Layer.provide(
@@ -901,6 +901,7 @@ it.effect("a client caller targets any thread within its ceiling and cannot act 
               } as never),
             listActiveShellIndex: () => Effect.succeed([]),
             dispatch: () => Effect.succeed({ sequence: 7, storedEvents: [] }),
+            pinThread: () => Effect.succeed({ sequence: 7 }),
           }),
         ),
       ),
@@ -908,42 +909,31 @@ it.effect("a client caller targets any thread within its ceiling and cannot act 
   ),
 );
 
-it.effect("an MCP pin lands above every existing pin, as a client pin does", () => {
-  const dispatched: Array<OrchestrationV2ServerCommand> = [];
-  let targetPinnedAt: DateTime.Utc | null = null;
-  const pinnedAt = DateTime.makeUnsafe("2026-11-10T00:00:00.000Z");
-  const indexEntry = (id: string, pinned: boolean, pinOrderKey: string | null) => ({
-    ...McpToolAccessTestkit.liveThreadShell(ThreadId.make(id)),
-    pinnedAt: pinned ? pinnedAt : null,
-    pinOrderKey,
-    mayBeLive: false,
-    hasRemoteTasks: false,
-  });
+it.effect("an MCP pin sends its tag to pinThread, and an unknown slug names the catalog", () => {
+  const pins: Array<{ readonly threadId: ThreadId; readonly tag?: string | undefined }> = [];
   return Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
-    const pin = server
-      .callTool({
-        name: "t3_thread_organize",
-        arguments: { action: "pin", threadId: "pin-target" },
-      })
-      .pipe(
-        Effect.provideService(McpInvocationContext.McpInvocationContext, clientScope("auto")),
-        Effect.provideService(McpSchema.McpServerClient, client),
-      );
+    const pin = (args: Record<string, unknown>) =>
+      server
+        .callTool({
+          name: "t3_thread_organize",
+          arguments: { action: "pin", threadId: "pin-target", ...args },
+        })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, clientScope("auto")),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
 
-    const first = yield* pin;
-    expect(first.isError).toBe(false);
-    const orderKey = (dispatched[0] as { readonly orderKey?: string }).orderKey;
-    expect(dispatched[0]).toMatchObject({ type: "thread.pin", threadId: "pin-target" });
-    // The smallest key among pinned threads is "g"; the unpinned "b" and keyless pin are ignored.
-    expect(orderKey).toBe(pinOrderKeyBetween(null, "g"));
+    expect((yield* pin({})).structuredContent).toEqual({ sequence: 1 });
+    expect((yield* pin({ tag: "incident" })).isError).toBe(false);
+    expect(pins).toMatchObject([
+      { threadId: "pin-target", tag: undefined },
+      { threadId: "pin-target", tag: "incident" },
+    ]);
 
-    // A thread the handler last saw pinned still gets a key: an unpin can commit
-    // before this command, and the reducer ignores the key if the pin holds.
-    targetPinnedAt = pinnedAt;
-    const again = yield* pin;
-    expect(again.isError).toBe(false);
-    expect(dispatched[1]).toMatchObject({ type: "thread.pin", orderKey });
+    const unknown = declaredFailure(yield* pin({ tag: "nope" }));
+    expect(unknown).toMatchObject({ code: "invalid_request" });
+    expect(unknown.message).toContain("incident, focus, follow-up, pin");
   }).pipe(
     Effect.provide(
       layerThreadToolkit.pipe(
@@ -953,26 +943,24 @@ it.effect("an MCP pin lands above every existing pin, as a client pin does", () 
           Layer.mock(ThreadManagement.ThreadManagementService)({
             getThreadShell: (id) =>
               Effect.succeed(McpToolAccessTestkit.liveThreadShell(id, { runtimeMode: "auto" })),
-            getProjectThreadRecords: ({ threadId: id }) => {
-              const projection = McpToolAccessTestkit.idleThreadProjection(
-                McpToolAccessTestkit.liveThreadShell(id, { runtimeMode: "auto" }),
-              );
-              return Effect.succeed({
-                ...projection,
-                thread: { ...projection.thread, pinnedAt: targetPinnedAt },
-              });
-            },
-            listActiveShellIndex: () =>
-              Effect.succeed([
-                indexEntry("pinned-late", true, "t"),
-                indexEntry("pinned-top", true, "g"),
-                indexEntry("pinned-keyless", true, null),
-                indexEntry("unpinned-stale-key", false, "b"),
-              ]),
-            dispatch: (command) => {
-              dispatched.push(command);
-              return Effect.succeed({ sequence: dispatched.length, storedEvents: [] });
-            },
+            getProjectThreadRecords: ({ threadId: id }) =>
+              Effect.succeed(
+                McpToolAccessTestkit.idleThreadProjection(
+                  McpToolAccessTestkit.liveThreadShell(id, { runtimeMode: "auto" }),
+                ),
+              ),
+            pinThread: (input) =>
+              input.tag === "nope"
+                ? Effect.fail(
+                    new ThreadManagement.ThreadManagementUnknownPinTagError({
+                      tag: input.tag,
+                      allowed: ["incident", "focus", "follow-up", "pin"],
+                    }),
+                  )
+                : Effect.sync(() => {
+                    pins.push({ threadId: input.threadId, tag: input.tag });
+                    return { sequence: pins.length };
+                  }),
           }),
         ),
       ),

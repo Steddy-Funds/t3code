@@ -5687,9 +5687,10 @@ describe("OrchestratorMcpService thread list", () => {
       : [],
   });
   const shells = [
-    shell("thread:a-snoozed", "project:a", true),
+    // An unpinned thread's leftover class is not reported.
+    { ...shell("thread:a-snoozed", "project:a", true), tags: ["pin:focus"] },
     shell("thread:a-awake", "project:a", false),
-    shell("thread:b-snoozed", "project:b", true, true, true),
+    { ...shell("thread:b-snoozed", "project:b", true, true, true), tags: ["pin:incident"] },
     {
       ...shell("thread:a-awaiting-command", "project:a", false),
       activityRunStatus: null,
@@ -5798,8 +5799,11 @@ describe("OrchestratorMcpService thread list", () => {
         ],
       );
       assert.deepStrictEqual(
-        listed.threads.map((thread) => thread.pinned),
-        [false, true],
+        listed.threads.map((thread) => [thread.pinned, thread.pinTag]),
+        [
+          [false, undefined],
+          [true, "incident"],
+        ],
       );
       assert.deepStrictEqual(
         listed.threads.map((thread) => [thread.blockedOnThreadWait, thread.pendingBackgroundTasks]),

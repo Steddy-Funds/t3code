@@ -32,7 +32,8 @@ export function PinClassIcon({
   definition: Pick<PinTagDefinition, "icon" | "color">;
   className?: string;
 }) {
-  const iconClassName = cn("shrink-0", projectIconColorClassName(definition.color), className);
+  // The class colour wins over a caller's muted icon colour.
+  const iconClassName = cn("shrink-0", className, projectIconColorClassName(definition.color));
   const Preset = PRESET_ICONS[definition.icon];
   if (Preset !== undefined) return <Preset aria-hidden className={iconClassName} />;
   return (

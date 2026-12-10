@@ -387,7 +387,7 @@ export class ThreadManagementUnknownPinTagError extends Schema.TaggedError<Threa
 ) {
   override get message(): string {
     const classes = this.allowed.filter((slug) => slug !== DEFAULT_PIN_TAG);
-    return `Pin tag "${this.tag}" is not in this environment's catalog. Its classes: ${classes.join(", ")}; "${DEFAULT_PIN_TAG}" pins with no class.`;
+    return `Pin tag "${this.tag}" is not in this environment's catalog. Its classes: ${classes.join(", ")}.`;
   }
 }
 

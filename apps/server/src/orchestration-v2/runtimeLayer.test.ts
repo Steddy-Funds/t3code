@@ -15142,7 +15142,7 @@ it.layer(layerTest)("OrchestrationV2 pin classes", (it) => {
 
       const unknown = yield* Effect.flip(pin("nope"));
       assert.equal(unknown._tag, "ThreadManagementUnknownPinTagError");
-      assert.include(unknown.message, "Its classes: incident, focus, follow-up;");
+      assert.include(unknown.message, "Its classes: incident, focus, follow-up.");
       assert.notInclude(unknown.message, "follow-up, pin");
       const untouched = yield* read;
       assert.isTrue(untouched.pinnedAt == null);

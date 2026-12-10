@@ -89,7 +89,11 @@ import { SettingsScopeNotice } from "./SettingsScopeNotice";
 import { SettingResetButton, SettingsPageContainer, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import { useSettingsScope } from "./SettingsScopeContext";
-import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
+import {
+  useScopedSettings,
+  useScopedSettingsWriteAllowed,
+  useUpdateScopedSettings,
+} from "./useScopedSettings";
 
 const COUNT_MODE_LABELS = {
   attention: msg("Waiting on me", { $context: "pin tag chip count mode" }),
@@ -582,8 +586,11 @@ function PinTagRow({
   onDelete,
   notificationsOff,
   soundOff,
+  readOnly,
 }: {
   readonly definition: PinTagDefinition;
+  /** Without settings-write the row only describes its class. */
+  readonly readOnly: boolean;
   readonly open: boolean;
   readonly onToggle: () => void;
   readonly onChange: (next: PinTagDefinition) => void;
@@ -602,7 +609,7 @@ function PinTagRow({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: definition.slug });
+  } = useSortable({ id: definition.slug, disabled: readOnly });
   const deletable = canDeletePinTag(definition);
   return (
     <div
@@ -620,6 +627,7 @@ function PinTagRow({
           type="button"
           className="flex size-6 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing"
           aria-label={gt("Reorder {label}", { label: definition.label })}
+          disabled={readOnly}
           {...attributes}
           {...listeners}
         >
@@ -629,6 +637,7 @@ function PinTagRow({
           type="button"
           className="flex min-w-0 flex-1 items-center gap-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           aria-expanded={open}
+          disabled={readOnly}
           onClick={onToggle}
         >
           <PinTagChip definition={definition} label />
@@ -669,25 +678,27 @@ function PinTagRow({
               variant="ghost-muted"
               size="icon-sm"
               aria-label={gt("Delete {label}", { label: definition.label })}
-              disabled={!deletable}
+              disabled={readOnly || !deletable}
               onClick={onDelete}
             >
               <Trash2Icon />
             </Button>
           </SharedTooltipTrigger>
-          <Button
-            variant="ghost-muted"
-            size="icon-sm"
-            aria-label={
-              open
-                ? gt("Close {label}", { label: definition.label })
-                : gt("Edit {label}", { label: definition.label })
-            }
-            aria-expanded={open}
-            onClick={onToggle}
-          >
-            {open ? <ChevronUpIcon /> : <ChevronDownIcon />}
-          </Button>
+          {readOnly ? null : (
+            <Button
+              variant="ghost-muted"
+              size="icon-sm"
+              aria-label={
+                open
+                  ? gt("Close {label}", { label: definition.label })
+                  : gt("Edit {label}", { label: definition.label })
+              }
+              aria-expanded={open}
+              onClick={onToggle}
+            >
+              {open ? <ChevronUpIcon /> : <ChevronDownIcon />}
+            </Button>
+          )}
         </div>
       </div>
       <div className="-mt-1 flex gap-2 pb-2 pl-11 text-xs text-muted-foreground sm:hidden">
@@ -695,7 +706,7 @@ function PinTagRow({
         <span aria-hidden>·</span>
         <span className="shrink-0">{m(COUNT_MODE_LABELS[definition.countMode])}</span>
       </div>
-      {open ? (
+      {open && !readOnly ? (
         <PinTagEditor
           definition={definition}
           onChange={onChange}
@@ -892,6 +903,7 @@ export function PinTagsSettingsPanel() {
   const searchableSetting = useSearchableSetting();
   const { scope, connectedEnvironments, target, targets } = useSettingsScope();
   const updateSettings = useUpdateScopedSettings();
+  const canWrite = useScopedSettingsWriteAllowed();
   const notificationMode = useScopedSettings((settings) => settings.notificationMode);
   const threads = useThreadShells();
   const [openSlug, setOpenSlug] = useState<string | null>(null);
@@ -970,7 +982,7 @@ export function PinTagsSettingsPanel() {
           />
         }
         headerAction={
-          editable ? (
+          editable && canWrite ? (
             <div className="flex items-center gap-1">
               {isDefaultPinTagCatalog(catalog) && differing.length === 0 ? null : (
                 <SettingResetButton
@@ -1016,9 +1028,11 @@ export function PinTagsSettingsPanel() {
               </span>
               <InfoTip label={describeDifferences(differing, gt)} />
             </span>
-            <Button variant="outline" size="sm" onClick={() => save(catalog)}>
-              <T>Use these everywhere</T>
-            </Button>
+            {canWrite ? (
+              <Button variant="outline" size="sm" onClick={() => save(catalog)}>
+                <T>Use these everywhere</T>
+              </Button>
+            ) : null}
           </div>
         ) : null}
         {unsupported.length > 0 ? (
@@ -1061,13 +1075,14 @@ export function PinTagsSettingsPanel() {
                     onDelete={() => requestDelete(definition)}
                     notificationsOff={notificationMode === "off"}
                     soundOff={!hasNotificationSound(notificationMode)}
+                    readOnly={!canWrite}
                   />
                 ))}
               </div>
             </SortableContext>
           </DndContext>
         ) : null}
-        {adding ? (
+        {adding && canWrite ? (
           <NewPinTagRow
             catalog={catalog}
             onCancel={() => setAdding(false)}

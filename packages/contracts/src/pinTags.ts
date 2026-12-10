@@ -9,6 +9,8 @@ export const PIN_TAG_SLUG_MAX_LENGTH = 32;
 export const PIN_TAG_LABEL_MAX_LENGTH = 40;
 export const PIN_TAG_DESCRIPTION_MAX_LENGTH = 200;
 export const MAX_PIN_TAGS = 12;
+/** Clients and agents give a thread one class; stored tags stay lenient. */
+export const MAX_PIN_TAGS_PER_THREAD = 1;
 
 const PIN_TAG_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -48,6 +50,21 @@ export function pinTagSlugs(thread: {
     if (isPinTagSlug(slug) && !slugs.includes(slug)) slugs.push(slug);
   }
   return slugs.length === 0 ? [DEFAULT_PIN_TAG] : slugs;
+}
+
+/**
+ * The class a thread counts under on its own node: its first stored class, or `pin` when that
+ * node's catalog lacks it (or is not known yet). Null when the thread is not pinned.
+ */
+export function effectivePinClass(
+  thread: Parameters<typeof pinTagSlugs>[0],
+  ownCatalog: ReadonlyArray<Pick<PinTagDefinition, "slug">> | null | undefined,
+): PinTagSlug | null {
+  const slug = pinTagSlugs(thread)[0];
+  if (slug === undefined) return null;
+  return ownCatalog?.some((definition) => definition.slug === slug) === true
+    ? slug
+    : DEFAULT_PIN_TAG;
 }
 
 /** Replaces a thread's `pin:` tags with the given classes; `pin` itself is never stored. */

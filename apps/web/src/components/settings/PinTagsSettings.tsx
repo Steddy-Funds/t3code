@@ -18,6 +18,7 @@ import { CSS } from "@dnd-kit/utilities";
 import {
   PIN_TAG_DESCRIPTION_MAX_LENGTH,
   PIN_TAG_LABEL_MAX_LENGTH,
+  PIN_TAG_SLUG_MAX_LENGTH,
   type PinTagAlert,
   type PinTagAnimation,
   type PinTagCountMode,
@@ -30,6 +31,7 @@ import { msg, T, useGT, useMessages, Var } from "gt-react";
 import {
   ChevronDownIcon,
   ChevronUpIcon,
+  CircleAlertIcon,
   CopyIcon,
   GripVerticalIcon,
   InfoIcon,
@@ -43,8 +45,12 @@ import { useId, useRef, useState, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
 import { projectIconColorClassName } from "../../projectIconOptions";
-import { usePinChips } from "../../state/pinChips";
-import { playNotificationSound, unlockNotificationAudio } from "../../threadNotifications";
+import { useThreadShells } from "../../state/entities";
+import {
+  hasNotificationSound,
+  playNotificationSound,
+  unlockNotificationAudio,
+} from "../../threadNotifications";
 import { resolveThreadAlertSound } from "../ThreadNotificationCoordinator.logic";
 import {
   AlertDialog,
@@ -68,11 +74,14 @@ import {
   canAddPinTag,
   canDeletePinTag,
   canRemind,
+  countPinTagMembers,
   isDefaultPinTagCatalog,
   movePinTag,
   newPinTagDefinition,
+  type PinTagCatalogDifference,
   pinTagScopeState,
   pinTagSlugProblem,
+  removedPinTagsInUse,
   replacePinTag,
   slugFromLabel,
 } from "./PinTagsSettings.logic";
@@ -188,24 +197,29 @@ function InfoTip({ label }: { readonly label: string }) {
   );
 }
 
+/** A label beside its control; `stack` puts a wide control under its label on narrow screens. */
 function Field({
   label,
   info,
   htmlFor,
   children,
-  className,
+  stack = false,
+  wideLabel = false,
 }: {
   readonly label: string;
   readonly info?: string;
   readonly htmlFor?: string;
   readonly children: ReactNode;
-  readonly className?: string;
+  readonly stack?: boolean;
+  readonly wideLabel?: boolean;
 }) {
   return (
     <div
       className={cn(
-        "flex flex-col gap-1.5 sm:grid sm:grid-cols-[9.5rem_minmax(0,1fr)] sm:items-center sm:gap-3",
-        className,
+        stack
+          ? "flex flex-col gap-1.5 sm:grid sm:items-center sm:gap-3"
+          : "grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3",
+        wideLabel ? "sm:grid-cols-[9.5rem_minmax(0,1fr)]" : "sm:grid-cols-[7.5rem_minmax(0,1fr)]",
       )}
     >
       <div className="flex items-center gap-1 text-sm whitespace-nowrap text-muted-foreground">
@@ -367,10 +381,13 @@ function PinTagEditor({
   definition,
   onChange,
   notificationsOff,
+  soundOff,
 }: {
   readonly definition: PinTagDefinition;
   readonly onChange: (next: PinTagDefinition) => void;
   readonly notificationsOff: boolean;
+  /** This device's notification mode plays no sound, so the preview stays silent too. */
+  readonly soundOff: boolean;
 }) {
   const gt = useGT();
   const idPrefix = useId();
@@ -378,19 +395,19 @@ function PinTagEditor({
   const reminds = canRemind(definition);
   const set = (patch: Partial<PinTagDefinition>) => onChange({ ...definition, ...patch });
   return (
-    <div className="flex flex-col gap-3 border-t border-dashed border-border px-3 pt-3 pb-4 sm:px-4 sm:pl-12">
+    <div className="@container/pin-editor flex flex-col gap-3 border-t border-dashed border-border px-3 pt-3 pb-4 sm:px-4 sm:pl-12">
       <div className="flex items-center gap-2 border-b border-dashed border-border pb-3 text-sm text-muted-foreground">
         <T>Preview</T>
         <PinTagChip definition={definition} iconRef={previewIcon} />
         <PinTagChip definition={definition} count={2} />
         <PinTagChip definition={definition} count={2} selected />
       </div>
-      <div className="grid gap-3 lg:grid-cols-2 lg:gap-x-8">
+      <div className="grid gap-3 @min-[44rem]/pin-editor:grid-cols-2 @min-[44rem]/pin-editor:gap-x-10">
         <div className="flex flex-col gap-3">
           <Field label={gt("Label")} htmlFor={`${idPrefix}-label`}>
             <CommitInput
               id={`${idPrefix}-label`}
-              className="w-48"
+              className="w-full max-w-48"
               value={definition.label}
               maxLength={PIN_TAG_LABEL_MAX_LENGTH}
               required
@@ -403,14 +420,12 @@ function PinTagEditor({
               "Fixed once the tag exists: threads, agents and rules name the tag by its slug.",
             )}
           >
-            <Input
-              size="sm"
-              font="mono"
-              className="w-40"
-              value={definition.slug}
-              readOnly
+            <span
               aria-label={gt("Slug")}
-            />
+              className="inline-flex h-8 max-w-40 min-w-0 items-center truncate rounded-md bg-muted px-2.5 font-mono text-sm text-muted-foreground sm:h-7"
+            >
+              {definition.slug}
+            </span>
             <Button
               variant="ghost-muted"
               size="icon-sm"
@@ -423,7 +438,7 @@ function PinTagEditor({
           <Field label={gt("Icon")}>
             <IconPicker definition={definition} onChange={set} />
           </Field>
-          <Field label={gt("Chip counts")}>
+          <Field label={gt("Chip counts")} stack>
             <Segmented
               ariaLabel={gt("Chip counts")}
               value={definition.countMode}
@@ -452,6 +467,8 @@ function PinTagEditor({
         <div className="flex flex-col gap-3">
           <Field
             label={gt("Alert")}
+            stack
+            wideLabel
             info={gt(
               "Quiet: no sound or notification. Normal: as every thread alerts. Urgent: the toast and notification stay until you open the thread or answer it.",
             )}
@@ -481,25 +498,35 @@ function PinTagEditor({
               </SharedTooltipTrigger>
             ) : null}
           </Field>
-          <Field label={gt("Sound")}>
+          <Field label={gt("Sound")} wideLabel>
             <OptionSelect
               ariaLabel={gt("Sound")}
               value={definition.sound}
               labels={SOUND_LABELS}
               onChange={(sound) => set({ sound })}
             />
-            <Button
-              variant="ghost-muted"
-              size="icon-sm"
-              aria-label={gt("Play sound")}
-              disabled={definition.sound === "none"}
-              onClick={() => previewSound(definition.sound)}
+            <SharedTooltipTrigger
+              render={<span className="inline-flex" />}
+              label={
+                soundOff
+                  ? gt("Sound is off on this device. Change it in General.")
+                  : gt("Play sound")
+              }
             >
-              <PlayIcon />
-            </Button>
+              <Button
+                variant="ghost-muted"
+                size="icon-sm"
+                aria-label={gt("Play sound")}
+                disabled={soundOff || definition.sound === "none"}
+                onClick={() => previewSound(definition.sound)}
+              >
+                <PlayIcon />
+              </Button>
+            </SharedTooltipTrigger>
           </Field>
           <Field
             label={gt("Repeat alert")}
+            wideLabel
             info={
               reminds
                 ? gt("Plays the sound again until no thread with this tag waits on you.")
@@ -516,6 +543,7 @@ function PinTagEditor({
           </Field>
           <Field
             label={gt("Auto-add to filter")}
+            wideLabel
             info={gt(
               "When a thread with this tag starts waiting on you, its chip joins the ones you picked in the sidebar.",
             )}
@@ -530,6 +558,7 @@ function PinTagEditor({
       </div>
       <Field
         label={gt("Description")}
+        stack
         htmlFor={`${idPrefix}-description`}
         info={gt("The chip's tooltip, and what agents read to pick this tag for a thread.")}
       >
@@ -552,6 +581,7 @@ function PinTagRow({
   onChange,
   onDelete,
   notificationsOff,
+  soundOff,
 }: {
   readonly definition: PinTagDefinition;
   readonly open: boolean;
@@ -559,6 +589,8 @@ function PinTagRow({
   readonly onChange: (next: PinTagDefinition) => void;
   readonly onDelete: () => void;
   readonly notificationsOff: boolean;
+  /** This device's notification mode plays no sound, so the preview stays silent too. */
+  readonly soundOff: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -605,13 +637,17 @@ function PinTagRow({
           </span>
         </button>
         <div className="flex shrink-0 items-center gap-1.5">
-          <Badge variant="outline" className="hidden sm:inline-flex">
+          <Badge variant="outline" size="sm" className="hidden sm:inline-flex">
             {m(COUNT_MODE_LABELS[definition.countMode])}
           </Badge>
           {definition.alert === "urgent" ? (
-            <Badge variant="default">{m(ALERT_LABELS.urgent)}</Badge>
+            <Badge variant="default" size="sm">
+              {m(ALERT_LABELS.urgent)}
+            </Badge>
           ) : definition.alert === "quiet" ? (
-            <Badge variant="outline">{m(ALERT_LABELS.quiet)}</Badge>
+            <Badge variant="outline" size="sm">
+              {m(ALERT_LABELS.quiet)}
+            </Badge>
           ) : null}
           {definition.autoAdd ? (
             <SharedTooltipTrigger
@@ -664,6 +700,7 @@ function PinTagRow({
           definition={definition}
           onChange={onChange}
           notificationsOff={notificationsOff}
+          soundOff={soundOff}
         />
       ) : null}
     </div>
@@ -722,7 +759,7 @@ function NewPinTagRow({
           <Input
             id={`${idPrefix}-label`}
             size="sm"
-            className="w-48"
+            className="w-full max-w-48"
             autoFocus
             value={label}
             maxLength={PIN_TAG_LABEL_MAX_LENGTH}
@@ -741,19 +778,34 @@ function NewPinTagRow({
             id={`${idPrefix}-slug`}
             size="sm"
             font="mono"
-            className="w-40"
+            className="w-full max-w-40"
             value={effectiveSlug}
+            maxLength={PIN_TAG_SLUG_MAX_LENGTH}
             aria-invalid={problemText !== null}
             aria-describedby={problemText ? `${idPrefix}-slug-problem` : undefined}
             onChange={(event) => {
               setSlugEdited(true);
               setSlug(event.currentTarget.value);
             }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") onCancel();
+            }}
           />
           {problemText ? (
-            <span id={`${idPrefix}-slug-problem`} className="text-xs text-destructive-foreground">
-              {problemText}
-            </span>
+            <SharedTooltipTrigger
+              render={
+                <span
+                  tabIndex={0}
+                  className="inline-flex text-destructive-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                />
+              }
+              label={problemText}
+            >
+              <CircleAlertIcon aria-hidden className="size-4" />
+              <span id={`${idPrefix}-slug-problem`} className="sr-only">
+                {problemText}
+              </span>
+            </SharedTooltipTrigger>
           ) : null}
         </Field>
         <button type="submit" hidden />
@@ -762,16 +814,89 @@ function NewPinTagRow({
   );
 }
 
+function describeDifferences(
+  differing: ReadonlyArray<PinTagCatalogDifference>,
+  gt: ReturnType<typeof useGT>,
+): string {
+  const lines = differing.flatMap((difference) => {
+    const { label } = difference;
+    return [
+      difference.onlyThere.length > 0
+        ? gt("Only on {label}: {slugs}.", { label, slugs: difference.onlyThere.join(", ") })
+        : null,
+      difference.missingThere.length > 0
+        ? gt("Missing on {label}: {slugs}.", { label, slugs: difference.missingThere.join(", ") })
+        : null,
+      difference.changed.length > 0
+        ? gt("Set differently on {label}: {slugs}.", {
+            label,
+            slugs: difference.changed.join(", "),
+          })
+        : null,
+      difference.reordered ? gt("{label} has them in another order.", { label }) : null,
+    ].filter((line) => line !== null);
+  });
+  return [...lines, gt("Use these everywhere replaces those lists with this one.")].join(" ");
+}
+
+interface PendingRemoval {
+  readonly kind: "delete" | "reset";
+  readonly next: ReadonlyArray<PinTagDefinition>;
+  readonly removed: ReadonlyArray<{ readonly label: string; readonly count: number }>;
+}
+
+function PinTagRemovalDialog({
+  removal,
+  onConfirm,
+}: {
+  readonly removal: PendingRemoval;
+  readonly onConfirm: () => void;
+}) {
+  const gt = useGT();
+  const count = removal.removed.reduce((total, entry) => total + entry.count, 0);
+  const labels = removal.removed.map((entry) => entry.label).join(", ");
+  return (
+    <AlertDialogPopup>
+      <AlertDialogHeader>
+        <AlertDialogTitle>
+          {removal.kind === "reset"
+            ? gt("Reset pin tags to default?")
+            : gt("Delete {label}?", { label: labels })}
+        </AlertDialogTitle>
+        <AlertDialogDescription>
+          {removal.kind === "reset"
+            ? gt(
+                "{count, plural, one {{count} thread is pinned as {labels}, which the reset removes. It stays pinned, as plain Pin.} other {{count} threads are pinned as {labels}, which the reset removes. They stay pinned, as plain Pin.}}",
+                { count, labels },
+              )
+            : gt(
+                "{count, plural, one {{count} thread is pinned as {labels}. It stays pinned, as plain Pin.} other {{count} threads are pinned as {labels}. They stay pinned, as plain Pin.}}",
+                { count, labels },
+              )}
+        </AlertDialogDescription>
+      </AlertDialogHeader>
+      <AlertDialogFooter>
+        <AlertDialogClose render={<Button variant="outline" />}>
+          <T>Cancel</T>
+        </AlertDialogClose>
+        <Button variant="destructive" onClick={onConfirm}>
+          {removal.kind === "reset" ? gt("Reset to default") : gt("Delete tag")}
+        </Button>
+      </AlertDialogFooter>
+    </AlertDialogPopup>
+  );
+}
+
 export function PinTagsSettingsPanel() {
   const gt = useGT();
   const searchableSetting = useSearchableSetting();
-  const { scope, connectedEnvironments, target } = useSettingsScope();
+  const { scope, connectedEnvironments, target, targets } = useSettingsScope();
   const updateSettings = useUpdateScopedSettings();
   const notificationMode = useScopedSettings((settings) => settings.notificationMode);
-  const chips = usePinChips();
+  const threads = useThreadShells();
   const [openSlug, setOpenSlug] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const [pendingDelete, setPendingDelete] = useState<PinTagDefinition | null>(null);
+  const [pendingRemoval, setPendingRemoval] = useState<PendingRemoval | null>(null);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -790,23 +915,42 @@ export function PinTagsSettingsPanel() {
     );
   }
 
+  const environments = connectedEnvironments.map((environment) => ({
+    environmentId: environment.environmentId,
+    label: environment.label,
+    supportsPinTags: environment.serverConfig?.environment.capabilities.threadPinTags === true,
+    // Targets carry the saves still in flight, so the next whole-list save builds on them.
+    catalog:
+      targets.find((candidate) => candidate.environmentId === environment.environmentId)?.settings
+        .pinTags ??
+      environment.serverConfig?.settings.pinTags ??
+      DEFAULT_PIN_TAGS,
+  }));
   const { catalog, differing, unsupported } = pinTagScopeState(
-    connectedEnvironments.map((environment) => ({
-      environmentId: environment.environmentId,
-      label: environment.label,
-      supportsPinTags: environment.serverConfig?.environment.capabilities.threadPinTags === true,
-      catalog: environment.serverConfig?.settings.pinTags ?? DEFAULT_PIN_TAGS,
-    })),
+    environments,
     target?.environmentId ?? null,
   );
   const editable = connectedEnvironments.length > unsupported.length;
   const save = (pinTags: ReadonlyArray<PinTagDefinition>) => updateSettings({ pinTags });
-  const memberCount = (slug: string) =>
-    chips.find((chip) => chip.slug === slug)?.members.length ?? 0;
-  const requestDelete = (definition: PinTagDefinition) => {
-    if (memberCount(definition.slug) > 0) setPendingDelete(definition);
-    else save(catalog.filter((candidate) => candidate.slug !== definition.slug));
+  const memberCounts = countPinTagMembers(
+    threads,
+    new Set(
+      environments
+        .filter((environment) => environment.supportsPinTags)
+        .map((environment) => environment.environmentId),
+    ),
+  );
+  // A list that drops classes threads still carry asks first: those threads read as plain Pin.
+  const saveRemoving = (next: ReadonlyArray<PinTagDefinition>, kind: PendingRemoval["kind"]) => {
+    const removed = removedPinTagsInUse(catalog, next, memberCounts);
+    if (removed.length === 0) save(next);
+    else setPendingRemoval({ kind, next, removed });
   };
+  const requestDelete = (definition: PinTagDefinition) =>
+    saveRemoving(
+      catalog.filter((candidate) => candidate.slug !== definition.slug),
+      "delete",
+    );
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     if (over === null || active.id === over.id) return;
     save(movePinTag(catalog, String(active.id), String(over.id)));
@@ -831,7 +975,7 @@ export function PinTagsSettingsPanel() {
               {isDefaultPinTagCatalog(catalog) && differing.length === 0 ? null : (
                 <SettingResetButton
                   ariaLabel={gt("Reset pin tags to default")}
-                  onClick={() => save(DEFAULT_PIN_TAGS)}
+                  onClick={() => saveRemoving(DEFAULT_PIN_TAGS, "reset")}
                 />
               )}
               <SharedTooltipTrigger
@@ -861,11 +1005,16 @@ export function PinTagsSettingsPanel() {
             className="flex flex-wrap items-center gap-2 border-b border-warning/30 bg-warning/10 px-3 py-2.5 text-sm sm:px-4"
           >
             <TriangleAlertIcon aria-hidden className="size-4 shrink-0 text-warning" />
-            <span className="min-w-0 flex-1">
-              <T>
-                <Var>{differing.join(", ")}</Var> has different pin tags. Edits here replace its
-                list with this one.
-              </T>
+            <span className="flex min-w-0 flex-1 items-center gap-1.5">
+              <span>
+                <T>
+                  <strong>
+                    <Var>{differing.map((difference) => difference.label).join(", ")}</Var>
+                  </strong>{" "}
+                  has different pin tags
+                </T>
+              </span>
+              <InfoTip label={describeDifferences(differing, gt)} />
             </span>
             <Button variant="outline" size="sm" onClick={() => save(catalog)}>
               <T>Use these everywhere</T>
@@ -911,6 +1060,7 @@ export function PinTagsSettingsPanel() {
                     onChange={(next) => save(replacePinTag(catalog, next))}
                     onDelete={() => requestDelete(definition)}
                     notificationsOff={notificationMode === "off"}
+                    soundOff={!hasNotificationSound(notificationMode)}
                   />
                 ))}
               </div>
@@ -930,45 +1080,20 @@ export function PinTagsSettingsPanel() {
         ) : null}
       </SettingsSection>
       <AlertDialog
-        open={pendingDelete !== null}
+        open={pendingRemoval !== null}
         onOpenChange={(open) => {
-          if (!open) setPendingDelete(null);
+          if (!open) setPendingRemoval(null);
         }}
       >
-        <AlertDialogPopup>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              <T>
-                Delete <Var>{pendingDelete?.label ?? ""}</Var>?
-              </T>
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {gt(
-                "{count, plural, one {{count} thread is pinned as {label}. It stays pinned, as plain Pin.} other {{count} threads are pinned as {label}. They stay pinned, as plain Pin.}}",
-                {
-                  count: pendingDelete === null ? 0 : memberCount(pendingDelete.slug),
-                  label: pendingDelete?.label ?? "",
-                },
-              )}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>
-              <T>Cancel</T>
-            </AlertDialogClose>
-            <Button
-              variant="destructive"
-              onClick={() => {
-                if (pendingDelete !== null) {
-                  save(catalog.filter((candidate) => candidate.slug !== pendingDelete.slug));
-                }
-                setPendingDelete(null);
-              }}
-            >
-              <T>Delete tag</T>
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogPopup>
+        {pendingRemoval === null ? null : (
+          <PinTagRemovalDialog
+            removal={pendingRemoval}
+            onConfirm={() => {
+              save(pendingRemoval.next);
+              setPendingRemoval(null);
+            }}
+          />
+        )}
       </AlertDialog>
     </SettingsPageContainer>
   );

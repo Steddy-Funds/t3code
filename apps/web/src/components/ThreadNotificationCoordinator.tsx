@@ -145,6 +145,7 @@ export function startThreadNotifications(
       if (!shouldClose(key)) continue;
       for (const toastId of toastIds) toastManager.close(toastId);
       openToasts.delete(key);
+      urgentToastKeys.delete(key);
     }
   };
   const activeThread = () =>
@@ -601,6 +602,7 @@ export function startThreadNotifications(
 }
 
 const REMINDER_LOCK = "t3-pin-reminder";
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
 /**
  * The one reminder clock of this client: a sound again while a pinned thread of a reminding
@@ -694,7 +696,9 @@ function createReminderClock(input: {
     clearTimeout(timer);
     timer = undefined;
     wakeAt = next;
-    if (next !== null) timer = setTimeout(fire, Math.max(0, next - now));
+    // A delay past setTimeout's 32-bit limit fires at once; an early wake derives again.
+    if (next !== null)
+      timer = setTimeout(fire, Math.min(MAX_TIMER_DELAY_MS, Math.max(0, next - now)));
   };
 
   return {

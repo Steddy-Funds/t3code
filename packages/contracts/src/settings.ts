@@ -37,7 +37,7 @@ import {
   ProviderOptionSelections,
 } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
-import { MAX_PIN_TAGS, PinTagDefinition, StoredPinTags } from "./pinTags.ts";
+import { PinTagsPatch, StoredPinTags } from "./pinTags.ts";
 import { ProjectScript, type ProjectMutation } from "./project.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./providerPolicy.ts";
 import { BrowserProfile, BrowserProfileId, DEFAULT_BROWSER_PROFILE_ID } from "./browserProfile.ts";
@@ -2072,9 +2072,7 @@ export const ServerSettingsPatch = Schema.Struct({
   hiddenThreadTags: Schema.optionalKey(Schema.Array(Schema.String)),
   hideTaggedThreads: Schema.optionalKey(Schema.Boolean),
   /** Replaces the whole list. */
-  pinTags: Schema.optionalKey(
-    Schema.Array(PinTagDefinition).check(Schema.isMaxLength(MAX_PIN_TAGS)),
-  ),
+  pinTags: Schema.optionalKey(PinTagsPatch),
   guestSharingEnabled: Schema.optionalKey(Schema.Boolean),
   linkedEnvironmentsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowsEnabled: Schema.optionalKey(Schema.Boolean),

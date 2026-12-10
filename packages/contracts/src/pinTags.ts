@@ -201,9 +201,50 @@ export function normalizePinTags(
   return unique;
 }
 
-const decodePinTagDefinition = Schema.decodeUnknownOption(PinTagDefinition);
+/** A whole list from a client. `pin` is added when missing, so a full list must already hold it. */
+export const PinTagsPatch = Schema.Array(PinTagDefinition).check(
+  Schema.isMaxLength(MAX_PIN_TAGS),
+  Schema.makeFilter((definitions) =>
+    definitions.length < MAX_PIN_TAGS ||
+    definitions.some((definition) => definition.slug === DEFAULT_PIN_TAG)
+      ? true
+      : `A full list of ${MAX_PIN_TAGS} pin classes must include "${DEFAULT_PIN_TAG}".`,
+  ),
+);
 
-/** Settings read back from disk: a bad entry drops alone, so a hand edit never resets the list. */
+const decodePinTagDefinition = Schema.decodeUnknownOption(PinTagDefinition);
+const isIconName = Schema.is(ProjectLucideIconName);
+const isIconColor = Schema.is(ProjectIconColor);
+const isCountMode = Schema.is(PinTagCountMode);
+const isAlert = Schema.is(PinTagAlert);
+
+/**
+ * A stored class with a field this build cannot read (a hand edit, a newer build) keeps its slug:
+ * the field falls back, so the next settings write does not erase the class.
+ */
+function repairStoredPinTag(entry: unknown): unknown {
+  if (typeof entry !== "object" || entry === null || Array.isArray(entry)) return entry;
+  const fields = entry as Record<string, unknown>;
+  const slug = typeof fields.slug === "string" ? fields.slug : "";
+  const label = typeof fields.label === "string" && fields.label !== "" ? fields.label : slug;
+  return {
+    ...fields,
+    label: label.slice(0, PIN_TAG_LABEL_MAX_LENGTH),
+    description:
+      typeof fields.description === "string"
+        ? fields.description.slice(0, PIN_TAG_DESCRIPTION_MAX_LENGTH)
+        : "",
+    icon: isIconName(fields.icon) ? fields.icon : PLAIN_PIN_TAG_DEFINITION.icon,
+    color: isIconColor(fields.color) ? fields.color : PLAIN_PIN_TAG_DEFINITION.color,
+    countMode: isCountMode(fields.countMode)
+      ? fields.countMode
+      : PLAIN_PIN_TAG_DEFINITION.countMode,
+    alert: isAlert(fields.alert) ? fields.alert : PLAIN_PIN_TAG_DEFINITION.alert,
+    autoAdd: typeof fields.autoAdd === "boolean" ? fields.autoAdd : false,
+  };
+}
+
+/** Settings read back from disk: only an entry with no valid slug drops, so a hand edit never resets the list. */
 export const StoredPinTags = Schema.Unknown.pipe(
   Schema.decodeTo(
     Schema.Array(PinTagDefinition),
@@ -211,7 +252,9 @@ export const StoredPinTags = Schema.Unknown.pipe(
       decode: (value) =>
         Array.isArray(value)
           ? normalizePinTags(
-              value.flatMap((entry) => Option.toArray(decodePinTagDefinition(entry))),
+              value.flatMap((entry) =>
+                Option.toArray(decodePinTagDefinition(repairStoredPinTag(entry))),
+              ),
             )
           : DEFAULT_PIN_TAGS,
       encode: (values) => values,

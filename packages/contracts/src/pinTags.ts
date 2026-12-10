@@ -107,7 +107,7 @@ export const PinTagDefinition = Schema.Struct({
 });
 export type PinTagDefinition = typeof PinTagDefinition.Type;
 
-const PLAIN_PIN_TAG: PinTagDefinition = {
+export const PLAIN_PIN_TAG_DEFINITION: PinTagDefinition = {
   slug: DEFAULT_PIN_TAG,
   label: "Pinned",
   description: "Kept at hand with no other class.",
@@ -163,7 +163,7 @@ export const DEFAULT_PIN_TAGS: ReadonlyArray<PinTagDefinition> = [
     sound: "default",
     remind: "off",
   },
-  PLAIN_PIN_TAG,
+  PLAIN_PIN_TAG_DEFINITION,
 ];
 
 /** First of each slug wins, `pin` is always present, at most MAX_PIN_TAGS. */
@@ -176,7 +176,7 @@ export function normalizePinTags(
     seen.add(definition.slug);
     return true;
   });
-  if (!seen.has(DEFAULT_PIN_TAG)) unique.push(PLAIN_PIN_TAG);
+  if (!seen.has(DEFAULT_PIN_TAG)) unique.push(PLAIN_PIN_TAG_DEFINITION);
   while (unique.length > MAX_PIN_TAGS) {
     const lastOther = unique.findLastIndex((definition) => definition.slug !== DEFAULT_PIN_TAG);
     unique.splice(lastOther, 1);

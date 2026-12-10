@@ -8,6 +8,7 @@ import {
   type EnvironmentId,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadShell,
+  withPinTags,
 } from "@t3tools/contracts";
 
 import { createOptimisticThreadLifecycle } from "./threadLifecycle.ts";
@@ -674,6 +675,9 @@ export function createThreadEnvironmentAtoms<R, E>(
       ...thread,
       pinnedAt: thread.pinnedAt ?? now,
       pinOrderKey: thread.pinnedAt == null ? (input.orderKey ?? null) : thread.pinOrderKey,
+      ...(input.pinTags === undefined
+        ? {}
+        : { tags: withPinTags(thread.tags ?? [], input.pinTags) }),
       ...(thread.settledOverride === "settled"
         ? {
             settledOverride: "active" as const,

@@ -157,15 +157,15 @@ function PinTagChip({
   return (
     <span
       className={cn(
-        "inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-xs font-semibold",
+        "inline-flex h-6 max-w-full min-w-0 items-center gap-1 rounded-md border px-1.5 text-xs font-semibold whitespace-nowrap",
         selected ? "border-current bg-current/10" : "border-border bg-background",
         projectIconColorClassName(definition.color),
       )}
     >
-      <span ref={iconRef} className="inline-flex">
+      <span ref={iconRef} className="inline-flex shrink-0">
         <LucideIcon name={definition.icon} className="size-3.5" />
       </span>
-      {label ? <span className="text-foreground">{definition.label}</span> : null}
+      {label ? <span className="truncate text-foreground">{definition.label}</span> : null}
       {count !== undefined ? <span>{count}</span> : null}
     </span>
   );
@@ -600,7 +600,7 @@ function PinTagRow({
           onClick={onToggle}
         >
           <PinTagChip definition={definition} label />
-          <span className="truncate font-mono text-xs text-muted-foreground">
+          <span className="hidden truncate font-mono text-xs text-muted-foreground sm:inline">
             {definition.slug}
           </span>
         </button>
@@ -615,7 +615,7 @@ function PinTagRow({
           ) : null}
           {definition.autoAdd ? (
             <SharedTooltipTrigger
-              render={<span className="inline-flex size-6 items-center justify-center" />}
+              render={<span className="hidden size-6 items-center justify-center sm:inline-flex" />}
               label={gt("Adds itself to the sidebar filter")}
             >
               <ZapIcon aria-label={gt("Auto-add to filter")} className="size-3.5" />
@@ -653,6 +653,11 @@ function PinTagRow({
             {open ? <ChevronUpIcon /> : <ChevronDownIcon />}
           </Button>
         </div>
+      </div>
+      <div className="-mt-1 flex gap-2 pb-2 pl-11 text-xs text-muted-foreground sm:hidden">
+        <span className="truncate font-mono">{definition.slug}</span>
+        <span aria-hidden>·</span>
+        <span className="shrink-0">{m(COUNT_MODE_LABELS[definition.countMode])}</span>
       </div>
       {open ? (
         <PinTagEditor

@@ -8,17 +8,26 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import { Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
 import { threadKey } from "./entities.ts";
-import { presentThreadShell } from "./models.ts";
+import {
+  type EnvironmentThreadShell,
+  type PendingSubagentRequest,
+  presentThreadShell,
+} from "./models.ts";
 import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import {
+  chipDefinition,
+  createPinChipsAtom,
   nextPinSelection,
   type PinChip,
+  type PinChipSettings,
   type PinTagCatalogs,
   resolvePinChips,
   resolvePinSelection,
+  serverLastVisitedAt,
 } from "./pinChips.ts";
 
 const primary = EnvironmentId.make("environment-primary");
@@ -26,7 +35,7 @@ const other = EnvironmentId.make("environment-other");
 const now = "2026-06-20T12:00:00.000Z";
 const at = (iso: string) => DateTime.makeUnsafe(iso);
 
-type Activity = "waiting" | "working" | "question" | "fresh";
+type Activity = "done" | "failed" | "working" | "question" | "fresh";
 
 function shell(
   id: string,
@@ -34,24 +43,25 @@ function shell(
     readonly tags?: ReadonlyArray<string>;
     readonly activity?: Activity;
     readonly run?: string;
+    readonly visited?: string | null;
     readonly environmentId?: EnvironmentId;
+    readonly childRequest?: PendingSubagentRequest;
     readonly overrides?: Partial<OrchestrationV2ThreadShell>;
   } = {},
-) {
-  const activity = options.activity ?? "waiting";
+): EnvironmentThreadShell {
+  const activity = options.activity ?? "failed";
   const runId = RunId.make(options.run ?? `run-${id}`);
-  const base: OrchestrationV2ThreadShell = {
-    ...v2ThreadShell,
-    id: ThreadId.make(id),
-    pinnedAt: at("2026-06-20T00:00:00.000Z"),
-    tags: [...(options.tags ?? [])],
-    lastVisitedAt: at("2026-06-20T01:00:00.000Z"),
-  };
+  const visited = options.visited === undefined ? "2026-06-20T01:00:00.000Z" : options.visited;
   const byActivity: Record<Activity, Partial<OrchestrationV2ThreadShell>> = {
     fresh: {},
-    waiting: {
+    done: {
       latestRunId: runId,
       status: "completed",
+      latestRunCompletedAt: at("2026-06-20T02:00:00.000Z"),
+    },
+    failed: {
+      latestRunId: runId,
+      status: "failed",
       latestRunCompletedAt: at("2026-06-20T02:00:00.000Z"),
     },
     working: { latestRunId: runId, activeRunId: runId, status: "running" },
@@ -66,34 +76,56 @@ function shell(
       },
     },
   };
-  return presentThreadShell(options.environmentId ?? primary, {
-    ...base,
-    ...byActivity[activity],
-    ...options.overrides,
-  });
+  return presentThreadShell(
+    options.environmentId ?? primary,
+    {
+      ...v2ThreadShell,
+      id: ThreadId.make(id),
+      pinnedAt: at("2026-06-20T00:00:00.000Z"),
+      tags: [...(options.tags ?? [])],
+      lastVisitedAt: visited === null ? null : at(visited),
+      ...byActivity[activity],
+      ...options.overrides,
+    },
+    options.childRequest ?? null,
+  );
 }
 
 const catalogs: PinTagCatalogs = new Map([[primary, DEFAULT_PIN_TAGS]]);
 const resolve = (
-  threads: ReadonlyArray<ReturnType<typeof shell>>,
-  options: { catalogs?: PinTagCatalogs; hidden?: ReadonlySet<string> } = {},
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+  options: {
+    catalogs?: PinTagCatalogs;
+    hidden?: ReadonlySet<string>;
+    backgroundedShelfEnabled?: boolean;
+    lastVisitedAt?: (thread: EnvironmentThreadShell) => string | null;
+    now?: string;
+  } = {},
 ) =>
   resolvePinChips(threads, options.catalogs ?? catalogs, primary, {
-    now,
+    now: options.now ?? now,
     hiddenThreadKeys: options.hidden ?? new Set(),
+    backgroundedShelfEnabled: options.backgroundedShelfEnabled ?? false,
+    lastVisitedAt: options.lastVisitedAt ?? serverLastVisitedAt,
   });
+const key = (id: string, environmentId: EnvironmentId = primary) => `${environmentId}:${id}`;
 const slugs = (chips: ReadonlyArray<PinChip>) => chips.map((chip) => chip.slug);
 const chipOf = (chips: ReadonlyArray<PinChip>, slug: string) =>
   chips.find((chip) => chip.slug === slug)!;
+const snoozedOverrides = {
+  snoozedUntil: at("2026-06-21T00:00:00.000Z"),
+  snoozedAt: at("2026-06-20T04:00:00.000Z"),
+};
 
 describe("resolvePinChips", () => {
-  it("makes a chip only for classes with members, in catalog order", () => {
+  it("makes a chip only for classes with members, in catalog order, keyed by environment", () => {
     const chips = resolve([
       shell("a", { tags: ["pin:follow-up"] }),
       shell("b"),
       shell("c", { tags: ["pin:incident"] }),
     ]);
     expect(slugs(chips)).toEqual(["incident", "follow-up", "pin"]);
+    expect(chipOf(chips, "follow-up").members).toEqual([key("a")]);
   });
 
   it("counts attention members only for an attention-mode chip", () => {
@@ -103,33 +135,34 @@ describe("resolvePinChips", () => {
       shell("c", { tags: ["pin:incident"], activity: "working" }),
     ]);
     const incident = chipOf(chips, "incident");
-    expect(incident.attention.map((thread) => thread.id)).toEqual(["a", "b"]);
-    expect(incident.working.map((thread) => thread.id)).toEqual(["c"]);
+    expect(incident.attention).toEqual([key("a"), key("b")]);
+    expect(incident.working).toEqual([key("c")]);
     expect(incident.shown).toBe(2);
   });
 
   it("counts working members for focus and every member for total", () => {
     const chips = resolve([
-      shell("a", { tags: ["pin:focus", "pin:follow-up"] }),
-      shell("b", { tags: ["pin:focus", "pin:follow-up"], activity: "working" }),
+      shell("a", { tags: ["pin:focus"] }),
+      shell("b", { tags: ["pin:focus"], activity: "working" }),
+      shell("c", { tags: ["pin:follow-up"] }),
+      shell("d", { tags: ["pin:follow-up"], activity: "working" }),
     ]);
     expect(chipOf(chips, "focus").shown).toBe(1);
     expect(chipOf(chips, "follow-up").shown).toBe(2);
   });
 
-  it("puts a snoozed member apart from attention", () => {
-    const chips = resolve([
-      shell("a", {
-        overrides: {
-          snoozedUntil: at("2026-06-21T00:00:00.000Z"),
-          snoozedAt: at("2026-06-20T04:00:00.000Z"),
-        },
-      }),
-    ]);
-    const pin = chipOf(chips, "pin");
-    expect(pin.snoozed).toHaveLength(1);
-    expect(pin.attention).toHaveLength(0);
-    expect(pin.shown).toBe(1);
+  it("counts a snoozed member but lists it in no Pinned row", () => {
+    const pin = chipOf(resolve([shell("a", { overrides: snoozedOverrides }), shell("b")]), "pin");
+    expect(pin.snoozed).toEqual([key("a")]);
+    expect(pin.attention).toEqual([key("b")]);
+    expect(pin.rows).toEqual([key("b")]);
+    expect(pin.shown).toBe(2);
+  });
+
+  it("leaves a backgrounded member out of the rows only while that shelf is on", () => {
+    const threads = [shell("a", { tags: ["backgrounded"] })];
+    expect(chipOf(resolve(threads, { backgroundedShelfEnabled: true }), "pin").rows).toEqual([]);
+    expect(chipOf(resolve(threads), "pin").rows).toEqual([key("a")]);
   });
 
   it("leaves out unpinned, settled, archived and hidden threads", () => {
@@ -146,65 +179,166 @@ describe("resolvePinChips", () => {
     expect(chips).toEqual([]);
   });
 
-  it("counts a class no catalog defines as pin", () => {
-    const chips = resolve([shell("a", { tags: ["pin:from-the-future"] })]);
-    expect(slugs(chips)).toEqual(["pin"]);
-    expect(chipOf(chips, "pin").members).toHaveLength(1);
-  });
-
-  it("takes a class's look from the primary environment, else the first that has it", () => {
-    const remote = (slug: string, label: string): PinTagDefinition => ({
-      ...DEFAULT_PIN_TAGS[1]!,
-      slug,
-      label,
+  describe("across environments", () => {
+    const withLabel = (slug: string, overrides: Partial<PinTagDefinition>) => ({
+      ...DEFAULT_PIN_TAGS.find((tag) => tag.slug === slug)!,
+      ...overrides,
     });
-    const chips = resolve(
-      [
-        shell("a", { tags: ["pin:focus"], environmentId: other }),
-        shell("b", { tags: ["pin:deploys"], environmentId: other }),
-      ],
-      {
+
+    it("counts a class the thread's own catalog removed as pin", () => {
+      const chips = resolve([shell("b", { tags: ["pin:focus"], environmentId: other })], {
         catalogs: new Map([
-          [other, [remote("focus", "Their focus"), remote("deploys", "Deploys")]],
+          [primary, DEFAULT_PIN_TAGS],
+          [other, DEFAULT_PIN_TAGS.filter((tag) => tag.slug !== "focus")],
+        ]),
+      });
+      expect(slugs(chips)).toEqual(["pin"]);
+      expect(chipOf(chips, "pin").members).toEqual([key("b", other)]);
+    });
+
+    it("shows the primary environment's look for a class both have", () => {
+      const quiet = withLabel("incident", { alert: "quiet", label: "Their incident" });
+      const chips = resolve([shell("b", { tags: ["pin:incident"], environmentId: other })], {
+        catalogs: new Map([
+          [other, [quiet, ...DEFAULT_PIN_TAGS.slice(1)]],
           [primary, DEFAULT_PIN_TAGS],
         ]),
-      },
-    );
-    expect(chips.map((chip) => [chip.slug, chip.definition.label])).toEqual([
-      ["focus", "Focus"],
-      ["deploys", "Deploys"],
-    ]);
+      });
+      expect(chipOf(chips, "incident").definition).toMatchObject({
+        label: "Incident",
+        alert: "urgent",
+      });
+    });
+
+    it("orders the primary environment's classes first, then the others'", () => {
+      const deploys = withLabel("focus", { slug: "deploys", label: "Deploys" });
+      const chips = resolve(
+        [
+          shell("a", { tags: ["pin:deploys"], environmentId: other }),
+          shell("b", { tags: ["pin:incident"] }),
+        ],
+        {
+          catalogs: new Map([
+            [other, [deploys]],
+            [primary, DEFAULT_PIN_TAGS],
+          ]),
+        },
+      );
+      expect(chips.map((chip) => [chip.slug, chip.definition.label])).toEqual([
+        ["incident", "Incident"],
+        ["deploys", "Deploys"],
+      ]);
+    });
   });
 
-  it("owes a waiting member the user has not opened since it began waiting", () => {
-    const chips = resolve([
-      shell("unseen-run"),
-      shell("seen-run", { overrides: { lastVisitedAt: at("2026-06-20T02:30:00.000Z") } }),
-      shell("unseen-question", {
+  describe("owed", () => {
+    it("owes a failed run or a request the user has not seen", () => {
+      const chips = resolve([
+        shell("failed-unseen"),
+        shell("failed-seen", { visited: "2026-06-20T02:30:00.000Z" }),
+        shell("question-unseen", { activity: "question", visited: "2026-06-20T02:30:00.000Z" }),
+        shell("never-visited", { visited: null }),
+      ]);
+      expect(chipOf(chips, "pin").owed).toEqual([
+        key("failed-unseen"),
+        key("question-unseen"),
+        key("never-visited"),
+      ]);
+    });
+
+    it("owes nothing for a run that just completed, was interrupted or never ran", () => {
+      const chips = resolve([
+        shell("done", { activity: "done" }),
+        shell("interrupted", { overrides: { status: "interrupted" } }),
+        shell("fresh", { activity: "fresh" }),
+      ]);
+      expect(chipOf(chips, "pin").owed).toEqual([]);
+    });
+
+    it("owes a run stopped by a usage limit or ending on a plan to accept", () => {
+      const chips = resolve([
+        shell("limited", {
+          activity: "done",
+          overrides: { lastErrorClass: "usage_limit" },
+        }),
+        shell("plan", {
+          activity: "done",
+          overrides: { interactionMode: "plan", hasActionableProposedPlan: true },
+        }),
+      ]);
+      expect(chipOf(chips, "pin").owed).toEqual([key("limited"), key("plan")]);
+    });
+
+    it("is settled by a visit on another device before this client loads", () => {
+      const thread = shell("a", {
         activity: "question",
-        overrides: { lastVisitedAt: at("2026-06-20T02:30:00.000Z") },
-      }),
-      shell("never-ran", { activity: "fresh" }),
-    ]);
-    expect(chipOf(chips, "pin").owed.map((thread) => thread.id)).toEqual([
-      "unseen-run",
-      "unseen-question",
-    ]);
+        visited: "2026-06-20T03:05:00.000Z",
+      });
+      const chips = resolve([thread], { now: "2026-06-20T03:10:00.000Z" });
+      expect(chipOf(chips, "pin").owed).toEqual([]);
+    });
+
+    it("takes the visit time the caller merges in", () => {
+      const chips = resolve([shell("a")], { lastVisitedAt: () => "2026-06-20T02:30:00.000Z" });
+      expect(chipOf(chips, "pin").owed).toEqual([]);
+    });
+
+    it("owes a child's rolled-up approval until the parent is opened after its last change", () => {
+      const parent = (visited: string) =>
+        shell("parent", {
+          activity: "done",
+          childRequest: "approval",
+          visited,
+          overrides: { updatedAt: at("2026-06-20T05:00:00.000Z") },
+        });
+      expect(chipOf(resolve([parent("2026-06-20T04:00:00.000Z")]), "pin").owed).toEqual([
+        key("parent"),
+      ]);
+      expect(chipOf(resolve([parent("2026-06-20T05:01:00.000Z")]), "pin").owed).toEqual([]);
+    });
   });
 
-  it("owes nothing on a server without visit tracking", () => {
-    const { lastVisitedAt: _visited, ...untracked } = shell("a");
-    const chips = resolve([untracked]);
-    expect(chipOf(chips, "pin").owed).toEqual([]);
+  describe("entry keys", () => {
+    it("adds one for each owed member, keyed by what it waits on", () => {
+      const first = chipOf(resolve([shell("a", { run: "run-1" })]), "pin");
+      const second = chipOf(resolve([shell("a", { run: "run-2" })]), "pin");
+      expect(first.entryKeys).toEqual([key("a"), `${key("a")}:run-1`]);
+      expect(second.entryKeys).toEqual([key("a"), `${key("a")}:run-2`]);
+    });
+
+    it("adds none for a run that failed while the user was in the thread", () => {
+      const seen = shell("a", { visited: "2026-06-20T02:00:01.000Z" });
+      expect(chipOf(resolve([seen]), "pin").entryKeys).toEqual([key("a")]);
+    });
+
+    it("adds none for a working member", () => {
+      expect(chipOf(resolve([shell("a", { activity: "working" })]), "pin").entryKeys).toEqual([
+        key("a"),
+      ]);
+    });
+  });
+});
+
+describe("chipDefinition", () => {
+  const deploys = { ...DEFAULT_PIN_TAGS[1]!, slug: "deploys", label: "Deploys" };
+  const theirFocus = { ...DEFAULT_PIN_TAGS[1]!, label: "Their focus" };
+  const both: PinTagCatalogs = new Map([
+    [other, [theirFocus, deploys]],
+    [primary, DEFAULT_PIN_TAGS],
+  ]);
+
+  it("prefers the primary environment's definition", () => {
+    expect(chipDefinition("focus", both, primary)?.label).toBe("Focus");
   });
 
-  it("keys an attention member by what it waits on, so a new run is news", () => {
-    const first = chipOf(resolve([shell("a", { run: "run-1" })]), "pin");
-    const second = chipOf(resolve([shell("a", { run: "run-2" })]), "pin");
-    expect(first.entryKeys).toHaveLength(2);
-    expect(second.entryKeys.filter((key) => !first.entryKeys.includes(key))).toHaveLength(1);
-    const working = chipOf(resolve([shell("a", { activity: "working" })]), "pin");
-    expect(working.entryKeys).toHaveLength(1);
+  it("falls back to the first environment that has the class", () => {
+    expect(chipDefinition("deploys", both, primary)?.label).toBe("Deploys");
+    expect(chipDefinition("focus", both, null)?.label).toBe("Their focus");
+  });
+
+  it("knows pin with no catalog and nothing else", () => {
+    expect(chipDefinition("pin", new Map(), null)?.slug).toBe("pin");
+    expect(chipDefinition("deploys", new Map(), null)).toBe(null);
   });
 });
 
@@ -238,6 +372,17 @@ describe("resolvePinSelection", () => {
       shell("f", { tags: ["pin:focus"] }),
     ]);
     expect(resolvePinSelection(chips, ["focus"], seenAll(chips))).toEqual(["focus"]);
+  });
+
+  it("skips a chip with no Pinned rows as the default and for auto-add", () => {
+    const chips = resolve([
+      shell("i", { tags: ["pin:incident"], overrides: snoozedOverrides }),
+      shell("f1", { tags: ["pin:focus"] }),
+      shell("f2", { tags: ["pin:focus"] }),
+    ]);
+    expect(chipOf(chips, "incident").rows).toEqual([]);
+    expect(resolvePinSelection(chips, null, {})).toEqual(["focus"]);
+    expect(resolvePinSelection(chips, [], {})).toEqual([]);
   });
 
   it("adds a chip that is not auto-add only when picked", () => {
@@ -281,5 +426,53 @@ describe("nextPinSelection", () => {
     const { picked, seen } = nextPinSelection(["incident"], chips, "incident", false);
     expect(seen).toEqual(Object.fromEntries(chips.map((chip) => [chip.slug, chip.entryKeys])));
     expect(resolvePinSelection(chips, picked, seen)).toEqual([]);
+  });
+});
+
+describe("createPinChipsAtom", () => {
+  const settings: PinChipSettings = {
+    catalogs,
+    primaryEnvironmentId: primary,
+    backgroundedShelfEnabled: false,
+    lastVisitedAt: serverLastVisitedAt,
+  };
+  const setup = (threads: ReadonlyArray<EnvironmentThreadShell>) => {
+    const threadShellsAtom = Atom.make(threads);
+    const chipsAtom = createPinChipsAtom({
+      threadShellsAtom,
+      hiddenThreadKeysAtom: Atom.make((): ReadonlySet<string> => new Set()),
+      settingsAtom: Atom.make(settings),
+    });
+    const registry = AtomRegistry.make();
+    registry.mount(chipsAtom);
+    return { registry, threadShellsAtom, chipsAtom };
+  };
+
+  it("keeps its identity while an unpinned thread streams", () => {
+    const pinned = [shell("a", { tags: ["pin:incident"] }), shell("b")];
+    const streaming = (count: number) =>
+      shell("streaming", { activity: "working", overrides: { pinnedAt: null, itemCount: count } });
+    const { registry, threadShellsAtom, chipsAtom } = setup([...pinned, streaming(1)]);
+    const first = registry.get(chipsAtom);
+    for (const count of [2, 3, 4]) registry.set(threadShellsAtom, [...pinned, streaming(count)]);
+    expect(registry.get(chipsAtom)).toBe(first);
+  });
+
+  it("keeps its identity when a pinned thread changes nothing chips show", () => {
+    const { registry, threadShellsAtom, chipsAtom } = setup([shell("a", { activity: "working" })]);
+    const first = registry.get(chipsAtom);
+    registry.set(threadShellsAtom, [
+      shell("a", { activity: "working", overrides: { title: "Renamed" } }),
+    ]);
+    expect(registry.get(chipsAtom)).toBe(first);
+  });
+
+  it("rebuilds when a pinned thread changes class", () => {
+    const { registry, threadShellsAtom, chipsAtom } = setup([shell("a")]);
+    const first = registry.get(chipsAtom);
+    registry.set(threadShellsAtom, [shell("a", { tags: ["pin:incident"] })]);
+    const next = registry.get(chipsAtom);
+    expect(next).not.toBe(first);
+    expect(slugs(next)).toEqual(["incident"]);
   });
 });

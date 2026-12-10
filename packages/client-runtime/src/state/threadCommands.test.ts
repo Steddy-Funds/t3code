@@ -931,6 +931,36 @@ describe("settle and snooze while the environment is offline", () => {
     }),
   );
 
+  it.effect.each([
+    ["drops", "a pin class changed", ["pin:focus"], ["pin:incident"], false],
+    ["sends", "only an unclassified thread's other tags changed", ["a"], ["a", "b"], true],
+  ] as const)("%s a queued settle when %s meanwhile", ([, , before, after, sent]) =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({ connected: false });
+      const thread = { ...SNAPSHOT.threads[0]!, pinnedAt: NOW, pinOrderKey: "a" };
+      h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+        ...SNAPSHOT,
+        threads: [{ ...thread, tags: [...before] }],
+      });
+      yield* Effect.exit(h.commands.settle.run(h.registry, target));
+      yield* h.reconnect("synchronizing");
+      h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+        ...SNAPSHOT,
+        snapshotSequence: 5,
+        threads: [{ ...thread, tags: [...after] }],
+      });
+      h.registry.set(h.statusAtom(ENVIRONMENT_ID), "live");
+      if (sent) {
+        const request = yield* Queue.take(h.requests);
+        expect(request.command).toMatchObject({ type: "thread.settle" });
+        yield* Deferred.succeed(request.reply, { sequence: 6 });
+      }
+      yield* nothingPending(h);
+      expect(yield* queued(h)).toEqual([]);
+      yield* expectNothingSent(h);
+    }),
+  );
+
   it.effect("un-settling a queued settle cancels it without contacting the server", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({ connected: false });

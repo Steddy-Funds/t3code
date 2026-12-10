@@ -122,6 +122,27 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
         );
       }),
     }),
+    // Read on hover only: the shell never carries message text.
+    threadOpeningPrompt: createEnvironmentQueryAtomFamily(runtime, {
+      label: "environment-data:orchestration:thread-opening-prompt",
+      staleTimeMs: 60_000,
+      idleTtlMs: 5 * 60_000,
+      execute: Effect.fn("orchestration.threadOpeningPrompt")(function* (input: {
+        readonly threadId: ThreadId;
+      }) {
+        const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+        const session = yield* SubscriptionRef.get(supervisor.session);
+        if (Option.isNone(session)) {
+          return yield* new EnvironmentRpcUnavailableError({
+            environmentId: supervisor.target.environmentId,
+            ...translatableMessage(msg("The environment has no session.")),
+          });
+        }
+        const config = yield* session.value.initialConfig;
+        if (config.threadOpeningPrompt !== true) return { text: null };
+        return yield* request(ORCHESTRATION_V2_WS_METHODS.getThreadOpeningPrompt, input);
+      }),
+    }),
     threadTranscript: createEnvironmentCommand(runtime, {
       label: "environment-data:orchestration:thread-transcript",
       execute: Effect.fn("orchestration.execute")(function* (input: {

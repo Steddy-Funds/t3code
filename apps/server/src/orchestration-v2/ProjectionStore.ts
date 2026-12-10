@@ -696,6 +696,10 @@ export interface ProjectionStoreV2Shape {
   readonly getThreadLinkMetadata: (
     threadIds: ReadonlyArray<ThreadId>,
   ) => Effect.Effect<Record<ThreadId, OrchestrationV2ThreadLinkMetadata>, ProjectionStoreV2Error>;
+  /** The start of the thread's first user message with text, or null. */
+  readonly getThreadOpeningPrompt: (
+    threadId: ThreadId,
+  ) => Effect.Effect<string | null, ProjectionStoreV2Error>;
   readonly getThreadTitles: (
     threadIds: ReadonlyArray<ThreadId>,
   ) => Effect.Effect<Record<ThreadId, string>, ProjectionStoreV2Error>;
@@ -1352,6 +1356,8 @@ const shellIndexLineage = (row: {
   ...(row.side_chat === null ? {} : { sideChat: row.side_chat === 1 }),
 });
 
+// Enough for a hover card's preview; the full prompt stays in the thread.
+const THREAD_OPENING_PROMPT_MAX_CHARS = 400;
 const encodeIdList = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 // Empty filters still scan SQLite rows; short-circuit them, including turnItemTypes: [].
@@ -9793,6 +9799,21 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       );
     }, Effect.mapError(shellSnapshotReadError));
 
+    const getThreadOpeningPrompt = Effect.fn("ProjectionStore.getThreadOpeningPrompt")(function* (
+      threadId: ThreadId,
+    ) {
+      const rows = yield* sql<{ readonly text: string | null }>`
+        SELECT substr(trim(json_extract(payload_json, '$.text'), ${JAVASCRIPT_TRIM_WHITESPACE}), 1, ${THREAD_OPENING_PROMPT_MAX_CHARS}) AS text
+        FROM orchestration_v2_projection_messages
+        WHERE thread_id = ${threadId}
+          AND role = 'user'
+          AND trim(coalesce(json_extract(payload_json, '$.text'), ''), ${JAVASCRIPT_TRIM_WHITESPACE}) <> ''
+        ORDER BY created_at ASC, message_id ASC
+        LIMIT 1
+      `;
+      return rows[0]?.text ?? null;
+    }, Effect.mapError(shellSnapshotReadError));
+
     const getThreadTitles = Effect.fn("ProjectionStore.getThreadTitles")(function* (
       threadIds: ReadonlyArray<ThreadId>,
     ) {
@@ -9977,6 +9998,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       getThreadsWithPullRequests: readOnReader(getThreadsWithPullRequests),
       getThreadTitles: readOnReader(getThreadTitles),
       getThreadLinkMetadata: readOnReader(getThreadLinkMetadata),
+      getThreadOpeningPrompt: readOnReader(getThreadOpeningPrompt),
       getThreadWorktreePaths: readOnReader(getThreadWorktreePaths),
       getOpenRemoteDelegatedTasks: getOpenRemoteDelegatedTasks.pipe(NodeSqliteClient.readOnly),
       getThreadProjection: readOnReader(getThreadProjection),

@@ -143,6 +143,24 @@ export function settledShelfFrontier(
 }
 
 /**
+ * The settle time at or after which every environment holds all its threads, for a list that must
+ * have no gaps (threads by creation date). Unlike the shelf's frontier, an environment that failed
+ * or has not synced yet still holds the list back: at its last good cursor, or at its shell's cut.
+ * Null when every environment has nothing older left to load.
+ */
+export function completeSettledSince(
+  environments: ReadonlyArray<OlderSettledShelfEnvironment>,
+): string | null {
+  let highest: string | null = null;
+  for (const { older, pages } of environments) {
+    if (older === null) continue;
+    const since = pages.frontier?.settledAt ?? (pages.reads.length === 0 ? older.before : null);
+    if (since !== null && (highest === null || since > highest)) highest = since;
+  }
+  return highest;
+}
+
+/**
  * Whether the Settled shelf may list a row: at or above the shelf's frontier. So a row that turns
  * older mid-session (a backdated auto-settle, a snooze that ends, an unarchive) waits for the
  * range that holds it.

@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
+import { CalendarClockIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
 import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -34,6 +34,8 @@ export interface SidebarThreadHeaderProps {
   searchBar: boolean;
   /** The pin chip bar, or null while no pinned thread has a class to show. */
   pinChips: ReactNode | null;
+  createdView: boolean;
+  onToggleCreatedView: () => void;
 }
 
 export function SidebarThreadHeader({
@@ -54,6 +56,8 @@ export function SidebarThreadHeader({
   onClearSearch,
   searchBar,
   pinChips,
+  createdView,
+  onToggleCreatedView,
 }: SidebarThreadHeaderProps) {
   const gt = useGT();
   const [searchOpened, setSearchOpened] = useState(false);
@@ -142,6 +146,15 @@ export function SidebarThreadHeader({
           <SearchIcon />
         </SidebarHeaderIconButton>
       )}
+      <SidebarHeaderIconButton
+        label={gt("Threads by date created")}
+        tooltip={createdView ? gt("Back to threads by status") : gt("Show threads by date created")}
+        aria-pressed={createdView}
+        isActive={createdView}
+        onClick={onToggleCreatedView}
+      >
+        <CalendarClockIcon />
+      </SidebarHeaderIconButton>
       {hasProjects ? projectScope : null}
       <SidebarHeaderIconButton
         label={gt("New thread")}

@@ -39,6 +39,8 @@ import * as McpSchema from "effect/ai/McpSchema";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
+import { dispatchFailure } from "../../apps/server/src/mcp/threadAccess.ts";
+import { ThreadManagementUnknownPinTagError } from "../../apps/server/src/orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../apps/server/src/mcp/McpInvocationContext.ts";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
 import * as Contracts from "@t3tools/contracts";
@@ -1133,6 +1135,17 @@ export const withDevices = Effect.fn("evaluateMcpToolUse.withDevices")(function*
  * Builds T3's t3_background_wait for a world with background tasks, and answers prior waits whose
  * result is "default" with T3's result.
  */
+/** Replays T3's refusal for a prior T3 call whose result is "default", as a real turn saw it. */
+export const withPriorRefusals = (sample: Sample) => {
+  for (const call of (sample.testCase.setup.priorTurns ?? []).flatMap((t) => t.toolCalls ?? [])) {
+    if (call.result !== "default" || !isRecord(call.input)) continue;
+    const refused = productRefusal(sample, call.tool, call.input);
+    if (refused === undefined) continue;
+    sample.priorResults.set(call, refused);
+    sample.priorErrors.add(call);
+  }
+};
+
 export const withBackgroundWait = Effect.fn("evaluateMcpToolUse.withBackgroundWait")(function* (
   sample: Sample,
 ) {
@@ -1813,6 +1826,14 @@ export const t3Default = (
         htmlRender: { attachmentId: "att-1", title: input.title ?? "Visual", height: 560 },
         message: HTML_RENDERED,
       };
+    case "t3_environment_read":
+      return {
+        environmentId: EVAL_ENVIRONMENT_ID,
+        label: "Eval machine",
+        serverVersion: "0.0.0",
+        platform: { os: "linux", arch: "x64" },
+        pinTags: EVAL_PIN_TAGS,
+      };
     case "preview_status":
       return {
         available: false,
@@ -2205,8 +2226,30 @@ const pushed = (sample: Sample, branch: string) => {
  * Refusals the real tools give for this world, so the tools arm meets the same walls as the CLI.
  * Messages are PullRequestService's and GitManager's.
  */
+/** The eval machine's pin catalog: the checkout's presets, as `t3_environment_read` lists them. */
+const EVAL_PIN_TAGS = Contracts.DEFAULT_PIN_TAGS.map(({ slug, label, description }) => ({
+  slug,
+  label,
+  description,
+}));
+
 const productRefusal = (sample: Sample, name: string, input: Readonly<Record<string, unknown>>) => {
   const world = sample.testCase.setup.world;
+  if (
+    name === "t3_thread_organize" &&
+    input.action === "pin" &&
+    typeof input.tag === "string" &&
+    input.tag !== Contracts.DEFAULT_PIN_TAG &&
+    !EVAL_PIN_TAGS.some(({ slug }) => slug === input.tag)
+  ) {
+    const { code, message } = dispatchFailure(
+      new ThreadManagementUnknownPinTagError({
+        tag: input.tag,
+        allowed: EVAL_PIN_TAGS.map(({ slug }) => slug),
+      }),
+    );
+    return JSON.stringify({ code, message });
+  }
   if (
     name === "pull_request_create" &&
     world?.unpushed === true &&
@@ -2909,6 +2952,7 @@ const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
   const sample = { ...makeSample(testCase, base), shellUsage: spent.shellUsage };
   yield* withDevices(sample);
   yield* withBackgroundWait(sample);
+  withPriorRefusals(sample);
   const runPromise = Effect.runPromiseWith(yield* Effect.context<HttpClient.HttpClient>());
   const messages = buildMessages(sample);
   const input = base.codex ? codexMessages(messages) : undefined;
@@ -3388,6 +3432,7 @@ const main = Effect.gen(function* () {
     for (const testCase of selected) {
       const sample = makeSample(testCase, baseFor(testCase));
       yield* Effect.scoped(Effect.andThen(withDevices(sample), withBackgroundWait(sample)));
+      withPriorRefusals(sample);
       const messages = buildMessages(sample);
       const body = sample.base.codex
         ? codexRequest(sample.base, codexMessages(messages))

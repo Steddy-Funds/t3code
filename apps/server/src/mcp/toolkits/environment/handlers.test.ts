@@ -137,7 +137,7 @@ it.effect("reads the pin catalog in priority order, and never takes it as a pref
     const pinTags = (result.at(-1)?.result as { readonly pinTags?: unknown }).pinTags;
     expect(pinTags).toEqual([
       { slug: "focus", label: "Focus", description: "Watch it run." },
-      { slug: "pin", label: "Pinned", description: "Kept at hand with no other class." },
+      { slug: "pin", label: "Pin", description: "Kept at hand with no other class." },
     ]);
     expect(
       Object.keys(EnvironmentToolkit.tools.t3_environment_preferences_update.parametersSchema.fields),

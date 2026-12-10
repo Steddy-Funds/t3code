@@ -1,5 +1,5 @@
 import type { PinTagDefinition } from "@t3tools/contracts";
-import { CrosshairIcon, type LucideIcon, PinIcon, ReplyIcon, SirenIcon } from "lucide-react";
+import { CalendarClockIcon, type LucideIcon, PinIcon, SirenIcon, TargetIcon } from "lucide-react";
 import { createElement, lazy, Suspense } from "react";
 
 import { cn } from "~/lib/utils";
@@ -7,10 +7,10 @@ import { projectIconColorClassName } from "../../projectIconColors";
 
 // The presets render without loading every Lucide icon; a custom class's icon loads them once.
 const PRESET_ICONS: Readonly<Record<string, LucideIcon>> = {
-  crosshair: CrosshairIcon,
+  "calendar-clock": CalendarClockIcon,
   pin: PinIcon,
-  reply: ReplyIcon,
   siren: SirenIcon,
+  target: TargetIcon,
 };
 
 const LazyLucideIcon = lazy(() =>

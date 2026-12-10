@@ -506,6 +506,44 @@ describe("remote thread lifecycle commands", () => {
       }),
   );
 
+  it.effect.each([
+    ["a class", ["incident"], ["orchestrator", "pin:incident"]],
+    ["a plain pin", [], ["orchestrator"]],
+    ["no classes, as an older client", undefined, ["pin:focus", "orchestrator"]],
+  ] as const)("re-pins a pinned thread with %s at once and sends it", ([, pinTags, tags]) =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+        ...SNAPSHOT,
+        threads: [
+          {
+            ...SNAPSHOT.threads[0]!,
+            pinnedAt: NOW,
+            pinOrderKey: "a",
+            tags: ["pin:focus", "orchestrator"],
+          },
+        ],
+      });
+      const result = yield* Effect.forkChild(
+        h.commands.pin.run(h.registry, {
+          environmentId: ENVIRONMENT_ID,
+          input: { threadId: THREAD_ID, ...(pinTags === undefined ? {} : { pinTags }) },
+        }),
+        { startImmediately: true },
+      );
+      expect(h.registry.get(h.visibleAtom)?.threads[0]).toMatchObject({
+        pinnedAt: NOW,
+        pinOrderKey: "a",
+        tags,
+      });
+      const request = yield* Queue.take(h.requests);
+      expect(request.command).toMatchObject({ type: "thread.pin" });
+      expect((request.command as { pinTags?: unknown }).pinTags).toEqual(pinTags);
+      yield* Deferred.succeed(request.reply, { sequence: 9 });
+      yield* Fiber.join(result);
+    }),
+  );
+
   it.effect("restamps snoozedAt when re-snoozing to the same wake time", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness();

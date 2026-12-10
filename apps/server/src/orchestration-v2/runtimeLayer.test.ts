@@ -14996,9 +14996,7 @@ it.layer(layerTest)("OrchestrationV2 pin classes", (it) => {
         tagged: true,
       });
       let step = 0;
-      const send = (
-        command: { readonly type: string } & Record<string, unknown>,
-      ): Effect.Effect<unknown, unknown, Orchestrator.OrchestratorV2> =>
+      const send = (command: { readonly type: string } & Record<string, unknown>) =>
         orchestrator.dispatch({
           ...command,
           commandId: CommandId.make(`pin-classes:${name}:${(step += 1)}`),

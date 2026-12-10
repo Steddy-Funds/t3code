@@ -91,6 +91,12 @@ function shell(
   );
 }
 
+const childApproval = (id: string, createdAt: string): PendingSubagentRequest => ({
+  kind: "approval",
+  id: RuntimeRequestId.make(id),
+  createdAt,
+});
+
 const catalogs: PinTagCatalogs = new Map([[primary, DEFAULT_PIN_TAGS]]);
 const resolve = (
   threads: ReadonlyArray<EnvironmentThreadShell>,
@@ -293,18 +299,21 @@ describe("resolvePinChips", () => {
       expect(chipOf(chips, "pin").owed).toEqual([]);
     });
 
-    it("owes a child's rolled-up approval until the parent is opened after its last change", () => {
+    it("owes a child's approval made after the last visit, until the parent is opened", () => {
       const parent = (visited: string) =>
         shell("parent", {
           activity: "done",
-          childRequest: "approval",
+          childRequest: childApproval("child-request-1", "2026-06-20T05:00:00.000Z"),
           visited,
-          overrides: { updatedAt: at("2026-06-20T05:00:00.000Z") },
+          // Opening the parent moves its own updatedAt past the visit; the child's time decides.
+          overrides: { updatedAt: at("2026-06-20T07:00:00.000Z") },
         });
-      expect(chipOf(resolve([parent("2026-06-20T04:00:00.000Z")]), "pin").owed).toEqual([
-        key("parent"),
-      ]);
-      expect(chipOf(resolve([parent("2026-06-20T05:01:00.000Z")]), "pin").owed).toEqual([]);
+      const before = chipOf(resolve([parent("2026-06-20T04:00:00.000Z")]), "pin");
+      expect(before.owed).toEqual([key("parent")]);
+      expect(before.entryKeys).toContain(`${key("parent")}:child-request-1`);
+      const opened = chipOf(resolve([parent("2026-06-20T06:00:00.000Z")]), "pin");
+      expect(opened.owed).toEqual([]);
+      expect(opened.entryKeys).not.toContain(`${key("parent")}:child-request-1`);
     });
   });
 
@@ -446,18 +455,18 @@ describe("resolvePinSelection", () => {
   });
 
   it("reopens a collapsed chip for a second child approval", () => {
-    const parent = (updatedAt: string) =>
+    const parent = (request: PendingSubagentRequest) =>
       shell("parent", {
         tags: ["pin:incident"],
         activity: "done",
-        childRequest: "approval",
+        childRequest: request,
         visited: "2026-06-20T04:00:00.000Z",
-        overrides: { updatedAt: at(updatedAt) },
+        overrides: { updatedAt: at("2026-06-20T04:30:00.000Z") },
       });
-    const first = resolve([parent("2026-06-20T05:00:00.000Z")]);
+    const first = resolve([parent(childApproval("child-request-1", "2026-06-20T05:00:00.000Z"))]);
     const { picked, seen } = nextPinSelection(["incident"], first, "incident", false);
     expect(resolvePinSelection(first, picked, seen)).toEqual([]);
-    const second = resolve([parent("2026-06-20T06:00:00.000Z")]);
+    const second = resolve([parent(childApproval("child-request-2", "2026-06-20T06:00:00.000Z"))]);
     expect(resolvePinSelection(second, picked, seen)).toEqual(["incident"]);
   });
 });
@@ -552,7 +561,8 @@ describe("createPinChipsAtom", () => {
 
   it("caps the snooze timer for a long snooze, and an early wake re-arms once", () => {
     vi.useFakeTimers();
-    vi.setSystemTime(Date.parse("2026-06-20T04:30:00.000Z"));
+    const start = Date.parse("2026-06-20T04:30:00.000Z");
+    vi.setSystemTime(start);
     const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
     const maxDelay = 2_147_483_647;
     const snoozed = shell("a", {
@@ -569,7 +579,7 @@ describe("createPinChipsAtom", () => {
 
     vi.advanceTimersByTime(maxDelay);
     expect(chipOf(registry.get(chipsAtom), "incident").snoozed).toEqual([key("a")]);
-    const remaining = Date.parse("2026-07-20T04:30:00.000Z") - Date.now();
+    const remaining = Date.parse("2026-07-20T04:30:00.000Z") - (start + maxDelay);
     expect(delays()).toEqual([maxDelay, remaining]);
     setTimeoutSpy.mockRestore();
   });

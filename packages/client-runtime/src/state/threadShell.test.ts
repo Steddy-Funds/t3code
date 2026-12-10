@@ -220,7 +220,7 @@ describe("v2 thread shell lists", () => {
     registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [root, child] });
     expect(
       registry.get(threads.threadShellAtom({ environmentId, threadId: root.id }))
-        ?.pendingSubagentRequest,
+        ?.pendingSubagentRequest?.kind,
     ).toBe("user_input");
     registry.dispose();
   });
@@ -268,17 +268,17 @@ describe("v2 thread shell lists", () => {
       });
 
     withRequest("user_input");
-    expect(registry.get(parent)?.pendingSubagentRequest).toBe("user_input");
+    expect(registry.get(parent)?.pendingSubagentRequest?.kind).toBe("user_input");
     expect(childThreadInputsTitle(registry.get(inputs))).toBe("Side chat needs input");
     expect(registry.get(threads.navigationThreadShellsAtom).map((thread) => thread.id)).toEqual([
       root.id,
     ]);
 
     withRequest("user_input", { blocking: false });
-    expect(registry.get(parent)?.pendingSubagentRequest).toBe("user_input");
+    expect(registry.get(parent)?.pendingSubagentRequest?.kind).toBe("user_input");
 
     withRequest("command");
-    expect(registry.get(parent)?.pendingSubagentRequest).toBe("approval");
+    expect(registry.get(parent)?.pendingSubagentRequest?.kind).toBe("approval");
     expect(childThreadInputsTitle(registry.get(inputs))).toBe("Side chat needs approval");
 
     const helper = {
@@ -299,9 +299,9 @@ describe("v2 thread shell lists", () => {
       ...v2ShellSnapshot,
       threads: [root, sideChat, helper],
     });
-    expect(registry.get(parent)?.pendingSubagentRequest).toBe("approval");
+    expect(registry.get(parent)?.pendingSubagentRequest?.kind).toBe("approval");
     expect(
-      registry.get(sideChats).map((thread) => [thread.id, thread.pendingSubagentRequest]),
+      registry.get(sideChats).map((thread) => [thread.id, thread.pendingSubagentRequest?.kind]),
     ).toEqual([[sideChat.id, "approval"]]);
 
     registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [root, sideChat] });
@@ -361,7 +361,30 @@ describe("v2 thread shell lists", () => {
       ...v2ShellSnapshot,
       threads: [root, child, { ...grandchild, pendingRuntimeRequest: approval }],
     });
-    expect(registry.get(parent)?.pendingSubagentRequest).toBe("approval");
+    expect(registry.get(parent)?.pendingSubagentRequest).toEqual({
+      kind: "approval",
+      id: approval.id,
+      createdAt: DateTime.formatIso(approval.createdAt),
+    });
+    const earlier = {
+      ...approval,
+      id: RuntimeRequestId.make("earlier"),
+      createdAt: DateTime.makeUnsafe("2026-06-19T00:00:00.000Z"),
+    };
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [
+        root,
+        { ...child, pendingRuntimeRequest: earlier },
+        { ...grandchild, pendingRuntimeRequest: approval },
+      ],
+    });
+    // The newest approval shows, so a visit after the earlier one still owes the newer.
+    expect(registry.get(parent)?.pendingSubagentRequest?.id).toBe(approval.id);
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [root, child, { ...grandchild, pendingRuntimeRequest: approval }],
+    });
     expect(isThreadWorking(registry.get(parent)!)).toBe(false);
     const asking = registry.get(inputs);
     expect(asking.map((thread) => thread.id)).toEqual([grandchild.id]);
@@ -428,7 +451,7 @@ describe("v2 thread shell lists", () => {
       ...v2ShellSnapshot,
       threads: [task, { ...helper, pendingRuntimeRequest: approval }],
     });
-    expect(registry.get(threads.threadShellAtom(parentRef))?.pendingSubagentRequest).toBe(
+    expect(registry.get(threads.threadShellAtom(parentRef))?.pendingSubagentRequest?.kind).toBe(
       "approval",
     );
     expect(registry.get(inputs).map((thread) => `${thread.environmentId}/${thread.id}`)).toEqual([
@@ -456,7 +479,7 @@ describe("v2 thread shell lists", () => {
         },
       ],
     });
-    expect(registry.get(threads.threadShellAtom(parentRef))?.pendingSubagentRequest).toBe(
+    expect(registry.get(threads.threadShellAtom(parentRef))?.pendingSubagentRequest?.kind).toBe(
       "user_input",
     );
 
@@ -528,8 +551,8 @@ describe("v2 thread shell lists", () => {
     const taskRef = { environmentId: remoteEnvironmentId, threadId: task.id };
     const disposeRoot = registry.mount(threads.threadShellAtom(rootRef));
     const disposeTask = registry.mount(threads.threadShellAtom(taskRef));
-    expect(registry.get(threads.threadShellAtom(taskRef))?.pendingSubagentRequest).toBe("approval");
-    expect(registry.get(threads.threadShellAtom(rootRef))?.pendingSubagentRequest).toBe("approval");
+    expect(registry.get(threads.threadShellAtom(taskRef))?.pendingSubagentRequest?.kind).toBe("approval");
+    expect(registry.get(threads.threadShellAtom(rootRef))?.pendingSubagentRequest?.kind).toBe("approval");
 
     // Once it is answered, neither stays flagged.
     registry.set(snapshotAtom(thirdEnvironmentId), {
@@ -543,7 +566,7 @@ describe("v2 thread shell lists", () => {
       ...v2ShellSnapshot,
       threads: [root, { ...returningTask, pendingRuntimeRequest: approval }],
     });
-    expect(registry.get(threads.threadShellAtom(rootRef))?.pendingSubagentRequest).toBe("approval");
+    expect(registry.get(threads.threadShellAtom(rootRef))?.pendingSubagentRequest?.kind).toBe("approval");
     disposeTask();
     disposeRoot();
     registry.dispose();

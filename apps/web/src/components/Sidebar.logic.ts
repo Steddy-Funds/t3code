@@ -36,6 +36,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-settled";
 import {
   getThreadSortTimestamp,
+  pinOrderKeyBetween,
   planPinnedReorder,
   sortThreads,
   toSortableTimestamp,
@@ -1209,6 +1210,22 @@ export {
 } from "@t3tools/client-runtime/state/thread-inbox";
 
 export { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
+
+/** Keys for `count` new pins above `firstKey`, the first sorting highest; undefined past a corrupt key. */
+export function pinOrderKeysAbove(
+  firstKey: string | null,
+  count: number,
+): ReadonlyArray<string | undefined> {
+  const keys: Array<string | undefined> = Array.from({ length: count }, () => undefined);
+  let after = firstKey;
+  for (let index = count - 1; index >= 0; index -= 1) {
+    const key = pinOrderKeyBetween(null, after);
+    if (key === null) break;
+    keys[index] = key;
+    after = key;
+  }
+  return keys;
+}
 export { sortPinnedThreadsByOrderKey as sortPinnedThreadsForSidebar } from "@t3tools/client-runtime/state/thread-sort";
 
 const EMPTY_CONTENT_MATCH_KEYS: ReadonlySet<string> = new Set<string>();

@@ -33,7 +33,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
   description:
-    "Pin, snooze, settle, archive, background, or mark a thread unread. Omit `threadId` for this thread. `snooze` needs `snoozedUntil`. Settling this thread applies at turn end. A failed turn or queued message leaves it active. `background` marks a long-running autonomous thread for agents to manage; it keeps running, and clients that opt in shelve it out of the user's inbox. Load management pauses only low-priority threads, and backgrounded ones default to low: `set_priority` takes `priority` (`default` restores that). `resume_load_pause` resumes a thread it paused.",
+    "Pin, snooze, settle, archive, background, or mark a thread unread. Omit `threadId` for this thread. `snooze` needs `snoozedUntil`. Settling this thread applies at turn end. A failed turn or queued message leaves it active. `background` marks a long-running autonomous thread for agents to manage; it keeps running, and clients that opt in shelve it out of the user's inbox. Load management pauses only low-priority threads, and backgrounded ones default to low: `set_priority` takes `priority` (`default` restores that). `resume_load_pause` resumes a thread it paused. `pin` takes an optional `tag`: its class.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
@@ -54,6 +54,12 @@ const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
     ]),
     snoozedUntil: Schema.optional(IsoDateTime),
     priority: Schema.optional(Schema.Literals(["low", "normal", "default"])),
+    tag: Schema.optional(
+      Schema.String.annotate({
+        description:
+          "One slug from `t3_environment_read` `pinTags`, picked by its description. Omit to keep the current class; `pin` is a plain pin.",
+      }),
+    ),
   }),
   success: Schema.Union([
     OrchestrationV2DispatchCommandResult,

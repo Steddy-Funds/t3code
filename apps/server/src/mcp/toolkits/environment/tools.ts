@@ -18,6 +18,7 @@ import {
   NonNegativeInt,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
+  PinTagDefinition,
   PositiveInt,
   ServerSettings,
   ServerSettingsPatch,
@@ -61,7 +62,7 @@ const shared = {
 const EnvironmentReadTool = Tool.make("t3_environment_read", {
   ...shared,
   description:
-    "Read this server's identity and preferences. Providers and models: `orchestrator_capabilities`.",
+    "Read this server's identity, preferences, and `pinTags`: the classes `t3_thread_organize` `pin` takes as `tag`. Providers and models: `orchestrator_capabilities`.",
   parameters: Schema.Struct({ environmentId: OrchestratorMcpEnvironmentTarget }),
   success: Schema.Struct({
     environmentId: ExecutionEnvironmentDescriptor.fields.environmentId,
@@ -69,6 +70,16 @@ const EnvironmentReadTool = Tool.make("t3_environment_read", {
     serverVersion: Schema.String,
     platform: ExecutionEnvironmentDescriptor.fields.platform,
     preferences: Schema.Struct(PreferenceFields),
+    /** Highest priority first. Absent from servers that predate pin classes. */
+    pinTags: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          slug: PinTagDefinition.fields.slug,
+          label: PinTagDefinition.fields.label,
+          description: PinTagDefinition.fields.description,
+        }),
+      ),
+    ),
   }),
 })
   .annotate(Tool.Readonly, true)

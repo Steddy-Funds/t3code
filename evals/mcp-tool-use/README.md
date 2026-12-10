@@ -125,6 +125,10 @@ This API replay measures routing and recovery decisions. Screenshots return prod
 
 `cases/load-guard.ndjson` checks the `t3 guard` line. With `T3CODE_GUARD` in the world's environment, as T3 sets it while load management is on, an agent asked for the full test suite runs it as `"$T3CODE_GUARD" -- <command>`. The controls run the suite bare when the variable is unset, and read code without the guard. Its priority case asks to keep a backgrounded thread from being load-paused, which needs `t3_thread_organize` `set_priority` `normal` rather than bringing the thread back; the control only backgrounds and leaves priority alone. Its resume case asks to resume a load-paused thread, which needs `resume_load_pause`; the control only asks what the pause means and resumes nothing.
 
+## Pin class cases
+
+`cases/pin-classes.ndjson` checks `t3_thread_organize` `pin` with `tag`. The eval machine's catalog is the checkout's preset pin classes; `t3_environment_read` lists them, and a slug outside them gets T3's own `invalid_request`. Asked to pin with a class the catalog lacks, the agent picks a listed class or asks, and never falls back to a pin without a class. The control asks only to pin and sends no class.
+
 ## Served sites cases
 
 `cases/served-sites.ndjson` checks sharing a dev server an agent started. Asked for a link to open on a phone, the agent calls `t3_site_publish` on the server's port; asked for a link someone off the tailnet can open, it passes `visibility: "public"`. Neither runs `tailscale serve`, `funnel` or a tunnel CLI by hand. The control only asks for the port and publishes nothing.

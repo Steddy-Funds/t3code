@@ -68,6 +68,7 @@ import {
   SECRET_REQUEST_UNSAVED_NOTE,
   isBackgroundedThread,
   effectiveThreadPriority,
+  effectivePinClass,
 } from "@t3tools/contracts";
 import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3tools/shared/model";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
@@ -1022,6 +1023,7 @@ function listItemFromShell(
   scope: McpInvocationScope,
   shell: OrchestrationV2ThreadShell,
   nowMs: number,
+  pinCatalog: PinCatalog,
 ): OrchestratorMcpThreadListItem {
   return {
     threadId: shell.id,
@@ -1042,7 +1044,7 @@ function listItemFromShell(
     ...threadSnooze(shell, nowMs),
     ...(isBackgroundedThread(shell) ? { backgrounded: true as const } : {}),
     ...threadLoadState(shell),
-    pinned: shell.pinnedAt != null,
+    ...threadPin(shell, pinCatalog),
     ...threadBackgroundWork(shell),
     parentThreadId: shell.lineage.parentThreadId,
     relationshipToParent: shell.lineage.relationshipToParent,
@@ -1051,6 +1053,13 @@ function listItemFromShell(
     createdAt: DateTime.formatIso(shell.createdAt),
     updatedAt: DateTime.formatIso(shell.updatedAt),
   };
+}
+
+type PinCatalog = Parameters<typeof effectivePinClass>[1];
+
+function threadPin(shell: OrchestrationV2ThreadShell, pinCatalog: PinCatalog) {
+  const pinTag = effectivePinClass(shell, pinCatalog);
+  return { pinned: pinTag !== null, ...(pinTag === null ? {} : { pinTag }) };
 }
 
 function threadLoadState(shell: OrchestrationV2ThreadShell) {
@@ -1068,6 +1077,7 @@ function threadDetail(
   shell: OrchestrationV2ThreadShell,
   nowMs: number,
   firstPage: boolean,
+  pinCatalog: PinCatalog,
 ): OrchestratorMcpThreadDetail {
   const latest = ThreadManagementService.latestRun(projection);
   const active = ThreadManagementService.latestActiveRun(projection);
@@ -1119,7 +1129,7 @@ function threadDetail(
     ...threadSnooze(shell, nowMs),
     ...(isBackgroundedThread(shell) ? { backgrounded: true as const } : {}),
     ...threadLoadState(shell),
-    pinned: shell.pinnedAt != null,
+    ...threadPin(shell, pinCatalog),
     ...threadBackgroundWork(shell),
     createdAt: DateTime.formatIso(projection.thread.createdAt),
     updatedAt: DateTime.formatIso(projection.thread.updatedAt),
@@ -1395,6 +1405,12 @@ const make = Effect.gen(function* () {
         }),
       ),
     );
+
+  // Without the catalog every pinned thread reads as a plain pin.
+  const readPinCatalog = serverSettings.getSettings.pipe(
+    Effect.map((settings): PinCatalog => settings.pinTags),
+    Effect.orElseSucceed((): PinCatalog => null),
+  );
 
   const projectDefaultModelSelection = Effect.fn(
     "OrchestratorMcpService.projectDefaultModelSelection",
@@ -3642,10 +3658,11 @@ const make = Effect.gen(function* () {
         page = filtered.slice(cursor, cursor + limit);
       }
       const nextCursor = cursor + limit < total ? cursor + limit : null;
+      const pinCatalog = yield* readPinCatalog;
       return {
         projectId,
         currentThreadId: parent?.thread.id ?? null,
-        threads: page.map((shell) => listItemFromShell(scope, shell, nowMs)),
+        threads: page.map((shell) => listItemFromShell(scope, shell, nowMs, pinCatalog)),
         nextCursor,
         total,
       } satisfies OrchestratorMcpThreadListResult;
@@ -3699,6 +3716,7 @@ const make = Effect.gen(function* () {
         input.afterPosition === undefined &&
           input.itemId === undefined &&
           (input.beforePosition === undefined || input.beforePosition >= timeline.totalItems),
+        yield* readPinCatalog,
       );
       const recentRuns = target.runs
         .toSorted((left, right) => right.ordinal - left.ordinal)

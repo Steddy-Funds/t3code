@@ -193,21 +193,36 @@ export function startThreadNotifications(
     if (slug === null) return null;
     return catalog?.find((definition) => definition.slug === slug) ?? PLAIN_PIN_TAG_DEFINITION;
   };
-  const owedThreadKeys = () => {
-    const owed = new Set<string>();
-    for (const chip of registry.get(pinChipsAtom)) {
-      for (const key of chip.owed) {
-        const ref = parseScopedThreadKey(key);
-        if (ref) owed.add(threadKey(ref));
-      }
-    }
-    return owed;
+  /**
+   * Whether this thread waits on the user now, judged from the shell this coordinator just
+   * observed: the shared chip list can trail it by an update.
+   */
+  const isOwedNow = (thread: EnvironmentThreadShell, now: number) =>
+    resolvePinChips([thread], registry.get(pinTagCatalogsAtom), thread.environmentId, {
+      now: new Date(now).toISOString(),
+      hiddenThreadKeys: new Set(),
+      backgroundedShelfEnabled: false,
+      lastVisitedAt: (candidate) => {
+        const local =
+          useUiStateStore.getState().threadLastVisitedAtById[
+            scopedThreadKey({ environmentId: candidate.environmentId, threadId: candidate.id })
+          ];
+        return resolveThreadLastVisitedAt(candidate.lastVisitedAt, local) ?? null;
+      },
+    }).some((chip) => chip.owed.length > 0);
+  const isOwedKey = (key: string, now: number) => {
+    const { environmentId, threadId } = parseThreadKey(key);
+    const entry = watched.get(environmentId);
+    // A stale snapshot cannot say the thread was answered, so it keeps its alerts.
+    if (entry?.reconnecting === true) return true;
+    const state = entry?.previous.get(threadId);
+    return state !== undefined && isOwedNow(state.thread, now);
   };
   const closeNoLongerOwed = () => {
     if (urgentPending.size === 0 && urgentToastKeys.size === 0) return;
-    const owed = owedThreadKeys();
-    closeUrgent((key) => !owed.has(key));
-    closeToasts((key) => urgentToastKeys.has(key) && !owed.has(key));
+    const now = Date.now();
+    closeUrgent((key) => !isOwedKey(key, now));
+    closeToasts((key) => urgentToastKeys.has(key) && !isOwedKey(key, now));
   };
 
   const present = (
@@ -227,7 +242,7 @@ export function startThreadNotifications(
     const pinClass = ownPinClass(environmentId, state.raw);
     // Urgent keeps its alerts until answered, so it applies only while the thread waits on the user.
     const alert =
-      pinClass?.alert === "urgent" && !owedThreadKeys().has(key)
+      pinClass?.alert === "urgent" && !isOwedNow(thread, Date.now())
         ? "normal"
         : (pinClass?.alert ?? "normal");
     const active = activeThread();
@@ -392,6 +407,12 @@ export function startThreadNotifications(
     }
     entry.reconnecting = false;
     entry.previous = next;
+    if (changed.length > 0) closeNoLongerOwed();
+    if (
+      changed.some(([prior, state]) => state.raw.pinnedAt !== null || prior?.raw.pinnedAt != null)
+    ) {
+      reminder.schedule();
+    }
     entry.gate.retain(new Set(next.keys()));
     const now = Date.now();
     for (const [prior, state] of changed) {
@@ -534,26 +555,7 @@ export function startThreadNotifications(
     ownPinClass,
     silenced: (state) =>
       getClientSettings().sidebarBackgroundedShelfEnabled && isBackgroundedThread(state.raw),
-    // The chip list sees a snooze end only on its next rebuild, so a member whose snooze just
-    // ended is judged again here, alone, against the clock.
-    owedAfterSnooze: (state, now) =>
-      resolvePinChips(
-        [state.thread],
-        registry.get(pinTagCatalogsAtom),
-        state.thread.environmentId,
-        {
-          now: new Date(now).toISOString(),
-          hiddenThreadKeys: new Set(),
-          backgroundedShelfEnabled: false,
-          lastVisitedAt: (thread) => {
-            const local =
-              useUiStateStore.getState().threadLastVisitedAtById[
-                scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id })
-              ];
-            return resolveThreadLastVisitedAt(thread.lastVisitedAt, local) ?? null;
-          },
-        },
-      ).some((chip) => chip.owed.length > 0),
+    owed: (state, now) => isOwedNow(state.thread, now),
   });
   const unsubscribePinChips = registry.subscribe(pinChipsAtom, () => {
     closeNoLongerOwed();
@@ -611,7 +613,8 @@ function createReminderClock(input: {
     environmentId: EnvironmentId,
     thread: Pick<OrchestrationV2ThreadShell, "pinnedAt" | "tags">,
   ) => PinTagDefinition | null;
-  readonly owedAfterSnooze: (state: NotificationState, now: number) => boolean;
+  /** Judged against the clock from the observed shell, so a snooze that just ended counts. */
+  readonly owed: (state: NotificationState, now: number) => boolean;
   /** Threads whose alerts are off here never remind either. */
   readonly silenced: (state: NotificationState) => boolean;
 }) {
@@ -637,14 +640,11 @@ function createReminderClock(input: {
         if (state === null || input.silenced(state)) continue;
         const definition = input.ownPinClass(state.thread.environmentId, state.raw);
         if (definition === null) continue;
-        const snoozedUntil = chip.snoozed.includes(key)
-          ? Date.parse(state.thread.snoozedUntil ?? "")
-          : Number.NaN;
-        const snoozeEnded = Number.isFinite(snoozedUntil) && snoozedUntil <= now;
+        const snoozedUntil = Date.parse(state.thread.snoozedUntil ?? "");
         list.push({
           definition,
-          owed: snoozeEnded ? input.owedAfterSnooze(state, now) : chip.owed.includes(key),
-          snoozedUntil: Number.isFinite(snoozedUntil) && !snoozeEnded ? snoozedUntil : null,
+          owed: input.owed(state, now),
+          snoozedUntil: snoozedUntil > now ? snoozedUntil : null,
         });
       }
     }

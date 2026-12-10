@@ -1,0 +1,1256 @@
+import type { AnyRouter } from "@tanstack/react-router";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import {
+  EnvironmentId,
+  PLAIN_PIN_TAG_DEFINITION,
+  pinTagOf,
+  type PinTagDefinition,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
+import { Atom, AtomRegistry } from "effect/reactivity";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+import { fakeTimers, stubGlobal } from "../../test/render";
+
+const state = vi.hoisted(() => ({
+  mode: "notifications",
+  inApp: false,
+  toast: vi.fn(),
+  closeToast: vi.fn(),
+  navigate: vi.fn(),
+  sound: vi.fn(async (_sound: string, _shouldPlay: () => boolean) => true),
+  unlock: vi.fn(),
+  badge: vi.fn(),
+  settingsListeners: new Set<() => void>(),
+}));
+vi.mock(import("./ui/toast"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    toastManager: {
+      ...actual.toastManager,
+      add: state.toast as never,
+      close: state.closeToast as never,
+    },
+  };
+});
+vi.mock(import("../state/shell"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    environmentShell: {
+      ...actual.environmentShell,
+      stateValueAtom: ((id: string) => shellAtom(id)) as never,
+    },
+  };
+});
+vi.mock(import("../state/presentation"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    environmentSummaries: {
+      ...actual.environmentSummaries,
+      // Read lazily: the factory runs before this module's own bindings exist.
+      get environmentIdsAtom() {
+        return environmentIdsAtom as never;
+      },
+    },
+  };
+});
+vi.mock(import("../state/threads"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    environmentThreadShells: {
+      ...actual.environmentThreadShells,
+      pendingSubagentRequestsAtom: (() => noRequestsAtom) as never,
+      get delegatedUnderParentAtom() {
+        return noDelegatedAtom as never;
+      },
+    },
+  };
+});
+// Top-level exports are read as the mock module loads, so the atoms are made here, not below.
+vi.mock(import("../state/pinChips"), async () => {
+  const { Atom: EffectAtom } = await import("effect/reactivity");
+  return {
+    usePinChips: (() => []) as never,
+    readPinChips: (() => []) as never,
+    pinTagCatalogs: (() => new Map()) as never,
+    pinChipsAtom: EffectAtom.make<ReadonlyArray<unknown>>([]) as never,
+    pinTagCatalogsAtom: EffectAtom.make(new Map()) as never,
+  };
+});
+vi.mock(import("../hooks/useSettings"), async (original) => ({
+  ...(await original()),
+  subscribeClientSettings: ((listener: () => void) => {
+    state.settingsListeners.add(listener);
+    return () => state.settingsListeners.delete(listener);
+  }) as never,
+  getClientSettings: (() => ({
+    notificationMode: state.mode,
+    inAppNotificationsEnabled: state.inApp,
+  })) as never,
+}));
+vi.mock(import("../threadNotifications"), async (original) => ({
+  ...(await original()),
+  playNotificationSound: state.sound as never,
+  unlockNotificationAudio: state.unlock,
+  setNotificationBadge: state.badge,
+}));
+
+import { pinChipsAtom, pinTagCatalogsAtom } from "../state/pinChips";
+import { startThreadNotifications } from "./ThreadNotificationCoordinator";
+
+const MINUTE = 60_000;
+const BASE = Date.parse("2026-09-13T08:00:00.000Z");
+const SHELL_NOW = DateTime.makeUnsafe("2026-09-13T07:00:00.000Z");
+const PINNED_AT = DateTime.makeUnsafe("2026-09-13T06:00:00.000Z");
+
+const shellAtom = Atom.family((_id: string) => Atom.make<unknown>(null));
+const environmentIdsAtom = Atom.make<ReadonlyArray<string>>([]);
+const noRequestsAtom = Atom.make(new Map());
+const noDelegatedAtom = Atom.make<ReadonlySet<string>>(new Set<string>());
+// The mocked module exports plain writable atoms in place of the derived ones.
+const chipsAtom = pinChipsAtom as unknown as Atom.Writable<
+  ReadonlyArray<unknown>,
+  ReadonlyArray<unknown>
+>;
+const catalogsAtom = pinTagCatalogsAtom as unknown as Atom.Writable<
+  ReadonlyMap<string, ReadonlyArray<PinTagDefinition>>,
+  ReadonlyMap<string, ReadonlyArray<PinTagDefinition>>
+>;
+
+class TestNotification extends EventTarget {
+  static permission = "granted";
+  static sent: TestNotification[] = [];
+  close = vi.fn();
+  get tag() {
+    return this.options.tag ?? "";
+  }
+  constructor(
+    readonly title: string,
+    readonly options: NotificationOptions,
+  ) {
+    super();
+    TestNotification.sent.push(this);
+  }
+}
+
+let focused = false;
+
+type Phase = "working" | "asking" | "completed";
+
+interface ThreadOptions {
+  readonly phase?: Phase;
+  /** Stored tags; a pinned thread with none is in the plain `pin` class. */
+  readonly tags?: ReadonlyArray<string>;
+  readonly pinned?: boolean;
+  readonly snoozedUntil?: number;
+  readonly snoozedAt?: number;
+}
+
+function threadShell(id: string, options: ThreadOptions = {}) {
+  const { phase = "working", tags = [], pinned = true } = options;
+  return {
+    id,
+    projectId: "project",
+    title: `Thread ${id}`,
+    providerInstanceId: "codex",
+    modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    activeProviderThreadId: null,
+    lineage: { rootThreadId: id, parentThreadId: null, relationshipToParent: null },
+    forkedFrom: null,
+    createdBy: "user",
+    creationSource: "web",
+    latestRunId: "turn",
+    activeRunId: null,
+    status: phase === "completed" ? "completed" : "running",
+    pendingRuntimeRequest:
+      phase === "asking" ? { id: "request-1", kind: "user_input", createdAt: SHELL_NOW } : null,
+    latestVisibleMessage: null,
+    latestUserMessageAt: null,
+    hasActionableProposedPlan: false,
+    itemCount: 0,
+    visibleItemCount: 0,
+    createdAt: SHELL_NOW,
+    updatedAt: SHELL_NOW,
+    latestRunRequestedAt: SHELL_NOW,
+    latestRunStartedAt: SHELL_NOW,
+    latestRunCompletedAt:
+      phase === "completed" ? DateTime.makeUnsafe("2026-09-13T07:00:01.000Z") : undefined,
+    archivedAt: null,
+    settledOverride: null,
+    settledAt: null,
+    lastVisitedAt: null,
+    deletedAt: null,
+    tags,
+    pinnedAt: pinned ? PINNED_AT : null,
+    snoozedUntil:
+      options.snoozedUntil === undefined
+        ? null
+        : DateTime.makeUnsafe(new Date(options.snoozedUntil).toISOString()),
+    snoozedAt:
+      options.snoozedAt === undefined
+        ? null
+        : DateTime.makeUnsafe(new Date(options.snoozedAt).toISOString()),
+  };
+}
+
+const live = (...threads: ReadonlyArray<ReturnType<typeof threadShell>>) => ({
+  status: "live",
+  snapshot: Option.some({ threads }),
+});
+
+function definition(
+  slug: string,
+  fields: Pick<PinTagDefinition, "alert"> & Partial<Pick<PinTagDefinition, "sound" | "remind">>,
+): PinTagDefinition {
+  return { ...PLAIN_PIN_TAG_DEFINITION, slug, label: slug, ...fields };
+}
+
+const key = (environmentId: string, threadId: string) =>
+  scopedThreadKey({
+    environmentId: EnvironmentId.make(environmentId),
+    threadId: ThreadId.make(threadId),
+  });
+
+function chip(
+  slug: string,
+  members: ReadonlyArray<string>,
+  options: { owed?: ReadonlyArray<string>; snoozed?: ReadonlyArray<string> } = {},
+) {
+  return {
+    slug,
+    definition: definition(slug, { alert: "normal" }),
+    members,
+    rows: members,
+    working: [],
+    snoozed: options.snoozed ?? [],
+    attention: members,
+    shown: members.length,
+    owed: options.owed ?? [],
+    entryKeys: members,
+  };
+}
+
+/** Replaces `navigator.locks` for one test; `undefined` is a client without Web Locks. */
+function stubNavigatorLocks(value: unknown): Disposable {
+  Object.defineProperty(navigator, "locks", { value, configurable: true });
+  return { [Symbol.dispose]: () => void Reflect.deleteProperty(navigator, "locks") };
+}
+
+function fakeLocks() {
+  type Request = {
+    readonly name: string;
+    readonly options: { readonly signal?: AbortSignal };
+    released: boolean;
+    grant: () => void;
+  };
+  const requests: Request[] = [];
+  const locks = {
+    request: vi.fn(
+      (name: string, options: { readonly signal?: AbortSignal }, callback: () => Promise<void>) =>
+        new Promise<void>((resolve, reject) => {
+          const entry: Request = {
+            name,
+            options,
+            released: false,
+            grant: () =>
+              void callback().then(() => {
+                entry.released = true;
+                resolve();
+              }),
+          };
+          requests.push(entry);
+          options.signal?.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          );
+        }),
+    ),
+  };
+  return { locks, requests };
+}
+
+// The mocked modules read `state` and the focus flag, so every test resets them before starting.
+function setup() {
+  vi.clearAllMocks();
+  state.sound.mockImplementation(async () => true);
+  const stack = new AsyncDisposableStack();
+  const registry = AtomRegistry.make();
+  stack.defer(() => registry.dispose());
+  state.mode = "notifications";
+  state.inApp = false;
+  state.settingsListeners.clear();
+  registry.set(environmentIdsAtom, ["one"]);
+  registry.set(shellAtom("one"), live());
+  registry.set(shellAtom("two"), live());
+  registry.set(chipsAtom, []);
+  registry.set(catalogsAtom, new Map());
+  focused = false;
+  TestNotification.permission = "granted";
+  TestNotification.sent = [];
+  stack.use(stubGlobal("Notification", TestNotification));
+  stack.use(vi.spyOn(window, "focus").mockImplementation(() => undefined));
+  stack.use(vi.spyOn(document, "hasFocus").mockImplementation(() => focused));
+  stack.use(vi.spyOn(document, "visibilityState", "get").mockImplementation(() => "visible"));
+  const routeListeners = new Set<() => void>();
+  const route = { params: {} as Record<string, string> };
+  const router = {
+    state: { matches: [route] },
+    navigate: state.navigate,
+    subscribe: (_event: string, listener: () => void) => {
+      routeListeners.add(listener);
+      return () => routeListeners.delete(listener);
+    },
+  } as unknown as AnyRouter;
+  let stop: (() => void) | null = null;
+  const stopOnce = () => {
+    const current = stop;
+    stop = null;
+    current?.();
+  };
+  return {
+    /** Starts the service; `stop()` is the teardown a test may call itself. */
+    start() {
+      stop = startThreadNotifications(registry, router);
+      stack.defer(stopOnce);
+    },
+    stop: stopOnce,
+    shells: (environmentId: string, ...threads: Array<ReturnType<typeof threadShell>>) =>
+      registry.set(shellAtom(environmentId), live(...threads)),
+    shellState: (environmentId: string, value: unknown) =>
+      registry.set(shellAtom(environmentId), value),
+    setEnvironmentIds: (ids: ReadonlyArray<string>) => registry.set(environmentIdsAtom, ids),
+    catalog(environmentId: string, ...definitions: PinTagDefinition[]) {
+      registry.set(
+        catalogsAtom,
+        new Map([...registry.get(catalogsAtom), [environmentId, definitions]]),
+      );
+    },
+    chips: (...chips: ReadonlyArray<ReturnType<typeof chip>>) => registry.set(chipsAtom, chips),
+    openThread(environmentId: string, threadId: string) {
+      route.params = { environmentId, threadId };
+      for (const listener of routeListeners) listener();
+    },
+    changeSettings() {
+      for (const listener of state.settingsListeners) listener();
+    },
+    [Symbol.asyncDispose]: () => stack.disposeAsync(),
+  };
+}
+
+type App = ReturnType<typeof setup>;
+
+/** A pinned thread of `slug`, already waiting on the user when the service starts. */
+function owedPinned(app: App, pinClass: PinTagDefinition, environmentId = "one", ids = ["a"]) {
+  app.catalog(environmentId, pinClass);
+  app.shells(
+    environmentId,
+    ...ids.map((id) => threadShell(id, { phase: "asking", tags: [pinTagOf(pinClass.slug)] })),
+  );
+  const keys = ids.map((id) => key(environmentId, id));
+  app.chips(chip(pinClass.slug, keys, { owed: keys }));
+  return keys;
+}
+
+function fakeClock() {
+  return fakeTimers({ now: BASE });
+}
+
+const soundCalls = () => state.sound.mock.calls.map(([sound]) => sound);
+const sentTitles = () => TestNotification.sent.map(({ title }) => title);
+
+describe("alerts by pin class", () => {
+  function raise(app: App, options: { tags?: ReadonlyArray<string>; pinned?: boolean }) {
+    app.shells("one", threadShell("t", { ...options, phase: "working" }));
+    app.start();
+    app.shells("one", threadShell("t", { ...options, phase: "asking" }));
+  }
+
+  it("alerts an unpinned thread as normal, with today's input sound", async () => {
+    await using app = setup();
+    state.mode = "notifications-and-sound";
+    raise(app, { pinned: false });
+    expect(soundCalls()).toEqual(["input"]);
+    expect(sentTitles()).toEqual(["Input needed"]);
+  });
+
+  it("alerts a thread of a class its own node's catalog lacks as the plain pin class", async () => {
+    await using app = setup();
+    state.mode = "notifications-and-sound";
+    app.catalog("one", definition("hush", { alert: "quiet" }));
+    app.catalog("two", definition("other", { alert: "normal" }));
+    app.setEnvironmentIds(["one", "two"]);
+    app.shells("two", threadShell("t", { tags: [pinTagOf("hush")] }));
+    app.start();
+    app.shells("two", threadShell("t", { phase: "asking", tags: [pinTagOf("hush")] }));
+    // `hush` is quiet on node one, but this thread lives on node two, which does not know it.
+    expect(soundCalls()).toEqual(["input"]);
+    expect(sentTitles()).toEqual(["Input needed"]);
+  });
+
+  it("alerts a thread on a node with no catalog as the plain pin class", async () => {
+    await using app = setup();
+    state.mode = "notifications-and-sound";
+    app.catalog("two", definition("hush", { alert: "quiet" }));
+    raise(app, { tags: [pinTagOf("hush")] });
+    expect(soundCalls()).toEqual(["input"]);
+  });
+
+  it("reads each thread against its own node's catalog when two nodes define a class differently", async () => {
+    await using app = setup();
+    state.mode = "notifications-and-sound";
+    app.catalog("one", definition("shared", { alert: "quiet" }));
+    app.catalog("two", definition("shared", { alert: "normal", sound: "knock" }));
+    app.setEnvironmentIds(["one", "two"]);
+    const tags = [pinTagOf("shared")];
+    app.shells("one", threadShell("t", { tags }));
+    app.shells("two", threadShell("t", { tags }));
+    app.start();
+    app.shells("one", threadShell("t", { phase: "asking", tags }));
+    expect(soundCalls()).toEqual([]);
+    app.shells("two", threadShell("t", { phase: "asking", tags }));
+    expect(soundCalls()).toEqual(["knock"]);
+  });
+
+  describe("quiet", () => {
+    const quiet = definition("hush", { alert: "quiet", sound: "bell" });
+
+    it("plays no sound and shows no desktop notification", async () => {
+      await using app = setup();
+      state.mode = "notifications-and-sound";
+      app.catalog("one", quiet);
+      raise(app, { tags: [pinTagOf("hush")] });
+      expect(soundCalls()).toEqual([]);
+      expect(TestNotification.sent).toEqual([]);
+    });
+
+    it("shows no toast", async () => {
+      await using app = setup();
+      state.mode = "notifications-and-sound";
+      state.inApp = true;
+      focused = true;
+      app.catalog("one", quiet);
+      raise(app, { tags: [pinTagOf("hush")] });
+      expect(state.toast).not.toHaveBeenCalled();
+    });
+
+    it("stays silent for a completion too", async () => {
+      await using app = setup();
+      state.mode = "notifications-and-sound";
+      state.inApp = true;
+      app.catalog("one", quiet);
+      const tags = [pinTagOf("hush")];
+      app.shells("one", threadShell("t", { tags }));
+      app.start();
+      app.shells("one", threadShell("t", { phase: "completed", tags }));
+      expect(soundCalls()).toEqual([]);
+      expect(TestNotification.sent).toEqual([]);
+      expect(state.toast).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("normal", () => {
+    it.each([
+      ["chime", "chime"],
+      ["bell", "bell"],
+      ["alarm", "alarm"],
+      ["knock", "knock"],
+      ["default", "input"],
+    ] as const)("plays the class sound %s as %s for an input alert", async (sound, played) => {
+      await using app = setup();
+      state.mode = "sound";
+      app.catalog("one", definition("ping", { alert: "normal", sound }));
+      raise(app, { tags: [pinTagOf("ping")] });
+      expect(soundCalls()).toEqual([played]);
+    });
+
+    it("plays today's completion sound for a completion of a class with the default sound", async () => {
+      await using app = setup();
+      state.mode = "sound";
+      app.catalog("one", definition("ping", { alert: "normal", sound: "default" }));
+      const tags = [pinTagOf("ping")];
+      app.shells("one", threadShell("t", { tags }));
+      app.start();
+      app.shells("one", threadShell("t", { phase: "completed", tags }));
+      expect(soundCalls()).toEqual(["completion"]);
+    });
+
+    it("plays the class sound for a completion too", async () => {
+      await using app = setup();
+      state.mode = "sound";
+      app.catalog("one", definition("ping", { alert: "normal", sound: "alarm" }));
+      const tags = [pinTagOf("ping")];
+      app.shells("one", threadShell("t", { tags }));
+      app.start();
+      app.shells("one", threadShell("t", { phase: "completed", tags }));
+      expect(soundCalls()).toEqual(["alarm"]);
+    });
+
+    it("plays nothing for sound none but still shows the desktop notification", async () => {
+      await using app = setup();
+      state.mode = "notifications-and-sound";
+      app.catalog("one", definition("ping", { alert: "normal", sound: "none" }));
+      raise(app, { tags: [pinTagOf("ping")] });
+      expect(soundCalls()).toEqual([]);
+      expect(sentTitles()).toEqual(["Input needed"]);
+    });
+
+    it("plays nothing for sound none but still toasts in the foreground", async () => {
+      await using app = setup();
+      state.mode = "notifications-and-sound";
+      state.inApp = true;
+      focused = true;
+      app.catalog("one", definition("ping", { alert: "normal", sound: "none" }));
+      raise(app, { tags: [pinTagOf("ping")] });
+      expect(soundCalls()).toEqual([]);
+      expect(state.toast).toHaveBeenCalledTimes(1);
+    });
+
+    it("toasts without a sticky timeout", async () => {
+      await using app = setup();
+      state.inApp = true;
+      focused = true;
+      app.catalog("one", definition("ping", { alert: "normal" }));
+      raise(app, { tags: [pinTagOf("ping")] });
+      expect(state.toast).toHaveBeenCalledTimes(1);
+      expect(state.toast.mock.calls[0]![0]).not.toHaveProperty("timeout");
+    });
+  });
+
+  describe("notification mode off", () => {
+    it.each(["quiet", "normal", "urgent"] as const)(
+      "plays no sound and shows no desktop notification for a %s class",
+      async (alert) => {
+        await using app = setup();
+        state.mode = "off";
+        state.inApp = true;
+        app.catalog("one", definition("ping", { alert, sound: "bell" }));
+        raise(app, { tags: [pinTagOf("ping")] });
+        expect(soundCalls()).toEqual([]);
+        expect(TestNotification.sent).toEqual([]);
+      },
+    );
+
+    it("plays no sound and shows no desktop notification for an owed urgent thread", async () => {
+      await using app = setup();
+      state.mode = "off";
+      state.inApp = true;
+      app.catalog("one", definition("ping", { alert: "urgent", sound: "bell" }));
+      app.chips(chip("ping", [key("one", "t")], { owed: [key("one", "t")] }));
+      raise(app, { tags: [pinTagOf("ping")] });
+      expect(soundCalls()).toEqual([]);
+      expect(TestNotification.sent).toEqual([]);
+    });
+
+    it("still toasts an urgent owed thread in the foreground, without sound", async () => {
+      await using app = setup();
+      state.mode = "off";
+      state.inApp = true;
+      focused = true;
+      app.catalog("one", definition("ping", { alert: "urgent", sound: "bell" }));
+      app.chips(chip("ping", [key("one", "t")], { owed: [key("one", "t")] }));
+      raise(app, { tags: [pinTagOf("ping")] });
+      expect(state.toast).toHaveBeenCalledWith(expect.objectContaining({ timeout: 0 }));
+      expect(soundCalls()).toEqual([]);
+    });
+  });
+});
+
+describe("urgent alerts", () => {
+  const urgent = definition("incident", { alert: "urgent", sound: "alarm", remind: "off" });
+  const tags = [pinTagOf("incident")];
+  const owedKey = key("one", "t");
+
+  /** Starts with `t` working, then has it ask; the chips say whether it is owed. */
+  function ask(app: App, options: { owed: boolean }) {
+    app.catalog("one", urgent);
+    app.chips(chip("incident", [owedKey], { owed: options.owed ? [owedKey] : [] }));
+    app.shells("one", threadShell("t", { tags }));
+    app.start();
+    app.shells("one", threadShell("t", { phase: "asking", tags }));
+  }
+
+  describe("while the thread is owed", () => {
+    it("adds a sticky toast with no timeout", async () => {
+      await using app = setup();
+      state.inApp = true;
+      focused = true;
+      ask(app, { owed: true });
+      expect(state.toast).toHaveBeenCalledTimes(1);
+      expect(state.toast).toHaveBeenCalledWith(expect.objectContaining({ timeout: 0 }));
+    });
+
+    it("shows a background desktop notification that requires interaction and counts in the badge", async () => {
+      await using app = setup();
+      ask(app, { owed: true });
+      expect(TestNotification.sent).toHaveLength(1);
+      expect(TestNotification.sent[0]!.options.requireInteraction).toBe(true);
+      expect(state.badge).toHaveBeenLastCalledWith(1);
+    });
+
+    it("keeps the desktop notification when the window gets focus", async () => {
+      await using app = setup();
+      ask(app, { owed: true });
+      window.dispatchEvent(new Event("focus"));
+      expect(TestNotification.sent[0]!.close).not.toHaveBeenCalled();
+      expect(state.badge).toHaveBeenLastCalledWith(1);
+    });
+
+    it("keeps the desktop notification when the badge is cleared", async () => {
+      await using app = setup();
+      let clearBadge = () => {};
+      using _bridge = stubGlobal("desktopBridge", {
+        onNotificationBadgeClear: (callback: () => void) => {
+          clearBadge = callback;
+          return () => {};
+        },
+        revealWindow: async () => undefined,
+      });
+      ask(app, { owed: true });
+      clearBadge();
+      expect(TestNotification.sent[0]!.close).not.toHaveBeenCalled();
+      expect(state.badge).toHaveBeenLastCalledWith(1);
+    });
+
+    it("closes the desktop notification and drops the badge when it is clicked", async () => {
+      await using app = setup();
+      ask(app, { owed: true });
+      const notification = TestNotification.sent[0]!;
+      notification.dispatchEvent(new Event("click"));
+      expect(notification.close).toHaveBeenCalled();
+      expect(state.navigate).toHaveBeenCalledWith({
+        to: "/$environmentId/$threadId",
+        params: { environmentId: EnvironmentId.make("one"), threadId: "t" },
+      });
+      expect(state.badge).toHaveBeenLastCalledWith(0);
+    });
+
+    it("closes the desktop notification and drops the badge when the route resolves to the thread", async () => {
+      await using app = setup();
+      ask(app, { owed: true });
+      app.openThread("one", "other");
+      expect(TestNotification.sent[0]!.close).not.toHaveBeenCalled();
+      app.openThread("one", "t");
+      expect(TestNotification.sent[0]!.close).toHaveBeenCalled();
+      expect(state.badge).toHaveBeenLastCalledWith(0);
+    });
+
+    it("closes the sticky toast when the route resolves to the thread", async () => {
+      await using app = setup();
+      state.inApp = true;
+      focused = true;
+      state.toast.mockReturnValue("sticky-toast");
+      ask(app, { owed: true });
+      app.openThread("one", "t");
+      expect(state.closeToast).toHaveBeenCalledWith("sticky-toast");
+    });
+
+    it("closes the desktop notification and drops the badge when the chips say it is no longer owed", async () => {
+      await using app = setup();
+      ask(app, { owed: true });
+      app.chips(chip("incident", [owedKey], { owed: [] }));
+      expect(TestNotification.sent[0]!.close).toHaveBeenCalled();
+      expect(state.badge).toHaveBeenLastCalledWith(0);
+    });
+
+    it("keeps the desktop notification while a chip update still owes the thread", async () => {
+      await using app = setup();
+      ask(app, { owed: true });
+      app.chips(chip("incident", [owedKey, key("one", "other")], { owed: [owedKey] }));
+      expect(TestNotification.sent[0]!.close).not.toHaveBeenCalled();
+      expect(state.badge).toHaveBeenLastCalledWith(1);
+    });
+
+    it("closes the sticky toast when the chips say the thread is no longer owed", async () => {
+      await using app = setup();
+      state.inApp = true;
+      focused = true;
+      state.toast.mockReturnValue("sticky-toast");
+      ask(app, { owed: true });
+      expect(state.closeToast).not.toHaveBeenCalled();
+      app.chips(chip("incident", [owedKey], { owed: [] }));
+      expect(state.closeToast).toHaveBeenCalledWith("sticky-toast");
+    });
+
+    it("keeps the sticky toast while a chip update still owes the thread", async () => {
+      await using app = setup();
+      state.inApp = true;
+      focused = true;
+      state.toast.mockReturnValue("sticky-toast");
+      ask(app, { owed: true });
+      app.chips(chip("incident", [owedKey], { owed: [owedKey] }));
+      expect(state.closeToast).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("while the thread is not owed", () => {
+    it("toasts a completion with no sticky timeout", async () => {
+      await using app = setup();
+      state.inApp = true;
+      focused = true;
+      app.catalog("one", urgent);
+      app.chips(chip("incident", [owedKey]));
+      app.shells("one", threadShell("t", { tags }));
+      app.start();
+      app.shells("one", threadShell("t", { phase: "completed", tags }));
+      expect(state.toast).toHaveBeenCalledTimes(1);
+      expect(state.toast.mock.calls[0]![0]).not.toHaveProperty("timeout");
+    });
+
+    it("toasts an input alert with no sticky timeout when the chips do not owe it", async () => {
+      await using app = setup();
+      state.inApp = true;
+      focused = true;
+      ask(app, { owed: false });
+      expect(state.toast).toHaveBeenCalledTimes(1);
+      expect(state.toast.mock.calls[0]![0]).not.toHaveProperty("timeout");
+    });
+
+    it("shows a transient desktop notification that the window focus closes", async () => {
+      await using app = setup();
+      app.catalog("one", urgent);
+      app.chips(chip("incident", [owedKey]));
+      app.shells("one", threadShell("t", { tags }));
+      app.start();
+      app.shells("one", threadShell("t", { phase: "completed", tags }));
+      const notification = TestNotification.sent[0]!;
+      expect(notification.options.requireInteraction).toBe(false);
+      expect(state.badge).toHaveBeenLastCalledWith(1);
+      window.dispatchEvent(new Event("focus"));
+      expect(notification.close).toHaveBeenCalled();
+      expect(state.badge).toHaveBeenLastCalledWith(0);
+    });
+
+    it("plays the class sound like a normal alert", async () => {
+      await using app = setup();
+      state.mode = "sound";
+      ask(app, { owed: false });
+      expect(soundCalls()).toEqual(["alarm"]);
+    });
+  });
+
+  it("closes a normal desktop notification on window focus, unlike an urgent one", async () => {
+    await using app = setup();
+    app.catalog("one", definition("ping", { alert: "normal" }));
+    app.shells("one", threadShell("t", { tags: [pinTagOf("ping")] }));
+    app.start();
+    app.shells("one", threadShell("t", { phase: "asking", tags: [pinTagOf("ping")] }));
+    const notification = TestNotification.sent[0]!;
+    expect(notification.options.requireInteraction).toBe(false);
+    window.dispatchEvent(new Event("focus"));
+    expect(notification.close).toHaveBeenCalled();
+    expect(state.badge).toHaveBeenLastCalledWith(0);
+  });
+});
+
+describe("the pin reminder", () => {
+  const ping = definition("ping", { alert: "normal", sound: "default", remind: "5m" });
+
+  it("plays no sound at start, then exactly one input sound after five minutes", async () => {
+    using _timers = fakeClock();
+    await using app = setup();
+    using _locks = stubNavigatorLocks(undefined);
+    state.mode = "sound";
+    owedPinned(app, ping);
+    app.start();
+    expect(soundCalls()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(5 * MINUTE - 1);
+    expect(soundCalls()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(soundCalls()).toEqual(["input"]);
+  });
+
+  it("plays the class sound when it is not the default", async () => {
+    using _timers = fakeClock();
+    await using app = setup();
+    using _locks = stubNavigatorLocks(undefined);
+    state.mode = "sound";
+    owedPinned(app, definition("ping", { alert: "urgent", sound: "knock", remind: "5m" }));
+    app.start();
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(soundCalls()).toEqual(["knock"]);
+  });
+
+  it("asks again five minutes after the sound played", async () => {
+    using _timers = fakeClock();
+    await using app = setup();
+    using _locks = stubNavigatorLocks(undefined);
+    state.mode = "sound";
+    owedPinned(app, ping);
+    app.start();
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(state.sound).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5 * MINUTE - 1);
+    expect(state.sound).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(state.sound).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(state.sound).toHaveBeenCalledTimes(3);
+  });
+
+  it("tries again five minutes later, not at once, when the sound did not play", async () => {
+    using _timers = fakeClock();
+    await using app = setup();
+    using _locks = stubNavigatorLocks(undefined);
+    state.mode = "sound";
+    state.sound.mockImplementation(async () => false);
+    owedPinned(app, ping);
+    app.start();
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(state.sound).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state.sound).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5 * MINUTE - 1);
+    expect(state.sound).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(state.sound).toHaveBeenCalledTimes(2);
+  });
+
+  it("rings once per interval for two owed members of reminding classes", async () => {
+    using _timers = fakeClock();
+    await using app = setup();
+    using _locks = stubNavigatorLocks(undefined);
+    state.mode = "sound";
+    const first = key("one", "a");
+    const second = key("one", "b");
+    app.catalog("one", ping, definition("loud", { alert: "urgent", sound: "bell", remind: "5m" }));
+    app.shells(
+      "one",
+      threadShell("a", { phase: "asking", tags: [pinTagOf("ping")] }),
+      threadShell("b", { phase: "asking", tags: [pinTagOf("loud")] }),
+    );
+    app.chips(chip("ping", [first], { owed: [first] }), chip("loud", [second], { owed: [second] }));
+    app.start();
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(soundCalls()).toEqual(["input"]);
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(soundCalls()).toEqual(["input", "input"]);
+  });
+
+  it("stops when the only owed member is no longer owed", async () => {
+    using _timers = fakeClock();
+    await using app = setup();
+    using _locks = stubNavigatorLocks(undefined);
+    state.mode = "sound";
+    const [owedKey] = owedPinned(app, ping);
+    app.start();
+    await vi.advanceTimersByTimeAsync(2 * MINUTE);
+    app.chips(chip("ping", [owedKey!], { owed: [] }));
+    await vi.advanceTimersByTimeAsync(11 * MINUTE);
+    expect(soundCalls()).toEqual([]);
+  });
+
+  it("stops after a sound once the member is no longer owed", async () => {
+    using _timers = fakeClock();
+    await using app = setup();
+    using _locks = stubNavigatorLocks(undefined);
+    state.mode = "sound";
+    const [owedKey] = owedPinned(app, ping);
+    app.start();
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(state.sound).toHaveBeenCalledTimes(1);
+    app.chips(chip("ping", [owedKey!], { owed: [] }));
+    await vi.advanceTimersByTimeAsync(11 * MINUTE);
+    expect(state.sound).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["a quiet class", definition("ping", { alert: "quiet", sound: "default", remind: "5m" })],
+    [
+      "a class with sound none",
+      definition("ping", { alert: "urgent", sound: "none", remind: "5m" }),
+    ],
+    [
+      "a class with remind off",
+      definition("ping", { alert: "urgent", sound: "default", remind: "off" }),
+    ],
+  ])("never reminds for an owed member of %s", async (_name, pinClass) => {
+    using _timers = fakeClock();
+    await using app = setup();
+    using _locks = stubNavigatorLocks(undefined);
+    state.mode = "sound";
+    owedPinned(app, pinClass);
+    app.start();
+    await vi.advanceTimersByTimeAsync(11 * MINUTE);
+    expect(state.sound).not.toHaveBeenCalled();
+  });
+
+  it("pushes the next reminder to five minutes after a first alert of a reminding class that played", async () => {
+    using _timers = fakeClock();
+    await using app = setup();
+    using _locks = stubNavigatorLocks(undefined);
+    state.mode = "sound";
+    const bell = definition("ping", { alert: "normal", sound: "bell", remind: "5m" });
+    const tags = [pinTagOf("ping")];
+    app.catalog("one", bell);
+    const owed = threadShell("a", { phase: "asking", tags });
+    app.shells("one", owed, threadShell("b", { tags }));
+    app.chips(chip("ping", [key("one", "a"), key("one", "b")], { owed: [key("one", "a")] }));
+    app.start();
+    await vi.advanceTimersByTimeAsync(3 * MINUTE);
+    app.shells("one", owed, threadShell("b", { phase: "asking", tags }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(soundCalls()).toEqual(["bell"]);
+    // Five minutes after the start would have been here; the alert moved it.
+    await vi.advanceTimersByTimeAsync(2 * MINUTE);
+    expect(soundCalls()).toEqual(["bell"]);
+    await vi.advanceTimersByTimeAsync(3 * MINUTE - 1);
+    expect(soundCalls()).toEqual(["bell"]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(soundCalls()).toEqual(["bell", "bell"]);
+  });
+
+  it("does not push the reminder back for a first alert whose sound did not play", async () => {
+    using _timers = fakeClock();
+    await using app = setup();
+    using _locks = stubNavigatorLocks(undefined);
+    state.mode = "sound";
+    const tags = [pinTagOf("ping")];
+    app.catalog("one", ping);
+    const owed = threadShell("a", { phase: "asking", tags });
+    app.shells("one", owed, threadShell("b", { tags }));
+    app.chips(chip("ping", [key("one", "a"), key("one", "b")], { owed: [key("one", "a")] }));
+    app.start();
+    await vi.advanceTimersByTimeAsync(3 * MINUTE);
+    state.sound.mockImplementationOnce(async () => false);
+    app.shells("one", owed, threadShell("b", { phase: "asking", tags }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state.sound).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2 * MINUTE);
+    expect(state.sound).toHaveBeenCalledTimes(2);
+  });
+
+  describe("stale environments", () => {
+    it("drops the members of an environment whose shell is not live, so the only owed ones stop the reminder", async () => {
+      using _timers = fakeClock();
+      await using app = setup();
+      using _locks = stubNavigatorLocks(undefined);
+      state.mode = "sound";
+      owedPinned(app, ping);
+      app.start();
+      await vi.advanceTimersByTimeAsync(2 * MINUTE);
+      app.shellState("one", {
+        ...live(threadShell("a", { phase: "asking", tags: [pinTagOf("ping")] })),
+        status: "cached",
+      });
+      await vi.advanceTimersByTimeAsync(11 * MINUTE);
+      expect(state.sound).not.toHaveBeenCalled();
+    });
+
+    it("keeps ringing for the members of other environments that are still live", async () => {
+      using _timers = fakeClock();
+      await using app = setup();
+      using _locks = stubNavigatorLocks(undefined);
+      state.mode = "sound";
+      const tags = [pinTagOf("ping")];
+      app.setEnvironmentIds(["one", "two"]);
+      app.catalog("one", ping);
+      app.catalog("two", ping);
+      app.shells("one", threadShell("a", { phase: "asking", tags }));
+      app.shells("two", threadShell("b", { phase: "asking", tags }));
+      app.chips(
+        chip("ping", [key("one", "a"), key("two", "b")], {
+          owed: [key("one", "a"), key("two", "b")],
+        }),
+      );
+      app.start();
+      app.shellState("one", {
+        ...live(threadShell("a", { phase: "asking", tags })),
+        status: "cached",
+      });
+      await vi.advanceTimersByTimeAsync(5 * MINUTE);
+      expect(soundCalls()).toEqual(["input"]);
+    });
+
+    it("starts the clock again from the reconnect when the environment goes live again", async () => {
+      using _timers = fakeClock();
+      await using app = setup();
+      using _locks = stubNavigatorLocks(undefined);
+      state.mode = "sound";
+      const tags = [pinTagOf("ping")];
+      owedPinned(app, ping);
+      app.start();
+      app.shellState("one", {
+        ...live(threadShell("a", { phase: "asking", tags })),
+        status: "cached",
+      });
+      await vi.advanceTimersByTimeAsync(6 * MINUTE);
+      app.shells("one", threadShell("a", { phase: "asking", tags }));
+      await vi.advanceTimersByTimeAsync(5 * MINUTE - 1);
+      expect(state.sound).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(soundCalls()).toEqual(["input"]);
+    });
+  });
+
+  describe("notification mode", () => {
+    it("never reminds in a mode without sound", async () => {
+      using _timers = fakeClock();
+      await using app = setup();
+      using _locks = stubNavigatorLocks(undefined);
+      state.mode = "notifications";
+      owedPinned(app, ping);
+      app.start();
+      await vi.advanceTimersByTimeAsync(11 * MINUTE);
+      expect(state.sound).not.toHaveBeenCalled();
+    });
+
+    it("stops reminding when the mode is switched to off", async () => {
+      using _timers = fakeClock();
+      await using app = setup();
+      using _locks = stubNavigatorLocks(undefined);
+      state.mode = "sound";
+      owedPinned(app, ping);
+      app.start();
+      await vi.advanceTimersByTimeAsync(2 * MINUTE);
+      state.mode = "off";
+      app.changeSettings();
+      await vi.advanceTimersByTimeAsync(11 * MINUTE);
+      expect(state.sound).not.toHaveBeenCalled();
+    });
+
+    it("starts reminding when the mode is switched to one with sound", async () => {
+      using _timers = fakeClock();
+      await using app = setup();
+      using _locks = stubNavigatorLocks(undefined);
+      state.mode = "notifications";
+      owedPinned(app, ping);
+      app.start();
+      await vi.advanceTimersByTimeAsync(3 * MINUTE);
+      state.mode = "notifications-and-sound";
+      app.changeSettings();
+      await vi.advanceTimersByTimeAsync(5 * MINUTE - 1);
+      expect(state.sound).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(soundCalls()).toEqual(["input"]);
+    });
+  });
+
+  describe("snoozed members", () => {
+    const snoozeEnd = BASE + 3 * MINUTE;
+    const tags = [pinTagOf("ping")];
+    const snoozedKey = key("one", "a");
+
+    it("wakes on its own at the snooze end and judges the member again, with no sound at the snooze end itself", async () => {
+      using _timers = fakeClock();
+      await using app = setup();
+      using _locks = stubNavigatorLocks(undefined);
+      state.mode = "sound";
+      app.catalog("one", ping);
+      app.shells(
+        "one",
+        threadShell("a", {
+          phase: "asking",
+          tags,
+          snoozedUntil: snoozeEnd,
+          snoozedAt: BASE - MINUTE,
+        }),
+      );
+      app.chips(chip("ping", [snoozedKey], { snoozed: [snoozedKey] }));
+      app.start();
+      await vi.advanceTimersByTimeAsync(3 * MINUTE);
+      expect(state.sound).not.toHaveBeenCalled();
+      // Still waiting once awake: it is owed from the snooze end, so it rings five minutes on.
+      await vi.advanceTimersByTimeAsync(5 * MINUTE - 1);
+      expect(state.sound).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(soundCalls()).toEqual(["input"]);
+    });
+
+    it("never rings for a snoozed member that no longer waits on the user when its snooze ends", async () => {
+      using _timers = fakeClock();
+      await using app = setup();
+      using _locks = stubNavigatorLocks(undefined);
+      state.mode = "sound";
+      app.catalog("one", ping);
+      app.shells(
+        "one",
+        threadShell("a", {
+          phase: "working",
+          tags,
+          snoozedUntil: snoozeEnd,
+          snoozedAt: BASE - MINUTE,
+        }),
+      );
+      app.chips(chip("ping", [snoozedKey], { snoozed: [snoozedKey] }));
+      app.start();
+      await vi.advanceTimersByTimeAsync(11 * MINUTE);
+      expect(state.sound).not.toHaveBeenCalled();
+    });
+
+    it("does not ring while the member is still snoozed", async () => {
+      using _timers = fakeClock();
+      await using app = setup();
+      using _locks = stubNavigatorLocks(undefined);
+      state.mode = "sound";
+      app.catalog("one", ping);
+      app.shells(
+        "one",
+        threadShell("a", {
+          phase: "asking",
+          tags,
+          snoozedUntil: BASE + 60 * MINUTE,
+          snoozedAt: BASE - MINUTE,
+        }),
+      );
+      app.chips(chip("ping", [snoozedKey], { snoozed: [snoozedKey] }));
+      app.start();
+      await vi.advanceTimersByTimeAsync(11 * MINUTE);
+      expect(state.sound).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("the reminder lock", () => {
+    it("is requested on the first audio unlock gesture, not before, and only once", async () => {
+      using _timers = fakeClock();
+      await using app = setup();
+      const { locks } = fakeLocks();
+      using _locks = stubNavigatorLocks(locks);
+      state.mode = "sound";
+      owedPinned(app, ping);
+      app.start();
+      expect(locks.request).not.toHaveBeenCalled();
+      document.dispatchEvent(new Event("pointerdown"));
+      expect(locks.request).toHaveBeenCalledTimes(1);
+      expect(locks.request).toHaveBeenCalledWith(
+        "t3-pin-reminder",
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+        expect.any(Function),
+      );
+      document.dispatchEvent(new Event("pointerdown"));
+      document.dispatchEvent(new Event("keydown"));
+      expect(locks.request).toHaveBeenCalledTimes(1);
+    });
+
+    it("is requested by a keydown gesture as well", async () => {
+      using _timers = fakeClock();
+      await using app = setup();
+      const { locks } = fakeLocks();
+      using _locks = stubNavigatorLocks(locks);
+      state.mode = "sound";
+      owedPinned(app, ping);
+      app.start();
+      document.dispatchEvent(new Event("keydown"));
+      expect(locks.request).toHaveBeenCalledTimes(1);
+    });
+
+    it("is requested at once in the desktop app", async () => {
+      using _timers = fakeClock();
+      await using app = setup();
+      const { locks } = fakeLocks();
+      using _locks = stubNavigatorLocks(locks);
+      using _bridge = stubGlobal("desktopBridge", {});
+      state.mode = "sound";
+      owedPinned(app, ping);
+      app.start();
+      expect(locks.request).toHaveBeenCalledTimes(1);
+      expect(locks.request.mock.calls[0]![0]).toBe("t3-pin-reminder");
+    });
+
+    it("keeps a tab that does not hold the lock silent", async () => {
+      using _timers = fakeClock();
+      await using app = setup();
+      const { locks } = fakeLocks();
+      using _locks = stubNavigatorLocks(locks);
+      state.mode = "sound";
+      owedPinned(app, ping);
+      app.start();
+      document.dispatchEvent(new Event("pointerdown"));
+      await vi.advanceTimersByTimeAsync(11 * MINUTE);
+      expect(state.sound).not.toHaveBeenCalled();
+    });
+
+    it("keeps a tab silent that never asked for the lock", async () => {
+      using _timers = fakeClock();
+      await using app = setup();
+      const { locks } = fakeLocks();
+      using _locks = stubNavigatorLocks(locks);
+      state.mode = "sound";
+      owedPinned(app, ping);
+      app.start();
+      await vi.advanceTimersByTimeAsync(11 * MINUTE);
+      expect(state.sound).not.toHaveBeenCalled();
+    });
+
+    it("rings the reminder once the tab is granted the lock", async () => {
+      using _timers = fakeClock();
+      await using app = setup();
+      const { locks, requests } = fakeLocks();
+      using _locks = stubNavigatorLocks(locks);
+      state.mode = "sound";
+      owedPinned(app, ping);
+      app.start();
+      document.dispatchEvent(new Event("pointerdown"));
+      await vi.advanceTimersByTimeAsync(6 * MINUTE);
+      expect(state.sound).not.toHaveBeenCalled();
+      requests[0]!.grant();
+      await vi.advanceTimersByTimeAsync(5 * MINUTE);
+      expect(soundCalls()).toEqual(["input"]);
+    });
+
+    it("rings in every tab when the browser has no Web Locks", async () => {
+      using _timers = fakeClock();
+      await using app = setup();
+      using _locks = stubNavigatorLocks(undefined);
+      state.mode = "sound";
+      owedPinned(app, ping);
+      app.start();
+      await vi.advanceTimersByTimeAsync(5 * MINUTE);
+      expect(soundCalls()).toEqual(["input"]);
+    });
+  });
+
+  describe("teardown", () => {
+    it("clears the timer so nothing rings afterwards", async () => {
+      using _timers = fakeClock();
+      await using app = setup();
+      using _locks = stubNavigatorLocks(undefined);
+      state.mode = "sound";
+      owedPinned(app, ping);
+      app.start();
+      await vi.advanceTimersByTimeAsync(2 * MINUTE);
+      app.stop();
+      await vi.advanceTimersByTimeAsync(11 * MINUTE);
+      expect(state.sound).not.toHaveBeenCalled();
+    });
+
+    it("releases the held lock and aborts the request", async () => {
+      using _timers = fakeClock();
+      await using app = setup();
+      const { locks, requests } = fakeLocks();
+      using _locks = stubNavigatorLocks(locks);
+      state.mode = "sound";
+      owedPinned(app, ping);
+      app.start();
+      document.dispatchEvent(new Event("pointerdown"));
+      requests[0]!.grant();
+      await vi.advanceTimersByTimeAsync(MINUTE);
+      expect(requests[0]!.released).toBe(false);
+      app.stop();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(requests[0]!.released).toBe(true);
+      expect(requests[0]!.options.signal?.aborted).toBe(true);
+    });
+
+    it("withdraws a lock request that was never granted", async () => {
+      using _timers = fakeClock();
+      await using app = setup();
+      const { locks, requests } = fakeLocks();
+      using _locks = stubNavigatorLocks(locks);
+      state.mode = "sound";
+      owedPinned(app, ping);
+      app.start();
+      document.dispatchEvent(new Event("pointerdown"));
+      app.stop();
+      expect(requests[0]!.options.signal?.aborted).toBe(true);
+    });
+  });
+});

@@ -4055,6 +4055,47 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     () => threadWorktreePathsIncludeArchivedOnRequest,
   );
 
+  it.effect("opening prompt is the first user message with text, cut to a preview", () =>
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = yield* addRolledBackRecoveryCandidate("opening-prompt");
+      const emptyId = yield* addRolledBackRecoveryCandidate("opening-prompt-empty");
+      const start = (yield* store.getThreadProjection(threadId)).thread.createdAt;
+      const message = (id: string, role: "user" | "assistant", text: string, second: number) => {
+        const at = DateTime.add(start, { seconds: second });
+        return store.apply({
+          id: EventId.make(`event:opening-prompt:${id}`),
+          type: "message.updated",
+          threadId,
+          occurredAt: at,
+          payload: {
+            id: MessageId.make(`message:opening-prompt:${id}`),
+            threadId,
+            runId: null,
+            nodeId: null,
+            role,
+            text,
+            attachments: [],
+            streaming: false,
+            createdBy: role === "user" ? "user" : "agent",
+            creationSource: "web",
+            createdAt: at,
+            updatedAt: at,
+          },
+        });
+      };
+      yield* message("assistant", "assistant", "An assistant message first", 1);
+      yield* message("blank", "user", "  \n ", 2);
+      yield* message("first", "user", `  ${"Find the thread I started. ".repeat(40)}`, 3);
+      yield* message("later", "user", "A later prompt", 4);
+
+      const text = yield* store.getThreadOpeningPrompt(threadId);
+      assert.equal(text?.length, 400);
+      assert.isTrue(text?.startsWith("Find the thread I started."));
+      assert.isNull(yield* store.getThreadOpeningPrompt(emptyId));
+    }),
+  );
+
   it.effect(
     "keeps restart-cancelled work through a stale run.updated",
     () => restartCancelledWorkSurvivesStaleRunUpdate,

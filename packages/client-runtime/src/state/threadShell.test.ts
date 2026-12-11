@@ -501,6 +501,28 @@ describe("v2 thread shell lists", () => {
     expect(registry.get(threads.threadShellAtom(parentRef))?.pendingSubagentRequest?.kind).toBe(
       "user_input",
     );
+    // The task's own newer question, which its coordinator answers, never hides that card.
+    registry.set(snapshotAtom(remoteEnvironmentId), {
+      ...v2ShellSnapshot,
+      threads: [
+        {
+          ...task,
+          pendingRuntimeRequest: {
+            ...approval,
+            id: RuntimeRequestId.make("task-question"),
+            kind: "user_input" as const,
+            createdAt: DateTime.makeUnsafe("2026-06-21T00:00:00.000Z"),
+          },
+        },
+        {
+          ...helper,
+          pendingRuntimeRequest: { ...approval, kind: "user_input" as const, userOnly: true },
+        },
+      ],
+    });
+    expect(registry.get(threads.threadShellAtom(parentRef))?.pendingSubagentRequest?.id).toBe(
+      approval.id,
+    );
 
     // A task whose parent is gone there is listed on its own, as is one whose
     // parent's environment is switched off.

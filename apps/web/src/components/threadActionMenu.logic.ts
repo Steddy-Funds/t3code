@@ -202,7 +202,6 @@ export function buildPinAsMenuItem<T extends string>(
   return {
     id: parentId,
     label,
-    icon: "pin",
     children: pinTags.options.map((option) => ({
       id: idOf(option.slug),
       label: option.label,

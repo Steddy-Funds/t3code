@@ -203,6 +203,7 @@ function InfoTip({ label }: { readonly label: string }) {
 function Field({
   label,
   info,
+  labelAside,
   htmlFor,
   children,
   stack = false,
@@ -210,6 +211,8 @@ function Field({
 }: {
   readonly label: string;
   readonly info?: string;
+  /** Sits after the label, where a short control leaves no room beside it. */
+  readonly labelAside?: ReactNode;
   readonly htmlFor?: string;
   readonly children: ReactNode;
   readonly stack?: boolean;
@@ -227,6 +230,7 @@ function Field({
       <div className="flex items-center gap-1 text-sm whitespace-nowrap text-muted-foreground">
         <label htmlFor={htmlFor}>{label}</label>
         {info ? <InfoTip label={info} /> : null}
+        {labelAside}
       </div>
       <div className="flex min-w-0 items-center gap-2">{children}</div>
     </div>
@@ -474,6 +478,26 @@ function PinTagEditor({
             info={gt(
               "Quiet: no sound or notification. Normal: as every thread alerts. Urgent: the toast and notification stay until you open the thread or answer it.",
             )}
+            labelAside={
+              notificationsOff && definition.alert !== "quiet" ? (
+                <SharedTooltipTrigger
+                  render={
+                    <span
+                      tabIndex={0}
+                      className="inline-flex text-warning outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                    />
+                  }
+                  label={gt(
+                    "Notifications are off on this device, so this tag is silent here. Change it in General.",
+                  )}
+                >
+                  <TriangleAlertIcon
+                    aria-label={gt("Notifications are off on this device")}
+                    className="size-4"
+                  />
+                </SharedTooltipTrigger>
+              ) : null
+            }
           >
             <Segmented
               ariaLabel={gt("Alert")}
@@ -481,24 +505,6 @@ function PinTagEditor({
               labels={ALERT_LABELS}
               onChange={(alert) => set({ alert })}
             />
-            {notificationsOff && definition.alert !== "quiet" ? (
-              <SharedTooltipTrigger
-                render={
-                  <span
-                    tabIndex={0}
-                    className="inline-flex text-warning outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                  />
-                }
-                label={gt(
-                  "Notifications are off on this device, so this tag is silent here. Change it in General.",
-                )}
-              >
-                <TriangleAlertIcon
-                  aria-label={gt("Notifications are off on this device")}
-                  className="size-4"
-                />
-              </SharedTooltipTrigger>
-            ) : null}
           </Field>
           <Field label={gt("Sound")} wideLabel>
             <OptionSelect
@@ -644,15 +650,15 @@ function PinTagRow({
           </span>
         </button>
         <div className="flex shrink-0 items-center gap-1.5">
-          <Badge variant="outline" size="sm" className="hidden sm:inline-flex">
+          <Badge variant="outline" size="control" className="hidden sm:inline-flex">
             {m(COUNT_MODE_LABELS[definition.countMode])}
           </Badge>
           {definition.alert === "urgent" ? (
-            <Badge variant="default" size="sm">
+            <Badge variant="default" size="control">
               {m(ALERT_LABELS.urgent)}
             </Badge>
           ) : definition.alert === "quiet" ? (
-            <Badge variant="outline" size="sm">
+            <Badge variant="outline" size="control">
               {m(ALERT_LABELS.quiet)}
             </Badge>
           ) : null}

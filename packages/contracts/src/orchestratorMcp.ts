@@ -27,6 +27,7 @@ import {
   ScheduledTaskUpsertSchedule,
 } from "./scheduledTask.ts";
 import { ProviderInteractionMode, ProviderRequestKind, RuntimeMode } from "./providerPolicy.ts";
+import { PinTagSlug } from "./pinTags.ts";
 import { PullRequestState } from "./pullRequest.ts";
 import {
   ThreadLinkedPullRequest,
@@ -429,6 +430,8 @@ export const OrchestratorMcpThreadListItem = Schema.Struct({
   effectivePriority: Schema.optional(Schema.Literals(["low", "normal"])),
   /** Absent from linked environments that predate it. */
   pinned: Schema.optional(Schema.Boolean),
+  /** First pin class; "pin" for a plain pin; absent when unpinned or from older servers. */
+  pinTag: Schema.optional(PinTagSlug),
   /** Absent from linked environments that predate it. */
   blockedOnThreadWait: Schema.optional(Schema.Boolean),
   /** Absent from linked environments that predate it. */
@@ -512,6 +515,8 @@ export const OrchestratorMcpThreadDetail = Schema.Struct({
   effectivePriority: Schema.optional(Schema.Literals(["low", "normal"])),
   /** Absent from linked environments that predate it. */
   pinned: Schema.optional(Schema.Boolean),
+  /** First pin class; "pin" for a plain pin; absent when unpinned or from older servers. */
+  pinTag: Schema.optional(PinTagSlug),
   /** Absent from linked environments that predate it. */
   blockedOnThreadWait: Schema.optional(Schema.Boolean),
   /** Absent from linked environments that predate it. */

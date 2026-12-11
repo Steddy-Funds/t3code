@@ -1,6 +1,7 @@
 import {
   DEFAULT_SERVER_SETTINGS,
   MachineBucketId,
+  PLAIN_PIN_TAG_DEFINITION,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -89,6 +90,17 @@ describe("fallbackTextGenerationModelSelection", () => {
       (instanceId) => instanceId === configured,
     );
     expect(fallback?.instanceId).toBe(configured);
+  });
+});
+
+describe("pinTags patch", () => {
+  it("replaces the catalog whole, keeping the first of each slug and always `pin`", () => {
+    const focus = { ...PLAIN_PIN_TAG_DEFINITION, slug: "focus", label: "Focus" };
+    const patched = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      pinTags: [focus, { ...focus, label: "Second focus" }],
+    });
+    expect(patched.pinTags).toEqual([focus, PLAIN_PIN_TAG_DEFINITION]);
+    expect(applyServerSettingsPatch(patched, {}).pinTags).toEqual(patched.pinTags);
   });
 });
 

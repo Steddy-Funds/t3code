@@ -10,6 +10,7 @@ import {
   OrchestrationV2Run,
   OrchestrationV2ThreadProjection,
   ThreadId,
+  withPinTags,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -138,6 +139,7 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         snoozedUntil: null,
         snoozedAt: null,
         lastSnoozeWakeAt: null,
+        ...(inherited.tags === undefined ? {} : { tags: withPinTags(inherited.tags, []) }),
         pinnedAt: null,
         pinOrderKey: null,
         activeOrderKey: null,

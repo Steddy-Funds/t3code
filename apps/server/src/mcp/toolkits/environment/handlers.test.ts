@@ -12,6 +12,7 @@ import {
   type ThreadResourceTotals,
   MachineClaimError,
   MACHINE_PROCESS_SNAPSHOT_MAX_LIMIT,
+  PLAIN_PIN_TAG_DEFINITION,
   ProviderInstanceId,
   ThreadId,
   type OrchestrationV2ThreadShell,
@@ -125,6 +126,69 @@ it.effect("refuses a preferences update when the caller's turn ends while it wai
       ),
     );
   }),
+);
+
+it.effect("reads the pin catalog in priority order, and never takes it as a preference", () =>
+  Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    const result = yield* toolkit
+      .handle("t3_environment_read", {})
+      .pipe(Stream.unwrap, Stream.runCollect);
+    const pinTags = (result.at(-1)?.result as { readonly pinTags?: unknown } | undefined)?.pinTags;
+    expect(pinTags).toEqual([
+      { slug: "focus", label: "Focus", description: "Watch it run." },
+      { slug: "pin", label: "Pin", description: "Kept at hand with no other class." },
+    ]);
+    expect(
+      Object.keys(
+        EnvironmentToolkit.tools.t3_environment_preferences_update.parametersSchema.fields,
+      ),
+    ).not.toContain("pinTags");
+  }).pipe(
+    Effect.provide(
+      McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
+        Layer.provideMerge(
+          Layer.mergeAll(
+            layerMachineReadUnused,
+            ThreadCommandExecutor.layer,
+            Layer.succeed(McpInvocationContext.McpInvocationContext, {
+              environmentId,
+              requestNamespace: "provider:pin-catalog",
+              thread: undefined,
+              client: undefined,
+              capabilities: new Set(["orchestration" as const]),
+              issuedAt: 0,
+            }),
+            Layer.mock(ThreadManagement.ThreadManagementService)({}),
+            Layer.mock(Environment.ServerEnvironment)({
+              getDescriptor: Effect.succeed({
+                environmentId,
+                label: "Test",
+                platform: { os: "linux", arch: "x64" },
+                serverVersion: "0.0.0",
+                capabilities: { repositoryIdentity: false },
+              }),
+            }),
+            Layer.mock(Settings.ServerSettingsService)({
+              getSettings: Effect.succeed({
+                ...DEFAULT_SERVER_SETTINGS,
+                pinTags: [
+                  {
+                    ...PLAIN_PIN_TAG_DEFINITION,
+                    slug: "focus",
+                    label: "Focus",
+                    description: "Watch it run.",
+                    alert: "urgent",
+                  },
+                  PLAIN_PIN_TAG_DEFINITION,
+                ],
+              }),
+            }),
+          ),
+        ),
+      ),
+    ),
+  ),
 );
 
 const ownerThreadId = ThreadId.make("thread:machine-owner");

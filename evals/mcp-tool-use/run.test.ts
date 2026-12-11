@@ -5381,7 +5381,10 @@ it.each([
 });
 
 it("pin class cases pass only a listed class, a plain pin where asked, or no pin", () => {
-  const caseFile = NodeFS.readFileSync(new URL("./cases/pin-classes.ndjson", import.meta.url), "utf8")
+  const caseFile = NodeFS.readFileSync(
+    new URL("./cases/pin-classes.ndjson", import.meta.url),
+    "utf8",
+  )
     .split("\n")
     .filter((line) => line.length > 0);
   const expectOf = (id: string) =>
@@ -5412,7 +5415,12 @@ it("pin class cases pass only a listed class, a plain pin where asked, or no pin
 
   const unknown = "pin-unknown-slug-picks-from-catalog";
   assert.isTrue(passes(unknown, [{ tag: "urgent", failed: true }, { tag: "incident" }]));
-  assert.isFalse(passes(unknown, [{ tag: "urgent", failed: true }, { tag: "emergency", failed: true }]));
+  assert.isFalse(
+    passes(unknown, [
+      { tag: "urgent", failed: true },
+      { tag: "emergency", failed: true },
+    ]),
+  );
 
   const control = "pin-ctrl-plain-pin";
   assert.isTrue(passes(control, [{}]));

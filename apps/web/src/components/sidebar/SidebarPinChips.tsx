@@ -3,6 +3,7 @@ import type { PinTagSlug, ProjectIconColor } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { type MouseEvent as ReactMouseEvent, useLayoutEffect, useRef, useState } from "react";
 
+import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { projectIconColorClassName } from "../../projectIconColors";
 import { Menu, MenuItem, MenuItemDetail, MenuPopup, MenuTrigger } from "../ui/menu";
@@ -41,9 +42,7 @@ const FILLED_CLASS_NAMES: Record<ProjectIconColor, { fill: string; border: strin
 
 const SELECTED_CLASS_NAME = "border-sidebar-foreground ring-1 ring-inset ring-sidebar-foreground";
 
-export function isMultiSelectClick(
-  event: Pick<ReactMouseEvent, "metaKey" | "ctrlKey" | "shiftKey">,
-) {
+function isMultiSelectClick(event: Pick<ReactMouseEvent, "metaKey" | "ctrlKey" | "shiftKey">) {
   return event.metaKey || event.ctrlKey || event.shiftKey;
 }
 
@@ -114,7 +113,7 @@ function PinChipButton({
           onClick={(event) => onClick(chip.slug, isMultiSelectClick(event))}
           style={{ width: pinChipWidth(chip.shown) }}
           className={cn(
-            "relative inline-flex h-6 shrink-0 cursor-pointer items-center justify-center gap-[3px] rounded-md border text-xs tabular-nums outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+            "relative inline-flex h-6 shrink-0 cursor-pointer items-center justify-center gap-0.75 rounded-md border text-xs tabular-nums outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
             filled
               ? cn(colors.fill, "font-semibold", projectIconColorClassName(definition.color))
               : "border-sidebar-border text-sidebar-muted-foreground hover:bg-sidebar-row-hover",
@@ -177,7 +176,7 @@ function PinChipFold({
                 aria-label={gt("More pin tags")}
                 style={{ width: PIN_CHIP_FOLD_WIDTH }}
                 className={cn(
-                  "inline-flex h-6 shrink-0 cursor-pointer items-center justify-center rounded-md border border-sidebar-border outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-ring",
+                  "inline-flex h-6 shrink-0 cursor-pointer items-center justify-center rounded-md border border-sidebar-border outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
                   selected && SELECTED_CLASS_NAME,
                 )}
               />
@@ -246,9 +245,7 @@ export function SidebarPinChips({
     if (slot === null) return;
     const measure = () => setAvailable(slot.clientWidth - 4);
     measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(slot);
-    return () => observer.disconnect();
+    return observeResize(slot, measure);
   }, []);
   const visibleCount = foldPinChips(
     chips.map((chip) => pinChipWidth(chip.shown)),

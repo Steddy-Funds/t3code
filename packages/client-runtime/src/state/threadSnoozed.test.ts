@@ -270,7 +270,14 @@ describe("canSnooze", () => {
     ).toBe(true);
     expect(
       canSnooze(
-        { ...makeShell({}), latestUserMessageAt: null, pendingSubagentRequest: { kind: "approval" as const, id: RuntimeRequestId.make("child-request"), createdAt: "2026-04-10T09:00:00.000Z" },
+        {
+          ...makeShell({}),
+          latestUserMessageAt: null,
+          pendingSubagentRequest: {
+            kind: "approval" as const,
+            id: RuntimeRequestId.make("child-request"),
+            createdAt: "2026-04-10T09:00:00.000Z",
+          },
         },
         { now: NOW },
       ),
@@ -359,7 +366,14 @@ describe("threadWokeAt", () => {
           pendingUserInputAt: SNOOZED_AT,
           sessionStatus: wake === "failure" ? "error" : "running",
         }),
-        pendingSubagentRequest: wake === "subagent request" ? { kind: "user_input" as const, id: RuntimeRequestId.make("child-request"), createdAt: "2026-04-10T09:00:00.000Z" } : null,
+        pendingSubagentRequest:
+          wake === "subagent request"
+            ? {
+                kind: "user_input" as const,
+                id: RuntimeRequestId.make("child-request"),
+                createdAt: "2026-04-10T09:00:00.000Z",
+              }
+            : null,
       };
       const lastVisitedAt = "2026-04-10T10:00:00.000Z";
       expect(effectiveSnoozed(shell, { now: NOW })).toBe(false);

@@ -864,13 +864,7 @@ describe("PinTagsSettingsPanel add", () => {
       .toHaveAttribute("aria-expanded", "true");
     await expect.element(addTagButton()).not.toBeInTheDocument();
     await expectEnabled(addButton());
-    expect(rowLabels()).toEqual([
-      "Incident",
-      "Focus",
-      "Follow-up",
-      "Pin",
-      "Customer Escalations!",
-    ]);
+    expect(rowLabels()).toEqual(["Incident", "Focus", "Follow-up", "Pin", "Customer Escalations!"]);
   });
 
   it("adds on Enter in the label", async () => {
@@ -1030,9 +1024,7 @@ describe("PinTagsSettingsPanel reorder", () => {
       DEFAULT_PIN_TAGS[2],
       DEFAULT_PIN_TAGS[3],
     ]);
-    await vi.waitFor(() =>
-      expect(rowLabels()).toEqual(["Focus", "Incident", "Follow-up", "Pin"]),
-    );
+    await vi.waitFor(() => expect(rowLabels()).toEqual(["Focus", "Incident", "Follow-up", "Pin"]));
   });
 
   it("moves a class up with ArrowUp", async () => {
@@ -1056,9 +1048,7 @@ describe("PinTagsSettingsPanel reorder", () => {
     await userEvent.keyboard(" ");
     await userEvent.keyboard("{ArrowDown}");
     await userEvent.keyboard("{Escape}");
-    await vi.waitFor(() =>
-      expect(rowLabels()).toEqual(["Incident", "Focus", "Follow-up", "Pin"]),
-    );
+    await vi.waitFor(() => expect(rowLabels()).toEqual(["Incident", "Focus", "Follow-up", "Pin"]));
     expect(state.saves).toEqual([]);
   });
 
@@ -1067,9 +1057,7 @@ describe("PinTagsSettingsPanel reorder", () => {
     grip("Focus").element().focus();
     await userEvent.keyboard(" ");
     await userEvent.keyboard(" ");
-    await vi.waitFor(() =>
-      expect(rowLabels()).toEqual(["Incident", "Focus", "Follow-up", "Pin"]),
-    );
+    await vi.waitFor(() => expect(rowLabels()).toEqual(["Incident", "Focus", "Follow-up", "Pin"]));
     expect(state.saves).toEqual([]);
   });
 });
@@ -1089,9 +1077,7 @@ describe("PinTagsSettingsPanel reset", () => {
     await using _screen = await mount({ pinTags: custom });
     await userEvent.click(resetButton());
     expect(state.saves).toEqual([DEFAULT_PIN_TAGS]);
-    await vi.waitFor(() =>
-      expect(rowLabels()).toEqual(["Incident", "Focus", "Follow-up", "Pin"]),
-    );
+    await vi.waitFor(() => expect(rowLabels()).toEqual(["Incident", "Focus", "Follow-up", "Pin"]));
     await vi.waitFor(() => expect(resetButton().elements()).toHaveLength(0));
   });
 

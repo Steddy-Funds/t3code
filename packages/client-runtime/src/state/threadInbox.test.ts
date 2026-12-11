@@ -126,8 +126,20 @@ describe("createInboxReturnTracker", () => {
   it.each([
     { hasPendingApprovals: true },
     { hasPendingUserInput: true },
-    { pendingSubagentRequest: { kind: "approval" as const, id: RuntimeRequestId.make("child-request"), createdAt: "2026-04-10T09:00:00.000Z" } },
-    { pendingSubagentRequest: { kind: "user_input" as const, id: RuntimeRequestId.make("child-request"), createdAt: "2026-04-10T09:00:00.000Z" } },
+    {
+      pendingSubagentRequest: {
+        kind: "approval" as const,
+        id: RuntimeRequestId.make("child-request"),
+        createdAt: "2026-04-10T09:00:00.000Z",
+      },
+    },
+    {
+      pendingSubagentRequest: {
+        kind: "user_input" as const,
+        id: RuntimeRequestId.make("child-request"),
+        createdAt: "2026-04-10T09:00:00.000Z",
+      },
+    },
     { pendingGuestMessageCount: 1 },
     { interactionMode: "plan" as const, hasActionableProposedPlan: true },
     { runtime: { ...thread("a", true).runtime!, status: "failed" as const, lastError: "failed" } },

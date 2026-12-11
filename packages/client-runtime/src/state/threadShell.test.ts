@@ -551,8 +551,12 @@ describe("v2 thread shell lists", () => {
     const taskRef = { environmentId: remoteEnvironmentId, threadId: task.id };
     const disposeRoot = registry.mount(threads.threadShellAtom(rootRef));
     const disposeTask = registry.mount(threads.threadShellAtom(taskRef));
-    expect(registry.get(threads.threadShellAtom(taskRef))?.pendingSubagentRequest?.kind).toBe("approval");
-    expect(registry.get(threads.threadShellAtom(rootRef))?.pendingSubagentRequest?.kind).toBe("approval");
+    expect(registry.get(threads.threadShellAtom(taskRef))?.pendingSubagentRequest?.kind).toBe(
+      "approval",
+    );
+    expect(registry.get(threads.threadShellAtom(rootRef))?.pendingSubagentRequest?.kind).toBe(
+      "approval",
+    );
 
     // Once it is answered, neither stays flagged.
     registry.set(snapshotAtom(thirdEnvironmentId), {
@@ -566,7 +570,9 @@ describe("v2 thread shell lists", () => {
       ...v2ShellSnapshot,
       threads: [root, { ...returningTask, pendingRuntimeRequest: approval }],
     });
-    expect(registry.get(threads.threadShellAtom(rootRef))?.pendingSubagentRequest?.kind).toBe("approval");
+    expect(registry.get(threads.threadShellAtom(rootRef))?.pendingSubagentRequest?.kind).toBe(
+      "approval",
+    );
     disposeTask();
     disposeRoot();
     registry.dispose();

@@ -96,7 +96,7 @@ function isPinChipMember(thread: EnvironmentThreadShell, hiddenThreadKeys: Reado
 }
 
 /** Mirrors the sidebar's section rule (resolveSidebarThreadSection) for a pinned, unsettled thread. */
-export function isPinnedShelfThread(
+function isPinnedShelfThread(
   thread: EnvironmentThreadShell,
   options: { readonly now: string; readonly backgroundedShelfEnabled: boolean },
 ): boolean {
@@ -251,7 +251,7 @@ function samePinChip(left: PinChip, right: PinChip): boolean {
   );
 }
 
-export function samePinChips(left: ReadonlyArray<PinChip>, right: ReadonlyArray<PinChip>) {
+function samePinChips(left: ReadonlyArray<PinChip>, right: ReadonlyArray<PinChip>) {
   return (
     left.length === right.length && left.every((chip, index) => samePinChip(chip, right[index]!))
   );

@@ -170,7 +170,11 @@ describe("resolveBackgroundThreadRequest", () => {
     resolveBackgroundThreadRequest({
       hasPendingApprovals: false,
       hasPendingUserInput: parentQuestion !== null,
-      pendingSubagentRequest: { kind: "approval", id: RuntimeRequestId.make("child-request"), createdAt: "2026-04-10T09:00:00.000Z" },
+      pendingSubagentRequest: {
+        kind: "approval",
+        id: RuntimeRequestId.make("child-request"),
+        createdAt: "2026-04-10T09:00:00.000Z",
+      },
       source: { pendingRuntimeRequest: parentQuestion === null ? null : question(parentQuestion) },
     });
 

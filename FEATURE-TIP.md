@@ -90,6 +90,8 @@ upstream; a feature can, from its own branch, when Akiva decides.
 | Sidebar lists threads by date created (calendar button, day headings); the hover card shows when a thread started and its opening prompt          | #127 | da7988a |
 | Image comments: click an image to pin a comment, send pins to the agent, answers on the pin; Images tab in the right panel                        | #129 | 4ce664b |
 | Pin tag chips: pinned threads get classes (icon, colour, count, alert, sound, reminders; Settings > Pin tags); chips filter the pinned section    | #128 | 61990d6 |
+| Mobile thread list: backgrounded and PR-review shelves, burn rate, card details, agent lineage, served sites, usage, snooze reasons               | #124 | 7d6287b |
+| Mobile pin class chips, Pin as, class icons, and threads by date created with day headings (built on #124, #127, #128)                            | #130 | 7d6287b |
 
 Held: #38 (pods notes in the t3-orchestration skill). It edits
 `.agents/skills/t3-orchestration/`, which exists only on

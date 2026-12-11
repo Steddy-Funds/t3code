@@ -17,7 +17,7 @@ export function LucideIcon({ name, className }: { name: string; className?: stri
   return icon ? createElement(icon, { className, "aria-hidden": true }) : null;
 }
 
-export function iconLabel(name: string): string {
+function iconLabel(name: string): string {
   return name
     .split("-")
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))

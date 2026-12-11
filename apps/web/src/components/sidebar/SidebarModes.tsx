@@ -148,9 +148,9 @@ export function SidebarModes({
         <div className="flex h-9 shrink-0 items-center gap-2 px-(--sidebar-content-inset)">
           <Button
             type="button"
-            size="sm"
+            size="compact"
             variant="ghost"
-            className="-ms-1.5 shrink-0 gap-1 px-1.5"
+            className="-ms-1.5 shrink-0"
             // Back to Threads in place; the shortcut's leaveTree also closes a sidebar it opened.
             onClick={() => useProjectPaneStore.getState().setMode("threads")}
           >

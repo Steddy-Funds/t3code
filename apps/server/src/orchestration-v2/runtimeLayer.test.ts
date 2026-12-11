@@ -15075,20 +15075,22 @@ it.layer(layerTest)("OrchestrationV2 pin classes", (it) => {
     }),
   );
 
-  it.effect("archive and unarchive keep the pin and its class; pin commands wait for unarchive", () =>
-    Effect.gen(function* () {
-      const { send, read } = yield* createThread("archive");
-      yield* send({ type: "thread.pin", orderKey: "m", pinTags: ["incident"] });
-      const before = yield* read;
-      yield* send({ type: "thread.archive" });
-      const refused = yield* Effect.flip(send({ type: "thread.pin", pinTags: ["focus"] }));
-      assert.instanceOf(refused, Orchestrator.OrchestratorDispatchError);
-      yield* send({ type: "thread.unarchive" });
-      const after = yield* read;
-      assert.deepEqual(after.pinnedAt, before.pinnedAt);
-      assert.equal(after.pinOrderKey, "m");
-      assert.deepEqual(after.tags, ["backgrounded", "pin:incident"]);
-    }),
+  it.effect(
+    "archive and unarchive keep the pin and its class; pin commands wait for unarchive",
+    () =>
+      Effect.gen(function* () {
+        const { send, read } = yield* createThread("archive");
+        yield* send({ type: "thread.pin", orderKey: "m", pinTags: ["incident"] });
+        const before = yield* read;
+        yield* send({ type: "thread.archive" });
+        const refused = yield* Effect.flip(send({ type: "thread.pin", pinTags: ["focus"] }));
+        assert.instanceOf(refused, Orchestrator.OrchestratorDispatchError);
+        yield* send({ type: "thread.unarchive" });
+        const after = yield* read;
+        assert.deepEqual(after.pinnedAt, before.pinnedAt);
+        assert.equal(after.pinOrderKey, "m");
+        assert.deepEqual(after.tags, ["backgrounded", "pin:incident"]);
+      }),
   );
 
   it.effect("the generic tag writer refuses pin classes", () =>

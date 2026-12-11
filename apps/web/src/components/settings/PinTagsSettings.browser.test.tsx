@@ -27,6 +27,9 @@ const state = vi.hoisted(() => ({
   scopeKind: "all" as "all" | "environment" | "project" | "checkout",
   targetId: null as string | null,
   notificationMode: "notifications" as string,
+  canWrite: true,
+  // Environments the token cannot write settings on.
+  readOnly: [] as string[],
   // Every pinned thread shell, unfiltered: what the delete and reset questions count.
   threadShells: [] as Array<{
     environmentId: string;
@@ -77,6 +80,15 @@ vi.mock(import("./SettingsScopeContext"), async (original) => ({
       target: targets.find((target) => target.environmentId === state.targetId),
     };
   }) as never,
+}));
+vi.mock(import("../../state/session"), async (original) => ({
+  ...(await original()),
+  useEnvironmentsWithScope: ((environments: ReadonlyArray<{ environmentId: string }>) =>
+    new Set(
+      environments
+        .filter(({ environmentId }) => state.canWrite && !state.readOnly.includes(environmentId))
+        .map(({ environmentId }) => environmentId),
+    )) as never,
 }));
 vi.mock(import("../../state/entities"), () => ({
   useThreadShells: (() => state.threadShells) as never,
@@ -165,6 +177,9 @@ interface MountOptions {
   readonly scopeKind?: typeof state.scopeKind;
   readonly targetId?: string | null;
   readonly notificationMode?: string;
+  /** The token holds settings-write on every environment in scope. */
+  readonly canWrite?: boolean;
+  readonly readOnly?: ReadonlyArray<string>;
   readonly threadShells?: typeof state.threadShells;
   /** Saves stay in flight until `releaseSaves`. */
   readonly holdSaves?: boolean;
@@ -190,6 +205,8 @@ async function mount(options: MountOptions = {}) {
   state.scopeKind = options.scopeKind ?? "all";
   state.targetId = options.targetId ?? null;
   state.notificationMode = options.notificationMode ?? "notifications";
+  state.canWrite = options.canWrite ?? true;
+  state.readOnly = [...(options.readOnly ?? [])];
   state.threadShells = options.threadShells ?? [];
   state.holdSaves = options.holdSaves ?? false;
   state.inFlight = [];
@@ -254,6 +271,8 @@ const dialog = () => page.getByRole("alertdialog");
 // Matches part of the text; toHaveTextContent here wants the whole of it.
 const expectText = (locator: Locator, text: string) =>
   vi.waitFor(() => expect(locator.element().textContent).toContain(text));
+const useEverywhereButton = () =>
+  page.getByRole("button", { name: "Use these everywhere", exact: true });
 const differingNotice = () => page.getByRole("status").filter({ hasText: "different pin tags" });
 const unsupportedNotice = () =>
   page.getByRole("status").filter({ hasText: "cannot store pin tags yet" });
@@ -291,7 +310,7 @@ describe("PinTagsSettingsPanel rows", () => {
   it("draws one row per class in list order", async () => {
     await using _screen = await mount();
     await expect.element(grip("Incident")).toBeInTheDocument();
-    expect(rowLabels()).toEqual(["Incident", "Focus", "Follow-up", "Pinned"]);
+    expect(rowLabels()).toEqual(["Incident", "Focus", "Follow-up", "Pin"]);
   });
 
   it("follows a custom order and length", async () => {
@@ -299,7 +318,7 @@ describe("PinTagsSettingsPanel rows", () => {
       pinTags: [tag("zeta"), tag("alpha"), PLAIN_PIN_TAG_DEFINITION],
     });
     await expect.element(grip("Zeta")).toBeInTheDocument();
-    expect(rowLabels()).toEqual(["Zeta", "Alpha", "Pinned"]);
+    expect(rowLabels()).toEqual(["Zeta", "Alpha", "Pin"]);
   });
 
   it("shows each row's chip, slug and count-mode badge", async () => {
@@ -310,7 +329,7 @@ describe("PinTagsSettingsPanel rows", () => {
     await expect.element(incident.getByText("Waiting on me", { exact: true })).toBeVisible();
     await expect.element(rowOf("Focus").getByText("Working", { exact: true })).toBeVisible();
     await expect.element(rowOf("Follow-up").getByText("All", { exact: true })).toBeVisible();
-    await expect.element(rowOf("Pinned").getByText("All", { exact: true })).toBeVisible();
+    await expect.element(rowOf("Pin").getByText("All", { exact: true })).toBeVisible();
     await expect
       .element(rowOf("Follow-up").getByText("follow-up", { exact: true }))
       .toBeInTheDocument();
@@ -350,7 +369,7 @@ describe("PinTagsSettingsPanel rows", () => {
     await expect
       .element(rowOf("Incident").getByLabelText("Auto-add to filter"))
       .toBeInTheDocument();
-    for (const label of ["Focus", "Follow-up", "Pinned"]) {
+    for (const label of ["Focus", "Follow-up", "Pin"]) {
       expect(rowOf(label).getByLabelText("Auto-add to filter").elements()).toHaveLength(0);
     }
   });
@@ -359,8 +378,8 @@ describe("PinTagsSettingsPanel rows", () => {
 describe("PinTagsSettingsPanel delete", () => {
   it("disables delete for pin, and does nothing when it is pressed", async () => {
     await using _screen = await mount();
-    await expectDisabled(deleteButton("Pinned"));
-    press(deleteButton("Pinned"));
+    await expectDisabled(deleteButton("Pin"));
+    press(deleteButton("Pin"));
     expect(state.saves).toEqual([]);
     expect(dialog().elements()).toHaveLength(0);
     await expectEnabled(deleteButton("Incident"));
@@ -373,7 +392,7 @@ describe("PinTagsSettingsPanel delete", () => {
     expect(state.saves).toEqual([
       DEFAULT_PIN_TAGS.filter((definition) => definition.slug !== "follow-up"),
     ]);
-    await vi.waitFor(() => expect(rowLabels()).toEqual(["Incident", "Focus", "Pinned"]));
+    await vi.waitFor(() => expect(rowLabels()).toEqual(["Incident", "Focus", "Pin"]));
   });
 
   it("deletes at once when no pinned thread carries it", async () => {
@@ -416,7 +435,7 @@ describe("PinTagsSettingsPanel delete", () => {
       DEFAULT_PIN_TAGS.filter((definition) => definition.slug !== "focus"),
     ]);
     await vi.waitFor(() => expect(dialog().elements()).toHaveLength(0));
-    expect(rowLabels()).toEqual(["Incident", "Follow-up", "Pinned"]);
+    expect(rowLabels()).toEqual(["Incident", "Follow-up", "Pin"]);
   });
 
   it("saves nothing when the question is cancelled", async () => {
@@ -425,7 +444,7 @@ describe("PinTagsSettingsPanel delete", () => {
     await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
     await vi.waitFor(() => expect(dialog().elements()).toHaveLength(0));
     expect(state.saves).toEqual([]);
-    expect(rowLabels()).toEqual(["Incident", "Focus", "Follow-up", "Pinned"]);
+    expect(rowLabels()).toEqual(["Incident", "Focus", "Follow-up", "Pin"]);
   });
 });
 
@@ -500,7 +519,7 @@ describe("PinTagsSettingsPanel editor", () => {
     expectOnlyChange("focus", { label: "Heads up" });
     expect(state.saves[0]).toHaveLength(DEFAULT_PIN_TAGS.length);
     await vi.waitFor(() =>
-      expect(rowLabels()).toEqual(["Incident", "Heads up", "Follow-up", "Pinned"]),
+      expect(rowLabels()).toEqual(["Incident", "Heads up", "Follow-up", "Pin"]),
     );
   });
 
@@ -859,13 +878,7 @@ describe("PinTagsSettingsPanel add", () => {
       .toHaveAttribute("aria-expanded", "true");
     await expect.element(addTagButton()).not.toBeInTheDocument();
     await expectEnabled(addButton());
-    expect(rowLabels()).toEqual([
-      "Incident",
-      "Focus",
-      "Follow-up",
-      "Pinned",
-      "Customer Escalations!",
-    ]);
+    expect(rowLabels()).toEqual(["Incident", "Focus", "Follow-up", "Pin", "Customer Escalations!"]);
   });
 
   it("adds on Enter in the label", async () => {
@@ -1025,9 +1038,7 @@ describe("PinTagsSettingsPanel reorder", () => {
       DEFAULT_PIN_TAGS[2],
       DEFAULT_PIN_TAGS[3],
     ]);
-    await vi.waitFor(() =>
-      expect(rowLabels()).toEqual(["Focus", "Incident", "Follow-up", "Pinned"]),
-    );
+    await vi.waitFor(() => expect(rowLabels()).toEqual(["Focus", "Incident", "Follow-up", "Pin"]));
   });
 
   it("moves a class up with ArrowUp", async () => {
@@ -1051,9 +1062,7 @@ describe("PinTagsSettingsPanel reorder", () => {
     await userEvent.keyboard(" ");
     await userEvent.keyboard("{ArrowDown}");
     await userEvent.keyboard("{Escape}");
-    await vi.waitFor(() =>
-      expect(rowLabels()).toEqual(["Incident", "Focus", "Follow-up", "Pinned"]),
-    );
+    await vi.waitFor(() => expect(rowLabels()).toEqual(["Incident", "Focus", "Follow-up", "Pin"]));
     expect(state.saves).toEqual([]);
   });
 
@@ -1062,9 +1071,7 @@ describe("PinTagsSettingsPanel reorder", () => {
     grip("Focus").element().focus();
     await userEvent.keyboard(" ");
     await userEvent.keyboard(" ");
-    await vi.waitFor(() =>
-      expect(rowLabels()).toEqual(["Incident", "Focus", "Follow-up", "Pinned"]),
-    );
+    await vi.waitFor(() => expect(rowLabels()).toEqual(["Incident", "Focus", "Follow-up", "Pin"]));
     expect(state.saves).toEqual([]);
   });
 });
@@ -1084,9 +1091,7 @@ describe("PinTagsSettingsPanel reset", () => {
     await using _screen = await mount({ pinTags: custom });
     await userEvent.click(resetButton());
     expect(state.saves).toEqual([DEFAULT_PIN_TAGS]);
-    await vi.waitFor(() =>
-      expect(rowLabels()).toEqual(["Incident", "Focus", "Follow-up", "Pinned"]),
-    );
+    await vi.waitFor(() => expect(rowLabels()).toEqual(["Incident", "Focus", "Follow-up", "Pin"]));
     await vi.waitFor(() => expect(resetButton().elements()).toHaveLength(0));
   });
 
@@ -1122,6 +1127,48 @@ describe("PinTagsSettingsPanel reset", () => {
   });
 });
 
+describe("PinTagsSettingsPanel without settings-write", () => {
+  it("lists the classes with nothing to change them", async () => {
+    await using _screen = await mount({ canWrite: false });
+    await expect.element(grip("Incident")).toBeInTheDocument();
+    expect(rowLabels()).toEqual(["Incident", "Focus", "Follow-up", "Pin"]);
+    await expectDisabled(grip("Incident"));
+    await expectDisabled(deleteButton("Incident"));
+    await expect.element(addButton()).not.toBeInTheDocument();
+    await expect.element(resetButton()).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Edit Incident", exact: true }))
+      .not.toBeInTheDocument();
+    expect(state.saves).toEqual([]);
+  });
+
+  it("offers no reset or use-everywhere where both would show with settings-write", async () => {
+    const custom = [tag("zeta"), PLAIN_PIN_TAG_DEFINITION];
+    const environments = [
+      { environmentId: "env-a", pinTags: custom },
+      { environmentId: "env-b", pinTags: DEFAULT_PIN_TAGS },
+    ];
+    {
+      await using _screen = await mount({ environments });
+      await expect.element(resetButton()).toBeInTheDocument();
+      await expect.element(useEverywhereButton()).toBeInTheDocument();
+    }
+    await using _screen = await mount({ environments, canWrite: false });
+    await expect.element(grip("Zeta")).toBeInTheDocument();
+    await expect.element(resetButton()).not.toBeInTheDocument();
+    await expect.element(useEverywhereButton()).not.toBeInTheDocument();
+  });
+
+  it("stays editable when only an environment without pin tags is read-only", async () => {
+    await using _screen = await mount({
+      environments: [{ environmentId: "env-a" }, { environmentId: "env-old", supported: false }],
+      readOnly: ["env-old"],
+    });
+    await expect.element(addButton()).toBeInTheDocument();
+    await expectEnabled(grip("Incident"));
+  });
+});
+
 describe("PinTagsSettingsPanel scope", () => {
   const envA = DEFAULT_PIN_TAGS;
   const envB = DEFAULT_PIN_TAGS.map((definition) =>
@@ -1144,7 +1191,7 @@ describe("PinTagsSettingsPanel scope", () => {
     expect(tip.element().getAttribute("aria-label")).toContain(
       "Use these everywhere replaces those lists with this one.",
     );
-    expect(rowLabels()).toEqual(["Incident", "Focus", "Follow-up", "Pinned"]);
+    expect(rowLabels()).toEqual(["Incident", "Focus", "Follow-up", "Pin"]);
   });
 
   it("names every environment whose list differs", async () => {

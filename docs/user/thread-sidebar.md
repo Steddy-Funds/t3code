@@ -73,7 +73,9 @@ and worktree while you stay in the new thread composer. This requires a Git proj
 
 ## Pin and reorder threads
 
-Pin a thread from its menu to keep it above your active work.
+Pin a thread from its menu to keep it above your active work. On web and desktop, a pin can
+carry a tag such as **Incident** or **Focus**, and chips at the top of the sidebar choose which
+pinned threads you see; see [Pin tags](./pin-tags.md).
 
 On web and desktop, unpinning, settling, snoozing, and archiving a thread each show
 a notification with **Undo** for five seconds. Undo restores the thread's previous

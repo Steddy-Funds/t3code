@@ -1,6 +1,7 @@
+import { DEFAULT_PIN_TAGS } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { pinUndoInput, planThreadUndo } from "./threadUndo.ts";
+import { pinUndoInput, pinUndoRevealedClass, planThreadUndo } from "./threadUndo.ts";
 
 const pinned = (tags: ReadonlyArray<string>) => ({
   pinnedAt: "2026-06-20T00:00:00.000Z",
@@ -47,5 +48,32 @@ describe("pinUndoInput", () => {
     expect(pinUndoInput(step, { pinnedAt: "2026-06-20T01:00:00.000Z" })).toEqual({
       orderKey: "K",
     });
+  });
+});
+
+describe("pinUndoRevealedClass", () => {
+  const catalog = DEFAULT_PIN_TAGS;
+
+  it("names the class an unpinned thread returns to, plain when it had none", () => {
+    expect(
+      pinUndoRevealedClass({ action: "pin", pinTags: ["focus"] }, { pinnedAt: null }, catalog),
+    ).toBe("focus");
+    expect(pinUndoRevealedClass({ action: "pin", pinTags: [] }, { pinnedAt: null }, catalog)).toBe(
+      "pin",
+    );
+    expect(pinUndoRevealedClass({ action: "pin" }, null, catalog)).toBe("pin");
+  });
+
+  it("reveals plain Pin for a class its catalog no longer has, as the thread reads", () => {
+    const step = { action: "pin" as const, pinTags: ["deleted"] };
+    expect(pinUndoRevealedClass(step, { pinnedAt: null }, catalog)).toBe("pin");
+    expect(pinUndoRevealedClass(step, { pinnedAt: null }, null)).toBe("pin");
+  });
+
+  it("reveals nothing for a thread pinned again meanwhile", () => {
+    const step = { action: "pin" as const, pinTags: ["focus"] };
+    expect(
+      pinUndoRevealedClass(step, { pinnedAt: "2026-06-20T01:00:00.000Z" }, catalog),
+    ).toBeNull();
   });
 });

@@ -619,6 +619,12 @@ describe("settings mutation authorization", () => {
           patch: { secretProviders: { [SecretProviderId.make("personal")]: null } },
         }).pipe(Effect.flip),
       ).toMatchObject({ requiredPermission: AuthSettingsWriteScope });
+      // The pin class catalog is a setting like any other.
+      expect(
+        yield* client[WS_METHODS.serverUpdateSettings]({
+          patch: { pinTags: [] },
+        }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthSettingsWriteScope });
       expect(handled).toBe(2);
     }),
   );

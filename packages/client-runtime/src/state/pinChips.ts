@@ -96,7 +96,7 @@ function isPinChipMember(thread: EnvironmentThreadShell, hiddenThreadKeys: Reado
 }
 
 /** Mirrors the sidebar's section rule (resolveSidebarThreadSection) for a pinned, unsettled thread. */
-export function isPinnedShelfThread(
+function isPinnedShelfThread(
   thread: EnvironmentThreadShell,
   options: { readonly now: string; readonly backgroundedShelfEnabled: boolean },
 ): boolean {
@@ -123,22 +123,15 @@ interface Waiting {
   readonly key: string;
 }
 
-/**
- * What the thread waits on the user for, with when it began. A child's request reaches the
- * parent without its time, so it counts from the parent's last change.
- */
+/** What the thread waits on the user for, with when it began; a child's request by its own time. */
 function waitingOn(thread: EnvironmentThreadShell): ReadonlyArray<Waiting> {
   const waiting: Waiting[] = [];
   const request = thread.source.pendingRuntimeRequest;
   if (request !== null) {
     waiting.push({ since: DateTime.formatIso(request.createdAt), key: request.id });
   }
-  if (thread.pendingSubagentRequest != null) {
-    waiting.push({
-      since: thread.updatedAt,
-      key: `child-${thread.pendingSubagentRequest}:${thread.updatedAt}`,
-    });
-  }
+  const child = thread.pendingSubagentRequest;
+  if (child != null) waiting.push({ since: child.createdAt, key: child.id });
   const run = thread.latestRun;
   if (run !== null && run.completedAt !== null && runNeedsUser(thread)) {
     waiting.push({ since: run.completedAt, key: run.runId });
@@ -258,7 +251,7 @@ function samePinChip(left: PinChip, right: PinChip): boolean {
   );
 }
 
-export function samePinChips(left: ReadonlyArray<PinChip>, right: ReadonlyArray<PinChip>) {
+function samePinChips(left: ReadonlyArray<PinChip>, right: ReadonlyArray<PinChip>) {
   return (
     left.length === right.length && left.every((chip, index) => samePinChip(chip, right[index]!))
   );
@@ -271,6 +264,8 @@ export interface PinChipSettings {
   /** The chip list reads it again only when this settings value changes: make a new one when visit marks do. */
   readonly lastVisitedAt: (thread: EnvironmentThreadShell) => string | null;
 }
+
+const MAX_TIMER_DELAY = 2_147_483_647;
 
 function nextSnoozeEnd(threads: ReadonlyArray<EnvironmentThreadShell>, now: number): number | null {
   let next: number | null = null;
@@ -305,7 +300,8 @@ export function createPinChipsAtom(input: {
     const now = Date.now();
     const snoozeEnd = nextSnoozeEnd(pinned, now);
     if (snoozeEnd !== null) {
-      const timer = setTimeout(() => get.refreshSelf(), snoozeEnd - now);
+      // A longer delay fires at once; the early wake finds the list fresh and re-arms.
+      const timer = setTimeout(() => get.refreshSelf(), Math.min(snoozeEnd - now, MAX_TIMER_DELAY));
       get.addFinalizer(() => clearTimeout(timer));
     }
     if (

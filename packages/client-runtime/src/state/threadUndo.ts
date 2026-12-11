@@ -1,4 +1,9 @@
-import { DEFAULT_PIN_TAG, type PinTagSlug, pinTagSlugs } from "@t3tools/contracts";
+import {
+  DEFAULT_PIN_TAG,
+  type PinTagDefinition,
+  type PinTagSlug,
+  pinTagSlugs,
+} from "@t3tools/contracts";
 
 // Shared across hook instances so sidebar, header and menu actions invalidate each other.
 const currentActions = new Map<string, symbol>();
@@ -102,6 +107,22 @@ export function pinUndoInput(
     ...(step.orderKey === undefined ? {} : { orderKey: step.orderKey }),
     ...(step.pinTags === undefined || current?.pinnedAt != null ? {} : { pinTags: step.pinTags }),
   };
+}
+
+/**
+ * The class an undo pins the thread back into, as its catalog reads it, so the list can show it;
+ * null if still pinned. A class the catalog no longer has reads as plain Pin.
+ */
+export function pinUndoRevealedClass(
+  step: Extract<ThreadUndoStep, { readonly action: "pin" }>,
+  current: { readonly pinnedAt?: string | null } | null | undefined,
+  catalog: ReadonlyArray<PinTagDefinition> | null,
+): PinTagSlug | null {
+  if (current?.pinnedAt != null) return null;
+  const slug = step.pinTags?.[0];
+  return slug !== undefined && catalog?.some((definition) => definition.slug === slug)
+    ? slug
+    : DEFAULT_PIN_TAG;
 }
 
 /**

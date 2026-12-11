@@ -130,6 +130,7 @@ import {
 } from "../threadSelectionStore";
 import {
   canTurnThreadIntoProject,
+  topOfPinnedRunOrderKeys,
   useAcknowledgeThreadWoke,
   useThreadActions,
 } from "../hooks/useThreadActions";
@@ -2187,9 +2188,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   ) {
     setOptimisticDrop(null);
   }
-  const attemptPin = (threadRef: ScopedThreadRef, tag?: PinTagSlug) => {
+  const attemptPin = (threadRef: ScopedThreadRef, tag?: PinTagSlug, orderKey?: string) => {
     void (async () => {
-      const result = await pinThread(threadRef, tag === undefined ? {} : { tag });
+      const result = await pinThread(threadRef, {
+        ...(tag === undefined ? {} : { tag }),
+        ...(orderKey === undefined ? {} : { orderKey }),
+      });
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
         toastManager.add(
@@ -2848,8 +2852,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         return;
       }
       if (pinTag !== null) {
-        for (const thread of pinnableSelectedThreads) {
-          attemptPin(scopeThreadRef(thread.environmentId, thread.id), pinTag);
+        const listed = orderedThreadKeysRef.current;
+        const inListOrder = pinnableSelectedThreads.toSorted(
+          (left, right) =>
+            listed.indexOf(scopedThreadKey(scopeThreadRef(left.environmentId, left.id))) -
+            listed.indexOf(scopedThreadKey(scopeThreadRef(right.environmentId, right.id))),
+        );
+        const newlyPinned = inListOrder.filter((thread) => thread.pinnedAt == null);
+        const orderKeys = topOfPinnedRunOrderKeys(newlyPinned.length);
+        for (const thread of inListOrder) {
+          const index = newlyPinned.indexOf(thread);
+          attemptPin(
+            scopeThreadRef(thread.environmentId, thread.id),
+            pinTag,
+            index === -1 ? undefined : orderKeys[index],
+          );
         }
         clearSelection();
         return;

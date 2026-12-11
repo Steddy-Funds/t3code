@@ -282,10 +282,10 @@ export function resolveThreadListV2Status(
     | "blockedOnThreadWait"
   >,
 ): ThreadListV2Status {
-  if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") {
+  if (thread.hasPendingApprovals || thread.pendingSubagentRequest?.kind === "approval") {
     return "approval";
   }
-  if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
+  if (thread.hasPendingUserInput || thread.pendingSubagentRequest?.kind === "user_input") {
     return "input";
   }
   // A guest is waiting on the owner; the agent's own requests come first.

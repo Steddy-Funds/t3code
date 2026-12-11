@@ -179,6 +179,66 @@ describe("ComposerContextRecord", () => {
   });
 });
 
+describe("review-comment image anchor", () => {
+  const encodeContext = Schema.encodeUnknownSync(Schema.toCodecJson(OrchestrationMessageContext));
+  const pin = {
+    name: "mock.png",
+    x: 0.25,
+    y: 0.75,
+    pin: 2,
+    markedContextId: "ctx_marked",
+  };
+  const sources = [
+    { source: "attachment", attachmentId: "att_1" },
+    { source: "file", path: "docs/mock.png" },
+    { source: "tool-output", itemId: "turn-item-1", index: 0 },
+    { source: "url", url: "https://example.com/mock.png" },
+  ] as const;
+  const withImage = (anchor: Record<string, unknown>) => ({
+    ...knownRecords["review-comment"],
+    image: { image: sources[0], ...pin, ...anchor },
+  });
+
+  it.each(sources)("round-trips a pin on a $source image", (image) => {
+    const record = withImage({ image });
+    const context = decodeContext({ version: 1, records: [record] });
+    expect(context.records).toEqual([record]);
+    expect(decodeContext(encodeContext(context)).records).toEqual([record]);
+  });
+
+  it("leaves a record without an image as it was", () => {
+    const record = knownRecords["review-comment"];
+    const decoded = Option.getOrThrow(decodeRecord(record));
+    expect(decoded).toEqual(record);
+    expect(decoded).not.toHaveProperty("image");
+    const { markedContextId: _marked, ...unmarked } = pin;
+    expect(Option.isSome(decodeRecord(withImage(unmarked)))).toBe(true);
+  });
+
+  it.each([
+    { x: -0.01 },
+    { x: 1.01 },
+    { y: -0.01 },
+    { y: 1.01 },
+    { pin: 0 },
+    { image: { source: "file", path: "" } },
+  ])("fails the record, and drops only it from a message, for %j", (bad) => {
+    const record = withImage(bad);
+    expect(Option.isNone(decodeRecord(record))).toBe(true);
+    const sibling = { ...knownRecords.skill, contextId: "ctx_skill" };
+    expect(decodeContext({ version: 1, records: [record, sibling] }).records).toEqual([sibling]);
+  });
+
+  it("keeps a pin at the image's corners", () => {
+    for (const corner of [
+      { x: 0, y: 0 },
+      { x: 1, y: 1 },
+    ]) {
+      expect(Option.isSome(decodeRecord(withImage(corner)))).toBe(true);
+    }
+  });
+});
+
 describe("OrchestrationMessageContext", () => {
   it("rejects aggregate context size even when each record is valid", () => {
     const record = {

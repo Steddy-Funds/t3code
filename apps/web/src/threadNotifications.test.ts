@@ -133,10 +133,11 @@ describe("playNotificationSound", () => {
 
   it("fetches a sound's own URL when it was never preloaded", async () => {
     vi.mocked(fetch).mockRejectedValueOnce(new Error("first preload fails"));
-    const { playNotificationSound } = await loadUnlocked();
+    const { loadAudioBuffer, playNotificationSound } = await loadUnlocked();
     const preloadUrls = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
-    // The first preload (completion) failed; playing it again fetches the same URL once more.
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The first preload (completion) failed: the cache drops it before its promise rejects, and
+    // playing it again fetches the same URL once more.
+    await loadAudioBuffer(new AudioContext(), preloadUrls[0]!).catch(() => undefined);
     vi.mocked(fetch).mockClear();
     expect(await playNotificationSound("completion", () => true)).toBe(true);
     expect(vi.mocked(fetch).mock.calls.map(([url]) => String(url))).toEqual([preloadUrls[0]]);

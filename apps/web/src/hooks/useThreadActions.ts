@@ -29,7 +29,11 @@ import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-react";
 import { useRouter } from "@tanstack/react-router";
 
-import { getFallbackThreadIdAfterDelete, pinOrderKeyBetween } from "../components/Sidebar.logic";
+import {
+  getFallbackThreadIdAfterDelete,
+  pinOrderKeyBetween,
+  pinOrderKeysAbove,
+} from "../components/Sidebar.logic";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { environmentSession, readEnvironmentScope } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -137,13 +141,22 @@ export class ThreadSnoozeBlockedError extends Schema.TaggedError<ThreadSnoozeBlo
   }
 }
 
-function topOfPinnedRunOrderKey(): string | undefined {
+function firstPinnedOrderKey(): string | null {
   let firstKey: string | null = null;
   for (const shell of readThreadShells()) {
     if (shell.pinnedAt == null || shell.pinOrderKey == null) continue;
     if (firstKey === null || shell.pinOrderKey < firstKey) firstKey = shell.pinOrderKey;
   }
-  return pinOrderKeyBetween(null, firstKey) ?? undefined;
+  return firstKey;
+}
+
+function topOfPinnedRunOrderKey(): string | undefined {
+  return pinOrderKeyBetween(null, firstPinnedOrderKey()) ?? undefined;
+}
+
+/** Pins sent together see the same shells, so each new one takes its own key, in this order. */
+export function topOfPinnedRunOrderKeys(count: number): ReadonlyArray<string | undefined> {
+  return pinOrderKeysAbove(firstPinnedOrderKey(), count);
 }
 
 export class ThreadAutoSettleOptOutUnsupportedError extends Schema.TaggedError<ThreadAutoSettleOptOutUnsupportedError>()(
@@ -1101,8 +1114,16 @@ export function useThreadActions() {
           }
           case "unsnooze":
             return unsnoozeThread(target);
-          case "pin":
-            return sendPin(target, ThreadUndo.pinUndoInput(step, readThreadShell(target)));
+          case "pin": {
+            const current = readThreadShell(target);
+            const revealed = ThreadUndo.pinUndoRevealedClass(
+              step,
+              current,
+              readPinTagCatalog(target.environmentId),
+            );
+            if (revealed !== null) revealPinnedClass(revealed);
+            return sendPin(target, ThreadUndo.pinUndoInput(step, current));
+          }
           case "reorderActive":
             return reorderActiveThread(target, step.orderKey);
           case "snooze":

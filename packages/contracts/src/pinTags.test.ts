@@ -15,6 +15,8 @@ import {
 import { ClientSettingsSchema, ServerSettings, ServerSettingsPatch } from "./settings.ts";
 
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
+const encodeServerSettings = Schema.encodeSync(ServerSettings);
+const decodeClientSettings = Schema.decodeSync(ClientSettingsSchema);
 const decodeDefinition = Schema.decodeUnknownSync(PinTagDefinition);
 const decodeCommand = Schema.decodeUnknownExit(OrchestrationV2Command);
 
@@ -129,9 +131,7 @@ describe("ServerSettings.pinTags", () => {
       alert: "normal",
       autoAdd: false,
     });
-    const roundTrip = decodeServerSettings(
-      Schema.encodeSync(ServerSettings)(decodeServerSettings({ pinTags })),
-    );
+    const roundTrip = decodeServerSettings(encodeServerSettings(decodeServerSettings({ pinTags })));
     expect(roundTrip.pinTags[0]?.slug).toBe("deploys");
   });
 
@@ -146,7 +146,7 @@ describe("ServerSettings.pinTags", () => {
 
   it("survives an encode and decode round trip", () => {
     const settings = decodeServerSettings({});
-    const encoded = Schema.encodeSync(ServerSettings)(settings);
+    const encoded = encodeServerSettings(settings);
     expect(decodeServerSettings(encoded).pinTags).toEqual(DEFAULT_PIN_TAGS);
   });
 
@@ -171,7 +171,7 @@ describe("ServerSettings.pinTags", () => {
 
 describe("ClientSettings.sidebarSearchBar", () => {
   it("is off by default", () => {
-    expect(Schema.decodeSync(ClientSettingsSchema)({}).sidebarSearchBar).toBe(false);
+    expect(decodeClientSettings({}).sidebarSearchBar).toBe(false);
   });
 });
 

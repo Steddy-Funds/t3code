@@ -26,6 +26,7 @@ import {
   type PinTagRemind,
   type PinTagSound,
   DEFAULT_PIN_TAGS,
+  AuthSettingsWriteScope,
 } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import {
@@ -46,6 +47,7 @@ import { useId, useRef, useState, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { projectIconColorClassName } from "../../projectIconOptions";
 import { useThreadShells } from "../../state/entities";
+import { useEnvironmentsWithScope } from "../../state/session";
 import {
   hasNotificationSound,
   playNotificationSound,
@@ -201,6 +203,7 @@ function InfoTip({ label }: { readonly label: string }) {
 function Field({
   label,
   info,
+  labelAside,
   htmlFor,
   children,
   stack = false,
@@ -208,6 +211,8 @@ function Field({
 }: {
   readonly label: string;
   readonly info?: string;
+  /** Sits after the label, where a short control leaves no room beside it. */
+  readonly labelAside?: ReactNode;
   readonly htmlFor?: string;
   readonly children: ReactNode;
   readonly stack?: boolean;
@@ -225,6 +230,7 @@ function Field({
       <div className="flex items-center gap-1 text-sm whitespace-nowrap text-muted-foreground">
         <label htmlFor={htmlFor}>{label}</label>
         {info ? <InfoTip label={info} /> : null}
+        {labelAside}
       </div>
       <div className="flex min-w-0 items-center gap-2">{children}</div>
     </div>
@@ -472,6 +478,26 @@ function PinTagEditor({
             info={gt(
               "Quiet: no sound or notification. Normal: as every thread alerts. Urgent: the toast and notification stay until you open the thread or answer it.",
             )}
+            labelAside={
+              notificationsOff && definition.alert !== "quiet" ? (
+                <SharedTooltipTrigger
+                  render={
+                    <span
+                      tabIndex={0}
+                      className="inline-flex text-warning outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                    />
+                  }
+                  label={gt(
+                    "Notifications are off on this device, so this tag is silent here. Change it in General.",
+                  )}
+                >
+                  <TriangleAlertIcon
+                    aria-label={gt("Notifications are off on this device")}
+                    className="size-4"
+                  />
+                </SharedTooltipTrigger>
+              ) : null
+            }
           >
             <Segmented
               ariaLabel={gt("Alert")}
@@ -479,24 +505,6 @@ function PinTagEditor({
               labels={ALERT_LABELS}
               onChange={(alert) => set({ alert })}
             />
-            {notificationsOff && definition.alert !== "quiet" ? (
-              <SharedTooltipTrigger
-                render={
-                  <span
-                    tabIndex={0}
-                    className="inline-flex text-warning outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                  />
-                }
-                label={gt(
-                  "Notifications are off on this device, so this tag is silent here. Change it in General.",
-                )}
-              >
-                <TriangleAlertIcon
-                  aria-label={gt("Notifications are off on this device")}
-                  className="size-4"
-                />
-              </SharedTooltipTrigger>
-            ) : null}
           </Field>
           <Field label={gt("Sound")} wideLabel>
             <OptionSelect
@@ -582,8 +590,11 @@ function PinTagRow({
   onDelete,
   notificationsOff,
   soundOff,
+  readOnly,
 }: {
   readonly definition: PinTagDefinition;
+  /** Without settings-write the row only describes its class. */
+  readonly readOnly: boolean;
   readonly open: boolean;
   readonly onToggle: () => void;
   readonly onChange: (next: PinTagDefinition) => void;
@@ -602,7 +613,7 @@ function PinTagRow({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: definition.slug });
+  } = useSortable({ id: definition.slug, disabled: readOnly });
   const deletable = canDeletePinTag(definition);
   return (
     <div
@@ -620,6 +631,7 @@ function PinTagRow({
           type="button"
           className="flex size-6 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing"
           aria-label={gt("Reorder {label}", { label: definition.label })}
+          disabled={readOnly}
           {...attributes}
           {...listeners}
         >
@@ -629,6 +641,7 @@ function PinTagRow({
           type="button"
           className="flex min-w-0 flex-1 items-center gap-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           aria-expanded={open}
+          disabled={readOnly}
           onClick={onToggle}
         >
           <PinTagChip definition={definition} label />
@@ -637,15 +650,15 @@ function PinTagRow({
           </span>
         </button>
         <div className="flex shrink-0 items-center gap-1.5">
-          <Badge variant="outline" size="sm" className="hidden sm:inline-flex">
+          <Badge variant="outline" size="control" className="hidden sm:inline-flex">
             {m(COUNT_MODE_LABELS[definition.countMode])}
           </Badge>
           {definition.alert === "urgent" ? (
-            <Badge variant="default" size="sm">
+            <Badge variant="default" size="control">
               {m(ALERT_LABELS.urgent)}
             </Badge>
           ) : definition.alert === "quiet" ? (
-            <Badge variant="outline" size="sm">
+            <Badge variant="outline" size="control">
               {m(ALERT_LABELS.quiet)}
             </Badge>
           ) : null}
@@ -669,25 +682,27 @@ function PinTagRow({
               variant="ghost-muted"
               size="icon-sm"
               aria-label={gt("Delete {label}", { label: definition.label })}
-              disabled={!deletable}
+              disabled={readOnly || !deletable}
               onClick={onDelete}
             >
               <Trash2Icon />
             </Button>
           </SharedTooltipTrigger>
-          <Button
-            variant="ghost-muted"
-            size="icon-sm"
-            aria-label={
-              open
-                ? gt("Close {label}", { label: definition.label })
-                : gt("Edit {label}", { label: definition.label })
-            }
-            aria-expanded={open}
-            onClick={onToggle}
-          >
-            {open ? <ChevronUpIcon /> : <ChevronDownIcon />}
-          </Button>
+          {readOnly ? null : (
+            <Button
+              variant="ghost-muted"
+              size="icon-sm"
+              aria-label={
+                open
+                  ? gt("Close {label}", { label: definition.label })
+                  : gt("Edit {label}", { label: definition.label })
+              }
+              aria-expanded={open}
+              onClick={onToggle}
+            >
+              {open ? <ChevronUpIcon /> : <ChevronDownIcon />}
+            </Button>
+          )}
         </div>
       </div>
       <div className="-mt-1 flex gap-2 pb-2 pl-11 text-xs text-muted-foreground sm:hidden">
@@ -695,7 +710,7 @@ function PinTagRow({
         <span aria-hidden>·</span>
         <span className="shrink-0">{m(COUNT_MODE_LABELS[definition.countMode])}</span>
       </div>
-      {open ? (
+      {open && !readOnly ? (
         <PinTagEditor
           definition={definition}
           onChange={onChange}
@@ -892,6 +907,14 @@ export function PinTagsSettingsPanel() {
   const searchableSetting = useSearchableSetting();
   const { scope, connectedEnvironments, target, targets } = useSettingsScope();
   const updateSettings = useUpdateScopedSettings();
+  const pinTagEnvironments = connectedEnvironments.filter(
+    (environment) => environment.serverConfig?.environment.capabilities.threadPinTags === true,
+  );
+  // Only environments that store pin tags take the save, so only their permission counts.
+  const writable = useEnvironmentsWithScope(pinTagEnvironments, AuthSettingsWriteScope);
+  const canWrite =
+    pinTagEnvironments.length > 0 &&
+    pinTagEnvironments.every((environment) => writable.has(environment.environmentId));
   const notificationMode = useScopedSettings((settings) => settings.notificationMode);
   const threads = useThreadShells();
   const [openSlug, setOpenSlug] = useState<string | null>(null);
@@ -970,7 +993,7 @@ export function PinTagsSettingsPanel() {
           />
         }
         headerAction={
-          editable ? (
+          editable && canWrite ? (
             <div className="flex items-center gap-1">
               {isDefaultPinTagCatalog(catalog) && differing.length === 0 ? null : (
                 <SettingResetButton
@@ -1016,9 +1039,11 @@ export function PinTagsSettingsPanel() {
               </span>
               <InfoTip label={describeDifferences(differing, gt)} />
             </span>
-            <Button variant="outline" size="sm" onClick={() => save(catalog)}>
-              <T>Use these everywhere</T>
-            </Button>
+            {canWrite ? (
+              <Button variant="outline" size="sm" onClick={() => save(catalog)}>
+                <T>Use these everywhere</T>
+              </Button>
+            ) : null}
           </div>
         ) : null}
         {unsupported.length > 0 ? (
@@ -1061,13 +1086,14 @@ export function PinTagsSettingsPanel() {
                     onDelete={() => requestDelete(definition)}
                     notificationsOff={notificationMode === "off"}
                     soundOff={!hasNotificationSound(notificationMode)}
+                    readOnly={!canWrite}
                   />
                 ))}
               </div>
             </SortableContext>
           </DndContext>
         ) : null}
-        {adding ? (
+        {adding && canWrite ? (
           <NewPinTagRow
             catalog={catalog}
             onCancel={() => setAdding(false)}

@@ -29,6 +29,7 @@ import { PullRequestDetailPanel } from "../pullRequest/PullRequestDetailPanel";
 import { PullRequestDetailGhost } from "../pullRequest/PullRequestGhosts";
 import { PullRequestsUnavailableState } from "../pullRequest/PullRequestsUnavailableState";
 import { ThreadPullRequestsPanel } from "../pullRequest/ThreadPullRequestsPanel";
+import { ThreadImagesPanel } from "./imageComments/ThreadImagesPanel";
 
 const PreviewPanel = lazy(() =>
   import("../preview/PreviewPanel").then((module) => ({ default: module.PreviewPanel })),
@@ -284,6 +285,8 @@ export function RightPanelSurfaceContent(props: {
           />
         </Suspense>
       );
+    case "images":
+      return <ThreadImagesPanel />;
     case "machine":
       return (
         <Suspense fallback={null}>

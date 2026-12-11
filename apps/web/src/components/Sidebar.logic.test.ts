@@ -18,6 +18,7 @@ import {
   hasUnseenCompletion,
   orderItemsByPreferredIds,
   pinOrderKeyBetween,
+  pinOrderKeysAbove,
   resolveSidebarSweepKeys,
   resolveSidebarRowStatus,
   resolveSidebarThreadStatus,
@@ -989,6 +990,19 @@ describe("pinOrderKeyBetween", () => {
       if (i % 2 === 0) low = key;
       else high = key;
     }
+  });
+
+  it("gives a bulk pin distinct keys above the top, in list order", () => {
+    const keys = pinOrderKeysAbove("m", 3);
+    expect(keys).toHaveLength(3);
+    expect(new Set(keys).size).toBe(3);
+    expect(keys.every((key) => key !== undefined && key < "m")).toBe(true);
+    expect(keys.toSorted()).toEqual(keys);
+    expect(pinOrderKeysAbove(null, 2).toSorted()).toEqual(pinOrderKeysAbove(null, 2));
+  });
+
+  it("leaves a bulk pin to the server above a corrupt top key", () => {
+    expect(pinOrderKeysAbove("ma", 2)).toEqual([undefined, undefined]);
   });
 
   it("returns null for corrupt or out-of-order bounds instead of throwing", () => {

@@ -28,6 +28,8 @@ const state = vi.hoisted(() => ({
   targetId: null as string | null,
   notificationMode: "notifications" as string,
   canWrite: true,
+  // Environments the token cannot write settings on.
+  readOnly: [] as string[],
   // Every pinned thread shell, unfiltered: what the delete and reset questions count.
   threadShells: [] as Array<{
     environmentId: string;
@@ -79,6 +81,15 @@ vi.mock(import("./SettingsScopeContext"), async (original) => ({
     };
   }) as never,
 }));
+vi.mock(import("../../state/session"), async (original) => ({
+  ...(await original()),
+  useEnvironmentsWithScope: ((environments: ReadonlyArray<{ environmentId: string }>) =>
+    new Set(
+      environments
+        .filter(({ environmentId }) => state.canWrite && !state.readOnly.includes(environmentId))
+        .map(({ environmentId }) => environmentId),
+    )) as never,
+}));
 vi.mock(import("../../state/entities"), () => ({
   useThreadShells: (() => state.threadShells) as never,
 }));
@@ -90,7 +101,6 @@ vi.mock(import("./useScopedSettings"), async (original) => ({
       notificationMode: state.notificationMode,
     })) as never,
   useScopedSettingsMixed: () => false,
-  useScopedSettingsWriteAllowed: () => state.canWrite,
   useUpdateScopedSettings: () => (patch: { pinTags?: ReadonlyArray<PinTagDefinition> }) => {
     const { pinTags } = patch;
     if (pinTags === undefined) return;
@@ -169,6 +179,7 @@ interface MountOptions {
   readonly notificationMode?: string;
   /** The token holds settings-write on every environment in scope. */
   readonly canWrite?: boolean;
+  readonly readOnly?: ReadonlyArray<string>;
   readonly threadShells?: typeof state.threadShells;
   /** Saves stay in flight until `releaseSaves`. */
   readonly holdSaves?: boolean;
@@ -195,6 +206,7 @@ async function mount(options: MountOptions = {}) {
   state.targetId = options.targetId ?? null;
   state.notificationMode = options.notificationMode ?? "notifications";
   state.canWrite = options.canWrite ?? true;
+  state.readOnly = [...(options.readOnly ?? [])];
   state.threadShells = options.threadShells ?? [];
   state.holdSaves = options.holdSaves ?? false;
   state.inFlight = [];
@@ -259,6 +271,8 @@ const dialog = () => page.getByRole("alertdialog");
 // Matches part of the text; toHaveTextContent here wants the whole of it.
 const expectText = (locator: Locator, text: string) =>
   vi.waitFor(() => expect(locator.element().textContent).toContain(text));
+const useEverywhereButton = () =>
+  page.getByRole("button", { name: "Use these everywhere", exact: true });
 const differingNotice = () => page.getByRole("status").filter({ hasText: "different pin tags" });
 const unsupportedNotice = () =>
   page.getByRole("status").filter({ hasText: "cannot store pin tags yet" });
@@ -1126,6 +1140,32 @@ describe("PinTagsSettingsPanel without settings-write", () => {
       .element(page.getByRole("button", { name: "Edit Incident", exact: true }))
       .not.toBeInTheDocument();
     expect(state.saves).toEqual([]);
+  });
+
+  it("offers no reset or use-everywhere where both would show with settings-write", async () => {
+    const custom = [tag("zeta"), PLAIN_PIN_TAG_DEFINITION];
+    const environments = [
+      { environmentId: "env-a", pinTags: custom },
+      { environmentId: "env-b", pinTags: DEFAULT_PIN_TAGS },
+    ];
+    {
+      await using _screen = await mount({ environments });
+      await expect.element(resetButton()).toBeInTheDocument();
+      await expect.element(useEverywhereButton()).toBeInTheDocument();
+    }
+    await using _screen = await mount({ environments, canWrite: false });
+    await expect.element(grip("Zeta")).toBeInTheDocument();
+    await expect.element(resetButton()).not.toBeInTheDocument();
+    await expect.element(useEverywhereButton()).not.toBeInTheDocument();
+  });
+
+  it("stays editable when only an environment without pin tags is read-only", async () => {
+    await using _screen = await mount({
+      environments: [{ environmentId: "env-a" }, { environmentId: "env-old", supported: false }],
+      readOnly: ["env-old"],
+    });
+    await expect.element(addButton()).toBeInTheDocument();
+    await expectEnabled(grip("Incident"));
   });
 });
 

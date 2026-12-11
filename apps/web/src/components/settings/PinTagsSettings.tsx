@@ -26,6 +26,7 @@ import {
   type PinTagRemind,
   type PinTagSound,
   DEFAULT_PIN_TAGS,
+  AuthSettingsWriteScope,
 } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import {
@@ -46,6 +47,7 @@ import { useId, useRef, useState, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { projectIconColorClassName } from "../../projectIconOptions";
 import { useThreadShells } from "../../state/entities";
+import { useEnvironmentsWithScope } from "../../state/session";
 import {
   hasNotificationSound,
   playNotificationSound,
@@ -89,11 +91,7 @@ import { SettingsScopeNotice } from "./SettingsScopeNotice";
 import { SettingResetButton, SettingsPageContainer, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import { useSettingsScope } from "./SettingsScopeContext";
-import {
-  useScopedSettings,
-  useScopedSettingsWriteAllowed,
-  useUpdateScopedSettings,
-} from "./useScopedSettings";
+import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 
 const COUNT_MODE_LABELS = {
   attention: msg("Waiting on me", { $context: "pin tag chip count mode" }),
@@ -903,7 +901,14 @@ export function PinTagsSettingsPanel() {
   const searchableSetting = useSearchableSetting();
   const { scope, connectedEnvironments, target, targets } = useSettingsScope();
   const updateSettings = useUpdateScopedSettings();
-  const canWrite = useScopedSettingsWriteAllowed();
+  const pinTagEnvironments = connectedEnvironments.filter(
+    (environment) => environment.serverConfig?.environment.capabilities.threadPinTags === true,
+  );
+  // Only environments that store pin tags take the save, so only their permission counts.
+  const writable = useEnvironmentsWithScope(pinTagEnvironments, AuthSettingsWriteScope);
+  const canWrite =
+    pinTagEnvironments.length > 0 &&
+    pinTagEnvironments.every((environment) => writable.has(environment.environmentId));
   const notificationMode = useScopedSettings((settings) => settings.notificationMode);
   const threads = useThreadShells();
   const [openSlug, setOpenSlug] = useState<string | null>(null);

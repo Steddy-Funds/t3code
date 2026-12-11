@@ -308,9 +308,13 @@ export function createEnvironmentThreadShellAtoms(input: {
 }) {
   // Point reads and aggregate lists share values without keeping an atom alive
   // for every listed thread. Replaced source objects can be collected.
+  // One presented shell per environment, replaced when the request it shows changes.
   const scopedThreads = new WeakMap<
     OrchestrationV2ThreadShell,
-    Map<string, EnvironmentThreadShell>
+    Map<
+      EnvironmentId,
+      { readonly request: PendingSubagentRequest | null; readonly value: EnvironmentThreadShell }
+    >
   >();
   const scopedThread = (
     environmentId: EnvironmentId,
@@ -323,12 +327,16 @@ export function createEnvironmentThreadShellAtoms(input: {
       scopedThreads.set(thread, byEnvironment);
     }
     const request = subagentRequests.get(thread.id) ?? null;
-    const key = request === null ? environmentId : `${environmentId}:${request.kind}:${request.id}`;
-    let value = byEnvironment.get(key);
-    if (value === undefined) {
-      value = presentThreadShell(environmentId, thread, request);
-      byEnvironment.set(key, value);
+    const cached = byEnvironment.get(environmentId);
+    if (
+      cached !== undefined &&
+      (cached.request === request ||
+        (cached.request !== null && request !== null && sameRequest(cached.request, request)))
+    ) {
+      return cached.value;
     }
+    const value = presentThreadShell(environmentId, thread, request);
+    byEnvironment.set(environmentId, { request, value });
     return value;
   };
 

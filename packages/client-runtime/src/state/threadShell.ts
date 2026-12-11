@@ -411,8 +411,15 @@ export function createEnvironmentThreadShellAtoms(input: {
         const delegated = tasks.flatMap(({ runsIn, thread, parentThreadId }) => {
           const own = rolledUpRequest(thread, subagentRequest(thread));
           const nested = requestsOf(runsIn).get(thread.id);
+          // A plain question is the coordinator's to answer, so it never hides what needs the user.
+          const asks = [own, nested ?? null].filter(
+            (ask): ask is RolledUpRequest => ask !== null && ask.kind !== "user_input",
+          );
           const request =
-            own === null || (nested !== undefined && outranks(nested, own)) ? (nested ?? own) : own;
+            asks.reduce<RolledUpRequest | null>(
+              (best, ask) => (outranks(ask, best ?? undefined) ? ask : best),
+              null,
+            ) ?? own;
           return request === null ? [] : [{ parentThreadId, request }];
         });
         if (delegated.length === 0) continue;

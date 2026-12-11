@@ -458,6 +458,25 @@ describe("v2 thread shell lists", () => {
       `${remoteEnvironmentId}/${helper.id}`,
     ]);
 
+    // The task's own older approval never hides its helper's newer one.
+    const older = {
+      ...approval,
+      id: RuntimeRequestId.make("task-older"),
+      createdAt: DateTime.makeUnsafe("2026-06-19T00:00:00.000Z"),
+    };
+    registry.set(snapshotAtom(remoteEnvironmentId), {
+      ...v2ShellSnapshot,
+      threads: [
+        { ...task, pendingRuntimeRequest: older },
+        { ...helper, pendingRuntimeRequest: approval },
+      ],
+    });
+    expect(registry.get(threads.threadShellAtom(parentRef))?.pendingSubagentRequest).toEqual({
+      kind: "approval",
+      id: approval.id,
+      createdAt: DateTime.formatIso(approval.createdAt),
+    });
+
     registry.set(snapshotAtom(remoteEnvironmentId), {
       ...v2ShellSnapshot,
       threads: [

@@ -1116,7 +1116,11 @@ export function useThreadActions() {
             return unsnoozeThread(target);
           case "pin": {
             const current = readThreadShell(target);
-            const revealed = ThreadUndo.pinUndoRevealedClass(step, current);
+            const revealed = ThreadUndo.pinUndoRevealedClass(
+              step,
+              current,
+              readPinTagCatalog(target.environmentId),
+            );
             if (revealed !== null) revealPinnedClass(revealed);
             return sendPin(target, ThreadUndo.pinUndoInput(step, current));
           }

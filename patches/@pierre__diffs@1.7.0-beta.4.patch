@@ -313,6 +313,243 @@ index 96d4fb137ea683b66381b1ce6e47e8708a89366c..13f2564897a5bf53a8f311300003b3ea
  	}
  	/**
  	* Re-measure the '0' character width against the font that is loaded right
+diff --git a/dist/highlighter/backends/highlights.js b/dist/highlighter/backends/highlights.js
+index 310d2704b4186f02fb56a5115b845b856f9af20f..0e0c51b81599b43db12da1e197a8059693044a6b 100644
+--- a/dist/highlighter/backends/highlights.js
++++ b/dist/highlighter/backends/highlights.js
+@@ -3,13 +3,16 @@ import { DiffsEditorTokenizer } from "../DiffsEditorTokenizer.js";
+ import { DiffsHighlighter } from "../DiffsHighlighter.js";
+ import { HighlightsEditorTokenizer } from "../highlights-editor.js";
+ import { HighlightsStreamTokenizer } from "../highlights-stream.js";
++import { ShikiFallback } from "./shikiFallback.js";
+ import { codeToTokens, isSupportedLanguage } from "@pierre/highlights";
+ //#region src/highlighter/backends/highlights.ts
+ /**
+-* Highlights uses bundled lexers. Unsupported and custom languages render as text.
++* Highlights uses bundled lexers. Custom languages tokenize with Shiki; other
++* unsupported languages render as text.
+ */
+ var HighlightsHighlighter = class extends DiffsHighlighter {
+ 	usedThemes = /* @__PURE__ */ new Map();
++	shikiFallback = new ShikiFallback((name) => this.getTheme(name));
+ 	constructor() {
+ 		super("highlights", createDiffsThemeResolver("highlights"));
+ 	}
+@@ -22,27 +25,31 @@ var HighlightsHighlighter = class extends DiffsHighlighter {
+ 	}
+ 	codeToTokens(code, options) {
+ 		this.assertNotDisposed();
++		if (this.shikiFallback.handles(options.lang)) return this.shikiFallback.codeToTokens(code, options);
+ 		return codeToTokens(code, this.resolveOptions(options));
+ 	}
+ 	createEditorTokenizer(options) {
+ 		this.assertNotDisposed();
++		if (this.shikiFallback.handles(options.textDocument.languageId)) return new DiffsEditorTokenizer(this.shikiFallback.createEditorTokenizer(options), options);
+ 		return new DiffsEditorTokenizer(new HighlightsEditorTokenizer(options, (tokenizerOptions) => this.resolveOptions(tokenizerOptions)), options);
+ 	}
+ 	createStreamTokenizer(options) {
++		if (this.shikiFallback.handles(options.lang)) return this.shikiFallback.createStreamTokenizer(options);
+ 		return new HighlightsStreamTokenizer(this.resolveOptions(options));
+ 	}
+-	loadLanguages() {
++	loadLanguages(languages = []) {
+ 		this.assertNotDisposed();
+-		return Promise.resolve();
++		return this.shikiFallback.loadLanguages(languages);
+ 	}
+-	hasLoadedLanguages() {
+-		return !this.disposed;
++	hasLoadedLanguages(languages = []) {
++		return !this.disposed && this.shikiFallback.hasLoadedLanguages(languages);
+ 	}
+ 	attachLanguages() {
+ 		this.assertNotDisposed();
+ 	}
+ 	releaseResources() {
+ 		this.usedThemes.clear();
++		this.shikiFallback.dispose();
+ 	}
+ 	resolveOptions({ theme, themes, ...options }) {
+ 		const lang = isSupportedLanguage(options.lang) ? options.lang : "text";
+diff --git a/dist/highlighter/backends/shikiFallback.js b/dist/highlighter/backends/shikiFallback.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..09ccc7e0cdbcf16d1df0ba342a417e8a22c889f7
+--- /dev/null
++++ b/dist/highlighter/backends/shikiFallback.js
+@@ -0,0 +1,173 @@
++import { RegisteredCustomLanguages } from "../languages/constants.js";
++import { resolveLanguages } from "../languages/resolveLanguages.js";
++import { ShikiEditorTokenizer } from "../shiki-editor.js";
++import { ShikiStreamTokenizer } from "../shiki-stream.js";
++import { createHighlighterCoreSync } from "shiki/core";
++//#region src/highlighter/backends/shikiFallback.ts
++/**
++* TextMate scopes, each with the Zed syntax key that colors it. Shiki picks the
++* most specific scope, so a custom grammar takes the Zed theme's own palette.
++*/
++const TEXTMATE_SCOPE_TO_ZED_KEY = [
++	["comment", "comment"],
++	["comment.block.documentation", "comment.doc"],
++	["string", "string"],
++	["string.template", "string.template"],
++	["string.quoted.template", "string.template"],
++	["string.regexp", "string.regex"],
++	["constant.character.escape", "string.escape"],
++	["constant", "constant"],
++	["constant.numeric", "number"],
++	["constant.language.boolean", "boolean"],
++	["keyword", "keyword"],
++	["storage", "keyword"],
++	["keyword.operator", "operator"],
++	["entity.name.function", "function"],
++	["support.function", "function.builtin"],
++	["entity.name.type", "type"],
++	["entity.name.class", "type"],
++	["entity.other.inherited-class", "type"],
++	["support.type", "type.builtin"],
++	["support.class", "type"],
++	["entity.name.tag", "tag"],
++	["support.class.component", "tag.component"],
++	["entity.other.attribute-name", "attribute"],
++	["meta.decorator", "decorator"],
++	["entity.name.function.decorator", "decorator"],
++	["variable", "variable"],
++	["variable.parameter", "variable.parameter"],
++	["variable.language", "variable.language"],
++	["variable.other.property", "property"],
++	["variable.other.object.property", "property"],
++	["support.variable.property", "property"],
++	["meta.object-literal.key", "property"],
++	["support.type.property-name", "property"],
++	["entity.name.namespace", "namespace"],
++	["entity.name.module", "namespace"],
++	["entity.name.label", "label"],
++	["punctuation", "punctuation"],
++	["punctuation.section", "punctuation.bracket"],
++	["meta.brace", "punctuation.bracket"],
++	["punctuation.separator", "punctuation.delimiter"],
++	["punctuation.terminator", "punctuation.delimiter"],
++	["punctuation.section.embedded", "punctuation.special"],
++	["punctuation.definition.template-expression", "punctuation.special"],
++	["markup.heading", "markup.heading"],
++	["entity.name.section", "markup.heading"],
++	["markup.bold", "markup.bold"],
++	["markup.italic", "markup.italic"],
++	["markup.strikethrough", "markup.strikethrough"],
++	["markup.underline.link", "markup.link.url"],
++	["string.other.link", "markup.link.text"],
++	["markup.quote", "markup.quote"],
++	["markup.list", "markup.list"],
++	["punctuation.definition.list", "markup.list"],
++	["markup.raw", "markup.raw"],
++	["markup.inline.raw", "markup.raw.inline"],
++	["markup.fenced_code", "markup.raw.block"],
++	["markup.inserted", "diff.plus"],
++	["markup.deleted", "diff.minus"],
++	["markup.changed", "diff.delta"]
++];
++/** A Zed theme falls back from `comment.doc` to `comment`, as Zed does. */
++function zedSyntaxStyle(syntax, key) {
++	for (let current = key;; current = current.slice(0, current.lastIndexOf("."))) {
++		const style = syntax[current];
++		if (style != null) return typeof style === "string" ? { color: style } : style;
++		if (!current.includes(".")) return;
++	}
++}
++function textmateThemeFromZed(theme) {
++	const syntax = theme.zed.style.syntax ?? {};
++	const settings = [{ settings: {
++		foreground: theme.fg,
++		background: theme.bg
++	} }];
++	for (const [scope, key] of TEXTMATE_SCOPE_TO_ZED_KEY) {
++		const style = zedSyntaxStyle(syntax, key);
++		if (style == null) continue;
++		const fontStyle = [style.font_style === "italic" ? "italic" : "", (style.font_weight ?? 400) >= 600 ? "bold" : ""].filter(Boolean).join(" ");
++		settings.push({
++			scope,
++			settings: {
++				...style.color != null ? { foreground: style.color } : {},
++				...fontStyle !== "" ? { fontStyle } : {}
++			}
++		});
++	}
++	return {
++		name: theme.name,
++		type: theme.type,
++		fg: theme.fg,
++		bg: theme.bg,
++		colors: theme.colors,
++		settings
++	};
++}
++function isCustomLanguage(lang) {
++	return lang != null && RegisteredCustomLanguages.has(lang);
++}
++/**
++* Highlights has no TextMate engine, so languages from registerCustomLanguage
++* tokenize with Shiki here, colored from the Highlights theme.
++*/
++var ShikiFallback = class {
++	#raw;
++	#langs = /* @__PURE__ */ new Set();
++	#themes = /* @__PURE__ */ new Map();
++	#getZedTheme;
++	constructor(getZedTheme) {
++		this.#getZedTheme = getZedTheme;
++	}
++	handles(lang) {
++		return this.#langs.has(lang);
++	}
++	hasLoadedLanguages(languages) {
++		return languages.every((lang) => !isCustomLanguage(lang) || this.#langs.has(lang));
++	}
++	async loadLanguages(languages) {
++		const missing = languages.filter((lang) => isCustomLanguage(lang) && !this.#langs.has(lang));
++		if (missing.length === 0) return;
++		const [{ createJavaScriptRegexEngine }, resolved] = await Promise.all([import("shiki/engine/javascript"), resolveLanguages(missing)]);
++		this.#raw ??= createHighlighterCoreSync({
++			themes: [],
++			langs: [],
++			engine: createJavaScriptRegexEngine({ forgiving: true })
++		});
++		for (const lang of resolved) {
++			if (this.#langs.has(lang.name)) continue;
++			this.#raw.loadLanguageSync(lang.data);
++			this.#langs.add(lang.name);
++		}
++	}
++	getTheme(name) {
++		const theme = this.#getZedTheme(name);
++		if (this.#themes.get(name) !== theme) {
++			this.#raw.loadThemeSync(textmateThemeFromZed(theme));
++			this.#themes.set(name, theme);
++		}
++		return theme;
++	}
++	codeToTokens(code, options) {
++		return this.#raw.codeToTokens(code, this.#resolveOptions(options));
++	}
++	createEditorTokenizer(options) {
++		return new ShikiEditorTokenizer(this.#raw, options, this);
++	}
++	createStreamTokenizer(options) {
++		return new ShikiStreamTokenizer(this.#raw, this.#resolveOptions(options));
++	}
++	dispose() {
++		this.#raw?.dispose();
++		this.#raw = void 0;
++		this.#langs.clear();
++		this.#themes.clear();
++	}
++	#resolveOptions(options) {
++		if (options.theme != null) this.getTheme(options.theme);
++		else for (const name of Object.values(options.themes ?? {})) this.getTheme(name);
++		return options;
++	}
++};
++//#endregion
++export { ShikiFallback, isCustomLanguage };
 diff --git a/dist/utils/parsePatchFiles.js b/dist/utils/parsePatchFiles.js
 index 48568bd6f669ba4826de17ba03caad466e1f0000..f27123f7c812c728ee8393792665ba288141771c 100644
 --- a/dist/utils/parsePatchFiles.js
@@ -326,6 +563,32 @@ index 48568bd6f669ba4826de17ba03caad466e1f0000..f27123f7c812c728ee8393792665ba28
  	const name = rawName.startsWith("\"") ? parseQuotedDiffFileName(rawName)?.fileName ?? rawName : rawName;
  	return stripGitPrefix && (name.startsWith("a/") || name.startsWith("b/")) ? name.slice(2) : name;
  }
+diff --git a/dist/worker/WorkerPoolManager.js b/dist/worker/WorkerPoolManager.js
+index 936d0c0a461b0a17afb319862f423ae476a31453..212f76fb14a21d8f8da869a70fc1eb38c7f558d7 100644
+--- a/dist/worker/WorkerPoolManager.js
++++ b/dist/worker/WorkerPoolManager.js
+@@ -21,6 +21,7 @@ import { getResolvedThemes } from "../highlighter/themes/getResolvedThemes.js";
+ import { hasResolvedThemes } from "../highlighter/themes/hasResolvedThemes.js";
+ import { resolveThemes } from "../highlighter/themes/resolveThemes.js";
+ import { decodeHastLines } from "./hastLinesTransport.js";
++import { isCustomLanguage } from "../highlighter/backends/shikiFallback.js";
+ import LRUMapPkg from "lru_map";
+ //#region src/worker/WorkerPoolManager.ts
+ const IGNORE_RESPONSE = Symbol("IGNORE_RESPONSE");
+@@ -73,6 +74,13 @@ var WorkerPoolManager = class {
+ 	* diffs count both sides.
+ 	*/
+ 	shouldHighlightOnMainThread(fileOrDiff) {
++		if (this.preferredHighlighter === "highlights" && getLangsFromRequest("contents" in fileOrDiff ? {
++			type: "file",
++			file: fileOrDiff
++		} : {
++			type: "diff",
++			diff: fileOrDiff
++		}).some(isCustomLanguage)) return true;
+ 		const { mainThreadMaxCharacters = -1 } = this.options;
+ 		return ("contents" in fileOrDiff ? fileOrDiff.contents.length : fileOrDiff.deletionCharacterCount + fileOrDiff.additionCharacterCount) <= mainThreadMaxCharacters;
+ 	}
 diff --git a/package.json b/package.json
 index d1fa4d5d79ba70b6cd990b0ac9df5206fe55b58d..8762624a075174f5d9f35224cf091596d951a1a7 100644
 --- a/package.json

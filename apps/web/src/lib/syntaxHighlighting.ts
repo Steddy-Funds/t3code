@@ -1,4 +1,5 @@
 import "@t3tools/client-runtime/assembly-highlighting";
+import "@t3tools/client-runtime/tsp-highlighting";
 import {
   getSharedHighlighter,
   setCustomExtension,

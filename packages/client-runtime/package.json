@@ -11,6 +11,10 @@
       "types": "./src/assemblyHighlighting.ts",
       "default": "./src/assemblyHighlighting.ts"
     },
+    "./tsp-highlighting": {
+      "types": "./src/tspHighlighting.ts",
+      "default": "./src/tspHighlighting.ts"
+    },
     "./zip/bounded-zip": {
       "types": "./src/zip/boundedZip.ts",
       "default": "./src/zip/boundedZip.ts"

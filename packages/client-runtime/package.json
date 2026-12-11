@@ -471,6 +471,10 @@
       "types": "./src/state/threadInbox.ts",
       "default": "./src/state/threadInbox.ts"
     },
+    "./state/pin-chips": {
+      "types": "./src/state/pinChips.ts",
+      "default": "./src/state/pinChips.ts"
+    },
     "./state/thread-relationships": {
       "types": "./src/state/threadRelationships.ts",
       "default": "./src/state/threadRelationships.ts"

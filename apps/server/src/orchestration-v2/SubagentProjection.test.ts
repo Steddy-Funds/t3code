@@ -147,6 +147,7 @@ it.effect.each(["provider", "mcp"] as const)(
         pinnedAt: parentCreatedAt,
         pinOrderKey: "a0",
         autoSettleDisabledAt: parentCreatedAt,
+        tags: ["autonomy:on", "pin:incident"],
       };
       const childThread = makeSubagentChildThread({
         parentThread,
@@ -165,6 +166,7 @@ it.effect.each(["provider", "mcp"] as const)(
       assert.equal(parentThread.pinOrderKey, "a0");
       assert.isNull(childThread.pinnedAt);
       assert.isNull(childThread.pinOrderKey);
+      assert.deepEqual(childThread.tags, ["autonomy:on"]);
       assert.isNull(childThread.autoSettleDisabledAt);
 
       for (const thread of [parentThread, childThread]) {

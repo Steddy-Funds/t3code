@@ -52,6 +52,7 @@ import { AuthMcpClientAccess } from "./auth.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
+import { MAX_PIN_TAGS_PER_THREAD, PinTagSlug } from "./pinTags.ts";
 import { ThreadTitleRegenerationOutcome } from "./threadTitle.ts";
 import {
   OrchestrationSearchThreadsInput,
@@ -3537,6 +3538,11 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     orderKey: Schema.optional(TrimmedNonEmptyString),
+    // Absent keeps the thread's pin class (older clients); `[]` is a plain pin. Also
+    // valid on a pinned thread. The `thread.pinned` payload carries it as a `pin:` tag.
+    pinTags: Schema.optional(
+      Schema.Array(PinTagSlug).check(Schema.isMaxLength(MAX_PIN_TAGS_PER_THREAD)),
+    ),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.unpin"),

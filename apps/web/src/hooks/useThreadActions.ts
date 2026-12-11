@@ -15,6 +15,9 @@ import {
   CommandId,
   EnvironmentAuthorizationError,
   EnvironmentId,
+  DEFAULT_PIN_TAG,
+  effectivePinClass,
+  type PinTagSlug,
   type ScopedThreadRef,
   ThreadId,
   sessionGrantsScope,
@@ -26,11 +29,16 @@ import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-react";
 import { useRouter } from "@tanstack/react-router";
 
-import { getFallbackThreadIdAfterDelete, pinOrderKeyBetween } from "../components/Sidebar.logic";
+import {
+  getFallbackThreadIdAfterDelete,
+  pinOrderKeyBetween,
+  pinOrderKeysAbove,
+} from "../components/Sidebar.logic";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { environmentSession, readEnvironmentScope } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentServerConfigsAtom } from "../state/server";
+import { readPinTagCatalog, revealPinnedClass } from "../state/pinTagCatalogs";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { orchestrationEnvironment } from "../state/orchestration";
 import { projectEnvironment } from "../state/projects";
@@ -133,13 +141,22 @@ export class ThreadSnoozeBlockedError extends Schema.TaggedError<ThreadSnoozeBlo
   }
 }
 
-function topOfPinnedRunOrderKey(): string | undefined {
+function firstPinnedOrderKey(): string | null {
   let firstKey: string | null = null;
   for (const shell of readThreadShells()) {
     if (shell.pinnedAt == null || shell.pinOrderKey == null) continue;
     if (firstKey === null || shell.pinOrderKey < firstKey) firstKey = shell.pinOrderKey;
   }
-  return pinOrderKeyBetween(null, firstKey) ?? undefined;
+  return firstKey;
+}
+
+function topOfPinnedRunOrderKey(): string | undefined {
+  return pinOrderKeyBetween(null, firstPinnedOrderKey()) ?? undefined;
+}
+
+/** Pins sent together see the same shells, so each new one takes its own key, in this order. */
+export function topOfPinnedRunOrderKeys(count: number): ReadonlyArray<string | undefined> {
+  return pinOrderKeysAbove(firstPinnedOrderKey(), count);
 }
 
 export class ThreadAutoSettleOptOutUnsupportedError extends Schema.TaggedError<ThreadAutoSettleOptOutUnsupportedError>()(
@@ -811,7 +828,10 @@ export function useThreadActions() {
       input: { threadId: target.threadId, tag: BACKGROUNDED_THREAD_TAG, tagged: backgrounded },
     });
 
-  const sendPin = async (target: ScopedThreadRef, opts: { orderKey?: string } = {}) => {
+  const sendPin = async (
+    target: ScopedThreadRef,
+    opts: { orderKey?: string; pinTags?: ReadonlyArray<PinTagSlug> } = {},
+  ) => {
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
       return AsyncResult.failure(
         Cause.fail(
@@ -822,7 +842,10 @@ export function useThreadActions() {
         ),
       );
     }
-    const orderKey = opts.orderKey ?? topOfPinnedRunOrderKey();
+    // A pinned thread keeps its place when only its class changes.
+    const orderKey =
+      opts.orderKey ??
+      (readThreadShell(target)?.pinnedAt != null ? undefined : topOfPinnedRunOrderKey());
     ThreadUndo.invalidate("pin", scopedThreadKey(target));
     // Pinning clears snooze, so older Settled or Snoozed undos would fight this pin.
     ThreadUndo.invalidate("settle", scopedThreadKey(target));
@@ -832,12 +855,39 @@ export function useThreadActions() {
       input: {
         threadId: target.threadId,
         ...(orderKey !== undefined ? { orderKey } : {}),
+        ...(opts.pinTags !== undefined ? { pinTags: opts.pinTags } : {}),
       },
     });
   };
 
-  const pinThread = async (target: ScopedThreadRef, opts: { orderKey?: string } = {}) => {
-    const result = await sendPin(target, opts);
+  /** A user's pin; `tag` sets its class (`pin` is plain), on nodes that have pin classes. */
+  const pinThread = async (
+    target: ScopedThreadRef,
+    opts: { orderKey?: string; tag?: PinTagSlug } = {},
+  ) => {
+    const thread = readThreadShell(target);
+    const alreadyPinned = thread?.pinnedAt != null;
+    // An untagged pin of an unpinned thread is plain; nothing else needs the catalog.
+    const catalog =
+      opts.tag === undefined && !alreadyPinned ? null : readPinTagCatalog(target.environmentId);
+    // The orchestrator stores any slug it is sent; only this node's catalog is offered.
+    const tag =
+      opts.tag === undefined || catalog === null
+        ? undefined
+        : catalog.some((definition) => definition.slug === opts.tag)
+          ? opts.tag
+          : DEFAULT_PIN_TAG;
+    revealPinnedClass(
+      tag ??
+        (thread != null && alreadyPinned
+          ? (effectivePinClass({ pinnedAt: thread.pinnedAt, tags: thread.source.tags }, catalog) ??
+            DEFAULT_PIN_TAG)
+          : DEFAULT_PIN_TAG),
+    );
+    const result = await sendPin(target, {
+      ...(opts.orderKey === undefined ? {} : { orderKey: opts.orderKey }),
+      ...(tag === undefined ? {} : { pinTags: tag === DEFAULT_PIN_TAG ? [] : [tag] }),
+    });
     if (result._tag === "Success") announce(m(msg("Pinned 1 thread")));
     return result;
   };
@@ -1064,8 +1114,16 @@ export function useThreadActions() {
           }
           case "unsnooze":
             return unsnoozeThread(target);
-          case "pin":
-            return sendPin(target, step.orderKey === undefined ? {} : { orderKey: step.orderKey });
+          case "pin": {
+            const current = readThreadShell(target);
+            const revealed = ThreadUndo.pinUndoRevealedClass(
+              step,
+              current,
+              readPinTagCatalog(target.environmentId),
+            );
+            if (revealed !== null) revealPinnedClass(revealed);
+            return sendPin(target, ThreadUndo.pinUndoInput(step, current));
+          }
           case "reorderActive":
             return reorderActiveThread(target, step.orderKey);
           case "snooze":

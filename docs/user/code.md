@@ -7,8 +7,9 @@ and Ctrl on Windows and Linux. The full list, and where each key works, is in
 
 ## Project pane
 
-Switch the left sidebar from **Threads** to **Project** to browse the current thread's
-workspace: its worktree, or the project folder. Choose a file to open it in the right panel. With
+Open the Project pane to browse the current thread's workspace: its worktree, or the project
+folder. On desktop press `Mod+1` from code; anywhere, use **Select opened file** (`Alt+F1`) in the
+file browser. **Threads** at the top of the pane goes back. Choose a file to open it in the right panel. With
 a row focused, type to search the tree. The thread list keeps its place while you are away.
 
 The tree follows the file open in the right panel. **Select Opened File** (`alt+f1` in code)

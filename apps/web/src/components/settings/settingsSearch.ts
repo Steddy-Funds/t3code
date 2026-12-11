@@ -29,6 +29,7 @@ export type SettingsPath =
   | "/settings/snap-shot"
   | "/settings/providers"
   | "/settings/threads"
+  | "/settings/pin-tags"
   | "/settings/snoozes"
   | "/settings/browser"
   | "/settings/devices"
@@ -110,6 +111,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/snap-shot": msg("SnapShots"),
   "/settings/providers": msg("Providers"),
   "/settings/threads": msg("Threads"),
+  "/settings/pin-tags": msg("Pin tags"),
   "/settings/snoozes": msg("Snooze history"),
   "/settings/browser": msg("Browser"),
   "/settings/devices": msg("Devices"),
@@ -161,6 +163,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     paths: [
       "/settings/providers",
       "/settings/threads",
+      "/settings/pin-tags",
       "/settings/snoozes",
       "/settings/browser",
       "/settings/devices",
@@ -516,6 +519,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["snooze reason not now later blocked other prompt choices"],
   },
   {
+    id: "pin-tags",
+    title: msg("Pin tags"),
+    to: "/settings/pin-tags",
+    searchTerms: [
+      msg("pin class incident focus follow-up urgent alert sound reminder repeat chip priority"),
+    ],
+  },
+  {
     id: "snooze-history",
     title: "Snooze history",
     to: "/settings/snoozes",
@@ -544,6 +555,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: "PR review section",
     to: "/settings/general",
     searchTerms: ["pull request watch draft open review sidebar shelf"],
+  },
+  {
+    id: "sidebar-search-bar",
+    title: msg("Sidebar search bar"),
+    to: "/settings/general",
+    searchTerms: [msg("search field always visible pin tags chips header sidebar")],
   },
   {
     id: "backgrounded-shelf",
@@ -1698,6 +1715,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/keybindings": null,
   "/settings/providers": null,
   "/settings/threads": null,
+  "/settings/pin-tags": null,
   "/settings/snoozes": null,
   "/settings/browser": null,
   "/settings/devices": null,

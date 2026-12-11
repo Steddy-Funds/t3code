@@ -506,6 +506,108 @@ describe("remote thread lifecycle commands", () => {
       }),
   );
 
+  it.effect.each([
+    ["a class", ["incident"], ["orchestrator", "pin:incident"]],
+    ["a plain pin", [], ["orchestrator"]],
+    ["no classes, as an older client", undefined, ["pin:focus", "orchestrator"]],
+  ] as const)("re-pins a pinned thread with %s at once and sends it", ([, pinTags, tags]) =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+        ...SNAPSHOT,
+        threads: [
+          {
+            ...SNAPSHOT.threads[0]!,
+            pinnedAt: NOW,
+            pinOrderKey: "a",
+            tags: ["pin:focus", "orchestrator"],
+          },
+        ],
+      });
+      const result = yield* Effect.forkChild(
+        h.commands.pin.run(h.registry, {
+          environmentId: ENVIRONMENT_ID,
+          input: { threadId: THREAD_ID, ...(pinTags === undefined ? {} : { pinTags }) },
+        }),
+        { startImmediately: true },
+      );
+      expect(h.registry.get(h.visibleAtom)?.threads[0]).toMatchObject({
+        pinnedAt: NOW,
+        pinOrderKey: "a",
+        tags,
+      });
+      const request = yield* Queue.take(h.requests);
+      expect(request.command).toMatchObject({ type: "thread.pin" });
+      expect((request.command as { pinTags?: unknown }).pinTags).toEqual(pinTags);
+      yield* Deferred.succeed(request.reply, { sequence: 9 });
+      yield* Fiber.join(result);
+    }),
+  );
+
+  it.effect.each([
+    [
+      "keeps",
+      "changes its class",
+      { pinTags: ["incident"] },
+      { snoozedUntil: FUTURE, tags: ["pin:incident"] },
+    ],
+    ["wakes", "pins it again with no class", {}, { snoozedUntil: null, tags: ["pin:focus"] }],
+  ] as const)("%s a snoozed pinned thread's snooze when the user %s", ([, , input, expected]) =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+        ...SNAPSHOT,
+        threads: [
+          {
+            ...SNAPSHOT.threads[0]!,
+            pinnedAt: NOW,
+            pinOrderKey: "a",
+            snoozedUntil: FUTURE,
+            snoozedAt: NOW,
+            tags: ["pin:focus"],
+          },
+        ],
+      });
+      const result = yield* Effect.forkChild(
+        h.commands.pin.run(h.registry, {
+          environmentId: ENVIRONMENT_ID,
+          input: { threadId: THREAD_ID, ...input },
+        }),
+        { startImmediately: true },
+      );
+      expect(h.registry.get(h.visibleAtom)?.threads[0]).toMatchObject(expected);
+      const request = yield* Queue.take(h.requests);
+      yield* Deferred.succeed(request.reply, { sequence: 9 });
+      yield* Fiber.join(result);
+    }),
+  );
+
+  it.effect.each([
+    ["unpin", {}],
+    ["settle", {}],
+  ] as const)("drops the pin class at once on %s", ([action, input]) =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+        ...SNAPSHOT,
+        threads: [
+          { ...SNAPSHOT.threads[0]!, pinnedAt: NOW, pinOrderKey: "a", tags: ["pin:focus", "keep"] },
+        ],
+      });
+      const result = yield* Effect.forkChild(
+        h.commands[action].run(h.registry, {
+          environmentId: ENVIRONMENT_ID,
+          input: { threadId: THREAD_ID, ...input },
+        }),
+        { startImmediately: true },
+      );
+      expect(h.registry.get(h.visibleAtom)?.threads[0]?.tags).toEqual(["keep"]);
+      const request = yield* Queue.take(h.requests);
+      yield* Deferred.succeed(request.reply, { sequence: 9 });
+      yield* Fiber.join(result);
+    }),
+  );
+
   it.effect("restamps snoozedAt when re-snoozing to the same wake time", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness();
@@ -890,6 +992,49 @@ describe("settle and snooze while the environment is offline", () => {
       expect(yield* queued(h)).toEqual([]);
       expect(h.registry.get(h.visibleAtom)).toBe(changed);
       yield* expectNothingSent(h);
+    }),
+  );
+
+  it.effect.each([
+    ["drops", "a pin class changed", ["pin:focus"], ["pin:incident"], false],
+    ["sends", "only an unclassified thread's other tags changed", ["a"], ["a", "b"], true],
+  ] as const)("%s a queued settle when %s meanwhile", ([, , before, after, sent]) =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({ connected: false });
+      const thread = { ...SNAPSHOT.threads[0]!, pinnedAt: NOW, pinOrderKey: "a" };
+      h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+        ...SNAPSHOT,
+        threads: [{ ...thread, tags: [...before] }],
+      });
+      yield* Effect.exit(h.commands.settle.run(h.registry, target));
+      yield* h.reconnect("synchronizing");
+      h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+        ...SNAPSHOT,
+        snapshotSequence: 5,
+        threads: [{ ...thread, tags: [...after] }],
+      });
+      h.registry.set(h.statusAtom(ENVIRONMENT_ID), "live");
+      if (sent) {
+        const request = yield* Queue.take(h.requests);
+        expect(request.command).toMatchObject({ type: "thread.settle" });
+        yield* Deferred.succeed(request.reply, { sequence: 6 });
+      }
+      yield* nothingPending(h);
+      expect(yield* queued(h)).toEqual([]);
+      yield* expectNothingSent(h);
+    }),
+  );
+
+  it.effect("fingerprints an unclassified thread with the same bytes as before pin classes", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({ connected: false });
+      h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+        ...SNAPSHOT,
+        threads: [{ ...SNAPSHOT.threads[0]!, tags: ["orchestrator"] }],
+      });
+      yield* Effect.exit(h.commands.settle.run(h.registry, target));
+      const [entry] = yield* queued(h);
+      expect(entry?.seen).toBe('[null,"idle",0,null,null,null,null,null,null,null]');
     }),
   );
 

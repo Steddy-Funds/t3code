@@ -188,6 +188,11 @@ export const layer = McpToolAccess.toLayer(
             serverVersion: descriptor.serverVersion,
             platform: descriptor.platform,
             preferences: preferences(current),
+            pinTags: current.pinTags.map(({ slug, label, description }) => ({
+              slug,
+              label,
+              description,
+            })),
           };
         }),
       ),

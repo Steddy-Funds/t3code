@@ -13,6 +13,7 @@ import {
   resolveProjectExpanded,
   setProjectExpanded,
   type UiState,
+  useUiStateStore,
 } from "./uiStateStore";
 
 function makeUiState(overrides: Partial<UiState> = {}): UiState {
@@ -23,6 +24,8 @@ function makeUiState(overrides: Partial<UiState> = {}): UiState {
     threadLastVisitedAtById: {},
     defaultAdvertisedEndpointKey: null,
     pullRequestMergeMethod: "merge",
+    pinChipPicked: null,
+    pinChipSeen: {},
     ...overrides,
   };
 }
@@ -91,6 +94,28 @@ describe("uiStateStore pure functions", () => {
 
     expect(next.projectOrder).toEqual([keyB, keyC, keyALocal, keyARemote]);
   });
+
+  it("writes the pin chip selection, keeping what was seen when a pin writes only the pick", () => {
+    const { setPinChipSelection } = useUiStateStore.getState();
+    useUiStateStore.setState({ pinChipPicked: null, pinChipSeen: {} });
+
+    const seen = { incident: ["e1"] };
+    setPinChipSelection({ picked: ["incident"], seen });
+    seen.incident.push("mutated later");
+    expect(useUiStateStore.getState()).toMatchObject({
+      pinChipPicked: ["incident"],
+      pinChipSeen: { incident: ["e1"] },
+    });
+
+    setPinChipSelection({ picked: ["incident", "focus"] });
+    expect(useUiStateStore.getState()).toMatchObject({
+      pinChipPicked: ["incident", "focus"],
+      pinChipSeen: { incident: ["e1"] },
+    });
+
+    setPinChipSelection({ picked: [], seen: {} });
+    expect(useUiStateStore.getState()).toMatchObject({ pinChipPicked: [], pinChipSeen: {} });
+  });
 });
 
 describe("parsePersistedState", () => {
@@ -106,6 +131,12 @@ describe("parsePersistedState", () => {
         invalid: "not-a-date",
       },
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
+      pinChipPicked: ["incident", "", "focus", "incident", 3 as unknown as string],
+      pinChipSeen: {
+        incident: ["e1", "", "e1", "e2"],
+        "": ["dropped"],
+        focus: "not-a-list" as unknown as string[],
+      },
     });
 
     expect(parsed).toEqual({
@@ -119,7 +150,23 @@ describe("parsePersistedState", () => {
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
       sidebarProjectScopeKeys: [],
       pullRequestMergeMethod: "merge",
+      pinChipPicked: ["incident", "focus"],
+      pinChipSeen: { incident: ["e1", "e2"] },
     });
+  });
+
+  it.each([
+    ["missing", {}],
+    ["a string", { pinChipPicked: "incident", pinChipSeen: "incident" }],
+    ["an object and an array", { pinChipPicked: { incident: true }, pinChipSeen: [["e1"]] }],
+  ])("sanitizes a %s pin chip selection to nothing picked", (_, persisted) => {
+    const parsed = parsePersistedState(persisted as PersistedUiState);
+    expect(parsed.pinChipPicked).toBeNull();
+    expect(parsed.pinChipSeen).toEqual({});
+  });
+
+  it("keeps a collapsed pin chip selection apart from nothing picked", () => {
+    expect(parsePersistedState({ pinChipPicked: [] }).pinChipPicked).toEqual([]);
   });
 
   it("keeps a persisted fast-forward merge method", () => {
@@ -187,6 +234,8 @@ describe("uiStateStore persistence", () => {
         "environment:thread-1": "2026-02-25T12:35:00.000Z",
       },
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
+      pinChipPicked: ["incident"],
+      pinChipSeen: { incident: ["e1"], focus: [] },
     });
 
     persistState(state);
@@ -206,6 +255,8 @@ describe("uiStateStore persistence", () => {
       sidebarProjectScopeKeys: [],
       sidebarProjectScopeKey: null,
       pullRequestMergeMethod: "merge",
+      pinChipPicked: ["incident"],
+      pinChipSeen: { incident: ["e1"], focus: [] },
     });
     expect(parsePersistedState(persisted)).toEqual({
       ...state,

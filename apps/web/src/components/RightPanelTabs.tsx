@@ -762,10 +762,10 @@ const SIDE_CHAT_STATE_LABELS = {
 /** What a side chat tab's dot shows and its title's accessible name says. */
 function sideChatTabState(shell: EnvironmentThreadShell | null) {
   if (shell === null) return null;
-  if (shell.hasPendingApprovals || shell.pendingSubagentRequest === "approval") {
+  if (shell.hasPendingApprovals || shell.pendingSubagentRequest?.kind === "approval") {
     return "needs approval";
   }
-  if (shell.hasPendingUserInput || shell.pendingSubagentRequest === "user_input") {
+  if (shell.hasPendingUserInput || shell.pendingSubagentRequest?.kind === "user_input") {
     return "needs input";
   }
   return threadRuntimeIsActive(shell.runtime) ? "running" : null;

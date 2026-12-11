@@ -9,6 +9,7 @@ import {
   type MachineBucket,
   isProviderAvailable,
   isUnconfiguredDefaultInstanceEnabled,
+  normalizePinTags,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
   resolveTextGenerationSelectionEnabled,
@@ -597,6 +598,7 @@ export function applyServerSettingsPatch(
     ...(patch.providerInstances !== undefined
       ? { providerInstances: patch.providerInstances }
       : {}),
+    ...(patch.pinTags !== undefined ? { pinTags: normalizePinTags(patch.pinTags) } : {}),
     ...(patch.worktreesDirectory !== undefined &&
     patch.worktreesDirectory !== current.worktreesDirectory
       ? {

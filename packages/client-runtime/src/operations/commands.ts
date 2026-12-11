@@ -20,6 +20,7 @@ import {
   type NodeId,
   type OrchestrationV2Command,
   type OrchestrationV2CreationSource,
+  type PinTagSlug,
   type PlanId,
   type ProjectId,
   type ProjectIconOverride,
@@ -125,6 +126,8 @@ export interface UnsettleThreadInput extends ThreadCommandInput {
 
 export interface PinThreadInput extends ThreadCommandInput {
   readonly orderKey?: string;
+  /** Absent keeps the thread's pin classes; `[]` makes it a plain pin. */
+  readonly pinTags?: ReadonlyArray<PinTagSlug>;
 }
 export type UnpinThreadInput = ThreadCommandInput;
 
@@ -614,6 +617,7 @@ export const pinThread = Effect.fn("EnvironmentCommands.pinThread")(function* (
     commandId,
     threadId: input.threadId,
     ...(input.orderKey === undefined ? {} : { orderKey: input.orderKey }),
+    ...(input.pinTags === undefined ? {} : { pinTags: input.pinTags }),
   });
 });
 

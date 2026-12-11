@@ -106,6 +106,8 @@ import type { SidebarThreadSummary } from "../../types";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
+import type { PinTagDefinition } from "@t3tools/contracts";
+import { PinClassIcon } from "./PinClassIcon";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { MachineVerdictLine } from "../nodeResources/MachineVerdictLine";
 import { machineIndicator } from "../../state/machineResources";
@@ -690,6 +692,8 @@ type SidebarThreadRowProps = {
   snoozeSupported: boolean;
   pinningSupported: boolean;
   isPinned: boolean;
+  /** A classed pin's look; null for a plain pin, which keeps the pin glyph. */
+  pinClass?: Pick<PinTagDefinition, "icon" | "color" | "label"> | null | undefined;
   sortable?: SortableThreadRowBag | undefined;
   dropVerb: SidebarDropVerb | null;
   dragOverPinned: boolean;
@@ -1367,15 +1371,26 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           </>
         }
       >
-        <PinIcon
-          aria-hidden
-          className="size-3 shrink-0 group-hover/unpin:hidden group-focus-visible/unpin:hidden"
-        />
+        {props.pinClass ? (
+          <PinClassIcon
+            definition={props.pinClass}
+            className="size-3 group-hover/unpin:hidden group-focus-visible/unpin:hidden"
+          />
+        ) : (
+          <PinIcon
+            aria-hidden
+            className="size-3 shrink-0 group-hover/unpin:hidden group-focus-visible/unpin:hidden"
+          />
+        )}
         <PinOffIcon
           aria-hidden
           className="hidden size-3 shrink-0 group-hover/unpin:block group-focus-visible/unpin:block"
         />
       </SharedTooltipTrigger>
+    ) : props.pinClass ? (
+      <span role="img" aria-label={props.pinClass.label} className="inline-flex">
+        <PinClassIcon definition={props.pinClass} className="size-3" />
+      </span>
     ) : (
       <PinIcon
         aria-label={gt("Pinned")}

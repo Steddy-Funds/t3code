@@ -1,5 +1,6 @@
 import {
   COMPOSER_CONTEXT_LABEL_MAX_CHARS,
+  type CommentedImage,
   type ComposerContextId,
   type ComposerContextKind,
   type ComposerContextRecord,
@@ -288,6 +289,19 @@ function formatElementDetails(element: ElementContextDetails): string[] {
   return lines;
 }
 
+function formatCommentedImageSource(image: CommentedImage): string {
+  switch (image.source) {
+    case "attachment":
+      return `attachment ${image.attachmentId}`;
+    case "file":
+      return `file ${image.path}`;
+    case "tool-output":
+      return `tool output ${image.itemId} #${image.index + 1}`;
+    case "url":
+      return `url ${image.url}`;
+  }
+}
+
 interface ProviderProjectionOptions {
   /** The agent can answer review comments inline (Agent review notes on). */
   readonly reviewReplies?: boolean | undefined;
@@ -336,6 +350,22 @@ function formatComposerContextProviderPayload(
       return lines.join("\n");
     }
     case "review-comment": {
+      if (record.image) {
+        const { image } = record;
+        const lines = [
+          `image: ${image.name}`,
+          `source: ${formatCommentedImageSource(image.image)}`,
+          `pin ${image.pin} at ${Math.round(image.x * 100)}% from the left, ${Math.round(image.y * 100)}% from the top`,
+        ];
+        if (image.markedContextId) {
+          lines.push(`marked copy with numbered pins: ref=${image.markedContextId}`);
+        }
+        if (record.text.trim()) lines.push("comment:", indent(record.text.trim()));
+        if (options.reviewReplies) {
+          lines.push("Answer it inline: reply_to_review_comment with this entry's id.");
+        }
+        return lines.join("\n");
+      }
       const lines = [
         `file: ${record.filePath}`,
         `range: ${record.rangeLabel} (${record.startIndex}-${record.endIndex})`,

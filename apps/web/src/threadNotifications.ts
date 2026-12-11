@@ -1,9 +1,13 @@
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, PinTagSoundId, ThreadId } from "@t3tools/contracts";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import { msg } from "gt-react";
 
 import completionUrl from "./assets/notification-completion.mp3";
 import inputUrl from "./assets/notification-input.mp3";
+import alarmUrl from "./assets/pin-sound-alarm.mp3";
+import bellUrl from "./assets/pin-sound-bell.mp3";
+import chimeUrl from "./assets/pin-sound-chime.mp3";
+import knockUrl from "./assets/pin-sound-knock.mp3";
 
 type NotificationMode = ClientSettings["notificationMode"];
 export const NOTIFICATION_MODE_LABELS = {
@@ -162,28 +166,43 @@ export function runningAudioContext(): AudioContext | null {
   return audioContext?.state === "running" ? audioContext : null;
 }
 
+/** The built-in completion and input sounds, or one of the pin tag sounds bundled beside them. */
+export type NotificationSoundId = "completion" | "input" | PinTagSoundId;
+
+const SOUND_URLS = {
+  completion: completionUrl,
+  input: inputUrl,
+  chime: chimeUrl,
+  bell: bellUrl,
+  alarm: alarmUrl,
+  knock: knockUrl,
+} satisfies Record<NotificationSoundId, string>;
+
 export function unlockNotificationAudio() {
-  unlockAudio([completionUrl, inputUrl]);
+  unlockAudio(Object.values(SOUND_URLS));
 }
 
+/** Resolves true only when the sound actually started. */
 export async function playNotificationSound(
-  kind: "completion" | "input",
+  sound: NotificationSoundId,
   shouldPlay: () => boolean,
-) {
+): Promise<boolean> {
   const context = runningAudioContext();
-  if (!context) return;
-  const url = kind === "completion" ? completionUrl : inputUrl;
+  if (!context) return false;
+  const url = SOUND_URLS[sound];
   try {
     const decoded = await loadAudioBuffer(context, url);
-    if (!shouldPlay() || context.state !== "running") return;
-    // Coalesce same-sound bursts after decode to avoid clipping; input and completion alerts keep separate slots.
-    if (context.currentTime < (playingUntil.get(url) ?? 0)) return;
+    if (!shouldPlay() || context.state !== "running") return false;
+    // Coalesce same-sound bursts after decode to avoid clipping; each sound keeps its own slot.
+    if (context.currentTime < (playingUntil.get(url) ?? 0)) return false;
     const source = context.createBufferSource();
     source.buffer = decoded;
     source.connect(context.destination);
     source.start();
     playingUntil.set(url, context.currentTime + decoded.duration);
+    return true;
   } catch {
     // A failed load is retried on the next alert.
+    return false;
   }
 }

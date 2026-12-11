@@ -561,6 +561,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     DEFAULT_UNIFIED_SETTINGS.sidebarBackgroundedShelfEnabled
       ? [gt("Background threads")]
       : []),
+    ...(settings.sidebarSearchBar !== DEFAULT_UNIFIED_SETTINGS.sidebarSearchBar
+      ? [gt("Sidebar search bar")]
+      : []),
     ...(settings.sidebarAutoSettleAfterDays !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays
       ? [gt("Auto-settle inactive threads")]
       : []),
@@ -779,6 +782,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
       sidebarPullRequestShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarPullRequestShelfEnabled,
       sidebarBackgroundedShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarBackgroundedShelfEnabled,
+      sidebarSearchBar: DEFAULT_UNIFIED_SETTINGS.sidebarSearchBar,
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
@@ -1083,6 +1087,29 @@ export function GeneralSettingsPanel() {
                 updateSettings({ sidebarBackgroundedShelfEnabled: Boolean(checked) })
               }
               aria-label={gt("Background threads")}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("sidebar-search-bar")}
+          description={gt(
+            "Keep the search field in the sidebar header, with pin tags under it. Off, search is a button beside the pin tags.",
+          )}
+          resetAction={
+            settings.sidebarSearchBar !== DEFAULT_UNIFIED_SETTINGS.sidebarSearchBar ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset sidebar search bar to default")}
+                onClick={() =>
+                  updateSettings({ sidebarSearchBar: DEFAULT_UNIFIED_SETTINGS.sidebarSearchBar })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.sidebarSearchBar}
+              onCheckedChange={(checked) => updateSettings({ sidebarSearchBar: Boolean(checked) })}
+              aria-label={gt("Sidebar search bar")}
             />
           }
         />

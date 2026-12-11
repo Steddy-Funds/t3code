@@ -64,6 +64,8 @@ vi.mock("../state/entities", () => ({
   useProjects: () => [{ id: "project", environmentId: "secondary" }],
 }));
 vi.mock("../state/environments", () => ({ usePrimaryEnvironmentId: () => "primary" }));
+// Pin as is covered in threadActionMenu.logic.test.ts; this menu runs on a node without pin classes.
+vi.mock("../state/pinTagCatalogs", () => ({ readPinTagMenuState: () => undefined }));
 vi.mock("../state/threads", () => ({ threadEnvironment: { updateMetadata: "metadata" } }));
 vi.mock("../state/use-atom-command", () => ({
   useAtomCommand: () => async () => {

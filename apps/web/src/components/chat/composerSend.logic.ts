@@ -10,7 +10,10 @@ import {
   collectInlineContextIds,
   ensureInlineContextReferences,
 } from "../../lib/composerContextReferences";
-import { reviewCommentContextReference } from "../../lib/composerContextRecords";
+import {
+  imageContextReference,
+  reviewCommentContextReference,
+} from "../../lib/composerContextRecords";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
 
 /** Compare immutable user content without copying image bytes or upload metadata. */
@@ -44,7 +47,14 @@ export type DirectComposerSend =
       readonly image: ComposerImageAttachment | null;
     }
   /** One message holding these comments and nothing the composer holds. */
-  | { readonly kind: "review-comments"; readonly comments: ReadonlyArray<ReviewCommentContext> };
+  | {
+      readonly kind: "review-comments";
+      readonly comments: ReadonlyArray<ReviewCommentContext>;
+      /** Pictures the comments point at, such as an image with its pins drawn on. */
+      readonly images?: ReadonlyArray<ComposerImageAttachment> | undefined;
+      /** The caller keeps the comments when the send does not go; they never enter the draft. */
+      readonly keepOutOfDraft?: boolean | undefined;
+    };
 
 /**
  * How a review send ended. The comments left the draft only when it was `dispatched` (started
@@ -59,10 +69,17 @@ export type ReviewSendOutcome =
   | { readonly status: "failed"; readonly reason: string };
 
 /** What a review send carries in place of the composer's draft. */
-export function reviewSendContent(comments: ReadonlyArray<ReviewCommentContext>) {
+export function reviewSendContent(
+  comments: ReadonlyArray<ReviewCommentContext>,
+  images: ReadonlyArray<ComposerImageAttachment> = [],
+) {
   return {
-    prompt: ensureInlineContextReferences("", comments.map(reviewCommentContextReference)),
-    images: [],
+    // The marked copies are referenced too, so each pin's `ref=` resolves to its picture.
+    prompt: ensureInlineContextReferences("", [
+      ...comments.map(reviewCommentContextReference),
+      ...images.map(imageContextReference),
+    ]),
+    images,
     files: [],
     terminalContexts: [],
     previewAnnotations: [],

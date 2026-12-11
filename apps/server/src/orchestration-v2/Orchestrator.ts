@@ -90,6 +90,9 @@ import {
   managedRuntimeModeCeilingMessage,
   AUTONOMY_OFF_THREAD_TAG,
   AUTONOMY_ON_THREAD_TAG,
+  isPinTag,
+  PIN_TAG_PREFIX,
+  withPinTags,
 } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
@@ -239,6 +242,10 @@ import {
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
+
+/** A class lives only while the pin does. */
+const withoutPinTags = (thread: Pick<OrchestrationV2AppThread, "tags">) =>
+  thread.tags === undefined ? {} : { tags: withPinTags(thread.tags, []) };
 
 const isMessageQuestionAnswer = Schema.is(
   Schema.Union([TrimmedNonEmptyString, Schema.NonEmptyArray(TrimmedNonEmptyString)]),
@@ -569,6 +576,9 @@ export interface OrchestratorV2Shape {
   readonly getThreadTitles: (
     threadIds: ReadonlyArray<ThreadId>,
   ) => Effect.Effect<Record<ThreadId, string>, OrchestratorV2Error>;
+  readonly getThreadOpeningPrompt: (
+    threadId: ThreadId,
+  ) => Effect.Effect<string | null, OrchestratorV2Error>;
   readonly getThreadEventSequence: (
     threadId: ThreadId,
   ) => Effect.Effect<number, OrchestratorV2Error>;
@@ -4768,6 +4778,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: `Thread ${command.threadId} is archived.`,
       });
     }
+    // A pin class is written only with its pin, so it never outlives one.
+    if (command.type === "thread.tag.set" && isPinTag(command.tag)) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `\`${PIN_TAG_PREFIX}\` tags are pin classes: set them with thread.pin.`,
+      });
+    }
     // Reject reorder after unpin so a raced request cannot restore a cleared pin.
     if (command.type === "thread.pin.reorder" && thread.pinnedAt == null) {
       return yield* new OrchestratorDispatchError({
@@ -5204,6 +5222,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               : thread.limitRecovery,
             pullRequests: thread.pullRequests?.map((link) => withPullRequestWatch(link, undefined)),
             unsettledAt: null,
+            ...withoutPinTags(thread),
             pinnedAt: null,
             pinOrderKey: null,
             activeOrderKey: null,
@@ -5259,9 +5278,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
         case "thread.pin": {
           const alreadyPinned = thread.pinnedAt != null;
+          // A class change on a pinned thread is a relabel: no wake, no unsettle, key kept.
+          if (alreadyPinned && command.pinTags !== undefined) {
+            return { ...thread, tags: withPinTags(thread.tags ?? [], command.pinTags) };
+          }
           const promotes = thread.settledOverride === "settled" || thread.snoozedUntil != null;
+          // An unpinned thread's leftover `pin:` tags would otherwise come back as its class.
+          const pinTags = command.pinTags ?? (alreadyPinned ? undefined : []);
           return {
             ...thread,
+            ...(pinTags === undefined ? {} : { tags: withPinTags(thread.tags ?? [], pinTags) }),
             pinnedAt: alreadyPinned ? thread.pinnedAt : now,
             ...(alreadyPinned || command.orderKey === undefined
               ? {}
@@ -5280,6 +5306,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           const alreadyUnpinned = thread.pinnedAt == null;
           return {
             ...thread,
+            ...withoutPinTags(thread),
             pinnedAt: null,
             pinOrderKey: null,
             updatedAt: alreadyUnpinned ? thread.updatedAt : now,
@@ -18133,6 +18160,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }),
     getThreadTitles: Effect.fn("OrchestratorV2.getThreadTitles")(function (threadIds) {
       return projectionStore.getThreadTitles(threadIds).pipe(Effect.mapError(shellProjectionError));
+    }),
+    getThreadOpeningPrompt: Effect.fn("OrchestratorV2.getThreadOpeningPrompt")(function (threadId) {
+      return projectionStore
+        .getThreadOpeningPrompt(threadId)
+        .pipe(Effect.mapError(shellProjectionError));
     }),
     getThreadEventSequence: Effect.fn("OrchestratorV2.getThreadEventSequence")(function (threadId) {
       return eventSink

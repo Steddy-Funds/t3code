@@ -5,6 +5,8 @@ import {
   REVIEW_NOTE_TURN_ITEM_PREFIX,
   REVIEW_REPLY_TOOL_NAME,
   REVIEW_REPLY_TURN_ITEM_PREFIX,
+  type CommentedImage,
+  type ImageCommentAnchor,
   type OrchestrationMessageContext,
   type ReviewCommentContextRecord,
   RunId,
@@ -153,7 +155,52 @@ export type ReviewThreadEntry =
 type SentComment = Pick<
   ReviewCommentContextRecord,
   "sectionId" | "filePath" | "rangeLabel" | "startIndex" | "endIndex" | "text" | "diff"
-> & { readonly fenceLanguage?: string | undefined };
+> & {
+  readonly fenceLanguage?: string | undefined;
+  readonly image?: ImageCommentAnchor | undefined;
+};
+
+/** One image's identity as a string, the same for every view of it in the thread. */
+export function commentedImageKey(image: CommentedImage): string {
+  switch (image.source) {
+    case "attachment":
+      return `attachment:${image.attachmentId}`;
+    case "file":
+      return `file:${image.path}`;
+    case "tool-output":
+      return `tool-output:${image.itemId}:${image.index}`;
+    case "url":
+      return `url:${image.url}`;
+  }
+}
+
+function hashKey(value: string): string {
+  let hash = 0x811c9dc5;
+  let mirror = 0x9dc5811c;
+  for (let index = 0; index < value.length; index += 1) {
+    hash = Math.imul(hash ^ value.charCodeAt(index), 0x01000193) >>> 0;
+    mirror = Math.imul(mirror ^ value.charCodeAt(value.length - 1 - index), 0x01000193) >>> 0;
+  }
+  return `${hash.toString(16).padStart(8, "0")}${mirror.toString(16).padStart(8, "0")}`;
+}
+
+const IMAGE_SECTION_PREFIX = "image:";
+
+/** The section a new pin on the image carries. Hashed: a section id holds 255 characters. */
+export const imageCommentSectionId = (image: CommentedImage) =>
+  `${IMAGE_SECTION_PREFIX}${hashKey(commentedImageKey(image))}`;
+
+/** A pin the user sent on an image, as a thread. */
+export interface ImageCommentThread {
+  readonly kind: "image_comment_thread";
+  /** The opening comment's context id. */
+  readonly id: string;
+  /** The section a follow-up under the pin carries. */
+  readonly sectionId: string;
+  readonly imageKey: string;
+  readonly anchor: ImageCommentAnchor;
+  readonly comment: string;
+}
 
 const TURN_SECTION_PREFIX = "turn:";
 const PULL_REQUEST_SECTION_PREFIX = "pull-request:";
@@ -212,6 +259,8 @@ function threadOf(id: string, comment: SentComment): ReviewCommentThread {
 export interface ReviewThreads {
   /** The threads the user's comments opened, in the order they were sent. */
   readonly threads: ReadonlyArray<ReviewCommentThread>;
+  /** The threads the user's pins on images opened, in the order they were sent. */
+  readonly imageThreads: ReadonlyArray<ImageCommentThread>;
   /** By note id or thread id: what was said under it after it opened, oldest first. */
   readonly conversations: ReadonlyMap<string, ReadonlyArray<ReviewThreadEntry>>;
   /** Comments sent to the agent, per file as each comment named it. */
@@ -236,7 +285,8 @@ export function buildReviewThreads(
 ): ReviewThreads {
   const noteBySection = new Map(notes.map((note) => [reviewNoteSectionId(note.id), note.id]));
   const threads: ReviewCommentThread[] = [];
-  const threadById = new Map<string, ReviewCommentThread>();
+  const imageThreads: ImageCommentThread[] = [];
+  const threadById = new Map<string, ReviewCommentThread | ImageCommentThread>();
   const conversations = new Map<string, ReviewThreadEntry[]>();
   // Each comment's thread or note, so a reply to a follow-up joins the follow-up's thread.
   const threadOfComment = new Map<string, string>();
@@ -244,6 +294,19 @@ export function buildReviewThreads(
   const say = (threadId: string, entry: ReviewThreadEntry) =>
     conversations.set(threadId, [...(conversations.get(threadId) ?? []), entry]);
   const open = (id: string, comment: SentComment) => {
+    if (comment.image) {
+      const thread: ImageCommentThread = {
+        kind: "image_comment_thread",
+        id,
+        sectionId: reviewThreadSectionId(id, "workspace"),
+        imageKey: commentedImageKey(comment.image.image),
+        anchor: comment.image,
+        comment: comment.text,
+      };
+      imageThreads.push(thread);
+      threadById.set(id, thread);
+      return thread;
+    }
     const thread = threadOf(id, comment);
     threads.push(thread);
     threadById.set(id, thread);
@@ -264,15 +327,20 @@ export function buildReviewThreads(
     if (target === undefined) {
       const thread = open(contextId, comment);
       threadOfComment.set(contextId, thread.id);
-      sentComments.push({ path: thread.path, pathBase: thread.pathBase });
+      // Pins are not on a file: the diff's per-file counts leave them out.
+      if (thread.kind === "review_comment_thread") {
+        sentComments.push({ path: thread.path, pathBase: thread.pathBase });
+      }
       return thread.id;
     }
     threadOfComment.set(contextId, target.id);
     say(target.id, { kind: "comment", id: contextId, text: comment.text });
-    sentComments.push({
-      path: target.thread?.path ?? comment.filePath,
-      pathBase: target.thread?.pathBase ?? "workspace",
-    });
+    if (target.thread?.kind !== "image_comment_thread" && comment.image === undefined) {
+      sentComments.push({
+        path: target.thread?.path ?? comment.filePath,
+        pathBase: target.thread?.pathBase ?? "workspace",
+      });
+    }
     return target.id;
   };
 
@@ -288,5 +356,5 @@ export function buildReviewThreads(
     const threadId = threadOfComment.get(reply.commentId) ?? send(reply.commentId, reply.comment);
     say(threadId, { kind: "reply", id: reply.id, text: reply.reply });
   }
-  return { threads, conversations, sentComments };
+  return { threads, imageThreads, conversations, sentComments };
 }

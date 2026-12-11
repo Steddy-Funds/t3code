@@ -287,6 +287,10 @@
       "types": "./src/diffMoves.ts",
       "import": "./src/diffMoves.ts"
     },
+    "./docDiff": {
+      "types": "./src/docDiff.ts",
+      "import": "./src/docDiff.ts"
+    },
     "./fileContentRevision": {
       "types": "./src/fileContentRevision.ts",
       "import": "./src/fileContentRevision.ts"

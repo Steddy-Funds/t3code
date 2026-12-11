@@ -50,6 +50,20 @@ function sectionAt(
   const movable =
     image && (image.tagName === "IMG" || getComputedStyle(image).display !== "inline");
   if (movable && root.contains(image) && !image.closest("table, blockquote")) return image;
+  const docDiff = target.closest<HTMLElement>("[data-doc-diff]");
+  if (docDiff && root.contains(docDiff)) {
+    const docBlock = target.closest<HTMLElement>("[data-doc-diff-block]");
+    if (docBlock && docDiff.contains(docBlock)) {
+      const list = docBlock.querySelector<HTMLElement>(":scope > ul, :scope > ol");
+      if (list) {
+        const item = target.closest<HTMLElement>("li");
+        if (item && list.contains(item)) return item;
+        return nearestTo([...list.querySelectorAll<HTMLElement>("li")], y) ?? docBlock;
+      }
+      return docBlock;
+    }
+    return nearestDocSection(docDiff, y) ?? docDiff;
+  }
   let section: Element | null = target;
   while (section && section.parentElement !== root) section = section.parentElement;
   if (!(section instanceof HTMLElement)) return nearestSection(row, y);
@@ -61,12 +75,27 @@ function sectionAt(
 
 const isList = (element: Element) => element.tagName === "UL" || element.tagName === "OL";
 
+function docDiffSections(docDiff: HTMLElement): HTMLElement[] {
+  return [...docDiff.querySelectorAll<HTMLElement>("[data-doc-diff-block]")].flatMap((docBlock) => {
+    const list = docBlock.querySelector<HTMLElement>(":scope > ul, :scope > ol");
+    return list ? [...list.querySelectorAll<HTMLElement>("li")] : [docBlock];
+  });
+}
+
+function nearestDocSection(docDiff: HTMLElement, y: number): HTMLElement | null {
+  return nearestTo(docDiffSections(docDiff), y);
+}
+
 function nearestSection(row: HTMLElement, y: number): HTMLElement | null {
   const blocks = [...row.querySelectorAll<HTMLElement>(".chat-markdown > *")];
   return nearestTo(
-    blocks.flatMap((block) =>
-      isList(block) ? [...block.querySelectorAll<HTMLElement>("li")] : [block],
-    ),
+    blocks.flatMap((block) => {
+      if (block.matches("[data-doc-diff]")) {
+        const sections = docDiffSections(block);
+        return sections.length > 0 ? sections : [block];
+      }
+      return isList(block) ? [...block.querySelectorAll<HTMLElement>("li")] : [block];
+    }),
     y,
   );
 }

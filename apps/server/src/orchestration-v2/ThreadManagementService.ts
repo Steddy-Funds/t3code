@@ -34,6 +34,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadTranscript,
   type OrchestrationV2TurnItem,
+  DEFAULT_PIN_TAG,
   ProjectId,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   ProviderInstanceId,
@@ -47,6 +48,7 @@ import {
 import { delegatedTaskProgress } from "@t3tools/provider-core/server/subagentProjection";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { threadTranscriptHeader } from "@t3tools/shared/threadTranscript";
+import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -376,6 +378,19 @@ export class ThreadManagementProviderInstanceDisabledError extends Schema.Tagged
   }
 }
 
+export class ThreadManagementUnknownPinTagError extends Schema.TaggedError<ThreadManagementUnknownPinTagError>()(
+  "ThreadManagementUnknownPinTagError",
+  {
+    tag: Schema.String,
+    allowed: Schema.Array(Schema.String),
+  },
+) {
+  override get message(): string {
+    const classes = this.allowed.filter((slug) => slug !== DEFAULT_PIN_TAG);
+    return `Pin tag "${this.tag}" is not in this environment's catalog. Its classes: ${classes.join(", ")}.`;
+  }
+}
+
 export class ThreadManagementBackgroundWaitError extends Schema.TaggedError<ThreadManagementBackgroundWaitError>()(
   "ThreadManagementBackgroundWaitError",
   {
@@ -483,6 +498,7 @@ export interface ThreadManagementServiceShape {
   readonly listAppOwnedChildThreadIds: Orchestrator.OrchestratorV2["Service"]["listAppOwnedChildThreadIds"];
   readonly getThreadLinkMetadata: Orchestrator.OrchestratorV2["Service"]["getThreadLinkMetadata"];
   readonly getThreadTitles: Orchestrator.OrchestratorV2["Service"]["getThreadTitles"];
+  readonly getThreadOpeningPrompt: Orchestrator.OrchestratorV2["Service"]["getThreadOpeningPrompt"];
   /** Omit `projectId` to list every project's threads. Side chats are never listed. */
   readonly listProjectThreads: (input: {
     readonly projectId?: ProjectId | undefined;
@@ -525,6 +541,20 @@ export interface ThreadManagementServiceShape {
   }) => Effect.Effect<
     { readonly sequence: number } | { readonly settlesWhenTurnEnds: true },
     Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
+  >;
+  /**
+   * Pins at the top of the Pinned section. `tag` is a slug from this node's catalog;
+   * omitted keeps the class a pinned thread has, and `"pin"` is a plain pin.
+   */
+  readonly pinThread: (input: {
+    readonly threadId: ThreadId;
+    readonly commandId: CommandId;
+    readonly tag?: string | undefined;
+  }) => Effect.Effect<
+    { readonly sequence: number },
+    | Orchestrator.OrchestratorV2Error
+    | ThreadManagementProviderInstanceDisabledError
+    | ThreadManagementUnknownPinTagError
   >;
   readonly interruptThread: (
     input: ThreadManagementInterruptInput,
@@ -1397,6 +1427,53 @@ const make = Effect.gen(function* () {
     return { sequence: result.sequence };
   });
 
+  /** Without a key the sidebar sorts the pin below every keyed pin; ordering is best effort. */
+  const topOfPinnedRunKey = Effect.fn("orchestrationV2.threadManagement.topOfPinnedRunKey")(
+    function* () {
+      const index = yield* orchestrator
+        .listActiveShellIndex()
+        .pipe(Effect.orElseSucceed(() => null));
+      if (index === null) return undefined;
+      const pinnedKeys = index.flatMap((entry) =>
+        entry.pinnedAt == null ? [] : [entry.pinOrderKey],
+      );
+      return topOfPinnedRunOrderKey(pinnedKeys) ?? undefined;
+    },
+  );
+
+  const pinTagsFor = Effect.fn("orchestrationV2.threadManagement.pinTagsFor")(function* (
+    tag: string | undefined,
+  ) {
+    if (tag === undefined) return undefined;
+    if (tag === DEFAULT_PIN_TAG) return [];
+    const { pinTags } = yield* serverSettings.getSettings.pipe(Effect.orDie);
+    const known = pinTags.find((definition) => definition.slug === tag);
+    if (known === undefined) {
+      return yield* new ThreadManagementUnknownPinTagError({
+        tag,
+        allowed: pinTags.map((definition) => definition.slug),
+      });
+    }
+    return [known.slug];
+  });
+
+  const pinThread: ThreadManagementServiceShape["pinThread"] = Effect.fn(
+    "orchestrationV2.threadManagement.pinThread",
+  )(function* (input) {
+    const pinTags = yield* pinTagsFor(input.tag);
+    // Always send a key, as the client does: the reducer ignores it for a pinned
+    // thread, and a read before this command can be stale if an unpin commits between.
+    const orderKey = yield* topOfPinnedRunKey();
+    const result = yield* dispatch({
+      type: "thread.pin",
+      commandId: input.commandId,
+      threadId: input.threadId,
+      ...(orderKey === undefined ? {} : { orderKey }),
+      ...(pinTags === undefined ? {} : { pinTags }),
+    });
+    return { sequence: result.sequence };
+  });
+
   const interruptThread: ThreadManagementServiceShape["interruptThread"] = Effect.fn(
     "ThreadManagementService.interruptThread",
   )(function* (input) {
@@ -2008,6 +2085,7 @@ const make = Effect.gen(function* () {
     ),
     getThreadTitles: orchestrator.getThreadTitles,
     getThreadLinkMetadata: orchestrator.getThreadLinkMetadata,
+    getThreadOpeningPrompt: orchestrator.getThreadOpeningPrompt,
     listProjectThreads,
     sendToThread,
     submitRunOutput,
@@ -2017,6 +2095,7 @@ const make = Effect.gen(function* () {
     waitForThread,
     settleAfterRun,
     settleThread,
+    pinThread,
     interruptThread,
     stopDelegatedTasks,
     stopWorkflow,

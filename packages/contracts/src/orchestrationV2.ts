@@ -1,4 +1,4 @@
-import { OrchestrationMessageContext } from "./composerContext.ts";
+import { ImageCommentAnchor, OrchestrationMessageContext } from "./composerContext.ts";
 import { withRecordIdTable } from "./orchestrationV2IdTable.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -52,6 +52,7 @@ import { AuthMcpClientAccess } from "./auth.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
+import { MAX_PIN_TAGS_PER_THREAD, PinTagSlug } from "./pinTags.ts";
 import { ThreadTitleRegenerationOutcome } from "./threadTitle.ts";
 import {
   OrchestrationSearchThreadsInput,
@@ -1981,6 +1982,7 @@ export const OrchestrationV2ReviewReply = Schema.Struct({
     text: Schema.String,
     diff: Schema.String,
     fenceLanguage: Schema.optional(Schema.String),
+    image: Schema.optional(ImageCommentAnchor),
   }),
   runId: RunId,
 });
@@ -3536,6 +3538,11 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     orderKey: Schema.optional(TrimmedNonEmptyString),
+    // Absent keeps the thread's pin class (older clients); `[]` is a plain pin. Also
+    // valid on a pinned thread. The `thread.pinned` payload carries it as a `pin:` tag.
+    pinTags: Schema.optional(
+      Schema.Array(PinTagSlug).check(Schema.isMaxLength(MAX_PIN_TAGS_PER_THREAD)),
+    ),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.unpin"),
@@ -4250,6 +4257,7 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   getThreadFamily: "orchestration.getThreadFamily",
   getThreadTitles: "orchestration.getThreadTitles",
   getThreadLinkMetadata: "orchestration.getThreadLinkMetadata",
+  getThreadOpeningPrompt: "orchestration.getThreadOpeningPrompt",
   getWorktreeThreadIds: "orchestration.getWorktreeThreadIds",
   getOlderSettledThreads: "orchestration.getOlderSettledThreads",
   getThreadProjection: "orchestration.getThreadProjection",
@@ -4407,6 +4415,16 @@ export const OrchestrationV2ThreadLinkMetadata = Schema.Struct({
   projectId: Schema.NullOr(ProjectId),
 });
 export type OrchestrationV2ThreadLinkMetadata = typeof OrchestrationV2ThreadLinkMetadata.Type;
+
+export const OrchestrationV2GetThreadOpeningPromptInput = Schema.Struct({
+  threadId: ThreadId,
+});
+
+/** The start of the thread's first user message, or null when it has none with text. */
+export const OrchestrationV2ThreadOpeningPrompt = Schema.Struct({
+  text: Schema.NullOr(Schema.String),
+});
+export type OrchestrationV2ThreadOpeningPrompt = typeof OrchestrationV2ThreadOpeningPrompt.Type;
 
 export const OrchestrationV2GetWorktreeThreadIdsInput = Schema.Struct({
   worktreePath: TrimmedNonEmptyString,
@@ -4944,6 +4962,10 @@ export const OrchestrationV2RpcSchemas = {
   getThreadLinkMetadata: {
     input: OrchestrationV2GetThreadTitlesInput,
     output: Schema.Record(ThreadId, OrchestrationV2ThreadLinkMetadata),
+  },
+  getThreadOpeningPrompt: {
+    input: OrchestrationV2GetThreadOpeningPromptInput,
+    output: OrchestrationV2ThreadOpeningPrompt,
   },
   getWorktreeThreadIds: {
     input: OrchestrationV2GetWorktreeThreadIdsInput,

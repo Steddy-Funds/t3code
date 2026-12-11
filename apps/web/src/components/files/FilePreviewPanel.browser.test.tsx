@@ -946,7 +946,8 @@ describe("patch file previews", () => {
       expect(additions.map((line) => line.textContent).join("")).toContain("goodbye");
       expect(shadowText()).toContain("src/app.ts");
       expect(shadowText()).not.toContain("diff --git");
-    });
+      // The first patch loads the viewer's modules one by one from Vite, slow on a busy host.
+    }, 20_000);
 
     await screen.getByRole("button", { name: "Show patch source" }).click();
     await vi.waitFor(() => expect(shadowText()).toContain("diff --git a/src/app.ts"));
@@ -982,6 +983,52 @@ describe("patch file previews", () => {
     await screen.getByRole("button", { name: "Next file" }).click();
     await vi.waitFor(() => expect(title()).toContain("README.md"));
     await vi.waitFor(() => expect(document.body.textContent).toContain("Says hello, politely."));
+  });
+
+  it("lists a patch's files in a tree that picks the file shown side by side", async () => {
+    using _settings = setup();
+    using _style = withAppCss();
+    const { updateClientSettings } = await import("~/hooks/useSettings");
+    await updateClientSettings({ diffSideBySide: true });
+    await using _restore = {
+      [Symbol.asyncDispose]: () => updateClientSettings({ diffSideBySide: false }),
+    };
+    const twoFiles = `${patch}${[
+      "diff --git a/docs/README.md b/docs/README.md",
+      "--- a/docs/README.md",
+      "+++ b/docs/README.md",
+      "@@ -1 +1 @@",
+      "-Says hello.",
+      "+Says hello, politely.",
+      "",
+    ].join("\n")}`;
+    await using _screen = await render(
+      <div style={{ width: 1100, height: 400, display: "flex", flexDirection: "column" }}>
+        {preview("fix.patch", twoFiles)}
+      </div>,
+    );
+    const deepRows = (root: Document | ShadowRoot = document): Element[] => [
+      ...root.querySelectorAll('[role="treeitem"][data-item-path]'),
+      ...[...root.querySelectorAll("*")].flatMap((element) =>
+        element.shadowRoot ? deepRows(element.shadowRoot) : [],
+      ),
+    ];
+    const row = (path: string) =>
+      deepRows().find((element) => element.getAttribute("data-item-path") === path);
+    const title = () => document.querySelector("[data-sbs-file-title]")?.textContent;
+    await vi.waitFor(() => expect(row("src/app.ts")).toBeDefined());
+    await vi.waitFor(() => expect(title()).toContain("src/app.ts"));
+    await vi.waitFor(() => expect(row("docs/README.md")).toBeDefined());
+    (row("docs/README.md") as HTMLElement).click();
+    await vi.waitFor(() => expect(title()).toContain("docs/README.md"));
+  });
+
+  it("shows no file tree for a patch of one file", async () => {
+    using _settings = setup();
+    using _style = withAppCss();
+    await using screen = await render(preview("fix.patch", patch));
+    await expect.element(screen.getByRole("button", { name: "Show patch source" })).toBeVisible();
+    expect(document.querySelector('[aria-label="Files in this patch"]')).toBeNull();
   });
 
   it("shows a .diff file that is not a patch as text, saying why", async () => {

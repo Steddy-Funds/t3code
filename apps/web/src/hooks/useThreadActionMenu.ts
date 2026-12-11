@@ -23,6 +23,7 @@ import { pickSnoozePreset, resolveSnoozePresets } from "../components/Sidebar.sn
 import {
   buildThreadActionMenuItems,
   isThreadTriageAction,
+  pinAsTag,
   threadActionRequiresOperate,
   type ThreadActionMenuId,
 } from "../components/threadActionMenu.logic";
@@ -42,6 +43,7 @@ import {
   useProjects,
 } from "../state/entities";
 import { usePrimaryEnvironmentId } from "../state/environments";
+import { readPinTagMenuState } from "../state/pinTagCatalogs";
 import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import {
@@ -158,6 +160,7 @@ export function useThreadActionMenu(input: {
       hasCompletedRun: thread.latestRun?.completedAt != null,
       supports,
       snoozePresets,
+      pinTags: readPinTagMenuState([thread]),
       canShareWithGuest,
       canTurnIntoProject: canTurnThreadIntoProject(threadRef),
       ...threadLoadMenuState(serverConfig, thread),
@@ -203,6 +206,13 @@ export function useThreadActionMenu(input: {
           failureToast(title, squashAtomCommandFailure(result));
         }
       };
+      const pinTag = pinAsTag(action);
+      if (pinTag !== null) {
+        await reportFailure(m(msg("Failed to pin thread")), () =>
+          pinThread(threadRef, { tag: pinTag }),
+        );
+        return;
+      }
       switch (action) {
         case "find":
           onFind?.(threadRef);

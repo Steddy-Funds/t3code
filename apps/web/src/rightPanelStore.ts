@@ -33,6 +33,7 @@ const RIGHT_PANEL_KINDS = [
   "thread",
   "linked-thread",
   "machine",
+  "images",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
@@ -58,6 +59,8 @@ export type RightPanelSurface =
       splitDirection?: "horizontal" | "vertical";
     }
   | { id: "diff"; kind: "diff" }
+  /** The thread's images that carry pinned comments. */
+  | { id: "images"; kind: "images" }
   | {
       id: "files";
       kind: "files";
@@ -319,6 +322,8 @@ const singletonSurface = (
       return { id: "pull-requests", kind };
     case "device":
       return { id: "device", kind };
+    case "images":
+      return { id: "images", kind };
   }
 };
 

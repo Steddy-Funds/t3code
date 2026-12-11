@@ -346,6 +346,43 @@ describe("review sends", () => {
     );
   });
 
+  it("refuses a send meant for another thread, and keeps a pin's words out of the draft", async () => {
+    const { input, hook } = setup();
+    const before = draft();
+    using toast = vi.spyOn(toastManager, "add");
+    await using _screen = await render(<Harness input={input} hookRef={hook} />);
+    const reason = "You moved to another thread before they went.";
+
+    await expect(
+      hook.current!.sendReviewComments([comment("pin")], {
+        threadRef: { environmentId: ENV, threadId: ThreadId.make("thread-2") },
+        keepOutOfDraft: true,
+      }),
+    ).resolves.toEqual({ status: "refused", reason });
+
+    expect(mocks.startTurn).not.toHaveBeenCalled();
+    expect(draft()).toEqual(before);
+    expect(draft()?.reviewComments).toEqual([]);
+    expect(toast).toHaveBeenCalledTimes(1);
+    const description = toast.mock.calls[0]![0].description;
+    expect(description).toBe(reason);
+    expect(String(description)).not.toContain("message draft");
+  });
+
+  it("tells a refused line comment it waits in the message draft", async () => {
+    const { input, hook } = setup({ approvalWaiting: true });
+    using toast = vi.spyOn(toastManager, "add");
+    await using _screen = await render(<Harness input={input} hookRef={hook} />);
+
+    await expect(send(hook, ["now"])).resolves.toMatchObject({ status: "refused" });
+
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        description: "Answer the pending approval first. It is in your message draft.",
+      }),
+    );
+  });
+
   it("refuses a second send while the first is still going out", async () => {
     const { input, hook } = setup();
     let finishFirst!: (result: TurnResult) => void;

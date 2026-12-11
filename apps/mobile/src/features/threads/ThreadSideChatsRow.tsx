@@ -39,9 +39,9 @@ export function ThreadSideChatsRow(props: {
         <View className="flex-row gap-1 pr-4">
           {sideChats.map((sideChat) => {
             const needs =
-              sideChat.hasPendingApprovals || sideChat.pendingSubagentRequest === "approval"
+              sideChat.hasPendingApprovals || sideChat.pendingSubagentRequest?.kind === "approval"
                 ? "approval"
-                : sideChat.hasPendingUserInput || sideChat.pendingSubagentRequest
+                : sideChat.hasPendingUserInput || sideChat.pendingSubagentRequest != null
                   ? "input"
                   : null;
             return (

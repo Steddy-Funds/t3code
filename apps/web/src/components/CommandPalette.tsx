@@ -71,6 +71,7 @@ import {
   ChevronRightIcon,
   CornerLeftUpIcon,
   CpuIcon,
+  ImagesIcon,
   FileSearchIcon,
   FolderGit2Icon,
   FolderIcon,
@@ -1614,6 +1615,24 @@ function OpenCommandPaletteDialog(props: {
       icon: <PullRequestGlyph.link className={ITEM_ICON_CLASS} />,
       run: async () => {
         useRightPanelStore.getState().open(threadRef, "pull-requests");
+      },
+    });
+  }
+
+  if (
+    activeThread !== null &&
+    activeThreadServerConfig?.environment.capabilities.imageComments === true &&
+    readEnvironmentScope(activeThread.environmentId, AuthOrchestrationOperateScope)
+  ) {
+    const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
+    actionItems.push({
+      kind: "action",
+      value: "action:open-thread-images",
+      searchTerms: ["images", "pins", "image comments", "gallery", "screenshots"],
+      title: gt("Show thread images"),
+      icon: <ImagesIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        useRightPanelStore.getState().open(threadRef, "images");
       },
     });
   }

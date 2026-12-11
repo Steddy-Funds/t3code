@@ -386,6 +386,23 @@ it("highlights a code block's own source when an earlier block of the same lengt
   await vi.waitFor(() => expect(highlightedText(screen.container)).toBe(second));
 });
 
+it("highlights a tsp code block with the TSP grammar", async () => {
+  setup();
+  const source = "record Decision(side: Side);";
+  await getSyntaxHighlighterPromise("tsp");
+  await using screen = await renderText(`\`\`\`tsp\n${source}\n\`\`\``);
+  const tokenColor = (text: string) =>
+    [...screen.container.querySelectorAll<HTMLElement>(".chat-markdown-shiki span")].find(
+      (span) => span.textContent?.trim() === text,
+    )?.style.color;
+  await vi.waitFor(() => {
+    expect(tokenColor("record")).toBeTruthy();
+    expect(tokenColor("Decision")).toBeTruthy();
+  });
+  expect(tokenColor("record")).not.toBe(tokenColor("Decision"));
+  expect(tokenColor("record")).not.toBe(tokenColor("side"));
+});
+
 describe("ChatMarkdown favicon privacy", () => {
   it("suppresses private link images while preserving public links across updates", async () => {
     setup();

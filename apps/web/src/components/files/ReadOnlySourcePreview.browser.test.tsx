@@ -60,6 +60,27 @@ describe("ReadOnlySourcePreview", () => {
     );
   });
 
+  it.each([
+    ["label.tsp", "record Decision(side: Side);\n", "record", "Decision"],
+    ["invoice.md.tspx", "# Invoice\n<? params loan: Loan ?>\n", "params", "Loan"],
+  ])("highlights %s with the TSP grammar", async (name, source, keyword, typeName) => {
+    await using screen = await render(
+      <div className="flex h-100 flex-col">
+        <ReadOnlySourcePreview name={name} text={source} />
+      </div>,
+    );
+    const tokenColor = (content: string) => {
+      const root = screen.container.querySelector("diffs-container")?.shadowRoot;
+      const spans = root?.querySelectorAll<HTMLElement>("[data-line] span") ?? [];
+      const span = [...spans].find((candidate) => candidate.textContent?.trim() === content);
+      return span ? getComputedStyle(span).color : undefined;
+    };
+    await vi.waitFor(() => {
+      expect(tokenColor(keyword)).toBeTruthy();
+      expect(tokenColor(keyword)).not.toBe(tokenColor(typeName));
+    });
+  });
+
   it("updates rendered text and search matches when text changes without remounting", async () => {
     await getSyntaxHighlighterPromise("typescript");
     await using screen = await render(

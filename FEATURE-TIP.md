@@ -133,6 +133,7 @@ The Mac runs this tip, which already has them all.
 - #126 Document diffs in agent messages (`runtimeInstructions` doc-fence authoring guidance and `agentContextBudget`): server half only (`08b635d`, one commit), since the branch carries the tip
 - #127 Threads by date created (`orchestration.getThreadOpeningPrompt`, the `threadOpeningPrompt` config flag): the whole branch, which starts from `main` (`c08e7bb`)
 - #129 Image comments (the `image` anchor on review-comment records and replies, the pin text agents read, `imageComments` capability): server half only (`c303cdc`, one commit), since the branch carries the tip
+- #128 Pin tag chips (`thread.pin` `pinTags`, `ServerSettings.pinTags`, `pin:` tag reducers, `t3_thread_organize` `tag`, `t3_environment_read` `pinTags`, `agentContextBudget`): server half only (`224fee8482`, one commit), since the branch carries the tip
 
 A feature that changes `apps/server`, or a contract the server reads, is
 merged there too: its branch head with `--no-ff`, never this tip.

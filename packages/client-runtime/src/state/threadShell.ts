@@ -411,7 +411,8 @@ export function createEnvironmentThreadShellAtoms(input: {
         const delegated = tasks.flatMap(({ runsIn, thread, parentThreadId }) => {
           const own = rolledUpRequest(thread, subagentRequest(thread));
           const nested = requestsOf(runsIn).get(thread.id);
-          const request = own?.kind === "approval" ? own : (nested ?? own);
+          const request =
+            own === null || (nested !== undefined && outranks(nested, own)) ? (nested ?? own) : own;
           return request === null ? [] : [{ parentThreadId, request }];
         });
         if (delegated.length === 0) continue;

@@ -3,27 +3,15 @@ import {
   type EnvironmentId,
   type PinTagDefinition,
   type PinTagSlug,
-  type ServerConfig,
 } from "@t3tools/contracts";
-import type { PinTagCatalogs } from "@t3tools/client-runtime/state/pin-chips";
+import { pinTagCatalogs, type PinTagCatalogs } from "@t3tools/client-runtime/state/pin-chips";
 import { Atom } from "effect/reactivity";
 
 import type { PinTagMenuState } from "../components/threadActionMenu.logic";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentServerConfigsAtom } from "./server";
 
-/** Only servers that honor pin classes have a catalog; elsewhere every pinned thread reads as `pin`. */
-export function pinTagCatalogs(
-  serverConfigs: ReadonlyMap<EnvironmentId, ServerConfig>,
-): PinTagCatalogs {
-  const catalogs = new Map<EnvironmentId, ReadonlyArray<PinTagDefinition>>();
-  for (const [environmentId, config] of serverConfigs) {
-    if (config.environment.capabilities.threadPinTags === true) {
-      catalogs.set(environmentId, config.settings.pinTags);
-    }
-  }
-  return catalogs;
-}
+export { pinTagCatalogs };
 
 let previousCatalogs: PinTagCatalogs = new Map();
 export const pinTagCatalogsAtom = Atom.make((get) => {

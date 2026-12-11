@@ -467,6 +467,10 @@
       "types": "./src/state/threadSort.ts",
       "default": "./src/state/threadSort.ts"
     },
+    "./state/thread-shelves": {
+      "types": "./src/state/threadShelves.ts",
+      "default": "./src/state/threadShelves.ts"
+    },
     "./state/thread-inbox": {
       "types": "./src/state/threadInbox.ts",
       "default": "./src/state/threadInbox.ts"

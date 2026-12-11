@@ -64,11 +64,14 @@ import { WorkspaceSidebarColumn } from "../layout/workspace/WorkspaceSidebarColu
 import {
   ThreadListV2PendingRow,
   ThreadListV2Row,
-  ThreadListV2SettledShelfHeader,
+  ThreadListV2ShelfHeader,
   ThreadListV2ShowMoreRow,
-  ThreadListV2SnoozedShelfHeader,
-  ThreadListV2WorkingShelfHeader,
+  ThreadListV2DayHeader,
 } from "./thread-list-v2-items";
+import { ThreadListPinChips } from "./ThreadListPinChips";
+import { pinTagCatalogsAtom } from "../../state/pinTagCatalogs";
+import { nextPinSelection } from "@t3tools/client-runtime/state/pin-chips";
+import { useWorkingShelfBurnRates } from "../../state/tokenBurnRates";
 import { useThreadRowProviderInstanceResolver } from "./thread-provider-instance";
 import type { ThreadPrPresentation } from "../../state/thread-pr-presentation";
 import { ThreadPrDemandProvider } from "../../state/thread-pr-demand";
@@ -89,6 +92,8 @@ type SidebarListItem =
       readonly key: string;
       readonly hiddenCount: number;
       readonly state?: "loading" | "failed";
+      /** The created-date view's row for threads created before the loaded range. */
+      readonly older?: boolean;
     };
 
 interface ThreadNavigationSidebarProps {
@@ -144,8 +149,12 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     unsnoozeThread,
     unsettleThread,
     pinThread,
+    pinThreadAs,
     unpinThread,
     setThreadAutoSettle,
+    setThreadBackgrounded,
+    setThreadPriority,
+    setThreadAutonomy,
     moveThread,
     renameThread,
     regenerateThreadTitle,
@@ -247,14 +256,28 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     setSettledVisibleCount((count) => count + THREAD_LIST_V2_SETTLED_PAGE_COUNT);
   const {
     loaded: shelfPreferencesLoaded,
-    settledShelfExpanded,
-    snoozedShelfExpanded,
+    reviewShelfEnabled,
+    reviewShelfExpanded,
+    reviewShelfFilter,
     workingShelfEnabled,
     workingShelfExpanded,
-    toggleSettledShelf,
-    toggleSnoozedShelf,
-    toggleWorkingShelf,
+    workingShelfSort,
+    snoozedShelfExpanded,
+    backgroundedShelfEnabled,
+    backgroundedShelfExpanded,
+    settledShelfExpanded,
+    threadCardDetails,
+    createdView,
+    pinChipPicked,
+    pinChipSeen,
+    toggleShelf,
+    toggleCreatedView,
+    setReviewFilter,
+    setWorkingSort,
+    setPinChipSelection,
   } = useThreadListV2ShelfPreferences();
+  const pinTagCatalogs = useAtomValue(pinTagCatalogsAtom);
+  const workingBurnRates = useWorkingShelfBurnRates(workingShelfSort === "burn");
   const now = useThreadListNow(threads);
   const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
   const {
@@ -265,6 +288,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     snoozePresetsByEnvironmentId,
     pinningEnvironmentIds,
     autoSettleOptOutEnvironmentIds,
+    loadPriorityEnvironmentIds,
     pinReorderEnvironmentIds,
     activeReorderEnvironmentIds,
     titleRegenerationEnvironmentIds,
@@ -276,6 +300,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     items: threadListV2Items,
     contentOnlyThreadKeys,
     olderSettledShelf,
+    created,
   } = useThreadListV2({
     threads: launchingThreads,
     pendingTasks,
@@ -292,14 +317,42 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     now,
     pendingOrder,
     shelfPreferencesLoaded,
+    reviewShelfEnabled,
+    reviewShelfExpanded,
+    reviewShelfFilter,
     workingShelfEnabled,
     workingShelfExpanded,
+    workingShelfSort,
+    burnRates: workingBurnRates,
+    backgroundedShelfEnabled,
+    backgroundedShelfExpanded,
     snoozedShelfExpanded,
     settledShelfExpanded,
     selectedThreadKey,
+    createdView,
+    pinTagCatalogs,
+    pinChipPicked,
+    pinChipSeen,
   });
-  const listItems: readonly SidebarListItem[] =
-    settledShelfExpanded && threadListV2Layout.hiddenSettledCount > 0
+  const olderRowState = olderSettledShelf.loading
+    ? { state: "loading" as const }
+    : olderSettledShelf.failed
+      ? { state: "failed" as const }
+      : {};
+  const listItems: readonly SidebarListItem[] = created.active
+    ? created.hasOlder
+      ? [
+          ...threadListV2Items,
+          {
+            type: "v2-show-more",
+            key: "v2-show-older",
+            hiddenCount: 0,
+            older: true,
+            ...olderRowState,
+          },
+        ]
+      : threadListV2Items
+    : settledShelfExpanded && threadListV2Layout.hiddenSettledCount > 0
       ? [
           ...threadListV2Items,
           {
@@ -359,6 +412,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   // Recycle equality needs project/search data for titles and favicons; keep the minute clock on items to limit updates.
   const listExtraData = {
     activeNewTask,
+    selectedEnvironmentId: options.selectedEnvironmentId,
     selectedThreadKey: selectedThreadKey ?? "",
     projectByKey,
     projectTitleByProjectKey,
@@ -366,6 +420,10 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     listEnvironments,
     threadSearchMatchByKey,
     workingShelfEnabled,
+    backgroundedShelfEnabled,
+    threadCardDetails,
+    pinTagCatalogs,
+    hiddenPinnedCount: threadListV2Layout.hiddenPinnedCount,
   };
   useThreadJumpShortcuts(listItems, handleSelectThread, props.onOpenPendingTask);
   const sidebarItemsAreEqual = (previous: SidebarListItem, item: SidebarListItem): boolean => {
@@ -373,7 +431,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       return threadListV2ListItemsAreEqual(previous, item);
     }
     if (previous.type === "v2-show-more" && item.type === "v2-show-more") {
-      return previous.hiddenCount === item.hiddenCount && previous.state === item.state;
+      return (
+        previous.hiddenCount === item.hiddenCount &&
+        previous.state === item.state &&
+        previous.older === item.older
+      );
     }
     return false;
   };
@@ -423,7 +485,10 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             variant={item.item.variant}
             hasQueuedMessages={item.hasQueuedMessages}
             snoozed={item.item.snoozed}
+            backgrounded={item.item.backgrounded}
+            backgroundedShelfEnabled={backgroundedShelfEnabled}
             pinned={item.item.pinned}
+            details={threadCardDetails}
             wokeAt={item.item.wokeAt}
             snoozePresetMinute={item.snoozePresetMinute ?? ""}
             snoozeWakeLabelText={item.snoozeWakeLabelText}
@@ -470,10 +535,15 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             snoozePresets={snoozePresetsByEnvironmentId.get(thread.environmentId)}
             pinningSupported={pinningEnvironmentIds.has(thread.environmentId)}
             autoSettleOptOutSupported={autoSettleOptOutEnvironmentIds.has(thread.environmentId)}
+            loadPrioritySupported={loadPriorityEnvironmentIds.has(thread.environmentId)}
             reorderSupported={
-              item.item.pinned
-                ? pinReorderEnvironmentIds.has(thread.environmentId)
-                : !workingShelfEnabled && activeReorderEnvironmentIds.has(thread.environmentId)
+              item.item.review || item.item.created === true
+                ? false
+                : item.item.pinned
+                  ? // Moves plan over every pinned row; chips hiding some would make them jump.
+                    threadListV2Layout.hiddenPinnedCount === 0 &&
+                    pinReorderEnvironmentIds.has(thread.environmentId)
+                  : !workingShelfEnabled && activeReorderEnvironmentIds.has(thread.environmentId)
             }
             canMoveUp={item.canMoveUp}
             canMoveDown={item.canMoveDown}
@@ -482,7 +552,12 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             onUnsettleThread={unsettleThread}
             onPinThread={pinThread}
             onUnpinThread={unpinThread}
+            pinTagOptions={pinTagCatalogs.get(thread.environmentId)}
+            onPinThreadAs={pinThreadAs}
             onSetThreadAutoSettle={setThreadAutoSettle}
+            onSetThreadBackgrounded={setThreadBackgrounded}
+            onSetThreadPriority={setThreadPriority}
+            onSetThreadAutonomy={setThreadAutonomy}
             onMoveThread={moveThread}
             onSwipeableClose={handleSwipeableClose}
             onSwipeableWillOpen={handleSwipeableWillOpen}
@@ -490,46 +565,51 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           />
         );
       }
-      case "v2-working-shelf":
+      case "v2-shelf":
         return (
-          <ThreadListV2WorkingShelfHeader
+          <ThreadListV2ShelfHeader
+            shelf={item.shelf}
             count={item.count}
             disabled={item.disabled}
             expanded={item.expanded}
-            onToggle={toggleWorkingShelf}
+            environmentId={options.selectedEnvironmentId}
+            {...(item.filter === undefined ? {} : { filter: item.filter })}
+            {...(item.filterCounts === undefined ? {} : { filterCounts: item.filterCounts })}
+            onFilterChange={item.shelf === "review" ? setReviewFilter : undefined}
+            {...(item.sort === undefined ? {} : { sort: item.sort })}
+            onSortChange={item.shelf === "working" ? setWorkingSort : undefined}
+            onToggle={() => toggleShelf(item.shelf)}
             pane="sidebar"
           />
         );
-      case "v2-snoozed-shelf":
+      case "v2-pin-chips":
         return (
-          <ThreadListV2SnoozedShelfHeader
-            count={item.count}
-            disabled={item.disabled}
-            expanded={item.expanded}
-            onToggle={toggleSnoozedShelf}
+          <ThreadListPinChips
+            chips={item.chips}
+            shown={item.shown}
             pane="sidebar"
+            onPick={(slug, multi) =>
+              setPinChipSelection(nextPinSelection(item.shown, item.chips, slug, multi))
+            }
           />
         );
-      case "v2-settled-shelf":
-        return (
-          <ThreadListV2SettledShelfHeader
-            count={item.count}
-            disabled={item.disabled}
-            expanded={item.expanded}
-            onToggle={toggleSettledShelf}
-            pane="sidebar"
-          />
-        );
+      case "v2-day":
+        return <ThreadListV2DayHeader label={item.label} pane="sidebar" />;
       case "v2-show-more":
         return (
           <ThreadListV2ShowMoreRow
             pane="sidebar"
             hiddenCount={item.hiddenCount}
+            {...(item.older === true ? { older: true } : {})}
             {...(item.state === undefined ? {} : { state: item.state })}
-            onPress={() => {
-              olderSettledShelf.retry();
-              showMoreSettled();
-            }}
+            onPress={
+              item.older === true
+                ? created.showOlder
+                : () => {
+                    olderSettledShelf.retry();
+                    showMoreSettled();
+                  }
+            }
           />
         );
     }
@@ -555,6 +635,10 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             selectedProjectKey,
             onEnvironmentChange: setSelectedEnvironmentId,
             onProjectChange: setSelectedProjectKey,
+            createdView,
+            onCreatedViewChange: (next: boolean) => {
+              if (next !== createdView) toggleCreatedView();
+            },
           },
           messages,
         ),
@@ -621,7 +705,9 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 drawDistance={500}
                 estimatedItemSize={64}
                 extraData={listExtraData}
-                getItemType={(item) => item.type}
+                getItemType={(item) =>
+                  item.type === "v2-shelf" ? `v2-shelf:${item.shelf}` : item.type
+                }
                 itemsAreEqual={sidebarItemsAreEqual}
                 keyExtractor={(item) => item.key}
                 renderItem={renderListItem}
@@ -678,7 +764,9 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 drawDistance={500}
                 estimatedItemSize={64}
                 extraData={listExtraData}
-                getItemType={(item) => item.type}
+                getItemType={(item) =>
+                  item.type === "v2-shelf" ? `v2-shelf:${item.shelf}` : item.type
+                }
                 itemsAreEqual={sidebarItemsAreEqual}
                 keyExtractor={(item) => item.key}
                 renderItem={renderListItem}

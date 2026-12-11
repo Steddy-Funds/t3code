@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { deadlineStore, minuteTick } from "@t3tools/client-runtime/clock";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 
 import {
   reconcilePendingThreadOrder,
@@ -11,6 +11,7 @@ import {
   nextSnoozeWakeAfter,
 } from "../features/threads/threadListV2";
 import { appAtomRegistry } from "./atom-registry";
+import { mobilePreferencesAtom } from "./preferences";
 import { environmentServerConfigsAtom } from "./server";
 import { steadyNavigationThreadShellsAtom } from "./threads";
 import { queuedThreadKeysAtom } from "./use-thread-outbox";
@@ -65,6 +66,11 @@ export function beginPendingThreadOrder(pending: PendingThreadOrder) {
     if (current === null) return;
     const configs = appAtomRegistry.get(environmentServerConfigsAtom);
     const threads = appAtomRegistry.get(steadyNavigationThreadShellsAtom);
+    const preferences = appAtomRegistry.get(mobilePreferencesAtom);
+    const backgroundedShelfEnabled =
+      AsyncResult.isSuccess(preferences) && preferences.value.backgroundedShelfEnabled !== false;
+    const reviewShelfEnabled =
+      AsyncResult.isSuccess(preferences) && preferences.value.reviewShelfEnabled !== false;
     const nowMs = Date.now();
     const ordered = getThreadListV2OrderedSection({
       threads,
@@ -73,6 +79,8 @@ export function beginPendingThreadOrder(pending: PendingThreadOrder) {
       queuedThreadKeys: appAtomRegistry.get(queuedThreadKeysAtom),
       settlementEnvironmentIds: new Set(configs.keys()),
       snoozeEnvironmentIds: new Set(configs.keys()),
+      backgroundedShelfEnabled,
+      reviewShelfEnabled,
     });
     const next = reconcilePendingThreadOrder(current, ordered);
     if (next === null) {
@@ -89,6 +97,7 @@ export function beginPendingThreadOrder(pending: PendingThreadOrder) {
   unsubscribers.push(
     appAtomRegistry.subscribe(steadyNavigationThreadShellsAtom, refresh),
     appAtomRegistry.subscribe(environmentServerConfigsAtom, refresh),
+    appAtomRegistry.subscribe(mobilePreferencesAtom, refresh),
     appAtomRegistry.subscribe(queuedThreadKeysAtom, refresh),
     minuteTick.subscribe(refresh),
   );

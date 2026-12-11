@@ -1,3 +1,5 @@
+import { mFallback, msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 import {
   isOrchestrationV2WorkActive,
   type OrchestrationV2ThreadShell,
@@ -24,28 +26,46 @@ export function threadAwaitsChildren(thread: ThreadStatusSource | null | undefin
 
 export type ThreadWaitReason = "agents" | "pull_request" | "background";
 
-function countLabel(count: number, noun: string, unknown: string) {
-  return count === 0 ? unknown : `${count} ${noun}${count === 1 ? "" : "s"}`;
-}
-
 /** What a waiting thread waits on, so a list row can say more than "Waiting". */
-export function resolveThreadWait(thread: {
-  readonly blockedOnThreadWait?: boolean | undefined;
-  readonly pendingBackgroundTasks?:
-    | ReadonlyArray<{ readonly kind: string; readonly taskId: string }>
-    | undefined;
-}): { readonly reason: ThreadWaitReason; readonly label: string } {
+export function resolveThreadWait(
+  thread: {
+    readonly blockedOnThreadWait?: boolean | undefined;
+    readonly pendingBackgroundTasks?:
+      | ReadonlyArray<{ readonly kind: string; readonly taskId: string }>
+      | undefined;
+  },
+  resolve: MFunctionType = mFallback,
+): { readonly reason: ThreadWaitReason; readonly label: string } {
   const tasks = thread.pendingBackgroundTasks ?? [];
   const agents = tasks.filter((task) => task.kind === "subagent").length;
   // A blocking delegate or t3_thread_wait holds an active run, which lists no tasks.
   if (agents > 0 || thread.blockedOnThreadWait === true) {
-    return { reason: "agents", label: countLabel(agents, "agent", "Agents") };
+    return {
+      reason: "agents",
+      label:
+        agents === 0
+          ? resolve(msg("Agents", { $context: "waiting on agents" }))
+          : resolve(msg("{count, plural, one {{count} agent} other {{count} agents}}"), {
+              count: agents,
+            }),
+    };
   }
   const pullRequests = tasks.filter(isPullRequestWatchTask).length;
   if (pullRequests > 0) {
-    return { reason: "pull_request", label: pullRequests === 1 ? "PR" : `${pullRequests} PRs` };
+    return {
+      reason: "pull_request",
+      label:
+        pullRequests === 1
+          ? resolve(msg("PR", { $context: "waiting on one pull request" }))
+          : resolve(msg("{count, plural, one {{count} PR} other {{count} PRs}}"), {
+              count: pullRequests,
+            }),
+    };
   }
-  return { reason: "background", label: "Waiting" };
+  return {
+    reason: "background",
+    label: resolve(msg("Waiting", { $context: "thread waiting on background work" })),
+  };
 }
 
 export interface AgentTreeNode {
@@ -116,6 +136,47 @@ export function buildAgentTree<Node extends AgentTreeNode>(
     };
   };
   return build(root, false);
+}
+
+export interface LineageAgentRow<Node> {
+  readonly key: string;
+  readonly depth: number;
+  /** Null for a pending subagent whose thread is not known yet. */
+  readonly node: Node | null;
+  readonly working: boolean;
+}
+
+/**
+ * Flattens an agent tree in depth-first order. Active scope keeps descendants that are live
+ * or still winding down a recent burn rate; lineage scope keeps every descendant.
+ */
+export function flattenAgentTree<Node extends { readonly key: string }>(
+  tree: AgentTree<Node>,
+  scope: "active" | "lineage",
+  burnRates: ReadonlyMap<string, number>,
+): ReadonlyArray<LineageAgentRow<Node>> {
+  const rows: LineageAgentRow<Node>[] = [];
+  const visit = (subtree: AgentTree<Node>, depth: number, parentKey: string, index: number) => {
+    const key = subtree.node?.key ?? `${parentKey}:pending:${index}`;
+    rows.push({
+      key,
+      depth,
+      node: subtree.node,
+      working: subtree.working,
+    });
+    const children =
+      scope === "lineage"
+        ? subtree.children
+        : subtree.children.filter(
+            (child) =>
+              child.live > 0 || (child.node !== null && (burnRates.get(child.node.key) ?? 0) > 0),
+          );
+    children.forEach((child, childIndex) => {
+      visit(child, depth + 1, key, childIndex);
+    });
+  };
+  visit(tree, 0, "root", 0);
+  return rows;
 }
 
 function shellRelationshipStatus(thread: ThreadStatusSource, settled: string | null) {

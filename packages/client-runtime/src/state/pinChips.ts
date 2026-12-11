@@ -7,6 +7,7 @@ import {
   type PinTagDefinition,
   type PinTagSlug,
   PLAIN_PIN_TAG_DEFINITION,
+  type ServerConfig,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
@@ -42,6 +43,19 @@ export interface PinChip {
 
 /** Each environment's catalog, in the user's environment order. */
 export type PinTagCatalogs = ReadonlyMap<EnvironmentId, ReadonlyArray<PinTagDefinition>>;
+
+/** Only servers that honor pin classes have a catalog; elsewhere every pinned thread reads as `pin`. */
+export function pinTagCatalogs(
+  serverConfigs: ReadonlyMap<EnvironmentId, ServerConfig>,
+): PinTagCatalogs {
+  const catalogs = new Map<EnvironmentId, ReadonlyArray<PinTagDefinition>>();
+  for (const [environmentId, config] of serverConfigs) {
+    if (config.environment.capabilities.threadPinTags === true) {
+      catalogs.set(environmentId, config.settings.pinTags);
+    }
+  }
+  return catalogs;
+}
 
 export interface ResolvePinChipsOptions {
   readonly now: string;
@@ -251,7 +265,8 @@ function samePinChip(left: PinChip, right: PinChip): boolean {
   );
 }
 
-function samePinChips(left: ReadonlyArray<PinChip>, right: ReadonlyArray<PinChip>) {
+/** Whether two chip lists draw the same, so a rebuild can keep the old list. */
+export function samePinChips(left: ReadonlyArray<PinChip>, right: ReadonlyArray<PinChip>) {
   return (
     left.length === right.length && left.every((chip, index) => samePinChip(chip, right[index]!))
   );
@@ -376,4 +391,77 @@ export function nextPinSelection(
       : [slug];
   const seen = Object.fromEntries(chips.map((chip) => [chip.slug, chip.entryKeys]));
   return { picked, seen };
+}
+
+/**
+ * Chips whose rows are only the pinned rows this sidebar lists (its project scope, and its
+ * config-loaded snooze gate), so the default tab and auto-add follow what can be drawn.
+ */
+export function narrowPinChipRows<C extends Pick<PinChip, "rows">>(
+  chips: ReadonlyArray<C>,
+  listedKeys: ReadonlySet<string>,
+): ReadonlyArray<C> {
+  let changed = false;
+  const narrowed = chips.map((chip) => {
+    const rows = chip.rows.filter((key) => listedKeys.has(key));
+    if (rows.length === chip.rows.length) return chip;
+    changed = true;
+    return { ...chip, rows };
+  });
+  return changed ? narrowed : chips;
+}
+
+/** Each chip member's class, keyed by its scoped thread key. */
+export function pinClassByThreadKey(
+  chips: ReadonlyArray<Pick<PinChip, "slug" | "members">>,
+): ReadonlyMap<string, PinTagSlug> {
+  const classes = new Map<string, PinTagSlug>();
+  for (const chip of chips) {
+    for (const key of chip.members) classes.set(key, chip.slug);
+  }
+  return classes;
+}
+
+/**
+ * The pinned rows the shown chips let through, in order. The open thread's row stays, as every
+ * collapsed shelf keeps it, and so does a row no chip holds yet (a drop the server has not echoed).
+ */
+export function filterPinnedRowsByChips<T>(
+  rows: ReadonlyArray<T>,
+  keyOf: (row: T) => string,
+  classByKey: ReadonlyMap<string, PinTagSlug>,
+  shown: ReadonlyArray<PinTagSlug>,
+  routeKey: string | null,
+): ReadonlyArray<T> {
+  const filtered = rows.filter((row) => {
+    const key = keyOf(row);
+    const slug = classByKey.get(key);
+    return slug === undefined || shown.includes(slug) || key === routeKey;
+  });
+  return filtered.length === rows.length ? rows : filtered;
+}
+
+/**
+ * What the user picked after they pin a thread as `slug`, so it never drops out of sight: the
+ * shown set plus the class. Nothing picked yet is fixed too, since the default can move.
+ * Null when there is nothing to write.
+ */
+export function revealPinClass(
+  picked: ReadonlyArray<PinTagSlug> | null,
+  shown: ReadonlyArray<PinTagSlug>,
+  slug: PinTagSlug,
+): ReadonlyArray<PinTagSlug> | null {
+  if (shown.includes(slug)) return picked === null ? shown : null;
+  return [...shown, slug];
+}
+
+/** Past 99 the chip shows `99+`; zero shows the icon alone. */
+export function pinChipCountLabel(count: number): string | null {
+  if (count <= 0) return null;
+  return count > 99 ? "99+" : String(count);
+}
+
+/** An attention-count chip with someone waiting is the one filled state. */
+export function pinChipFilled(chip: Pick<PinChip, "definition" | "shown">): boolean {
+  return chip.definition.countMode === "attention" && chip.shown > 0;
 }

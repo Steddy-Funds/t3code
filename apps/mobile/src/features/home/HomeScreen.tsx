@@ -15,8 +15,15 @@ import {
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
+import type { ThreadPriorityChoice } from "@t3tools/client-runtime/state/loadPause";
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
-import { type EnvironmentId, type SidebarProjectGroupingMode } from "@t3tools/contracts";
+import type { SnoozeChoice } from "@t3tools/client-runtime/state/thread-shelves";
+import {
+  type EnvironmentId,
+  type PinTagSlug,
+  type SidebarProjectGroupingMode,
+  type ThreadAutonomy,
+} from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import {
   use,
@@ -73,13 +80,16 @@ import { threadListEnvironmentsAtom } from "../../state/presentation";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
 import {
+  ThreadListV2DayHeader,
   ThreadListV2PendingRow,
   ThreadListV2Row,
-  ThreadListV2SettledShelfHeader,
+  ThreadListV2ShelfHeader,
   ThreadListV2ShowMoreRow,
-  ThreadListV2SnoozedShelfHeader,
-  ThreadListV2WorkingShelfHeader,
 } from "../threads/thread-list-v2-items";
+import { ThreadListPinChips } from "../threads/ThreadListPinChips";
+import { pinTagCatalogsAtom } from "../../state/pinTagCatalogs";
+import { nextPinSelection } from "@t3tools/client-runtime/state/pin-chips";
+import { useWorkingShelfBurnRates } from "../../state/tokenBurnRates";
 import { useThreadRowProviderInstanceResolver } from "../threads/thread-provider-instance";
 import { useOpenThreadPullRequests } from "../threads/use-open-thread-pull-requests";
 import type { ThreadPrPresentation } from "../../state/thread-pr-presentation";
@@ -134,14 +144,28 @@ interface HomeScreenProps {
   readonly onSnoozeThread: (
     thread: EnvironmentThreadShell,
     snoozedUntil: string,
+    choice?: SnoozeChoice,
   ) => Promise<boolean>;
   readonly onUnsnoozeThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly onUnsettleThread: (thread: EnvironmentThreadShell) => void;
   readonly onPinThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
+  readonly onPinThreadAs: (thread: EnvironmentThreadShell, slug: PinTagSlug) => Promise<boolean>;
   readonly onUnpinThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly onSetThreadAutoSettle: (
     thread: EnvironmentThreadShell,
     enabled: boolean,
+  ) => Promise<boolean>;
+  readonly onSetThreadBackgrounded: (
+    thread: EnvironmentThreadShell,
+    backgrounded: boolean,
+  ) => Promise<boolean>;
+  readonly onSetThreadPriority: (
+    thread: EnvironmentThreadShell,
+    priority: ThreadPriorityChoice,
+  ) => Promise<boolean>;
+  readonly onSetThreadAutonomy: (
+    thread: EnvironmentThreadShell,
+    autonomy: ThreadAutonomy,
   ) => Promise<boolean>;
   readonly onMoveThread: (
     thread: EnvironmentThreadShell,
@@ -369,9 +393,13 @@ export function HomeScreen(props: HomeScreenProps) {
   const handleSnoozeThread = props.onSnoozeThread;
   const handleUnsnoozeThread = props.onUnsnoozeThread;
   const handlePinThread = props.onPinThread;
+  const handlePinThreadAs = props.onPinThreadAs;
   const handleMoveThread = props.onMoveThread;
   const handleUnpinThread = props.onUnpinThread;
   const handleSetThreadAutoSettle = props.onSetThreadAutoSettle;
+  const handleSetThreadBackgrounded = props.onSetThreadBackgrounded;
+  const handleSetThreadPriority = props.onSetThreadPriority;
+  const handleSetThreadAutonomy = props.onSetThreadAutonomy;
   const handleRegenerateThreadTitle = props.onRegenerateThreadTitle;
   const handleRenameThread = props.onRenameThread;
   const handleDeleteThread = props.onDeleteThread;
@@ -389,14 +417,28 @@ export function HomeScreen(props: HomeScreenProps) {
     setSettledVisibleCount((count) => count + THREAD_LIST_V2_SETTLED_PAGE_COUNT);
   const {
     loaded: shelfPreferencesLoaded,
-    settledShelfExpanded,
-    snoozedShelfExpanded,
+    reviewShelfEnabled,
+    reviewShelfExpanded,
+    reviewShelfFilter,
     workingShelfEnabled,
     workingShelfExpanded,
-    toggleSettledShelf,
-    toggleSnoozedShelf,
-    toggleWorkingShelf,
+    workingShelfSort,
+    snoozedShelfExpanded,
+    backgroundedShelfEnabled,
+    backgroundedShelfExpanded,
+    settledShelfExpanded,
+    threadCardDetails,
+    createdView,
+    pinChipPicked,
+    pinChipSeen,
+    toggleShelf,
+    toggleCreatedView,
+    setReviewFilter,
+    setWorkingSort,
+    setPinChipSelection,
   } = useThreadListV2ShelfPreferences();
+  const pinTagCatalogs = useAtomValue(pinTagCatalogsAtom);
+  const workingBurnRates = useWorkingShelfBurnRates(workingShelfSort === "burn");
   const now = useThreadListNow(props.threads);
   const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
   const {
@@ -407,6 +449,7 @@ export function HomeScreen(props: HomeScreenProps) {
     snoozePresetsByEnvironmentId,
     pinningEnvironmentIds,
     autoSettleOptOutEnvironmentIds,
+    loadPriorityEnvironmentIds,
     pinReorderEnvironmentIds,
     activeReorderEnvironmentIds,
     titleRegenerationEnvironmentIds,
@@ -418,6 +461,7 @@ export function HomeScreen(props: HomeScreenProps) {
     items: threadListV2Items,
     contentOnlyThreadKeys,
     olderSettledShelf,
+    created,
   } = useThreadListV2({
     threads: props.threads,
     pendingTasks: props.pendingTasks,
@@ -434,11 +478,22 @@ export function HomeScreen(props: HomeScreenProps) {
     now,
     pendingOrder,
     shelfPreferencesLoaded,
+    reviewShelfEnabled,
+    reviewShelfExpanded,
+    reviewShelfFilter,
     workingShelfEnabled,
     workingShelfExpanded,
+    workingShelfSort,
+    burnRates: workingBurnRates,
+    backgroundedShelfEnabled,
+    backgroundedShelfExpanded,
     snoozedShelfExpanded,
     settledShelfExpanded,
     selectedThreadKey,
+    createdView,
+    pinTagCatalogs,
+    pinChipPicked,
+    pinChipSeen,
   });
   // Called as `props.onSelectThread(...)`, the compiler would cache this handler on the whole
   // props object, which is new on every render of Home's parent.
@@ -497,33 +552,37 @@ export function HomeScreen(props: HomeScreenProps) {
         />
       );
     }
-    if (item.type === "v2-working-shelf") {
+    if (item.type === "v2-pin-chips") {
       return (
-        <ThreadListV2WorkingShelfHeader
-          count={item.count}
-          disabled={item.disabled}
-          expanded={item.expanded}
-          onToggle={toggleWorkingShelf}
+        <ThreadListPinChips
+          chips={item.chips}
+          shown={item.shown}
+          pane={sidebarSurface ? "sidebar" : "screen"}
+          onPick={(slug, multi) =>
+            setPinChipSelection(nextPinSelection(item.shown, item.chips, slug, multi))
+          }
         />
       );
     }
-    if (item.type === "v2-snoozed-shelf") {
+    if (item.type === "v2-day") {
       return (
-        <ThreadListV2SnoozedShelfHeader
-          count={item.count}
-          disabled={item.disabled}
-          expanded={item.expanded}
-          onToggle={toggleSnoozedShelf}
-        />
+        <ThreadListV2DayHeader label={item.label} pane={sidebarSurface ? "sidebar" : "screen"} />
       );
     }
-    if (item.type === "v2-settled-shelf") {
+    if (item.type === "v2-shelf") {
       return (
-        <ThreadListV2SettledShelfHeader
+        <ThreadListV2ShelfHeader
+          shelf={item.shelf}
           count={item.count}
           disabled={item.disabled}
           expanded={item.expanded}
-          onToggle={toggleSettledShelf}
+          environmentId={props.selectedEnvironmentId}
+          {...(item.filter === undefined ? {} : { filter: item.filter })}
+          {...(item.filterCounts === undefined ? {} : { filterCounts: item.filterCounts })}
+          onFilterChange={item.shelf === "review" ? setReviewFilter : undefined}
+          {...(item.sort === undefined ? {} : { sort: item.sort })}
+          onSortChange={item.shelf === "working" ? setWorkingSort : undefined}
+          onToggle={() => toggleShelf(item.shelf)}
         />
       );
     }
@@ -538,7 +597,10 @@ export function HomeScreen(props: HomeScreenProps) {
         variant={item.item.variant}
         hasQueuedMessages={item.hasQueuedMessages}
         snoozed={item.item.snoozed}
+        backgrounded={item.item.backgrounded}
+        backgroundedShelfEnabled={backgroundedShelfEnabled}
         pinned={item.item.pinned}
+        details={threadCardDetails}
         wokeAt={item.item.wokeAt}
         snoozePresetMinute={item.snoozePresetMinute ?? ""}
         snoozeWakeLabelText={item.snoozeWakeLabelText}
@@ -577,10 +639,15 @@ export function HomeScreen(props: HomeScreenProps) {
         snoozePresets={snoozePresetsByEnvironmentId.get(thread.environmentId)}
         pinningSupported={pinningEnvironmentIds.has(thread.environmentId)}
         autoSettleOptOutSupported={autoSettleOptOutEnvironmentIds.has(thread.environmentId)}
+        loadPrioritySupported={loadPriorityEnvironmentIds.has(thread.environmentId)}
         reorderSupported={
-          item.item.pinned
-            ? pinReorderEnvironmentIds.has(thread.environmentId)
-            : !workingShelfEnabled && activeReorderEnvironmentIds.has(thread.environmentId)
+          item.item.review || item.item.created === true
+            ? false
+            : item.item.pinned
+              ? // Moves plan over every pinned row; chips hiding some would make them jump.
+                threadListV2Layout.hiddenPinnedCount === 0 &&
+                pinReorderEnvironmentIds.has(thread.environmentId)
+              : !workingShelfEnabled && activeReorderEnvironmentIds.has(thread.environmentId)
         }
         canMoveUp={item.canMoveUp}
         canMoveDown={item.canMoveDown}
@@ -589,7 +656,12 @@ export function HomeScreen(props: HomeScreenProps) {
         onUnsettleThread={handleUnsettleThread}
         onPinThread={handlePinThread}
         onUnpinThread={handleUnpinThread}
+        pinTagOptions={pinTagCatalogs.get(thread.environmentId)}
+        onPinThreadAs={handlePinThreadAs}
         onSetThreadAutoSettle={handleSetThreadAutoSettle}
+        onSetThreadBackgrounded={handleSetThreadBackgrounded}
+        onSetThreadPriority={handleSetThreadPriority}
+        onSetThreadAutonomy={handleSetThreadAutonomy}
         onMoveThread={handleMoveThread}
         onSwipeableClose={handleSwipeableClose}
         onSwipeableWillOpen={handleSwipeableWillOpen}
@@ -608,9 +680,14 @@ export function HomeScreen(props: HomeScreenProps) {
     listEnvironments,
     savedConnectionsById: props.savedConnectionsById,
     searchQuery: props.searchQuery,
+    selectedEnvironmentId: props.selectedEnvironmentId,
     selectedThreadKey,
     threadSearchMatchByKey,
     workingShelfEnabled,
+    backgroundedShelfEnabled,
+    threadCardDetails,
+    pinTagCatalogs,
+    hiddenPinnedCount: threadListV2Layout.hiddenPinnedCount,
   };
 
   const hasAnyThreads =
@@ -702,6 +779,8 @@ export function HomeScreen(props: HomeScreenProps) {
           selectedProjectKey={props.selectedProjectKey}
           onEnvironmentChange={props.onEnvironmentChange}
           onProjectChange={props.onProjectChange}
+          createdView={createdView}
+          onToggleCreatedView={toggleCreatedView}
         />
       ) : null}
     </>
@@ -728,6 +807,12 @@ export function HomeScreen(props: HomeScreenProps) {
         detail={gt('No threads matching "{query}".', { query: props.searchQuery })}
         variant={Platform.OS === "android" ? "plain" : undefined}
       />
+    ) : created.hasOlder ? (
+      <EmptyState
+        title={gt("No threads created recently")}
+        detail={gt("Show older threads to read further back.")}
+        variant={Platform.OS === "android" ? "plain" : undefined}
+      />
     ) : v2ScopedProjectGroup !== null ? (
       <EmptyState
         title={gt("No threads in {name}", { name: v2ScopedProjectGroup.title })}
@@ -748,7 +833,7 @@ export function HomeScreen(props: HomeScreenProps) {
       />
     );
 
-  if (Platform.OS === "android" && threadListV2Items.length === 0) {
+  if (Platform.OS === "android" && threadListV2Items.length === 0 && !created.hasOlder) {
     return (
       <ScreenContent surface="screen">
         <View
@@ -781,7 +866,9 @@ export function HomeScreen(props: HomeScreenProps) {
                 data={threadListV2Items}
                 renderItem={renderV2Item}
                 keyExtractor={v2KeyExtractor}
-                getItemType={(item) => item.type}
+                getItemType={(item) =>
+                  item.type === "v2-shelf" ? `v2-shelf:${item.shelf}` : item.type
+                }
                 itemsAreEqual={threadListV2ListItemsAreEqual}
                 estimatedItemSize={ESTIMATED_THREAD_LIST_V2_ROW_HEIGHT}
                 drawDistance={THREAD_LIST_V2_DRAW_DISTANCE}
@@ -791,7 +878,20 @@ export function HomeScreen(props: HomeScreenProps) {
                 // Lifted above the rows so an iOS filter menu's dismissal morph is not covered.
                 ListHeaderComponentStyle={{ zIndex: 1 }}
                 ListFooterComponent={
-                  settledShelfExpanded && threadListV2Layout.hiddenSettledCount > 0 ? (
+                  created.active ? (
+                    created.hasOlder ? (
+                      <ThreadListV2ShowMoreRow
+                        older
+                        hiddenCount={0}
+                        {...(created.loading
+                          ? { state: "loading" as const }
+                          : created.failed
+                            ? { state: "failed" as const }
+                            : {})}
+                        onPress={created.showOlder}
+                      />
+                    ) : null
+                  ) : settledShelfExpanded && threadListV2Layout.hiddenSettledCount > 0 ? (
                     <ThreadListV2ShowMoreRow
                       hiddenCount={threadListV2Layout.hiddenSettledCount}
                       {...(olderSettledShelf.loading

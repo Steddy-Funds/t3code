@@ -125,6 +125,7 @@ import {
 } from "./thread-settings-sheet-state";
 import { formatProviderUpdateRequiredNotice } from "@t3tools/client-runtime/providerUpdateRequiredModels";
 import type { MessageResolver } from "../../i18n/messages";
+import { formatThreadUsageSummary } from "./threadUsageSummary";
 
 const PRIMARY_PROVIDER_DRIVERS: ReadonlySet<string> = new Set([
   "claudeAgent",
@@ -287,6 +288,7 @@ type ThreadSettingsSubmenuPage =
 
 type ThreadSettingsSessionProps = {
   readonly environmentId: EnvironmentId | null;
+  readonly threadId?: ThreadId | null;
   readonly projectId: ProjectId | null;
   readonly cwd: string | null;
   readonly providerInstanceId?: ProviderInstanceId;
@@ -313,6 +315,7 @@ export type ExistingThreadSettingsRouteParams = {
 
 type ThreadSettingsSessionValue = {
   readonly environmentId: EnvironmentId | null;
+  readonly threadId: ThreadId | null;
   readonly providerInstanceId?: ProviderInstanceId;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
   readonly favoriteKeys: ReadonlySet<string>;
@@ -638,6 +641,7 @@ function ThreadSettingsSessionProvider(
 
   const value = {
     environmentId,
+    threadId: props.threadId ?? null,
     providerInstanceId: props.providerInstanceId,
     providerGroups,
     manageHidden,
@@ -1052,6 +1056,37 @@ function ThreadSettingsOptionsItem(props: {
           isLast
         />
       </View>
+      <ThreadUsageLine environmentId={session.environmentId} threadId={session.threadId} />
+    </View>
+  );
+}
+
+function ThreadUsageLine(props: {
+  readonly environmentId: EnvironmentId | null;
+  readonly threadId: ThreadId | null;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const query = useEnvironmentQuery(
+    props.environmentId && props.threadId
+      ? serverEnvironment.threadUsage({
+          environmentId: props.environmentId,
+          input: { threadId: props.threadId },
+        })
+      : null,
+  );
+  if (query.error !== null) return null;
+  const summary = formatThreadUsageSummary(query.data, m);
+  if (summary === null) return null;
+
+  return (
+    <View className="px-5 pt-6">
+      <Text className="pb-1 text-xs font-t3-medium text-foreground-muted">
+        {gt("{threads, plural, =1 {Thread usage} other {Lineage usage ({threads} threads)}}", {
+          threads: summary.threads,
+        })}
+      </Text>
+      <Text className="text-xs text-foreground-secondary tabular-nums">{summary.line}</Text>
     </View>
   );
 }
@@ -1542,6 +1577,7 @@ export function ExistingThreadSettingsRouteScreen({
   return (
     <ThreadSettingsPickerScreen
       environmentId={selectedThread.environmentId}
+      threadId={selectedThread.id}
       projectId={selectedThread.projectId}
       cwd={selectedThreadCwd}
       providerInstanceId={modelSelection.instanceId}

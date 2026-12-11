@@ -3,6 +3,7 @@ import {
   pickableProjectGroups,
   resolveScratchProjectScopeKey,
 } from "@t3tools/client-runtime/state/project-grouping";
+import { shortProjectDisplayNames } from "@t3tools/client-runtime/state/thread-shelves";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
@@ -58,7 +59,7 @@ export function buildHomeProjectScopes(
   const projects = input.projects.filter(
     (project) => input.environmentId === null || project.environmentId === input.environmentId,
   );
-  return buildProjectGroups(
+  const groups = buildProjectGroups(
     {
       projects,
       groupScratchProjects: true,
@@ -68,10 +69,12 @@ export function buildHomeProjectScopes(
       },
     },
     resolve,
-  ).map((group) => {
+  );
+  const shortNames = shortProjectDisplayNames(groups.map((group) => group.label));
+  return groups.map((group) => {
     return {
       key: group.key,
-      title: group.label,
+      title: shortNames.get(group.label) ?? group.label,
       representative: group.representative,
       projects: group.members.map((member) => member.project),
       projectRefs: group.memberProjectRefs,

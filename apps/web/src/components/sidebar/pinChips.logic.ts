@@ -1,53 +1,21 @@
-import type { PinChip } from "@t3tools/client-runtime/state/pin-chips";
+import {
+  narrowPinChipRows,
+  pinClassByThreadKey,
+  filterPinnedRowsByChips,
+  revealPinClass,
+  pinChipCountLabel,
+  pinChipFilled,
+} from "@t3tools/client-runtime/state/pin-chips";
 import { DEFAULT_PIN_TAG, type PinTagSlug } from "@t3tools/contracts";
 
-/**
- * Chips whose rows are only the pinned rows this sidebar lists (its project scope, and its
- * config-loaded snooze gate), so the default tab and auto-add follow what can be drawn.
- */
-export function narrowPinChipRows<C extends Pick<PinChip, "rows">>(
-  chips: ReadonlyArray<C>,
-  listedKeys: ReadonlySet<string>,
-): ReadonlyArray<C> {
-  let changed = false;
-  const narrowed = chips.map((chip) => {
-    const rows = chip.rows.filter((key) => listedKeys.has(key));
-    if (rows.length === chip.rows.length) return chip;
-    changed = true;
-    return { ...chip, rows };
-  });
-  return changed ? narrowed : chips;
-}
-
-/** Each chip member's class, keyed by its scoped thread key. */
-export function pinClassByThreadKey(
-  chips: ReadonlyArray<Pick<PinChip, "slug" | "members">>,
-): ReadonlyMap<string, PinTagSlug> {
-  const classes = new Map<string, PinTagSlug>();
-  for (const chip of chips) {
-    for (const key of chip.members) classes.set(key, chip.slug);
-  }
-  return classes;
-}
-
-/**
- * The pinned rows the shown chips let through, in order. The open thread's row stays, as every
- * collapsed shelf keeps it, and so does a row no chip holds yet (a drop the server has not echoed).
- */
-export function filterPinnedRowsByChips<T>(
-  rows: ReadonlyArray<T>,
-  keyOf: (row: T) => string,
-  classByKey: ReadonlyMap<string, PinTagSlug>,
-  shown: ReadonlyArray<PinTagSlug>,
-  routeKey: string | null,
-): ReadonlyArray<T> {
-  const filtered = rows.filter((row) => {
-    const key = keyOf(row);
-    const slug = classByKey.get(key);
-    return slug === undefined || shown.includes(slug) || key === routeKey;
-  });
-  return filtered.length === rows.length ? rows : filtered;
-}
+export {
+  narrowPinChipRows,
+  pinClassByThreadKey,
+  filterPinnedRowsByChips,
+  revealPinClass,
+  pinChipCountLabel,
+  pinChipFilled,
+};
 
 /**
  * A drop planned over the displayed pinned rows, widened back to every pinned thread. Each hidden
@@ -117,31 +85,11 @@ export function pinDropTag(
   return input.alreadyPinned ? undefined : dropPinClass(input);
 }
 
-/**
- * What the user picked after they pin a thread as `slug`, so it never drops out of sight: the
- * shown set plus the class. Nothing picked yet is fixed too, since the default can move.
- * Null when there is nothing to write.
- */
-export function revealPinClass(
-  picked: ReadonlyArray<PinTagSlug> | null,
-  shown: ReadonlyArray<PinTagSlug>,
-  slug: PinTagSlug,
-): ReadonlyArray<PinTagSlug> | null {
-  if (shown.includes(slug)) return picked === null ? shown : null;
-  return [...shown, slug];
-}
-
 export const PIN_CHIP_GAP = 4;
 export const PIN_CHIP_FOLD_WIDTH = 32;
 const PIN_CHIP_ICON_WIDTH = 24;
 const PIN_CHIP_DIGIT_WIDTH = 7;
 const PIN_CHIP_COUNT_GAP = 3;
-
-/** Past 99 the chip shows `99+`; zero shows the icon alone. */
-export function pinChipCountLabel(count: number): string | null {
-  if (count <= 0) return null;
-  return count > 99 ? "99+" : String(count);
-}
 
 /** Fixed per count, so what folds is known before layout. */
 export function pinChipWidth(count: number): number {
@@ -160,9 +108,4 @@ export function foldPinChips(widths: ReadonlyArray<number>, available: number): 
   let count = widths.length - 1;
   while (count > 0 && total(count) + PIN_CHIP_GAP + PIN_CHIP_FOLD_WIDTH > available) count -= 1;
   return count;
-}
-
-/** An attention-count chip with someone waiting is the one filled state. */
-export function pinChipFilled(chip: Pick<PinChip, "definition" | "shown">): boolean {
-  return chip.definition.countMode === "attention" && chip.shown > 0;
 }

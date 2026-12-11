@@ -1,34 +1,25 @@
-import type { ClientSettings } from "@t3tools/contracts";
+import {
+  SIDEBAR_DETAILS_ITEMS as SHARED_SIDEBAR_DETAILS_ITEMS,
+  type SidebarDetailsItemId,
+} from "@t3tools/client-runtime/state/thread-shelves";
+import { msg } from "gt-react";
 
-// Ids are stored in client settings, so never rename one.
-export const SIDEBAR_DETAILS_ITEMS = [
-  { id: "branch", label: "Branch", defaultOn: true },
-  { id: "model", label: "Model", defaultOn: true },
-  { id: "machine", label: "Machine", defaultOn: true },
-  { id: "agentLineage", label: "Full agent lineage", defaultOn: false },
-] as const;
+import { m } from "../../i18n/messages";
 
-type SidebarDetailsItem = (typeof SIDEBAR_DETAILS_ITEMS)[number];
-export type SidebarDetailsVisibility = Readonly<Record<SidebarDetailsItem["id"], boolean>>;
+export {
+  resolveSidebarDetailsVisibility,
+  setSidebarDetailsItem,
+  type SidebarDetailsVisibility,
+} from "@t3tools/client-runtime/state/thread-shelves";
 
-export function resolveSidebarDetailsVisibility(
-  settings: Pick<ClientSettings, "sidebarDetailsItems">,
-): SidebarDetailsVisibility {
-  return Object.fromEntries(
-    SIDEBAR_DETAILS_ITEMS.map((item) => [
-      item.id,
-      settings.sidebarDetailsItems[item.id] ?? item.defaultOn,
-    ]),
-  ) as Record<SidebarDetailsItem["id"], boolean>;
-}
+const LABELS: Readonly<Record<SidebarDetailsItemId, string>> = {
+  branch: m(msg("Branch")),
+  model: m(msg("Model")),
+  machine: m(msg("Machine")),
+  agentLineage: m(msg("Full agent lineage")),
+};
 
-/** Stores only changed items, so a later default change reaches everyone else. */
-export function setSidebarDetailsItem(
-  settings: Pick<ClientSettings, "sidebarDetailsItems">,
-  id: SidebarDetailsItem["id"],
-  on: boolean,
-): ClientSettings["sidebarDetailsItems"] {
-  const item = SIDEBAR_DETAILS_ITEMS.find((candidate) => candidate.id === id);
-  const { [id]: _previous, ...rest } = settings.sidebarDetailsItems;
-  return on === item?.defaultOn ? rest : { ...rest, [id]: on };
-}
+export const SIDEBAR_DETAILS_ITEMS = SHARED_SIDEBAR_DETAILS_ITEMS.map((item) => ({
+  ...item,
+  label: LABELS[item.id],
+}));

@@ -1,45 +1,23 @@
 import {
-  DEFAULT_SNOOZE_REASONS,
+  promptSnoozeReasons,
+  snoozeChoiceOrigin,
+  snoozeReasonAnswer,
+  type SnoozeChoice,
+} from "@t3tools/client-runtime/state/thread-shelves";
+import {
   MAX_SHOWN_SNOOZE_REASONS,
   MIN_SHOWN_SNOOZE_REASONS,
   SNOOZE_REASON_OTHER_ID,
   type SnoozeReasonSetting,
-  type ThreadSnoozePicker,
   type ThreadSnoozeReason,
 } from "@t3tools/contracts";
+import { msg } from "gt-react";
 import { create } from "zustand";
 
+import { m } from "../i18n/messages";
 import { endGlintChain, isGlintAvailable, presentGlint, takeGlintChain } from "../lib/glint";
 
-/** The first shown reasons, at most four. Fewer than two shown falls back to the defaults. */
-export function promptSnoozeReasons(
-  settings: ReadonlyArray<SnoozeReasonSetting>,
-): ReadonlyArray<SnoozeReasonSetting> {
-  const shown = settings.filter((reason) => reason.shown).slice(0, MAX_SHOWN_SNOOZE_REASONS);
-  return shown.length >= MIN_SHOWN_SNOOZE_REASONS ? shown : DEFAULT_SNOOZE_REASONS;
-}
-
-/** A picked wake time: menu presets carry a label, the custom picker's choice does not. */
-export interface SnoozeChoice {
-  readonly snoozedUntil: string;
-  readonly label?: string;
-}
-
-export function snoozeChoiceOrigin(choice: SnoozeChoice): {
-  readonly picker: ThreadSnoozePicker;
-  readonly presetLabel?: string;
-} {
-  return choice.label === undefined
-    ? { picker: "custom" }
-    : { picker: "preset", presetLabel: choice.label };
-}
-
-export function snoozeReasonAnswer(reason: SnoozeReasonSetting, note = ""): ThreadSnoozeReason {
-  const trimmed = note.trim();
-  return trimmed
-    ? { id: reason.id, label: reason.label, note: trimmed }
-    : { id: reason.id, label: reason.label };
-}
+export { promptSnoozeReasons, snoozeChoiceOrigin, snoozeReasonAnswer, type SnoozeChoice };
 
 export interface SnoozeReasonAnchor {
   readonly x: number;
@@ -83,7 +61,7 @@ export function glintSnoozeReasonParams(reasons: ReadonlyArray<SnoozeReasonSetti
     return null;
   }
   return {
-    title: "Why snooze?",
+    title: m(msg("Why snooze?")),
     options: reasons.map((reason) => ({
       id: reason.id,
       label: reason.label,

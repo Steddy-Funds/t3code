@@ -2,6 +2,18 @@ import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
+import {
+  groupThreadsByCreatedDay,
+  isPlacedSidebarSection,
+  pullRequestShelfMatches,
+  resolveSidebarThreadSection,
+  shortProjectDisplayNames,
+  sortThreadsByBurnRate,
+  threadWatchesPullRequest,
+  type PullRequestShelfFilter,
+  type SidebarSection,
+  type WorkingShelfSort,
+} from "@t3tools/client-runtime/state/thread-shelves";
 import { resolveThreadWait } from "@t3tools/client-runtime/state/thread-relationships";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { threadPullRequestSearchTerms } from "@t3tools/shared/threadPullRequests";
@@ -25,7 +37,6 @@ import {
   type ResolvedKeybindingsConfig,
   type ScopedThreadRef,
   type ThreadId,
-  type ThreadPullRequestLink,
 } from "@t3tools/contracts";
 import type { SidebarProjectSortOrder, SidebarThreadSortOrder } from "@t3tools/contracts/settings";
 import type { AsyncResult } from "effect/reactivity";
@@ -203,78 +214,18 @@ export const animateSidebarLayoutChanges: AnimateLayoutChanges = (args) =>
 // chat context. Backgrounded rows move only through the thread menu or an agent. A settled one
 // shelves as settled, since the server sends only the newest settled threads.
 
-export type SidebarSection =
-  | "pinned"
-  | "active"
-  | "review"
-  | "working"
-  | "snoozed"
-  | "backgrounded"
-  | "settled";
-
-/** Shelves the app places threads on; a drop cannot move a thread onto or off of them. */
-export function isPlacedSidebarSection(
-  section: SidebarSection | null | undefined,
-): section is "review" | "working" {
-  return section === "review" || section === "working";
-}
-
-export type PullRequestShelfFilter = "all" | "draft" | "open";
-
-export type WorkingShelfSort = "recent" | "burn";
-
-/** Hottest agent tree first; threads with no rate keep their order below. */
-export function sortThreadsByBurnRate<T>(
-  threads: readonly T[],
-  rates: ReadonlyMap<string, number>,
-  keyOf: (thread: T) => string,
-): readonly T[] {
-  if (rates.size === 0) return threads;
-  return threads.toSorted((a, b) => (rates.get(keyOf(b)) ?? 0) - (rates.get(keyOf(a)) ?? 0));
-}
-
-type PullRequestShelfThread = {
-  readonly pullRequests: ReadonlyArray<
-    Pick<ThreadPullRequestLink, "watch" | "source" | "snapshot">
-  >;
+export {
+  groupThreadsByCreatedDay,
+  isPlacedSidebarSection,
+  pullRequestShelfMatches,
+  resolveSidebarThreadSection,
+  shortProjectDisplayNames,
+  sortThreadsByBurnRate,
+  threadWatchesPullRequest,
+  type PullRequestShelfFilter,
+  type SidebarSection,
+  type WorkingShelfSort,
 };
-
-// Mirrors the watches that hold the thread open: a merged PR's watch ends without a wake.
-function watchedPullRequests(thread: PullRequestShelfThread) {
-  return thread.pullRequests.filter(
-    (link) =>
-      link.watch !== undefined &&
-      link.source !== "stack-dismissed" &&
-      link.snapshot?.state !== "merged",
-  );
-}
-
-export function threadWatchesPullRequest(thread: PullRequestShelfThread): boolean {
-  return watchedPullRequests(thread).length > 0;
-}
-
-export function pullRequestShelfMatches(
-  thread: PullRequestShelfThread,
-  filter: PullRequestShelfFilter,
-): boolean {
-  if (filter === "all") return true;
-  return watchedPullRequests(thread).some(
-    ({ snapshot }) => snapshot?.state === "open" && snapshot.isDraft === (filter === "draft"),
-  );
-}
-
-export function resolveSidebarThreadSection(input: {
-  readonly backgrounded: boolean;
-  readonly snoozed: boolean;
-  readonly settled: boolean;
-  readonly pinned: boolean;
-}): SidebarSection {
-  if (input.backgrounded && !input.settled) return "backgrounded";
-  if (input.snoozed) return "snoozed";
-  if (input.settled) return "settled";
-  if (input.pinned) return "pinned";
-  return "active";
-}
 
 const SIDEBAR_MARKER_PREFIX = "sidebar-marker-";
 
@@ -1608,57 +1559,4 @@ export function sortScopedProjectsForSidebar<
       left.environmentId.localeCompare(right.environmentId) ||
       left.id.localeCompare(right.id),
   );
-}
-
-/**
- * Drops the owner from "owner/repo" names unless another project shares the repo name,
- * so the owner shows only to tell forks apart.
- */
-export function shortProjectDisplayNames(
-  names: ReadonlyArray<string>,
-): ReadonlyMap<string, string> {
-  const repoName = (name: string) => name.slice(name.lastIndexOf("/") + 1);
-  const counts = new Map<string, number>();
-  for (const name of new Set(names)) {
-    const repo = repoName(name).toLowerCase();
-    counts.set(repo, (counts.get(repo) ?? 0) + 1);
-  }
-  return new Map(
-    names.map((name) => {
-      const repo = repoName(name);
-      return [name, (counts.get(repo.toLowerCase()) ?? 0) > 1 ? name : repo] as const;
-    }),
-  );
-}
-
-/**
- * The "By date created" list: newest first, cut at `completeSince` (the oldest moment every thread
- * is loaded for), in runs of the same local calendar day.
- */
-export function groupThreadsByCreatedDay<
-  T extends Pick<SidebarThreadSummary, "createdAt" | "environmentId" | "id">,
->(
-  threads: readonly T[],
-  completeSince: string | null,
-  keepThreadKey: string | null = null,
-): Array<{ readonly dayKey: string; readonly threads: T[] }> {
-  const sinceMs = completeSince === null ? Number.NEGATIVE_INFINITY : Date.parse(completeSince);
-  const dated = threads.flatMap((thread) => {
-    const ms = Date.parse(thread.createdAt);
-    if (Number.isNaN(ms)) return [];
-    const kept =
-      keepThreadKey !== null &&
-      scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)) === keepThreadKey;
-    return ms < sinceMs && !kept ? [] : [{ thread, ms }];
-  });
-  dated.sort((left, right) => right.ms - left.ms);
-  const days: Array<{ readonly dayKey: string; readonly threads: T[] }> = [];
-  for (const { thread, ms } of dated) {
-    const date = new Date(ms);
-    const dayKey = `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
-    const last = days.at(-1);
-    if (last?.dayKey === dayKey) last.threads.push(thread);
-    else days.push({ dayKey, threads: [thread] });
-  }
-  return days;
 }

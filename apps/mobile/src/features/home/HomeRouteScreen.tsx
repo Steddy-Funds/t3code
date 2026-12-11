@@ -5,6 +5,7 @@ import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
 import { useNavigation } from "@react-navigation/native";
 import { useMemo, useState } from "react";
 import { Platform } from "react-native";
+import { useThreadListV2ShelfPreferences } from "../threads/use-thread-list-v2-shelf-preferences";
 import { useGT, useMessages } from "gt-react-native";
 
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -99,8 +100,12 @@ export function HomeRouteScreen() {
     snoozeThread,
     unsnoozeThread,
     pinThread,
+    pinThreadAs,
     unpinThread,
     setThreadAutoSettle,
+    setThreadBackgrounded,
+    setThreadPriority,
+    setThreadAutonomy,
     moveThread,
     renameThread,
     regenerateThreadTitle,
@@ -110,6 +115,7 @@ export function HomeRouteScreen() {
   const { openPendingTask, confirmDeletePendingTask } =
     usePendingTaskListActions(selectThreadRoute);
   const environments = homeListFilterEnvironments(workspaceEnvironments);
+  const { createdView, toggleCreatedView } = useThreadListV2ShelfPreferences();
   const availableEnvironmentIds = useMemo(
     () => new Set(environments.map((environment) => environment.environmentId)),
     [environments],
@@ -182,6 +188,15 @@ export function HomeRouteScreen() {
                 selectedProjectKey,
                 onEnvironmentChange: setSelectedEnvironmentId,
                 onProjectChange: setSelectedProjectKey,
+                // iOS toggles the view from the pill row above the list.
+                ...(Platform.OS === "ios"
+                  ? {}
+                  : {
+                      createdView,
+                      onCreatedViewChange: (next: boolean) => {
+                        if (next !== createdView) toggleCreatedView();
+                      },
+                    }),
               },
               m,
             ),
@@ -199,8 +214,12 @@ export function HomeRouteScreen() {
           onUnsnoozeThread={unsnoozeThread}
           onUnsettleThread={unsettleThread}
           onPinThread={pinThread}
+          onPinThreadAs={pinThreadAs}
           onUnpinThread={unpinThread}
           onSetThreadAutoSettle={setThreadAutoSettle}
+          onSetThreadBackgrounded={setThreadBackgrounded}
+          onSetThreadPriority={setThreadPriority}
+          onSetThreadAutonomy={setThreadAutonomy}
           onMoveThread={moveThread}
           onRenameThread={renameThread}
           onRegenerateThreadTitle={regenerateThreadTitle}

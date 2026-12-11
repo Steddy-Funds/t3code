@@ -166,20 +166,20 @@ describe("resolveBackgroundThreadRequest", () => {
     kind: "user_input" as const,
     createdAt: DateTime.makeUnsafe(0),
   });
-  const childApproval = (parentQuestion: string | null) =>
+  const childApproval = (parentQuestion: string | null, childRequest = "child-request") =>
     resolveBackgroundThreadRequest({
       hasPendingApprovals: false,
       hasPendingUserInput: parentQuestion !== null,
       pendingSubagentRequest: {
         kind: "approval",
-        id: RuntimeRequestId.make("child-request"),
+        id: RuntimeRequestId.make(childRequest),
         createdAt: "2026-04-10T09:00:00.000Z",
       },
       source: { pendingRuntimeRequest: parentQuestion === null ? null : question(parentQuestion) },
     });
 
-  it("raises a subagent's request on the parent without borrowing the parent's request id", () => {
-    expect(childApproval(null)).toEqual({ request: "approval", requestId: null });
+  it("raises a subagent's request on the parent by the child's own request id", () => {
+    expect(childApproval(null)).toEqual({ request: "approval", requestId: "child-request" });
     // The parent's own questions come and go while the child's approval waits.
     expect(
       speak([
@@ -190,6 +190,16 @@ describe("resolveBackgroundThreadRequest", () => {
         { threads: [login(childApproval(null))] },
       ]),
     ).toEqual(["Needs approval: Fix login redirect"]);
+  });
+
+  it("announces a second child's approval during the same parent run", () => {
+    expect(
+      speak([
+        { threads: [login()] },
+        { threads: [login(childApproval(null, "child-1"))] },
+        { threads: [login(childApproval(null, "child-2"))] },
+      ]),
+    ).toEqual(["Needs approval: Fix login redirect", "Needs approval: Fix login redirect"]);
   });
 });
 

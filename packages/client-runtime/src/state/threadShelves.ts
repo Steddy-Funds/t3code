@@ -1,13 +1,16 @@
 import {
   DEFAULT_SNOOZE_REASONS,
+  type EnvironmentId,
   MAX_SHOWN_SNOOZE_REASONS,
   MIN_SHOWN_SNOOZE_REASONS,
   type SnoozeReasonSetting,
+  type ThreadId,
   type ThreadPullRequestLink,
   type ThreadSnoozePicker,
   type ThreadSnoozeReason,
 } from "@t3tools/contracts";
 
+import { scopedThreadKey } from "../environment/scoped.ts";
 import type { AgentTreeSummary } from "./threadShell.ts";
 
 export type SidebarSection =
@@ -171,4 +174,43 @@ export function snoozeReasonAnswer(reason: SnoozeReasonSetting, note = ""): Thre
   return trimmed
     ? { id: reason.id, label: reason.label, note: trimmed }
     : { id: reason.id, label: reason.label };
+}
+
+/**
+ * The "By date created" list: newest first, cut at `completeSince` (the oldest moment every thread
+ * is loaded for), in runs of the same local calendar day.
+ */
+export function groupThreadsByCreatedDay<
+  T extends {
+    readonly createdAt: string;
+    readonly environmentId: EnvironmentId;
+    readonly id: ThreadId;
+  },
+>(
+  threads: readonly T[],
+  completeSince: string | null,
+  keepThreadKey: string | null = null,
+): Array<{ readonly dayKey: string; readonly threads: T[] }> {
+  const sinceMs = completeSince === null ? Number.NEGATIVE_INFINITY : Date.parse(completeSince);
+  const dated = threads.flatMap((thread) => {
+    const ms = Date.parse(thread.createdAt);
+    if (Number.isNaN(ms)) return [];
+    const kept =
+      keepThreadKey !== null &&
+      scopedThreadKey({ environmentId: thread.environmentId, threadId: thread.id }) ===
+        keepThreadKey;
+    return ms < sinceMs && !kept ? [] : [{ thread, ms }];
+  });
+  dated.sort((left, right) => right.ms - left.ms);
+  const days: Array<{ readonly dayKey: string; readonly threads: T[] }> = [];
+  for (const { thread, ms } of dated) {
+    // Day headings follow the device's calendar, which DateTime does not model.
+    // @effect-diagnostics-next-line globalDate:off
+    const date = new Date(ms);
+    const dayKey = `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+    const last = days.at(-1);
+    if (last?.dayKey === dayKey) last.threads.push(thread);
+    else days.push({ dayKey, threads: [thread] });
+  }
+  return days;
 }

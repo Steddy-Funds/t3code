@@ -43,10 +43,14 @@ import {
 import type { AgentTreeSummary } from "@t3tools/client-runtime/state/threads";
 import {
   AuthOrchestrationOperateScope,
+  DEFAULT_PIN_TAG,
+  effectivePinClass,
   isBackgroundedThread,
   threadAutonomy,
   type EnvironmentId,
   type EnvironmentMachineKind,
+  type PinTagDefinition,
+  type PinTagSlug,
   type ThreadAutonomy,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -64,6 +68,8 @@ import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSw
 
 import type { ThreadListProvider } from "../../state/thread-list-environments";
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
+import { projectIconColorClassNames } from "../../lib/projectIcon";
+import { pinClassSymbol } from "./pinClassSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
@@ -365,6 +371,19 @@ const ThreadListV2SectionDivider = memo(function ThreadListV2SectionDivider(prop
   readonly pane?: "screen" | "sidebar";
 }) {
   return <ThreadListV2Section {...props} />;
+});
+
+/** A day heading in the created-date view. */
+export const ThreadListV2DayHeader = memo(function ThreadListV2DayHeader(props: {
+  readonly label: string;
+  readonly pane?: "screen" | "sidebar";
+}) {
+  const m = useMessages();
+  return (
+    <View accessibilityRole="header">
+      <ThreadListV2Section label={m(props.label)} pane={props.pane} />
+    </View>
+  );
 });
 
 const TRIAGE_MENU_ACTION_IDS = new Set(["settle", "snooze", "unsettle", "unsnooze"]);
@@ -714,7 +733,10 @@ function ThreadRowLiveMetaBadges(props: {
 
 export const ThreadListV2ShowMoreRow = memo(function ThreadListV2ShowMoreRow(props: {
   readonly pane?: "screen" | "sidebar";
+  /** Settled rows the shelf hides; ignored by the created-date view's row. */
   readonly hiddenCount: number;
+  /** The created-date view's row, which reads threads created before the loaded range. */
+  readonly older?: boolean;
   /** Older settled threads are loading, or their last read failed. */
   readonly state?: "loading" | "failed";
   readonly onPress: () => void;
@@ -725,15 +747,17 @@ export const ThreadListV2ShowMoreRow = memo(function ThreadListV2ShowMoreRow(pro
       ? gt("Loading", { $context: "older threads are loading" })
       : props.state === "failed"
         ? gt("Could not load older threads. Retry")
-        : gt(
-            "{count, plural, one {Show more ({count} settled hidden)} other {Show more ({count} settled hidden)}}",
-            { count: props.hiddenCount },
-          );
+        : props.older === true
+          ? gt("Show older threads")
+          : gt(
+              "{count, plural, one {Show more ({count} settled hidden)} other {Show more ({count} settled hidden)}}",
+              { count: props.hiddenCount },
+            );
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={
-        props.state === undefined
+        props.state === undefined && props.older !== true
           ? gt(
               "{count, plural, one {Show {count} more settled threads} other {Show {count} more settled threads}}",
               {
@@ -1111,6 +1135,9 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   readonly onArchiveThread: (thread: EnvironmentThreadShell) => void;
   readonly onPinThread: (thread: EnvironmentThreadShell) => void;
   readonly onUnpinThread: (thread: EnvironmentThreadShell) => void;
+  /** Pin classes of the thread's node; absent where the node has none. */
+  readonly pinTagOptions?: ReadonlyArray<PinTagDefinition>;
+  readonly onPinThreadAs?: (thread: EnvironmentThreadShell, slug: PinTagSlug) => void;
   readonly onSetThreadAutoSettle: (thread: EnvironmentThreadShell, enabled: boolean) => void;
   readonly onSetThreadBackgrounded?: (
     thread: EnvironmentThreadShell,
@@ -1327,6 +1354,19 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const handleUnsnooze = useCallback(() => onUnsnoozeThread(thread), [onUnsnoozeThread, thread]);
   const handleUnsettle = useCallback(() => onUnsettleThread(thread), [onUnsettleThread, thread]);
   const handlePin = useCallback(() => onPinThread(thread), [onPinThread, thread]);
+  const { onPinThreadAs, pinTagOptions } = props;
+  const handlePinAs = useCallback(
+    (slug: PinTagSlug) => onPinThreadAs?.(thread, slug),
+    [onPinThreadAs, thread],
+  );
+  const pinClass =
+    thread.pinnedAt == null
+      ? null
+      : effectivePinClass({ pinnedAt: thread.pinnedAt, tags: thread.source.tags }, pinTagOptions);
+  const pinClassDefinition =
+    pinClass === null || pinClass === DEFAULT_PIN_TAG
+      ? undefined
+      : pinTagOptions?.find((definition) => definition.slug === pinClass);
   const handleUnpin = useCallback(() => onUnpinThread(thread), [onUnpinThread, thread]);
   const handleSetAutoSettle = useCallback(
     (enabled: boolean) => onSetThreadAutoSettle(thread, enabled),
@@ -1417,9 +1457,25 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
                   image: "pin.slash",
                 }
               : { id: "pin", title: gt("Pin", { $context: "verb, thread action" }), image: "pin" },
+            ...(onPinThreadAs !== undefined &&
+            pinTagOptions !== undefined &&
+            pinTagOptions.length > 1
+              ? [
+                  {
+                    id: "pin-as",
+                    title: gt("Pin as", { $context: "submenu: pin a thread into a class" }),
+                    image: "tag",
+                    subactions: pinTagOptions.map((definition) => ({
+                      id: `pin-as:${definition.slug}`,
+                      title: definition.label,
+                      state: pinClass === definition.slug ? ("on" as const) : ("off" as const),
+                    })),
+                  } satisfies MenuAction,
+                ]
+              : []),
           ]
         : [],
-    [gt, props.pinningSupported, thread.pinnedAt],
+    [gt, onPinThreadAs, pinClass, pinTagOptions, props.pinningSupported, thread.pinnedAt],
   );
   const autoSettleMenuItems = useMemo<MenuAction[]>(
     () =>
@@ -1719,6 +1775,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       if (nativeEvent.event === "unsettle") handleUnsettle();
       if (nativeEvent.event === "unsnooze") handleUnsnooze();
       if (nativeEvent.event === "pin") handlePin();
+      if (nativeEvent.event.startsWith("pin-as:")) {
+        handlePinAs(nativeEvent.event.slice("pin-as:".length));
+        return;
+      }
       if (nativeEvent.event === "unpin") handleUnpin();
       if (nativeEvent.event === "auto-settle:enabled") handleSetAutoSettle(true);
       if (nativeEvent.event === "auto-settle:disabled") handleSetAutoSettle(false);
@@ -1791,6 +1851,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       handleMoveDown,
       handleMoveUp,
       handlePin,
+      handlePinAs,
       handleSettle,
       handleSnooze,
       handleSetAutoSettle,
@@ -1939,9 +2000,14 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
           {pinnedRow ? (
             <SymbolView
-              name="pin"
+              accessibilityLabel={pinClassDefinition?.label}
+              name={pinClassDefinition ? pinClassSymbol(pinClassDefinition.icon) : "pin"}
               size={11}
-              tintColorClassName={rowAppearance.mutedIconTintClassName}
+              tintColorClassName={
+                pinClassDefinition
+                  ? projectIconColorClassNames(pinClassDefinition.color).tint
+                  : rowAppearance.mutedIconTintClassName
+              }
               type="monochrome"
             />
           ) : null}

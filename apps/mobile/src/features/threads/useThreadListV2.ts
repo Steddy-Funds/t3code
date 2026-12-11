@@ -1,19 +1,32 @@
+import { useAtomValue } from "@effect/atom-react";
+import {
+  narrowPinChipRows,
+  pinClassByThreadKey,
+  resolvePinChips,
+  resolvePinSelection,
+  samePinChips,
+  serverLastVisitedAt,
+  type PinChip,
+  type PinSeenEntries,
+} from "@t3tools/client-runtime/state/pin-chips";
 import type { OlderSettledScope } from "@t3tools/client-runtime/state/threads";
 import type {
   PullRequestShelfFilter,
   WorkingShelfSort,
 } from "@t3tools/client-runtime/state/thread-shelves";
-import type { EnvironmentId } from "@t3tools/contracts";
-import { useMemo, useSyncExternalStore } from "react";
+import { isListedThreadLineage, type EnvironmentId, type PinTagSlug } from "@t3tools/contracts";
+import { useMemo, useState, useSyncExternalStore } from "react";
 
 import { keepMarked } from "../../i18n/messages";
 import { scopedProjectKey } from "../../lib/scopedEntities";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/olderSettledShelf";
+import { pinTagCatalogsAtom } from "../../state/pinTagCatalogs";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import {
   buildThreadListV2Items,
   buildThreadListV2ListItems,
   getThreadListV2OrderedSection,
+  THREAD_LIST_V2_SETTLED_PAGE_COUNT,
   threadListInboxReturns,
   threadListV2LayoutTime,
 } from "./threadListV2";
@@ -32,6 +45,16 @@ function useKeySet(newlineSeparatedKeys: string): ReadonlySet<string> {
 }
 
 type LayoutInput = Parameters<typeof buildThreadListV2Items>[0];
+
+const NO_HIDDEN_THREAD_KEYS: ReadonlySet<string> = new Set();
+const NO_PIN_CHIPS: ReadonlyArray<PinChip> = [];
+let lastPinChips: ReadonlyArray<PinChip> = NO_PIN_CHIPS;
+
+/** Chips rebuild with every thread change; an unchanged list keeps its identity, so its row stays. */
+function stablePinChips(next: ReadonlyArray<PinChip>): ReadonlyArray<PinChip> {
+  if (!samePinChips(lastPinChips, next)) lastPinChips = next.length === 0 ? NO_PIN_CHIPS : next;
+  return lastPinChips;
+}
 
 /**
  * The React Compiler drops unread dependencies, so pass the expired-grace version through
@@ -77,6 +100,10 @@ export function useThreadListV2(input: {
   readonly snoozedShelfExpanded: boolean;
   readonly settledShelfExpanded: boolean;
   readonly selectedThreadKey: string | null;
+  /** Lists threads by creation date under day headings, below the pinned rows. */
+  readonly createdView?: boolean;
+  readonly pinChipPicked?: ReadonlyArray<PinTagSlug> | null;
+  readonly pinChipSeen?: PinSeenEntries;
 }) {
   const {
     threads,
@@ -147,13 +174,64 @@ export function useThreadListV2(input: {
       }),
     [input.environmentId, input.projectRefs, input.settlementEnvironmentIds],
   );
+  const searching = input.searchQuery.trim().length > 0;
+  const createdView = input.createdView === true && !searching;
+  // Rows the created view asks the older settled pages for; 0 reads none past the shell's cut.
+  const createdScopeKey = JSON.stringify(scopes);
+  const [createdTail, setCreatedTail] = useState({ scopeKey: createdScopeKey, count: 0 });
+  const createdVisibleCount = createdTail.scopeKey === createdScopeKey ? createdTail.count : 0;
   const olderSettledShelf = useOlderSettledShelf({
     scopes,
-    expanded: input.settledShelfExpanded,
+    expanded: input.settledShelfExpanded || createdView,
     // A search lists only matches, so the shelf would page forever; loaded pages stay.
-    visibleCount: input.searchQuery.trim().length === 0 ? input.settledLimit : 0,
+    visibleCount: searching ? 0 : createdView ? createdVisibleCount : input.settledLimit,
+    createdView,
   });
-  const { isListed, unloadedCount } = olderSettledShelf;
+  const { isListed, unloadedCount, completeSince } = olderSettledShelf;
+  const catalogs = useAtomValue(pinTagCatalogsAtom);
+  const pinChips = useMemo(
+    () =>
+      stablePinChips(
+        resolvePinChips(
+          threads.filter((thread) => thread.pinnedAt != null && thread.archivedAt === null),
+          catalogs,
+          null,
+          {
+            now: layoutTime,
+            hiddenThreadKeys: NO_HIDDEN_THREAD_KEYS,
+            backgroundedShelfEnabled,
+            lastVisitedAt: serverLastVisitedAt,
+          },
+        ),
+      ),
+    [threads, catalogs, layoutTime, backgroundedShelfEnabled],
+  );
+  const pinChipPicked = input.pinChipPicked ?? null;
+  const pinChipSeen = input.pinChipSeen;
+  // Chips count every pinned thread; which open by default follows the rows this list can draw.
+  const pinSelection = useMemo(() => {
+    if (pinChips.length === 0) return null;
+    const projectKeys = input.projectRefs
+      ? new Set(input.projectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`))
+      : null;
+    const listedPinnedKeys = new Set(
+      threads.flatMap((thread) =>
+        thread.pinnedAt != null &&
+        thread.archivedAt === null &&
+        isListedThreadLineage(thread.lineage) &&
+        (input.environmentId === null || thread.environmentId === input.environmentId) &&
+        (projectKeys === null || projectKeys.has(`${thread.environmentId}:${thread.projectId}`))
+          ? [`${thread.environmentId}:${thread.id}`]
+          : [],
+      ),
+    );
+    const narrowed = narrowPinChipRows(pinChips, listedPinnedKeys);
+    if (!narrowed.some((chip) => chip.rows.length > 0)) return null;
+    return {
+      classByKey: pinClassByThreadKey(pinChips),
+      shown: resolvePinSelection(narrowed, pinChipPicked, pinChipSeen ?? {}),
+    };
+  }, [pinChips, threads, input.environmentId, input.projectRefs, pinChipPicked, pinChipSeen]);
   const layout = useMemo(
     () =>
       buildThreadListV2Items({
@@ -191,6 +269,8 @@ export function useThreadListV2(input: {
         settledShelfExpanded: input.settledShelfExpanded,
         selectedThreadKey: input.selectedThreadKey,
         isListedSettled: isListed,
+        ...(pinSelection === null ? {} : { pinFilter: pinSelection }),
+        ...(createdView ? { createdView: { since: completeSince } } : {}),
         unloadedSettledCount: unloadedCount(
           threads.filter(
             (thread) =>
@@ -232,6 +312,9 @@ export function useThreadListV2(input: {
       isListed,
       unloadedCount,
       scopes,
+      pinSelection,
+      createdView,
+      completeSince,
     ],
   );
   useOlderSettledShelfGrowth(olderSettledShelf, layout.listedSettledThreads);
@@ -281,6 +364,10 @@ export function useThreadListV2(input: {
         queuedThreadKeys: input.queuedThreadKeys,
         moveAvailability,
         shelfPreferencesLoading: !input.shelfPreferencesLoaded,
+        days: layout.days,
+        ...(pinSelection === null || searching
+          ? {}
+          : { pinChips, shownPinClasses: pinSelection.shown }),
         resolve: keepMarked,
       }),
     [
@@ -298,9 +385,27 @@ export function useThreadListV2(input: {
       input.queuedThreadKeys,
       moveAvailability,
       input.shelfPreferencesLoaded,
+      pinSelection,
+      pinChips,
+      searching,
     ],
   );
-  return { layout, items, contentOnlyThreadKeys, olderSettledShelf };
+  const created = {
+    active: createdView,
+    /** Older threads exist past the loaded range. */
+    hasOlder: createdView && completeSince !== null,
+    loading: olderSettledShelf.loading,
+    failed: olderSettledShelf.failed,
+    showOlder: () => {
+      if (olderSettledShelf.loading) return;
+      olderSettledShelf.retry();
+      setCreatedTail({
+        scopeKey: createdScopeKey,
+        count: layout.listedSettledThreads.length + THREAD_LIST_V2_SETTLED_PAGE_COUNT,
+      });
+    },
+  };
+  return { layout, items, contentOnlyThreadKeys, olderSettledShelf, pinChips, created };
 }
 
 /** The list's scope per environment: its projects there, or every project. */

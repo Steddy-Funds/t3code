@@ -6,12 +6,16 @@ import {
   type SidebarDetailsItemId,
   type WorkingShelfSort,
 } from "@t3tools/client-runtime/state/thread-shelves";
+import type { PinSeenEntries } from "@t3tools/client-runtime/state/pin-chips";
+import type { PinTagSlug } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useMemo } from "react";
 
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import type { ThreadListV2Shelf } from "./threadListV2";
+
+const NO_PIN_CHIP_SEEN: PinSeenEntries = {};
 
 export function useThreadListV2ShelfPreferences() {
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
@@ -33,6 +37,9 @@ export function useThreadListV2ShelfPreferences() {
 
   const reviewShelfFilter: PullRequestShelfFilter = value?.threadListReviewShelfFilter ?? "all";
   const workingShelfSort: WorkingShelfSort = value?.threadListWorkingShelfSort ?? "recent";
+  const createdView = loaded && value?.threadListCreatedView === true;
+  const pinChipPicked: ReadonlyArray<PinTagSlug> | null = value?.pinChipPicked ?? null;
+  const pinChipSeen: PinSeenEntries = value?.pinChipSeen ?? NO_PIN_CHIP_SEEN;
   const rawCardDetails = value?.threadCardDetails;
   const threadCardDetails = useMemo(
     () =>
@@ -84,6 +91,24 @@ export function useThreadListV2ShelfPreferences() {
     void savePreferences({ threadListWorkingShelfSort: sort });
   };
 
+  const toggleCreatedView = () => {
+    if (!loaded) return;
+    void savePreferences({
+      transform: (current) => ({ threadListCreatedView: current.threadListCreatedView !== true }),
+    });
+  };
+
+  const setPinChipSelection = (selection: {
+    readonly picked: ReadonlyArray<PinTagSlug>;
+    readonly seen?: PinSeenEntries;
+  }) => {
+    if (!loaded) return;
+    void savePreferences({
+      pinChipPicked: selection.picked,
+      ...(selection.seen === undefined ? {} : { pinChipSeen: selection.seen }),
+    });
+  };
+
   const setCardDetail = (id: SidebarDetailsItemId, on: boolean) => {
     if (!loaded) return;
     void savePreferences({
@@ -110,8 +135,13 @@ export function useThreadListV2ShelfPreferences() {
     settledShelfExpanded,
     reviewShelfFilter,
     workingShelfSort,
+    createdView,
+    pinChipPicked,
+    pinChipSeen,
     threadCardDetails,
     toggleShelf,
+    toggleCreatedView,
+    setPinChipSelection,
     toggleReviewShelf: () => toggleShelf("review"),
     toggleWorkingShelf: () => toggleShelf("working"),
     toggleSnoozedShelf: () => toggleShelf("snoozed"),

@@ -20,6 +20,7 @@ import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-searc
 import type { SnoozeChoice } from "@t3tools/client-runtime/state/thread-shelves";
 import {
   type EnvironmentId,
+  type PinTagSlug,
   type SidebarProjectGroupingMode,
   type ThreadAutonomy,
 } from "@t3tools/contracts";
@@ -79,11 +80,15 @@ import { threadListEnvironmentsAtom } from "../../state/presentation";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
 import {
+  ThreadListV2DayHeader,
   ThreadListV2PendingRow,
   ThreadListV2Row,
   ThreadListV2ShelfHeader,
   ThreadListV2ShowMoreRow,
 } from "../threads/thread-list-v2-items";
+import { ThreadListPinChips } from "../threads/ThreadListPinChips";
+import { pinTagCatalogsAtom } from "../../state/pinTagCatalogs";
+import { nextPinSelection } from "@t3tools/client-runtime/state/pin-chips";
 import { useWorkingShelfBurnRates } from "../../state/tokenBurnRates";
 import { useThreadRowProviderInstanceResolver } from "../threads/thread-provider-instance";
 import { useOpenThreadPullRequests } from "../threads/use-open-thread-pull-requests";
@@ -144,6 +149,7 @@ interface HomeScreenProps {
   readonly onUnsnoozeThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly onUnsettleThread: (thread: EnvironmentThreadShell) => void;
   readonly onPinThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
+  readonly onPinThreadAs: (thread: EnvironmentThreadShell, slug: PinTagSlug) => Promise<boolean>;
   readonly onUnpinThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly onSetThreadAutoSettle: (
     thread: EnvironmentThreadShell,
@@ -387,6 +393,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const handleSnoozeThread = props.onSnoozeThread;
   const handleUnsnoozeThread = props.onUnsnoozeThread;
   const handlePinThread = props.onPinThread;
+  const handlePinThreadAs = props.onPinThreadAs;
   const handleMoveThread = props.onMoveThread;
   const handleUnpinThread = props.onUnpinThread;
   const handleSetThreadAutoSettle = props.onSetThreadAutoSettle;
@@ -421,10 +428,16 @@ export function HomeScreen(props: HomeScreenProps) {
     backgroundedShelfExpanded,
     settledShelfExpanded,
     threadCardDetails,
+    createdView,
+    pinChipPicked,
+    pinChipSeen,
     toggleShelf,
+    toggleCreatedView,
     setReviewFilter,
     setWorkingSort,
+    setPinChipSelection,
   } = useThreadListV2ShelfPreferences();
+  const pinTagCatalogs = useAtomValue(pinTagCatalogsAtom);
   const workingBurnRates = useWorkingShelfBurnRates(workingShelfSort === "burn");
   const now = useThreadListNow(props.threads);
   const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
@@ -448,6 +461,7 @@ export function HomeScreen(props: HomeScreenProps) {
     items: threadListV2Items,
     contentOnlyThreadKeys,
     olderSettledShelf,
+    created,
   } = useThreadListV2({
     threads: props.threads,
     pendingTasks: props.pendingTasks,
@@ -476,6 +490,9 @@ export function HomeScreen(props: HomeScreenProps) {
     snoozedShelfExpanded,
     settledShelfExpanded,
     selectedThreadKey,
+    createdView,
+    pinChipPicked,
+    pinChipSeen,
   });
   // Called as `props.onSelectThread(...)`, the compiler would cache this handler on the whole
   // props object, which is new on every render of Home's parent.
@@ -532,6 +549,23 @@ export function HomeScreen(props: HomeScreenProps) {
           simultaneousSwipeGesture={homeScrollGesture}
           activationKey={item.key}
         />
+      );
+    }
+    if (item.type === "v2-pin-chips") {
+      return (
+        <ThreadListPinChips
+          chips={item.chips}
+          shown={item.shown}
+          pane={sidebarSurface ? "sidebar" : "screen"}
+          onPick={(slug, multi) =>
+            setPinChipSelection(nextPinSelection(item.shown, item.chips, slug, multi))
+          }
+        />
+      );
+    }
+    if (item.type === "v2-day") {
+      return (
+        <ThreadListV2DayHeader label={item.label} pane={sidebarSurface ? "sidebar" : "screen"} />
       );
     }
     if (item.type === "v2-shelf") {
@@ -606,10 +640,12 @@ export function HomeScreen(props: HomeScreenProps) {
         autoSettleOptOutSupported={autoSettleOptOutEnvironmentIds.has(thread.environmentId)}
         loadPrioritySupported={loadPriorityEnvironmentIds.has(thread.environmentId)}
         reorderSupported={
-          item.item.review
+          item.item.review || item.item.created === true
             ? false
             : item.item.pinned
-              ? pinReorderEnvironmentIds.has(thread.environmentId)
+              ? // Moves plan over every pinned row; chips hiding some would make them jump.
+                threadListV2Layout.hiddenPinnedCount === 0 &&
+                pinReorderEnvironmentIds.has(thread.environmentId)
               : !workingShelfEnabled && activeReorderEnvironmentIds.has(thread.environmentId)
         }
         canMoveUp={item.canMoveUp}
@@ -619,6 +655,8 @@ export function HomeScreen(props: HomeScreenProps) {
         onUnsettleThread={handleUnsettleThread}
         onPinThread={handlePinThread}
         onUnpinThread={handleUnpinThread}
+        pinTagOptions={pinTagCatalogs.get(thread.environmentId)}
+        onPinThreadAs={handlePinThreadAs}
         onSetThreadAutoSettle={handleSetThreadAutoSettle}
         onSetThreadBackgrounded={handleSetThreadBackgrounded}
         onSetThreadPriority={handleSetThreadPriority}
@@ -647,6 +685,8 @@ export function HomeScreen(props: HomeScreenProps) {
     workingShelfEnabled,
     backgroundedShelfEnabled,
     threadCardDetails,
+    pinTagCatalogs,
+    hiddenPinnedCount: threadListV2Layout.hiddenPinnedCount,
   };
 
   const hasAnyThreads =
@@ -738,6 +778,8 @@ export function HomeScreen(props: HomeScreenProps) {
           selectedProjectKey={props.selectedProjectKey}
           onEnvironmentChange={props.onEnvironmentChange}
           onProjectChange={props.onProjectChange}
+          createdView={createdView}
+          onToggleCreatedView={toggleCreatedView}
         />
       ) : null}
     </>
@@ -764,6 +806,12 @@ export function HomeScreen(props: HomeScreenProps) {
         detail={gt('No threads matching "{query}".', { query: props.searchQuery })}
         variant={Platform.OS === "android" ? "plain" : undefined}
       />
+    ) : created.hasOlder ? (
+      <EmptyState
+        title={gt("No threads created recently")}
+        detail={gt("Show older threads to read further back.")}
+        variant={Platform.OS === "android" ? "plain" : undefined}
+      />
     ) : v2ScopedProjectGroup !== null ? (
       <EmptyState
         title={gt("No threads in {name}", { name: v2ScopedProjectGroup.title })}
@@ -784,7 +832,7 @@ export function HomeScreen(props: HomeScreenProps) {
       />
     );
 
-  if (Platform.OS === "android" && threadListV2Items.length === 0) {
+  if (Platform.OS === "android" && threadListV2Items.length === 0 && !created.hasOlder) {
     return (
       <ScreenContent surface="screen">
         <View
@@ -829,7 +877,20 @@ export function HomeScreen(props: HomeScreenProps) {
                 // Lifted above the rows so an iOS filter menu's dismissal morph is not covered.
                 ListHeaderComponentStyle={{ zIndex: 1 }}
                 ListFooterComponent={
-                  settledShelfExpanded && threadListV2Layout.hiddenSettledCount > 0 ? (
+                  created.active ? (
+                    created.hasOlder ? (
+                      <ThreadListV2ShowMoreRow
+                        older
+                        hiddenCount={0}
+                        {...(created.loading
+                          ? { state: "loading" as const }
+                          : created.failed
+                            ? { state: "failed" as const }
+                            : {})}
+                        onPress={created.showOlder}
+                      />
+                    ) : null
+                  ) : settledShelfExpanded && threadListV2Layout.hiddenSettledCount > 0 ? (
                     <ThreadListV2ShowMoreRow
                       hiddenCount={threadListV2Layout.hiddenSettledCount}
                       {...(olderSettledShelf.loading

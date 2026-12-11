@@ -35,7 +35,9 @@ import {
   sortSettledThreads,
 } from "@t3tools/client-runtime/state/thread-sort";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
+import { filterPinnedRowsByChips, type PinChip } from "@t3tools/client-runtime/state/pin-chips";
 import {
+  groupThreadsByCreatedDay,
   pullRequestShelfMatches,
   resolveSidebarThreadSection,
   sortThreadsByBurnRate,
@@ -47,6 +49,7 @@ import {
   isBackgroundedThread,
   isListedThreadLineage,
   type EnvironmentId,
+  type PinTagSlug,
   type ProjectId,
 } from "@t3tools/contracts";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
@@ -56,6 +59,7 @@ import type { ThreadListProvider } from "../../state/thread-list-environments";
 import type { ThreadMoveAvailability } from "./threadOrder";
 
 import { relativeTime } from "../../lib/time";
+import { formatCreatedTime, formatDayHeading } from "./threadListCreatedDays";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import { m, type MessageResolver } from "../../i18n/messages";
 
@@ -465,12 +469,27 @@ export interface ThreadListV2Item {
   readonly review: boolean;
   readonly wokeAt: string | null;
   readonly isLast: boolean;
+  /** Listed by creation date: its time label is when the thread was created. */
+  readonly created?: boolean;
 }
 
 export interface ThreadListV2ShelfMeta {
   readonly shelf: ThreadListV2Shelf;
   readonly count: number;
   readonly headerIndex: number;
+}
+
+export interface ThreadListV2DayMeta {
+  readonly dayKey: string;
+  /** A thread of the day, for the heading's date. */
+  readonly createdAt: string;
+  readonly headerIndex: number;
+}
+
+/** Pin classes the chips show; pinned rows of the other classes stay out of the list. */
+export interface ThreadListV2PinFilter {
+  readonly classByKey: ReadonlyMap<string, PinTagSlug>;
+  readonly shown: ReadonlyArray<PinTagSlug>;
 }
 
 export interface ThreadListV2Layout {
@@ -480,6 +499,10 @@ export interface ThreadListV2Layout {
   readonly listedSettledThreads: ReadonlyArray<EnvironmentThreadShell>;
   /** Visible shelves in list order, each pointing to where its rows begin in `items`. */
   readonly shelves: ReadonlyArray<ThreadListV2ShelfMeta>;
+  /** The created-date view's day headings, each pointing to where its rows begin in `items`. */
+  readonly days: ReadonlyArray<ThreadListV2DayMeta>;
+  /** Pinned rows the pin chips hide; reordering waits until every pinned row shows. */
+  readonly hiddenPinnedCount: number;
   readonly reviewCount: number;
   readonly reviewFilterCounts: Readonly<Record<PullRequestShelfFilter, number>>;
   readonly workingCount: number;
@@ -527,15 +550,36 @@ export interface ThreadListV2ShelfListItem {
   readonly sort?: WorkingShelfSort;
 }
 
+export interface ThreadListV2DayListItem {
+  readonly type: "v2-day";
+  readonly key: `v2-day:${string}`;
+  readonly label: string;
+}
+
+export interface ThreadListV2PinChipsListItem {
+  readonly type: "v2-pin-chips";
+  readonly key: "v2-pin-chips";
+  readonly chips: ReadonlyArray<PinChip>;
+  readonly shown: ReadonlyArray<PinTagSlug>;
+}
+
 export type ThreadListV2ListItem =
   | ThreadListV2ThreadListItem
   | ThreadListV2PendingListItem
-  | ThreadListV2ShelfListItem;
+  | ThreadListV2ShelfListItem
+  | ThreadListV2DayListItem
+  | ThreadListV2PinChipsListItem;
 
 export function isThreadListV2ListItem(value: {
   readonly type: string;
 }): value is ThreadListV2ListItem {
-  return value.type === "v2-thread" || value.type === "v2-pending" || value.type === "v2-shelf";
+  return (
+    value.type === "v2-thread" ||
+    value.type === "v2-pending" ||
+    value.type === "v2-shelf" ||
+    value.type === "v2-day" ||
+    value.type === "v2-pin-chips"
+  );
 }
 
 /** Compare rebuilt items by content so minute ticks and partition runs do not re-render every mounted row. */
@@ -555,6 +599,7 @@ export function threadListV2ListItemsAreEqual(
         previous.item.pinned === item.item.pinned &&
         previous.item.review === item.item.review &&
         previous.item.wokeAt === item.item.wokeAt &&
+        previous.item.created === item.item.created &&
         previous.snoozeWakeLabelText === item.snoozeWakeLabelText &&
         previous.timeLabel === item.timeLabel &&
         previous.snoozePresetMinute === item.snoozePresetMinute &&
@@ -584,6 +629,15 @@ export function threadListV2ListItemsAreEqual(
         previous.filterCounts?.open === item.filterCounts?.open &&
         previous.sort === item.sort
       );
+    case "v2-day":
+      return previous.type === "v2-day" && previous.label === item.label;
+    case "v2-pin-chips":
+      return (
+        previous.type === "v2-pin-chips" &&
+        previous.chips === item.chips &&
+        previous.shown.length === item.shown.length &&
+        previous.shown.every((slug, index) => slug === item.shown[index])
+      );
   }
 }
 
@@ -601,6 +655,7 @@ function resolveThreadListV2ItemTimeLabel(
       threadHasUnseenCompletion(thread))
   )
     return "";
+  if (item.created === true) return formatCreatedTime(thread.createdAt);
   const settledTimestamp =
     variant === "slim" && !snoozed && !backgrounded ? resolveSettledThreadTimestamp(thread) : null;
   return relativeTime(
@@ -633,6 +688,10 @@ export function buildThreadListV2ListItems(input: {
   readonly queuedThreadKeys?: ReadonlySet<string>;
   readonly moveAvailability?: ReadonlyMap<string, ThreadMoveAvailability>;
   readonly shelfPreferencesLoading?: boolean;
+  readonly days?: ReadonlyArray<ThreadListV2DayMeta>;
+  /** Pin chips sit above the pinned rows; empty draws no row. */
+  readonly pinChips?: ReadonlyArray<PinChip>;
+  readonly shownPinClasses?: ReadonlyArray<PinTagSlug>;
   readonly resolve?: MessageResolver;
 }): ThreadListV2ListItem[] {
   const resolve = input.resolve ?? m;
@@ -652,7 +711,7 @@ export function buildThreadListV2ListItems(input: {
         ? input.snoozeLabelNow
         : undefined;
     const move =
-      item.variant === "card" && !item.review
+      item.variant === "card" && !item.review && item.created !== true
         ? input.moveAvailability?.get(`${item.thread.environmentId}:${item.thread.id}`)
         : undefined;
     return {
@@ -678,10 +737,33 @@ export function buildThreadListV2ListItems(input: {
   }));
   const shelves = (input.shelves ?? []).filter((shelf) => shelf.count > 0);
   const firstShelfIndex = shelves[0]?.headerIndex ?? threadItems.length;
+  const days = input.days ?? [];
+  const firstHeaderIndex = Math.min(firstShelfIndex, days[0]?.headerIndex ?? threadItems.length);
+  const pinChips = input.pinChips ?? [];
   const result: ThreadListV2ListItem[] = [
+    ...(pinChips.length > 0
+      ? [
+          {
+            type: "v2-pin-chips",
+            key: "v2-pin-chips",
+            chips: pinChips,
+            shown: input.shownPinClasses ?? [],
+          } satisfies ThreadListV2PinChipsListItem,
+        ]
+      : []),
     ...pendingItems,
-    ...threadItems.slice(0, firstShelfIndex),
+    ...threadItems.slice(0, firstHeaderIndex),
   ];
+  for (let index = 0; index < days.length; index += 1) {
+    const day = days[index]!;
+    const endIndex = days[index + 1]?.headerIndex ?? threadItems.length;
+    result.push({
+      type: "v2-day",
+      key: `v2-day:${day.dayKey}`,
+      label: formatDayHeading(day.createdAt, Date.parse(input.snoozeLabelNow ?? ""), resolve),
+    });
+    result.push(...threadItems.slice(day.headerIndex, endIndex));
+  }
   const shelfDisabled = input.shelfPreferencesLoading === true;
   const shelfExpanded = (shelf: ThreadListV2Shelf): boolean => {
     switch (shelf) {
@@ -791,6 +873,12 @@ export function buildThreadListV2Items(input: {
   readonly isListedSettled?: (thread: EnvironmentThreadShell) => boolean;
   /** Settled threads in scope that are not local (older settled threads not loaded). */
   readonly unloadedSettledCount?: number;
+  readonly pinFilter?: ThreadListV2PinFilter;
+  /**
+   * Lists every thread below the pinned rows newest created first, in days, down to `since`: the
+   * oldest moment every environment has loaded all its threads for (null when all is loaded).
+   */
+  readonly createdView?: { readonly since: string | null };
 }): ThreadListV2Layout {
   const now = input.now;
   const reviewShelfEnabled = input.reviewShelfEnabled === true;
@@ -932,6 +1020,8 @@ export function buildThreadListV2Items(input: {
       hiddenSettledCount: 0,
       listedSettledThreads: [],
       shelves: [],
+      days: [],
+      hiddenPinnedCount: 0,
       reviewCount: 0,
       reviewFilterCounts: EMPTY_REVIEW_FILTER_COUNTS,
       workingCount: 0,
@@ -1025,11 +1115,22 @@ export function buildThreadListV2Items(input: {
 
   const items: ThreadListV2Item[] = [];
   const shelves: ThreadListV2ShelfMeta[] = [];
-  for (const thread of applyPendingThreadOrder(
+  const orderedPinned = applyPendingThreadOrder(
     sortPinnedThreadsByOrderKey(pinned),
     "pinned",
     pending,
-  )) {
+  );
+  const displayedPinned =
+    input.pinFilter === undefined
+      ? orderedPinned
+      : filterPinnedRowsByChips(
+          orderedPinned,
+          (thread) => `${thread.environmentId}:${thread.id}`,
+          input.pinFilter.classByKey,
+          input.pinFilter.shown,
+          selectedThreadKey,
+        );
+  for (const thread of displayedPinned) {
     items.push({
       thread,
       variant: "card",
@@ -1040,6 +1141,57 @@ export function buildThreadListV2Items(input: {
       wokeAt: resolveThreadListV2WokeAt(thread, { now }),
       isLast: false,
     });
+  }
+  if (input.createdView !== undefined) {
+    const snoozedThreads = new Set(snoozed);
+    const reviewThreads = new Set(review);
+    const settledThreads = new Set(listedSettled);
+    const days: ThreadListV2DayMeta[] = [];
+    for (const day of groupThreadsByCreatedDay(
+      [...orderedActive, ...orderedReview, ...orderedWorking, ...orderedSnoozed, ...listedSettled],
+      input.createdView.since,
+      // The open thread keeps its row, as on the shelves, even when older than the range.
+      selectedThreadKey,
+    )) {
+      days.push({
+        dayKey: day.dayKey,
+        createdAt: day.threads[0]!.createdAt,
+        headerIndex: items.length,
+      });
+      for (const thread of day.threads) {
+        const isSnoozed = snoozedThreads.has(thread);
+        const slim = isSnoozed || settledThreads.has(thread);
+        items.push({
+          thread,
+          variant: slim ? "slim" : "card",
+          snoozed: isSnoozed,
+          backgrounded: false,
+          pinned: false,
+          review: reviewThreads.has(thread),
+          wokeAt: slim ? null : resolveThreadListV2WokeAt(thread, { now }),
+          isLast: false,
+          created: true,
+        });
+      }
+    }
+    const lastCreated = items.at(-1);
+    if (lastCreated) items[items.length - 1] = { ...lastCreated, isLast: true };
+    return {
+      items,
+      hiddenSettledCount: 0,
+      listedSettledThreads: listedSettled,
+      shelves: [],
+      days,
+      hiddenPinnedCount: orderedPinned.length - displayedPinned.length,
+      reviewCount: orderedReview.length,
+      reviewFilterCounts,
+      workingCount: orderedWorking.length,
+      snoozedCount: orderedSnoozed.length,
+      backgroundedCount: orderedBackgrounded.length,
+      settledCount: settledTotal,
+      nextSnoozeWakeAt,
+      contentOnlyThreadKeys,
+    };
   }
   for (const thread of orderedActive) {
     items.push({
@@ -1141,6 +1293,8 @@ export function buildThreadListV2Items(input: {
     hiddenSettledCount: Math.max(0, settledTotal - pagedSettled.length),
     listedSettledThreads: listedSettled,
     shelves,
+    days: [],
+    hiddenPinnedCount: orderedPinned.length - displayedPinned.length,
     reviewCount: orderedReview.length,
     reviewFilterCounts,
     workingCount: orderedWorking.length,

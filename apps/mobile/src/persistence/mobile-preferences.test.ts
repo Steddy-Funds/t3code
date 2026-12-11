@@ -58,4 +58,25 @@ describe("sanitizePreferences", () => {
       threadCardDetails: { branch: false },
     });
   });
+
+  it("keeps the created-date view and pin chip picks, and drops malformed ones", () => {
+    expect(
+      sanitizePreferences({
+        threadListCreatedView: true,
+        pinChipPicked: ["incident", 3 as never],
+        pinChipSeen: { incident: ["env:a", 1 as never], focus: "env:b" as never },
+      }),
+    ).toEqual({
+      threadListCreatedView: true,
+      pinChipPicked: ["incident"],
+      pinChipSeen: { incident: ["env:a"] },
+    });
+    expect(
+      sanitizePreferences({
+        threadListCreatedView: "yes" as never,
+        pinChipPicked: "incident" as never,
+        pinChipSeen: ["incident"] as never,
+      }),
+    ).toEqual({});
+  });
 });

@@ -13,6 +13,7 @@ import {
   AuthOrchestrationOperateScope,
   BACKGROUNDED_THREAD_TAG,
   CommandId,
+  DEFAULT_PIN_TAG,
   type PinTagSlug,
   type ThreadAutonomy,
 } from "@t3tools/contracts";
@@ -32,7 +33,9 @@ import { refreshArchivedThreadsForEnvironment } from "../archive/useArchivedThre
 import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { orchestrationEnvironment } from "../../state/orchestration";
-import { mobilePreferencesAtom } from "../../state/preferences";
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
+import { pinTagCatalogsAtom } from "../../state/pinTagCatalogs";
+import { pinLandingClass, revealedPinPicks } from "../threads/pinChipReveal";
 import { environmentServerConfigsAtom } from "../../state/server";
 import { connectedEnvironmentIdsAtom } from "../../state/presentation";
 import { readEnvironmentScope, readEnvironmentScopeDenied } from "../../state/session";
@@ -273,6 +276,7 @@ export function useThreadListActions(): {
   readonly unsnoozeThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly unsettleThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly pinThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
+  readonly pinThreadAs: (thread: EnvironmentThreadShell, slug: PinTagSlug) => Promise<boolean>;
   readonly unpinThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly setThreadAutoSettle: (
     thread: EnvironmentThreadShell,
@@ -301,6 +305,22 @@ export function useThreadListActions(): {
   const snoozeMutation = useAtomCommand(threadEnvironment.snooze, { reportFailure: false });
   const unsnoozeMutation = useAtomCommand(threadEnvironment.unsnooze, { reportFailure: false });
   const pinMutation = useAtomCommand(threadEnvironment.pin, { reportFailure: false });
+  const savePreferences = useAtomCommand(saveMobilePreferences);
+  // Every pin shows its class among the chips, so the thread never pins out of sight.
+  const revealPinnedClass = (slug: PinTagSlug) => {
+    const preferences = appAtomRegistry.get(mobilePreferencesAtom);
+    if (!AsyncResult.isSuccess(preferences)) return;
+    const picked = revealedPinPicks({
+      shells: appAtomRegistry.get(environmentThreadShells.threadShellsAtom),
+      catalogs: appAtomRegistry.get(pinTagCatalogsAtom),
+      picked: preferences.value.pinChipPicked ?? null,
+      seen: preferences.value.pinChipSeen ?? {},
+      backgroundedShelfEnabled: preferences.value.backgroundedShelfEnabled !== false,
+      now: new Date().toISOString(),
+      slug,
+    });
+    if (picked !== null) void savePreferences({ pinChipPicked: picked });
+  };
   const unpinMutation = useAtomCommand(threadEnvironment.unpin, { reportFailure: false });
   const setAutoSettleMutation = useAtomCommand(threadEnvironment.setAutoSettle, {
     reportFailure: false,
@@ -591,7 +611,13 @@ export function useThreadListActions(): {
       if (shell.pinnedAt == null || shell.pinOrderKey == null) continue;
       if (firstKey === null || shell.pinOrderKey < firstKey) firstKey = shell.pinOrderKey;
     }
-    const orderKey = restoreOrderKey ?? pinOrderKeyBetween(null, firstKey) ?? undefined;
+    // A pinned thread keeps its place when only its class changes.
+    const orderKey =
+      restoreOrderKey ??
+      (thread.pinnedAt != null ? undefined : (pinOrderKeyBetween(null, firstKey) ?? undefined));
+    revealPinnedClass(
+      pinLandingClass(thread, restorePinTags, appAtomRegistry.get(pinTagCatalogsAtom)),
+    );
     ThreadUndo.invalidate("pin", scopedThreadKey(thread.environmentId, thread.id));
     // Pinning clears snooze, so older Settled or Snoozed undos would fight this pin.
     ThreadUndo.invalidate("settle", scopedThreadKey(thread.environmentId, thread.id));
@@ -620,6 +646,12 @@ export function useThreadListActions(): {
       return false;
     }
     return true;
+  };
+  /** Pins into a class (`pin` is plain); a class the thread's node lacks pins plain. */
+  const pinThreadAs = (thread: EnvironmentThreadShell, slug: PinTagSlug) => {
+    const catalog = appAtomRegistry.get(pinTagCatalogsAtom).get(thread.environmentId);
+    const tag = catalog?.some((definition) => definition.slug === slug) ? slug : DEFAULT_PIN_TAG;
+    return pinThread(thread, undefined, tag === DEFAULT_PIN_TAG ? [] : [tag]);
   };
   const unpinThread = async (thread: EnvironmentThreadShell) => {
     if (!checkThreadOperationPermission(thread, m(msg("Could not unpin thread")))) return false;
@@ -1054,6 +1086,9 @@ export function useThreadListActions(): {
       unsettleThread(liveThread(thread)),
     ),
     pinThread: useStableCallback((thread: EnvironmentThreadShell) => pinThread(liveThread(thread))),
+    pinThreadAs: useStableCallback((thread: EnvironmentThreadShell, slug: PinTagSlug) =>
+      pinThreadAs(liveThread(thread), slug),
+    ),
     unpinThread: useStableCallback((thread: EnvironmentThreadShell) =>
       unpinThread(liveThread(thread)),
     ),

@@ -897,7 +897,9 @@ describe("buildThreadListV2ListItems", () => {
           ? item.pendingTask.title
           : item.type === "v2-thread"
             ? item.item.thread.id
-            : `${item.shelf}-shelf`,
+            : item.type === "v2-shelf"
+              ? `${item.shelf}-shelf`
+              : item.type,
       ),
     ).toEqual(["unsent", "queued-1", "queued-2", "active", "settled-shelf", "settled"]);
     expect(threadJumpTarget(items, "thread.jump.1")).toMatchObject({
@@ -1848,7 +1850,9 @@ describe("Working section beta", () => {
           ? item.item.thread.id
           : item.type === "v2-pending"
             ? item.pendingTask.title
-            : `v2-${item.shelf}-shelf`,
+            : item.type === "v2-shelf"
+              ? `v2-${item.shelf}-shelf`
+              : item.type,
       ),
     ).toEqual([
       "queued",
@@ -2150,5 +2154,183 @@ describe("queued messages keep a settled thread active", () => {
       ["settled", "slim"],
     ]);
     expect(layout.settledCount).toBe(1);
+  });
+});
+
+describe("buildThreadListV2Items pin chips and created view", () => {
+  const tagged = (thread: EnvironmentThreadShell, tags: ReadonlyArray<string>) => ({
+    ...thread,
+    source: { ...thread.source, tags },
+  });
+  const key = (thread: EnvironmentThreadShell) => `${thread.environmentId}:${thread.id}`;
+  const incident = tagged(
+    makeThread({
+      id: ThreadId.make("incident"),
+      title: "incident",
+      pinnedAt: NOW,
+      pinOrderKey: "a",
+    }),
+    ["pin:incident"],
+  );
+  const plain = makeThread({
+    id: ThreadId.make("plain"),
+    title: "plain",
+    pinnedAt: NOW,
+    pinOrderKey: "b",
+  });
+  const classByKey = new Map([
+    [key(incident), "incident"],
+    [key(plain), "pin"],
+  ]);
+
+  it("lists only pinned rows of the shown classes, and counts the rest as hidden", () => {
+    const layout = buildThreadListV2Items({
+      threads: [incident, plain],
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+      pinFilter: { classByKey, shown: ["incident"] },
+    });
+
+    expect(layout.items.map((item) => item.thread.id)).toEqual(["incident"]);
+    expect(layout.hiddenPinnedCount).toBe(1);
+  });
+
+  it("keeps the open thread's pinned row when its class is hidden", () => {
+    const layout = buildThreadListV2Items({
+      threads: [incident, plain],
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+      selectedThreadKey: key(plain),
+      pinFilter: { classByKey, shown: ["incident"] },
+    });
+
+    expect(layout.items.map((item) => item.thread.id)).toEqual(["incident", "plain"]);
+  });
+
+  it("lists everything below the pinned rows by creation day, newest first, cut at the loaded range", () => {
+    const today = makeThread({
+      id: ThreadId.make("today"),
+      title: "today",
+      createdAt: "2026-06-01T11:00:00.000Z",
+    });
+    const earlierToday = makeThread({
+      id: ThreadId.make("earlier-today"),
+      title: "earlier today",
+      createdAt: "2026-06-01T10:00:00.000Z",
+      settledOverride: "settled",
+      settledAt: "2026-06-01T13:00:00.000Z",
+    });
+    const lastWeek = makeThread({
+      id: ThreadId.make("last-week"),
+      title: "last week",
+      createdAt: "2026-05-25T12:00:00.000Z",
+    });
+    const beforeRange = makeThread({
+      id: ThreadId.make("before-range"),
+      title: "before range",
+      createdAt: "2026-05-01T12:00:00.000Z",
+    });
+
+    const layout = buildThreadListV2Items({
+      threads: [beforeRange, lastWeek, earlierToday, today, plain],
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+      createdView: { since: "2026-05-20T00:00:00.000Z" },
+    });
+
+    expect(layout.items.map((item) => [item.thread.id, item.variant, item.created])).toEqual([
+      ["plain", "card", undefined],
+      ["today", "card", true],
+      ["earlier-today", "slim", true],
+      ["last-week", "card", true],
+    ]);
+    expect(layout.shelves).toEqual([]);
+    expect(layout.days.map((day) => day.headerIndex)).toEqual([1, 3]);
+
+    const listItems = buildThreadListV2ListItems({
+      items: layout.items,
+      pendingTasks: [],
+      days: layout.days,
+      snoozeLabelNow: NOW,
+    });
+    expect(listItems.map((item) => item.type)).toEqual([
+      "v2-thread",
+      "v2-day",
+      "v2-thread",
+      "v2-thread",
+      "v2-day",
+      "v2-thread",
+    ]);
+  });
+
+  it("keeps the open thread in the created view when it is older than the loaded range", () => {
+    const old = makeThread({
+      id: ThreadId.make("old"),
+      title: "old",
+      createdAt: "2026-01-01T12:00:00.000Z",
+    });
+
+    const layout = buildThreadListV2Items({
+      threads: [old],
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+      selectedThreadKey: key(old),
+      createdView: { since: "2026-05-20T00:00:00.000Z" },
+    });
+
+    expect(layout.items.map((item) => item.thread.id)).toEqual(["old"]);
+  });
+
+  it("puts the chip row above the pinned rows and compares it by chips and shown classes", () => {
+    const layout = buildThreadListV2Items({
+      threads: [incident],
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+    });
+    const none = [] as const;
+    const build = (shown: ReadonlyArray<string>) =>
+      buildThreadListV2ListItems({
+        items: layout.items,
+        pendingTasks: [],
+        pinChips: [
+          {
+            slug: "incident",
+            definition: {
+              slug: "incident",
+              label: "Incident",
+              description: "",
+              icon: "siren",
+              color: "red",
+              animation: "none",
+              countMode: "attention",
+              autoAdd: true,
+              alert: "urgent",
+              sound: "default",
+              remind: "off",
+            },
+            members: [key(incident)],
+            rows: [key(incident)],
+            working: none,
+            snoozed: none,
+            attention: [key(incident)],
+            shown: 1,
+            owed: none,
+            entryKeys: [key(incident)],
+          },
+        ],
+        shownPinClasses: shown,
+      });
+
+    const first = build(["incident"]);
+    expect(first.map((item) => item.type)).toEqual(["v2-pin-chips", "v2-thread"]);
+    const sameChips = { ...first[0]!, shown: ["incident"] } as ThreadListV2ListItem;
+    expect(threadListV2ListItemsAreEqual(first[0]!, sameChips)).toBe(true);
+    const otherShown = { ...first[0]!, shown: [] } as ThreadListV2ListItem;
+    expect(threadListV2ListItemsAreEqual(first[0]!, otherShown)).toBe(false);
   });
 });

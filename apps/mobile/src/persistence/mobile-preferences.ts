@@ -196,6 +196,12 @@ export interface Preferences {
   readonly threadListReviewShelfExpanded?: boolean;
   readonly threadListReviewShelfFilter?: PullRequestShelfFilter;
   readonly threadListWorkingShelfSort?: WorkingShelfSort;
+  /** Lists threads newest created first under day headings, instead of by shelf. */
+  readonly threadListCreatedView?: boolean;
+  /** Pin classes the user opened with the chips; unset until they pick. */
+  readonly pinChipPicked?: ReadonlyArray<string>;
+  /** Each chip's entry keys when the user last picked, so auto-add opens only on news. */
+  readonly pinChipSeen?: Readonly<Record<string, ReadonlyArray<string>>>;
   readonly threadListFilters?: ThreadListFilters;
   readonly pullRequestListFilters?: PullRequestListPreferences;
   readonly workspaceSelections?: WorkspaceSelections;
@@ -294,6 +300,9 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
     threadListReviewShelfExpanded?: boolean;
     threadListReviewShelfFilter?: PullRequestShelfFilter;
     threadListWorkingShelfSort?: WorkingShelfSort;
+    threadListCreatedView?: boolean;
+    pinChipPicked?: ReadonlyArray<string>;
+    pinChipSeen?: Readonly<Record<string, ReadonlyArray<string>>>;
     threadListFilters?: ThreadListFilters;
     pullRequestListFilters?: PullRequestListPreferences;
     workspaceSelections?: WorkspaceSelections;
@@ -503,6 +512,27 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
     parsed.threadListWorkingShelfSort === "burn"
   ) {
     preferences.threadListWorkingShelfSort = parsed.threadListWorkingShelfSort;
+  }
+  if (typeof parsed.threadListCreatedView === "boolean") {
+    preferences.threadListCreatedView = parsed.threadListCreatedView;
+  }
+  if (Array.isArray(parsed.pinChipPicked)) {
+    preferences.pinChipPicked = parsed.pinChipPicked.filter(
+      (slug): slug is string => typeof slug === "string",
+    );
+  }
+  if (
+    typeof parsed.pinChipSeen === "object" &&
+    parsed.pinChipSeen !== null &&
+    !Array.isArray(parsed.pinChipSeen)
+  ) {
+    preferences.pinChipSeen = Object.fromEntries(
+      Object.entries(parsed.pinChipSeen).flatMap(([slug, keys]) =>
+        Array.isArray(keys)
+          ? [[slug, keys.filter((key): key is string => typeof key === "string")]]
+          : [],
+      ),
+    );
   }
   if (isThreadListFilters(parsed.threadListFilters)) {
     preferences.threadListFilters = parsed.threadListFilters;

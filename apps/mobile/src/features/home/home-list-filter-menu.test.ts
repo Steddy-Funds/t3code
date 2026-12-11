@@ -54,10 +54,12 @@ it("offers the list view choice only where the menu is asked for it", () => {
     resolve,
   );
   const view = items.find((item) => item.id === "view");
-  expect(view?.items?.map((item) => [item.id, item.selected])).toEqual([
+  const choices = view !== undefined && "items" in view ? view.items : [];
+  expect(choices.map((item) => [item.id, "selected" in item ? item.selected : undefined])).toEqual([
     ["view:shelves", false],
     ["view:created", true],
   ]);
-  view?.items?.[0]?.onPress?.();
+  const byStatus = choices[0];
+  if (byStatus !== undefined && "onPress" in byStatus) byStatus.onPress?.();
   expect(onCreatedViewChange).toHaveBeenCalledWith(false);
 });

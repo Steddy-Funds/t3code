@@ -330,6 +330,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     settledShelfExpanded,
     selectedThreadKey,
     createdView,
+    pinTagCatalogs,
     pinChipPicked,
     pinChipSeen,
   });

@@ -79,7 +79,9 @@ vi.mock("../../lib/rootNavigation", () => ({
 }));
 vi.mock("../../state/preferences", () => ({
   mobilePreferencesAtom: "mobile-preferences",
+  saveMobilePreferences: async () => undefined,
 }));
+vi.mock("../../state/pinTagCatalogs", () => ({ pinTagCatalogsAtom: "pin-tag-catalogs" }));
 vi.mock("../../state/orchestration", () => ({
   orchestrationEnvironment: {
     recordSnooze: async (request: { environmentId: string; input: { threadId: string } }) => {
@@ -136,26 +138,30 @@ vi.mock("../../state/atom-registry", async () => {
             ? state.holdingRows
             : atom === "thread-shells"
               ? state.shells
-              : atom === "mobile-preferences"
-                ? AsyncResult.success(state.preferences)
-                : atom === "queued-thread-keys" || atom === "pending-sync"
-                  ? new Set<string>()
-                  : new Map(
-                      [...state.scopes.keys()].map((environmentId) => [
-                        environmentId,
-                        {
-                          environment: {
-                            capabilities: {
-                              threadSettlement: true,
-                              threadSnooze: true,
-                              threadPinning: true,
-                              threadPinReorder: true,
-                              threadTitleRegeneration: true,
+              : atom.startsWith("thread-shell:")
+                ? (state.shells.find((shell) => `thread-shell:${shell.id}` === atom) ?? null)
+                : atom === "mobile-preferences"
+                  ? AsyncResult.success(state.preferences)
+                  : atom === "queued-thread-keys" || atom === "pending-sync"
+                    ? new Set<string>()
+                    : atom === "pin-tag-catalogs"
+                      ? new Map()
+                      : new Map(
+                          [...state.scopes.keys()].map((environmentId) => [
+                            environmentId,
+                            {
+                              environment: {
+                                capabilities: {
+                                  threadSettlement: true,
+                                  threadSnooze: true,
+                                  threadPinning: true,
+                                  threadPinReorder: true,
+                                  threadTitleRegeneration: true,
+                                },
+                              },
                             },
-                          },
-                        },
-                      ]),
-                    ),
+                          ]),
+                        ),
   };
   // Real atoms such as composerDraftsAtom go to a real registry; strings are stubbed state.
   return {
@@ -192,7 +198,10 @@ vi.mock("../../state/thread-order", () => ({
   },
 }));
 vi.mock("../../state/threads", () => ({
-  environmentThreadShells: { threadShellsAtom: "thread-shells" },
+  environmentThreadShells: {
+    threadShellsAtom: "thread-shells",
+    threadShellAtom: (ref: { threadId: string }) => `thread-shell:${ref.threadId}`,
+  },
   steadyNavigationThreadShellsAtom: "thread-shells",
   steadyShellsHoldingAtom: "steady-shells-holding",
   threadEnvironment: {
@@ -566,7 +575,8 @@ describe("thread action undo", () => {
       "pin",
       "snooze",
     ]);
-    expect(state.requests[2]?.input).toEqual({ threadId: thread.id, orderKey: "m" });
+    // The thread was unpinned meanwhile, so the undo restores its class: plain.
+    expect(state.requests[2]?.input).toEqual({ threadId: thread.id, orderKey: "m", pinTags: [] });
     expect(state.requests[3]?.input).toEqual({
       threadId: thread.id,
       snoozedUntil: thread.snoozedUntil,

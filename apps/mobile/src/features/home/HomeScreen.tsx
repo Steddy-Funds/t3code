@@ -491,6 +491,7 @@ export function HomeScreen(props: HomeScreenProps) {
     settledShelfExpanded,
     selectedThreadKey,
     createdView,
+    pinTagCatalogs,
     pinChipPicked,
     pinChipSeen,
   });

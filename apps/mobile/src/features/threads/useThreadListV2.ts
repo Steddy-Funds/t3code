@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import {
   narrowPinChipRows,
   pinClassByThreadKey,
@@ -8,6 +7,7 @@ import {
   serverLastVisitedAt,
   type PinChip,
   type PinSeenEntries,
+  type PinTagCatalogs,
 } from "@t3tools/client-runtime/state/pin-chips";
 import type { OlderSettledScope } from "@t3tools/client-runtime/state/threads";
 import type {
@@ -20,7 +20,6 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 import { keepMarked } from "../../i18n/messages";
 import { scopedProjectKey } from "../../lib/scopedEntities";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/olderSettledShelf";
-import { pinTagCatalogsAtom } from "../../state/pinTagCatalogs";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import {
   buildThreadListV2Items,
@@ -48,6 +47,7 @@ type LayoutInput = Parameters<typeof buildThreadListV2Items>[0];
 
 const NO_HIDDEN_THREAD_KEYS: ReadonlySet<string> = new Set();
 const NO_PIN_CHIPS: ReadonlyArray<PinChip> = [];
+const NO_PIN_TAG_CATALOGS: PinTagCatalogs = new Map();
 let lastPinChips: ReadonlyArray<PinChip> = NO_PIN_CHIPS;
 
 /** Chips rebuild with every thread change; an unchanged list keeps its identity, so its row stays. */
@@ -102,6 +102,8 @@ export function useThreadListV2(input: {
   readonly selectedThreadKey: string | null;
   /** Lists threads by creation date under day headings, below the pinned rows. */
   readonly createdView?: boolean;
+  /** Each environment's pin classes; none draws no chips. */
+  readonly pinTagCatalogs?: PinTagCatalogs;
   readonly pinChipPicked?: ReadonlyArray<PinTagSlug> | null;
   readonly pinChipSeen?: PinSeenEntries;
 }) {
@@ -188,7 +190,7 @@ export function useThreadListV2(input: {
     createdView,
   });
   const { isListed, unloadedCount, completeSince } = olderSettledShelf;
-  const catalogs = useAtomValue(pinTagCatalogsAtom);
+  const catalogs = input.pinTagCatalogs ?? NO_PIN_TAG_CATALOGS;
   const pinChips = useMemo(
     () =>
       stablePinChips(

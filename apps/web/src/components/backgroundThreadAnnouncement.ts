@@ -17,7 +17,7 @@ export interface BackgroundThreadSnapshot {
   readonly key: string;
   readonly title: string;
   readonly request: "approval" | "input" | null;
-  /** Null for a subagent's request, which the parent's shell only knows by kind. */
+  /** A subagent's request is keyed by the child's own request id, never the parent's. */
   readonly requestId: string | null;
   readonly runId: RunId | null;
   readonly runStatus: OrchestrationV2RunStatus | null;
@@ -37,12 +37,11 @@ export function resolveBackgroundThreadRequest(
   },
 ): Pick<BackgroundThreadSnapshot, "request" | "requestId"> {
   const ownRequestId = thread.source.pendingRuntimeRequest?.id ?? null;
+  const child = thread.pendingSubagentRequest ?? null;
   if (thread.hasPendingApprovals) return { request: "approval", requestId: ownRequestId };
-  if (thread.pendingSubagentRequest?.kind === "approval")
-    return { request: "approval", requestId: null };
+  if (child?.kind === "approval") return { request: "approval", requestId: child.id };
   if (thread.hasPendingUserInput) return { request: "input", requestId: ownRequestId };
-  if (thread.pendingSubagentRequest?.kind === "user_input")
-    return { request: "input", requestId: null };
+  if (child?.kind === "user_input") return { request: "input", requestId: child.id };
   return { request: null, requestId: null };
 }
 

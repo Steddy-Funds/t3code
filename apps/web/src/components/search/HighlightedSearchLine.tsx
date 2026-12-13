@@ -146,7 +146,7 @@ function SyntaxHighlightedTokens(props: {
   readonly theme: "light" | "dark";
 }) {
   const themeName = useDiffThemeName(props.theme);
-  const highlighter = use(getSyntaxHighlighterPromise(props.language));
+  const highlighter = use(getSyntaxHighlighterPromise(props.language, props.line));
   const tokens = firstLineTokens(highlighter, props.line, props.language, themeName);
 
   return tokens ? (

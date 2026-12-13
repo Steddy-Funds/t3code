@@ -2274,17 +2274,23 @@ it.effect("delivers agent messages queued behind /compact before a later one ste
       yield* finishTurn(1);
       yield* Fiber.join(alphaRunning);
       yield* lock;
+      assert.lengthOf(started, 3);
       assert.deepEqual(
-        started.map((turn) => turn.message.text.split("\n").at(-1)),
-        ["first", "/compact", "ALPHA"],
+        started.slice(0, 2).map((turn) => turn.message.text),
+        ["first", "/compact"],
+      );
+      const opening = started[2]!;
+      assert.equal(opening.runId, queued.find((run) => run.userMessageId === "message:ALPHA")?.id);
+      assert.deepEqual(
+        opening.message.text.split("\n").filter((text) => text === "ALPHA" || text === "BRAVO"),
+        ["ALPHA", "BRAVO"],
       );
 
       yield* sendFromAgent("CHARLIE");
       const delivered = [...steered, ...started.slice(3).map((turn) => turn.message.text)]
-        .map((text) => text.split("\n").at(-1))
-        .filter((text) => text === "BRAVO" || text === "CHARLIE");
-      // Whatever reaches the agent so far does so in send order: CHARLIE never before BRAVO.
-      assert.deepEqual(delivered, ["BRAVO", "CHARLIE"].slice(0, delivered.length));
+        .flatMap((text) => text.split("\n"))
+        .filter((text) => text === "ALPHA" || text === "BRAVO" || text === "CHARLIE");
+      assert.deepEqual(delivered, ["CHARLIE"]);
     }).pipe(Effect.provide(layer));
   }),
 );
@@ -2380,7 +2386,7 @@ it.effect("starts the agent messages queued behind one another in a single turn"
             (event) =>
               event.type === "run.updated" &&
               event.payload.id === first.runId &&
-              event.payload.status === "waiting",
+              event.payload.status === "completed",
           ),
           Stream.take(1),
           Stream.runDrain,

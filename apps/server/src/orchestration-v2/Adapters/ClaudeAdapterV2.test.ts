@@ -8556,7 +8556,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
-  it.effect("rolls back before a compaction by forking the session without it", () =>
+  it.effect.each([0, 2])("rolls back twice before compaction after %i session copies", (hops) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const configDir = yield* fileSystem.makeTempDirectoryScoped({
@@ -8581,6 +8581,32 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           "",
         ].join("\n"),
       );
+      const copiedId = (uuid: string, hop = hops) => (hop === 0 ? uuid : `hop-${hop}-${uuid}`);
+      const copySession = (hop: number) =>
+        hop === 0
+          ? WAKE_NATIVE_SESSION
+          : `33333333-3333-4333-8333-${String(hop).padStart(12, "0")}`;
+      for (let hop = 1; hop <= hops; hop++) {
+        yield* fileSystem.writeFileString(
+          NodePath.join(projectDir, `${copySession(hop)}.jsonl`),
+          [
+            ...["first-prompt", "first-reply", "second-prompt", "second-reply"].map((uuid) =>
+              entry(uuid.endsWith("reply") ? "assistant" : "user", copiedId(uuid, hop), {
+                sessionId: copySession(hop),
+                forkedFrom: {
+                  sessionId: copySession(hop - 1),
+                  messageUuid: copiedId(uuid, hop - 1),
+                },
+              }),
+            ),
+            entry("system", "boundary", {
+              sessionId: copySession(hop),
+              subtype: "compact_boundary",
+            }),
+            "",
+          ].join("\n"),
+        );
+      }
       const forkCalls: Array<ClaudeAdapterV2.ClaudeAgentSdkSessionForkInput> = [];
       const forkedSession = "forked-before-compaction";
       const harness = yield* makeWakeHarnessWithOptions({
@@ -8600,7 +8626,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                     type: uuid.endsWith("reply") ? "assistant" : "user",
                     uuid: `copy-of-${uuid}`,
                     sessionId: forkedSession,
-                    forkedFrom: { sessionId: WAKE_NATIVE_SESSION, messageUuid: uuid },
+                    forkedFrom: { sessionId: copySession(hops), messageUuid: copiedId(uuid) },
                   }),
                 )
                 .join("\n"),
@@ -8674,10 +8700,28 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         "second-reply",
       );
 
-      const beforeCompaction = yield* rollbackTo(harness.providerThread, secondTurn);
+      const beforeCompaction = yield* rollbackTo(
+        {
+          ...harness.providerThread,
+          nativeThreadRef: {
+            driver: ClaudeAdapterV2.CLAUDE_PROVIDER,
+            nativeId: copySession(hops),
+            strength: "strong",
+          },
+          nativeMetadata: {
+            ...harness.providerThread.nativeMetadata,
+            forkHeadMessageId: "first-prompt",
+          },
+        },
+        secondTurn,
+      );
+      assert.equal(
+        beforeCompaction.providerThread.nativeMetadata?.forkHeadMessageId,
+        "copy-of-first-prompt",
+      );
       assert.deepStrictEqual(
         forkCalls.map((call) => [call.sessionId, call.options.upToMessageId]),
-        [[WAKE_NATIVE_SESSION, "second-reply"]],
+        [[copySession(hops), copiedId("second-reply")]],
       );
       assert.equal(beforeCompaction.providerThread.id, harness.providerThread.id);
       assert.equal(beforeCompaction.providerThread.nativeThreadRef?.nativeId, forkedSession);
@@ -8710,16 +8754,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       });
       assert.equal(harness.getOpenedOptions()?.resume, forkedSession);
       assert.equal(harness.getOpenedOptions()?.resumeSessionAt, "copy-of-first-reply");
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          IdAllocator.layer,
-          McpProviderSessions.layer,
-          NodeServices.layer,
-          NodeCrypto.layer,
-        ),
-      ),
-    ),
+    }).pipe(Effect.provide(layerAdapterTest)),
   );
 
   it.effect("an interrupted turn after a rollback stops resuming at the rolled-back head", () =>
@@ -13244,16 +13279,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       assert.equal(closes, 1, "the wakeup lives in the CLI process, so Stop must close it");
       yield* harness.until(() => publishedRoster(harness).length === 0);
       assert.isFalse(yield* harness.hasPendingBackgroundWork);
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          IdAllocator.layer,
-          McpProviderSessions.layer,
-          NodeServices.layer,
-          NodeCrypto.layer,
-        ),
-      ),
-    ),
+    }).pipe(Effect.provide(layerAdapterTest)),
   );
 
   it.effect.skipIf(process.getuid === undefined)(
@@ -13359,14 +13385,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         assert.deepEqual(chunks, ["line 1\n"]);
       }).pipe(
         Effect.provideService(HostProcess.Platform, "linux"),
-        Effect.provide(
-          Layer.mergeAll(
-            IdAllocator.layer,
-            McpProviderSessions.layer,
-            NodeServices.layer,
-            NodeCrypto.layer,
-          ),
-        ),
+        Effect.provide(layerAdapterTest),
       ),
   );
 
@@ -15785,16 +15804,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
               event.message.text === WAKE_RESULT_TEXT,
           ),
         );
-      }).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            IdAllocator.layer,
-            McpProviderSessions.layer,
-            NodeServices.layer,
-            NodeCrypto.layer,
-          ),
-        ),
-      ),
+      }).pipe(Effect.provide(layerAdapterTest)),
     ),
   );
 

@@ -349,6 +349,11 @@ it.effect("reads the pin catalog in priority order, and never takes it as a pref
         Layer.provideMerge(
           Layer.mergeAll(
             layerMachineReadUnused,
+            Layer.mock(HostResources.HostResources)({
+              readPressure: Effect.succeed(CALM_HOST_PRESSURE),
+              read: Effect.succeed(null),
+            }),
+            Layer.mock(McpSignIn.McpSignIn)({}),
             ThreadCommandExecutor.layer,
             Layer.succeed(McpInvocationContext.McpInvocationContext, {
               environmentId,
@@ -438,6 +443,11 @@ const machineHarness = (
     };
     const dependencies = Layer.mergeAll(
       layerMachineRead(machine),
+      Layer.mock(HostResources.HostResources)({
+        readPressure: Effect.succeed(CALM_HOST_PRESSURE),
+        read: Effect.succeed(null),
+      }),
+      Layer.mock(McpSignIn.McpSignIn)({}),
       Layer.succeed(ThreadResources.ThreadResources, {
         ...ThreadResources.ThreadResources.defaultValue(),
         ...machine.threadResources,

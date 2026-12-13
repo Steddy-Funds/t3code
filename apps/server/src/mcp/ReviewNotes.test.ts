@@ -1,3 +1,4 @@
+import * as ThreadHandoff from "../peer/handoff/ThreadHandoff.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -475,7 +476,15 @@ describe("flag_for_review", () => {
           contentRevision: BOM_FILE_BLOB,
         });
       }),
-    ).pipe(Effect.provide(NodeServices.layer)),
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.mock(ThreadHandoff.ThreadHandoff)({}),
+        ),
+      ),
+    ),
   );
 
   it.effect("keeps the largest note whole on the wire", () =>
@@ -505,7 +514,15 @@ describe("flag_for_review", () => {
         );
         expect(projectTurnItemForWire(note!)).toMatchObject({ input });
       }),
-    ).pipe(Effect.provide(NodeServices.layer)),
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.mock(ThreadHandoff.ThreadHandoff)({}),
+        ),
+      ),
+    ),
   );
 
   it.effect("refuses lines it cannot read from this workspace, and records nothing", () =>
@@ -548,7 +565,15 @@ describe("flag_for_review", () => {
         }
         expect(yield* a.notes).toEqual([]);
       }),
-    ).pipe(Effect.provide(NodeServices.layer)),
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.mock(ThreadHandoff.ThreadHandoff)({}),
+        ),
+      ),
+    ),
   );
 
   it.effect("gives a fork's note its own id and reply section, beside its source's", () =>
@@ -616,7 +641,15 @@ describe("flag_for_review", () => {
         expect((yield* a.notesOf(threadId)).map((note) => note.id)).toEqual([sourceNoteId]);
         expect((yield* a.notesOf(forkId)).map((note) => note.id)).toEqual([forkNoteId]);
       }),
-    ).pipe(Effect.provide(NodeServices.layer)),
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.mock(ThreadHandoff.ThreadHandoff)({}),
+        ),
+      ),
+    ),
   );
 
   it.effect("refuses while review notes are off on this machine", () =>
@@ -630,7 +663,15 @@ describe("flag_for_review", () => {
         });
         expect(yield* a.notes).toEqual([]);
       }),
-    ).pipe(Effect.provide(NodeServices.layer)),
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.mock(ThreadHandoff.ThreadHandoff)({}),
+        ),
+      ),
+    ),
   );
 });
 
@@ -688,7 +729,15 @@ describe("reply_to_review_comment", () => {
         const [recorded] = yield* a.replies;
         expect(recorded!.comment).not.toHaveProperty("image");
       }),
-    ).pipe(Effect.provide(NodeServices.layer)),
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.mock(ThreadHandoff.ThreadHandoff)({}),
+        ),
+      ),
+    ),
   );
 
   it.effect("copies a pin's image anchor into the reply", () =>
@@ -716,7 +765,15 @@ describe("reply_to_review_comment", () => {
         expect(reply!.commentId).toBe("ctx_pin");
         expect(reply!.comment.image).toEqual(image);
       }),
-    ).pipe(Effect.provide(NodeServices.layer)),
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.mock(ThreadHandoff.ThreadHandoff)({}),
+        ),
+      ),
+    ),
   );
 
   it.effect("cuts a long comment's copy to whole lines that fit the wire", () =>
@@ -740,7 +797,15 @@ describe("reply_to_review_comment", () => {
           ReviewNotes.REVIEW_NOTE_MAX_INPUT_BYTES,
         );
       }),
-    ).pipe(Effect.provide(NodeServices.layer)),
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.mock(ThreadHandoff.ThreadHandoff)({}),
+        ),
+      ),
+    ),
   );
 
   it.effect("finds the active run's comment when 20 later runs exist", () =>
@@ -761,7 +826,15 @@ describe("reply_to_review_comment", () => {
         }
         replyIdOf(yield* a.reply({ commentId: "ctx_1", reply: "Done." }));
       }),
-    ).pipe(Effect.provide(NodeServices.layer)),
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.mock(ThreadHandoff.ThreadHandoff)({}),
+        ),
+      ),
+    ),
   );
 
   it.effect(
@@ -808,6 +881,14 @@ describe("reply_to_review_comment", () => {
           });
           expect(yield* off.replies).toEqual([]);
         }),
-      ).pipe(Effect.provide(NodeServices.layer)),
+      ).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            NodeServices.layer,
+            NodeCrypto.layer,
+            Layer.mock(ThreadHandoff.ThreadHandoff)({}),
+          ),
+        ),
+      ),
   );
 });

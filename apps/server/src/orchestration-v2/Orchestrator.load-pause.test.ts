@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -355,7 +356,7 @@ it.effect.each([
       assert.match(final[3]!, new RegExp(`^${CONTINUE_TEXT}:(preparing|starting|running)$`));
       assert.deepEqual(final.slice(1, 3), ["user follow-up:queued", "agent follow-up:queued"]);
       assert.deepEqual(yield* queueOrder(threadId), ["user follow-up", "agent follow-up"]);
-    }).pipe(Effect.provide(layerTest)),
+    }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
 );
 
 it.effect(
@@ -400,7 +401,7 @@ it.effect(
         "source:running",
         "user follow-up:queued",
       ]);
-    }).pipe(Effect.provide(layerTest)),
+    }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
 );
 
 it.effect(
@@ -462,7 +463,7 @@ it.effect(
       assert.isTrue(
         Exit.isFailure(yield* Effect.exit(pause(threadId, RunId.make("run:unknown"), "episode:3"))),
       );
-    }).pipe(Effect.provide(layerTest)),
+    }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
 );
 
 it.effect("while paused the queue waits for the user; a user send resumes it", () =>
@@ -513,7 +514,7 @@ it.effect("while paused the queue waits for the user; a user send resumes it", (
       ),
       { payload: { type: "load-pause.cleanup", containersPaused: containers } },
     );
-  }).pipe(Effect.provide(layerTest)),
+  }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
 );
 
 it.effect("clearing a pause whose run already ended releases the queue now, idempotently", () =>
@@ -552,7 +553,7 @@ it.effect("clearing a pause whose run already ended releases the queue now, idem
     yield* orchestrator.dispatch({ type: "thread.load-pause.clear", commandId: again, threadId });
     assert.deepEqual(yield* outbox(again), []);
     assert.deepEqual(yield* runState(threadId), state);
-  }).pipe(Effect.provide(layerTest)),
+  }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
 );
 
 it.effect("a set for a run that already ended is rejected and leaves the thread unpaused", () =>
@@ -569,7 +570,7 @@ it.effect("a set for a run that already ended is rejected and leaves the thread 
     assert.isTrue(Exit.isFailure(yield* Effect.exit(pause(threadId, runId))));
     assert.isNull((yield* orchestrator.getThreadProjection(threadId)).thread.loadPause ?? null);
     assert.deepEqual(yield* runState(threadId), before);
-  }).pipe(Effect.provide(layerTest)),
+  }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
 );
 
 it.effect(
@@ -592,5 +593,5 @@ it.effect(
         (yield* outbox(archiveId)).find(({ type }) => type === "load-pause.cleanup"),
         { payload: { type: "load-pause.cleanup", containersPaused: containers } },
       );
-    }).pipe(Effect.provide(layerTest)),
+    }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
 );

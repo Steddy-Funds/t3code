@@ -1144,6 +1144,7 @@ describe("CodexAdapterV2 process exit", () => {
               ChildProcessSpawner.makeHandle({
                 pid: ChildProcessSpawner.ProcessId(999_999_999),
                 exitCode: Effect.never,
+                exitStatus: Effect.never,
                 isRunning: Effect.succeed(true),
                 kill: () => Effect.void,
                 unref: Effect.succeed(Effect.void),
@@ -13377,78 +13378,4 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
     );
   });
-});
-
-describe("codexDynamicToolOutput", () => {
-  it("translates inputImage data URLs into image blocks the work log can serve", () => {
-    const output = CodexAdapterV2.codexDynamicToolOutput({
-      type: "dynamicToolCall",
-      id: "exec-image",
-      tool: "exec",
-      status: "completed",
-      arguments: {},
-      contentItems: [
-        { type: "inputText", text: "Script completed" },
-        { type: "inputImage", imageUrl: "data:image/png;base64,iVBORw0KGgo=" },
-        { type: "inputImage", imageUrl: "https://example.test/remote.png" },
-        { type: "inputImage", imageUrl: "data:image/png;base64," },
-        { type: "inputAudio", audioUrl: "data:audio/wav;base64,AAAA" },
-      ],
-    });
-    assert.deepEqual(toolOutputImages(output), [{ mimeType: "image/png", data: "iVBORw0KGgo=" }]);
-    assert.deepEqual(output, [
-      { type: "inputText", text: "Script completed" },
-      { type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" },
-      { type: "inputImage", imageUrl: "https://example.test/remote.png" },
-      { type: "inputImage", imageUrl: "data:image/png;base64," },
-      { type: "inputAudio", audioUrl: "data:audio/wav;base64,AAAA" },
-    ]);
-  });
-});
-
-describe("CodexAdapterV2 app-server process", () => {
-  it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
-    "stops an app-server that ignores SIGTERM within its kill deadline",
-    () =>
-      Effect.gen(function* () {
-        const { command } = yield* CodexAdapterV2.makeCodexAppServerSpawnCommand({
-          command: "/bin/sh",
-          args: ["-c", "trap '' TERM; echo ready; while :; do sleep 1; done"],
-        });
-        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-        const scope = yield* Scope.make();
-        const child = yield* spawner.spawn(command).pipe(Scope.provide(scope));
-        const pid = Number(child.pid);
-        const killGroup = () => {
-          try {
-            process.kill(-pid, "SIGKILL");
-          } catch {}
-        };
-        yield* Effect.addFinalizer(() => Effect.sync(killGroup));
-        // Stop it only once its SIGTERM trap is set; an early exit would pass without testing it.
-        const firstLine = yield* child.stdout.pipe(
-          Stream.decodeText(),
-          Stream.splitLines,
-          Stream.runHead,
-        );
-        assert.deepStrictEqual(firstLine, Option.some("ready"));
-        // Scope.close cannot be interrupted, so a regression is ended by this rescue instead of
-        // hanging the test; the deadline under test must make it unnecessary.
-        let rescued = false;
-        // oxlint-disable-next-line t3code/no-real-time-wait-in-tests -- a watchdog for a hung child, not a wait for a milestone; it must never fire.
-        const rescue = yield* Effect.sleep("10 seconds").pipe(
-          Effect.andThen(
-            Effect.sync(() => {
-              rescued = true;
-              killGroup();
-            }),
-          ),
-          Effect.forkChild,
-        );
-        yield* Scope.close(scope, Exit.void);
-        yield* Fiber.interrupt(rescue);
-        assert.isFalse(rescued, "the app-server was stopped by its own kill deadline");
-        assert.isFalse(yield* child.isRunning.pipe(Effect.orElseSucceed(() => true)));
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-  );
 });

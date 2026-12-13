@@ -76,20 +76,6 @@ const dispatch = Effect.fn("mcp.dispatchThreadCommand")(function* (
   return { sequence: result.sequence };
 });
 
-/**
- * Places an agent pin at the top of the Pinned section, as a client pin is placed.
- * Without a key the sidebar sorts the pin below every keyed pin. Ordering is
- * best effort: if the index cannot be read, the pin still lands, keyless.
- */
-const topOfPinnedRunKey = Effect.fn("mcp.topOfPinnedRunKey")(function* (
-  threads: Pick<ThreadManagement.ThreadManagementService["Service"], "listActiveShellIndex">,
-) {
-  const index = yield* threads.listActiveShellIndex().pipe(Effect.orElseSucceed(() => null));
-  if (index === null) return undefined;
-  const pinnedKeys = index.flatMap((entry) => (entry.pinnedAt == null ? [] : [entry.pinOrderKey]));
-  return topOfPinnedRunOrderKey(pinnedKeys) ?? undefined;
-});
-
 const decodeQuotedQuestionId = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.String));
 
 function unwrapQuotedQuestionId(key: string, questionIds: ReadonlySet<string>): string | undefined {

@@ -403,9 +403,14 @@ const layerThreadResources = ThreadResources.layer.pipe(
   Layer.provide(ProjectionStoreV2.layer.pipe(Layer.provide(layerServerSettings))),
 );
 
+const layerHostResources = HostResources.layer.pipe(Layer.provide(layerNativeTelemetry));
 const layerResourceDiagnostics = Layer.mergeAll(
-  HostResources.layer.pipe(Layer.provide(layerNativeTelemetry)),
-  MachineStatus.layer.pipe(Layer.provide(layerServerSettings), Layer.provide(layerNativeTelemetry)),
+  layerHostResources,
+  MachineStatus.layer.pipe(
+    Layer.provide(layerHostResources),
+    Layer.provide(layerServerSettings),
+    Layer.provide(layerNativeTelemetry),
+  ),
   HostProcesses.layer.pipe(
     Layer.provide(layerResourceTelemetry),
     Layer.provide(layerProcessOwnership),
@@ -901,8 +906,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       PendingSettleScripts.layer,
     ),
   ),
-  Layer.provideMerge(SecretCheck.layer),
-  Layer.provideMerge(SecretResolver.layer),
+  Layer.provideMerge(Layer.mergeAll(SecretCheck.layer, SecretResolver.layer)),
   // Above the settings it writes when a theme is applied.
   Layer.provideMerge(EnvironmentTheme.layer),
   Layer.provideMerge(layerServerSettings),

@@ -324,9 +324,6 @@ const access = Effect.gen(function* () {
     });
   return { ...context, descriptor, settings: yield* Settings.ServerSettingsService };
 });
-const invalid = (message: string) =>
-  new OrchestratorMcpFailure({ code: "invalid_request", message });
-
 const ownershipFailure = (
   error: MachineClaimError | BucketEditedError | MachineBucketLimitError | ServerSettingsError,
 ) => {

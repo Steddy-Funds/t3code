@@ -1,3 +1,5 @@
+import * as Semaphore from "effect/Semaphore";
+import type { VerdictPressure } from "@t3tools/shared/nodeVerdict";
 import type { MachineResourcesSettings } from "@t3tools/contracts";
 import {
   GUARD_CONFIG_ENV,
@@ -58,13 +60,17 @@ export function renderGuardLauncher(input: {
 }
 
 /** What `t3 guard` reads: the lane switch, the hold and the resolved thresholds. */
-export function renderGuardConfig(machineResources: MachineResourcesSettings): string {
+export function renderGuardConfig(
+  machineResources: MachineResourcesSettings,
+  pressure?: VerdictPressure & { readonly until?: number },
+): string {
   const { loadManagement, thresholds } = machineResources;
   return `${JSON.stringify(
     {
       enabled: loadManagement.enabled,
       guardHoldSeconds: loadManagement.guardHoldSeconds,
       thresholds,
+      pressure,
     },
     null,
     2,
@@ -124,11 +130,19 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  const lock = yield* Semaphore.make(1);
+  let latest: MachineResourcesSettings | undefined;
+  let pressure: VerdictPressure & { readonly until?: number } = { cpu: "none", memory: "none" };
   let enabled = false;
   const apply = Effect.fn("LoadGuard.apply")(function* (
     machineResources: MachineResourcesSettings,
   ) {
-    const written = yield* writeAtomic(configPath, renderGuardConfig(machineResources), 0o644).pipe(
+    latest = machineResources;
+    const written = yield* writeAtomic(
+      configPath,
+      renderGuardConfig(machineResources, pressure),
+      0o644,
+    ).pipe(
       Effect.as(true),
       Effect.catchCause((cause) =>
         Effect.logWarning("could not write guard.json", {
@@ -144,11 +158,21 @@ const make = Effect.gen(function* () {
   yield* Effect.gen(function* () {
     yield* settings.ready;
     const changes = yield* settings.subscribeChanges;
-    yield* apply((yield* settings.getSettings).machineResources);
-    yield* Stream.runForEach(changes, (next) => apply(next.machineResources));
+    yield* lock.withPermits(1)(apply((yield* settings.getSettings).machineResources));
+    yield* Stream.runForEach(changes, (next) => lock.withPermits(1)(apply(next.machineResources)));
   }).pipe(Effect.ignoreCause({ log: true }), Effect.forkScoped);
 
   return {
+    publishPressure: ({ cpu, memory }, now) =>
+      lock.withPermits(1)(
+        Effect.suspend(() => {
+          const severe = cpu === "severe" || memory === "severe";
+          if (!severe && pressure.cpu === cpu && pressure.memory === memory) return Effect.void;
+          // Expire a severe sample if the server exits while a command is running.
+          pressure = { cpu, memory, ...(severe ? { until: now + 15_000 } : {}) };
+          return latest?.loadManagement.enabled ? apply(latest) : Effect.void;
+        }),
+      ),
     env: () => (enabled ? { [GUARD_ENV]: launcherPath, [GUARD_CONFIG_ENV]: configPath } : {}),
   } satisfies GuardEnvironmentShape;
 });

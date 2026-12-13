@@ -3808,6 +3808,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               EMPTY_PROVIDER_ENTRIES
                             }
                             isHighlighted={false}
+                            scrollIntoView={false}
                             isRouteActive={routeRowThreadKey === threadKey}
                             resultId={`sidebar-created-${thread.environmentId}-${thread.id}`}
                             searchMatch={null}
@@ -4309,7 +4310,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               className={cn(
                                 workingThreads.length + snoozedThreads.length === 0 && "mt-auto",
                               )}
-                              label={gt("Backgrounded", { $context: "sidebar section" })}
+                              label={gt({ context: "sidebar section" })`Backgrounded`}
                               count={backgroundedThreads.length}
                               toggle={{
                                 expanded: backgroundedShelfExpanded,

@@ -1,4 +1,9 @@
-import { KeybindingRule, KeybindingsConfig } from "@t3tools/contracts";
+import {
+  KeybindingCommand,
+  MAX_KEYBINDINGS_COUNT,
+  KeybindingRule,
+  KeybindingsConfig,
+} from "@t3tools/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { assertFailure } from "@effect/vitest/utils";

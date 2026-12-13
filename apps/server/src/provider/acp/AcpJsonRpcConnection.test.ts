@@ -309,6 +309,10 @@ describe("AcpSessionRuntime", () => {
         const child = ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(ROOT_PID),
           exitCode: Deferred.await(exited),
+          exitStatus: Effect.map(Deferred.await(exited), (code) => ({
+            _tag: "Exited" as const,
+            code,
+          })),
           isRunning: Deferred.isDone(exited).pipe(Effect.map((done) => !done)),
           kill: () =>
             Deferred.succeed(exited, ChildProcessSpawner.ExitCode(143)).pipe(Effect.asVoid),

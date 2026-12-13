@@ -605,16 +605,10 @@ export function summarizeT3ToolCalls(
       const count = selected.length;
       label = done
         ? resolve(
-            msg(
-              "{count, plural, one {Flagged {count} change for review} other {Flagged {count} changes for review}}",
-              { count },
-            ),
+            msg`${plural({ count }, { one: part`Flagged ${{ count }} change for review`, other: part`Flagged ${{ count }} changes for review` })}`,
           )
         : resolve(
-            msg(
-              "{count, plural, one {Tried to flag {count} change for review} other {Tried to flag {count} changes for review}}",
-              { count },
-            ),
+            msg`${plural({ count }, { one: part`Tried to flag ${{ count }} change for review`, other: part`Tried to flag ${{ count }} changes for review` })}`,
           );
       break;
     }
@@ -622,16 +616,10 @@ export function summarizeT3ToolCalls(
       const count = selected.length;
       label = done
         ? resolve(
-            msg(
-              "{count, plural, one {Replied to {count} review comment} other {Replied to {count} review comments}}",
-              { count },
-            ),
+            msg`${plural({ count }, { one: part`Replied to ${{ count }} review comment`, other: part`Replied to ${{ count }} review comments` })}`,
           )
         : resolve(
-            msg(
-              "{count, plural, one {Tried to reply to {count} review comment} other {Tried to reply to {count} review comments}}",
-              { count },
-            ),
+            msg`${plural({ count }, { one: part`Tried to reply to ${{ count }} review comment`, other: part`Tried to reply to ${{ count }} review comments` })}`,
           );
       break;
     }
@@ -639,16 +627,10 @@ export function summarizeT3ToolCalls(
       const count = selected.length;
       label = done
         ? resolve(
-            msg(
-              "{count, plural, one {Read machine load {count} time} other {Read machine load {count} times}}",
-              { count },
-            ),
+            msg`${plural({ count }, { one: part`Read machine load ${{ count }} time`, other: part`Read machine load ${{ count }} times` })}`,
           )
         : resolve(
-            msg(
-              "{count, plural, one {Tried to read machine load {count} time} other {Tried to read machine load {count} times}}",
-              { count },
-            ),
+            msg`${plural({ count }, { one: part`Tried to read machine load ${{ count }} time`, other: part`Tried to read machine load ${{ count }} times` })}`,
           );
       break;
     }
@@ -656,16 +638,10 @@ export function summarizeT3ToolCalls(
       const count = selected.length;
       label = done
         ? resolve(
-            msg(
-              "{count, plural, one {Used machine buckets {count} time} other {Used machine buckets {count} times}}",
-              { count },
-            ),
+            msg`${plural({ count }, { one: part`Used machine buckets ${{ count }} time`, other: part`Used machine buckets ${{ count }} times` })}`,
           )
         : resolve(
-            msg(
-              "{count, plural, one {Tried to use machine buckets {count} time} other {Tried to use machine buckets {count} times}}",
-              { count },
-            ),
+            msg`${plural({ count }, { one: part`Tried to use machine buckets ${{ count }} time`, other: part`Tried to use machine buckets ${{ count }} times` })}`,
           );
       break;
     }
@@ -673,16 +649,10 @@ export function summarizeT3ToolCalls(
       const count = selected.length;
       label = done
         ? resolve(
-            msg(
-              "{count, plural, one {Used resource claims {count} time} other {Used resource claims {count} times}}",
-              { count },
-            ),
+            msg`${plural({ count }, { one: part`Used resource claims ${{ count }} time`, other: part`Used resource claims ${{ count }} times` })}`,
           )
         : resolve(
-            msg(
-              "{count, plural, one {Tried to use resource claims {count} time} other {Tried to use resource claims {count} times}}",
-              { count },
-            ),
+            msg`${plural({ count }, { one: part`Tried to use resource claims ${{ count }} time`, other: part`Tried to use resource claims ${{ count }} times` })}`,
           );
       break;
     }

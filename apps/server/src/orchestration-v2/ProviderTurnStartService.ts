@@ -474,7 +474,6 @@ export const layer: Layer.Layer<
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
-    const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree;
     const worktreeRestore = yield* ThreadWorktreeRestore;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
@@ -1759,7 +1758,7 @@ export const layer: Layer.Layer<
             .filter((item) => mergedMessageIds.has(item.messageId))
             .toSorted((left, right) => left.ordinal - right.ordinal)
         : [];
-      const reviewReplies = yield* ServerSettings.reviewRepliesEnabled(serverSettings);
+      const reviewReplies = yield* ServerSettings.reviewRepliesEnabled(Option.some(serverSettings));
       const messageText = mergedTurnText(
         [providerMessage, ...mergedItems].map((part) =>
           withMessageSenderNote(

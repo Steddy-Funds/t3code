@@ -461,7 +461,7 @@ const HUB_PROVIDERS = new Map<string, HubProvider>([
         if (windows.length === 0) {
           return yield* new UsageLimitSourceError({ detail: "No Antigravity quota reported." });
         }
-        // Key by Google account fingerprint so hub readings match across environments.
+        // Keep the listed email for local logins and the fingerprint for hubs without an email.
         const fingerprint = yield* call("https://www.googleapis.com/oauth2/v2/userinfo").pipe(
           Effect.flatMap(decodeJson),
           Effect.flatMap(antigravityAccountFingerprint),
@@ -471,6 +471,7 @@ const HUB_PROVIDERS = new Map<string, HubProvider>([
         return Option.match(fingerprint, {
           onNone: () => ({ ...listedIdentity(account), usageLimits }),
           onSome: (credentialFingerprint) => ({
+            ...listedIdentity(account),
             usageLimits: { ...usageLimits, credentialFingerprint },
           }),
         });

@@ -1,3 +1,4 @@
+import * as Fiber from "effect/Fiber";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Crypto has no createHmac.
 import * as NodeCrypto from "node:crypto";
 
@@ -599,60 +600,6 @@ it.effect("run now starts a load task as a manual run with its own command", () 
       assert.equal(launched.initialMessage?.text, "The machine is busy; pause the benchmarks.");
       yield* service.triggerLoad(task.id, "1000");
       assert.equal((yield* Queue.take(launches)).commandId, loadCommandId("1000"));
-    }),
-  ),
-);
-
-it.effect("lists the readable tasks when one row cannot be decoded, and marks built-ins", () =>
-  withService(({ service, sql }) =>
-    Effect.gen(function* () {
-      yield* service.upsert(yield* loadTaskInput());
-      // Upsert refuses built-in ids, so the built-in row is renamed into place.
-      yield* service.upsert(yield* loadTaskInput({ id: "scheduled-task:to-builtin" }));
-      yield* sql`UPDATE scheduled_tasks SET task_id = 'builtin:machine-buckets' WHERE task_id = 'scheduled-task:to-builtin'`;
-      yield* service.upsert(yield* webhookTaskInput());
-      yield* sql`UPDATE scheduled_tasks SET schedule_json = '{"type":"on_commit"}' WHERE task_id = 'scheduled-task:hook'`;
-      const { tasks } = yield* service.list();
-      assert.deepEqual(tasks.map((task) => [task.id, task.builtIn]).sort(), [
-        ["builtin:machine-buckets", "machine-buckets"],
-        ["scheduled-task:load", undefined],
-      ]);
-      assert.deepEqual(
-        tasks.find((task) => task.id === "scheduled-task:load")?.schedule,
-        loadSchedule,
-      );
-    }),
-  ),
-);
-
-it.effect("a save without a secret keeps a secret changed after it was read", () =>
-  withService(({ service }) =>
-    Effect.gen(function* () {
-      const signature = { header: "x-hub-signature-256", encoding: "hex", prefix: "sha256=" };
-      const { task } = yield* service.upsert(
-        yield* webhookTaskInput({
-          schedule: { type: "webhook", signature: { ...signature, secret: "old" } },
-        }),
-      );
-      yield* service.upsert(
-        yield* webhookTaskInput({
-          schedule: { type: "webhook", signature: { ...signature, secret: "new" } },
-        }),
-      );
-      yield* service.upsert(
-        yield* webhookTaskInput({ title: "Edited", schedule: { type: "webhook", signature } }),
-      );
-      const sign = (secret: string) =>
-        `sha256=${NodeCrypto.createHmac("sha256", secret).update(pullRequestBody).digest("hex")}`;
-      const withSignature = (secret: string) =>
-        requestFor(task, {
-          headers: { "content-type": "application/json", "x-hub-signature-256": sign(secret) },
-        });
-      assert.equal(
-        (yield* service.triggerWebhook(withSignature("old")))._tag,
-        "rejected_signature",
-      );
-      assert.equal((yield* service.triggerWebhook(withSignature("new")))._tag, "accepted");
     }),
   ),
 );

@@ -5,7 +5,12 @@ import * as NodeOS from "node:os";
 
 import type { MachineThresholds, MachineVerdictReason } from "@t3tools/contracts";
 import { readHostTotals, type CpuCounters, type HostTotals } from "@t3tools/shared/hostTotals";
-import { initialVerdictState, stepVerdict, type VerdictState } from "@t3tools/shared/nodeVerdict";
+import {
+  initialVerdictState,
+  stepVerdict,
+  type VerdictState,
+  type VerdictPressure,
+} from "@t3tools/shared/nodeVerdict";
 
 export const GUARD_EXIT_KILLED = 75;
 export const GUARD_SAMPLE_INTERVAL_MS = 5_000;
@@ -16,8 +21,8 @@ export const GUARD_FORWARD_DELAY_MS = 1_000;
 const GUARD_HELP = `Usage: t3 guard [--hold <duration>] -- <command> [args...]
 
 Runs <command> and stops it when this machine stays stressed, so a heavy build or test
-cannot take the machine down. Every 5 s it checks CPU load and RAM (not GPUs) against the
-machine's load thresholds in T3 Code's settings. When the machine has been stressed
+cannot take the machine down. Every 5 s it checks the server's CPU and memory pressure
+readings (not GPUs). When the machine has been stressed
 for the hold time, it sends SIGTERM to the command and everything it started, SIGKILL 10 s
 later to whatever is still running, and exits 75 with one line on stderr naming the reason.
 
@@ -31,7 +36,10 @@ Guarding \`docker exec\` stops only the exec client, not the process in the cont
 the guard inside the container instead.
 `;
 
+type GuardPressure = VerdictPressure & { readonly until?: number };
+
 export interface GuardConfig {
+  readonly pressure?: GuardPressure;
   readonly holdMs: number;
   readonly thresholds: MachineThresholds;
 }
@@ -65,12 +73,25 @@ export function parseGuardConfig(text: string | undefined): GuardConfig | null {
     return null;
   }
   if (typeof raw !== "object" || raw === null) return null;
-  const { enabled, guardHoldSeconds, thresholds } = raw as Record<string, unknown>;
+  const { enabled, guardHoldSeconds, thresholds, pressure } = raw as Record<string, unknown>;
   if (enabled !== true || !isNonNegativeNumber(guardHoldSeconds)) return null;
   if (typeof thresholds !== "object" || thresholds === null) return null;
   const values = thresholds as Record<string, unknown>;
   if (!THRESHOLD_KEYS.every((key) => isNonNegativeNumber(values[key]))) return null;
+  const isLevel = (level: unknown) =>
+    level === "none" || level === "elevated" || level === "severe";
+  let sample: GuardPressure | undefined;
+  if (pressure !== undefined) {
+    if (typeof pressure !== "object" || pressure === null) return null;
+    const { cpu, memory, until } = pressure as Record<string, unknown>;
+    if (!isLevel(cpu) || !isLevel(memory)) return null;
+    if (cpu === "severe" || memory === "severe") {
+      if (!isNonNegativeNumber(until)) return null;
+      sample = { cpu, memory, until };
+    } else sample = { cpu, memory };
+  }
   return {
+    ...(sample === undefined ? {} : { pressure: sample }),
     holdMs: guardHoldSeconds * 1000,
     thresholds: Object.fromEntries(
       THRESHOLD_KEYS.map((key) => [key, values[key]]),
@@ -161,6 +182,7 @@ export function stepGuard(
   state: GuardState,
   input: {
     readonly totals: HostTotals | null;
+    readonly pressure?: GuardPressure | undefined;
     readonly thresholds: MachineThresholds;
     readonly holdMs: number;
     readonly now: number;
@@ -172,7 +194,14 @@ export function stepGuard(
     if (input.now - phase.since < GUARD_KILL_GRACE_MS) return { state, action: "none" };
     return { state: { ...state, phase: { type: "killed", reason: phase.reason } }, action: "kill" };
   }
-  const verdict = stepVerdict(state.verdict, input.totals, input.thresholds, input.now);
+  const stale = input.pressure?.until !== undefined && input.now >= input.pressure.until;
+  const verdict = stepVerdict(
+    state.verdict,
+    stale ? null : input.totals,
+    input.thresholds,
+    input.now,
+    input.pressure,
+  );
   if (verdict.verdict !== "stressed" || verdict.reason === null) {
     return { state: { verdict, phase: { type: "watching", stressedSince: null } }, action: "none" };
   }
@@ -476,6 +505,7 @@ export async function runGuard(input: {
       const next = stepGuard(state, {
         totals,
         thresholds: config.thresholds,
+        pressure: config.pressure,
         holdMs: parsed.holdMs ?? config.holdMs,
         now: Date.now(),
       });

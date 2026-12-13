@@ -1,3 +1,5 @@
+import { GuardEnvironment } from "@t3tools/shared/GuardEnvironment";
+import { HostResources } from "./HostResources.ts";
 import {
   DEFAULT_MACHINE_THRESHOLDS,
   type GpuDeviceSample,
@@ -212,6 +214,8 @@ const make = Effect.fn("makeMachineStatus")(function* () {
   const platform = yield* HostProcess.Platform;
   const settings = yield* ServerSettingsService;
   const scheduler = yield* Scheduler;
+  const host = yield* HostResources;
+  const guard = yield* GuardEnvironment;
   const native = yield* NativeTelemetryClient.NativeTelemetryClient;
   const layerScope = yield* Effect.scope;
   const history = new MachineHistoryRing();
@@ -270,7 +274,17 @@ const make = Effect.fn("makeMachineStatus")(function* () {
           }
         : null;
     history.record(totals, now);
-    const verdict = stepVerdict(prev.verdict, totals, th, now);
+    const pressure = yield* host.readPressure;
+    if (guard.publishPressure) yield* guard.publishPressure(pressure, now);
+    const measured = stepVerdict(prev.verdict, totals, th, now, pressure);
+    const verdict =
+      measured.verdict !== "stressed" && (pressure.io === "severe" || pressure.disk === "severe")
+        ? {
+            ...measured,
+            verdict: "stressed" as const,
+            since: prev.verdict === "stressed" ? prev.since : now,
+          }
+        : measured;
     const changed = verdictChanged(prev.verdict, verdict);
     const next: TickState = {
       counters: read._tag === "Some" ? read.value.next : prev.counters,

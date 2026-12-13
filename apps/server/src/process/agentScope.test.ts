@@ -18,13 +18,7 @@ import * as ServerConfig from "../config.ts";
 import { makeCodexAppServerSpawnCommand } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProviderProcesses from "./providerProcesses.ts";
-import {
-  classifyScope,
-  make,
-  ownedAgentSlice,
-  scopeControlGroup,
-  type ScopeState,
-} from "./agentScope.ts";
+import { make, ownedAgentSlice, scopeControlGroup, type ScopeState } from "./agentScope.ts";
 
 const GiB = 1024 ** 3;
 const memory = vi.hoisted(() => ({ total: 16 * 1024 ** 3, swapKb: 2 * 1024 ** 2 }));

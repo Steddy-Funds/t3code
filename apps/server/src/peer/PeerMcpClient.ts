@@ -256,9 +256,7 @@ const make = Effect.gen(function* () {
 
   const call: PeerMcpClient["Service"]["call"] = Effect.fn("PeerMcpClient.call")(
     function* (input) {
-      const resolved = yield* links
-        .resolve(input.environmentId)
-        .pipe(Effect.mapError(fromLinkError));
+      const resolved = yield* links.resolve(input.environmentId);
       // An older peer would reject the call as a decode error the agent cannot act on.
       if (
         input.requires !== undefined &&

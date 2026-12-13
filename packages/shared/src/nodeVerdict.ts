@@ -1,4 +1,5 @@
 import type {
+  HostPressure,
   MachineThresholds,
   MachineVerdict,
   MachineVerdictReason,
@@ -6,6 +7,8 @@ import type {
 } from "@t3tools/contracts";
 
 import type { HostTotals } from "./hostTotals.ts";
+
+export type VerdictPressure = Pick<HostPressure, "cpu" | "memory">;
 
 export interface VerdictState {
   readonly verdict: MachineVerdict;
@@ -139,15 +142,27 @@ export function stepVerdict(
   totals: HostTotals | null,
   th: MachineThresholds,
   now: number,
+  pressure?: VerdictPressure,
 ): VerdictState {
   const readings = totals === null ? [] : readRules(totals, th);
   if (readings.length === 0) {
     return prev.verdict === "unknown" ? prev : initialVerdictState(now);
   }
 
+  // Only guards launched with an older server's config lack pressure. Keep their local
+  // thresholds, and the per-device GPU rules, which the host pressure monitor does not cover.
+  const above = (reading: RuleReading, factor: number) => {
+    if (pressure !== undefined) {
+      if (reading.rule === "load" || reading.rule === "cpu") return pressure.cpu === "severe";
+      if (reading.rule === "memory" || reading.rule === "memoryPressure") {
+        return pressure.memory === "severe";
+      }
+    }
+    return reading.value >= reading.threshold * factor;
+  };
   const overSince: Record<string, number> = {};
   for (const reading of readings) {
-    if (reading.value >= reading.threshold) {
+    if (above(reading, 1)) {
       overSince[reading.key] = prev.overSince[reading.key] ?? now;
     }
   }
@@ -178,9 +193,7 @@ export function stepVerdict(
     };
   }
 
-  const aboveExit = readings.filter(
-    (reading) => reading.value >= reading.threshold * th.exitFactor,
-  );
+  const aboveExit = readings.filter((reading) => above(reading, th.exitFactor));
   if (aboveExit.length > 0) {
     // Keep the current rule while it still holds, so the reason does not flip between rules.
     const current =

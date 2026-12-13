@@ -921,8 +921,10 @@ describe("deriveAvailableRevertTurnCounts", () => {
         threadStartCheckpointAvailable: true,
       });
       // Only an inline handoff can be resent after the server rewinds the provider conversation.
-      expect(targets.get(MessageId.make(b.id))).toBe(handoffDelivery === "inline" ? 1 : undefined);
-      expect(targets.get(MessageId.make(c.id))).toBe(2);
+      expect(targets.edit.get(MessageId.make(b.id))).toBe(
+        handoffDelivery === "inline" ? 1 : undefined,
+      );
+      expect(targets.edit.get(MessageId.make(c.id))).toBe(2);
       const checkpoint = findRevertCheckpoint(state, 1);
       expect(checkpoint?.id).toBe("before-b");
       expect(

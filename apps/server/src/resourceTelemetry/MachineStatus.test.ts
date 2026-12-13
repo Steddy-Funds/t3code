@@ -1,3 +1,5 @@
+import { CALM_HOST_PRESSURE, type HostPressure } from "@t3tools/contracts";
+import { HostResources } from "./HostResources.ts";
 import { it } from "@effect/vitest";
 import type {
   GpuDeviceSample,
@@ -117,7 +119,16 @@ function makeLayer(
         }),
     }),
   );
+  const pressure: { cpu: HostPressure["cpu"]; memory: HostPressure["memory"] } = {
+    cpu: "none",
+    memory: "none",
+  };
   const layer = hostResourcesLayer.pipe(
+    Layer.provide(
+      Layer.mock(HostResources)({
+        readPressure: Effect.sync(() => ({ ...CALM_HOST_PRESSURE, ...pressure })),
+      }),
+    ),
     Layer.provide(scheduler),
     Layer.provide(Layer.succeed(HostProcess.Platform, options.platform ?? "linux")),
     Layer.provide(NativeTelemetryClient.layerTest(options.native)),
@@ -132,7 +143,7 @@ function makeLayer(
     expect(ticks).toHaveLength(1);
     return ticks[0]!;
   });
-  return { layer, tick };
+  return { layer, tick, pressure };
 }
 
 const take = <A, E>(queue: Queue.Dequeue<A, E>) => Effect.orDie(Queue.take(queue));
@@ -145,7 +156,7 @@ describe("MachineStatus status", () => {
     "emits the current snapshot, then one per verdict change and none for a value drift",
     () => {
       const host = setup();
-      const { layer, tick } = makeLayer();
+      const { layer, tick, pressure } = makeLayer();
       return Effect.gen(function* () {
         const resources = yield* MachineStatus;
         const queue = yield* statusQueue(resources.status);
@@ -157,6 +168,7 @@ describe("MachineStatus status", () => {
         host.load = 2;
         yield* tick;
         host.load = 20;
+        pressure.cpu = "severe";
         yield* tick;
         const stressed = yield* take(queue);
         expect(stressed).toMatchObject({
@@ -168,6 +180,7 @@ describe("MachineStatus status", () => {
         expect(stressed).not.toHaveProperty("sample");
 
         host.load = 1;
+        pressure.cpu = "none";
         yield* tick;
         expect(yield* take(queue)).toMatchObject({ sequence: 3, verdict: "ok" });
         expect(yield* Queue.size(queue)).toBe(0);
@@ -214,7 +227,7 @@ describe("MachineStatus status", () => {
 
   it.effect("judges each tick against the current settings", () => {
     const host = setup();
-    const { layer, tick } = makeLayer();
+    const { layer, tick, pressure } = makeLayer();
     return Effect.gen(function* () {
       const resources = yield* MachineStatus;
       const settings = yield* ServerSettingsService;
@@ -225,6 +238,8 @@ describe("MachineStatus status", () => {
       expect(yield* take(changes)).toMatchObject({ verdict: "ok" });
 
       yield* settings.updateSettings({ machineResources: { thresholds: { loadPerCore: 4 } } });
+      yield* tick;
+      pressure.cpu = "severe";
       yield* tick;
       expect(yield* take(changes)).toMatchObject({
         verdict: "stressed",
@@ -391,10 +406,11 @@ describe("MachineStatus tick", () => {
     setup();
     const event = nativeTotals({ memoryPressure: "critical" });
     const hostTotals = counted(Effect.succeed(event));
-    const { layer, tick } = makeLayer({
+    const { layer, tick, pressure } = makeLayer({
       platform: "darwin",
       native: { hostTotals: hostTotals.effect },
     });
+    pressure.memory = "severe";
     return Effect.gen(function* () {
       const resources = yield* MachineStatus;
       const changes = yield* statusQueue(resources.status);
@@ -415,12 +431,16 @@ describe("MachineStatus tick", () => {
 
   it.effect("on darwin without the monitor passes no native totals and still judges load", () => {
     const host = setup();
-    const { layer, tick } = makeLayer({ platform: "darwin", native: { hostTotals: unavailable } });
+    const { layer, tick, pressure } = makeLayer({
+      platform: "darwin",
+      native: { hostTotals: unavailable },
+    });
     return Effect.gen(function* () {
       const resources = yield* MachineStatus;
       const changes = yield* statusQueue(resources.status);
       yield* take(changes);
       host.load = 20;
+      pressure.cpu = "severe";
       yield* tick;
       expect(vi.mocked(readHostTotals).mock.calls.at(-1)![1]).toEqual({
         platform: "darwin",

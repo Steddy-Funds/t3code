@@ -177,9 +177,7 @@ export const make = Effect.fn("ServerSession.make")(function* (
     }
   });
 
-  const notifyChanged = (
-    changes: ReadonlyArray<{ readonly uri: string; readonly type: number }>,
-  ) =>
+  const notifyChanged = (changes: ReadonlyArray<{ readonly uri: string; readonly type: number }>) =>
     changes.length === 0
       ? Effect.void
       : Effect.ignore(server.notify("workspace/didChangeWatchedFiles", { changes }));

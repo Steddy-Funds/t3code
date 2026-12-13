@@ -813,6 +813,7 @@ function PreviewSidebar(props: { layout: SidebarRowLayout }) {
                 projectDisplayName={sample.project.title}
                 providerEntryByInstanceId={entries}
                 timestampFormat={timestampFormat}
+                onForeground={noop}
                 onThreadClick={noop}
                 onThreadActivate={noop}
                 onStartRename={noop}

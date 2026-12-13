@@ -163,6 +163,13 @@ pub(crate) enum IoSemantics {
     AllIo,
 }
 
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum ElectronRole {
+    Renderer,
+    Gpu,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ProcessSample {
@@ -172,6 +179,8 @@ pub(crate) struct ProcessSample {
     pub(crate) run_time_ms: u64,
     pub(crate) name: String,
     pub(crate) command: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) electron_role: Option<ElectronRole>,
     pub(crate) status: String,
     pub(crate) cpu_percent: f32,
     pub(crate) cpu_time_ms: u64,
@@ -736,6 +745,7 @@ mod tests {
             io_bytes: true,
             process_start_time: true,
             process_tree: true,
+            process_identities: false,
             host_processes: true,
             gpu_nvidia: false,
             gpu_intel: true,

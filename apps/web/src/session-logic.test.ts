@@ -369,7 +369,7 @@ describe("V2 session presentation", () => {
               [runId(99), 99],
               [runId(100), 100],
             ]),
-          }),
+          }).edit,
         );
       expect(rewindTargets([1, 100, 101], true)).toEqual({ "user-1": 0, "user-101": 100 });
       expect(rewindTargets([1, 99, 100, 101], false)["user-100"]).toBe(99);

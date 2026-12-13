@@ -1,6 +1,5 @@
 import { PullRequestProviderError } from "@t3tools/source-control-core/server/PullRequestProvider";
 import { PullRequestUnavailableError, SourceControlProviderKind } from "@t3tools/contracts";
-import { limitRecoveryCommand } from "./UsageLimitRecoveryWorker.ts";
 import * as LoadPauseDocker from "./LoadPauseDocker.ts";
 import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchestrationV2Timeline";
 import { pinOrderKeyBetween } from "@t3tools/shared/pinOrderKey";
@@ -538,6 +537,7 @@ const layerProjectDeletionTest = Layer.mergeAll(
   Layer.provide(
     ResourceCleanupService.layer.pipe(
       Layer.provide(layerScheduledTasksForCleanup),
+      Layer.provide(Layer.mock(LoadPauseDocker.LoadPauseDocker)({})),
       Layer.provide(PreviewManager.layer),
       Layer.provide(layerTerminalManagerTest),
     ),

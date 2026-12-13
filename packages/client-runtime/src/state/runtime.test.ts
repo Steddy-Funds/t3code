@@ -94,7 +94,6 @@ const makeEnvironmentQueryHarness = Effect.fn("TestEnvironmentQuery.makeHarness"
     rpcSession,
     isFinal,
     onAnswer,
-    refreshIntervalMs,
   }: {
     readonly refreshTrigger?: Atom.Atom<unknown>;
     readonly refreshIntervalMs?: number;
@@ -149,7 +148,6 @@ const makeEnvironmentQueryHarness = Effect.fn("TestEnvironmentQuery.makeHarness"
     ...(idleTtlMs === undefined ? {} : { idleTtlMs }),
     ...(isFinal === undefined ? {} : { isFinal }),
     ...(onAnswer === undefined ? {} : { onAnswer }),
-    ...(refreshIntervalMs === undefined ? {} : { refreshIntervalMs }),
   });
 
   return {
@@ -2313,45 +2311,6 @@ describe("environment query lifecycle", () => {
       expect(fetches).toBe(2);
     }),
   );
-
-  it.effect("keeps its cache when collected while unmounted, inside its stale time", () =>
-    Effect.gen(function* () {
-      NodeV8.setFlagsFromString("--expose-gc");
-      const gc = NodeVM.runInNewContext("gc") as () => void;
-      using _now = vi.spyOn(Date, "now").mockReturnValue(0);
-      let fetches = 0;
-      const harness = yield* makeEnvironmentQueryHarness(
-        Effect.sync(() => {
-          fetches += 1;
-          return fetches;
-        }),
-      );
-      const registry = AtomRegistry.make();
-      yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
-      // `Atom.family` holds members weakly, so the test must hold none: another environment
-      // than `harness.atom`'s, which the harness holds.
-      const environmentId = EnvironmentId.make("unheld-environment");
-      const query = () => harness.family({ environmentId, input: undefined });
-      const first = new WeakRef(query());
-      const remount = Effect.gen(function* () {
-        const unmount = registry.mount(query());
-        yield* Effect.yieldNow;
-        const value = yield* readEnvironmentQuery(registry, query());
-        unmount();
-        return value;
-      });
-      // A WeakRef target survives until the current job ends, so collect after it.
-      const collect = Effect.yieldNow.pipe(Effect.andThen(Effect.sync(gc)));
-
-      expect(yield* remount).toBe(1);
-      yield* collect;
-      expect(yield* remount).toBe(1);
-      yield* collect;
-      expect(first.deref()).toBe(query());
-      expect(fetches).toBe(1);
-    }),
-  );
-
   it.effect("waits twice as long to refresh after each failure in a row, up to a minute", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -2387,187 +2346,6 @@ describe("environment query lifecycle", () => {
       }),
     ),
   );
-
-  it.effect.each([true, false])("loads thread link metadata with server support %s", (supported) =>
-    Effect.gen(function* () {
-      const projectId = ProjectId.make("project");
-      const tag = supported
-        ? ORCHESTRATION_V2_WS_METHODS.getThreadLinkMetadata
-        : ORCHESTRATION_V2_WS_METHODS.getThreadTitles;
-      const harness = yield* makeEnvironmentQueryHarness(Effect.void, {
-        rpcSession: {
-          initialConfig: Effect.succeed({ threadLinkMetadata: supported }),
-          client: {
-            [tag]: () =>
-              Effect.succeed(supported ? { fork: { title: "Fork", projectId } } : { fork: "Fork" }),
-          },
-        } as unknown as RpcSession.RpcSession,
-      });
-      const runtime = harness.runtime as unknown as Atom.AtomRuntime<
-        EnvironmentRegistry.EnvironmentRegistry | HttpClient.HttpClient
-      >;
-      const atom = createOrchestrationEnvironmentAtoms(runtime).threadLinkMetadata({
-        environmentId: QUERY_ENVIRONMENT.environmentId,
-        input: { threadIds: [ThreadId.make("fork")] },
-      });
-      const registry = yield* mountEnvironmentQuery(atom);
-      expect(yield* readEnvironmentQuery(registry, atom)).toEqual({
-        fork: { title: "Fork", projectId: supported ? projectId : null },
-      });
-    }),
-  );
-
-  it.effect("re-checks thread titles when one of their threads leaves the shell", () =>
-    Effect.gen(function* () {
-      const requests = yield* Queue.unbounded<Deferred.Deferred<Record<string, string>>>();
-      const harness = yield* makeEnvironmentQueryHarness(Effect.void, {
-        rpcSession: {
-          client: {
-            [ORCHESTRATION_V2_WS_METHODS.getThreadTitles]: () =>
-              Effect.gen(function* () {
-                const answer = yield* Deferred.make<Record<string, string>>();
-                yield* Queue.offer(requests, answer);
-                return yield* Deferred.await(answer);
-              }),
-          },
-        } as unknown as RpcSession.RpcSession,
-      });
-      const shellState = Atom.make<Pick<EnvironmentShellState, "removedAt">>({
-        removedAt: new Map(),
-      }).pipe(Atom.keepAlive);
-      const removed = (entries: ReadonlyArray<readonly [string, number]>) => ({
-        removedAt: new Map(entries.map(([id, sequence]) => [ThreadId.make(id), sequence])),
-      });
-      // Thread titles never use the HTTP client.
-      const runtime = harness.runtime as unknown as Atom.AtomRuntime<
-        EnvironmentRegistry.EnvironmentRegistry | HttpClient.HttpClient
-      >;
-      const atom = createOrchestrationEnvironmentAtoms(runtime, {
-        shellState: () => shellState,
-      }).threadTitles({
-        environmentId: QUERY_ENVIRONMENT.environmentId,
-        input: { threadIds: [ThreadId.make("fork")] },
-      });
-      const registry = yield* mountEnvironmentQuery(atom);
-      const settled: Array<Record<string, string>> = [];
-      const unsubscribe = registry.subscribe(atom, (result) => {
-        if (AsyncResult.isSuccess(result) && !result.waiting) settled.push(result.value);
-      });
-      yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
-
-      yield* Deferred.succeed(yield* Queue.take(requests), { fork: "Fork" });
-      expect(yield* readEnvironmentQuery(registry, atom)).toEqual({ fork: "Fork" });
-
-      registry.set(shellState, removed([["other", 5]]));
-      expect(registry.get(atom).waiting).toBe(false);
-
-      // Archiving and then deleting the fork both remove it from the shell.
-      registry.set(shellState, removed([["fork", 6]]));
-      const beforeDelete = yield* Queue.take(requests);
-      registry.set(shellState, removed([["fork", 7]]));
-      const afterDelete = yield* Queue.take(requests);
-      yield* Deferred.succeed(beforeDelete, { fork: "Fork" });
-      yield* Deferred.succeed(afterDelete, {});
-      expect(yield* readEnvironmentQuery(registry, atom)).toEqual({});
-      expect(settled).toEqual([{ fork: "Fork" }, {}]);
-    }),
-  );
-
-  it.effect("re-reads an open archive when a thread leaves the shell", () =>
-    Effect.gen(function* () {
-      const requests =
-        yield* Queue.unbounded<Deferred.Deferred<OrchestrationV2ArchivedShellSnapshot>>();
-      const harness = yield* makeEnvironmentQueryHarness(Effect.void, {
-        rpcSession: {
-          client: {
-            [ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot]: () =>
-              Effect.gen(function* () {
-                const answer = yield* Deferred.make<OrchestrationV2ArchivedShellSnapshot>();
-                yield* Queue.offer(requests, answer);
-                return yield* Deferred.await(answer);
-              }),
-          },
-        } as unknown as RpcSession.RpcSession,
-      });
-      const shellState = Atom.make<Pick<EnvironmentShellState, "removedAt">>({
-        removedAt: new Map(),
-      }).pipe(Atom.keepAlive);
-      const runtime = harness.runtime as unknown as Atom.AtomRuntime<
-        EnvironmentRegistry.EnvironmentRegistry | HttpClient.HttpClient
-      >;
-      const atom = createOrchestrationEnvironmentAtoms(runtime, {
-        shellState: () => shellState,
-      }).archivedShellSnapshot({ environmentId: QUERY_ENVIRONMENT.environmentId, input: {} });
-      const page = (threads: OrchestrationV2ArchivedShellSnapshot["threads"]) => ({
-        schemaVersion: 1,
-        snapshotSequence: 1,
-        projects: [v2Project],
-        threads,
-      });
-      const registry = yield* mountEnvironmentQuery(atom);
-      const archivedIds = Effect.map(readEnvironmentQuery(registry, atom), (snapshot) =>
-        snapshot.threads.map((thread) => thread.id),
-      );
-      yield* Deferred.succeed(yield* Queue.take(requests), page([]));
-      expect(yield* archivedIds).toEqual([]);
-
-      // Another client archives the thread, then deletes it from the archive.
-      registry.set(shellState, { removedAt: new Map([[v2ThreadId, 2]]) });
-      expect(registry.get(atom).waiting).toBe(true);
-      yield* Deferred.succeed(
-        yield* Queue.take(requests),
-        page([{ ...v2ThreadShell, archivedAt: v2Now }]),
-      );
-      expect(yield* archivedIds).toEqual([v2ThreadId]);
-      registry.set(shellState, { removedAt: new Map([[v2ThreadId, 3]]) });
-      yield* Deferred.succeed(yield* Queue.take(requests), page([]));
-      expect(yield* archivedIds).toEqual([]);
-    }),
-  );
-});
-
-describe("executeAtomQuery", () => {
-  it("keeps concurrent query results correlated to their atoms", async () => {
-    const firstLatch = Latch.makeUnsafe();
-    const secondLatch = Latch.makeUnsafe();
-    const firstAtom = Atom.make(firstLatch.await.pipe(Effect.as("first")));
-    const secondAtom = Atom.make(secondLatch.await.pipe(Effect.as("second")));
-    const registry = AtomRegistry.make();
-
-    const firstResult = executeAtomQuery(registry, firstAtom);
-    const secondResult = executeAtomQuery(registry, secondAtom);
-
-    secondLatch.openUnsafe();
-    firstLatch.openUnsafe();
-
-    const [first, second] = await Promise.all([firstResult, secondResult]);
-    expect(first._tag).toBe("Success");
-    expect(second._tag).toBe("Success");
-    if (first._tag === "Success" && second._tag === "Success") {
-      expect(first.value).toBe("first");
-      expect(second.value).toBe("second");
-    }
-
-    registry.dispose();
-  });
-
-  it("settles when its caller aborts a waiting query", async () => {
-    const registry = AtomRegistry.make();
-    const controller = new AbortController();
-    const resultPromise = executeAtomQuery(registry, Atom.make(Effect.never), {
-      reportDefect: false,
-      signal: controller.signal,
-    });
-
-    controller.abort();
-
-    const result = await resultPromise;
-    expect(result._tag).toBe("Failure");
-    if (result._tag === "Failure") {
-      expect(Cause.hasInterruptsOnly(result.cause)).toBe(true);
-    }
-    registry.dispose();
-  });
 });
 
 describe("runtime command runner", () => {

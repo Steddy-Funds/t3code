@@ -613,9 +613,7 @@ export function buildThreadActionMenuItems(
               }
             : {
                 id: "background" as const,
-                label: resolve(
-                  msg("Background", { $context: "move the thread to the background" }),
-                ),
+                label: resolve(msg({ context: "move the thread to the background" })`Background`),
                 icon: "moon",
               },
         ]),

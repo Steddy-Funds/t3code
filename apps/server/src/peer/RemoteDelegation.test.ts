@@ -678,7 +678,7 @@ const boxToolkitLayer = (thread: BoxThread) => {
     Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),
     Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
     Layer.provide(
-      Layer.merge(
+      Layer.mergeAll(
         Layer.mock(PeerLinkRequests.PeerLinkRequests)({}),
         Layer.mock(ReviewNotes.ReviewNotes)({}),
         Layer.merge(

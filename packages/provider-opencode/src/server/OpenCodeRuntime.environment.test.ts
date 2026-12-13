@@ -113,6 +113,7 @@ describe("OpenCode serve ownership", () => {
                 ChildProcessSpawner.makeHandle({
                   pid: ChildProcessSpawner.ProcessId(nextPid++),
                   exitCode: Effect.never,
+                  exitStatus: Effect.never,
                   isRunning: Effect.succeed(true),
                   kill: () => Effect.void,
                   stdin: Sink.drain,
@@ -131,6 +132,7 @@ describe("OpenCode serve ownership", () => {
       return yield* OpenCodeRuntime.OpenCodeRuntime.pipe(
         Effect.flatMap((runtime) => body(runtime, registered)),
         Effect.provide(layer),
+        Effect.provide(NodeCrypto.layer),
         Effect.provideService(AgentScope, {
           ...AgentScope.defaultValue(),
           wrap: ({ command, args }) => Effect.succeed({ command, args, unit: "t3-opencode.scope" }),

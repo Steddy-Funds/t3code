@@ -249,11 +249,6 @@ function decodeMountInfoPath(value: string): string {
   );
 }
 
-export function parseUnifiedCgroupPath(contents: string): string | undefined {
-  const matches = [...contents.matchAll(/^0::(\/.*)$/gm)];
-  return matches.length === 1 ? matches[0]![1] : undefined;
-}
-
 export function isSafeCgroupPath(value: string): boolean {
   return (
     value.startsWith("/") &&

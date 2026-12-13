@@ -1101,31 +1101,6 @@ it.live("a standalone server opens an agent's public page without a profile for 
 );
 
 // Chrome stops sending screencast frames while too many are unacked.
-it.effect("recordings ack screencast frames without waiting for the encoder to decode them", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const { broker, tabId } = yield* ready;
-      yield* broker.invoke({ scope, tabId, operation: "recordingStart", input: {} });
-      const session = contexts[0]!.sessions.find((candidate) =>
-        candidate.send.mock.calls.some(([method]) => method === "Page.startScreencast"),
-      )!;
-      const gate = Promise.withResolvers<void>();
-      decodeGate = gate;
-      yield* Effect.addFinalizer(() => Effect.sync(() => gate.resolve()));
-      for (const sessionId of [1, 2, 3]) {
-        session.emit("Page.screencastFrame", {
-          data: Buffer.from(`frame ${sessionId}`).toString("base64"),
-          sessionId,
-          metadata: { deviceWidth: 1280 },
-        });
-      }
-      expect(
-        session.send.mock.calls.filter(([method]) => method === "Page.screencastFrameAck"),
-      ).toHaveLength(3);
-    }),
-  ).pipe(Effect.provide(layer)),
-);
-
 it.live("a Browser Run tab refuses addresses only this machine reaches", () =>
   Effect.scoped(
     Effect.gen(function* () {

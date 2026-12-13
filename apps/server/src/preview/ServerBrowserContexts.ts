@@ -501,7 +501,6 @@ export class ServerBrowserContexts {
   }
 
   private async dispose() {
-    clearTimeout(this.idleTimer);
     await Promise.allSettled([
       ...this.clearing.values(),
       ...[...this.contexts.values()].map(async (pending) => (await pending).close()),

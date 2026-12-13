@@ -17885,7 +17885,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   )).flat(),
                 );
                 // Kept turns move to the fork's uuids so later rollbacks and forks resolve there.
-                const keptTurns =
+                const recordedTurns =
                   target.type === "thread_start"
                     ? []
                     : rollbackInput.providerThreadTurns.flatMap((turn) => {
@@ -17894,7 +17894,18 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                           ? []
                           : [{ turn, cursor }];
                       });
-                const forkHead = rollbackInput.providerThread.nativeMetadata?.forkHeadMessageId;
+                const resolveRetained = (cursor: string) =>
+                  resolveCopiedCursor(nativeThreadId, cursor).pipe(
+                    Effect.map((resolved) => resolved ?? cursor),
+                  );
+                const keptTurns = yield* Effect.forEach(recordedTurns, ({ turn, cursor }) =>
+                  resolveRetained(cursor).pipe(
+                    Effect.map((resolved) => ({ turn, cursor: resolved })),
+                  ),
+                );
+                const recordedHead = rollbackInput.providerThread.nativeMetadata?.forkHeadMessageId;
+                const forkHead =
+                  recordedHead === undefined ? undefined : yield* resolveRetained(recordedHead);
                 const unmapped = [
                   resumeSessionAt,
                   ...(forkHead === undefined ? [] : [forkHead]),

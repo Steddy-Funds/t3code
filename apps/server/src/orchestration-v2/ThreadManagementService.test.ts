@@ -529,6 +529,8 @@ it.effect("waitForThread follows a queued message into the run that delivered it
       id: RunId;
       status: OrchestrationV2Run["status"];
       mergedIntoRunId?: RunId;
+      restartContinuationOfRunId?: RunId;
+      ordinal?: number;
     }> = [
       { id: deliveringId, status: "queued" },
       { id: runId, status: "queued" },
@@ -554,6 +556,9 @@ it.effect("waitForThread follows a queued message into the run that delivered it
                 ({
                   thread: { id: threadId, projectId, deletedAt: null },
                   runs,
+                  messages: [{ runId: deliveringId }],
+                  subagents: [],
+                  providerThreads: [],
                 }) as unknown as OrchestrationV2ThreadProjection,
             ),
         }),
@@ -582,6 +587,22 @@ it.effect("waitForThread follows a queued message into the run that delivered it
       timedOut: false,
       run: { id: deliveringId, status: "completed" },
     });
+    const wait = { projectId, threadId, runId, timeoutMs: 60_000 };
+    expect(yield* service.waitForThread(wait)).toMatchObject({ run: { id: deliveringId } });
+    const restartedId = RunId.make("run:thread-management:restart");
+    runs = [
+      { id: deliveringId, status: "interrupted", ordinal: 1 },
+      { ...merged, ordinal: 2 },
+      {
+        id: restartedId,
+        ordinal: 3,
+        status: "completed",
+        restartContinuationOfRunId: deliveringId,
+      },
+    ];
+    expect(
+      yield* service.waitForThread({ ...wait, untilDelegatedWorkSettled: true }),
+    ).toMatchObject({ run: { id: restartedId }, timedOut: false });
   }),
 );
 

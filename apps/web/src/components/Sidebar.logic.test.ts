@@ -644,7 +644,7 @@ describe("Working shelf (beta)", () => {
               ["a1", "f"],
               ["a2", "t"],
             ]),
-            activeTimeOrdered: true,
+            reorderableKeys: new Set(["w1", "a1", "a2", "p1"]),
           }),
         ).toEqual({ kind: "none" });
       },

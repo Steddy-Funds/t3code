@@ -305,6 +305,10 @@ describe("AcpClientTerminals", () => {
       const child = ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(4242),
         exitCode: Deferred.await(exited),
+        exitStatus: Effect.map(Deferred.await(exited), (code) => ({
+          _tag: "Exited" as const,
+          code,
+        })),
         isRunning: Deferred.isDone(exited).pipe(Effect.map((done) => !done)),
         kill: () => Deferred.succeed(exited, ChildProcessSpawner.ExitCode(143)).pipe(Effect.asVoid),
         stdin: Sink.drain,
@@ -375,6 +379,10 @@ describe("AcpClientTerminals", () => {
               ChildProcessSpawner.makeHandle({
                 pid: ChildProcessSpawner.ProcessId(4243),
                 exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+                exitStatus: Effect.map(Effect.succeed(ChildProcessSpawner.ExitCode(0)), (code) => ({
+                  _tag: "Exited" as const,
+                  code,
+                })),
                 isRunning: Effect.succeed(false),
                 kill: () => Effect.void,
                 stdin: Sink.drain,

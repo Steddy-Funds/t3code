@@ -273,7 +273,7 @@ const serveBox = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) =>
       Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
       Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),
       Layer.provide(
-        Layer.merge(
+        Layer.mergeAll(
           Layer.mock(PeerLinkRequests.PeerLinkRequests)({}),
           Layer.mock(ReviewNotes.ReviewNotes)({}),
           Layer.merge(
@@ -887,86 +887,4 @@ it.effect("refuses a load schedule for a peer without load schedules, in either 
       expect((yield* Ref.get(b.bearers)).length).toBeGreaterThan(0);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
-);
-
-it.effect("refuses a launch there above the link's access, naming the link", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const seen = yield* Ref.make<Seen>(nothingSeen);
-      const linkSession = yield* Ref.make("");
-      const b = yield* serveBox(seen, linkSession);
-      const a = yield* makeLaptop;
-      yield* linkTo(a.links, b, "auto");
-      yield* Ref.set(linkSession, (yield* b.linkedSessions)[0]!.sessionId);
-
-      // A full-access agent here asks for more than the link allows there.
-      const launchAboveLink = a.call("thread:laptop-full", "t3_thread_launch", {
-        environmentId: box.environmentId,
-        projectId: boxProject,
-        title: "Run the suite there",
-        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
-        message: "Run the suite.",
-        runtimeMode: "full-access",
-      });
-      const { message } = failureOf(yield* launchAboveLink);
-      expect(message).toContain('"Box"');
-      expect(message).toContain("auto");
-      expect(message).toContain("full-access");
-      expect(message).not.toContain("parent mode");
-      expect((yield* Ref.get(seen)).launches).toEqual([]);
-
-      // Once the link has expired, that is what the agent needs to hear.
-      yield* TestClock.adjust(Duration.days(31));
-      expect(failureOf(yield* launchAboveLink).message).toContain("expired");
-    }),
-  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
-);
-
-const refusedRead = (message: string) =>
-  new OrchestratorMcpFailure({ code: "invalid_request", message });
-const beforePositionRefusal = refusedRead(
-  `Invalid parameters for tool 't3_thread_read': Unknown argument "beforePosition". Accepted arguments: limit, view.`,
-);
-
-it("recognizes only a validation refusal of beforePosition", () => {
-  const cases: Array<[OrchestratorMcpFailure, boolean]> = [
-    [beforePositionRefusal, true],
-    [
-      refusedRead(
-        `Invalid parameters for tool 't3_thread_read': Unknown arguments "runLimit", "beforePosition". Accepted arguments: limit.`,
-      ),
-      true,
-    ],
-    [refusedRead(`Invalid parameters for tool 't3_thread_read': Unknown argument "limit".`), false],
-    // A thread id can carry the same words; only the refusal's code and prefix count.
-    [
-      new OrchestratorMcpFailure({
-        code: "thread_not_found",
-        message: `Thread Unknown argument "beforePosition". Accepted arguments: x. is no longer available.`,
-      }),
-      false,
-    ],
-  ];
-  for (const [failure, expected] of cases) {
-    expect(PeerForwarding.refusesBeforePosition(failure)).toBe(expected);
-  }
-});
-
-it.effect("retries a newest-page read without its cursor when the peer refuses the cursor", () =>
-  Effect.gen(function* () {
-    const sent: Array<unknown> = [];
-    const olderPeer = (args: unknown): Effect.Effect<string, OrchestratorMcpFailure> => {
-      sent.push(args);
-      return "beforePosition" in (args as object)
-        ? Effect.fail(beforePositionRefusal)
-        : Effect.succeed("forward page");
-    };
-    const params = { threadId: "thread:box-auto", limit: 35 };
-    const newest = { ...params, beforePosition: Number.MAX_SAFE_INTEGER };
-
-    const page = yield* PeerForwarding.readNewestOrRetry(olderPeer, newest, params);
-
-    expect(page).toBe("forward page");
-    expect(sent).toEqual([newest, params]);
-  }),
 );

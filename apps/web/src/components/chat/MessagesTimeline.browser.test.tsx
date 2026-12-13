@@ -312,8 +312,8 @@ it("opens Edit on the first destination prompt and only offers a conversation re
         timelineEntries={entries}
         supportsConversationRollback
         availableRevertTurnCounts={new Map(runs.map((id, index) => [id, index + 1]))}
-        onRevertToTurnCount={(turnCount, messageId) =>
-          openRevertConfirm(props.routeThreadKey, { turnCount, messageId })
+        onRevertToTurnCount={(turnCount, messageId, mode) =>
+          openRevertConfirm(props.routeThreadKey, { turnCount, messageId, mode })
         }
       />
       <RevertConfirmHost

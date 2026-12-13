@@ -201,6 +201,8 @@ describe("queued agent messages that start in one turn", () => {
     ["merges nothing into a person's message", [person, agent, agent], []],
     ["stops at a queued command", [agent, { message: { text: " /compact" } }, agent], []],
     ["stops at an attachment", [agent, { message: { attachments: [{ id: "image" }] } }, agent], []],
+    ["stops at an explicitly queued message", [agent, { run: { explicitQueue: true } }, agent], []],
+    ["keeps an explicitly queued head separate", [{ run: { explicitQueue: true } }, agent], []],
     ["stops at a held message", [agent, { run: { queueHeld: true } }, agent], []],
     ["stops at a fresh session", [agent, { run: { freshContext: true } }, agent], []],
     [

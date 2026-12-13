@@ -8,6 +8,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   DeviceId,
   EnvironmentId,
+  OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   PreviewTabId,
   ProjectId,
@@ -1312,7 +1313,7 @@ it.effect("gives outside clients an upload URL on the origin their request reach
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.effect("hides link and review-note tools, and refuses another environment, while off", () =>
+it.effect("hides review-note tools while off", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const token = "linksToken";
@@ -1423,16 +1424,9 @@ it.effect("hides link and review-note tools, and refuses another environment, wh
         );
       const elsewhere = EnvironmentId.make("environment-elsewhere");
 
-      expect(yield* listed()).toEqual(["notes", "where"]);
+      expect(yield* listed()).toEqual(["links", "notes", "where"]);
       yield* settings.updateSettings({ agentReviewNotesEnabled: false });
-      expect(yield* listed()).toEqual(["where"]);
-      expect(yield* ranIn(elsewhere)).toMatchObject({
-        isError: true,
-        content: [{ text: expect.stringContaining("Linked environments is off on this machine") }],
-      });
       expect((yield* ranIn(environmentId)).structuredContent).toEqual({ ranIn: "here" });
-
-      yield* settings.updateSettings({ linkedEnvironmentsEnabled: true });
       expect(yield* listed()).toEqual(["links", "where"]);
       yield* settings.updateSettings({ agentReviewNotesEnabled: true });
       expect(yield* listed()).toEqual(["links", "notes", "where"]);

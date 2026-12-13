@@ -102,9 +102,8 @@ export function summarizeThreadUsage(
     if (cost === null) {
       unpricedTurns += 1;
       costs.set(model, null);
-    } else {
-      costUsd += cost;
-      if (costs.get(model) !== null) costs.set(model, (costs.get(model) ?? 0) + cost);
+    } else if (costs.get(model) !== null) {
+      costs.set(model, (costs.get(model) ?? 0) + cost);
     }
   }
 
@@ -113,6 +112,7 @@ export function summarizeThreadUsage(
   for (const [model, modelTotals] of byModel) {
     const modelCost = costs.get(model) ?? null;
     totals = addTotals(totals, modelTotals);
+    if (modelCost !== null) costUsd += modelCost;
     models.push({ model, totals: modelTotals, costUsd: modelCost });
   }
   models.sort((a, b) => (b.costUsd ?? 0) - (a.costUsd ?? 0));

@@ -81,6 +81,32 @@ describe("thread usage", () => {
     expect(result.models[0]?.costUsd).toBe(120_000);
   });
 
+  it("keeps a model with one unpriced turn out of the total, as its row shows", () => {
+    const thread = ThreadId.make("thread:a");
+    const turn = (inputTokens: number) => ({
+      threadId: thread,
+      startedAt: null,
+      completedAt: null,
+      usage: usage({ inputTokens, models: ["capped"] }),
+    });
+    const result = summarizeThreadUsage(
+      {
+        threadIds: [thread],
+        threadModels: new Map(),
+        toolCalls: new Map(),
+        providerTurns: [turn(10), turn(500)],
+      },
+      new Set([thread]),
+      {
+        price: (_, totals) =>
+          totals.uncachedInputTokens > 100 ? null : totals.uncachedInputTokens,
+      },
+    );
+    expect(result.models.map((model) => [model.model, model.costUsd])).toEqual([["capped", null]]);
+    expect(result.costUsd).toBe(0);
+    expect(result.unpricedTurns).toBe(1);
+  });
+
   it("scopes to the given threads and keeps unpriced and unmeasured turns out of the cost", () => {
     const thread = ThreadId.make("thread:a");
     const fork = ThreadId.make("thread:b");

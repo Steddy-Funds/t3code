@@ -217,7 +217,7 @@ export function createTspTyping(language: TspLanguage) {
       pairs = own.pairs;
       return;
     }
-    for (const change of event.changes.toSorted((a, b) => b.start - a.start)) {
+    for (const change of [...event.changes].sort((a, b) => b.start - a.start)) {
       pairs = remapPairs(pairs, change);
     }
   };

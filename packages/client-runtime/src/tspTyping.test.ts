@@ -92,6 +92,21 @@ describe("TSP typing", () => {
     });
   });
 
+  it("keeps the context limit for pairs and commas but aligns a nearby template closer", () => {
+    const prefix = "/*x*/\n".repeat(12_000);
+    const quote = editorFor("a.tsp", prefix + "let x = ", { line: 12_000, character: 8 });
+    quote.press('"');
+    expect(quote.state.text).toBe(prefix + 'let x = "');
+
+    const list = editorFor("a.tsp", prefix + "f(\n    x", { line: 12_001, character: 5 });
+    list.press("\n");
+    expect(list.state.text).toBe(prefix + "f(\n    x\n    ");
+
+    const closer = editorFor("a.tspx", prefix + "<?\n    ?", { line: 12_001, character: 5 });
+    closer.press(">");
+    expect(closer.state.text).toBe(prefix + "<?\n?>");
+  });
+
   it("types over a closer the module moved to its own line", () => {
     const editor = editorFor("a.tsp", "f ", { line: 0, character: 2 });
     for (const key of ["{", "\n", "x"]) editor.press(key);

@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import { BufferSync, sequentialChanges } from "@t3tools/client-runtime/state/code-intel-editing";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { CodeBufferSync, CodeDocument, CodeIntelError, EnvironmentId } from "@t3tools/contracts";
@@ -50,9 +49,8 @@ export function useCodeBuffer(options: {
   readonly intel: CodeIntelFile;
 }): CodeBuffer {
   const { environmentId, cwd, path, editable, intel } = options;
-  const allowed = useAtomValue(codeIntelEnvironment.syncBuffer.permissionAtom(environmentId));
   // `features` comes only from a server that has buffers; an older one is asked about disk.
-  const usable = editable && allowed && path !== null && intel.server?.features !== undefined;
+  const usable = editable && path !== null && intel.server?.features !== undefined;
   const syncRef = useRef<{ readonly key: string; readonly sync: BufferSync } | null>(null);
   const key = `${environmentId}\n${cwd}\n${path ?? ""}`;
   const current = () => (syncRef.current?.key === key ? syncRef.current.sync : null);

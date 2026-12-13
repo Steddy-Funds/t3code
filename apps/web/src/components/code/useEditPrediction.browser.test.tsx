@@ -63,11 +63,7 @@ function scriptedModel(answers: ReadonlyArray<(caret: Position) => Answer>) {
   return { provider, calls };
 }
 
-async function mount(
-  contents: string,
-  provider: Provider,
-  options: Partial<EditPredictionOption> = {},
-) {
+async function mount(contents: string, provider: Provider, session?: PredictionSession) {
   await using stack = new AsyncDisposableStack();
   let editor: Editor<"file" | "file-diff", undefined, undefined> | undefined;
   const createEditor: EditorFactory<undefined, undefined> = (...args) =>
@@ -79,13 +75,13 @@ async function mount(
         <File
           file={{ name: "app.ts", contents }}
           edit
+          onEditChange={({ changes }) => session?.noteEdit({ changes })}
           editorOptions={{
             editPrediction: {
               provider,
               debounceMs: DEBOUNCE_MS,
               jumps: true,
               jumpLabel: (line) => `line ${line}`,
-              ...options,
             },
           }}
         />
@@ -401,7 +397,7 @@ describe("tab completion in the file editor", () => {
             ? ok("p1", [insertion(at(0, 9), " = 1;")], at(0, 14), "let total\n")
             : ok("p2", [insertion(at(0, 14), " // done")], at(0, 22), "let total = 1;\n"),
       );
-      await using editor = await mount("let tota\n", server.provider);
+      await using editor = await mount("let tota\n", server.provider, server.session);
       text = () => editor.editor.getText();
       editor.placeCaret(at(0, 8));
       editor.type("l");
@@ -432,7 +428,7 @@ describe("tab completion in the file editor", () => {
         () => text(),
         () => ok("p1", [insertion(at(1, 2), "return x;")], at(1, 11), "function f() {\n  \n}\n"),
       );
-      await using editor = await mount("function f() {\n  \n}\n", server.provider);
+      await using editor = await mount("function f() {\n  \n}\n", server.provider, server.session);
       text = () => editor.editor.getText();
       editor.placeCaret(at(1, 2));
       await vi.waitFor(() => expect(editor.ghostText()).toBe("return x;"));
@@ -453,7 +449,8 @@ describe("tab completion in the file editor", () => {
         `[tab-completion latency] session type-through, key to ghost: ${fromKey.toFixed(2)} ms (the ${DEBOUNCE_MS} ms pause, then ${afterPause.toFixed(2)} ms)`,
       );
       expect(afterPause).toBeLessThanOrEqual(FRAME_MS);
-      expect(server.serverCalls).toHaveLength(1);
+      // The session also prefetches the next edit. Typing through must not ask again for this one.
+      expect(server.serverCalls.filter((call) => call.assume === undefined)).toHaveLength(1);
       expect(server.providerCalls).toHaveLength(2);
     });
   });

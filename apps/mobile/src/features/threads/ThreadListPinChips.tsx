@@ -32,7 +32,7 @@ export const ThreadListPinChips = memo(function ThreadListPinChips(props: {
       horizontal
       showsHorizontalScrollIndicator={false}
       accessibilityRole="tablist"
-      accessibilityLabel={gt("Pin classes")}
+      accessibilityLabel={gt`Pin classes`}
       contentContainerStyle={{
         paddingHorizontal: sidebarPane ? 12 : 20,
         paddingTop: 4,
@@ -53,9 +53,9 @@ export const ThreadListPinChips = memo(function ThreadListPinChips(props: {
             accessibilityLabel={
               count === null
                 ? chip.definition.label
-                : gt("{label}, {count}", { label: chip.definition.label, count })
+                : gt`${{ label: chip.definition.label }}, ${{ count }}`
             }
-            accessibilityHint={gt("Long press to show it alongside the others")}
+            accessibilityHint={gt`Long press to show it alongside the others`}
             onPress={() => props.onPick(chip.slug, false)}
             onLongPress={() => {
               void Haptics.selectionAsync();

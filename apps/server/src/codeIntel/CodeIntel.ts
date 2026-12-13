@@ -299,7 +299,11 @@ const make = Effect.gen(function* () {
       return yield* fail("unsupported_language", "No language server handles this kind of file.");
     }
     const { file, realPath } = yield* workspaceFileSystem
-      .readFileWithRealPath({ cwd: root, relativePath })
+      .readFileWithRealPath({
+        cwd: root,
+        relativePath,
+        ...(path.isAbsolute(relativePath) ? {} : { workspaceOnly: true }),
+      })
       .pipe(
         Effect.catchTags({
           WorkspacePathOutsideRootError: () =>
@@ -1257,9 +1261,10 @@ const make = Effect.gen(function* () {
       if (document.row.id !== input.languageId) return undefined;
       return yield* askDocument(document, deadline, (_live, send, uri) =>
         send(input.method, { ...input.params, textDocument: { uri } }).pipe(
-          Effect.catchTag("LspResponseError", (error) =>
-            error.code === LSP_METHOD_NOT_FOUND ? Effect.undefined : Effect.fail(error),
-          ),
+          Effect.catchTags({
+            LspResponseError: (error) =>
+              error.code === LSP_METHOD_NOT_FOUND ? Effect.undefined : Effect.fail(error),
+          }),
         ),
       );
     }).pipe(boundedBy(input.deadline));

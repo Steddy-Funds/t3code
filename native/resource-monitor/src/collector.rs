@@ -6,12 +6,12 @@ use sysinfo::{
 };
 
 use crate::protocol::{
-    ExternalProcess, IoSemantics, PROTOCOL_VERSION, ProcessSample, SnapshotEvent,
+    ElectronRole, ExternalProcess, IoSemantics, PROTOCOL_VERSION, ProcessSample, SnapshotEvent,
 };
 
 const PROCESS_START_TIME_PRECISION_MS: u64 = 1_000;
-pub(crate) const MAX_PROCESS_NAME_BYTES: usize = 1_024;
 const MAX_PROCESS_COMMAND_BYTES: usize = 16 * 1_024;
+pub(crate) const MAX_PROCESS_NAME_BYTES: usize = 1_024;
 const MAX_PROCESS_STATUS_BYTES: usize = 256;
 const TWO_STAGE_PROCESS_REFRESH: bool = cfg!(any(
     target_os = "linux",
@@ -267,27 +267,29 @@ impl Collector {
                     return None;
                 }
                 let disk_usage = details.disk_usage();
-                let command = if details.cmd().is_empty() {
-                    process.name().to_string_lossy().into_owned()
-                } else {
-                    details
-                        .cmd()
-                        .iter()
-                        .map(|part| part.to_string_lossy())
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                };
+                let name = truncate_utf8(
+                    process.name().to_string_lossy().into_owned(),
+                    MAX_PROCESS_NAME_BYTES,
+                );
+                // Keep ownership arguments separate from the labels that survive into history.
+                let command = script_provider(&name, details.cmd())
+                    .map_or_else(|| name.clone(), str::to_owned);
+                let electron_role = electron_role(details.cmd());
 
                 Some(ProcessSample {
                     pid,
                     ppid: process.parent().map(Pid::as_u32).unwrap_or(0),
                     start_time_ms: process.start_time().saturating_mul(1_000),
                     run_time_ms: process.run_time().saturating_mul(1_000),
-                    name: truncate_utf8(
-                        process.name().to_string_lossy().into_owned(),
-                        MAX_PROCESS_NAME_BYTES,
-                    ),
-                    command: truncate_utf8(command, MAX_PROCESS_COMMAND_BYTES),
+                    name,
+                    command,
+                    ownership_command: (!details.cmd().is_empty()).then(|| {
+                        truncate_utf8(
+                            crate::host::command_line(details),
+                            MAX_PROCESS_COMMAND_BYTES,
+                        )
+                    }),
+                    electron_role,
                     status: truncate_utf8(
                         format!("{:?}", process.status()),
                         MAX_PROCESS_STATUS_BYTES,
@@ -457,6 +459,48 @@ pub(crate) fn unix_time_ms() -> u64 {
         .as_millis() as u64
 }
 
+fn script_provider(name: &str, args: &[std::ffi::OsString]) -> Option<&'static str> {
+    let name = name.to_ascii_lowercase();
+    if !matches!(
+        name.strip_suffix(".exe").unwrap_or(&name),
+        "node" | "bun" | "deno"
+    ) {
+        return None;
+    }
+    let args = args
+        .iter()
+        .map(|arg| arg.to_string_lossy().to_ascii_lowercase())
+        .collect::<Vec<_>>();
+    [
+        "codex",
+        "claude",
+        "cursor",
+        "opencode",
+        "grok",
+        "antigravity",
+    ]
+    .into_iter()
+    .find(|provider| {
+        args.iter().any(|arg| {
+            arg.contains(*provider) || (*provider == "antigravity" && arg.contains("gemini"))
+        })
+    })
+}
+
+fn electron_role(args: &[std::ffi::OsString]) -> Option<ElectronRole> {
+    let has = |flag| {
+        args.iter()
+            .any(|arg| arg.as_encoded_bytes().eq_ignore_ascii_case(flag))
+    };
+    if has(b"--type=renderer") {
+        Some(ElectronRole::Renderer)
+    } else if has(b"--type=gpu-process") {
+        Some(ElectronRole::Gpu)
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -568,6 +612,12 @@ mod tests {
             .expect("selected process");
 
         assert!(!process.command.is_empty());
+        assert!(
+            process
+                .ownership_command
+                .as_ref()
+                .is_some_and(|line| !line.is_empty())
+        );
         assert!(process.resident_bytes > 0);
         assert!(process.cpu_percent.is_finite());
     }

@@ -14,6 +14,8 @@ import {
 // Frames cross the websocket as JSON.
 const decodeWire = Schema.decodeUnknownSync(Schema.toCodecJson(MachineProcessFrame));
 const encodeWire = Schema.encodeSync(Schema.toCodecJson(MachineProcessFrame));
+const decodeMachineStatus = Schema.decodeSync(Schema.toCodecJson(MachineStatusSnapshot));
+const decodePowerResult = Schema.decodeSync(Schema.toCodecJson(NodePowerResult));
 const decodeSettings = Schema.decodeSync(Schema.toCodecJson(MachineResourcesSettings));
 
 const base = {
@@ -171,12 +173,11 @@ it("tolerates unknown node status and command replies but rejects malformed know
     sampleAgeMs: 1,
     totals: null,
   };
-  const status = Schema.decodeSync(Schema.toCodecJson(MachineStatusSnapshot))({
+  const status = decodeMachineStatus({
     ...machine,
     nodePower: { maintenance: true },
   });
   expect(isUnknownUnionMember(status.nodePower)).toBe(true);
-  const decode = Schema.decodeSync(Schema.toCodecJson(NodePowerResult));
-  expect(isUnknownUnionMember(decode({ queued: "ticket" }))).toBe(true);
-  expect(() => decode({ threads: 42 })).toThrow();
+  expect(isUnknownUnionMember(decodePowerResult({ queued: "ticket" }))).toBe(true);
+  expect(() => decodePowerResult({ threads: 42 })).toThrow();
 });

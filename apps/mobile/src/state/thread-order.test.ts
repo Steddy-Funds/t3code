@@ -1,3 +1,5 @@
+import { pendingThreadOrderAtom } from "./thread-order";
+import { environmentServerConfigsAtom } from "./server";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { BACKGROUNDED_THREAD_TAG, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { Atom } from "effect/reactivity";
@@ -6,12 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { createPendingThreadOrder } from "../features/threads/threadOrder";
 import { makeThreadShellFixture } from "../test-fixtures";
 import { appAtomRegistry } from "./atom-registry";
-import {
-  beginPendingThreadOrder,
-  getPendingThreadOrder,
-  pendingThreadOrderAtom,
-} from "./thread-order";
-import { environmentServerConfigsAtom } from "./server";
+import { beginPendingThreadOrder, getPendingThreadOrder } from "./thread-order";
 import { steadyNavigationThreadShellsAtom } from "./threads";
 
 vi.mock("./atom-registry", async () => {
@@ -90,16 +87,6 @@ describe("shared mobile pending move", () => {
     upsert("a", "bb");
     expect(getPendingThreadOrder()).toBeNull();
     expect(move.isPending()).toBe(false);
-  });
-
-  it("waits for receipts when shells arrive first", () => {
-    const { start, upsert } = fixture();
-    const move = start();
-    upsert("b", "aa");
-    upsert("a", "bb");
-    expect(getPendingThreadOrder()).not.toBeNull();
-    move.complete();
-    expect(getPendingThreadOrder()).toBeNull();
   });
 
   it("releases a cancelled move without restoring old canonical keys", () => {

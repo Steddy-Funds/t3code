@@ -10,6 +10,7 @@ import { useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { registerCommands } from "~/shortcuts/dispatcher";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { codeIntelEnvironment } from "~/state/codeIntel";
@@ -65,6 +66,7 @@ export function useCodeDiagnostics(options: {
       })),
     );
 
+  const currentText = useStableCallback(options.currentText);
   const ask = useEffectEvent(async () => {
     if (!enabled) return;
     request.current.seq += 1;
@@ -72,7 +74,7 @@ export function useCodeDiagnostics(options: {
     const controller = new AbortController();
     request.current.controller = controller;
     const seq = request.current.seq;
-    const asked = options.currentText();
+    const asked = currentText();
     const result = await runAtomCommand(
       appAtomRegistry,
       codeIntelEnvironment.diagnostics,
@@ -82,10 +84,7 @@ export function useCodeDiagnostics(options: {
     if (request.current.seq !== seq) return;
     request.current.controller = null;
     // Only an answer for the text on screen replaces the marks; the next edit asks again.
-    if (
-      result._tag === "Success" &&
-      result.value.revision === fileContentRevision(options.currentText())
-    ) {
+    if (result._tag === "Success" && result.value.revision === fileContentRevision(currentText())) {
       setAnswered({ path, diagnostics: result.value.diagnostics });
       mark(result.value.diagnostics);
     }
@@ -107,7 +106,7 @@ export function useCodeDiagnostics(options: {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a stopped server or another file takes its marks with it
   useEffect(() => {
-    if (!enabled) clear();
+    if (!enabled) return;
     return () => clear();
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Another file clears what the last one painted.
   }, [enabled, path]);
@@ -157,10 +156,7 @@ export function CodeProblemCount(props: {
       variant="ghost"
       size="xs"
       className="shrink-0"
-      aria-label={gt("{errors} errors, {warnings} warnings. Go to the next problem", {
-        errors,
-        warnings,
-      })}
+      aria-label={gt`${{ errors }} errors, ${{ warnings }} warnings. Go to the next problem`}
       onClick={props.onNext}
     >
       <span className="flex items-center gap-1.5 tabular-nums">

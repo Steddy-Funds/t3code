@@ -10,8 +10,7 @@ import {
   type ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
-import { msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import { type M as MFunctionType, msg } from "gt-i18n";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
@@ -132,41 +131,33 @@ export function nodePowerCopy(
   return {
     title: resolve(msg("AWS workers")),
     budget: resolve(
-      msg("{spent} of {cap} this month", {
-        spent: usd.format(status.spentUsd),
-        cap: usd.format(status.capUsd),
-      }),
+      msg`${{ spent: usd.format(status.spentUsd) }} of ${{ cap: usd.format(status.capUsd) }} this month`,
     ),
     cap: resolve(msg("Monthly cap reached")),
     hold: resolve(msg("Wake blocked by guard")),
     states: {
-      asleep: resolve(msg("Asleep", { $context: "worker node" })),
-      awake: resolve(msg("Awake", { $context: "worker node" })),
-      waking: resolve(msg("Waking", { $context: "worker node" })),
-      draining: resolve(msg("Draining", { $context: "worker node stopping work before shutdown" })),
+      asleep: resolve(msg({ context: "worker node" })`Asleep`),
+      awake: resolve(msg({ context: "worker node" })`Awake`),
+      waking: resolve(msg({ context: "worker node" })`Waking`),
+      draining: resolve(msg({ context: "worker node stopping work before shutdown" })`Draining`),
     },
-    wake: resolve(msg("Wake", { $context: "start a worker node" })),
-    sleep: resolve(msg("Sleep", { $context: "stop a worker node" })),
+    wake: resolve(msg({ context: "start a worker node" })`Wake`),
+    sleep: resolve(msg({ context: "stop a worker node" })`Sleep`),
     cancel: resolve(msg("Cancel")),
     warning: resolve(msg("Sleeping stops these threads.")),
     unavailable: resolve(msg("Couldn’t list threads. Sleeping stops any running threads.")),
     note: (note: string) => {
       const hold = /^held \(by (.+), (.+)\)$/.exec(note);
-      if (hold)
-        return resolve(msg("Held by {actor} since {time}", { actor: hold[1]!, time: hold[2]! }));
+      if (hold) return resolve(msg`Held by ${{ actor: hold[1]! }} since ${{ time: hold[2]! }}`);
       if (note.startsWith("drain failed: "))
-        return resolve(
-          msg("Drain failed: {reason}", { reason: note.slice("drain failed: ".length) }),
-        );
+        return resolve(msg`Drain failed: ${{ reason: note.slice("drain failed: ".length) }}`);
       if (note.startsWith("bringup failed: "))
-        return resolve(
-          msg("Wake failed: {reason}", { reason: note.slice("bringup failed: ".length) }),
-        );
-      return resolve(msg("Worker notice: {note}", { note }));
+        return resolve(msg`Wake failed: ${{ reason: note.slice("bringup failed: ".length) }}`);
+      return resolve(msg`Worker notice: ${{ note }}`);
     },
     none: resolve(msg("No running threads")),
     failure: resolve(msg("Could not contact the hub.")),
-    confirm: (slot: string) => resolve(msg("Sleep {slot}?", { slot })),
+    confirm: (slot: string) => resolve(msg`Sleep ${{ slot }}?`),
   };
 }
 

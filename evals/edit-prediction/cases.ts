@@ -1,5 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off
-import * as NodeFs from "node:fs";
+// oxlint-disable effecttsgo/node-builtin-import -- Local eval reads fixture files and launches its test driver.
+import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 /**
@@ -35,24 +35,29 @@ const cutAt = (line: string) => {
   const indent = line.length - line.trimStart().length;
   const target = indent + Math.floor((line.length - indent) * 0.4);
   const breaks = [...line.matchAll(/[\s(.,]/g)].map((match) => (match.index ?? 0) + 1);
-  return breaks.filter((index) => index > indent).reduce(
-    (best, index) => (Math.abs(index - target) < Math.abs(best - target) ? index : best),
-    target,
-  );
+  return breaks
+    .filter((index) => index > indent)
+    .reduce(
+      (best, index) => (Math.abs(index - target) < Math.abs(best - target) ? index : best),
+      target,
+    );
 };
 
 function lineCases(path: string): Array<EditPredictionCase> {
-  const original = NodeFs.readFileSync(NodePath.join(FIXTURES, path), "utf8");
+  const original = NodeFS.readFileSync(NodePath.join(FIXTURES, path), "utf8");
   const lines = original.split("\n");
   const candidates = lines.flatMap((line, index) => (isCode(line) ? [index] : []));
   const step = Math.max(1, candidates.length / PER_FILE);
-  const picked = Array.from({ length: Math.min(PER_FILE, candidates.length) }, (_, n) =>
-    candidates[Math.floor(n * step)] as number,
+  const picked = Array.from(
+    { length: Math.min(PER_FILE, candidates.length) },
+    (_, n) => candidates[Math.floor(n * step)] as number,
   );
   return picked.map((index) => {
     const line = lines[index] as string;
     const cut = cutAt(line);
-    const text = [...lines.slice(0, index), line.slice(0, cut), ...lines.slice(index + 1)].join("\n");
+    const text = [...lines.slice(0, index), line.slice(0, cut), ...lines.slice(index + 1)].join(
+      "\n",
+    );
     return {
       id: `${path.replace(/[/.]/g, "-")}-L${index + 1}`,
       path,
@@ -67,7 +72,7 @@ function lineCases(path: string): Array<EditPredictionCase> {
 
 /** A change whose other half is somewhere else in the file: the next edit is a jump. */
 function jumpCases(): Array<EditPredictionCase> {
-  const payments = NodeFs.readFileSync(NodePath.join(FIXTURES, "shop/payments.tsp"), "utf8");
+  const payments = NodeFS.readFileSync(NodePath.join(FIXTURES, "shop/payments.tsp"), "utf8");
   const lines = payments.split("\n");
   const enumLine = lines.findIndex((line) => line.includes("Wallet(provider"));
   const withCrypto = [
@@ -76,12 +81,14 @@ function jumpCases(): Array<EditPredictionCase> {
     ...lines.slice(enumLine + 1),
   ];
   const lastArm = withCrypto.findIndex((line) => line.includes("applePay.charge"));
-  const orders = NodeFs.readFileSync(NodePath.join(FIXTURES, "shop/orders.tsp"), "utf8").split("\n");
+  const orders = NodeFS.readFileSync(NodePath.join(FIXTURES, "shop/orders.tsp"), "utf8").split(
+    "\n",
+  );
   const subtotalSig = orders.findIndex((line) => line.startsWith("function subtotal"));
   const renamed = orders.map((line, index) =>
     index === subtotalSig ? line.replace("order: Order", "o: Order") : line,
   );
-  const menu = NodeFs.readFileSync(NodePath.join(FIXTURES, "shop/menu.tsp"), "utf8").split("\n");
+  const menu = NodeFS.readFileSync(NodePath.join(FIXTURES, "shop/menu.tsp"), "utf8").split("\n");
   const sizeLine = menu.findIndex((line) => line.startsWith("enum Size"));
   const withHuge = menu.map((line, index) =>
     index === sizeLine ? line.replace("Large = 16 }", "Large = 16, Huge = 20 }") : line,
@@ -101,7 +108,10 @@ function jumpCases(): Array<EditPredictionCase> {
       id: "jump-renamed-parameter-its-use",
       path: "shop/orders.tsp",
       text: renamed.join("\n"),
-      caret: { line: subtotalSig, character: (renamed[subtotalSig] as string).indexOf("o: Order") + 1 },
+      caret: {
+        line: subtotalSig,
+        character: (renamed[subtotalSig] as string).indexOf("o: Order") + 1,
+      },
       expectedLine: "    o.lines |> map(line => line.price * line.qty) |> sum",
       expectedAt: subtotalSig + 1,
       kind: "jump",

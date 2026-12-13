@@ -145,6 +145,7 @@ function environment(
     entry: { enabled: true, target },
     connection: { phase: "connected" },
     serverConfig: {
+      settings: {},
       environment: {
         capabilities: { machineResources: capable },
         platform: { os: "linux", machine: "server" },

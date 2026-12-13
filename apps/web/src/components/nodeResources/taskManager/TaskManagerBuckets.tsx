@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   formatAge,
@@ -53,6 +54,8 @@ export function TaskManagerBuckets({
   readonly environmentId: EnvironmentId;
   readonly processes: Atom.Atom<ProcessesResult>;
 }) {
+  const gt = useGT();
+
   const table = Option.getOrNull(AsyncResult.value(useAtomValue(processes)));
   const palette = useAtomValue(ownerPaletteAtom(processes));
   const canReadDiagnostics = useEnvironmentScope(environmentId, AuthDiagnosticsReadScope);
@@ -81,8 +84,8 @@ export function TaskManagerBuckets({
           />
         )
       ) : (
-        <MachineSection title="Claims">
-          <MachineSectionMessage>Claims need diagnostics access</MachineSectionMessage>
+        <MachineSection title={gt`Claims`}>
+          <MachineSectionMessage>{gt`Claims need diagnostics access`}</MachineSectionMessage>
         </MachineSection>
       )}
     </div>
@@ -104,6 +107,8 @@ function ClaimList({
   readonly showGpu: boolean;
   readonly colorOf: (threadId: Claim["threadId"]) => string | undefined;
 }) {
+  const gt = useGT();
+
   const names = useAtomValue(ownerNamesAtom(environmentId));
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const writes = ownershipWrites({
@@ -115,23 +120,23 @@ function ClaimList({
   // The tick is a UTC "YYYY-MM-DDTHH:mm"; without a zone Date.parse would read it as local time.
   const nowMs = Date.parse(`${useNowMinute()}:00Z`);
   return (
-    <MachineSection title="Claims" detail={claims.length > 0 ? claims.length : undefined}>
+    <MachineSection title={gt`Claims`} detail={claims.length > 0 ? claims.length : undefined}>
       {claims.length === 0 ? null : (
         <>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Target</TableHead>
-                <TableHead>Kind</TableHead>
-                <TableHead>Thread</TableHead>
-                <TableHead>Since</TableHead>
-                <TableHead>Ends when</TableHead>
+                <TableHead>{gt`Target`}</TableHead>
+                <TableHead>{gt`Kind`}</TableHead>
+                <TableHead>{gt`Thread`}</TableHead>
+                <TableHead>{gt`Since`}</TableHead>
+                <TableHead>{gt`Ends when`}</TableHead>
                 <TableHead className="text-end">CPU</TableHead>
-                <TableHead className="text-end">Mem</TableHead>
+                <TableHead className="text-end">{gt`Mem`}</TableHead>
                 {showGpu ? <TableHead className="text-end">GPU</TableHead> : null}
                 {canRelease ? (
                   <TableHead>
-                    <span className="sr-only">Actions</span>
+                    <span className="sr-only">{gt`Actions`}</span>
                   </TableHead>
                 ) : null}
               </TableRow>
@@ -163,7 +168,7 @@ function ClaimList({
                     </TableCell>
                     <TableCell>
                       <span className="text-muted-foreground">
-                        {endsWhen(claim.target)} · or thread deleted
+                        {endsWhen(claim.target)} {gt`· or thread deleted`}
                       </span>
                     </TableCell>
                     <TableCell className="text-end">
@@ -196,7 +201,7 @@ function ClaimList({
                             void releaseClaim({ environmentId, input: { claimId: claim.id } })
                           }
                         >
-                          Remove
+                          {gt`Remove`}
                         </Button>
                       </TableCell>
                     ) : null}
@@ -207,11 +212,11 @@ function ClaimList({
           </Table>
           {canRelease ? (
             <p className="text-xs text-muted-foreground">
-              Removing a claim returns its load to Other; it doesn't stop the process.
+              {gt`Removing a claim returns its load to Other; it doesn't stop the process.`}
             </p>
           ) : writes === "olderServer" ? (
             <p className="text-xs text-muted-foreground">
-              This server is older and can't remove claims.
+              {gt`This server is older and can't remove claims.`}
             </p>
           ) : null}
         </>

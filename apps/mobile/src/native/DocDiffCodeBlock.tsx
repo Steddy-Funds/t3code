@@ -236,33 +236,33 @@ function renderMobileSegments(
 function inlineKindLabel(kind: DocDiffInlineLabelKind, gt: ReturnType<typeof useGT>): string {
   switch (kind) {
     case "was":
-      return gt("Was", { $context: "label above replaced original text" });
+      return gt({ context: "label above replaced original text" })`Was`;
     case "added":
-      return gt("Added", { $context: "label for newly added prose" });
+      return gt({ context: "label for newly added prose" })`Added`;
     case "removed":
-      return gt("Removed", { $context: "label for removed prose" });
+      return gt({ context: "label for removed prose" })`Removed`;
     case "bold-added":
-      return gt("Bold added");
+      return gt`Bold added`;
     case "bold-removed":
-      return gt("Bold removed");
+      return gt`Bold removed`;
     case "italic-added":
-      return gt("Italic added");
+      return gt`Italic added`;
     case "italic-removed":
-      return gt("Italic removed");
+      return gt`Italic removed`;
     case "code-added":
-      return gt("Code added");
+      return gt`Code added`;
     case "code-removed":
-      return gt("Code removed");
+      return gt`Code removed`;
     case "link-added":
-      return gt("Link added");
+      return gt`Link added`;
     case "link-removed":
-      return gt("Link removed");
+      return gt`Link removed`;
     case "strike-added":
-      return gt("Strikethrough added");
+      return gt`Strikethrough added`;
     case "strike-removed":
-      return gt("Strikethrough removed");
+      return gt`Strikethrough removed`;
     case "formatting":
-      return gt("Formatting", { $context: "label for formatting-only prose change" });
+      return gt({ context: "label for formatting-only prose change" })`Formatting`;
   }
 }
 
@@ -469,7 +469,7 @@ function MobileStubActions({
     <View style={styles.stubActions}>
       <Pressable accessibilityRole="button" onPress={() => copyTextWithHaptic(oldText)}>
         <Text style={{ color: textStyle.linkColor, fontSize: textStyle.fontSize * 0.8 }}>
-          {gt("Copy original")}
+          {gt`Copy original`}
         </Text>
       </Pressable>
       {onReplyText ? (
@@ -481,7 +481,7 @@ function MobileStubActions({
           }}
         >
           <Text style={{ color: textStyle.linkColor, fontSize: textStyle.fontSize * 0.8 }}>
-            {gt("Reply", { $context: "verb, reply to this change" })}
+            {gt({ context: "verb, reply to this change" })`Reply`}
           </Text>
         </Pressable>
       ) : null}
@@ -1185,15 +1185,15 @@ export function DocDiffCodeBlock(props: {
   const modeLabel = (mMode: DocDiffMode) => {
     switch (mMode) {
       case "changes":
-        return gt("Changes", { $context: "document diff view showing changes" });
+        return gt({ context: "document diff view showing changes" })`Changes`;
       case "redline":
-        return gt("Redline", { $context: "document diff view showing inline deletions" });
+        return gt({ context: "document diff view showing inline deletions" })`Redline`;
       case "clean":
-        return gt("Clean", { $context: "document diff view showing final text" });
+        return gt({ context: "document diff view showing final text" })`Clean`;
     }
   };
 
-  const titleLabel = meta.title ?? gt("Document");
+  const titleLabel = meta.title ?? gt`Document`;
   const versionBadge = meta.version
     ? threadBase?.baseVersion
       ? `${threadBase.baseVersion} → ${meta.version}`
@@ -1376,7 +1376,7 @@ export function DocDiffCodeBlock(props: {
           {view.hasDiff ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={gt("Document diff view")}
+              accessibilityLabel={gt`Document diff view`}
               onPress={cycleMode}
               style={[
                 styles.modePill,
@@ -1397,7 +1397,7 @@ export function DocDiffCodeBlock(props: {
           {complete ? (
             <CodeBlockHeaderButton
               icon="doc.on.doc"
-              label={gt("Copy revised text")}
+              label={gt`Copy revised text`}
               textStyle={textStyle}
               onPress={() => copyTextWithHaptic(split.after)}
             />
@@ -1408,7 +1408,7 @@ export function DocDiffCodeBlock(props: {
       <View style={styles.body}>
         {view.awaitingBefore ? (
           <Text style={{ color: textStyle.mutedColor, fontSize: textStyle.fontSize * 0.88 }}>
-            {gt("Preparing diff…")}
+            {gt`Preparing diff…`}
           </Text>
         ) : (
           view.sections.map(renderSection)
@@ -1436,7 +1436,7 @@ export function DocDiffCodeBlock(props: {
                     <Text
                       style={{ color: textStyle.linkColor, fontSize: textStyle.fontSize * 0.8 }}
                     >
-                      {gt("Copy original")}
+                      {gt`Copy original`}
                     </Text>
                   </Pressable>
                 ) : null}
@@ -1451,7 +1451,7 @@ export function DocDiffCodeBlock(props: {
                     <Text
                       style={{ color: textStyle.linkColor, fontSize: textStyle.fontSize * 0.8 }}
                     >
-                      {gt("Reply", { $context: "verb, reply to this change" })}
+                      {gt({ context: "verb, reply to this change" })`Reply`}
                     </Text>
                   </Pressable>
                 ) : null}

@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import {
   formatGiB,
   formatPercent,
@@ -63,6 +64,8 @@ export function TaskManagerGrids({
   readonly processes: Atom.Atom<ProcessesResult>;
   readonly rule: MachineVerdictRule | null;
 }) {
+  const gt = useGT();
+
   const vram = useSnapshotValue(source, hasVram);
   // Frames recolour the pool straight from the stream, so a frame redraws the canvas without a render.
   const receiveProcesses = useStableCallback((result: ProcessesResult) => {
@@ -73,7 +76,7 @@ export function TaskManagerGrids({
   return (
     <div className="grid grid-cols-1 gap-3 @2xl/task-manager:grid-cols-3">
       <MachineSection
-        title="Cores"
+        title={gt`Cores`}
         detail={series.cores.columns}
         tripped={rule === "load" || rule === "cpu"}
       >
@@ -85,7 +88,7 @@ export function TaskManagerGrids({
         />
       </MachineSection>
       <MachineSection
-        title="Memory"
+        title={gt`Memory`}
         tripped={rule === "memory" || rule === "memoryPressure"}
         detail={<SnapshotText source={source} select={memoryDetail} />}
       >
@@ -121,11 +124,13 @@ function MemoryOwnerLegend({
   readonly environmentId: EnvironmentId;
   readonly processes: Atom.Atom<ProcessesResult>;
 }) {
+  const gt = useGT();
+
   const palette = useAtomValue(ownerPaletteAtom(processes));
   const names = useAtomValue(ownerNamesAtom(environmentId));
   if (palette.entries.length === 0) return null;
   return (
-    <ul aria-label="Memory by owner" className="flex min-w-0 flex-wrap gap-1">
+    <ul aria-label={gt`Memory by owner`} className="flex min-w-0 flex-wrap gap-1">
       {palette.entries.map((entry) => (
         <li key={entry.key} className="min-w-0">
           <OwnerChip label={ownerLabel(entry.owner, names)} color={`var(${entry.color})`} />

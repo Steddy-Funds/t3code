@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- Review notes resolve local file paths on the server.
 import * as NodeCrypto from "node:crypto";
 
 import {
@@ -205,8 +205,6 @@ const make = Effect.gen(function* () {
         "invalid_request",
         `${input.path} is outside this thread's workspace. Pass a workspace-relative path.`,
       );
-      // `readFile` trims a path and reads any absolute host path; only a relative one is held
-      // inside the root, so the checks below see the string it will read.
       const relativePath = (
         path.isAbsolute(input.path) ? path.relative(workspaceRoot, input.path) : input.path
       ).trim();
@@ -219,22 +217,24 @@ const make = Effect.gen(function* () {
       ) {
         return yield* outside;
       }
-      const file = yield* files.readFile({ cwd: workspaceRoot, relativePath }).pipe(
-        Effect.catchTags({
-          WorkspacePathOutsideRootError: () => Effect.fail(outside),
-          WorkspaceFilePathEscapeError: () => Effect.fail(outside),
-          WorkspaceBinaryFileError: () =>
-            Effect.fail(failure("invalid_request", `${input.path} is a binary file.`)),
-          WorkspacePathNotFileError: () =>
-            Effect.fail(failure("invalid_request", `${input.path} is not a file.`)),
-          WorkspaceFileSystemOperationError: (error) =>
-            Effect.fail(
-              (error.cause as NodeJS.ErrnoException | undefined)?.code === "ENOENT"
-                ? failure("invalid_request", `There is no file at ${input.path}.`)
-                : failure("orchestration_error", `Unable to read ${input.path}.`),
-            ),
-        }),
-      );
+      const file = yield* files
+        .readFile({ cwd: workspaceRoot, relativePath, workspaceOnly: true })
+        .pipe(
+          Effect.catchTags({
+            WorkspacePathOutsideRootError: () => Effect.fail(outside),
+            WorkspaceFilePathEscapeError: () => Effect.fail(outside),
+            WorkspaceBinaryFileError: () =>
+              Effect.fail(failure("invalid_request", `${input.path} is a binary file.`)),
+            WorkspacePathNotFileError: () =>
+              Effect.fail(failure("invalid_request", `${input.path} is not a file.`)),
+            WorkspaceFileSystemOperationError: (error) =>
+              Effect.fail(
+                (error.cause as NodeJS.ErrnoException | undefined)?.code === "ENOENT"
+                  ? failure("invalid_request", `There is no file at ${input.path}.`)
+                  : failure("orchestration_error", `Unable to read ${input.path}.`),
+              ),
+          }),
+        );
       if (file.exists === false) {
         return yield* failure("invalid_request", `There is no file at ${input.path}.`);
       }

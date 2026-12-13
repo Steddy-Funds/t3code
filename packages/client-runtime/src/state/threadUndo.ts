@@ -4,10 +4,18 @@ import {
   type PinTagSlug,
   pinTagSlugs,
 } from "@t3tools/contracts";
+import { effectiveSnoozed, type ThreadSnoozeShell } from "./threadSettled.ts";
 
 // Shared across hook instances so sidebar, header and menu actions invalidate each other.
 const currentActions = new Map<string, symbol>();
 const listeners = new Set<() => void>();
+let actionSequence = 0;
+
+/** Monotonic token captured when an undoable action starts so slower batches cannot replace newer notices. */
+export function nextSequence(): number {
+  actionSequence += 1;
+  return actionSequence;
+}
 
 export function subscribe(listener: () => void) {
   listeners.add(listener);
@@ -47,7 +55,7 @@ export type ThreadUndoStep =
   | { readonly action: "unsnooze" }
   | {
       readonly action: "pin";
-      readonly orderKey?: string;
+      readonly orderKey?: string | null;
       readonly pinTags?: ReadonlyArray<PinTagSlug>;
     }
   | { readonly action: "reorderActive"; readonly orderKey: string }
@@ -55,44 +63,75 @@ export type ThreadUndoStep =
 
 export type ThreadUndoPlan = readonly [ThreadUndoStep, ...ThreadUndoStep[]];
 
+export type ThreadUndoSource = {
+  readonly source?: { readonly tags?: ReadonlyArray<string> | undefined };
+  readonly pinnedAt?: string | null;
+  readonly pinOrderKey?: string | null;
+  readonly activeOrderKey?: string | null;
+  readonly unsettledAt?: string | null;
+} & Partial<ThreadSnoozeShell>;
+
 export function planThreadUndo(
   action: "settle" | "snooze" | "unpin",
-  thread?: {
-    readonly pinnedAt?: string | null;
-    readonly pinOrderKey?: string | null;
-    readonly activeOrderKey?: string | null;
-    readonly unsettledAt?: string | null;
-    readonly snoozedUntil?: string | null;
-    readonly source?: { readonly tags?: ReadonlyArray<string> | undefined };
-  } | null,
+  thread?: ThreadUndoSource | null,
+  options?: { readonly now?: string },
 ): ThreadUndoPlan {
-  if (action === "snooze") return [{ action: "unsnooze" }];
+  // oxlint-disable-next-line effecttsgo/global-date -- synchronous planner; callers can inject `now` and the wall clock is only the default
+  const now = options?.now ?? new Date().toISOString();
+  const snoozedUntil =
+    thread?.snoozedUntil != null &&
+    effectiveSnoozed(
+      {
+        ...thread,
+        hasPendingApprovals: thread.hasPendingApprovals ?? false,
+        hasPendingUserInput: thread.hasPendingUserInput ?? false,
+      },
+      { now },
+    )
+      ? thread.snoozedUntil
+      : null;
+  if (action === "snooze") {
+    if (snoozedUntil != null) {
+      return [{ action: "snooze", snoozedUntil }];
+    }
+    return [{ action: "unsnooze" }];
+  }
   // The class from before the change: unpin and settle strip it on the server.
   const pinClass =
     thread == null ? undefined : pinTagSlugs({ ...thread, tags: thread.source?.tags })[0];
   const pin: ThreadUndoStep = {
     action: "pin",
-    ...(thread?.pinOrderKey != null ? { orderKey: thread.pinOrderKey } : {}),
+    ...(thread != null ? { orderKey: thread.pinOrderKey ?? null } : {}),
     ...(pinClass === undefined ? {} : { pinTags: pinClass === DEFAULT_PIN_TAG ? [] : [pinClass] }),
   };
   // Pinning clears snooze on the server; restore it after restoring pin placement.
-  const snooze =
-    thread?.snoozedUntil != null
-      ? [{ action: "snooze" as const, snoozedUntil: thread.snoozedUntil }]
-      : [];
+  const snooze = snoozedUntil != null ? [{ action: "snooze" as const, snoozedUntil }] : [];
   if (action === "unpin") return [pin, ...snooze];
-  // Settling clears a manual active position; pinned threads are placed by their pin instead.
-  const placement: ThreadUndoStep[] =
-    thread?.pinnedAt != null
-      ? [pin]
-      : thread?.activeOrderKey != null
-        ? [{ action: "reorderActive", orderKey: thread.activeOrderKey }]
-        : [];
+  // Settling clears the pin and the manual active position; a pinned thread keeps both for unpin.
+  // The server rejects active reorders while pinned, so the active order goes first.
+  const active: ThreadUndoStep[] =
+    thread?.activeOrderKey != null
+      ? [{ action: "reorderActive", orderKey: thread.activeOrderKey }]
+      : [];
+  const placement = thread?.pinnedAt != null ? [...active, pin] : active;
   const unsettle: ThreadUndoStep =
     thread == null
       ? { action: "unsettle" }
       : { action: "unsettle", restoreUnsettledAt: thread.unsettledAt ?? null };
   return [unsettle, ...placement, ...snooze];
+}
+
+/** True when a snooze restore failed because its prior wake time already elapsed. */
+export function isExpiredSnoozeRestoreFailure(error: unknown, snoozedUntil: string): boolean {
+  // oxlint-disable-next-line effecttsgo/global-date -- synchronous predicate comparing a wake time with the wall clock
+  if (Date.parse(snoozedUntil) <= Date.now()) return true;
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === "object" && error !== null && "cause" in error
+        ? String((error as { readonly cause?: unknown }).cause)
+        : String(error);
+  return /is not in the future/i.test(message);
 }
 
 /**
@@ -102,7 +141,7 @@ export function planThreadUndo(
 export function pinUndoInput(
   step: Extract<ThreadUndoStep, { readonly action: "pin" }>,
   current: { readonly pinnedAt?: string | null } | null | undefined,
-): { readonly orderKey?: string; readonly pinTags?: ReadonlyArray<PinTagSlug> } {
+): { readonly orderKey?: string | null; readonly pinTags?: ReadonlyArray<PinTagSlug> } {
   return {
     ...(step.orderKey === undefined ? {} : { orderKey: step.orderKey }),
     ...(step.pinTags === undefined || current?.pinnedAt != null ? {} : { pinTags: step.pinTags }),
@@ -127,10 +166,22 @@ export function pinUndoRevealedClass(
 
 /**
  * True when a step cancelled a change that was still waiting to sync. The server never applied
- * it, so the rest of the plan has nothing to restore and would fail against the offline host.
+ * it, so the rest of the plan has nothing to restore; see `restoresAfterDeviceCancel`.
  */
 export function cancelledOnDevice(value: unknown): boolean {
   return typeof value === "object" && value !== null && "cancelledOnDevice" in value;
+}
+
+/**
+ * Whether a step still runs after the change it undoes was cancelled on the device. Only a
+ * snooze can: the cancelled settle replaced a snooze queued on the device, which went with it.
+ * `current` is the thread as shown now; a snooze it still holds needs nothing.
+ */
+export function restoresAfterDeviceCancel(
+  step: ThreadUndoStep,
+  current: { readonly snoozedUntil?: string | null } | null | undefined,
+): boolean {
+  return step.action === "snooze" && current?.snoozedUntil !== step.snoozedUntil;
 }
 
 export async function executeThreadUndo<Result>(
@@ -142,7 +193,7 @@ export async function executeThreadUndo<Result>(
   for (const step of plan.slice(1)) {
     if (!succeeded(result)) return result;
     // A snooze can expire before Undo runs, and the server rejects an expired restore.
-    // @effect-diagnostics-next-line globalDate:off
+    // oxlint-disable-next-line effecttsgo/global-date
     if (step.action === "snooze" && Date.parse(step.snoozedUntil) <= Date.now()) continue;
     result = await execute(step);
   }

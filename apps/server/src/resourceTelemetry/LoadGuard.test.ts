@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- runs the rendered sh launcher as a real process.
+// oxlint-disable effecttsgo/node-builtin-import -- runs the rendered sh launcher as a real process.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -154,6 +154,7 @@ it.layer(NodeServices.layer)("LoadGuard layer", (it) => {
             enabled: false,
             guardHoldSeconds: 120,
             thresholds: DEFAULT_MACHINE_THRESHOLDS,
+            pressure: { cpu: "none", memory: "none" },
           });
           assert.deepStrictEqual(guard.env(), {});
           assert.match(yield* fs.readFileString(launcherPath), /^#!\/bin\/sh\n/);
@@ -163,12 +164,20 @@ it.layer(NodeServices.layer)("LoadGuard layer", (it) => {
             enabled: true,
             guardHoldSeconds: 30,
             thresholds: DEFAULT_MACHINE_THRESHOLDS,
+            pressure: { cpu: "none", memory: "none" },
           });
           assert.deepStrictEqual(guard.env(), {
             T3CODE_GUARD: launcherPath,
             T3CODE_GUARD_CONFIG: configPath,
           });
 
+          if (!guard.publishPressure) return assert.fail("Missing guard pressure publisher");
+          yield* guard.publishPressure({ cpu: "severe", memory: "none" }, 5000);
+          assert.deepStrictEqual(parseGuardConfig(yield* fs.readFileString(configPath))?.pressure, {
+            cpu: "severe",
+            memory: "none",
+            until: 20_000,
+          });
           const off = yield* change({ enabled: false, guardHoldSeconds: 30 });
           assert.isFalse(off.enabled);
           assert.deepStrictEqual(guard.env(), {});

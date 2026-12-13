@@ -184,6 +184,12 @@ const percentile = (sorted: ReadonlyArray<number>, fraction: number) =>
   sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * fraction))] ?? 0;
 
 /** @public */
+export const connect: EditPrediction["Service"]["connect"] = (codeIntelClient) =>
+  Effect.map(Effect.scope, (scope): EditPredictionClient => ({
+    codeIntel: codeIntelClient,
+    state: { scope, nextId: 0, documents: new Map(), predictions: new Map() },
+  }));
+
 export const make = Effect.gen(function* () {
   const settingsService = yield* ServerSettings.ServerSettingsService;
   const codeIntel = yield* CodeIntel.CodeIntel;
@@ -623,12 +629,6 @@ export const make = Effect.gen(function* () {
       };
     },
   );
-
-  const connect: EditPrediction["Service"]["connect"] = (codeIntelClient) =>
-    Effect.map(Effect.scope, (scope): EditPredictionClient => ({
-      codeIntel: codeIntelClient,
-      state: { scope, nextId: 0, documents: new Map(), predictions: new Map() },
-    }));
 
   return EditPrediction.of({ connect, prepare, predict, status });
 });

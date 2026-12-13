@@ -15,9 +15,15 @@ import {
 } from "@t3tools/shared/reviewNote";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type Ref } from "react";
 
-import type { DraftId } from "~/composerDraftStore";
+import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { fnv1a32, resolveFileDiffPath, resolveFileDiffPreviousPath } from "~/lib/diffRendering";
-import { buildDiffReviewComment, restoreDiffReviewCommentRange } from "~/reviewCommentContext";
+import {
+  buildDiffReviewComment,
+  relocateDiffReviewComment,
+  type ReviewCommentContext,
+  restoreDiffReviewCommentRange,
+} from "~/reviewCommentContext";
+
 import { buildReviewItemReply } from "~/reviewNotes";
 
 import { ReviewCommentBox } from "./ReviewCommentBox";
@@ -56,13 +62,17 @@ const NO_REVIEW_NOTES: ReadonlyArray<PlacedReviewNote> = [];
 
 interface DiffCommentAnnotationGroup {
   entries: DiffCommentAnnotationEntry[];
+  imagePath?: string;
 }
 
 type DiffCommentLineAnnotation = DiffLineAnnotation<DiffCommentAnnotationGroup>;
 export type AnnotatableCodeViewHandle = CodeViewHandle<DiffCommentAnnotationGroup, undefined>;
 
+const EMPTY_REVIEW_COMMENTS: ReadonlyArray<ReviewCommentContext> = [];
+
 /** Lines of one file of the view. The paths keep a draft through a lazily loaded patch. */
 interface DiffCommentRange {
+  readonly fileVersion: number;
   readonly fileKey: string;
   readonly filePath: string;
   readonly previousFilePath: string;
@@ -141,6 +151,9 @@ interface AnnotatableCodeViewProps {
   ) => ReactNode;
   onFileCollapsedChange: (fileKey: string, collapsed: boolean) => void;
   onTokenActivate?: DiffCodeViewTokenActivate | undefined;
+  /** Git sends no patch for an image, so its row can show the file at this path instead. */
+  imagePreviewPath?: (fileDiff: FileDiffMetadata) => string | null;
+  renderImagePreview?: (path: string) => ReactNode;
 }
 
 interface DiffSelectionContext {
@@ -169,6 +182,8 @@ export function AnnotatableCodeView({
   renderHeaderPrefix,
   onFileCollapsedChange,
   onTokenActivate,
+  imagePreviewPath,
+  renderImagePreview,
 }: AnnotatableCodeViewProps) {
   const [selectedLines, setSelectedLines] = useState<{
     id: string;
@@ -178,6 +193,10 @@ export function AnnotatableCodeView({
   const selectedTextRef = useRef("");
 
   const filesByKey = new Map(files.map((file) => [file.fileKey, file]));
+  const setReviewComments = useComposerDraftStore((store) => store.setReviewComments);
+  const reviewComments = useComposerDraftStore(
+    (store) => store.getComposerDraft(composerDraftTarget)?.reviewComments ?? EMPTY_REVIEW_COMMENTS,
+  );
   const comments = useReviewCommentDrafts<DiffCommentRange>({
     composerDraftTarget,
     onSend: onSendComments,
@@ -212,6 +231,40 @@ export function AnnotatableCodeView({
     comments.cancel();
     setSelectedLines(null);
   }
+
+  const draftFile = draft && filesByKey.get(draft.range.fileKey);
+  if (draft && draftFile && draft.range.fileVersion !== draftFile.fileVersion) {
+    const moved = relocateDiffReviewComment(draftFile.fileDiff, draft.quote);
+    if (moved?.selection) {
+      comments.moveDraft({
+        ...draft.range,
+        fileVersion: draftFile.fileVersion,
+        lines: moved.selection,
+      });
+      if (selectedLines?.id === draft.range.fileKey) {
+        setSelectedLines({ id: draft.range.fileKey, range: moved.selection });
+      }
+    }
+  }
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- queued comments live in the composer draft store; a refreshed diff moves the lines they quote, so their label and excerpt follow
+  useEffect(() => {
+    let moved = false;
+    const next = reviewComments.map((comment) => {
+      const file = files.find((candidate) => candidate.filePath === comment.filePath);
+      if (
+        !file ||
+        comment.sectionId !== sectionId ||
+        (comment.fenceLanguage ?? "diff") !== "diff"
+      ) {
+        return comment;
+      }
+      const relocated = relocateDiffReviewComment(file.fileDiff, comment);
+      if (!relocated || relocated.diff === comment.diff) return comment;
+      moved = true;
+      return { ...comment, ...relocated };
+    });
+    if (moved) setReviewComments(composerDraftTarget, next);
+  }, [composerDraftTarget, files, reviewComments, sectionId, setReviewComments]);
 
   const attachedNotes = (reviewNotes?.placed ?? NO_REVIEW_NOTES).filter(isAttachedReviewNote);
   const notesBySection = new Map(
@@ -291,6 +344,13 @@ export function AnnotatableCodeView({
           text: annotation.comment.text,
         });
       }
+      const imagePath = imagePreviewPath?.(fileDiff) ?? null;
+      if (imagePath !== null)
+        annotations.push({
+          side: "additions",
+          lineNumber: 0,
+          metadata: { entries: [], imagePath },
+        });
       return {
         id: fileKey,
         type: "diff",
@@ -298,7 +358,7 @@ export function AnnotatableCodeView({
         annotations,
         collapsed,
         version: fnv1a32(
-          `${fileVersion}:${collapsed ? "1" : "0"}:${annotations
+          `${fileVersion}:${collapsed ? "1" : "0"}:${imagePath ?? ""}:${annotations
             .flatMap((annotation) =>
               annotation.metadata.entries.map(
                 (entry) => `${entry.id}:${entry.rangeLabel}:${entry.text}`,
@@ -314,8 +374,11 @@ export function AnnotatableCodeView({
     if (!range) return;
     const item = context.item;
     if (item.type !== "diff") return;
+    const file = filesByKey.get(item.id);
+    if (!file) return;
     comments.beginComment(
       {
+        fileVersion: file.fileVersion,
         fileKey: item.id,
         filePath: resolveFileDiffPath(item.fileDiff),
         previousFilePath: resolveFileDiffPreviousPath(item.fileDiff),
@@ -370,6 +433,8 @@ export function AnnotatableCodeView({
             : null
         }
         renderAnnotation={(...[annotation]) => {
+          if (annotation.metadata.imagePath !== undefined)
+            return renderImagePreview?.(annotation.metadata.imagePath) ?? null;
           const hasDraft = annotation.metadata.entries.some((entry) => entry.kind === "draft");
           return (
             <div

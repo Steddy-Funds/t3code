@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads the database read-only while the server may hold it.
 import * as NodeSqlite from "node:sqlite";
 
 import {

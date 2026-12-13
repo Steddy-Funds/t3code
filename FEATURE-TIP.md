@@ -4,6 +4,10 @@
 `main` stays a plain mirror of pingdotgg/t3code. The tip itself never goes
 upstream; a feature can, from its own branch, when Akiva decides.
 
+Synced to upstream v0.1.16 in `389f8648714`. Both tips reverted #117 before the
+merge. Upstream #42692 handles Cursor worker registration under the Linux
+process launcher.
+
 ## Included
 
 | Feature                                                                                                                                           | PR   | Merge   |
@@ -17,32 +21,32 @@ upstream; a feature can, from its own branch, when Akiva decides.
 | A swipe replies to a section by default, with a setting                                                                                           | #45  | 615ed49 |
 | A swipe beside a message's sections replies to the nearest one                                                                                    | #46  | 947cea5 |
 | Cmd+Shift+Enter docks the composer as a full-height editor                                                                                        | #47  | 0940962 |
-| PR review sidebar section; Awaiting children in lineage                                                                                           | #49  | 7bf63d6 |
+| PR review uses the shared thread shelves. The lineage tree shows agents waiting for children                                                      | #49  | 7bf63d6 |
 | Sidebar names what a waiting thread waits on (agents, PR)                                                                                         | #50  | 627adaf |
-| Background threads: Backgrounded section, thread menu and MCP                                                                                     | #51  | b610ba6 |
-| Appearance > Sidebar details: hide branch and model                                                                                               | #52  | fd65dd9 |
+| Background threads use the shared shelves and keep their thread menu and MCP actions                                                              | #51  | b610ba6 |
+| Branch and model visibility in the configurable sidebar row layout                                                                                | #52  | fd65dd9 |
 | Sidebar counts every live agent in a thread's tree, badge at 2+                                                                                   | #53  | 36a450e |
-| Sidebar cards fit in two rows without the branch                                                                                                  | #54  | ab7770f |
-| Agent badge hover shows the lineage tree; owner only for forks                                                                                    | #55  | 699d8da |
+| Sidebar cards collapse unused lines with the shared row layout                                                                                    | #54  | ab7770f |
+| The lineage badge loads the full thread family on hover, including finished nested agents                                                         | #55  | 699d8da |
 | Thread details: cost, tokens and activity for thread and lineage                                                                                  | #56  | 1e9ea81 |
 | Lineage tree rows open their thread; card hover shows the branch                                                                                  | #57  | 958cfe7 |
 | Sidebar machine toggle; machine in thread header; copy branch                                                                                     | #58  | 796dfab |
 | Sidebar cards drop the empty icon group's gap                                                                                                     | #59  | 3f45500 |
 | Thread cost and activity on one line, labels on hover                                                                                             | #60  | 4f50cad |
-| Machines show stress: sweating icon, hover card, mobile sheet (node resources 1/5)                                                                | #61  | 6612446 |
+| Upstream machine pressure drives the load warning, machine hover card and mobile resources sheet (node resources 1/5)                             | #61  | 6612446 |
 | Task manager, cross-machine view, NVIDIA and Intel GPUs (node resources 2/5)                                                                      | #62  | 4c28c14 |
 | Who is using a machine: ownership, claims, buckets, per-thread resources (node resources 3/5)                                                     | #63  | 3180ffa |
 | Agents read machine load, load-triggered scheduled tasks, background auto-buckets, inline machine card (node resources 4/5)                       | #64  | 8c11592 |
-| Load management: guarded runs, auto-pause of low-priority agents and their containers, thread priorities; off by default (node resources 5/5)     | #65  | 59cd8f9 |
-| Thread cost as one lineage total, last pull cached                                                                                                | #66  | 6a6c02a |
+| LoadGuard and auto-pause use host pressure, with fork GPU rules and thread priorities. Off by default (node resources 5/5)                        | #65  | 59cd8f9 |
+| Lineage cost uses upstream request tiers per measured turn, with the last pull cached                                                             | #66  | 6a6c02a |
 | Thread cost in three digits with K and M; turns as an icon                                                                                        | #67  | 6023b1b |
 | Thread resources cover subagents; `-` for unmeasured; thread details opens a focused machine tab (node resources 6)                               | #68  | 04bf4fe |
-| Gamba mode: a Mario Party DS coin each time an agent turn finishes, subagents included (Labs)                                                     | #69  | 2958408 |
+| Gamba mode uses the completed subagent count from compact shell snapshots and sparse updates (Labs)                                               | #69  | 2958408 |
 | Gamba mode volume (Labs), and a de-hissed, softened coin                                                                                          | #70  | d710e1b |
 | Agents share a server they started at a tailnet or public URL, pinned to its PIDs, with Stop in thread details                                    | #72  | 05ddecc |
 | Per-thread Autonomy flag (experimental) in Thread details → Flags; children inherit it                                                            | #71  | 98eee31 |
 | Agent browser tabs on Cloudflare Browser Run: public pages off the host's Chrome; Settings → Browser, off by default                              | #74  | f84a989 |
-| Agent messages queued behind one another on a busy thread start in one turn, each its own message                                                 | #73  | 364f161 |
+| Queued agent messages can share a turn unless explicitly queued. Thread waits follow the delivering run through the upstream resolver             | #73  | 364f161 |
 | Claude auto-compact window per thread, in the model picker and from `delegate_task` and `t3_thread_launch` (`autoCompactWindow`)                  | #75  | cabfbbb |
 | Sidebar token burn rate (tokens per minute over 5 minutes, agents included) beside the bot count; the Working shelf sorts by it                   | #76  | f813ada |
 | Burn rate counts Claude subagents, shows per agent in the lineage card, and totals at the sidebar's top right; it sits left of the bot count      | #95  | e2eea4d |
@@ -76,11 +80,11 @@ upstream; a feature can, from its own branch, when Akiva decides.
 | Smart Diff: click moved code to open its block beside every place it went (split view, needs #101)                                                | #107 | d2548cd |
 | Glint dialog size in Settings > Labs: Full (the trackpad's size) or Mini (a quarter, for demos)                                                   | #113 | 396bbd7 |
 | Glint: after a native Snooze until, Why snooze? opens in the same dialog window (chain/continues)                                                 | #114 | dab2837 |
-| Revert to here: keep a message and its reply, drop every later turn (Claude forks past a later compaction)                                        | #116 | 2a2367d |
-| Cursor turns start on Linux again: the server's process launcher may spawn a provider (upstream's open fix, narrowed to the launcher)             | #117 | 0a29747 |
+| Revert to here follows Claude's copied cursor chain through compactions and keeps the selected reply                                              | #116 | 2a2367d |
+| Reverted in `266e3ec6b30`. Upstream #42692 handles Cursor workers started by the Linux process launcher                                           | #117 | 0a29747 |
 | A Claude session's frames no longer stall after a foreground command on a host with many project folders (the live-output tail's scan)            | #109 | eb9fe3c |
 | A Claude wake run stays open for the turn after an aborted one: a prompt sent as a turn ends no longer runs with no run in T3                     | #115 | b6ca5b7 |
-| Antigravity usage meters read from configured CLIProxyAPI hubs (fork-only; keeps local Google internal API probing off)                           | #118 | 1e19d5e |
+| Antigravity usage combines local and CLIProxyAPI accounts by email with a fingerprint fallback                                                    | #118 | 1e19d5e |
 | All machines lists machines a connected environment links to, read through its link (one hop); status only, no processes or threads               | #119 | 498dcd1 |
 | Agents open side chats over MCP (`t3_thread_transfer` fork `sideChat`); an agent-opened side chat is framed for the asking agent, not the user    | #121 | f7c166b |
 | .diff and .patch files open in the file viewer as a diff (split/unified per the diff layout setting), with a toggle back to the source            | #122 | 4daa1ed |
@@ -89,14 +93,14 @@ upstream; a feature can, from its own branch, when Akiva decides.
 | Inline document diffs for ` ```doc ` fences on web and mobile (Changes/Redline/Clean, Was popover, base jump, swipe/Cite replies; built on #39)   | #126 | 03cc181 |
 | Sidebar lists threads by date created (calendar button, day headings); the hover card shows when a thread started and its opening prompt          | #127 | da7988a |
 | Image comments: click an image to pin a comment, send pins to the agent, answers on the pin; Images tab in the right panel                        | #129 | 4ce664b |
-| Pin tag chips: pinned threads get classes (icon, colour, count, alert, sound, reminders; Settings > Pin tags); chips filter the pinned section    | #128 | 61990d6 |
-| Mobile thread list: backgrounded and PR-review shelves, burn rate, card details, agent lineage, served sites, usage, snooze reasons               | #124 | 7d6287b |
-| Mobile pin class chips, Pin as, class icons, and threads by date created with day headings (built on #124, #127, #128)                            | #130 | 7d6287b |
-| TSP is a built-in language: .tsp, .tspx templates and ```tsp/```tspx chat blocks highlight as TSP, not TypeSpec                                   | #131 | 9793416 |
+| Pin classes, chips, alerts and reminders. Offline triage compares classes even when the server omits order keys                                   | #128 | 61990d6 |
+| Mobile uses shared thread shelves and loads full agent families on demand. Keeps background, PR review, burn, sites, usage and snooze reasons     | #124 | 7d6287b |
+| Mobile pin chips, Pin as, class icons and created-day headings use shared thread ordering                                                         | #130 | 7d6287b |
+| Built-in TSP highlighting for `.tsp` files, `.tspx` templates and chat blocks tagged `tsp` or `tspx`                                              | #131 | 9793416 |
 | TSP typing rules: instant indent, caret placement after Enter and auto-close from TSP's own typing module (built on #131)                         | #132 | 5caec3d |
 | TSP in code intelligence: completion list, signature help, problems, Format Document, answers on unsaved text (built on #131)                     | #133 | c58fe78 |
 | Tab completion (Labs, off by default): ghost text, jumps, Tab Tab Tab through the proxy (gpt-6.3-astra; built on #133)                            | #134 | f59a9f8 |
-| TSP typing rules in the composer's ```tsp/```tspx blocks: indent, Enter, auto-close, 4-space Tab (built on #132)                                  | #136 | 1982624 |
+| TSP typing rules in composer blocks tagged `tsp` or `tspx` include indentation, Enter, auto-close and 4-space Tab (built on #132)                 | #136 | 1982624 |
 | AWS workers on and off from the Machines view (hub only, through orch `_t3-power`; agentic #393): state, month spend vs cap, confirm before sleep | #135 | 720a3a2 |
 
 Held: #38 (pods notes in the t3-orchestration skill). It edits
@@ -133,7 +137,7 @@ The Mac runs this tip, which already has them all.
 - #91 Code stitch (how each file changed in working-tree status, worktree renames, a Python environment set under a symlinked workspace, the side-by-side diff's Mod+B as a late default): server half only (8 picks), since the branch carries the tip
 - #102 Inline review (`reply_to_review_comment` MCP tool, `review_reply.record`, the inline-reply hint on review comments while `agentReviewNotesEnabled` is on): server half only (`35cd774`, one commit), since the branch carries the tip
 - #116 Revert to here (`rollbackThread` returns the turns it moved, the Claude compaction fork): the whole branch, which starts from `main` (`c45b801`)
-- #117 Cursor worker registration under the Linux process launcher (`ProviderProcesses.register`): the whole branch, which starts from `main` (`4a4bede`). Revert it when upstream's own fix (its PR 41936 or 42692) comes in with a sync
+- #117 Reverted on the server tip as well. Superseded by upstream #42692.
 - #109 Claude live-output tail scan (the tail looks in the session's own project folder first, then searches the others once, capped): server half only (`b852016`, one commit), since the branch carries the tip
 - #115 Claude wake run after an aborted turn (the wake run's drain in `startTurn`): server half only (`518d32e`, one commit), since the branch carries the tip
 - #118 Antigravity usage meters from CLIProxyAPI hubs (`antigravityQuotaSummary`, `cliproxyApi`, `UsageLimitSources`, shared/web quota filtering): the whole branch, which starts from `main` (`ea3dcd5`)
@@ -163,4 +167,6 @@ Client-settings fields are frontend.
 2. Merge `main` into `akiva/feature-tip` and `akiva/server-tip`, and fix any
    conflicts in the merge commit. If a feature has landed upstream, revert its merge here and drop
    its row.
-3. Run typecheck and the web unit tests before pushing the tip.
+3. Run `vp run check <paths>` for the affected packages, then the web unit
+   and browser tests, `vp run i18n:check` and `vp run check:changed` before pushing.
+   The check script loads the Effect rules and replaces per-package typecheck tasks.

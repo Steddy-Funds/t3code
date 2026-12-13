@@ -1,3 +1,5 @@
+import { m as resolveMessage } from "~/i18n/messages";
+import { msg } from "gt-react";
 import type { ThemeEditorColors } from "@t3tools/shared/themePalettes";
 import type { CSSProperties, PointerEvent } from "react";
 
@@ -9,7 +11,9 @@ const AGENT_COMMENTS_ICON = encodeURIComponent(
 /** The tree row decoration for a file's comments sent to the agent; the CSS draws its icon. */
 export const agentCommentsDecoration = (count: number) => ({
   text: String(count),
-  title: `${count} ${count === 1 ? "comment" : "comments"} sent to the agent`,
+  title: resolveMessage(
+    msg`${{ count }} ${{ value: count === 1 ? "comment" : "comments" }} sent to the agent`,
+  ),
 });
 
 export const PIERRE_TREE_UNSAFE_CSS = `
@@ -25,6 +29,15 @@ export const PIERRE_TREE_UNSAFE_CSS = `
   [data-truncate-marker] { display: none; }
   button[data-type='item'], button[data-type='item']::before { border-radius: var(--radius-md); }
   svg[data-icon-name='t3-tree-icon-loading'] { opacity: 0.6; }
+  @media (forced-colors: active) {
+    :host {
+      --trees-selected-bg-override: Highlight;
+      --trees-selected-fg-override: HighlightText;
+      --trees-selected-focused-border-color-override: HighlightText;
+    }
+    button[data-item-selected='true'] { forced-color-adjust: none; }
+    button[data-item-selected='true'] * { color: HighlightText; }
+  }
   @media (prefers-reduced-motion: no-preference) {
     svg[data-icon-name='t3-tree-icon-loading'] { animation: t3-tree-spin 1s linear infinite; }
   }

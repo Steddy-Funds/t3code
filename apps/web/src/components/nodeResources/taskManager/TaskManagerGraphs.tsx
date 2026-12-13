@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import {
   formatGiB,
   formatPercent,
@@ -70,6 +71,8 @@ export function TaskManagerGraphs({
   /** The CPU rule judges Windows only, which has no load average. */
   readonly windows: boolean;
 }) {
+  const gt = useGT();
+
   const swap = useSnapshotValue(source, hasSwap);
   const pressure = useSnapshotValue(source, usesPressure);
   const memoryTripped = rule === "memory" || rule === "memoryPressure";
@@ -91,7 +94,7 @@ export function TaskManagerGraphs({
         />
       </MachineSection>
       <MachineSection
-        title="Memory"
+        title={gt`Memory`}
         tripped={memoryTripped}
         detail={<SnapshotText source={source} select={memoryDetail} />}
       >
@@ -111,7 +114,7 @@ export function TaskManagerGraphs({
       </MachineSection>
       {windows ? null : (
         <MachineSection
-          title="Load / core"
+          title={gt`Load / core`}
           tripped={rule === "load"}
           detail={<SnapshotText source={source} select={loadDetail} />}
         >
@@ -123,7 +126,9 @@ export function TaskManagerGraphs({
             {...(rule === "load" && thresholds ? { threshold: thresholds.loadPerCore } : {})}
             label={() => {
               const load = series.load.latest();
-              return Number.isNaN(load) ? "Load per core" : `Load per core ${load.toFixed(1)}`;
+              return Number.isNaN(load)
+                ? gt`Load per core`
+                : gt`Load per core ${{ value: load.toFixed(1) }}`;
             }}
             className={CHART}
           />

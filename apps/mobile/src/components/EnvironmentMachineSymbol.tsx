@@ -1,3 +1,4 @@
+import { type Msg } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useIsFocused } from "@react-navigation/native";
 import type { MachineIndicator } from "@t3tools/client-runtime/state/machineIndicator";
@@ -21,11 +22,11 @@ export const ENVIRONMENT_MACHINE_SYMBOLS = {
   "mac-studio": "macstudio",
 } as const satisfies Record<EnvironmentMachineKind, AppSymbolName>;
 
-const ENVIRONMENT_MACHINE_KIND_LABELS: Record<EnvironmentMachineKind, string> = {
-  server: msg("Server", { $context: "machine type" }),
+const ENVIRONMENT_MACHINE_KIND_LABELS: Record<EnvironmentMachineKind, string | Msg> = {
+  server: msg({ context: "machine type" })`Server`,
   cloud: msg("Cloud VM"),
   linux: msg("Linux/WSL"),
-  desktop: msg("Desktop", { $context: "machine type" }),
+  desktop: msg({ context: "machine type" })`Desktop`,
   laptop: msg("Laptop"),
   "mac-mini": msg("Mini PC"),
   "mac-studio": msg("Workstation"),

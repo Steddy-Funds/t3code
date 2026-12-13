@@ -247,7 +247,7 @@ const MARKED_COPY_MAX_EDGE = 2048;
  * The image with its pins drawn on and numbered, for the agent to see where each one sits.
  * Null when the browser cannot read the image's pixels (another origin without CORS).
  */
-export async function drawMarkedCopy(input: {
+async function drawMarkedCopy(input: {
   readonly id: string;
   readonly src: string;
   readonly name: string;

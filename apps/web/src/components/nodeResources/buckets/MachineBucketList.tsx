@@ -1,3 +1,5 @@
+import { m as resolveMessage } from "~/i18n/messages";
+import { msg, useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { formatPercent, formatProcessMemory } from "@t3tools/client-runtime/state/machineFormat";
 import {
@@ -84,8 +86,9 @@ const editDraft = (bucket: MachineBucket): Draft => ({
 
 function draftError(draft: Draft): string | null {
   const name = draft.name.trim();
-  if (name.length === 0) return "Enter a name";
-  if (name.length > MACHINE_BUCKET_NAME_MAX) return `At most ${MACHINE_BUCKET_NAME_MAX} characters`;
+  if (name.length === 0) return resolveMessage(msg("Enter a name"));
+  if (name.length > MACHINE_BUCKET_NAME_MAX)
+    return resolveMessage(msg`At most ${{ MACHINE_BUCKET_NAME_MAX }} characters`);
   return bucketRulesError(draft.rules);
 }
 
@@ -101,6 +104,8 @@ export function MachineBucketList({
   readonly environmentId: EnvironmentId;
   readonly live?: BucketLiveTotals;
 }) {
+  const gt = useGT();
+
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const writes = ownershipWrites({
     config,
@@ -138,7 +143,7 @@ export function MachineBucketList({
 
   return (
     <MachineSection
-      title="Buckets"
+      title={gt`Buckets`}
       detail={buckets.length > 0 ? buckets.length : undefined}
       actions={
         canWrite ? (
@@ -149,33 +154,33 @@ export function MachineBucketList({
             onClick={() => setDraft(newDraft())}
           >
             <PlusIcon />
-            New bucket
+            {gt`New bucket`}
           </Button>
         ) : undefined
       }
     >
       {writes === "olderServer" ? (
-        <MachineSectionMessage>This server is older and can't save buckets.</MachineSectionMessage>
+        <MachineSectionMessage>{gt`This server is older and can't save buckets.`}</MachineSectionMessage>
       ) : null}
       {buckets.length === 0 ? null : (
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Rules</TableHead>
-              <TableHead>Pins</TableHead>
-              <TableHead>Made by</TableHead>
+              <TableHead>{gt`Name`}</TableHead>
+              <TableHead>{gt`Rules`}</TableHead>
+              <TableHead>{gt`Pins`}</TableHead>
+              <TableHead>{gt`Made by`}</TableHead>
               {live ? (
                 <>
-                  <TableHead className="text-end">Proc</TableHead>
+                  <TableHead className="text-end">{gt`Proc`}</TableHead>
                   <TableHead className="text-end">CPU</TableHead>
-                  <TableHead className="text-end">Mem</TableHead>
+                  <TableHead className="text-end">{gt`Mem`}</TableHead>
                   {live.showGpu ? <TableHead className="text-end">GPU</TableHead> : null}
                 </>
               ) : null}
               {canWrite ? (
                 <TableHead>
-                  <span className="sr-only">Actions</span>
+                  <span className="sr-only">{gt`Actions`}</span>
                 </TableHead>
               ) : null}
             </TableRow>
@@ -202,7 +207,7 @@ export function MachineBucketList({
                 {canWrite ? (
                   <TableCell className="text-end">
                     <Button size="xs" variant="ghost" onClick={() => setDraft(editDraft(bucket))}>
-                      Edit
+                      {gt`Edit`}
                     </Button>
                     <Button
                       size="xs"
@@ -236,13 +241,15 @@ export function MachineBucketList({
       >
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete bucket {deleting?.name}?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {gt`Delete bucket`} {deleting?.name}?
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              Its processes count toward their next owner, or Other. Nothing is stopped.
+              {gt`Its processes count toward their next owner, or Other. Nothing is stopped.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
+            <AlertDialogClose render={<Button variant="outline" />}>{gt`Cancel`}</AlertDialogClose>
             <Button variant="destructive" onClick={() => deleting && remove(deleting)}>
               Delete
             </Button>
@@ -272,14 +279,16 @@ function ActorLabel({
   readonly actor: MachineActor;
   readonly names: MachineOwnerNames;
 }) {
-  if (actor.type === "user") return <span>You</span>;
+  const gt = useGT();
+
+  if (actor.type === "user") return <span>{gt`You`}</span>;
   const chip = (
     <OwnerChip label={ownerLabel({ type: "thread", threadId: actor.threadId }, names)} />
   );
   if (actor.type === "agent") return chip;
   return (
     <span className="inline-flex min-w-0 items-center gap-1">
-      <span className="text-muted-foreground">Auto</span>
+      <span className="text-muted-foreground">{gt`Auto`}</span>
       {chip}
     </span>
   );
@@ -331,13 +340,15 @@ function BucketEditor({
   readonly onSave: (draft: Draft) => void;
   readonly onCancel: () => void;
 }) {
+  const gt = useGT();
+
   const threads = useAtomValue(ruleThreadsAtom(environmentId));
   const [draft, setDraft] = useState(initial);
   const [showError, setShowError] = useState(false);
   const error = draftError(draft);
   return (
     <form
-      aria-label={initial.isNew ? "New bucket" : `Edit ${initial.name}`}
+      aria-label={initial.isNew ? gt`New bucket` : gt`Edit ${{ name: initial.name }}`}
       className="flex max-w-2xl flex-col gap-2 rounded-lg border p-3 text-xs"
       onSubmit={(event) => {
         event.preventDefault();
@@ -347,15 +358,15 @@ function BucketEditor({
     >
       <Input
         size="compact"
-        aria-label="Bucket name"
-        placeholder="Name"
+        aria-label={gt`Bucket name`}
+        placeholder={gt`Name`}
         value={draft.name}
         onChange={(event) => {
           const name = event.currentTarget.value;
           setDraft((current) => ({ ...current, name }));
         }}
       />
-      <span className="text-muted-foreground">Match any</span>
+      <span className="text-muted-foreground">{gt`Match any`}</span>
       <BucketRuleList
         rules={draft.rules}
         threads={threads}
@@ -368,10 +379,10 @@ function BucketEditor({
           </span>
         ) : null}
         <Button type="button" size="xs" variant="ghost" onClick={onCancel}>
-          Cancel
+          {gt`Cancel`}
         </Button>
         <Button type="submit" size="xs">
-          Save
+          {gt`Save`}
         </Button>
       </div>
     </form>

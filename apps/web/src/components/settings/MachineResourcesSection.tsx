@@ -1,3 +1,5 @@
+import { useMessages } from "gt-react";
+import { msg, useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 import {
@@ -55,98 +57,115 @@ const hasGpuCollection = (os: ExecutionEnvironmentPlatformOs) => os !== "darwin"
 const HOLD_BOUNDS = "Use 0 to 3600 seconds.";
 const PERCENT_BOUNDS = "Use a percent above 0, up to 100.";
 
-const THRESHOLD_FIELDS: ReadonlyArray<ThresholdField> = [
-  {
-    key: "loadPerCore",
-    title: "Load per core",
-    description: "5-minute load average ÷ logical cores. Stressed at or above.",
-    unit: "per core",
-    scale: 1,
-    boundsMessage: "Use a number above 0.",
-    appliesTo: notWindows,
-  },
-  {
-    key: "windowsCpuPercent",
-    title: "CPU used",
-    description: "Windows has no load average, so CPU use replaces the load rule.",
-    unit: "%",
-    scale: 1,
-    boundsMessage: PERCENT_BOUNDS,
-    appliesTo: (os) => os === "windows",
-  },
-  {
-    key: "windowsCpuHoldMs",
-    title: "CPU hold",
-    description: "How long CPU use must stay above its threshold.",
-    unit: "s",
-    scale: 1 / 1000,
-    boundsMessage: HOLD_BOUNDS,
-    appliesTo: (os) => os === "windows",
-  },
-  {
-    key: "memoryUsedPercent",
-    title: "RAM used",
-    description: "(total − available) ÷ total. Stressed at or above.",
-    unit: "%",
-    scale: 1,
-    boundsMessage: PERCENT_BOUNDS,
-    appliesTo: (os) => os !== "darwin",
-  },
-  {
-    key: "gpuVramUsedPercent",
-    title: "GPU memory used",
-    description: "VRAM used on an NVIDIA GPU. Stressed at or above.",
-    unit: "%",
-    scale: 1,
-    boundsMessage: PERCENT_BOUNDS,
-    appliesTo: hasGpuCollection,
-  },
-  {
-    key: "gpuUtilPercent",
-    title: "GPU busy",
-    description: "Utilisation of any GPU. A suspended GPU is never woken to check.",
-    unit: "%",
-    scale: 1,
-    boundsMessage: PERCENT_BOUNDS,
-    appliesTo: hasGpuCollection,
-  },
-  {
-    key: "gpuUtilHoldMs",
-    title: "GPU busy hold",
-    description: "How long a GPU must stay busy before the machine counts as stressed.",
-    unit: "s",
-    scale: 1 / 1000,
-    boundsMessage: HOLD_BOUNDS,
-    appliesTo: hasGpuCollection,
-  },
-  {
-    key: "enterHoldMs",
-    title: "Hold before stressed",
-    description: "How long a rule must stay tripped before the machine counts as stressed.",
-    unit: "s",
-    scale: 1 / 1000,
-    boundsMessage: HOLD_BOUNDS,
-    appliesTo: everywhere,
-  },
-  {
-    key: "exitFactor",
-    title: "Clears below",
-    description: "Share of each threshold the machine must drop under to clear.",
-    unit: "%",
-    scale: 100,
-    boundsMessage: PERCENT_BOUNDS,
-    appliesTo: everywhere,
-  },
-  {
-    key: "exitHoldMs",
-    title: "Hold before clearing",
-    description: "How long the machine must stay under before it clears.",
-    unit: "s",
-    scale: 1 / 1000,
-    boundsMessage: HOLD_BOUNDS,
-    appliesTo: everywhere,
-  },
-];
+function useThresholdFields(): ReadonlyArray<ThresholdField> {
+  const resolveMessage = useMessages();
+  return [
+    {
+      key: "loadPerCore",
+      title: resolveMessage(msg("Load per core")),
+      description: resolveMessage(
+        msg("Load per core for older guards without machine pressure readings."),
+      ),
+      unit: "per core",
+      scale: 1,
+      boundsMessage: resolveMessage(msg("Use a number above 0.")),
+      appliesTo: notWindows,
+    },
+    {
+      key: "windowsCpuPercent",
+      title: resolveMessage(msg("CPU used")),
+      description: resolveMessage(
+        msg("CPU use for older Windows guards without machine pressure readings."),
+      ),
+      unit: "%",
+      scale: 1,
+      boundsMessage: PERCENT_BOUNDS,
+      appliesTo: (os) => os === "windows",
+    },
+    {
+      key: "windowsCpuHoldMs",
+      title: resolveMessage(msg("CPU hold")),
+      description: resolveMessage(msg("How long CPU use must stay above its threshold.")),
+      unit: "s",
+      scale: 1 / 1000,
+      boundsMessage: HOLD_BOUNDS,
+      appliesTo: (os) => os === "windows",
+    },
+    {
+      key: "memoryUsedPercent",
+      title: resolveMessage(msg("RAM used")),
+      description: resolveMessage(
+        msg("Memory use for older guards without machine pressure readings."),
+      ),
+      unit: "%",
+      scale: 1,
+      boundsMessage: PERCENT_BOUNDS,
+      appliesTo: (os) => os !== "darwin",
+    },
+    {
+      key: "gpuVramUsedPercent",
+      title: resolveMessage(msg("GPU memory used")),
+      description: resolveMessage(msg("VRAM used on an NVIDIA GPU. Stressed at or above.")),
+      unit: "%",
+      scale: 1,
+      boundsMessage: PERCENT_BOUNDS,
+      appliesTo: hasGpuCollection,
+    },
+    {
+      key: "gpuUtilPercent",
+      title: resolveMessage(msg("GPU busy")),
+      description: resolveMessage(
+        msg("Utilisation of any GPU. A suspended GPU is never woken to check."),
+      ),
+      unit: "%",
+      scale: 1,
+      boundsMessage: PERCENT_BOUNDS,
+      appliesTo: hasGpuCollection,
+    },
+    {
+      key: "gpuUtilHoldMs",
+      title: resolveMessage(msg("GPU busy hold")),
+      description: resolveMessage(
+        msg("How long a GPU must stay busy before the machine counts as stressed."),
+      ),
+      unit: "s",
+      scale: 1 / 1000,
+      boundsMessage: HOLD_BOUNDS,
+      appliesTo: hasGpuCollection,
+    },
+    {
+      key: "enterHoldMs",
+      title: resolveMessage(msg("Hold before stressed")),
+      description: resolveMessage(
+        msg("How long a rule must stay tripped before the machine counts as stressed."),
+      ),
+      unit: "s",
+      scale: 1 / 1000,
+      boundsMessage: HOLD_BOUNDS,
+      appliesTo: everywhere,
+    },
+    {
+      key: "exitFactor",
+      title: resolveMessage(msg("Clears below")),
+      description: resolveMessage(
+        msg("Share of each threshold the machine must drop under to clear."),
+      ),
+      unit: "%",
+      scale: 100,
+      boundsMessage: PERCENT_BOUNDS,
+      appliesTo: everywhere,
+    },
+    {
+      key: "exitHoldMs",
+      title: resolveMessage(msg("Hold before clearing")),
+      description: resolveMessage(msg("How long the machine must stay under before it clears.")),
+      unit: "s",
+      scale: 1 / 1000,
+      boundsMessage: HOLD_BOUNDS,
+      appliesTo: everywhere,
+    },
+  ];
+}
 
 const formatShown = (stored: number, scale: number) => String(Number((stored * scale).toFixed(3)));
 
@@ -166,13 +185,15 @@ export function MachineSettingsToggle({
   readonly open: boolean;
   readonly onToggle: () => void;
 }) {
+  const gt = useGT();
+
   return (
     <Button
       type="button"
       variant="ghost-muted"
       size="icon-xs"
       aria-expanded={open}
-      aria-label={`Machine settings for ${label}`}
+      aria-label={gt`Machine settings for ${{ label }}`}
       onClick={onToggle}
     >
       <SettingsIcon className="size-3.5" />
@@ -186,6 +207,9 @@ export function MachineResourcesSection({
 }: {
   readonly environmentId: EnvironmentId;
 }) {
+  const gt = useGT();
+
+  const thresholdFields = useThresholdFields();
   const searchableSetting = useSearchableSetting();
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
@@ -194,7 +218,7 @@ export function MachineResourcesSection({
 
   const os = config.environment.platform.os;
   const thresholds = config.settings.machineResources.thresholds;
-  const fields = THRESHOLD_FIELDS.filter((field) => field.appliesTo(os));
+  const fields = thresholdFields.filter((field) => field.appliesTo(os));
   const changedKeys = fields
     .map((field) => field.key)
     .filter((key) => thresholds[key] !== DEFAULT_MACHINE_THRESHOLDS[key]);
@@ -214,13 +238,13 @@ export function MachineResourcesSection({
         </h3>
         {canWrite && changedKeys.length > 0 ? (
           <Button size="xs" variant="ghost" onClick={() => resetKeys(changedKeys)}>
-            Reset to defaults
+            {gt`Reset to defaults`}
           </Button>
         ) : null}
       </div>
       {canWrite ? null : (
         <p className="px-3 pt-1 text-xs text-muted-foreground sm:px-4">
-          This connection lacks permission to change settings on this machine.
+          {gt`This connection lacks permission to change settings on this machine.`}
         </p>
       )}
       {fields.map((field) => (
@@ -231,7 +255,7 @@ export function MachineResourcesSection({
           resetAction={
             canWrite && thresholds[field.key] !== DEFAULT_MACHINE_THRESHOLDS[field.key] ? (
               <SettingResetButton
-                ariaLabel={`Reset ${field.title} to default`}
+                ariaLabel={gt`Reset ${{ title: field.title }} to default`}
                 onClick={() => resetKeys([field.key])}
               />
             ) : null
@@ -249,8 +273,8 @@ export function MachineResourcesSection({
       ))}
       {os === "darwin" ? (
         <SettingsRow
-          title="Memory"
-          description="macOS counts cache as used, so memory pressure reaching critical replaces the RAM rule."
+          title={gt`Memory`}
+          description={gt`macOS counts cache as used, so memory pressure reaching critical replaces the RAM rule.`}
         />
       ) : null}
       {config.environment.capabilities.loadGuard === true ? (
@@ -290,6 +314,8 @@ function LoadManagementSettings({
   readonly pauses: boolean;
   readonly canWrite: boolean;
 }) {
+  const gt = useGT();
+
   const searchableSetting = useSearchableSetting();
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
   const loadManagement = settings.machineResources.loadManagement;
@@ -308,25 +334,25 @@ function LoadManagementSettings({
         title={searchableSetting("machine-load-management").title}
         description={
           pauses
-            ? "While this machine is stressed, t3 guard stops heavy commands and low-priority threads pause until it clears. Reaches only agent sessions and terminals started after the change."
-            : "While this machine is stressed, t3 guard stops heavy commands. Reaches only agent sessions and terminals started after the change."
+            ? gt`While this machine is stressed, t3 guard stops heavy commands and low-priority threads pause until it clears. Reaches only agent sessions and terminals started after the change.`
+            : gt`While this machine is stressed, t3 guard stops heavy commands. Reaches only agent sessions and terminals started after the change.`
         }
         control={
           <Switch
             checked={loadManagement.enabled}
             disabled={!canWrite}
             onCheckedChange={(enabled) => save({ enabled })}
-            aria-label="Load management"
+            aria-label={gt`Load management`}
           />
         }
       />
       {loadManagement.enabled ? (
         <SettingsRow
-          title="Guard hold"
-          description="How long the machine must stay stressed before t3 guard stops its command. The guard checks CPU and RAM only, not GPUs."
+          title={gt`Guard hold`}
+          description={gt`How long the machine must stay stressed before t3 guard stops its command. The guard checks CPU and RAM only, not GPUs.`}
           control={
             <ThresholdInput
-              field={{ title: "Guard hold", unit: "s", scale: 1, boundsMessage: HOLD_BOUNDS }}
+              field={{ title: gt`Guard hold`, unit: "s", scale: 1, boundsMessage: HOLD_BOUNDS }}
               stored={loadManagement.guardHoldSeconds}
               isValid={isLoadHoldSeconds}
               disabled={!canWrite}
@@ -337,11 +363,11 @@ function LoadManagementSettings({
       ) : null}
       {loadManagement.enabled && pauses ? (
         <SettingsRow
-          title="Pause hold"
-          description="How long the machine must stay stressed before low-priority threads pause."
+          title={gt`Pause hold`}
+          description={gt`How long the machine must stay stressed before low-priority threads pause.`}
           control={
             <ThresholdInput
-              field={{ title: "Pause hold", unit: "s", scale: 1, boundsMessage: HOLD_BOUNDS }}
+              field={{ title: gt`Pause hold`, unit: "s", scale: 1, boundsMessage: HOLD_BOUNDS }}
               stored={loadManagement.pauseHoldSeconds}
               isValid={isLoadHoldSeconds}
               disabled={!canWrite}
@@ -363,6 +389,8 @@ function AutoBucketsSettings({
   readonly settings: ServerSettings;
   readonly canWrite: boolean;
 }) {
+  const gt = useGT();
+
   const unifiedSettings = useEnvironmentSettings(environmentId);
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
   const providers = (useEnvironmentProviders().get(environmentId) ?? EMPTY_SERVER_PROVIDERS).filter(
@@ -383,8 +411,8 @@ function AutoBucketsSettings({
   return (
     <>
       <SettingsRow
-        title="Auto-buckets"
-        description="When processes nothing owns pass a quarter of what's running, a background thread groups them into buckets."
+        title={gt`Auto-buckets`}
+        description={gt`When processes nothing owns pass a quarter of what's running, a background thread groups them into buckets.`}
         control={
           <Switch
             checked={autoBuckets.enabled}
@@ -392,25 +420,25 @@ function AutoBucketsSettings({
             onCheckedChange={(enabled) =>
               updateSettings({ machineResources: { autoBuckets: { enabled } } })
             }
-            aria-label="Auto-buckets"
+            aria-label={gt`Auto-buckets`}
           />
         }
       />
       {autoBuckets.enabled ? (
         <SettingsRow
-          title="Auto-buckets model"
-          description="Auto uses a fast model from an enabled provider."
+          title={gt`Auto-buckets model`}
+          description={gt`Auto uses a fast model from an enabled provider.`}
           resetAction={
             canWrite && autoBuckets.modelSelection !== null ? (
               <SettingResetButton
-                ariaLabel="Reset Auto-buckets model to default"
+                ariaLabel={gt`Reset Auto-buckets model to default`}
                 onClick={() => saveModel(null)}
               />
             ) : null
           }
           control={
             active === null ? (
-              <span className="text-sm text-muted-foreground">No provider available.</span>
+              <span className="text-sm text-muted-foreground">{gt`No provider available.`}</span>
             ) : (
               <ProviderModelPicker
                 environmentId={environmentId}
@@ -422,7 +450,7 @@ function AutoBucketsSettings({
                 modelOptionsByInstance={modelOptionsByInstance}
                 isComposerOwned={false}
                 triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-                triggerAriaLabel="Auto-buckets model"
+                triggerAriaLabel={gt`Auto-buckets model`}
                 {...(autoBuckets.modelSelection === null ? { triggerDetail: "Auto" } : {})}
                 onInstanceModelChange={(instanceId, model) =>
                   saveModel(createModelSelection(instanceId, model))

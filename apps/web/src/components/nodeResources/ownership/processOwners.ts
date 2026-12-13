@@ -1,3 +1,5 @@
+import { m as resolveMessage } from "~/i18n/messages";
+import { msg } from "gt-react";
 import type { MachineProcessRow } from "@t3tools/client-runtime/state/machineProcessFrames";
 import type { MachineBucketId, ProcessOwner, ThreadId } from "@t3tools/contracts";
 
@@ -120,7 +122,7 @@ function addMeasured(
 
 export type ProcessGroupBy = "thread" | "bucket" | "provider";
 
-const NO_BUCKET: ProcessGroup = { id: "bucket:none", label: "No bucket" };
+const NO_BUCKET: ProcessGroup = { id: "bucket:none", label: resolveMessage(msg("No bucket")) };
 
 /** Groups by owner: by thread (claims with their thread, then the other owners), or by bucket. */
 export function ownerGroupOf(

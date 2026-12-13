@@ -1,5 +1,5 @@
-import { msg, T, useGT } from "gt-react";
-import { m } from "~/i18n/messages";
+import { m as resolveMessage } from "~/i18n/messages";
+import { msg, useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   AuthDiagnosticsReadScope,
@@ -50,7 +50,7 @@ const NO_SNAPSHOT: Atom.Atom<SnapshotResult> = Atom.make(AsyncResult.initial());
 
 const allMachinesButton = (
   <Button variant="outline" size="sm" render={<Link to="/machines" />}>
-    <T>All machines</T>
+    {resolveMessage(msg("All machines"))}
   </Button>
 );
 
@@ -68,6 +68,7 @@ export function TaskManagerView({
   readonly onClearFocus?: (() => void) | undefined;
 }) {
   const gt = useGT();
+
   const label = useEnvironmentIdentities().find(
     (identity) => identity.environmentId === environmentId,
   )?.label;
@@ -84,16 +85,14 @@ export function TaskManagerView({
   if (label === undefined) {
     return (
       <MachineSectionMessage action={allMachinesButton}>
-        {gt("This machine isn't connected to this app.")}
+        {gt`This machine isn't connected to this app.`}
       </MachineSectionMessage>
     );
   }
   if (!capable) {
     return (
       <MachineSectionMessage action={allMachinesButton}>
-        {gt("{label} doesn't report machine resources. Update T3 Code there to see them.", {
-          label,
-        })}
+        {label} {gt`doesn't report machine resources. Update T3 Code there to see them.`}
       </MachineSectionMessage>
     );
   }
@@ -135,12 +134,13 @@ function TaskManagerFocusBar({
   readonly onClear: (() => void) | undefined;
 }) {
   const gt = useGT();
-  const title = useQuietThreadShell({ environmentId, threadId })?.title ?? gt("This thread");
+
+  const title = useQuietThreadShell({ environmentId, threadId })?.title ?? gt`This thread`;
   const others = lineageSize - 1;
   return (
     <div className="flex min-w-0 items-center gap-2 rounded-md bg-primary/8 px-2.5 py-1.5 text-xs">
       <span className="min-w-0 flex-1 truncate">
-        {gt("Focused on")} <span className="font-medium">{title}</span>
+        {gt`Focused on`} <span className="font-medium">{title}</span>
         {others > 0 ? (
           <span className="text-muted-foreground">
             {` and ${others} ${others === 1 ? "subagent" : "subagents"}`}
@@ -149,7 +149,7 @@ function TaskManagerFocusBar({
       </span>
       {onClear ? (
         <Button variant="ghost" size="xs" onClick={onClear}>
-          {gt("Clear focus")}
+          {gt`Clear focus`}
         </Button>
       ) : null}
     </div>
@@ -299,5 +299,5 @@ function errorMessage(cause: Cause.Cause<unknown>): string {
   const error = Cause.squash(cause);
   return error instanceof Error && error.message
     ? error.message
-    : m(msg("Process list unavailable"));
+    : resolveMessage(msg("Process list unavailable"));
 }

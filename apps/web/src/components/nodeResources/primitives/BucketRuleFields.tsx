@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import type { ThreadId } from "@t3tools/contracts";
 import { PlusIcon, XIcon } from "lucide-react";
 
@@ -48,6 +49,8 @@ function BucketRuleField({
   readonly onChange: (rule: BucketRule) => void;
   readonly onRemove: () => void;
 }) {
+  const gt = useGT();
+
   const error = bucketRuleError(rule);
   const fields =
     threads.length > 0 || rule.field === "thread" ? EDITABLE_FIELDS : BUCKET_MATCH_FIELDS;
@@ -59,7 +62,7 @@ function BucketRuleField({
   return (
     <div className="flex min-w-0 items-center gap-1.5">
       <Select value={rule.field} onValueChange={selectField}>
-        <SelectTrigger size="xs" className="w-24 shrink-0" aria-label="Rule field">
+        <SelectTrigger size="xs" className="w-24 shrink-0" aria-label={gt`Rule field`}>
           <SelectValue>{FIELD_LABELS[rule.field]}</SelectValue>
         </SelectTrigger>
         <SelectPopup alignItemWithTrigger={false}>
@@ -79,7 +82,7 @@ function BucketRuleField({
               if (next) onChange({ ...rule, op: next });
             }}
           >
-            <SelectTrigger size="xs" className="w-24 shrink-0" aria-label="Rule match">
+            <SelectTrigger size="xs" className="w-24 shrink-0" aria-label={gt`Rule match`}>
               <SelectValue>{OP_LABELS[rule.op]}</SelectValue>
             </SelectTrigger>
             <SelectPopup alignItemWithTrigger={false}>
@@ -93,7 +96,7 @@ function BucketRuleField({
           <Input
             size="compact"
             className="min-w-0 flex-1"
-            aria-label="Rule value"
+            aria-label={gt`Rule value`}
             aria-invalid={error !== null && rule.value.length > 0}
             placeholder={rule.op === "glob" ? "pod-*" : "cargo"}
             value={rule.value}
@@ -108,7 +111,7 @@ function BucketRuleField({
             if (thread) onChange({ field: "thread", threadId: thread.id });
           }}
         >
-          <SelectTrigger size="xs" className="min-w-0 flex-1" aria-label="Rule thread">
+          <SelectTrigger size="xs" className="min-w-0 flex-1" aria-label={gt`Rule thread`}>
             <SelectValue>
               {threads.find((thread) => thread.id === rule.threadId)?.title ?? rule.threadId}
             </SelectValue>
@@ -122,7 +125,7 @@ function BucketRuleField({
           </SelectPopup>
         </Select>
       )}
-      <Button variant="ghost" size="icon-xs" aria-label="Remove rule" onClick={onRemove}>
+      <Button variant="ghost" size="icon-xs" aria-label={gt`Remove rule`} onClick={onRemove}>
         <XIcon />
       </Button>
     </div>
@@ -142,6 +145,8 @@ export function BucketRuleList({
   readonly threads: ReadonlyArray<RuleThread>;
   readonly onChange: (rules: ReadonlyArray<BucketRule>) => void;
 }) {
+  const gt = useGT();
+
   const replace = (index: number, rule: BucketRule | null) =>
     onChange(
       rule === null
@@ -172,7 +177,7 @@ export function BucketRuleList({
           onClick={() => onChange([...rules, emptyMatchRule()])}
         >
           <PlusIcon />
-          Rule
+          {gt`Rule`}
         </Button>
         {pins.map(({ rule, index }) => (
           <Badge key={`${rule.pid}:${rule.startTimeMs}`} variant="outline">
@@ -180,7 +185,7 @@ export function BucketRuleList({
             <Button
               variant="ghost"
               size="icon-tiny"
-              aria-label={`Unpin PID ${rule.pid}`}
+              aria-label={gt`Unpin PID ${{ pid: rule.pid }}`}
               onClick={() => replace(index, null)}
             >
               <XIcon />

@@ -1,3 +1,5 @@
+import { m as resolveMessage } from "~/i18n/messages";
+import { msg, useGT } from "gt-react";
 import { useEffect, useState } from "react";
 
 import type { CodeServerStatus } from "@t3tools/contracts";
@@ -33,19 +35,26 @@ function emptyMessage(
   query: string,
   server: CodeServerStatus | null,
 ): string {
-  if (answer === null) return isServerBusy(server) ? waitingMessage(server) : "Loading structure…";
+  if (answer === null)
+    return isServerBusy(server)
+      ? waitingMessage(server)
+      : resolveMessage(msg("Loading structure…"));
   switch (answer._tag) {
     case "none":
-      return "Open a file to see its structure.";
+      return resolveMessage(msg("Open a file to see its structure."));
     case "message":
       return answer.message;
     case "symbols":
-      return query.trim() === "" ? "No symbols in this file" : "No symbols match";
+      return query.trim() === ""
+        ? resolveMessage(msg("No symbols in this file"))
+        : resolveMessage(msg("No symbols match"));
   }
 }
 
 /** The outline of the file the focused viewer shows: type to filter, Enter jumps. */
 export function FileStructurePicker(props: { readonly setOpen: (open: boolean) => void }) {
+  const gt = useGT();
+
   const [target] = useState(fileStructureTarget);
   const viewer = target?.viewer ?? null;
   const opened = target?.document ?? null;
@@ -112,11 +121,13 @@ export function FileStructurePicker(props: { readonly setOpen: (open: boolean) =
 
   return (
     <CodePicker
-      label="File structure"
+      label={gt`File structure`}
       testId="code-structure-picker"
-      placeholder={document === null ? "Filter symbols…" : `Filter ${fileName(document.path)}…`}
-      footerActionLabel="Go to"
-      escapeLabel="Close"
+      placeholder={
+        document === null ? gt`Filter symbols…` : gt`Filter ${{ name: fileName(document.path) }}…`
+      }
+      footerActionLabel={gt`Go to`}
+      escapeLabel={gt`Close`}
       query={query}
       onQueryChange={(value) => {
         setQuery(value);

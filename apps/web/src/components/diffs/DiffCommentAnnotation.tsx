@@ -1,6 +1,8 @@
+import { textDirection } from "~/textDirection";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { reviewCommentRangeText } from "~/lib/composerContextRecords";
+import { isMacPlatform } from "~/lib/utils";
 import { MessageCircle, Trash2 } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
@@ -12,10 +14,11 @@ import {
 } from "~/components/pullRequest/PullRequestMarkdownTextarea";
 import {
   SpeechTextField,
+  TextFieldDictationCover,
   TextFieldSpeechControls,
   type TextFieldSpeech,
 } from "~/speech/useTextFieldSpeech";
-import { textDirection } from "~/textDirection";
+import { markdownProseDirection } from "~/textDirection";
 
 import { isCommentSubmitShortcut } from "./commentSubmitShortcut";
 
@@ -100,7 +103,7 @@ export function DiffCommentAnnotation({
         <MessageCircle className="size-3.5 h-5 shrink-0 text-primary/70" aria-hidden="true" />
         <p
           className="min-w-0 flex-1 whitespace-pre-wrap text-sm leading-5"
-          dir={textDirection(displayedText)}
+          dir={markdownProseDirection(displayedText)}
         >
           {displayedText}
         </p>
@@ -109,7 +112,7 @@ export function DiffCommentAnnotation({
             <Button
               variant="ghost-muted"
               size="icon-xs"
-              aria-label={gt("Delete comment")}
+              aria-label={gt`Delete comment`}
               onClick={onDelete}
             >
               <Trash2 className="size-3" />
@@ -144,6 +147,7 @@ export function DiffCommentAnnotation({
         if (secondaryAction) submit(speech, secondaryAction.onAction, secondaryAction.allowEmpty);
       },
     }) as const;
+  const shortcut = `${isMacPlatform(navigator.platform) ? "⌘" : "Ctrl"} + Enter`;
 
   // Pierre hides native carets and selection; textarea comments need their own visible feedback.
   const renderDraft = (speech?: TextFieldSpeech) => (
@@ -152,53 +156,67 @@ export function DiffCommentAnnotation({
       className="px-3 py-2 font-sans text-foreground caret-foreground selection:bg-primary selection:text-primary-foreground"
       contentEditable={false}
       onPointerDown={(event) => event.stopPropagation()}
+      onKeyDown={(event) => {
+        if (
+          event.key !== "Escape" ||
+          event.defaultPrevented ||
+          !(event.target instanceof Node) ||
+          !event.currentTarget.contains(event.target)
+        ) {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        if (speech && speech.state.phase !== "idle") speech.cancel();
+        else onCancel();
+      }}
     >
       {quote ? (
         <p className="mb-1.5 line-clamp-2 whitespace-pre-wrap border-s-2 border-border ps-2 font-mono text-2xs text-muted-foreground">
           {quote}
         </p>
       ) : null}
-      <PullRequestMarkdownTextarea
-        ref={textareaRef}
-        completionScope={completionScope}
-        readOnly={speech?.freezesEditor || pending}
-        autoFocus={focusOnMount}
-        size="sm"
-        value={displayedText}
-        dir={textDirection(displayedText)}
-        placeholder={placeholder ?? gt("Add a comment…")}
-        aria-label={gt("Comment on lines {rangeLabel}", {
-          rangeLabel: reviewCommentRangeText(rangeLabel, messages),
-        })}
-        onValueChange={onTextChange ?? setLocalDraftText}
-        onFocus={(event) => {
-          const end = event.currentTarget.value.length;
-          event.currentTarget.setSelectionRange(end, end);
-        }}
-        onKeyDown={(event) => {
-          // Unclaimed, an IME Escape would close the right panel sheet or leave the pull requests page.
-          if (event.nativeEvent.isComposing || event.keyCode === 229) {
-            event.stopPropagation();
-            return;
-          }
-          if (event.key === "Escape") {
-            event.preventDefault();
-            if (speech && speech.state.phase !== "idle") speech.cancel();
-            else onCancel();
-          }
-          if (isCommentSubmitShortcut(event, trimmedText, pending, speech?.blocksSubmission)) {
-            event.preventDefault();
-            if (event.shiftKey && secondaryAction?.shiftEnter) {
-              submit(speech, secondaryAction.onAction, secondaryAction.allowEmpty);
-            } else {
-              submit(speech, onComment);
+      <TextFieldDictationCover speech={speech}>
+        <PullRequestMarkdownTextarea
+          ref={textareaRef}
+          completionScope={completionScope}
+          readOnly={speech?.freezesEditor || pending}
+          autoFocus={focusOnMount}
+          size="sm"
+          value={displayedText}
+          dir={textDirection(displayedText)}
+          placeholder={placeholder ?? gt`Add a comment…`}
+          aria-label={gt`Comment on lines ${{ rangeLabel: reviewCommentRangeText(rangeLabel, messages) }}`}
+          onValueChange={onTextChange ?? setLocalDraftText}
+          onFocus={(event) => {
+            const end = event.currentTarget.value.length;
+            event.currentTarget.setSelectionRange(end, end);
+          }}
+          onKeyDown={(event) => {
+            // Unclaimed, an IME Escape would close the right panel sheet or leave the pull requests page.
+            if (event.nativeEvent.isComposing || event.keyCode === 229) {
+              event.stopPropagation();
+              return;
             }
-          }
-        }}
-      />
+            if (event.key === "Escape") {
+              event.preventDefault();
+              if (speech && speech.state.phase !== "idle") speech.cancel();
+              else onCancel();
+            }
+            if (isCommentSubmitShortcut(event, trimmedText, pending, speech?.blocksSubmission)) {
+              event.preventDefault();
+              if (event.shiftKey && secondaryAction?.shiftEnter) {
+                submit(speech, secondaryAction.onAction, secondaryAction.allowEmpty);
+              } else {
+                submit(speech, onComment);
+              }
+            }
+          }}
+        />
+      </TextFieldDictationCover>
       <div className="mt-1.5 flex flex-wrap items-center gap-1">
         <span className="mr-auto text-3xs text-muted-foreground/70">
-          {shortcutHint ?? <T>⌘/Ctrl Enter to send</T>}
+          {shortcutHint ?? gt`${{ shortcut }} to send`}
         </span>
         {/* One group, so a narrow panel wraps the buttons together and never one alone. */}
         <div className="ml-auto flex items-center gap-1">
@@ -209,7 +227,7 @@ export function DiffCommentAnnotation({
           {secondaryAction?.shiftEnter ? (
             <SharedTooltipTrigger
               render={<Button {...secondaryButtonProps(speech)} />}
-              label={gt("⌘/Ctrl Shift Enter")}
+              label={gt`⌘/Ctrl Shift Enter`}
             >
               {secondaryAction.icon}
               {secondaryAction.label}
@@ -225,7 +243,7 @@ export function DiffCommentAnnotation({
             disabled={speech?.preparing || pending || (!speech?.blocksSubmission && !trimmedText)}
             onClick={() => submit(speech, onComment)}
           >
-            {submitLabel ?? gt("Comment", { $context: "verb, submit button" })}
+            {submitLabel ?? gt({ context: "verb, submit button" })`Comment`}
           </Button>
         </div>
       </div>

@@ -1,5 +1,6 @@
 import { BUILT_IN_THEMES, MATERIAL_OCEAN_THEME } from "@t3tools/shared/themePalettes";
 import { describe, expect, it, vi } from "vite-plus/test";
+
 import {
   applyTerminalAttachStreamEvent,
   combineTerminalSessionState,
@@ -297,9 +298,9 @@ describe("terminal palette under each theme", () => {
     using page = mountPage();
     page.paint("material-ocean", "dark");
     expect(page.palette()).toEqual(toColors(materialAnsi));
-    applyThemeColorPreview(MATERIAL_OCEAN_THEME.colors, "dark");
+    applyThemeColorPreview(MATERIAL_OCEAN_THEME.colors, "dark", undefined);
     expect(page.palette()).toEqual(toColors(STOCK_DARK));
-    applyThemeColorPreview(MATERIAL_OCEAN_THEME.colors, "light");
+    applyThemeColorPreview(MATERIAL_OCEAN_THEME.colors, "light", undefined);
     expect(page.palette()).toEqual(toColors(STOCK_LIGHT));
     page.paint("material-ocean", "dark");
     expect(page.palette()).toEqual(toColors(materialAnsi));

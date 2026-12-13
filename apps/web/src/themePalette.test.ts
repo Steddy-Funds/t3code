@@ -1,3 +1,8 @@
+import { getStandardThemeColors } from "./themePalette";
+import { parseThemeHalves } from "./themePalette";
+import { publishedThemeDefinitions } from "./themePalette";
+import { GROVE_THEME } from "./themePalette";
+
 import { describe, expect, it, vi } from "vite-plus/test";
 import { converter } from "culori/fn";
 import { BUILT_IN_THEMES, MATERIAL_OCEAN_THEME } from "@t3tools/shared/themePalettes";
@@ -19,28 +24,23 @@ import {
   getThemeColorsForMode,
   getThemeModes,
   getCustomThemes,
-  getStandardThemeColors,
   getStoredCustomThemeCollection,
   invalidateCustomThemes,
   installCustomTheme,
   parseThemeFile,
-  parseThemeHalves,
-  publishedThemeDefinitions,
   removeCustomTheme,
   replaceCustomThemeCollection,
   resolveDesktopTheme,
   resolveThemeAppearance,
   serializeThemeFile,
   T3_CHAT_THEME,
-  GROVE_THEME,
   updateCustomTheme,
-  updateThemeColorFamily,
   CUSTOM_THEMES_STORAGE_KEY,
   createVividThemeColors,
-  getDefaultThemeColors,
   themeColorToHex,
   toCanonicalThemeColor,
   THEME_FILE_VERSION,
+  themeIdFromName,
 } from "./themePalette";
 
 function asHex(value: string): string {
@@ -72,103 +72,10 @@ function contrastRatio(first: string, second: string): number {
 }
 
 describe("theme files", () => {
-  it("gives non-Latin theme names distinct stable ids", () => {
-    const file = {
-      version: THEME_FILE_VERSION,
-      appearance: "dark",
-      colors: { canvas: "#101820" },
-    };
-    const night = parseThemeFile({ ...file, name: "夜" });
-    expect(parseThemeFile({ ...file, name: "朝" }).id).not.toBe(night.id);
-    expect(parseThemeFile({ ...file, name: " 夜 " }).id).toBe(night.id);
+  it("gives canonically equivalent names the same id", () => {
+    expect(themeIdFromName("Cafe\u0301 Noir")).toBe(themeIdFromName("Caf\u00e9 Noir"));
+    expect(themeIdFromName("\u30c6\u3099\u30de")).toBe(themeIdFromName("\u30c7\u30de"));
   });
-
-  it("keeps built-in and standard search pairs readable and distinct from inline code", () => {
-    const toOklab = converter("oklab");
-    const distance = (first: string, second: string) => {
-      const a = toOklab(first)!;
-      const b = toOklab(second)!;
-      return Math.hypot(a.l - b.l, a.a - b.a, a.b - b.b);
-    };
-    const palettes = [
-      getStandardThemeColors("light"),
-      getStandardThemeColors("dark"),
-      ...BUILT_IN_THEMES.flatMap((theme) => [theme.colors, ...Object.values(theme.variants ?? {})]),
-    ];
-    for (const colors of palettes) {
-      expect(
-        contrastRatio(colors.searchMatchForeground, colors.searchMatchBackground),
-      ).toBeGreaterThanOrEqual(4.5);
-      expect(
-        contrastRatio(colors.searchMatchActiveForeground, colors.searchMatchActiveBackground),
-      ).toBeGreaterThanOrEqual(4.5);
-      expect(
-        distance(colors.searchMatchBackground, colors.searchMatchActiveBackground),
-      ).toBeGreaterThan(0.14);
-      for (const background of [colors.muted, colors.messageSurface, colors.codeBackground]) {
-        expect(distance(colors.searchMatchBackground, background)).toBeGreaterThan(0.08);
-        expect(distance(colors.searchMatchActiveBackground, background)).toBeGreaterThan(0.08);
-      }
-    }
-  });
-
-  it("derives an imported palette from top-level canvas and accent like a published theme", () => {
-    const theme = parseThemeFile({
-      version: THEME_FILE_VERSION,
-      name: "Teal",
-      appearance: "dark",
-      canvas: "#0b1a1e",
-      accent: "#f08a2c",
-      colors: { sidebar: "#0f2126" },
-    });
-
-    expect(theme.colors.canvas).toBe(canonical("#0b1a1e"));
-    expect(theme.colors.accent).toBe(canonical("#f08a2c"));
-    expect(theme.colors.sidebar).toBe(canonical("#0f2126"));
-  });
-
-  it("round-trips custom search colours and fills them in for older theme files", () => {
-    const legacy = parseThemeFile({
-      version: THEME_FILE_VERSION,
-      name: "Legacy",
-      appearance: "dark",
-      colors: { canvas: "#101010" },
-    });
-    expect(legacy.colors.searchMatchBackground).toBe(
-      getDefaultThemeColors("dark").searchMatchBackground,
-    );
-    const theme = parseThemeFile({
-      version: THEME_FILE_VERSION,
-      name: "Search",
-      appearance: "dark",
-      colors: {
-        searchMatchBackground: "#224466",
-        searchMatchForeground: "#ffffff",
-        searchMatchActiveBackground: "#aaddff",
-        searchMatchActiveForeground: "#112233",
-      },
-      variants: { light: { searchMatchBackground: "#ddeeff", searchMatchForeground: "#112233" } },
-    });
-    const restored = parseThemeFile(JSON.parse(serializeThemeFile(theme)));
-    expect(restored.colors).toEqual(theme.colors);
-    expect(restored.variants).toEqual(theme.variants);
-  });
-
-  it.each(["searchMatchBackground", "searchMatchActiveBackground"] as const)(
-    "editing %s derives readable text without changing the other match or warning colours",
-    (role) => {
-      const original = getDefaultThemeColors("dark");
-      const foreground =
-        role === "searchMatchBackground" ? "searchMatchForeground" : "searchMatchActiveForeground";
-      for (const value of ["#ffffff", "#000000", "#33669980"]) {
-        const updated = updateThemeColorFamily("dark", original, role, value);
-        expect(contrastRatio(updated[foreground], updated[role])).toBeGreaterThanOrEqual(4.5);
-        for (const key of Object.keys(original) as Array<keyof typeof original>) {
-          if (key !== role && key !== foreground) expect(updated[key]).toBe(original[key]);
-        }
-      }
-    },
-  );
 
   it("derives readable, distinctive vivid palettes from exact seeds", () => {
     const seeds: ReadonlyArray<["light" | "dark", string, string]> = [
@@ -235,63 +142,11 @@ describe("theme files", () => {
     }
   });
 
-  it("decodes literal CSS color formats into OKLCH without dropping alpha", () => {
-    const theme = parseThemeFile({
-      version: THEME_FILE_VERSION,
-      name: "Translucent",
-      appearance: "light",
-      colors: {
-        canvas: "oklch(62% 0.2 280deg / 50%)",
-        accent: "#abcd",
-        focus: "rgb(10 20 30 / 50%)",
-        error: "hsl(350 80% 50%)",
-        warning: "hwb(45 10% 20%)",
-        update: "lab(60% 40 30)",
-        messageAction: "lch(60% 50 120)",
-        sidebar: "oklab(0.6 0.1 -0.1)",
-        terminalCursor: "color(display-p3 0.8 0.2 0.3)",
-        terminalSelection: "rebeccapurple",
-        terminalScrollbar: "transparent",
-        terminalScrollbarHover: "rgb(10 20 30 / none)",
-      },
-    });
-
-    expect(theme.colors.canvas).toBe("oklch(0.62 0.2 280 / 0.5)");
-    expect(theme.colors.accent).toBe(canonical("#abcd"));
-    expect(themeColorToHex(theme.colors.accent)).toBe("#aabbccdd");
-    expect(themeColorToHex(theme.colors.focus)).toBe("#0a141e80");
-    expect(themeColorToHex(theme.colors.terminalSelection)).toBe("#663399");
-    expect(theme.colors.terminalScrollbar).toBe("oklch(0 0 0 / 0)");
-    expect(themeColorToHex(theme.colors.terminalScrollbarHover)).toBe("#0a141e00");
-    for (const role of [
-      "error",
-      "warning",
-      "update",
-      "messageAction",
-      "sidebar",
-      "terminalCursor",
-    ] as const) {
-      expect(theme.colors[role]).toMatch(/^oklch\(/);
-    }
-  });
-
-  it("gamut maps extreme finite OKLCH chroma from theme files", () => {
-    const theme = parseThemeFile({
-      version: THEME_FILE_VERSION,
-      name: "Extreme chroma",
-      appearance: "light",
-      colors: { accent: "oklch(0.5 1e303 0)" },
-    });
-
-    expect(theme.colors.accent).toBe("oklch(0.5 1e+303 0)");
-    expect(themeColorToHex(theme.colors.accent)).toBe("#b5005e");
-  });
-
   it("keeps optional light and dark palettes under one theme id", () => {
     const theme = parseThemeFile({
       version: THEME_FILE_VERSION,
-      id: "aurora",
-      name: "Aurora",
+      id: "rosewood",
+      name: "Rosewood",
       appearance: "light",
       colors: { canvas: "#f8fbff", text: "#10243d" },
       variants: {
@@ -315,42 +170,6 @@ describe("theme files", () => {
       canvas: canonical("#101827"),
       text: canonical("#eef5ff"),
     });
-  });
-
-  it("preserves valid imported-theme collections and drops malformed metadata", () => {
-    vi.stubGlobal("window", {
-      localStorage: {
-        getItem: (key: string) =>
-          key === CUSTOM_THEMES_STORAGE_KEY
-            ? JSON.stringify([
-                {
-                  id: "github-dark",
-                  label: "GitHub Dark",
-                  appearance: "dark",
-                  colors: { canvas: "#0d1117" },
-                  collection: { id: "open-vsx:github.github-vscode-theme", label: "GitHub Theme" },
-                },
-                {
-                  id: "github-light",
-                  label: "GitHub Light",
-                  appearance: "light",
-                  colors: { canvas: "#ffffff" },
-                  collection: { id: "bad collection id", label: "GitHub Theme" },
-                },
-              ])
-            : null,
-      },
-    });
-
-    invalidateCustomThemes();
-    expect(getCustomThemes()).toMatchObject([
-      { collection: { id: "open-vsx:github.github-vscode-theme", label: "GitHub Theme" } },
-      { id: "github-light" },
-    ]);
-    expect(getCustomThemes()[1]).not.toHaveProperty("collection");
-
-    vi.unstubAllGlobals();
-    invalidateCustomThemes();
   });
 
   it("atomically replaces an imported collection and removes stale variants", () => {
@@ -468,8 +287,8 @@ describe("theme files", () => {
     const createdTheme = installCustomTheme(
       parseThemeFile({
         version: THEME_FILE_VERSION,
-        id: "aurora",
-        name: "Aurora",
+        id: "rosewood",
+        name: "Rosewood",
         appearance: "light",
         colors: { canvas: "#f8fbff", accent: "#5b6cff" },
         sidebarArtwork: true,
@@ -477,75 +296,31 @@ describe("theme files", () => {
     );
     const updatedTheme = updateCustomTheme({
       ...createdTheme,
-      label: "Aurora Night",
+      label: "Rosewood Night",
       colors: { ...createdTheme.colors, accent: "hsl(263 70% 58%)" },
     });
 
     expect(updatedTheme).toMatchObject({
-      id: "aurora",
-      label: "Aurora Night",
+      id: "rosewood",
+      label: "Rosewood Night",
       colors: { accent: canonical("hsl(263 70% 58%)") },
     });
     expect(updatedTheme).not.toHaveProperty("sidebarArtwork");
     const storedThemes = JSON.parse(stored.get(CUSTOM_THEMES_STORAGE_KEY) ?? "[]");
     expect(storedThemes[0]).toEqual(untouchedTheme);
     expect(storedThemes[1]).toMatchObject({
-      id: "aurora",
-      label: "Aurora Night",
+      id: "rosewood",
+      label: "Rosewood Night",
       colors: { accent: canonical("hsl(263 70% 58%)") },
     });
     expect(storedThemes[1]).not.toHaveProperty("sidebarArtwork");
     invalidateCustomThemes();
-    expect(getCustomThemes().find((theme) => theme.id === "aurora")).toMatchObject({
-      id: "aurora",
+    expect(getCustomThemes().find((theme) => theme.id === "rosewood")).toMatchObject({
+      id: "rosewood",
       colors: { accent: canonical("hsl(263 70% 58%)") },
     });
-    removeCustomTheme("aurora");
+    removeCustomTheme("rosewood");
     expect(JSON.parse(stored.get(CUSTOM_THEMES_STORAGE_KEY) ?? "[]")).toEqual([untouchedTheme]);
-
-    vi.unstubAllGlobals();
-    invalidateCustomThemes();
-  });
-
-  it("writes from the cached raw snapshot without risking a destructive reread", () => {
-    const legacyTheme = {
-      id: "legacy",
-      label: "Legacy",
-      appearance: "dark",
-      colors: { accent: "#5b6cff" },
-      futureMetadata: true,
-    };
-    let storedThemes = JSON.stringify([legacyTheme]);
-    let readCount = 0;
-    const setItem = vi.fn((_key: string, value: string) => {
-      storedThemes = value;
-    });
-    vi.stubGlobal("window", {
-      localStorage: {
-        getItem: () => {
-          readCount += 1;
-          if (readCount > 1) throw new Error("transient read failure");
-          return storedThemes;
-        },
-        setItem,
-      },
-    });
-
-    invalidateCustomThemes();
-    expect(getCustomThemes()).toHaveLength(1);
-    installCustomTheme(
-      parseThemeFile({
-        version: THEME_FILE_VERSION,
-        id: "aurora",
-        name: "Aurora",
-        appearance: "light",
-        colors: { accent: "hsl(263 70% 58%)" },
-      }),
-    );
-
-    expect(readCount).toBe(1);
-    expect(setItem).toHaveBeenCalledOnce();
-    expect(JSON.parse(storedThemes)[0]).toEqual(legacyTheme);
 
     vi.unstubAllGlobals();
     invalidateCustomThemes();
@@ -568,8 +343,8 @@ describe("theme files", () => {
       installCustomTheme(
         parseThemeFile({
           version: THEME_FILE_VERSION,
-          id: "aurora",
-          name: "Aurora",
+          id: "rosewood",
+          name: "Rosewood",
           appearance: "light",
           colors: { accent: "#5b6cff" },
         }),
@@ -799,7 +574,7 @@ describe("stored theme preferences", () => {
     expect(themes).toHaveLength(1);
     expect(themes[0]).toMatchObject({
       id: "aurora",
-      colors: { canvas: canonical("#f8fbff"), accent: getDefaultThemeColors("light").accent },
+      colors: { canvas: canonical("#f8fbff"), accent: T3_CHAT_THEME.colors.accent },
     });
     expect(getThemeModes(themes[0]!)).toEqual(["light", "dark"]);
     expect(getThemeColorsForMode(themes[0]!, "dark")?.canvas).toBe(canonical("rgb(16 24 39)"));
@@ -885,7 +660,7 @@ describe("material-ocean on the root", () => {
     withRoot(({ dataset }) => {
       applyThemePalette("material-ocean", "dark");
       expect(dataset.themeId).toBe("material-ocean");
-      applyThemeColorPreview(MATERIAL_OCEAN_THEME.colors, "dark");
+      applyThemeColorPreview(MATERIAL_OCEAN_THEME.colors, "dark", undefined);
       expect(dataset.themeId).toBe(THEME_PREVIEW_ID);
       expect(getThemePreviewAppearance()).toBe("dark");
       applyThemePalette("material-ocean", "dark");

@@ -1,3 +1,5 @@
+import { m as resolveMessage } from "~/i18n/messages";
+import { msg } from "gt-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef, TurnItemId } from "@t3tools/contracts";
 import {
@@ -85,7 +87,7 @@ export function buildReviewNoteReply(input: {
   return {
     id: input.id,
     sectionId: reviewNoteSectionId(note.id),
-    sectionTitle: "Review note",
+    sectionTitle: resolveMessage(msg("Review note")),
     filePath: note.path,
     startIndex: note.startLine - 1,
     endIndex: note.endLine - 1,
@@ -106,7 +108,7 @@ export function buildReviewThreadReply(input: {
   return {
     id: input.id,
     sectionId: thread.sectionId,
-    sectionTitle: "Review thread",
+    sectionTitle: resolveMessage(msg("Review thread")),
     filePath: thread.path,
     startIndex: thread.startLine - 1,
     endIndex: Math.max(thread.startLine, thread.endLine) - 1,

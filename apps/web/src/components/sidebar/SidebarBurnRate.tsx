@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { formatTokens } from "@t3tools/shared/usageFormat";
 import { FlameIcon } from "lucide-react";
 import { useId } from "react";
@@ -73,10 +74,12 @@ function BurnRateContent(props: { tokensPerMinute: number }) {
 
 /** A flame and a rate, for places that already explain it. */
 export function BurnRateValue(props: { tokensPerMinute: number; className?: string }) {
+  const gt = useGT();
+
   return (
     <span
       role="img"
-      aria-label={`${rateLabel(props.tokensPerMinute)} tokens per minute`}
+      aria-label={gt`${{ rateLabel: rateLabel(props.tokensPerMinute) }} tokens per minute`}
       className={cn(VALUE_CLASS, props.className)}
     >
       <BurnRateContent tokensPerMinute={props.tokensPerMinute} />
@@ -89,13 +92,15 @@ export function SidebarBurnRate(props: {
   description?: string;
   className?: string;
 }) {
+  const gt = useGT();
+
   return (
     <Tooltip>
       <TooltipTrigger
         render={
           <span
             role="img"
-            aria-label={`${rateLabel(props.tokensPerMinute)} tokens per minute`}
+            aria-label={gt`${{ rateLabel: rateLabel(props.tokensPerMinute) }} tokens per minute`}
             className={cn(VALUE_CLASS, props.className)}
           />
         }
@@ -103,7 +108,7 @@ export function SidebarBurnRate(props: {
         <BurnRateContent tokensPerMinute={props.tokensPerMinute} />
       </TooltipTrigger>
       <TooltipPopup side="top">
-        {props.description ?? "Tokens per minute, last 5 minutes, agents included"}
+        {props.description ?? gt`Tokens per minute, last 5 minutes, agents included`}
       </TooltipPopup>
     </Tooltip>
   );

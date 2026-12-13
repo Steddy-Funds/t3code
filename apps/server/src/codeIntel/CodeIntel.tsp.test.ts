@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the binary under test is named by an environment variable.
+// oxlint-disable effecttsgo/node-builtin-import -- the binary under test is named by an environment variable.
 import * as NodeFS from "node:fs";
 import * as NodeProcess from "node:process";
 

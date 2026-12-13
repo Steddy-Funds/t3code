@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- one listing tells folders from files without a stat each.
+// oxlint-disable effecttsgo/node-builtin-import -- one listing tells folders from files without a stat each.
 import * as NodeFSP from "node:fs/promises";
 
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
@@ -196,14 +196,16 @@ export const make = Effect.gen(function* () {
     decode: (contents: string) => Option.Option<A>,
   ): Effect.Effect<A | undefined> =>
     // Relative, so the read rule refuses a file outside the root, through a link too.
-    workspaceFileSystem.readFile({ cwd: root, relativePath: path.relative(root, file) }).pipe(
-      Effect.map((read) =>
-        read.exists === false || read.truncated
-          ? undefined
-          : Option.getOrUndefined(decode(read.contents)),
-      ),
-      Effect.orElseSucceed(() => undefined),
-    );
+    workspaceFileSystem
+      .readFile({ cwd: root, relativePath: path.relative(root, file), workspaceOnly: true })
+      .pipe(
+        Effect.map((read) =>
+          read.exists === false || read.truncated
+            ? undefined
+            : Option.getOrUndefined(decode(read.contents)),
+        ),
+        Effect.orElseSucceed(() => undefined),
+      );
 
   const readConfig = (root: string, configPath: string) =>
     readJson(root, configPath, decodeProjectConfig);

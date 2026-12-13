@@ -21,7 +21,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as HostProcesses from "../resourceTelemetry/HostProcesses.ts";
-import * as HostResources from "../resourceTelemetry/HostResources.ts";
+import * as MachineStatus from "../resourceTelemetry/MachineStatus.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import {
   ARMED,
@@ -439,7 +439,7 @@ const monitorHarness = (options: { readonly triggerFails?: boolean } = {}) =>
                   ),
                 ),
             }),
-            Layer.mock(HostResources.HostResources)({
+            Layer.mock(MachineStatus.MachineStatus)({
               ticks: Stream.unwrap(
                 Ref.update(subscriptions, (count) => count + 1).pipe(
                   Effect.as(

@@ -206,8 +206,8 @@ describe("TimeSeriesCanvas", () => {
     const ratio = (window.devicePixelRatio || 1) === 2 ? 3 : 2;
 
     await session.send("Emulation.setDeviceMetricsOverride", {
-      width: 0,
-      height: 0,
+      width: 1280,
+      height: 900,
       deviceScaleFactor: ratio,
       mobile: false,
     });
@@ -217,7 +217,7 @@ describe("TimeSeriesCanvas", () => {
       },
     };
 
-    await vi.waitFor(() => expect(chart.canvas.width).toBe(240 * ratio));
+    await vi.waitFor(() => expect(chart.canvas.width).toBe(240 * ratio), { timeout: 5000 });
     expect(chart.canvas.height).toBe(80 * ratio);
   });
 

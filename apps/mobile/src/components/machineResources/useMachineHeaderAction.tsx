@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { type EnvironmentId, resolveEnvironmentMachineKind } from "@t3tools/contracts";
 import { useState } from "react";
@@ -19,6 +20,8 @@ export interface MachineHeaderAction {
 
 /** The thread header's machine action, for machines that serve the verdict, and its sheet. */
 export function useMachineHeaderAction(environmentId: EnvironmentId) {
+  const gt = useGT();
+
   const indicator = useAtomValue(machineIndicator.machineIndicatorAtom(environmentId));
   const presentation = useAtomValue(environmentPresentations.presentationAtom(environmentId));
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
@@ -27,7 +30,7 @@ export function useMachineHeaderAction(environmentId: EnvironmentId) {
   const label = presentation?.entry.target.label ?? config?.environment.label ?? "Machine";
   const action: MachineHeaderAction | null = indicator.show
     ? {
-        accessibilityLabel: `${label} machine resources`,
+        accessibilityLabel: gt`${{ label }} machine resources`,
         icon: ENVIRONMENT_MACHINE_SYMBOLS[resolveEnvironmentMachineKind(config)],
         tintColor: machineSymbolState(indicator) === "stressed" ? stressColor : undefined,
         onPress: () => setOpen(true),

@@ -1,3 +1,5 @@
+import { m as resolveMessage } from "~/i18n/messages";
+import { msg, useGT } from "gt-react";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { Atom } from "effect/reactivity";
 
@@ -14,9 +16,9 @@ import { TaskManagerBuckets } from "./TaskManagerBuckets";
 import { TaskManagerThreads } from "./TaskManagerThreads";
 
 const LISTS = [
-  { value: "processes", label: "Processes" },
-  { value: "threads", label: "Threads" },
-  { value: "buckets", label: "Buckets & claims" },
+  { value: "processes", label: resolveMessage(msg("Processes")) },
+  { value: "threads", label: resolveMessage(msg("Threads")) },
+  { value: "buckets", label: resolveMessage(msg("Buckets & claims")) },
 ] as const satisfies ReadonlyArray<{ value: TaskManagerTab; label: string }>;
 
 function isTaskManagerTab(value: unknown): value is TaskManagerTab {
@@ -48,11 +50,13 @@ export function TaskManagerLists({
   readonly viewMode: ProcessViewMode;
   readonly onViewModeChange: (mode: ProcessViewMode) => void;
 }) {
+  const gt = useGT();
+
   const list = processListState.tab;
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <ToggleGroup
-        aria-label="List"
+        aria-label={gt`List`}
         variant="segmented"
         value={[list]}
         onValueChange={(next) => {

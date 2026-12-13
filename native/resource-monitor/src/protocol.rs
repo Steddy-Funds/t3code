@@ -49,6 +49,9 @@ pub(crate) enum Command {
         request_id: String,
     },
     ProcessTable {
+        #[cfg(target_os = "macos")]
+        #[serde(default)]
+        identities: bool,
         version: u32,
         request_id: String,
     },
@@ -78,6 +81,10 @@ pub(crate) enum Command {
         request_id: String,
     },
     GpuTotals {
+        version: u32,
+        request_id: String,
+    },
+    MemoryPressure {
         version: u32,
         request_id: String,
     },
@@ -113,6 +120,7 @@ impl Command {
             | Self::HostSampleNow { version, .. }
             | Self::HostTotals { version, .. }
             | Self::GpuTotals { version, .. }
+            | Self::MemoryPressure { version, .. }
             | Self::Shutdown { version } => *version,
         }
     }
@@ -128,6 +136,7 @@ pub(crate) struct Capabilities {
     pub(crate) io_bytes: bool,
     pub(crate) process_start_time: bool,
     pub(crate) process_tree: bool,
+    pub(crate) process_identities: bool,
     pub(crate) host_processes: bool,
     pub(crate) gpu_nvidia: bool,
     pub(crate) gpu_intel: bool,
@@ -154,6 +163,13 @@ pub(crate) enum IoSemantics {
     AllIo,
 }
 
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum ElectronRole {
+    Renderer,
+    Gpu,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ProcessSample {
@@ -163,6 +179,10 @@ pub(crate) struct ProcessSample {
     pub(crate) run_time_ms: u64,
     pub(crate) name: String,
     pub(crate) command: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) ownership_command: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) electron_role: Option<ElectronRole>,
     pub(crate) status: String,
     pub(crate) cpu_percent: f32,
     pub(crate) cpu_time_ms: u64,
@@ -184,12 +204,12 @@ pub(crate) struct ProcessTableEntry {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ProcessTableEvent<'a> {
+pub(crate) struct ProcessTableEvent<'a, T> {
     pub(crate) version: u32,
     #[serde(rename = "type")]
     pub(crate) event_type: &'static str,
     pub(crate) request_id: &'a str,
-    pub(crate) processes: Vec<ProcessTableEntry>,
+    pub(crate) processes: Vec<T>,
 }
 
 impl ProcessSample {
@@ -727,6 +747,7 @@ mod tests {
             io_bytes: true,
             process_start_time: true,
             process_tree: true,
+            process_identities: false,
             host_processes: true,
             gpu_nvidia: false,
             gpu_intel: true,

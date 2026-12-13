@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a stat by path, for files an answer points at.
+// oxlint-disable effecttsgo/node-builtin-import -- a stat by path, for files an answer points at.
 import * as NodeFSP from "node:fs/promises";
 
 import * as Clock from "effect/Clock";

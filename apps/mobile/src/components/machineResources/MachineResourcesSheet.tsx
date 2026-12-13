@@ -146,6 +146,7 @@ function CpuSection(props: {
   readonly rule: MachineVerdictRule | null;
 }) {
   const gt = useGT();
+
   const { totals } = props;
   const load = totals.load;
   const loadClassName = trippedClassName(props.rule === "load");
@@ -163,7 +164,7 @@ function CpuSection(props: {
       />
       {load ? (
         <View className="flex-row items-baseline gap-2">
-          <Text className="text-sm text-foreground-muted">{gt("Load / core")}</Text>
+          <Text className="text-sm text-foreground-muted">{gt`Load / core`}</Text>
           <Text className={cn("text-sm tabular-nums", loadClassName)}>
             {formatPerCore(load.one, totals.cpuCount)}
           </Text>
@@ -207,6 +208,7 @@ function MemorySection(props: {
   readonly rule: MachineVerdictRule | null;
 }) {
   const gt = useGT();
+
   const { totals } = props;
   const tripped = props.rule === "memory" || props.rule === "memoryPressure";
   const used = `${formatGiB(memoryUsedBytes(totals))} / ${formatGiB(totals.memoryTotalBytes)} GiB`;
@@ -220,7 +222,7 @@ function MemorySection(props: {
   return (
     <View className="gap-1.5">
       <SectionTitle
-        title={gt("Memory")}
+        title={gt`Memory`}
         value={
           <Text className="text-sm tabular-nums text-foreground">
             {usesPressure ? used : `${used} · ${formatPercent(usedPercent)}`}
@@ -235,7 +237,7 @@ function MemorySection(props: {
       </View>
       <View className="flex-row gap-2">
         <Text className="text-xs text-foreground-muted">
-          {gt("{amount} GiB available", { amount: formatGiB(totals.memoryAvailableBytes) })}
+          {gt`${{ formatGiB: formatGiB(totals.memoryAvailableBytes) }} GiB available`}
         </Text>
         {pressure ? (
           <Text
@@ -246,10 +248,7 @@ function MemorySection(props: {
         ) : null}
         {totals.swapTotalBytes > 0 ? (
           <Text className="flex-1 text-right text-xs tabular-nums text-foreground-muted">
-            {gt("Swap {used} / {total} GiB", {
-              used: formatGiB(totals.swapUsedBytes),
-              total: formatGiB(totals.swapTotalBytes),
-            })}
+            {gt`Swap ${{ formatGiB: formatGiB(totals.swapUsedBytes) }} / ${{ formatGiB2: formatGiB(totals.swapTotalBytes) }} GiB`}
           </Text>
         ) : null}
       </View>
@@ -262,9 +261,10 @@ function GpuSection(props: {
   readonly reason: MachineVerdictReason | null;
 }) {
   const gt = useGT();
+
   return (
     <View className="gap-1">
-      <SectionTitle title={props.gpus.length === 1 ? "GPU" : gt("GPUs")} />
+      <SectionTitle title={props.gpus.length === 1 ? "GPU" : gt`GPUs`} />
       {props.gpus.map((gpu) => {
         const values = gpuRowValues(gpu);
         const tripped = gpuTrippedRule(props.reason, gpu.id);
@@ -297,35 +297,34 @@ function ProcessesSection(props: {
   readonly result: AsyncResult.AsyncResult<MachineProcessTable, unknown>;
 }) {
   const gt = useGT();
+
   if (AsyncResult.isFailure(props.result)) {
     // A scope revoked mid-stream: no process list, like a session that never had it.
     if (Predicate.isTagged(Cause.squash(props.result.cause), "EnvironmentAuthorizationError")) {
       return null;
     }
-    return <Text className="text-sm text-foreground-muted">{gt("Process list unavailable")}</Text>;
+    return <Text className="text-sm text-foreground-muted">{gt`Process list unavailable`}</Text>;
   }
   const table = Option.getOrNull(AsyncResult.value(props.result));
   if (table === null) return null;
   // The T3 subtree always holds the server itself, so an empty table means no monitor.
   if (table.rows.length === 0) {
     return (
-      <Text className="text-sm text-foreground-muted">
-        {gt("Process list needs the resource monitor")}
-      </Text>
+      <Text className="text-sm text-foreground-muted">{gt`Process list needs the resource monitor`}</Text>
     );
   }
   const scope = table.source === "t3" ? " · T3" : "";
   return (
     <>
       <TopList
-        title={gt("Top by CPU{scope}", { scope })}
+        title={gt`Top by CPU${{ scope }}`}
         rows={topProcessesByName(table.rows, "cpu", TOP_ROWS).map((top) => ({
           top,
           value: formatPercent(top.value),
         }))}
       />
       <TopList
-        title={gt("Top by memory{scope}", { scope })}
+        title={gt`Top by memory${{ scope }}`}
         rows={topProcessesByName(table.rows, "rss", TOP_ROWS).map((top) => ({
           top,
           value: formatProcessMemory(top.value),

@@ -1,3 +1,5 @@
+import { m as resolveMessage } from "~/i18n/messages";
+import { msg, useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -31,9 +33,9 @@ import {
 const TICKS = [2000, 5000, 10_000] as const;
 const DEFAULT_TICK_MS = 5000;
 const TOP_BY = [
-  { value: "thread", label: "Thread" },
-  { value: "bucket", label: "Bucket" },
-  { value: "process", label: "Process" },
+  { value: "thread", label: resolveMessage(msg("Thread")) },
+  { value: "bucket", label: resolveMessage(msg("Bucket")) },
+  { value: "process", label: resolveMessage(msg("Process")) },
 ] as const satisfies ReadonlyArray<{ value: TopConsumerBy; label: string }>;
 
 const GROUP_LABELS: Record<CrossMachineGroup, string> = {
@@ -113,6 +115,8 @@ const orderedMachinesAtom = Atom.family((tickMs: number) =>
 
 /** Every machine that reports resources, one dense row each, worst first. */
 export function CrossMachineList() {
+  const gt = useGT();
+
   const [tickMs, setTickMs] = useState(DEFAULT_TICK_MS);
   const [topBy, setTopBy] = useState<TopConsumerBy>("thread");
   const machines = useAtomValue(orderedMachinesAtom(tickMs));
@@ -124,13 +128,13 @@ export function CrossMachineList() {
   return (
     <section className="flex min-w-0 flex-col rounded-xl border bg-card">
       <header className="flex min-w-0 flex-wrap items-center gap-2 border-b px-3 py-2">
-        <h2 className="text-sm font-semibold">All machines</h2>
+        <h2 className="text-sm font-semibold">{gt`All machines`}</h2>
         {stressed > 0 ? <Badge variant="error">{stressed} stressed</Badge> : null}
         {unreachable > 0 ? <Badge variant="outline">{unreachable} unreachable</Badge> : null}
         {unknown > 0 ? <Badge variant="outline">{unknown} unknown</Badge> : null}
-        <span className="ms-auto text-xs text-muted-foreground">Top consumer by</span>
+        <span className="ms-auto text-xs text-muted-foreground">{gt`Top consumer by`}</span>
         <ToggleGroup
-          aria-label="Top consumer by"
+          aria-label={gt`Top consumer by`}
           variant="segmented"
           value={[topBy]}
           onValueChange={(next) => {
@@ -144,9 +148,9 @@ export function CrossMachineList() {
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        <span className="text-xs text-muted-foreground">Tick</span>
+        <span className="text-xs text-muted-foreground">{gt`Tick`}</span>
         <ToggleGroup
-          aria-label="Tick"
+          aria-label={gt`Tick`}
           variant="segmented"
           value={[String(tickMs)]}
           onValueChange={(next) => {
@@ -171,13 +175,13 @@ export function CrossMachineList() {
             )}
           >
             <span />
-            <span>Machine</span>
-            <span>Verdict</span>
-            <span>Cores · 5 m</span>
-            <span>Memory</span>
+            <span>{gt`Machine`}</span>
+            <span>{gt`Verdict`}</span>
+            <span>{gt`Cores · 5 m`}</span>
+            <span>{gt`Memory`}</span>
             <span>VRAM</span>
-            <span>Top consumer</span>
-            <span className="text-end">Burn · Threads</span>
+            <span>{gt`Top consumer`}</span>
+            <span className="text-end">{gt`Burn · Threads`}</span>
           </li>
           {CROSS_MACHINE_GROUPS.map((group) => {
             const members = machines.filter((machine) => machine.group === group);

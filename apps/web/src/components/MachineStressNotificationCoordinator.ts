@@ -1,3 +1,5 @@
+import { m as resolveMessage } from "~/i18n/messages";
+import { msg } from "gt-react";
 import { formatAge, formatMachineReason } from "@t3tools/client-runtime/state/machineFormat";
 import type { MachineIndicator } from "@t3tools/client-runtime/state/machineIndicator";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -44,7 +46,7 @@ export function startMachineStressNotifications(router: AnyRouter): () => void {
         title,
         description,
         actionProps: {
-          children: "Open",
+          children: resolveMessage(msg("Open")),
           onClick: () => {
             toastManager.close(id);
             openTaskManager();

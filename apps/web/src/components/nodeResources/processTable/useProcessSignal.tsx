@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   isAtomCommandInterrupted,
@@ -39,6 +40,8 @@ export function useProcessSignal(
   environmentId: EnvironmentId | null,
   options: { readonly onSignaled?: () => void } = {},
 ): ProcessSignal {
+  const gt = useGT();
+
   const registry = useContext(RegistryContext);
   const permissionAtom = serverEnvironment.signalProcess.permissionAtom;
   const canSignal = useAtomValue(permissionAtom(environmentId)) && environmentId !== null;
@@ -77,7 +80,7 @@ export function useProcessSignal(
     setRequest({ ...request, phase: "sending" });
     const fail = (description: string) => {
       setRequest(null);
-      toastManager.add({ type: "error", title: `Could not send ${signal}`, description });
+      toastManager.add({ type: "error", title: gt`Could not send ${{ signal }}`, description });
     };
     void sendSignal({
       environmentId,

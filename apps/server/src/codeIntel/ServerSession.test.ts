@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the tests edit a scratch tree by hand, as an editor would.
+// oxlint-disable effecttsgo/node-builtin-import -- the tests edit a scratch tree by hand, as an editor would.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

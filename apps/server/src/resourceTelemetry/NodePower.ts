@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- orch verifies that the server itself is its direct parent.
+// oxlint-disable effecttsgo/node-builtin-import -- orch verifies that the server itself is its direct parent.
 import * as NodeChildProcess from "node:child_process";
 import {
   isUnknownUnionMember,

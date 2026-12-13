@@ -189,6 +189,134 @@ describe.skipIf(!isExecutable(tspBinary))("CodeIntel against a real tsp server",
     ),
   );
 
+  describe("a composer block as a scratch document", () => {
+    const FILES = {
+      "src/shop/payments/pay.tsp": "record Hold(id: int);\n",
+      "src/shop/contracts/fees.tsp": "record Fee(amount: int);\n",
+    };
+    // Two sections, each placed by a marker at its own file, as `lowerBlock` writes them.
+    const BLOCK = [
+      "/* src/shop/payments/pay.tsp: namespace shop.payments */",
+      "let hold: Ho",
+      "/* src/shop/contracts/fees.tsp: namespace shop.contracts */",
+      "let fee: Fe",
+      "let broken: Nowhere = 1;",
+    ].join("\n");
+
+    const syncBlock = (cwd: string, text: string, client: CodeIntel.CodeIntelClient) =>
+      Effect.flatMap(CodeIntel.CodeIntel, (codeIntel) =>
+        codeIntel.syncBuffer(
+          {
+            cwd,
+            path: "block.tsp",
+            scratch: true,
+            sync: { _tag: "open", text },
+            revision: fileContentRevision(text),
+          },
+          client,
+        ),
+      );
+    const document = (cwd: string, text: string) => ({
+      cwd,
+      path: "block.tsp",
+      scratch: true,
+      buffer: fileContentRevision(text),
+    });
+
+    it.live("completes each section from its own place's names", () =>
+      withRealTsp(() =>
+        Effect.gen(function* () {
+          const codeIntel = yield* CodeIntel.CodeIntel;
+          const client = yield* codeIntel.connect;
+          const cwd = yield* makeWorkspace(FILES);
+          yield* syncBlock(cwd, BLOCK, client);
+          const labelsAt = (line: number, character: number) =>
+            codeIntel
+              .completion({ document: document(cwd, BLOCK), position: at(line, character) }, client)
+              .pipe(Effect.map((result) => result.items.map((item) => item.label)));
+
+          const payments = yield* labelsAt(1, 12);
+          const contracts = yield* labelsAt(3, 11);
+
+          expect(payments).toContain("Hold");
+          expect(payments).not.toContain("Fee");
+          expect(contracts).toContain("Fee");
+          expect(contracts).not.toContain("Hold");
+        }),
+      ),
+    );
+
+    it.live("reports problems in block positions, and sections from its markers", () =>
+      withRealTsp(() =>
+        Effect.gen(function* () {
+          const codeIntel = yield* CodeIntel.CodeIntel;
+          const client = yield* codeIntel.connect;
+          const cwd = yield* makeWorkspace(FILES);
+          yield* syncBlock(cwd, BLOCK, client);
+
+          const problems = yield* codeIntel.diagnostics(
+            { document: document(cwd, BLOCK) },
+            client,
+          );
+          const scopes = yield* codeIntel.scopes(
+            {
+              document: document(cwd, BLOCK),
+              paths: ["src/shop/payments/pay.tsp", "src/shop/payments/fees.tsp"],
+            },
+            client,
+          );
+
+          expect(problems.revision).toBe(fileContentRevision(BLOCK));
+          expect(
+            problems.diagnostics.some(
+              (diagnostic) =>
+                diagnostic.range.start.line === 4 && diagnostic.message.includes("Nowhere"),
+            ),
+          ).toBe(true);
+          expect(scopes.anchors).toEqual([
+            { path: "src/shop/payments/pay.tsp", exists: true, namespace: "shop.payments", line: 1 },
+            { path: "src/shop/payments/fees.tsp", exists: false, namespace: "shop.payments" },
+          ]);
+          expect(
+            scopes.sections.map((section) => [section.source, section.placement.namespace]),
+          ).toEqual([
+            ["marker", "shop.payments"],
+            ["marker", "shop.contracts"],
+          ]);
+        }),
+      ),
+    );
+
+    it.live("never lets a block's declarations reach a real file", () =>
+      withRealTsp(() =>
+        Effect.gen(function* () {
+          const codeIntel = yield* CodeIntel.CodeIntel;
+          const client = yield* codeIntel.connect;
+          const cwd = yield* makeWorkspace({
+            ...FILES,
+            "src/shop/payments/use.tsp": "let seen: BlockOnly = 1;\n",
+          });
+          const block = "/* src/shop/payments/pay.tsp: namespace shop.payments */\nrecord BlockOnly(id: int);";
+          yield* syncBlock(cwd, block, client);
+          yield* codeIntel.diagnostics({ document: document(cwd, block) }, client);
+
+          const hover = yield* codeIntel.hover({
+            document: { cwd, path: "src/shop/payments/use.tsp" },
+            position: at(0, 12),
+          });
+          const problems = yield* codeIntel.diagnostics({
+            document: { cwd, path: "src/shop/payments/use.tsp" },
+          });
+
+          expect(hover.markdown ?? "").not.toContain("record BlockOnly");
+          expect(problems.diagnostics.some((diagnostic) => diagnostic.message.includes("BlockOnly"))).toBe(
+            true,
+          );
+        }),
+      ),
+    );
+  });
+
   it.live("times a completion after each keystroke, against the same call to a fake server", () =>
     Effect.gen(function* () {
       const real = yield* withRealTsp(() =>

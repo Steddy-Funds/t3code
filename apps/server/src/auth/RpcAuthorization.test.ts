@@ -1144,6 +1144,12 @@ describe("code intelligence scopes", () => {
       sync: { _tag: "open", text: "x\n" },
       revision: "r",
     },
+    // Text with no file, placed at any workspace path, extends the same "any reader" ruling.
+    [WS_METHODS.codeIntelScopes]: {
+      document: { cwd: "/repo", path: "block.tsp", scratch: true, buffer: "r" },
+      paths: ["shop/pay.tsp"],
+    },
+    [WS_METHODS.codeIntelScopePeek]: { cwd: "/repo", path: "shop/pay.tsp" },
   } as const;
   const calls = readCalls;
 
@@ -1191,7 +1197,7 @@ describe("code intelligence scopes", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("lets a client that may only read files sync its unsaved text", () =>
+  it.effect("lets a client that may only read files sync its unsaved text, a scratch block's too", () =>
     Effect.gen(function* () {
       const tag = WS_METHODS.codeIntelSyncBuffer;
       const group = WsRpcGroup.omit(
@@ -1214,7 +1220,16 @@ describe("code intelligence scopes", () => {
         ),
       );
       expect(yield* client[tag](readCalls[tag])).toEqual({ revision: "r" });
-      expect(handled).toBe(1);
+      expect(
+        yield* client[tag]({
+          cwd: "/repo",
+          path: "block.tsp",
+          scratch: true,
+          sync: { _tag: "open", text: "x\n" },
+          revision: "r",
+        }),
+      ).toEqual({ revision: "r" });
+      expect(handled).toBe(2);
     }).pipe(Effect.scoped),
   );
 

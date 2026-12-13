@@ -185,7 +185,9 @@ function Viewer(props: {
     buffer: noBuffer,
     view,
     text,
-    ...(props.predictionShowing === undefined ? {} : { predictionShowing: props.predictionShowing }),
+    ...(props.predictionShowing === undefined
+      ? {}
+      : { predictionShowing: props.predictionShowing }),
     ...(props.preferredLabels === undefined ? {} : { preferredLabels: props.preferredLabels }),
   });
   const before = useRef("");
@@ -194,7 +196,9 @@ function Viewer(props: {
       ref={surface}
       tabIndex={-1}
       data-testid="pane"
-      style={props.paneWidth === undefined ? undefined : { width: props.paneWidth, overflow: "hidden" }}
+      style={
+        props.paneWidth === undefined ? undefined : { width: props.paneWidth, overflow: "hidden" }
+      }
     >
       <textarea
         aria-label="Editor"
@@ -210,14 +214,17 @@ function Viewer(props: {
           before.current = next;
           // The one change that turns the old text into the new: what lies between the common ends.
           let from = 0;
-          while (from < previous.length && from < next.length && previous[from] === next[from]) from += 1;
+          while (from < previous.length && from < next.length && previous[from] === next[from])
+            from += 1;
           let kept = 0;
           const room = Math.min(previous.length, next.length) - from;
           while (kept < room && previous.at(-1 - kept) === next.at(-1 - kept)) kept += 1;
           const to = previous.length - kept;
           editing.onEdit({
             text: next,
-            changes: [{ start: from, range: word(from, to), text: next.slice(from, next.length - kept) }],
+            changes: [
+              { start: from, range: word(from, to), text: next.slice(from, next.length - kept) },
+            ],
           });
         }}
       />
@@ -247,7 +254,10 @@ async function answerItems(value: unknown = { documentation: null }) {
 }
 
 // A wide window: the list then shows its rows' signatures and its doc beside it.
-async function mount(server: CodeServerStatus | null, props: Partial<Parameters<typeof Viewer>[0]> = {}) {
+async function mount(
+  server: CodeServerStatus | null,
+  props: Partial<Parameters<typeof Viewer>[0]> = {},
+) {
   setup();
   await page.viewport(1280, 720);
   await vi.waitFor(() => expect(window.innerWidth).toBe(1280));
@@ -274,7 +284,10 @@ describe("completion list", () => {
       position: { line: 0, character: 1 },
     });
 
-    await answer("completion", completionAnswer("c", [item("console", word(0, 1), "(x: any) => void"), item("check")]));
+    await answer(
+      "completion",
+      completionAnswer("c", [item("console", word(0, 1), "(x: any) => void"), item("check")]),
+    );
 
     await vi.waitFor(() => expect(options()).toHaveLength(2));
     const first = page.getByRole("option").first();
@@ -291,7 +304,10 @@ describe("completion list", () => {
   it("narrows a complete list for the next letter of the same word without asking again", async () => {
     await using _screen = await mount(tspServer());
     await setText("c");
-    await answer("completion", completionAnswer("c", [item("console"), item("check"), item("charAt")]));
+    await answer(
+      "completion",
+      completionAnswer("c", [item("console"), item("check"), item("charAt")]),
+    );
     await vi.waitFor(() => expect(options()).toHaveLength(3));
 
     await setText("ch");
@@ -312,7 +328,9 @@ describe("completion list", () => {
     await userEvent.keyboard("{Enter}");
     await answerItems();
 
-    expect(mocks.applyEdits).toHaveBeenCalledExactlyOnceWith([{ range: word(0, 1), newText: "check" }]);
+    expect(mocks.applyEdits).toHaveBeenCalledExactlyOnceWith([
+      { range: word(0, 1), newText: "check" },
+    ]);
     expect(mocks.setSelections).toHaveBeenCalledOnce();
     await vi.waitFor(() => expect(listOpen()).toBe(false));
     expect(mocks.keysSeenByEditor).toEqual([]);
@@ -327,7 +345,9 @@ describe("completion list", () => {
     await userEvent.keyboard("{Tab}");
     await answerItems();
 
-    expect(mocks.applyEdits).toHaveBeenCalledExactlyOnceWith([{ range: word(0, 1), newText: "console" }]);
+    expect(mocks.applyEdits).toHaveBeenCalledExactlyOnceWith([
+      { range: word(0, 1), newText: "console" },
+    ]);
     await vi.waitFor(() => expect(listOpen()).toBe(false));
     expect(mocks.keysSeenByEditor).toEqual([]);
   });
@@ -375,7 +395,10 @@ describe("completion list", () => {
 
   it.each([
     { name: "a server with no features", server: tspServer("ready", null) },
-    { name: "a server with no completion", server: tspServer("ready", features({ completion: null })) },
+    {
+      name: "a server with no completion",
+      server: tspServer("ready", features({ completion: null })),
+    },
     { name: "no server", server: null },
   ])("asks nothing and shows no list for $name", async ({ server }) => {
     await using _screen = await mount(server);
@@ -410,7 +433,9 @@ describe("which key accepts", () => {
     await userEvent.keyboard("{Enter}");
     await answerItems();
 
-    expect(mocks.applyEdits).toHaveBeenCalledExactlyOnceWith([{ range: word(0, 1), newText: "console" }]);
+    expect(mocks.applyEdits).toHaveBeenCalledExactlyOnceWith([
+      { range: word(0, 1), newText: "console" },
+    ]);
     await vi.waitFor(() => expect(listOpen()).toBe(false));
     expect(mocks.keysSeenByEditor).toEqual(["Tab"]);
   });
@@ -428,7 +453,9 @@ describe("which key accepts", () => {
     await userEvent.keyboard("{Tab}");
     await answerItems();
 
-    expect(mocks.applyEdits).toHaveBeenCalledExactlyOnceWith([{ range: word(0, 1), newText: "console" }]);
+    expect(mocks.applyEdits).toHaveBeenCalledExactlyOnceWith([
+      { range: word(0, 1), newText: "console" },
+    ]);
   });
 });
 
@@ -446,7 +473,10 @@ describe("accepting a row", () => {
     await vi.waitFor(() => expect(listOpen()).toBe(false));
     expect(mocks.applyEdits).not.toHaveBeenCalled();
 
-    const importLine = { range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } }, text: "import x;\n" };
+    const importLine = {
+      range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
+      text: "import x;\n",
+    };
     await answerItems({ documentation: null, additionalEdits: [importLine] });
 
     expect(mocks.applyEdits).toHaveBeenCalledExactlyOnceWith([
@@ -481,7 +511,9 @@ describe("accepting a row", () => {
     await userEvent.click(page.getByRole("option").nth(1));
     await answerItems();
 
-    expect(mocks.applyEdits).toHaveBeenCalledExactlyOnceWith([{ range: word(0, 1), newText: "check" }]);
+    expect(mocks.applyEdits).toHaveBeenCalledExactlyOnceWith([
+      { range: word(0, 1), newText: "check" },
+    ]);
     expect(document.activeElement).toBe(editor().element());
     await vi.waitFor(() => expect(listOpen()).toBe(false));
   });
@@ -492,7 +524,10 @@ describe("a word edited after the list was asked for", () => {
   async function openOnWordBeforeSemicolon() {
     await setText(";", 0);
     await setText("g;", 1);
-    await answer("completion", completionAnswer("g;", [item("greet", word(0, 1)), item("grow", word(0, 1))]));
+    await answer(
+      "completion",
+      completionAnswer("g;", [item("greet", word(0, 1)), item("grow", word(0, 1))]),
+    );
     await vi.waitFor(() => expect(options()).toHaveLength(2));
     await setText("gr;", 2);
     await setText("gre;", 3);
@@ -508,7 +543,9 @@ describe("a word edited after the list was asked for", () => {
     await userEvent.keyboard("{Enter}");
     await answerItems();
 
-    expect(mocks.applyEdits).toHaveBeenCalledExactlyOnceWith([{ range: word(0, 2), newText: "greet" }]);
+    expect(mocks.applyEdits).toHaveBeenCalledExactlyOnceWith([
+      { range: word(0, 2), newText: "greet" },
+    ]);
   });
 
   it("replaces the word as answered when the text is still the one asked for", async () => {
@@ -521,7 +558,9 @@ describe("a word edited after the list was asked for", () => {
     await userEvent.keyboard("{Enter}");
     await answerItems();
 
-    expect(mocks.applyEdits).toHaveBeenCalledExactlyOnceWith([{ range: word(0, 1), newText: "greet" }]);
+    expect(mocks.applyEdits).toHaveBeenCalledExactlyOnceWith([
+      { range: word(0, 1), newText: "greet" },
+    ]);
   });
 
   it.each(["ArrowLeft", "ArrowRight", "Home", "End"])(
@@ -530,7 +569,9 @@ describe("a word edited after the list was asked for", () => {
       await using _screen = await mount(tspServer());
       await openOnWordBeforeSemicolon();
       const prevented: boolean[] = [];
-      editor().element().addEventListener("keydown", (event) => prevented.push(event.defaultPrevented));
+      editor()
+        .element()
+        .addEventListener("keydown", (event) => prevented.push(event.defaultPrevented));
       mocks.keysSeenByEditor.length = 0;
 
       await userEvent.keyboard(`{${key}}`);
@@ -593,7 +634,10 @@ describe("preferred labels", () => {
     await using _screen = await mount(tspServer(), { preferredLabels: () => ["check"] });
     await setText("c");
 
-    await answer("completion", completionAnswer("c", [item("console"), item("check"), item("cache")]));
+    await answer(
+      "completion",
+      completionAnswer("c", [item("console"), item("check"), item("cache")]),
+    );
 
     await vi.waitFor(() => expect(options()).toHaveLength(3));
     expect(labels()).toEqual(["check", "console", "cache"]);
@@ -604,7 +648,10 @@ describe("preferred labels", () => {
     const reads = vi.fn(() => preferred);
     await using _screen = await mount(tspServer(), { preferredLabels: reads });
     await setText("c");
-    await answer("completion", completionAnswer("c", [item("console"), item("check"), item("cache")]));
+    await answer(
+      "completion",
+      completionAnswer("c", [item("console"), item("check"), item("cache")]),
+    );
     await vi.waitFor(() => expect(options()).toHaveLength(3));
     const order = () => labels();
     expect(order()).toEqual(["check", "console", "cache"]);
@@ -630,7 +677,10 @@ describe("window space", () => {
   it("lets the list reach past a narrow pane, inside the window", async () => {
     await using _screen = await mount(tspServer(), { paneWidth: 300 });
     await setText("c");
-    await answer("completion", completionAnswer("c", [item("console", word(0, 1), "(x: any) => void"), item("check")]));
+    await answer(
+      "completion",
+      completionAnswer("c", [item("console", word(0, 1), "(x: any) => void"), item("check")]),
+    );
     await vi.waitFor(() => expect(options()).toHaveLength(2));
 
     const list = document.querySelector("[data-code-completion]")!;
@@ -644,18 +694,25 @@ describe("window space", () => {
     expect(box.right).toBeLessThanOrEqual(window.innerWidth);
     expect(box.bottom).toBeLessThanOrEqual(window.innerHeight);
     // Its own width, not the pane's.
-    expect(page.getByRole("listbox", { name: "Completions" }).element().getBoundingClientRect().width).toBe(360);
+    expect(
+      page.getByRole("listbox", { name: "Completions" }).element().getBoundingClientRect().width,
+    ).toBe(360);
   });
 
   it("puts the doc beside the list when the window has room to the right, else under", async () => {
     await using _screen = await mount(tspServer(), { paneWidth: 300 });
     await setText("c");
-    await answer("completion", completionAnswer("c", [item("console", word(0, 1), "(x: any) => void")]));
+    await answer(
+      "completion",
+      completionAnswer("c", [item("console", word(0, 1), "(x: any) => void")]),
+    );
     await vi.waitFor(() => expect(options()).toHaveLength(1));
     // The harness loads no stylesheet, so the product's choice shows in its classes and inline
     // size, not in where the boxes land.
-    const layout = () => page.getByRole("listbox", { name: "Completions" }).element().parentElement!;
-    const doc = () => document.querySelector<HTMLElement>("[data-code-completion] code")!.parentElement!;
+    const layout = () =>
+      page.getByRole("listbox", { name: "Completions" }).element().parentElement!;
+    const doc = () =>
+      document.querySelector<HTMLElement>("[data-code-completion] code")!.parentElement!;
 
     expect(window.innerWidth).toBe(1280);
     expect(layout().className).toContain("flex-row");
@@ -672,14 +729,21 @@ describe("window space", () => {
     await using _screen = await mount(tspServer());
     await page.viewport(380, 720);
     await setText("c");
-    await answer("completion", completionAnswer("c", [item("console", word(0, 1), "(x: any) => void")]));
+    await answer(
+      "completion",
+      completionAnswer("c", [item("console", word(0, 1), "(x: any) => void")]),
+    );
     await vi.waitFor(() => expect(options()).toHaveLength(1));
 
     const row = options()[0]!;
     expect(labelOf(row)).toBe("console");
     expect(row.textContent).not.toContain("(x: any)");
-    expect(page.getByRole("listbox", { name: "Completions" }).element().getBoundingClientRect().width).toBe(380 - 16);
-    expect(document.querySelector("[data-code-completion]")!.getBoundingClientRect().right).toBeLessThanOrEqual(380);
+    expect(
+      page.getByRole("listbox", { name: "Completions" }).element().getBoundingClientRect().width,
+    ).toBe(380 - 16);
+    expect(
+      document.querySelector("[data-code-completion]")!.getBoundingClientRect().right,
+    ).toBeLessThanOrEqual(380);
   });
 });
 
@@ -696,7 +760,13 @@ describe("a long list", () => {
   const open = async () => {
     const screen = await mount(tspServer());
     await setText("f");
-    await answer("completion", completionAnswer("f", names.map((name) => item(name))));
+    await answer(
+      "completion",
+      completionAnswer(
+        "f",
+        names.map((name) => item(name)),
+      ),
+    );
     await vi.waitFor(() => expect(options().length).toBeGreaterThan(0));
     return screen;
   };
@@ -727,7 +797,11 @@ describe("a long list", () => {
 
     expect(options().length).toBeLessThanOrEqual(12);
     expect(labels()).not.toContain("fn00");
-    expect(options().find((row) => labelOf(row) === "fn20")?.getAttribute("aria-posinset")).toBe("21");
+    expect(
+      options()
+        .find((row) => labelOf(row) === "fn20")
+        ?.getAttribute("aria-posinset"),
+    ).toBe("21");
   });
 
   it("brings the selection back into view when ArrowUp walks to the top", async () => {
@@ -767,7 +841,9 @@ describe("a long list", () => {
     await page.getByRole("option").nth(row).click();
     await answerItems();
 
-    expect(mocks.applyEdits).toHaveBeenCalledExactlyOnceWith([{ range: word(0, 1), newText: "fn27" }]);
+    expect(mocks.applyEdits).toHaveBeenCalledExactlyOnceWith([
+      { range: word(0, 1), newText: "fn27" },
+    ]);
     expect(mocks.setSelections).toHaveBeenCalledOnce();
   });
 
@@ -815,9 +891,9 @@ describe("asking by key", () => {
     await trigger();
     await answer("completion", completionAnswer("", []));
 
-    await expect.element(page.getByRole("status")).toHaveTextContent(
-      "Waiting for tsp to finish indexing…",
-    );
+    await expect
+      .element(page.getByRole("status"))
+      .toHaveTextContent("Waiting for tsp to finish indexing…");
   });
 });
 

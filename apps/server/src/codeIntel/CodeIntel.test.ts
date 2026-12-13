@@ -103,12 +103,7 @@ const TSP_FLAGS = [
   "--publish=versioned",
 ];
 
-const syncText = (
-  cwd: string,
-  path: string,
-  text: string,
-  client: CodeIntel.CodeIntelClient,
-) =>
+const syncText = (cwd: string, path: string, text: string, client: CodeIntel.CodeIntelClient) =>
   Effect.flatMap(CodeIntel.CodeIntel, (codeIntel) =>
     codeIntel.syncBuffer(
       { cwd, path, sync: { _tag: "open", text }, revision: fileContentRevision(text) },
@@ -1291,9 +1286,9 @@ describe("CodeIntel", () => {
             })),
           );
           // A tsp project has no node_modules of its own to browse.
-          expect(status.servers.find((server) => server.languageId === "tsp")?.libraryRoots).toEqual(
-            [],
-          );
+          expect(
+            status.servers.find((server) => server.languageId === "tsp")?.libraryRoots,
+          ).toEqual([]);
         }),
       ),
     );
@@ -1469,9 +1464,9 @@ describe("CodeIntel", () => {
           yield* hoverAt(cwd, "a.tsp");
           const status = yield* codeIntel.status({ cwd });
 
-          expect(status.servers.find((server) => server.languageId === "tsp")?.features).toMatchObject(
-            features,
-          );
+          expect(
+            status.servers.find((server) => server.languageId === "tsp")?.features,
+          ).toMatchObject(features);
         }),
       ),
     );
@@ -1611,36 +1606,38 @@ describe("CodeIntel", () => {
       ),
     );
 
-    it.effect("answers from disk for a buffer revision the client never synced, when disk holds it", () =>
-      inScenario({ flags: TSP_FLAGS }, () =>
-        Effect.gen(function* () {
-          const codeIntel = yield* CodeIntel.CodeIntel;
-          const client = yield* codeIntel.connect;
-          const text = "greet\n";
-          const cwd = yield* makeWorkspace({ "a.tsp": text });
+    it.effect(
+      "answers from disk for a buffer revision the client never synced, when disk holds it",
+      () =>
+        inScenario({ flags: TSP_FLAGS }, () =>
+          Effect.gen(function* () {
+            const codeIntel = yield* CodeIntel.CodeIntel;
+            const client = yield* codeIntel.connect;
+            const text = "greet\n";
+            const cwd = yield* makeWorkspace({ "a.tsp": text });
 
-          // A first call on the project, so the fork below reaches its wait with no real I/O left.
-          yield* hoverAt(cwd, "a.tsp");
-          // The buffer is waited for a moment, then the disk is what the text shown is.
-          const asked = yield* forkRequest(
-            codeIntel.hover(
-              {
-                document: { cwd, path: "a.tsp", buffer: fileContentRevision(text) },
-                position: at(0, 1),
-              },
-              client,
-            ),
-          );
-          yield* TestClock.adjust(249);
-          expect(yield* asked.settled).toBe(false);
-          yield* TestClock.adjust(1);
+            // A first call on the project, so the fork below reaches its wait with no real I/O left.
+            yield* hoverAt(cwd, "a.tsp");
+            // The buffer is waited for a moment, then the disk is what the text shown is.
+            const asked = yield* forkRequest(
+              codeIntel.hover(
+                {
+                  document: { cwd, path: "a.tsp", buffer: fileContentRevision(text) },
+                  position: at(0, 1),
+                },
+                client,
+              ),
+            );
+            yield* TestClock.adjust(249);
+            expect(yield* asked.settled).toBe(false);
+            yield* TestClock.adjust(1);
 
-          expect(yield* asked.outcome).toMatchObject({
-            _tag: "Success",
-            value: { markdown: "**greet**", revision: fileContentRevision(text) },
-          });
-        }),
-      ),
+            expect(yield* asked.outcome).toMatchObject({
+              _tag: "Success",
+              value: { markdown: "**greet**", revision: fileContentRevision(text) },
+            });
+          }),
+        ),
     );
 
     it.effect("says server_unavailable to a buffer sync while code intelligence is off", () =>
@@ -1736,7 +1733,10 @@ describe("CodeIntel", () => {
 
           expect(
             yield* reasonOf(
-              codeIntel.syncBuffer({ cwd, path, sync, revision: fileContentRevision(after) }, client),
+              codeIntel.syncBuffer(
+                { cwd, path, sync, revision: fileContentRevision(after) },
+                client,
+              ),
             ),
           ).toBe(reason);
           expect(noWorkspaceStarted(s.record)).toBe(true);
@@ -1768,12 +1768,21 @@ describe("CodeIntel", () => {
           const input = { document: { cwd, path: "a.tsp" }, position: at(0, 3) };
 
           const typed = yield* codeIntel.completion(input, client);
-          const triggered = yield* codeIntel.completion({ ...input, triggerCharacter: "." }, client);
+          const triggered = yield* codeIntel.completion(
+            { ...input, triggerCharacter: "." },
+            client,
+          );
           const unconnected = yield* codeIntel.completion(input);
 
           expect(
-            requestsOf(s.record, "textDocument/completion").map((message) => message.params?.context),
-          ).toEqual([{ triggerKind: 1 }, { triggerKind: 2, triggerCharacter: "." }, { triggerKind: 1 }]);
+            requestsOf(s.record, "textDocument/completion").map(
+              (message) => message.params?.context,
+            ),
+          ).toEqual([
+            { triggerKind: 1 },
+            { triggerKind: 2, triggerCharacter: "." },
+            { triggerKind: 1 },
+          ]);
           expect(typed.revision).toBe(fileContentRevision("gre\n"));
           expect(typed.listId).not.toBe("");
           expect(triggered.listId).not.toBe(typed.listId);
@@ -1781,7 +1790,11 @@ describe("CodeIntel", () => {
           expect(typed.isIncomplete).toBe(false);
           // By sortText, then at the word before the caret.
           expect(typed.items.map((item) => [item.label, item.kind, item.edit])).toEqual([
-            ["greeting", "variable", { range: { start: at(0, 0), end: at(0, 3) }, text: "greeting" }],
+            [
+              "greeting",
+              "variable",
+              { range: { start: at(0, 0), end: at(0, 3) }, text: "greeting" },
+            ],
             ["greet", "function", { range: { start: at(0, 0), end: at(0, 3) }, text: "greet" }],
           ]);
         }),
@@ -1931,39 +1944,44 @@ describe("CodeIntel", () => {
       ),
     );
 
-    it.effect("answers not_found for a list it never gave, another's, one it let go, or one of another file", () =>
-      inScenario({ flags: TSP_FLAGS }, () =>
-        Effect.gen(function* () {
-          const codeIntel = yield* CodeIntel.CodeIntel;
-          const owner = yield* codeIntel.connect;
-          const other = yield* codeIntel.connect;
-          const cwd = yield* makeWorkspace({ "a.tsp": "gre\n", "b.tsp": "gre\n" });
-          const document = { cwd, path: "a.tsp" };
-          const complete = codeIntel.completion({ document, position: at(0, 3) }, owner);
-          const item = (listId: string, client: CodeIntel.CodeIntelClient | undefined, index = 0) =>
-            reasonOf(codeIntel.completionItem({ document, listId, index }, client));
+    it.effect(
+      "answers not_found for a list it never gave, another's, one it let go, or one of another file",
+      () =>
+        inScenario({ flags: TSP_FLAGS }, () =>
+          Effect.gen(function* () {
+            const codeIntel = yield* CodeIntel.CodeIntel;
+            const owner = yield* codeIntel.connect;
+            const other = yield* codeIntel.connect;
+            const cwd = yield* makeWorkspace({ "a.tsp": "gre\n", "b.tsp": "gre\n" });
+            const document = { cwd, path: "a.tsp" };
+            const complete = codeIntel.completion({ document, position: at(0, 3) }, owner);
+            const item = (
+              listId: string,
+              client: CodeIntel.CodeIntelClient | undefined,
+              index = 0,
+            ) => reasonOf(codeIntel.completionItem({ document, listId, index }, client));
 
-          const lists = yield* Effect.forEach([1, 2, 3, 4, 5], () => complete);
+            const lists = yield* Effect.forEach([1, 2, 3, 4, 5], () => complete);
 
-          expect(yield* item("nope", owner)).toBe("not_found");
-          expect(yield* item(lists[4]!.listId, other)).toBe("not_found");
-          expect(yield* item(lists[4]!.listId, undefined)).toBe("not_found");
-          expect(yield* item(lists[4]!.listId, owner, 2)).toBe("not_found");
-          // A list is resolved only against the file it was asked about.
-          expect(
-            yield* reasonOf(
-              codeIntel.completionItem(
-                { document: { cwd, path: "b.tsp" }, listId: lists[4]!.listId, index: 0 },
-                owner,
+            expect(yield* item("nope", owner)).toBe("not_found");
+            expect(yield* item(lists[4]!.listId, other)).toBe("not_found");
+            expect(yield* item(lists[4]!.listId, undefined)).toBe("not_found");
+            expect(yield* item(lists[4]!.listId, owner, 2)).toBe("not_found");
+            // A list is resolved only against the file it was asked about.
+            expect(
+              yield* reasonOf(
+                codeIntel.completionItem(
+                  { document: { cwd, path: "b.tsp" }, listId: lists[4]!.listId, index: 0 },
+                  owner,
+                ),
               ),
-            ),
-          ).toBe("not_found");
-          // Only the last 4 lists are kept.
-          expect(yield* item(lists[0]!.listId, owner)).toBe("not_found");
-          expect(yield* item(lists[1]!.listId, owner)).toBe("answered");
-          expect(yield* item(lists[4]!.listId, owner)).toBe("answered");
-        }),
-      ),
+            ).toBe("not_found");
+            // Only the last 4 lists are kept.
+            expect(yield* item(lists[0]!.listId, owner)).toBe("not_found");
+            expect(yield* item(lists[1]!.listId, owner)).toBe("answered");
+            expect(yield* item(lists[4]!.listId, owner)).toBe("answered");
+          }),
+        ),
     );
   });
 
@@ -1980,7 +1998,9 @@ describe("CodeIntel", () => {
           yield* codeIntel.signatureHelp({ ...input, triggerCharacter: ",", isRetrigger: true });
 
           expect(
-            requestsOf(s.record, "textDocument/signatureHelp").map((message) => message.params?.context),
+            requestsOf(s.record, "textDocument/signatureHelp").map(
+              (message) => message.params?.context,
+            ),
           ).toEqual([
             { triggerKind: 1, isRetrigger: false },
             { triggerKind: 2, triggerCharacter: "(", isRetrigger: false },
@@ -2047,7 +2067,13 @@ describe("CodeIntel", () => {
           const second = yield* ofBuffer("beta\n");
 
           expect(onDisk).toEqual({
-            diagnostics: [{ range: { start: at(0, 0), end: at(0, 1) }, message: "text:disk", severity: "error" }],
+            diagnostics: [
+              {
+                range: { start: at(0, 0), end: at(0, 1) },
+                message: "text:disk",
+                severity: "error",
+              },
+            ],
             truncated: false,
             revision: fileContentRevision("disk\n"),
           });
@@ -2135,43 +2161,45 @@ describe("CodeIntel", () => {
       ),
     );
 
-    it.effect("answers an unversioned push for its own text when another client's sync lands first", () =>
-      inScenario({ flags: ["--publish=unversioned"] }, (s) =>
-        Effect.gen(function* () {
-          const codeIntel = yield* CodeIntel.CodeIntel;
-          const alice = yield* codeIntel.connect;
-          const bob = yield* codeIntel.connect;
-          const cwd = yield* makeWorkspace({ "a.tsp": "disk\n" });
-          const documentOf = (text: string) => ({
-            cwd,
-            path: "a.tsp",
-            buffer: fileContentRevision(text),
-          });
+    it.effect(
+      "answers an unversioned push for its own text when another client's sync lands first",
+      () =>
+        inScenario({ flags: ["--publish=unversioned"] }, (s) =>
+          Effect.gen(function* () {
+            const codeIntel = yield* CodeIntel.CodeIntel;
+            const alice = yield* codeIntel.connect;
+            const bob = yield* codeIntel.connect;
+            const cwd = yield* makeWorkspace({ "a.tsp": "disk\n" });
+            const documentOf = (text: string) => ({
+              cwd,
+              path: "a.tsp",
+              buffer: fileContentRevision(text),
+            });
 
-          yield* syncText(cwd, "a.tsp", "alpha\n", alice);
-          const asked = yield* forkRequest(
-            codeIntel.diagnostics({ document: documentOf("alpha\n") }, alice),
-          );
-          yield* waitForMethod(s.record, "textDocument/didOpen");
-          yield* readEverythingSent(documentOf("alpha\n"), alice);
-          // The alpha push is in and the request is in its quiet wait.
-          expect(yield* asked.settled).toBe(false);
+            yield* syncText(cwd, "a.tsp", "alpha\n", alice);
+            const asked = yield* forkRequest(
+              codeIntel.diagnostics({ document: documentOf("alpha\n") }, alice),
+            );
+            yield* waitForMethod(s.record, "textDocument/didOpen");
+            yield* readEverythingSent(documentOf("alpha\n"), alice);
+            // The alpha push is in and the request is in its quiet wait.
+            expect(yield* asked.settled).toBe(false);
 
-          // Within that wait, another client puts "beta" into the same file, and the server pushes it.
-          yield* syncText(cwd, "a.tsp", "beta\n", bob);
-          yield* codeIntel.hover({ document: documentOf("beta\n"), position: at(0, 1) }, bob);
-          yield* waitForMethod(s.record, "textDocument/didChange");
-          yield* TestClock.adjust("100 millis");
+            // Within that wait, another client puts "beta" into the same file, and the server pushes it.
+            yield* syncText(cwd, "a.tsp", "beta\n", bob);
+            yield* codeIntel.hover({ document: documentOf("beta\n"), position: at(0, 1) }, bob);
+            yield* waitForMethod(s.record, "textDocument/didChange");
+            yield* TestClock.adjust("100 millis");
 
-          expect(yield* asked.outcome).toMatchObject({
-            _tag: "Success",
-            value: {
-              diagnostics: [{ message: "text:alpha" }],
-              revision: fileContentRevision("alpha\n"),
-            },
-          });
-        }),
-      ),
+            expect(yield* asked.outcome).toMatchObject({
+              _tag: "Success",
+              value: {
+                diagnostics: [{ message: "text:alpha" }],
+                revision: fileContentRevision("alpha\n"),
+              },
+            });
+          }),
+        ),
     );
 
     it.effect("answers timeout when the server says nothing about the text within 5 seconds", () =>
@@ -2199,32 +2227,34 @@ describe("CodeIntel", () => {
       ),
     );
 
-    it.effect("does not hold up a hover on the same fresh document while it waits for a publish", () =>
-      inScenario({ flags: ["--publish=never"] }, (s) =>
-        Effect.gen(function* () {
-          const codeIntel = yield* CodeIntel.CodeIntel;
-          const client = yield* codeIntel.connect;
-          const cwd = yield* makeWorkspace({ "a.tsp": "disk\n" });
-          const text = "greet\n";
-          const document = { cwd, path: "a.tsp", buffer: fileContentRevision(text) };
-          yield* syncText(cwd, "a.tsp", text, client);
+    it.effect(
+      "does not hold up a hover on the same fresh document while it waits for a publish",
+      () =>
+        inScenario({ flags: ["--publish=never"] }, (s) =>
+          Effect.gen(function* () {
+            const codeIntel = yield* CodeIntel.CodeIntel;
+            const client = yield* codeIntel.connect;
+            const cwd = yield* makeWorkspace({ "a.tsp": "disk\n" });
+            const text = "greet\n";
+            const document = { cwd, path: "a.tsp", buffer: fileContentRevision(text) };
+            yield* syncText(cwd, "a.tsp", text, client);
 
-          // The first request on the document opens it on the server, then waits for a publish
-          // that never comes.
-          const waiting = yield* forkRequest(codeIntel.diagnostics({ document }, client));
-          yield* waitForMethod(s.record, "textDocument/didOpen");
-          const hover = yield* codeIntel.hover({ document, position: at(0, 1) }, client);
+            // The first request on the document opens it on the server, then waits for a publish
+            // that never comes.
+            const waiting = yield* forkRequest(codeIntel.diagnostics({ document }, client));
+            yield* waitForMethod(s.record, "textDocument/didOpen");
+            const hover = yield* codeIntel.hover({ document, position: at(0, 1) }, client);
 
-          // The clock has not moved: the hover answered while the wait was still on.
-          expect(hover.markdown).toBe("**greet**");
-          expect(yield* waiting.settled).toBe(false);
-          yield* TestClock.adjust(5000);
-          expect(yield* waiting.outcome).toMatchObject({
-            _tag: "Failure",
-            error: { reason: "timeout" },
-          });
-        }),
-      ),
+            // The clock has not moved: the hover answered while the wait was still on.
+            expect(hover.markdown).toBe("**greet**");
+            expect(yield* waiting.settled).toBe(false);
+            yield* TestClock.adjust(5000);
+            expect(yield* waiting.outcome).toMatchObject({
+              _tag: "Failure",
+              error: { reason: "timeout" },
+            });
+          }),
+        ),
     );
 
     it.effect("answers none, and asks nothing, for a language that reports no problems", () =>
@@ -2266,24 +2296,28 @@ describe("CodeIntel", () => {
         ),
       );
 
-    it.effect("asks for a character the server lists, and answers its edits at the text's revision", () =>
-      inScenario({ flags: TSP_FLAGS }, (s) =>
-        Effect.gen(function* () {
-          const cwd = yield* makeWorkspace({ "a.tsp": "a {\n}\n" });
+    it.effect(
+      "asks for a character the server lists, and answers its edits at the text's revision",
+      () =>
+        inScenario({ flags: TSP_FLAGS }, (s) =>
+          Effect.gen(function* () {
+            const cwd = yield* makeWorkspace({ "a.tsp": "a {\n}\n" });
 
-          const result = yield* typed(cwd, "}");
+            const result = yield* typed(cwd, "}");
 
-          expect(result).toEqual({
-            edits: [{ range: { start: at(1, 0), end: at(1, 0) }, text: "  " }],
-            revision: fileContentRevision("a {\n}\n"),
-          });
-          expect(
-            requestsOf(s.record, "textDocument/onTypeFormatting").map((message) => message.params),
-          ).toMatchObject([
-            { ch: "}", position: at(1, 0), options: { tabSize: 2, insertSpaces: true } },
-          ]);
-        }),
-      ),
+            expect(result).toEqual({
+              edits: [{ range: { start: at(1, 0), end: at(1, 0) }, text: "  " }],
+              revision: fileContentRevision("a {\n}\n"),
+            });
+            expect(
+              requestsOf(s.record, "textDocument/onTypeFormatting").map(
+                (message) => message.params,
+              ),
+            ).toMatchObject([
+              { ch: "}", position: at(1, 0), options: { tabSize: 2, insertSpaces: true } },
+            ]);
+          }),
+        ),
     );
 
     it.effect.each([
@@ -2330,22 +2364,24 @@ describe("CodeIntel", () => {
         ),
       );
 
-    it.effect("asks for the whole text to be formatted with the editor's options, and answers its edits", () =>
-      inScenario({ flags: TSP_FLAGS }, (s) =>
-        Effect.gen(function* () {
-          const cwd = yield* makeWorkspace({ "a.tsp": "a  {\n}\n" });
+    it.effect(
+      "asks for the whole text to be formatted with the editor's options, and answers its edits",
+      () =>
+        inScenario({ flags: TSP_FLAGS }, (s) =>
+          Effect.gen(function* () {
+            const cwd = yield* makeWorkspace({ "a.tsp": "a  {\n}\n" });
 
-          const result = yield* formatted(cwd);
+            const result = yield* formatted(cwd);
 
-          expect(result).toEqual({
-            edits: [{ range: { start: at(0, 0), end: at(0, 1) }, text: "formatted" }],
-            revision: fileContentRevision("a  {\n}\n"),
-          });
-          expect(
-            requestsOf(s.record, "textDocument/formatting").map((message) => message.params),
-          ).toMatchObject([{ options: { tabSize: 4, insertSpaces: false } }]);
-        }),
-      ),
+            expect(result).toEqual({
+              edits: [{ range: { start: at(0, 0), end: at(0, 1) }, text: "formatted" }],
+              revision: fileContentRevision("a  {\n}\n"),
+            });
+            expect(
+              requestsOf(s.record, "textDocument/formatting").map((message) => message.params),
+            ).toMatchObject([{ options: { tabSize: 4, insertSpaces: false } }]);
+          }),
+        ),
     );
 
     it.effect("formats the unsaved buffer, and answers at its revision", () =>

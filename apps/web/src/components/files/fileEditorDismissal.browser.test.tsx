@@ -185,43 +185,53 @@ describe("installFileEditorDismissal", () => {
       return event;
     };
 
-    it.each(POPUPS)("Escape is left to the %s popup: the editor is not dismissed and keeps focus", async (attribute) => {
-      await using harness = await mountFocusedEditor();
-      const open = harness.popup(attribute);
-      // The popup's own Escape handler sits above the editor: it must still receive the key.
-      const onAppKeyDown = vi.fn();
-      window.addEventListener("keydown", onAppKeyDown);
-      using _appKeyDown = {
-        [Symbol.dispose]: () => window.removeEventListener("keydown", onAppKeyDown),
-      };
+    it.each(POPUPS)(
+      "Escape is left to the %s popup: the editor is not dismissed and keeps focus",
+      async (attribute) => {
+        await using harness = await mountFocusedEditor();
+        const open = harness.popup(attribute);
+        // The popup's own Escape handler sits above the editor: it must still receive the key.
+        const onAppKeyDown = vi.fn();
+        window.addEventListener("keydown", onAppKeyDown);
+        using _appKeyDown = {
+          [Symbol.dispose]: () => window.removeEventListener("keydown", onAppKeyDown),
+        };
 
-      pressEscape(harness.content);
+        pressEscape(harness.content);
 
-      expect(onAppKeyDown).toHaveBeenCalledOnce();
-      expect(harness.onDismiss).not.toHaveBeenCalled();
-      expect(harness.shadowRoot.activeElement).toBe(harness.content);
+        expect(onAppKeyDown).toHaveBeenCalledOnce();
+        expect(harness.onDismiss).not.toHaveBeenCalled();
+        expect(harness.shadowRoot.activeElement).toBe(harness.content);
 
-      open.remove();
-      expect(pressEscape(harness.content).defaultPrevented).toBe(true);
-      expect(onAppKeyDown).toHaveBeenCalledOnce();
-      expect(harness.onDismiss).toHaveBeenCalledOnce();
-      expect(harness.shadowRoot.activeElement).toBeNull();
-    });
+        open.remove();
+        expect(pressEscape(harness.content).defaultPrevented).toBe(true);
+        expect(onAppKeyDown).toHaveBeenCalledOnce();
+        expect(harness.onDismiss).toHaveBeenCalledOnce();
+        expect(harness.shadowRoot.activeElement).toBeNull();
+      },
+    );
 
-    it.each(POPUPS)("a press on the %s popup does not dismiss the editor, one elsewhere does", async (attribute) => {
-      await using harness = await mountFocusedEditor();
-      const open = harness.popup(attribute);
+    it.each(POPUPS)(
+      "a press on the %s popup does not dismiss the editor, one elsewhere does",
+      async (attribute) => {
+        await using harness = await mountFocusedEditor();
+        const open = harness.popup(attribute);
 
-      open.querySelector("button")!.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true }));
+        open
+          .querySelector("button")!
+          .dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true }));
 
-      expect(harness.onDismiss).not.toHaveBeenCalled();
-      expect(harness.editor.getViewState().selections).toMatchObject([harness.range]);
-      expect(harness.shadowRoot.activeElement).toBe(harness.content);
+        expect(harness.onDismiss).not.toHaveBeenCalled();
+        expect(harness.editor.getViewState().selections).toMatchObject([harness.range]);
+        expect(harness.shadowRoot.activeElement).toBe(harness.content);
 
-      open.remove();
-      document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true }));
-      expect(harness.onDismiss).toHaveBeenCalledOnce();
-    });
+        open.remove();
+        document.body.dispatchEvent(
+          new PointerEvent("pointerdown", { bubbles: true, composed: true }),
+        );
+        expect(harness.onDismiss).toHaveBeenCalledOnce();
+      },
+    );
   });
 
   it("lets clicks beside the open search panel reach the file's code", async () => {

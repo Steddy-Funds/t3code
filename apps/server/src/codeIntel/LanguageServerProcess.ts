@@ -463,12 +463,12 @@ export const spawn = Effect.fn("LanguageServerProcess.spawn")(function* (
       method === "textDocument/publishDiagnostics"
         ? notePublished(params)
         : Effect.map(Clock.currentTimeMillis, (now) => {
-        if (method !== "$/progress" || !isRecord(params) || !isRecord(params.value)) return;
-        const { token } = params;
-        if (typeof token !== "string" && typeof token !== "number") return;
-        if (params.value.kind === "begin") activeProgress.set(token, now);
-        if (params.value.kind === "end") activeProgress.delete(token);
-      }),
+            if (method !== "$/progress" || !isRecord(params) || !isRecord(params.value)) return;
+            const { token } = params;
+            if (typeof token !== "string" && typeof token !== "number") return;
+            if (params.value.kind === "begin") activeProgress.set(token, now);
+            if (params.value.kind === "end") activeProgress.delete(token);
+          }),
   });
 
   // A dead child's stderr ends by itself; the grace covers a grandchild holding the pipe open.

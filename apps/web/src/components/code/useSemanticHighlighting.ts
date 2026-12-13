@@ -259,7 +259,10 @@ export function useSemanticHighlighting(options: SemanticHighlightingOptions) {
 
   const askMissing = () => {
     if (documentKey === null || path === null || serverState === null) return;
-    if (options.buffer?.live() !== true && getUnsavedProjectFileQueryData(environmentId, cwd, path) !== null) {
+    if (
+      options.buffer?.live() !== true &&
+      getUnsavedProjectFileQueryData(environmentId, cwd, path) !== null
+    ) {
       return;
     }
     const asked = currentText();

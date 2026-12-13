@@ -39,12 +39,22 @@ export function useCodeDiagnostics(options: {
   const { environmentId, path, intel, buffer, view } = options;
   const serverState = intel.server?.state;
   const enabled =
-    options.active && path !== null && intel.server?.features?.diagnostics === true && serverState !== "failed";
-  const [diagnostics, setDiagnostics] = useState<ReadonlyArray<CodeDiagnostic>>(NO_PROBLEMS);
-  const request = useRef<{ seq: number; controller: AbortController | null }>({ seq: 0, controller: null });
+    options.active &&
+    path !== null &&
+    intel.server?.features?.diagnostics === true &&
+    serverState !== "failed";
+  // Kept with the file they are for: another file, or the feature off, shows none of them.
+  const [answered, setAnswered] = useState<{
+    readonly path: string | null;
+    readonly diagnostics: ReadonlyArray<CodeDiagnostic>;
+  }>({ path: null, diagnostics: NO_PROBLEMS });
+  const diagnostics = enabled && answered.path === path ? answered.diagnostics : NO_PROBLEMS;
+  const request = useRef<{ seq: number; controller: AbortController | null }>({
+    seq: 0,
+    controller: null,
+  });
 
-  const paint = (next: ReadonlyArray<CodeDiagnostic>) => {
-    setDiagnostics(next);
+  const mark = (next: ReadonlyArray<CodeDiagnostic>) =>
     view.editor()?.setMarkers?.(
       next.map((diagnostic) => ({
         start: diagnostic.range.start,
@@ -54,7 +64,6 @@ export function useCodeDiagnostics(options: {
         ...(diagnostic.source === undefined ? {} : { source: diagnostic.source }),
       })),
     );
-  };
 
   const ask = useEffectEvent(async () => {
     if (!enabled) return;
@@ -73,8 +82,12 @@ export function useCodeDiagnostics(options: {
     if (request.current.seq !== seq) return;
     request.current.controller = null;
     // Only an answer for the text on screen replaces the marks; the next edit asks again.
-    if (result._tag === "Success" && result.value.revision === fileContentRevision(options.currentText())) {
-      paint(result.value.diagnostics);
+    if (
+      result._tag === "Success" &&
+      result.value.revision === fileContentRevision(options.currentText())
+    ) {
+      setAnswered({ path, diagnostics: result.value.diagnostics });
+      mark(result.value.diagnostics);
     }
   });
 
@@ -83,18 +96,20 @@ export function useCodeDiagnostics(options: {
     if (!enabled) return;
     const timer = window.setTimeout(() => void ask(), EDIT_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- An edit or a new server state asks again.
   }, [enabled, options.text, serverState]);
 
   const clear = useEffectEvent(() => {
     request.current.seq += 1;
     request.current.controller?.abort();
-    if (diagnostics.length > 0) paint(NO_PROBLEMS);
+    mark(NO_PROBLEMS);
   });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a stopped server or another file takes its marks with it
   useEffect(() => {
     if (!enabled) clear();
     return () => clear();
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Another file clears what the last one painted.
   }, [enabled, path]);
 
   const goToNext = useEffectEvent(() => {
@@ -129,7 +144,10 @@ export function useCodeDiagnostics(options: {
 const capped = (count: number) => (count > 99 ? "99+" : String(count));
 
 /** The file's errors and warnings, left of the server chip; nothing when it is clean. */
-export function CodeProblemCount(props: { readonly count: ProblemCount; readonly onNext: () => void }) {
+export function CodeProblemCount(props: {
+  readonly count: ProblemCount;
+  readonly onNext: () => void;
+}) {
   const gt = useGT();
   const { errors, warnings } = props.count;
   if (errors === 0 && warnings === 0) return null;
@@ -138,25 +156,27 @@ export function CodeProblemCount(props: { readonly count: ProblemCount; readonly
       type="button"
       variant="ghost"
       size="xs"
-      className="shrink-0 gap-1.5 tabular-nums"
+      className="shrink-0"
       aria-label={gt("{errors} errors, {warnings} warnings. Go to the next problem", {
         errors,
         warnings,
       })}
       onClick={props.onNext}
     >
-      {errors > 0 ? (
-        <span className="flex items-center gap-1">
-          <span className="size-1.5 rounded-full bg-destructive" aria-hidden />
-          {capped(errors)}
-        </span>
-      ) : null}
-      {warnings > 0 ? (
-        <span className="flex items-center gap-1">
-          <span className="size-1.5 rounded-full bg-warning" aria-hidden />
-          {capped(warnings)}
-        </span>
-      ) : null}
+      <span className="flex items-center gap-1.5 tabular-nums">
+        {errors > 0 ? (
+          <span className="flex items-center gap-1">
+            <span className="size-1.5 rounded-full bg-destructive" aria-hidden />
+            {capped(errors)}
+          </span>
+        ) : null}
+        {warnings > 0 ? (
+          <span className="flex items-center gap-1">
+            <span className="size-1.5 rounded-full bg-warning" aria-hidden />
+            {capped(warnings)}
+          </span>
+        ) : null}
+      </span>
     </Button>
   );
 }

@@ -216,7 +216,9 @@ describe("sequentialChanges", () => {
         position.character
       );
     };
-    return text.slice(0, offset(change.range.start)) + change.text + text.slice(offset(change.range.end));
+    return (
+      text.slice(0, offset(change.range.start)) + change.text + text.slice(offset(change.range.end))
+    );
   };
 
   it("orders two cursors' changes so applying them one after another gives the edited text", () => {

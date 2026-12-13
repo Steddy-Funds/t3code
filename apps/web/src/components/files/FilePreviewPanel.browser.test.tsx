@@ -1057,7 +1057,12 @@ describe("patch file previews", () => {
 });
 
 describe("the language server chip", () => {
-  const reporting = (languageId: string, name: string, serverState: CodeServerState, turnedOff = false) => {
+  const reporting = (
+    languageId: string,
+    name: string,
+    serverState: CodeServerState,
+    turnedOff = false,
+  ) => {
     const server = { languageId, name, state: serverState, libraryRoots: [] };
     state.codeIntel = {
       supported: true,
@@ -1099,6 +1104,8 @@ describe("the language server chip", () => {
     reporting("typescript", "typescript", "ready", true);
     await using screen = await render(source("server.ts"));
 
-    await expect.element(screen.getByRole("button", { name: "typescript, off" })).toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("button", { name: "typescript, off" }))
+      .toBeInTheDocument();
   });
 });

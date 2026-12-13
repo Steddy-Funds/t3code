@@ -627,7 +627,12 @@ describe("lspResults", () => {
 
     it("sorts by sortText, then by label, and keeps the server's own item for each", () => {
       const answer = toCompletion(
-        [{ label: "b" }, { label: "c", sortText: "0" }, { label: "a" }, { label: "z", sortText: "a" }],
+        [
+          { label: "b" },
+          { label: "c", sortText: "0" },
+          { label: "a" },
+          { label: "z", sortText: "a" },
+        ],
         word,
       );
       // An item without sortText sorts by its label.
@@ -657,9 +662,9 @@ describe("lspResults", () => {
       expect(toCompletion({ isIncomplete: true, items: [{ label: "a" }] }, word).isIncomplete).toBe(
         true,
       );
-      expect(toCompletion({ isIncomplete: false, items: [{ label: "a" }] }, word).isIncomplete).toBe(
-        false,
-      );
+      expect(
+        toCompletion({ isIncomplete: false, items: [{ label: "a" }] }, word).isIncomplete,
+      ).toBe(false);
       expect(toCompletion(null, word)).toEqual({ items: [], raw: [], isIncomplete: false });
     });
   });
@@ -734,11 +739,13 @@ describe("lspResults", () => {
 
     it("keeps the active signature and parameters, and resets an active signature past the end", () => {
       const signatures = [{ label: "f(a)", parameters: [{ label: "a" }], activeParameter: 1 }];
-      expect(toSignatureHelp({ signatures, activeSignature: 0, activeParameter: 2 })).toMatchObject({
-        activeSignature: 0,
-        activeParameter: 2,
-        signatures: [{ activeParameter: 1 }],
-      });
+      expect(toSignatureHelp({ signatures, activeSignature: 0, activeParameter: 2 })).toMatchObject(
+        {
+          activeSignature: 0,
+          activeParameter: 2,
+          signatures: [{ activeParameter: 1 }],
+        },
+      );
       expect(toSignatureHelp({ signatures, activeSignature: 1 }).activeSignature).toBe(0);
       expect(toSignatureHelp({ signatures }).activeParameter).toBeUndefined();
     });

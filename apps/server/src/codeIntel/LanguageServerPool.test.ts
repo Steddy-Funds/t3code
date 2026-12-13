@@ -1011,7 +1011,11 @@ describe("LanguageServerPool", () => {
             const rows = off.servers;
             // An older client reads the rows alone: they still say why nothing answers.
             expect(off.enabled).toBe(false);
-            expect(rows.map((row) => row.state)).toEqual(["unavailable", "unavailable", "unavailable"]);
+            expect(rows.map((row) => row.state)).toEqual([
+              "unavailable",
+              "unavailable",
+              "unavailable",
+            ]);
             expect(rows[0]!.message).toContain("turned off");
             expect((yield* codeIntel.restart({ cwd })).enabled).toBe(false);
             expect(live.some(isAlive)).toBe(false);

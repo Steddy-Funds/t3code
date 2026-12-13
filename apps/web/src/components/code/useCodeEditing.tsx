@@ -99,7 +99,9 @@ function endOf(start: CodePosition, text: string): CodePosition {
 }
 
 /** The one character an edit typed at a collapsed caret, and the caret after it. */
-function typedCharacter(edit: CodeEdit): { readonly character: string; readonly caret: CodePosition } | null {
+function typedCharacter(
+  edit: CodeEdit,
+): { readonly character: string; readonly caret: CodePosition } | null {
   if (edit.changes.length !== 1) return null;
   const change = edit.changes[0]!;
   const { start, end } = change.range;
@@ -204,7 +206,10 @@ export function useCodeEditing(options: CodeEditingOptions) {
     const result = await runAtomCommand(
       appAtomRegistry,
       codeIntelEnvironment.completionItem,
-      { environmentId, input: { document: buffer.document(options.text()), listId: open.listId, index } },
+      {
+        environmentId,
+        input: { document: buffer.document(options.text()), listId: open.listId, index },
+      },
       { reportFailure: false, reportDefect: false, signal },
     );
     if (detailRequest.current.seq !== seq || listRef.current?.listId !== open.listId) return;
@@ -301,7 +306,10 @@ export function useCodeEditing(options: CodeEditingOptions) {
       return;
     }
     const keep = open.matches[open.selected]?.index;
-    const selected = Math.max(0, matches.findIndex((match) => match.index === keep));
+    const selected = Math.max(
+      0,
+      matches.findIndex((match) => match.index === keep),
+    );
     showList({ ...open, typed, matches, selected });
   };
 
@@ -324,7 +332,10 @@ export function useCodeEditing(options: CodeEditingOptions) {
     );
     if (signatureRequest.current.seq !== seq) return;
     signatureRequest.current.controller = null;
-    if (result._tag !== "Success" || result.value.revision !== fileContentRevision(options.text())) {
+    if (
+      result._tag !== "Success" ||
+      result.value.revision !== fileContentRevision(options.text())
+    ) {
       return;
     }
     if (result.value.signatures.length === 0) {
@@ -335,7 +346,10 @@ export function useCodeEditing(options: CodeEditingOptions) {
     showSignature({
       help: result.value,
       position: caret,
-      shown: kept !== null ? Math.min(kept.shown, result.value.signatures.length - 1) : result.value.activeSignature,
+      shown:
+        kept !== null
+          ? Math.min(kept.shown, result.value.signatures.length - 1)
+          : result.value.activeSignature,
     });
   };
 
@@ -375,7 +389,8 @@ export function useCodeEditing(options: CodeEditingOptions) {
       },
       { reportFailure: false, reportDefect: false },
     );
-    if (result._tag === "Success") applyIfCurrent(editor, result.value.revision, result.value.edits);
+    if (result._tag === "Success")
+      applyIfCurrent(editor, result.value.revision, result.value.edits);
   };
 
   const formatDocument = async () => {
@@ -390,7 +405,8 @@ export function useCodeEditing(options: CodeEditingOptions) {
       },
       { reportFailure: false, reportDefect: false },
     );
-    if (result._tag === "Success") applyIfCurrent(editor, result.value.revision, result.value.edits);
+    if (result._tag === "Success")
+      applyIfCurrent(editor, result.value.revision, result.value.edits);
   };
 
   const accept = async (match: CompletionMatch) => {
@@ -471,7 +487,10 @@ export function useCodeEditing(options: CodeEditingOptions) {
     if (signatureHelp?.triggerCharacters.includes(character)) {
       void requestSignature(caret, character);
     } else if (signatureRef.current !== null) {
-      void requestSignature(caret, signatureHelp?.retriggerCharacters.includes(character) ? character : undefined);
+      void requestSignature(
+        caret,
+        signatureHelp?.retriggerCharacters.includes(character) ? character : undefined,
+      );
     }
     if (features?.onTypeFormatting?.triggerCharacters.includes(character)) {
       void formatOnType(caret, character);
@@ -517,7 +536,10 @@ export function useCodeEditing(options: CodeEditingOptions) {
       showSignature(null);
     } else if (event.altKey && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       const count = shown.help.signatures.length;
-      showSignature({ ...shown, shown: (shown.shown + (event.key === "ArrowDown" ? 1 : count - 1)) % count });
+      showSignature({
+        ...shown,
+        shown: (shown.shown + (event.key === "ArrowDown" ? 1 : count - 1)) % count,
+      });
     } else {
       return;
     }
@@ -576,8 +598,13 @@ export function useCodeEditing(options: CodeEditingOptions) {
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the surface is the viewer's own and lives as long as it.
   }, [active]);
 
+  const closeOnSwitch = useEffectEvent(() => closeAll());
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- another file, or the feature switching off, closes what was open over the last one
-  useEffect(() => closeAll, [options.path, active]);
+  useEffect(() => {
+    return () => closeOnSwitch();
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Another file or the feature switching off closes the popups.
+  }, [options.path, active]);
 
   const selectedMatch = list?.matches[list.selected];
   const node: ReactNode = (
@@ -594,7 +621,9 @@ export function useCodeEditing(options: CodeEditingOptions) {
           anchor={view.anchorAt(list.wordStart)}
           matches={list.matches}
           selected={list.selected}
-          detail={detail?.key === `${list.listId}:${selectedMatch.index}` ? detail.result : undefined}
+          detail={
+            detail?.key === `${list.listId}:${selectedMatch.index}` ? detail.result : undefined
+          }
           onPick={(index) => {
             const match = list.matches[index];
             if (match) void accept(match);

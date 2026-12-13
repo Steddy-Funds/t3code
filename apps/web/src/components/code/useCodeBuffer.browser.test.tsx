@@ -109,7 +109,9 @@ function Probe(props: {
       </button>
       <button
         type="button"
-        onClick={() => setShown(JSON.stringify({ document: buffer.document(TEXT), live: buffer.live() }))}
+        onClick={() =>
+          setShown(JSON.stringify({ document: buffer.document(TEXT), live: buffer.live() }))
+        }
       >
         Show
       </button>
@@ -192,9 +194,27 @@ describe("useCodeBuffer", () => {
 
   it.each([
     { name: "no server", server: null, editable: true, supported: true, turnedOff: false },
-    { name: "a file that cannot be edited", server: server(), editable: false, supported: true, turnedOff: false },
-    { name: "a server older than code intelligence", server: server(), editable: true, supported: false, turnedOff: false },
-    { name: "code intelligence turned off", server: server(), editable: true, supported: true, turnedOff: true },
+    {
+      name: "a file that cannot be edited",
+      server: server(),
+      editable: false,
+      supported: true,
+      turnedOff: false,
+    },
+    {
+      name: "a server older than code intelligence",
+      server: server(),
+      editable: true,
+      supported: false,
+      turnedOff: false,
+    },
+    {
+      name: "code intelligence turned off",
+      server: server(),
+      editable: true,
+      supported: true,
+      turnedOff: true,
+    },
   ])("syncs nothing for $name", async ({ server: forFile, editable, supported, turnedOff }) => {
     setup();
     await using _screen = await render(

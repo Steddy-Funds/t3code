@@ -3,8 +3,6 @@ import { CODE_INTEL_BUFFER_MAX_LENGTH, type CodeTextChange } from "@t3tools/cont
 import { fileContentRevision } from "@t3tools/shared/fileContentRevision";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as BufferStore from "./BufferStore.ts";
@@ -72,47 +70,53 @@ describe("BufferStore", () => {
   });
 
   describe("sync", () => {
-    it.effect("holds an opened text, changes it against its revision, and refuses another base", () =>
-      Effect.gen(function* () {
-        const client = yield* BufferStore.connect;
-        const text = "ab\ncd";
-        const revision = fileContentRevision(text);
+    it.effect(
+      "holds an opened text, changes it against its revision, and refuses another base",
+      () =>
+        Effect.gen(function* () {
+          const client = yield* BufferStore.connect;
+          const text = "ab\ncd";
+          const revision = fileContentRevision(text);
 
-        expect(yield* open(client, text)).toEqual({ _tag: "synced", revision });
-        expect(yield* client.buffer(key)).toMatchObject({ text, revision, realPath: "/root/a.tsp" });
+          expect(yield* open(client, text)).toEqual({ _tag: "synced", revision });
+          expect(yield* client.buffer(key)).toMatchObject({
+            text,
+            revision,
+            realPath: "/root/a.tsp",
+          });
 
-        const changed = "aXb\ncd";
-        const changedRevision = fileContentRevision(changed);
-        expect(
-          yield* client.sync(
-            key,
-            target,
-            { _tag: "change", base: revision, changes: [edit(0, 1, 0, 1, "X")] },
-            changedRevision,
-          ),
-        ).toEqual({ _tag: "synced", revision: changedRevision });
-        expect((yield* client.buffer(key))?.text).toBe(changed);
+          const changed = "aXb\ncd";
+          const changedRevision = fileContentRevision(changed);
+          expect(
+            yield* client.sync(
+              key,
+              target,
+              { _tag: "change", base: revision, changes: [edit(0, 1, 0, 1, "X")] },
+              changedRevision,
+            ),
+          ).toEqual({ _tag: "synced", revision: changedRevision });
+          expect((yield* client.buffer(key))?.text).toBe(changed);
 
-        // The base is the text before the change, which this buffer no longer is.
-        expect(
-          yield* client.sync(
-            key,
-            target,
-            { _tag: "change", base: revision, changes: [edit(0, 0, 0, 0, "Y")] },
-            fileContentRevision("Yab\ncd"),
-          ),
-        ).toEqual({ _tag: "stale" });
-        // A change to a file never synced has no base to apply to.
-        expect(
-          yield* client.sync(
-            keyOf("other.tsp"),
-            target,
-            { _tag: "change", base: revision, changes: [edit(0, 0, 0, 0, "Y")] },
-            fileContentRevision("Yab\ncd"),
-          ),
-        ).toEqual({ _tag: "stale" });
-        expect((yield* client.buffer(key))?.text).toBe(changed);
-      }),
+          // The base is the text before the change, which this buffer no longer is.
+          expect(
+            yield* client.sync(
+              key,
+              target,
+              { _tag: "change", base: revision, changes: [edit(0, 0, 0, 0, "Y")] },
+              fileContentRevision("Yab\ncd"),
+            ),
+          ).toEqual({ _tag: "stale" });
+          // A change to a file never synced has no base to apply to.
+          expect(
+            yield* client.sync(
+              keyOf("other.tsp"),
+              target,
+              { _tag: "change", base: revision, changes: [edit(0, 0, 0, 0, "Y")] },
+              fileContentRevision("Yab\ncd"),
+            ),
+          ).toEqual({ _tag: "stale" });
+          expect((yield* client.buffer(key))?.text).toBe(changed);
+        }),
     );
 
     it.effect("keeps the old buffer when the revision named is not the text's hash", () =>
@@ -121,7 +125,12 @@ describe("BufferStore", () => {
         yield* open(client, "old\n");
 
         expect(
-          yield* client.sync(key, target, { _tag: "open", text: "new\n" }, fileContentRevision("x")),
+          yield* client.sync(
+            key,
+            target,
+            { _tag: "open", text: "new\n" },
+            fileContentRevision("x"),
+          ),
         ).toEqual({ _tag: "stale" });
         expect((yield* client.buffer(key))?.text).toBe("old\n");
 
@@ -231,27 +240,29 @@ describe("BufferStore", () => {
   });
 
   describe("awaitRevision", () => {
-    it.effect("resolves when a later sync reaches the revision, even for a buffer not yet held", () =>
-      Effect.gen(function* () {
-        const client = yield* BufferStore.connect;
-        const text = "final\n";
-        const waiting = yield* forkRequest(
-          client.awaitRevision(key, fileContentRevision(text), Duration.millis(250)),
-        );
-        yield* TestClock.adjust(100);
-        expect(yield* waiting.settled).toBe(false);
+    it.effect(
+      "resolves when a later sync reaches the revision, even for a buffer not yet held",
+      () =>
+        Effect.gen(function* () {
+          const client = yield* BufferStore.connect;
+          const text = "final\n";
+          const waiting = yield* forkRequest(
+            client.awaitRevision(key, fileContentRevision(text), Duration.millis(250)),
+          );
+          yield* TestClock.adjust(100);
+          expect(yield* waiting.settled).toBe(false);
 
-        // A sync of another text wakes it, and it keeps waiting.
-        yield* open(client, "middle\n");
-        yield* TestClock.adjust(1);
-        expect(yield* waiting.settled).toBe(false);
+          // A sync of another text wakes it, and it keeps waiting.
+          yield* open(client, "middle\n");
+          yield* TestClock.adjust(1);
+          expect(yield* waiting.settled).toBe(false);
 
-        yield* open(client, text);
-        expect(yield* waiting.outcome).toMatchObject({
-          _tag: "Success",
-          value: { text, revision: fileContentRevision(text) },
-        });
-      }),
+          yield* open(client, text);
+          expect(yield* waiting.outcome).toMatchObject({
+            _tag: "Success",
+            value: { text, revision: fileContentRevision(text) },
+          });
+        }),
     );
 
     it.effect("answers at once for a held revision, and undefined after the wait for another", () =>
@@ -260,7 +271,11 @@ describe("BufferStore", () => {
         const text = "held\n";
         yield* open(client, text);
 
-        const held = yield* client.awaitRevision(key, fileContentRevision(text), Duration.millis(250));
+        const held = yield* client.awaitRevision(
+          key,
+          fileContentRevision(text),
+          Duration.millis(250),
+        );
         expect(held?.text).toBe(text);
 
         const missing = yield* forkRequest(

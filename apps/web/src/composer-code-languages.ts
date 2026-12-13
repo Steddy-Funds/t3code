@@ -39,6 +39,8 @@ export const CODE_BLOCK_LANGUAGES = [
   { id: "swift", label: "Swift" },
   { id: "systemverilog", label: "SystemVerilog" },
   { id: "toml", label: "TOML" },
+  { id: "tsp", label: "TSP" },
+  { id: "tspx", label: "TSPX" },
   { id: "tsx", label: "TSX" },
   { id: "typescript", label: "TypeScript" },
   // oxlint-disable-next-line t3code/no-untranslated-copy -- code language name

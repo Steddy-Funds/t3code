@@ -1,10 +1,12 @@
 import "@t3tools/client-runtime/assembly-highlighting";
+import "@t3tools/client-runtime/tsp-highlighting";
 import {
   getSharedHighlighter,
   setCustomExtension,
   type DiffsHighlighter,
   type HighlighterTypes,
   type SupportedLanguages,
+  withEmbeddedLanguages,
 } from "@pierre/diffs";
 
 import { ALL_DIFF_THEME_NAMES } from "./diffRendering";
@@ -23,22 +25,31 @@ export const PREFERRED_HIGHLIGHTER: HighlighterTypes = "highlights";
 
 const highlighterPromiseCache = new Map<string, Promise<DiffsHighlighter>>();
 
-export function getSyntaxHighlighterPromise(language: string): Promise<DiffsHighlighter> {
-  const cached = highlighterPromiseCache.get(language);
+/**
+ * A highlighter with `language` loaded. Pass the code too when it may embed other languages
+ * (a TSP `<?python ?>` block): those load only when the code uses them.
+ */
+export function getSyntaxHighlighterPromise(
+  language: string,
+  code?: string,
+): Promise<DiffsHighlighter> {
+  const langs = withEmbeddedLanguages([language], code);
+  const key = langs.join(",");
+  const cached = highlighterPromiseCache.get(key);
   if (cached) return cached;
 
   const promise = getSharedHighlighter({
     // Every palette, so switching theme or appearance never needs a new highlighter.
     themes: [...ALL_DIFF_THEME_NAMES],
-    langs: [language as SupportedLanguages],
+    langs: langs as SupportedLanguages[],
     preferredHighlighter: PREFERRED_HIGHLIGHTER,
   }).catch((error) => {
     if (language === "text") {
-      highlighterPromiseCache.delete(language);
+      highlighterPromiseCache.delete(key);
       throw error;
     }
     return getSyntaxHighlighterPromise("text");
   });
-  highlighterPromiseCache.set(language, promise);
+  highlighterPromiseCache.set(key, promise);
   return promise;
 }

@@ -1,3 +1,4 @@
+import { getFiletypeFromFileName } from "@pierre/diffs";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { cdp, userEvent } from "vite-plus/test/browser";
@@ -6,6 +7,13 @@ import "~/index.css";
 import { render } from "../../../test/render";
 
 import { getSyntaxHighlighterPromise } from "~/lib/syntaxHighlighting";
+import { cssColors } from "../../../test/cssColor";
+import {
+  COLD_GRAMMAR_MS,
+  COLD_GRAMMAR_TEST_MS,
+  grammarToken,
+  grammarTokens,
+} from "../../../test/grammarTokens";
 
 // The pool starts its workers before showing any code, which can outlast a cold CI browser.
 vi.mock(import("~/components/DiffWorkerPoolProvider"), () => ({
@@ -59,6 +67,51 @@ describe("ReadOnlySourcePreview", () => {
       expect(screen.container.querySelector("[data-search-panel]")).toBeNull(),
     );
   });
+
+  it.each([
+    {
+      name: "label.tsp",
+      source:
+        "record Decision(side: Side);\nfunction similar(): float <?python\n    return 0.5\n?>\n",
+      distinct: ["record", "Decision", "side"],
+      // Python's keyword takes the theme's keyword colour only once Python's grammar loads.
+      alike: ["return", "record"],
+    },
+    {
+      name: "invoice.md.tspx",
+      source: "# Invoice\n<? params loan: Loan ?>\n",
+      distinct: ["Invoice", "params", "Loan"],
+      alike: [],
+    },
+  ])(
+    "colours $name by the TSP grammar",
+    async ({ name, source, distinct, alike }) => {
+      await using screen = await render(
+        <div className="flex h-100 flex-col">
+          <ReadOnlySourcePreview name={name} text={source} />
+        </div>,
+      );
+      const tokenColor = (content: string) => {
+        const root = screen.container.querySelector("diffs-container")?.shadowRoot;
+        const spans = root?.querySelectorAll<HTMLElement>("[data-line] span") ?? [];
+        const span = [...spans].find((candidate) => candidate.textContent?.trim() === content);
+        return span ? getComputedStyle(span).color : undefined;
+      };
+      await vi.waitFor(
+        () => {
+          expect(new Set(distinct.map(tokenColor)).size).toBe(distinct.length);
+          expect(new Set(alike.map(tokenColor)).size).toBeLessThanOrEqual(1);
+        },
+        { timeout: COLD_GRAMMAR_MS },
+      );
+      // Only now: the expected tokens load the grammars too, so they can't have loaded them first.
+      const expected = await grammarTokens(getFiletypeFromFileName(name), source);
+      for (const word of [...distinct, ...alike]) {
+        expect(cssColors(grammarToken(expected, word).colors)).toContain(tokenColor(word));
+      }
+    },
+    COLD_GRAMMAR_TEST_MS,
+  );
 
   it("updates rendered text and search matches when text changes without remounting", async () => {
     await getSyntaxHighlighterPromise("typescript");

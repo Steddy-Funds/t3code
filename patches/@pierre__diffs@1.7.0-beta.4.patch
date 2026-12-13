@@ -313,6 +313,500 @@ index 96d4fb137ea683b66381b1ce6e47e8708a89366c..13f2564897a5bf53a8f311300003b3ea
  	}
  	/**
  	* Re-measure the '0' character width against the font that is loaded right
+diff --git a/dist/highlighter/backends/highlights.js b/dist/highlighter/backends/highlights.js
+index 310d2704b4186f02fb56a5115b845b856f9af20f..0e0c51b81599b43db12da1e197a8059693044a6b 100644
+--- a/dist/highlighter/backends/highlights.js
++++ b/dist/highlighter/backends/highlights.js
+@@ -3,13 +3,16 @@ import { DiffsEditorTokenizer } from "../DiffsEditorTokenizer.js";
+ import { DiffsHighlighter } from "../DiffsHighlighter.js";
+ import { HighlightsEditorTokenizer } from "../highlights-editor.js";
+ import { HighlightsStreamTokenizer } from "../highlights-stream.js";
++import { ShikiFallback } from "./shikiFallback.js";
+ import { codeToTokens, isSupportedLanguage } from "@pierre/highlights";
+ //#region src/highlighter/backends/highlights.ts
+ /**
+-* Highlights uses bundled lexers. Unsupported and custom languages render as text.
++* Highlights uses bundled lexers. Custom languages tokenize with Shiki; other
++* unsupported languages render as text.
+ */
+ var HighlightsHighlighter = class extends DiffsHighlighter {
+ 	usedThemes = /* @__PURE__ */ new Map();
++	shikiFallback = new ShikiFallback((name) => this.getTheme(name));
+ 	constructor() {
+ 		super("highlights", createDiffsThemeResolver("highlights"));
+ 	}
+@@ -22,27 +25,31 @@ var HighlightsHighlighter = class extends DiffsHighlighter {
+ 	}
+ 	codeToTokens(code, options) {
+ 		this.assertNotDisposed();
++		if (this.shikiFallback.handles(options.lang)) return this.shikiFallback.codeToTokens(code, options);
+ 		return codeToTokens(code, this.resolveOptions(options));
+ 	}
+ 	createEditorTokenizer(options) {
+ 		this.assertNotDisposed();
++		if (this.shikiFallback.handles(options.textDocument.languageId)) return new DiffsEditorTokenizer(this.shikiFallback.createEditorTokenizer(options), options);
+ 		return new DiffsEditorTokenizer(new HighlightsEditorTokenizer(options, (tokenizerOptions) => this.resolveOptions(tokenizerOptions)), options);
+ 	}
+ 	createStreamTokenizer(options) {
++		if (this.shikiFallback.handles(options.lang)) return this.shikiFallback.createStreamTokenizer(options);
+ 		return new HighlightsStreamTokenizer(this.resolveOptions(options));
+ 	}
+-	loadLanguages() {
++	loadLanguages(languages = []) {
+ 		this.assertNotDisposed();
+-		return Promise.resolve();
++		return this.shikiFallback.loadLanguages(languages);
+ 	}
+-	hasLoadedLanguages() {
+-		return !this.disposed;
++	hasLoadedLanguages(languages = []) {
++		return !this.disposed && this.shikiFallback.hasLoadedLanguages(languages);
+ 	}
+ 	attachLanguages() {
+ 		this.assertNotDisposed();
+ 	}
+ 	releaseResources() {
+ 		this.usedThemes.clear();
++		this.shikiFallback.dispose();
+ 	}
+ 	resolveOptions({ theme, themes, ...options }) {
+ 		const lang = isSupportedLanguage(options.lang) ? options.lang : "text";
+diff --git a/dist/highlighter/backends/shikiFallback.js b/dist/highlighter/backends/shikiFallback.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..040eaeb25a0d65fb07d7a7f55b4dd929346a9daf
+--- /dev/null
++++ b/dist/highlighter/backends/shikiFallback.js
+@@ -0,0 +1,218 @@
++import { isCustomLanguage, lazyEmbedsOf } from "../languages/embeddedLanguages.js";
++import { resolveLanguages } from "../languages/resolveLanguages.js";
++import { ShikiEditorTokenizer } from "../shiki-editor.js";
++import { ShikiStreamTokenizer } from "../shiki-stream.js";
++import { createHighlighterCoreSync } from "shiki/core";
++import { isSupportedLanguage } from "@pierre/highlights";
++//#region src/highlighter/backends/shikiFallback.ts
++/**
++* TextMate scopes, each with the Zed syntax key that colors it. Shiki picks the
++* most specific scope, so a custom grammar takes the Zed theme's own palette.
++*/
++const TEXTMATE_SCOPE_TO_ZED_KEY = [
++	["comment", "comment"],
++	["comment.block.documentation", "comment.doc"],
++	["string", "string"],
++	["string.template", "string.template"],
++	["string.quoted.template", "string.template"],
++	["string.regexp", "string.regex"],
++	["constant.character.escape", "string.escape"],
++	["constant", "constant"],
++	["constant.numeric", "number"],
++	["constant.language.boolean", "boolean"],
++	["keyword", "keyword"],
++	["storage", "keyword"],
++	["keyword.operator", "operator"],
++	["entity.name.function", "function"],
++	["support.function", "function.builtin"],
++	["entity.name.type", "type"],
++	["entity.name.class", "type"],
++	["entity.other.inherited-class", "type"],
++	["support.type", "type.builtin"],
++	["support.class", "type"],
++	["entity.name.tag", "tag"],
++	["support.class.component", "tag.component"],
++	["entity.other.attribute-name", "attribute"],
++	["meta.decorator", "decorator"],
++	["entity.name.function.decorator", "decorator"],
++	["variable", "variable"],
++	["variable.parameter", "variable.parameter"],
++	["variable.language", "variable.language"],
++	["variable.other.property", "property"],
++	["variable.other.object.property", "property"],
++	["support.variable.property", "property"],
++	["meta.object-literal.key", "property"],
++	["support.type.property-name", "property"],
++	["entity.name.namespace", "namespace"],
++	["entity.name.module", "namespace"],
++	["entity.name.label", "label"],
++	["punctuation", "punctuation"],
++	["punctuation.section", "punctuation.bracket"],
++	["meta.brace", "punctuation.bracket"],
++	["punctuation.separator", "punctuation.delimiter"],
++	["punctuation.terminator", "punctuation.delimiter"],
++	["punctuation.section.embedded", "punctuation.special"],
++	["punctuation.definition.template-expression", "punctuation.special"],
++	["markup.heading", "markup.heading"],
++	["entity.name.section", "markup.heading"],
++	["markup.bold", "markup.bold"],
++	["markup.italic", "markup.italic"],
++	["markup.strikethrough", "markup.strikethrough"],
++	["markup.underline.link", "markup.link.url"],
++	["string.other.link", "markup.link.text"],
++	["markup.quote", "markup.quote"],
++	["markup.list", "markup.list"],
++	["punctuation.definition.list", "markup.list"],
++	["markup.raw", "markup.raw"],
++	["markup.inline.raw", "markup.raw.inline"],
++	["markup.fenced_code", "markup.raw.block"],
++	["markup.inserted", "diff.plus"],
++	["markup.deleted", "diff.minus"],
++	["markup.changed", "diff.delta"]
++];
++/** A Zed theme falls back from `comment.doc` to `comment`, as Zed does. */
++function zedSyntaxStyle(syntax, key) {
++	for (let current = key;; current = current.slice(0, current.lastIndexOf("."))) {
++		const style = syntax[current];
++		if (style != null) return typeof style === "string" ? { color: style } : style;
++		if (!current.includes(".")) return;
++	}
++}
++function textmateThemeFromZed(theme) {
++	const syntax = theme.zed.style.syntax ?? {};
++	const settings = [{ settings: {
++		foreground: theme.fg,
++		background: theme.bg
++	} }];
++	for (const [scope, key] of TEXTMATE_SCOPE_TO_ZED_KEY) {
++		const style = zedSyntaxStyle(syntax, key);
++		if (style == null) continue;
++		const fontStyle = [style.font_style === "italic" ? "italic" : "", (style.font_weight ?? 400) >= 600 ? "bold" : ""].filter(Boolean).join(" ");
++		settings.push({
++			scope,
++			settings: {
++				...style.color != null ? { foreground: style.color } : {},
++				...fontStyle !== "" ? { fontStyle } : {}
++			}
++		});
++	}
++	return {
++		name: theme.name,
++		type: theme.type,
++		fg: theme.fg,
++		bg: theme.bg,
++		colors: theme.colors,
++		settings
++	};
++}
++/**
++* Highlights has no TextMate engine, so languages from registerCustomLanguage
++* tokenize with Shiki here, colored from the Highlights theme. The main thread
++* resolves and loads them; a worker gets them resolved, through attachLanguages.
++*/
++var ShikiFallback = class {
++	#raw;
++	#langs = /* @__PURE__ */ new Set();
++	#lazyBy = /* @__PURE__ */ new Map();
++	#tokenized = /* @__PURE__ */ new Set();
++	#themes = /* @__PURE__ */ new Map();
++	#getZedTheme;
++	constructor(getZedTheme) {
++		this.#getZedTheme = getZedTheme;
++	}
++	/** Highlights' own languages stay on Highlights, even when a grammar embeds them. */
++	handles(lang) {
++		return lang != null && this.#langs.has(lang) && !isSupportedLanguage(lang);
++	}
++	/** The custom languages requested, and the lazy embeds of theirs requested with them. */
++	#needed(languages) {
++		const custom = languages.filter(isCustomLanguage);
++		const lazy = new Set(custom.flatMap((lang) => [...this.#lazyBy.get(lang) ?? []]));
++		return [...custom, ...languages.filter((lang) => lazy.has(lang) && !custom.includes(lang))];
++	}
++	hasLoadedLanguages(languages) {
++		const custom = languages.filter(isCustomLanguage);
++		if (custom.some((lang) => !this.#langs.has(lang))) return false;
++		return this.#needed(languages).every((lang) => this.#langs.has(lang));
++	}
++	async loadLanguages(languages) {
++		const custom = languages.filter((lang) => isCustomLanguage(lang) && !this.#langs.has(lang));
++		if (custom.length > 0) {
++			await this.prepare();
++			this.attachLanguages(await resolveLanguages(custom));
++		}
++		const embeds = this.#needed(languages).filter((lang) => !this.#langs.has(lang));
++		if (embeds.length > 0) {
++			await this.prepare();
++			this.attachLanguages(await resolveLanguages(embeds));
++		}
++	}
++	/** Loads the regex engine, so attachLanguages can run synchronously. */
++	async prepare() {
++		if (this.#raw != null) return;
++		const { createJavaScriptRegexEngine } = await import("shiki/engine/javascript");
++		this.#raw ??= createHighlighterCoreSync({
++			themes: [],
++			langs: [],
++			engine: createJavaScriptRegexEngine({ forgiving: true })
++		});
++	}
++	get isPrepared() {
++		return this.#raw != null;
++	}
++	attachLanguages(resolved) {
++		if (this.#raw == null) throw new Error("ShikiFallback.attachLanguages: call prepare() first");
++		for (const lang of resolved) {
++			if (this.#langs.has(lang.name)) continue;
++			this.#raw.loadLanguageSync(lang.data);
++			this.#langs.add(lang.name);
++			this.#lazyBy.set(lang.name, lazyEmbedsOf([lang]));
++			// A grammar that embeds this one recompiles too.
++			this.#tokenized.clear();
++		}
++	}
++	getTheme(name) {
++		const theme = this.#getZedTheme(name);
++		if (this.#themes.get(name) !== theme) {
++			this.#raw.loadThemeSync(textmateThemeFromZed(theme));
++			this.#themes.set(name, theme);
++		}
++		return theme;
++	}
++	/**
++	* A grammar compiles its rules as the first text it tokenizes reaches them,
++	* and Shiki counts that against its per-line time limit: a cold grammar on a
++	* busy machine would leave its first lines partly uncolored. So each
++	* language's first call runs without the limit, unless the caller set one.
++	*/
++	codeToTokens(code, options) {
++		const cold = !this.#tokenized.has(options.lang);
++		if (code.length > 0) this.#tokenized.add(options.lang);
++		const resolved = this.#resolveOptions(options);
++		return this.#raw.codeToTokens(code, cold && resolved.tokenizeTimeLimit == null ? {
++			...resolved,
++			tokenizeTimeLimit: 0
++		} : resolved);
++	}
++	createEditorTokenizer(options) {
++		return new ShikiEditorTokenizer(this.#raw, options, this);
++	}
++	createStreamTokenizer(options) {
++		return new ShikiStreamTokenizer(this.#raw, this.#resolveOptions(options));
++	}
++	dispose() {
++		this.#raw?.dispose();
++		this.#raw = void 0;
++		this.#langs.clear();
++		this.#lazyBy.clear();
++		this.#tokenized.clear();
++		this.#themes.clear();
++	}
++	#resolveOptions(options) {
++		if (options.theme != null) this.getTheme(options.theme);
++		else for (const name of Object.values(options.themes ?? {})) this.getTheme(name);
++		return options;
++	}
++};
++//#endregion
++export { ShikiFallback };
+diff --git a/dist/highlighter/languages/embeddedLanguages.d.ts b/dist/highlighter/languages/embeddedLanguages.d.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..140c8b7a2c170faf4dca08537e92623f6a8f7c7a
+--- /dev/null
++++ b/dist/highlighter/languages/embeddedLanguages.d.ts
+@@ -0,0 +1,12 @@
++//#region src/highlighter/languages/embeddedLanguages.d.ts
++/**
++ * Names the languages a text in a custom language embeds (Shiki language names).
++ * The custom grammar lists them in `embeddedLangsLazy`; only the ones a file or
++ * code block uses are loaded, with the custom language.
++ */
++type EmbeddedLanguageDetector = (text: string) => Iterable<string>;
++declare function registerEmbeddedLanguageDetector(lang: string, detect: EmbeddedLanguageDetector): void;
++/** `langs` with the languages their texts embed, by the registered detectors. */
++declare function withEmbeddedLanguages(langs: readonly string[], texts: string | Iterable<string> | (() => string | Iterable<string>) | undefined): string[];
++//#endregion
++export { type EmbeddedLanguageDetector, registerEmbeddedLanguageDetector, withEmbeddedLanguages };
+diff --git a/dist/highlighter/languages/embeddedLanguages.js b/dist/highlighter/languages/embeddedLanguages.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..ff8fd1bc15f09c8d0ca9dca9287cd34b39b2fcc0
+--- /dev/null
++++ b/dist/highlighter/languages/embeddedLanguages.js
+@@ -0,0 +1,45 @@
++import { RegisteredCustomLanguages } from "./constants.js";
++import { resolveLanguages } from "./resolveLanguages.js";
++//#region src/highlighter/languages/embeddedLanguages.ts
++function isCustomLanguage(lang) {
++	return lang != null && RegisteredCustomLanguages.has(lang);
++}
++/** Per custom language, a function naming the languages a text embeds. */
++const EmbeddedLanguageDetectors = /* @__PURE__ */ new Map();
++function registerEmbeddedLanguageDetector(lang, detect) {
++	EmbeddedLanguageDetectors.set(lang, detect);
++}
++/**
++* The languages a text in `lang` embeds, by its registered detector. A grammar
++* names these in `embeddedLangsLazy`, so they load only when a text uses them.
++*/
++function embeddedLanguagesOf(lang, texts) {
++	const detect = lang == null ? void 0 : EmbeddedLanguageDetectors.get(lang);
++	if (detect == null) return [];
++	const found = /* @__PURE__ */ new Set();
++	const resolved = typeof texts === "function" ? texts() : texts;
++	for (const text of typeof resolved === "string" ? [resolved] : resolved ?? []) for (const embedded of detect(text)) found.add(embedded);
++	found.delete(lang);
++	return [...found];
++}
++/** `langs` with the languages their texts embed. `texts` is a string, strings, or a function giving either. */
++function withEmbeddedLanguages(langs, texts) {
++	const all = new Set(langs);
++	for (const lang of langs) for (const embedded of embeddedLanguagesOf(lang, texts)) all.add(embedded);
++	return [...all];
++}
++function lazyEmbedsOf(resolved) {
++	return new Set(resolved.flatMap((lang) => lang.data.flatMap((grammar) => grammar.embeddedLangsLazy ?? [])));
++}
++/**
++* The languages in `langs` that tokenize with Shiki: the custom ones, and the
++* languages they embed lazily. Highlights tokenizes the rest.
++*/
++async function grammarLanguagesOf(langs) {
++	const custom = langs.filter(isCustomLanguage);
++	if (custom.length === 0) return [];
++	const lazy = lazyEmbedsOf(await resolveLanguages(custom));
++	return [...custom, ...langs.filter((lang) => lazy.has(lang) && !custom.includes(lang))];
++}
++//#endregion
++export { EmbeddedLanguageDetectors, embeddedLanguagesOf, grammarLanguagesOf, isCustomLanguage, lazyEmbedsOf, registerEmbeddedLanguageDetector, withEmbeddedLanguages };
+diff --git a/dist/index.d.ts b/dist/index.d.ts
+index 786dd75b3c97926ed1b1f7d57a8ec01a60117843..7bfdfc8d94a5758588282d29760428bbe81c86a9 100644
+--- a/dist/index.d.ts
++++ b/dist/index.d.ts
+@@ -40,6 +40,7 @@ import { getResolvedLanguages } from "./highlighter/languages/getResolvedLanguag
+ import { getResolvedOrResolveLanguage } from "./highlighter/languages/getResolvedOrResolveLanguage.js";
+ import { hasResolvedLanguages } from "./highlighter/languages/hasResolvedLanguages.js";
+ import { registerCustomLanguage } from "./highlighter/languages/registerCustomLanguage.js";
++import { EmbeddedLanguageDetector, registerEmbeddedLanguageDetector, withEmbeddedLanguages } from "./highlighter/languages/embeddedLanguages.js";
+ import { resolveLanguage } from "./highlighter/languages/resolveLanguage.js";
+ import { resolveLanguages } from "./highlighter/languages/resolveLanguages.js";
+ import { HighlighterOptions, createHighlighter, disposeHighlighter, getHighlighterIfLoaded, getSharedHighlighter, isHighlighterLoaded, isHighlighterLoading, isHighlighterNull, preloadHighlighter } from "./highlighter/shared_highlighter.js";
+@@ -138,4 +139,4 @@ import { setPreNodeProperties } from "./utils/setWrapperNodeProps.js";
+ import { tokenStyle } from "./utils/tokenStyle.js";
+ import { tokensToHtml } from "./utils/tokensToHtml.js";
+ import { trimPatchContext } from "./utils/trimPatchContext.js";
+-export { type AnnotationLineMap, type AnnotationSide, type AnnotationSpan, type AppliedThemeStyleCache, AttachedLanguages, type BaseCodeOptions, type BaseDiffOptions, type BaseDiffOptionsWithDefaults, CODE_VIEW_DIFF_OPTION_KEYS, CODE_VIEW_FILE_OPTION_KEYS, CODE_VIEW_FOOTER_ATTRIBUTE, CODE_VIEW_HEADER_ATTRIBUTE, COMMIT_METADATA_SPLIT, CORE_CSS_ATTRIBUTE, type CSSVariablesThemeOptions, CUSTOM_HEADER_SLOT_ID, type ChangeContent, type ChangeTypes, type CodeColumnType, CodeColumns, type CodeToHtmlOptions, CodeToTokenTransformStream, CodeToTokenTransformStreamOptions, type CodeToTokensOptions, CodeView, CodeViewCoordinator, CodeViewCreateEditorOptions, type CodeViewDiffItem, type CodeViewFileItem, type CodeViewItem, CodeViewItemEditCompleteEventMap, CodeViewItemEditCompleteHandler, type CodeViewItemScrollTarget, type CodeViewLayout, type CodeViewLineScrollTarget, CodeViewLineSelection, CodeViewMode, CodeViewModeItemMap, CodeViewOpenSearchOptions, CodeViewOptions, type CodeViewPositionScrollTarget, type CodeViewRangeScrollTarget, CodeViewRenderedDiffItem, CodeViewRenderedFileItem, CodeViewRenderedItem, type CodeViewScrollBehavior, CodeViewScrollListener, type CodeViewScrollTarget, CodeViewSearchOptions, CodeViewSearchScope, CodeViewSlotSnapshot, CollapsedDiffRenderResult, CollapsedFileRenderResult, Column, ColumnReconciler, type ConflictResolverTypes, type ContextContent, CreateFileHeaderElementProps, type CreatePatchOptions, type CreatePatchOptionsNonabortable, type CustomPreProperties, type CustomThemeLoader, DEFAULT_CODE_VIEW_FILE_METRICS, DEFAULT_CODE_VIEW_LAYOUT, DEFAULT_COLLAPSED_CONTEXT_THRESHOLD, DEFAULT_EXPANDED_REGION, DEFAULT_HIGHLIGHTER, DEFAULT_LOCALE, DEFAULT_MESSAGES, DEFAULT_RENDER_RANGE, DEFAULT_SMOOTH_SCROLL_SETTINGS, DEFAULT_THEMES, DEFAULT_TOKENIZE_MAX_LENGTH, DEFAULT_VIRTUAL_FILE_METRICS, DIFFS_SCROLLBAR_GUTTER_MEASURED_PROPERTY, DIFFS_SCROLLBAR_MEASURE_ATTRIBUTE, DIFFS_TAG_NAME, type DecorationItem, type DiffAcceptRejectHunkConfig, type DiffAcceptRejectHunkType, type DiffFileInput, DiffHunksRenderer, DiffHunksRendererOptions, DiffHunksRendererOptionsWithDefaults, type DiffIndicators, DiffLayout, DiffLayoutInput, DiffLayoutOptions, DiffLayoutResult, type DiffLib, type DiffLineAnnotation, type DiffLineEventBaseProps, DiffModel, type DiffModelChange, type DiffSide, type DiffTokenEventBaseProps, type DiffsEditorTokenizer, type DiffsEditorTokenizerOptions, type DiffsHighlighter, type DiffsI18nConfig, type DiffsMessageKey, type DiffsMessages, type DiffsStreamTokenizer, type DiffsTheme, type DiffsThemeNames, type DocumentLineChange, type DocumentLineEdit, type DocumentLines, EMPTY_LINE_ANNOTATIONS, EXTENSION_TO_FILE_FORMAT, type ExpandedHunksMap, type ExpansionDirections, type ExtensionFormatMap, FILENAME_HEADER_REGEX, FILE_CONTEXT_BLOB, File, type FileContents, FileDiff, type FileDiffContentsLoader, FileDiffEditChangeHandler, type FileDiffEditCompleteEvent, FileDiffEditCompleteHandler, FileDiffHydrationProps, type FileDiffLoadedChangedFiles, type FileDiffLoadedFiles, type FileDiffLoadedPureRenamedFile, type FileDiffMetadata, FileDiffOptions, FileDiffRenderBaseProps, FileDiffRenderData, FileDiffRenderInput, FileDiffRenderProps, FileDiffType, FileEditChangeHandler, type FileEditCompleteEvent, FileEditCompleteHandler, type FileHeaderRenderMode, FileHydrateProps, FileLayout, FileLayoutInput, FileLayoutResult, FileModel, FileModelChange, FileOptions, FileRenderData, FileRenderInput, FileRenderProps, FileRenderResult, FileRenderer, FileRendererOptions, FileStream, FileStreamOptions, type ForceDiffPlainTextOptions, type ForceFilePlainTextOptions, GIT_DIFF_FILE_BREAK_REGEX, type GapSpan, GetHoveredLineResult, GetLineIndexUtility, HEADER_FILENAME_SUFFIX_SLOT_ID, HEADER_METADATA_SLOT_ID, HEADER_PREFIX_SLOT_ID, HUNK_HEADER, HighlightRows, type HighlightedToken, HighlighterDisposedError, HighlighterOptions, type HighlighterTypes, type Hunk, type HunkBlock, type HunkData, type HunkExpansionRegion, type HunkLineType, type HunkSeparators, HunksRenderResult, INDEX_LINE_METADATA, InjectedRow, InteractionManager, InteractionManagerBaseOptions, InteractionManagerMode, InteractionManagerOptions, LayoutColumns, type LineAnnotation, LineAnnotationPosition, LineDecoration, LineDiffRangeCache, type LineDiffTypes, LineEnding, type LineEventBaseProps, type LineInfo, LineKey, LineMap, type LinePosition, type LineSpans, type LineTypes, LogTypes, MAX_SEARCH_MATCHES, MERGE_CONFLICT_BASE_MARKER_REGEX, MERGE_CONFLICT_END_MARKER_REGEX, MERGE_CONFLICT_SEPARATOR_MARKER_REGEX, MERGE_CONFLICT_START_MARKER_REGEX, MatchRange, type MaybeDiffFileInput, type MergeConflictActionPayload, MergeConflictActionTarget, MergeConflictActionsTypeOption, type MergeConflictMarkerRow, type MergeConflictMarkerRowType, type MergeConflictRegion, type MergeConflictResolution, MessagesSubscriber, ModelSessionState, type NumericScrollLineAnchor, type ObservedAnnotationNodes, type ObservedGridNodes, OnDiffLineClickProps, OnDiffLineEnterLeaveProps, OnLineClickProps, OnLineEnterLeaveProps, OnTokenEventProps, type ParseDiffOptions, type ParsePatchOptions, ParsedLine, type ParsedPatch, type PendingCodeViewLayoutReset, type PostRenderPhase, type PrePropertiesConfig, type ProcessFileConflictData, type RecallToken, ReconcileResult, RegisteredCustomLanguages, type RenderDiffFilesResult, type RenderDiffOptions, type RenderDiffResult, type RenderFileMetadata, type RenderFileOptions, type RenderFileResult, type RenderHeaderFilenameSuffixCallback, type RenderHeaderMetadataCallback, type RenderHeaderPrefixCallback, RenderMergeConflictActions, type RenderRange, RenderTokenLinesOptions, type RenderWindow, type RenderedDiffASTCache, type RenderedFileASTCache, RenderedLineContext, ReplacementDocument, ResizeManager, ResizeManagerColumnVariableMode, ResizeManagerSetupOptions, ResolvedLanguages, ResolvingLanguages, type RetainedDiffSessionSnapshot, RowCells, RowKey, RowSource, RowSpec, SPLIT_WITH_NEWLINES, SVGSpriteNames, SVGSpriteSheet, type ScrollRequestResult, ScrollSyncManager, SearchMatchVisitor, SearchOptionDefaults, SearchPanelMode, SearchPanelState, SearchParams, SearchPosition, SearchableDocument, type SelectedLineRange, type SelectionPoint, type SelectionSide, SelectionWriteOptions, type SharedRenderState, type SmoothScrollSettings, SpanScrollRequest, SplitInjectedRow, SplitInjectedRowPlacement, SplitLineDecorationProps, StartSessionOptions, type StickySpecs, type SupportedLanguages, THEME_CSS_ATTRIBUTE, type ThemeTypes, type ThemedDiffResult, type ThemedFileResult, type ThemedToken, type ThemesType, type TokenEventBase, type TokensResult, UNIFIED_DIFF_FILE_BREAK_REGEX, UNSAFE_CSS_ATTRIBUTE, UnifiedInjectedRowPlacement, UnifiedLineDecorationProps, UnresolvedFile, UnresolvedFileHydrationProps, UnresolvedFileOptions, UnresolvedFileRenderData, UnresolvedFileRenderInput, UnresolvedFileRenderProps, VIRTUALIZED_FILE_DIFF_LAYOUT_CHECKPOINT_INTERVAL, type VirtualFileMetrics, type VirtualWindowSpecs, VirtualizedFile, VirtualizedFileDiff, Virtualizer, VirtualizerConfig, VirtualizerScrollOptions, areDiffLineAnnotationsEqual, areDiffRenderOptionsEqual, areDiffTargetsEqual, areFileRenderOptionsEqual, areFilesEqual, areGhostTextRowsEqual, areHunkDataEqual, areLanguagesAttached, areLineAnnotationsEqual, areObjectsEqual, areOptionsEqual, arePrePropertiesEqual, areRenderRangesEqual, areSelectionsEqual, areThemesAttached, areThemesEqual, areVirtualWindowSpecsEqual, areWorkerStatsEqual, attachResolvedLanguages, attachResolvedThemes, attributeFor, buildSearchReplacementText, canUseWASM, cleanLastNewline, cleanUpResolvedLanguages, cleanUpResolvedThemes, clearRenderQueue, cloneFileDiffMetadata, cloneHunks, columnCells, createAnnotationElement, createAnnotationWrapperNode, createCSSVariablesTheme, createColumn, createCoreStyleElement, createDiffSpanDecoration, createEmptyRowBuffer, createFileHeaderElement, createGutterGap, createGutterItem, createGutterUtilityContentNode, createGutterUtilityElement, createGutterWrapper, createHastElement, createHighlighter, createIconElement, createNoNewlineElement, createPlainRow, createPreElement, createPreWrapperProperties, createRowNodes, createSeparator, createSpanFromToken, createStyleElement, createTextNodeElement, createThemeStyleElement, createTokenRow, createUnsafeCSSStyleNode, createWindowFromScrollPosition, dequeueRender, detachString, diffAcceptRejectHunk, disposeHighlighter, findCodeElement, formatCSSVariablePrefix, getCustomExtensionsMap, getCustomExtensionsVersion, getFiletypeFromFileName, getHighlighterIfLoaded, getHighlighterOptions, getHighlighterThemeStyles, getHighlighterType, getHunkSeparatorSlotName, getIconForType, getLineAnnotationName, getLineAnnotationSource, getLineEndingType, getLineNodes, getOrCreateCodeNode, getResolvedLanguages, getResolvedOrResolveLanguage, getResolvedOrResolveTheme, getResolvedThemes, getSharedHighlighter, getSingularPatch, getThemes, getTotalLineCountFromHunks, getUnresolvedDiffHunksRendererOptions, hasResolvedLanguages, hasResolvedThemes, hastToHtml, hydratePartialDiff, i18n, isDefaultRenderRange, isDiffAnnotation, isDiffAnnotationCollection, isFileAnnotation, isFileAnnotationCollection, isHighlighterLoaded, isHighlighterLoading, isHighlighterNull, isLineKey, isWorkerContext, lineDiffRangesFor, lineEndingOf, markRow, normalizeLineBreaks, parseDiffFromFile, parseLineType, parsePatchFiles, patchScrollbarGutterSize, pluckInteractionOptions, prefersReducedMotion, preloadHighlighter, prerenderHTMLIfNecessary, processFile, processLine, processPatch, pushOrJoinSpan, pushRow, queueRender, readAllLines, readChangedLines, readOnly, recordLineAnnotationSource, registerCustomCSSVariableTheme, registerCustomLanguage, registerCustomTheme, releaseStringDetachBuffer, renderDiffWithHighlighter, renderFileWithHighlighter, renderTokenLines, replaceCustomExtensions, resolveConflict, resolveLanguage, resolveLanguages, resolveRegion, resolveTheme, resolveThemes, searchDocument, setCustomExtension, setLanguageOverride, setPreNodeProperties, tokenStyle, tokensToHtml, trimPatchContext, uniformLineEndings, wrapCoreCSS, wrapThemeCSS, wrapUnsafeCSS };
+\ No newline at end of file
++export { type AnnotationLineMap, type EmbeddedLanguageDetector, type AnnotationSide, type AnnotationSpan, type AppliedThemeStyleCache, AttachedLanguages, type BaseCodeOptions, type BaseDiffOptions, type BaseDiffOptionsWithDefaults, CODE_VIEW_DIFF_OPTION_KEYS, CODE_VIEW_FILE_OPTION_KEYS, CODE_VIEW_FOOTER_ATTRIBUTE, CODE_VIEW_HEADER_ATTRIBUTE, COMMIT_METADATA_SPLIT, CORE_CSS_ATTRIBUTE, type CSSVariablesThemeOptions, CUSTOM_HEADER_SLOT_ID, type ChangeContent, type ChangeTypes, type CodeColumnType, CodeColumns, type CodeToHtmlOptions, CodeToTokenTransformStream, CodeToTokenTransformStreamOptions, type CodeToTokensOptions, CodeView, CodeViewCoordinator, CodeViewCreateEditorOptions, type CodeViewDiffItem, type CodeViewFileItem, type CodeViewItem, CodeViewItemEditCompleteEventMap, CodeViewItemEditCompleteHandler, type CodeViewItemScrollTarget, type CodeViewLayout, type CodeViewLineScrollTarget, CodeViewLineSelection, CodeViewMode, CodeViewModeItemMap, CodeViewOpenSearchOptions, CodeViewOptions, type CodeViewPositionScrollTarget, type CodeViewRangeScrollTarget, CodeViewRenderedDiffItem, CodeViewRenderedFileItem, CodeViewRenderedItem, type CodeViewScrollBehavior, CodeViewScrollListener, type CodeViewScrollTarget, CodeViewSearchOptions, CodeViewSearchScope, CodeViewSlotSnapshot, CollapsedDiffRenderResult, CollapsedFileRenderResult, Column, ColumnReconciler, type ConflictResolverTypes, type ContextContent, CreateFileHeaderElementProps, type CreatePatchOptions, type CreatePatchOptionsNonabortable, type CustomPreProperties, type CustomThemeLoader, DEFAULT_CODE_VIEW_FILE_METRICS, DEFAULT_CODE_VIEW_LAYOUT, DEFAULT_COLLAPSED_CONTEXT_THRESHOLD, DEFAULT_EXPANDED_REGION, DEFAULT_HIGHLIGHTER, DEFAULT_LOCALE, DEFAULT_MESSAGES, DEFAULT_RENDER_RANGE, DEFAULT_SMOOTH_SCROLL_SETTINGS, DEFAULT_THEMES, DEFAULT_TOKENIZE_MAX_LENGTH, DEFAULT_VIRTUAL_FILE_METRICS, DIFFS_SCROLLBAR_GUTTER_MEASURED_PROPERTY, DIFFS_SCROLLBAR_MEASURE_ATTRIBUTE, DIFFS_TAG_NAME, type DecorationItem, type DiffAcceptRejectHunkConfig, type DiffAcceptRejectHunkType, type DiffFileInput, DiffHunksRenderer, DiffHunksRendererOptions, DiffHunksRendererOptionsWithDefaults, type DiffIndicators, DiffLayout, DiffLayoutInput, DiffLayoutOptions, DiffLayoutResult, type DiffLib, type DiffLineAnnotation, type DiffLineEventBaseProps, DiffModel, type DiffModelChange, type DiffSide, type DiffTokenEventBaseProps, type DiffsEditorTokenizer, type DiffsEditorTokenizerOptions, type DiffsHighlighter, type DiffsI18nConfig, type DiffsMessageKey, type DiffsMessages, type DiffsStreamTokenizer, type DiffsTheme, type DiffsThemeNames, type DocumentLineChange, type DocumentLineEdit, type DocumentLines, EMPTY_LINE_ANNOTATIONS, EXTENSION_TO_FILE_FORMAT, type ExpandedHunksMap, type ExpansionDirections, type ExtensionFormatMap, FILENAME_HEADER_REGEX, FILE_CONTEXT_BLOB, File, type FileContents, FileDiff, type FileDiffContentsLoader, FileDiffEditChangeHandler, type FileDiffEditCompleteEvent, FileDiffEditCompleteHandler, FileDiffHydrationProps, type FileDiffLoadedChangedFiles, type FileDiffLoadedFiles, type FileDiffLoadedPureRenamedFile, type FileDiffMetadata, FileDiffOptions, FileDiffRenderBaseProps, FileDiffRenderData, FileDiffRenderInput, FileDiffRenderProps, FileDiffType, FileEditChangeHandler, type FileEditCompleteEvent, FileEditCompleteHandler, type FileHeaderRenderMode, FileHydrateProps, FileLayout, FileLayoutInput, FileLayoutResult, FileModel, FileModelChange, FileOptions, FileRenderData, FileRenderInput, FileRenderProps, FileRenderResult, FileRenderer, FileRendererOptions, FileStream, FileStreamOptions, type ForceDiffPlainTextOptions, type ForceFilePlainTextOptions, GIT_DIFF_FILE_BREAK_REGEX, type GapSpan, GetHoveredLineResult, GetLineIndexUtility, HEADER_FILENAME_SUFFIX_SLOT_ID, HEADER_METADATA_SLOT_ID, HEADER_PREFIX_SLOT_ID, HUNK_HEADER, HighlightRows, type HighlightedToken, HighlighterDisposedError, HighlighterOptions, type HighlighterTypes, type Hunk, type HunkBlock, type HunkData, type HunkExpansionRegion, type HunkLineType, type HunkSeparators, HunksRenderResult, INDEX_LINE_METADATA, InjectedRow, InteractionManager, InteractionManagerBaseOptions, InteractionManagerMode, InteractionManagerOptions, LayoutColumns, type LineAnnotation, LineAnnotationPosition, LineDecoration, LineDiffRangeCache, type LineDiffTypes, LineEnding, type LineEventBaseProps, type LineInfo, LineKey, LineMap, type LinePosition, type LineSpans, type LineTypes, LogTypes, MAX_SEARCH_MATCHES, MERGE_CONFLICT_BASE_MARKER_REGEX, MERGE_CONFLICT_END_MARKER_REGEX, MERGE_CONFLICT_SEPARATOR_MARKER_REGEX, MERGE_CONFLICT_START_MARKER_REGEX, MatchRange, type MaybeDiffFileInput, type MergeConflictActionPayload, MergeConflictActionTarget, MergeConflictActionsTypeOption, type MergeConflictMarkerRow, type MergeConflictMarkerRowType, type MergeConflictRegion, type MergeConflictResolution, MessagesSubscriber, ModelSessionState, type NumericScrollLineAnchor, type ObservedAnnotationNodes, type ObservedGridNodes, OnDiffLineClickProps, OnDiffLineEnterLeaveProps, OnLineClickProps, OnLineEnterLeaveProps, OnTokenEventProps, type ParseDiffOptions, type ParsePatchOptions, ParsedLine, type ParsedPatch, type PendingCodeViewLayoutReset, type PostRenderPhase, type PrePropertiesConfig, type ProcessFileConflictData, type RecallToken, ReconcileResult, RegisteredCustomLanguages, type RenderDiffFilesResult, type RenderDiffOptions, type RenderDiffResult, type RenderFileMetadata, type RenderFileOptions, type RenderFileResult, type RenderHeaderFilenameSuffixCallback, type RenderHeaderMetadataCallback, type RenderHeaderPrefixCallback, RenderMergeConflictActions, type RenderRange, RenderTokenLinesOptions, type RenderWindow, type RenderedDiffASTCache, type RenderedFileASTCache, RenderedLineContext, ReplacementDocument, ResizeManager, ResizeManagerColumnVariableMode, ResizeManagerSetupOptions, ResolvedLanguages, ResolvingLanguages, type RetainedDiffSessionSnapshot, RowCells, RowKey, RowSource, RowSpec, SPLIT_WITH_NEWLINES, SVGSpriteNames, SVGSpriteSheet, type ScrollRequestResult, ScrollSyncManager, SearchMatchVisitor, SearchOptionDefaults, SearchPanelMode, SearchPanelState, SearchParams, SearchPosition, SearchableDocument, type SelectedLineRange, type SelectionPoint, type SelectionSide, SelectionWriteOptions, type SharedRenderState, type SmoothScrollSettings, SpanScrollRequest, SplitInjectedRow, SplitInjectedRowPlacement, SplitLineDecorationProps, StartSessionOptions, type StickySpecs, type SupportedLanguages, THEME_CSS_ATTRIBUTE, type ThemeTypes, type ThemedDiffResult, type ThemedFileResult, type ThemedToken, type ThemesType, type TokenEventBase, type TokensResult, UNIFIED_DIFF_FILE_BREAK_REGEX, UNSAFE_CSS_ATTRIBUTE, UnifiedInjectedRowPlacement, UnifiedLineDecorationProps, UnresolvedFile, UnresolvedFileHydrationProps, UnresolvedFileOptions, UnresolvedFileRenderData, UnresolvedFileRenderInput, UnresolvedFileRenderProps, VIRTUALIZED_FILE_DIFF_LAYOUT_CHECKPOINT_INTERVAL, type VirtualFileMetrics, type VirtualWindowSpecs, VirtualizedFile, VirtualizedFileDiff, Virtualizer, VirtualizerConfig, VirtualizerScrollOptions, areDiffLineAnnotationsEqual, areDiffRenderOptionsEqual, areDiffTargetsEqual, areFileRenderOptionsEqual, areFilesEqual, areGhostTextRowsEqual, areHunkDataEqual, areLanguagesAttached, areLineAnnotationsEqual, areObjectsEqual, areOptionsEqual, arePrePropertiesEqual, areRenderRangesEqual, areSelectionsEqual, areThemesAttached, areThemesEqual, areVirtualWindowSpecsEqual, areWorkerStatsEqual, attachResolvedLanguages, attachResolvedThemes, attributeFor, buildSearchReplacementText, canUseWASM, cleanLastNewline, cleanUpResolvedLanguages, cleanUpResolvedThemes, clearRenderQueue, cloneFileDiffMetadata, cloneHunks, columnCells, createAnnotationElement, createAnnotationWrapperNode, createCSSVariablesTheme, createColumn, createCoreStyleElement, createDiffSpanDecoration, createEmptyRowBuffer, createFileHeaderElement, createGutterGap, createGutterItem, createGutterUtilityContentNode, createGutterUtilityElement, createGutterWrapper, createHastElement, createHighlighter, createIconElement, createNoNewlineElement, createPlainRow, createPreElement, createPreWrapperProperties, createRowNodes, createSeparator, createSpanFromToken, createStyleElement, createTextNodeElement, createThemeStyleElement, createTokenRow, createUnsafeCSSStyleNode, createWindowFromScrollPosition, dequeueRender, detachString, diffAcceptRejectHunk, disposeHighlighter, findCodeElement, formatCSSVariablePrefix, getCustomExtensionsMap, getCustomExtensionsVersion, getFiletypeFromFileName, getHighlighterIfLoaded, getHighlighterOptions, getHighlighterThemeStyles, getHighlighterType, getHunkSeparatorSlotName, getIconForType, getLineAnnotationName, getLineAnnotationSource, getLineEndingType, getLineNodes, getOrCreateCodeNode, getResolvedLanguages, getResolvedOrResolveLanguage, getResolvedOrResolveTheme, getResolvedThemes, getSharedHighlighter, getSingularPatch, getThemes, getTotalLineCountFromHunks, getUnresolvedDiffHunksRendererOptions, hasResolvedLanguages, hasResolvedThemes, hastToHtml, hydratePartialDiff, i18n, isDefaultRenderRange, isDiffAnnotation, isDiffAnnotationCollection, isFileAnnotation, isFileAnnotationCollection, isHighlighterLoaded, isHighlighterLoading, isHighlighterNull, isLineKey, isWorkerContext, lineDiffRangesFor, lineEndingOf, markRow, normalizeLineBreaks, parseDiffFromFile, parseLineType, parsePatchFiles, patchScrollbarGutterSize, pluckInteractionOptions, prefersReducedMotion, preloadHighlighter, prerenderHTMLIfNecessary, processFile, processLine, processPatch, pushOrJoinSpan, pushRow, queueRender, readAllLines, readChangedLines, readOnly, recordLineAnnotationSource, registerCustomCSSVariableTheme, registerCustomLanguage, registerEmbeddedLanguageDetector, registerCustomTheme, releaseStringDetachBuffer, renderDiffWithHighlighter, renderFileWithHighlighter, renderTokenLines, replaceCustomExtensions, resolveConflict, resolveLanguage, resolveLanguages, resolveRegion, resolveTheme, resolveThemes, searchDocument, setCustomExtension, setLanguageOverride, setPreNodeProperties, tokenStyle, tokensToHtml, trimPatchContext, uniformLineEndings, withEmbeddedLanguages, wrapCoreCSS, wrapThemeCSS, wrapUnsafeCSS };
+\ No newline at end of file
+diff --git a/dist/index.js b/dist/index.js
+index d3b56448d4e4d371e45b4ac1a9d15eec1efb49f8..5b0b06f19038212b30113ebf0d8aa4cef6023b40 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -104,6 +104,7 @@ import { resolveLanguage } from "./highlighter/languages/resolveLanguage.js";
+ import { getResolvedOrResolveLanguage } from "./highlighter/languages/getResolvedOrResolveLanguage.js";
+ import { hasResolvedLanguages } from "./highlighter/languages/hasResolvedLanguages.js";
+ import { registerCustomLanguage } from "./highlighter/languages/registerCustomLanguage.js";
++import { registerEmbeddedLanguageDetector, withEmbeddedLanguages } from "./highlighter/languages/embeddedLanguages.js";
+ import { resolveLanguages } from "./highlighter/languages/resolveLanguages.js";
+ import { attachResolvedThemes } from "./highlighter/themes/attachResolvedThemes.js";
+ import { createCSSVariablesTheme } from "./highlighter/themes/createCSSVariablesTheme.js";
+@@ -127,4 +128,4 @@ import { parseLineType } from "./utils/parseLineType.js";
+ import { setLanguageOverride } from "./utils/setLanguageOverride.js";
+ import { tokensToHtml } from "./utils/tokensToHtml.js";
+ import { trimPatchContext } from "./utils/trimPatchContext.js";
+-export { AttachedLanguages, CODE_VIEW_DIFF_OPTION_KEYS, CODE_VIEW_FILE_OPTION_KEYS, CODE_VIEW_FOOTER_ATTRIBUTE, CODE_VIEW_HEADER_ATTRIBUTE, COMMIT_METADATA_SPLIT, CORE_CSS_ATTRIBUTE, CUSTOM_HEADER_SLOT_ID, CodeColumns, CodeToTokenTransformStream, CodeView, ColumnReconciler, DEFAULT_CODE_VIEW_FILE_METRICS, DEFAULT_CODE_VIEW_LAYOUT, DEFAULT_COLLAPSED_CONTEXT_THRESHOLD, DEFAULT_EXPANDED_REGION, DEFAULT_HIGHLIGHTER, DEFAULT_LOCALE, DEFAULT_MESSAGES, DEFAULT_RENDER_RANGE, DEFAULT_SMOOTH_SCROLL_SETTINGS, DEFAULT_THEMES, DEFAULT_TOKENIZE_MAX_LENGTH, DEFAULT_VIRTUAL_FILE_METRICS, DIFFS_SCROLLBAR_GUTTER_MEASURED_PROPERTY, DIFFS_SCROLLBAR_MEASURE_ATTRIBUTE, DIFFS_TAG_NAME, DiffHunksRenderer, DiffLayout, DiffModel, EMPTY_LINE_ANNOTATIONS, EXTENSION_TO_FILE_FORMAT, FILENAME_HEADER_REGEX, FILE_CONTEXT_BLOB, File, FileDiff, FileLayout, FileModel, FileRenderer, FileStream, GIT_DIFF_FILE_BREAK_REGEX, HEADER_FILENAME_SUFFIX_SLOT_ID, HEADER_METADATA_SLOT_ID, HEADER_PREFIX_SLOT_ID, HUNK_HEADER, HighlighterDisposedError, INDEX_LINE_METADATA, InteractionManager, LineDiffRangeCache, LineMap, MAX_SEARCH_MATCHES, MERGE_CONFLICT_BASE_MARKER_REGEX, MERGE_CONFLICT_END_MARKER_REGEX, MERGE_CONFLICT_SEPARATOR_MARKER_REGEX, MERGE_CONFLICT_START_MARKER_REGEX, RegisteredCustomLanguages, ResizeManager, ResolvedLanguages, ResolvingLanguages, RowCells, RowSource, SPLIT_WITH_NEWLINES, SVGSpriteSheet, ScrollSyncManager, THEME_CSS_ATTRIBUTE, UNIFIED_DIFF_FILE_BREAK_REGEX, UNSAFE_CSS_ATTRIBUTE, UnresolvedFile, VIRTUALIZED_FILE_DIFF_LAYOUT_CHECKPOINT_INTERVAL, VirtualizedFile, VirtualizedFileDiff, Virtualizer, areDiffLineAnnotationsEqual, areDiffRenderOptionsEqual, areDiffTargetsEqual, areFileRenderOptionsEqual, areFilesEqual, areGhostTextRowsEqual, areHunkDataEqual, areLanguagesAttached, areLineAnnotationsEqual, areObjectsEqual, areOptionsEqual, arePrePropertiesEqual, areRenderRangesEqual, areSelectionsEqual, areThemesAttached, areThemesEqual, areVirtualWindowSpecsEqual, areWorkerStatsEqual, attachResolvedLanguages, attachResolvedThemes, attributeFor, buildSearchReplacementText, canUseWASM, cleanLastNewline, cleanUpResolvedLanguages, cleanUpResolvedThemes, clearRenderQueue, cloneFileDiffMetadata, cloneHunks, columnCells, createAnnotationElement, createAnnotationWrapperNode, createCSSVariablesTheme, createColumn, createCoreStyleElement, createDiffSpanDecoration, createEmptyRowBuffer, createFileHeaderElement, createGutterGap, createGutterItem, createGutterUtilityContentNode, createGutterUtilityElement, createGutterWrapper, createHastElement, createHighlighter, createIconElement, createNoNewlineElement, createPlainRow, createPreElement, createPreWrapperProperties, createRowNodes, createSeparator, createSpanFromToken, createStyleElement, createTextNodeElement, createThemeStyleElement, createTokenRow, createUnsafeCSSStyleNode, createWindowFromScrollPosition, dequeueRender, detachString, diffAcceptRejectHunk, disposeHighlighter, findCodeElement, formatCSSVariablePrefix, getCustomExtensionsMap, getCustomExtensionsVersion, getFiletypeFromFileName, getHighlighterIfLoaded, getHighlighterOptions, getHighlighterThemeStyles, getHighlighterType, getHunkSeparatorSlotName, getIconForType, getLineAnnotationName, getLineAnnotationSource, getLineEndingType, getLineNodes, getOrCreateCodeNode, getResolvedLanguages, getResolvedOrResolveLanguage, getResolvedOrResolveTheme, getResolvedThemes, getSharedHighlighter, getSingularPatch, getThemes, getTotalLineCountFromHunks, getUnresolvedDiffHunksRendererOptions, hasResolvedLanguages, hasResolvedThemes, hastToHtml, hydratePartialDiff, i18n, isDefaultRenderRange, isDiffAnnotation, isDiffAnnotationCollection, isFileAnnotation, isFileAnnotationCollection, isHighlighterLoaded, isHighlighterLoading, isHighlighterNull, isLineKey, isWorkerContext, lineDiffRangesFor, lineEndingOf, markRow, normalizeLineBreaks, parseDiffFromFile, parseLineType, parsePatchFiles, patchScrollbarGutterSize, pluckInteractionOptions, prefersReducedMotion, preloadHighlighter, prerenderHTMLIfNecessary, processFile, processLine, processPatch, pushOrJoinSpan, pushRow, queueRender, readAllLines, readChangedLines, readOnly, recordLineAnnotationSource, registerCustomCSSVariableTheme, registerCustomLanguage, registerCustomTheme, releaseStringDetachBuffer, renderDiffWithHighlighter, renderFileWithHighlighter, renderTokenLines, replaceCustomExtensions, resolveConflict, resolveLanguage, resolveLanguages, resolveRegion, resolveTheme, resolveThemes, searchDocument, setCustomExtension, setLanguageOverride, setPreNodeProperties, tokenStyle, tokensToHtml, trimPatchContext, uniformLineEndings, wrapCoreCSS, wrapThemeCSS, wrapUnsafeCSS };
++export { AttachedLanguages, CODE_VIEW_DIFF_OPTION_KEYS, CODE_VIEW_FILE_OPTION_KEYS, CODE_VIEW_FOOTER_ATTRIBUTE, CODE_VIEW_HEADER_ATTRIBUTE, COMMIT_METADATA_SPLIT, CORE_CSS_ATTRIBUTE, CUSTOM_HEADER_SLOT_ID, CodeColumns, CodeToTokenTransformStream, CodeView, ColumnReconciler, DEFAULT_CODE_VIEW_FILE_METRICS, DEFAULT_CODE_VIEW_LAYOUT, DEFAULT_COLLAPSED_CONTEXT_THRESHOLD, DEFAULT_EXPANDED_REGION, DEFAULT_HIGHLIGHTER, DEFAULT_LOCALE, DEFAULT_MESSAGES, DEFAULT_RENDER_RANGE, DEFAULT_SMOOTH_SCROLL_SETTINGS, DEFAULT_THEMES, DEFAULT_TOKENIZE_MAX_LENGTH, DEFAULT_VIRTUAL_FILE_METRICS, DIFFS_SCROLLBAR_GUTTER_MEASURED_PROPERTY, DIFFS_SCROLLBAR_MEASURE_ATTRIBUTE, DIFFS_TAG_NAME, DiffHunksRenderer, DiffLayout, DiffModel, EMPTY_LINE_ANNOTATIONS, EXTENSION_TO_FILE_FORMAT, FILENAME_HEADER_REGEX, FILE_CONTEXT_BLOB, File, FileDiff, FileLayout, FileModel, FileRenderer, FileStream, GIT_DIFF_FILE_BREAK_REGEX, HEADER_FILENAME_SUFFIX_SLOT_ID, HEADER_METADATA_SLOT_ID, HEADER_PREFIX_SLOT_ID, HUNK_HEADER, HighlighterDisposedError, INDEX_LINE_METADATA, InteractionManager, LineDiffRangeCache, LineMap, MAX_SEARCH_MATCHES, MERGE_CONFLICT_BASE_MARKER_REGEX, MERGE_CONFLICT_END_MARKER_REGEX, MERGE_CONFLICT_SEPARATOR_MARKER_REGEX, MERGE_CONFLICT_START_MARKER_REGEX, RegisteredCustomLanguages, ResizeManager, ResolvedLanguages, ResolvingLanguages, RowCells, RowSource, SPLIT_WITH_NEWLINES, SVGSpriteSheet, ScrollSyncManager, THEME_CSS_ATTRIBUTE, UNIFIED_DIFF_FILE_BREAK_REGEX, UNSAFE_CSS_ATTRIBUTE, UnresolvedFile, VIRTUALIZED_FILE_DIFF_LAYOUT_CHECKPOINT_INTERVAL, VirtualizedFile, VirtualizedFileDiff, Virtualizer, areDiffLineAnnotationsEqual, areDiffRenderOptionsEqual, areDiffTargetsEqual, areFileRenderOptionsEqual, areFilesEqual, areGhostTextRowsEqual, areHunkDataEqual, areLanguagesAttached, areLineAnnotationsEqual, areObjectsEqual, areOptionsEqual, arePrePropertiesEqual, areRenderRangesEqual, areSelectionsEqual, areThemesAttached, areThemesEqual, areVirtualWindowSpecsEqual, areWorkerStatsEqual, attachResolvedLanguages, attachResolvedThemes, attributeFor, buildSearchReplacementText, canUseWASM, cleanLastNewline, cleanUpResolvedLanguages, cleanUpResolvedThemes, clearRenderQueue, cloneFileDiffMetadata, cloneHunks, columnCells, createAnnotationElement, createAnnotationWrapperNode, createCSSVariablesTheme, createColumn, createCoreStyleElement, createDiffSpanDecoration, createEmptyRowBuffer, createFileHeaderElement, createGutterGap, createGutterItem, createGutterUtilityContentNode, createGutterUtilityElement, createGutterWrapper, createHastElement, createHighlighter, createIconElement, createNoNewlineElement, createPlainRow, createPreElement, createPreWrapperProperties, createRowNodes, createSeparator, createSpanFromToken, createStyleElement, createTextNodeElement, createThemeStyleElement, createTokenRow, createUnsafeCSSStyleNode, createWindowFromScrollPosition, dequeueRender, detachString, diffAcceptRejectHunk, disposeHighlighter, findCodeElement, formatCSSVariablePrefix, getCustomExtensionsMap, getCustomExtensionsVersion, getFiletypeFromFileName, getHighlighterIfLoaded, getHighlighterOptions, getHighlighterThemeStyles, getHighlighterType, getHunkSeparatorSlotName, getIconForType, getLineAnnotationName, getLineAnnotationSource, getLineEndingType, getLineNodes, getOrCreateCodeNode, getResolvedLanguages, getResolvedOrResolveLanguage, getResolvedOrResolveTheme, getResolvedThemes, getSharedHighlighter, getSingularPatch, getThemes, getTotalLineCountFromHunks, getUnresolvedDiffHunksRendererOptions, hasResolvedLanguages, hasResolvedThemes, hastToHtml, hydratePartialDiff, i18n, isDefaultRenderRange, isDiffAnnotation, isDiffAnnotationCollection, isFileAnnotation, isFileAnnotationCollection, isHighlighterLoaded, isHighlighterLoading, isHighlighterNull, isLineKey, isWorkerContext, lineDiffRangesFor, lineEndingOf, markRow, normalizeLineBreaks, parseDiffFromFile, parseLineType, parsePatchFiles, patchScrollbarGutterSize, pluckInteractionOptions, prefersReducedMotion, preloadHighlighter, prerenderHTMLIfNecessary, processFile, processLine, processPatch, pushOrJoinSpan, pushRow, queueRender, readAllLines, readChangedLines, readOnly, recordLineAnnotationSource, registerCustomCSSVariableTheme, registerCustomLanguage, registerEmbeddedLanguageDetector, registerCustomTheme, releaseStringDetachBuffer, renderDiffWithHighlighter, renderFileWithHighlighter, renderTokenLines, replaceCustomExtensions, resolveConflict, resolveLanguage, resolveLanguages, resolveRegion, resolveTheme, resolveThemes, searchDocument, setCustomExtension, setLanguageOverride, setPreNodeProperties, tokenStyle, tokensToHtml, trimPatchContext, uniformLineEndings, withEmbeddedLanguages, wrapCoreCSS, wrapThemeCSS, wrapUnsafeCSS };
+diff --git a/dist/renderers/DiffHunksRenderer.js b/dist/renderers/DiffHunksRenderer.js
+index 7be7cd109737cbb2bf1c4e0bf185066891f18190..f8db879acab9341267ee6c60470664263e4ef72b 100644
+--- a/dist/renderers/DiffHunksRenderer.js
++++ b/dist/renderers/DiffHunksRenderer.js
+@@ -29,6 +29,7 @@ import { DiffModel } from "../model/DiffModel.js";
+ import { areDiffRenderOptionsEqual } from "../utils/areDiffRenderOptionsEqual.js";
+ import { isDiffPlainText } from "../utils/isDiffPlainText.js";
+ import { renderDiffWithHighlighter } from "../utils/renderDiffWithHighlighter.js";
++import { withEmbeddedLanguages } from "../highlighter/languages/embeddedLanguages.js";
+ //#region src/renderers/DiffHunksRenderer.ts
+ let instanceId = -1;
+ var DiffHunksRenderer = class {
+@@ -892,10 +893,11 @@ function addPlainRows(current, window) {
+ 	return current;
+ }
+ function getDiffLanguages(diff) {
+-	if (diff.lang != null) return [diff.lang];
+-	const deletionLang = getFiletypeFromFileName(diff.prevName ?? diff.name);
+-	const additionLang = getFiletypeFromFileName(diff.name);
+-	return deletionLang === additionLang ? [additionLang] : [deletionLang, additionLang];
++	const langs = diff.lang != null ? [diff.lang] : [...new Set([getFiletypeFromFileName(diff.prevName ?? diff.name), getFiletypeFromFileName(diff.name)])];
++	return withEmbeddedLanguages(langs, function* () {
++		yield* diff.deletionLines;
++		yield* diff.additionLines;
++	});
+ }
+ function isDiffMassive(diff, tokenizeMaxLength) {
+ 	return Math.max(diff.additionLines.length, diff.deletionLines.length) > tokenizeMaxLength;
+diff --git a/dist/renderers/FileRenderer.js b/dist/renderers/FileRenderer.js
+index 540503f0ea47ce82d5882dd7d610b602992b53be..c4b8f871a4bdb16c7173197ac56905bd36c8cb39 100644
+--- a/dist/renderers/FileRenderer.js
++++ b/dist/renderers/FileRenderer.js
+@@ -26,6 +26,7 @@ import { isDefaultRenderRange } from "../utils/isDefaultRenderRange.js";
+ import { isFilePlainText } from "../utils/isFilePlainText.js";
+ import { renderFileWithHighlighter } from "../utils/renderFileWithHighlighter.js";
+ import { reportEditWithoutTokenTransformer } from "../utils/reportEditWithoutTokenTransformer.js";
++import { withEmbeddedLanguages } from "../highlighter/languages/embeddedLanguages.js";
+ //#region src/renderers/FileRenderer.ts
+ let instanceId = -1;
+ var FileRenderer = class {
+@@ -250,7 +251,7 @@ var FileRenderer = class {
+ 		if (workerManager != null) {
+ 			if (this.renderCache.result == null && !massiveFile) workerManager.highlightFileAST(this, file);
+ 		} else if (this.options.deferHydrationHighlight !== true && getHighlighterIfLoaded({ theme: this.getLocalHighlightTheme() }) == null) {
+-			this.computedLang = file.lang ?? getFiletypeFromFileName(file.name);
++			this.computedLang = fileLanguages(file);
+ 			this.initializeHighlighter().catch((error) => {
+ 				if (!(error instanceof HighlighterDisposedError)) this.onHighlightError(error);
+ 			});
+@@ -430,7 +431,7 @@ var FileRenderer = class {
+ 			}
+ 			if (!forcePlainText && hasContent && (!this.renderCache.highlighted || forceHighlight)) workerManager.highlightFileAST(this, file);
+ 		} else {
+-			this.computedLang = file.lang ?? getFiletypeFromFileName(file.name);
++			this.computedLang = fileLanguages(file);
+ 			const highlighter = getHighlighterIfLoaded();
+ 			const hasThemes = highlighter != null && areThemesAttached(options.theme, highlighter);
+ 			const hasLangs = highlighter != null && areLanguagesAttached(this.computedLang, highlighter);
+@@ -476,7 +477,7 @@ var FileRenderer = class {
+ 	}
+ 	async asyncHighlight(file, lazyLineAST = false) {
+ 		const forcePlainText = isFileMassive(this.getLineCount(file), this.getTokenizeMaxLength());
+-		this.computedLang = forcePlainText ? "text" : file.lang ?? getFiletypeFromFileName(file.name);
++		this.computedLang = forcePlainText ? "text" : fileLanguages(file);
+ 		let highlighter = getHighlighterIfLoaded();
+ 		const hasThemes = highlighter != null && areThemesAttached(this.getLocalHighlightTheme(), highlighter);
+ 		const hasLangs = forcePlainText || highlighter != null && areLanguagesAttached(this.computedLang, highlighter);
+@@ -649,6 +650,10 @@ var FileRenderer = class {
+ function isFileMassive(lineCount, tokenizeMaxLength) {
+ 	return lineCount > tokenizeMaxLength;
+ }
++/** The file's language, and the languages its text embeds. */
++function fileLanguages(file) {
++	return withEmbeddedLanguages([file.lang ?? getFiletypeFromFileName(file.name)], file.contents);
++}
+ //#endregion
+ export { FileRenderer };
+ 
+diff --git a/dist/utils/getFiletypeFromFileName.js b/dist/utils/getFiletypeFromFileName.js
+index c9b75f36a54d1b7270fe7785093a87a2372744b8..0d2583623b77be35600425a2dc90ebbecd2a5002 100644
+--- a/dist/utils/getFiletypeFromFileName.js
++++ b/dist/utils/getFiletypeFromFileName.js
+@@ -366,9 +366,22 @@ function getFiletypeFromFileName(fileName) {
+ 	const baseName = fileName.split(/[/\\]/).pop() ?? fileName;
+ 	return baseName === fileName ? "text" : matchFiletypeFromName(baseName) ?? "text";
+ }
++/**
++* The longest registered extension the name ends with, after any dot:
++* `card.email.html.tspx` and `.card.html.tspx` both match `html.tspx`.
++*/
++function longestCustomSuffix(fileName) {
++	if (CUSTOM_EXTENSION_TO_FILE_FORMAT.size === 0) return;
++	for (let dot = fileName.indexOf("."); dot !== -1; dot = fileName.indexOf(".", dot + 1)) {
++		const suffix = fileName.slice(dot + 1);
++		if (CUSTOM_EXTENSION_TO_FILE_FORMAT.has(suffix)) return suffix;
++	}
++}
+ function matchFiletypeFromName(fileName) {
+ 	if (CUSTOM_EXTENSION_TO_FILE_FORMAT.has(fileName)) return CUSTOM_EXTENSION_TO_FILE_FORMAT.get(fileName) ?? "text";
+ 	if (Object.hasOwn(EXTENSION_TO_FILE_FORMAT, fileName)) return EXTENSION_TO_FILE_FORMAT[fileName] ?? null;
++	const customSuffix = longestCustomSuffix(fileName);
++	if (customSuffix != null) return CUSTOM_EXTENSION_TO_FILE_FORMAT.get(customSuffix) ?? "text";
+ 	const compoundMatch = fileName.match(/\.([^/\\]+\.[^/\\]+)$/);
+ 	if (compoundMatch != null) {
+ 		if (CUSTOM_EXTENSION_TO_FILE_FORMAT.has(compoundMatch[1])) return CUSTOM_EXTENSION_TO_FILE_FORMAT.get(compoundMatch[1]) ?? "text";
 diff --git a/dist/utils/parsePatchFiles.js b/dist/utils/parsePatchFiles.js
 index 48568bd6f669ba4826de17ba03caad466e1f0000..f27123f7c812c728ee8393792665ba288141771c 100644
 --- a/dist/utils/parsePatchFiles.js
@@ -326,6 +820,154 @@ index 48568bd6f669ba4826de17ba03caad466e1f0000..f27123f7c812c728ee8393792665ba28
  	const name = rawName.startsWith("\"") ? parseQuotedDiffFileName(rawName)?.fileName ?? rawName : rawName;
  	return stripGitPrefix && (name.startsWith("a/") || name.startsWith("b/")) ? name.slice(2) : name;
  }
+diff --git a/dist/worker/WorkerPoolManager.js b/dist/worker/WorkerPoolManager.js
+index 936d0c0a461b0a17afb319862f423ae476a31453..80075184ffc4d8b4cd33aad3ed0ed7e0bf244e79 100644
+--- a/dist/worker/WorkerPoolManager.js
++++ b/dist/worker/WorkerPoolManager.js
+@@ -21,6 +21,7 @@ import { getResolvedThemes } from "../highlighter/themes/getResolvedThemes.js";
+ import { hasResolvedThemes } from "../highlighter/themes/hasResolvedThemes.js";
+ import { resolveThemes } from "../highlighter/themes/resolveThemes.js";
+ import { decodeHastLines } from "./hastLinesTransport.js";
++import { grammarLanguagesOf, withEmbeddedLanguages } from "../highlighter/languages/embeddedLanguages.js";
+ import LRUMapPkg from "lru_map";
+ //#region src/worker/WorkerPoolManager.ts
+ const IGNORE_RESPONSE = Symbol("IGNORE_RESPONSE");
+@@ -725,7 +726,7 @@ var WorkerPoolManager = class {
+ 			if (mainThreadLangs.length > 0) this.loadSharedHighlighter(getThemes(this.renderOptions.theme), ["text", ...mainThreadLangs]).catch((error) => {
+ 				console.error(error);
+ 			});
+-			const workerMissingLangs = this.preferredHighlighter === "highlights" ? [] : langs.filter((lang) => !availableWorker.langs.has(lang));
++			const workerMissingLangs = (this.preferredHighlighter === "highlights" ? await grammarLanguagesOf(langs) : langs).filter((lang) => !availableWorker.langs.has(lang));
+ 			if (workerMissingLangs.length > 0) {
+ 				if (hasResolvedLanguages(workerMissingLangs)) task.request.resolvedLanguages = getResolvedLanguages(workerMissingLangs);
+ 				else task.request.resolvedLanguages = await resolveLanguages(workerMissingLangs);
+@@ -1010,6 +1011,13 @@ var WorkerPoolManager = class {
+ function shouldSyncCustomExtensions(request) {
+ 	return request.type === "initialize" || request.type === "file" || request.type === "diff";
+ }
++function* requestTexts(request) {
++	if (request.type === "file") yield request.file.contents;
++	else {
++		yield* request.diff.deletionLines;
++		yield* request.diff.additionLines;
++	}
++}
+ function getLangsFromRequest(request) {
+ 	const langs = /* @__PURE__ */ new Set();
+ 	switch (request.type) {
+@@ -1020,6 +1028,7 @@ function getLangsFromRequest(request) {
+ 			langs.add(request.diff.lang ?? getFiletypeFromFileName(request.diff.name));
+ 			langs.add(request.diff.lang ?? getFiletypeFromFileName(request.diff.prevName ?? "-"));
+ 	}
++	for (const lang of withEmbeddedLanguages([...langs], () => requestTexts(request))) langs.add(lang);
+ 	langs.delete("text");
+ 	return Array.from(langs);
+ }
+diff --git a/dist/worker/highlights-DUvI2TAi.js b/dist/worker/highlights-DUvI2TAi.js
+index 42ff7ec156ab707c9b81c21e808213f0aaa2b43e..a88e4234541b6c655b03779d15bfb4ff91f0056b 100644
+--- a/dist/worker/highlights-DUvI2TAi.js
++++ b/dist/worker/highlights-DUvI2TAi.js
+@@ -1,6 +1,7 @@
+ import { i as appendItems, r as formatCSSVariablePrefix } from "./workerHandlers-YqMSd-dU.js";
+ import { n as DiffsHighlighter, o as createDiffsThemeResolver, r as DiffsEditorTokenizer, t as BaseStreamTokenizer } from "./stream-tokenizer-Bjan3VGJ.js";
+ import { LiveTokenizer, codeToTokens, isSupportedLanguage } from "@pierre/highlights";
++import { ShikiFallback } from "../highlighter/backends/shikiFallback.js";
+ //#region src/highlighter/highlights-editor.ts
+ /**
+ * Colors an editable document with the highlights lexer, which keeps its
+@@ -262,10 +263,12 @@ var HighlightsStreamTokenizer = class HighlightsStreamTokenizer extends BaseStre
+ //#endregion
+ //#region src/highlighter/backends/highlights.ts
+ /**
+-* Highlights uses bundled lexers. Unsupported and custom languages render as text.
++* Highlights uses bundled lexers. Custom languages, attached with their grammars
++* by the main thread, tokenize with Shiki; other unsupported languages render as text.
+ */
+ var HighlightsHighlighter = class extends DiffsHighlighter {
+ 	usedThemes = /* @__PURE__ */ new Map();
++	shikiFallback = new ShikiFallback((name) => this.getTheme(name));
+ 	constructor() {
+ 		super("highlights", createDiffsThemeResolver("highlights"));
+ 	}
+@@ -278,6 +281,7 @@ var HighlightsHighlighter = class extends DiffsHighlighter {
+ 	}
+ 	codeToTokens(code, options) {
+ 		this.assertNotDisposed();
++		if (this.shikiFallback.handles(options.lang)) return this.shikiFallback.codeToTokens(code, options);
+ 		return codeToTokens(code, this.resolveOptions(options));
+ 	}
+ 	createEditorTokenizer(options) {
+@@ -294,11 +298,18 @@ var HighlightsHighlighter = class extends DiffsHighlighter {
+ 	hasLoadedLanguages() {
+ 		return !this.disposed;
+ 	}
+-	attachLanguages() {
++	/** Loads the grammar engine before attachLanguages takes grammars. */
++	prepareLanguages() {
+ 		this.assertNotDisposed();
++		return this.shikiFallback.prepare();
++	}
++	attachLanguages(languages = []) {
++		this.assertNotDisposed();
++		if (languages.length > 0) this.shikiFallback.attachLanguages(languages);
+ 	}
+ 	releaseResources() {
+ 		this.usedThemes.clear();
++		this.shikiFallback.dispose();
+ 	}
+ 	resolveOptions({ theme, themes, ...options }) {
+ 		const lang = isSupportedLanguage(options.lang) ? options.lang : "text";
+diff --git a/dist/worker/workerHandlers-YqMSd-dU.js b/dist/worker/workerHandlers-YqMSd-dU.js
+index b42d634ba9c0c65e0cddb21032621ce26d3a384f..c531fe64e456df4f53c2d4f9fee8026a21089d0a 100644
+--- a/dist/worker/workerHandlers-YqMSd-dU.js
++++ b/dist/worker/workerHandlers-YqMSd-dU.js
+@@ -455,9 +455,22 @@ function getFiletypeFromFileName(fileName) {
+ 	const baseName = fileName.split(/[/\\]/).pop() ?? fileName;
+ 	return baseName === fileName ? "text" : matchFiletypeFromName(baseName) ?? "text";
+ }
++/**
++* The longest registered extension the name ends with, after any dot:
++* `card.email.html.tspx` and `.card.html.tspx` both match `html.tspx`.
++*/
++function longestCustomSuffix(fileName) {
++	if (CUSTOM_EXTENSION_TO_FILE_FORMAT.size === 0) return;
++	for (let dot = fileName.indexOf("."); dot !== -1; dot = fileName.indexOf(".", dot + 1)) {
++		const suffix = fileName.slice(dot + 1);
++		if (CUSTOM_EXTENSION_TO_FILE_FORMAT.has(suffix)) return suffix;
++	}
++}
+ function matchFiletypeFromName(fileName) {
+ 	if (CUSTOM_EXTENSION_TO_FILE_FORMAT.has(fileName)) return CUSTOM_EXTENSION_TO_FILE_FORMAT.get(fileName) ?? "text";
+ 	if (Object.hasOwn(EXTENSION_TO_FILE_FORMAT, fileName)) return EXTENSION_TO_FILE_FORMAT[fileName] ?? null;
++	const customSuffix = longestCustomSuffix(fileName);
++	if (customSuffix != null) return CUSTOM_EXTENSION_TO_FILE_FORMAT.get(customSuffix) ?? "text";
+ 	const compoundMatch = fileName.match(/\.([^/\\]+\.[^/\\]+)$/);
+ 	if (compoundMatch != null) {
+ 		if (CUSTOM_EXTENSION_TO_FILE_FORMAT.has(compoundMatch[1])) return CUSTOM_EXTENSION_TO_FILE_FORMAT.get(compoundMatch[1]) ?? "text";
+@@ -2063,6 +2076,7 @@ async function handleInitialize({ id, renderOptions: options, preferredHighlight
+ 		customExtensionMap
+ 	});
+ 	attachResolvedThemes(resolvedThemes, highlighter);
++	if (resolvedLanguages != null && resolvedLanguages.length > 0) await highlighter.prepareLanguages?.();
+ 	if (resolvedLanguages != null) attachResolvedLanguages(resolvedLanguages, highlighter);
+ 	renderOptions = options;
+ 	compactResults = resultFormat === "hast-ops-v1";
+@@ -2092,6 +2106,7 @@ async function handleRenderFile({ id, file, resolvedLanguages, customExtensionsV
+ 		customExtensionsVersion,
+ 		customExtensionMap
+ 	});
++	if (resolvedLanguages != null && resolvedLanguages.length > 0) await highlighter.prepareLanguages?.();
+ 	if (resolvedLanguages != null) attachResolvedLanguages(resolvedLanguages, highlighter);
+ 	const fileOptions = {
+ 		theme: renderOptions.theme,
+@@ -2123,6 +2138,7 @@ async function handleRenderDiff({ id, diff, resolvedLanguages, customExtensionsV
+ 		customExtensionsVersion,
+ 		customExtensionMap
+ 	});
++	if (resolvedLanguages != null && resolvedLanguages.length > 0) await highlighter.prepareLanguages?.();
+ 	if (resolvedLanguages != null) attachResolvedLanguages(resolvedLanguages, highlighter);
+ 	const result = renderDiffWithHighlighter(diff, highlighter, renderOptions);
+ 	const code = compactResults ? {
 diff --git a/package.json b/package.json
 index d1fa4d5d79ba70b6cd990b0ac9df5206fe55b58d..8762624a075174f5d9f35224cf091596d951a1a7 100644
 --- a/package.json

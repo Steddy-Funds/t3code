@@ -175,6 +175,7 @@ import * as TaskFolderStore from "./workspace/TaskFolderStore.ts";
 import * as KnownWorkspaces from "./workspace/KnownWorkspaces.ts";
 import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
 import * as CodeIntel from "./codeIntel/CodeIntel.ts";
+import * as EditPrediction from "./editPrediction/EditPrediction.ts";
 import * as LanguageServerBinaries from "./codeIntel/LanguageServerBinaries.ts";
 import * as LanguageServerPool from "./codeIntel/LanguageServerPool.ts";
 import * as PythonEnvironment from "./codeIntel/PythonEnvironment.ts";
@@ -249,6 +250,7 @@ import * as DesktopAppUpdate from "./desktopUpdate/DesktopAppUpdate.ts";
 import * as ServiceLauncherClient from "./cloud/serviceLauncherClient.ts";
 import * as ProcessDiagnostics from "./diagnostics/ProcessDiagnostics.ts";
 import * as HostProcesses from "./resourceTelemetry/HostProcesses.ts";
+import * as NodePower from "./resourceTelemetry/NodePower.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as MachineStatus from "./resourceTelemetry/MachineStatus.ts";
 import * as ProcessResourceMonitor from "./diagnostics/ProcessResourceMonitor.ts";
@@ -407,6 +409,7 @@ const layerResourceDiagnostics = Layer.mergeAll(
     Layer.provide(layerServerSettings),
     Layer.provide(layerNativeTelemetry),
   ),
+  NodePower.layerLive,
   HostProcesses.layer.pipe(
     Layer.provide(layerResourceTelemetry),
     Layer.provide(layerProcessOwnership),
@@ -850,6 +853,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerThreadPullRequestWorker,
   KeepAwake.layer,
   DelegatedTaskAnalytics.layer,
+  // Sends nothing anywhere until Labs → Tab completion is on and an editor asks.
+  EditPrediction.layer,
   Layer.effectDiscard(
     Effect.gen(function* () {
       const service = yield* PullRequestSyncReactor.PullRequestSyncReactor;

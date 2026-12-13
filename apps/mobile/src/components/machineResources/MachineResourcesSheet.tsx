@@ -35,6 +35,7 @@ import { machineIndicator, machineResources } from "../../state/machineResources
 import { useEnvironmentScope } from "../../state/session";
 import { AppActivityIndicator } from "../ui/AppActivityIndicator";
 import { AppText as Text } from "../ui/AppText";
+import { WorkerPower } from "./WorkerPower";
 import { Sheet } from "../ui/Sheet";
 
 const LIVE_SAMPLE_MS = 1000;
@@ -62,6 +63,7 @@ export function MachineResourcesSheet(props: {
         }}
       >
         <VerdictLine indicator={indicator} />
+        {indicator.unreachable ? null : <WorkerPower environmentId={props.environmentId} />}
         {/* An unreachable machine has nothing live to show; the verdict line says when it was seen. */}
         {indicator.unreachable ? null : (
           <LiveMachine environmentId={props.environmentId} indicator={indicator} />

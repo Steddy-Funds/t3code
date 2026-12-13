@@ -9,6 +9,7 @@ export type ComposerChangeKind = "insert" | "delete" | "other";
 
 const CLIPBOARD_EDIT_META = "composerClipboardEdit";
 const COMPOSITION_REPLACE_META = "composerCompositionReplace";
+const OWN_UNDO_STEP_META = "composerOwnUndoStep";
 
 /** Tag custom paste/cut dispatches; ProseMirror only tags its built-in paths. */
 export function markAsClipboardEdit(tr: Transaction, event: "paste" | "cut"): Transaction {
@@ -24,8 +25,14 @@ export function markAsCompositionReplace(tr: Transaction): Transaction {
   return closeHistory(tr).setMeta(COMPOSITION_REPLACE_META, true);
 }
 
+/** One undo step of its own, apart from the typing on either side (a language's typing rule). */
+export function markAsOwnUndoStep(tr: Transaction): Transaction {
+  return closeHistory(tr).setMeta(OWN_UNDO_STEP_META, true);
+}
+
 function changeKindOf(tr: Transaction): ComposerChangeKind | null {
   if (!tr.docChanged) return null;
+  if (tr.getMeta(OWN_UNDO_STEP_META)) return "other";
   const uiEvent = tr.getMeta("uiEvent");
   if (uiEvent === "paste" || uiEvent === "drop" || uiEvent === "cut") return "other";
   if (tr.getMeta(CLIPBOARD_EDIT_META) != null) return "other";

@@ -103,6 +103,18 @@ describe("command permissions", () => {
     }),
   );
 
+  it.effect("lets any reader sync unsaved text: syncBuffer needs no grant", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      const sync = createCommandPermissions(runtime, WS_METHODS.codeIntelSyncBuffer);
+      expect(Object.keys(CLIENT_GUARDED_RPC_SCOPES)).not.toContain(WS_METHODS.codeIntelSyncBuffer);
+      expect(sync.requiredScopes()).toEqual([]);
+      registry.set(sessions(env), AsyncResult.success(grant(false)));
+      expect(registry.get(sync.permissionAtom(env))).toBe(true);
+      yield* sync.authorize(registry, env);
+    }),
+  );
+
   it.effect.each([
     { method: WS_METHODS.serverReclaimDatabaseSpace, scope: AuthEnvironmentMaintainScope },
     { method: WS_METHODS.codeIntelInstallServer, scope: AuthSettingsWriteScope },
@@ -125,6 +137,24 @@ describe("command permissions", () => {
       yield* command.authorize(registry, env);
       registry.set(sessions(other), AsyncResult.success(grant(false)));
       expect(registry.get(command.permissionAtom(other))).toBe(false);
+    }),
+  );
+
+  it.effect("requires both maintenance and thread read on the hub for worker power", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      const power = createCommandPermissions(runtime, WS_METHODS.machineNodePower);
+      for (const scopes of [
+        [AuthEnvironmentMaintainScope],
+        [AuthOrchestrationReadScope],
+        [AuthEnvironmentMaintainScope, AuthOrchestrationReadScope],
+      ]) {
+        registry.set(
+          sessions(env),
+          AsyncResult.success({ ...grant(false), scopes, permissions: scopes }),
+        );
+        expect(registry.get(power.permissionAtom(env))).toBe(scopes.length === 2);
+      }
     }),
   );
 

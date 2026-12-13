@@ -47,6 +47,7 @@ import {
   AuthAccessStreamError,
   type AuthAccessStreamEvent,
   AuthOrchestrationOperateScope,
+  AuthEnvironmentMaintainScope,
   AuthTerminalOperateScope,
   AuthProvidersManageScope,
   type AuthEnvironmentScope,
@@ -271,6 +272,7 @@ import * as TaskFolders from "./workspace/TaskFolders.ts";
 import * as KnownWorkspaces from "./workspace/KnownWorkspaces.ts";
 import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
 import * as CodeIntel from "./codeIntel/CodeIntel.ts";
+import * as EditPrediction from "./editPrediction/EditPrediction.ts";
 import { readWorkflowScript } from "./orchestration-v2/workflowScriptQuery.ts";
 import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
 import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
@@ -305,6 +307,7 @@ import * as ResourceTelemetry from "./resourceTelemetry/ResourceTelemetry.ts";
 import * as HostProcesses from "./resourceTelemetry/HostProcesses.ts";
 import * as ProcessOwnership from "./resourceTelemetry/ProcessOwnership.ts";
 import * as ThreadResources from "./resourceTelemetry/ThreadResources.ts";
+import * as NodePower from "./resourceTelemetry/NodePower.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as MachineStatus from "./resourceTelemetry/MachineStatus.ts";
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
@@ -2178,6 +2181,10 @@ export const layerWsRpc = (
         yield* LayoutCommandApprovalWrites.LayoutCommandApprovalWrites;
       const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
       const codeIntel = yield* CodeIntel.CodeIntel;
+      // This connection's unsaved buffers: no other connection sees them, and they go with it.
+      const codeIntelClient = yield* codeIntel.connect;
+      const editPrediction = yield* EditPrediction.EditPrediction;
+      const editPredictionClient = yield* editPrediction.connect(codeIntelClient);
       const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
       const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
       const rpcClientIds = yield* Ref.make(new Set<RpcClientId>());
@@ -2213,6 +2220,7 @@ export const layerWsRpc = (
       const triage = yield* TriageService.TriageService;
       const hostResources = yield* HostResources.HostResources;
       const machineStatus = yield* MachineStatus.MachineStatus;
+      const nodePower = yield* NodePower.NodePower;
       const hostProcesses = yield* HostProcesses.HostProcesses;
       const processOwnership = yield* ProcessOwnership.ProcessOwnership;
       const threadResources = yield* ThreadResources.ThreadResources;
@@ -3793,6 +3801,7 @@ export const layerWsRpc = (
         [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
         [WS_METHODS.serverPrepareTriage]: (input) => triage.prepare(input),
         [WS_METHODS.serverSignalProcess]: (input) => processDiagnostics.signal(input),
+        [WS_METHODS.machineNodePower]: nodePower.command,
         [WS_METHODS.machineClaimsRelease]: ({ claimId }) => processOwnership.release(claimId),
         [WS_METHODS.serverReportClientActivity]: (input, metadata) =>
           Ref.update(rpcClientIds, (clientIds) => {
@@ -4098,13 +4107,31 @@ export const layerWsRpc = (
         [WS_METHODS.shellOpenInEditor]: (input) => externalLauncher.launchEditor(input),
         [WS_METHODS.filesystemGetMetadata]: (input) => workspaceFileSystem.getMetadata(input),
         [WS_METHODS.codeIntelStatus]: (input) => codeIntel.status(input),
-        [WS_METHODS.codeIntelDefinition]: (input) => codeIntel.definition(input),
-        [WS_METHODS.codeIntelReferences]: (input) => codeIntel.references(input),
-        [WS_METHODS.codeIntelDocumentHighlights]: (input) => codeIntel.documentHighlights(input),
-        [WS_METHODS.codeIntelHover]: (input) => codeIntel.hover(input),
-        [WS_METHODS.codeIntelDocumentSymbols]: (input) => codeIntel.documentSymbols(input),
+        [WS_METHODS.codeIntelDefinition]: (input) => codeIntel.definition(input, codeIntelClient),
+        [WS_METHODS.codeIntelReferences]: (input) => codeIntel.references(input, codeIntelClient),
+        [WS_METHODS.codeIntelDocumentHighlights]: (input) =>
+          codeIntel.documentHighlights(input, codeIntelClient),
+        [WS_METHODS.codeIntelHover]: (input) => codeIntel.hover(input, codeIntelClient),
+        [WS_METHODS.codeIntelDocumentSymbols]: (input) =>
+          codeIntel.documentSymbols(input, codeIntelClient),
         [WS_METHODS.codeIntelWorkspaceSymbols]: (input) => codeIntel.workspaceSymbols(input),
-        [WS_METHODS.codeIntelSemanticTokens]: (input) => codeIntel.semanticTokens(input),
+        [WS_METHODS.codeIntelSemanticTokens]: (input) =>
+          codeIntel.semanticTokens(input, codeIntelClient),
+        [WS_METHODS.codeIntelSyncBuffer]: (input) => codeIntel.syncBuffer(input, codeIntelClient),
+        [WS_METHODS.codeIntelCompletion]: (input) => codeIntel.completion(input, codeIntelClient),
+        [WS_METHODS.codeIntelCompletionItem]: (input) =>
+          codeIntel.completionItem(input, codeIntelClient),
+        [WS_METHODS.codeIntelSignatureHelp]: (input) =>
+          codeIntel.signatureHelp(input, codeIntelClient),
+        [WS_METHODS.codeIntelDiagnostics]: (input) => codeIntel.diagnostics(input, codeIntelClient),
+        [WS_METHODS.codeIntelOnTypeFormatting]: (input) =>
+          codeIntel.onTypeFormatting(input, codeIntelClient),
+        [WS_METHODS.codeIntelFormat]: (input) => codeIntel.format(input, codeIntelClient),
+        [WS_METHODS.editPredictionPrepare]: (input) =>
+          editPrediction.prepare(input, editPredictionClient),
+        [WS_METHODS.editPredictionPredict]: (input) =>
+          editPrediction.predict(input, editPredictionClient),
+        [WS_METHODS.editPredictionStatus]: (input) => editPrediction.status(input),
         [WS_METHODS.codeIntelInstallServer]: (input) => codeIntel.installServer(input),
         [WS_METHODS.codeIntelRestart]: (input) => codeIntel.restart(input),
         [WS_METHODS.filesystemBrowse]: (input) =>
@@ -4779,7 +4806,14 @@ export const layerWsRpc = (
               );
             }),
           ),
-        [WS_METHODS.subscribeMachine]: (input) => machineStatus.subscribe(input),
+        [WS_METHODS.subscribeMachine]: (input) => {
+          const stream = machineStatus.subscribe(input);
+          return input.intervalMs === undefined &&
+            input.historyMs === undefined &&
+            currentSession.scopes.includes(AuthEnvironmentMaintainScope)
+            ? nodePower.withStatus(stream)
+            : stream;
+        },
         [WS_METHODS.subscribeTokenBurnRates]: (_input) => tokenBurnRates.changes,
         [WS_METHODS.subscribeMachineProcesses]: (input) => hostProcesses.frames(input),
         [WS_METHODS.subscribeResourceTelemetry]: (_input) =>

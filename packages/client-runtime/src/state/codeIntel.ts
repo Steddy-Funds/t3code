@@ -131,5 +131,36 @@ export function createCodeIntelEnvironmentAtoms<R, E>(
       label: "environment-data:code-intel:restart",
       tag: WS_METHODS.codeIntelRestart,
     }),
+    // Editing asks: each answers one keystroke's text, so none is cached and each is cancelled
+    // by aborting its signal when the text moves on.
+    /** Any reader may send its unsaved text; the server keeps it for this connection alone. */
+    syncBuffer: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:code-intel:sync-buffer",
+      tag: WS_METHODS.codeIntelSyncBuffer,
+    }),
+    completion: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:code-intel:completion",
+      tag: WS_METHODS.codeIntelCompletion,
+    }),
+    completionItem: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:code-intel:completion-item",
+      tag: WS_METHODS.codeIntelCompletionItem,
+    }),
+    signatureHelp: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:code-intel:signature-help",
+      tag: WS_METHODS.codeIntelSignatureHelp,
+    }),
+    diagnostics: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:code-intel:diagnostics",
+      tag: WS_METHODS.codeIntelDiagnostics,
+    }),
+    onTypeFormatting: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:code-intel:on-type-formatting",
+      tag: WS_METHODS.codeIntelOnTypeFormatting,
+    }),
+    format: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:code-intel:format",
+      tag: WS_METHODS.codeIntelFormat,
+    }),
   };
 }

@@ -64,7 +64,7 @@ export interface ShortcutMatchContext {
 }
 
 /** A feature whose default shortcuts wait until it works where the keyboard is. */
-export type ShortcutCapability = "codeNavigation" | "codeSymbols" | "projectPane";
+export type ShortcutCapability = "codeNavigation" | "codeEditing" | "codeSymbols" | "projectPane";
 
 const capabilityProviders = new Map<ShortcutCapability, Set<() => boolean>>();
 

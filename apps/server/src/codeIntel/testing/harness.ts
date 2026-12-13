@@ -202,6 +202,11 @@ export const makeScenario = Effect.fn("makeScenario")(function* (options: Scenar
     flags: [`--record=${record}`, ...(options.flags ?? [])] as Array<string>,
     /** Replaces `flags` for one language. */
     flagsByLanguage: new Map<string, ReadonlyArray<string>>(),
+    /** Launches this program for one language instead of the fixture, e.g. a real server. */
+    commandByLanguage: new Map<
+      string,
+      { readonly command: string; readonly args: ReadonlyArray<string> }
+    >(),
     /** Languages whose binary is missing. */
     missing: new Set<string>(),
     /** What `installServer` asked the binaries to install, and whether that fails. */
@@ -242,16 +247,18 @@ export const makeScenario = Effect.fn("makeScenario")(function* (options: Scenar
     }
   });
 
-  const launchSpec = (languageId: string) =>
-    ({
+  const launchSpec = (languageId: string) => {
+    const command = state.commandByLanguage.get(languageId);
+    return {
       _tag: "LaunchSpec",
       languageId,
       name: "fake",
       version: "1.2.3",
-      command: NodeProcess.execPath,
-      args: [FIXTURE, ...(state.flagsByLanguage.get(languageId) ?? state.flags)],
+      command: command?.command ?? NodeProcess.execPath,
+      args: command?.args ?? [FIXTURE, ...(state.flagsByLanguage.get(languageId) ?? state.flags)],
       source: "managed",
-    }) as const;
+    } as const;
+  };
 
   const binaries = Layer.succeed(
     LanguageServerBinaries.LanguageServerBinaries,

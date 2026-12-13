@@ -135,7 +135,28 @@ import {
   CodeIntelStatusResult,
   CodeIntelWorkspaceSymbolsInput,
   CodeIntelWorkspaceSymbolsResult,
+  CodeIntelSyncBufferInput,
+  CodeIntelSyncBufferResult,
+  CodeIntelCompletionInput,
+  CodeIntelCompletionResult,
+  CodeIntelCompletionItemInput,
+  CodeIntelCompletionItemResult,
+  CodeIntelSignatureHelpInput,
+  CodeIntelSignatureHelpResult,
+  CodeIntelDiagnosticsResult,
+  CodeIntelOnTypeFormattingInput,
+  CodeIntelFormatInput,
+  CodeIntelTextEditsResult,
 } from "./codeIntel.ts";
+import {
+  EditPredictionError,
+  EditPredictionPredictInput,
+  EditPredictionPredictResult,
+  EditPredictionPrepareInput,
+  EditPredictionPrepareResult,
+  EditPredictionStatusInput,
+  EditPredictionStatusResult,
+} from "./editPrediction.ts";
 import {
   WorkspaceFoldersError,
   TaskFolder,
@@ -469,6 +490,8 @@ import {
   LinkedMachineReadError,
   MachineBucketLimitError,
   MachineClaimsReleaseInput,
+  NodePowerInput,
+  NodePowerResult,
   MachineProcessFrame,
   MachineStatusSnapshot,
   ServerGetThreadResourcesInput,
@@ -610,6 +633,16 @@ export const WS_METHODS = {
   codeIntelSemanticTokens: "codeIntel.semanticTokens",
   codeIntelInstallServer: "codeIntel.installServer",
   codeIntelRestart: "codeIntel.restart",
+  codeIntelSyncBuffer: "codeIntel.syncBuffer",
+  codeIntelCompletion: "codeIntel.completion",
+  codeIntelCompletionItem: "codeIntel.completionItem",
+  codeIntelSignatureHelp: "codeIntel.signatureHelp",
+  codeIntelDiagnostics: "codeIntel.diagnostics",
+  codeIntelOnTypeFormatting: "codeIntel.onTypeFormatting",
+  codeIntelFormat: "codeIntel.format",
+  editPredictionPrepare: "editPrediction.prepare",
+  editPredictionPredict: "editPrediction.predict",
+  editPredictionStatus: "editPrediction.status",
 
   agentSessionsScan: "agentSessions.scan",
   agentSessionsImport: "agentSessions.import",
@@ -755,6 +788,7 @@ export const WS_METHODS = {
   serverListTextGeneratorModels: "server.listTextGeneratorModels",
   serverPrepareTriage: "server.prepareTriage",
   serverSignalProcess: "server.signalProcess",
+  machineNodePower: "machine.nodePower",
   machineClaimsRelease: "machine.claims.release",
   serverReportClientActivity: "server.reportClientActivity",
   serverGetUsageSummary: "server.getUsageSummary",
@@ -2029,6 +2063,68 @@ const WsCodeIntelRestartRpc = Rpc.make(WS_METHODS.codeIntelRestart, {
   error: CodeIntelRpcError,
 });
 
+const WsCodeIntelSyncBufferRpc = Rpc.make(WS_METHODS.codeIntelSyncBuffer, {
+  payload: CodeIntelSyncBufferInput,
+  success: CodeIntelSyncBufferResult,
+  error: CodeIntelRpcError,
+});
+
+const WsCodeIntelCompletionRpc = Rpc.make(WS_METHODS.codeIntelCompletion, {
+  payload: CodeIntelCompletionInput,
+  success: CodeIntelCompletionResult,
+  error: CodeIntelRpcError,
+});
+
+const WsCodeIntelCompletionItemRpc = Rpc.make(WS_METHODS.codeIntelCompletionItem, {
+  payload: CodeIntelCompletionItemInput,
+  success: CodeIntelCompletionItemResult,
+  error: CodeIntelRpcError,
+});
+
+const WsCodeIntelSignatureHelpRpc = Rpc.make(WS_METHODS.codeIntelSignatureHelp, {
+  payload: CodeIntelSignatureHelpInput,
+  success: CodeIntelSignatureHelpResult,
+  error: CodeIntelRpcError,
+});
+
+const WsCodeIntelDiagnosticsRpc = Rpc.make(WS_METHODS.codeIntelDiagnostics, {
+  payload: CodeIntelDocumentInput,
+  success: CodeIntelDiagnosticsResult,
+  error: CodeIntelRpcError,
+});
+
+const WsCodeIntelOnTypeFormattingRpc = Rpc.make(WS_METHODS.codeIntelOnTypeFormatting, {
+  payload: CodeIntelOnTypeFormattingInput,
+  success: CodeIntelTextEditsResult,
+  error: CodeIntelRpcError,
+});
+
+const WsCodeIntelFormatRpc = Rpc.make(WS_METHODS.codeIntelFormat, {
+  payload: CodeIntelFormatInput,
+  success: CodeIntelTextEditsResult,
+  error: CodeIntelRpcError,
+});
+
+const EditPredictionRpcError = Schema.Union([EditPredictionError, EnvironmentAuthorizationError]);
+
+const WsEditPredictionPrepareRpc = Rpc.make(WS_METHODS.editPredictionPrepare, {
+  payload: EditPredictionPrepareInput,
+  success: EditPredictionPrepareResult,
+  error: EditPredictionRpcError,
+});
+
+const WsEditPredictionPredictRpc = Rpc.make(WS_METHODS.editPredictionPredict, {
+  payload: EditPredictionPredictInput,
+  success: EditPredictionPredictResult,
+  error: EditPredictionRpcError,
+});
+
+const WsEditPredictionStatusRpc = Rpc.make(WS_METHODS.editPredictionStatus, {
+  payload: EditPredictionStatusInput,
+  success: EditPredictionStatusResult,
+  error: EditPredictionRpcError,
+});
+
 const WsFilesystemBrowseRpc = Rpc.make(WS_METHODS.filesystemBrowse, {
   payload: FilesystemBrowseInput,
   success: FilesystemBrowseResult,
@@ -2917,6 +3013,12 @@ const WsSubscribeTokenBurnRatesRpc = Rpc.make(WS_METHODS.subscribeTokenBurnRates
   stream: true,
 });
 
+const WsMachineNodePowerRpc = Rpc.make(WS_METHODS.machineNodePower, {
+  payload: NodePowerInput,
+  success: NodePowerResult,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsMachineClaimsReleaseRpc = Rpc.make(WS_METHODS.machineClaimsRelease, {
   payload: MachineClaimsReleaseInput,
   error: EnvironmentAuthorizationError,
@@ -3041,6 +3143,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetThreadUsageRpc,
   WsServerGetThreadResourcesRpc,
   WsServerSignalProcessRpc,
+  WsMachineNodePowerRpc,
   WsMachineClaimsReleaseRpc,
   WsWorkflowsSubscribeRpc,
   WsWorkflowsCountsRpc,
@@ -3142,6 +3245,16 @@ export const WsRpcGroup = RpcGroup.make(
   WsCodeIntelWorkspaceSymbolsRpc,
   WsCodeIntelSemanticTokensRpc,
   WsCodeIntelInstallServerRpc,
+  WsCodeIntelSyncBufferRpc,
+  WsCodeIntelCompletionRpc,
+  WsCodeIntelCompletionItemRpc,
+  WsCodeIntelSignatureHelpRpc,
+  WsCodeIntelDiagnosticsRpc,
+  WsCodeIntelOnTypeFormattingRpc,
+  WsCodeIntelFormatRpc,
+  WsEditPredictionPrepareRpc,
+  WsEditPredictionPredictRpc,
+  WsEditPredictionStatusRpc,
   WsCodeIntelRestartRpc,
   WsAgentSessionsScanRpc,
   WsAgentSessionsImportRpc,

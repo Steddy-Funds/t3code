@@ -50,6 +50,7 @@ import {
   setProjectFileQueryData,
 } from "../files/projectFilesQueryState";
 import { semanticHighlightResolver, textLines } from "./semanticHighlighting";
+import type { CodeBuffer } from "./useCodeBuffer";
 import { useSemanticHighlighting } from "./useSemanticHighlighting";
 
 const environmentId = EnvironmentId.make("env-semantic");
@@ -90,6 +91,7 @@ function Viewer(props: {
   /** Zero-based lines rendered, as Pierre renders only a window of a long file. */
   readonly rows?: ReadonlyArray<number>;
   readonly refreshStatus?: () => void;
+  readonly buffer?: CodeBuffer;
 }) {
   const status = props.server === undefined ? server("ready") : props.server;
   const semantic = useSemanticHighlighting({
@@ -98,6 +100,7 @@ function Viewer(props: {
     path: props.path ?? "src/invoices.py",
     text: props.text,
     shown: true,
+    ...(props.buffer === undefined ? {} : { buffer: props.buffer }),
     intel: {
       supported: props.supported ?? true,
       servers: status === null ? [] : [status],
@@ -278,6 +281,31 @@ describe("useSemanticHighlighting", () => {
     await advance(250);
     expect(asks()).toHaveLength(2);
     expect(inputOf(1)).toMatchObject({ document: { ifRevision: fileContentRevision(EDITED) } });
+  });
+
+  it("asks about an unsaved edit at once, naming the server's buffer, while one is live", async () => {
+    setup();
+    const path = "src/unsaved.py";
+    using _unsaved = {
+      [Symbol.dispose]: () => clearProjectFileQueryData(environmentId, "/repo", path),
+    };
+    const buffer: CodeBuffer = {
+      onEdit: () => {},
+      document: (text) => ({ cwd: "/repo", path, buffer: fileContentRevision(text) }),
+      live: () => true,
+    };
+    using _timers = fakeTimers();
+    await using screen = await render(viewer({ text: TEXT, path, buffer }));
+    await advance(0);
+
+    await act(() => setProjectFileQueryData(environmentId, "/repo", path, EDITED));
+    await screen.rerender(viewer({ text: EDITED, path, buffer }));
+    await advance(250);
+
+    expect(asks()).toHaveLength(2);
+    expect(inputOf(1)).toEqual({
+      document: { cwd: "/repo", path, buffer: fileContentRevision(EDITED) },
+    });
   });
 
   it.each([

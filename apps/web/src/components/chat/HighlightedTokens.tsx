@@ -36,7 +36,7 @@ export function HighlightedTokens({
   wordClassName?: string;
 }) {
   const themeName = useDiffThemeName(theme);
-  const highlighter = use(getSyntaxHighlighterPromise(language));
+  const highlighter = use(getSyntaxHighlighterPromise(language, code));
   for (const script of embedded) use(getSyntaxHighlighterPromise(script.language));
   const tokenize = (text: string, lang: string) =>
     highlighter.codeToTokens(text, { lang, theme: themeName }).tokens;

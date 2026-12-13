@@ -20,6 +20,19 @@ import {
   type CodeIntelStatusResult,
   type CodeIntelWorkspaceSymbolsInput,
   type CodeIntelWorkspaceSymbolsResult,
+  type CodeIntelSyncBufferInput,
+  type CodeIntelSyncBufferResult,
+  type CodeIntelCompletionInput,
+  type CodeIntelCompletionResult,
+  type CodeIntelCompletionItemInput,
+  type CodeIntelCompletionItemResult,
+  type CodeIntelSignatureHelpInput,
+  type CodeIntelSignatureHelpResult,
+  type CodeIntelDiagnosticsResult,
+  type CodeIntelOnTypeFormattingInput,
+  type CodeIntelFormatInput,
+  type CodeIntelTextEditsResult,
+  type CodeServerFeatures,
   type CodeLibraryRoot,
   type CodeLocation,
   type CodeServerStatus,
@@ -34,6 +47,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
@@ -45,6 +59,7 @@ import {
   languageRow,
   type LanguageRow,
 } from "./LanguageRegistry.ts";
+import * as BufferStore from "./BufferStore.ts";
 import * as LanguageServerBinaries from "./LanguageServerBinaries.ts";
 import * as LanguageServerPool from "./LanguageServerPool.ts";
 import { pathToUri, uriToPath } from "./LanguageServerProcess.ts";
@@ -62,6 +77,14 @@ const SEARCH_DEADLINE = Duration.seconds(30);
 const KNOWN_ROOT_TTL_MS = 30_000;
 const KNOWN_ROOT_CAP = 64;
 const LOADING_RETRY_INTERVAL = Duration.millis(250);
+/** A request may arrive before the sync of the text it names: it waits this long for it. */
+const BUFFER_WAIT = Duration.millis(250);
+/** How long pushed diagnostics for the synced text are waited for. */
+const PUSHED_DIAGNOSTICS_WAIT = Duration.seconds(5);
+/** A server that pushes without a version is taken at its last push once it is quiet this long. */
+const UNVERSIONED_PUSH_QUIET = Duration.millis(100);
+// Never asked of a server: these keys belong to the editor's own typing rules.
+const LOCAL_TYPING_CHARACTERS: ReadonlySet<string> = new Set([">", "\n", "\r", "\r\n"]);
 const LOCATION_CONCURRENCY = 8;
 const MAX_PROBED_SUBDIRECTORIES = 64;
 // The document changed under the request, or the server gave up on it: asking again is right.
@@ -73,34 +96,85 @@ const PLANNED_STOPS: ReadonlySet<LanguageServerPool.StopReason> = new Set([
   "dependencies",
 ]);
 
+/**
+ * One RPC connection's view: its unsaved buffers and completion lists. A request naming a
+ * `buffer` revision is answered from this client's buffer alone; without a client it gets
+ * `stale_document`, as from a client that never synced one.
+ */
+export type CodeIntelClient = BufferStore.CodeIntelClient;
+
 export class CodeIntel extends Context.Service<
   CodeIntel,
   {
+    /** A connection's buffers, held as long as the connection holds the client. */
+    readonly connect: Effect.Effect<CodeIntelClient>;
     /** Never starts a language server. */
     readonly status: (
       input: CodeIntelStatusInput,
     ) => Effect.Effect<CodeIntelStatusResult, CodeIntelError>;
     readonly definition: (
       input: CodeIntelDefinitionInput,
+      client?: CodeIntelClient,
     ) => Effect.Effect<CodeIntelDefinitionResult, CodeIntelError>;
     readonly references: (
       input: CodeIntelReferencesInput,
+      client?: CodeIntelClient,
     ) => Effect.Effect<CodeIntelReferencesResult, CodeIntelError>;
     readonly documentHighlights: (
       input: CodeIntelPositionInput,
+      client?: CodeIntelClient,
     ) => Effect.Effect<CodeIntelDocumentHighlightsResult, CodeIntelError>;
     readonly hover: (
       input: CodeIntelPositionInput,
+      client?: CodeIntelClient,
     ) => Effect.Effect<CodeIntelHoverResult, CodeIntelError>;
     readonly documentSymbols: (
       input: CodeIntelDocumentInput,
+      client?: CodeIntelClient,
     ) => Effect.Effect<CodeIntelDocumentSymbolsResult, CodeIntelError>;
     readonly workspaceSymbols: (
       input: CodeIntelWorkspaceSymbolsInput,
     ) => Effect.Effect<CodeIntelWorkspaceSymbolsResult, CodeIntelError>;
     readonly semanticTokens: (
       input: CodeIntelSemanticTokensInput,
+      client?: CodeIntelClient,
     ) => Effect.Effect<CodeIntelSemanticTokensResult, CodeIntelError>;
+    /**
+     * Keeps the client's unsaved text of a file it may read. Answers `stale_buffer` when the
+     * change's base or the result's revision is not the server's: the client resends it whole.
+     */
+    readonly syncBuffer: (
+      input: CodeIntelSyncBufferInput,
+      client: CodeIntelClient,
+    ) => Effect.Effect<CodeIntelSyncBufferResult, CodeIntelError>;
+    /** At most `CODE_INTEL_COMPLETION_MAX_ITEMS`, without documentation. */
+    readonly completion: (
+      input: CodeIntelCompletionInput,
+      client?: CodeIntelClient,
+    ) => Effect.Effect<CodeIntelCompletionResult, CodeIntelError>;
+    /** One item's documentation, from a list this client was given. */
+    readonly completionItem: (
+      input: CodeIntelCompletionItemInput,
+      client?: CodeIntelClient,
+    ) => Effect.Effect<CodeIntelCompletionItemResult, CodeIntelError>;
+    readonly signatureHelp: (
+      input: CodeIntelSignatureHelpInput,
+      client?: CodeIntelClient,
+    ) => Effect.Effect<CodeIntelSignatureHelpResult, CodeIntelError>;
+    /** Asked for, or awaited from what the server pushes for that exact text. */
+    readonly diagnostics: (
+      input: CodeIntelDocumentInput,
+      client?: CodeIntelClient,
+    ) => Effect.Effect<CodeIntelDiagnosticsResult, CodeIntelError>;
+    readonly onTypeFormatting: (
+      input: CodeIntelOnTypeFormattingInput,
+      client?: CodeIntelClient,
+    ) => Effect.Effect<CodeIntelTextEditsResult, CodeIntelError>;
+    /** The server's edits that format the whole document. */
+    readonly format: (
+      input: CodeIntelFormatInput,
+      client?: CodeIntelClient,
+    ) => Effect.Effect<CodeIntelTextEditsResult, CodeIntelError>;
     /** The only path that downloads anything. */
     readonly installServer: (
       input: CodeIntelInstallServerInput,
@@ -109,8 +183,38 @@ export class CodeIntel extends Context.Service<
     readonly restart: (
       input: CodeIntelRestartInput,
     ) => Effect.Effect<CodeIntelStatusResult, CodeIntelError>;
+    /** The text a request about `document` would see: the client's buffer, else the file on disk. */
+    readonly documentText: (
+      document: CodeDocument,
+      client?: CodeIntelClient,
+    ) => Effect.Effect<CodeDocumentText, CodeIntelError>;
+    /**
+     * A language server's own request (`tsp/cursorContext`) about `document`, under `deadline`.
+     * `undefined` when the file is another language's or its server does not know the method.
+     */
+    readonly languageRequest: (
+      input: CodeLanguageRequest,
+      client?: CodeIntelClient,
+    ) => Effect.Effect<unknown, CodeIntelError>;
   }
 >()("t3/codeIntel/CodeIntel") {}
+
+export interface CodeDocumentText {
+  readonly languageId: string;
+  readonly text: string;
+  readonly revision: string;
+}
+
+export interface CodeLanguageRequest {
+  readonly document: CodeDocument;
+  readonly languageId: string;
+  readonly method: string;
+  /** Sent with `textDocument` added. */
+  readonly params: Readonly<Record<string, unknown>>;
+  readonly deadline: Duration.Duration;
+}
+
+const LSP_METHOD_NOT_FOUND = -32601;
 
 const DEFINITION_METHODS = {
   definition: { method: "textDocument/definition", capability: "definitionProvider" },
@@ -228,8 +332,39 @@ const make = Effect.gen(function* () {
     } satisfies ResolvedDocument;
   });
 
-  const resolveDocument = Effect.fnUntraced(function* (document: CodeDocument) {
+  /**
+   * The text a request is about: the client's own buffer when it names one, else the file on
+   * disk. Everything after this step is the same for both.
+   */
+  const resolveDocument = Effect.fnUntraced(function* (
+    document: CodeDocument,
+    client: CodeIntelClient | undefined,
+  ) {
     const root = yield* resolveRoot(document.cwd);
+    if (document.buffer !== undefined) {
+      const buffer =
+        client === undefined
+          ? undefined
+          : yield* client.awaitRevision(
+              { root, path: document.path },
+              document.buffer,
+              BUFFER_WAIT,
+            );
+      if (buffer === undefined) {
+        // A buffer dropped while idle, for text that is saved: the disk is the same text.
+        const disk = yield* readDocument(root, document.path).pipe(Effect.option);
+        if (Option.isSome(disk) && disk.value.revision === document.buffer) return disk.value;
+        return yield* fail("stale_document", "The server does not hold the text shown.");
+      }
+      return {
+        root,
+        row: buffer.row,
+        documentLanguageId: buffer.documentLanguageId,
+        realPath: buffer.realPath,
+        text: buffer.text,
+        revision: buffer.revision,
+      } satisfies ResolvedDocument;
+    }
     const resolved = yield* readDocument(root, document.path);
     if (document.ifRevision !== undefined && document.ifRevision !== resolved.revision) {
       return yield* fail("stale_document", "The file on disk differs from the text shown.");
@@ -450,9 +585,9 @@ const make = Effect.gen(function* () {
   });
 
   const definition: CodeIntel["Service"]["definition"] = Effect.fn("CodeIntel.definition")(
-    function* (input) {
+    function* (input, client) {
       const deadline = yield* startDeadline(POSITION_DEADLINE);
-      const document = yield* resolveDocument(input.document).pipe(within(deadline));
+      const document = yield* resolveDocument(input.document, client).pipe(within(deadline));
       const { method, capability } = DEFINITION_METHODS[input.kind];
       const locations = yield* askDocument(document, deadline, (live, send, uri) =>
         supports(live, capability)
@@ -467,9 +602,9 @@ const make = Effect.gen(function* () {
   );
 
   const references: CodeIntel["Service"]["references"] = Effect.fn("CodeIntel.references")(
-    function* (input) {
+    function* (input, client) {
       const deadline = yield* startDeadline(SEARCH_DEADLINE);
-      const document = yield* resolveDocument(input.document).pipe(within(deadline));
+      const document = yield* resolveDocument(input.document, client).pipe(within(deadline));
       const found = yield* askDocument(document, deadline, (live, send, uri) =>
         supports(live, "referencesProvider")
           ? askLocations(
@@ -494,9 +629,9 @@ const make = Effect.gen(function* () {
 
   const documentHighlights: CodeIntel["Service"]["documentHighlights"] = Effect.fn(
     "CodeIntel.documentHighlights",
-  )(function* (input) {
+  )(function* (input, client) {
     const deadline = yield* startDeadline(POSITION_DEADLINE);
-    const document = yield* resolveDocument(input.document).pipe(within(deadline));
+    const document = yield* resolveDocument(input.document, client).pipe(within(deadline));
     const ranges = yield* askDocument(document, deadline, (live, send, uri) =>
       supports(live, "documentHighlightProvider")
         ? askUntilLoaded(
@@ -514,35 +649,37 @@ const make = Effect.gen(function* () {
 
   // A hover carries text only from files a server loads as modules. The server's own files
   // (`secrets/*.bin`, `*.sqlite`) never are; a secret with a module extension would need a filter here.
-  const hover: CodeIntel["Service"]["hover"] = Effect.fn("CodeIntel.hover")(function* (input) {
-    const deadline = yield* startDeadline(POSITION_DEADLINE);
-    const document = yield* resolveDocument(input.document).pipe(within(deadline));
-    const answer = yield* askDocument(document, deadline, (live, send, uri) =>
-      supports(live, "hoverProvider")
-        ? askUntilLoaded(
-            live,
-            send("textDocument/hover", { textDocument: { uri }, position: input.position }),
-            isEmptyAnswer,
-          )
-        : Effect.succeed(null),
-    );
-    const contents =
-      typeof answer === "object" && answer !== null
-        ? (answer as { readonly contents?: unknown; readonly range?: unknown })
-        : {};
-    const range = LspResults.toRange(contents.range);
-    return {
-      markdown: LspResults.toHoverMarkdown(contents.contents),
-      ...(range === undefined ? {} : { range }),
-      revision: document.revision,
-    };
-  });
+  const hover: CodeIntel["Service"]["hover"] = Effect.fn("CodeIntel.hover")(
+    function* (input, client) {
+      const deadline = yield* startDeadline(POSITION_DEADLINE);
+      const document = yield* resolveDocument(input.document, client).pipe(within(deadline));
+      const answer = yield* askDocument(document, deadline, (live, send, uri) =>
+        supports(live, "hoverProvider")
+          ? askUntilLoaded(
+              live,
+              send("textDocument/hover", { textDocument: { uri }, position: input.position }),
+              isEmptyAnswer,
+            )
+          : Effect.succeed(null),
+      );
+      const contents =
+        typeof answer === "object" && answer !== null
+          ? (answer as { readonly contents?: unknown; readonly range?: unknown })
+          : {};
+      const range = LspResults.toRange(contents.range);
+      return {
+        markdown: LspResults.toHoverMarkdown(contents.contents),
+        ...(range === undefined ? {} : { range }),
+        revision: document.revision,
+      };
+    },
+  );
 
   const documentSymbols: CodeIntel["Service"]["documentSymbols"] = Effect.fn(
     "CodeIntel.documentSymbols",
-  )(function* (input) {
+  )(function* (input, client) {
     const deadline = yield* startDeadline(SEARCH_DEADLINE);
-    const document = yield* resolveDocument(input.document).pipe(within(deadline));
+    const document = yield* resolveDocument(input.document, client).pipe(within(deadline));
     const symbols = yield* askDocument(document, deadline, (live, send, uri) =>
       supports(live, "documentSymbolProvider")
         ? askUntilLoaded(
@@ -557,9 +694,9 @@ const make = Effect.gen(function* () {
 
   const semanticTokens: CodeIntel["Service"]["semanticTokens"] = Effect.fn(
     "CodeIntel.semanticTokens",
-  )(function* (input) {
+  )(function* (input, client) {
     const deadline = yield* startDeadline(SEARCH_DEADLINE);
-    const document = yield* resolveDocument(input.document).pipe(within(deadline));
+    const document = yield* resolveDocument(input.document, client).pipe(within(deadline));
     const tokens = yield* askDocument(document, deadline, (live, send, uri) => {
       const provider = live.server.capabilities.semanticTokensProvider;
       const legend = LspResults.toSemanticTokensLegend(provider);
@@ -578,6 +715,304 @@ const make = Effect.gen(function* () {
       ? { legend: null, revision: document.revision }
       : { ...tokens, revision: document.revision };
   });
+
+  const syncBuffer: CodeIntel["Service"]["syncBuffer"] = Effect.fn("CodeIntel.syncBuffer")(
+    function* (input, client) {
+      yield* pool.assertEnabled;
+      const root = yield* resolveRoot(input.cwd);
+      const language = languageForPath(input.path);
+      if (language === undefined) {
+        return yield* fail("unsupported_language", "No language server handles this kind of file.");
+      }
+      const key = { root, path: input.path };
+      // The read rule is checked once, when the buffer is first held; later changes reuse it.
+      const target = (yield* client.buffer(key)) ?? (yield* readDocument(root, input.path));
+      const outcome = yield* client.sync(key, target, input.sync, input.revision);
+      switch (outcome._tag) {
+        case "synced":
+          return { revision: outcome.revision };
+        case "stale":
+          return yield* fail("stale_buffer", "The server holds another text: send it whole.");
+        case "too_large":
+          return yield* fail("file_too_large", "This file is too large to analyse unsaved.");
+      }
+    },
+  );
+
+  const askRetrying = (
+    live: LanguageServerPool.LiveServer,
+    ask: Effect.Effect<unknown, LspError>,
+  ) => askUntilLoaded(live, ask, () => false);
+
+  const lineOf = (text: string, line: number) => {
+    let start = 0;
+    for (let index = 0; index < line; index += 1) {
+      const newline = text.indexOf("\n", start);
+      if (newline === -1) return "";
+      start = newline + 1;
+    }
+    const end = text.indexOf("\n", start);
+    return text.slice(start, end === -1 ? text.length : end).replace(/\r$/, "");
+  };
+
+  const completion: CodeIntel["Service"]["completion"] = Effect.fn("CodeIntel.completion")(
+    function* (input, client) {
+      const deadline = yield* startDeadline(POSITION_DEADLINE);
+      const document = yield* resolveDocument(input.document, client).pipe(within(deadline));
+      const wordRange = LspResults.wordRangeBefore(
+        lineOf(document.text, input.position.line),
+        input.position,
+      );
+      const answer = yield* askDocument(document, deadline, (live, send, uri) =>
+        supports(live, "completionProvider")
+          ? askRetrying(
+              live,
+              send("textDocument/completion", {
+                textDocument: { uri },
+                position: input.position,
+                context:
+                  input.triggerCharacter === undefined
+                    ? { triggerKind: 1 }
+                    : { triggerKind: 2, triggerCharacter: input.triggerCharacter },
+              }),
+            ).pipe(Effect.map((result) => LspResults.toCompletion(result, wordRange)))
+          : Effect.succeed({ items: [], raw: [], isIncomplete: false }),
+      );
+      const listId =
+        client === undefined
+          ? ""
+          : client.keepList({
+              key: { root: document.root, path: input.document.path },
+              revision: document.revision,
+              items: answer.raw,
+            });
+      return {
+        listId,
+        items: answer.items,
+        isIncomplete: answer.isIncomplete,
+        revision: document.revision,
+      };
+    },
+  );
+
+  const completionItem: CodeIntel["Service"]["completionItem"] = Effect.fn(
+    "CodeIntel.completionItem",
+  )(function* (input, client) {
+    const deadline = yield* startDeadline(POSITION_DEADLINE);
+    const document = yield* resolveDocument(input.document, client).pipe(within(deadline));
+    const kept = client?.list(input.listId);
+    // A list is resolved only against the file it was asked about.
+    const raw =
+      kept !== undefined && kept.key.root === document.root && kept.key.path === input.document.path
+        ? kept.items[input.index]
+        : undefined;
+    if (raw === undefined) {
+      return yield* fail("not_found", "That completion list is no longer kept.");
+    }
+    const resolved = yield* askDocument(document, deadline, (live, send) => {
+      const provider = live.server.capabilities.completionProvider;
+      return provider?.resolveProvider === true
+        ? askRetrying(live, send("completionItem/resolve", raw))
+        : Effect.succeed(raw);
+    });
+    const details = LspResults.toCompletionDetails(resolved);
+    return {
+      ...(details.detail === undefined ? {} : { detail: details.detail }),
+      documentation: details.documentation,
+      ...(details.additionalEdits.length === 0 ? {} : { additionalEdits: details.additionalEdits }),
+    };
+  });
+
+  const signatureHelp: CodeIntel["Service"]["signatureHelp"] = Effect.fn("CodeIntel.signatureHelp")(
+    function* (input, client) {
+      const deadline = yield* startDeadline(POSITION_DEADLINE);
+      const document = yield* resolveDocument(input.document, client).pipe(within(deadline));
+      const help = yield* askDocument(document, deadline, (live, send, uri) =>
+        supports(live, "signatureHelpProvider")
+          ? askRetrying(
+              live,
+              send("textDocument/signatureHelp", {
+                textDocument: { uri },
+                position: input.position,
+                context: {
+                  triggerKind: input.triggerCharacter === undefined ? 1 : 2,
+                  ...(input.triggerCharacter === undefined
+                    ? {}
+                    : { triggerCharacter: input.triggerCharacter }),
+                  isRetrigger: input.isRetrigger,
+                },
+              }),
+            ).pipe(Effect.map(LspResults.toSignatureHelp))
+          : Effect.succeed(LspResults.toSignatureHelp(null)),
+      );
+      return {
+        signatures: help.signatures,
+        activeSignature: help.activeSignature,
+        ...(help.activeParameter === undefined ? {} : { activeParameter: help.activeParameter }),
+        revision: document.revision,
+      };
+    },
+  );
+
+  const diagnostics: CodeIntel["Service"]["diagnostics"] = Effect.fn("CodeIntel.diagnostics")(
+    function* (input, client) {
+      const deadline = yield* startDeadline(POSITION_DEADLINE);
+      const document = yield* resolveDocument(input.document, client).pipe(within(deadline));
+      type Step =
+        | ReturnType<typeof LspResults.toDiagnostics>
+        | {
+            readonly push: LanguageServerPool.LiveServer;
+            readonly uri: string;
+            readonly synced: ReturnType<LanguageServerPool.LiveServer["session"]["synced"]>;
+          };
+      const found = yield* askDocument<Step>(document, deadline, (live, send, uri) => {
+        switch (live.row.diagnostics) {
+          case "off":
+            return Effect.succeed(LspResults.toDiagnostics([]));
+          case "pull":
+            return supports(live, "diagnosticProvider")
+              ? askRetrying(live, send("textDocument/diagnostic", { textDocument: { uri } })).pipe(
+                  Effect.map((report) =>
+                    LspResults.toDiagnostics(
+                      typeof report === "object" && report !== null
+                        ? (report as { readonly items?: unknown }).items
+                        : [],
+                    ),
+                  ),
+                )
+              : Effect.succeed(LspResults.toDiagnostics([]));
+          case "push":
+            // Only the version the text went to the server under is read here; the wait for its
+            // push runs after, outside the document's lock.
+            // Read when the request runs: `withDocument` syncs the text before it, not before this.
+            return Effect.sync(() => ({ push: live, uri, synced: live.session.synced(uri) }));
+        }
+      });
+      if (!("push" in found)) return { ...found, revision: document.revision };
+      if (found.synced === undefined) {
+        return { ...LspResults.toDiagnostics([]), revision: document.revision };
+      }
+      const synced = found.synced;
+      // A versioned push names the text it describes; an unversioned one is taken when it came
+      // after the sync of this text.
+      const published = yield* found.push.server
+        .awaitPublished(
+          found.uri,
+          (candidate) =>
+            candidate.version === undefined
+              ? candidate.sequence >= synced.publishedFrom
+              : candidate.version === synced.version,
+          PUSHED_DIAGNOSTICS_WAIT,
+        )
+        .pipe(within(deadline));
+      if (published === undefined) return yield* timedOut();
+      // An unversioned server may push for older text first (TSP rebuilds the whole workspace
+      // on a change): its last push once it goes quiet is the one for this text.
+      // Only while the server still holds this text: another request's sync ends the settling.
+      const stillSynced = () => found.push.session.synced(found.uri)?.version === synced.version;
+      let settled = published;
+      while (settled.version === undefined && stillSynced()) {
+        const previous = settled;
+        const later = yield* found.push.server
+          .awaitPublished(
+            found.uri,
+            (candidate) => candidate.sequence > previous.sequence,
+            UNVERSIONED_PUSH_QUIET,
+          )
+          .pipe(within(deadline));
+        if (later === undefined || !stillSynced()) break;
+        if (later.version !== undefined && later.version !== synced.version) break;
+        settled = later;
+      }
+      return { ...LspResults.toDiagnostics(settled.diagnostics), revision: document.revision };
+    },
+  );
+
+  const onTypeFormatting: CodeIntel["Service"]["onTypeFormatting"] = Effect.fn(
+    "CodeIntel.onTypeFormatting",
+  )(function* (input, client) {
+    const deadline = yield* startDeadline(POSITION_DEADLINE);
+    const document = yield* resolveDocument(input.document, client).pipe(within(deadline));
+    const edits = yield* askDocument(document, deadline, (live, send, uri) =>
+      onTypeFormattingTriggers(live).includes(input.character)
+        ? askRetrying(
+            live,
+            send("textDocument/onTypeFormatting", {
+              textDocument: { uri },
+              position: input.position,
+              ch: input.character,
+              options: { tabSize: input.tabSize, insertSpaces: input.insertSpaces },
+            }),
+          ).pipe(Effect.map(LspResults.toTextEdits))
+        : Effect.succeed([]),
+    );
+    return { edits, revision: document.revision };
+  });
+
+  const format: CodeIntel["Service"]["format"] = Effect.fn("CodeIntel.format")(
+    function* (input, client) {
+      const deadline = yield* startDeadline(POSITION_DEADLINE);
+      const document = yield* resolveDocument(input.document, client).pipe(within(deadline));
+      const edits = yield* askDocument(document, deadline, (live, send, uri) =>
+        supports(live, "documentFormattingProvider")
+          ? askRetrying(
+              live,
+              send("textDocument/formatting", {
+                textDocument: { uri },
+                options: { tabSize: input.tabSize, insertSpaces: input.insertSpaces },
+              }),
+            ).pipe(Effect.map(LspResults.toTextEdits))
+          : Effect.succeed([]),
+      );
+      return { edits, revision: document.revision };
+    },
+  );
+
+  const triggerCharacters = (value: unknown) =>
+    (Array.isArray(value) ? value : [])
+      .filter((character): character is string => typeof character === "string")
+      .filter((character) => character.length > 0 && character.length <= 4)
+      .slice(0, 32);
+
+  const onTypeFormattingTriggers = (live: LanguageServerPool.LiveServer) => {
+    const provider = live.server.capabilities.documentOnTypeFormattingProvider;
+    if (provider === undefined) return [];
+    return triggerCharacters([
+      provider.firstTriggerCharacter,
+      ...(provider.moreTriggerCharacter ?? []),
+    ]).filter((character) => !LOCAL_TYPING_CHARACTERS.has(character));
+  };
+
+  /** What a started server answers, so a client asks for nothing it lacks. */
+  const featuresOf = (live: LanguageServerPool.LiveServer): CodeServerFeatures => {
+    const { capabilities } = live.server;
+    const signature = capabilities.signatureHelpProvider;
+    const formatting = onTypeFormattingTriggers(live);
+    return {
+      completion:
+        capabilities.completionProvider === undefined
+          ? null
+          : {
+              triggerCharacters: triggerCharacters(
+                capabilities.completionProvider.triggerCharacters,
+              ),
+            },
+      signatureHelp:
+        signature === undefined
+          ? null
+          : {
+              triggerCharacters: triggerCharacters(signature.triggerCharacters),
+              retriggerCharacters: triggerCharacters(signature.retriggerCharacters),
+            },
+      diagnostics:
+        live.row.diagnostics === "push" ||
+        (live.row.diagnostics === "pull" && supports(live, "diagnosticProvider")),
+      semanticTokens:
+        LspResults.toSemanticTokensLegend(capabilities.semanticTokensProvider) !== undefined,
+      onTypeFormatting: formatting.length === 0 ? null : { triggerCharacters: formatting },
+      formatting: supports(live, "documentFormattingProvider"),
+    };
+  };
 
   // Once a server, not on every keystroke of a picker.
   const seeded = new WeakSet<LanguageServerPool.LiveServer["session"]>();
@@ -733,7 +1168,7 @@ const make = Effect.gen(function* () {
           );
         }
       }
-    } else {
+    } else if (row.id === "typescript") {
       // A package's own `node_modules` resolves before the root's, so each is a library root.
       for (const nodeModules of yield* typeScriptProjects.nodeModulesRoots(root)) {
         const label = path.relative(root, nodeModules).split(path.sep).join("/");
@@ -761,6 +1196,7 @@ const make = Effect.gen(function* () {
       ...(messages.length === 0 ? {} : { message: messages.join(" ") }),
       ...(interpreter === undefined ? {} : { interpreter }),
       libraryRoots: readableRoots,
+      ...(snapshot.live === undefined ? {} : { features: featuresOf(snapshot.live) }),
     } satisfies CodeServerStatus;
   });
 
@@ -806,7 +1242,38 @@ const make = Effect.gen(function* () {
     return yield* statusOf(root);
   }, boundedBy(POSITION_DEADLINE));
 
+  const documentText: CodeIntel["Service"]["documentText"] = Effect.fn("CodeIntel.documentText")(
+    function* (document, client) {
+      const resolved = yield* resolveDocument(document, client);
+      return { languageId: resolved.row.id, text: resolved.text, revision: resolved.revision };
+    },
+    boundedBy(POSITION_DEADLINE),
+  );
+
+  const languageRequest: CodeIntel["Service"]["languageRequest"] = Effect.fn(
+    "CodeIntel.languageRequest",
+  )(function* (input, client) {
+    // The server is judged by the usual deadline; the caller's shorter one only interrupts, so a
+    // late answer (TSP rebuilds on every change) never counts toward restarting it.
+    const deadline = yield* startDeadline(POSITION_DEADLINE);
+    return yield* Effect.gen(function* () {
+      const document = yield* resolveDocument(input.document, client).pipe(within(deadline));
+      if (document.row.id !== input.languageId) return undefined;
+      return yield* askDocument(document, deadline, (_live, send, uri) =>
+        send(input.method, { ...input.params, textDocument: { uri } }).pipe(
+          Effect.catchTags({
+            LspResponseError: (error) =>
+              error.code === LSP_METHOD_NOT_FOUND ? Effect.undefined : Effect.fail(error),
+          }),
+        ),
+      );
+    }).pipe(boundedBy(input.deadline));
+  });
+
   return CodeIntel.of({
+    documentText,
+    languageRequest,
+    connect: BufferStore.connect,
     status,
     definition,
     references,
@@ -817,6 +1284,13 @@ const make = Effect.gen(function* () {
     semanticTokens,
     installServer,
     restart,
+    syncBuffer,
+    completion,
+    completionItem,
+    signatureHelp,
+    diagnostics,
+    onTypeFormatting,
+    format,
   });
 });
 

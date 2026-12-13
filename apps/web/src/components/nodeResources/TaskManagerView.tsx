@@ -25,6 +25,7 @@ import { useKnownTerminalSessions } from "~/state/terminalSessions";
 
 import { documentVisibleAtom } from "./documentVisible";
 import { focusLineage } from "./machineFocus";
+import { WorkerPower } from "./WorkerPower";
 import { MachineSectionMessage } from "./primitives/MachineSection";
 import type { ProcessViewMode } from "./primitives/ProcessViewToggle";
 import {
@@ -134,7 +135,7 @@ function TaskManagerFocusBar({
 }) {
   const gt = useGT();
 
-  const title = useQuietThreadShell({ environmentId, threadId })?.title ?? "This thread";
+  const title = useQuietThreadShell({ environmentId, threadId })?.title ?? gt`This thread`;
   const others = lineageSize - 1;
   return (
     <div className="flex min-w-0 items-center gap-2 rounded-md bg-primary/8 px-2.5 py-1.5 text-xs">
@@ -244,6 +245,7 @@ function TaskManagerOverview({
           ? { onOpenTerminal: () => setTerminalChoice(true) }
           : {})}
       />
+      <WorkerPower environmentId={environmentId} />
       {terminalOpen ? (
         <TaskManagerTerminal
           environmentId={environmentId}

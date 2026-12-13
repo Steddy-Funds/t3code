@@ -65,5 +65,7 @@ export function codeIntelFailureMessage(
       return resolveMessage(msg("This file no longer exists"));
     case "path_not_allowed":
       return resolveMessage(msg("This connection cannot read that file"));
+    case "stale_buffer":
+      return CHANGED_ON_DISK;
   }
 }

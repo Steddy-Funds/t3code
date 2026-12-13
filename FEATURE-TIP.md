@@ -96,6 +96,12 @@ process launcher.
 | Pin classes, chips, alerts and reminders. Offline triage compares classes even when the server omits order keys                                   | #128 | 61990d6 |
 | Mobile uses shared thread shelves and loads full agent families on demand. Keeps background, PR review, burn, sites, usage and snooze reasons     | #124 | 7d6287b |
 | Mobile pin chips, Pin as, class icons and created-day headings use shared thread ordering                                                         | #130 | 7d6287b |
+| Built-in TSP highlighting for `.tsp` files, `.tspx` templates and chat blocks tagged `tsp` or `tspx`                                              | #131 | 9793416 |
+| TSP typing rules: instant indent, caret placement after Enter and auto-close from TSP's own typing module (built on #131)                         | #132 | 5caec3d |
+| TSP in code intelligence: completion list, signature help, problems, Format Document, answers on unsaved text (built on #131)                     | #133 | c58fe78 |
+| Tab completion (Labs, off by default): ghost text, jumps, Tab Tab Tab through the proxy (gpt-6.3-astra; built on #133)                            | #134 | f59a9f8 |
+| TSP typing rules in composer blocks tagged `tsp` or `tspx` include indentation, Enter, auto-close and 4-space Tab (built on #132)                 | #136 | 1982624 |
+| AWS workers on and off from the Machines view (hub only, through orch `_t3-power`; agentic #393): state, month spend vs cap, confirm before sleep | #135 | 720a3a2 |
 
 Held: #38 (pods notes in the t3-orchestration skill). It edits
 `.agents/skills/t3-orchestration/`, which exists only on
@@ -140,6 +146,7 @@ The Mac runs this tip, which already has them all.
 - #127 Threads by date created (`orchestration.getThreadOpeningPrompt`, the `threadOpeningPrompt` config flag): the whole branch, which starts from `main` (`c08e7bb`)
 - #129 Image comments (the `image` anchor on review-comment records and replies, the pin text agents read, `imageComments` capability): server half only (`c303cdc`, one commit), since the branch carries the tip
 - #128 Pin tag chips (`thread.pin` `pinTags`, `ServerSettings.pinTags`, `pin:` tag reducers, `t3_thread_organize` `tag`, `t3_environment_read` `pinTags`, `agentContextBudget`): server half only (`224fee8482`, one commit), since the branch carries the tip
+- #135 AWS workers on and off (`machineResources` `nodePower`, the `nodePower.*` guarded RPCs, `NodePower` service calling orch `_t3-power`; needs agentic #393): server half only (`4aa380f`, one commit), since the branch carries the tip
 
 A feature that changes `apps/server`, or a contract the server reads, is
 merged there too: its branch head with `--no-ff`, never this tip.

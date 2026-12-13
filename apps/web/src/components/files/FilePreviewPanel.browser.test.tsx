@@ -27,6 +27,7 @@ const state = vi.hoisted(() => ({
   browserAssetMints: 0,
   openedBrowserUrls: [] as string[],
   diffWorkersReady: true,
+  codeIntel: null as import("../code/useCodeIntelFile").CodeIntelFile | null,
 }));
 
 vi.mock(import("@t3tools/client-runtime/state/runtime"), async (original) => ({
@@ -185,6 +186,16 @@ vi.mock(import("./projectFilesQueryState"), async (original) => ({
   confirmProjectFileQueryData: () => true,
 }));
 
+// Code intelligence status is the real hook's unless a test says what the server reports.
+vi.mock(import("../code/useCodeIntelFile"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    useCodeIntelFile: ((...input: Parameters<typeof actual.useCodeIntelFile>) =>
+      state.codeIntel ?? actual.useCodeIntelFile(...input)) as never,
+  };
+});
+
 vi.mock(import("./fileReviewThreads"), async (original) => {
   const actual = await original();
   return {
@@ -195,6 +206,7 @@ vi.mock(import("./fileReviewThreads"), async (original) => {
 });
 
 import { __resetClientSettingsPersistenceForTests } from "~/hooks/useSettings";
+import type { CodeServerState } from "@t3tools/contracts";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import FilePreviewPanel from "./FilePreviewPanel";
 
@@ -211,6 +223,7 @@ function setup() {
   state.fileRefresh.mockReset();
   state.optimistic = null;
   state.reviewThreads = null;
+  state.codeIntel = null;
   useComposerDraftStore.setState(useComposerDraftStore.getInitialState(), true);
   state.assetUrl = { _tag: "Loading" };
   state.assetUrlForRevision = null;
@@ -1363,5 +1376,59 @@ describe("patch file previews", () => {
       .element(screen.getByText("Unsupported diff format. Showing raw patch."))
       .toBeVisible();
     await vi.waitFor(() => expect(shadowText()).toContain("These notes only happen"));
+  });
+});
+
+describe("the language server chip", () => {
+  const reporting = (
+    languageId: string,
+    name: string,
+    serverState: CodeServerState,
+    turnedOff = false,
+  ) => {
+    const server = { languageId, name, state: serverState, libraryRoots: [] };
+    state.codeIntel = {
+      supported: true,
+      servers: [server],
+      turnedOff,
+      server,
+      libraryRoot: null,
+      libraryCode: false,
+      refreshStatus: () => {},
+    };
+  };
+  const source = (relativePath: string) => {
+    state.file = { relativePath, contents: "model Invoice {}\n", byteLength: 17, truncated: false };
+    return filePreview(relativePath);
+  };
+
+  it("shows nothing for a ready TypeScript file", async () => {
+    using _settings = setup();
+    reporting("typescript", "typescript", "ready");
+    await using screen = await render(source("server.ts"));
+    // The toolbar is up once its word wrap button is.
+    await expect.element(screen.getByRole("button", { name: /word wrap/ })).toBeInTheDocument();
+
+    expect(screen.getByRole("button", { name: /^typescript/ }).elements()).toHaveLength(0);
+  });
+
+  it("names the server and says it is not installed for an unavailable tsp file", async () => {
+    using _settings = setup();
+    reporting("tsp", "tsp", "unavailable");
+    await using screen = await render(source("invoices.tsp"));
+
+    const chip = screen.getByRole("button", { name: "tsp, not installed" });
+    await expect.element(chip).toBeInTheDocument();
+    expect(chip.element().textContent).toContain("not installed");
+  });
+
+  it("shows a chip that says off when code intelligence is turned off", async () => {
+    using _settings = setup();
+    reporting("typescript", "typescript", "ready", true);
+    await using screen = await render(source("server.ts"));
+
+    await expect
+      .element(screen.getByRole("button", { name: "typescript, off" }))
+      .toBeInTheDocument();
   });
 });

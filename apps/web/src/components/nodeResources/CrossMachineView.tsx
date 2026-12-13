@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { Button } from "~/components/ui/button";
 
 import { useCapableMachines } from "./capableMachines";
+import { WorkerPower } from "./WorkerPower";
 import { CrossMachineList } from "./crossMachine/CrossMachineList";
 import { MachineSectionMessage } from "./primitives/MachineSection";
 
@@ -25,5 +26,12 @@ export function CrossMachineView() {
       </MachineSectionMessage>
     );
   }
-  return <CrossMachineList />;
+  return (
+    <>
+      {machines.map(({ environmentId }) => (
+        <WorkerPower key={environmentId} environmentId={environmentId} />
+      ))}
+      <CrossMachineList />
+    </>
+  );
 }

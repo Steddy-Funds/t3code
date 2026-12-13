@@ -25,6 +25,49 @@ export const FILE_LINK_REVEAL_ATTRIBUTE = "data-file-link-reveal";
 export const FILE_LINK_REVEAL_UNSAFE_CSS = `
   ${DIFF_SURFACE_THEME_UNSAFE_CSS}
 
+  /* Tab completion's jump: a chip after the caret's line naming the line the next edit is on. */
+  [data-edit-prediction-jump] {
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35em;
+    height: 1lh;
+    margin-inline-start: 1.5ch;
+    padding-inline: 0.5ch;
+    border: 1px solid color-mix(in lab, var(--diffs-fg) 25%, transparent);
+    border-radius: 4px;
+    font-size: 0.85em;
+    line-height: 1;
+    white-space: nowrap;
+    pointer-events: none;
+    user-select: none;
+    color: color-mix(in lab, var(--diffs-fg) 60%, transparent);
+    background: var(--diffs-bg);
+  }
+  /* A prediction's replaced characters: underlined in place, the new text in grey after them.
+     Characters it only removes keep the editor's strike-through. */
+  [data-edit-prediction-replaced-range] {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 1;
+    height: 1lh;
+    pointer-events: none;
+    background: linear-gradient(
+      to top,
+      transparent 1px,
+      color-mix(in lab, var(--diffs-fg) 55%, transparent) 1px,
+      color-mix(in lab, var(--diffs-fg) 55%, transparent) 2px,
+      transparent 2px
+    );
+  }
+  [data-edit-prediction-jump] kbd {
+    font: inherit;
+    padding-inline: 0.4ch;
+    border: 1px solid color-mix(in lab, var(--diffs-fg) 25%, transparent);
+    border-radius: 3px;
+  }
+
   diffs-container {
     --diffs-bg: var(--code-background, var(--background)) !important;
     --diffs-light-bg: var(--code-background, var(--background)) !important;

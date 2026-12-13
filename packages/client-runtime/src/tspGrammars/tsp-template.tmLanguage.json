@@ -1,0 +1,121 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "TSP template",
+  "scopeName": "text.tspx",
+  "fileTypes": ["tspx"],
+  "patterns": [
+    {
+      "include": "#tags"
+    }
+  ],
+  "repository": {
+    "tags": {
+      "patterns": [
+        {
+          "include": "#escapes"
+        },
+        {
+          "include": "source.tsp#embedded-known"
+        },
+        {
+          "include": "#other"
+        },
+        {
+          "include": "#code"
+        },
+        {
+          "include": "#print"
+        }
+      ]
+    },
+    "escapes": {
+      "match": "\\\\(?:\\$\\{|<\\?)",
+      "name": "constant.character.escape.tspx"
+    },
+    "other": {
+      "name": "meta.embedded.block.other.tspx",
+      "begin": "(<)(\\?+)(?!(?:tsp|params)(?![\\w+-]))([a-z][\\w+-]*)(?=\\s)",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.section.embedded.begin.tsp"
+        },
+        "2": {
+          "name": "punctuation.section.embedded.begin.tsp"
+        },
+        "3": {
+          "name": "entity.name.tag.language.tsp"
+        }
+      },
+      "end": "(\\2)(>)",
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.section.embedded.end.tsp"
+        },
+        "2": {
+          "name": "punctuation.section.embedded.end.tsp"
+        }
+      },
+      "contentName": "string.unquoted.embedded.other.tsp"
+    },
+    "code": {
+      "name": "meta.embedded.block.tsp",
+      "begin": "(<)(\\?+)([+-])?(?:\\s*(params)(?![\\w$]))?",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.section.embedded.begin.tspx"
+        },
+        "2": {
+          "name": "punctuation.section.embedded.begin.tspx"
+        },
+        "3": {
+          "name": "keyword.operator.whitespace.tspx"
+        },
+        "4": {
+          "name": "storage.type.params.tspx"
+        }
+      },
+      "end": "([+-])?(\\2)(>)",
+      "endCaptures": {
+        "1": {
+          "name": "keyword.operator.whitespace.tspx"
+        },
+        "2": {
+          "name": "punctuation.section.embedded.end.tspx"
+        },
+        "3": {
+          "name": "punctuation.section.embedded.end.tspx"
+        }
+      },
+      "contentName": "source.tsp",
+      "patterns": [
+        {
+          "include": "source.tsp"
+        }
+      ]
+    },
+    "print": {
+      "name": "meta.template.expression.tspx",
+      "begin": "\\$\\{",
+      "end": "\\}",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.template-expression.begin.tspx"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.template-expression.end.tspx"
+        }
+      },
+      "contentName": "source.tsp",
+      "patterns": [
+        {
+          "include": "source.tsp#nested-braces"
+        },
+        {
+          "include": "source.tsp"
+        }
+      ]
+    }
+  }
+}

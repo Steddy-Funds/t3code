@@ -25,6 +25,18 @@
       "types": "./src/highlightingExtensions.ts",
       "default": "./src/highlightingExtensions.ts"
     },
+    "./tsp-highlighting": {
+      "types": "./src/tspHighlighting.ts",
+      "default": "./src/tspHighlighting.ts"
+    },
+    "./tsp-typing": {
+      "types": "./src/tspTyping.ts",
+      "default": "./src/tspTyping.ts"
+    },
+    "./tsp-typing-cases": {
+      "types": "./src/tspEditing/editing.cases.json",
+      "default": "./src/tspEditing/editing.cases.json"
+    },
     "./zip/bounded-zip": {
       "types": "./src/zip/boundedZip.ts",
       "default": "./src/zip/boundedZip.ts"
@@ -408,6 +420,14 @@
     "./state/relay": {
       "types": "./src/state/relayDiscovery.ts",
       "default": "./src/state/relayDiscovery.ts"
+    },
+    "./state/code-intel-editing": {
+      "types": "./src/state/codeIntelEditing.ts",
+      "default": "./src/state/codeIntelEditing.ts"
+    },
+    "./state/edit-prediction": {
+      "types": "./src/state/editPrediction.ts",
+      "default": "./src/state/editPrediction.ts"
     },
     "./state/review": {
       "types": "./src/state/review.ts",

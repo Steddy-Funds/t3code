@@ -1,4 +1,3 @@
-import { useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   AuthSettingsWriteScope,
@@ -6,6 +5,7 @@ import {
   type CodeServerStatus,
   type EnvironmentId,
 } from "@t3tools/contracts";
+import { useGT } from "gt-react";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -86,6 +86,62 @@ function PythonEnvironmentField(props: {
   );
 }
 
+/**
+ * Languages whose server T3 Code never installs or looks up on `PATH`: the user names the
+ * binary (`tsp` on `PATH` may be TypeSpec's compiler or a task spooler).
+ */
+const PATH_ONLY_LANGUAGES: ReadonlySet<string> = new Set(["tsp"]);
+
+/** The binary set for a language whose server is found only where the user says. */
+function ServerPathField(props: {
+  readonly name: string;
+  readonly saved: string;
+  readonly busy: boolean;
+  readonly applying: boolean;
+  readonly onApply: (value: string) => void;
+}) {
+  const gt = useGT();
+  const [draft, setDraft] = useState(props.saved);
+  return (
+    <form
+      className="flex flex-col gap-1"
+      onSubmit={(event) => {
+        event.preventDefault();
+        props.onApply(draft.trim());
+      }}
+    >
+      <label className="flex flex-col gap-1">
+        <span className="text-muted-foreground">{gt`Path to ${{ name: props.name }}`}</span>
+        <Input
+          size="compact"
+          value={draft}
+          placeholder={gt`An absolute path on this server`}
+          spellCheck={false}
+          onChange={(event) => setDraft(event.target.value)}
+        />
+      </label>
+      <div className="flex justify-end">
+        <Button
+          type="submit"
+          variant="outline"
+          size="xs"
+          disabled={props.busy || draft.trim() === props.saved}
+        >
+          {props.applying ? gt`Applying…` : gt`Apply`}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * The chip shows only when something needs doing: no server found, one that failed or crashed,
+ * or code intelligence turned off. Starting, indexing and ready say nothing (the user, 2026-12-13).
+ */
+export function codeIntelNeedsAction(server: CodeServerStatus, turnedOff: boolean): boolean {
+  return turnedOff || server.state === "failed" || server.state === "unavailable";
+}
+
 /** The language server behind the viewer: its state, and the way to fix it when it is down. */
 export function CodeIntelStatusChip(props: {
   readonly environmentId: EnvironmentId;
@@ -106,12 +162,17 @@ export function CodeIntelStatusChip(props: {
     codeIntelEnvironment.installServer.permissionAtom(props.environmentId),
   );
   const canWriteSettings = useEnvironmentScope(props.environmentId, AuthSettingsWriteScope);
+  const savedServerPath =
+    useAtomValue(serverEnvironment.settingsValueAtom(props.environmentId))?.codeIntel.serverPaths[
+      server.languageId
+    ] ?? "";
+  const pathOnly = PATH_ONLY_LANGUAGES.has(server.languageId);
   const savedEnvironment =
     useAtomValue(serverEnvironment.settingsValueAtom(props.environmentId))?.codeIntel
       .pythonEnvironments[props.cwd] ?? "";
-  const [pending, setPending] = useState<"restart" | "install" | "turnOn" | "environment" | null>(
-    null,
-  );
+  const [pending, setPending] = useState<
+    "restart" | "install" | "turnOn" | "environment" | "serverPath" | null
+  >(null);
   const [allLibraries, setAllLibraries] = useState(false);
   const stateLabel = turnedOff ? "off" : STATE_LABEL[server.state];
   const libraryRoots = allLibraries
@@ -144,6 +205,17 @@ export function CodeIntelStatusChip(props: {
     const saved = await updateSettings({
       environmentId: props.environmentId,
       input: { patch: { codeIntel: { pythonEnvironments: { [props.cwd]: environment } } } },
+    });
+    if (saved._tag === "Success" && canRestart) await actions.restart();
+    setPending(null);
+    props.onChanged();
+  };
+
+  const applyServerPath = async (serverPath: string) => {
+    setPending("serverPath");
+    const saved = await updateSettings({
+      environmentId: props.environmentId,
+      input: { patch: { codeIntel: { serverPaths: { [server.languageId]: serverPath } } } },
     });
     if (saved._tag === "Success" && canRestart) await actions.restart();
     setPending(null);
@@ -219,6 +291,16 @@ export function CodeIntelStatusChip(props: {
               onApply={(environment) => void applyEnvironment(environment)}
             />
           ) : null}
+          {pathOnly && canWriteSettings && !turnedOff ? (
+            <ServerPathField
+              key={savedServerPath}
+              name={server.languageId}
+              saved={savedServerPath}
+              busy={pending !== null}
+              applying={pending === "serverPath"}
+              onApply={(serverPath) => void applyServerPath(serverPath)}
+            />
+          ) : null}
           {server.libraryRoots.length > 0 ? (
             <div className="flex flex-col gap-0.5">
               <span className="text-muted-foreground">{gt`Libraries`}</span>
@@ -239,7 +321,7 @@ export function CodeIntelStatusChip(props: {
             </div>
           ) : null}
           <div className="flex justify-end gap-2">
-            {server.state === "unavailable" && !turnedOff && canInstall ? (
+            {server.state === "unavailable" && !turnedOff && canInstall && !pathOnly ? (
               <Button
                 type="button"
                 size="xs"

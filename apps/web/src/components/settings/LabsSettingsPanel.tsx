@@ -41,6 +41,7 @@ import {
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import { firstManagedDenial, usePrimaryManagedPolicy } from "~/state/managedPolicy";
 import { threadPopoutsSupported } from "~/threadPopoutStore";
+import { TabCompletionRow } from "./TabCompletionRow";
 
 /** Features still settling in. */
 export function LabsSettingsPanel() {
@@ -60,6 +61,7 @@ export function LabsSettingsPanel() {
         <SmartDiffRow />
         <BackgroundCompactionRow />
         <McpGatewayRow />
+        <TabCompletionRow />
         <SimlockHostsRow />
         <FastWorktreeCheckoutRow />
         <NativeTrackpadDialogsRow />

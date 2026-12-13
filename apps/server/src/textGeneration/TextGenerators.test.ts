@@ -9,6 +9,7 @@ import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretReso
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { expect, vi } from "vite-plus/test";
 
@@ -187,4 +188,86 @@ it.effect("checks unsaved settings, keeping the saved key behind a redaction mar
     expect(refused.detail).toContain("policy");
     expect(seen).toHaveLength(requestsBefore);
   }),
+);
+
+it.effect(
+  "streams through the saved generator with its key, and a turned-off one never reaches its API",
+  () =>
+    Effect.gen(function* () {
+      const upstream = vi.fn<typeof fetch>(async (url, init) => {
+        expect(new URL(String(url)).pathname).toBe("/v1/chat/completions");
+        expect(new Headers(init?.headers).get("authorization")).toBe("Bearer secret");
+        expect(JSON.parse(String(init?.body))).toMatchObject({
+          model: "some/model",
+          stream: true,
+          max_tokens: 50,
+          reasoning_effort: "none",
+        });
+        return new Response('data: {"choices":[{"delta":{"content":"hi"}}]}\n\ndata: [DONE]\n\n', {
+          headers: { "content-type": "text/event-stream" },
+        });
+      });
+      const streamRequest = {
+        model: "some/model",
+        system: "rules",
+        user: "code",
+        maxOutputTokens: 50,
+        params: { reasoning_effort: "none" },
+      };
+      const generators = yield* TextGenerators.TextGenerators.pipe(
+        Effect.provide(layer({ apiKey: "secret" })),
+      );
+
+      const chunks = yield* Stream.runCollect(generators.stream(ID, streamRequest)).pipe(
+        Effect.provideService(FetchHttpClient.Fetch, upstream),
+      );
+      expect(Array.from(chunks)).toEqual([{ _tag: "text", text: "hi" }]);
+
+      const off = yield* TextGenerators.TextGenerators.pipe(
+        Effect.provide(layer({ enabled: false })),
+      );
+      upstream.mockClear();
+      for (const id of [ID, ProviderInstanceId.make("unknown")]) {
+        const failure = yield* Effect.flip(
+          Stream.runCollect(off.stream(id, streamRequest)).pipe(
+            Effect.provideService(FetchHttpClient.Fetch, upstream),
+          ),
+        );
+        expect(failure.failure).toBe("not_found");
+      }
+      expect(upstream).not.toHaveBeenCalled();
+    }),
+);
+
+it.effect(
+  "picks the named enabled generator, else the first enabled one, and none under a policy",
+  () =>
+    Effect.gen(function* () {
+      const pickIn = (
+        generator: Partial<TextGeneratorConfig>,
+        id: string,
+        policy?: ManagedPolicySummary,
+      ) =>
+        TextGenerators.TextGenerators.pipe(
+          Effect.flatMap((generators) => generators.pick(id)),
+          Effect.provide(layer(generator, policy)),
+        );
+
+      expect(yield* pickIn({ label: "Router" }, "")).toEqual({ id: ID, label: "Router" });
+      expect(yield* pickIn({}, "router")).toEqual({ id: ID, label: "api.test" });
+      expect(yield* pickIn({}, "other")).toBeUndefined();
+      expect(yield* pickIn({ enabled: false }, "")).toBeUndefined();
+      expect(
+        yield* pickIn({}, "", {
+          organization: "Example Corp",
+          lockedSettings: [],
+          limits: {
+            providers: {
+              allowedDrivers: [ProviderDriverKind.make("codex")],
+              lockedInstanceFields: {},
+            },
+          },
+        }),
+      ).toBeUndefined();
+    }),
 );

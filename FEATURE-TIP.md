@@ -104,6 +104,7 @@ process launcher.
 | Code intelligence finds TSP's install manifest in %LOCALAPPDATA% on Windows (built on #133)                                                       | #137 | 5658475 |
 | Code intelligence in composer ```tsp blocks: completion, signature help, problems, hover, scope chips; path comments act as virtual files (built on #133, #136) | #138 | 6663a32 |
 | Tab completion in composer ```tsp blocks: ghost text, jumps as distances, Tab Tab Tab; context from the caret's section (Labs; built on #134, #138)             | #139 | 29dc9bb |
+| Free-form scope comments in composer ```tsp blocks, placed by gpt-6.3-astra among TSP's candidates; chip states and picker (Labs; built on #138, #139)          | #140 | 0a75ec7 |
 | AWS workers on and off from the Machines view (hub only, through orch `_t3-power`; agentic #393): state, month spend vs cap, confirm before sleep | #135 | 720a3a2 |
 
 Held: #38 (pods notes in the t3-orchestration skill). It edits
@@ -155,6 +156,7 @@ The Mac runs this tip, which already has them all.
 - #137 TSP's install manifest from `LOCALAPPDATA` on Windows: server half only (`0d41506`, one commit), since the branch carries the tip
 - #138 Composer code intel (`CodeDocument.scratch`, `codeIntel.scopes`, `scopePeek`): server half only (`c0d3ed6`, one commit), since the branch carries the tip
 - #139 Composer tab completion (the `editPrediction` section-context row from `tsp/fileContext` by position): server half only (`887371a`, one commit), since the branch carries the tip
+- #140 Free-form scope comments (`editPrediction.resolveScope`, `ScopeResolver`): server half only (`7c810fc`, one commit), since the branch carries the tip
 
 A feature that changes `apps/server`, or a contract the server reads, is
 merged there too: its branch head with `--no-ff`, never this tip.

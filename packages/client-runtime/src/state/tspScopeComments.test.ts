@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   lowerBlock,
+  predictionTouchesScopeComment,
   scopeChips,
   scopeComments,
   scopeResolutions,
@@ -199,5 +200,39 @@ describe("scopeChips", () => {
     expect(scopeResolutions(chips).map((resolution) => resolution.anchor.path)).toEqual([
       "shop/refunds.tsp",
     ]);
+  });
+});
+
+describe("predictionTouchesScopeComment", () => {
+  const comments = scopeComments(
+    ["/* in shop/pay.tsp,", "   after the hold */", "let fee = 1;", "/* shop/x.tsp */", "let y = 2;"].join(
+      "\n",
+    ),
+  );
+  const at = (line: number, character: number) => ({ line, character });
+  const edit = (start: [number, number], end: [number, number], newText = "x") => ({
+    range: { start: at(...start), end: at(...end) },
+    newText,
+  });
+
+  it("refuses an edit on any line of a multi-line comment, an insertion included", () => {
+    expect(predictionTouchesScopeComment([edit([1, 21], [1, 21])], comments)).toBe(true);
+    expect(predictionTouchesScopeComment([edit([0, 3], [0, 5])], comments)).toBe(true);
+  });
+
+  it("refuses an edit whose range crosses a comment line", () => {
+    expect(predictionTouchesScopeComment([edit([2, 0], [4, 0], "")], comments)).toBe(true);
+  });
+
+  it("refuses the prediction when one of its edits touches a comment", () => {
+    expect(
+      predictionTouchesScopeComment([edit([2, 12], [2, 12]), edit([3, 0], [3, 2])], comments),
+    ).toBe(true);
+  });
+
+  it("allows edits on code lines, including the line right after a comment", () => {
+    expect(
+      predictionTouchesScopeComment([edit([2, 0], [2, 12]), edit([4, 0], [4, 0])], comments),
+    ).toBe(false);
   });
 });

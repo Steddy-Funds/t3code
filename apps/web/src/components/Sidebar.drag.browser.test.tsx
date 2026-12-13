@@ -96,7 +96,9 @@ it("shows the titled preview inside and outside search results from a collapsed 
     expect(page.getByTestId("thread-context-drag-ghost").query()?.textContent).toBe(second.title);
   });
   await act(() =>
-    document.dispatchEvent(new KeyboardEvent("keydown", { code: "Escape", bubbles: true })),
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }),
+    ),
   );
   await vi.waitFor(() => {
     expect(page.getByTestId("thread-context-drag-ghost").query()).toBeNull();

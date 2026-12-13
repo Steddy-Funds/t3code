@@ -216,6 +216,7 @@ import * as LayoutCommandApprovalWrites from "./workspace/LayoutCommandApprovalW
 import * as TaskFolders from "./workspace/TaskFolders.ts";
 import { ThreadWorktreeRestore } from "./workspace/restoreMissingWorktree.ts";
 import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
+import * as BufferStore from "./codeIntel/BufferStore.ts";
 import * as CodeIntel from "./codeIntel/CodeIntel.ts";
 import * as WorktreeSetupTracker from "./project/WorktreeSetupTracker.ts";
 import * as ProjectFaviconResolver from "./project/ProjectFaviconResolver.ts";
@@ -1719,7 +1720,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(ThreadWorktreeRestore)({}),
   Layer.mock(LayoutCommandApprovalWrites.LayoutCommandApprovalWrites)({}),
   Layer.mock(WorkspaceFileSystem.WorkspaceFileSystem)({}),
-  Layer.mock(CodeIntel.CodeIntel)({}),
+  Layer.mock(CodeIntel.CodeIntel)({ connect: BufferStore.connect }),
   Layer.mock(WorktreeSetupTracker.WorktreeSetupTracker)({}),
   FeatureFlags.layerTest(),
 );

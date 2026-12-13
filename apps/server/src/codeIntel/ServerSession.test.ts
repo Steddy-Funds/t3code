@@ -78,6 +78,8 @@ const makeLocalSession = Effect.fnUntraced(function* (
     notify: (method, params) => Effect.sync(() => void told.push({ method, params })),
     isLoading: Effect.succeed(false),
     noteDocumentOpened: Effect.void,
+    nextPublishSequence: Effect.succeed(1),
+    awaitPublished: () => Effect.undefined,
     exited: Effect.never,
     stderrExcerpt: Effect.undefined,
   };
@@ -364,7 +366,11 @@ describe("ServerSession", () => {
             expect((yield* hoverAt(cwd, "app.py")).markdown).toBe("**fresh**");
             const opens = recorded(s.record).filter((m) => m.method === "textDocument/didOpen");
             expect(opens).toHaveLength(2);
-            expect(opens[1]!.params?.textDocument).toMatchObject({ text: "fresh\n", version: 1 });
+            expect(opens[1]!.params?.textDocument).toMatchObject({ text: "fresh\n" });
+            // A version is never reused, so a push for the closed text cannot pass for the new one.
+            expect(opens[1]!.params?.textDocument.version).toBeGreaterThan(
+              opens[0]!.params?.textDocument.version,
+            );
             expect(countOf(s.record, "textDocument/didChange")).toBe(0);
           }),
         ),

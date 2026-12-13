@@ -1004,9 +1004,29 @@ describe("code intelligence scopes", () => {
     [WS_METHODS.codeIntelWorkspaceSymbols]: { cwd: "/repo", query: "greet", limit: 10 },
     [WS_METHODS.codeIntelSemanticTokens]: { document },
     [WS_METHODS.codeIntelRestart]: { cwd: "/repo" },
+    [WS_METHODS.codeIntelCompletion]: { document, position },
+    [WS_METHODS.codeIntelCompletionItem]: { document, listId: "list", index: 0 },
+    [WS_METHODS.codeIntelSignatureHelp]: { document, position, isRetrigger: false },
+    [WS_METHODS.codeIntelDiagnostics]: { document },
+    [WS_METHODS.codeIntelOnTypeFormatting]: {
+      document,
+      position,
+      character: "}",
+      tabSize: 2,
+      insertSpaces: true,
+    },
+    [WS_METHODS.codeIntelFormat]: { document, tabSize: 2, insertSpaces: true },
+    // Any reader may send its unsaved text (the user's call, 2026-12-13).
+    [WS_METHODS.codeIntelSyncBuffer]: {
+      cwd: "/repo",
+      path: "app.py",
+      sync: { _tag: "open", text: "x\n" },
+      revision: "r",
+    },
   } as const;
+  const calls = readCalls;
 
-  it("asks filesystem read scope for every read and for restart, and settings write to install", () => {
+  it("asks filesystem read scope for every read, a buffer sync and restart, and settings write to install", () => {
     for (const method of Object.keys(readCalls) as Array<keyof typeof readCalls>) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthFilesystemReadScope);
     }
@@ -1015,11 +1035,11 @@ describe("code intelligence scopes", () => {
     );
   });
 
-  it.effect("denies each call before its handler without filesystem read scope", () =>
+  it.effect("denies each call before its handler without the scope it needs", () =>
     Effect.gen(function* () {
       let handled = 0;
-      const method = (tag: keyof typeof readCalls) => tag;
-      for (const tag of Object.keys(readCalls) as Array<keyof typeof readCalls>) {
+      const method = (tag: keyof typeof calls) => tag;
+      for (const tag of Object.keys(calls) as Array<keyof typeof calls>) {
         const group = WsRpcGroup.omit(
           ...[...WsRpcGroup.requests.keys()].filter(
             (other): other is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof tag> =>
@@ -1042,11 +1062,38 @@ describe("code intelligence scopes", () => {
         const call = client[method(tag)] as (
           input: unknown,
         ) => Effect.Effect<object, EnvironmentAuthorizationError | CodeIntelError>;
-        expect(yield* call(readCalls[tag]).pipe(Effect.flip)).toMatchObject({
+        expect(yield* call(calls[tag]).pipe(Effect.flip)).toMatchObject({
           requiredPermission: AuthFilesystemReadScope,
         });
       }
       expect(handled).toBe(0);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("lets a client that may only read files sync its unsaved text", () =>
+    Effect.gen(function* () {
+      const tag = WS_METHODS.codeIntelSyncBuffer;
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (other): other is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof tag> => other !== tag,
+        ),
+      );
+      let handled = 0;
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            group.toLayerHandler(tag, () =>
+              Effect.sync(() => {
+                handled++;
+                return { revision: "r" };
+              }),
+            ),
+            RpcAuthorization.layer([AuthOrchestrationReadScope, AuthFilesystemReadScope]),
+          ),
+        ),
+      );
+      expect(yield* client[tag](readCalls[tag])).toEqual({ revision: "r" });
+      expect(handled).toBe(1);
     }).pipe(Effect.scoped),
   );
 

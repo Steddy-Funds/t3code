@@ -1025,6 +1025,12 @@ describe("code intelligence scopes", () => {
       sync: { _tag: "open", text: "x\n" },
       revision: "r",
     },
+    // Text with no file, placed at any workspace path, extends the same "any reader" ruling.
+    [WS_METHODS.codeIntelScopes]: {
+      document: { cwd: "/repo", path: "block.tsp", scratch: true, buffer: "r" },
+      paths: ["shop/pay.tsp"],
+    },
+    [WS_METHODS.codeIntelScopePeek]: { cwd: "/repo", path: "shop/pay.tsp" },
   } as const;
   const calls = readCalls;
 
@@ -1072,31 +1078,43 @@ describe("code intelligence scopes", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("lets a client that may only read files sync its unsaved text", () =>
-    Effect.gen(function* () {
-      const tag = WS_METHODS.codeIntelSyncBuffer;
-      const group = WsRpcGroup.omit(
-        ...[...WsRpcGroup.requests.keys()].filter(
-          (other): other is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof tag> => other !== tag,
-        ),
-      );
-      let handled = 0;
-      const client = yield* RpcTest.makeClient(group).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            group.toLayerHandler(tag, () =>
-              Effect.sync(() => {
-                handled++;
-                return { revision: "r" };
-              }),
-            ),
-            RpcAuthorization.layer([AuthOrchestrationReadScope, AuthFilesystemReadScope]),
+  it.effect(
+    "lets a client that may only read files sync its unsaved text, a scratch block's too",
+    () =>
+      Effect.gen(function* () {
+        const tag = WS_METHODS.codeIntelSyncBuffer;
+        const group = WsRpcGroup.omit(
+          ...[...WsRpcGroup.requests.keys()].filter(
+            (other): other is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof tag> =>
+              other !== tag,
           ),
-        ),
-      );
-      expect(yield* client[tag](readCalls[tag])).toEqual({ revision: "r" });
-      expect(handled).toBe(1);
-    }).pipe(Effect.scoped),
+        );
+        let handled = 0;
+        const client = yield* RpcTest.makeClient(group).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              group.toLayerHandler(tag, () =>
+                Effect.sync(() => {
+                  handled++;
+                  return { revision: "r" };
+                }),
+              ),
+              RpcAuthorization.layer([AuthOrchestrationReadScope, AuthFilesystemReadScope]),
+            ),
+          ),
+        );
+        expect(yield* client[tag](readCalls[tag])).toEqual({ revision: "r" });
+        expect(
+          yield* client[tag]({
+            cwd: "/repo",
+            path: "block.tsp",
+            scratch: true,
+            sync: { _tag: "open", text: "x\n" },
+            revision: "r",
+          }),
+        ).toEqual({ revision: "r" });
+        expect(handled).toBe(2);
+      }).pipe(Effect.scoped),
   );
 
   it.effect("denies installing a server before the handler without settings write scope", () =>

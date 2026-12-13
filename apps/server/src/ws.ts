@@ -4122,6 +4122,8 @@ export const layerWsRpc = (
         [WS_METHODS.codeIntelOnTypeFormatting]: (input) =>
           codeIntel.onTypeFormatting(input, codeIntelClient),
         [WS_METHODS.codeIntelFormat]: (input) => codeIntel.format(input, codeIntelClient),
+        [WS_METHODS.codeIntelScopes]: (input) => codeIntel.scopes(input, codeIntelClient),
+        [WS_METHODS.codeIntelScopePeek]: (input) => codeIntel.scopePeek(input),
         [WS_METHODS.editPredictionPrepare]: (input) =>
           editPrediction.prepare(input, editPredictionClient),
         [WS_METHODS.editPredictionPredict]: (input) =>

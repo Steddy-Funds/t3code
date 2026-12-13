@@ -92,6 +92,8 @@ upstream; a feature can, from its own branch, when Akiva decides.
 | Pin tag chips: pinned threads get classes (icon, colour, count, alert, sound, reminders; Settings > Pin tags); chips filter the pinned section    | #128 | 61990d6 |
 | Mobile thread list: backgrounded and PR-review shelves, burn rate, card details, agent lineage, served sites, usage, snooze reasons               | #124 | 7d6287b |
 | Mobile pin class chips, Pin as, class icons, and threads by date created with day headings (built on #124, #127, #128)                            | #130 | 7d6287b |
+| TSP is a built-in language: .tsp, .tspx templates and ```tsp/```tspx chat blocks highlight as TSP, not TypeSpec                                   | #131 | 9793416 |
+| TSP typing rules: instant indent, caret placement after Enter and auto-close from TSP's own typing module (built on #131)                         | #132 | 5caec3d |
 
 Held: #38 (pods notes in the t3-orchestration skill). It edits
 `.agents/skills/t3-orchestration/`, which exists only on

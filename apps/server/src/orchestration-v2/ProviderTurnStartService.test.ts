@@ -1080,7 +1080,7 @@ function makeLocalCommandHarness(input: {
               NodeCrypto.layer,
               Layer.mock(ThreadWorktreeRestore)({
                 restore: () => Effect.void,
-                pendingSetup: () => Effect.void,
+                pendingSetup: () => Effect.succeed(undefined),
               }),
             ),
           ),
@@ -1102,7 +1102,7 @@ function makeLocalCommandHarness(input: {
               NodeCrypto.layer,
               Layer.mock(ThreadWorktreeRestore)({
                 restore: () => Effect.void,
-                pendingSetup: () => Effect.void,
+                pendingSetup: () => Effect.succeed(undefined),
               }),
             ),
           ),

@@ -1648,12 +1648,13 @@ describe("CodeIntel", () => {
         "x\n",
         "path_not_allowed",
       ],
+      // A buffer follows the read rule: a file it cannot read is no buffer either.
       [
-        "a path inside .git",
-        ".git/hooks/pre.tsp",
+        "a file the read rule cannot find",
+        "missing.tsp",
         { _tag: "open", text: "x\n" },
         "x\n",
-        "path_not_allowed",
+        "not_found",
       ],
       [
         "a language nobody serves",

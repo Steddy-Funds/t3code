@@ -16,8 +16,9 @@ import { SymbolKindIcon } from "./pickers/SymbolKindIcon";
 
 const LIST_WIDTH = 360;
 const DOC_WIDTH = 240;
-/** Under this the rows drop their signatures and the list takes the pane's width. */
-const NARROW_PANE = 420;
+/** A window narrower than this drops the rows' signatures and the list takes its width. */
+const NARROW_WINDOW = 420;
+const WINDOW_MARGIN = 16;
 const ROW_HEIGHT = 22;
 const VISIBLE_ROWS = 8;
 
@@ -67,12 +68,13 @@ function MatchedLabel(props: { readonly label: string; readonly matched: Readonl
 
 /**
  * The completion list at the word being typed. Focus stays in the editor: the keys come from
- * the editor's surface. The selected row's doc sits beside the list when the pane has room,
+ * the editor's surface. It lives in window space: it may reach past the editor pane into the
+ * rest of the window, and flips or shifts only at the window's edges. The selected row's doc
+ * sits beside the list when the window has room,
  * under it otherwise, and keeps its space while it loads so the list never moves.
  */
 export function CodeCompletionList(props: {
   readonly anchor: CodePopupAnchor;
-  readonly surface: HTMLElement | null;
   readonly matches: ReadonlyArray<CompletionMatch>;
   readonly selected: number;
   /** `undefined` while it loads; `null` when the server has none. */
@@ -83,12 +85,12 @@ export function CodeCompletionList(props: {
 }) {
   const gt = useGT();
   const listRef = useRef<HTMLDivElement>(null);
-  const pane = props.surface?.getBoundingClientRect();
+  const windowWidth = window.innerWidth;
   const anchorLeft = props.anchor.getBoundingClientRect().left;
-  const narrow = pane !== undefined && pane.width < NARROW_PANE;
+  const narrow = windowWidth < NARROW_WINDOW;
   const beside =
-    !narrow && pane !== undefined && pane.right - anchorLeft >= LIST_WIDTH + DOC_WIDTH;
-  const width = narrow && pane !== undefined ? pane.width - 16 : LIST_WIDTH;
+    !narrow && windowWidth - WINDOW_MARGIN - anchorLeft >= LIST_WIDTH + DOC_WIDTH;
+  const width = narrow ? windowWidth - WINDOW_MARGIN : LIST_WIDTH;
   const selected = props.matches[props.selected];
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the selected row inside the list's scrolled window

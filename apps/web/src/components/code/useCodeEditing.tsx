@@ -547,7 +547,6 @@ export function useCodeEditing(options: CodeEditingOptions) {
       {list !== null && selectedMatch !== undefined ? (
         <CodeCompletionList
           anchor={view.anchorAt(list.wordStart)}
-          surface={view.surface()}
           matches={list.matches}
           selected={list.selected}
           detail={detail?.key === `${list.listId}:${selectedMatch.index}` ? detail.result : undefined}

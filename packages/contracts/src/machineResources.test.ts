@@ -6,6 +6,7 @@ import {
   MachineProcessFrame,
   MachineStatusSnapshot,
   NodePowerInput,
+  NodePowerResult,
   MachineResourcesSettings,
   type MachineBucketId,
 } from "./machineResources.ts";
@@ -124,7 +125,7 @@ it("round-trips worker power on machine status and rejects invalid actions and s
     sampleAgeMs: 100,
     totals: null,
     nodePower: {
-      nodes: [{ slot: "aws-w1", state: "draining", held: false }],
+      nodes: [{ slot: "aws-w1", state: "draining", held: false, note: "drain failed: retry" }],
       spentUsd: 20.4,
       capUsd: 100,
       capped: false,
@@ -134,4 +135,48 @@ it("round-trips worker power on machine status and rejects invalid actions and s
   const decode = Schema.decodeUnknownSync(NodePowerInput);
   expect(() => decode({ action: "wake", slot: "--force-budget" })).toThrow();
   expect(() => decode({ action: "force", slot: "aws-w1" })).toThrow();
+});
+
+it("keeps the machine and known workers when a newer worker state arrives", () => {
+  const decode = Schema.decodeUnknownSync(Schema.toCodecJson(MachineStatusSnapshot));
+  const machine = {
+    sequence: 1,
+    verdict: "ok",
+    verdictAgeMs: 1,
+    reason: null,
+    sampleAgeMs: 1,
+    totals: null,
+  };
+  const known = { slot: "aws-w1", state: "awake", held: false };
+  const status = {
+    nodes: [known, { slot: "aws-w2", state: "paused", held: false }],
+    capUsd: 100,
+    spentUsd: 1,
+    capped: false,
+  };
+  expect(decode({ ...machine, nodePower: status })).toEqual({
+    ...machine,
+    nodePower: { ...status, nodes: [known] },
+  });
+  expect(() =>
+    decode({ ...machine, nodePower: { ...status, nodes: [{ ...known, held: "no" }] } }),
+  ).toThrow();
+});
+it("tolerates unknown node status and command replies but rejects malformed known variants", () => {
+  const machine = {
+    sequence: 1,
+    verdict: "ok" as const,
+    verdictAgeMs: 1,
+    reason: null,
+    sampleAgeMs: 1,
+    totals: null,
+  };
+  const status = Schema.decodeSync(Schema.toCodecJson(MachineStatusSnapshot))({
+    ...machine,
+    nodePower: { maintenance: true },
+  });
+  expect(isUnknownUnionMember(status.nodePower)).toBe(true);
+  const decode = Schema.decodeSync(Schema.toCodecJson(NodePowerResult));
+  expect(isUnknownUnionMember(decode({ queued: "ticket" }))).toBe(true);
+  expect(() => decode({ threads: 42 })).toThrow();
 });

@@ -1,11 +1,16 @@
 import { describe, expect, it } from "@effect/vitest";
 import type { NodePowerInput, NodePowerStatus } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as TestClock from "effect/testing/TestClock";
 import * as Layer from "effect/Layer";
 
 import * as NodePower from "./NodePower.ts";
 
-const fleet = (state: "awake" | "asleep", capped = false, held = false): NodePowerStatus => ({
+const fleet = (
+  state: "awake" | "asleep" | "waking",
+  capped = false,
+  held = false,
+): NodePowerStatus => ({
   nodes: [{ slot: "aws-w1", state, held }],
   capUsd: 100,
   spentUsd: capped ? 100 : 25,
@@ -27,9 +32,39 @@ const fake = (status: unknown, calls: NodePowerInput[], response: unknown = { ok
   );
 
 describe("Node power", () => {
+  it.effect(
+    "backs off after unavailable and resumes the ordinary poll when the hub recovers",
+    () => {
+      let polls = 0;
+      const orch = Layer.succeed(NodePower.Orch, {
+        run: () => Effect.sync(() => (++polls === 1 ? { unavailable: true } : fleet("awake"))),
+      });
+      return Effect.gen(function* () {
+        yield* NodePower.NodePower;
+        yield* TestClock.adjust("30 seconds");
+        expect(polls).toBe(1);
+        yield* TestClock.adjust("90 seconds");
+        expect(polls).toBe(2);
+        yield* TestClock.adjust("30 seconds");
+        expect(polls).toBe(3);
+      }).pipe(Effect.provide(NodePower.layer.pipe(Layer.provide(orch))));
+    },
+  );
+
+  it.effect("permits confirmation when the worker link cannot list threads", () =>
+    Effect.gen(function* () {
+      const service = yield* NodePower.NodePower;
+      expect(yield* service.command({ action: "preview", slot: "aws-w1" })).toEqual({
+        threadsUnavailable: true,
+      });
+    }).pipe(Effect.provide(fake(fleet("awake"), [], { threadsUnavailable: true }))),
+  );
+
   it.effect.each([
     ["wake", fleet("asleep")],
     ["sleep", fleet("awake")],
+    ["sleep", fleet("waking")],
+    ["preview", fleet("waking")],
   ] as const)("passes a valid %s to orch", ([action, status]) => {
     const calls: NodePowerInput[] = [];
     return Effect.gen(function* () {

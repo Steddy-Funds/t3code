@@ -200,6 +200,12 @@ import * as TerminalManager from "../src/terminal/Manager.ts";
 import * as TextGenerators from "../src/textGeneration/TextGenerators.ts";
 import * as TriageService from "../src/triage/TriageService.ts";
 import * as UsageLimitSources from "../src/usage/UsageLimitSources.ts";
+import * as MachineStatus from "../src/resourceTelemetry/MachineStatus.ts";
+import * as HostProcesses from "../src/resourceTelemetry/HostProcesses.ts";
+import * as ThreadSnoozeLog from "../src/orchestration-v2/ThreadSnoozeLog.ts";
+import * as ThreadUsageService from "../src/usage/ThreadUsageService.ts";
+import * as TokenBurnRates from "../src/usage/TokenBurnRates.ts";
+import * as CodeIntel from "../src/codeIntel/CodeIntel.ts";
 import * as UsageService from "../src/usage/UsageService.ts";
 import * as VcsAutomaticFetchInterval from "../src/vcs/VcsAutomaticFetchInterval.ts";
 import * as VcsProcess from "../src/vcs/VcsProcess.ts";
@@ -1395,6 +1401,12 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(DatabaseStorage.DatabaseStorage)({}),
         Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
         Layer.mock(ThreadSearch.ThreadSearch)({}),
+        Layer.mock(MachineStatus.MachineStatus)({}),
+        Layer.mock(HostProcesses.HostProcesses)({}),
+        Layer.mock(ThreadSnoozeLog.ThreadSnoozeLog)({}),
+        Layer.mock(ThreadUsageService.ThreadUsageService)({}),
+        Layer.mock(TokenBurnRates.TokenBurnRatesService)({}),
+        Layer.mock(CodeIntel.CodeIntel)({}),
         Layer.mock(UsageService.UsageService)({}),
         Layer.mock(VcsProvisioningService.VcsProvisioningService)({}),
         Layer.mock(WorkspaceEntries.WorkspaceEntries)({

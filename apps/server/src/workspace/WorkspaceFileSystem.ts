@@ -127,6 +127,9 @@ export const WorkspaceFileSystemError = Schema.Union([
 ]);
 export type WorkspaceFileSystemError = typeof WorkspaceFileSystemError.Type;
 
+// MCP review notes can only quote files in the thread workspace, even through symlinks.
+type WorkspaceReadFileInput = ProjectReadFileInput & { readonly workspaceOnly?: true };
+
 export class WorkspaceFileSystem extends Context.Service<
   WorkspaceFileSystem,
   {
@@ -135,7 +138,7 @@ export class WorkspaceFileSystem extends Context.Service<
     ) => Effect.Effect<FilesystemGetMetadataResult>;
 
     readonly readFile: (
-      input: ProjectReadFileInput,
+      input: WorkspaceReadFileInput,
     ) => Effect.Effect<
       ProjectReadFileResult,
       WorkspaceFileSystemError | WorkspacePaths.WorkspacePathOutsideRootError
@@ -145,7 +148,7 @@ export class WorkspaceFileSystem extends Context.Service<
      * for a caller that names the file to a tool and must name the one this policy approved.
      */
     readonly readFileWithRealPath: (
-      input: ProjectReadFileInput,
+      input: WorkspaceReadFileInput,
     ) => Effect.Effect<
       { readonly file: ProjectReadFileResult; readonly realPath: string | null },
       WorkspaceFileSystemError | WorkspacePaths.WorkspacePathOutsideRootError
@@ -297,7 +300,7 @@ export const make = Effect.gen(function* () {
    * in to its host with the user's NTLM credentials.
    */
   const resolveReadTarget = Effect.fn("WorkspaceFileSystem.resolveReadTarget")(function* (
-    input: ProjectReadFileInput,
+    input: WorkspaceReadFileInput,
   ) {
     const requestedPath = input.relativePath;
     const hostPath =
@@ -305,8 +308,9 @@ export const make = Effect.gen(function* () {
         ? expandHomePath(requestedPath, yield* HostProcess.HomeDirectory)
         : yield* toHostPath(requestedPath);
     if (
-      isNetworkPath(hostPath) &&
-      !KnownWorkspaces.isWithinRoot(path, path.resolve(hostPath), path.resolve(input.cwd))
+      (input.workspaceOnly === true && path.isAbsolute(hostPath)) ||
+      (isNetworkPath(hostPath) &&
+        !KnownWorkspaces.isWithinRoot(path, path.resolve(hostPath), path.resolve(input.cwd)))
     ) {
       return yield* new WorkspacePaths.WorkspacePathOutsideRootError({
         workspaceRoot: input.cwd,
@@ -408,7 +412,7 @@ export const make = Effect.gen(function* () {
     });
     // A link out of the workspace reads like an absolute path would; writes still refuse it.
     const outsideRoot = !isInsideRealRoot(realWorkspaceRoot, resolved.realTargetPath);
-    if (outsideRoot && isNetworkPath(resolved.realTargetPath)) {
+    if (outsideRoot && (input.workspaceOnly === true || isNetworkPath(resolved.realTargetPath))) {
       return yield* new WorkspaceFilePathEscapeError({
         workspaceRoot: input.cwd,
         relativePath: input.relativePath,
@@ -424,7 +428,7 @@ export const make = Effect.gen(function* () {
   });
 
   // Shared by both read methods, which carry the span.
-  const readTarget = Effect.fnUntraced(function* (input: ProjectReadFileInput) {
+  const readTarget = Effect.fnUntraced(function* (input: WorkspaceReadFileInput) {
     const target = yield* resolveReadTarget(input);
     const absentResult: ProjectReadFileResult = {
       relativePath: target.relativePath,

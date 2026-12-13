@@ -46,6 +46,7 @@ import {
   AuthAccessStreamError,
   type AuthAccessStreamEvent,
   AuthOrchestrationOperateScope,
+  AuthEnvironmentMaintainScope,
   AuthTerminalOperateScope,
   AuthProvidersManageScope,
   type AuthEnvironmentScope,
@@ -303,6 +304,7 @@ import * as ResourceTelemetry from "./resourceTelemetry/ResourceTelemetry.ts";
 import * as HostProcesses from "./resourceTelemetry/HostProcesses.ts";
 import * as ProcessOwnership from "./resourceTelemetry/ProcessOwnership.ts";
 import * as ThreadResources from "./resourceTelemetry/ThreadResources.ts";
+import * as NodePower from "./resourceTelemetry/NodePower.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as MachineStatus from "./resourceTelemetry/MachineStatus.ts";
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
@@ -2209,6 +2211,7 @@ export const layerWsRpc = (
       const triage = yield* TriageService.TriageService;
       const hostResources = yield* HostResources.HostResources;
       const machineStatus = yield* MachineStatus.MachineStatus;
+      const nodePower = yield* NodePower.NodePower;
       const hostProcesses = yield* HostProcesses.HostProcesses;
       const processOwnership = yield* ProcessOwnership.ProcessOwnership;
       const threadResources = yield* ThreadResources.ThreadResources;
@@ -3788,6 +3791,7 @@ export const layerWsRpc = (
         [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
         [WS_METHODS.serverPrepareTriage]: (input) => triage.prepare(input),
         [WS_METHODS.serverSignalProcess]: (input) => processDiagnostics.signal(input),
+        [WS_METHODS.machineNodePower]: nodePower.command,
         [WS_METHODS.machineClaimsRelease]: ({ claimId }) => processOwnership.release(claimId),
         [WS_METHODS.serverReportClientActivity]: (input, metadata) =>
           Ref.update(rpcClientIds, (clientIds) => {
@@ -4764,7 +4768,14 @@ export const layerWsRpc = (
               );
             }),
           ),
-        [WS_METHODS.subscribeMachine]: (input) => machineStatus.subscribe(input),
+        [WS_METHODS.subscribeMachine]: (input) => {
+          const stream = machineStatus.subscribe(input);
+          return input.intervalMs === undefined &&
+            input.historyMs === undefined &&
+            currentSession.scopes.includes(AuthEnvironmentMaintainScope)
+            ? nodePower.withStatus(stream)
+            : stream;
+        },
         [WS_METHODS.subscribeTokenBurnRates]: (_input) => tokenBurnRates.changes,
         [WS_METHODS.subscribeMachineProcesses]: (input) => hostProcesses.frames(input),
         [WS_METHODS.subscribeResourceTelemetry]: (_input) =>

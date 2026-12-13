@@ -247,6 +247,7 @@ import * as DesktopAppUpdate from "./desktopUpdate/DesktopAppUpdate.ts";
 import * as ServiceLauncherClient from "./cloud/serviceLauncherClient.ts";
 import * as ProcessDiagnostics from "./diagnostics/ProcessDiagnostics.ts";
 import * as HostProcesses from "./resourceTelemetry/HostProcesses.ts";
+import * as NodePower from "./resourceTelemetry/NodePower.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as MachineStatus from "./resourceTelemetry/MachineStatus.ts";
 import * as ProcessResourceMonitor from "./diagnostics/ProcessResourceMonitor.ts";
@@ -411,6 +412,7 @@ const layerResourceDiagnostics = Layer.mergeAll(
     Layer.provide(layerServerSettings),
     Layer.provide(layerNativeTelemetry),
   ),
+  NodePower.layerLive,
   HostProcesses.layer.pipe(
     Layer.provide(layerResourceTelemetry),
     Layer.provide(layerProcessOwnership),

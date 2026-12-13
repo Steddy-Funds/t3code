@@ -1,11 +1,14 @@
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as SchemaGetter from "effect/SchemaGetter";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
 import {
   ForwardCompatibleArray,
   ForwardCompatibleUnion,
+  ForwardCompatibleUnionArray,
+  UnknownUnionMember,
   NonNegativeInt,
   PositiveInt,
   ThreadId,
@@ -300,6 +303,61 @@ export const ThreadResources = Schema.Struct({
 });
 export type ThreadResources = typeof ThreadResources.Type;
 
+const NodeSlot = TrimmedNonEmptyString.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,62}$/));
+export const WorkerNode = Schema.Struct({
+  slot: NodeSlot,
+  state: Schema.Literals(["asleep", "waking", "awake", "draining"]),
+  held: Schema.Boolean,
+  note: Schema.optionalKey(Schema.String),
+});
+export type WorkerNode = typeof WorkerNode.Type;
+
+// Legacy orch replies are discriminated by their keys, without a shared literal tag.
+// Only an unfamiliar shape can fall back. Malformed known replies must still fail.
+const unknownPowerReply = (known: readonly string[]) =>
+  Schema.Record(Schema.String, Schema.Unknown)
+    .check(
+      Schema.makeFilter((raw) => Object.keys(raw).length > 0 && !known.some((key) => key in raw)),
+    )
+    .pipe(
+      Schema.decodeTo(Schema.instanceOf(UnknownUnionMember<"nodePower">), {
+        decode: SchemaGetter.transform(
+          (raw) => new UnknownUnionMember("nodePower", Object.keys(raw)[0]!),
+        ),
+        encode: SchemaGetter.forbidden(() => "Unknown node power replies are never sent."),
+      }),
+    );
+
+const NodePowerError = Schema.Struct({
+  error: TrimmedNonEmptyString.check(Schema.isMaxLength(500)),
+});
+export const NodePowerStatus = Schema.Union([
+  Schema.Struct({
+    nodes: ForwardCompatibleUnionArray([WorkerNode], "state"),
+    spentUsd: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
+    capUsd: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
+    capped: Schema.Boolean,
+  }),
+  NodePowerError,
+  unknownPowerReply(["nodes", "error"]),
+]);
+export type NodePowerStatus = typeof NodePowerStatus.Type;
+
+export const NodePowerInput = Schema.Struct({
+  slot: NodeSlot,
+  action: Schema.Literals(["preview", "sleep", "wake"]),
+});
+export type NodePowerInput = typeof NodePowerInput.Type;
+
+export const NodePowerResult = Schema.Union([
+  Schema.Struct({ ok: Schema.Literal(true) }),
+  Schema.Struct({ threads: Schema.Array(Schema.String) }),
+  Schema.Struct({ threadsUnavailable: Schema.Literal(true) }),
+  NodePowerError,
+  unknownPowerReply(["ok", "threads", "threadsUnavailable", "error"]),
+]);
+export type NodePowerResult = typeof NodePowerResult.Type;
+
 export const MachineClaimsReleaseInput = Schema.Struct({ claimId: ClaimId });
 export type MachineClaimsReleaseInput = typeof MachineClaimsReleaseInput.Type;
 
@@ -464,6 +522,7 @@ export const MachineHistory = Schema.Struct({
 export type MachineHistory = typeof MachineHistory.Type;
 
 export const MachineStatusSnapshot = Schema.Struct({
+  nodePower: Schema.optionalKey(NodePowerStatus),
   /** Advances only when the verdict or reason rule changes; heartbeats repeat it. */
   sequence: NonNegativeInt,
   verdict: MachineVerdict,

@@ -6,6 +6,7 @@ import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
@@ -28,6 +29,8 @@ const KILL_GRACE = "2 seconds";
 const STDERR_TAIL_MAX_CHARS = 4_096;
 const STDERR_EXCERPT_MAX_CHARS = 300;
 const STDERR_DRAIN_GRACE = "250 millis";
+// Pushed diagnostics are kept for this many documents, the oldest dropped first.
+const MAX_PUBLISHED_DOCUMENTS = 256;
 // How long a server whose output ended gets to exit by itself.
 const CONNECTION_END_GRACE = "2 seconds";
 // Bridges the gap between opening a document and the server's first progress report.
@@ -157,6 +160,14 @@ export interface SpawnedLanguageServer {
   readonly initialize: Effect.Effect<RunningLanguageServer, LanguageServerStartError, Scope.Scope>;
 }
 
+/** One `textDocument/publishDiagnostics`, numbered in the order it arrived. */
+export interface PublishedDiagnostics {
+  /** The document version the server computed them for; servers that omit it leave this unset. */
+  readonly version: number | undefined;
+  readonly sequence: number;
+  readonly diagnostics: unknown;
+}
+
 export interface RunningLanguageServer {
   readonly pid: number;
   readonly name: string;
@@ -169,6 +180,17 @@ export interface RunningLanguageServer {
   /** True while the server reports work begun in the last five minutes, or a document was just opened. */
   readonly isLoading: Effect.Effect<boolean>;
   readonly noteDocumentOpened: Effect.Effect<void>;
+  /** The sequence number the next published diagnostics will carry. */
+  readonly nextPublishSequence: Effect.Effect<number>;
+  /**
+   * The latest diagnostics published for `uri` that `accept` takes, waiting up to `wait` for
+   * them. Kept only for a row whose diagnostics are pushed.
+   */
+  readonly awaitPublished: (
+    uri: string,
+    accept: (published: PublishedDiagnostics) => boolean,
+    wait: Duration.Duration,
+  ) => Effect.Effect<PublishedDiagnostics | undefined>;
   /** Completes when the process is gone, or can no longer be talked to. */
   readonly exited: Effect.Effect<LanguageServerExit>;
   /** The last line the child wrote to stderr, bounded: for the status message, never logged. */
@@ -207,8 +229,36 @@ const initializeParams = (launch: LanguageServerLaunch, rootName: string): Initi
         symbol: { dynamicRegistration: false },
         semanticTokens: { refreshSupport: true },
       },
-      // No `publishDiagnostics` and no `diagnostic`: pushed diagnostics are dropped unread.
+      // A row with diagnostics off is offered neither, and what it pushes is dropped unread.
       textDocument: {
+        ...(launch.row.diagnostics === "off"
+          ? {}
+          : { publishDiagnostics: { versionSupport: true, codeDescriptionSupport: false } }),
+        ...(launch.row.diagnostics === "pull"
+          ? { diagnostic: { dynamicRegistration: false, relatedDocumentSupport: false } }
+          : {}),
+        completion: {
+          completionItem: {
+            snippetSupport: true,
+            insertReplaceSupport: true,
+            labelDetailsSupport: true,
+            deprecatedSupport: true,
+            documentationFormat: ["markdown", "plaintext"],
+            resolveSupport: { properties: ["documentation", "detail", "additionalTextEdits"] },
+          },
+          completionList: { itemDefaults: ["editRange", "insertTextFormat"] },
+          contextSupport: true,
+        },
+        signatureHelp: {
+          signatureInformation: {
+            documentationFormat: ["markdown", "plaintext"],
+            parameterInformation: { labelOffsetSupport: true },
+            activeParameterSupport: true,
+          },
+          contextSupport: true,
+        },
+        onTypeFormatting: { dynamicRegistration: false },
+        formatting: { dynamicRegistration: false },
         synchronization: { dynamicRegistration: false, didSave: false },
         definition: { linkSupport: true },
         typeDefinition: { linkSupport: true },
@@ -332,6 +382,60 @@ export const spawn = Effect.fn("LanguageServerProcess.spawn")(function* (
   );
 
   const activeProgress = new Map<string | number, number>();
+  const published = new Map<string, PublishedDiagnostics>();
+  const publishWaiters = new Map<string, Array<Deferred.Deferred<void>>>();
+  let publishSequence = 0;
+  const keepsPublished = row.diagnostics === "push";
+
+  const notePublished = (params: unknown) =>
+    Effect.suspend(() => {
+      if (!keepsPublished || !isRecord(params) || typeof params.uri !== "string") {
+        return Effect.void;
+      }
+      const uri = params.uri;
+      publishSequence += 1;
+      published.delete(uri);
+      published.set(uri, {
+        version: typeof params.version === "number" ? params.version : undefined,
+        sequence: publishSequence,
+        diagnostics: params.diagnostics,
+      });
+      for (const oldest of published.keys()) {
+        if (published.size <= MAX_PUBLISHED_DOCUMENTS) break;
+        published.delete(oldest);
+      }
+      const waiting = publishWaiters.get(uri) ?? [];
+      publishWaiters.delete(uri);
+      return Effect.forEach(waiting, (waiter) => Deferred.succeed(waiter, undefined), {
+        discard: true,
+      });
+    });
+
+  const awaitPublished: RunningLanguageServer["awaitPublished"] = Effect.fnUntraced(
+    function* (uri, accept, wait) {
+      const deadline = (yield* Clock.currentTimeMillis) + Duration.toMillis(wait);
+      for (;;) {
+        const latest = published.get(uri);
+        if (latest !== undefined && accept(latest)) return latest;
+        const left = deadline - (yield* Clock.currentTimeMillis);
+        if (left <= 0) return undefined;
+        const next = yield* Deferred.make<void>();
+        const waiting = publishWaiters.get(uri) ?? [];
+        waiting.push(next);
+        publishWaiters.set(uri, waiting);
+        yield* Deferred.await(next).pipe(
+          Effect.timeoutOption(Duration.millis(left)),
+          Effect.ensuring(
+            Effect.sync(() => {
+              const still = publishWaiters.get(uri)?.filter((waiter) => waiter !== next) ?? [];
+              if (still.length === 0) publishWaiters.delete(uri);
+              else publishWaiters.set(uri, still);
+            }),
+          ),
+        );
+      }
+    },
+  );
   let settlesAt = 0;
   const rootUri = pathToUri(context.root);
   const rootName = path.basename(context.root);
@@ -356,7 +460,9 @@ export const spawn = Effect.fn("LanguageServerProcess.spawn")(function* (
         return null;
       }),
     onNotification: (method, params) =>
-      Effect.map(Clock.currentTimeMillis, (now) => {
+      method === "textDocument/publishDiagnostics"
+        ? notePublished(params)
+        : Effect.map(Clock.currentTimeMillis, (now) => {
         if (method !== "$/progress" || !isRecord(params) || !isRecord(params.value)) return;
         const { token } = params;
         if (typeof token !== "string" && typeof token !== "number") return;
@@ -438,6 +544,8 @@ export const spawn = Effect.fn("LanguageServerProcess.spawn")(function* (
       noteDocumentOpened: Effect.map(Clock.currentTimeMillis, (now) => {
         settlesAt = now + DOCUMENT_OPEN_SETTLE_MS;
       }),
+      nextPublishSequence: Effect.sync(() => publishSequence + 1),
+      awaitPublished,
       exited: Effect.raceFirst(
         Deferred.await(exited),
         connection.closed.pipe(

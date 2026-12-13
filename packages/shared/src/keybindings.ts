@@ -171,6 +171,9 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "f1", command: "code.quickDocumentation", when: "codeFocus && codeNavigation" },
   { key: "alt+space", command: "code.quickDefinition", when: "codeFocus && codeNavigation" },
   { key: "mod+l", command: "code.goToLine", when: "codeFocus && codeNavigation" },
+  { key: "ctrl+space", command: "code.triggerCompletion", when: "codeFocus && codeEditing" },
+  { key: "f2", command: "code.nextProblem", when: "codeFocus && codeEditing" },
+  { key: "mod+alt+l", command: "code.formatDocument", when: "codeFocus && codeEditing" },
   {
     key: "mod+o",
     command: "code.goToClass",

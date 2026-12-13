@@ -1,4 +1,4 @@
-import { EnvironmentId, type CodeServerStatus } from "@t3tools/contracts";
+import { CodeServerState, EnvironmentId, type CodeServerStatus } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -18,7 +18,11 @@ const mocks = vi.hoisted(() => ({
 
 const GRANTED = Atom.make(true);
 const DENIED = Atom.make(false);
-let settings = Atom.make({ codeIntel: { pythonEnvironments: {} as Record<string, string> } });
+const emptySettings = (
+  pythonEnvironments: Record<string, string> = {},
+  serverPaths: Record<string, string> = {},
+) => Atom.make({ codeIntel: { pythonEnvironments, serverPaths } });
+let settings = emptySettings();
 
 // Each command hook hands back its own spy, so a test sees which of them the chip ran.
 vi.mock(import("~/state/use-atom-command"), () => ({
@@ -42,7 +46,7 @@ vi.mock(import("~/state/session"), async (original) => ({
   useEnvironmentScope: () => mocks.canWrite,
 }));
 
-import { CodeIntelStatusChip } from "./CodeIntelChrome";
+import { codeIntelNeedsAction, CodeIntelStatusChip } from "./CodeIntelChrome";
 
 const environmentId = EnvironmentId.make("env-chip");
 const CWD = "/work/shop";
@@ -52,11 +56,11 @@ function server(languageId: string, name: string): CodeServerStatus {
   return { languageId, name, state: "ready", libraryRoots: [] };
 }
 
-function setup(saved: Record<string, string> = {}) {
+function setup(saved: Record<string, string> = {}, serverPaths: Record<string, string> = {}) {
   mocks.canWrite = true;
   mocks.canRestart = true;
   mocks.order.length = 0;
-  settings = Atom.make({ codeIntel: { pythonEnvironments: saved } });
+  settings = emptySettings(saved, serverPaths);
   mocks.updateSettings.mockReset().mockResolvedValue({ _tag: "Success" });
   mocks.restart.mockReset().mockImplementation(async () => {
     mocks.order.push("restart");
@@ -161,8 +165,7 @@ describe("the Python environment field in the code-intel chip", () => {
     await using _screen = screen;
     await expect.element(field()).toHaveValue("");
 
-    const loaded: Record<string, string> = { [CWD]: VENV };
-    settings = Atom.make({ codeIntel: { pythonEnvironments: loaded } });
+    settings = emptySettings({ [CWD]: VENV });
     await screen.rerender(chip({}, onChanged));
 
     await expect.element(field()).toHaveValue(VENV);
@@ -182,5 +185,76 @@ describe("the Python environment field in the code-intel chip", () => {
     // The popover is open: it states the server's state.
     await expect.element(page.getByText(/^(ready|off)$/).last()).toBeVisible();
     expect(field().elements()).toEqual([]);
+  });
+});
+
+describe("the path field for a server T3 Code never installs", () => {
+  const tsp = (state: CodeServerStatus["state"] = "unavailable"): CodeServerStatus => ({
+    ...server("tsp", "tsp"),
+    state,
+  });
+  const pathField = () => page.getByLabelText("Path to tsp");
+  const serverPatch = (path: string) => ({
+    environmentId,
+    input: { patch: { codeIntel: { serverPaths: { tsp: path } } } },
+  });
+
+  it("offers a path and Apply, never Install, and saves the trimmed path as the server path", async () => {
+    setup();
+    const { screen } = await mount({ server: tsp() });
+    await using _screen = screen;
+    await expect.element(pathField()).toBeVisible();
+    await expect.element(apply()).toBeDisabled();
+    expect(page.getByRole("button", { name: /^Install/ }).elements()).toEqual([]);
+    expect(field().elements()).toEqual([]);
+
+    await userEvent.fill(pathField(), "  /opt/tsp/bin/tsp  ");
+    await apply().click();
+
+    await vi.waitFor(() => expect(mocks.updateSettings).toHaveBeenCalledTimes(1));
+    expect(mocks.updateSettings).toHaveBeenCalledWith(serverPatch("/opt/tsp/bin/tsp"));
+    // The running server keeps its old binary: a restart follows the save.
+    await vi.waitFor(() => expect(mocks.restart).toHaveBeenCalledTimes(1));
+    expect(mocks.restart).toHaveBeenCalledWith({
+      environmentId,
+      input: { cwd: CWD, languageId: "tsp" },
+    });
+  });
+
+  it("shows the saved path and has nothing to apply until it changes", async () => {
+    setup({}, { tsp: "/opt/tsp/bin/tsp" });
+    const { screen } = await mount({ server: tsp("ready") });
+    await using _screen = screen;
+
+    await expect.element(pathField()).toHaveValue("/opt/tsp/bin/tsp");
+    await expect.element(apply()).toBeDisabled();
+  });
+
+  it("is not offered without permission to write settings", async () => {
+    setup();
+    mocks.canWrite = false;
+    const { screen } = await mount({ server: tsp() });
+    await using _screen = screen;
+
+    await expect.element(page.getByText("not installed").last()).toBeVisible();
+    expect(pathField().elements()).toEqual([]);
+  });
+});
+
+describe("codeIntelNeedsAction", () => {
+  const states = ["unavailable", "stopped", "starting", "indexing", "ready", "failed"] as const;
+  const needing = new Set<CodeServerState>(["unavailable", "failed"]);
+
+  it.each(
+    states.flatMap((state) => [
+      { state, turnedOff: false, expected: needing.has(state) },
+      { state, turnedOff: true, expected: true },
+    ]),
+  )("is $expected for a $state server, turned off $turnedOff", ({ state, turnedOff, expected }) => {
+    expect(codeIntelNeedsAction({ ...server("tsp", "tsp"), state }, turnedOff)).toBe(expected);
+  });
+
+  it("covers every state the contract names", () => {
+    expect([...CodeServerState.literals].toSorted()).toEqual([...states].toSorted());
   });
 });

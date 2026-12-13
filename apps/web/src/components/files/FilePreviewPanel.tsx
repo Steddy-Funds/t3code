@@ -159,7 +159,14 @@ import {
   setProjectFileQueryData,
   useProjectFileQuery,
 } from "./projectFilesQueryState";
-import { CodeIntelStatusChip, LibraryCodeNotice } from "../code/CodeIntelChrome";
+import {
+  CodeIntelStatusChip,
+  codeIntelNeedsAction,
+  LibraryCodeNotice,
+} from "../code/CodeIntelChrome";
+import { type CodeEdit, useCodeBuffer } from "../code/useCodeBuffer";
+import { CodeProblemCount, useCodeDiagnostics } from "../code/useCodeDiagnostics";
+import { useCodeEditing } from "../code/useCodeEditing";
 import { useCodeIntelFile } from "../code/useCodeIntelFile";
 import { CodeEditorSlotContext, useCodeNavigation } from "../code/useCodeNavigation";
 import { useSemanticHighlighting } from "../code/useSemanticHighlighting";
@@ -882,6 +889,8 @@ interface EditableFileSurfaceProps {
   onPostRender: FilePostRender;
   onPendingChange: (relativePath: string, pending: boolean) => void;
   onEditorChange: (editor: FileEditor | null) => void;
+  /** Every change the editor reports, after the file's text in the cache follows it. */
+  onCodeEdit?: ((edit: CodeEdit) => void) | undefined;
 }
 
 interface FileSelectionOverride {
@@ -904,6 +913,7 @@ function EditableFileSurface({
   onPostRender,
   onPendingChange,
   onEditorChange,
+  onCodeEdit,
 }: EditableFileSurfaceProps) {
   const diffThemeName = useDiffThemeName(resolvedTheme);
   const themeCss = useThemeEditorSurfaceCss();
@@ -1025,12 +1035,18 @@ function EditableFileSurface({
 
   const handleEditChange = ({
     file,
+    changes,
     lineAnnotations: movedLineAnnotations,
   }: EditorChangeEvent<"file", FileCommentAnnotationGroup, undefined>) => {
-    if (file.contents === getProjectFileContents(environmentId, cwd, relativePath)) return;
-    setEditedContents(file.contents);
-    setProjectFileQueryData(environmentId, cwd, relativePath, file.contents);
-    changeFileSaveSession(saveTarget, file.contents);
+    const echoed = file.contents === getProjectFileContents(environmentId, cwd, relativePath);
+    if (!echoed) {
+      setEditedContents(file.contents);
+      setProjectFileQueryData(environmentId, cwd, relativePath, file.contents);
+      changeFileSaveSession(saveTarget, file.contents);
+    }
+    // An echo still moved the editor's document, which the server's copy follows.
+    onCodeEdit?.({ text: file.contents, changes });
+    if (echoed) return;
     if (!movedLineAnnotations) return;
     for (const annotation of remapFileCommentAnnotations(movedLineAnnotations)) {
       for (const entry of annotation.metadata.entries) {
@@ -1605,6 +1621,14 @@ export default function FilePreviewPanel({
     file.data?.truncated === true || isHostFile || !canWriteFiles || codeIntel.libraryCode;
   const codeIntelShown =
     canReadFiles && attachment === undefined && showsRawText && file.data?.truncated === false;
+  const codeEditable = codeIntelShown && !readOnlySource;
+  const codeBuffer = useCodeBuffer({
+    environmentId,
+    cwd,
+    path: previewPath,
+    editable: codeEditable,
+    intel: codeIntel,
+  });
   const codeNavigation = useCodeNavigation({
     environmentId,
     cwd,
@@ -1614,7 +1638,35 @@ export default function FilePreviewPanel({
     shown: codeIntelShown,
     editable: !readOnlySource,
     intel: codeIntel,
+    document: codeBuffer.document,
   });
+  const currentCodeText = () =>
+    (previewPath === null ? null : getProjectFileContents(environmentId, cwd, previewPath)) ??
+    file.data?.contents ??
+    "";
+  const codeEditing = useCodeEditing({
+    environmentId,
+    path: previewPath,
+    active: codeEditable && codeIntel.supported,
+    intel: codeIntel,
+    buffer: codeBuffer,
+    view: codeNavigation.view,
+    text: currentCodeText,
+  });
+  const codeDiagnostics = useCodeDiagnostics({
+    environmentId,
+    path: previewPath,
+    active: codeEditable && codeIntel.supported,
+    text: file.data?.contents ?? "",
+    intel: codeIntel,
+    buffer: codeBuffer,
+    view: codeNavigation.view,
+    currentText: currentCodeText,
+  });
+  const onCodeEdit = (edit: CodeEdit) => {
+    codeBuffer.onEdit(edit);
+    codeEditing.onEdit(edit);
+  };
   const semanticHighlighting = useSemanticHighlighting({
     environmentId,
     cwd,
@@ -1622,6 +1674,7 @@ export default function FilePreviewPanel({
     text: file.data?.contents ?? "",
     shown: codeIntelShown,
     intel: codeIntel,
+    buffer: codeBuffer,
   });
   const onFilePostRender: FilePostRender = (fileContainer, instance, phase) => {
     onLineRevealPostRender(fileContainer, instance, phase);
@@ -1817,6 +1870,12 @@ export default function FilePreviewPanel({
             </FileSurfaceAction>
           ) : null}
           {codeIntel.supported && codeIntel.server !== null && showsRawText ? (
+            <CodeProblemCount count={codeDiagnostics.count} onNext={codeDiagnostics.goToNext} />
+          ) : null}
+          {codeIntel.supported &&
+          codeIntel.server !== null &&
+          showsRawText &&
+          codeIntelNeedsAction(codeIntel.server, codeIntel.turnedOff) ? (
             <CodeIntelStatusChip
               environmentId={environmentId}
               cwd={cwd}
@@ -2062,11 +2121,13 @@ export default function FilePreviewPanel({
                   onPostRender={onFilePostRender}
                   onPendingChange={onPendingChange}
                   onEditorChange={handleEditorChangeStable}
+                  onCodeEdit={onCodeEdit}
                 />
               </DiffWorkerPoolProvider>
             )
           ) : null}
           {codeNavigation.popup}
+          {codeEditing.popups}
         </div>
         {showExplorer ? (
           <FileExplorerPane resizable={Boolean(previewPath)}>

@@ -888,6 +888,10 @@
   "9aba95a61cc1b6e3": "Feedback enviado para a OpenAI.\n\nID da thread: `{feedbackId}`",
   "de62133b5898fab1": "Não foi possível enviar o feedback para a OpenAI.\n\n{errorMessage}",
   "0bed322f6071f4da": "Ocorreu um erro.",
+  "32509e2696105881": "Agents",
+  "a32e1be8db47ee19": "PR",
+  "affc8e3f430bb845": "{count, plural, one {{count} PR} other {{count} PRs}}",
+  "8e04eb6f248b3b3b": "Waiting",
   "78f82fef9e0c8661": "Repositórios",
   "2360ad0503c2a0a8": "Escolher repositórios",
   "05b16c85cb1e18bd": "Nenhum repositório",
@@ -2647,6 +2651,7 @@
       "v": "v"
     }
   ],
+  "bbaafc90ca3831ba": "Why snooze?",
   "7f8ed52b364cd3bd": [
     {
       "i": 1,
@@ -3296,7 +3301,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "no computador que abriu esta página"]
+      "c": [
+        " ",
+        "no computador que abriu esta página"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3308,7 +3316,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· quem executar recebe este acesso"]
+      "c": [
+        " ",
+        "· quem executar recebe este acesso"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Aprove apenas um login que você acabou de iniciar.",
@@ -5425,6 +5436,29 @@
   "c752acb0b7088295": "Conectado",
   "a097631b7acab9d8": "Aguardando aprovação…",
   "aabd9632196ee7e5": "Reconectando…",
+  "426338d803786ded": "Sugestões",
+  "deed0ddcf46ac9b5": "Caminho para {name}",
+  "b10ac2b02c7fa682": "Um caminho absoluto neste servidor",
+  "bd6f6ad30343a414": "Aplicando…",
+  "91ad768bf4bccd93": "Aplicar",
+  "4e2e6bd16091fbc8": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " de ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    }
+  ],
+  "8da69ce59f1e4f99": "{errors} erros, {warnings} avisos. Ir para o próximo problema",
+  "540352a30c536adc": "Aguardando {name} iniciar…",
+  "d7cbd13bc4b1b2b9": "Aguardando {name} terminar a indexação…",
+  "e89ea6256160a35e": "{name} não respondeu",
+  "953979a4737f48fa": "Nenhuma sugestão",
   "a80895f122d7020f": "Não foi possível abrir o link",
   "2a1758375b2701f3": "Não foi possível adicionar o backend",
   "6730fa8ae68fad99": "Falha ao adicionar o backend.",
@@ -8999,6 +9033,9 @@
   "37b33ca1fc215548": "Code: Go to Implementation",
   "0324eed8544f901f": "Code: Highlight Usages in File",
   "fba1c38fc1d46874": "Code: Go to Line",
+  "99e567cfe767847f": "Código: Mostrar sugestões",
+  "6076619d7b3dcb19": "Código: Próximo problema",
+  "fd712702465f4d27": "Código: Formatar documento",
   "40899adb02a8d44b": "Code: Go to Class",
   "450a19ed65bddeeb": "Code: Go to Symbol",
   "ea5ea11c90ead3ff": "Diff: Jump to Source",
@@ -12415,6 +12452,11 @@
   "8d7631ea8e21d4f8": "Pressione o atalho…",
   "d39dd343104c5458": "Alterar atalho",
   "9c73aa0c2e2b4e7d": "Escolher atalho",
+  "f3836be4895181b2": "Active",
+  "83fed02a56c9fb1d": "Lineage",
+  "bfa7dcd1491c019e": "Starting agent",
+  "edc0f665e1ac919f": ", working",
+  "08a5437a96c4b3a7": ", idle",
   "8e57029a37d93c50": "Tokens per minute across every thread, last 5 minutes",
   "300a948f90c4d75c": "Voltar",
   "2a50e229df85d553": "Avançar",
@@ -12548,6 +12590,7 @@
   "3d9a2f6b9c114039": "Provedores",
   "f4baf8deafbb227d": "Ignorado",
   "f938bb483eb3d189": "reinicia por último",
+  "0c0aadd69814fa4b": "Full agent lineage",
   "f13e08bd3614112e": "atualize o T3 Code nessa máquina",
   "9bca02be2b4d612a": "não conectado",
   "2dcc418b6a13b83c": "precisa de atualização manual",

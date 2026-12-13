@@ -888,6 +888,10 @@
   "9aba95a61cc1b6e3": "OpenAI에 피드백을 보냈습니다.\n\n스레드 ID: `{feedbackId}`",
   "de62133b5898fab1": "OpenAI에 피드백을 보낼 수 없습니다.\n\n{errorMessage}",
   "0bed322f6071f4da": "오류가 발생했습니다.",
+  "32509e2696105881": "Agents",
+  "a32e1be8db47ee19": "PR",
+  "affc8e3f430bb845": "{count, plural, one {{count} PR} other {{count} PRs}}",
+  "8e04eb6f248b3b3b": "Waiting",
   "78f82fef9e0c8661": "저장소",
   "2360ad0503c2a0a8": "저장소 선택",
   "05b16c85cb1e18bd": "저장소 없음",
@@ -2646,6 +2650,7 @@
     },
     " 시작됨"
   ],
+  "bbaafc90ca3831ba": "Why snooze?",
   "7f8ed52b364cd3bd": [
     {
       "i": 1,
@@ -3295,7 +3300,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "(이 페이지를 연 컴퓨터)"]
+      "c": [
+        " ",
+        "(이 페이지를 연 컴퓨터)"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3307,7 +3315,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· 실행하는 사람이 이 액세스 권한을 얻습니다"]
+      "c": [
+        " ",
+        "· 실행하는 사람이 이 액세스 권한을 얻습니다"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "방금 시작한 로그인만 승인하세요.",
@@ -5408,6 +5419,29 @@
   "c752acb0b7088295": "연결됨",
   "a097631b7acab9d8": "승인 대기 중…",
   "aabd9632196ee7e5": "다시 연결하는 중…",
+  "426338d803786ded": "자동 완성",
+  "deed0ddcf46ac9b5": "{name} 경로",
+  "b10ac2b02c7fa682": "이 서버의 절대 경로",
+  "bd6f6ad30343a414": "적용 중…",
+  "91ad768bf4bccd93": "적용",
+  "4e2e6bd16091fbc8": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " / ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    }
+  ],
+  "8da69ce59f1e4f99": "오류 {errors}개, 경고 {warnings}개. 다음 문제로 이동",
+  "540352a30c536adc": "{name} 시작을 기다리는 중…",
+  "d7cbd13bc4b1b2b9": "{name} 인덱싱 완료를 기다리는 중…",
+  "e89ea6256160a35e": "{name}이(가) 응답하지 않았습니다",
+  "953979a4737f48fa": "제안 없음",
   "a80895f122d7020f": "링크를 열 수 없습니다",
   "2a1758375b2701f3": "백엔드를 추가할 수 없습니다",
   "6730fa8ae68fad99": "백엔드를 추가하지 못했습니다.",
@@ -8959,6 +8993,9 @@
   "37b33ca1fc215548": "Code: Go to Implementation",
   "0324eed8544f901f": "Code: Highlight Usages in File",
   "fba1c38fc1d46874": "Code: Go to Line",
+  "99e567cfe767847f": "코드: 자동 완성 표시",
+  "6076619d7b3dcb19": "코드: 다음 문제",
+  "fd712702465f4d27": "코드: 문서 서식 지정",
   "40899adb02a8d44b": "Code: Go to Class",
   "450a19ed65bddeeb": "Code: Go to Symbol",
   "ea5ea11c90ead3ff": "Diff: Jump to Source",
@@ -12361,6 +12398,11 @@
   "8d7631ea8e21d4f8": "단축키 누르기…",
   "d39dd343104c5458": "단축키 변경",
   "9c73aa0c2e2b4e7d": "단축키 선택",
+  "f3836be4895181b2": "Active",
+  "83fed02a56c9fb1d": "Lineage",
+  "bfa7dcd1491c019e": "Starting agent",
+  "edc0f665e1ac919f": ", working",
+  "08a5437a96c4b3a7": ", idle",
   "8e57029a37d93c50": "Tokens per minute across every thread, last 5 minutes",
   "300a948f90c4d75c": "뒤로",
   "2a50e229df85d553": "앞으로",
@@ -12494,6 +12536,7 @@
   "3d9a2f6b9c114039": "제공자",
   "f4baf8deafbb227d": "건너뜀",
   "f938bb483eb3d189": "마지막에 다시 시작",
+  "0c0aadd69814fa4b": "Full agent lineage",
   "f13e08bd3614112e": "해당 기기에서 T3 Code를 업데이트하세요",
   "9bca02be2b4d612a": "연결되지 않음",
   "2dcc418b6a13b83c": "수동 업데이트 필요",

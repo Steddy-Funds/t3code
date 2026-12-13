@@ -1250,3 +1250,138 @@ describe("code intelligence scopes", () => {
     }).pipe(Effect.scoped),
   );
 });
+
+describe("edit prediction scopes", () => {
+  const document = { cwd: "/repo", path: "app.py" };
+  const prepare = { document, firstLine: "", recentFiles: [] as string[] };
+  const predict = { document, caret: { line: 0, character: 0 }, history: [] as never[] };
+  const threadId = ThreadId.make("thread");
+
+  type EditPredictionTag =
+    | typeof WS_METHODS.editPredictionPrepare
+    | typeof WS_METHODS.editPredictionPredict;
+  const group = WsRpcGroup.omit(
+    ...[...WsRpcGroup.requests.keys()].filter(
+      (other): other is Exclude<keyof typeof RPC_REQUIRED_SCOPES, EditPredictionTag> =>
+        other !== WS_METHODS.editPredictionPrepare && other !== WS_METHODS.editPredictionPredict,
+    ),
+  );
+
+  const clientFor = (
+    scopes: ReadonlyArray<Parameters<typeof RpcAuthorization.layer>[0][number]>,
+    onHandled: () => void,
+  ) =>
+    RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          group.toLayerHandler(WS_METHODS.editPredictionPrepare, () =>
+            Effect.sync(() => {
+              onHandled();
+              return { blocks: [] };
+            }),
+          ),
+          group.toLayerHandler(WS_METHODS.editPredictionPredict, () =>
+            Effect.sync(() => {
+              onHandled();
+              return {
+                id: "p",
+                edits: [],
+                newCursor: { line: 0, character: 0 },
+                revision: "r",
+                timing: { contextMs: 0, totalMs: 0 },
+              };
+            }),
+          ),
+          RpcAuthorization.layer(scopes),
+        ),
+      ),
+    );
+
+  it("asks filesystem write scope for prepare and predict, and read scope for status", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.editPredictionPrepare)).toBe(
+      AuthFilesystemWriteScope,
+    );
+    expect(requiredScopeForRpcMethod(WS_METHODS.editPredictionPredict)).toBe(
+      AuthFilesystemWriteScope,
+    );
+    expect(requiredScopeForRpcMethod(WS_METHODS.editPredictionStatus)).toBe(
+      AuthFilesystemReadScope,
+    );
+  });
+
+  it.effect("denies prepare and predict before the handler with filesystem read scope only", () =>
+    Effect.gen(function* () {
+      let handled = 0;
+      const held = [AuthOrchestrationReadScope, AuthFilesystemReadScope];
+      const client = yield* clientFor(held, () => {
+        handled++;
+      });
+
+      expect(
+        yield* client[WS_METHODS.editPredictionPrepare](prepare).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthFilesystemWriteScope });
+      expect(
+        yield* client[WS_METHODS.editPredictionPredict](predict).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthFilesystemWriteScope });
+      expect(handled).toBe(0);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("lets prepare and predict through with filesystem write scope", () =>
+    Effect.gen(function* () {
+      let handled = 0;
+      const held = [AuthFilesystemWriteScope];
+      const client = yield* clientFor(held, () => {
+        handled++;
+      });
+
+      yield* client[WS_METHODS.editPredictionPrepare](prepare);
+      yield* client[WS_METHODS.editPredictionPredict](predict);
+      expect(handled).toBe(2);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("also asks orchestration read scope when prepare names a thread", () =>
+    Effect.gen(function* () {
+      let handled = 0;
+      const withoutThread = yield* clientFor([AuthFilesystemWriteScope], () => {
+        handled++;
+      });
+
+      // Reading the thread's messages is a second grant: write scope alone is refused.
+      expect(
+        yield* withoutThread[WS_METHODS.editPredictionPrepare]({ ...prepare, threadId }).pipe(
+          Effect.flip,
+        ),
+      ).toMatchObject({ requiredPermission: AuthOrchestrationReadScope });
+      expect(handled).toBe(0);
+
+      // The same grants are enough when no thread is named.
+      yield* withoutThread[WS_METHODS.editPredictionPrepare](prepare);
+      expect(handled).toBe(1);
+
+      const withBoth = yield* clientFor(
+        [AuthFilesystemWriteScope, AuthOrchestrationReadScope],
+        () => {
+          handled++;
+        },
+      );
+      yield* withBoth[WS_METHODS.editPredictionPrepare]({ ...prepare, threadId });
+      expect(handled).toBe(2);
+
+      // Thread read scope does not stand in for writing the filesystem.
+      const readOnly = yield* clientFor(
+        [AuthOrchestrationReadScope, AuthFilesystemReadScope],
+        () => {
+          handled++;
+        },
+      );
+      expect(
+        yield* readOnly[WS_METHODS.editPredictionPrepare]({ ...prepare, threadId }).pipe(
+          Effect.flip,
+        ),
+      ).toMatchObject({ requiredPermission: AuthFilesystemWriteScope });
+      expect(handled).toBe(2);
+    }).pipe(Effect.scoped),
+  );
+});

@@ -1611,6 +1611,52 @@ describe("CodeIntel", () => {
       ),
     );
 
+    it.effect("answers from disk for a buffer revision the client never synced, when disk holds it", () =>
+      inScenario({ flags: TSP_FLAGS }, () =>
+        Effect.gen(function* () {
+          const codeIntel = yield* CodeIntel.CodeIntel;
+          const client = yield* codeIntel.connect;
+          const text = "greet\n";
+          const cwd = yield* makeWorkspace({ "a.tsp": text });
+
+          // A first call on the project, so the fork below reaches its wait with no real I/O left.
+          yield* hoverAt(cwd, "a.tsp");
+          // The buffer is waited for a moment, then the disk is what the text shown is.
+          const asked = yield* forkRequest(
+            codeIntel.hover(
+              {
+                document: { cwd, path: "a.tsp", buffer: fileContentRevision(text) },
+                position: at(0, 1),
+              },
+              client,
+            ),
+          );
+          yield* TestClock.adjust(249);
+          expect(yield* asked.settled).toBe(false);
+          yield* TestClock.adjust(1);
+
+          expect(yield* asked.outcome).toMatchObject({
+            _tag: "Success",
+            value: { markdown: "**greet**", revision: fileContentRevision(text) },
+          });
+        }),
+      ),
+    );
+
+    it.effect("says server_unavailable to a buffer sync while code intelligence is off", () =>
+      inScenario({ settings: { codeIntel: { enabled: false } } }, () =>
+        Effect.gen(function* () {
+          const codeIntel = yield* CodeIntel.CodeIntel;
+          const client = yield* codeIntel.connect;
+          const cwd = yield* makeWorkspace({ "a.tsp": "greet\n" });
+
+          expect(yield* reasonOf(syncText(cwd, "a.tsp", "alpha\n", client))).toBe(
+            "server_unavailable",
+          );
+        }),
+      ),
+    );
+
     it.effect("serves a buffer to the connection that synced it and to no other", () =>
       inScenario({ flags: TSP_FLAGS }, (s) =>
         Effect.gen(function* () {
@@ -1885,13 +1931,13 @@ describe("CodeIntel", () => {
       ),
     );
 
-    it.effect("answers not_found for a list it never gave, another's, or one it let go", () =>
+    it.effect("answers not_found for a list it never gave, another's, one it let go, or one of another file", () =>
       inScenario({ flags: TSP_FLAGS }, () =>
         Effect.gen(function* () {
           const codeIntel = yield* CodeIntel.CodeIntel;
           const owner = yield* codeIntel.connect;
           const other = yield* codeIntel.connect;
-          const cwd = yield* makeWorkspace({ "a.tsp": "gre\n" });
+          const cwd = yield* makeWorkspace({ "a.tsp": "gre\n", "b.tsp": "gre\n" });
           const document = { cwd, path: "a.tsp" };
           const complete = codeIntel.completion({ document, position: at(0, 3) }, owner);
           const item = (listId: string, client: CodeIntel.CodeIntelClient | undefined, index = 0) =>
@@ -1903,6 +1949,15 @@ describe("CodeIntel", () => {
           expect(yield* item(lists[4]!.listId, other)).toBe("not_found");
           expect(yield* item(lists[4]!.listId, undefined)).toBe("not_found");
           expect(yield* item(lists[4]!.listId, owner, 2)).toBe("not_found");
+          // A list is resolved only against the file it was asked about.
+          expect(
+            yield* reasonOf(
+              codeIntel.completionItem(
+                { document: { cwd, path: "b.tsp" }, listId: lists[4]!.listId, index: 0 },
+                owner,
+              ),
+            ),
+          ).toBe("not_found");
           // Only the last 4 lists are kept.
           expect(yield* item(lists[0]!.listId, owner)).toBe("not_found");
           expect(yield* item(lists[1]!.listId, owner)).toBe("answered");
@@ -2075,6 +2130,45 @@ describe("CodeIntel", () => {
           expect(yield* second.outcome).toMatchObject({
             _tag: "Success",
             value: { diagnostics: [{ message: "text:beta" }] },
+          });
+        }),
+      ),
+    );
+
+    it.effect("answers an unversioned push for its own text when another client's sync lands first", () =>
+      inScenario({ flags: ["--publish=unversioned"] }, (s) =>
+        Effect.gen(function* () {
+          const codeIntel = yield* CodeIntel.CodeIntel;
+          const alice = yield* codeIntel.connect;
+          const bob = yield* codeIntel.connect;
+          const cwd = yield* makeWorkspace({ "a.tsp": "disk\n" });
+          const documentOf = (text: string) => ({
+            cwd,
+            path: "a.tsp",
+            buffer: fileContentRevision(text),
+          });
+
+          yield* syncText(cwd, "a.tsp", "alpha\n", alice);
+          const asked = yield* forkRequest(
+            codeIntel.diagnostics({ document: documentOf("alpha\n") }, alice),
+          );
+          yield* waitForMethod(s.record, "textDocument/didOpen");
+          yield* readEverythingSent(documentOf("alpha\n"), alice);
+          // The alpha push is in and the request is in its quiet wait.
+          expect(yield* asked.settled).toBe(false);
+
+          // Within that wait, another client puts "beta" into the same file, and the server pushes it.
+          yield* syncText(cwd, "a.tsp", "beta\n", bob);
+          yield* codeIntel.hover({ document: documentOf("beta\n"), position: at(0, 1) }, bob);
+          yield* waitForMethod(s.record, "textDocument/didChange");
+          yield* TestClock.adjust("100 millis");
+
+          expect(yield* asked.outcome).toMatchObject({
+            _tag: "Success",
+            value: {
+              diagnostics: [{ message: "text:alpha" }],
+              revision: fileContentRevision("alpha\n"),
+            },
           });
         }),
       ),

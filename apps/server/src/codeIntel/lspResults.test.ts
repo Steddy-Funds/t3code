@@ -465,6 +465,15 @@ describe("lspResults", () => {
       ).toEqual([{ range: range(0, 1, 2), text: "x" }]);
       expect(toTextEdits(null)).toEqual([]);
     });
+
+    it("answers none at all for a set over its cap, rather than the first of them", () => {
+      const edits = (count: number) =>
+        Array.from({ length: count }, () => ({ range: range(0, 0, 0), newText: "x" }));
+      expect(toTextEdits(edits(5000))).toHaveLength(5000);
+      expect(toTextEdits(edits(5001))).toEqual([]);
+      expect(toTextEdits(edits(3), 3)).toHaveLength(3);
+      expect(toTextEdits(edits(4), 3)).toEqual([]);
+    });
   });
 
   describe("toCompletion", () => {
@@ -579,23 +588,41 @@ describe("lspResults", () => {
       expect(answer.items.map((item) => item.deprecated)).toEqual([true, true, undefined]);
     });
 
-    it("keeps the label's and the edit's own lengths in bounds, and skips items with no label", () => {
-      const answer = toCompletion(
-        [{ label: "l".repeat(300), insertText: "t".repeat(3000) }, { label: 1 }, null],
-        word,
-      );
+    it("cuts a label to 200, and skips items with no label", () => {
+      const answer = toCompletion([{ label: "l".repeat(300) }, { label: 1 }, null], word);
       expect(answer.items).toHaveLength(1);
       expect(answer.items[0]?.label).toHaveLength(200);
-      expect(answer.items[0]?.edit.text).toHaveLength(2000);
     });
 
-    it("keeps an item's additional edits, cut to 16", () => {
-      const edits = Array.from({ length: 20 }, (_, index) => ({
-        range: range(0, 0, 0),
-        newText: String(index),
-      }));
-      const answer = toCompletion([{ label: "a", additionalTextEdits: edits }], word);
+    it("leaves out an item whose edit text is over 2,000 characters, rather than cut it", () => {
+      const answer = toCompletion(
+        [
+          { label: "fits", insertText: "t".repeat(2000) },
+          { label: "over", insertText: "t".repeat(2001) },
+        ],
+        word,
+      );
+      expect(answer.items.map((item) => item.label)).toEqual(["fits"]);
+      expect(answer.items[0]?.edit.text).toHaveLength(2000);
+      expect(answer.raw).toHaveLength(1);
+    });
+
+    it("leaves out an item with more than 16 additional edits, rather than keep part of them", () => {
+      const edits = (count: number) =>
+        Array.from({ length: count }, (_, index) => ({
+          range: range(0, 0, 0),
+          newText: String(index),
+        }));
+      const answer = toCompletion(
+        [
+          { label: "fits", additionalTextEdits: edits(16) },
+          { label: "over", additionalTextEdits: edits(17) },
+        ],
+        word,
+      );
+      expect(answer.items.map((item) => item.label)).toEqual(["fits"]);
       expect(answer.items[0]?.additionalEdits).toHaveLength(16);
+      expect(answer.raw).toHaveLength(1);
     });
 
     it("sorts by sortText, then by label, and keeps the server's own item for each", () => {
@@ -651,6 +678,11 @@ describe("lspResults", () => {
         additionalEdits: [{ range: range(0, 0, 0), text: "import greet\n" }],
       });
       expect(toCompletionDetails({ documentation: "plain" }).documentation).toBe("plain");
+      const seventeen = Array.from({ length: 17 }, () => ({
+        range: range(0, 0, 0),
+        newText: "x",
+      }));
+      expect(toCompletionDetails({ additionalTextEdits: seventeen }).additionalEdits).toEqual([]);
       expect(toCompletionDetails({})).toEqual({
         detail: undefined,
         documentation: null,

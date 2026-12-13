@@ -1,7 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   type GpuDeviceSample,
-  type HostPowerSnapshot,
   ResourceMonitorCommand,
   type ResourceMonitorExternalProcess,
   type ResourceMonitorHostProcessStatic,
@@ -10,16 +9,13 @@ import {
 import { describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
-import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
@@ -28,7 +24,6 @@ import { ChildProcessSpawner } from "effect/process";
 import * as ServerConfig from "../config.ts";
 import {
   combineHostSampleDemand,
-  commitCollectionControlUpdate,
   foldHostStatics,
   type HostSampleDemand,
   make,
@@ -36,136 +31,8 @@ import {
   NativeTelemetryClient,
   type NativeTelemetryClientError,
   type NativeTelemetryClientHealth,
-  synchronizeCollectionControlOnStart,
 } from "./NativeTelemetryClient.ts";
 import * as ResourceMonitorBinary from "./ResourceMonitorBinary.ts";
-
-const basePower: HostPowerSnapshot = {
-  source: "electron-main",
-  idle: "false",
-  idleSeconds: 0,
-  locked: "false",
-  suspended: false,
-  onBattery: "false",
-  lowPowerMode: "false",
-  thermalState: "nominal",
-  stale: false,
-  updatedAt: DateTime.makeUnsafe("2026-06-17T12:00:00.000Z"),
-};
-
-describe("commitCollectionControlUpdate", () => {
-  it.effect("retains desired demand and retries unapplied sidecar state", () =>
-    Effect.gen(function* () {
-      const initial = {
-        hostPower: basePower,
-        liveSubscriberCount: 0,
-        sampleIntervalMs: 5_000,
-      };
-      const desired = yield* Ref.make(initial);
-      const applied = yield* Ref.make(initial);
-      const failure = new Error("sidecar write failed");
-      const receivedStates: Array<readonly [number, number]> = [];
-
-      const received = yield* commitCollectionControlUpdate(
-        desired,
-        applied,
-        (current) => ({
-          ...current,
-          liveSubscriberCount: 1,
-          sampleIntervalMs: 1_000,
-        }),
-        (previous, next) => {
-          receivedStates.push([previous.sampleIntervalMs, next.sampleIntervalMs]);
-          return Effect.fail(failure);
-        },
-      ).pipe(Effect.flip);
-
-      expect(received).toBe(failure);
-      expect(yield* Ref.get(desired)).toEqual({
-        ...initial,
-        liveSubscriberCount: 1,
-        sampleIntervalMs: 1_000,
-      });
-      expect(yield* Ref.get(applied)).toEqual(initial);
-
-      yield* commitCollectionControlUpdate(
-        desired,
-        applied,
-        (current) => current,
-        (previous, next) => {
-          receivedStates.push([previous.sampleIntervalMs, next.sampleIntervalMs]);
-          return Effect.void;
-        },
-      );
-      expect(receivedStates).toEqual([
-        [5_000, 1_000],
-        [5_000, 1_000],
-      ]);
-      expect(yield* Ref.get(applied)).toEqual(yield* Ref.get(desired));
-    }),
-  );
-
-  it.effect("serializes startup synchronization with runtime control updates", () =>
-    Effect.gen(function* () {
-      const initial = {
-        hostPower: basePower,
-        liveSubscriberCount: 0,
-        sampleIntervalMs: 5_000,
-      };
-      const desired = yield* Ref.make(initial);
-      const applied = yield* Ref.make(initial);
-      const ready = yield* Ref.make(false);
-      const mutex = yield* Semaphore.make(1);
-      const startupApplying = yield* Deferred.make<void>();
-      const releaseStartup = yield* Deferred.make<void>();
-      const appliedIntervals: Array<number> = [];
-
-      const startupFiber = yield* synchronizeCollectionControlOnStart(
-        mutex,
-        desired,
-        applied,
-        (control) =>
-          Effect.sync(() => {
-            appliedIntervals.push(control.sampleIntervalMs);
-          }).pipe(
-            Effect.andThen(Deferred.succeed(startupApplying, undefined)),
-            Effect.andThen(Deferred.await(releaseStartup)),
-            Effect.asVoid,
-          ),
-        Ref.set(ready, true),
-      ).pipe(Effect.forkChild);
-      yield* Deferred.await(startupApplying);
-
-      const updateFiber = yield* mutex
-        .withPermits(1)(
-          commitCollectionControlUpdate(
-            desired,
-            applied,
-            (current) => ({
-              ...current,
-              liveSubscriberCount: 1,
-              sampleIntervalMs: 1_000,
-            }),
-            (_previous, next) =>
-              Effect.gen(function* () {
-                expect(yield* Ref.get(ready)).toBe(true);
-                appliedIntervals.push(next.sampleIntervalMs);
-              }),
-          ),
-        )
-        .pipe(Effect.forkChild);
-      yield* Effect.yieldNow;
-      expect(yield* Ref.get(desired)).toEqual(initial);
-
-      yield* Deferred.succeed(releaseStartup, undefined);
-      yield* Fiber.join(startupFiber);
-      yield* Fiber.join(updateFiber);
-
-      expect(appliedIntervals).toEqual([5_000, 1_000]);
-      expect(yield* Ref.get(applied)).toEqual(yield* Ref.get(desired));
-    }),
-  );
-});
 
 const OFF: HostSampleDemand = { intervalMs: 0, processes: false, gpus: false, gpuProcesses: false };
 
@@ -342,6 +209,10 @@ const makeClient = Effect.gen(function* () {
       return ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(4_242),
         exitCode: Deferred.await(exitCode),
+        exitStatus: Effect.map(Deferred.await(exitCode), (code) => ({
+          _tag: "Exited" as const,
+          code,
+        })),
         isRunning: Effect.succeed(true),
         kill: () => Effect.void,
         unref: Effect.succeed(Effect.void),
@@ -493,6 +364,16 @@ describe("NativeTelemetryClient with a native monitor", () => {
         ["setExternalProcesses", 3],
       ]);
       expect((yield* client.capabilities).hostProcesses).toBeUndefined();
+      const pressure = yield* client.memoryPressureLevel.pipe(Effect.forkChild);
+      const request = yield* takeCommand(monitor, "memoryPressure");
+      expect(request.version).toBe(3);
+      yield* monitor.emit({
+        version: request.version,
+        type: "memoryPressure",
+        requestId: request.requestId,
+        level: 2,
+      });
+      expect(yield* Fiber.join(pressure)).toBe(2);
 
       yield* client.setClaimedProcesses(claims(2));
       const samples = yield* collectHostSamples(

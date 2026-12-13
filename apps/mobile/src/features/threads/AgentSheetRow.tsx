@@ -1,10 +1,8 @@
-import type { EnvironmentId, OrchestrationV2Subagent } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
 
-import { SubagentStopButton } from "./SubagentStopButton";
-import type { SubagentThreadTarget } from "./threadAgentsPresentation";
+import type { SubagentThreadTarget } from "@t3tools/client-runtime/state/thread-subagents";
 import type { OpenAgentThread } from "./useOpenAgentThread";
 
 const MAX_INDENT_DEPTH = 5;
@@ -18,10 +16,6 @@ export function AgentSheetRow(props: {
   readonly body: ReactNode;
   readonly trailing?: ReactNode;
   readonly readOnlyHint?: string;
-  readonly stop?: {
-    readonly environmentId: EnvironmentId;
-    readonly subagent: OrchestrationV2Subagent;
-  };
 }) {
   const gt = useGT();
   const { target } = props;
@@ -47,10 +41,8 @@ export function AgentSheetRow(props: {
         accessibilityRole="link"
         accessibilityHint={
           target.linked === undefined
-            ? gt("Opens this agent's thread")
-            : gt("Opens a read-only view of this agent's thread on {label}", {
-                label: target.linked.label,
-              })
+            ? gt`Opens this agent's thread`
+            : gt`Opens a read-only view of this agent's thread on ${{ label: target.linked.label }}`
         }
         onPress={() => props.onOpen(target, props.title ?? null)}
         className="min-w-0 flex-1 active:opacity-70"
@@ -59,15 +51,5 @@ export function AgentSheetRow(props: {
       </Pressable>
     );
 
-  return (
-    <View className="flex-row items-center">
-      {content}
-      {props.stop ? (
-        <SubagentStopButton
-          environmentId={props.stop.environmentId}
-          subagent={props.stop.subagent}
-        />
-      ) : null}
-    </View>
-  );
+  return <View className="flex-row items-center">{content}</View>;
 }

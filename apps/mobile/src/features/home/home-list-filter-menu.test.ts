@@ -4,6 +4,9 @@ import { expect, it, vi } from "vite-plus/test";
 import type { WorkspaceEnvironment } from "../../state/workspaceModel";
 import { buildHomeListFilterMenuItems, homeListFilterEnvironments } from "./home-list-filter-menu";
 
+vi.mock("../../components/EnvironmentMachineSymbol", () => ({
+  ENVIRONMENT_MACHINE_SYMBOLS: { server: "server" },
+}));
 function environment(
   environmentId: string,
   environmentLabel: string,
@@ -15,6 +18,7 @@ function environment(
     displayUrl: "",
     isRelayManaged: false,
     isEnabled,
+    isPinned: false,
     connectionState: isEnabled ? "connected" : "available",
     connectionError: null,
     connectionErrorTraceId: null,
@@ -23,14 +27,29 @@ function environment(
 
 it("offers only switched-on environments, sorted by label", () => {
   expect(
-    homeListFilterEnvironments([
-      environment("env-studio", "Studio", true),
-      environment("env-laptop", "Laptop", false),
-      environment("env-desk", "Desk", true),
-    ]),
+    homeListFilterEnvironments(
+      [
+        environment("env-studio", "Studio", true),
+        environment("env-laptop", "Laptop", false),
+        environment("env-desk", "Desk", true),
+      ],
+      new Map(),
+    ),
   ).toEqual([
-    { environmentId: "env-desk", label: "Desk", connectionState: "connected" },
-    { environmentId: "env-studio", label: "Studio", connectionState: "connected" },
+    {
+      environmentId: "env-desk",
+      label: "Desk",
+      connectionState: "connected",
+      icon: "server",
+      isPinned: false,
+    },
+    {
+      environmentId: "env-studio",
+      label: "Studio",
+      connectionState: "connected",
+      icon: "server",
+      isPinned: false,
+    },
   ]);
 });
 

@@ -1,3 +1,5 @@
+import { m as resolveMessage } from "~/i18n/messages";
+import { msg, useGT } from "gt-react";
 import type { FileDiffMetadata } from "@pierre/diffs";
 import type { EnvironmentId, ProjectId, ScopedThreadRef } from "@t3tools/contracts";
 import {
@@ -90,7 +92,9 @@ const stopPropagation = (event: SyntheticEvent) => event.stopPropagation();
 
 function pickLabel({ side, startLine, endLine }: SbsReviewLines): string {
   const lines = startLine === endLine ? `line ${startLine}` : `lines ${startLine} to ${endLine}`;
-  return side === "deletions" ? `Old ${lines}` : `${lines[0]!.toUpperCase()}${lines.slice(1)}`;
+  return side === "deletions"
+    ? resolveMessage(msg`Old ${{ lines }}`)
+    : `${lines[0]!.toUpperCase()}${lines.slice(1)}`;
 }
 
 /**
@@ -111,6 +115,8 @@ export function SbsReviewPanel({
   onNoteUnplaced,
   ...panelProps
 }: SbsReviewPanelProps) {
+  const gt = useGT();
+
   const shownFileKey =
     (
       panelProps.files.find((file) => file.fileKey === panelProps.selectedFileKey) ??
@@ -251,7 +257,7 @@ export function SbsReviewPanel({
         <div key={entry.id} className="flex min-w-0 items-center gap-2 px-2 py-1.5">
           <Button type="button" size="xs" variant="ghost" onClick={startComment}>
             <MessageSquarePlusIcon />
-            Comment
+            {gt`Comment`}
           </Button>
           <span className="truncate text-2xs text-muted-foreground">{pickLabel(entry)}</span>
         </div>
@@ -409,6 +415,8 @@ function SbsReviewView({
   onDraftLinesGone: () => void;
   renderCard: (entries: ReadonlyArray<SbsReviewEntry>) => ReactNode;
 }) {
+  const gt = useGT();
+
   const { fileDiff } = viewProps;
   const placed = entries.filter((entry) => sbsShowsLines(fileDiff, entry));
   const unplacedComments: ReviewCommentContext[] = [];
@@ -453,7 +461,7 @@ function SbsReviewView({
   const notice =
     count > 0 ? (
       <SbsNotice>
-        {`${count === 1 ? "A comment" : `${count} comments`} in the message ${count === 1 ? "is" : "are"} on lines ${where}: ${unplacedComments.map((comment) => comment.rangeLabel).join(", ")}`}
+        {gt`${{ value: count === 1 ? "A comment" : `${count} comments` }} in the message ${{ value2: count === 1 ? "is" : "are" }} on lines ${{ where }}: ${{ value4: unplacedComments.map((comment) => comment.rangeLabel).join(", ") }}`}
       </SbsNotice>
     ) : null;
 

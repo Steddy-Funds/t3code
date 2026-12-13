@@ -1,3 +1,5 @@
+import { m as resolveMessage } from "~/i18n/messages";
+import { msg } from "gt-react";
 import type { FileDiffMetadata } from "@pierre/diffs";
 import { findDiffMoves, type DiffMove, type DiffMoveFile } from "@t3tools/shared/diffMoves";
 
@@ -122,8 +124,12 @@ export function sbsMovesForFile(
         label: `→ ${target}`,
         place: placeOf(to, sameFile, shownPath),
         description: sameFile
-          ? `${size} moved to ${lineSpan(to.startLine, to.endLine)}, unchanged apart from indentation`
-          : `${size} moved to ${shownPath(to.path)} ${lineSpan(to.startLine, to.endLine)}, unchanged apart from indentation`,
+          ? resolveMessage(
+              msg`${{ size }} moved to ${{ lineSpan: lineSpan(to.startLine, to.endLine) }}, unchanged apart from indentation`,
+            )
+          : resolveMessage(
+              msg`${{ size }} moved to ${{ shownPath: shownPath(to.path) }} ${{ lineSpan: lineSpan(to.startLine, to.endLine) }}, unchanged apart from indentation`,
+            ),
       });
     }
     if (to.path === filePath) {
@@ -133,11 +139,15 @@ export function sbsMovesForFile(
         startLine: to.startLine,
         endLine: to.endLine,
         counterpart: { filePath: from.path, sameFile, ...lineEnds(from) },
-        label: `← from ${source}`,
+        label: resolveMessage(msg`← from ${{ source }}`),
         place: placeOf(from, sameFile, shownPath),
         description: sameFile
-          ? `${size} moved here from ${lineSpan(from.startLine, from.endLine)}, unchanged apart from indentation`
-          : `${size} moved here from ${shownPath(from.path)} ${lineSpan(from.startLine, from.endLine)}, unchanged apart from indentation`,
+          ? resolveMessage(
+              msg`${{ size }} moved here from ${{ lineSpan: lineSpan(from.startLine, from.endLine) }}, unchanged apart from indentation`,
+            )
+          : resolveMessage(
+              msg`${{ size }} moved here from ${{ shownPath: shownPath(from.path) }} ${{ lineSpan: lineSpan(from.startLine, from.endLine) }}, unchanged apart from indentation`,
+            ),
       });
     }
   }

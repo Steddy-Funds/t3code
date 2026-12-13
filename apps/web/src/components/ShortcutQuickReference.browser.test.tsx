@@ -10,6 +10,7 @@ import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { commands, page, userEvent } from "vite-plus/test/browser";
 
+import { useCommandPalettePopupMount } from "~/commandPaletteStore";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import "~/index.css";
 import { act, fakeTimers, render } from "../../test/render";
@@ -402,7 +403,11 @@ describe("ShortcutQuickReference", () => {
     [
       "the command palette is open",
       async (container: HTMLElement) => {
-        append(container, document.createElement("div")).dataset.commandPalette = "";
+        function Palette() {
+          useCommandPalettePopupMount();
+          return <div data-command-palette="" />;
+        }
+        return render(<Palette />, { container });
       },
     ],
   ])("never arms while %s", async (_name, arrange) => {
@@ -410,7 +415,7 @@ describe("ShortcutQuickReference", () => {
     using _platform = macPlatform();
     await using screen = await renderAt(THREAD_PATH);
     const stage = append(screen.container, document.createElement("div"));
-    await arrange(stage);
+    const mounted = await arrange(stage);
     using _timers = fakeTimers();
 
     await holdCmd();
@@ -418,6 +423,7 @@ describe("ShortcutQuickReference", () => {
     expect(overlay()).toBeNull();
 
     await releaseCmd();
+    if (mounted) await mounted[Symbol.asyncDispose]();
     stage.remove();
     await commands.resetPointer();
     await holdCmd();

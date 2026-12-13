@@ -2,7 +2,6 @@ import type { CodeViewHandle } from "@pierre/diffs/react";
 import { WorkerPoolManager } from "@pierre/diffs/worker";
 import { useState, type Ref } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { cdp } from "vite-plus/test/browser";
 
 import { act, render } from "../../../test/render";
 
@@ -19,6 +18,7 @@ import {
   grammarToken,
   grammarTokens,
 } from "../../../test/grammarTokens";
+import { cdp } from "vite-plus/test/browser";
 import { getSyntaxHighlighterPromise } from "../../lib/syntaxHighlighting";
 import { getDiffHeaderClickAction } from "./diffHeaderClick";
 import { StyledDiffCodeView } from "./StyledDiffCodeView";

@@ -74,7 +74,7 @@ export function summarizeThreadUsage(
   let activeMs = 0;
   let first: { readonly ms: number; readonly at: string } | null = null;
   let last: { readonly ms: number; readonly at: string } | null = null;
-  const unpricedModels = new Set<string>();
+  const costs = new Map<string, number | null>();
 
   for (const turn of records.providerTurns) {
     if (!threadIds.has(turn.threadId)) continue;
@@ -98,18 +98,21 @@ export function summarizeThreadUsage(
     const model =
       turn.usage?.models?.[0] ?? records.threadModels.get(turn.threadId) ?? UNKNOWN_MODEL;
     byModel.set(model, addTotals(byModel.get(model) ?? emptyTotals(), totals));
-    if (model === UNKNOWN_MODEL || pricer.price(model, totals) === null) {
+    const cost = model === UNKNOWN_MODEL ? null : pricer.price(model, totals);
+    if (cost === null) {
       unpricedTurns += 1;
-      unpricedModels.add(model);
+      costs.set(model, null);
+    } else if (costs.get(model) !== null) {
+      costs.set(model, (costs.get(model) ?? 0) + cost);
     }
   }
 
   const models: ThreadUsageModel[] = [];
   let totals = emptyTotals();
   for (const [model, modelTotals] of byModel) {
-    const modelCost = unpricedModels.has(model) ? null : pricer.price(model, modelTotals);
-    if (modelCost !== null) costUsd += modelCost;
+    const modelCost = costs.get(model) ?? null;
     totals = addTotals(totals, modelTotals);
+    if (modelCost !== null) costUsd += modelCost;
     models.push({ model, totals: modelTotals, costUsd: modelCost });
   }
   models.sort((a, b) => (b.costUsd ?? 0) - (a.costUsd ?? 0));

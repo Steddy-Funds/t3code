@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { ArrowLeftIcon } from "lucide-react";
 import {
   useRef,
@@ -86,6 +87,8 @@ function Row(props: {
  * The shapes are drawn once, as tall as the content, and scroll with it.
  */
 export function SbsSplitView(props: SbsSplitViewProps) {
+  const gt = useGT();
+
   const { document, split, cards, lineHeight } = props;
   const root = useRef<HTMLDivElement | null>(null);
   const activePiece = useRef<string | null>(null);
@@ -195,7 +198,7 @@ export function SbsSplitView(props: SbsSplitViewProps) {
                 </div>
               </div>
             ) : (
-              <div className="sbs-split-card-missing">These lines are not loaded</div>
+              <div className="sbs-split-card-missing">{gt`These lines are not loaded`}</div>
             )}
           </div>
         );
@@ -252,7 +255,7 @@ export function SbsSplitView(props: SbsSplitViewProps) {
     <div
       ref={root}
       role="dialog"
-      aria-label="Where this block moved"
+      aria-label={gt`Where this block moved`}
       className={cn("sbs-diff absolute inset-0 z-30 flex flex-col", props.className)}
       style={props.style}
       data-sbs-split={split.side}
@@ -261,7 +264,7 @@ export function SbsSplitView(props: SbsSplitViewProps) {
       <div className="sbs-split-bar">
         <Button type="button" size="xs" variant="ghost" onClick={props.onClose}>
           <ArrowLeftIcon />
-          Back
+          {gt`Back`}
         </Button>
         <span className="truncate">{summaryOf(split)}</span>
       </div>

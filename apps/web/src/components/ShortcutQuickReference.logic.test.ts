@@ -1,3 +1,4 @@
+import { mFallback } from "gt-react";
 import type { KeybindingCommand, KeybindingRule, KeybindingShortcut } from "@t3tools/contracts";
 import {
   compileResolvedKeybindingsConfig,
@@ -86,7 +87,7 @@ describe("collectQuickReferenceCommands", () => {
   it("groups like Settings and keeps every chord of a command", () => {
     const groups = collect({ isDesktop: true });
 
-    expect(groups.map((group) => group.title)).toEqual([
+    expect(groups.map((group) => mFallback(group.title))).toEqual([
       "Navigation",
       "Threads",
       "Composer",
@@ -111,7 +112,7 @@ describe("collectQuickReferenceCommands", () => {
     const groups = collect({}, [{ key: "mod+j", command: "terminal.toggle" }], scripts);
 
     expect(
-      groups.map((group) => [group.title, group.commands.map((entry) => entry.command)]),
+      groups.map((group) => [mFallback(group.title), group.commands.map((entry) => entry.command)]),
     ).toEqual([
       ["Terminal", ["terminal.toggle"]],
       ["Project scripts", ["script.build.run"]],
@@ -268,7 +269,7 @@ describe("quickReferenceGroupsForModifiers", () => {
   ]);
   const view = (held: typeof CMD) =>
     quickReferenceGroupsForModifiers(groups, held, MAC).map((group) => [
-      group.title,
+      mFallback(group.title),
       group.entries.map((entry) => `${entry.dimmed ? "dim " : ""}${entry.label} ${entry.keys}`),
     ]);
 

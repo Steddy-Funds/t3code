@@ -187,6 +187,13 @@ export type ThemeEditorColors = Readonly<{
   }>;
 }>;
 
+/** Code colors by Highlights token type, such as `keyword`; `foreground` is unscoped code. */
+export type ThemeSyntax = Readonly<
+  Record<
+    string,
+    Readonly<{ color?: string; font_style?: "italic" | "normal"; font_weight?: 400 | 700 }>
+  >
+>;
 export type ThemeDefinition = Readonly<{
   id: string;
   label: string;
@@ -194,6 +201,7 @@ export type ThemeDefinition = Readonly<{
   colors: ThemeColors;
   variants?: ThemeVariants;
   editor?: Readonly<Partial<Record<ThemeAppearance, ThemeEditorColors>>>;
+  syntax?: Readonly<Partial<Record<ThemeAppearance, ThemeSyntax>>>;
   collection?: Readonly<{ id: string; label: string }>;
   sidebarArtwork?: boolean;
   managed?: boolean;

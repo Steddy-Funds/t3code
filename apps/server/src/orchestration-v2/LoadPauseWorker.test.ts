@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, it } from "@effect/vitest";
 import {
   ClaimId,
@@ -33,7 +34,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProcessRunner from "../processRunner.ts";
-import * as HostResources from "../resourceTelemetry/HostResources.ts";
+import * as MachineStatus from "../resourceTelemetry/MachineStatus.ts";
 import { ProcessOwnership, type ResolvedClaim } from "../resourceTelemetry/ProcessOwnership.ts";
 import { ThreadResources } from "../resourceTelemetry/ThreadResources.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -254,7 +255,7 @@ const startWorker = (world: World) =>
                 ),
               ),
       }),
-      Effect.provideService(HostResources.HostResources, {
+      Effect.provideService(MachineStatus.MachineStatus, {
         status: Stream.suspend(() =>
           world.status === null ? Stream.empty : Stream.make(world.status),
         ),
@@ -455,7 +456,7 @@ describe("LoadPauseWorker", () => {
         world.log.length = 0;
         yield* sweep;
         assert.deepEqual(world.log, []);
-      }).pipe(Effect.provide(layerTest)),
+      }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
   );
 
   it.effect(
@@ -485,7 +486,7 @@ describe("LoadPauseWorker", () => {
         yield* TestClock.adjust(LOAD_PAUSE_REPAUSE_COOLDOWN_MS);
         yield* sweepThroughHold(sweep);
         assert.deepEqual(world.log, []);
-      }).pipe(Effect.provide(layerTest)),
+      }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
   );
 
   it.effect("the lane off never pauses", () =>
@@ -503,7 +504,7 @@ describe("LoadPauseWorker", () => {
       yield* sweep;
       assert.isNull(yield* loadPauseOf(threadId));
       assert.deepEqual(world.log, []);
-    }).pipe(Effect.provide(layerTest)),
+    }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
   );
 
   it.effect(
@@ -542,7 +543,7 @@ describe("LoadPauseWorker", () => {
         yield* TestClock.adjust("60 seconds");
         yield* sweep;
         assert.deepEqual(world.log, [`thread.load-pause.set ${threadId}`]);
-      }).pipe(Effect.provide(layerTest)),
+      }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
   );
 
   it.effect("the next batch waits a fresh hold after a pause", () =>
@@ -567,7 +568,7 @@ describe("LoadPauseWorker", () => {
         `thread.load-pause.set ${large}`,
         `thread.load-pause.set ${medium}`,
       ]);
-    }).pipe(Effect.provide(layerTest)),
+    }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
   );
 
   it.effect(
@@ -595,7 +596,7 @@ describe("LoadPauseWorker", () => {
         ]);
         assert.deepEqual((yield* loadPauseOf(victim))?.containersPaused, [{ id: FULL_A }]);
         assert.isNull(yield* loadPauseOf(bystander));
-      }).pipe(Effect.provide(layerTest)),
+      }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
   );
 
   it.effect.each([
@@ -639,7 +640,7 @@ describe("LoadPauseWorker", () => {
         yield* sweep;
         assert.isNotNull(yield* loadPauseOf(victim));
       }
-    }).pipe(Effect.provide(layerTest)),
+    }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
   );
 
   it.effect.each([
@@ -677,7 +678,7 @@ describe("LoadPauseWorker", () => {
       yield* Fiber.joinAll(cleanups);
       assert.include(world.log, `docker pause ${FULL_A}`);
       assert.equal(world.containerState.get(FULL_A), "running");
-    }).pipe(Effect.provide(layerTest)),
+    }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
   );
 
   it.effect("a failed docker pause leaves the thread paused and the sweep going", () =>
@@ -693,7 +694,7 @@ describe("LoadPauseWorker", () => {
       yield* sweepThroughHold(sweep);
       assert.include(world.log, `docker pause ${FULL_A}`);
       assert.equal((yield* loadPauseOf(threadId))?.containersPaused[0]?.id, FULL_A);
-    }).pipe(Effect.provide(layerTest)),
+    }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
   );
 
   it.effect.each([
@@ -734,7 +735,7 @@ describe("LoadPauseWorker", () => {
         `thread.load-pause.clear ${first}`,
         `thread.load-pause.clear ${second}`,
       ]);
-    }).pipe(Effect.provide(layerTest)),
+    }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
   );
 
   it.effect("a failed resume keeps the thread tracked and retries it after the gap", () =>
@@ -761,7 +762,7 @@ describe("LoadPauseWorker", () => {
       yield* sweep;
       assert.deepEqual(world.log, [`thread.load-pause.clear ${threadId}`]);
       assert.isNull(yield* loadPauseOf(threadId));
-    }).pipe(Effect.provide(layerTest)),
+    }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
   );
 
   it.effect("a user resume starts the re-pause cooldown", () =>
@@ -790,7 +791,7 @@ describe("LoadPauseWorker", () => {
       yield* TestClock.adjust(1);
       yield* sweep;
       assert.deepEqual(world.log, [`thread.load-pause.set ${threadId}`]);
-    }).pipe(Effect.provide(layerTest)),
+    }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
   );
 
   it.effect.each([
@@ -824,6 +825,6 @@ describe("LoadPauseWorker", () => {
       const { sweep } = yield* startWorker(world);
       yield* sweepThroughHold(sweep);
       assert.equal((yield* loadPauseOf(threadId)) !== null, pausedExpected);
-    }).pipe(Effect.provide(layerTest)),
+    }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
   );
 });

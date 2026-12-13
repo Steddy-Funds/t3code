@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { ChevronDownIcon, ChevronUpIcon, XIcon } from "lucide-react";
 
 import { cn } from "~/lib/utils";
@@ -76,6 +77,8 @@ export function SbsFindBar({
   readonly onStep: (direction: 1 | -1) => void;
   readonly onClose: () => void;
 }) {
+  const gt = useGT();
+
   const position =
     query.length === 0
       ? ""
@@ -93,7 +96,7 @@ export function SbsFindBar({
         // Opened by the find key from this pane, so typing goes on here.
         autoFocus
         aria-label={label}
-        placeholder="Find"
+        placeholder={gt`Find`}
         value={query}
         onChange={(event) => onQueryChange(event.target.value)}
         onKeyDown={(event) => {
@@ -109,7 +112,7 @@ export function SbsFindBar({
         type="button"
         size="icon-xs"
         variant="ghost"
-        aria-label="Previous match"
+        aria-label={gt`Previous match`}
         disabled={count === 0}
         onClick={() => onStep(-1)}
       >
@@ -119,7 +122,7 @@ export function SbsFindBar({
         type="button"
         size="icon-xs"
         variant="ghost"
-        aria-label="Next match"
+        aria-label={gt`Next match`}
         disabled={count === 0}
         onClick={() => onStep(1)}
       >
@@ -129,7 +132,7 @@ export function SbsFindBar({
         type="button"
         size="icon-xs"
         variant="ghost"
-        aria-label="Close find"
+        aria-label={gt`Close find`}
         onClick={onClose}
       >
         <XIcon className="size-3.5" />

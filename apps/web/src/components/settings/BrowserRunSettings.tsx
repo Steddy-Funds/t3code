@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   isSecretReference,
@@ -26,29 +27,30 @@ type CheckState = "pending" | BrowserRunCheckResult | null;
 
 const isAccountId = (value: string) => /^[0-9a-f]{32}$/i.test(value);
 
-function checkMessage(result: BrowserRunCheckResult) {
+function checkMessage(result: BrowserRunCheckResult, gt: ReturnType<typeof useGT>) {
   switch (result._tag) {
     case "Accepted":
-      return "Cloudflare accepted the account and token.";
+      return gt`Cloudflare accepted the account and token.`;
     case "NotConfigured":
-      return "Enter the account ID and an API token first.";
+      return gt`Enter the account ID and an API token first.`;
     case "TokenUnreadable":
-      return "The token could not be read from its secret provider.";
+      return gt`The token could not be read from its secret provider.`;
     case "Rejected":
       return result.status === 401 || result.status === 403
-        ? "Cloudflare rejected the account ID or token."
-        : `Cloudflare answered ${result.status}.`;
+        ? gt`Cloudflare rejected the account ID or token.`
+        : gt`Cloudflare answered ${{ status: result.status }}.`;
     case "Unreachable":
-      return "Could not reach Cloudflare from this machine.";
+      return gt`Could not reach Cloudflare from this machine.`;
   }
 }
 
 export function BrowserRunSettings() {
+  const gt = useGT();
   const { environment, scope } = useSettingsScope();
   if (scope.kind !== "environment" || !environment) {
     return (
       <SettingsScopeNotice inline target="environment" targetId="browser-cloudflare">
-        Choose one environment to configure Cloudflare Browser Run.
+        {gt`Choose one environment to configure Cloudflare Browser Run.`}
       </SettingsScopeNotice>
     );
   }
@@ -58,6 +60,7 @@ export function BrowserRunSettings() {
 }
 
 function BrowserRunForm({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
   const saved = useScopedSettings((settings) => settings.browserRun);
   const updateSettings = useUpdateScopedSettings();
   const secretSources = useSecretSources(environmentId);
@@ -90,12 +93,12 @@ function BrowserRunForm({ environmentId }: { readonly environmentId: Environment
     <>
       <SettingsRow
         serverScoped
-        title="Use Cloudflare Browser Run"
-        description="Open public pages in agent browser tabs on Cloudflare's hosted Chrome, logged out. Local and private addresses, and tabs opened with a browser profile, stay on this machine's browser."
-        status={configured ? undefined : "Save an account ID and an API token to turn this on."}
+        title={gt`Use Cloudflare Browser Run`}
+        description={gt`Open public pages in agent browser tabs on Cloudflare's hosted Chrome, logged out. Local and private addresses, and tabs opened with a browser profile, stay on this machine's browser.`}
+        status={configured ? undefined : gt`Save an account ID and an API token to turn this on.`}
         control={
           <Switch
-            aria-label="Use Cloudflare Browser Run"
+            aria-label={gt`Use Cloudflare Browser Run`}
             checked={saved.enabled}
             disabled={!configured && !saved.enabled}
             onCheckedChange={(enabled) => save({ enabled })}
@@ -104,11 +107,11 @@ function BrowserRunForm({ environmentId }: { readonly environmentId: Environment
       />
       <SettingsRow
         serverScoped
-        title="Account ID"
+        title={gt`Account ID`}
         status={
           rejectedAccountId === null ? undefined : (
             <span role="alert" className="text-destructive">
-              Enter the 32-character account ID from the Cloudflare dashboard.
+              {gt`Enter the 32-character account ID from the Cloudflare dashboard.`}
             </span>
           )
         }
@@ -118,7 +121,7 @@ function BrowserRunForm({ environmentId }: { readonly environmentId: Environment
               nativeInput
               size="sm"
               font="mono"
-              aria-label="Cloudflare account ID"
+              aria-label={gt`Cloudflare account ID`}
               aria-invalid={rejectedAccountId !== null}
               autoCapitalize="none"
               autoComplete="off"
@@ -140,14 +143,14 @@ function BrowserRunForm({ environmentId }: { readonly environmentId: Environment
       />
       <SettingsRow
         serverScoped
-        title="API token"
-        description="A Cloudflare API token with the Browser Rendering Edit permission."
+        title={gt`API token`}
+        description={gt`A Cloudflare API token with the Browser Rendering Edit permission.`}
         control={
           <div className="flex w-full min-w-0 items-start gap-1.5 sm:w-72">
             <div className="min-w-0 flex-1">
               <SecretSourceInput
                 size="sm"
-                aria-label="Cloudflare API token"
+                aria-label={gt`Cloudflare API token`}
                 value={isSecretReference(saved.apiToken) ? saved.apiToken : ""}
                 configured={tokenSaved}
                 sources={secretSources}
@@ -167,14 +170,14 @@ function BrowserRunForm({ environmentId }: { readonly environmentId: Environment
                     <Button
                       size="icon-xs"
                       variant="ghost-muted"
-                      aria-label="Remove API token"
+                      aria-label={gt`Remove API token`}
                       onClick={() => save({ apiToken: "", enabled: false })}
                     />
                   }
                 >
                   <Trash2Icon />
                 </TooltipTrigger>
-                <TooltipPopup side="top">Remove API token</TooltipPopup>
+                <TooltipPopup side="top">{gt`Remove API token`}</TooltipPopup>
               </Tooltip>
             ) : null}
           </div>
@@ -182,7 +185,7 @@ function BrowserRunForm({ environmentId }: { readonly environmentId: Environment
       />
       <SettingsRow
         serverScoped
-        title="Connection"
+        title={gt`Connection`}
         status={
           check === null || check === "pending" ? undefined : (
             <span
@@ -192,7 +195,7 @@ function BrowserRunForm({ environmentId }: { readonly environmentId: Environment
                 check._tag !== "Accepted" && check._tag !== "NotConfigured" && "text-destructive",
               )}
             >
-              {checkMessage(check)}
+              {checkMessage(check, gt)}
             </span>
           )
         }
@@ -203,7 +206,7 @@ function BrowserRunForm({ environmentId }: { readonly environmentId: Environment
             disabled={!canCheck || check === "pending"}
             onClick={() => void runCheck()}
           >
-            {check === "pending" ? "Checking…" : "Check connection"}
+            {check === "pending" ? gt`Checking…` : gt`Check connection`}
           </Button>
         }
       />

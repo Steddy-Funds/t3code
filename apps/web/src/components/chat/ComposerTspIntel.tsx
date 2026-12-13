@@ -565,7 +565,7 @@ function ComposerTspIntelHost(props: {
     const parts = problems.map((problem) =>
       placeName === null
         ? problem.message
-        : `${problem.message}\n\n${gt("{source} · at {place}", { source: problem.source ?? "tsp", place: placeName })}`,
+        : `${problem.message}\n\n${gt`${{ source: problem.source ?? "tsp" }} · at ${{ place: placeName }}`}`,
     );
     const markdown = hover._tag === "Success" ? hover.value.markdown : null;
     if (markdown !== null) parts.push(markdown);

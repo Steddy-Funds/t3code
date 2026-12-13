@@ -41,7 +41,7 @@ export interface CodePickerProps {
   readonly testId: string;
   readonly placeholder: string;
   readonly footerActionLabel: string;
-  readonly escapeLabel: "Back" | "Close";
+  readonly escapeLabel: string;
   readonly query: string;
   readonly onQueryChange: (query: string) => void;
   readonly groups: ReadonlyArray<CommandPaletteGroup>;

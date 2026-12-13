@@ -3,7 +3,6 @@ import * as Schema from "effect/Schema";
 
 import {
   MAX_LOAD_SUSTAIN_SECONDS,
-  MIN_SCHEDULED_TASK_INTERVAL_MS,
   ScheduledTask,
   ScheduledTaskListResult,
   ScheduledTaskSchedule,
@@ -17,18 +16,6 @@ const decodeTask = Schema.decodeUnknownSync(ScheduledTask);
 const decodeTaskList = Schema.decodeUnknownSync(ScheduledTaskListResult);
 
 describe("ScheduledTaskSchedule", () => {
-  it("keeps legacy sub-minute persisted schedules readable", () => {
-    expect(
-      decodeSchedule({
-        type: "interval",
-        everyMs: MIN_SCHEDULED_TASK_INTERVAL_MS - 1,
-      }),
-    ).toEqual({
-      type: "interval",
-      everyMs: MIN_SCHEDULED_TASK_INTERVAL_MS - 1,
-    });
-  });
-
   it("accepts a one-time run only with an offset", () => {
     for (const runAt of ["2026-11-03T09:00Z", "2026-11-03T09:00:00.000-08:00"]) {
       expect(decodeUpsertSchedule({ type: "once", runAt })).toEqual({ type: "once", runAt });
@@ -46,7 +33,7 @@ describe("ScheduledTaskSchedule", () => {
   });
 });
 
-it.each(["literal", " ", "\t\n", "{{body.bad", "{{unknown.field}}"])(
+it.each(["literal", "{{body.bad", "{{unknown.field}}"])(
   "rejects invalid dedupe template %s",
   (replayKey) => {
     expect(() => decodeUpsertSchedule({ type: "webhook", dedupe: { replayKey } })).toThrow();

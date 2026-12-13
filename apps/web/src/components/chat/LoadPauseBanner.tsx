@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { loadPauseDeadlineMs, loadPauseDescription } from "@t3tools/client-runtime/state/loadPause";
 import {
   isAtomCommandInterrupted,
@@ -19,6 +20,8 @@ export const LOAD_PAUSE_TITLE = "Paused for load";
 
 /** Resume now, and "Set priority Normal" (which also resumes) for a low-priority thread. */
 export function useLoadPauseActions(environmentId: EnvironmentId, threadId: ThreadId) {
+  const gt = useGT();
+
   const resumeLoadPause = useOrchestrationCommand(threadEnvironment.resumeLoadPause, {
     reportFailure: false,
   });
@@ -39,7 +42,7 @@ export function useLoadPauseActions(environmentId: EnvironmentId, threadId: Thre
           toastManager.add({
             type: "error",
             title,
-            description: error instanceof Error ? error.message : "An error occurred.",
+            description: error instanceof Error ? error.message : gt`An error occurred.`,
           });
         }
         break;
@@ -65,16 +68,18 @@ function LoadPauseActions(props: {
   threadId: ThreadId;
   offerNormal: boolean;
 }) {
+  const gt = useGT();
+
   const { pending, resume, setNormal } = useLoadPauseActions(props.environmentId, props.threadId);
   return (
     <>
       {props.offerNormal ? (
         <Button size="xs" variant="ghost" disabled={pending} onClick={() => void setNormal()}>
-          Set priority Normal
+          {gt`Set priority Normal`}
         </Button>
       ) : null}
       <Button size="xs" variant="ghost" disabled={pending} onClick={() => void resume()}>
-        Resume now
+        {gt`Resume now`}
       </Button>
     </>
   );

@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { FileTree, useFileTree } from "@pierre/trees/react";
 import { isCodeIntelUnsupportedError } from "@t3tools/client-runtime/state/code-intel";
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
@@ -123,6 +124,8 @@ function LibraryTree({
   threadRef: ScopedThreadRef;
   roots: ReadonlyArray<ExternalLibraryRoot>;
 }) {
+  const gt = useGT();
+
   const { resolvedTheme } = useTheme();
   const [showAll, setShowAll] = useState(false);
   const shown = showAll ? roots : roots.slice(0, SHOWN_LIBRARY_ROOTS);
@@ -156,7 +159,7 @@ function LibraryTree({
       row.kind === "directory" &&
       row.isExpanded &&
       loadingRef.current.has(item.path.replace(/\/$/, ""))
-        ? { icon: "t3-tree-icon-loading", title: "Loading…" }
+        ? { icon: "t3-tree-icon-loading", title: gt`Loading…` }
         : null,
     search: false,
     unsafeCSS: PIERRE_TREE_UNSAFE_CSS,
@@ -206,12 +209,12 @@ function LibraryTree({
           onClick={retry}
           className="px-3 py-1 text-left text-xs text-destructive"
         >
-          Some library folders couldn't be listed. Click to retry.
+          {gt`Some library folders couldn't be listed. Click to retry.`}
         </button>
       ) : null}
       <FileTree
         model={model}
-        aria-label="External libraries"
+        aria-label={gt`External libraries`}
         className="min-h-0 flex-1 overflow-hidden"
         style={pierreTreeStyle(resolvedTheme)}
       />
@@ -242,6 +245,8 @@ export default function ExternalLibraries({
   cwd: string;
   threadRef: ScopedThreadRef;
 }) {
+  const gt = useGT();
+
   const [expanded, setExpanded] = useState(false);
   // A server older than code intel refuses status for good; stop asking it.
   const [unsupportedIn, setUnsupportedIn] = useState<EnvironmentId | null>(null);
@@ -262,7 +267,7 @@ export default function ExternalLibraries({
       }
     >
       <CollapsibleSectionHeader expanded={expanded} onClick={() => setExpanded(!expanded)}>
-        External Libraries
+        {gt`External Libraries`}
       </CollapsibleSectionHeader>
       {expanded ? (
         <LibraryTree

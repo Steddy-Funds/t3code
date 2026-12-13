@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off globalDate:off - Expiry timers for atoms, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-timers, effecttsgo/global-date -- Expiry timers for atoms, outside an Effect runtime.
 import type {
   EnvironmentId,
   MachineStatusSnapshot,

@@ -432,7 +432,11 @@ const make = Effect.gen(function* () {
       return yield* fail("unsupported_language", "No language server handles this kind of file.");
     }
     const { file, realPath } = yield* workspaceFileSystem
-      .readFileWithRealPath({ cwd: root, relativePath })
+      .readFileWithRealPath({
+        cwd: root,
+        relativePath,
+        ...(path.isAbsolute(relativePath) ? {} : { workspaceOnly: true }),
+      })
       .pipe(
         Effect.catchTags({
           WorkspacePathOutsideRootError: () =>

@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { LegendList } from "@legendapp/list/react";
 import { ArrowDownIcon, ArrowUpIcon, XIcon } from "lucide-react";
 import {
@@ -99,6 +100,8 @@ export function ProcessTable<Row extends ProcessTableRow>({
   /** Rows picked out and listed first, such as a focused thread's processes. */
   readonly pinned?: ((row: Row) => boolean) | undefined;
 }) {
+  const gt = useGT();
+
   const ownState = useProcessTableState(defaultSort);
   const { sort, setSort, toggled, setToggled } = state ?? ownState;
   // Rows keep a stable kill handler, so a frame that only changes the caller's closures (such as
@@ -147,7 +150,7 @@ export function ProcessTable<Row extends ProcessTableRow>({
           style={{ gridTemplateColumns }}
         >
           <SortHeader
-            label="Process"
+            label={gt`Process`}
             active={sort.columnId === NAME_COLUMN_ID}
             descending={sort.descending}
             onSort={() => sortBy(NAME_COLUMN_ID)}
@@ -173,7 +176,7 @@ export function ProcessTable<Row extends ProcessTableRow>({
             ),
           )}
           <span role="columnheader" className="sr-only">
-            Kill
+            {gt`Kill`}
           </span>
         </div>
         {items.length === 0 ? (
@@ -267,6 +270,8 @@ function ProcessRowView<Row extends ProcessTableRow>({
   readonly onKill: (row: Row) => void;
   readonly signaling: boolean;
 }) {
+  const gt = useGT();
+
   const { row } = item;
   return (
     <div
@@ -304,7 +309,7 @@ function ProcessRowView<Row extends ProcessTableRow>({
             size="icon-micro"
             variant="ghost-destructive"
             disabled={signaling}
-            aria-label={`Kill ${row.name} (PID ${row.pid})`}
+            aria-label={gt`Kill ${{ name: row.name }} (PID ${{ pid: row.pid }})`}
             onClick={() => onKill(row)}
           >
             <XIcon />

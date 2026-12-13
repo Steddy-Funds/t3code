@@ -27,11 +27,11 @@ export function MessageReplyButton({ messageId }: { messageId: MessageId }) {
           type="button"
           size="xs"
           variant="ghost-muted"
-          aria-label={gt("Reply")}
+          aria-label={gt`Reply`}
           onClick={() => onReplyToMessage(messageId)}
         />
       }
-      label={<p>{gt("Reply")}</p>}
+      label={<p>{gt`Reply`}</p>}
     >
       <ReplyIcon className="size-3" />
     </SharedTooltipTrigger>
@@ -52,6 +52,7 @@ export function TimelineRowTimestamp({
   const m = useMessages();
   return (
     <SharedTooltipTrigger
+      holdPositionOnExit={!alwaysVisible}
       render={
         <span
           className={cn(

@@ -10,8 +10,31 @@ import type {
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 
-const MAX_DELTA_INTERVAL_MS = 30_000;
+export const MAX_DELTA_INTERVAL_MS = 30_000;
 const ELECTRON_IDENTITY_TOLERANCE_MS = 2_000;
+const SCRIPT_RUNTIME = /^(?:node|bun|deno)(?:\.exe)?$/;
+const PROVIDER_GROUPS = [
+  [/codex/, "codex"],
+  [/claude/, "claude"],
+  [/cursor/, "cursor"],
+  [/opencode/, "opencode"],
+  [/grok/, "grok"],
+  [/antigravity|gemini/, "antigravity"],
+] as const;
+
+function providerProcessGroup(name: string, command: string) {
+  const lowerName = name.toLowerCase();
+  // A script provider has a runtime name. For other processes the name alone determines the group.
+  const label = SCRIPT_RUNTIME.test(lowerName) ? command.toLowerCase() : lowerName;
+  return PROVIDER_GROUPS.find(([pattern]) => pattern.test(label))?.[1];
+}
+
+// A command line is private to attribution. Keying it by the live row keeps arguments out
+// of the enumerable snapshot, history, and RPC payloads, even for a reused PID.
+const ownershipCommands = new WeakMap<ResourceTelemetryProcess, string>();
+export function processOwnershipCommand(process: ResourceTelemetryProcess) {
+  return ownershipCommands.get(process) ?? process.command;
+}
 
 export interface ProcessState {
   readonly process: ResourceTelemetryProcess;
@@ -118,6 +141,8 @@ function electronCategory(metric: DesktopElectronProcessMetric): ResourceTelemet
 function inferredElectronCategory(
   process: ResourceMonitorProcessSample,
 ): ResourceTelemetryProcessCategory {
+  if (process.electronRole === "renderer") return "electron-renderer";
+  if (process.electronRole === "gpu") return "electron-gpu";
   const command = process.command.toLowerCase();
   if (command.includes("--type=renderer")) return "electron-renderer";
   if (command.includes("--type=gpu-process")) return "electron-gpu";
@@ -539,7 +564,10 @@ export function mergeProcesses(input: MergeProcessesInput): MergeProcessesResult
       ),
       depth: depths.get(process.pid) ?? 0,
       name: process.name,
-      command: process.command,
+      // Older monitors include arguments in command. Expose only names and fixed provider labels.
+      command: SCRIPT_RUNTIME.test(process.name.toLowerCase())
+        ? (providerProcessGroup(process.name, process.command) ?? process.name)
+        : process.name,
       status: process.status,
       category,
       ...(electronMetric ? { electronType: electronMetric.type } : {}),
@@ -571,6 +599,9 @@ export function mergeProcesses(input: MergeProcessesInput): MergeProcessesResult
       firstSeenAt,
       lastSeenAt: DateTime.makeUnsafe(sampledAtMs),
     };
+    if (process.ownershipCommand !== undefined) {
+      ownershipCommands.set(normalizedProcess, process.ownershipCommand);
+    }
     nextPrevious.set(identityKey, {
       process: normalizedProcess,
       sampledAtMs: counterSampledAtMs,

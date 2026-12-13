@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
 import type { CodeLocation, EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { fileContentRevision } from "@t3tools/shared/fileContentRevision";
@@ -147,6 +148,8 @@ export function useDiffCodeNavigation(
   onOpenFile: (filePath: string, line?: number) => void,
   loadWholeFiles?: FileDiffContentsLoader,
 ) {
+  const gt = useGT();
+
   const [popup, setPopup] = useState<DiffNavigationPopup | null>(null);
   const request = useRef<{ seq: number; controller: AbortController | null }>({
     seq: 0,
@@ -245,7 +248,7 @@ export function useDiffCodeNavigation(
         return setPopup({
           kind: "locations",
           anchor,
-          title: "Choose a target",
+          title: gt`Choose a target`,
           note: null,
           locations,
         });
@@ -290,7 +293,7 @@ export function useDiffCodeNavigation(
                 onOpenFile(popup.filePath, popup.line);
               }}
             >
-              Open file
+              {gt`Open file`}
             </Button>
           </div>
         </PopoverPopup>

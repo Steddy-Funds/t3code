@@ -31,6 +31,7 @@ const candidateResourcesAtom = Atom.family((environmentIdsKey: string) =>
     const resources = (
       environmentIdsKey === "" ? [] : (environmentIdsKey.split("\n") as EnvironmentId[])
     ).map((environmentId): CandidateResources => {
+      const alwaysOn = get(serverEnvironment.configValueAtom(environmentId))?.environment.alwaysOn;
       if (get(machineIndicator.machineCapableAtom(environmentId))) {
         const result = get(
           machineResources.machine(environmentId, { intervalMs: MACHINE_TOTALS_INTERVAL_MS }),
@@ -38,6 +39,7 @@ const candidateResourcesAtom = Atom.family((environmentIdsKey: string) =>
         const receivedAt = result._tag === "Success" ? result.timestamp : 0;
         return {
           environmentId,
+          alwaysOn,
           machine: { status: result._tag === "Success" ? result.value : null, receivedAt },
           freshUntil: receivedAt + MACHINE_STATUS_STALE_MS,
           pending: result._tag === "Initial",
@@ -48,6 +50,7 @@ const candidateResourcesAtom = Atom.family((environmentIdsKey: string) =>
       const receivedAt = result._tag === "Success" ? result.timestamp : 0;
       return {
         environmentId,
+        alwaysOn,
         resources: result._tag === "Success" ? result.value : null,
         receivedAt,
         freshUntil: receivedAt + HOST_RESOURCES_FRESH_MS,
@@ -85,6 +88,8 @@ export function useLoadBalancedEnvironment(
   const refreshSelection = async (ids: readonly EnvironmentId[]) => {
     const candidates = await Promise.all(
       ids.map(async (environmentId): Promise<LoadBalanceCandidate> => {
+        const alwaysOn = registry.get(serverEnvironment.configValueAtom(environmentId))?.environment
+          .alwaysOn;
         const weight = weights[environmentId] ?? 50;
         if (registry.get(machineIndicator.machineCapableAtom(environmentId))) {
           const result = registry.get(
@@ -92,6 +97,7 @@ export function useLoadBalancedEnvironment(
           );
           return {
             environmentId,
+            alwaysOn,
             weight,
             machine: {
               status: result._tag === "Success" ? result.value : null,
@@ -106,6 +112,7 @@ export function useLoadBalancedEnvironment(
         );
         return {
           environmentId,
+          alwaysOn,
           resources: result._tag === "Success" ? result.value : null,
           receivedAt: Date.now(),
           weight,

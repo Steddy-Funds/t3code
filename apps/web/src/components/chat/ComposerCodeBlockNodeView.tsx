@@ -61,7 +61,7 @@ export function ComposerCodeBlockNodeView({
             {header.serverFailed ? (
               <span className="flex items-center gap-1 rounded-full border border-destructive/40 px-1.5 text-2xs text-destructive">
                 <span className="size-1.5 rounded-full bg-destructive" aria-hidden />
-                {gt("tsp stopped")}
+                {gt`tsp stopped`}
               </span>
             ) : null}
           </span>

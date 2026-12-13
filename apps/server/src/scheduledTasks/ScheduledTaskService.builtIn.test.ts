@@ -29,7 +29,7 @@ import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import * as HostProcesses from "../resourceTelemetry/HostProcesses.ts";
-import * as HostResources from "../resourceTelemetry/HostResources.ts";
+import * as MachineStatus from "../resourceTelemetry/MachineStatus.ts";
 import { builtInTasksLayer, monitorLayer, UNBUCKETED_INTERVAL_MS } from "./LoadMonitor.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
 
@@ -482,7 +482,7 @@ it.effect(
       const unowned = yield* Ref.make<ReadonlyArray<string>>(["postgres"]);
       const host = Layer.mergeAll(
         Scheduler.layer,
-        Layer.mock(HostResources.HostResources)({ ticks: Stream.never, status: Stream.never }),
+        Layer.mock(MachineStatus.MachineStatus)({ ticks: Stream.never, status: Stream.never }),
         Layer.mock(HostProcesses.HostProcesses)({
           unbucketed: () =>
             Ref.get(unowned).pipe(

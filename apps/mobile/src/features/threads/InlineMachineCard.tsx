@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import {
   formatAge,
@@ -46,6 +47,8 @@ export function InlineMachineCard(props: {
   /** In the current turn: goes live while on screen. */
   readonly current: boolean;
 }) {
+  const gt = useGT();
+
   const environmentId = EnvironmentId.make(props.card.environmentId);
   const presentation = useAtomValue(environmentPresentations.presentationAtom(environmentId));
   const visible = useContext(ThreadMediaVisibleContext);
@@ -54,7 +57,7 @@ export function InlineMachineCard(props: {
   const kind = resolveEnvironmentMachineKind(presentation?.serverConfig ?? null);
   const content =
     presentation === null ? (
-      <SnapshotCard {...props} label={label} kind={kind} notice="Machine not connected" />
+      <SnapshotCard {...props} label={label} kind={kind} notice={gt`Machine not connected`} />
     ) : props.current && visible ? (
       <LiveCard environmentId={environmentId} label={label} kind={kind} />
     ) : (
@@ -67,7 +70,7 @@ export function InlineMachineCard(props: {
       ) : (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${label} machine resources`}
+          accessibilityLabel={gt`${{ label }} machine resources`}
           className="active:opacity-60"
           onPress={() => setOpen(true)}
         >
@@ -91,6 +94,8 @@ function LiveCard(props: {
   readonly label: string;
   readonly kind: EnvironmentMachineKind;
 }) {
+  const gt = useGT();
+
   const indicator = useAtomValue(machineIndicator.machineIndicatorAtom(props.environmentId));
   const status = useAtomValue(machineResources.machine(props.environmentId));
   const totals = indicator.unreachable
@@ -108,7 +113,7 @@ function LiveCard(props: {
         <Text className="flex-1 text-sm font-t3-bold text-foreground" numberOfLines={1}>
           {props.label}
         </Text>
-        <Text className="text-xs text-foreground-muted">Live</Text>
+        <Text className="text-xs text-foreground-muted">{gt`Live`}</Text>
       </View>
       <VerdictText view={indicator} />
       {totals ? <KpiRow totals={totals} /> : null}
@@ -225,11 +230,13 @@ const timeFormatter = new Intl.DateTimeFormat(undefined, { hour: "numeric", minu
 
 // Its own leaf, so the minute tick re-renders only the label.
 function SnapshotAge(props: { readonly capturedAt: string }) {
+  const gt = useGT();
+
   const now = useNowMinuteMs();
   const captured = Date.parse(props.capturedAt);
   return (
     <Text className="text-xs tabular-nums text-foreground-muted">
-      {`as of ${timeFormatter.format(captured)} · ${formatAge(Math.max(0, now - captured))} ago`}
+      {gt`as of ${{ value: timeFormatter.format(captured) }} · ${{ formatAge: formatAge(Math.max(0, now - captured)) }} ago`}
     </Text>
   );
 }

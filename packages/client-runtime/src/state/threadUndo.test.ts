@@ -9,7 +9,7 @@ const pinned = (tags: ReadonlyArray<string>) => ({
   activeOrderKey: null,
   unsettledAt: null,
   snoozedUntil: null,
-  source: { tags },
+  source: { pendingRuntimeRequest: null, tags },
 });
 
 describe("planThreadUndo", () => {

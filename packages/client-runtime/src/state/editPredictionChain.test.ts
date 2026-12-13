@@ -46,6 +46,8 @@ it("prefetches through three Tabs and keeps the same next edit while typing thro
   };
   expect((await show(""))?.id).toBe("1");
   expect(calls).toEqual([undefined, "1"]);
+  const caret = ask("").caret;
+  session.noteEdit({ changes: [{ range: { start: caret, end: caret }, text: "a" }] });
   expect((await show("a"))?.edits[0]?.newText).toBe("b");
   expect(signals[1]?.aborted).toBe(false);
   for (let step = 1; step <= 3; step++) {

@@ -1,4 +1,5 @@
 import type {
+  HostPressure,
   MachineThresholds,
   MachineVerdict,
   MachineVerdictReason,
@@ -6,6 +7,8 @@ import type {
 } from "@t3tools/contracts";
 
 import type { HostTotals } from "./hostTotals.ts";
+
+export type VerdictPressure = Pick<HostPressure, "cpu" | "memory">;
 
 export interface VerdictState {
   readonly verdict: MachineVerdict;
@@ -131,6 +134,29 @@ function worst(readings: ReadonlyArray<RuleReading>): RuleReading | undefined {
 }
 
 /**
+ * Severe host pressure counts as crossing the CPU and memory rules even under their thresholds.
+ * The reading's threshold drops to its value, so the reason pause policy reads still says how far
+ * to bring it down. Pressure never hides a threshold: hosts that cannot grade it report "none".
+ */
+function applyPressure(
+  readings: ReadonlyArray<RuleReading>,
+  pressure: VerdictPressure | undefined,
+): ReadonlyArray<RuleReading> {
+  if (pressure === undefined) return readings;
+  return readings.map((reading) => {
+    const severe =
+      reading.rule === "load" || reading.rule === "cpu"
+        ? pressure.cpu === "severe"
+        : reading.rule === "memory" || reading.rule === "memoryPressure"
+          ? pressure.memory === "severe"
+          : false;
+    return severe && reading.value > 0 && reading.value < reading.threshold
+      ? { ...reading, threshold: reading.value }
+      : reading;
+  });
+}
+
+/**
  * One step of the locked verdict: enter stressed after a rule holds at its threshold for its
  * hold, leave only after every rule stays below `exitFactor` × its threshold for `exitHoldMs`.
  */
@@ -139,15 +165,18 @@ export function stepVerdict(
   totals: HostTotals | null,
   th: MachineThresholds,
   now: number,
+  pressure?: VerdictPressure,
 ): VerdictState {
-  const readings = totals === null ? [] : readRules(totals, th);
+  const readings = applyPressure(totals === null ? [] : readRules(totals, th), pressure);
   if (readings.length === 0) {
     return prev.verdict === "unknown" ? prev : initialVerdictState(now);
   }
 
+  const above = (reading: RuleReading, factor: number) =>
+    reading.value >= reading.threshold * factor;
   const overSince: Record<string, number> = {};
   for (const reading of readings) {
-    if (reading.value >= reading.threshold) {
+    if (above(reading, 1)) {
       overSince[reading.key] = prev.overSince[reading.key] ?? now;
     }
   }
@@ -178,9 +207,7 @@ export function stepVerdict(
     };
   }
 
-  const aboveExit = readings.filter(
-    (reading) => reading.value >= reading.threshold * th.exitFactor,
-  );
+  const aboveExit = readings.filter((reading) => above(reading, th.exitFactor));
   if (aboveExit.length > 0) {
     // Keep the current rule while it still holds, so the reason does not flip between rules.
     const current =

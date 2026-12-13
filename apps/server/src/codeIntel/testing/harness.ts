@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the fixture is launched by path and its record is read as a file.
+// oxlint-disable effecttsgo/node-builtin-import -- the fixture is launched by path and its record is read as a file.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeProcess from "node:process";

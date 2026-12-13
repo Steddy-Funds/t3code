@@ -3,6 +3,7 @@ import {
   type EnvironmentId,
   isPinTag,
   type OrchestrationV2ShellSnapshot,
+  type OrchestrationV2ThreadFamily,
   type OrchestrationV2ThreadShell,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -13,6 +14,7 @@ import * as Exit from "effect/Exit";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
 import { Atom, type AtomRegistry } from "effect/reactivity";
 
 import {
@@ -21,7 +23,7 @@ import {
   ThreadTriageOutboxStore,
 } from "../platform/threadTriageOutboxStore.ts";
 import { EnvironmentRpcUnavailableError, isRpcClientError } from "../rpc/client.ts";
-import type { EnvironmentShellStatus } from "./shell.ts";
+import type { EnvironmentShellStatus, ShellCommandReceipt } from "./shell.ts";
 import { type AtomCommand, provideAtomRuntime } from "./runtime.ts";
 
 type Target<I> = { readonly environmentId: EnvironmentId; readonly input: I };
@@ -42,7 +44,7 @@ const isTransient = (cause: Cause.Cause<unknown>) =>
  * tag change or visit is left out, so it does not drop the queued change. A pin class counts
  * too, appended only when there is one so entries queued for unclassified threads still match.
  */
-function seenState(thread: OrchestrationV2ThreadShell) {
+function seenState(thread: OrchestrationV2ThreadShell, withOrder = true) {
   const pinClasses = thread.tags?.filter(isPinTag) ?? [];
   return JSON.stringify([
     thread.latestRunId,
@@ -58,6 +60,7 @@ function seenState(thread: OrchestrationV2ThreadShell) {
       thread.pinnedAt,
     ].map((time) => (time == null ? null : DateTime.toEpochMillis(time))),
     ...(pinClasses.length === 0 ? [] : [pinClasses]),
+    ...(withOrder ? [[thread.pinOrderKey ?? null, thread.activeOrderKey ?? null]] : []),
   ]);
 }
 
@@ -68,7 +71,7 @@ const sameEntries = (a: PendingThreadTriages, b: PendingThreadTriages) =>
  * Settle and snooze for an environment that is not connected: the change is stored on the
  * device, shown at once, and sent when the environment's shell is synchronized again.
  */
-export function createThreadTriageOutbox<R, E, SendError>(input: {
+export function createThreadTriageOutbox<R, E, SendError, RE>(input: {
   readonly runtime: Atom.AtomRuntime<SecureRandom.SecureRandom | R, E>;
   readonly sourceSnapshotAtom: (
     environmentId: EnvironmentId,
@@ -85,11 +88,14 @@ export function createThreadTriageOutbox<R, E, SendError>(input: {
     registry: AtomRegistry.AtomRegistry,
     entry: PendingThreadTriage,
   ) => Effect.Effect<unknown, SendError>;
+  readonly readFamily: AtomCommand<Target<{ threadId: ThreadId }>, OrchestrationV2ThreadFamily, RE>;
 }) {
   const entriesAtom = Atom.make<PendingThreadTriages>([]).pipe(Atom.keepAlive);
   // Storage is shared with other tabs, so memory takes each result in the order storage gave it.
   const order = Semaphore.makeUnsafe(1);
-  const update = Effect.fn("ThreadTriageOutbox.update")(function* (
+  // Untraced, like `replay`: both run on every shell status of every environment, mostly to read
+  // an empty store, and a traced call captures a stack each time.
+  const update = Effect.fnUntraced(function* (
     registry: AtomRegistry.AtomRegistry,
     change: (stored: PendingThreadTriages) => PendingThreadTriages,
   ) {
@@ -125,23 +131,41 @@ export function createThreadTriageOutbox<R, E, SendError>(input: {
             : stored,
         ).pipe(provideAtomRuntime(registry, input.runtime), Effect.ignore);
 
+  // What the current live replay read first; a change stored after that needs a new replay.
+  const replayed = new Map<EnvironmentId, ReadonlySet<CommandId>>();
   // The live shell is the server's state: it wins over a change made against an older one.
-  const replay = Effect.fn("ThreadTriageOutbox.replay")(function* (
+  const replay = Effect.fnUntraced(function* (
     registry: AtomRegistry.AtomRegistry,
     environmentId: EnvironmentId,
   ) {
-    for (const entry of yield* read(registry)) {
+    const entries = yield* read(registry);
+    replayed.set(environmentId, new Set(entries.map((entry) => entry.commandId)));
+    for (const entry of entries) {
       if (entry.environmentId !== environmentId) continue;
+      const find = (rows: OrchestrationV2ThreadFamily | null) =>
+        rows?.threads.find((candidate) => candidate.id === entry.threadId);
+      const shell = () => registry.get(input.sourceSnapshotAtom(environmentId));
+      const target = { environmentId, input: { threadId: entry.threadId } };
+      const family =
+        find(shell()) === undefined && shell()?.olderSettled !== undefined
+          ? yield* Effect.exit(input.readFamily.run(registry, target))
+          : undefined;
+      if (family?._tag === "Failure") continue;
       // Read again: this or another tab may have cancelled or replaced it while an earlier
       // change was being sent.
       const stored = yield* read(registry);
       if (!stored.some((current) => current.commandId === entry.commandId)) continue;
-      const thread = registry
-        .get(input.sourceSnapshotAtom(environmentId))
-        ?.threads.find((candidate) => candidate.id === entry.threadId);
+      // A shell past the host's read may have changed or removed the row: replay with a new read.
+      if (family && (shell()?.snapshotSequence ?? 0) > family.value.snapshotSequence)
+        return void registry.refresh(syncAtom(environmentId));
+      // The shell may have trimmed the row while storage was read; the host may still have it.
+      if (!family && find(shell()) === undefined && shell()?.olderSettled !== undefined)
+        return void registry.refresh(syncAtom(environmentId));
+      const thread = find(family?.value ?? shell());
       if (
         thread !== undefined &&
-        seenState(thread) === entry.seen &&
+        // A change stored before order keys were compared has none, so it matches without them.
+        (seenState(thread) === entry.seen || seenState(thread, false) === entry.seen) &&
         input.apply(thread, entry.action, DateTime.nowUnsafe()) !== thread
       ) {
         const sent = yield* Effect.exit(input.send(registry, entry));
@@ -153,15 +177,34 @@ export function createThreadTriageOutbox<R, E, SendError>(input: {
   // Rebuilt on each shell status, which stops a replay when the shell is no longer synchronized
   // and so keeps one replay per environment. Any other status only loads what is stored.
   const syncAtom = Atom.family((environmentId: EnvironmentId) =>
-    input.runtime.atom((get) =>
-      get(input.shellStatusAtom(environmentId)) === "live"
+    input.runtime.atom((get) => {
+      get.addFinalizer(() => replayed.delete(environmentId));
+      return get(input.shellStatusAtom(environmentId)) === "live"
         ? replay(get.registry, environmentId)
-        : Effect.asVoid(read(get.registry)),
-    ),
+        : Effect.asVoid(read(get.registry));
+    }),
+  );
+  // Another tab's change arrives only through storage; the next shell status would be too late.
+  const storeChangesAtom = input.runtime.atom((get) =>
+    Effect.gen(function* () {
+      const store = yield* ThreadTriageOutboxStore;
+      yield* Stream.runForEach(store.changes, () =>
+        read(get.registry).pipe(
+          Effect.map((entries) => {
+            for (const { environmentId, commandId } of entries) {
+              const seen = replayed.get(environmentId);
+              if (seen && !seen.has(commandId)) get.registry.refresh(syncAtom(environmentId));
+            }
+          }),
+          Effect.ignore,
+        ),
+      );
+    }),
   );
   const environmentEntriesAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => {
       get.mount(syncAtom(environmentId));
+      get.mount(storeChangesAtom);
       return get(entriesAtom).filter((entry) => entry.environmentId === environmentId);
     }),
   );
@@ -221,7 +264,7 @@ export function createThreadTriageOutbox<R, E, SendError>(input: {
 
   /** Queues the action on the device when its environment is not connected. */
   function queueWhenOffline<I extends { readonly threadId: ThreadId }, CE>(
-    command: AtomCommand<Target<I>, { readonly sequence: number }, CE>,
+    command: AtomCommand<Target<I>, ShellCommandReceipt, CE>,
     toAction: (input: I) => PendingThreadTriage["action"],
   ): typeof command {
     return {
@@ -253,7 +296,10 @@ export function createThreadTriageOutbox<R, E, SendError>(input: {
                 Effect.exit,
                 Effect.flatMap((queued) =>
                   Exit.isSuccess(queued) && queued.value
-                    ? Effect.succeed({ sequence: snapshot.snapshotSequence })
+                    ? Effect.succeed({
+                        value: { sequence: snapshot.snapshotSequence },
+                        dispatched: undefined,
+                      })
                     : Effect.fail(unavailable),
                 ),
               );

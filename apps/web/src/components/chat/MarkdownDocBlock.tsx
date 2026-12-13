@@ -1,3 +1,4 @@
+import { plural, part as gtPart } from "gt-react";
 import { AuthFilesystemReadScope, type EnvironmentId } from "@t3tools/contracts";
 import {
   blockPlainText,
@@ -1168,33 +1169,33 @@ function FoldedSectionView({
 function inlineUnitLabel(kind: DocDiffInlineLabelKind, gt: ReturnType<typeof useGT>): string {
   switch (kind) {
     case "was":
-      return gt("Was", { $context: "label above replaced original text" });
+      return gt({ context: "label above replaced original text" })`Was`;
     case "added":
-      return gt("Added", { $context: "label for newly added prose" });
+      return gt({ context: "label for newly added prose" })`Added`;
     case "removed":
-      return gt("Removed", { $context: "label for removed prose" });
+      return gt({ context: "label for removed prose" })`Removed`;
     case "bold-added":
-      return gt("Bold added");
+      return gt`Bold added`;
     case "bold-removed":
-      return gt("Bold removed");
+      return gt`Bold removed`;
     case "italic-added":
-      return gt("Italic added");
+      return gt`Italic added`;
     case "italic-removed":
-      return gt("Italic removed");
+      return gt`Italic removed`;
     case "code-added":
-      return gt("Code added");
+      return gt`Code added`;
     case "code-removed":
-      return gt("Code removed");
+      return gt`Code removed`;
     case "link-added":
-      return gt("Link added");
+      return gt`Link added`;
     case "link-removed":
-      return gt("Link removed");
+      return gt`Link removed`;
     case "strike-added":
-      return gt("Strikethrough added");
+      return gt`Strikethrough added`;
     case "strike-removed":
-      return gt("Strikethrough removed");
+      return gt`Strikethrough removed`;
     case "formatting":
-      return gt("Formatting", { $context: "label for formatting-only prose change" });
+      return gt({ context: "label for formatting-only prose change" })`Formatting`;
   }
 }
 
@@ -1251,10 +1252,10 @@ function DocDiffPopover({
   const showCopyOriginal = unit.oldText.length > 0 && unit.kind !== "added";
   const copyTip =
     copiedState === "copied"
-      ? gt("Copied")
+      ? gt`Copied`
       : copiedState === "failed"
-        ? gt("Copy failed")
-        : gt("Copy original");
+        ? gt`Copy failed`
+        : gt`Copy original`;
 
   return createPortal(
     <div
@@ -1279,7 +1280,7 @@ function DocDiffPopover({
                   type="button"
                   variant="ghost-muted"
                   size="icon-xs"
-                  aria-label={gt("Copy original")}
+                  aria-label={gt`Copy original`}
                   onClick={() => {
                     void onCopyOriginal().then((ok) => {
                       setCopiedState(ok ? "copied" : "failed");
@@ -1309,11 +1310,11 @@ function DocDiffPopover({
                   type="button"
                   variant="ghost-muted"
                   size="icon-xs"
-                  aria-label={gt("Reply about this change")}
+                  aria-label={gt`Reply about this change`}
                   onClick={onReply}
                 />
               }
-              label={gt("Reply", { $context: "verb, reply to this change" })}
+              label={gt({ context: "verb, reply to this change" })`Reply`}
             >
               <ReplyIcon className="size-3.5" />
             </SharedTooltipTrigger>
@@ -1551,20 +1552,20 @@ export function MarkdownDocBlock({
   const modeLabel = (m: DocDiffMode) => {
     switch (m) {
       case "changes":
-        return gt("Changes", { $context: "document diff view showing changes" });
+        return gt({ context: "document diff view showing changes" })`Changes`;
       case "redline":
-        return gt("Redline", { $context: "document diff view showing inline deletions" });
+        return gt({ context: "document diff view showing inline deletions" })`Redline`;
       case "clean":
-        return gt("Clean", { $context: "document diff view showing final text" });
+        return gt({ context: "document diff view showing final text" })`Clean`;
     }
   };
 
   const interactions: UnitInteractions = {
     focusedUnitId: activeCursor,
     openStubs,
-    removedTextLabel: gt("Removed text"),
-    removedStubTip: gt("Removed", { $context: "tooltip for removed line" }),
-    originalStubTip: gt("Original", { $context: "tooltip for replaced original line" }),
+    removedTextLabel: gt`Removed text`,
+    removedStubTip: gt({ context: "tooltip for removed line" })`Removed`,
+    originalStubTip: gt({ context: "tooltip for replaced original line" })`Original`,
     onUnitClick: (unitId, element) => {
       clearTimers();
       if (popover?.pinned && popover.unitId === unitId) {
@@ -1629,18 +1630,16 @@ export function MarkdownDocBlock({
   const canJumpToBase = threadBase !== null && threadDocCtx !== null;
   const countLabel =
     activeCursor !== null
-      ? gt("{current} of {total}", { current: activeCursor + 1, total: view.units.length })
-      : gt("{count, plural, one {{count} change} other {{count} changes}}", {
-          count: view.units.length,
-        });
+      ? gt`${{ current: activeCursor + 1 }} of ${{ total: view.units.length }}`
+      : gt`${plural({ count: view.units.length }, { one: gtPart`${{ count: view.units.length }} change`, other: gtPart`${{ count: view.units.length }} changes` })}`;
 
   const copyTooltipLabel = isStreaming
-    ? gt("Available when the reply finishes")
+    ? gt`Available when the reply finishes`
     : copyState === "copied"
-      ? gt("Copied")
+      ? gt`Copied`
       : copyState === "failed"
-        ? gt("Copy failed")
-        : gt("Copy revised text");
+        ? gt`Copy failed`
+        : gt`Copy revised text`;
 
   return (
     <section
@@ -1675,7 +1674,7 @@ export function MarkdownDocBlock({
                             }
                           />
                         }
-                        label={gt("Jump to {version}", { version: baseVersionLabel })}
+                        label={gt`Jump to ${{ version: baseVersionLabel }}`}
                       >
                         {baseVersionLabel}
                       </SharedTooltipTrigger>
@@ -1702,11 +1701,11 @@ export function MarkdownDocBlock({
                   variant="ghost-muted"
                   size="icon-xs"
                   disabled={view.units.length === 0}
-                  aria-label={gt("Previous change")}
+                  aria-label={gt`Previous change`}
                   onClick={() => navigateChange(-1)}
                 />
               }
-              label={gt("Previous change")}
+              label={gt`Previous change`}
             >
               <ChevronLeftIcon className="size-3.5" />
             </SharedTooltipTrigger>
@@ -1718,11 +1717,11 @@ export function MarkdownDocBlock({
                   variant="ghost-muted"
                   size="icon-xs"
                   disabled={view.units.length === 0}
-                  aria-label={gt("Next change")}
+                  aria-label={gt`Next change`}
                   onClick={() => navigateChange(1)}
                 />
               }
-              label={gt("Next change")}
+              label={gt`Next change`}
             >
               <ChevronRightIcon className="size-3.5" />
             </SharedTooltipTrigger>
@@ -1731,7 +1730,7 @@ export function MarkdownDocBlock({
 
         {view.hasDiff ? (
           <>
-            <div className="doc-diff-seg" role="group" aria-label={gt("Document diff view")}>
+            <div className="doc-diff-seg" role="group" aria-label={gt`Document diff view`}>
               {DOC_DIFF_MODES.map((candidate) => (
                 <button
                   key={candidate}
@@ -1750,7 +1749,7 @@ export function MarkdownDocBlock({
                     <button
                       type="button"
                       className="doc-diff-dd-btn"
-                      aria-label={gt("Document diff view")}
+                      aria-label={gt`Document diff view`}
                     />
                   }
                 >
@@ -1807,7 +1806,7 @@ export function MarkdownDocBlock({
       <div className={cn("doc-diff-body", `doc-diff-m-${mode}`)}>
         {view.awaitingBefore ? (
           <div className="doc-diff-blk doc-diff-pend" data-citation-exclude="true">
-            <span className="text-xs text-muted-foreground">{gt("Preparing diff…")}</span>
+            <span className="text-xs text-muted-foreground">{gt`Preparing diff…`}</span>
             <span aria-hidden="true" className="doc-diff-caret" />
           </div>
         ) : (
@@ -1821,7 +1820,7 @@ export function MarkdownDocBlock({
                 mode={mode}
                 interactions={interactions}
                 narrow={narrow}
-                unchangedLabel={gt("Unchanged")}
+                unchangedLabel={gt`Unchanged`}
                 onToggle={() => {
                   setOpenFolds((prev) => {
                     const next = new Set(prev);

@@ -1,6 +1,6 @@
-import { exitCode } from "@tiptap/pm/commands";
+import type { ContentMatch, NodeType } from "@tiptap/pm/model";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
-import { TextSelection } from "@tiptap/pm/state";
+import { Selection, TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 
 import { isClosingFence, parseOpeningFence, serializeSelection } from "~/composer-rich-text-doc";
@@ -23,7 +23,7 @@ function indentLines(
   unit: string,
 ): string[] {
   return lines.map((line) => {
-    if (direction === "in") return line.length === 0 ? line : `${unit}${line}`;
+    if (direction === "in") return /^\r?$/.test(line) ? line : `${unit}${line}`;
     return outdentLine(line, unit);
   });
 }
@@ -69,19 +69,38 @@ export function indentedNewlineInCodeBlock(
   return true;
 }
 
+function defaultBlockAt(match: ContentMatch): NodeType | null {
+  for (let index = 0; index < match.edgeCount; index += 1) {
+    const { type } = match.edge(index);
+    if (type.isTextblock && !type.hasRequiredAttrs()) return type;
+  }
+  return null;
+}
+
 export function exitCodeBlockOnTrailingBlankLines(view: EditorView): boolean {
   const { $from, empty } = view.state.selection;
   if (!empty || $from.parent.type.spec.code !== true) return false;
   if ($from.parentOffset !== $from.parent.content.size) return false;
-  const trailing = /\n[ \t]*\n[ \t]*$/.exec($from.parent.textContent);
+  // A closing fence's attr owns only the LF of a CRLF, so its CR stays at the end of the code.
+  const trailing = /(\r?\n[ \t]*\r?\n[ \t]*)\r?$/.exec($from.parent.textContent);
   if (!trailing) return false;
-  const transaction = view.state.tr.delete($from.pos - trailing[0].length, $from.pos);
+  const above = $from.node(-1);
+  const after = $from.indexAfter(-1);
+  const exitType = defaultBlockAt(above.contentMatchAt(after));
+  const exitBlock = exitType?.createAndFill();
+  if (!exitType || !exitBlock || !above.canReplaceWith(after, after, exitType)) return false;
+
+  const blankStart = $from.pos - trailing[0].length;
+  const transaction = view.state.tr.delete(blankStart, blankStart + trailing[1]!.length);
   // Close the fence on exit so following prose is not read as code.
   if (!$from.parent.attrs.close) {
     transaction.setNodeAttribute($from.before(), "close", `\n${$from.parent.attrs.fence}`);
   }
-  view.dispatch(transaction);
-  return exitCode(view.state, (tr) => view.dispatch(tr.scrollIntoView()));
+  const exitPos = transaction.mapping.map($from.after());
+  transaction.replaceWith(exitPos, exitPos, exitBlock);
+  transaction.setSelection(Selection.near(transaction.doc.resolve(exitPos), 1));
+  view.dispatch(transaction.scrollIntoView());
+  return true;
 }
 
 export function exitCodeBlockOnClosingFence(
@@ -150,23 +169,16 @@ export function indentCodeBlock(
   if (nextLines.join("\n") === originalLines.join("\n")) return true;
 
   if (dispatch) {
-    // Edit only each line's indentation, so changes elsewhere in the line (tracked pairs) survive.
     const transaction = state.tr;
-    let lineAt = block.from + lineEnd;
-    for (let index = originalLines.length - 1; index >= 0; index--) {
-      const before = originalLines[index]!;
-      const after = nextLines[index]!;
-      lineAt -= before.length;
-      if (after.length > before.length) {
-        transaction.insertText(after.slice(0, after.length - before.length), lineAt);
-      } else if (after.length < before.length) {
-        transaction.delete(lineAt, lineAt + before.length - after.length);
-      }
-      lineAt -= 1;
-    }
-    const nextFrom = transaction.mapping.map(from);
-    const nextTo = Math.max(nextFrom, transaction.mapping.map(to));
-    transaction.setSelection(TextSelection.create(transaction.doc, nextFrom, nextTo));
+    let position = block.from + lineStart;
+    originalLines.forEach((line, index) => {
+      const delta = nextLines[index]!.length - line.length;
+      const start = transaction.mapping.map(position);
+      if (delta > 0) transaction.insertText(unit, start);
+      if (delta < 0) transaction.delete(start, start - delta);
+      position += line.length + 1;
+    });
+    transaction.setSelection(state.selection.map(transaction.doc, transaction.mapping));
     dispatch(transaction.scrollIntoView());
   }
   return true;

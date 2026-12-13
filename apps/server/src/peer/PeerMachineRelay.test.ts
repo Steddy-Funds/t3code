@@ -217,11 +217,26 @@ it.effect("reads no machine this environment does not link to", () =>
 it.effect("reads nothing while Linked environments is off here", () =>
   Effect.scoped(
     Effect.gen(function* () {
-      const { peer, seen } = yield* serveBox(() => Effect.void);
-      const context = yield* linkingRelay();
-      yield* linkTo(Context.get(context, PeerLinks.PeerLinks), peer);
-      const settings = Context.get(context, ServerSettings.ServerSettingsService);
-      yield* settings.updateSettings({ linkedEnvironmentsEnabled: false });
+      const { seen } = yield* serveBox(() => Effect.void);
+      const context = yield* Layer.build(
+        PeerMachineRelay.layer.pipe(
+          Layer.provideMerge(
+            layerLinkingEnvironment(
+              descriptorOf("environment-a", "A"),
+              undefined,
+              undefined,
+              ServerSettings.layerTest(
+                {},
+                {
+                  organization: "Example Corp",
+                  lockedSettings: [],
+                  limits: { linkedEnvironments: false },
+                },
+              ),
+            ),
+          ),
+        ),
+      );
       const relay = Context.get(context, PeerMachineRelay.PeerMachineRelay);
 
       const exit = yield* relay

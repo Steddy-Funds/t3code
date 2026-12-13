@@ -1,5 +1,51 @@
+diff --git a/dist/components/web-components.js b/dist/components/web-components.js
+index 6e7b486a02a0f9f9d2c57ea3d9e95b706925e72a..ddb71ccb45915f5011ca0eed5aa2d09ede3fdad2 100644
+--- a/dist/components/web-components.js
++++ b/dist/components/web-components.js
+@@ -3,22 +3,34 @@ import style_default from "../style.js";
+ import { getMeasuredScrollbarGutter } from "../utils/scrollbarGutter.js";
+ //#region src/components/web-components.ts
+ if (typeof HTMLElement !== "undefined" && customElements.get("diffs-container") == null) {
+-	let sheet;
++	// A constructed sheet works only in the document that made it, so each document has its own.
++	const sheets = /* @__PURE__ */ new WeakMap();
++	const adoptStyles = (shadowRoot) => {
++		const ownerDocument = shadowRoot.ownerDocument;
++		const view = ownerDocument.defaultView;
++		if (view == null) return;
++		let sheet = sheets.get(ownerDocument);
++		if (sheet == null) {
++			sheet = new view.CSSStyleSheet();
++			sheet.replaceSync(style_default);
++			sheets.set(ownerDocument, sheet);
++		}
++		shadowRoot.adoptedStyleSheets = [sheet];
++	};
+ 	class FileDiffContainer extends HTMLElement {
+ 		constructor() {
+ 			super();
+ 			if (this.shadowRoot != null) return;
+-			const shadowRoot = this.attachShadow({ mode: "open" });
+-			if (sheet == null) {
+-				sheet = new CSSStyleSheet();
+-				sheet.replaceSync(style_default);
+-			}
+-			shadowRoot.adoptedStyleSheets = [sheet];
++			adoptStyles(this.attachShadow({ mode: "open" }));
+ 		}
+ 		connectedCallback() {
+ 			const shadowRoot = this.shadowRoot ?? this.attachShadow({ mode: "open" });
+ 			getMeasuredScrollbarGutter(shadowRoot);
+ 		}
++		// A shadow root drops its sheets when its host moves to another document.
++		adoptedCallback() {
++			if (this.shadowRoot != null) adoptStyles(this.shadowRoot);
++		}
+ 	}
+ 	customElements.define(DIFFS_TAG_NAME, FileDiffContainer);
+ }
 diff --git a/dist/editor/editor.d.ts b/dist/editor/editor.d.ts
-index 30c476c..81e6b0b 100644
+index 30c476c7b7e559644fd8e190f570d25cc5c94eea..81e6b0bb6e0efbc5d92afd3eaf956434aafca68e 100644
 --- a/dist/editor/editor.d.ts
 +++ b/dist/editor/editor.d.ts
 @@ -2,7 +2,7 @@ import { MatchRange, SearchParams } from "../search/index.js";
@@ -88,7 +134,7 @@ index 30c476c..81e6b0b 100644
  //# sourceMappingURL=editor.d.ts.map
 \ No newline at end of file
 diff --git a/dist/editor/editor.js b/dist/editor/editor.js
-index b4c2803..b065f44 100644
+index b4c280390b52434f63fbe7916d81b150d9006fb4..b065f446b5f23930f9e4463bb89f1242ccc85ed0 100644
 --- a/dist/editor/editor.js
 +++ b/dist/editor/editor.js
 @@ -56,6 +56,8 @@ function isVirtualizedEditorComponent(instance) {
@@ -676,7 +722,7 @@ index b4c2803..b065f44 100644
  		if (textDocument !== void 0 && this.#carets !== void 0) for (const trackedCaret of this.#carets) {
  			trackedCaret.anchorOffset = remapOffsetThroughEdits(trackedCaret.anchorOffset, change.changes);
 diff --git a/dist/editor/textMeasure.d.ts b/dist/editor/textMeasure.d.ts
-index 89e938d..cde1d6b 100644
+index 89e938d89eca77d351aeed65f3c5495383effd97..cde1d6ba89a97bbb1614754a48f8994388c186bd 100644
 --- a/dist/editor/textMeasure.d.ts
 +++ b/dist/editor/textMeasure.d.ts
 @@ -9,8 +9,8 @@ declare class Metrics {
@@ -691,7 +737,7 @@ index 89e938d..cde1d6b 100644
     * Re-measure the '0' character width against the font that is loaded right
     * now, returning true when measurement-dependent UI should refresh.
 diff --git a/dist/editor/textMeasure.js b/dist/editor/textMeasure.js
-index 96d4fb1..13f2564 100644
+index 96d4fb137ea683b66381b1ce6e47e8708a89366c..13f2564897a5bf53a8f311300003b3ea875c73a5 100644
 --- a/dist/editor/textMeasure.js
 +++ b/dist/editor/textMeasure.js
 @@ -16,9 +16,10 @@ var Metrics = class {
@@ -720,7 +766,7 @@ index 96d4fb1..13f2564 100644
  	/**
  	* Re-measure the '0' character width against the font that is loaded right
 diff --git a/dist/highlighter/backends/highlights.js b/dist/highlighter/backends/highlights.js
-index 310d270..0e0c51b 100644
+index 310d2704b4186f02fb56a5115b845b856f9af20f..0e0c51b81599b43db12da1e197a8059693044a6b 100644
 --- a/dist/highlighter/backends/highlights.js
 +++ b/dist/highlighter/backends/highlights.js
 @@ -3,13 +3,16 @@ import { DiffsEditorTokenizer } from "../DiffsEditorTokenizer.js";
@@ -777,9 +823,9 @@ index 310d270..0e0c51b 100644
  	}
  	resolveOptions({ theme, themes, ...options }) {
  		const lang = isSupportedLanguage(options.lang) ? options.lang : "text";
-diff --git a/merged/dist/highlighter/backends/shikiFallback.js b/dist/highlighter/backends/shikiFallback.js
+diff --git a/dist/highlighter/backends/shikiFallback.js b/dist/highlighter/backends/shikiFallback.js
 new file mode 100644
-index 0000000..040eaeb
+index 0000000000000000000000000000000000000000..040eaeb25a0d65fb07d7a7f55b4dd929346a9daf
 --- /dev/null
 +++ b/dist/highlighter/backends/shikiFallback.js
 @@ -0,0 +1,218 @@
@@ -1001,9 +1047,9 @@ index 0000000..040eaeb
 +};
 +//#endregion
 +export { ShikiFallback };
-diff --git a/merged/dist/highlighter/languages/embeddedLanguages.d.ts b/dist/highlighter/languages/embeddedLanguages.d.ts
+diff --git a/dist/highlighter/languages/embeddedLanguages.d.ts b/dist/highlighter/languages/embeddedLanguages.d.ts
 new file mode 100644
-index 0000000..140c8b7
+index 0000000000000000000000000000000000000000..140c8b7a2c170faf4dca08537e92623f6a8f7c7a
 --- /dev/null
 +++ b/dist/highlighter/languages/embeddedLanguages.d.ts
 @@ -0,0 +1,12 @@
@@ -1019,9 +1065,9 @@ index 0000000..140c8b7
 +declare function withEmbeddedLanguages(langs: readonly string[], texts: string | Iterable<string> | (() => string | Iterable<string>) | undefined): string[];
 +//#endregion
 +export { type EmbeddedLanguageDetector, registerEmbeddedLanguageDetector, withEmbeddedLanguages };
-diff --git a/merged/dist/highlighter/languages/embeddedLanguages.js b/dist/highlighter/languages/embeddedLanguages.js
+diff --git a/dist/highlighter/languages/embeddedLanguages.js b/dist/highlighter/languages/embeddedLanguages.js
 new file mode 100644
-index 0000000..ff8fd1b
+index 0000000000000000000000000000000000000000..ff8fd1bc15f09c8d0ca9dca9287cd34b39b2fcc0
 --- /dev/null
 +++ b/dist/highlighter/languages/embeddedLanguages.js
 @@ -0,0 +1,45 @@
@@ -1071,7 +1117,7 @@ index 0000000..ff8fd1b
 +//#endregion
 +export { EmbeddedLanguageDetectors, embeddedLanguagesOf, grammarLanguagesOf, isCustomLanguage, lazyEmbedsOf, registerEmbeddedLanguageDetector, withEmbeddedLanguages };
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index 786dd75..7bfdfc8 100644
+index 786dd75b3c97926ed1b1f7d57a8ec01a60117843..7bfdfc8d94a5758588282d29760428bbe81c86a9 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
 @@ -40,6 +40,7 @@ import { getResolvedLanguages } from "./highlighter/languages/getResolvedLanguag
@@ -1091,7 +1137,7 @@ index 786dd75..7bfdfc8 100644
 +export { type AnnotationLineMap, type EmbeddedLanguageDetector, type AnnotationSide, type AnnotationSpan, type AppliedThemeStyleCache, AttachedLanguages, type BaseCodeOptions, type BaseDiffOptions, type BaseDiffOptionsWithDefaults, CODE_VIEW_DIFF_OPTION_KEYS, CODE_VIEW_FILE_OPTION_KEYS, CODE_VIEW_FOOTER_ATTRIBUTE, CODE_VIEW_HEADER_ATTRIBUTE, COMMIT_METADATA_SPLIT, CORE_CSS_ATTRIBUTE, type CSSVariablesThemeOptions, CUSTOM_HEADER_SLOT_ID, type ChangeContent, type ChangeTypes, type CodeColumnType, CodeColumns, type CodeToHtmlOptions, CodeToTokenTransformStream, CodeToTokenTransformStreamOptions, type CodeToTokensOptions, CodeView, CodeViewCoordinator, CodeViewCreateEditorOptions, type CodeViewDiffItem, type CodeViewFileItem, type CodeViewItem, CodeViewItemEditCompleteEventMap, CodeViewItemEditCompleteHandler, type CodeViewItemScrollTarget, type CodeViewLayout, type CodeViewLineScrollTarget, CodeViewLineSelection, CodeViewMode, CodeViewModeItemMap, CodeViewOpenSearchOptions, CodeViewOptions, type CodeViewPositionScrollTarget, type CodeViewRangeScrollTarget, CodeViewRenderedDiffItem, CodeViewRenderedFileItem, CodeViewRenderedItem, type CodeViewScrollBehavior, CodeViewScrollListener, type CodeViewScrollTarget, CodeViewSearchOptions, CodeViewSearchScope, CodeViewSlotSnapshot, CollapsedDiffRenderResult, CollapsedFileRenderResult, Column, ColumnReconciler, type ConflictResolverTypes, type ContextContent, CreateFileHeaderElementProps, type CreatePatchOptions, type CreatePatchOptionsNonabortable, type CustomPreProperties, type CustomThemeLoader, DEFAULT_CODE_VIEW_FILE_METRICS, DEFAULT_CODE_VIEW_LAYOUT, DEFAULT_COLLAPSED_CONTEXT_THRESHOLD, DEFAULT_EXPANDED_REGION, DEFAULT_HIGHLIGHTER, DEFAULT_LOCALE, DEFAULT_MESSAGES, DEFAULT_RENDER_RANGE, DEFAULT_SMOOTH_SCROLL_SETTINGS, DEFAULT_THEMES, DEFAULT_TOKENIZE_MAX_LENGTH, DEFAULT_VIRTUAL_FILE_METRICS, DIFFS_SCROLLBAR_GUTTER_MEASURED_PROPERTY, DIFFS_SCROLLBAR_MEASURE_ATTRIBUTE, DIFFS_TAG_NAME, type DecorationItem, type DiffAcceptRejectHunkConfig, type DiffAcceptRejectHunkType, type DiffFileInput, DiffHunksRenderer, DiffHunksRendererOptions, DiffHunksRendererOptionsWithDefaults, type DiffIndicators, DiffLayout, DiffLayoutInput, DiffLayoutOptions, DiffLayoutResult, type DiffLib, type DiffLineAnnotation, type DiffLineEventBaseProps, DiffModel, type DiffModelChange, type DiffSide, type DiffTokenEventBaseProps, type DiffsEditorTokenizer, type DiffsEditorTokenizerOptions, type DiffsHighlighter, type DiffsI18nConfig, type DiffsMessageKey, type DiffsMessages, type DiffsStreamTokenizer, type DiffsTheme, type DiffsThemeNames, type DocumentLineChange, type DocumentLineEdit, type DocumentLines, EMPTY_LINE_ANNOTATIONS, EXTENSION_TO_FILE_FORMAT, type ExpandedHunksMap, type ExpansionDirections, type ExtensionFormatMap, FILENAME_HEADER_REGEX, FILE_CONTEXT_BLOB, File, type FileContents, FileDiff, type FileDiffContentsLoader, FileDiffEditChangeHandler, type FileDiffEditCompleteEvent, FileDiffEditCompleteHandler, FileDiffHydrationProps, type FileDiffLoadedChangedFiles, type FileDiffLoadedFiles, type FileDiffLoadedPureRenamedFile, type FileDiffMetadata, FileDiffOptions, FileDiffRenderBaseProps, FileDiffRenderData, FileDiffRenderInput, FileDiffRenderProps, FileDiffType, FileEditChangeHandler, type FileEditCompleteEvent, FileEditCompleteHandler, type FileHeaderRenderMode, FileHydrateProps, FileLayout, FileLayoutInput, FileLayoutResult, FileModel, FileModelChange, FileOptions, FileRenderData, FileRenderInput, FileRenderProps, FileRenderResult, FileRenderer, FileRendererOptions, FileStream, FileStreamOptions, type ForceDiffPlainTextOptions, type ForceFilePlainTextOptions, GIT_DIFF_FILE_BREAK_REGEX, type GapSpan, GetHoveredLineResult, GetLineIndexUtility, HEADER_FILENAME_SUFFIX_SLOT_ID, HEADER_METADATA_SLOT_ID, HEADER_PREFIX_SLOT_ID, HUNK_HEADER, HighlightRows, type HighlightedToken, HighlighterDisposedError, HighlighterOptions, type HighlighterTypes, type Hunk, type HunkBlock, type HunkData, type HunkExpansionRegion, type HunkLineType, type HunkSeparators, HunksRenderResult, INDEX_LINE_METADATA, InjectedRow, InteractionManager, InteractionManagerBaseOptions, InteractionManagerMode, InteractionManagerOptions, LayoutColumns, type LineAnnotation, LineAnnotationPosition, LineDecoration, LineDiffRangeCache, type LineDiffTypes, LineEnding, type LineEventBaseProps, type LineInfo, LineKey, LineMap, type LinePosition, type LineSpans, type LineTypes, LogTypes, MAX_SEARCH_MATCHES, MERGE_CONFLICT_BASE_MARKER_REGEX, MERGE_CONFLICT_END_MARKER_REGEX, MERGE_CONFLICT_SEPARATOR_MARKER_REGEX, MERGE_CONFLICT_START_MARKER_REGEX, MatchRange, type MaybeDiffFileInput, type MergeConflictActionPayload, MergeConflictActionTarget, MergeConflictActionsTypeOption, type MergeConflictMarkerRow, type MergeConflictMarkerRowType, type MergeConflictRegion, type MergeConflictResolution, MessagesSubscriber, ModelSessionState, type NumericScrollLineAnchor, type ObservedAnnotationNodes, type ObservedGridNodes, OnDiffLineClickProps, OnDiffLineEnterLeaveProps, OnLineClickProps, OnLineEnterLeaveProps, OnTokenEventProps, type ParseDiffOptions, type ParsePatchOptions, ParsedLine, type ParsedPatch, type PendingCodeViewLayoutReset, type PostRenderPhase, type PrePropertiesConfig, type ProcessFileConflictData, type RecallToken, ReconcileResult, RegisteredCustomLanguages, type RenderDiffFilesResult, type RenderDiffOptions, type RenderDiffResult, type RenderFileMetadata, type RenderFileOptions, type RenderFileResult, type RenderHeaderFilenameSuffixCallback, type RenderHeaderMetadataCallback, type RenderHeaderPrefixCallback, RenderMergeConflictActions, type RenderRange, RenderTokenLinesOptions, type RenderWindow, type RenderedDiffASTCache, type RenderedFileASTCache, RenderedLineContext, ReplacementDocument, ResizeManager, ResizeManagerColumnVariableMode, ResizeManagerSetupOptions, ResolvedLanguages, ResolvingLanguages, type RetainedDiffSessionSnapshot, RowCells, RowKey, RowSource, RowSpec, SPLIT_WITH_NEWLINES, SVGSpriteNames, SVGSpriteSheet, type ScrollRequestResult, ScrollSyncManager, SearchMatchVisitor, SearchOptionDefaults, SearchPanelMode, SearchPanelState, SearchParams, SearchPosition, SearchableDocument, type SelectedLineRange, type SelectionPoint, type SelectionSide, SelectionWriteOptions, type SharedRenderState, type SmoothScrollSettings, SpanScrollRequest, SplitInjectedRow, SplitInjectedRowPlacement, SplitLineDecorationProps, StartSessionOptions, type StickySpecs, type SupportedLanguages, THEME_CSS_ATTRIBUTE, type ThemeTypes, type ThemedDiffResult, type ThemedFileResult, type ThemedToken, type ThemesType, type TokenEventBase, type TokensResult, UNIFIED_DIFF_FILE_BREAK_REGEX, UNSAFE_CSS_ATTRIBUTE, UnifiedInjectedRowPlacement, UnifiedLineDecorationProps, UnresolvedFile, UnresolvedFileHydrationProps, UnresolvedFileOptions, UnresolvedFileRenderData, UnresolvedFileRenderInput, UnresolvedFileRenderProps, VIRTUALIZED_FILE_DIFF_LAYOUT_CHECKPOINT_INTERVAL, type VirtualFileMetrics, type VirtualWindowSpecs, VirtualizedFile, VirtualizedFileDiff, Virtualizer, VirtualizerConfig, VirtualizerScrollOptions, areDiffLineAnnotationsEqual, areDiffRenderOptionsEqual, areDiffTargetsEqual, areFileRenderOptionsEqual, areFilesEqual, areGhostTextRowsEqual, areHunkDataEqual, areLanguagesAttached, areLineAnnotationsEqual, areObjectsEqual, areOptionsEqual, arePrePropertiesEqual, areRenderRangesEqual, areSelectionsEqual, areThemesAttached, areThemesEqual, areVirtualWindowSpecsEqual, areWorkerStatsEqual, attachResolvedLanguages, attachResolvedThemes, attributeFor, buildSearchReplacementText, canUseWASM, cleanLastNewline, cleanUpResolvedLanguages, cleanUpResolvedThemes, clearRenderQueue, cloneFileDiffMetadata, cloneHunks, columnCells, createAnnotationElement, createAnnotationWrapperNode, createCSSVariablesTheme, createColumn, createCoreStyleElement, createDiffSpanDecoration, createEmptyRowBuffer, createFileHeaderElement, createGutterGap, createGutterItem, createGutterUtilityContentNode, createGutterUtilityElement, createGutterWrapper, createHastElement, createHighlighter, createIconElement, createNoNewlineElement, createPlainRow, createPreElement, createPreWrapperProperties, createRowNodes, createSeparator, createSpanFromToken, createStyleElement, createTextNodeElement, createThemeStyleElement, createTokenRow, createUnsafeCSSStyleNode, createWindowFromScrollPosition, dequeueRender, detachString, diffAcceptRejectHunk, disposeHighlighter, findCodeElement, formatCSSVariablePrefix, getCustomExtensionsMap, getCustomExtensionsVersion, getFiletypeFromFileName, getHighlighterIfLoaded, getHighlighterOptions, getHighlighterThemeStyles, getHighlighterType, getHunkSeparatorSlotName, getIconForType, getLineAnnotationName, getLineAnnotationSource, getLineEndingType, getLineNodes, getOrCreateCodeNode, getResolvedLanguages, getResolvedOrResolveLanguage, getResolvedOrResolveTheme, getResolvedThemes, getSharedHighlighter, getSingularPatch, getThemes, getTotalLineCountFromHunks, getUnresolvedDiffHunksRendererOptions, hasResolvedLanguages, hasResolvedThemes, hastToHtml, hydratePartialDiff, i18n, isDefaultRenderRange, isDiffAnnotation, isDiffAnnotationCollection, isFileAnnotation, isFileAnnotationCollection, isHighlighterLoaded, isHighlighterLoading, isHighlighterNull, isLineKey, isWorkerContext, lineDiffRangesFor, lineEndingOf, markRow, normalizeLineBreaks, parseDiffFromFile, parseLineType, parsePatchFiles, patchScrollbarGutterSize, pluckInteractionOptions, prefersReducedMotion, preloadHighlighter, prerenderHTMLIfNecessary, processFile, processLine, processPatch, pushOrJoinSpan, pushRow, queueRender, readAllLines, readChangedLines, readOnly, recordLineAnnotationSource, registerCustomCSSVariableTheme, registerCustomLanguage, registerEmbeddedLanguageDetector, registerCustomTheme, releaseStringDetachBuffer, renderDiffWithHighlighter, renderFileWithHighlighter, renderTokenLines, replaceCustomExtensions, resolveConflict, resolveLanguage, resolveLanguages, resolveRegion, resolveTheme, resolveThemes, searchDocument, setCustomExtension, setLanguageOverride, setPreNodeProperties, tokenStyle, tokensToHtml, trimPatchContext, uniformLineEndings, withEmbeddedLanguages, wrapCoreCSS, wrapThemeCSS, wrapUnsafeCSS };
 \ No newline at end of file
 diff --git a/dist/index.js b/dist/index.js
-index d3b5644..5b0b06f 100644
+index d3b56448d4e4d371e45b4ac1a9d15eec1efb49f8..5b0b06f19038212b30113ebf0d8aa4cef6023b40 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -104,6 +104,7 @@ import { resolveLanguage } from "./highlighter/languages/resolveLanguage.js";
@@ -1109,7 +1155,7 @@ index d3b5644..5b0b06f 100644
 -export { AttachedLanguages, CODE_VIEW_DIFF_OPTION_KEYS, CODE_VIEW_FILE_OPTION_KEYS, CODE_VIEW_FOOTER_ATTRIBUTE, CODE_VIEW_HEADER_ATTRIBUTE, COMMIT_METADATA_SPLIT, CORE_CSS_ATTRIBUTE, CUSTOM_HEADER_SLOT_ID, CodeColumns, CodeToTokenTransformStream, CodeView, ColumnReconciler, DEFAULT_CODE_VIEW_FILE_METRICS, DEFAULT_CODE_VIEW_LAYOUT, DEFAULT_COLLAPSED_CONTEXT_THRESHOLD, DEFAULT_EXPANDED_REGION, DEFAULT_HIGHLIGHTER, DEFAULT_LOCALE, DEFAULT_MESSAGES, DEFAULT_RENDER_RANGE, DEFAULT_SMOOTH_SCROLL_SETTINGS, DEFAULT_THEMES, DEFAULT_TOKENIZE_MAX_LENGTH, DEFAULT_VIRTUAL_FILE_METRICS, DIFFS_SCROLLBAR_GUTTER_MEASURED_PROPERTY, DIFFS_SCROLLBAR_MEASURE_ATTRIBUTE, DIFFS_TAG_NAME, DiffHunksRenderer, DiffLayout, DiffModel, EMPTY_LINE_ANNOTATIONS, EXTENSION_TO_FILE_FORMAT, FILENAME_HEADER_REGEX, FILE_CONTEXT_BLOB, File, FileDiff, FileLayout, FileModel, FileRenderer, FileStream, GIT_DIFF_FILE_BREAK_REGEX, HEADER_FILENAME_SUFFIX_SLOT_ID, HEADER_METADATA_SLOT_ID, HEADER_PREFIX_SLOT_ID, HUNK_HEADER, HighlighterDisposedError, INDEX_LINE_METADATA, InteractionManager, LineDiffRangeCache, LineMap, MAX_SEARCH_MATCHES, MERGE_CONFLICT_BASE_MARKER_REGEX, MERGE_CONFLICT_END_MARKER_REGEX, MERGE_CONFLICT_SEPARATOR_MARKER_REGEX, MERGE_CONFLICT_START_MARKER_REGEX, RegisteredCustomLanguages, ResizeManager, ResolvedLanguages, ResolvingLanguages, RowCells, RowSource, SPLIT_WITH_NEWLINES, SVGSpriteSheet, ScrollSyncManager, THEME_CSS_ATTRIBUTE, UNIFIED_DIFF_FILE_BREAK_REGEX, UNSAFE_CSS_ATTRIBUTE, UnresolvedFile, VIRTUALIZED_FILE_DIFF_LAYOUT_CHECKPOINT_INTERVAL, VirtualizedFile, VirtualizedFileDiff, Virtualizer, areDiffLineAnnotationsEqual, areDiffRenderOptionsEqual, areDiffTargetsEqual, areFileRenderOptionsEqual, areFilesEqual, areGhostTextRowsEqual, areHunkDataEqual, areLanguagesAttached, areLineAnnotationsEqual, areObjectsEqual, areOptionsEqual, arePrePropertiesEqual, areRenderRangesEqual, areSelectionsEqual, areThemesAttached, areThemesEqual, areVirtualWindowSpecsEqual, areWorkerStatsEqual, attachResolvedLanguages, attachResolvedThemes, attributeFor, buildSearchReplacementText, canUseWASM, cleanLastNewline, cleanUpResolvedLanguages, cleanUpResolvedThemes, clearRenderQueue, cloneFileDiffMetadata, cloneHunks, columnCells, createAnnotationElement, createAnnotationWrapperNode, createCSSVariablesTheme, createColumn, createCoreStyleElement, createDiffSpanDecoration, createEmptyRowBuffer, createFileHeaderElement, createGutterGap, createGutterItem, createGutterUtilityContentNode, createGutterUtilityElement, createGutterWrapper, createHastElement, createHighlighter, createIconElement, createNoNewlineElement, createPlainRow, createPreElement, createPreWrapperProperties, createRowNodes, createSeparator, createSpanFromToken, createStyleElement, createTextNodeElement, createThemeStyleElement, createTokenRow, createUnsafeCSSStyleNode, createWindowFromScrollPosition, dequeueRender, detachString, diffAcceptRejectHunk, disposeHighlighter, findCodeElement, formatCSSVariablePrefix, getCustomExtensionsMap, getCustomExtensionsVersion, getFiletypeFromFileName, getHighlighterIfLoaded, getHighlighterOptions, getHighlighterThemeStyles, getHighlighterType, getHunkSeparatorSlotName, getIconForType, getLineAnnotationName, getLineAnnotationSource, getLineEndingType, getLineNodes, getOrCreateCodeNode, getResolvedLanguages, getResolvedOrResolveLanguage, getResolvedOrResolveTheme, getResolvedThemes, getSharedHighlighter, getSingularPatch, getThemes, getTotalLineCountFromHunks, getUnresolvedDiffHunksRendererOptions, hasResolvedLanguages, hasResolvedThemes, hastToHtml, hydratePartialDiff, i18n, isDefaultRenderRange, isDiffAnnotation, isDiffAnnotationCollection, isFileAnnotation, isFileAnnotationCollection, isHighlighterLoaded, isHighlighterLoading, isHighlighterNull, isLineKey, isWorkerContext, lineDiffRangesFor, lineEndingOf, markRow, normalizeLineBreaks, parseDiffFromFile, parseLineType, parsePatchFiles, patchScrollbarGutterSize, pluckInteractionOptions, prefersReducedMotion, preloadHighlighter, prerenderHTMLIfNecessary, processFile, processLine, processPatch, pushOrJoinSpan, pushRow, queueRender, readAllLines, readChangedLines, readOnly, recordLineAnnotationSource, registerCustomCSSVariableTheme, registerCustomLanguage, registerCustomTheme, releaseStringDetachBuffer, renderDiffWithHighlighter, renderFileWithHighlighter, renderTokenLines, replaceCustomExtensions, resolveConflict, resolveLanguage, resolveLanguages, resolveRegion, resolveTheme, resolveThemes, searchDocument, setCustomExtension, setLanguageOverride, setPreNodeProperties, tokenStyle, tokensToHtml, trimPatchContext, uniformLineEndings, wrapCoreCSS, wrapThemeCSS, wrapUnsafeCSS };
 +export { AttachedLanguages, CODE_VIEW_DIFF_OPTION_KEYS, CODE_VIEW_FILE_OPTION_KEYS, CODE_VIEW_FOOTER_ATTRIBUTE, CODE_VIEW_HEADER_ATTRIBUTE, COMMIT_METADATA_SPLIT, CORE_CSS_ATTRIBUTE, CUSTOM_HEADER_SLOT_ID, CodeColumns, CodeToTokenTransformStream, CodeView, ColumnReconciler, DEFAULT_CODE_VIEW_FILE_METRICS, DEFAULT_CODE_VIEW_LAYOUT, DEFAULT_COLLAPSED_CONTEXT_THRESHOLD, DEFAULT_EXPANDED_REGION, DEFAULT_HIGHLIGHTER, DEFAULT_LOCALE, DEFAULT_MESSAGES, DEFAULT_RENDER_RANGE, DEFAULT_SMOOTH_SCROLL_SETTINGS, DEFAULT_THEMES, DEFAULT_TOKENIZE_MAX_LENGTH, DEFAULT_VIRTUAL_FILE_METRICS, DIFFS_SCROLLBAR_GUTTER_MEASURED_PROPERTY, DIFFS_SCROLLBAR_MEASURE_ATTRIBUTE, DIFFS_TAG_NAME, DiffHunksRenderer, DiffLayout, DiffModel, EMPTY_LINE_ANNOTATIONS, EXTENSION_TO_FILE_FORMAT, FILENAME_HEADER_REGEX, FILE_CONTEXT_BLOB, File, FileDiff, FileLayout, FileModel, FileRenderer, FileStream, GIT_DIFF_FILE_BREAK_REGEX, HEADER_FILENAME_SUFFIX_SLOT_ID, HEADER_METADATA_SLOT_ID, HEADER_PREFIX_SLOT_ID, HUNK_HEADER, HighlighterDisposedError, INDEX_LINE_METADATA, InteractionManager, LineDiffRangeCache, LineMap, MAX_SEARCH_MATCHES, MERGE_CONFLICT_BASE_MARKER_REGEX, MERGE_CONFLICT_END_MARKER_REGEX, MERGE_CONFLICT_SEPARATOR_MARKER_REGEX, MERGE_CONFLICT_START_MARKER_REGEX, RegisteredCustomLanguages, ResizeManager, ResolvedLanguages, ResolvingLanguages, RowCells, RowSource, SPLIT_WITH_NEWLINES, SVGSpriteSheet, ScrollSyncManager, THEME_CSS_ATTRIBUTE, UNIFIED_DIFF_FILE_BREAK_REGEX, UNSAFE_CSS_ATTRIBUTE, UnresolvedFile, VIRTUALIZED_FILE_DIFF_LAYOUT_CHECKPOINT_INTERVAL, VirtualizedFile, VirtualizedFileDiff, Virtualizer, areDiffLineAnnotationsEqual, areDiffRenderOptionsEqual, areDiffTargetsEqual, areFileRenderOptionsEqual, areFilesEqual, areGhostTextRowsEqual, areHunkDataEqual, areLanguagesAttached, areLineAnnotationsEqual, areObjectsEqual, areOptionsEqual, arePrePropertiesEqual, areRenderRangesEqual, areSelectionsEqual, areThemesAttached, areThemesEqual, areVirtualWindowSpecsEqual, areWorkerStatsEqual, attachResolvedLanguages, attachResolvedThemes, attributeFor, buildSearchReplacementText, canUseWASM, cleanLastNewline, cleanUpResolvedLanguages, cleanUpResolvedThemes, clearRenderQueue, cloneFileDiffMetadata, cloneHunks, columnCells, createAnnotationElement, createAnnotationWrapperNode, createCSSVariablesTheme, createColumn, createCoreStyleElement, createDiffSpanDecoration, createEmptyRowBuffer, createFileHeaderElement, createGutterGap, createGutterItem, createGutterUtilityContentNode, createGutterUtilityElement, createGutterWrapper, createHastElement, createHighlighter, createIconElement, createNoNewlineElement, createPlainRow, createPreElement, createPreWrapperProperties, createRowNodes, createSeparator, createSpanFromToken, createStyleElement, createTextNodeElement, createThemeStyleElement, createTokenRow, createUnsafeCSSStyleNode, createWindowFromScrollPosition, dequeueRender, detachString, diffAcceptRejectHunk, disposeHighlighter, findCodeElement, formatCSSVariablePrefix, getCustomExtensionsMap, getCustomExtensionsVersion, getFiletypeFromFileName, getHighlighterIfLoaded, getHighlighterOptions, getHighlighterThemeStyles, getHighlighterType, getHunkSeparatorSlotName, getIconForType, getLineAnnotationName, getLineAnnotationSource, getLineEndingType, getLineNodes, getOrCreateCodeNode, getResolvedLanguages, getResolvedOrResolveLanguage, getResolvedOrResolveTheme, getResolvedThemes, getSharedHighlighter, getSingularPatch, getThemes, getTotalLineCountFromHunks, getUnresolvedDiffHunksRendererOptions, hasResolvedLanguages, hasResolvedThemes, hastToHtml, hydratePartialDiff, i18n, isDefaultRenderRange, isDiffAnnotation, isDiffAnnotationCollection, isFileAnnotation, isFileAnnotationCollection, isHighlighterLoaded, isHighlighterLoading, isHighlighterNull, isLineKey, isWorkerContext, lineDiffRangesFor, lineEndingOf, markRow, normalizeLineBreaks, parseDiffFromFile, parseLineType, parsePatchFiles, patchScrollbarGutterSize, pluckInteractionOptions, prefersReducedMotion, preloadHighlighter, prerenderHTMLIfNecessary, processFile, processLine, processPatch, pushOrJoinSpan, pushRow, queueRender, readAllLines, readChangedLines, readOnly, recordLineAnnotationSource, registerCustomCSSVariableTheme, registerCustomLanguage, registerEmbeddedLanguageDetector, registerCustomTheme, releaseStringDetachBuffer, renderDiffWithHighlighter, renderFileWithHighlighter, renderTokenLines, replaceCustomExtensions, resolveConflict, resolveLanguage, resolveLanguages, resolveRegion, resolveTheme, resolveThemes, searchDocument, setCustomExtension, setLanguageOverride, setPreNodeProperties, tokenStyle, tokensToHtml, trimPatchContext, uniformLineEndings, withEmbeddedLanguages, wrapCoreCSS, wrapThemeCSS, wrapUnsafeCSS };
 diff --git a/dist/renderers/DiffHunksRenderer.js b/dist/renderers/DiffHunksRenderer.js
-index 7be7cd1..f8db879 100644
+index 7be7cd109737cbb2bf1c4e0bf185066891f18190..f8db879acab9341267ee6c60470664263e4ef72b 100644
 --- a/dist/renderers/DiffHunksRenderer.js
 +++ b/dist/renderers/DiffHunksRenderer.js
 @@ -29,6 +29,7 @@ import { DiffModel } from "../model/DiffModel.js";
@@ -1137,7 +1183,7 @@ index 7be7cd1..f8db879 100644
  function isDiffMassive(diff, tokenizeMaxLength) {
  	return Math.max(diff.additionLines.length, diff.deletionLines.length) > tokenizeMaxLength;
 diff --git a/dist/renderers/FileRenderer.js b/dist/renderers/FileRenderer.js
-index 540503f..c4b8f87 100644
+index 540503f0ea47ce82d5882dd7d610b602992b53be..c4b8f871a4bdb16c7173197ac56905bd36c8cb39 100644
 --- a/dist/renderers/FileRenderer.js
 +++ b/dist/renderers/FileRenderer.js
 @@ -26,6 +26,7 @@ import { isDefaultRenderRange } from "../utils/isDefaultRenderRange.js";
@@ -1186,8 +1232,68 @@ index 540503f..c4b8f87 100644
  //#endregion
  export { FileRenderer };
  
+diff --git a/dist/rows/RowSource.js b/dist/rows/RowSource.js
+index 0e1cb35543f50839777a8347d3270e82e2e80d2d..0a56a04287f6ebd15b8e7c0d15f2a940411259d8 100644
+--- a/dist/rows/RowSource.js
++++ b/dist/rows/RowSource.js
+@@ -13,6 +13,8 @@ var RowSource = class {
+ 	#deletionRows = [];
+ 	#additionRows = [];
+ 	#additionLines = [];
++	#readDeletionRows = /* @__PURE__ */ new Map();
++	#readAdditionRows = /* @__PURE__ */ new Map();
+ 	#rowsById;
+ 	#tokens = /* @__PURE__ */ new Map();
+ 	#tokenRows = /* @__PURE__ */ new WeakMap();
+@@ -24,6 +26,8 @@ var RowSource = class {
+ 	/** Binds the rows of a highlight result, keeping the editor's tokens. */
+ 	setHighlightRows({ deletionRows, additionRows, additionLines, lineIds }) {
+ 		this.#deletionRows = deletionRows;
++		this.#readDeletionRows = /* @__PURE__ */ new Map();
++		this.#readAdditionRows = /* @__PURE__ */ new Map();
+ 		if (lineIds != null) {
+ 			const rowsById = /* @__PURE__ */ new Map();
+ 			for (let line = 0; line < additionLines.length; line++) {
+@@ -80,7 +84,7 @@ var RowSource = class {
+ 	* lines as plain text until it is highlighted again.
+ 	*/
+ 	deletionRow(model, lineIndex) {
+-		const row = this.#deletionRows[lineIndex];
++		const row = readRow(this.#deletionRows, this.#readDeletionRows, lineIndex);
+ 		if (row?.type === "element") return row;
+ 		const text = cleanLastNewline(model.diff.deletionLines[lineIndex] ?? "");
+ 		const plain = this.#plainDeletionRows.get(lineIndex);
+@@ -110,7 +114,7 @@ var RowSource = class {
+ 			const original = rowsById.get(lineId);
+ 			if (original != null && original.text === text) return original.row;
+ 		} else {
+-			const row = this.#additionRows[lineIndex];
++			const row = readRow(this.#additionRows, this.#readAdditionRows, lineIndex);
+ 			if (row?.type === "element" && this.#additionLines[lineIndex] === text) return row;
+ 		}
+ 		const plain = this.#plainRows.get(lineId);
+@@ -123,6 +127,19 @@ var RowSource = class {
+ 		return row;
+ 	}
+ };
++/**
++* Reads a highlight row once per bound result. A worker's rows decode on
++* every read, so an unchanged line would otherwise be a new object each
++* render and the layout would rewrite its markup.
++*/
++function readRow(rows, read, lineIndex) {
++	let row = read.get(lineIndex);
++	if (row === void 0) {
++		row = rows[lineIndex];
++		if (row !== void 0) read.set(lineIndex, row);
++	}
++	return row;
++}
+ function areTokensEqual(a, b) {
+ 	if (a === b) return true;
+ 	if (a.length !== b.length) return false;
 diff --git a/dist/utils/getFiletypeFromFileName.js b/dist/utils/getFiletypeFromFileName.js
-index c9b75f3..0d25836 100644
+index c9b75f36a54d1b7270fe7785093a87a2372744b8..0d2583623b77be35600425a2dc90ebbecd2a5002 100644
 --- a/dist/utils/getFiletypeFromFileName.js
 +++ b/dist/utils/getFiletypeFromFileName.js
 @@ -366,9 +366,22 @@ function getFiletypeFromFileName(fileName) {
@@ -1214,10 +1320,25 @@ index c9b75f3..0d25836 100644
  	if (compoundMatch != null) {
  		if (CUSTOM_EXTENSION_TO_FILE_FORMAT.has(compoundMatch[1])) return CUSTOM_EXTENSION_TO_FILE_FORMAT.get(compoundMatch[1]) ?? "text";
 diff --git a/dist/utils/parsePatchFiles.js b/dist/utils/parsePatchFiles.js
-index 48568bd..f27123f 100644
+index 48568bd6f669ba4826de17ba03caad466e1f0000..9c45bcd30c4423e9f28513cb5782d1518be3cff5 100644
 --- a/dist/utils/parsePatchFiles.js
 +++ b/dist/utils/parsePatchFiles.js
-@@ -339,7 +339,7 @@ function parsePatchFiles(data, options = {}) {
+@@ -93,7 +93,13 @@ function _processFile(fileDiffString, { cacheKey, disableLineMatching = false, i
+ 			if (currentFile.deletionLines.length === 1 && oldFile?.contents === "") currentFile.deletionLines.length = 0;
+ 			for (const line of lines) {
+ 				if (line.startsWith("diff --git")) {
+-					const filenameMatch = line.trim().match(GIT_DIFF_HEADER_FILENAMES);
++					const header = trimLineEnd(line);
++					const samePath = header.slice(13, header.length / 2 + 5);
++					if (header === `diff --git a/${samePath} b/${samePath}`) {
++						currentFile.name = detachString(samePath);
++						continue;
++					}
++					const filenameMatch = header.match(GIT_DIFF_HEADER_FILENAMES);
+ 					if (filenameMatch == null) {
+ 						if (throwOnError) throw Error("parsePatchContent: invalid git diff header");
+ 						else console.error("parsePatchContent: invalid git diff header", line);
+@@ -339,7 +345,7 @@ function parsePatchFiles(data, options = {}) {
  	return patches;
  }
  function decodeDiffFileName(value, stripGitPrefix = false) {
@@ -1227,7 +1348,7 @@ index 48568bd..f27123f 100644
  	return stripGitPrefix && (name.startsWith("a/") || name.startsWith("b/")) ? name.slice(2) : name;
  }
 diff --git a/dist/worker/WorkerPoolManager.js b/dist/worker/WorkerPoolManager.js
-index 936d0c0..8007518 100644
+index 936d0c0a461b0a17afb319862f423ae476a31453..80075184ffc4d8b4cd33aad3ed0ed7e0bf244e79 100644
 --- a/dist/worker/WorkerPoolManager.js
 +++ b/dist/worker/WorkerPoolManager.js
 @@ -21,6 +21,7 @@ import { getResolvedThemes } from "../highlighter/themes/getResolvedThemes.js";
@@ -1270,7 +1391,7 @@ index 936d0c0..8007518 100644
  	return Array.from(langs);
  }
 diff --git a/dist/worker/highlights-DUvI2TAi.js b/dist/worker/highlights-DUvI2TAi.js
-index 42ff7ec..a88e423 100644
+index 42ff7ec156ab707c9b81c21e808213f0aaa2b43e..a88e4234541b6c655b03779d15bfb4ff91f0056b 100644
 --- a/dist/worker/highlights-DUvI2TAi.js
 +++ b/dist/worker/highlights-DUvI2TAi.js
 @@ -1,6 +1,7 @@
@@ -1324,7 +1445,7 @@ index 42ff7ec..a88e423 100644
  	resolveOptions({ theme, themes, ...options }) {
  		const lang = isSupportedLanguage(options.lang) ? options.lang : "text";
 diff --git a/dist/worker/workerHandlers-YqMSd-dU.js b/dist/worker/workerHandlers-YqMSd-dU.js
-index b42d634..c531fe6 100644
+index b42d634ba9c0c65e0cddb21032621ce26d3a384f..c531fe64e456df4f53c2d4f9fee8026a21089d0a 100644
 --- a/dist/worker/workerHandlers-YqMSd-dU.js
 +++ b/dist/worker/workerHandlers-YqMSd-dU.js
 @@ -455,9 +455,22 @@ function getFiletypeFromFileName(fileName) {
@@ -1375,7 +1496,7 @@ index b42d634..c531fe6 100644
  	const result = renderDiffWithHighlighter(diff, highlighter, renderOptions);
  	const code = compactResults ? {
 diff --git a/package.json b/package.json
-index d1fa4d5..8762624 100644
+index d1fa4d5d79ba70b6cd990b0ac9df5206fe55b58d..8762624a075174f5d9f35224cf091596d951a1a7 100644
 --- a/package.json
 +++ b/package.json
 @@ -60,6 +60,18 @@

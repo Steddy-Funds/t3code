@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { loadPriorityControlsShown } from "@t3tools/client-runtime/state/loadPause";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
@@ -18,6 +19,8 @@ export function TaskManagerThreads({
   readonly environmentId: EnvironmentId;
   readonly focus?: ReadonlySet<ThreadId> | null;
 }) {
+  const gt = useGT();
+
   const allThreads = useAtomValue(runningThreadsAtom(environmentId));
   const threads = focus === null ? allThreads : threadsFocusedFirst(allThreads, focus);
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
@@ -26,8 +29,10 @@ export function TaskManagerThreads({
   const paused = threads.length - running;
   return (
     <MachineSection
-      title="Threads on this machine"
-      detail={paused === 0 ? `${running} running` : `${running} running, ${paused} paused`}
+      title={gt`Threads on this machine`}
+      detail={
+        paused === 0 ? `${running} running` : gt`${{ running }} running, ${{ paused }} paused`
+      }
     >
       {threads.length === 0 ? null : (
         <ul className="flex min-w-0 flex-col divide-y text-xs">
@@ -44,8 +49,8 @@ export function TaskManagerThreads({
               >
                 <span className="min-w-0 flex-1 truncate">{thread.title}</span>
                 {showPriority ? (
-                  <span className="w-14 shrink-0 text-muted-foreground" aria-label="Priority">
-                    {thread.priority === "low" ? "Low" : "Normal"}
+                  <span className="w-14 shrink-0 text-muted-foreground" aria-label={gt`Priority`}>
+                    {thread.priority === "low" ? gt`Low` : gt`Normal`}
                   </span>
                 ) : null}
                 <span

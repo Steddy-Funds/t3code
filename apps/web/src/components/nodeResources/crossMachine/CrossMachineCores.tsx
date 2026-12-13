@@ -1,3 +1,5 @@
+import { m as resolveMessage } from "~/i18n/messages";
+import { msg } from "gt-react";
 import { useAtomSubscribe } from "@effect/atom-react";
 import { decodeMachineHistory } from "@t3tools/client-runtime/state/machineHistory";
 import type { MachineStatusSnapshot } from "@t3tools/contracts";
@@ -85,5 +87,7 @@ function coresLabel(ring: SeriesRing): string {
     const value = ring.latest(column);
     if (!Number.isNaN(value) && !(value <= peak)) peak = value;
   }
-  return Number.isNaN(peak) ? "Cores" : `Cores, busiest ${Math.round(peak)}%`;
+  return Number.isNaN(peak)
+    ? resolveMessage(msg("Cores"))
+    : resolveMessage(msg`Cores, busiest ${{ value: Math.round(peak) }}%`);
 }

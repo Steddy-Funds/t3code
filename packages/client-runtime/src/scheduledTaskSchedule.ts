@@ -1,4 +1,5 @@
-// @effect-diagnostics globalDate:off - Formats schedule labels in the viewer's locale for React, outside an Effect runtime.
+import { msg, mFallback, type M } from "gt-i18n";
+// oxlint-disable effecttsgo/global-date -- Formats schedule labels in the viewer's locale for React, outside an Effect runtime.
 import {
   MAX_LOAD_SUSTAIN_SECONDS,
   type LoadCondition,
@@ -14,7 +15,7 @@ const DAY = 24 * HOUR;
 const WEEKDAYS_MONDAY_FIRST = [1, 2, 3, 4, 5, 6, 0] as const;
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 
-function formatScheduledTaskInterval(everyMs: number): string {
+function formatScheduledTaskInterval(everyMs: number, resolve: M): string {
   const units = [
     [7 * DAY, "week"],
     [DAY, "day"],
@@ -28,17 +29,22 @@ function formatScheduledTaskInterval(everyMs: number): string {
   for (const [size, unit] of units) {
     const count = Math.floor(remaining / size);
     if (count === 0) continue;
-    if (count === 1 && remaining === everyMs && remaining === size) return `Every ${unit}`;
+    if (count === 1 && remaining === everyMs && remaining === size)
+      return resolve(msg`Every ${{ unit }}`);
     parts.push(`${count} ${unit}${count === 1 ? "" : "s"}`);
     remaining %= size;
   }
-  return `Every ${parts.join(" ")}`;
+  return resolve(msg`Every ${{ value: parts.join(" ") }}`);
 }
 
-function scheduledTaskWeekdaysLabel(weekdays: ReadonlyArray<number> | undefined): string {
+function scheduledTaskWeekdaysLabel(
+  weekdays: ReadonlyArray<number> | undefined,
+  resolve: M,
+): string {
   const days = new Set(weekdays ?? []);
-  if (days.size === 0 || days.size === 7) return "Every day";
-  if (days.size === 5 && [1, 2, 3, 4, 5].every((day) => days.has(day))) return "Weekdays";
+  if (days.size === 0 || days.size === 7) return resolve(msg("Every day"));
+  if (days.size === 5 && [1, 2, 3, 4, 5].every((day) => days.has(day)))
+    return resolve(msg("Weekdays"));
   return WEEKDAYS_MONDAY_FIRST.filter((day) => days.has(day))
     .map((day) => WEEKDAY_LABELS[day])
     .join(", ");
@@ -64,14 +70,14 @@ export const LOAD_METRICS: ReadonlyArray<{
   readonly label: string;
   readonly unit: "" | "%";
 }> = [
-  { metric: "verdict", label: "Machine status", unit: "" },
-  { metric: "loadPerCore", label: "Load per core", unit: "" },
+  { metric: "verdict", label: msg("Machine status"), unit: "" },
+  { metric: "loadPerCore", label: msg("Load per core"), unit: "" },
   { metric: "cpuPercent", label: "CPU", unit: "%" },
-  { metric: "memoryUsedPercent", label: "RAM used", unit: "%" },
-  { metric: "swapUsedPercent", label: "Swap used", unit: "%" },
-  { metric: "gpuUtilPercent", label: "GPU util", unit: "%" },
-  { metric: "vramUsedPercent", label: "VRAM used", unit: "%" },
-  { metric: "unbucketedSharePercent", label: "Unbucketed share", unit: "%" },
+  { metric: "memoryUsedPercent", label: msg("RAM used"), unit: "%" },
+  { metric: "swapUsedPercent", label: msg("Swap used"), unit: "%" },
+  { metric: "gpuUtilPercent", label: msg("GPU util"), unit: "%" },
+  { metric: "vramUsedPercent", label: msg("VRAM used"), unit: "%" },
+  { metric: "unbucketedSharePercent", label: msg("Unbucketed share"), unit: "%" },
 ];
 
 const LOAD_METRIC_SHORT_LABELS: Record<LoadMetric, string> = {
@@ -125,20 +131,27 @@ function loadConditionSummary(condition: LoadCondition): string {
   return `${subject} ${op} ${formatThreshold(condition.threshold)}${unit}${sustain}`;
 }
 
-export function scheduledTaskScheduleSummary(schedule: ScheduledTaskSchedule): string {
+export function scheduledTaskScheduleSummary(
+  schedule: ScheduledTaskSchedule,
+  resolve: M = mFallback,
+): string {
   switch (schedule.type) {
     case "webhook":
-      return "On webhook";
+      return resolve(msg("On webhook"));
     case "once":
-      return `Once, ${formatRunAt(schedule.runAt)}`;
+      return resolve(msg`Once, ${{ formatRunAt: formatRunAt(schedule.runAt) }}`);
     case "interval":
-      return formatScheduledTaskInterval(schedule.everyMs);
+      return formatScheduledTaskInterval(schedule.everyMs, resolve);
     case "fixed_time":
-      return `${scheduledTaskWeekdaysLabel(schedule.weekdays)} at ${formatTimeOfDay(schedule.timeOfDay)}`;
+      return `${scheduledTaskWeekdaysLabel(schedule.weekdays, resolve)} at ${formatTimeOfDay(schedule.timeOfDay)}`;
     case "load":
       return schedule.clear === undefined
-        ? `On load · ${loadConditionSummary(schedule.condition)}`
-        : `On load · ${loadConditionSummary(schedule.condition)} · clears when ${loadConditionSummary(schedule.clear)}`;
+        ? resolve(
+            msg`On load · ${{ loadConditionSummary: loadConditionSummary(schedule.condition) }}`,
+          )
+        : resolve(
+            msg`On load · ${{ loadConditionSummary: loadConditionSummary(schedule.condition) }} · clears when ${{ loadConditionSummary2: loadConditionSummary(schedule.clear) }}`,
+          );
   }
 }
 
@@ -244,7 +257,11 @@ export function loadScheduleFromDraft(draft: LoadScheduleDraft): ScheduledTaskLo
   return clear === null ? null : { type: "load", condition, clear };
 }
 
-export const LOAD_SCHEDULE_DRAFT_ERROR = {
-  title: "Invalid load condition",
-  description: `Enter a number for each threshold and whole seconds from 0 to ${MAX_LOAD_SUSTAIN_SECONDS}.`,
-} as const;
+export function loadScheduleDraftError(resolve: M = mFallback) {
+  return {
+    title: resolve(msg("Invalid load condition")),
+    description: resolve(
+      msg`Enter a number for each threshold and whole seconds from 0 to ${{ MAX_LOAD_SUSTAIN_SECONDS }}.`,
+    ),
+  } as const;
+}

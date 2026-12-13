@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import {
   formatGiB,
@@ -34,6 +35,7 @@ import { machineIndicator, machineResources } from "../../state/machineResources
 import { useEnvironmentScope } from "../../state/session";
 import { AppActivityIndicator } from "../ui/AppActivityIndicator";
 import { AppText as Text } from "../ui/AppText";
+import { WorkerPower } from "./WorkerPower";
 import { Sheet } from "../ui/Sheet";
 
 const LIVE_SAMPLE_MS = 1000;
@@ -61,6 +63,7 @@ export function MachineResourcesSheet(props: {
         }}
       >
         <VerdictLine indicator={indicator} />
+        {indicator.unreachable ? null : <WorkerPower environmentId={props.environmentId} />}
         {/* An unreachable machine has nothing live to show; the verdict line says when it was seen. */}
         {indicator.unreachable ? null : (
           <LiveMachine environmentId={props.environmentId} indicator={indicator} />
@@ -142,6 +145,8 @@ function CpuSection(props: {
   readonly perCore: ReadonlyArray<number> | undefined;
   readonly rule: MachineVerdictRule | null;
 }) {
+  const gt = useGT();
+
   const { totals } = props;
   const load = totals.load;
   const loadClassName = trippedClassName(props.rule === "load");
@@ -159,7 +164,7 @@ function CpuSection(props: {
       />
       {load ? (
         <View className="flex-row items-baseline gap-2">
-          <Text className="text-sm text-foreground-muted">Load / core</Text>
+          <Text className="text-sm text-foreground-muted">{gt`Load / core`}</Text>
           <Text className={cn("text-sm tabular-nums", loadClassName)}>
             {formatPerCore(load.one, totals.cpuCount)}
           </Text>
@@ -202,6 +207,8 @@ function MemorySection(props: {
   readonly totals: MachineTotalsSummary;
   readonly rule: MachineVerdictRule | null;
 }) {
+  const gt = useGT();
+
   const { totals } = props;
   const tripped = props.rule === "memory" || props.rule === "memoryPressure";
   const used = `${formatGiB(memoryUsedBytes(totals))} / ${formatGiB(totals.memoryTotalBytes)} GiB`;
@@ -215,7 +222,7 @@ function MemorySection(props: {
   return (
     <View className="gap-1.5">
       <SectionTitle
-        title="Memory"
+        title={gt`Memory`}
         value={
           <Text className="text-sm tabular-nums text-foreground">
             {usesPressure ? used : `${used} · ${formatPercent(usedPercent)}`}
@@ -230,7 +237,7 @@ function MemorySection(props: {
       </View>
       <View className="flex-row gap-2">
         <Text className="text-xs text-foreground-muted">
-          {`${formatGiB(totals.memoryAvailableBytes)} GiB available`}
+          {gt`${{ formatGiB: formatGiB(totals.memoryAvailableBytes) }} GiB available`}
         </Text>
         {pressure ? (
           <Text
@@ -241,7 +248,7 @@ function MemorySection(props: {
         ) : null}
         {totals.swapTotalBytes > 0 ? (
           <Text className="flex-1 text-right text-xs tabular-nums text-foreground-muted">
-            {`Swap ${formatGiB(totals.swapUsedBytes)} / ${formatGiB(totals.swapTotalBytes)} GiB`}
+            {gt`Swap ${{ formatGiB: formatGiB(totals.swapUsedBytes) }} / ${{ formatGiB2: formatGiB(totals.swapTotalBytes) }} GiB`}
           </Text>
         ) : null}
       </View>
@@ -253,9 +260,11 @@ function GpuSection(props: {
   readonly gpus: ReadonlyArray<GpuDeviceSample>;
   readonly reason: MachineVerdictReason | null;
 }) {
+  const gt = useGT();
+
   return (
     <View className="gap-1">
-      <SectionTitle title={props.gpus.length === 1 ? "GPU" : "GPUs"} />
+      <SectionTitle title={props.gpus.length === 1 ? "GPU" : gt`GPUs`} />
       {props.gpus.map((gpu) => {
         const values = gpuRowValues(gpu);
         const tripped = gpuTrippedRule(props.reason, gpu.id);
@@ -287,33 +296,35 @@ function GpuSection(props: {
 function ProcessesSection(props: {
   readonly result: AsyncResult.AsyncResult<MachineProcessTable, unknown>;
 }) {
+  const gt = useGT();
+
   if (AsyncResult.isFailure(props.result)) {
     // A scope revoked mid-stream: no process list, like a session that never had it.
     if (Predicate.isTagged(Cause.squash(props.result.cause), "EnvironmentAuthorizationError")) {
       return null;
     }
-    return <Text className="text-sm text-foreground-muted">Process list unavailable</Text>;
+    return <Text className="text-sm text-foreground-muted">{gt`Process list unavailable`}</Text>;
   }
   const table = Option.getOrNull(AsyncResult.value(props.result));
   if (table === null) return null;
   // The T3 subtree always holds the server itself, so an empty table means no monitor.
   if (table.rows.length === 0) {
     return (
-      <Text className="text-sm text-foreground-muted">Process list needs the resource monitor</Text>
+      <Text className="text-sm text-foreground-muted">{gt`Process list needs the resource monitor`}</Text>
     );
   }
   const scope = table.source === "t3" ? " · T3" : "";
   return (
     <>
       <TopList
-        title={`Top by CPU${scope}`}
+        title={gt`Top by CPU${{ scope }}`}
         rows={topProcessesByName(table.rows, "cpu", TOP_ROWS).map((top) => ({
           top,
           value: formatPercent(top.value),
         }))}
       />
       <TopList
-        title={`Top by memory${scope}`}
+        title={gt`Top by memory${{ scope }}`}
         rows={topProcessesByName(table.rows, "rss", TOP_ROWS).map((top) => ({
           top,
           value: formatProcessMemory(top.value),

@@ -21,10 +21,11 @@ import { fileContentRevision } from "@t3tools/shared/fileContentRevision";
 import type { EditPredictRequest, EditorOptions } from "@pierre/diffs/edit";
 import { Link } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { recentFileList, useCodeSymbolsStore } from "~/state/codeSymbols";
@@ -143,21 +144,61 @@ export function useEditPrediction(options: {
   const shell = useQuietThreadShell(threadRef);
   const chatRevision = `${shell?.latestUserMessageAt ?? ""}|${shell?.latestRun?.completedAt ?? ""}`;
 
-  const [broken, setBroken] = useState<EditPredictionErrorReason | null>(null);
+  const [broken, setBroken] = useState<{
+    readonly key: string;
+    readonly reason: EditPredictionErrorReason;
+  } | null>(null);
   const latest = useRef(options);
-  latest.current = options;
+  const jumpLabel = useStableCallback((line: number) => gt`line ${{ line }}`);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the editor's provider reads the most recently committed buffer
+  useLayoutEffect(() => {
+    latest.current = options;
+  }, [options]);
 
   // A new model or generator starts a new session, and with it a clean backoff.
   const key = on
     ? `${environmentId}\n${cwd}\n${path}\n${settings?.generatorId ?? ""}\n${settings?.model ?? ""}`
     : null;
-  const sessionRef = useRef<{
-    readonly key: string;
-    readonly session: PredictionSession;
-    readonly option: EditPredictionOption;
-  } | null>(null);
-  if (key !== null && sessionRef.current?.key !== key) {
-    sessionRef.current?.session.dispose();
+  const active = useRef<{ readonly key: string; readonly session: PredictionSession } | null>(null);
+  const include = settings?.include;
+  if (broken && broken.key !== key) setBroken(null);
+  const option: EditPredictionOption | undefined =
+    key === null
+      ? undefined
+      : {
+          provider: {
+            predict: async (request, context) => {
+              const { caret, lineText } = caretOf(request);
+              const session = active.current?.key === key ? active.current.session : null;
+              if (!session) return { edits: [], newCursor: caret };
+              const text = latest.current.text();
+              const document = latest.current.document(text);
+              const ask: PredictionAsk = {
+                document,
+                caret,
+                lineText,
+                revision: document.buffer ?? fileContentRevision(text),
+                // The contract's caps: the newest edits, and no diff too large to send.
+                history: request.editHistory
+                  .slice(-EDIT_PREDICTION_MAX_HISTORY)
+                  .filter(({ diff }) => diff.length <= EDIT_PREDICTION_HISTORY_DIFF_MAX_LENGTH)
+                  .map(({ diff, source }) => ({ diff, source })),
+              };
+              context.signal.addEventListener("abort", () => session.orphan(), { once: true });
+              const shown = await session.predict(ask, context.signal);
+              // The editor drops an answer with no edits.
+              return shown ?? { edits: [], newCursor: caret };
+            },
+          },
+          debounceMs: DEBOUNCE_MS,
+          jumps: true,
+          jumpLabel,
+          ...(include === undefined ? {} : { include }),
+        };
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- end this editor's upstream calls when it closes or switches providers
+  useLayoutEffect(() => {
+    if (key === null) return;
     const session = new PredictionSession({
       predict: async (input, signal) =>
         outcomeOf(
@@ -171,51 +212,15 @@ export function useEditPrediction(options: {
       now: () => Date.now(),
       setTimer: (run, ms) => window.setTimeout(run, ms),
       clearTimer: (timer) => window.clearTimeout(timer as number),
-      onBroken: (state) => setBroken(state?.reason ?? null),
+      onBroken: (state) => setBroken(state ? { key, reason: state.reason } : null),
       holdWhile: () => latest.current.holdWhile?.() === true,
     });
-    const option: EditPredictionOption = {
-      provider: {
-        predict: async (request, context) => {
-          const text = latest.current.text();
-          const { caret, lineText } = caretOf(request);
-          const document = latest.current.document(text);
-          const ask: PredictionAsk = {
-            document,
-            caret,
-            lineText,
-            revision: document.buffer ?? fileContentRevision(text),
-            // The contract's caps: the newest edits, and no diff too large to send.
-            history: request.editHistory
-              .slice(-EDIT_PREDICTION_MAX_HISTORY)
-              .filter(({ diff }) => diff.length <= EDIT_PREDICTION_HISTORY_DIFF_MAX_LENGTH)
-              .map(({ diff, source }) => ({ diff, source })),
-          };
-          context.signal.addEventListener("abort", () => session.orphan(), { once: true });
-          const shown = await session.predict(ask, context.signal);
-          // The editor drops an answer with no edits.
-          return shown ?? { edits: [], newCursor: caret };
-        },
-      },
-      debounceMs: DEBOUNCE_MS,
-      jumps: true,
-      jumpLabel: (line) => gt("line {line}", { line }),
-      ...(settings?.include === undefined ? {} : { include: settings.include }),
-    };
-    sessionRef.current = { key, session, option };
-  }
-  const current = key === null ? null : sessionRef.current;
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a closed file or a switched-off setting ends its upstream calls on the server
-  useEffect(() => {
-    const held = sessionRef.current;
+    active.current = { key, session };
     return () => {
-      if (held !== null && sessionRef.current === held) {
-        held.session.dispose();
-        sessionRef.current = null;
-      }
+      active.current = null;
+      session.dispose();
     };
-  }, [key]);
+  }, [key, environmentId]);
 
   const firstLine = (() => {
     const text = options.text();
@@ -245,19 +250,21 @@ export function useEditPrediction(options: {
   }, [key, environmentId, path, firstLine, recentKey, threadRef, chatRevision]);
 
   return {
-    option: current?.option,
-    onEdit: (edit) => current?.session.noteEdit(edit),
-    showing: () => current !== null && options.editorShowing(),
+    option,
+    onEdit: (edit) => active.current?.session.noteEdit(edit),
+    showing: () => option !== undefined && options.editorShowing(),
     predictedIdentifiers: () =>
-      current !== null && options.editorShowing() ? current.session.predictedIdentifiers() : [],
+      option !== undefined && options.editorShowing()
+        ? (active.current?.session.predictedIdentifiers() ?? [])
+        : [],
     chip:
-      current !== null && broken !== null ? (
+      broken !== null ? (
         <TabCompletionChip
           environmentId={environmentId}
-          reason={broken}
+          reason={broken.reason}
           model={settings?.model ?? ""}
           onRetry={() => {
-            current.session.retryNow();
+            active.current?.session.retryNow();
             setBroken(null);
           }}
         />
@@ -293,26 +300,24 @@ export function TabCompletionChip(props: {
   const message = (() => {
     switch (props.reason) {
       case "unreachable":
-        return gt("This server can't reach the model API. It tries again on its own.");
+        return gt`This server can't reach the model API. It tries again on its own.`;
       case "key_refused":
-        return gt("The model API refused this server's key.");
+        return gt`The model API refused this server's key.`;
       case "rate_limited":
         return retryAt > 0
-          ? gt("The model API is rate limited. It tries again at {time}.", {
+          ? gt`The model API is rate limited. It tries again at ${{
               time: new Date(retryAt).toLocaleTimeString([], {
                 hour: "2-digit",
                 minute: "2-digit",
               }),
-            })
-          : gt("The model API is rate limited. It tries again on its own.");
+            }}.`
+          : gt`The model API is rate limited. It tries again on its own.`;
       case "model_gone":
-        return gt("The model API no longer serves {model}.", {
-          model: props.model || gt("the chosen model"),
-        });
+        return gt`The model API no longer serves ${{ model: props.model || gt`the chosen model` }}.`;
       case "no_model_api":
-        return gt("This server has no model API to ask.");
+        return gt`This server has no model API to ask.`;
       default:
-        return gt("Tab completion stopped working.");
+        return gt`Tab completion stopped working.`;
     }
   })();
   const button = POPUP_BUTTON[props.reason];
@@ -325,23 +330,23 @@ export function TabCompletionChip(props: {
             variant="ghost"
             size="xs"
             className="shrink-0"
-            aria-label={gt("Tab completion, paused")}
+            aria-label={gt`Tab completion, paused`}
             data-tab-completion-chip
           />
         }
       >
         <span className="size-1.5 rounded-full bg-destructive" aria-hidden />
-        <span className="hidden @min-[480px]/file-surface:inline">{gt("Tab completion")}</span>
-        <span className="@min-[480px]/file-surface:hidden">{gt("Tab")}</span>
+        <span className="hidden @min-[480px]/file-surface:inline">{gt`Tab completion`}</span>
+        <span className="@min-[480px]/file-surface:hidden">{gt`Tab`}</span>
         <span className="hidden text-muted-foreground @min-[480px]/file-surface:inline">
-          {gt("paused")}
+          {gt`paused`}
         </span>
       </PopoverTrigger>
       <PopoverPopup align="end" width="md" padding="compact">
         <div className="flex flex-col gap-2 text-xs">
           <div className="flex items-baseline gap-2">
-            <span className="font-medium">{gt("Tab completion")}</span>
-            <span className="ms-auto text-muted-foreground">{gt("paused")}</span>
+            <span className="font-medium">{gt`Tab completion`}</span>
+            <span className="ms-auto text-muted-foreground">{gt`paused`}</span>
           </div>
           <p className="text-muted-foreground">{message}</p>
           {button === null ? null : (
@@ -363,7 +368,7 @@ export function TabCompletionChip(props: {
                     props.onRetry();
                   }}
                 >
-                  {gt("Try now")}
+                  {gt`Try now`}
                 </Button>
               ) : (
                 <Button
@@ -373,7 +378,7 @@ export function TabCompletionChip(props: {
                     <Link to={button === "labs" ? "/settings/labs" : "/settings/providers"} />
                   }
                 >
-                  {button === "labs" ? gt("Labs settings") : gt("Providers")}
+                  {button === "labs" ? gt`Labs settings` : gt`Providers`}
                 </Button>
               )}
             </div>

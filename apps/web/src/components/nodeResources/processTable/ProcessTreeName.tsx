@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -25,6 +26,8 @@ export function ProcessTreeName({
   /** Shown after the name, such as a group's process count. */
   readonly children?: ReactNode;
 }) {
+  const gt = useGT();
+
   const label = <span className="min-w-0 truncate font-medium text-foreground">{name}</span>;
   return (
     <div
@@ -37,7 +40,7 @@ export function ProcessTreeName({
           variant="ghost-muted"
           onClick={onToggle}
           aria-expanded={expanded}
-          aria-label={expanded ? `Collapse ${name}` : `Expand ${name}`}
+          aria-label={expanded ? gt`Collapse ${{ name }}` : gt`Expand ${{ name }}`}
         >
           {expanded ? (
             <ChevronDownIcon className="size-3.5" />

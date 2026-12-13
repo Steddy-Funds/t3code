@@ -1,3 +1,5 @@
+import { useGT } from "gt-react";
+import { useMessages } from "gt-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useRouter, type AnyRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -148,6 +150,9 @@ function Entry({ entry }: { readonly entry: QuickReferenceEntry }) {
 }
 
 function QuickReferenceOverlay() {
+  const gt = useGT();
+
+  const m = useMessages();
   const router = useRouter();
   const modifiers = useShortcutModifierState();
   const held = isQuickReferenceModifierHeld(modifiers, navigator.platform);
@@ -210,7 +215,7 @@ function QuickReferenceOverlay() {
                 <section key={group.id} className="mt-2.75 first:mt-0">
                   {group.continued ? null : (
                     <h2 className="flex h-5.5 items-center font-medium text-2xs text-muted-foreground uppercase tracking-wide">
-                      {group.title}
+                      {m(group.title)}
                     </h2>
                   )}
                   {group.entries.map((entry) => (
@@ -223,7 +228,7 @@ function QuickReferenceOverlay() {
         </div>
         {view.hiddenCount > 0 ? (
           <p className="flex h-5.5 items-end text-muted-foreground">
-            {view.hiddenCount} more in Settings → Keybindings
+            {view.hiddenCount} {gt`more in Settings → Keybindings`}
           </p>
         ) : null}
       </div>

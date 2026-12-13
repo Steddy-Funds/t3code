@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- `registerRoot` is synchronous, so its /proc reads are too.
+// oxlint-disable effecttsgo/node-builtin-import -- `registerRoot` is synchronous, so its /proc reads are too.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 

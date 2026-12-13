@@ -1,5 +1,6 @@
 [
   {
+    "id": "flow-body",
     "root": "corpus",
     "file": "corpus/flows.tsp",
     "input": "flow route(item: Item) {}",
@@ -15,6 +16,7 @@
     "since": "E0b"
   },
   {
+    "id": "call-pair",
     "root": "corpus",
     "file": "corpus/flows.tsp",
     "input": "let n = score();",
@@ -30,6 +32,7 @@
     "since": "E0b"
   },
   {
+    "id": "array-pair",
     "root": "corpus",
     "file": "corpus/flows.tsp",
     "input": "let items = [];",
@@ -45,6 +48,7 @@
     "since": "E0b"
   },
   {
+    "id": "comma-continued-argument",
     "root": "corpus",
     "file": "corpus/flows.tsp",
     "input": "score(\n    item,\n)",
@@ -60,6 +64,7 @@
     "since": "E0b"
   },
   {
+    "id": "missing-argument-comma",
     "root": "corpus",
     "file": "corpus/flows.tsp",
     "input": "score(\n    item\n)",
@@ -75,6 +80,7 @@
     "since": "E0b"
   },
   {
+    "id": "object-field",
     "root": "corpus",
     "file": "corpus/flows.tsp",
     "input": "let p = {\n    score: 9,\n};",
@@ -90,6 +96,7 @@
     "since": "E0b"
   },
   {
+    "id": "switch-sibling",
     "root": "corpus",
     "file": "corpus/flows.tsp",
     "input": "switch state {\n    .Idle => 0,\n}",
@@ -105,6 +112,7 @@
     "since": "E0b"
   },
   {
+    "id": "sequence-sibling",
     "root": "corpus",
     "file": "corpus/flows.tsp",
     "input": "sequence boot {\n    \"Read\" => read\n}",
@@ -120,6 +128,7 @@
     "since": "E0b"
   },
   {
+    "id": "pipe-stage-continuation",
     "root": "corpus",
     "file": "corpus/flows.tsp",
     "input": "items\n    |> map(score)",
@@ -135,6 +144,7 @@
     "since": "E0b"
   },
   {
+    "id": "inline-pipe-continuation",
     "root": "corpus",
     "file": "corpus/flows.tsp",
     "input": "items |> sum",
@@ -143,13 +153,14 @@
     "key": "\n",
     "expectation": {
       "edit": {
-        "text": "items |> sum\n    |> ",
-        "position": { "line": 1, "character": 7 }
+        "text": "items |> sum\n",
+        "position": { "line": 1, "character": 0 }
       }
     },
     "since": "E0b"
   },
   {
+    "id": "doc-comment",
     "root": "corpus",
     "file": "corpus/flows.tsp",
     "input": "/** */",
@@ -165,6 +176,7 @@
     "since": "E0b"
   },
   {
+    "id": "template-tag-enter",
     "root": "corpus",
     "file": "corpus/board.html.tspx",
     "input": "    <??>",
@@ -180,6 +192,7 @@
     "since": "E0b"
   },
   {
+    "id": "template-expression-enter",
     "root": "corpus",
     "file": "corpus/board.html.tspx",
     "input": "    ${}",
@@ -195,6 +208,7 @@
     "since": "E0b"
   },
   {
+    "id": "break-processing-pipe",
     "root": "corpus",
     "file": "corpus/flows.tsp",
     "input": "items |> map(score) |> sum |",
@@ -210,6 +224,7 @@
     "since": "E0b"
   },
   {
+    "id": "preserve-short-transforms",
     "root": "corpus",
     "file": "corpus/flows.tsp",
     "input": "items |> len |> u8 |",
@@ -225,6 +240,7 @@
     "since": "E0b"
   },
   {
+    "id": "preserve-comment-pipe",
     "root": "corpus",
     "file": "corpus/flows.tsp",
     "input": "/*\nitems |> map(score) |> sum |\n*/",
@@ -240,6 +256,7 @@
     "since": "E0b"
   },
   {
+    "id": "autoclose-parenthesis",
     "root": "corpus",
     "file": "corpus/flows.tsp",
     "input": "let p = ",
@@ -255,6 +272,7 @@
     "since": "E0b"
   },
   {
+    "id": "switch-arm-body",
     "root": "corpus",
     "file": "corpus/flows.tsp",
     "input": "switch state {\n    .Idle =>",
@@ -263,13 +281,14 @@
     "key": "\n",
     "expectation": {
       "edit": {
-        "text": "switch state {\n    .Idle =>\n        ",
-        "position": { "line": 2, "character": 8 }
+        "text": "switch state {\n    .Idle =>\n    ",
+        "position": { "line": 2, "character": 4 }
       }
     },
     "since": "E0b"
   },
   {
+    "id": "grouping-without-comma",
     "root": "corpus",
     "file": "corpus/flows.tsp",
     "input": "if(\n    ready\n)",
@@ -285,6 +304,7 @@
     "since": "E0b"
   },
   {
+    "id": "missing-array-comma",
     "root": "corpus",
     "file": "corpus/flows.tsp",
     "input": "let xs = [\n    item\n]",
@@ -300,6 +320,7 @@
     "since": "E0b"
   },
   {
+    "id": "dedent-brace",
     "root": "corpus",
     "file": "corpus/flows.tsp",
     "input": "function f() {\n    ",
@@ -315,6 +336,7 @@
     "since": "E0b"
   },
   {
+    "id": "dedent-parenthesis",
     "root": "corpus",
     "file": "corpus/flows.tsp",
     "input": "score(\n    ",
@@ -330,6 +352,7 @@
     "since": "E0b"
   },
   {
+    "id": "dedent-bracket",
     "root": "corpus",
     "file": "corpus/flows.tsp",
     "input": "let xs = [\n    ",
@@ -345,6 +368,7 @@
     "since": "E0b"
   },
   {
+    "id": "dedent-template-tag",
     "root": "corpus",
     "file": "corpus/board.html.tspx",
     "input": "    <?\n        ?",
@@ -360,6 +384,7 @@
     "since": "E0b"
   },
   {
+    "id": "binding-pipe-continuation",
     "root": "corpus",
     "file": "corpus/flows.tsp",
     "input": "let result = items |> sum",
@@ -368,13 +393,14 @@
     "key": "\n",
     "expectation": {
       "edit": {
-        "text": "let result = items |> sum\n    |> ",
-        "position": { "line": 1, "character": 7 }
+        "text": "let result = items |> sum\n",
+        "position": { "line": 1, "character": 0 }
       }
     },
     "since": "E0b"
   },
   {
+    "id": "unicode-comma-continuation",
     "root": "corpus",
     "file": "corpus/flows.tsp",
     "input": "score(\n    \"😀\",\n)",
@@ -390,6 +416,7 @@
     "since": "E0b"
   },
   {
+    "id": "break-wide-transforms",
     "root": "corpus",
     "file": "corpus/flows.tsp",
     "input": "sensorReadings |> normalizeTemperature |> convertTemperatureToDisplayUnit |> roundTemperature |",
@@ -405,6 +432,7 @@
     "since": "E0b"
   },
   {
+    "id": "preserve-comment-item",
     "root": "corpus",
     "file": "corpus/flows.tsp",
     "input": "/* call(\n    note\n*/",
@@ -420,6 +448,7 @@
     "since": "E0b"
   },
   {
+    "id": "autoclose-template-tag",
     "root": "corpus",
     "file": "corpus/board.html.tspx",
     "input": "    <",
@@ -435,6 +464,7 @@
     "since": "E0b"
   },
   {
+    "id": "autoclose-template-expression",
     "root": "corpus",
     "file": "corpus/board.html.tspx",
     "input": "    $",
@@ -445,6 +475,220 @@
       "edit": {
         "text": "    ${}",
         "position": { "line": 0, "character": 6 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "id": "quote-inside-string",
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "let name = \"a  b\";",
+    "position": { "line": 0, "character": 14 },
+    "request": "editor/type",
+    "key": "\"",
+    "expectation": {
+      "edit": {
+        "text": "let name = \"a \" b\";",
+        "position": { "line": 0, "character": 15 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "id": "overtype-auto-closer",
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "let n = ",
+    "position": { "line": 0, "character": 8 },
+    "request": "editor/type",
+    "setupKeys": [
+      "("
+    ],
+    "key": ")",
+    "expectation": {
+      "edit": {
+        "text": "let n = ()",
+        "position": { "line": 0, "character": 10 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "id": "backspace-empty-pair",
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "let n = ",
+    "position": { "line": 0, "character": 8 },
+    "request": "editor/type",
+    "setupKeys": [
+      "("
+    ],
+    "key": "Backspace",
+    "expectation": {
+      "edit": {
+        "text": "let n = ",
+        "position": { "line": 0, "character": 8 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "id": "terminated-pipe-outdent",
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "items\n    |> sum;",
+    "position": { "line": 1, "character": 11 },
+    "request": "editor/type",
+    "key": "\n",
+    "expectation": {
+      "edit": {
+        "text": "items\n    |> sum;\n",
+        "position": { "line": 2, "character": 0 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "id": "pipe-below-generic",
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "let input: Channel<Url>;\nitems |> map(score) |> sum |",
+    "position": { "line": 1, "character": 28 },
+    "request": "editor/type",
+    "key": ">",
+    "expectation": {
+      "edit": {
+        "text": "let input: Channel<Url>;\nitems\n    |> map(score)\n    |> sum\n    |>",
+        "position": { "line": 4, "character": 6 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "id": "processing-inline-enter",
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "items |> map(score)",
+    "position": { "line": 0, "character": 19 },
+    "request": "editor/type",
+    "key": "\n",
+    "expectation": {
+      "edit": {
+        "text": "items |> map(score)\n    |> ",
+        "position": { "line": 1, "character": 7 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "id": "first-argument-comma",
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "call(a,",
+    "position": { "line": 0, "character": 7 },
+    "request": "editor/type",
+    "key": "\n",
+    "expectation": {
+      "edit": {
+        "text": "call(a,\n    ",
+        "position": { "line": 1, "character": 4 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "id": "label-body",
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "ready: {\n    value",
+    "position": { "line": 1, "character": 9 },
+    "request": "editor/type",
+    "key": "\n",
+    "expectation": {
+      "edit": {
+        "text": "ready: {\n    value\n    ",
+        "position": { "line": 2, "character": 4 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "id": "dedent-template-long",
+    "root": "corpus",
+    "file": "corpus/board.html.tspx",
+    "input": "    <??sql\n        ??",
+    "position": { "line": 1, "character": 10 },
+    "request": "editor/type",
+    "key": ">",
+    "expectation": {
+      "edit": {
+        "text": "    <??sql\n    ??>",
+        "position": { "line": 1, "character": 7 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "id": "dedent-template-plus",
+    "root": "corpus",
+    "file": "corpus/board.html.tspx",
+    "input": "    <? let count = 1;\n        +?",
+    "position": { "line": 1, "character": 10 },
+    "request": "editor/type",
+    "key": ">",
+    "expectation": {
+      "edit": {
+        "text": "    <? let count = 1;\n    +?>",
+        "position": { "line": 1, "character": 7 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "id": "dedent-template-minus",
+    "root": "corpus",
+    "file": "corpus/board.html.tspx",
+    "input": "    <? let count = 1;\n        -?",
+    "position": { "line": 1, "character": 10 },
+    "request": "editor/type",
+    "key": ">",
+    "expectation": {
+      "edit": {
+        "text": "    <? let count = 1;\n    -?>",
+        "position": { "line": 1, "character": 7 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "id": "dedent-template-block",
+    "root": "corpus",
+    "file": "corpus/board.html.tspx",
+    "input": "    <? if (ready) { ?>\n        <p>Ready</p>\n        <? } ?",
+    "position": { "line": 2, "character": 14 },
+    "request": "editor/type",
+    "key": ">",
+    "expectation": {
+      "edit": {
+        "text": "    <? if (ready) { ?>\n        <p>Ready</p>\n    <? } ?>",
+        "position": { "line": 2, "character": 11 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "id": "doc-comment-continuation",
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "/**\n * Notes",
+    "position": { "line": 1, "character": 8 },
+    "request": "editor/type",
+    "key": "\n",
+    "expectation": {
+      "edit": {
+        "text": "/**\n * Notes\n * ",
+        "position": { "line": 2, "character": 3 }
       }
     },
     "since": "E0b"

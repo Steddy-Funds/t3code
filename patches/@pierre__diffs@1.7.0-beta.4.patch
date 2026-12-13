@@ -1,5 +1,5 @@
 diff --git a/dist/editor/editor.d.ts b/dist/editor/editor.d.ts
-index 30c476c..d2703b4 100644
+index 30c476c..521a4b0 100644
 --- a/dist/editor/editor.d.ts
 +++ b/dist/editor/editor.d.ts
 @@ -2,7 +2,7 @@ import { MatchRange, SearchParams } from "../search/index.js";
@@ -29,11 +29,11 @@ index 30c476c..d2703b4 100644
 +  position: Position;
 +  lineCount: number;
 +  lineAt(line: number): string;
-+  /** Whether the tokenizer puts this character in a string, comment or regexp. */
-+  inStringOrComment(line: number, character: number): boolean;
++  /** The document's version before the key. Undo, redo and every edit change it. */
++  version: number;
 +}
 +interface EditorTypingResult {
-+  /** Edits in the document before the key, applied as one undo step. */
++  /** Edits in the document before the key, applied as one undo step. Empty moves the caret only. */
 +  edits: readonly TextEdit[];
 +  /** The caret in the document after the edits. */
 +  caret: Position;
@@ -62,7 +62,7 @@ index 30c476c..d2703b4 100644
  //# sourceMappingURL=editor.d.ts.map
 \ No newline at end of file
 diff --git a/dist/editor/editor.js b/dist/editor/editor.js
-index b4c2803..cbb6201 100644
+index b4c2803..f076e37 100644
 --- a/dist/editor/editor.js
 +++ b/dist/editor/editor.js
 @@ -95,6 +95,8 @@ var Editor = class {
@@ -293,7 +293,7 @@ index b4c2803..cbb6201 100644
  		switch (inputType) {
  			case "insertText": {
  				const text = data ?? "";
-@@ -1944,6 +2021,53 @@ var Editor = class {
+@@ -1944,6 +2021,49 @@ var Editor = class {
  			default: console.warn(`[diffs] Unknown input type: ${inputType}`, data);
  		}
  	}
@@ -311,16 +311,12 @@ index b4c2803..cbb6201 100644
 +		else if (inputType === "insertLineBreak" || inputType === "insertParagraph") key = { kind: "enter" };
 +		else if (inputType === "deleteContentBackward") key = { kind: "backspace" };
 +		else return false;
-+		const tokenizer = this.#tokenizer;
 +		const result = typing({
 +			key,
 +			position: { ...getCaretPosition(selection) },
 +			lineCount: textDocument.lineCount,
 +			lineAt: (line) => textDocument.getLineText(line),
-+			inStringOrComment: (line, character) => {
-+				const ranges = tokenizer?.getStringCommentRegexpRangesInLine(line);
-+				return ranges != null && ranges.some(([start, end]) => character >= start && character < end);
-+			}
++			version: textDocument.version
 +		});
 +		if (result === void 0) return false;
 +		const change = result.edits.length === 0 ? void 0 : textDocument.applyEdits(result.edits.map((edit) => ({
@@ -347,7 +343,7 @@ index b4c2803..cbb6201 100644
  	#focus(position, preventScroll = true, restore) {
  		this.#contentHasFocus = true;
  		const contentElement = this.#contentElement;
-@@ -2013,7 +2137,13 @@ var Editor = class {
+@@ -2013,7 +2133,13 @@ var Editor = class {
  			return;
  		}
  		const primaryPosition = primarySelection.direction === -1 ? primarySelection.end : primarySelection.start;
@@ -362,7 +358,7 @@ index b4c2803..cbb6201 100644
  		this.#focus(primaryPosition, true, restore);
  	}
  	#replacementFocusIsAvailable(contentElement) {
-@@ -2123,6 +2253,16 @@ var Editor = class {
+@@ -2123,6 +2249,16 @@ var Editor = class {
  			this.#scrollCaretIntoView(line, character, "nearest");
  		}
  	};
@@ -379,7 +375,7 @@ index b4c2803..cbb6201 100644
  	#focusAt(position) {
  		if (this.#focusRequest?.restore != null) this.#restoreReplacementFocus(position);
  		else this.#focus(position);
-@@ -2145,6 +2285,19 @@ var Editor = class {
+@@ -2145,6 +2281,19 @@ var Editor = class {
  			this.#scrollingToLineNoFocus = false;
  			return;
  		}
@@ -399,7 +395,7 @@ index b4c2803..cbb6201 100644
  		let yFix = 0;
  		if (this.#scrollingToLine === line && this.#contentElement !== void 0) for (let i = this.#contentElement.childElementCount - 1; i >= 0; i--) {
  			const child = this.#contentElement.children[i];
-@@ -3370,6 +3523,7 @@ var Editor = class {
+@@ -3370,6 +3519,7 @@ var Editor = class {
  		this.#searchPanel = searchPanel;
  		this.#retainSearchPanelFocus = false;
  		searchPanel.mount();

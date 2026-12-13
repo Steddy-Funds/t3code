@@ -13,7 +13,11 @@ import { useFileTypingRules } from "./useFileTypingRules";
 
 type FileEditor = Editor<"file" | "file-diff", undefined, undefined>;
 
-function TypingSurface(props: { name: string; contents: string; createEditor: EditorFactory }) {
+function TypingSurface(props: {
+  name: string;
+  contents: string;
+  createEditor: EditorFactory<undefined, undefined>;
+}) {
   const typing = useFileTypingRules(props.name);
   return (
     <div style={typing.rules?.surfaceStyle}>
@@ -21,7 +25,7 @@ function TypingSurface(props: { name: string; contents: string; createEditor: Ed
         <File
           file={{ name: props.name, contents: props.contents }}
           edit={typing.ready}
-          editorOptions={typing.rules?.editorOptions}
+          {...(typing.rules ? { editorOptions: typing.rules.editorOptions } : {})}
         />
       </EditProvider>
     </div>
@@ -31,6 +35,7 @@ function TypingSurface(props: { name: string; contents: string; createEditor: Ed
 /** user-event's keyboard syntax: `{` and `[` open a key name unless doubled. */
 function keyboardText(key: string): string {
   if (key === "\n") return "{Enter}";
+  if (key === "Backspace") return "{Backspace}";
   return key.replaceAll("{", "{{").replaceAll("[", "[[");
 }
 
@@ -40,35 +45,36 @@ const caretOf = (editor: FileEditor) => {
 };
 
 describe("TSP typing in the file editor", () => {
-  it.each(cases.map((entry, index) => [index + 1, JSON.stringify(entry.input), entry] as const))(
-    "case %i: %s",
-    async (_index, _label, entry) => {
-      const name = entry.file.split("/").at(-1)!;
-      await getSyntaxHighlighterPromise(getFiletypeFromFileName(name));
-      let editor: FileEditor | undefined;
-      const createEditor: EditorFactory = (...args) => (editor = new Editor(...args));
-      await using screen = await render(
-        <TypingSurface name={name} contents={entry.input} createEditor={createEditor} />,
-      );
-      await vi.waitFor(() => expect(editor).toBeDefined());
-      const content = screen.container
-        .querySelector("diffs-container")
-        ?.shadowRoot?.querySelector<HTMLElement>("[data-content]");
-      expect(content).toBeTruthy();
-      const caret = entry.position;
-      editor!.setSelections([{ start: caret, end: caret, direction: 0 }]);
-      content!.focus();
+  it.each(cases.map((entry) => [entry.id, entry] as const))("%s", async (_id, entry) => {
+    const name = entry.file.split("/").at(-1)!;
+    await getSyntaxHighlighterPromise(getFiletypeFromFileName(name));
+    let editor: FileEditor | undefined;
+    const createEditor: EditorFactory<undefined, undefined> = (...args) =>
+      (editor = new Editor(...args));
+    await using screen = await render(
+      <TypingSurface name={name} contents={entry.input} createEditor={createEditor} />,
+    );
+    await vi.waitFor(() => expect(editor).toBeDefined());
+    const content = screen.container
+      .querySelector("diffs-container")
+      ?.shadowRoot?.querySelector<HTMLElement>("[data-content]");
+    expect(content).toBeTruthy();
+    editor!.setSelections([{ start: entry.position, end: entry.position, direction: "none" }]);
+    content!.focus();
+    for (const key of entry.setupKeys ?? []) await userEvent.keyboard(keyboardText(key));
+    const textBefore = editor!.getText();
+    const caretBefore = caretOf(editor!);
 
-      await userEvent.keyboard(keyboardText(entry.key));
+    await userEvent.keyboard(keyboardText(entry.key));
 
-      expect(editor!.getText()).toBe(entry.expectation.edit.text);
-      expect(caretOf(editor!)).toEqual(entry.expectation.edit.position);
+    expect(editor!.getText()).toBe(entry.expectation.edit.text);
+    expect(caretOf(editor!)).toEqual(entry.expectation.edit.position);
+    if (textBefore === entry.expectation.edit.text) return;
 
-      const modifier = isMacPlatform(navigator.platform) ? "Meta" : "Control";
-      await userEvent.keyboard(`{${modifier}>}z{/${modifier}}`);
+    const modifier = isMacPlatform(navigator.platform) ? "Meta" : "Control";
+    await userEvent.keyboard(`{${modifier}>}z{/${modifier}}`);
 
-      expect(editor!.getText()).toBe(entry.input);
-      expect(caretOf(editor!)).toEqual(caret);
-    },
-  );
+    expect(editor!.getText()).toBe(textBefore);
+    expect(caretOf(editor!)).toEqual(caretBefore);
+  });
 });

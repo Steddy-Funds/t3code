@@ -180,6 +180,8 @@ export default defineConfig({
   fmt: {
     ignorePatterns: [
       ".repos/**",
+      // Vendored from TSP byte for byte; tspEditing/README.md records their checksums.
+      "packages/client-runtime/src/tspEditing/*.{mjs,json}",
       "infra/task-cache/vendor/**",
       // Macroscope requires one glob per line; Markdown formatting corrupts it.
       ".macroscope/ignore.md",
@@ -216,6 +218,7 @@ export default defineConfig({
     ignorePatterns: [
       ".repos",
       ".repos/**",
+      "packages/client-runtime/src/tspEditing/tsp-editing.mjs",
       "infra/task-cache/vendor/**",
       "dist",
       "dist-electron",

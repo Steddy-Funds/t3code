@@ -12,12 +12,12 @@
   "brokenList": {
     "open": "(?:\\b[\\w.]+\\(|(?:=|:)\\s*[\\[{])\\s*$",
     "item": "^\\s*(?:[\\w.]+:\\s*)?[\\w.]+\\s*$",
-    "control": "\\b(?:if|while|switch|for|catch|return|in|with|when)\\s*\\(\\s*$",
+    "control": "(?:\\b(?:if|while|switch|for|catch|return|in|with|when)\\s*\\(|^\\s*[\\w$]+\\s*:\\s*\\{)\\s*$",
     "maxLookbackLines": 64
   },
   "indentationRules": {
     "increaseIndentPattern": "^((?!/\\*).)*(\\{[^}\"'`]*|\\([^)\"'`]*|\\[[^\\]\"'`]*|<\\?[^?]*)$",
-    "decreaseIndentPattern": "^\\s*(\\}|\\)|\\]|\\?>)"
+    "decreaseIndentPattern": "^\\s*(?:[})\\]]|[?+\\-]?\\?>|<\\?\\s*\\}\\s*\\?>)"
   },
   "enter": {
     "docComment": [
@@ -54,6 +54,12 @@
     ],
     "pipe": [
       {
+        "beforeText": "^\\s*\\|>.*;\\s*$",
+        "action": {
+          "indent": "outdent"
+        }
+      },
+      {
         "beforeText": "^\\s*\\|>\\s+[\\w.$]+(?:\\([^(){};]*\\))?(?:\\s+\\|>\\s+[\\w.$]+(?:\\([^(){};]*\\))?)*\\s*$",
         "afterText": "^\\s*$",
         "action": {
@@ -62,7 +68,7 @@
         }
       },
       {
-        "beforeText": "^\\s*(?:(?:let\\s+)?[\\w.]+\\s*=\\s*)?[\\w.$]+(?:\\([^(){};]*\\))?\\s+\\|>\\s+[\\w.$]+(?:\\([^(){};]*\\))?(?:\\s+\\|>\\s+[\\w.$]+(?:\\([^(){};]*\\))?)*\\s*$",
+        "beforeText": "^(?=.*\\|>\\s+[\\w.$]+\\()\\s*(?:(?:let\\s+)?[\\w.]+\\s*=\\s*)?[\\w.$]+(?:\\([^(){};]*\\))?\\s+\\|>\\s+[\\w.$]+(?:\\([^(){};]*\\))?(?:\\s+\\|>\\s+[\\w.$]+(?:\\([^(){};]*\\))?)*\\s*$",
         "afterText": "^\\s*$",
         "action": {
           "indent": "indent",
@@ -72,14 +78,14 @@
     ],
     "sibling": [
       {
-        "beforeText": "=>\\s*$",
+        "beforeText": "^\\s*(?:[\\w.$]+(?:\\s*:\\s*[\\w.$]+)?|\"(?:\\\\.|[^\"\\\\])*\"|\\x27(?:\\\\.|[^\\x27\\\\])*\\x27),\\s*$",
         "afterText": "^\\s*$",
         "action": {
-          "indent": "indent"
+          "indent": "none"
         }
       },
       {
-        "beforeText": "^\\s*\\S.*(?:,|=>\\s*[^{};]+)\\s*$",
+        "beforeText": "^\\s*\\S.*=>\\s*[^{};]*$",
         "afterText": "^\\s*$",
         "action": {
           "indent": "none"
@@ -358,5 +364,11 @@
       "(output \"}\" @end) @indent"
     ]
   },
-  "maxContextUnits": 65536
+  "maxContextUnits": 65536,
+  "templateClose": {
+    "closer": "^\\s*(?:[?+\\-]?\\?>|<\\?\\s*\\}\\s*\\?>)$",
+    "openTag": "<\\?(?:(?!\\?>).)*$",
+    "openBlock": "<\\?.*\\{\\s*[+-]?\\?>\\s*$",
+    "closeBlock": "^\\s*<\\?\\s*\\}\\s*[+-]?\\?>\\s*$"
+  }
 }

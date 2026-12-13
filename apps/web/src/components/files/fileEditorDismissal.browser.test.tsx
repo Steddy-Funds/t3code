@@ -121,6 +121,109 @@ describe("installFileEditorDismissal", () => {
     expect(shadowRoot!.activeElement).toBeNull();
   });
 
+  describe("while the editor's completion list or signature box is open", () => {
+    const POPUPS = ["data-code-completion", "data-code-signature"] as const;
+
+    async function mountFocusedEditor() {
+      let editor: Editor<"file" | "file-diff", undefined, undefined> | undefined;
+      const createEditor: EditorFactory<undefined, undefined> = (...args) =>
+        (editor = new Editor(...args));
+      await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["typescript"] });
+      const screen = await render(
+        <div data-testid="file-surface">
+          <EditProvider createEditor={createEditor}>
+            <File file={{ name: "server.ts", contents: "const server = 1;\n" }} edit />
+          </EditProvider>
+        </div>,
+      );
+      const shadowRoot = screen.container.querySelector("diffs-container")?.shadowRoot;
+      const content = shadowRoot?.querySelector<HTMLElement>("[data-content]");
+      expect(content).toBeTruthy();
+      content!.focus();
+      const range = { start: { line: 0, character: 6 }, end: { line: 0, character: 12 } };
+      editor!.setSelections([{ ...range, direction: "forward" }]);
+      const onDismiss = vi.fn();
+      const dismissal = installFileEditorDismissal({
+        root: screen.getByTestId("file-surface").element() as HTMLElement,
+        editor: editor!,
+        isBlocked: () => false,
+        onDismiss,
+      });
+      const made: HTMLElement[] = [];
+      const popup = (attribute: string) => {
+        const element = document.createElement("div");
+        element.setAttribute(attribute, "");
+        element.innerHTML = "<button>row</button>";
+        document.body.append(element);
+        made.push(element);
+        return element;
+      };
+      return {
+        screen,
+        editor: editor!,
+        content: content!,
+        shadowRoot: shadowRoot!,
+        range,
+        onDismiss,
+        popup,
+        [Symbol.asyncDispose]: async () => {
+          dismissal();
+          made.forEach((element) => element.remove());
+          await screen[Symbol.asyncDispose]();
+        },
+      };
+    }
+    const pressEscape = (target: HTMLElement) => {
+      const event = new KeyboardEvent("keydown", {
+        key: "Escape",
+        keyCode: 27,
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      });
+      target.dispatchEvent(event);
+      return event;
+    };
+
+    it.each(POPUPS)("Escape is left to the %s popup: the editor is not dismissed and keeps focus", async (attribute) => {
+      await using harness = await mountFocusedEditor();
+      const open = harness.popup(attribute);
+      // The popup's own Escape handler sits above the editor: it must still receive the key.
+      const onAppKeyDown = vi.fn();
+      window.addEventListener("keydown", onAppKeyDown);
+      using _appKeyDown = {
+        [Symbol.dispose]: () => window.removeEventListener("keydown", onAppKeyDown),
+      };
+
+      pressEscape(harness.content);
+
+      expect(onAppKeyDown).toHaveBeenCalledOnce();
+      expect(harness.onDismiss).not.toHaveBeenCalled();
+      expect(harness.shadowRoot.activeElement).toBe(harness.content);
+
+      open.remove();
+      expect(pressEscape(harness.content).defaultPrevented).toBe(true);
+      expect(onAppKeyDown).toHaveBeenCalledOnce();
+      expect(harness.onDismiss).toHaveBeenCalledOnce();
+      expect(harness.shadowRoot.activeElement).toBeNull();
+    });
+
+    it.each(POPUPS)("a press on the %s popup does not dismiss the editor, one elsewhere does", async (attribute) => {
+      await using harness = await mountFocusedEditor();
+      const open = harness.popup(attribute);
+
+      open.querySelector("button")!.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true }));
+
+      expect(harness.onDismiss).not.toHaveBeenCalled();
+      expect(harness.editor.getViewState().selections).toMatchObject([harness.range]);
+      expect(harness.shadowRoot.activeElement).toBe(harness.content);
+
+      open.remove();
+      document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true }));
+      expect(harness.onDismiss).toHaveBeenCalledOnce();
+    });
+  });
+
   it("lets clicks beside the open search panel reach the file's code", async () => {
     let editor: Editor<"file" | "file-diff", undefined, undefined> | undefined;
     const createEditor: EditorFactory<undefined, undefined> = (...args) =>

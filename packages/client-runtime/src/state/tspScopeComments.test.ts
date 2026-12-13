@@ -5,7 +5,6 @@ import {
   lowerBlock,
   predictionTouchesScopeComment,
   scopeAsks,
-  scopeCandidatesKey,
   scopeChips,
   scopeComments,
   scopeResolutions,
@@ -295,14 +294,12 @@ describe("a free-form comment the model places", () => {
     ).toEqual([]);
   });
 
-  it("keeps a paused lookup quiet until the host clears it", () => {
-    const paused = {
-      _tag: "paused",
-      candidatesKey: scopeCandidatesKey([REFUNDS, RETURNS]),
-    } as const;
+  // A model API that is down never leaves a chip dashed for good: its places stay pickable.
+  it("offers the candidates while the model API is down, and asks again only when the host clears it", () => {
+    const paused = { _tag: "paused", candidates: [REFUNDS, RETURNS] } as const;
 
-    expect(scopeAsks(comments, [tie], noPick, () => paused)).toEqual([]);
-    expect(chipOf(paused)?.state).toEqual({ _tag: "resolving" });
+    expect(scopeAsks(comments, [tie], noPick, resolvedAs(paused))).toEqual([]);
+    expect(chipOf(paused)?.state).toEqual({ _tag: "unresolved", candidates: [REFUNDS, RETURNS] });
   });
 
   it("shows the dashed chip while the model runs, and the place with a count once it chose", () => {

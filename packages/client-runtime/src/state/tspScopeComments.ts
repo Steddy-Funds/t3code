@@ -195,7 +195,7 @@ export type ScopeModelResolution =
     }
   | { readonly _tag: "none"; readonly candidates: ScopeCandidates }
   | { readonly _tag: "failed"; readonly candidates: ScopeCandidates }
-  | { readonly _tag: "paused" };
+  | { readonly _tag: "paused"; readonly candidates: ScopeCandidates };
 
 export type ScopePick = CodeScopeAnchor | "none";
 type PickLookup = (comment: ScopeComment) => ScopePick | undefined;
@@ -256,10 +256,8 @@ export function scopeAsks(
     if (candidates.length === 0) return [];
     const previous = resolved(comment);
     if (previous) {
-      const key =
-        previous.candidatesKey ??
-        (previous._tag === "paused" ? undefined : scopeCandidatesKey(previous.candidates));
-      if (key === undefined || key === scopeCandidatesKey(candidates)) return [];
+      const key = previous.candidatesKey ?? scopeCandidatesKey(previous.candidates);
+      if (key === scopeCandidatesKey(candidates)) return [];
     }
     return [{ comment, candidates }];
   });
@@ -313,7 +311,6 @@ export function scopeChips(
     if (resolution === undefined) return null;
     switch (resolution._tag) {
       case "pending":
-      case "paused":
         return { _tag: "resolving" };
       case "chosen":
         return atPath(
@@ -324,6 +321,7 @@ export function scopeChips(
         );
       case "none":
       case "failed":
+      case "paused":
         return { _tag: "unresolved", candidates: resolution.candidates };
     }
   });

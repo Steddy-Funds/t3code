@@ -185,11 +185,15 @@ export function ComposerScopeCard(props: {
             </>
           ) : null}
 
-          {chip === null || (state?._tag === "resolved" && state.by === "user") ? (
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-muted-foreground">
-                {chip === null ? gt`Not a place` : gt`You picked this place.`}
-              </span>
+          {chip === null ||
+          state?._tag === "unresolved" ||
+          (state?._tag === "resolved" && state.by === "user") ? (
+            <div className="flex items-center justify-end gap-2">
+              {state?._tag !== "unresolved" ? (
+                <span className="me-auto text-muted-foreground">
+                  {chip === null ? gt`Not a place` : gt`You picked this place.`}
+                </span>
+              ) : null}
               <Button type="button" size="xs" variant="outline" onClick={props.onFindAgain}>
                 {gt`Find one again`}
               </Button>

@@ -1,12 +1,14 @@
 import {
   type CodeScopePlacement,
-  type EditPredictionError,
+  EditPredictionError,
   type EditPredictionResolveScopeInput,
   type EditPredictionResolveScopeResult,
   type EditPredictionScopeCandidate,
   isTspScopeCandidate,
   scopeCandidatesKey,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 
@@ -82,9 +84,17 @@ export function parseScopeReply(
 const MAX_CHOICES = 256;
 type Lookup = Effect.Effect<EditPredictionResolveScopeResult, EditPredictionError>;
 
+const cancelled = () =>
+  Effect.fail(
+    new EditPredictionError({ reason: "failed", message: "The place lookup was cancelled." }),
+  );
+
 export class ScopeCache {
   private readonly choices = new Map<string, EditPredictionResolveScopeResult>();
-  private readonly pending = new Map<string, Lookup>();
+  private readonly pending = new Map<
+    string,
+    Deferred.Deferred<EditPredictionResolveScopeResult, EditPredictionError>
+  >();
 
   has(key: string) {
     return this.choices.has(key) || this.pending.has(key);
@@ -99,21 +109,25 @@ export class ScopeCache {
       return choice;
     }
     const running = this.pending.get(key);
-    if (running !== undefined) return yield* running;
-    const shared = yield* Effect.cached(
-      lookup.pipe(
-        Effect.onExit((exit) =>
-          Effect.sync(() => {
-            this.pending.delete(key);
-            if (Exit.isFailure(exit)) return;
-            this.choices.set(key, exit.value);
-            if (this.choices.size > MAX_CHOICES)
-              this.choices.delete(this.choices.keys().next().value!);
-          }),
-        ),
+    // A caller that joined a lookup its starter cancelled gets a failure, never a wait with no end.
+    if (running !== undefined) {
+      return yield* Deferred.await(running).pipe(
+        Effect.catchCauseIf(Cause.hasInterruptsOnly, cancelled),
+      );
+    }
+    const shared = Deferred.makeUnsafe<EditPredictionResolveScopeResult, EditPredictionError>();
+    this.pending.set(key, shared);
+    return yield* lookup.pipe(
+      Effect.onExit((exit) =>
+        Effect.sync(() => {
+          this.pending.delete(key);
+          Deferred.doneUnsafe(shared, exit);
+          if (Exit.isFailure(exit)) return;
+          this.choices.set(key, exit.value);
+          if (this.choices.size > MAX_CHOICES)
+            this.choices.delete(this.choices.keys().next().value!);
+        }),
       ),
     );
-    this.pending.set(key, shared);
-    return yield* shared;
   });
 }

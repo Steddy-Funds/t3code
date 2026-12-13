@@ -19,7 +19,6 @@ import {
   type CodePosition,
   type CodeScopeAnchor,
   type CodeScopeSection,
-  EDIT_PREDICTION_BROKEN_REASONS,
   EditPredictionError,
   type EditPredictionResolveScopeInput,
   type EnvironmentId,
@@ -64,6 +63,7 @@ import { ComposerScopeCard, scopeChipLabel } from "./ComposerScopeCard";
 import { useComposerTabCompletion } from "./useComposerTabCompletion";
 
 const SCOPES_DEBOUNCE_MS = 150;
+const MAX_RESOLUTIONS = 256;
 const HOVER_DELAY_MS = 350;
 const CARD_CLOSE_DELAY_MS = 200;
 
@@ -72,48 +72,84 @@ type Marker = Parameters<NonNullable<CodeEditorHandle["setMarkers"]>>[0][number]
 // A pick holds while its comment's words stand, as long as the page lives (DESIGN-D2, choice 5:
 // the user's pick stays client-side and the comment is never rewritten).
 const picks = new Map<string, ScopePick>();
-type StoredResolution = ScopeModelResolution & { readonly candidatesKey: string };
+type StoredResolution = ScopeModelResolution & {
+  readonly candidatesKey: string;
+  readonly retryAt?: number;
+};
+interface ScopeLookup {
+  readonly words: string;
+  readonly controller: AbortController;
+}
 const resolutions = new Map<string, StoredResolution>();
-const scopeListeners = new Set<(workspace: string) => void>();
+const scopeListeners = new Set<(workspace: string, cancelledWords?: string) => void>();
 const isEditPredictionError = Schema.is(EditPredictionError);
+
+function rememberResolution(key: string, resolution: StoredResolution) {
+  resolutions.set(key, resolution);
+  if (resolutions.size > MAX_RESOLUTIONS) resolutions.delete(resolutions.keys().next().value!);
+}
 
 async function resolveScope(
   environmentId: EnvironmentId,
   workspace: string,
   input: EditPredictionResolveScopeInput,
+  signal: AbortSignal,
 ) {
   const { candidates } = input;
   const key = `${workspace}\n${input.comment}`;
   const candidatesKey = scopeCandidatesKey(candidates);
   if (resolutions.get(key)?.candidatesKey === candidatesKey) return;
   if (candidates.length === 1) {
-    resolutions.set(key, { _tag: "chosen", candidate: candidates[0]!, candidates, candidatesKey });
+    rememberResolution(key, {
+      _tag: "chosen",
+      candidate: candidates[0]!,
+      candidates,
+      candidatesKey,
+    });
     return;
   }
   const pending: StoredResolution = { _tag: "pending", candidates, candidatesKey };
-  resolutions.set(key, pending);
+  rememberResolution(key, pending);
+  signal.addEventListener(
+    "abort",
+    () => {
+      if (resolutions.get(key) === pending) resolutions.delete(key);
+    },
+    { once: true },
+  );
   const result = await runAtomCommand(
     appAtomRegistry,
     editPredictionEnvironment.resolveScope,
     { environmentId, input },
-    { reportFailure: false, reportDefect: false },
+    { reportFailure: false, reportDefect: false, signal },
   );
-  if (resolutions.get(key) !== pending) return;
+  if (resolutions.get(key) !== pending) {
+    // A second composer can still need the words the first one just edited.
+    if (signal.aborted && !resolutions.has(key)) {
+      for (const notify of scopeListeners) notify(workspace, input.comment);
+    }
+    return;
+  }
   if (result._tag === "Success") {
     const candidate = result.value.chosen;
-    resolutions.set(
+    rememberResolution(
       key,
       candidate === null
         ? { _tag: "none", candidates, candidatesKey }
         : { _tag: "chosen", candidate, candidates, candidatesKey },
     );
   } else {
-    const error = squashAtomCommandFailure(result);
-    const reason = isEditPredictionError(error) ? error.reason : "failed";
-    if (reason === "off") resolutions.delete(key);
-    else if (EDIT_PREDICTION_BROKEN_REASONS.has(reason))
-      resolutions.set(key, { _tag: "paused", candidatesKey });
-    else resolutions.set(key, { _tag: "failed", candidates, candidatesKey });
+    const failure = squashAtomCommandFailure(result);
+    const error = isEditPredictionError(failure) ? failure : undefined;
+    if (error?.reason === "off") resolutions.delete(key);
+    else if (error?.reason === "unreachable" || error?.reason === "rate_limited") {
+      rememberResolution(key, {
+        _tag: "paused",
+        candidates,
+        candidatesKey,
+        retryAt: error.retryAt ?? Date.now() + 5_000,
+      });
+    } else rememberResolution(key, { _tag: "failed", candidates, candidatesKey });
   }
   // Another composer may have joined this lookup, or replaced the one that started it.
   for (const notify of scopeListeners) notify(workspace);
@@ -185,6 +221,8 @@ function ComposerTspIntelHost(props: {
   const blockHandleRef = useRef<CodeEditorHandle | null>(null);
   const scopesAsked = useRef<string | null>(null);
   const scopesRequest = useRef<AbortController | null>(null);
+  const lookups = useRef(new Map<number, ScopeLookup>());
+  const retryTimer = useRef<{ at: number; id: number } | null>(null);
   const cardTimer = useRef<number | null>(null);
   const hoverTimer = useRef<number | null>(null);
 
@@ -297,6 +335,10 @@ function ComposerTspIntelHost(props: {
   const pickedFor = (comment: ScopeComment) => picks.get(`${workspaceKey}\n${comment.words}`);
   const resolvedFor = (comment: ScopeComment) =>
     prediction.allowedForScopes ? resolutions.get(`${workspaceKey}\n${comment.words}`) : undefined;
+  const requestScopes = () => {
+    scopesAsked.current = null;
+    setScopesWanted((count) => count + 1);
+  };
   const pathsOf = (comments: ReadonlyArray<ScopeComment>) => [
     ...new Set(
       comments.flatMap((comment) => {
@@ -317,6 +359,16 @@ function ComposerTspIntelHost(props: {
     if (current === null) return;
     const raw = current.node.textContent;
     const comments = scopeComments(raw);
+    if (raw !== rawRef.current && lookups.current.size > 0) {
+      const words = new Map(comments.map((comment) => [comment.line, comment.words]));
+      for (const [line, lookup] of lookups.current) {
+        if (words.get(line) === lookup.words) continue;
+        lookups.current.delete(line);
+        lookup.controller.abort();
+        scopesAsked.current = null;
+      }
+    }
+    scheduleRetry(comments);
     const chips = scopeChips(
       comments,
       blockLines(raw).lineCount,
@@ -329,10 +381,10 @@ function ComposerTspIntelHost(props: {
     const previous = loweredRef.current;
     const previousRaw = rawRef.current;
     chipsRef.current = chips;
-    if (card && "state" in card.chip && card.chip.state._tag === "resolving") {
+    if (card && "state" in card.chip && card.chip.state._tag !== "resolved") {
       const { line, words } = card.chip.comment;
       const chip = chips.find(({ comment }) => comment.line === line && comment.words === words);
-      if (chip && chip.state._tag !== "resolving") {
+      if (chip && chip.state._tag !== card.chip.state._tag) {
         // ProseMirror replaces the dashed chip's DOM node when the answer arrives.
         const anchor = rectAt({
           line: line + chip.comment.lineCount - 1,
@@ -366,22 +418,38 @@ function ComposerTspIntelHost(props: {
       const comments = scopeComments(rawRef.current);
       const threadId = actions.threadRef?.threadId;
       for (const { comment, candidates } of scopeAsks(comments, sections, pickedFor, resolvedFor)) {
-        void resolveScope(environmentId, workspaceKey, {
-          cwd,
-          comment: comment.words,
-          candidates,
-          ...(threadId === undefined ? {} : { threadId }),
+        const { line, words } = comment;
+        lookups.current.get(line)?.controller.abort();
+        const controller = new AbortController();
+        lookups.current.set(line, { words, controller });
+        void resolveScope(
+          environmentId,
+          workspaceKey,
+          { cwd, comment: words, candidates, ...(threadId === undefined ? {} : { threadId }) },
+          controller.signal,
+        ).finally(() => {
+          if (lookups.current.get(line)?.controller === controller) lookups.current.delete(line);
         });
       }
     }
     refresh(null);
   });
 
-  const refreshPlaces = useEffectEvent(() => refresh(null));
+  const refreshPlaces = useEffectEvent((cancelledWords?: string) => {
+    if (cancelledWords !== undefined) {
+      if (
+        !prediction.allowedForScopes ||
+        !chipsRef.current.some(({ comment }) => comment.words === cancelledWords)
+      )
+        return;
+      requestScopes();
+    }
+    refresh(null);
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- model replies are shared across composers in this workspace
   useEffect(() => {
-    const notify = (workspace: string) => {
-      if (workspace === workspaceKey) refreshPlaces();
+    const notify = (workspace: string, cancelledWords?: string) => {
+      if (workspace === workspaceKey) refreshPlaces(cancelledWords);
     };
     scopeListeners.add(notify);
     return () => {
@@ -593,6 +661,7 @@ function ComposerTspIntelHost(props: {
         generation: generationRef.current,
       };
       blockRef.current = next;
+      lookups.current.clear();
       blockHandleRef.current = null;
       drawnRef.current = null;
       rawRef.current = null;
@@ -638,23 +707,49 @@ function ComposerTspIntelHost(props: {
     if (path !== null && bufferUsable && generation !== undefined) openBlock();
   }, [path, bufferUsable, generation]);
 
-  const resumeScopes = useEffectEvent(() => {
-    if (rawRef.current === null) return;
+  const resumeScopes = useEffectEvent((through = Infinity) => {
+    if (rawRef.current === null || !prediction.allowedForScopes) return;
     for (const { words } of scopeComments(rawRef.current)) {
       const key = `${workspaceKey}\n${words}`;
-      if (resolutions.get(key)?._tag === "paused") resolutions.delete(key);
+      const resolution = resolutions.get(key);
+      if (resolution?._tag === "paused" && (resolution.retryAt ?? 0) <= through) {
+        resolutions.delete(key);
+      }
     }
-    if (scopesAsked.current !== null) {
-      scopesAsked.current = null;
-      setScopesWanted((count) => count + 1);
-    }
+    if (scopesAsked.current !== null) requestScopes();
     refresh(null);
   });
+  // A touch screen has no prediction session to signal the end of backoff.
+  function scheduleRetry(comments: ReadonlyArray<ScopeComment>) {
+    let at = Infinity;
+    for (const comment of comments) {
+      const resolution = resolvedFor(comment);
+      if (resolution?._tag === "paused" && pickedFor(comment) === undefined) {
+        at = Math.min(at, resolution.retryAt ?? Infinity);
+      }
+    }
+    if ((retryTimer.current?.at ?? Infinity) === at) return;
+    if (retryTimer.current !== null) window.clearTimeout(retryTimer.current.id);
+    if (at === Infinity) {
+      retryTimer.current = null;
+      return;
+    }
+    const id = window.setTimeout(
+      () => {
+        retryTimer.current = null;
+        resumeScopes(Math.max(at, Date.now()));
+      },
+      Math.max(0, at - Date.now()),
+    );
+    retryTimer.current = { at, id };
+  }
   const modelPaused = prediction.tabCompletion !== null;
+  const wasPaused = useRef(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronize the server's copy when model access changes or a paused session resumes
   useEffect(() => {
     if (!prediction.allowedForScopes) refreshPlaces();
-    else if (!modelPaused) resumeScopes();
+    else if (!modelPaused) resumeScopes(wasPaused.current ? Infinity : Date.now());
+    wasPaused.current = modelPaused;
   }, [prediction.allowedForScopes, modelPaused]);
 
   const redraw = useEffectEvent(() => draw());
@@ -814,6 +909,8 @@ function ComposerTspIntelHost(props: {
       dom.removeEventListener("keydown", onKeyDown);
       if (hoverTimer.current !== null) window.clearTimeout(hoverTimer.current);
       if (cardTimer.current !== null) window.clearTimeout(cardTimer.current);
+      if (retryTimer.current !== null) window.clearTimeout(retryTimer.current.id);
+      retryTimer.current = null;
       scopesRequest.current?.abort();
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the editor's DOM lives as long as the editor.
@@ -823,10 +920,13 @@ function ComposerTspIntelHost(props: {
     const key = `${workspaceKey}\n${comment.words}`;
     if (anchor === null) {
       picks.delete(key);
-      if (prediction.allowedForScopes && comment.path === null && !resolutions.has(key)) {
-        scopesAsked.current = null;
-        setScopesWanted((count) => count + 1);
+      const resolution = resolutions.get(key);
+      resolutions.delete(key);
+      if (resolution?._tag === "chosen" && lookupAnchor(resolution.candidate.path) === null) {
+        anchors.delete(resolution.candidate.path);
       }
+      if (comment.path !== null) anchors.delete(comment.path);
+      else if (prediction.allowedForScopes) requestScopes();
     } else picks.set(key, anchor);
     setCard(null);
     refresh(null);

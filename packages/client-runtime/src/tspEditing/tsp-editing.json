@@ -1,0 +1,362 @@
+{
+  "version": 1,
+  "indentWidth": 4,
+  "pipeBreak": {
+    "operator": "|>",
+    "processingStages": 3,
+    "maxColumns": 80,
+    "source": "^(?:(?:let\\s+)?[\\w.]+\\s*=\\s*)?[a-zA-Z_$][\\w.$]*(?:\\([^()\"\\x27`|{};]*\\))?$",
+    "stage": "^[a-zA-Z_$][\\w.$]*(?:\\([^()\"\\x27`|{};]*\\))?$",
+    "plainStage": "^[a-zA-Z_$][\\w.$]*$"
+  },
+  "brokenList": {
+    "open": "(?:\\b[\\w.]+\\(|(?:=|:)\\s*[\\[{])\\s*$",
+    "item": "^\\s*(?:[\\w.]+:\\s*)?[\\w.]+\\s*$",
+    "control": "\\b(?:if|while|switch|for|catch|return|in|with|when)\\s*\\(\\s*$",
+    "maxLookbackLines": 64
+  },
+  "indentationRules": {
+    "increaseIndentPattern": "^((?!/\\*).)*(\\{[^}\"'`]*|\\([^)\"'`]*|\\[[^\\]\"'`]*|<\\?[^?]*)$",
+    "decreaseIndentPattern": "^\\s*(\\}|\\)|\\]|\\?>)"
+  },
+  "enter": {
+    "docComment": [
+      {
+        "beforeText": "^\\s*/\\*\\*(?!/)([^*]|\\*(?!/))*$",
+        "afterText": "^\\s*\\*/$",
+        "action": {
+          "indent": "indentOutdent",
+          "appendText": " * "
+        }
+      },
+      {
+        "beforeText": "^\\s*/\\*\\*(?!/)([^*]|\\*(?!/))*$",
+        "action": {
+          "indent": "none",
+          "appendText": " * "
+        }
+      },
+      {
+        "beforeText": "^(\\t|[ ])*[ ]\\*([ ]([^*]|\\*(?!/))*)?$",
+        "previousLineText": "(?=^(\\s*(/\\*\\*|\\*)).*)(?=(?!(\\s*\\*/)))",
+        "action": {
+          "indent": "none",
+          "appendText": "* "
+        }
+      },
+      {
+        "beforeText": "^(\\t|[ ])*[ ]\\*/\\s*$",
+        "action": {
+          "indent": "none",
+          "removeText": 1
+        }
+      }
+    ],
+    "pipe": [
+      {
+        "beforeText": "^\\s*\\|>\\s+[\\w.$]+(?:\\([^(){};]*\\))?(?:\\s+\\|>\\s+[\\w.$]+(?:\\([^(){};]*\\))?)*\\s*$",
+        "afterText": "^\\s*$",
+        "action": {
+          "indent": "none",
+          "appendText": "|> "
+        }
+      },
+      {
+        "beforeText": "^\\s*(?:(?:let\\s+)?[\\w.]+\\s*=\\s*)?[\\w.$]+(?:\\([^(){};]*\\))?\\s+\\|>\\s+[\\w.$]+(?:\\([^(){};]*\\))?(?:\\s+\\|>\\s+[\\w.$]+(?:\\([^(){};]*\\))?)*\\s*$",
+        "afterText": "^\\s*$",
+        "action": {
+          "indent": "indent",
+          "appendText": "|> "
+        }
+      }
+    ],
+    "sibling": [
+      {
+        "beforeText": "=>\\s*$",
+        "afterText": "^\\s*$",
+        "action": {
+          "indent": "indent"
+        }
+      },
+      {
+        "beforeText": "^\\s*\\S.*(?:,|=>\\s*[^{};]+)\\s*$",
+        "afterText": "^\\s*$",
+        "action": {
+          "indent": "none"
+        }
+      }
+    ],
+    "pair": [
+      {
+        "beforeText": "[({\\[]\\s*$",
+        "afterText": "^\\s*[)}\\]]",
+        "action": {
+          "indent": "indentOutdent"
+        }
+      },
+      {
+        "beforeText": "[({\\[]\\s*$",
+        "action": {
+          "indent": "indent"
+        }
+      }
+    ],
+    "template": [
+      {
+        "beforeText": "(?:<\\?[+-]?|\\$\\{)\\s*$",
+        "afterText": "^\\s*(?:[+-]?\\?>|\\})",
+        "action": {
+          "indent": "indentOutdent"
+        }
+      },
+      {
+        "beforeText": "(?:<\\?[+-]?|\\$\\{)\\s*$",
+        "action": {
+          "indent": "indent"
+        }
+      }
+    ]
+  },
+  "languages": {
+    "tsp": {
+      "config": {
+        "comments": {
+          "blockComment": [
+            "/*",
+            "*/"
+          ]
+        },
+        "brackets": [
+          [
+            "{",
+            "}"
+          ],
+          [
+            "[",
+            "]"
+          ],
+          [
+            "(",
+            ")"
+          ],
+          [
+            "<?",
+            "?>"
+          ]
+        ],
+        "colorizedBracketPairs": [
+          [
+            "{",
+            "}"
+          ],
+          [
+            "[",
+            "]"
+          ],
+          [
+            "(",
+            ")"
+          ]
+        ],
+        "autoClosingPairs": [
+          {
+            "open": "{",
+            "close": "}"
+          },
+          {
+            "open": "[",
+            "close": "]"
+          },
+          {
+            "open": "(",
+            "close": ")"
+          },
+          {
+            "open": "\"",
+            "close": "\"",
+            "notIn": [
+              "string",
+              "comment"
+            ]
+          },
+          {
+            "open": "'",
+            "close": "'",
+            "notIn": [
+              "string",
+              "comment"
+            ]
+          },
+          {
+            "open": "`",
+            "close": "`",
+            "notIn": [
+              "string",
+              "comment"
+            ]
+          },
+          {
+            "open": "/**",
+            "close": " */",
+            "notIn": [
+              "string"
+            ]
+          },
+          {
+            "open": "<?",
+            "close": " ?>",
+            "notIn": [
+              "string",
+              "comment"
+            ]
+          }
+        ],
+        "autoCloseBefore": ";:.,=}])>` \n\t",
+        "surroundingPairs": [
+          [
+            "{",
+            "}"
+          ],
+          [
+            "[",
+            "]"
+          ],
+          [
+            "(",
+            ")"
+          ],
+          [
+            "\"",
+            "\""
+          ],
+          [
+            "'",
+            "'"
+          ],
+          [
+            "`",
+            "`"
+          ]
+        ],
+        "folding": {
+          "markers": {
+            "start": "^\\s*/\\*\\s*#?region\\b",
+            "end": "^\\s*/\\*\\s*#?endregion\\b"
+          }
+        }
+      },
+      "enter": [
+        "docComment",
+        "template",
+        "pair",
+        "pipe",
+        "sibling"
+      ]
+    },
+    "tspx": {
+      "config": {
+        "comments": {
+          "blockComment": [
+            "<? /*",
+            "*/ ?>"
+          ]
+        },
+        "brackets": [
+          [
+            "{",
+            "}"
+          ],
+          [
+            "(",
+            ")"
+          ],
+          [
+            "[",
+            "]"
+          ],
+          [
+            "<?",
+            "?>"
+          ]
+        ],
+        "autoClosingPairs": [
+          {
+            "open": "<?",
+            "close": " ?>"
+          },
+          {
+            "open": "${",
+            "close": "}"
+          },
+          {
+            "open": "{",
+            "close": "}",
+            "notIn": [
+              "string"
+            ]
+          },
+          {
+            "open": "(",
+            "close": ")",
+            "notIn": [
+              "string"
+            ]
+          },
+          {
+            "open": "[",
+            "close": "]",
+            "notIn": [
+              "string"
+            ]
+          }
+        ],
+        "surroundingPairs": [
+          [
+            "{",
+            "}"
+          ],
+          [
+            "(",
+            ")"
+          ],
+          [
+            "[",
+            "]"
+          ],
+          [
+            "\"",
+            "\""
+          ],
+          [
+            "'",
+            "'"
+          ]
+        ],
+        "folding": {
+          "markers": {
+            "start": "^\\s*<\\?.*\\{\\s*\\?>\\s*$",
+            "end": "^\\s*<\\?\\s*\\}.*\\?>\\s*$"
+          }
+        }
+      },
+      "enter": [
+        "template",
+        "pair"
+      ]
+    }
+  },
+  "indentQueries": {
+    "common": [
+      "(_ \"{\" \"}\" @end) @indent",
+      "(_ \"[\" \"]\" @end) @indent",
+      "(_ \"(\" \")\" @end) @indent",
+      "(binary operator: \"|>\") @indent",
+      "(embedded [\"?>\" \"??>\"] @end) @indent"
+    ],
+    "tspx": [
+      "(tag [\"?>\" \"+?>\" \"-?>\"] @end) @indent",
+      "(output \"}\" @end) @indent"
+    ]
+  },
+  "maxContextUnits": 65536
+}

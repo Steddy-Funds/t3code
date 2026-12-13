@@ -1,0 +1,452 @@
+[
+  {
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "flow route(item: Item) {}",
+    "position": { "line": 0, "character": 24 },
+    "request": "editor/type",
+    "key": "\n",
+    "expectation": {
+      "edit": {
+        "text": "flow route(item: Item) {\n    \n}",
+        "position": { "line": 1, "character": 4 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "let n = score();",
+    "position": { "line": 0, "character": 14 },
+    "request": "editor/type",
+    "key": "\n",
+    "expectation": {
+      "edit": {
+        "text": "let n = score(\n    \n);",
+        "position": { "line": 1, "character": 4 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "let items = [];",
+    "position": { "line": 0, "character": 13 },
+    "request": "editor/type",
+    "key": "\n",
+    "expectation": {
+      "edit": {
+        "text": "let items = [\n    \n];",
+        "position": { "line": 1, "character": 4 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "score(\n    item,\n)",
+    "position": { "line": 1, "character": 9 },
+    "request": "editor/type",
+    "key": "\n",
+    "expectation": {
+      "edit": {
+        "text": "score(\n    item,\n    \n)",
+        "position": { "line": 2, "character": 4 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "score(\n    item\n)",
+    "position": { "line": 1, "character": 8 },
+    "request": "editor/type",
+    "key": "\n",
+    "expectation": {
+      "edit": {
+        "text": "score(\n    item,\n    \n)",
+        "position": { "line": 2, "character": 4 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "let p = {\n    score: 9,\n};",
+    "position": { "line": 1, "character": 13 },
+    "request": "editor/type",
+    "key": "\n",
+    "expectation": {
+      "edit": {
+        "text": "let p = {\n    score: 9,\n    \n};",
+        "position": { "line": 2, "character": 4 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "switch state {\n    .Idle => 0,\n}",
+    "position": { "line": 1, "character": 15 },
+    "request": "editor/type",
+    "key": "\n",
+    "expectation": {
+      "edit": {
+        "text": "switch state {\n    .Idle => 0,\n    \n}",
+        "position": { "line": 2, "character": 4 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "sequence boot {\n    \"Read\" => read\n}",
+    "position": { "line": 1, "character": 18 },
+    "request": "editor/type",
+    "key": "\n",
+    "expectation": {
+      "edit": {
+        "text": "sequence boot {\n    \"Read\" => read\n    \n}",
+        "position": { "line": 2, "character": 4 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "items\n    |> map(score)",
+    "position": { "line": 1, "character": 17 },
+    "request": "editor/type",
+    "key": "\n",
+    "expectation": {
+      "edit": {
+        "text": "items\n    |> map(score)\n    |> ",
+        "position": { "line": 2, "character": 7 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "items |> sum",
+    "position": { "line": 0, "character": 12 },
+    "request": "editor/type",
+    "key": "\n",
+    "expectation": {
+      "edit": {
+        "text": "items |> sum\n    |> ",
+        "position": { "line": 1, "character": 7 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "/** */",
+    "position": { "line": 0, "character": 3 },
+    "request": "editor/type",
+    "key": "\n",
+    "expectation": {
+      "edit": {
+        "text": "/**\n * \n */",
+        "position": { "line": 1, "character": 3 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "root": "corpus",
+    "file": "corpus/board.html.tspx",
+    "input": "    <??>",
+    "position": { "line": 0, "character": 6 },
+    "request": "editor/type",
+    "key": "\n",
+    "expectation": {
+      "edit": {
+        "text": "    <?\n        \n    ?>",
+        "position": { "line": 1, "character": 8 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "root": "corpus",
+    "file": "corpus/board.html.tspx",
+    "input": "    ${}",
+    "position": { "line": 0, "character": 6 },
+    "request": "editor/type",
+    "key": "\n",
+    "expectation": {
+      "edit": {
+        "text": "    ${\n        \n    }",
+        "position": { "line": 1, "character": 8 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "items |> map(score) |> sum |",
+    "position": { "line": 0, "character": 28 },
+    "request": "editor/type",
+    "key": ">",
+    "expectation": {
+      "edit": {
+        "text": "items\n    |> map(score)\n    |> sum\n    |>",
+        "position": { "line": 3, "character": 6 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "items |> len |> u8 |",
+    "position": { "line": 0, "character": 20 },
+    "request": "editor/type",
+    "key": ">",
+    "expectation": {
+      "edit": {
+        "text": "items |> len |> u8 |>",
+        "position": { "line": 0, "character": 21 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "/*\nitems |> map(score) |> sum |\n*/",
+    "position": { "line": 1, "character": 28 },
+    "request": "editor/type",
+    "key": ">",
+    "expectation": {
+      "edit": {
+        "text": "/*\nitems |> map(score) |> sum |>\n*/",
+        "position": { "line": 1, "character": 29 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "let p = ",
+    "position": { "line": 0, "character": 8 },
+    "request": "editor/type",
+    "key": "(",
+    "expectation": {
+      "edit": {
+        "text": "let p = ()",
+        "position": { "line": 0, "character": 9 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "switch state {\n    .Idle =>",
+    "position": { "line": 1, "character": 12 },
+    "request": "editor/type",
+    "key": "\n",
+    "expectation": {
+      "edit": {
+        "text": "switch state {\n    .Idle =>\n        ",
+        "position": { "line": 2, "character": 8 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "if(\n    ready\n)",
+    "position": { "line": 1, "character": 9 },
+    "request": "editor/type",
+    "key": "\n",
+    "expectation": {
+      "edit": {
+        "text": "if(\n    ready\n    \n)",
+        "position": { "line": 2, "character": 4 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "let xs = [\n    item\n]",
+    "position": { "line": 1, "character": 8 },
+    "request": "editor/type",
+    "key": "\n",
+    "expectation": {
+      "edit": {
+        "text": "let xs = [\n    item,\n    \n]",
+        "position": { "line": 2, "character": 4 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "function f() {\n    ",
+    "position": { "line": 1, "character": 4 },
+    "request": "editor/type",
+    "key": "}",
+    "expectation": {
+      "edit": {
+        "text": "function f() {\n}",
+        "position": { "line": 1, "character": 1 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "score(\n    ",
+    "position": { "line": 1, "character": 4 },
+    "request": "editor/type",
+    "key": ")",
+    "expectation": {
+      "edit": {
+        "text": "score(\n)",
+        "position": { "line": 1, "character": 1 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "let xs = [\n    ",
+    "position": { "line": 1, "character": 4 },
+    "request": "editor/type",
+    "key": "]",
+    "expectation": {
+      "edit": {
+        "text": "let xs = [\n]",
+        "position": { "line": 1, "character": 1 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "root": "corpus",
+    "file": "corpus/board.html.tspx",
+    "input": "    <?\n        ?",
+    "position": { "line": 1, "character": 9 },
+    "request": "editor/type",
+    "key": ">",
+    "expectation": {
+      "edit": {
+        "text": "    <?\n    ?>",
+        "position": { "line": 1, "character": 6 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "let result = items |> sum",
+    "position": { "line": 0, "character": 25 },
+    "request": "editor/type",
+    "key": "\n",
+    "expectation": {
+      "edit": {
+        "text": "let result = items |> sum\n    |> ",
+        "position": { "line": 1, "character": 7 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "score(\n    \"😀\",\n)",
+    "position": { "line": 1, "character": 9 },
+    "request": "editor/type",
+    "key": "\n",
+    "expectation": {
+      "edit": {
+        "text": "score(\n    \"😀\",\n    \n)",
+        "position": { "line": 2, "character": 4 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "sensorReadings |> normalizeTemperature |> convertTemperatureToDisplayUnit |> roundTemperature |",
+    "position": { "line": 0, "character": 95 },
+    "request": "editor/type",
+    "key": ">",
+    "expectation": {
+      "edit": {
+        "text": "sensorReadings\n    |> normalizeTemperature\n    |> convertTemperatureToDisplayUnit\n    |> roundTemperature\n    |>",
+        "position": { "line": 4, "character": 6 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "/* call(\n    note\n*/",
+    "position": { "line": 1, "character": 8 },
+    "request": "editor/type",
+    "key": "\n",
+    "expectation": {
+      "edit": {
+        "text": "/* call(\n    note\n    \n*/",
+        "position": { "line": 2, "character": 4 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "root": "corpus",
+    "file": "corpus/board.html.tspx",
+    "input": "    <",
+    "position": { "line": 0, "character": 5 },
+    "request": "editor/type",
+    "key": "?",
+    "expectation": {
+      "edit": {
+        "text": "    <? ?>",
+        "position": { "line": 0, "character": 6 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "root": "corpus",
+    "file": "corpus/board.html.tspx",
+    "input": "    $",
+    "position": { "line": 0, "character": 5 },
+    "request": "editor/type",
+    "key": "{",
+    "expectation": {
+      "edit": {
+        "text": "    ${}",
+        "position": { "line": 0, "character": 6 }
+      }
+    },
+    "since": "E0b"
+  }
+]

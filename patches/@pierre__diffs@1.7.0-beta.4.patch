@@ -1,5 +1,68 @@
+diff --git a/dist/editor/editor.d.ts b/dist/editor/editor.d.ts
+index 30c476c..d2703b4 100644
+--- a/dist/editor/editor.d.ts
++++ b/dist/editor/editor.d.ts
+@@ -2,7 +2,7 @@ import { MatchRange, SearchParams } from "../search/index.js";
+ import { DiffsHighlighter } from "../highlighter/DiffsHighlighter.js";
+ import { DiffLineAnnotation, FileContents, FileDiffMetadata, HighlightedToken, LineAnnotation, RenderRange } from "../types.js";
+ import { RetainedDiffSessionSnapshot } from "../model/types.js";
+-import { EditState, EditorCaret, EditorChangeEvent, EditorColumns, EditorEditCompleteEvent, EditorInitialState, EditorLineAnnotation, EditorType, EditorViewState, Range, TextEdit } from "./types.js";
++import { EditState, EditorCaret, EditorChangeEvent, EditorColumns, EditorEditCompleteEvent, EditorInitialState, EditorLineAnnotation, EditorType, EditorViewState, Position, Range, TextEdit } from "./types.js";
+ import { File } from "../components/File.js";
+ import { FileDiff } from "../components/FileDiff.js";
+ import { EditorKeymap } from "./command.js";
+@@ -33,6 +33,29 @@ interface SyncDiffRenderViewProps<LAnnotation> extends SyncRenderViewBaseProps {
+ }
+ type SyncRenderViewProps<EType extends EditorType, LAnnotation> = EType extends 'file' ? SyncFileRenderViewProps<LAnnotation> : SyncDiffRenderViewProps<LAnnotation>;
+ type EditorComponent<EType extends EditorType, LAnnotation, Caret> = EType extends 'file' ? File<LAnnotation, Caret> : FileDiff<LAnnotation, Caret>;
++type EditorTypingKey = {
++  kind: 'text';
++  text: string;
++} | {
++  kind: 'enter';
++} | {
++  kind: 'backspace';
++};
++/** A typed key at a single collapsed caret, before the editor applies it. */
++interface EditorTypingInput {
++  key: EditorTypingKey;
++  position: Position;
++  lineCount: number;
++  lineAt(line: number): string;
++  /** Whether the tokenizer puts this character in a string, comment or regexp. */
++  inStringOrComment(line: number, character: number): boolean;
++}
++interface EditorTypingResult {
++  /** Edits in the document before the key, applied as one undo step. */
++  edits: readonly TextEdit[];
++  /** The caret in the document after the edits. */
++  caret: Position;
++}
+ interface EditorOptions<EType extends EditorType, LAnnotation, Caret> {
+   /** The maximum number of entries to keep in the undo stack. */
+   historyMaxEntries?: number;
+@@ -61,6 +84,11 @@ interface EditorOptions<EType extends EditorType, LAnnotation, Caret> {
+   autoSurround?: AutoSurround;
+   /** Per-language comment tokens used by the comment commands. */
+   languageCommentConfig?: LanguageConfigMap;
++  /**
++   * Answers text, Enter and Backspace at a single collapsed caret, synchronously, before the
++   * editor's own handling, never while composing. Return undefined to leave the key to the editor.
++   */
++  typing?: (input: EditorTypingInput) => EditorTypingResult | undefined;
+   /**
+    * Show a floating selection action popover after a user-created selection.
+    * Defaults to disabled. Programmatic selection updates do not open it.
+@@ -242,5 +270,5 @@ declare class Editor<EType extends EditorType = EditorType, LAnnotation = undefi
+   __syncRenderView(props: SyncRenderViewProps<EType, LAnnotation>): void;
+ }
+ //#endregion
+-export { type EditPredictContext, type EditPredictProvider, type EditPredictRequest, type EditPredictResponse, Editor, EditorFocusOptions, EditorOptions };
++export { type EditPredictContext, type EditPredictProvider, type EditPredictRequest, type EditPredictResponse, Editor, EditorFocusOptions, EditorOptions, EditorTypingInput, EditorTypingKey, EditorTypingResult };
+ //# sourceMappingURL=editor.d.ts.map
+\ No newline at end of file
 diff --git a/dist/editor/editor.js b/dist/editor/editor.js
-index b4c280390b52434f63fbe7916d81b150d9006fb4..db87ba385f927d793a80d908cd575216d22a09a7 100644
+index b4c2803..cbb6201 100644
 --- a/dist/editor/editor.js
 +++ b/dist/editor/editor.js
 @@ -95,6 +95,8 @@ var Editor = class {
@@ -174,6 +237,15 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..db87ba385f927d793a80d908cd575216
  				if (isAltColumnDrag) {
  					this.#altColumnDrag = {
  						pointerId: e.pointerId,
+@@ -1312,7 +1383,7 @@ var Editor = class {
+ 				if (!targetIsContentElement(e)) return;
+ 				const wasComposing = this.#isComposing;
+ 				this.#setComposing(false);
+-				if (e.data !== "" || !wasComposing) this.#handleInput("insertText", e.data);
++				if (e.data !== "" || !wasComposing) this.#handleInput("insertText", e.data, wasComposing);
+ 			}, { passive: true })
+ 		];
+ 		const deletionsCode = this.#fileContainer?.shadowRoot?.querySelector("[data-deletions]");
 @@ -1397,6 +1468,7 @@ var Editor = class {
  		this.#resizeObserver = new ResizeObserver(this.#handleLayoutResize);
  		this.#resizeObserver.observe(contentEl);
@@ -209,7 +281,73 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..db87ba385f927d793a80d908cd575216
  		}
  		if (this.#selections !== void 0 || this.#matches !== void 0 || this.#markerRenderer !== void 0) {
  			this.#updateSelections(this.#selections ?? []);
-@@ -2013,7 +2087,13 @@ var Editor = class {
+@@ -1910,7 +1984,10 @@ var Editor = class {
+ 		this.#renderCarets();
+ 		if (typeof process !== "undefined" && process.env.NODE_ENV === "development" && this.#options.__debug === true) console.log(`[diffs/editor] re-render in: ${round(performance.now() - t2)}ms,`, `tokenize in: ${round(t2 - t)}ms (${dirtyLines?.size ?? 0} dirty lines)`);
+ 	}
+-	#handleInput(inputType, data) {
++	#handleInput(inputType, data, composed = false) {
++		// Key precedence: a host's completion list (capture-phase keys), then ghost text (Tab, on
++		// keydown), then the typing option here, then the defaults below.
++		if (!composed && this.#applyTypingRules(inputType, data)) return;
+ 		switch (inputType) {
+ 			case "insertText": {
+ 				const text = data ?? "";
+@@ -1944,6 +2021,53 @@ var Editor = class {
+ 			default: console.warn(`[diffs] Unknown input type: ${inputType}`, data);
+ 		}
+ 	}
++	#applyTypingRules(inputType, data) {
++		const typing = this.#options.typing;
++		const textDocument = this.#editSession?.document;
++		const selections = this.#selections;
++		const selection = selections?.[0];
++		if (typing === void 0 || textDocument === void 0 || this.#isComposing || selections?.length !== 1 || selection === void 0 || !isCollapsedSelection(selection)) return false;
++		let key;
++		if (inputType === "insertText" && data) key = {
++			kind: "text",
++			text: data
++		};
++		else if (inputType === "insertLineBreak" || inputType === "insertParagraph") key = { kind: "enter" };
++		else if (inputType === "deleteContentBackward") key = { kind: "backspace" };
++		else return false;
++		const tokenizer = this.#tokenizer;
++		const result = typing({
++			key,
++			position: { ...getCaretPosition(selection) },
++			lineCount: textDocument.lineCount,
++			lineAt: (line) => textDocument.getLineText(line),
++			inStringOrComment: (line, character) => {
++				const ranges = tokenizer?.getStringCommentRegexpRangesInLine(line);
++				return ranges != null && ranges.some(([start, end]) => character >= start && character < end);
++			}
++		});
++		if (result === void 0) return false;
++		const change = result.edits.length === 0 ? void 0 : textDocument.applyEdits(result.edits.map((edit) => ({
++			range: {
++				start: { ...edit.range.start },
++				end: { ...edit.range.end }
++			},
++			newText: edit.newText
++		})), true, selections, void 0, true);
++		const caret = textDocument.normalizePosition(result.caret);
++		const nextSelections = [{
++			start: caret,
++			end: caret,
++			direction: 0
++		}];
++		if (change === void 0) {
++			this.#updateSelections(nextSelections);
++			return true;
++		}
++		textDocument.setLastUndoSelectionsAfter(nextSelections);
++		this.#applyChange(change, nextSelections, this.#applyChangeToLineAnnotations(change));
++		return true;
++	}
+ 	#focus(position, preventScroll = true, restore) {
+ 		this.#contentHasFocus = true;
+ 		const contentElement = this.#contentElement;
+@@ -2013,7 +2137,13 @@ var Editor = class {
  			return;
  		}
  		const primaryPosition = primarySelection.direction === -1 ? primarySelection.end : primarySelection.start;
@@ -224,7 +362,7 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..db87ba385f927d793a80d908cd575216
  		this.#focus(primaryPosition, true, restore);
  	}
  	#replacementFocusIsAvailable(contentElement) {
-@@ -2123,6 +2203,16 @@ var Editor = class {
+@@ -2123,6 +2253,16 @@ var Editor = class {
  			this.#scrollCaretIntoView(line, character, "nearest");
  		}
  	};
@@ -241,7 +379,7 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..db87ba385f927d793a80d908cd575216
  	#focusAt(position) {
  		if (this.#focusRequest?.restore != null) this.#restoreReplacementFocus(position);
  		else this.#focus(position);
-@@ -2145,6 +2235,19 @@ var Editor = class {
+@@ -2145,6 +2285,19 @@ var Editor = class {
  			this.#scrollingToLineNoFocus = false;
  			return;
  		}
@@ -261,7 +399,7 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..db87ba385f927d793a80d908cd575216
  		let yFix = 0;
  		if (this.#scrollingToLine === line && this.#contentElement !== void 0) for (let i = this.#contentElement.childElementCount - 1; i >= 0; i--) {
  			const child = this.#contentElement.children[i];
-@@ -3370,6 +3473,7 @@ var Editor = class {
+@@ -3370,6 +3523,7 @@ var Editor = class {
  		this.#searchPanel = searchPanel;
  		this.#retainSearchPanelFocus = false;
  		searchPanel.mount();
@@ -270,7 +408,7 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..db87ba385f927d793a80d908cd575216
  	#searchWithNavigationTarget(textDocument, searchParams) {
  		const viewport = this.#getSearchViewportBounds();
 diff --git a/dist/editor/textMeasure.d.ts b/dist/editor/textMeasure.d.ts
-index 89e938d89eca77d351aeed65f3c5495383effd97..cde1d6ba89a97bbb1614754a48f8994388c186bd 100644
+index 89e938d..cde1d6b 100644
 --- a/dist/editor/textMeasure.d.ts
 +++ b/dist/editor/textMeasure.d.ts
 @@ -9,8 +9,8 @@ declare class Metrics {
@@ -285,7 +423,7 @@ index 89e938d89eca77d351aeed65f3c5495383effd97..cde1d6ba89a97bbb1614754a48f89943
     * Re-measure the '0' character width against the font that is loaded right
     * now, returning true when measurement-dependent UI should refresh.
 diff --git a/dist/editor/textMeasure.js b/dist/editor/textMeasure.js
-index 96d4fb137ea683b66381b1ce6e47e8708a89366c..13f2564897a5bf53a8f311300003b3ea875c73a5 100644
+index 96d4fb1..13f2564 100644
 --- a/dist/editor/textMeasure.js
 +++ b/dist/editor/textMeasure.js
 @@ -16,9 +16,10 @@ var Metrics = class {
@@ -314,7 +452,7 @@ index 96d4fb137ea683b66381b1ce6e47e8708a89366c..13f2564897a5bf53a8f311300003b3ea
  	/**
  	* Re-measure the '0' character width against the font that is loaded right
 diff --git a/dist/highlighter/backends/highlights.js b/dist/highlighter/backends/highlights.js
-index 310d2704b4186f02fb56a5115b845b856f9af20f..0e0c51b81599b43db12da1e197a8059693044a6b 100644
+index 310d270..0e0c51b 100644
 --- a/dist/highlighter/backends/highlights.js
 +++ b/dist/highlighter/backends/highlights.js
 @@ -3,13 +3,16 @@ import { DiffsEditorTokenizer } from "../DiffsEditorTokenizer.js";
@@ -373,7 +511,7 @@ index 310d2704b4186f02fb56a5115b845b856f9af20f..0e0c51b81599b43db12da1e197a80596
  		const lang = isSupportedLanguage(options.lang) ? options.lang : "text";
 diff --git a/dist/highlighter/backends/shikiFallback.js b/dist/highlighter/backends/shikiFallback.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..09ccc7e0cdbcf16d1df0ba342a417e8a22c889f7
+index 0000000..09ccc7e
 --- /dev/null
 +++ b/dist/highlighter/backends/shikiFallback.js
 @@ -0,0 +1,173 @@
@@ -551,7 +689,7 @@ index 0000000000000000000000000000000000000000..09ccc7e0cdbcf16d1df0ba342a417e8a
 +//#endregion
 +export { ShikiFallback, isCustomLanguage };
 diff --git a/dist/utils/parsePatchFiles.js b/dist/utils/parsePatchFiles.js
-index 48568bd6f669ba4826de17ba03caad466e1f0000..f27123f7c812c728ee8393792665ba288141771c 100644
+index 48568bd..f27123f 100644
 --- a/dist/utils/parsePatchFiles.js
 +++ b/dist/utils/parsePatchFiles.js
 @@ -339,7 +339,7 @@ function parsePatchFiles(data, options = {}) {
@@ -564,7 +702,7 @@ index 48568bd6f669ba4826de17ba03caad466e1f0000..f27123f7c812c728ee8393792665ba28
  	return stripGitPrefix && (name.startsWith("a/") || name.startsWith("b/")) ? name.slice(2) : name;
  }
 diff --git a/dist/worker/WorkerPoolManager.js b/dist/worker/WorkerPoolManager.js
-index 936d0c0a461b0a17afb319862f423ae476a31453..212f76fb14a21d8f8da869a70fc1eb38c7f558d7 100644
+index 936d0c0..212f76f 100644
 --- a/dist/worker/WorkerPoolManager.js
 +++ b/dist/worker/WorkerPoolManager.js
 @@ -21,6 +21,7 @@ import { getResolvedThemes } from "../highlighter/themes/getResolvedThemes.js";
@@ -590,7 +728,7 @@ index 936d0c0a461b0a17afb319862f423ae476a31453..212f76fb14a21d8f8da869a70fc1eb38
  		return ("contents" in fileOrDiff ? fileOrDiff.contents.length : fileOrDiff.deletionCharacterCount + fileOrDiff.additionCharacterCount) <= mainThreadMaxCharacters;
  	}
 diff --git a/package.json b/package.json
-index d1fa4d5d79ba70b6cd990b0ac9df5206fe55b58d..8762624a075174f5d9f35224cf091596d951a1a7 100644
+index d1fa4d5..8762624 100644
 --- a/package.json
 +++ b/package.json
 @@ -60,6 +60,18 @@

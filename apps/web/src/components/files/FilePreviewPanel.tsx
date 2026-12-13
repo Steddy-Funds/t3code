@@ -41,6 +41,7 @@ import {
 import { EditProvider, File, Virtualizer } from "@pierre/diffs/react";
 import { DiffWorkerPoolProvider } from "../DiffWorkerPoolProvider";
 import { useEditableAfterHighlight } from "./useEditableAfterHighlight";
+import { useFileTypingRules } from "./useFileTypingRules";
 import { useFilesystemReadAccess } from "~/state/filesystem";
 import {
   isAtomCommandInterrupted,
@@ -908,10 +909,13 @@ function EditableFileSurface({
     setExternalFile(editableFileContents(environmentId, cwd, relativePath, contents));
     setEditedContents(null);
   }
-  const { ready: editable, onPostRender: onEditablePostRender } =
+  const { ready: highlighted, onPostRender: onEditablePostRender } =
     useEditableAfterHighlight(externalFile);
+  const typingRules = useFileTypingRules(relativePath);
+  const editable = highlighted && typingRules.ready;
   const editorRef = useRef<FileEditor | null>(null);
   const editorOptions: EditorOptions<"file", FileCommentAnnotationGroup, undefined> = {
+    ...typingRules.rules?.editorOptions,
     onAttach: (editor) => {
       editorRef.current = editor;
       onEditorChange(editor);
@@ -1073,7 +1077,7 @@ function EditableFileSurface({
 
   return (
     <EditProvider createEditor={createFileEditor}>
-      <div ref={surfaceRef} className="flex min-h-0 flex-1">
+      <div ref={surfaceRef} className="flex min-h-0 flex-1" style={typingRules.rules?.surfaceStyle}>
         <Virtualizer
           className="file-preview-virtualizer min-h-0 flex-1 overflow-auto"
           config={{

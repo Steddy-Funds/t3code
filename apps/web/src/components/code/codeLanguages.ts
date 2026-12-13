@@ -13,6 +13,8 @@ const LANGUAGE_BY_EXTENSION: Record<string, string> = {
   mjs: "typescript",
   cjs: "typescript",
   jsx: "typescript",
+  tsp: "tsp",
+  tspx: "tsp",
 };
 
 export function fileExtension(path: string): string {

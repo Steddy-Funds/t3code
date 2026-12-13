@@ -79,6 +79,23 @@ export interface CodeEditorHandle {
     }>;
   };
   readonly focus: (options?: { readonly lineNumber: number; readonly character: number }) => void;
+  /** An editable file's editor has these; a read-only view does not. */
+  readonly getText?: () => string;
+  readonly applyEdits?: (
+    edits: Array<{ readonly range: CodeRange; readonly newText: string }>,
+  ) => void;
+  readonly setSelections?: (
+    selections: Array<CodeRange & { readonly direction: "none" | "backward" | "forward" }>,
+  ) => void;
+  readonly setMarkers?: (
+    markers: Array<
+      CodeRange & {
+        readonly severity: "error" | "warning" | "info" | "hint";
+        readonly message: string;
+        readonly source?: string;
+      }
+    >,
+  ) => void;
 }
 
 /** The editable surface hands its editor to the viewer's navigation through this. */
@@ -166,6 +183,8 @@ export interface CodeNavigationOptions {
   readonly shown: boolean;
   readonly editable: boolean;
   readonly intel: CodeIntelFile;
+  /** Names the unsaved buffer instead of the file on disk once the server holds it. */
+  readonly document?: (text: string) => CodeDocument;
 }
 
 /**
@@ -329,7 +348,7 @@ export function useCodeNavigation(options: CodeNavigationOptions) {
     }, WAITING_HINT_DELAY_MS);
     const result = await executeAtomQuery(
       appAtomRegistry,
-      query({ cwd, path, ifRevision: fileContentRevision(askedText) }),
+      query(options.document?.(askedText) ?? { cwd, path, ifRevision: fileContentRevision(askedText) }),
       { refresh: true, reportFailure: false, reportDefect: false, signal: controller.signal },
     );
     window.clearTimeout(waiting);
@@ -762,5 +781,14 @@ export function useCodeNavigation(options: CodeNavigationOptions) {
     onPostRender,
     setEditor,
     popup: popupNode,
+    /** What the editing hooks share with navigation: the surface, its rows and its editor. */
+    view: {
+      surface: () => surfaceRef.current,
+      shadowRoot,
+      editor: () => editorRef.current,
+      anchorAt,
+      caret: currentPosition,
+      hint,
+    },
   };
 }

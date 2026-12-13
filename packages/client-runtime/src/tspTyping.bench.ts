@@ -66,7 +66,7 @@ function report(label: string, keys: ReadonlyArray<Key>) {
 }
 
 report(
-  "43 shared cases",
+  `${cases.length} shared cases`,
   cases.map((entry) => ({
     language: tspLanguageOfPath(entry.file)!,
     input: {

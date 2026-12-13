@@ -1,9 +1,17 @@
-import type {
-  CodeScopeAnchor,
-  CodeScopePlacement,
-  CodeScopeSection,
-  EditPredictionEdit,
+import {
+  type CodeScopeAnchor,
+  type CodeScopePlacement,
+  type CodeScopeSection,
+  EDIT_PREDICTION_SCOPE_COMMENT_MAX_LENGTH,
+  type EditPredictionEdit,
+  type EditPredictionScopeCandidate,
+  isTspScopeCandidate,
+  isTspScopeNamespace,
+  isTspScopePath,
+  scopeCandidatesKey,
 } from "@t3tools/contracts";
+
+export { scopeCandidatesKey };
 
 /**
  * A comment on its own lines at a ```tsp block's top level: it may say where the code under it
@@ -33,10 +41,8 @@ export function predictionTouchesScopeComment(
   );
 }
 
-// TSP's own marker grammar: `^/\*[ \t]+([^:\s]+):[ \t]+namespace[ \t]+(ns)[ \t]+\*\/$`.
-const MARKER =
-  /^\/\*[ \t]+([^:\s]+):[ \t]+namespace[ \t]+([A-Za-z_$][\w$-]*(?:\.[A-Za-z_$][\w$-]*)*)[ \t]+\*\/$/;
-const NAMESPACE = /^[A-Za-z_$][\w$-]*(?:\.[A-Za-z_$][\w$-]*)*$/;
+const MARKER = /^\/\*[ \t]+([^:\s]+?\.tspx?)(?:#[^:\s]+)?:([^\r\n]*)\*\/$/;
+const DIRECTIVE = /^[ \t]*namespace[ \t]+([^,;\s]+)[ \t]*(?:$|[,;][ \t])/;
 const PATH = /(?:^|[\s(,'"`])(?:\.\/)?((?:[\w.-]+\/)*[\w-][\w.-]*\.tspx?)(?=$|[\s),.;:'"`])/;
 
 /**
@@ -131,18 +137,23 @@ function commentAt(
   block: boolean,
 ): ScopeComment {
   const words = (block ? raw.slice(2, -2) : raw.slice(2)).replace(/\s+/g, " ").trim();
-  const marker = MARKER.exec(raw);
+  const match = MARKER.exec(raw);
+  const namespace = match && DIRECTIVE.exec(match[2]!)?.[1];
+  const marker =
+    match && isTspScopePath(match[1]!)
+      ? { path: match[1]!, namespace: namespace && isTspScopeNamespace(namespace) ? namespace : "" }
+      : null;
   return {
     line,
     lineCount,
     endCharacter,
     words,
-    marker: marker === null ? null : { path: marker[1]!, namespace: marker[2]! },
-    path: marker === null ? (PATH.exec(words)?.[1] ?? null) : marker[1]!,
+    marker,
+    path: marker?.path ?? PATH.exec(words)?.[1] ?? null,
   };
 }
 
-/** One comment's place, decided: a path it names, the user's pick, or the server's evidence. */
+/** A placement the client writes into the language server's copy. */
 export interface ScopeResolution {
   readonly comment: ScopeComment;
   readonly anchor: Pick<CodeScopeAnchor, "path" | "namespace">;
@@ -151,22 +162,19 @@ export interface ScopeResolution {
 /**
  * The text the language server checks: each resolved comment becomes TSP's marker on its first
  * line, and the comment's other lines go blank. Line count and every code line stay as they are,
- * so a block position is a document position. `freeTail` keeps the comment's words after the
- * namespace (TSP's L12c reads `namespace <ns>` only at the tail's start, up to `,` or `;`).
+ * so a block position is a document position. TSP reads the namespace only at the tail's start.
  */
-export function lowerBlock(
-  text: string,
-  resolutions: ReadonlyArray<ScopeResolution>,
-  options: { readonly freeTail?: boolean } = {},
-): string {
+export function lowerBlock(text: string, resolutions: ReadonlyArray<ScopeResolution>): string {
   if (resolutions.length === 0) return text;
   const lines = text.split("\n");
   for (const { comment, anchor } of resolutions) {
-    if (comment.marker !== null || !NAMESPACE.test(anchor.namespace)) continue;
+    if (comment.marker !== null || !isTspScopeCandidate(anchor)) continue;
+    // A standalone // comment can contain a block terminator.
+    const words = comment.words.replaceAll("*/", "* /");
+    // At the root there is no namespace directive. Don't let the prose supply one.
+    const directive = anchor.namespace === "" ? "" : `namespace ${anchor.namespace}`;
     const tail =
-      options.freeTail === true && comment.words !== ""
-        ? `namespace ${anchor.namespace}; ${comment.words}`
-        : `namespace ${anchor.namespace}`;
+      directive || DIRECTIVE.test(words) ? `${directive}${words ? `; ${words}` : ""}` : words;
     const carriage = lines[comment.line]?.endsWith("\r") === true ? "\r" : "";
     lines[comment.line] = `/* ${anchor.path}: ${tail} */${carriage}`;
     for (let line = comment.line + 1; line < comment.line + comment.lineCount; line += 1) {
@@ -176,12 +184,31 @@ export function lowerBlock(
   return lines.join("\n");
 }
 
+type ScopeCandidates = ReadonlyArray<EditPredictionScopeCandidate>;
+
+export type ScopeModelResolution =
+  | { readonly _tag: "pending"; readonly candidates: ScopeCandidates }
+  | {
+      readonly _tag: "chosen";
+      readonly candidate: EditPredictionScopeCandidate;
+      readonly candidates: ScopeCandidates;
+    }
+  | { readonly _tag: "none"; readonly candidates: ScopeCandidates }
+  | { readonly _tag: "failed"; readonly candidates: ScopeCandidates }
+  | { readonly _tag: "paused"; readonly candidates: ScopeCandidates };
+
+export type ScopePick = CodeScopeAnchor | "none";
+type PickLookup = (comment: ScopeComment) => ScopePick | undefined;
+type ResolutionLookup = (
+  comment: ScopeComment,
+) => (ScopeModelResolution & { readonly candidatesKey?: string }) | undefined;
+
 export type ScopeChipState =
   | { readonly _tag: "resolving" }
   | {
       readonly _tag: "resolved";
       readonly anchor: CodeScopeAnchor;
-      readonly by: "marker" | "path" | "user" | "evidence";
+      readonly by: "marker" | "path" | "user" | "evidence" | "model";
       /** The places the server weighed for it, when it weighed more than one. */
       readonly candidates: ReadonlyArray<CodeScopePlacement>;
     }
@@ -202,41 +229,101 @@ const placementAnchor = (placement: CodeScopePlacement): CodeScopeAnchor | null 
     ? null
     : { path: placement.path, namespace: placement.namespace, exists: true };
 
-/**
- * The chips of a block: a path comment and a marker always have one; a free-form comment has one
- * only when the server placed the section under it by its own evidence. A pick outranks all.
- */
+const sectionFor = (comment: ScopeComment, sections: ReadonlyArray<CodeScopeSection>) =>
+  sections.find(
+    ({ range }) =>
+      range.start.line === comment.line || range.start.line === comment.line + comment.lineCount,
+  );
+
+export function scopeAsks(
+  comments: ReadonlyArray<ScopeComment>,
+  sections: ReadonlyArray<CodeScopeSection>,
+  picked: PickLookup,
+  resolved: ResolutionLookup,
+) {
+  return comments.flatMap((comment) => {
+    if (
+      comment.path !== null ||
+      comment.marker !== null ||
+      picked(comment) !== undefined ||
+      comment.words === "" ||
+      comment.words.length > EDIT_PREDICTION_SCOPE_COMMENT_MAX_LENGTH
+    )
+      return [];
+    const section = sectionFor(comment, sections);
+    if (!section || section.source === "marker" || section.source === "evidence") return [];
+    const candidates = section.candidates.filter(isTspScopeCandidate);
+    if (candidates.length === 0) return [];
+    const previous = resolved(comment);
+    if (previous) {
+      const key = previous.candidatesKey ?? scopeCandidatesKey(previous.candidates);
+      if (key === scopeCandidatesKey(candidates)) return [];
+    }
+    return [{ comment, candidates }];
+  });
+}
+
+/** A pick outranks the path, the server's evidence and the model's choice. */
 export function scopeChips(
   comments: ReadonlyArray<ScopeComment>,
   lineCount: number,
   lookup: AnchorLookup,
-  picked: (comment: ScopeComment) => CodeScopeAnchor | undefined,
+  picked: PickLookup,
   sections: ReadonlyArray<CodeScopeSection>,
+  resolved: ResolutionLookup = () => undefined,
 ): ReadonlyArray<ScopeChip> {
+  const atPath = (
+    path: string,
+    by: "marker" | "path" | "model",
+    candidates: ReadonlyArray<CodeScopePlacement>,
+    namespace?: string,
+  ): ScopeChipState => {
+    const anchor = lookup(path);
+    if (anchor === undefined) return { _tag: "resolving" };
+    if (anchor === null) return { _tag: "unresolved", candidates };
+    return {
+      _tag: "resolved",
+      anchor: namespace === undefined ? anchor : { ...anchor, namespace },
+      by,
+      candidates,
+    };
+  };
   const states = comments.map((comment): ScopeChipState | null => {
-    const section = sections.find(
-      (candidate) =>
-        candidate.range.start.line === comment.line ||
-        candidate.range.start.line === comment.line + comment.lineCount,
-    );
+    const section = sectionFor(comment, sections);
     const candidates =
       section !== undefined && section.candidates.length > 1 ? section.candidates : [];
     const pick = picked(comment);
+    if (pick === "none") return null;
     if (pick !== undefined) return { _tag: "resolved", anchor: pick, by: "user", candidates };
     if (comment.path !== null) {
-      const anchor = lookup(comment.path);
-      if (anchor === undefined) return { _tag: "resolving" };
-      if (anchor === null) return { _tag: "unresolved", candidates };
-      return {
-        _tag: "resolved",
-        anchor,
-        by: comment.marker === null ? "path" : "marker",
+      return atPath(
+        comment.path,
+        comment.marker === null ? "path" : "marker",
         candidates,
-      };
+        comment.marker?.namespace || undefined,
+      );
     }
-    if (section === undefined || section.source !== "evidence") return null;
-    const anchor = placementAnchor(section.placement);
-    return anchor === null ? null : { _tag: "resolved", anchor, by: "evidence", candidates };
+    if (section?.source === "evidence") {
+      const anchor = placementAnchor(section.placement);
+      return anchor === null ? null : { _tag: "resolved", anchor, by: "evidence", candidates };
+    }
+    const resolution = resolved(comment);
+    if (resolution === undefined) return null;
+    switch (resolution._tag) {
+      case "pending":
+        return { _tag: "resolving" };
+      case "chosen":
+        return atPath(
+          resolution.candidate.path,
+          "model",
+          resolution.candidates,
+          resolution.candidate.namespace,
+        );
+      case "none":
+      case "failed":
+      case "paused":
+        return { _tag: "unresolved", candidates: resolution.candidates };
+    }
   });
   const chipped = comments
     .map((comment, index) => ({ comment, state: states[index] ?? null }))
@@ -254,12 +341,13 @@ export function scopeChips(
 }
 
 /**
- * The comments whose place lowering writes: resolved by a path or a pick. The server's evidence
+ * The comments whose place lowering writes: resolved by a path, a pick or the model. The server's evidence
  * stays the server's: written as a marker, it would read back as the user's own.
  */
 export function scopeResolutions(chips: ReadonlyArray<ScopeChip>): ReadonlyArray<ScopeResolution> {
   return chips.flatMap((chip) =>
-    chip.state._tag === "resolved" && (chip.state.by === "path" || chip.state.by === "user")
+    chip.state._tag === "resolved" &&
+    (chip.state.by === "path" || chip.state.by === "user" || chip.state.by === "model")
       ? [{ comment: chip.comment, anchor: chip.state.anchor }]
       : [],
   );

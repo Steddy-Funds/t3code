@@ -4,10 +4,12 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   lowerBlock,
   predictionTouchesScopeComment,
+  scopeAsks,
   scopeChips,
   scopeComments,
   scopeResolutions,
   type ScopeComment,
+  type ScopeModelResolution,
 } from "./tspScopeComments.ts";
 
 const BLOCK = [
@@ -92,8 +94,12 @@ describe("lowerBlock", () => {
     const lowered = lowerBlock(BLOCK, resolve(BLOCK, [PAY, CONTRACTS]));
 
     expect(lines(lowered)).toHaveLength(lines(BLOCK).length);
-    expect(lines(lowered)[0]).toBe("/* shop/payments/pay.tsp: namespace shop.payments */");
-    expect(lines(lowered)[8]).toBe("/* src/shop/contracts.tsp: namespace shop */");
+    expect(lines(lowered)[0]).toBe(
+      "/* shop/payments/pay.tsp: namespace shop.payments; in shop/payments/pay.tsp, after the hold */",
+    );
+    expect(lines(lowered)[8]).toBe(
+      "/* src/shop/contracts.tsp: namespace shop; src/shop/contracts.tsp */",
+    );
     for (const index of [1, 2, 3, 4, 5, 6, 7, 9]) {
       expect(lines(lowered)[index]).toBe(lines(BLOCK)[index]);
     }
@@ -103,11 +109,11 @@ describe("lowerBlock", () => {
     const text = "/* the\n   shop/pay.tsp file */\nlet a = 1;";
 
     expect(lowerBlock(text, resolve(text, [PAY]))).toBe(
-      "/* shop/payments/pay.tsp: namespace shop.payments */\n\nlet a = 1;",
+      "/* shop/payments/pay.tsp: namespace shop.payments; the shop/pay.tsp file */\n\nlet a = 1;",
     );
   });
 
-  it("leaves a canonical marker as written, and a root namespace TSP cannot read unlowered", () => {
+  it("leaves a canonical marker as written, and gives a root place no namespace directive", () => {
     const text = "/* shop/pay.tsp: namespace shop */\nlet a = 1;\n// main.tsp\nlet b = 2;";
     const [marker, root] = scopeComments(text);
     const lowered = lowerBlock(text, [
@@ -115,7 +121,28 @@ describe("lowerBlock", () => {
       { comment: root!, anchor: { path: "main.tsp", namespace: "" } },
     ]);
 
-    expect(lowered).toBe(text);
+    expect(lines(lowered)[0]).toBe(lines(text)[0]);
+    expect(lines(lowered)[2]).toBe("/* main.tsp: main.tsp */");
+  });
+
+  it("never lets a root place's words read as a namespace directive", () => {
+    const text = "// namespace evil; at the root\nlet a = 1;";
+    const [comment] = scopeComments(text);
+    const lowered = lowerBlock(text, [
+      { comment: comment!, anchor: { path: "main.tsp", namespace: "" } },
+    ]);
+
+    expect(lines(lowered)[0]).toBe("/* main.tsp: ; namespace evil; at the root */");
+  });
+
+  it("breaks a block terminator in a line comment's words, so the marker stays one comment", () => {
+    const text = "// pay */ here\nlet a = 1;";
+    const [comment] = scopeComments(text);
+    const lowered = lowerBlock(text, [{ comment: comment!, anchor: PAY }]);
+
+    expect(lines(lowered)[0]).toBe(
+      "/* shop/payments/pay.tsp: namespace shop.payments; pay * / here */",
+    );
   });
 
   // TSP L12c reads `namespace <ns>` only at the tail's start, up to `,` or `;`.
@@ -124,7 +151,6 @@ describe("lowerBlock", () => {
     const lowered = lowerBlock(
       text,
       resolve(text, [{ path: "src/shop/detail.tsp", exists: true, namespace: "shop.Nested" }]),
-      { freeTail: true },
     );
 
     expect(lines(lowered)[0]).toBe(
@@ -136,7 +162,7 @@ describe("lowerBlock", () => {
     const text = "// shop/pay.tsp\r\nlet a = 1;";
 
     expect(lowerBlock(text, resolve(text, [PAY]))).toBe(
-      "/* shop/payments/pay.tsp: namespace shop.payments */\r\nlet a = 1;",
+      "/* shop/payments/pay.tsp: namespace shop.payments; shop/pay.tsp */\r\nlet a = 1;",
     );
   });
 });
@@ -200,6 +226,156 @@ describe("scopeChips", () => {
     expect(scopeResolutions(chips).map((resolution) => resolution.anchor.path)).toEqual([
       "shop/refunds.tsp",
     ]);
+  });
+});
+
+describe("a free-form comment the model places", () => {
+  const comments = scopeComments(BLOCK);
+  const free = comments.find((comment) => comment.line === 3)!;
+  const REFUNDS = { path: "shop/refunds.tsp", namespace: "shop.refunds" };
+  const RETURNS = { path: "shop/returns.tsp", namespace: "shop.returns" };
+  // TSP's tie: the code under the comment fits two places equally.
+  const tie: CodeScopeSection = {
+    range: { start: { line: 4, character: 0 }, end: { line: 8, character: 0 } },
+    source: "none",
+    placement: { namespace: "shop" },
+    candidates: [REFUNDS, RETURNS],
+  };
+  const resolvedAs = (resolution: ScopeModelResolution | undefined) => (comment: ScopeComment) =>
+    comment === free ? resolution : undefined;
+  const anchors = (path: string): CodeScopeAnchor | undefined =>
+    path === REFUNDS.path ? { path, exists: true, namespace: "shop", line: 14 } : undefined;
+  const chipOf = (resolution: ScopeModelResolution | undefined) =>
+    scopeChips(comments, 10, anchors, noPick, [tie], resolvedAs(resolution)).find(
+      (chip) => chip.comment === free,
+    );
+
+  it("asks about a comment over a tie, once per candidate set, and never about a path comment", () => {
+    expect(scopeAsks(comments, [tie], noPick, resolvedAs(undefined))).toEqual([
+      { comment: free, candidates: [REFUNDS, RETURNS] },
+    ]);
+    // Answered for these candidates: no second ask, whatever the answer was.
+    for (const resolution of [
+      { _tag: "pending", candidates: [RETURNS, REFUNDS] },
+      { _tag: "none", candidates: [REFUNDS, RETURNS] },
+      { _tag: "failed", candidates: [REFUNDS, RETURNS] },
+    ] as const) {
+      expect(scopeAsks(comments, [tie], noPick, resolvedAs(resolution))).toEqual([]);
+    }
+    // Other code under it brought other candidates: asked again.
+    const other = { ...tie, candidates: [REFUNDS, { path: "shop/fees.tsp", namespace: "shop" }] };
+    expect(
+      scopeAsks(
+        comments,
+        [other],
+        noPick,
+        resolvedAs({ _tag: "none", candidates: [REFUNDS, RETURNS] }),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("asks nothing when the server's evidence decides, a marker places it, or the user picked", () => {
+    expect(
+      scopeAsks(comments, [{ ...tie, source: "evidence" }], noPick, resolvedAs(undefined)),
+    ).toEqual([]);
+    expect(
+      scopeAsks(comments, [{ ...tie, source: "marker" }], noPick, resolvedAs(undefined)),
+    ).toEqual([]);
+    expect(
+      scopeAsks(comments, [{ ...tie, candidates: [] }], noPick, resolvedAs(undefined)),
+    ).toEqual([]);
+    expect(
+      scopeAsks(
+        comments,
+        [tie],
+        (comment) => (comment === free ? "none" : undefined),
+        resolvedAs(undefined),
+      ),
+    ).toEqual([]);
+  });
+
+  // A model API that is down never leaves a chip dashed for good: its places stay pickable.
+  it("offers the candidates while the model API is down, and asks again only when the host clears it", () => {
+    const paused = { _tag: "paused", candidates: [REFUNDS, RETURNS] } as const;
+
+    expect(scopeAsks(comments, [tie], noPick, resolvedAs(paused))).toEqual([]);
+    expect(chipOf(paused)?.state).toEqual({ _tag: "unresolved", candidates: [REFUNDS, RETURNS] });
+  });
+
+  it("shows the dashed chip while the model runs, and the place with a count once it chose", () => {
+    expect(chipOf({ _tag: "pending", candidates: [REFUNDS, RETURNS] })?.state).toEqual({
+      _tag: "resolving",
+    });
+    const chip = chipOf({ _tag: "chosen", candidate: REFUNDS, candidates: [REFUNDS, RETURNS] });
+
+    // The candidate's namespace stands, so the marker keeps its exact scope.
+    expect(chip?.state).toEqual({
+      _tag: "resolved",
+      by: "model",
+      anchor: { path: REFUNDS.path, exists: true, namespace: "shop.refunds", line: 14 },
+      candidates: [REFUNDS, RETURNS],
+    });
+    expect(scopeResolutions([chip!])).toEqual([
+      { comment: free, anchor: chip!.state._tag === "resolved" ? chip!.state.anchor : null },
+    ]);
+  });
+
+  it("waits on a chosen place's lookup, as for a path comment", () => {
+    expect(
+      chipOf({ _tag: "chosen", candidate: RETURNS, candidates: [REFUNDS, RETURNS] })?.state,
+    ).toEqual({ _tag: "resolving" });
+  });
+
+  it("offers the candidates when the model found none or failed", () => {
+    for (const _tag of ["none", "failed"] as const) {
+      expect(chipOf({ _tag, candidates: [REFUNDS, RETURNS] })?.state).toEqual({
+        _tag: "unresolved",
+        candidates: [REFUNDS, RETURNS],
+      });
+    }
+  });
+
+  it("lets a pick beat the model, and Not a place take the chip away", () => {
+    const chosen = { _tag: "chosen", candidate: REFUNDS, candidates: [REFUNDS, RETURNS] } as const;
+    const user: CodeScopeAnchor = {
+      path: RETURNS.path,
+      exists: true,
+      namespace: RETURNS.namespace,
+    };
+    const picked = scopeChips(
+      comments,
+      10,
+      anchors,
+      (comment) => (comment === free ? user : undefined),
+      [tie],
+      resolvedAs(chosen),
+    );
+    const dismissed = scopeChips(
+      comments,
+      10,
+      anchors,
+      (comment) => (comment === free ? "none" : undefined),
+      [tie],
+      resolvedAs(chosen),
+    );
+
+    expect(picked.find((chip) => chip.comment === free)?.state).toMatchObject({
+      by: "user",
+      anchor: user,
+    });
+    expect(dismissed.some((chip) => chip.comment === free)).toBe(false);
+  });
+
+  it("lowers the model's choice with the comment's words in the tail", () => {
+    const chip = chipOf({ _tag: "chosen", candidate: REFUNDS, candidates: [REFUNDS, RETURNS] })!;
+
+    expect(lines(lowerBlock(BLOCK, scopeResolutions([chip])))[3]).toBe(
+      "/* shop/refunds.tsp: namespace shop.refunds; a new function beside charge */",
+    );
+  });
+
+  it("has no chip with no lookup, as before the model", () => {
+    expect(chipOf(undefined)).toBeUndefined();
   });
 });
 

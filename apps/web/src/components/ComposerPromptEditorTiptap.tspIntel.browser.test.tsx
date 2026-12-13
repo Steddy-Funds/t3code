@@ -206,7 +206,9 @@ it("completes and checks a ```tsp block at the place its path comment names", as
   // The comment's place reaches the server as TSP's marker on the same line; the user's text keeps
   // their words.
   await vi.waitFor(() =>
-    expect(mocks.server).toBe("/* shop/payments/pay.tsp: namespace shop.payments */\nlet hold: Ho"),
+    expect(mocks.server).toBe(
+      "/* shop/payments/pay.tsp: namespace shop.payments; shop/payments/pay.tsp */\nlet hold: Ho",
+    ),
   );
   expect(code()).toBe("```tsp\n// shop/payments/pay.tsp\nlet hold: Ho\n```");
   // The chip sits after the comment, solid while the caret is in its section.

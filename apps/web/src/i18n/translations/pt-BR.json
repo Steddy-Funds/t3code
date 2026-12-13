@@ -10266,6 +10266,7 @@
   "71469d9788f25f92": "Clique para manter o histórico completo",
   "5ee0a4ddf93a60c6": "Manter",
   "5f99025eb98f010d": "Compactar",
+  "c251def09695cc73": "Insira um caminho de arquivo .tsp ou .tspx relativo ao espaço de trabalho.",
   "8638debeb5576cc1": "No place",
   "c37843a51c89ca89": "File",
   "8e999a3e77c6d9cc": "New file",
@@ -10288,9 +10289,11 @@
     ]
   ],
   "bfdc2f563cd1e1f4": "in scope",
+  "473e21c8d0bc160e": "Não é um local",
   "acc2408d568d6bfa": "You picked this place.",
   "6dc4b017b6920a7d": "Find one again",
   "48cc5e4bdf03a2c8": "Other places it considered",
+  "37724f85b88291d2": "Novo arquivo…",
   "10365074973908d6": "Falha na entrada de voz",
   "0c9a4cf1a81a384e": ["Baixando o modelo ", ["percent"], "%"],
   "b40f317a248dc666": "Gravando",
@@ -21662,7 +21665,7 @@
   "a899361f5deb3476": "Quaisquer arquivos locais",
   "8c92f29a2b29adb5": "Alterações sem commit",
   "deb572d6e83f3818": "Arquivos rastreados editados",
-  "b8e36fe8943a0cd9": "Pressione Tab para aceitar sugestões em um arquivo TSP ou em um bloco ```tsp no editor de mensagens. O modelo recebe o código ao redor do cursor, suas alterações recentes, a estrutura dos arquivos abertos recentemente, as últimas mensagens desta conversa e, no caso de um bloco, onde a seção atual é verificada e quais nomes estão disponíveis ali.",
+  "2cc45cc6e5d4a157": "Pressione Tab para aceitar sugestões em um arquivo TSP ou em um bloco ```tsp no editor de mensagens. O modelo recebe o código ao redor do cursor, suas alterações recentes, a estrutura dos arquivos abertos recentemente, as últimas mensagens desta conversa e, no caso de um bloco, onde a seção atual é verificada e quais nomes estão disponíveis ali. Para localizar uma seção em um bloco, o modelo também recebe o comentário de escopo, os caminhos e a estrutura dos arquivos que podem corresponder a ele.",
   "ebe15e35f6c6f2c1": [
     "Normalmente ",
     ["p50"],

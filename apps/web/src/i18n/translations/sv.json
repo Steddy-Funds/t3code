@@ -10182,6 +10182,7 @@
   "71469d9788f25f92": "Klicka för att behålla hela historiken",
   "5ee0a4ddf93a60c6": "Behåll",
   "5f99025eb98f010d": "Komprimera",
+  "c251def09695cc73": "Ange en sökväg till en .tsp- eller .tspx-fil relativt arbetsytan.",
   "8638debeb5576cc1": "No place",
   "c37843a51c89ca89": "File",
   "8e999a3e77c6d9cc": "New file",
@@ -10204,9 +10205,11 @@
     ]
   ],
   "bfdc2f563cd1e1f4": "in scope",
+  "473e21c8d0bc160e": "Ingen plats",
   "acc2408d568d6bfa": "You picked this place.",
   "6dc4b017b6920a7d": "Find one again",
   "48cc5e4bdf03a2c8": "Other places it considered",
+  "37724f85b88291d2": "Ny fil…",
   "10365074973908d6": "Röstinmatningen misslyckades",
   "0c9a4cf1a81a384e": ["Laddar ned modell ", ["percent"], " %"],
   "b40f317a248dc666": "Spelar in",
@@ -21523,7 +21526,7 @@
   "a899361f5deb3476": "Alla lokala filer",
   "8c92f29a2b29adb5": "Ej committade ändringar",
   "deb572d6e83f3818": "Redigerade spårade filer",
-  "b8e36fe8943a0cd9": "Tryck på Tab för att godkänna förslag i en TSP-fil eller ett ```tsp-block i meddelandefältet. Modellen får koden runt markören, dina senaste ändringar, en översikt över nyligen öppnade filer, de senaste meddelandena i tråden och, för ett block, var det aktuella avsnittet kontrolleras och vilka namn som är tillgängliga där.",
+  "2cc45cc6e5d4a157": "Tryck på Tab för att godkänna förslag i en TSP-fil eller ett ```tsp-block i meddelandefältet. Modellen får koden runt markören, dina senaste ändringar, en översikt över nyligen öppnade filer, de senaste meddelandena i tråden och, för ett block, var det aktuella avsnittet kontrolleras och vilka namn som är tillgängliga där. För att hitta rätt plats för ett avsnitt i ett block får modellen även kommentaren om räckvidden samt sökvägar och översikter för filer som kan passa.",
   "ebe15e35f6c6f2c1": [
     "Oftast ",
     ["p50"],

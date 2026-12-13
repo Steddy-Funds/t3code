@@ -26,6 +26,10 @@ export function createEditPredictionEnvironmentAtoms<R, E>(
       label: "environment-data:edit-prediction:predict",
       tag: WS_METHODS.editPredictionPredict,
     }),
+    resolveScope: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:edit-prediction:resolve-scope",
+      tag: WS_METHODS.editPredictionResolveScope,
+    }),
     prepare: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:edit-prediction:prepare",
       tag: WS_METHODS.editPredictionPrepare,

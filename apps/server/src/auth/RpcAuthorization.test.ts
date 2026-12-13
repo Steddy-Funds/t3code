@@ -1236,6 +1236,24 @@ describe("edit prediction scopes", () => {
     expect(clientRpcRequiredScopes(WS_METHODS.editPredictionStatus, {})).toEqual([]);
   });
 
+  it("asks filesystem write scope to place a scope comment, and the thread grant for its chat", () => {
+    const input = {
+      cwd: "/repo",
+      comment: "where refunds are handled",
+      candidates: [{ path: "src/shop/refunds.tsp", namespace: "shop" }],
+    };
+
+    expect(requiredScopeForRpcMethod(WS_METHODS.editPredictionResolveScope)).toBe(
+      AuthFilesystemWriteScope,
+    );
+    expect(
+      clientRpcRequiredScopes(WS_METHODS.editPredictionResolveScope, { ...input, threadId }),
+    ).toEqual([AuthFilesystemWriteScope, AuthOrchestrationReadScope]);
+    expect(clientRpcRequiredScopes(WS_METHODS.editPredictionResolveScope, input)).toEqual([
+      AuthFilesystemWriteScope,
+    ]);
+  });
+
   it("asks filesystem write scope for prepare and predict, and read scope for status", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.editPredictionPrepare)).toBe(
       AuthFilesystemWriteScope,

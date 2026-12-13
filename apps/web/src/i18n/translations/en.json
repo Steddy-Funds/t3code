@@ -10072,6 +10072,7 @@
   "71469d9788f25f92": "Click to keep full history",
   "5ee0a4ddf93a60c6": "Keep",
   "5f99025eb98f010d": "Compact",
+  "c251def09695cc73": "Enter a .tsp or .tspx path relative to the workspace.",
   "8638debeb5576cc1": "No place",
   "c37843a51c89ca89": "File",
   "8e999a3e77c6d9cc": "New file",
@@ -10094,9 +10095,11 @@
     ]
   ],
   "bfdc2f563cd1e1f4": "in scope",
+  "473e21c8d0bc160e": "Not a place",
   "acc2408d568d6bfa": "You picked this place.",
   "6dc4b017b6920a7d": "Find one again",
   "48cc5e4bdf03a2c8": "Other places it considered",
+  "37724f85b88291d2": "New file…",
   "10365074973908d6": "Voice input failed",
   "0c9a4cf1a81a384e": ["Downloading model ", ["percent"], "%"],
   "b40f317a248dc666": "Recording",
@@ -21408,7 +21411,7 @@
   "a899361f5deb3476": "Any local files",
   "8c92f29a2b29adb5": "Uncommitted changes",
   "deb572d6e83f3818": "Edited tracked files",
-  "b8e36fe8943a0cd9": "Press Tab to accept suggestions in a TSP file or a ```tsp block in the composer. The model receives the code around the caret, your recent edits, outlines of recently opened files, this thread's last few messages and, for a block, where the current section is checked and which names are available there.",
+  "2cc45cc6e5d4a157": "Press Tab to accept suggestions in a TSP file or a ```tsp block in the composer. The model receives the code around the caret, your recent edits, outlines of recently opened files, this thread's last few messages and, for a block, where the current section is checked and which names are available there. To locate a section in a block, the model also receives the scope comment and the paths and outlines of possible matches.",
   "ebe15e35f6c6f2c1": [
     "Usually ",
     ["p50"],

@@ -324,6 +324,61 @@ describe.skipIf(!isExecutable(tspBinary))("CodeIntel against a real tsp server",
       ),
     );
 
+    it.live("ties a free-form comment's code between places, and a lowered choice places it", () =>
+      withRealTsp(() =>
+        Effect.gen(function* () {
+          const codeIntel = yield* CodeIntel.CodeIntel;
+          const client = yield* codeIntel.connect;
+          const cwd = yield* makeWorkspace({
+            "src/shop/refunds/refunds.tsp": "function settle(id: int): int { id }\n",
+            "src/shop/returns/returns.tsp": "function settle(id: int): int { id }\n",
+          });
+          const free = "/* where refunds are handled */\nlet r = settle(1);";
+          yield* syncBlock(cwd, free, client);
+          const tied = yield* codeIntel.scopes(
+            { document: document(cwd, free), paths: [] },
+            client,
+          );
+          const candidates = tied.sections.flatMap((section) => section.candidates);
+
+          expect(candidates.map(({ path }) => path).toSorted()).toEqual([
+            "src/shop/refunds/refunds.tsp",
+            "src/shop/returns/returns.tsp",
+          ]);
+          const chosen = candidates.find(({ path }) => path?.includes("refunds"))!;
+          const lowered = `/* ${chosen.path}: namespace ${chosen.namespace}; where refunds are handled */\nlet r = settle(1);`;
+          yield* codeIntel.syncBuffer(
+            {
+              cwd,
+              path: "block.tsp",
+              scratch: true,
+              sync: {
+                _tag: "change",
+                base: fileContentRevision(free),
+                changes: [
+                  {
+                    range: { start: at(0, 0), end: at(0, 31) },
+                    text: lowered.split("\n")[0]!,
+                  },
+                ],
+              },
+              revision: fileContentRevision(lowered),
+            },
+            client,
+          );
+          const placed = yield* codeIntel.scopes(
+            { document: document(cwd, lowered), paths: [] },
+            client,
+          );
+
+          expect(placed.sections.map((section) => [section.source, section.placement])).toEqual([
+            ["marker", { path: chosen.path, namespace: chosen.namespace }],
+          ]);
+          expect(placed.sections[0]!.candidates).toEqual([]);
+        }),
+      ),
+    );
+
     it.live("never lets a block's declarations reach a real file", () =>
       withRealTsp(() =>
         Effect.gen(function* () {

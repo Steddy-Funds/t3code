@@ -15,7 +15,6 @@ import type { ComponentProps } from "react";
 
 import "~/index.css";
 import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
-import { setAppearanceMode } from "../../hooks/useTheme";
 
 import "~/index.css";
 
@@ -218,8 +217,6 @@ vi.mock(import("../diffs/DiffFileTree"), () => ({
   )) as never,
 }));
 
-import { WorkerPoolManager } from "@pierre/diffs/worker";
-import { createWorkspaceFocusController, workspaceAreaProps } from "~/lib/workspaceFocus";
 import type { DiffFileTree } from "../diffs/DiffFileTree";
 import { render, stubGlobal, type Screen } from "../../../test/render";
 
@@ -531,12 +528,12 @@ async function renderShortPages(stack: AsyncDisposableStack) {
     return page.elementLocator(host).getByRole("button", { name: /^(Expand|Collapse) diff$/ });
   };
   const filter = screen.getByRole("button", { name: "Hide test files" });
-  return { screen, loadNextPage, diffToggle, filter };
+  return { screen, loadNextPage, diffToggle, filter, tab };
 }
 
 it("keeps a later test file folded by hand through a refresh and bulk toggles while hidden", async () => {
   await using stack = new AsyncDisposableStack();
-  const { screen, loadNextPage, diffToggle, filter } = await renderShortPages(stack);
+  const { screen, loadNextPage, diffToggle, filter, tab } = await renderShortPages(stack);
   await loadNextPage();
   const lateTest = await diffToggle("late.test.ts");
   await lateTest.click();

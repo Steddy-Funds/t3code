@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { LineDiffRangeCache, type FileContents, type FileDiffMetadata } from "@pierre/diffs";
 import type { KeybindingCommand } from "@t3tools/contracts";
@@ -405,6 +406,8 @@ function groupRowsOf(layout: SbsLayout, model: SbsDocument, side: SbsSide) {
 }
 
 export function SideBySideDiffView<T = unknown>(props: SideBySideDiffViewProps<T>) {
+  const gt = useGT();
+
   const { fileDiff, collapseUnchanged, highlightMode } = props;
   const fontSize = useClientSettings((settings) => settings.fontSizeCode);
   const lineHeight = Math.round(fontSize * 1.5);
@@ -1194,7 +1197,7 @@ export function SideBySideDiffView<T = unknown>(props: SideBySideDiffViewProps<T
         {highlightMode === "none" ? null : moveChips(side)}
         {find?.side === side ? (
           <SbsFindBar
-            label={`Find in ${PANE_LABELS[side].toLowerCase()}`}
+            label={gt`Find in ${{ value: PANE_LABELS[side].toLowerCase() }}`}
             query={find.query}
             index={find.index}
             count={findMatches.length}
@@ -1212,8 +1215,8 @@ export function SideBySideDiffView<T = unknown>(props: SideBySideDiffViewProps<T
             data-sbs-edge-hint={edgeHint ?? undefined}
           >
             {edgeHint === "next"
-              ? "Press again to go to the next file"
-              : "Press again to go to the previous file"}
+              ? gt`Press again to go to the next file`
+              : gt`Press again to go to the previous file`}
           </div>
         ) : null}
       </>
@@ -1261,8 +1264,8 @@ export function SideBySideDiffView<T = unknown>(props: SideBySideDiffViewProps<T
             onClick={() => revealAnnotation(openAnnotation.id)}
           >
             {openAnnotation.startLine === openAnnotation.endLine
-              ? `Show line ${openAnnotation.startLine}`
-              : `Show lines ${openAnnotation.startLine} to ${openAnnotation.endLine}`}
+              ? gt`Show line ${{ startLine: openAnnotation.startLine }}`
+              : gt`Show lines ${{ startLine: openAnnotation.startLine }} to ${{ endLine: openAnnotation.endLine }}`}
           </Button>
         ) : null}
         {props.renderAnnotation?.(openAnnotation)}
@@ -1399,7 +1402,7 @@ export function SideBySideDiffView<T = unknown>(props: SideBySideDiffViewProps<T
           <SbsToolbar
             statusLabel={
               highlightMode === "none"
-                ? "Highlighting is off"
+                ? gt`Highlighting is off`
                 : sbsDifferenceLabel(currentGroup, model.groupCount)
             }
             canStep={

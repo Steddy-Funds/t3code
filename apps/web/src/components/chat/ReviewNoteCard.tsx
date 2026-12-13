@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { type ReviewNote, type ReviewReply, reviewNoteSectionId } from "@t3tools/shared/reviewNote";
 import { BotMessageSquareIcon, FileDiffIcon, FileTextIcon, ReplyIcon } from "lucide-react";
@@ -111,6 +112,8 @@ function ReviewNoteFrame({
   actions: ReactNode;
   children?: ReactNode;
 }) {
+  const gt = useGT();
+
   const ctx = use(TimelineRowCtx);
   const { answeredIds } = useThreadReviewNotes(ctx.threadRef);
   const showInDiff = ctx.onOpenTurnDiff;
@@ -135,14 +138,14 @@ function ReviewNoteFrame({
           <span className="shrink-0 text-muted-foreground">{reviewNoteRangeLabel(note)}</span>
           {answeredIds.has(note.id) ? (
             <Badge variant="success" size="sm" className="shrink-0">
-              Answered
+              {gt`Answered`}
             </Badge>
           ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {showInDiff && threadRef ? (
             <IconAction
-              label="Show in diff"
+              label={gt`Show in diff`}
               wideLabel
               onClick={() => {
                 showInDiff(
@@ -183,6 +186,8 @@ function RepliableReviewNote({
   draftTarget: ScopedThreadRef | DraftId;
   onSend: SendReviewComments | undefined;
 }) {
+  const gt = useGT();
+
   const sectionId = reviewNoteSectionId(note.id);
   const replies = useReviewCommentDrafts<ReviewNote>({
     composerDraftTarget: draftTarget,
@@ -197,7 +202,7 @@ function RepliableReviewNote({
       note={note}
       actions={
         replying ? null : (
-          <IconAction label="Reply" onClick={() => replies.beginComment(note)}>
+          <IconAction label={gt`Reply`} onClick={() => replies.beginComment(note)}>
             <ReplyIcon className="size-3" />
           </IconAction>
         )
@@ -245,6 +250,8 @@ export function ReviewNoteCard({ note }: { note: ReviewNote }) {
  * the reply, with a way to the thread in the diff, where the conversation goes on.
  */
 export function ReviewReplyCard({ reply }: { reply: ReviewReply }) {
+  const gt = useGT();
+
   const ctx = use(TimelineRowCtx);
   const { threads, conversations } = useThreadReviewNotes(ctx.threadRef);
   const threadRef = ctx.threadRef;
@@ -275,7 +282,7 @@ export function ReviewReplyCard({ reply }: { reply: ReviewReply }) {
           {threadRef && reviewThread?.pathBase === "workspace" ? (
             // A file-viewer comment is on the file as it reads now, not on a turn's diff.
             <IconAction
-              label="Show in file"
+              label={gt`Show in file`}
               wideLabel
               onClick={() =>
                 useRightPanelStore
@@ -287,7 +294,7 @@ export function ReviewReplyCard({ reply }: { reply: ReviewReply }) {
             </IconAction>
           ) : showInDiff && threadRef && reviewThread ? (
             <IconAction
-              label="Show in diff"
+              label={gt`Show in diff`}
               wideLabel
               onClick={() => {
                 showInDiff(reviewThread.runId ?? reply.runId, reviewThread.path);

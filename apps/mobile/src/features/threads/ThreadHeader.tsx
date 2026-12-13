@@ -53,7 +53,8 @@ export function ThreadHeader(props: {
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
   const agentsVisible = props.inspectorMode === "agents" && panes.auxiliaryPaneVisible;
-  const actions: AppBarAction[] = [];
+  const machine = useMachineHeaderAction(environmentId);
+  const actions: AppBarAction[] = machine.action ? [machine.action] : [];
   if (props.hasSubagents && props.onOpenAgentsInspector) {
     actions.push({
       accessibilityLabel: gt`Agents`,
@@ -96,23 +97,26 @@ export function ThreadHeader(props: {
   const menus = [gitMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu !== null);
 
   return (
-    <AppBar
-      title={props.title}
-      subtitle={props.subtitle}
-      subtitleAccent={props.subtitleAccent}
-      onBackToList={goBack}
-      backInSplitView={
-        props.onReturnToThread
-          ? {
-              accessibilityLabel: gt`Return to chat`,
-              icon: "chevron.left",
-              onPress: props.onReturnToThread,
-            }
-          : undefined
-      }
-      actions={actions}
-      menus={menus}
-      hideBottomBorder
-    />
+    <>
+      <AppBar
+        title={props.title}
+        subtitle={props.subtitle}
+        subtitleAccent={props.subtitleAccent}
+        onBackToList={goBack}
+        backInSplitView={
+          props.onReturnToThread
+            ? {
+                accessibilityLabel: gt`Return to chat`,
+                icon: "chevron.left",
+                onPress: props.onReturnToThread,
+              }
+            : undefined
+        }
+        actions={actions}
+        menus={menus}
+        hideBottomBorder
+      />
+      {machine.sheet}
+    </>
   );
 }

@@ -31,6 +31,8 @@ function consume(event: KeyboardEvent) {
 }
 
 function ProjectPaneLabel({ target }: { target: ProjectPaneTarget }) {
+  const gt = useGT();
+
   const environment = useEnvironment(target.environmentId);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   // Quiet until the session loads, so a writable connection never flashes "Read only".
@@ -62,13 +64,17 @@ function ProjectPaneLabel({ target }: { target: ProjectPaneTarget }) {
         <Tooltip>
           <TooltipTrigger
             render={
-              <span role="img" aria-label="Read only" className="shrink-0 text-muted-foreground" />
+              <span
+                role="img"
+                aria-label={gt`Read only`}
+                className="shrink-0 text-muted-foreground"
+              />
             }
           >
             <LockIcon className="size-3.5" />
           </TooltipTrigger>
           <TooltipPopup>
-            Read only: this connection can browse files but not change them.
+            {gt`Read only: this connection can browse files but not change them.`}
           </TooltipPopup>
         </Tooltip>
       ) : null}

@@ -1,4 +1,3 @@
-import { useDiffThemeName, useThemeEditorSurfaceCss } from "../../hooks/useDiffThemeName";
 import { getFiletypeFromFileName } from "@pierre/diffs/utils/getFiletypeFromFileName";
 import { msg, T, useGT, useMessages } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";
@@ -21,9 +20,7 @@ import {
   isImageAttachment,
   isVideoAttachment,
 } from "../../types";
-import { getRenderablePatch, resolveFileDiffPath } from "../../lib/diffRendering";
-import { PREFERRED_HIGHLIGHTER } from "../../lib/syntaxHighlighting";
-import ChatMarkdown from "../ChatMarkdown";
+
 import { EnvironmentContextChip } from "../EnvironmentContextChip";
 import { ThreadContextChip } from "../ThreadContextChip";
 import { ResponseReplyCard } from "./AssistantCitationChip";

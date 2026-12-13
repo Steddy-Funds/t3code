@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
 
 import {
@@ -23,6 +24,8 @@ import { SettingResetButton, SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
 export function SidebarDetailsItemsRow() {
+  const gt = useGT();
+
   const searchableSetting = useSearchableSetting();
   const visibility = useClientSettings(resolveSidebarDetailsVisibility);
   const isDefault = SIDEBAR_DETAILS_ITEMS.every((item) => visibility[item.id] === item.defaultOn);
@@ -30,11 +33,11 @@ export function SidebarDetailsItemsRow() {
   return (
     <SettingsRow
       {...searchableSetting("sidebar-details-items")}
-      description="Choose what each sidebar thread card shows. Without the branch, cards fit in two rows. Full agent lineage counts idle agents too."
+      description={gt`Choose what each sidebar thread card shows. Without the branch, cards fit in two rows. Full agent lineage counts idle agents too.`}
       resetAction={
         isDefault ? null : (
           <SettingResetButton
-            ariaLabel="Reset sidebar details to default"
+            ariaLabel={gt`Reset sidebar details to default`}
             onClick={() => updateClientSettings({ sidebarDetailsItems: {} })}
           />
         )
@@ -47,7 +50,7 @@ export function SidebarDetailsItemsRow() {
                 variant="outline"
                 size="sm"
                 className="w-full justify-between sm:w-40"
-                aria-label={`Sidebar details: ${enabled} of ${SIDEBAR_DETAILS_ITEMS.length} on`}
+                aria-label={gt`Sidebar details: ${{ enabled }} of ${{ length: SIDEBAR_DETAILS_ITEMS.length }} on`}
               />
             }
           >
@@ -56,7 +59,7 @@ export function SidebarDetailsItemsRow() {
           </MenuTrigger>
           <MenuPopup align="end">
             <MenuGroup>
-              <MenuGroupLabel>Show on sidebar cards</MenuGroupLabel>
+              <MenuGroupLabel>{gt`Show on sidebar cards`}</MenuGroupLabel>
               {SIDEBAR_DETAILS_ITEMS.map((item) => (
                 <MenuCheckboxItem
                   key={item.id}

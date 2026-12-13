@@ -116,8 +116,7 @@ import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstraps";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
-import { useOpenPanelPullRequestUrl } from "../hooks/useOpenPanelPullRequestUrl";
-import { copyThreadReference } from "../lib/copyThreadReference";
+
 import { readFocusScopes } from "../lib/focusScopes";
 import { useActiveCopyReferenceTarget } from "../hooks/useActiveCopyReferenceTarget";
 import { copyActiveReference } from "../lib/copyThreadReference";
@@ -373,6 +372,8 @@ function isRunningCustomFrontend(): boolean {
 }
 
 export function CommandPalette({ children }: { children: ReactNode }) {
+  const gt = useGT();
+
   useCommandPaletteMount();
   const state = useCommandPaletteStore();
   const setOpen = (open: boolean) => dispatchCommandPalette({ _tag: "SetOpen", open });
@@ -405,7 +406,7 @@ export function CommandPalette({ children }: { children: ReactNode }) {
         <CodeSymbolShortcuts />
         <CommandPaletteDialog
           mode={state.mode}
-          escapeLabel={escapeGoesBack(state) ? "Back" : "Close"}
+          escapeLabel={escapeGoesBack(state) ? gt`Back` : gt`Close`}
           session={state.session}
           openIntent={state.openIntent}
           setOpen={setOpen}
@@ -1855,7 +1856,7 @@ function OpenCommandPaletteDialog(props: {
       kind: "action",
       value: "action:show-thread-machine",
       searchTerms: ["machine", "task manager", "resources", "cpu", "memory", "load", label],
-      title: `Show ${label} beside chat`,
+      title: gt`Show ${{ label }} beside chat`,
       icon: <CpuIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         useRightPanelStore.getState().openMachine(threadRef, environmentId);
@@ -1957,7 +1958,7 @@ function OpenCommandPaletteDialog(props: {
         kind: "action",
         value: "action:go-to-class",
         searchTerms: ["go to class", "find class", "type", "interface", "navigate class"],
-        title: "Go to class",
+        title: gt`Go to class`,
         icon: <BoxIcon className={ITEM_ICON_CLASS} />,
         keepOpen: true,
         shortcutCommand: "code.goToClass",
@@ -1969,7 +1970,7 @@ function OpenCommandPaletteDialog(props: {
         kind: "action",
         value: "action:go-to-symbol",
         searchTerms: ["go to symbol", "find symbol", "function", "method", "workspace symbol"],
-        title: "Go to symbol",
+        title: gt`Go to symbol`,
         icon: <AtSignIcon className={ITEM_ICON_CLASS} />,
         keepOpen: true,
         shortcutCommand: "code.goToSymbol",
@@ -1981,7 +1982,7 @@ function OpenCommandPaletteDialog(props: {
         kind: "action",
         value: "action:recent-files",
         searchTerms: ["recent files", "recently opened", "switch file", "previous file"],
-        title: "Recent files",
+        title: gt`Recent files`,
         icon: <HistoryIcon className={ITEM_ICON_CLASS} />,
         keepOpen: true,
         shortcutCommand: "code.recentFiles",
@@ -2173,7 +2174,7 @@ function OpenCommandPaletteDialog(props: {
       kind: "action",
       value: "action:machines",
       searchTerms: ["machines", "task manager", "resources", "cpu", "memory", "load", "processes"],
-      title: "Open machines",
+      title: gt`Open machines`,
       icon: <CpuIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await navigate({ to: "/machines" });
@@ -2185,7 +2186,7 @@ function OpenCommandPaletteDialog(props: {
       kind: "action",
       value: `action:machine:${machine.environmentId}`,
       searchTerms: ["machine", "task manager", "resources", "processes", machine.label],
-      title: `Open ${machine.label} task manager`,
+      title: gt`Open ${{ label: machine.label }} task manager`,
       icon: <CpuIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await navigate({

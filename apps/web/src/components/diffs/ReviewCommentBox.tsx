@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 
 import { DiffCommentAnnotation } from "./DiffCommentAnnotation";
@@ -27,6 +28,8 @@ export function ReviewCommentBox<TRange>({
   /** The box closed or the comment went: drop what the surface kept for it, like a selection. */
   onDismiss?: () => void;
 }) {
+  const gt = useGT();
+
   if (annotation.kind === "comment") {
     const remove = () => {
       onDismiss?.();
@@ -66,12 +69,16 @@ export function ReviewCommentBox<TRange>({
       }}
       {...(sendNow
         ? {
-            submitLabel: "Send",
+            submitLabel: gt`Send`,
             onComment: (text: string) => {
               onDismiss?.();
               void sendNow(text);
             },
-            secondaryAction: { label: "Add to message", shiftEnter: true, onAction: addToMessage },
+            secondaryAction: {
+              label: gt`Add to message`,
+              shiftEnter: true,
+              onAction: addToMessage,
+            },
           }
         : { onComment: addToMessage })}
     />

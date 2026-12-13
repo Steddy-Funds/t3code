@@ -1,3 +1,5 @@
+import { m as resolveMessage } from "~/i18n/messages";
+import { msg } from "gt-react";
 import type { CodeIntelErrorReason, CodeServerStatus } from "@t3tools/contracts";
 
 export type CodeNavigationAction =
@@ -28,11 +30,12 @@ export function noResultMessage(action: CodeNavigationAction): string {
 
 export function waitingMessage(server: CodeServerStatus | null): string {
   const name = server?.name ?? "the language server";
-  if (server?.state === "indexing") return `Waiting for ${name} to finish indexing…`;
+  if (server?.state === "indexing")
+    return resolveMessage(msg`Waiting for ${{ name }} to finish indexing…`);
   if (server?.state === "starting" || server?.state === "stopped") {
-    return `Waiting for ${name} to start…`;
+    return resolveMessage(msg`Waiting for ${{ name }} to start…`);
   }
-  return `Waiting for ${name}…`;
+  return resolveMessage(msg`Waiting for ${{ name }}…`);
 }
 
 export function codeIntelFailureMessage(
@@ -44,23 +47,23 @@ export function codeIntelFailureMessage(
   switch (reason) {
     case "unsupported_language":
       return context.extension === ""
-        ? "No language server for this file"
-        : `No language server for .${context.extension}`;
+        ? resolveMessage(msg("No language server for this file"))
+        : resolveMessage(msg`No language server for .${{ extension: context.extension }}`);
     case "server_unavailable":
       return message || `${name} is not installed`;
     case "server_failed":
       return message || `${name} stopped working`;
     case "timeout":
       return context.server?.state === "indexing"
-        ? `${name} is still indexing. Try again in a moment.`
+        ? resolveMessage(msg`${{ name }} is still indexing. Try again in a moment.`)
         : `${name} did not answer in time`;
     case "stale_document":
       return CHANGED_ON_DISK;
     case "file_too_large":
-      return "This file is too large for the language server";
+      return resolveMessage(msg("This file is too large for the language server"));
     case "not_found":
-      return "This file no longer exists";
+      return resolveMessage(msg("This file no longer exists"));
     case "path_not_allowed":
-      return "This connection cannot read that file";
+      return resolveMessage(msg("This connection cannot read that file"));
   }
 }

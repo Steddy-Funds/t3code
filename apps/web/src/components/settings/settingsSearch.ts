@@ -440,7 +440,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "sidebar-details-items",
-    title: "Sidebar details",
+    title: msg("Sidebar details"),
     to: "/settings/appearance",
     searchTerms: [
       "customize show hide sidebar thread card branch model provider two rows compact agents subagents lineage tree machine environment remote",
@@ -555,13 +555,13 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "snooze-reason-prompt",
-    title: "Ask why after snoozing",
+    title: msg("Ask why after snoozing"),
     to: "/settings/threads",
     searchTerms: ["snooze reason prompt why retrospective adhd"],
   },
   {
     id: "snooze-reasons",
-    title: "Snooze reasons",
+    title: msg("Snooze reasons"),
     to: "/settings/threads",
     searchTerms: ["snooze reason not now later blocked other prompt choices"],
   },
@@ -575,7 +575,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "snooze-history",
-    title: "Snooze history",
+    title: msg("Snooze history"),
     to: "/settings/snoozes",
     searchTerms: ["snooze reasons retrospective log export csv json how long why"],
   },
@@ -599,7 +599,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "pull-request-shelf",
-    title: "PR review section",
+    title: msg("PR review section"),
     to: "/settings/general",
     searchTerms: ["pull request watch draft open review sidebar shelf"],
   },
@@ -611,7 +611,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "backgrounded-shelf",
-    title: "Background threads",
+    title: msg("Background threads"),
     to: "/settings/general",
     searchTerms: ["backgrounded autonomous long running agents hide sidebar shelf"],
   },
@@ -623,13 +623,13 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "smart-diff",
-    title: "Smart Diff",
+    title: msg("Smart Diff"),
     to: "/settings/labs",
     searchTerms: ["beta moved code refactor move detection side by side diff purple"],
   },
   {
     id: "native-trackpad-dialogs",
-    title: "Native trackpad dialogs (macOS, experimental)",
+    title: msg("Native trackpad dialogs (macOS, experimental)"),
     to: "/settings/labs",
     searchTerms: [
       "beta glint native dialog trackpad dial snooze model picker color color helper dialog size mini full demo",
@@ -662,7 +662,7 @@ export const SETTINGS_SEARCH_ITEMS = [
 
   {
     id: "gamba-mode",
-    title: "Gamba mode",
+    title: msg("Gamba mode"),
     to: "/settings/labs",
     searchTerms: ["beta coin sound volume turn finished subagents swarm audio casino"],
   },
@@ -737,7 +737,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "agent-review-notes",
-    title: "Agent review notes",
+    title: msg("Agent review notes"),
     to: "/settings/labs",
     scope: "environment",
     searchTerms: ["beta flag_for_review agent note question diff lines changed reply"],
@@ -949,7 +949,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "machine-stressed-notifications",
-    title: "Machine becomes stressed",
+    title: msg("Machine becomes stressed"),
     to: "/settings/general",
     searchTerms: ["notification alert machine stressed overloaded load memory cpu resources"],
   },
@@ -1020,7 +1020,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "swipe-reply-target",
-    title: "Swipe to reply",
+    title: msg("Swipe to reply"),
     to: "/settings/chat",
     searchTerms: ["trackpad two finger gesture reply quote cite section whole message command"],
   },
@@ -1273,13 +1273,13 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "shortcut-quick-reference",
-    title: `Show shortcuts while ${SHORTCUT_MODIFIER_NAME} is held`,
+    title: msg`Show shortcuts while ${{ SHORTCUT_MODIFIER_NAME }} is held`,
     to: "/settings/keybindings",
     searchTerms: ["quick reference cheat sheet hold command control overlay hints"],
   },
   {
     id: "double-shift-search",
-    title: "Double Shift opens the command palette",
+    title: msg("Double Shift opens the command palette"),
     to: "/settings/keybindings",
     searchTerms: ["search everywhere shift shift tap twice jetbrains"],
   },
@@ -1483,7 +1483,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "browser-cloudflare",
-    title: "Cloudflare Browser Run",
+    title: msg("Cloudflare Browser Run"),
     to: "/settings/browser",
     targetId: "browser-cloudflare",
     scope: "environment",
@@ -1782,7 +1782,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "machine-stress-thresholds",
-    title: "Stress thresholds",
+    title: msg("Stress thresholds"),
     to: "/settings/access",
     targetId: "connections-environment",
     searchTerms: [
@@ -1791,7 +1791,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "machine-load-management",
-    title: "Load management",
+    title: msg("Load management"),
     to: "/settings/access",
     targetId: "connections-environment",
     searchTerms: [
@@ -1800,7 +1800,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "machine-auto-buckets",
-    title: "Auto-buckets",
+    title: msg("Auto-buckets"),
     to: "/settings/access",
     targetId: "connections-environment",
     searchTerms: [
@@ -1809,14 +1809,14 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "machine-auto-buckets-model",
-    title: "Auto-buckets model",
+    title: msg("Auto-buckets model"),
     to: "/settings/access",
     targetId: "connections-environment",
     searchTerms: ["auto buckets model provider haiku"],
   },
   {
     id: "machine-process-buckets",
-    title: "Process buckets",
+    title: msg("Process buckets"),
     to: "/settings/access",
     targetId: "connections-environment",
     searchTerms: ["machine resources process owner bucket group rule match exe command cwd pin"],
@@ -1846,7 +1846,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "scheduled-task-load-monitor",
-    title: "Load monitor",
+    title: msg("Load monitor"),
     to: "/settings/scheduled-tasks",
     searchTerms: [
       "when machine is busy stressed load cpu memory gpu scheduled task trigger on load wake",
@@ -2086,18 +2086,11 @@ export function searchSettings(
       const exactPhraseField = fields.findIndex(
         (field) => field.includes(normalizedQuery) && !scopedTerms.includes(field),
       );
-      const rank =
-        title === normalizedQuery
-          ? 5
-          : title.startsWith(normalizedQuery)
-            ? 4
-            : title.includes(normalizedQuery)
-              ? 3
-              : queryTokens.every((token) => title.includes(token))
-                ? 2
-                : exactPhraseField >= 0
-                  ? 1
-                  : 0;
+      const rank = Math.max(
+        titleMatchRank(title, normalizedQuery, queryTokens),
+        titleMatchRank(displayedTitle, normalizedQuery, queryTokens),
+        exactPhraseField >= 0 ? 1 : 0,
+      );
       return [{ item, index, rank }];
     })
     .toSorted(

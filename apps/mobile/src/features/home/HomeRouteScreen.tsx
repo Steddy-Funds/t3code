@@ -227,6 +227,16 @@ export function HomeRouteScreen() {
               selectedProjectKey,
               onEnvironmentChange: setSelectedEnvironmentId,
               onProjectChange: setSelectedProjectKey,
+              // iOS toggles the view from the pill row above the list.
+              ...(Platform.OS === "ios"
+                ? {}
+                : {
+                    createdView,
+                    onCreatedViewChange: (next: boolean) => {
+                      if (next !== createdView) toggleCreatedView();
+                    },
+                  }),
+
               ...(hasSelectableThreads && !effectiveSelection.active
                 ? { onSelectThreads: () => setSelection(enterThreadSelection()) }
                 : {}),

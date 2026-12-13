@@ -14,7 +14,6 @@ import {
 } from "~/components/pullRequest/PullRequestMarkdownTextarea";
 import {
   SpeechTextField,
-  TextFieldDictationCover,
   TextFieldSpeechControls,
   type TextFieldSpeech,
 } from "~/speech/useTextFieldSpeech";

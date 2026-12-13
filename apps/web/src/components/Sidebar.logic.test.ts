@@ -46,8 +46,6 @@ import {
   resolveSidebarDropVerb,
   resolveSidebarThreadSection,
   groupSidebarThreadsByProject,
-  resolveSidebarFolderDot,
-  sidebarFolderExpansionKeys,
   shortProjectDisplayNames,
   threadGroupDestinations,
   withoutRemovedCheckout,

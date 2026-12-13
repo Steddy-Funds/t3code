@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 
@@ -18,6 +19,8 @@ import { TaskManagerView } from "./TaskManagerView";
 
 /** `/machines` lists every machine; `/machines/$environmentId` is one machine's task manager. */
 export function MachinesPage({ environmentId }: { readonly environmentId?: EnvironmentId }) {
+  const gt = useGT();
+
   const label = useEnvironmentIdentities().find(
     (identity) => identity.environmentId === environmentId,
   )?.label;
@@ -28,19 +31,19 @@ export function MachinesPage({ environmentId }: { readonly environmentId?: Envir
         className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-background"
       >
         <WorkspacePageHeader electron={isElectron}>
-          <WorkspaceBreadcrumb ariaLabel="Machines breadcrumb">
+          <WorkspaceBreadcrumb ariaLabel={gt`Machines breadcrumb`}>
             {environmentId === undefined ? (
               <WorkspaceBreadcrumbItem current>
-                <h1 className="truncate">Machines</h1>
+                <h1 className="truncate">{gt`Machines`}</h1>
               </WorkspaceBreadcrumbItem>
             ) : (
               <>
                 <WorkspaceBreadcrumbItem>
-                  <Link to="/machines">Machines</Link>
+                  <Link to="/machines">{gt`Machines`}</Link>
                 </WorkspaceBreadcrumbItem>
                 <WorkspaceBreadcrumbSeparator />
                 <WorkspaceBreadcrumbItem current>
-                  <h1 className="truncate">{label ?? "Machine"}</h1>
+                  <h1 className="truncate">{label ?? gt`Machine`}</h1>
                 </WorkspaceBreadcrumbItem>
               </>
             )}

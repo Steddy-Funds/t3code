@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { useMessages } from "gt-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useRouter, type AnyRouter } from "@tanstack/react-router";
@@ -149,6 +150,8 @@ function Entry({ entry }: { readonly entry: QuickReferenceEntry }) {
 }
 
 function QuickReferenceOverlay() {
+  const gt = useGT();
+
   const m = useMessages();
   const router = useRouter();
   const modifiers = useShortcutModifierState();
@@ -225,7 +228,7 @@ function QuickReferenceOverlay() {
         </div>
         {view.hiddenCount > 0 ? (
           <p className="flex h-5.5 items-end text-muted-foreground">
-            {view.hiddenCount} more in Settings → Keybindings
+            {view.hiddenCount} {gt`more in Settings → Keybindings`}
           </p>
         ) : null}
       </div>

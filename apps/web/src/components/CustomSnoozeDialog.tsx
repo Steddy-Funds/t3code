@@ -1,8 +1,13 @@
-import { create } from "zustand";
+import { m as resolveMessage } from "~/i18n/messages";
+import { msg } from "gt-react";
 import { useId, useRef, useState } from "react";
 import { T, useGT } from "gt-react";
 import { useNavigate } from "@tanstack/react-router";
-import { finishCustomSnooze } from "./customSnoozeDialogStore";
+import {
+  finishCustomSnooze,
+  requestCustomSnooze as requestWebSnooze,
+  type SnoozeChoice,
+} from "./customSnoozeDialogStore";
 import {
   localSnoozeDate,
   localSnoozeTime,
@@ -39,10 +44,6 @@ import {
   DialogFooter,
 } from "./ui/dialog";
 
-type SnoozeChoice = { readonly snoozedUntil: string };
-type Request = { readonly resolve: (choice: SnoozeChoice | null) => void };
-const useRequest = create<{ request: Request | null }>(() => ({ request: null }));
-
 /**
  * Asks for a custom snooze time. With an anchor and Glint's native dialogs on, its "Time from now"
  * dial opens there; otherwise, or when the helper fails, this dialog does. With the Why-snooze
@@ -55,7 +56,7 @@ export async function requestCustomSnooze(
     const outcome = await presentGlint(
       "timeFromNow",
       anchor,
-      { title: "Snooze until" },
+      { title: resolveMessage(msg("Snooze until")) },
       { chain: getClientSettings().snoozeReasonPromptEnabled },
     );
     if (outcome.type === "cancelled") return null;
@@ -63,14 +64,7 @@ export async function requestCustomSnooze(
     if (until > Date.now()) return { snoozedUntil: new Date(until).toISOString() };
     endGlintChain();
   }
-  useRequest.getState().request?.resolve(null);
-  return new Promise((resolve) => useRequest.setState({ request: { resolve } }));
-}
-
-function finish(choice: SnoozeChoice | null) {
-  const request = useRequest.getState().request;
-  useRequest.setState({ request: null });
-  request?.resolve(choice);
+  return requestWebSnooze();
 }
 
 function startOfLocalDay(ms: number) {

@@ -10056,7 +10056,7 @@
     ]
   ],
   "449d7c48b8113f6a": "今天",
-  "481c4287ed5320ed": "Yesterday",
+  "481c4287ed5320ed": "昨天",
   "268dae0b09025f0b": [
     "明天 ",
     [
@@ -12799,8 +12799,8 @@
       }
     ]
   ],
-  "db34678522854eb5": "No threads created recently",
-  "92f67a0fb7be7d44": "Show older threads",
+  "db34678522854eb5": "最近没有创建的线程",
+  "92f67a0fb7be7d44": "显示较早的线程",
   "6392f9e0f61ae70c": "暂无项目",
   "19df05d390e2c3ae": "显示所有项目",
   "84fa7d3765db7e84": "暂无会话",
@@ -16262,72 +16262,68 @@
   "66b65f235fdd01aa": "代码块操作",
   "c68470373c7ae380": "在终端中运行",
   "f8c4463601e2eb2e": "详情",
-  "8e64db450d54430a": "Copy failed",
-  "321228ab9dd8aaf6": "Copy original",
-  "c5644d52d332faa5": "Reply about this change",
-  "c1dc216d3a3fcc82": "Reply",
-  "6fa4b9def5c5d463": "Changes",
-  "c4c36dd06d4ea924": "Redline",
-  "9098ed742abfd918": "Clean",
-  "f9ccad1a021a2ad2": "Removed text",
-  "171d123f271b2b1b": "Removed",
-  "d5cd0a6ed99de236": "Original",
+  "8e64db450d54430a": "复制失败",
+  "321228ab9dd8aaf6": "复制原文",
+  "c5644d52d332faa5": "回复此更改",
+  "c1dc216d3a3fcc82": "回复",
+  "6fa4b9def5c5d463": "更改",
+  "c4c36dd06d4ea924": "修订",
+  "9098ed742abfd918": "终稿",
+  "f9ccad1a021a2ad2": "已删除文本",
+  "171d123f271b2b1b": "已删除",
+  "d5cd0a6ed99de236": "原文",
   "af52301cc40d02ae": [
+    "第 ",
     [
       "current"
     ],
-    " of ",
+    " / ",
     [
       "total"
-    ]
+    ],
+    " 处"
   ],
   "999f23e3d03f1bde": [
     [
       "count",
       "plural",
       {
-        "one": [
-          [
-            "count"
-          ],
-          " change"
-        ],
         "other": [
           [
             "count"
           ],
-          " changes"
+          " 处更改"
         ]
       }
     ]
   ],
-  "131c5dbf86daba49": "Available when the reply finishes",
-  "3778e65a850aa3b6": "Copy revised text",
+  "131c5dbf86daba49": "回复完成后可用",
+  "3778e65a850aa3b6": "复制修订后文本",
   "ddc30dc37864b2cd": [
-    "Jump to ",
+    "跳转到 ",
     [
       "version"
     ]
   ],
-  "3243c9ad2b542952": "Previous change",
-  "6314acf4b6299292": "Next change",
-  "605dce36f7999f58": "Document diff view",
-  "544ccf1883c0a6ee": "Preparing diff…",
+  "3243c9ad2b542952": "上一处更改",
+  "6314acf4b6299292": "下一处更改",
+  "605dce36f7999f58": "文档差异视图",
+  "544ccf1883c0a6ee": "正在准备差异…",
   "0f9749e966e8230f": "保持不变",
-  "539cbc6fd56eb780": "Was",
-  "479448d7ac44d85e": "Added",
-  "acc21357260838d7": "Removed",
-  "ca16a4f992c5f1cd": "Bold added",
-  "49790815d4c897d0": "Bold removed",
-  "eaa1ba6abf1bfe22": "Italic added",
-  "ae13966f8b5c2ba8": "Italic removed",
-  "f252f3332627c8ff": "Code added",
-  "4fcdc6fc6017d734": "Code removed",
-  "5afe80d3ee2bd13a": "Link added",
-  "56b8c4b9a453d382": "Link removed",
-  "36fd1555c2328cdc": "Strikethrough added",
-  "f958c5afb6fc2075": "Strikethrough removed",
-  "f58dd8418ae3e37c": "Formatting",
+  "539cbc6fd56eb780": "原文",
+  "479448d7ac44d85e": "已添加",
+  "acc21357260838d7": "已删除",
+  "ca16a4f992c5f1cd": "已加粗",
+  "49790815d4c897d0": "已取消加粗",
+  "eaa1ba6abf1bfe22": "已设为斜体",
+  "ae13966f8b5c2ba8": "已取消斜体",
+  "f252f3332627c8ff": "已设为代码样式",
+  "4fcdc6fc6017d734": "已取消代码样式",
+  "5afe80d3ee2bd13a": "已添加链接",
+  "56b8c4b9a453d382": "已移除链接",
+  "36fd1555c2328cdc": "已添加删除线",
+  "f958c5afb6fc2075": "已移除删除线",
+  "f58dd8418ae3e37c": "格式更改",
   "5a3d31f639231275": "完整路径",
   "a8d56811af708de0": "复制相对路径",
   "273bbf3c4e0ccbe3": "相对路径",
@@ -18338,6 +18334,26 @@
   ],
   "92347683e33e9f02": "转发到本机，供这里的任何应用使用",
   "3c7763243445b28d": "停止服务器",
+  "077532c1d34c6e46": "Snoozes",
+  "e94ecfcb849f2b68": "Snooze history",
+  "42261283e7aa8f77": "No reason",
+  "14b8ae958450d817": [
+    " · ",
+    [
+      "spent"
+    ],
+    " of ",
+    [
+      "requested"
+    ]
+  ],
+  "283d4e225f4af278": [
+    " · ",
+    [
+      "outcome"
+    ]
+  ],
+  "8cb92c0872791654": " · still snoozed",
   "ab3eb29c2afd79f9": "需要输入",
   "bb587c71ad619254": "无法加载子智能体",
   "56a3cb02e961194c": "暂无子智能体",
@@ -18381,7 +18397,7 @@
   "d59f43c16eeb635a": "应用访问审批",
   "bc19acf16bc1916c": "应用访问请求",
   "b7419ed1c775db7e": "提供方进程已退出。请中断或重新开始这次运行后再回应。",
-  "9a726dafca1759f6": "Reply",
+  "9a726dafca1759f6": "回复",
   "d7dd8bda8962c48f": "粘贴的文本",
   "799ec087e40f686e": "文件",
   "070389481f9e36c9": "正在发送附件",
@@ -19002,7 +19018,6 @@
   "aa3c0b142e86e0b7": "更改",
   "89b47ad6c14843e3": "服务器",
   "3a38aaf5fca304d8": "Sites",
-  "077532c1d34c6e46": "Snoozes",
   "bc3eb65b3b8e1dd9": "会话关系",
   "f6177ea80e9a8886": "Resources",
   "ae019410a77801db": "智能体任务",
@@ -20655,8 +20670,8 @@
   "d4f11bddd5433567": "文件密码",
   "51cbb1c3dc221ce0": "解锁",
   "d3712f31ab236465": "此文件不可用。",
-  "d16fee75510d6ade": "Show patch source",
-  "a9f50960db3b73b2": "Show diff",
+  "d16fee75510d6ade": "显示补丁源代码",
+  "a9f50960db3b73b2": "显示差异",
   "7cf00bd57f039338": "文件",
   "d78cfeb7477ba03b": "此连接无法读取主机文件。",
   "b791af2c408f01c6": [
@@ -20921,8 +20936,8 @@
   "77aaf74150206a69": "无法读取 Office 查看器的响应。",
   "aabd9c9f4b98dfe1": "适应宽度",
   "50ee53f6920ebe57": "预览受限。请保存或使用其他应用打开以阅读完整文档。",
-  "9401567af59434ea": "Resize patch files",
-  "a48326bc3c694b1a": "Files in this patch",
+  "9401567af59434ea": "调整补丁文件列表大小",
+  "a48326bc3c694b1a": "此补丁中的文件",
   "3c2efcf4cb50041b": "此 PDF 页面无法渲染。",
   "3a6b49a55f30b585": "此 PDF 加载超时，请重试。",
   "fd18f75aef440ee9": "预览仅限 2,000 页。请保存此 PDF 以阅读完整内容。",
@@ -25552,6 +25567,31 @@
     },
     " 导入"
   ],
+  "2b3f395657fd2199": "Choose one environment to configure Cloudflare Browser Run.",
+  "08410881bf235285": "Use Cloudflare Browser Run",
+  "fe0324e210a1089d": "Open public pages in agent browser tabs on Cloudflare's hosted Chrome, logged out. Local and private addresses, and tabs opened with a browser profile, stay on this machine's browser.",
+  "626c134e040f07a5": "Save an account ID and an API token to turn this on.",
+  "50cba52275bb16d4": "Account ID",
+  "dea78cfb0f4aeabd": "Enter the 32-character account ID from the Cloudflare dashboard.",
+  "b015f0d4e85f837c": "Cloudflare account ID",
+  "c70da95957fbc4d7": "API token",
+  "5ead74de469fa726": "A Cloudflare API token with the Browser Rendering Edit permission.",
+  "00b0d7d8defa1eed": "Cloudflare API token",
+  "8231c17eca6f6d68": "Remove API token",
+  "4b600395ccdec9fc": "Connection",
+  "3ab31a0f85df9efb": "Check connection",
+  "b35f29ffc935fb6b": "Cloudflare accepted the account and token.",
+  "ea1a90839bd02725": "Enter the account ID and an API token first.",
+  "21b490337424edf0": "The token could not be read from its secret provider.",
+  "7dd781741eb4a0ee": "Cloudflare rejected the account ID or token.",
+  "34995322b6d5ce3f": [
+    "Cloudflare answered ",
+    [
+      "status"
+    ],
+    "."
+  ],
+  "82dd010bba2324d3": "Could not reach Cloudflare from this machine.",
   "ed54c0ae91cde3e2": "无法准备更改，请展开“高级”查看帮助。",
   "0a3b48e9d137869d": "快捷键已保存",
   "427e93936e9b1b90": [
@@ -29107,7 +29147,6 @@
   "2f6d5cdc3188d0ea": "服务器密码",
   "68ef4fc97532f710": "访问 token",
   "2d451f6a5f3aa80f": "Atlassian 账户邮箱",
-  "c70da95957fbc4d7": "API token",
   "1d089571ab447acf": "token",
   "e38cfe6e90541f57": "此实例使用的 Codex 可执行文件路径。",
   "54d4c057eb766ef7": "自定义 Codex 主目录和配置目录。",
@@ -31396,6 +31435,28 @@
   "cb2d986e3d65b30a": "已随 T3 Code 提供，无需下载。",
   "e67452f247cc5272": "停用扩展",
   "199401965e68b97b": "移除截图辅助程序",
+  "aec04c7d4dbfd2fa": "Time range",
+  "f3938a9f832e75da": "Loading snoozes",
+  "bb417bc399d491b8": "Could not load snoozes",
+  "b585a8478b217451": "No snoozes",
+  "24165df714c12f29": "Snoozes from now on show here, with the reason you gave.",
+  "4a6d8355339d8b2b": [
+    "1 snooze · ",
+    [
+      "duration"
+    ],
+    " snoozed"
+  ],
+  "811efb17a98ddc87": [
+    [
+      "count"
+    ],
+    " snoozes · ",
+    [
+      "duration"
+    ],
+    " snoozed"
+  ],
   "1da20f6040c60f86": [
     [
       "count",
@@ -31455,6 +31516,36 @@
     },
     " 个选项"
   ],
+  "f95fba016bd06912": "After each snooze, a small prompt asks why. Esc or a click outside skips it. Answers show in Snooze history.",
+  "78dbe1362c1e9e69": "Reset snooze reason prompt to default",
+  "610c41b0d8bc275e": [
+    "The prompt offers ",
+    [
+      "min"
+    ],
+    " to ",
+    [
+      "max"
+    ],
+    " of these. \"Other\" also asks for a note."
+  ],
+  "963aea715b7d95f0": "Reset snooze reasons to default",
+  "e861546c2df47d46": "Reason",
+  "b131830fa9c63648": [
+    "Offer ",
+    [
+      "label"
+    ],
+    " in the prompt"
+  ],
+  "17c9ab9aeaeaba26": [
+    "移除 ",
+    [
+      "label"
+    ]
+  ],
+  "83cc6065a3013b0c": "New reason",
+  "7fcacbfe36adcef5": "Add reason",
   "1d75773b5a1e5557": "已隐藏的账户",
   "963b4ce2bc568961": [
     "显示或隐藏版本控制账户：",
@@ -32732,12 +32823,6 @@
     ],
     " 中移除主题"
   ],
-  "17c9ab9aeaeaba26": [
-    "移除 ",
-    [
-      "label"
-    ]
-  ],
   "e150e5d592b88663": "移除主题",
   "26e72b087b08e2e9": "移除主题",
   "f1e050b52ceeca5b": "使用第一个浅色和深色变体",
@@ -33571,7 +33656,6 @@
   "057b5e3a90013be0": "差异与 PR",
   "6cc80e231e32f6d3": "快捷键",
   "4990e666281e212d": "Pin tags",
-  "e94ecfcb849f2b68": "Snooze history",
   "c1d65ff684515b18": "定时任务",
   "6d094f19f872ffda": "工具",
   "d539069ef50b4453": "版本控制与 issue",
@@ -34114,9 +34198,9 @@
     "）"
   ],
   "fb3e47fd490abb12": "清除会话搜索",
-  "033f6c54766c2825": "Threads by date created",
-  "34bf4d97e080c589": "Back to threads by status",
-  "122f242c02cacdf9": "Show threads by date created",
+  "033f6c54766c2825": "按创建日期排列的线程",
+  "34bf4d97e080c589": "返回按状态排列的线程",
+  "122f242c02cacdf9": "按创建日期显示线程",
   "dc86c8aff6df73a3": [
     "在当前项目中新建会话：Shift+点击（",
     [

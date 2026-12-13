@@ -1,20 +1,11 @@
 import { observeResize } from "~/lib/observeResize";
-import { type FileCommentAnnotationEntry } from "./fileCommentAnnotations";
-import { formatFileCommentRange } from "./fileCommentAnnotations";
+
 import { nextReviewCommentId } from "../diffs/useReviewCommentDrafts";
 import { part as gtPart } from "gt-react";
 import { useDiffThemeName, useThemeEditorSurfaceCss } from "~/hooks/useDiffThemeName";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type FileTabMode, useRightPanelStore } from "~/rightPanelStore";
-import {
-  DownloadIcon,
-  CopyIcon,
-  CheckIcon,
-  Code2Icon,
-  EyeIcon,
-  QuoteIcon,
-  Table2Icon,
-} from "lucide-react";
+import { DownloadIcon, CopyIcon, CheckIcon, Code2Icon, EyeIcon, Table2Icon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
@@ -1825,6 +1816,14 @@ function FilePreviewPanelContent({
       : relativePath && attachment === undefined
         ? resolvePathLinkTarget(relativePath, cwd)
         : null;
+  const downloadFile = useFileDownload(environmentId);
+  // PDFs, large text, and binary or document files render their own Save button.
+  const rendersOwnSave =
+    isPdf || showsLargeText || isDocument || file.readError?.failure === "binary_file";
+  const handleSave =
+    downloadFile && previewPath !== null && absolutePath !== null && !rendersOwnSave
+      ? () => downloadFile(cwd, absolutePath)
+      : null;
   const positionKey = useContext(PreviewPositionKey);
   const revealFileLine = useFileLineReveal(relativePath, positionKey, revealLine, revealRequestId);
   const codeIntel = useCodeIntelFile(
@@ -2089,6 +2088,13 @@ function FilePreviewPanelContent({
               onChanged={codeIntel.refreshStatus}
             />
           ) : null}
+          {handleSave ? (
+            <FileSurfaceAction label={gt`Save file`} onPress={handleSave}>
+              <DownloadIcon className="size-3.5" />
+            </FileSurfaceAction>
+          ) : null}
+          {/* Document previews render their actions here instead of a second header row. */}
+          <div ref={setDocumentActionsSlot} className="contents" />
           {!isHostFile && previewPath !== null ? (
             <FileSurfaceAction
               label={explorerOpen ? gt`Hide file explorer` : gt`Show file explorer`}
@@ -2316,7 +2322,8 @@ function FilePreviewPanelContent({
                 delimiter={tableDelimiter}
               />
             ) : readOnlySource ? (
-              <SourceFilePreview
+              <WorkspaceSourcePreview
+                cwd={cwd}
                 name={relativePath}
                 text={file.data.contents}
                 onPostRender={fileLineReveal("codeView")}

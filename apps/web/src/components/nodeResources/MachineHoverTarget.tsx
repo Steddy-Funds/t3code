@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
@@ -32,6 +33,8 @@ export function MachineHoverTarget({
   readonly side?: ComponentProps<typeof PreviewCardPopup>["side"];
   readonly children: ReactElement;
 }) {
+  const gt = useGT();
+
   const { show } = useAtomValue(machineIndicator.machineIndicatorAtom(environmentId));
   const [open, setOpen] = useState(false);
   // Set by a navigating click or key until the pointer leaves or focus moves, so the hover delay
@@ -75,7 +78,7 @@ export function MachineHoverTarget({
           : {})}
         {...(label === undefined
           ? {}
-          : { role: "button", tabIndex: 0, "aria-label": `${label} machine resources` })}
+          : { role: "button", tabIndex: 0, "aria-label": gt`${{ label }} machine resources` })}
       />
       <PreviewCardPopup
         align="start"

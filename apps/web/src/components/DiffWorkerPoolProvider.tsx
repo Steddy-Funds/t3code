@@ -6,7 +6,7 @@ import { T } from "gt-react";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { getDiffThemeName } from "../hooks/useDiffThemeName";
 import { getRenderedAppearance, subscribeRenderedAppearance } from "../hooks/useTheme";
-import { ALL_DIFF_THEME_NAMES } from "../lib/diffRendering";
+
 import { PREFERRED_HIGHLIGHTER } from "../lib/syntaxHighlighting";
 import { subscribeToThemeSyntax } from "../themePalette";
 

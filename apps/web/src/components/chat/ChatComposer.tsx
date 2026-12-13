@@ -111,10 +111,7 @@ import {
   extendReplacementRangeForTrailingSpace,
   replaceTextRange,
 } from "../../composer-logic";
-import {
-  DEFAULT_COMPOSER_PLACEHOLDER,
-  QUICK_COMPOSER_PLACEHOLDER,
-} from "../../composerPlaceholder";
+import { DEFAULT_COMPOSER_PLACEHOLDER } from "../../composerPlaceholder";
 import { deriveComposerSendState, getAntigravitySendBlockReason } from "../ChatView.logic";
 import { threadHasStarted } from "../../lib/chatThreadActions";
 import {
@@ -2475,13 +2472,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     const outcome = await presentGlint("color", anchor, {});
     if (outcome.type === "cancelled") return;
     if (outcome.type === "unavailable") {
-      toastManager.add({ type: "warning", title: "The native color picker is unavailable" });
+      toastManager.add({ type: "warning", title: gt`The native color picker is unavailable` });
       return;
     }
     const { hex, action } = outcome.value;
     if (action === "copy") {
       void navigator.clipboard.writeText(hex);
-      toastManager.add({ type: "success", title: `Copied ${hex}` });
+      toastManager.add({ type: "success", title: gt`Copied ${{ hex }}` });
       return;
     }
     const { expandedCursor } = readComposerSnapshot();

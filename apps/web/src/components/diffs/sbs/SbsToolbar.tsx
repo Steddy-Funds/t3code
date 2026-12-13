@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { ArrowDownIcon, ArrowUpIcon, FoldVerticalIcon, HighlighterIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -59,6 +60,8 @@ export function SbsToolbar({
   highlightMode,
   onHighlightModeChange,
 }: SbsToolbarProps) {
+  const gt = useGT();
+
   return (
     <div className="flex shrink-0 items-center gap-0.5">
       {/* First, so its changing width never moves the buttons. */}
@@ -76,7 +79,7 @@ export function SbsToolbar({
               type="button"
               size="icon-xs"
               variant="ghost"
-              aria-label="Previous difference"
+              aria-label={gt`Previous difference`}
               disabled={!canStep}
               onClick={() => onStep("previous")}
             />
@@ -85,7 +88,9 @@ export function SbsToolbar({
           <ArrowUpIcon className="size-3.5" />
         </TooltipTrigger>
         <TooltipPopup side="top">
-          {previousShortcut ? `Previous difference (${previousShortcut})` : "Previous difference"}
+          {previousShortcut
+            ? gt`Previous difference (${{ previousShortcut }})`
+            : gt`Previous difference`}
         </TooltipPopup>
       </Tooltip>
       <Tooltip>
@@ -95,7 +100,7 @@ export function SbsToolbar({
               type="button"
               size="icon-xs"
               variant="ghost"
-              aria-label="Next difference"
+              aria-label={gt`Next difference`}
               disabled={!canStep}
               onClick={() => onStep("next")}
             />
@@ -104,14 +109,14 @@ export function SbsToolbar({
           <ArrowDownIcon className="size-3.5" />
         </TooltipTrigger>
         <TooltipPopup side="top">
-          {nextShortcut ? `Next difference (${nextShortcut})` : "Next difference"}
+          {nextShortcut ? gt`Next difference (${{ nextShortcut }})` : gt`Next difference`}
         </TooltipPopup>
       </Tooltip>
       <Tooltip>
         <TooltipTrigger
           render={
             <Toggle
-              aria-label="Collapse unchanged lines"
+              aria-label={gt`Collapse unchanged lines`}
               variant="ghost"
               size="sm"
               pressed={collapseUnchanged}
@@ -122,7 +127,7 @@ export function SbsToolbar({
           <FoldVerticalIcon className="size-3.5" />
         </TooltipTrigger>
         <TooltipPopup side="top">
-          {collapseUnchanged ? "Show unchanged lines" : "Collapse unchanged lines"}
+          {collapseUnchanged ? gt`Show unchanged lines` : gt`Collapse unchanged lines`}
         </TooltipPopup>
       </Tooltip>
       <DropdownMenu>
@@ -131,7 +136,7 @@ export function SbsToolbar({
             render={
               <DropdownMenuTrigger
                 render={<Button type="button" size="icon-xs" variant="ghost" />}
-                aria-label={`Highlighting: ${HIGHLIGHT_MODE_LABELS[highlightMode]}`}
+                aria-label={gt`Highlighting: ${{ value: HIGHLIGHT_MODE_LABELS[highlightMode] }}`}
               />
             }
           >

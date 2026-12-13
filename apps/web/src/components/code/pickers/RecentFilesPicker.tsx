@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { type ActiveProjectTarget, useActiveProjectTarget } from "~/hooks/useActiveProjectTarget";
@@ -23,6 +24,8 @@ function RecentFiles(props: {
   readonly escapeLabel: "Back" | "Close";
   readonly setOpen: (open: boolean) => void;
 }) {
+  const gt = useGT();
+
   const { target } = props;
   const threadKey = codeNavigationThreadKey(target.threadRef);
   const recorded = useCodeSymbolsStore(
@@ -79,10 +82,10 @@ function RecentFiles(props: {
 
   return (
     <CodePicker
-      label="Recent files"
+      label={gt`Recent files`}
       testId="code-recent-files-picker"
-      placeholder="Filter recent files…"
-      footerActionLabel="Open file"
+      placeholder={gt`Filter recent files…`}
+      footerActionLabel={gt`Open file`}
       escapeLabel={props.escapeLabel}
       query={query}
       onQueryChange={(value) => {
@@ -93,7 +96,9 @@ function RecentFiles(props: {
       highlightedValue={highlightedValue}
       onHighlight={setHighlightedValue}
       emptyStateMessage={
-        query.trim() === "" ? "No other files opened in this thread yet" : "No recent files match"
+        query.trim() === ""
+          ? gt`No other files opened in this thread yet`
+          : gt`No recent files match`
       }
       onExecute={execute}
     />
@@ -104,21 +109,23 @@ export function RecentFilesPicker(props: {
   readonly escapeLabel: "Back" | "Close";
   readonly setOpen: (open: boolean) => void;
 }) {
+  const gt = useGT();
+
   const target = useActiveProjectTarget();
   if (target === null) {
     return (
       <CodePicker
-        label="Recent files"
+        label={gt`Recent files`}
         testId="code-recent-files-picker"
-        placeholder="Filter recent files…"
-        footerActionLabel="Open file"
+        placeholder={gt`Filter recent files…`}
+        footerActionLabel={gt`Open file`}
         escapeLabel={props.escapeLabel}
         query=""
         onQueryChange={() => undefined}
         groups={[]}
         highlightedValue={null}
         onHighlight={() => undefined}
-        emptyStateMessage="Open a thread to see its recent files."
+        emptyStateMessage={gt`Open a thread to see its recent files.`}
         disabled
         onExecute={() => undefined}
       />

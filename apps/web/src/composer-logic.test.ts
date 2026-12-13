@@ -16,11 +16,9 @@ import {
   composerStateAtPromptEnd,
   detectComposerTrigger,
   expandCollapsedComposerCursor,
-  extendReplacementRangeForTrailingSpace,
   formatAssistantCitationForComposer,
   formatReplyQuote,
   isPathSuggestionCurrent,
-  replaceTextRange,
 } from "./composer-logic";
 import { carryDisplacedCustomAnswerIntoPrompt } from "./pendingUserInput";
 import { formatTerminalContextReference } from "./lib/terminalContext";

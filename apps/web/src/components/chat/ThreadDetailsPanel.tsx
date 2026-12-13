@@ -359,6 +359,30 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             <div className="group/details-items">
               <ThreadDetailsBlocks order={order} blocks={blocks} density={density} />
 
+              {density === "full" && !props.draftId ? <ThreadDetailsImages /> : null}
+              {density === "full" && !props.draftId && visible.sites ? (
+                <ThreadSitesPanel environmentId={props.environmentId} threadId={props.threadId} />
+              ) : null}
+              {density === "full" && !props.draftId && visible.snoozes ? (
+                <ThreadSnoozesPanel environmentId={props.environmentId} threadId={props.threadId} />
+              ) : null}
+              {density === "full" && !props.draftId && visible.resources ? (
+                <ThreadDetailsResources
+                  environmentId={props.environmentId}
+                  threadId={props.threadId}
+                />
+              ) : null}
+
+              {density === "full" && !props.draftId ? (
+                <ThreadDetailsPriority
+                  environmentId={props.environmentId}
+                  threadId={props.threadId}
+                />
+              ) : null}
+
+              {density === "full" && !props.draftId ? (
+                <ThreadDetailsFlags environmentId={props.environmentId} threadId={props.threadId} />
+              ) : null}
               {visible.cost && !props.draftId ? (
                 <ThreadDetailsCost environmentId={props.environmentId} threadId={props.threadId} />
               ) : null}
@@ -442,6 +466,8 @@ function ThreadDetailsImages() {
 
 /** Hidden unless the server pauses for load and the lane is on. */
 function ThreadDetailsPriority(props: { environmentId: EnvironmentId; threadId: ThreadId }) {
+  const gt = useGT();
+
   const config = useAtomValue(serverEnvironment.configValueAtom(props.environmentId));
   const thread = useQuietThreadShell(props);
   const setPriority = useOrchestrationCommand(threadEnvironment.setPriority, {
@@ -459,22 +485,22 @@ function ThreadDetailsPriority(props: { environmentId: EnvironmentId; threadId: 
       const error = squashAtomCommandFailure(result);
       toastManager.add({
         type: "error",
-        title: "Could not set priority",
-        description: error instanceof Error ? error.message : "An error occurred.",
+        title: gt`Could not set priority`,
+        description: error instanceof Error ? error.message : gt`An error occurred.`,
       });
     }
   };
   return (
     <ThreadDetailsSection
       headingId="thread-details-priority-heading"
-      title="Priority"
+      title={gt`Priority`}
       showHeading={false}
     >
       <div className="flex min-h-6 items-center gap-2 px-1 text-xs font-medium text-muted-foreground">
-        <span>Priority</span>
+        <span>{gt`Priority`}</span>
         <Menu>
           <MenuTrigger render={<Button size="xs" variant="ghost" />}>
-            {choice === "default" ? `${effective} (default)` : effective}
+            {choice === "default" ? gt`${{ effective }} (default)` : effective}
           </MenuTrigger>
           <MenuPopup align="start">
             <MenuRadioGroup
@@ -483,9 +509,9 @@ function ThreadDetailsPriority(props: { environmentId: EnvironmentId; threadId: 
                 if (value !== choice) void change(value);
               }}
             >
-              <MenuRadioItem value="low">Low</MenuRadioItem>
-              <MenuRadioItem value="normal">Normal</MenuRadioItem>
-              <MenuRadioItem value="default">Default (low when backgrounded)</MenuRadioItem>
+              <MenuRadioItem value="low">{gt`Low`}</MenuRadioItem>
+              <MenuRadioItem value="normal">{gt`Normal`}</MenuRadioItem>
+              <MenuRadioItem value="default">{gt`Default (low when backgrounded)`}</MenuRadioItem>
             </MenuRadioGroup>
           </MenuPopup>
         </Menu>
@@ -523,6 +549,8 @@ function ThreadDetailsAutonomy(props: {
   threadId: ThreadId;
   autonomy: ThreadAutonomy;
 }) {
+  const gt = useGT();
+
   const { autonomy } = props;
   const setAutonomy = useOrchestrationCommand(threadEnvironment.setAutonomy, {
     reportFailure: false,
@@ -536,23 +564,22 @@ function ThreadDetailsAutonomy(props: {
       const error = squashAtomCommandFailure(result);
       toastManager.add({
         type: "error",
-        title: "Could not set autonomy",
-        description: error instanceof Error ? error.message : "An error occurred.",
+        title: gt`Could not set autonomy`,
+        description: error instanceof Error ? error.message : gt`An error occurred.`,
       });
     }
   };
   return (
-    <ThreadDetailsSection headingId="thread-details-flags-heading" title="Flags">
+    <ThreadDetailsSection headingId="thread-details-flags-heading" title={gt`Flags`}>
       <div className="flex min-h-6 items-center gap-2 px-1 text-xs font-medium text-muted-foreground">
         <Tooltip>
-          <TooltipTrigger render={<span />}>Autonomy</TooltipTrigger>
+          <TooltipTrigger render={<span />}>{gt`Autonomy`}</TooltipTrigger>
           <TooltipPopup side="top">
-            On: the agent takes its own reversible defaults and logs them. Off: it asks first.
-            Children inherit it.
+            {gt`On: the agent takes its own reversible defaults and logs them. Off: it asks first. Children inherit it.`}
           </TooltipPopup>
         </Tooltip>
         <Badge size="sm" variant="warning">
-          Experimental
+          {gt`Experimental`}
         </Badge>
         <Menu>
           <MenuTrigger render={<Button size="xs" variant="ghost" />}>
@@ -565,9 +592,9 @@ function ThreadDetailsAutonomy(props: {
                 if (value !== autonomy) void change(value);
               }}
             >
-              <MenuRadioItem value="on">On</MenuRadioItem>
-              <MenuRadioItem value="off">Off</MenuRadioItem>
-              <MenuRadioItem value="default">Default</MenuRadioItem>
+              <MenuRadioItem value="on">{gt`On`}</MenuRadioItem>
+              <MenuRadioItem value="off">{gt`Off`}</MenuRadioItem>
+              <MenuRadioItem value="default">{gt`Default`}</MenuRadioItem>
             </MenuRadioGroup>
           </MenuPopup>
         </Menu>

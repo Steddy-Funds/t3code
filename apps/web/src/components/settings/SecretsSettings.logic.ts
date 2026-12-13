@@ -1,3 +1,4 @@
+import { m as resolveMessage } from "~/i18n/messages";
 import {
   CLOUD_SPEECH_LABELS,
   CloudSpeechProvider,
@@ -127,7 +128,12 @@ export function secretProviderUses(
     }),
     ...(isSecretReference(settings.browserRun.apiToken) &&
     settings.browserRun.apiToken.provider === providerId
-      ? [{ id: "browser-run:apiToken", label: "Browser · Cloudflare Browser Run" }]
+      ? [
+          {
+            id: "browser-run:apiToken",
+            label: resolveMessage(msg("Browser · Cloudflare Browser Run")),
+          },
+        ]
       : []),
   ];
 }

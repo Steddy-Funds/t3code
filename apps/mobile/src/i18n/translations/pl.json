@@ -24421,29 +24421,29 @@
       }
     ]
   ],
-  "321228ab9dd8aaf6": "Copy original",
-  "c1dc216d3a3fcc82": "Reply",
-  "6fa4b9def5c5d463": "Changes",
-  "c4c36dd06d4ea924": "Redline",
-  "9098ed742abfd918": "Clean",
+  "321228ab9dd8aaf6": "Kopiuj oryginał",
+  "c1dc216d3a3fcc82": "Odpowiedz",
+  "6fa4b9def5c5d463": "Zmiany",
+  "c4c36dd06d4ea924": "Śledzenie zmian",
+  "9098ed742abfd918": "Wersja końcowa",
   "a39913dc5792060e": "Dokument",
-  "605dce36f7999f58": "Document diff view",
-  "3778e65a850aa3b6": "Copy revised text",
-  "544ccf1883c0a6ee": "Preparing diff…",
-  "539cbc6fd56eb780": "Was",
-  "479448d7ac44d85e": "Added",
-  "acc21357260838d7": "Removed",
-  "ca16a4f992c5f1cd": "Bold added",
-  "49790815d4c897d0": "Bold removed",
-  "eaa1ba6abf1bfe22": "Italic added",
-  "ae13966f8b5c2ba8": "Italic removed",
-  "f252f3332627c8ff": "Code added",
-  "4fcdc6fc6017d734": "Code removed",
-  "5afe80d3ee2bd13a": "Link added",
-  "56b8c4b9a453d382": "Link removed",
-  "36fd1555c2328cdc": "Strikethrough added",
-  "f958c5afb6fc2075": "Strikethrough removed",
-  "f58dd8418ae3e37c": "Formatting",
+  "605dce36f7999f58": "Widok zmian w dokumencie",
+  "3778e65a850aa3b6": "Kopiuj poprawiony tekst",
+  "544ccf1883c0a6ee": "Przygotowywanie porównania…",
+  "539cbc6fd56eb780": "Było",
+  "479448d7ac44d85e": "Dodano",
+  "acc21357260838d7": "Usunięto",
+  "ca16a4f992c5f1cd": "Dodano pogrubienie",
+  "49790815d4c897d0": "Usunięto pogrubienie",
+  "eaa1ba6abf1bfe22": "Dodano kursywę",
+  "ae13966f8b5c2ba8": "Usunięto kursywę",
+  "f252f3332627c8ff": "Dodano formatowanie kodu",
+  "4fcdc6fc6017d734": "Usunięto formatowanie kodu",
+  "5afe80d3ee2bd13a": "Dodano link",
+  "56b8c4b9a453d382": "Usunięto link",
+  "36fd1555c2328cdc": "Dodano przekreślenie",
+  "f958c5afb6fc2075": "Usunięto przekreślenie",
+  "f58dd8418ae3e37c": "Formatowanie",
   "5c096da59920f00f": "Punkt listy",
   "f92b4a0c6d770bb0": "Zagnieżdżony punkt listy",
   "28ea3e1a9f9cf7ad": [
@@ -25818,7 +25818,7 @@
       ]
     }
   ],
-  "db34678522854eb5": "No threads created recently",
+  "db34678522854eb5": "Nie utworzono ostatnio żadnych wątków",
   "e1a0ab1c9d04ceac": "Show older threads to read further back.",
   "4500a74930e1bc4d": "Machine resources",
   "da26d922c7e1895b": [
@@ -29359,7 +29359,7 @@
     ],
     ", pracuje"
   ],
-  "92f67a0fb7be7d44": "Show older threads",
+  "92f67a0fb7be7d44": "Pokaż starsze wątki",
   "f3aa8cc690b5c830": [
     [
       "count",
@@ -29607,7 +29607,7 @@
   "b93a0fc300745519": "Nie udało się zsynchronizować wiadomości",
   "df4264a13829e7f0": "Ładowanie wiadomości…",
   "449d7c48b8113f6a": "Today",
-  "481c4287ed5320ed": "Yesterday",
+  "481c4287ed5320ed": "Wczoraj",
   "ed12ae36a17a12b7": [
     [
       "count",

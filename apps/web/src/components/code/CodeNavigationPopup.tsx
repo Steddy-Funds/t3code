@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import type { CodeLocation, CodePosition } from "@t3tools/contracts";
 import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
@@ -47,6 +48,8 @@ function takesFocus(popup: CodePopup): boolean {
 }
 
 export function CodeNavigationPopup(props: CodeNavigationPopupProps) {
+  const gt = useGT();
+
   const { popup } = props;
   return (
     <Popover
@@ -93,7 +96,7 @@ export function CodeNavigationPopup(props: CodeNavigationPopupProps) {
                 size="xs"
                 onClick={() => props.onOpenLocation(popup.location, false)}
               >
-                Open
+                {gt`Open`}
               </Button>
             </div>
             <div className="min-h-0 overflow-auto px-3 py-2 text-xs">
@@ -138,6 +141,8 @@ function CodeLocationList(props: {
   readonly locations: ReadonlyArray<CodeLocation>;
   readonly onOpen: (location: CodeLocation, keepOpen: boolean) => void;
 }) {
+  const gt = useGT();
+
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
@@ -186,8 +191,8 @@ function CodeLocationList(props: {
         <Input
           size="sm"
           value={query}
-          placeholder="Filter by file or text"
-          aria-label="Filter results"
+          placeholder={gt`Filter by file or text`}
+          aria-label={gt`Filter results`}
           onChange={(event) => {
             setQuery(event.currentTarget.value);
             setActiveIndex(0);
@@ -231,7 +236,7 @@ function CodeLocationList(props: {
           </div>
         ))}
         {ordered.length === 0 ? (
-          <p className="px-3 py-2 text-xs text-muted-foreground">Nothing matches the filter</p>
+          <p className="px-3 py-2 text-xs text-muted-foreground">{gt`Nothing matches the filter`}</p>
         ) : null}
       </div>
     </div>
@@ -239,8 +244,10 @@ function CodeLocationList(props: {
 }
 
 function LinePreview({ location }: { readonly location: CodeLocation }) {
+  const gt = useGT();
+
   const text = location.lineText;
-  if (text === undefined) return <span className="text-muted-foreground">(no preview)</span>;
+  if (text === undefined) return <span className="text-muted-foreground">{gt`(no preview)`}</span>;
   const indent = text.length - text.trimStart().length;
   const trimmed = text.trim();
   const { start, end } = location.range;
@@ -261,6 +268,8 @@ function GoToLineForm(props: {
   readonly lineCount: number;
   readonly onSubmit: (position: CodePosition) => void;
 }) {
+  const gt = useGT();
+
   const [value, setValue] = useState("");
   const position = parseGoToLine(value, props.lineCount);
   const invalid = value.trim() !== "" && position === null;
@@ -273,19 +282,19 @@ function GoToLineForm(props: {
       }}
     >
       <label className="text-xs font-medium" htmlFor="code-go-to-line">
-        Go to line
+        {gt`Go to line`}
       </label>
       <Input
         id="code-go-to-line"
         size="sm"
         value={value}
-        placeholder="Line[:column]"
+        placeholder={gt`Line[:column]`}
         aria-invalid={invalid}
         onChange={(event) => setValue(event.currentTarget.value)}
       />
       <p className={cn("text-2xs", invalid ? "text-destructive" : "text-muted-foreground")}>
         {invalid
-          ? `Enter a line from 1 to ${props.lineCount}`
+          ? gt`Enter a line from 1 to ${{ lineCount: props.lineCount }}`
           : `${props.lineCount} ${props.lineCount === 1 ? "line" : "lines"}`}
       </p>
     </form>

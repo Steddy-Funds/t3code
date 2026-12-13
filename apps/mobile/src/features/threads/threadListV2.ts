@@ -1,7 +1,3 @@
-import { threadSearchSubject } from "@t3tools/client-runtime/state/thread-search";
-import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
-import { sortInboxThreadsByReturn } from "@t3tools/client-runtime/state/thread-inbox";
-import { sortWorkingThreadsBySend } from "@t3tools/client-runtime/state/thread-inbox";
 import {
   adjacentGroupMembers,
   threadGroupRows,
@@ -11,7 +7,6 @@ import {
 import { msg, plural, part as gtPart } from "gt-react-native";
 import {
   canSnooze,
-  effectiveSnoozed,
   hasQueuedTurnStart,
   pickSnoozePreset,
   QUEUED_TURN_START_GRACE_MS,
@@ -26,20 +21,17 @@ import {
   filterSearchableThreads,
   threadSearchMatchKey,
 } from "@t3tools/client-runtime/state/thread-search";
-import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@t3tools/shared/paletteSearch";
-import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { foldSearchQuery } from "@t3tools/shared/paletteSearch";
 
 import { createInboxReturnTracker } from "@t3tools/client-runtime/state/thread-inbox";
 import {
   buildProjectFolderSections,
   createMemoizedSettledThreadSorter,
   deriveThreadListShelves,
-  filterVisibleThreadListThreads,
   layoutThreadListV2RowMenuActions,
   getThreadListV2OrderedSection,
   partitionThreadList,
   projectFolderListItemsAreEqual,
-  resolveThreadListSection,
   searchThreadList,
   spliceProjectFolderListItems,
   THREAD_LIST_SETTLED_INITIAL_COUNT,
@@ -57,17 +49,14 @@ import {
   type ThreadListStatus,
 } from "@t3tools/client-runtime/state/thread-status";
 import {
-  sortActiveThreadsByOrderKey,
   resolveSettledThreadTimestamp,
   resolveThreadActivityTimestamp,
-  sortPinnedThreadsByOrderKey,
 } from "@t3tools/client-runtime/state/thread-sort";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { filterPinnedRowsByChips, type PinChip } from "@t3tools/client-runtime/state/pin-chips";
 import {
   groupThreadsByCreatedDay,
   pullRequestShelfMatches,
-  resolveSidebarThreadSection,
   sortThreadsByBurnRate,
   threadWatchesPullRequest,
   type PullRequestShelfFilter,
@@ -75,7 +64,6 @@ import {
 } from "@t3tools/client-runtime/state/thread-shelves";
 import {
   isBackgroundedThread,
-  isListedThreadLineage,
   type EnvironmentId,
   type PinTagSlug,
   type ProjectId,

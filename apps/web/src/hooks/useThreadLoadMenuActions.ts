@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import {
   loadPauseResumeShown,
   loadPriorityControlsShown,
@@ -50,6 +51,8 @@ export function threadLoadMenuState(
 
 /** Runs a Priority or Resume now menu action; false when `action` is neither. */
 export function useThreadLoadMenuActions() {
+  const gt = useGT();
+
   const setThreadPriority = useOrchestrationCommand(threadEnvironment.setPriority, {
     reportFailure: false,
   });
@@ -72,8 +75,8 @@ export function useThreadLoadMenuActions() {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: priority === undefined ? "Failed to resume thread" : "Failed to set priority",
-          description: error instanceof Error ? error.message : "An error occurred.",
+          title: priority === undefined ? gt`Failed to resume thread` : gt`Failed to set priority`,
+          description: error instanceof Error ? error.message : gt`An error occurred.`,
         }),
       );
     }

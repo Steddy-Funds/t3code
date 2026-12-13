@@ -1,7 +1,6 @@
 import { closestCenter, type CollisionDetection, type Modifier } from "@dnd-kit/core";
 import type { SortingStrategy } from "@dnd-kit/sortable";
 import {
-  isPlacedSidebarSection,
   resolveSidebarDropTarget,
   sidebarListItemId,
   sidebarMarkerId,

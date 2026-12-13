@@ -1,3 +1,5 @@
+import { m as resolveMessage } from "~/i18n/messages";
+import { msg, useGT } from "gt-react";
 import { isCodeIntelUnsupportedError } from "@t3tools/client-runtime/state/code-intel";
 import {
   CodeIntelError,
@@ -30,8 +32,16 @@ import { SymbolKindIcon } from "./SymbolKindIcon";
 export type WorkspaceSymbolScope = "classes" | "symbols";
 
 const COPY = {
-  classes: { label: "Go to class", placeholder: "Search classes…", noun: "classes" },
-  symbols: { label: "Go to symbol", placeholder: "Search symbols…", noun: "symbols" },
+  classes: {
+    label: resolveMessage(msg("Go to class")),
+    placeholder: resolveMessage(msg("Search classes…")),
+    noun: "classes",
+  },
+  symbols: {
+    label: resolveMessage(msg("Go to symbol")),
+    placeholder: resolveMessage(msg("Search symbols…")),
+    noun: "symbols",
+  },
 } as const;
 
 const isCodeIntelError = Schema.is(CodeIntelError);
@@ -71,6 +81,8 @@ function SymbolSearch(props: {
   readonly escapeLabel: "Back" | "Close";
   readonly setOpen: (open: boolean) => void;
 }) {
+  const gt = useGT();
+
   const { scope, target } = props;
   const copy = COPY[scope];
   const [query, setQuery] = useState("");
@@ -147,7 +159,7 @@ function SymbolSearch(props: {
       label={copy.label}
       testId={`code-${scope}-picker`}
       placeholder={copy.placeholder}
-      footerActionLabel="Open"
+      footerActionLabel={gt`Open`}
       escapeLabel={props.escapeLabel}
       query={query}
       onQueryChange={(value) => {
@@ -161,7 +173,8 @@ function SymbolSearch(props: {
       footerTrailing={
         answer?.result.truncated ? (
           <span className="text-muted-foreground text-xs">
-            First {WORKSPACE_SYMBOL_LIMIT}. Type more to narrow.
+            {gt`First`} {WORKSPACE_SYMBOL_LIMIT}
+            {gt`. Type more to narrow.`}
           </span>
         ) : busyServer && items.length > 0 ? (
           <span className="text-muted-foreground text-xs">{waitingMessage(busyServer)}</span>
@@ -180,6 +193,8 @@ export function WorkspaceSymbolPicker(props: {
   readonly escapeLabel: "Back" | "Close";
   readonly setOpen: (open: boolean) => void;
 }) {
+  const gt = useGT();
+
   const target = useActiveProjectTarget();
   if (target === null) {
     const copy = COPY[props.scope];
@@ -188,14 +203,14 @@ export function WorkspaceSymbolPicker(props: {
         label={copy.label}
         testId={`code-${props.scope}-picker`}
         placeholder={copy.placeholder}
-        footerActionLabel="Open"
+        footerActionLabel={gt`Open`}
         escapeLabel={props.escapeLabel}
         query=""
         onQueryChange={() => undefined}
         groups={[]}
         highlightedValue={null}
         onHighlight={() => undefined}
-        emptyStateMessage={`Open a project to search its ${copy.noun}.`}
+        emptyStateMessage={gt`Open a project to search its ${{ noun: copy.noun }}.`}
         disabled
         onExecute={() => undefined}
       />

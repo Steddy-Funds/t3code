@@ -1025,6 +1025,11 @@ function makeLocalCommandHarness(input: {
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
           getForkSourceRunIds: () => Effect.succeed(parentRecords.runs.map((run) => run.id)),
           getThreadRecords,
+          getInheritedBackgroundTurnItems: () => Effect.succeed([]),
+          getThread: () => Effect.succeed(projection.thread),
+          hasUnpairedRunInterruptRequest: () => Effect.succeed(false),
+          getTurnItem: ({ itemId }) =>
+            Effect.succeed(projection.turnItems.find((item) => item.id === itemId) ?? null),
           getTurnStartContext,
           getRuntimeRecoveryProjection,
           getRun,
@@ -1106,7 +1111,10 @@ function makeLocalCommandHarness(input: {
             Layer.mergeAll(
               BackgroundCompactionService.layer,
               NodeCrypto.layer,
-              Layer.mock(ThreadWorktreeRestore)({ restore: () => Effect.void }),
+              Layer.mock(ThreadWorktreeRestore)({
+                restore: () => Effect.void,
+                pendingSetup: () => Effect.undefined,
+              }),
             ),
           ),
         ),
@@ -1125,7 +1133,10 @@ function makeLocalCommandHarness(input: {
             Layer.mergeAll(
               BackgroundCompactionService.layer,
               NodeCrypto.layer,
-              Layer.mock(ThreadWorktreeRestore)({ restore: () => Effect.void }),
+              Layer.mock(ThreadWorktreeRestore)({
+                restore: () => Effect.void,
+                pendingSetup: () => Effect.undefined,
+              }),
             ),
           ),
         ),

@@ -1,10 +1,5 @@
 import { pinAsTag } from "./threadActionMenu.logic";
-import {
-  type ContextMenuItem,
-  DEFAULT_PIN_TAG,
-  type KeybindingCommand,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { type ContextMenuItem, DEFAULT_PIN_TAG, type ScopedThreadRef } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
 import {

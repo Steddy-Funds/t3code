@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import type { FileDiffMetadata } from "@pierre/diffs";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
@@ -269,6 +270,8 @@ export function ReviewNotesToolbar({
   listOpen,
   onListOpenChange,
 }: ReviewNotesToolbarProps) {
+  const gt = useGT();
+
   const noteCount = count - threadCount;
   const label =
     count === 0
@@ -288,7 +291,7 @@ export function ReviewNotesToolbar({
             type="button"
             size="icon-xs"
             variant="ghost"
-            aria-label={`${direction} review item`}
+            aria-label={gt`${{ direction }} review item`}
             disabled={!canStep}
             onClick={direction === "Previous" ? onPrevious : onNext}
           />
@@ -300,7 +303,7 @@ export function ReviewNotesToolbar({
     </Tooltip>
   );
   return (
-    <div role="group" aria-label="Review notes" className="flex shrink-0 items-center">
+    <div role="group" aria-label={gt`Review notes`} className="flex shrink-0 items-center">
       {count > 0 ? stepButton("Previous") : null}
       {hasList ? (
         <Popover open={listOpen} onOpenChange={onListOpenChange}>
@@ -311,14 +314,14 @@ export function ReviewNotesToolbar({
           <PopoverPopup align="end" width="md" padding="compact">
             <div className="space-y-3">
               {unattached.length > 0 ? (
-                <ReviewNoteListSection title="Not placed in this diff">
+                <ReviewNoteListSection title={gt`Not placed in this diff`}>
                   {unattached.map((placed) => (
                     <ReviewNoteListRow
                       key={placed.note.id}
                       placed={placed}
                       action={
                         <ReviewNoteIconAction
-                          label="Dismiss"
+                          label={gt`Dismiss`}
                           onClick={() => onDismiss(placed.note.id)}
                         >
                           <EyeOffIcon className="size-3" />
@@ -329,7 +332,7 @@ export function ReviewNotesToolbar({
                 </ReviewNoteListSection>
               ) : null}
               {dismissed.length > 0 ? (
-                <ReviewNoteListSection title="Dismissed">
+                <ReviewNoteListSection title={gt`Dismissed`}>
                   {dismissed.map((placed) => (
                     <ReviewNoteListRow
                       key={placed.note.id}
@@ -341,7 +344,7 @@ export function ReviewNotesToolbar({
                           variant="outline"
                           onClick={() => onRestore(placed.note.id)}
                         >
-                          Restore
+                          {gt`Restore`}
                         </Button>
                       }
                     />

@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
@@ -41,6 +42,8 @@ export function TaskManagerHeader({
   /** Omitted while the terminal can't open here; the button is hidden. */
   readonly onOpenTerminal?: () => void;
 }) {
+  const gt = useGT();
+
   const view = useAtomValue(machineIndicator.machineIndicatorAtom(environmentId));
   const kind = useEnvironmentMachines().get(environmentId) ?? "server";
   return (
@@ -56,7 +59,7 @@ export function TaskManagerHeader({
       <MachineVerdictLine view={view} className="min-w-0 text-xs" />
       <div className="ms-auto flex shrink-0 items-center gap-2">
         <ToggleGroup
-          aria-label="History"
+          aria-label={gt`History`}
           variant="segmented"
           value={[String(range)]}
           onValueChange={(next) => {
@@ -71,10 +74,10 @@ export function TaskManagerHeader({
           ))}
         </ToggleGroup>
         <span className="text-xs text-muted-foreground" aria-hidden>
-          Tick
+          {gt`Tick`}
         </span>
         <ToggleGroup
-          aria-label="Tick"
+          aria-label={gt`Tick`}
           variant="segmented"
           value={[String(tick)]}
           onValueChange={(next) => {
@@ -91,13 +94,13 @@ export function TaskManagerHeader({
         {onOpenTerminal ? (
           <Button variant="outline" size="xs" onClick={onOpenTerminal}>
             <TerminalIcon />
-            Open terminal
+            {gt`Open terminal`}
           </Button>
         ) : null}
         <Button
           variant="ghost"
           size="icon-xs"
-          aria-label="Machine settings"
+          aria-label={gt`Machine settings`}
           render={<Link to="/settings/connections" />}
         >
           <SettingsIcon />

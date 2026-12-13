@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
 
 import { Button } from "~/components/ui/button";
@@ -22,6 +23,8 @@ export function ColumnsMenu<Id extends string>({
   readonly hidden: ReadonlySet<Id>;
   readonly onHiddenChange: (hidden: ReadonlySet<Id>) => void;
 }) {
+  const gt = useGT();
+
   const visibleCount = columns.filter((column) => !hidden.has(column.id)).length;
   const setVisible = (id: Id, visible: boolean) => {
     const next = new Set(hidden);
@@ -32,7 +35,7 @@ export function ColumnsMenu<Id extends string>({
   return (
     <Menu>
       <MenuTrigger render={<Button variant="ghost" size="xs" />}>
-        Columns
+        {gt`Columns`}
         <ChevronDownIcon />
       </MenuTrigger>
       <MenuPopup align="end">

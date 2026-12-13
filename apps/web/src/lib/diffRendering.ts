@@ -640,6 +640,7 @@ const DELETED_LINE = ':is([data-line], [data-no-newline])[data-line-type="change
 export function themeEditorSurfaceCss(editorColors: ThemeEditorColors | null): string {
   if (!editorColors) return "";
   const { lineNumber, caretRow, diff, find } = editorColors;
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- CSS custom properties for the diff editor.
   return `
 ${DIFF_SURFACE_ROOTS} {
   --diffs-fg-number-override: ${lineNumber};

@@ -17,7 +17,6 @@ import * as NetService from "@t3tools/shared/Net";
 import {
   disableTailscaleServe,
   ensureTailscaleServe,
-  parseTailscaleExitNode,
   parseTailscaleServePorts,
   manageTailscaleServe,
   parseTailscaleServeRootHolders,
@@ -359,6 +358,9 @@ describe("tailscale", () => {
               pid: ChildProcessSpawner.ProcessId(1),
               exitCode: Deferred.await(stdoutDrained).pipe(
                 Effect.as(ChildProcessSpawner.ExitCode(0)),
+              ),
+              exitStatus: Deferred.await(stdoutDrained).pipe(
+                Effect.as({ _tag: "Exited" as const, code: ChildProcessSpawner.ExitCode(0) }),
               ),
               isRunning: Effect.succeed(true),
               kill: () => Effect.void,

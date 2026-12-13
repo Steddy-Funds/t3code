@@ -1950,6 +1950,11 @@ function ThreadDetailBody(
                     >
                       <ThreadHandoffCard thread={props.selectedThread} />
                     </View>
+                    <LoadPauseCard
+                      thread={props.selectedThread}
+                      environmentId={props.environmentId}
+                      serverConfig={props.serverConfig}
+                    />
                     <UsageLimitRecoveryCard
                       key={props.selectedThread.latestRun?.runId}
                       thread={props.selectedThread}

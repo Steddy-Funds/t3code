@@ -1,3 +1,5 @@
+import { m as resolveMessage } from "~/i18n/messages";
+import { msg } from "gt-react";
 import {
   type BucketRule,
   MACHINE_BUCKET_MAX_RULES,
@@ -64,8 +66,9 @@ export function withField(
 export function bucketRuleError(rule: BucketRule): string | null {
   if (!isMatchRule(rule)) return null;
   const value = rule.value.trim();
-  if (value.length === 0) return "Enter a value";
-  if (value.length > MAX_RULE_VALUE_LENGTH) return `At most ${MAX_RULE_VALUE_LENGTH} characters`;
+  if (value.length === 0) return resolveMessage(msg("Enter a value"));
+  if (value.length > MAX_RULE_VALUE_LENGTH)
+    return resolveMessage(msg`At most ${{ MAX_RULE_VALUE_LENGTH }} characters`);
   return null;
 }
 
@@ -78,14 +81,15 @@ const ruleKey = (rule: BucketRule) =>
 
 /** The first problem with a bucket's rules as a whole, or null. Per-rule problems come first. */
 export function bucketRulesError(rules: ReadonlyArray<BucketRule>): string | null {
-  if (rules.length === 0) return "Add a rule";
-  if (rules.length > MAX_BUCKET_RULES) return `At most ${MAX_BUCKET_RULES} rules`;
+  if (rules.length === 0) return resolveMessage(msg("Add a rule"));
+  if (rules.length > MAX_BUCKET_RULES)
+    return resolveMessage(msg`At most ${{ MAX_BUCKET_RULES }} rules`);
   for (const rule of rules) {
     const error = bucketRuleError(rule);
     if (error !== null) return error;
   }
   const keys = new Set(rules.map(ruleKey));
-  return keys.size === rules.length ? null : "Remove the duplicate rule";
+  return keys.size === rules.length ? null : resolveMessage(msg("Remove the duplicate rule"));
 }
 
 /** Values are saved trimmed, so `exe = cargo ` and `exe = cargo` are one rule. */

@@ -21,7 +21,7 @@ import {
   hasQueuedTurnStart,
   QUEUED_TURN_START_GRACE_MS,
 } from "@t3tools/client-runtime/state/thread-settled";
-import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
+
 import { resolveThreadWait } from "@t3tools/client-runtime/state/thread-relationships";
 import {
   resolveSettledThreadTimestamp,
@@ -49,7 +49,6 @@ import {
   AlarmClockOffIcon,
   ArrowRightLeftIcon,
   CalendarPlusIcon,
-  BotIcon,
   CheckIcon,
   CircleAlertIcon,
   CircleCheckIcon,
@@ -84,7 +83,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import { msg, T, useGT, useMessages, Var, plural, part, n } from "gt-react";
+import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";
 
@@ -93,7 +92,7 @@ import { useOpenPrLink } from "../../lib/openPullRequestLink";
 import { useUiStateStore } from "../../uiStateStore";
 import { useThreadSelectionStore } from "../../threadSelectionStore";
 import { useNowMinute } from "../../hooks/useNowMinute";
-import { useNowSecond } from "../../hooks/useNowSecond";
+
 import { useThreadLiveSiteLines } from "../../state/servedSites";
 import { vcsEnvironment, vcsBranchRevalidation } from "../../state/vcs";
 import { useEnvironmentQuery } from "../../state/query";
@@ -1466,7 +1465,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     liveAgents > 0 && burnRate > 0 ? <SidebarBurnRate tokensPerMinute={burnRate} /> : null;
   const terminalStatusIcon = (
     <>
-      <ThreadSitesIndicator lines={liveSiteLines} />
       <ThreadTerminalStatusButton
         threadRef={threadRef}
         terminalIds={runningTerminalIds}
@@ -1710,7 +1708,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "terminals":
         return runningTerminalIds.length > 0 ? terminalStatusIcon : null;
       case "subagents":
-        return agentBadge;
+        return burnBadge || agentBadge ? (
+          <span className="inline-flex items-center gap-1">
+            {burnBadge}
+            {agentBadge}
+          </span>
+        ) : null;
       case "pullRequest":
         return prBadge;
       case "issues":

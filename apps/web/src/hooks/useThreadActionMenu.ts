@@ -222,7 +222,7 @@ export function useThreadActionMenu(input: {
                 timestampFormat,
                 threadRef.environmentId,
               );
-        if (!preset) return;
+        if (!preset || snoozeAndAdvance(threadRef, preset)) return;
         const result = await snoozeThread(threadRef, preset.snoozedUntil, preset);
         if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
           failureToast(m(msg("Failed to snooze thread")), squashAtomCommandFailure(result));
@@ -320,7 +320,7 @@ export function useThreadActionMenu(input: {
           return;
         case "background":
         case "unbackground":
-          await reportFailure("Failed to update thread", () =>
+          await reportFailure(m(msg("Failed to update thread")), () =>
             setThreadBackgrounded(threadRef, action === "background"),
           );
           return;

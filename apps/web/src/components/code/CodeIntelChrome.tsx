@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   AuthSettingsWriteScope,
@@ -43,6 +44,8 @@ function PythonEnvironmentField(props: {
   readonly applying: boolean;
   readonly onApply: (value: string) => void;
 }) {
+  const gt = useGT();
+
   const [draft, setDraft] = useState(props.saved);
   return (
     <form
@@ -53,12 +56,12 @@ function PythonEnvironmentField(props: {
       }}
     >
       <label className="flex flex-col gap-1">
-        <span className="text-muted-foreground">Python environment</span>
+        <span className="text-muted-foreground">{gt`Python environment`}</span>
         <Input
           size="compact"
           value={draft}
           placeholder={
-            props.saved ? "Find one from the project's files" : (props.detected ?? "None found")
+            props.saved ? gt`Find one from the project's files` : (props.detected ?? gt`None found`)
           }
           spellCheck={false}
           onChange={(event) => setDraft(event.target.value)}
@@ -67,8 +70,8 @@ function PythonEnvironmentField(props: {
       <div className="flex items-center gap-2">
         <span className="flex-1 text-2xs text-muted-foreground">
           {props.saved
-            ? "Set here. Clear it to find one again."
-            : "Found from the project's files."}
+            ? gt`Set here. Clear it to find one again.`
+            : gt`Found from the project's files.`}
         </span>
         <Button
           type="submit"
@@ -76,7 +79,7 @@ function PythonEnvironmentField(props: {
           size="xs"
           disabled={props.busy || draft.trim() === props.saved}
         >
-          {props.applying ? "Applying…" : "Apply"}
+          {props.applying ? gt`Applying…` : gt`Apply`}
         </Button>
       </div>
     </form>
@@ -92,6 +95,8 @@ export function CodeIntelStatusChip(props: {
   readonly turnedOff: boolean;
   readonly onChanged: () => void;
 }) {
+  const gt = useGT();
+
   const { server, turnedOff } = props;
   const restart = useAtomCommand(codeIntelEnvironment.restart);
   const install = useAtomCommand(codeIntelEnvironment.installServer);
@@ -178,8 +183,8 @@ export function CodeIntelStatusChip(props: {
             <div className="flex items-center gap-2">
               <p className="flex-1 text-muted-foreground">
                 {canWriteSettings
-                  ? "Code intelligence is turned off in this environment's settings."
-                  : "Code intelligence is turned off in this environment's settings, and this connection can't change them."}
+                  ? gt`Code intelligence is turned off in this environment's settings.`
+                  : gt`Code intelligence is turned off in this environment's settings, and this connection can't change them.`}
               </p>
               {canWriteSettings ? (
                 <Button
@@ -189,7 +194,7 @@ export function CodeIntelStatusChip(props: {
                   disabled={pending !== null}
                   onClick={() => void run("turnOn")}
                 >
-                  {pending === "turnOn" ? "Turning on…" : "Turn on"}
+                  {pending === "turnOn" ? gt`Turning on…` : gt`Turn on`}
                 </Button>
               ) : null}
             </div>
@@ -198,7 +203,7 @@ export function CodeIntelStatusChip(props: {
           ) : null}
           {server.interpreter ? (
             <p className="break-all text-muted-foreground">
-              Interpreter{" "}
+              {gt`Interpreter`}{" "}
               <code className="font-mono text-foreground">{server.interpreter.path}</code>
               {server.interpreter.version ? ` (${server.interpreter.version})` : null}
             </p>
@@ -216,7 +221,7 @@ export function CodeIntelStatusChip(props: {
           ) : null}
           {server.libraryRoots.length > 0 ? (
             <div className="flex flex-col gap-0.5">
-              <span className="text-muted-foreground">Libraries</span>
+              <span className="text-muted-foreground">{gt`Libraries`}</span>
               {libraryRoots.map((root) => (
                 <span key={root.path} className="truncate font-mono text-2xs">
                   {root.label}
@@ -241,7 +246,7 @@ export function CodeIntelStatusChip(props: {
                 disabled={pending !== null}
                 onClick={() => void run("install")}
               >
-                {pending === "install" ? "Installing…" : `Install ${server.name}`}
+                {pending === "install" ? gt`Installing…` : gt`Install ${{ name: server.name }}`}
               </Button>
             ) : null}
             {server.state !== "unavailable" && server.state !== "stopped" && canRestart ? (
@@ -252,7 +257,7 @@ export function CodeIntelStatusChip(props: {
                 disabled={pending !== null}
                 onClick={() => void run("restart")}
               >
-                {pending === "restart" ? "Restarting…" : "Restart"}
+                {pending === "restart" ? gt`Restarting…` : gt`Restart`}
               </Button>
             ) : null}
           </div>
@@ -263,9 +268,14 @@ export function CodeIntelStatusChip(props: {
 }
 
 export function LibraryCodeNotice(props: { readonly root: CodeLibraryRoot | null }) {
+  const gt = useGT();
+
   return (
     <div className="shrink-0 border-b px-3 py-1.5 text-2xs text-muted-foreground">
-      {props.root === null ? "Library code" : `Library code from ${props.root.label}`}. Read-only.
+      {props.root === null
+        ? gt`Library code`
+        : gt`Library code from ${{ label: props.root.label }}`}
+      {gt`. Read-only.`}
     </div>
   );
 }

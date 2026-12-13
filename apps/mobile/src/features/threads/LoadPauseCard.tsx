@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import {
   loadPauseDeadlineMs,
   loadPauseDescription,
@@ -26,6 +27,8 @@ export function LoadPauseCard({
   environmentId: EnvironmentId;
   serverConfig: ServerConfig | null;
 }) {
+  const gt = useGT();
+
   const resumeLoadPause = useAtomCommand(threadEnvironment.resumeLoadPause, {
     reportFailure: false,
   });
@@ -55,7 +58,7 @@ export function LoadPauseCard({
   return (
     <View className="mx-3 mb-2 gap-2 rounded-xl border border-warning-foreground/25 bg-screen p-3">
       <View className="gap-1">
-        <Text className="text-sm font-t3-medium text-foreground">Paused for load</Text>
+        <Text className="text-sm font-t3-medium text-foreground">{gt`Paused for load`}</Text>
         <Text className="text-sm text-foreground-muted">
           {loadPauseDescription({
             pause,
@@ -69,14 +72,14 @@ export function LoadPauseCard({
       </View>
       <View className="flex-row flex-wrap gap-2">
         <Button
-          label="Resume now"
+          label={gt`Resume now`}
           tone="secondary"
           disabled={pending}
           onPress={() => void run("Could not resume the thread.", [resume])}
         />
         {offerNormal ? (
           <Button
-            label="Set priority Normal"
+            label={gt`Set priority Normal`}
             tone="secondary"
             disabled={pending}
             onPress={() =>

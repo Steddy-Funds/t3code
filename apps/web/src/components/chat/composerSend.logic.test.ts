@@ -3,11 +3,8 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { describe, expect, it } from "vite-plus/test";
 import type { ComposerImageAttachment, ComposerThreadDraftState } from "../../composerDraftStore";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
-import {
-  collectInlineContextIds,
-  formatInlineContextReference,
-} from "../../lib/composerContextReferences";
-import { threadContextReference } from "../../lib/composerContextRecords";
+import { collectInlineContextIds } from "../../lib/composerContextReferences";
+
 import {
   threadContextRecord,
   toKindScopedComposerContextId,
@@ -15,9 +12,7 @@ import {
 import {
   approvalRedirectNotice,
   composerDraftContentChanged,
-  loadBalancingSendWarning,
   multipleModelSendBlock,
-  referencedThreadContexts,
   reviewSendContent,
 } from "./composerSend.logic";
 

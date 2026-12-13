@@ -48,7 +48,6 @@ import {
 } from "@t3tools/client-runtime/state/models";
 import type { AgentTreeSummary } from "@t3tools/client-runtime/state/threads";
 import {
-  AuthOrchestrationOperateScope,
   DEFAULT_PIN_TAG,
   effectivePinClass,
   isBackgroundedThread,
@@ -125,7 +124,6 @@ import { threadCanArchive } from "../home/threadArchive";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import {
   THREAD_LIST_V2_SETTLED_PAGE_COUNT,
-  threadListV2ShowMoreAccessibilityLabel,
   resolveThreadListV2SnoozeGateExpiryMs,
   resolveThreadListV2SnoozeMenuSelection,
   resolveThreadListV2SnoozePresets,
@@ -1701,7 +1699,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       environmentId: thread.environmentId,
       input: { threadId: thread.id, visitedAt: props.wokeAt },
     });
-  }, [props.wokeAt, thread.environmentId, thread.id, visitThread]);
+  }, [props.wokeAt, thread, visitThread, selectionMode, onToggleMultiSelect, props.preview]);
   const navigation = useNavigation();
   const threadRef = useMemo(
     () => scopeThreadRef(thread.environmentId, thread.id),

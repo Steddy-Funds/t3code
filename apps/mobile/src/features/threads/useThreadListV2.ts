@@ -9,7 +9,7 @@ import {
   type PinSeenEntries,
   type PinTagCatalogs,
 } from "@t3tools/client-runtime/state/pin-chips";
-import type { OlderSettledScope } from "@t3tools/client-runtime/state/threads";
+
 import type {
   PullRequestShelfFilter,
   WorkingShelfSort,
@@ -329,16 +329,6 @@ export function useThreadListV2(input: {
   }, [
     threads,
     input.pendingOrder,
-    input.pinReorderEnvironmentIds,
-    input.activeReorderEnvironmentIds,
-    layoutTime,
-    input.settlementEnvironmentIds,
-    input.snoozeEnvironmentIds,
-    input.queuedThreadKeys,
-    workingShelfEnabled,
-    backgroundedShelfEnabled,
-    reviewShelfEnabled,
-    inbox.isWorking,
     orderedReorderSections,
     pinnedReorderMask,
     activeReorderMask,
@@ -506,6 +496,7 @@ export function useThreadListV2(input: {
       pinSelection,
       createdView,
       completeSince,
+      projectFolders,
     ],
   );
   useOlderSettledShelfGrowth(olderSettledShelf, layout.listedSettledThreads);
@@ -528,9 +519,17 @@ export function useThreadListV2(input: {
         (searchQuery.length === 0 || pendingTask.title.toLocaleLowerCase().includes(searchQuery)),
     );
   }, [input.projectRefs, input.searchQuery, input.pendingTasks, input.environmentId]);
+  const visibleReorderMask = visibleReorderSupportMask(
+    layout.items,
+    input.pinReorderEnvironmentIds,
+    input.activeReorderEnvironmentIds,
+    activeReorderDisabled,
+  );
   const items = useMemo(
     () =>
       buildThreadListV2ListItems({
+        ...visibleReorderEnvironmentIdsForMask(layout.items, visibleReorderMask),
+        workingShelfEnabled: activeReorderDisabled,
         items: layout.items,
         pendingTasks,
         shelves: layout.shelves,
@@ -576,6 +575,9 @@ export function useThreadListV2(input: {
       input.snoozeEnvironmentIds,
       input.queuedThreadKeys,
       moveAvailability,
+      messages,
+      visibleReorderMask,
+      activeReorderDisabled,
       input.shelfPreferencesLoaded,
       pinSelection,
       pinChips,

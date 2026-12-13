@@ -1,3 +1,4 @@
+import { msg, mFallback } from "gt-i18n";
 // oxlint-disable effecttsgo/global-date -- Formats schedule labels in the viewer's locale for React, outside an Effect runtime.
 import {
   MAX_LOAD_SUSTAIN_SECONDS,
@@ -28,17 +29,19 @@ function formatScheduledTaskInterval(everyMs: number): string {
   for (const [size, unit] of units) {
     const count = Math.floor(remaining / size);
     if (count === 0) continue;
-    if (count === 1 && remaining === everyMs && remaining === size) return `Every ${unit}`;
+    if (count === 1 && remaining === everyMs && remaining === size)
+      return mFallback(msg`Every ${{ unit }}`);
     parts.push(`${count} ${unit}${count === 1 ? "" : "s"}`);
     remaining %= size;
   }
-  return `Every ${parts.join(" ")}`;
+  return mFallback(msg`Every ${{ value: parts.join(" ") }}`);
 }
 
 function scheduledTaskWeekdaysLabel(weekdays: ReadonlyArray<number> | undefined): string {
   const days = new Set(weekdays ?? []);
-  if (days.size === 0 || days.size === 7) return "Every day";
-  if (days.size === 5 && [1, 2, 3, 4, 5].every((day) => days.has(day))) return "Weekdays";
+  if (days.size === 0 || days.size === 7) return mFallback(msg("Every day"));
+  if (days.size === 5 && [1, 2, 3, 4, 5].every((day) => days.has(day)))
+    return mFallback(msg("Weekdays"));
   return WEEKDAYS_MONDAY_FIRST.filter((day) => days.has(day))
     .map((day) => WEEKDAY_LABELS[day])
     .join(", ");
@@ -64,14 +67,14 @@ export const LOAD_METRICS: ReadonlyArray<{
   readonly label: string;
   readonly unit: "" | "%";
 }> = [
-  { metric: "verdict", label: "Machine status", unit: "" },
-  { metric: "loadPerCore", label: "Load per core", unit: "" },
+  { metric: "verdict", label: mFallback(msg("Machine status")), unit: "" },
+  { metric: "loadPerCore", label: mFallback(msg("Load per core")), unit: "" },
   { metric: "cpuPercent", label: "CPU", unit: "%" },
-  { metric: "memoryUsedPercent", label: "RAM used", unit: "%" },
-  { metric: "swapUsedPercent", label: "Swap used", unit: "%" },
-  { metric: "gpuUtilPercent", label: "GPU util", unit: "%" },
-  { metric: "vramUsedPercent", label: "VRAM used", unit: "%" },
-  { metric: "unbucketedSharePercent", label: "Unbucketed share", unit: "%" },
+  { metric: "memoryUsedPercent", label: mFallback(msg("RAM used")), unit: "%" },
+  { metric: "swapUsedPercent", label: mFallback(msg("Swap used")), unit: "%" },
+  { metric: "gpuUtilPercent", label: mFallback(msg("GPU util")), unit: "%" },
+  { metric: "vramUsedPercent", label: mFallback(msg("VRAM used")), unit: "%" },
+  { metric: "unbucketedSharePercent", label: mFallback(msg("Unbucketed share")), unit: "%" },
 ];
 
 const LOAD_METRIC_SHORT_LABELS: Record<LoadMetric, string> = {
@@ -128,17 +131,21 @@ function loadConditionSummary(condition: LoadCondition): string {
 export function scheduledTaskScheduleSummary(schedule: ScheduledTaskSchedule): string {
   switch (schedule.type) {
     case "webhook":
-      return "On webhook";
+      return mFallback(msg("On webhook"));
     case "once":
-      return `Once, ${formatRunAt(schedule.runAt)}`;
+      return mFallback(msg`Once, ${{ formatRunAt: formatRunAt(schedule.runAt) }}`);
     case "interval":
       return formatScheduledTaskInterval(schedule.everyMs);
     case "fixed_time":
       return `${scheduledTaskWeekdaysLabel(schedule.weekdays)} at ${formatTimeOfDay(schedule.timeOfDay)}`;
     case "load":
       return schedule.clear === undefined
-        ? `On load · ${loadConditionSummary(schedule.condition)}`
-        : `On load · ${loadConditionSummary(schedule.condition)} · clears when ${loadConditionSummary(schedule.clear)}`;
+        ? mFallback(
+            msg`On load · ${{ loadConditionSummary: loadConditionSummary(schedule.condition) }}`,
+          )
+        : mFallback(
+            msg`On load · ${{ loadConditionSummary: loadConditionSummary(schedule.condition) }} · clears when ${{ loadConditionSummary2: loadConditionSummary(schedule.clear) }}`,
+          );
   }
 }
 
@@ -245,6 +252,8 @@ export function loadScheduleFromDraft(draft: LoadScheduleDraft): ScheduledTaskLo
 }
 
 export const LOAD_SCHEDULE_DRAFT_ERROR = {
-  title: "Invalid load condition",
-  description: `Enter a number for each threshold and whole seconds from 0 to ${MAX_LOAD_SUSTAIN_SECONDS}.`,
+  title: mFallback(msg("Invalid load condition")),
+  description: mFallback(
+    msg`Enter a number for each threshold and whole seconds from 0 to ${{ MAX_LOAD_SUSTAIN_SECONDS }}.`,
+  ),
 } as const;

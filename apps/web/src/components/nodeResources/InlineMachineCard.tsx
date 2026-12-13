@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { formatAge, type MachineIndicatorView } from "@t3tools/client-runtime/state/machineFormat";
 import {
   type EnvironmentId,
@@ -48,6 +49,8 @@ export function InlineMachineCard(props: InlineMachineCardProps) {
 }
 
 function OwnedMachineCard(props: InlineMachineCardProps) {
+  const gt = useGT();
+
   const environment = useEnvironment(props.environmentId);
   const [onScreen, setOnScreen] = useState(false);
   const { current } = props;
@@ -61,7 +64,7 @@ function OwnedMachineCard(props: InlineMachineCardProps) {
         {...props}
         label={null}
         kind={resolveEnvironmentMachineKind(null)}
-        notice="Machine not connected"
+        notice={gt`Machine not connected`}
       />
     );
   }
@@ -79,7 +82,7 @@ function OwnedMachineCard(props: InlineMachineCardProps) {
       )}
       <div className="flex items-center gap-2 border-t border-border px-3 py-1.5 text-2xs">
         <span className="min-w-0 flex-1 truncate text-muted-foreground">
-          {live ? "Live" : null}
+          {live ? gt`Live` : null}
         </span>
         <Button
           variant="ghost"
@@ -88,7 +91,7 @@ function OwnedMachineCard(props: InlineMachineCardProps) {
             <Link to="/machines/$environmentId" params={{ environmentId: props.environmentId }} />
           }
         >
-          Task manager
+          {gt`Task manager`}
           <ArrowRightIcon aria-hidden />
         </Button>
       </div>
@@ -103,13 +106,15 @@ function SnapshotCard(
     readonly notice?: string;
   },
 ) {
+  const gt = useGT();
+
   const { snapshot } = props;
   return (
     <>
       <div className="flex min-w-0 items-center gap-2 border-b border-border px-3 py-2.5 text-xs">
         <FrozenMachineIcon kind={props.kind} verdict={snapshot?.verdict ?? "unknown"} />
         <span className="min-w-0 truncate font-semibold text-foreground">
-          {props.label ?? "Machine"}
+          {props.label ?? gt`Machine`}
         </span>
         <SnapshotAge capturedAt={props.capturedAt} timestampFormat={props.timestampFormat} />
       </div>
@@ -163,12 +168,14 @@ function SnapshotAge({
   readonly capturedAt: string;
   readonly timestampFormat: TimestampFormat;
 }) {
+  const gt = useGT();
+
   // The tick is a UTC minute without its zone.
   const now = Date.parse(`${useNowMinute()}:00Z`);
   const age = Math.max(0, now - Date.parse(capturedAt));
   return (
     <span className="ms-auto shrink-0 text-2xs text-muted-foreground tabular-nums">
-      as of {formatShortTimestamp(capturedAt, timestampFormat)} · {formatAge(age)} ago
+      {gt`as of`} {formatShortTimestamp(capturedAt, timestampFormat)} · {formatAge(age)} ago
     </span>
   );
 }

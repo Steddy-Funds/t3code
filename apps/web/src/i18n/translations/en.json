@@ -20697,6 +20697,26 @@
   ],
   "92347683e33e9f02": "Forward to this machine, for any app here",
   "3c7763243445b28d": "Stop server",
+  "077532c1d34c6e46": "Snoozes",
+  "e94ecfcb849f2b68": "Snooze history",
+  "42261283e7aa8f77": "No reason",
+  "14b8ae958450d817": [
+    " · ",
+    [
+      "spent"
+    ],
+    " of ",
+    [
+      "requested"
+    ]
+  ],
+  "283d4e225f4af278": [
+    " · ",
+    [
+      "outcome"
+    ]
+  ],
+  "8cb92c0872791654": " · still snoozed",
   "ab3eb29c2afd79f9": "Needs input",
   "bb587c71ad619254": "Could not load subagents",
   "56a3cb02e961194c": "No subagents yet",
@@ -21376,7 +21396,6 @@
   "aa3c0b142e86e0b7": "Changes",
   "89b47ad6c14843e3": "Servers",
   "3a38aaf5fca304d8": "Sites",
-  "077532c1d34c6e46": "Snoozes",
   "bc3eb65b3b8e1dd9": "Lineage",
   "f6177ea80e9a8886": "Resources",
   "ae019410a77801db": "Agent tasks",
@@ -28450,6 +28469,31 @@
       "v": "v"
     }
   ],
+  "2b3f395657fd2199": "Choose one environment to configure Cloudflare Browser Run.",
+  "08410881bf235285": "Use Cloudflare Browser Run",
+  "fe0324e210a1089d": "Open public pages in agent browser tabs on Cloudflare's hosted Chrome, logged out. Local and private addresses, and tabs opened with a browser profile, stay on this machine's browser.",
+  "626c134e040f07a5": "Save an account ID and an API token to turn this on.",
+  "50cba52275bb16d4": "Account ID",
+  "dea78cfb0f4aeabd": "Enter the 32-character account ID from the Cloudflare dashboard.",
+  "b015f0d4e85f837c": "Cloudflare account ID",
+  "c70da95957fbc4d7": "API token",
+  "5ead74de469fa726": "A Cloudflare API token with the Browser Rendering Edit permission.",
+  "00b0d7d8defa1eed": "Cloudflare API token",
+  "8231c17eca6f6d68": "Remove API token",
+  "4b600395ccdec9fc": "Connection",
+  "3ab31a0f85df9efb": "Check connection",
+  "b35f29ffc935fb6b": "Cloudflare accepted the account and token.",
+  "ea1a90839bd02725": "Enter the account ID and an API token first.",
+  "21b490337424edf0": "The token could not be read from its secret provider.",
+  "7dd781741eb4a0ee": "Cloudflare rejected the account ID or token.",
+  "34995322b6d5ce3f": [
+    "Cloudflare answered ",
+    [
+      "status"
+    ],
+    "."
+  ],
+  "82dd010bba2324d3": "Could not reach Cloudflare from this machine.",
   "ed54c0ae91cde3e2": "Couldn't prepare the changes. Check Advanced for help.",
   "0a3b48e9d137869d": "Shortcut saved",
   "427e93936e9b1b90": [
@@ -32138,7 +32182,6 @@
   "2f6d5cdc3188d0ea": "Server password",
   "68ef4fc97532f710": "Access token",
   "2d451f6a5f3aa80f": "Atlassian account email",
-  "c70da95957fbc4d7": "API token",
   "1d089571ab447acf": "Token",
   "e38cfe6e90541f57": "Path to the Codex binary used by this instance.",
   "54d4c057eb766ef7": "Custom Codex home and config directory.",
@@ -34509,6 +34552,28 @@
   "cb2d986e3d65b30a": "Included with T3 Code. No download needed.",
   "e67452f247cc5272": "Disable extension",
   "199401965e68b97b": "Remove capture helper",
+  "aec04c7d4dbfd2fa": "Time range",
+  "f3938a9f832e75da": "Loading snoozes",
+  "bb417bc399d491b8": "Could not load snoozes",
+  "b585a8478b217451": "No snoozes",
+  "24165df714c12f29": "Snoozes from now on show here, with the reason you gave.",
+  "4a6d8355339d8b2b": [
+    "1 snooze · ",
+    [
+      "duration"
+    ],
+    " snoozed"
+  ],
+  "811efb17a98ddc87": [
+    [
+      "count"
+    ],
+    " snoozes · ",
+    [
+      "duration"
+    ],
+    " snoozed"
+  ],
   "1da20f6040c60f86": [
     [
       "count",
@@ -34570,6 +34635,36 @@
     },
     " options"
   ],
+  "f95fba016bd06912": "After each snooze, a small prompt asks why. Esc or a click outside skips it. Answers show in Snooze history.",
+  "78dbe1362c1e9e69": "Reset snooze reason prompt to default",
+  "610c41b0d8bc275e": [
+    "The prompt offers ",
+    [
+      "min"
+    ],
+    " to ",
+    [
+      "max"
+    ],
+    " of these. \"Other\" also asks for a note."
+  ],
+  "963aea715b7d95f0": "Reset snooze reasons to default",
+  "e861546c2df47d46": "Reason",
+  "b131830fa9c63648": [
+    "Offer ",
+    [
+      "label"
+    ],
+    " in the prompt"
+  ],
+  "17c9ab9aeaeaba26": [
+    "Remove ",
+    [
+      "label"
+    ]
+  ],
+  "83cc6065a3013b0c": "New reason",
+  "7fcacbfe36adcef5": "Add reason",
   "1d75773b5a1e5557": "Hidden account",
   "963b4ce2bc568961": [
     "Toggle source control account visibility: ",
@@ -35898,12 +35993,6 @@
       "collectionLabel"
     ]
   ],
-  "17c9ab9aeaeaba26": [
-    "Remove ",
-    [
-      "label"
-    ]
-  ],
   "e150e5d592b88663": "Remove themes",
   "26e72b087b08e2e9": "Remove theme",
   "f1e050b52ceeca5b": "Use the first variants for light and dark",
@@ -36754,7 +36843,6 @@
   "057b5e3a90013be0": "Diffs & pull requests",
   "6cc80e231e32f6d3": "Keybindings",
   "4990e666281e212d": "Pin tags",
-  "e94ecfcb849f2b68": "Snooze history",
   "c1d65ff684515b18": "Scheduled tasks",
   "6d094f19f872ffda": "Tools",
   "d539069ef50b4453": "Source control & issues",

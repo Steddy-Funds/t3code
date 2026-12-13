@@ -11890,7 +11890,7 @@
     ]
   ],
   "449d7c48b8113f6a": "I dag",
-  "481c4287ed5320ed": "Yesterday",
+  "481c4287ed5320ed": "Igår",
   "268dae0b09025f0b": [
     "i morgon kl. ",
     [
@@ -14750,8 +14750,8 @@
       }
     ]
   ],
-  "db34678522854eb5": "No threads created recently",
-  "92f67a0fb7be7d44": "Show older threads",
+  "db34678522854eb5": "Inga nyligen skapade trådar",
+  "92f67a0fb7be7d44": "Visa äldre trådar",
   "6392f9e0f61ae70c": "Inga projekt än",
   "19df05d390e2c3ae": "Visa alla projekt",
   "84fa7d3765db7e84": "Inga trådar än",
@@ -18530,21 +18530,21 @@
   "66b65f235fdd01aa": "Åtgärder för kodblock",
   "c68470373c7ae380": "Kör i terminalen",
   "f8c4463601e2eb2e": "Detaljer",
-  "8e64db450d54430a": "Copy failed",
-  "321228ab9dd8aaf6": "Copy original",
-  "c5644d52d332faa5": "Reply about this change",
-  "c1dc216d3a3fcc82": "Reply",
-  "6fa4b9def5c5d463": "Changes",
-  "c4c36dd06d4ea924": "Redline",
-  "9098ed742abfd918": "Clean",
-  "f9ccad1a021a2ad2": "Removed text",
-  "171d123f271b2b1b": "Removed",
+  "8e64db450d54430a": "Kopiering misslyckades",
+  "321228ab9dd8aaf6": "Kopiera original",
+  "c5644d52d332faa5": "Svara om denna ändring",
+  "c1dc216d3a3fcc82": "Svara",
+  "6fa4b9def5c5d463": "Ändringar",
+  "c4c36dd06d4ea924": "Rödmarkering",
+  "9098ed742abfd918": "Ren",
+  "f9ccad1a021a2ad2": "Borttagen text",
+  "171d123f271b2b1b": "Borttaget",
   "d5cd0a6ed99de236": "Original",
   "af52301cc40d02ae": [
     [
       "current"
     ],
-    " of ",
+    " av ",
     [
       "total"
     ]
@@ -18558,44 +18558,44 @@
           [
             "count"
           ],
-          " change"
+          " ändring"
         ],
         "other": [
           [
             "count"
           ],
-          " changes"
+          " ändringar"
         ]
       }
     ]
   ],
-  "131c5dbf86daba49": "Available when the reply finishes",
-  "3778e65a850aa3b6": "Copy revised text",
+  "131c5dbf86daba49": "Tillgängligt när svaret är klart",
+  "3778e65a850aa3b6": "Kopiera reviderad text",
   "ddc30dc37864b2cd": [
-    "Jump to ",
+    "Hoppa till ",
     [
       "version"
     ]
   ],
-  "3243c9ad2b542952": "Previous change",
-  "6314acf4b6299292": "Next change",
-  "605dce36f7999f58": "Document diff view",
-  "544ccf1883c0a6ee": "Preparing diff…",
+  "3243c9ad2b542952": "Föregående ändring",
+  "6314acf4b6299292": "Nästa ändring",
+  "605dce36f7999f58": "Dokumentdiffvy",
+  "544ccf1883c0a6ee": "Förbereder diff…",
   "0f9749e966e8230f": "Oförändrad",
-  "539cbc6fd56eb780": "Was",
-  "479448d7ac44d85e": "Added",
-  "acc21357260838d7": "Removed",
-  "ca16a4f992c5f1cd": "Bold added",
-  "49790815d4c897d0": "Bold removed",
-  "eaa1ba6abf1bfe22": "Italic added",
-  "ae13966f8b5c2ba8": "Italic removed",
-  "f252f3332627c8ff": "Code added",
-  "4fcdc6fc6017d734": "Code removed",
-  "5afe80d3ee2bd13a": "Link added",
-  "56b8c4b9a453d382": "Link removed",
-  "36fd1555c2328cdc": "Strikethrough added",
-  "f958c5afb6fc2075": "Strikethrough removed",
-  "f58dd8418ae3e37c": "Formatting",
+  "539cbc6fd56eb780": "Var",
+  "479448d7ac44d85e": "Tillagt",
+  "acc21357260838d7": "Borttaget",
+  "ca16a4f992c5f1cd": "Fetstil tillagd",
+  "49790815d4c897d0": "Fetstil borttagen",
+  "eaa1ba6abf1bfe22": "Kursiv tillagd",
+  "ae13966f8b5c2ba8": "Kursiv borttagen",
+  "f252f3332627c8ff": "Kodstil tillagd",
+  "4fcdc6fc6017d734": "Kodstil borttagen",
+  "5afe80d3ee2bd13a": "Länk tillagd",
+  "56b8c4b9a453d382": "Länk borttagen",
+  "36fd1555c2328cdc": "Genomstrykning tillagd",
+  "f958c5afb6fc2075": "Genomstrykning borttagen",
+  "f58dd8418ae3e37c": "Formatering",
   "5a3d31f639231275": "Fullständig sökväg",
   "a8d56811af708de0": "Kopiera relativ sökväg",
   "273bbf3c4e0ccbe3": "Relativ sökväg",
@@ -20672,6 +20672,26 @@
   ],
   "92347683e33e9f02": "Vidarebefordra till den här datorn, för alla appar här",
   "3c7763243445b28d": "Stoppa server",
+  "077532c1d34c6e46": "Snoozes",
+  "e94ecfcb849f2b68": "Snooze history",
+  "42261283e7aa8f77": "No reason",
+  "14b8ae958450d817": [
+    " · ",
+    [
+      "spent"
+    ],
+    " of ",
+    [
+      "requested"
+    ]
+  ],
+  "283d4e225f4af278": [
+    " · ",
+    [
+      "outcome"
+    ]
+  ],
+  "8cb92c0872791654": " · still snoozed",
   "ab3eb29c2afd79f9": "Behöver svar",
   "bb587c71ad619254": "Kunde inte läsa in subagenter",
   "56a3cb02e961194c": "Inga subagenter ännu",
@@ -20715,7 +20735,7 @@
   "d59f43c16eeb635a": "Godkännande av appåtkomst",
   "bc19acf16bc1916c": "Begäran om appåtkomst",
   "b7419ed1c775db7e": "Leverantörsprocessen finns inte längre. Avbryt eller starta om körningen för att svara.",
-  "9a726dafca1759f6": "Reply",
+  "9a726dafca1759f6": "Svara",
   "d7dd8bda8962c48f": "Inklistrad text",
   "799ec087e40f686e": "Fil",
   "070389481f9e36c9": "Skickar bilaga",
@@ -21351,7 +21371,6 @@
   "aa3c0b142e86e0b7": "Ändringar",
   "89b47ad6c14843e3": "Servrar",
   "3a38aaf5fca304d8": "Sites",
-  "077532c1d34c6e46": "Snoozes",
   "bc3eb65b3b8e1dd9": "Härkomst",
   "f6177ea80e9a8886": "Resources",
   "ae019410a77801db": "Agentuppgifter",
@@ -23070,8 +23089,8 @@
   "d4f11bddd5433567": "Filens lösenord",
   "51cbb1c3dc221ce0": "Lås upp",
   "d3712f31ab236465": "Den här filen är inte tillgänglig.",
-  "d16fee75510d6ade": "Show patch source",
-  "a9f50960db3b73b2": "Show diff",
+  "d16fee75510d6ade": "Visa patchkällan",
+  "a9f50960db3b73b2": "Visa diff",
   "7cf00bd57f039338": "Fil",
   "d78cfeb7477ba03b": "Den här anslutningen kan inte läsa värdens filer.",
   "b791af2c408f01c6": [
@@ -23368,8 +23387,8 @@
   "77aaf74150206a69": "Kunde inte läsa svaret från Office-visaren.",
   "aabd9c9f4b98dfe1": "Anpassa till bredd",
   "50ee53f6920ebe57": "Förhandsvisningen är begränsad. Spara den eller öppna den i en annan app för att läsa hela dokumentet.",
-  "9401567af59434ea": "Resize patch files",
-  "a48326bc3c694b1a": "Files in this patch",
+  "9401567af59434ea": "Ändra storlek på patchfiler",
+  "a48326bc3c694b1a": "Filer i den här patchen",
   "3c2efcf4cb50041b": "Den här PDF-sidan kunde inte renderas.",
   "3a6b49a55f30b585": "Det tog för lång tid att läsa in PDF:en. Försök igen.",
   "fd18f75aef440ee9": "Förhandsvisningen är begränsad till 2 000 sidor. Spara PDF:en för att läsa hela.",
@@ -28398,6 +28417,31 @@
       "v": "v"
     }
   ],
+  "2b3f395657fd2199": "Choose one environment to configure Cloudflare Browser Run.",
+  "08410881bf235285": "Use Cloudflare Browser Run",
+  "fe0324e210a1089d": "Open public pages in agent browser tabs on Cloudflare's hosted Chrome, logged out. Local and private addresses, and tabs opened with a browser profile, stay on this machine's browser.",
+  "626c134e040f07a5": "Save an account ID and an API token to turn this on.",
+  "50cba52275bb16d4": "Account ID",
+  "dea78cfb0f4aeabd": "Enter the 32-character account ID from the Cloudflare dashboard.",
+  "b015f0d4e85f837c": "Cloudflare account ID",
+  "c70da95957fbc4d7": "API-token",
+  "5ead74de469fa726": "A Cloudflare API token with the Browser Rendering Edit permission.",
+  "00b0d7d8defa1eed": "Cloudflare API token",
+  "8231c17eca6f6d68": "Remove API token",
+  "4b600395ccdec9fc": "Connection",
+  "3ab31a0f85df9efb": "Check connection",
+  "b35f29ffc935fb6b": "Cloudflare accepted the account and token.",
+  "ea1a90839bd02725": "Enter the account ID and an API token first.",
+  "21b490337424edf0": "The token could not be read from its secret provider.",
+  "7dd781741eb4a0ee": "Cloudflare rejected the account ID or token.",
+  "34995322b6d5ce3f": [
+    "Cloudflare answered ",
+    [
+      "status"
+    ],
+    "."
+  ],
+  "82dd010bba2324d3": "Could not reach Cloudflare from this machine.",
   "ed54c0ae91cde3e2": "Kunde inte förbereda ändringarna. Se Avancerat för hjälp.",
   "0a3b48e9d137869d": "Kortkommandot sparades",
   "427e93936e9b1b90": [
@@ -32108,7 +32152,6 @@
   "2f6d5cdc3188d0ea": "Serverlösenord",
   "68ef4fc97532f710": "Åtkomsttoken",
   "2d451f6a5f3aa80f": "E-post för Atlassian-konto",
-  "c70da95957fbc4d7": "API-token",
   "1d089571ab447acf": "Token",
   "e38cfe6e90541f57": "Sökväg till Codex-binären som den här instansen använder.",
   "54d4c057eb766ef7": "Anpassad hem- och konfigurationskatalog för Codex.",
@@ -34455,6 +34498,28 @@
   "cb2d986e3d65b30a": "Ingår i T3 Code. Ingen nedladdning behövs.",
   "e67452f247cc5272": "Inaktivera tillägget",
   "199401965e68b97b": "Ta bort fångsthjälpen",
+  "aec04c7d4dbfd2fa": "Time range",
+  "f3938a9f832e75da": "Loading snoozes",
+  "bb417bc399d491b8": "Could not load snoozes",
+  "b585a8478b217451": "No snoozes",
+  "24165df714c12f29": "Snoozes from now on show here, with the reason you gave.",
+  "4a6d8355339d8b2b": [
+    "1 snooze · ",
+    [
+      "duration"
+    ],
+    " snoozed"
+  ],
+  "811efb17a98ddc87": [
+    [
+      "count"
+    ],
+    " snoozes · ",
+    [
+      "duration"
+    ],
+    " snoozed"
+  ],
   "1da20f6040c60f86": [
     [
       "count",
@@ -34516,6 +34581,36 @@
     },
     " alternativ"
   ],
+  "f95fba016bd06912": "After each snooze, a small prompt asks why. Esc or a click outside skips it. Answers show in Snooze history.",
+  "78dbe1362c1e9e69": "Reset snooze reason prompt to default",
+  "610c41b0d8bc275e": [
+    "The prompt offers ",
+    [
+      "min"
+    ],
+    " to ",
+    [
+      "max"
+    ],
+    " of these. \"Other\" also asks for a note."
+  ],
+  "963aea715b7d95f0": "Reset snooze reasons to default",
+  "e861546c2df47d46": "Reason",
+  "b131830fa9c63648": [
+    "Offer ",
+    [
+      "label"
+    ],
+    " in the prompt"
+  ],
+  "17c9ab9aeaeaba26": [
+    "Ta bort ",
+    [
+      "label"
+    ]
+  ],
+  "83cc6065a3013b0c": "New reason",
+  "7fcacbfe36adcef5": "Add reason",
   "1d75773b5a1e5557": "Dolt konto",
   "963b4ce2bc568961": [
     "Växla synlighet för versionshanteringskonton: ",
@@ -35837,12 +35932,6 @@
       "collectionLabel"
     ]
   ],
-  "17c9ab9aeaeaba26": [
-    "Ta bort ",
-    [
-      "label"
-    ]
-  ],
   "e150e5d592b88663": "Ta bort teman",
   "26e72b087b08e2e9": "Ta bort tema",
   "f1e050b52ceeca5b": "Använd de första varianterna för ljust och mörkt",
@@ -36693,7 +36782,6 @@
   "057b5e3a90013be0": "Diffar och pull requests",
   "6cc80e231e32f6d3": "Kortkommandon",
   "4990e666281e212d": "Pin tags",
-  "e94ecfcb849f2b68": "Snooze history",
   "c1d65ff684515b18": "Schemalagda uppgifter",
   "6d094f19f872ffda": "Verktyg",
   "d539069ef50b4453": "Versionshantering och ärenden",
@@ -37271,9 +37359,9 @@
     ")"
   ],
   "fb3e47fd490abb12": "Rensa trådsökningen",
-  "033f6c54766c2825": "Threads by date created",
-  "34bf4d97e080c589": "Back to threads by status",
-  "122f242c02cacdf9": "Show threads by date created",
+  "033f6c54766c2825": "Trådar efter skapandedatum",
+  "34bf4d97e080c589": "Tillbaka till trådar efter status",
+  "122f242c02cacdf9": "Visa trådar efter skapandedatum",
   "dc86c8aff6df73a3": [
     "Ny tråd i aktuellt projekt: Shift+klick (",
     [

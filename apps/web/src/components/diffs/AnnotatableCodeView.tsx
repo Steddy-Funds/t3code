@@ -15,16 +15,10 @@ import {
 } from "@t3tools/shared/reviewNote";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type Ref } from "react";
 import { useGT } from "gt-react";
-import { QuoteIcon } from "lucide-react";
 
-import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
+import { type DraftId } from "~/composerDraftStore";
 import { fnv1a32, resolveFileDiffPath, resolveFileDiffPreviousPath } from "~/lib/diffRendering";
-import {
-  buildDiffReviewComment,
-  relocateDiffReviewComment,
-  restoreDiffReviewCommentRange,
-  type ReviewCommentContext,
-} from "~/reviewCommentContext";
+import { buildDiffReviewComment, restoreDiffReviewCommentRange } from "~/reviewCommentContext";
 
 import { buildReviewItemReply } from "~/reviewNotes";
 

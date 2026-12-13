@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { create } from "zustand";
 
 import { useResizeDrag } from "~/hooks/useResizeDrag";
@@ -13,6 +14,8 @@ export const useComposerDockWidthStore = create<{
 
 /** Drags the docked composer's left edge; double-click returns it to the default width. */
 export function ComposerDockResizeHandle() {
+  const gt = useGT();
+
   const setWidth = useComposerDockWidthStore((state) => state.setWidth);
   const {
     ref: dragRef,
@@ -53,7 +56,7 @@ export function ComposerDockResizeHandle() {
     <div
       ref={dragRef}
       role="separator"
-      aria-label="Resize composer"
+      aria-label={gt`Resize composer`}
       aria-orientation="vertical"
       className="group pointer-events-auto absolute inset-y-0 left-0.5 z-30 w-2 cursor-col-resize select-none"
       onPointerDown={onPointerDown}

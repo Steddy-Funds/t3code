@@ -1,3 +1,5 @@
+import { m as resolveMessage } from "~/i18n/messages";
+import { msg } from "gt-react";
 import {
   PROVIDER_DISPLAY_NAMES,
   type MachineBucketId,
@@ -42,7 +44,7 @@ export function ownerLabel(owner: ProcessOwner, names: OwnerNames): OwnerLabel {
       const text = threadName(owner.threadId, names);
       return owner.terminalId === undefined
         ? { kind: owner.type, text }
-        : { kind: owner.type, text, detail: `${text} · terminal` };
+        : { kind: owner.type, text, detail: resolveMessage(msg`${{ text }} · terminal`) };
     }
     case "shared":
       return {
@@ -54,12 +56,16 @@ export function ownerLabel(owner: ProcessOwner, names: OwnerNames): OwnerLabel {
       return { kind: owner.type, text: owner.label };
     case "claimed": {
       const text = threadName(owner.threadId, names);
-      return { kind: owner.type, text, detail: `Claimed by ${text}` };
+      return { kind: owner.type, text, detail: resolveMessage(msg`Claimed by ${{ text }}`) };
     }
     case "bucket": {
       const name = names.bucketName(owner.bucketId);
       return name === undefined
-        ? { kind: owner.type, text: "deleted bucket", detail: `bucket ${owner.bucketId}` }
+        ? {
+            kind: owner.type,
+            text: resolveMessage(msg("deleted bucket")),
+            detail: `bucket ${owner.bucketId}`,
+          }
         : { kind: owner.type, text: name };
     }
     case "provider":
@@ -71,6 +77,10 @@ export function ownerLabel(owner: ProcessOwner, names: OwnerNames): OwnerLabel {
         detail: `container ${owner.id}`,
       };
     case "other":
-      return { kind: owner.type, text: "other", detail: "Not attributable to a thread or bucket" };
+      return {
+        kind: owner.type,
+        text: "other",
+        detail: resolveMessage(msg("Not attributable to a thread or bucket")),
+      };
   }
 }

@@ -73,7 +73,6 @@ import {
 import { msg, T, useGT, useLocale, useMessages, Var, plural, part, type Msg } from "gt-react";
 import { m } from "../../i18n/messages";
 
-import { formatRelativeTime } from "../../timestampFormat";
 import {
   useClientSettings,
   useEnvironmentSettings,
@@ -1058,7 +1057,7 @@ function ScheduledTaskRow({
                   })}
               className="text-foreground underline-offset-4 hover:underline"
             >
-              Machine settings
+              {gt`Machine settings`}
             </Link>
           ) : null}
         </div>
@@ -1500,6 +1499,8 @@ function LoadConditionFields({
   readonly condition: LoadConditionDraft;
   readonly onChange: (condition: LoadConditionDraft) => void;
 }) {
+  const gt = useGT();
+
   const metric = LOAD_METRICS.find((entry) => entry.metric === condition.metric);
   const verdictState = loadVerdictState({
     op: condition.op,
@@ -1534,12 +1535,12 @@ function LoadConditionFields({
               onChange(withLoadVerdictState(condition, value === "stressed" ? "stressed" : "ok"))
             }
           >
-            <SelectTrigger aria-label="Machine status" size="sm" className="w-32">
-              <SelectValue>{condition.op === ">=" ? "is stressed" : "is ok"}</SelectValue>
+            <SelectTrigger aria-label={gt`Machine status`} size="sm" className="w-32">
+              <SelectValue>{condition.op === ">=" ? gt`is stressed` : gt`is ok`}</SelectValue>
             </SelectTrigger>
             <SelectPopup>
-              <SelectItem value="stressed">is stressed</SelectItem>
-              <SelectItem value="ok">is ok</SelectItem>
+              <SelectItem value="stressed">{gt`is stressed`}</SelectItem>
+              <SelectItem value="ok">{gt`is ok`}</SelectItem>
             </SelectPopup>
           </Select>
         ) : (
@@ -1550,7 +1551,7 @@ function LoadConditionFields({
                 onChange({ ...condition, op: value === "<=" ? "<=" : ">=" })
               }
             >
-              <SelectTrigger aria-label="Comparison" size="sm" className="w-16">
+              <SelectTrigger aria-label={gt`Comparison`} size="sm" className="w-16">
                 <SelectValue>{condition.op === ">=" ? "≥" : "≤"}</SelectValue>
               </SelectTrigger>
               <SelectPopup>
@@ -1559,7 +1560,7 @@ function LoadConditionFields({
               </SelectPopup>
             </Select>
             <Input
-              aria-label="Threshold"
+              aria-label={gt`Threshold`}
               type="number"
               nativeInput
               step="any"
@@ -1574,7 +1575,7 @@ function LoadConditionFields({
         )}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <Label htmlFor={`${idPrefix}-sustain`}>For</Label>
+        <Label htmlFor={`${idPrefix}-sustain`}>{gt`For`}</Label>
         <Input
           id={`${idPrefix}-sustain`}
           type="number"
@@ -1592,7 +1593,7 @@ function LoadConditionFields({
             <Input
               id={`${idPrefix}-gpu`}
               className="w-28"
-              placeholder="Any"
+              placeholder={gt`Any`}
               value={condition.gpuId}
               onChange={(event) => onChange({ ...condition, gpuId: event.target.value })}
             />
@@ -2585,7 +2586,7 @@ function ScheduledTaskEditorForm({
               <div className="space-y-3">
                 <LoadConditionFields
                   idPrefix="scheduled-task-load"
-                  label="When"
+                  label={gt`When`}
                   condition={draft.load.condition}
                   onChange={(condition) =>
                     setDraft((current) => ({ ...current, load: { ...current.load, condition } }))
@@ -2597,8 +2598,7 @@ function ScheduledTaskEditorForm({
                       <T>Clear condition</T>
                     </Label>
                     <p className="text-sm text-muted-foreground">
-                      Runs once, then waits for this before it can run again. Off: when the
-                      condition stops holding.
+                      {gt`Runs once, then waits for this before it can run again. Off: when the condition stops holding.`}
                     </p>
                   </div>
                   <Switch
@@ -2615,7 +2615,7 @@ function ScheduledTaskEditorForm({
                 {draft.load.clearEnabled ? (
                   <LoadConditionFields
                     idPrefix="scheduled-task-load-clear"
-                    label="Clear when"
+                    label={gt`Clear when`}
                     condition={draft.load.clear}
                     onChange={(clear) =>
                       setDraft((current) => ({ ...current, load: { ...current.load, clear } }))

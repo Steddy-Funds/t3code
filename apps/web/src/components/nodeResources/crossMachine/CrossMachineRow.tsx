@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   formatGiB,
@@ -237,20 +238,22 @@ function TopConsumerCell({
   readonly canRead: boolean;
   readonly topBy: TopConsumerBy;
 }) {
+  const gt = useGT();
+
   const names = useAtomValue(ownerNamesAtom(environmentId));
   if (!canRead)
-    return <span className="truncate text-muted-foreground">No diagnostics access</span>;
+    return <span className="truncate text-muted-foreground">{gt`No diagnostics access`}</span>;
   const table = Option.getOrNull(AsyncResult.value(processes));
   if (table === null) {
     return AsyncResult.isFailure(processes) ? (
-      <span className="truncate text-muted-foreground">Process list unavailable</span>
+      <span className="truncate text-muted-foreground">{gt`Process list unavailable`}</span>
     ) : (
       <Empty />
     );
   }
   // The T3 subtree always holds the server itself, so an empty table means no monitor.
   if (table.rows.length === 0) {
-    return <span className="truncate text-muted-foreground">Needs the resource monitor</span>;
+    return <span className="truncate text-muted-foreground">{gt`Needs the resource monitor`}</span>;
   }
   if (topBy !== "process") {
     const share = topOwnerShare(table.rows, (row) =>
@@ -269,7 +272,7 @@ function TopConsumerCell({
               {share.text}
             </TooltipTrigger>
             <TooltipPopup side="top">
-              At least this much, from the {TOP_OWNER_ROWS} busiest processes
+              {gt`At least this much, from the`} {TOP_OWNER_ROWS} {gt`busiest processes`}
             </TooltipPopup>
           </Tooltip>
         </span>

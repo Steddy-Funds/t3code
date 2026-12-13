@@ -11897,7 +11897,7 @@
     ]
   ],
   "449d7c48b8113f6a": "Hoy",
-  "481c4287ed5320ed": "Yesterday",
+  "481c4287ed5320ed": "Ayer",
   "268dae0b09025f0b": [
     "mañana a las ",
     [
@@ -14778,8 +14778,8 @@
       }
     ]
   ],
-  "db34678522854eb5": "No threads created recently",
-  "92f67a0fb7be7d44": "Show older threads",
+  "db34678522854eb5": "No hay hilos creados recientemente",
+  "92f67a0fb7be7d44": "Mostrar hilos anteriores",
   "6392f9e0f61ae70c": "Aún no hay proyectos",
   "19df05d390e2c3ae": "Mostrar todos los proyectos",
   "84fa7d3765db7e84": "Aún no hay hilos",
@@ -18568,21 +18568,21 @@
   "66b65f235fdd01aa": "Acciones del bloque de código",
   "c68470373c7ae380": "Ejecutar en la terminal",
   "f8c4463601e2eb2e": "Detalles",
-  "8e64db450d54430a": "Copy failed",
-  "321228ab9dd8aaf6": "Copy original",
-  "c5644d52d332faa5": "Reply about this change",
-  "c1dc216d3a3fcc82": "Reply",
-  "6fa4b9def5c5d463": "Changes",
-  "c4c36dd06d4ea924": "Redline",
-  "9098ed742abfd918": "Clean",
-  "f9ccad1a021a2ad2": "Removed text",
-  "171d123f271b2b1b": "Removed",
+  "8e64db450d54430a": "Error al copiar",
+  "321228ab9dd8aaf6": "Copiar original",
+  "c5644d52d332faa5": "Responder sobre este cambio",
+  "c1dc216d3a3fcc82": "Responder",
+  "6fa4b9def5c5d463": "Cambios",
+  "c4c36dd06d4ea924": "Marcado",
+  "9098ed742abfd918": "Limpio",
+  "f9ccad1a021a2ad2": "Texto eliminado",
+  "171d123f271b2b1b": "Eliminado",
   "d5cd0a6ed99de236": "Original",
   "af52301cc40d02ae": [
     [
       "current"
     ],
-    " of ",
+    " de ",
     [
       "total"
     ]
@@ -18596,44 +18596,44 @@
           [
             "count"
           ],
-          " change"
+          " cambio"
         ],
         "other": [
           [
             "count"
           ],
-          " changes"
+          " cambios"
         ]
       }
     ]
   ],
-  "131c5dbf86daba49": "Available when the reply finishes",
-  "3778e65a850aa3b6": "Copy revised text",
+  "131c5dbf86daba49": "Disponible cuando termine la respuesta",
+  "3778e65a850aa3b6": "Copiar texto revisado",
   "ddc30dc37864b2cd": [
-    "Jump to ",
+    "Ir a ",
     [
       "version"
     ]
   ],
-  "3243c9ad2b542952": "Previous change",
-  "6314acf4b6299292": "Next change",
-  "605dce36f7999f58": "Document diff view",
-  "544ccf1883c0a6ee": "Preparing diff…",
+  "3243c9ad2b542952": "Cambio anterior",
+  "6314acf4b6299292": "Siguiente cambio",
+  "605dce36f7999f58": "Vista de cambios del documento",
+  "544ccf1883c0a6ee": "Preparando diferencias…",
   "0f9749e966e8230f": "Sin cambios",
-  "539cbc6fd56eb780": "Was",
-  "479448d7ac44d85e": "Added",
-  "acc21357260838d7": "Removed",
-  "ca16a4f992c5f1cd": "Bold added",
-  "49790815d4c897d0": "Bold removed",
-  "eaa1ba6abf1bfe22": "Italic added",
-  "ae13966f8b5c2ba8": "Italic removed",
-  "f252f3332627c8ff": "Code added",
-  "4fcdc6fc6017d734": "Code removed",
-  "5afe80d3ee2bd13a": "Link added",
-  "56b8c4b9a453d382": "Link removed",
-  "36fd1555c2328cdc": "Strikethrough added",
-  "f958c5afb6fc2075": "Strikethrough removed",
-  "f58dd8418ae3e37c": "Formatting",
+  "539cbc6fd56eb780": "Antes",
+  "479448d7ac44d85e": "Añadido",
+  "acc21357260838d7": "Eliminado",
+  "ca16a4f992c5f1cd": "Negrita añadida",
+  "49790815d4c897d0": "Negrita eliminada",
+  "eaa1ba6abf1bfe22": "Cursiva añadida",
+  "ae13966f8b5c2ba8": "Cursiva eliminada",
+  "f252f3332627c8ff": "Formato de código añadido",
+  "4fcdc6fc6017d734": "Formato de código eliminado",
+  "5afe80d3ee2bd13a": "Enlace añadido",
+  "56b8c4b9a453d382": "Enlace eliminado",
+  "36fd1555c2328cdc": "Tachado añadido",
+  "f958c5afb6fc2075": "Tachado eliminado",
+  "f58dd8418ae3e37c": "Formato",
   "5a3d31f639231275": "Ruta completa",
   "a8d56811af708de0": "Copiar ruta relativa",
   "273bbf3c4e0ccbe3": "Ruta relativa",
@@ -20713,6 +20713,26 @@
   ],
   "92347683e33e9f02": "Reenviar a este equipo, para cualquier app aquí",
   "3c7763243445b28d": "Detener servidor",
+  "077532c1d34c6e46": "Snoozes",
+  "e94ecfcb849f2b68": "Snooze history",
+  "42261283e7aa8f77": "No reason",
+  "14b8ae958450d817": [
+    " · ",
+    [
+      "spent"
+    ],
+    " of ",
+    [
+      "requested"
+    ]
+  ],
+  "283d4e225f4af278": [
+    " · ",
+    [
+      "outcome"
+    ]
+  ],
+  "8cb92c0872791654": " · still snoozed",
   "ab3eb29c2afd79f9": "Necesita respuesta",
   "bb587c71ad619254": "No se pudieron cargar los subagentes",
   "56a3cb02e961194c": "Aún no hay subagentes",
@@ -20756,7 +20776,7 @@
   "d59f43c16eeb635a": "Aprobación de acceso de app",
   "bc19acf16bc1916c": "Solicitud de acceso de app",
   "b7419ed1c775db7e": "El proceso del proveedor ya no existe. Interrumpe o reinicia la ejecución para responder.",
-  "9a726dafca1759f6": "Reply",
+  "9a726dafca1759f6": "Responder",
   "d7dd8bda8962c48f": "Texto pegado",
   "799ec087e40f686e": "Archivo",
   "070389481f9e36c9": "Enviando adjunto",
@@ -21393,7 +21413,6 @@
   "aa3c0b142e86e0b7": "Cambios",
   "89b47ad6c14843e3": "Servidores",
   "3a38aaf5fca304d8": "Sites",
-  "077532c1d34c6e46": "Snoozes",
   "bc3eb65b3b8e1dd9": "Linaje",
   "f6177ea80e9a8886": "Resources",
   "ae019410a77801db": "Tareas del agente",
@@ -23113,8 +23132,8 @@
   "d4f11bddd5433567": "Contraseña del archivo",
   "51cbb1c3dc221ce0": "Desbloquear",
   "d3712f31ab236465": "Este archivo no está disponible.",
-  "d16fee75510d6ade": "Show patch source",
-  "a9f50960db3b73b2": "Show diff",
+  "d16fee75510d6ade": "Mostrar código del parche",
+  "a9f50960db3b73b2": "Mostrar diff",
   "7cf00bd57f039338": "Archivo",
   "d78cfeb7477ba03b": "Esta conexión no puede leer archivos del host.",
   "b791af2c408f01c6": [
@@ -23411,8 +23430,8 @@
   "77aaf74150206a69": "No se pudo leer la respuesta del visor de Office.",
   "aabd9c9f4b98dfe1": "Ajustar al ancho",
   "50ee53f6920ebe57": "Vista previa limitada. Guárdalo o ábrelo en otra app para leer el documento completo.",
-  "9401567af59434ea": "Resize patch files",
-  "a48326bc3c694b1a": "Files in this patch",
+  "9401567af59434ea": "Cambiar el tamaño de los archivos del parche",
+  "a48326bc3c694b1a": "Archivos de este parche",
   "3c2efcf4cb50041b": "No se pudo renderizar esta página del PDF.",
   "3a6b49a55f30b585": "Este PDF tardó demasiado en cargarse. Vuelve a intentarlo.",
   "fd18f75aef440ee9": "Vista previa limitada a 2000 páginas. Guarda este PDF para leerlo completo.",
@@ -28459,6 +28478,31 @@
       "v": "v"
     }
   ],
+  "2b3f395657fd2199": "Choose one environment to configure Cloudflare Browser Run.",
+  "08410881bf235285": "Use Cloudflare Browser Run",
+  "fe0324e210a1089d": "Open public pages in agent browser tabs on Cloudflare's hosted Chrome, logged out. Local and private addresses, and tabs opened with a browser profile, stay on this machine's browser.",
+  "626c134e040f07a5": "Save an account ID and an API token to turn this on.",
+  "50cba52275bb16d4": "Account ID",
+  "dea78cfb0f4aeabd": "Enter the 32-character account ID from the Cloudflare dashboard.",
+  "b015f0d4e85f837c": "Cloudflare account ID",
+  "c70da95957fbc4d7": "Token de API",
+  "5ead74de469fa726": "A Cloudflare API token with the Browser Rendering Edit permission.",
+  "00b0d7d8defa1eed": "Cloudflare API token",
+  "8231c17eca6f6d68": "Remove API token",
+  "4b600395ccdec9fc": "Connection",
+  "3ab31a0f85df9efb": "Check connection",
+  "b35f29ffc935fb6b": "Cloudflare accepted the account and token.",
+  "ea1a90839bd02725": "Enter the account ID and an API token first.",
+  "21b490337424edf0": "The token could not be read from its secret provider.",
+  "7dd781741eb4a0ee": "Cloudflare rejected the account ID or token.",
+  "34995322b6d5ce3f": [
+    "Cloudflare answered ",
+    [
+      "status"
+    ],
+    "."
+  ],
+  "82dd010bba2324d3": "Could not reach Cloudflare from this machine.",
   "ed54c0ae91cde3e2": "No se pudieron preparar los cambios. Consulta Avanzado para obtener ayuda.",
   "0a3b48e9d137869d": "Atajo guardado",
   "427e93936e9b1b90": [
@@ -32160,7 +32204,6 @@
   "2f6d5cdc3188d0ea": "Contraseña del servidor",
   "68ef4fc97532f710": "Token de acceso",
   "2d451f6a5f3aa80f": "Correo de la cuenta de Atlassian",
-  "c70da95957fbc4d7": "Token de API",
   "1d089571ab447acf": "Token",
   "e38cfe6e90541f57": "Ruta al binario de Codex que usa esta instancia.",
   "54d4c057eb766ef7": "Directorio personalizado de inicio y configuración de Codex.",
@@ -34520,6 +34563,28 @@
   "cb2d986e3d65b30a": "Incluido con T3 Code. No hace falta descargar nada.",
   "e67452f247cc5272": "Desactivar extensión",
   "199401965e68b97b": "Quitar asistente de captura",
+  "aec04c7d4dbfd2fa": "Time range",
+  "f3938a9f832e75da": "Loading snoozes",
+  "bb417bc399d491b8": "Could not load snoozes",
+  "b585a8478b217451": "No snoozes",
+  "24165df714c12f29": "Snoozes from now on show here, with the reason you gave.",
+  "4a6d8355339d8b2b": [
+    "1 snooze · ",
+    [
+      "duration"
+    ],
+    " snoozed"
+  ],
+  "811efb17a98ddc87": [
+    [
+      "count"
+    ],
+    " snoozes · ",
+    [
+      "duration"
+    ],
+    " snoozed"
+  ],
   "1da20f6040c60f86": [
     [
       "count",
@@ -34581,6 +34646,36 @@
     },
     " opciones"
   ],
+  "f95fba016bd06912": "After each snooze, a small prompt asks why. Esc or a click outside skips it. Answers show in Snooze history.",
+  "78dbe1362c1e9e69": "Reset snooze reason prompt to default",
+  "610c41b0d8bc275e": [
+    "The prompt offers ",
+    [
+      "min"
+    ],
+    " to ",
+    [
+      "max"
+    ],
+    " of these. \"Other\" also asks for a note."
+  ],
+  "963aea715b7d95f0": "Reset snooze reasons to default",
+  "e861546c2df47d46": "Reason",
+  "b131830fa9c63648": [
+    "Offer ",
+    [
+      "label"
+    ],
+    " in the prompt"
+  ],
+  "17c9ab9aeaeaba26": [
+    "Quitar ",
+    [
+      "label"
+    ]
+  ],
+  "83cc6065a3013b0c": "New reason",
+  "7fcacbfe36adcef5": "Add reason",
   "1d75773b5a1e5557": "Cuenta oculta",
   "963b4ce2bc568961": [
     "Alternar visibilidad de la cuenta de control de versiones: ",
@@ -35896,12 +35991,6 @@
       "collectionLabel"
     ]
   ],
-  "17c9ab9aeaeaba26": [
-    "Quitar ",
-    [
-      "label"
-    ]
-  ],
   "e150e5d592b88663": "Quitar temas",
   "26e72b087b08e2e9": "Quitar tema",
   "f1e050b52ceeca5b": "Usar las primeras variantes para claro y oscuro",
@@ -36751,7 +36840,6 @@
   "057b5e3a90013be0": "Diffs y pull requests",
   "6cc80e231e32f6d3": "Atajos de teclado",
   "4990e666281e212d": "Pin tags",
-  "e94ecfcb849f2b68": "Snooze history",
   "c1d65ff684515b18": "Tareas programadas",
   "6d094f19f872ffda": "Herramientas",
   "d539069ef50b4453": "Control de versiones e issues",
@@ -37330,9 +37418,9 @@
     ")"
   ],
   "fb3e47fd490abb12": "Borrar búsqueda de hilos",
-  "033f6c54766c2825": "Threads by date created",
-  "34bf4d97e080c589": "Back to threads by status",
-  "122f242c02cacdf9": "Show threads by date created",
+  "033f6c54766c2825": "Hilos por fecha de creación",
+  "34bf4d97e080c589": "Volver a hilos por estado",
+  "122f242c02cacdf9": "Mostrar hilos por fecha de creación",
   "dc86c8aff6df73a3": [
     "Nuevo hilo en el proyecto actual: Shift+clic (",
     [

@@ -18,10 +18,7 @@ import {
   type WorkingShelfSort,
 } from "@t3tools/client-runtime/state/thread-shelves";
 import { resolveThreadWait } from "@t3tools/client-runtime/state/thread-relationships";
-import {
-  filterVisibleThreadListThreads,
-  type ThreadListSection,
-} from "@t3tools/client-runtime/state/thread-list";
+import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
 import {
   hasUnseenCompletion,
   resolveThreadListStatus,

@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import {
   parseDiffFromFile,
   type FileDiffContentsLoader,
@@ -163,6 +164,8 @@ function Message({ children }: { children: ReactNode }) {
 }
 
 export function SideBySideDiffPanel(props: SideBySideDiffPanelProps) {
+  const gt = useGT();
+
   const {
     files,
     loadFileContents,
@@ -301,7 +304,7 @@ export function SideBySideDiffPanel(props: SideBySideDiffPanelProps) {
                   type="button"
                   size="icon-micro"
                   variant="ghost-muted"
-                  aria-label="Previous file"
+                  aria-label={gt`Previous file`}
                   disabled={index === 0}
                   onClick={() => selectFile("previous")}
                 />
@@ -309,7 +312,7 @@ export function SideBySideDiffPanel(props: SideBySideDiffPanelProps) {
             >
               <ChevronLeftIcon className="size-3.5" />
             </TooltipTrigger>
-            <TooltipPopup side="top">Previous file</TooltipPopup>
+            <TooltipPopup side="top">{gt`Previous file`}</TooltipPopup>
           </Tooltip>
           <Tooltip>
             <TooltipTrigger
@@ -318,7 +321,7 @@ export function SideBySideDiffPanel(props: SideBySideDiffPanelProps) {
                   type="button"
                   size="icon-micro"
                   variant="ghost-muted"
-                  aria-label="Next file"
+                  aria-label={gt`Next file`}
                   disabled={index === files.length - 1}
                   onClick={() => selectFile("next")}
                 />
@@ -326,7 +329,7 @@ export function SideBySideDiffPanel(props: SideBySideDiffPanelProps) {
             >
               <ChevronRightIcon className="size-3.5" />
             </TooltipTrigger>
-            <TooltipPopup side="top">Next file</TooltipPopup>
+            <TooltipPopup side="top">{gt`Next file`}</TooltipPopup>
           </Tooltip>
         </span>
       ) : null}
@@ -352,7 +355,7 @@ export function SideBySideDiffPanel(props: SideBySideDiffPanelProps) {
   ) : null;
 
   if (!entry || !patch || !patchState) {
-    return <Message>No files changed in this selection.</Message>;
+    return <Message>{gt`No files changed in this selection.`}</Message>;
   }
 
   const shell = (body: ReactNode) => (
@@ -366,20 +369,20 @@ export function SideBySideDiffPanel(props: SideBySideDiffPanelProps) {
     return shell(
       patchState.error ? (
         <Message>
-          <p>This file's changes could not be loaded.</p>
+          <p>{gt`This file's changes could not be loaded.`}</p>
           <Button size="xs" variant="outline" onClick={() => props.onRetryPatch(filePath)}>
-            Retry
+            {gt`Retry`}
           </Button>
         </Message>
       ) : (
-        <DiffPanelLoadingState label="Loading file..." />
+        <DiffPanelLoadingState label={gt`Loading file...`} />
       ),
     );
   }
 
   // A reload of the same file keeps what it showed until the new answer is in.
   const outcome = canLoad ? (loaded?.fileId === fileId ? loaded.outcome : null) : undefined;
-  if (outcome === null) return shell(<DiffPanelLoadingState label="Loading file..." />);
+  if (outcome === null) return shell(<DiffPanelLoadingState label={gt`Loading file...`} />);
 
   const whole =
     outcome?.kind === "loaded" ? wholeFileDiffOf(outcome.files, patch, ignoreWhitespace) : null;
@@ -394,15 +397,15 @@ export function SideBySideDiffPanel(props: SideBySideDiffPanelProps) {
   const patchOnly = whole === null;
 
   if (patchOnly && failure === "binary") {
-    return shell(<Message>Binary file. Its contents are not shown.</Message>);
+    return shell(<Message>{gt`Binary file. Its contents are not shown.`}</Message>);
   }
   if (patchOnly && failure === "too-large" && patchOnlyKey !== entry.fileKey) {
     return shell(
       <Message>
-        <p>This file is over 1 MB, too large to show whole.</p>
+        <p>{gt`This file is over 1 MB, too large to show whole.`}</p>
         {patch.hunks.length > 0 ? (
           <Button size="xs" variant="outline" onClick={() => setPatchOnlyKey(entry.fileKey)}>
-            Show changed lines only
+            {gt`Show changed lines only`}
           </Button>
         ) : null}
       </Message>,
@@ -412,13 +415,13 @@ export function SideBySideDiffPanel(props: SideBySideDiffPanelProps) {
     return shell(
       failure === "failed" ? (
         <Message>
-          <p>This file could not be loaded.</p>
+          <p>{gt`This file could not be loaded.`}</p>
           <Button size="xs" variant="outline" onClick={() => setAttempt((count) => count + 1)}>
-            Retry
+            {gt`Retry`}
           </Button>
         </Message>
       ) : (
-        <Message>No line changes to show for this file.</Message>
+        <Message>{gt`No line changes to show for this file.`}</Message>
       ),
     );
   }
@@ -427,21 +430,21 @@ export function SideBySideDiffPanel(props: SideBySideDiffPanelProps) {
     <SbsNotice>
       {failure === "failed"
         ? patchState.truncated
-          ? "The whole file could not be loaded, and its patch is cut off. The changes shown are incomplete."
-          : "The whole file could not be loaded. Showing its changed lines only."
+          ? gt`The whole file could not be loaded, and its patch is cut off. The changes shown are incomplete.`
+          : gt`The whole file could not be loaded. Showing its changed lines only.`
         : patchState.truncated
-          ? "This file's patch is cut off. The changes shown are incomplete."
-          : "Only the changed lines are available here."}
+          ? gt`This file's patch is cut off. The changes shown are incomplete.`
+          : gt`Only the changed lines are available here.`}
       {failure === "failed" ? (
         <Button size="micro" variant="outline" onClick={() => setAttempt((count) => count + 1)}>
-          Retry
+          {gt`Retry`}
         </Button>
       ) : null}
     </SbsNotice>
   ) : whole.sameness === "identical" ? (
-    <SbsNotice>Contents are identical</SbsNotice>
+    <SbsNotice>{gt`Contents are identical`}</SbsNotice>
   ) : whole.sameness === "ignored" ? (
-    <SbsNotice>Differences ignored: only whitespace changed</SbsNotice>
+    <SbsNotice>{gt`Differences ignored: only whitespace changed`}</SbsNotice>
   ) : null;
 
   const viewProps: SideBySideDiffViewProps = {

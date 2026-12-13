@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   formatAge,
@@ -60,6 +61,8 @@ function ResourcesSection({
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
 }) {
+  const gt = useGT();
+
   const query = useEnvironmentQuery(machineResources.threadResources(environmentId, threadId));
   const shell = useQuietThreadShell({ environmentId, threadId });
   const visible = useAtomValue(documentVisibleAtom);
@@ -84,7 +87,7 @@ function ResourcesSection({
     resources === null ? (
       query.error === null ? null : (
         <p role="alert" className="px-2.5 text-xs text-error-foreground">
-          Could not read this thread's resources.
+          {gt`Could not read this thread's resources.`}
         </p>
       )
     ) : (
@@ -98,8 +101,8 @@ function ResourcesSection({
   return (
     <ThreadDetailsSection
       headingId="thread-details-resources-heading"
-      title="Resources"
-      actions={<span className="text-2xs text-muted-foreground">last 10 m</span>}
+      title={gt`Resources`}
+      actions={<span className="text-2xs text-muted-foreground">{gt`last 10 m`}</span>}
     >
       <div className="flex flex-col gap-2">{body}</div>
     </ThreadDetailsSection>
@@ -117,6 +120,8 @@ function ResourcesBody({
   readonly cursor: boolean;
   readonly onOpen: () => void;
 }) {
+  const gt = useGT();
+
   // Seeded once per answer, so the sparklines draw on arrival and stay still in between.
   const ring = SeriesRing.create({ columns: READERS.length, capacity: RESOURCE_WINDOW_POINTS });
   seedSparkline(ring, resources.history, READERS, RESOURCE_STEP_MS, updatedAt);
@@ -124,10 +129,9 @@ function ResourcesBody({
 
   if (cursor && (current === null || current.processCount === 0)) {
     return (
-      <OpenMachineButton summary="No processes" onOpen={onOpen}>
+      <OpenMachineButton summary={gt`No processes`} onOpen={onOpen}>
         <span className="text-muted-foreground">
-          Cursor runs inside the T3 server, so only the shells it starts are counted. None are
-          running now. To count a dev server it started, ask the agent to claim it.
+          {gt`Cursor runs inside the T3 server, so only the shells it starts are counted. None are running now. To count a dev server it started, ask the agent to claim it.`}
         </span>
       </OpenMachineButton>
     );
@@ -158,7 +162,7 @@ function ResourcesBody({
       // Null when an idle read had no earlier sample to measure against.
       value: current.cpuPercent === null ? null : formatPercent(current.cpuPercent),
     },
-    { label: "Mem", column: 1, value: formatProcessMemory(current.memoryBytes) },
+    { label: gt`Mem`, column: 1, value: formatProcessMemory(current.memoryBytes) },
     ...(current.gpuUtilPercent === null
       ? []
       : [{ label: "GPU", column: 2, value: formatPercent(current.gpuUtilPercent) }]),
@@ -190,10 +194,12 @@ function OpenMachineButton({
   readonly onOpen: () => void;
   readonly children: ReactNode;
 }) {
+  const gt = useGT();
+
   return (
     <button
       type="button"
-      aria-label={`${summary}. Show on the machine tab`}
+      aria-label={gt`${{ summary }}. Show on the machine tab`}
       onClick={onOpen}
       className="flex w-full flex-col gap-1 rounded-md px-2.5 py-1 text-start text-xs tabular-nums outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
     >

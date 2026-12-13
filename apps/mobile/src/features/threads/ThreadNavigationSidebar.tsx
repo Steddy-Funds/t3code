@@ -97,7 +97,7 @@ import { useWorkingShelfBurnRates } from "../../state/tokenBurnRates";
 import { useThreadRowProviderInstanceResolver } from "./thread-provider-instance";
 import type { ThreadPrPresentation } from "../../state/thread-pr-presentation";
 import { ThreadPrDemandProvider } from "../../state/thread-pr-demand";
-import { showMoreOlderSettled } from "../../state/olderSettledShelf";
+
 import {
   isThreadListV2ListItem,
   threadListV2ListItemsAreEqual,
@@ -802,10 +802,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             onPress={
               item.older === true
                 ? created.showOlder
-                : () => {
-                    olderSettledShelf.retry();
-                    showMoreSettled();
-                  }
+                : () => showMoreOlderSettled(olderSettledShelf, showMoreSettled)
             }
           />
         );

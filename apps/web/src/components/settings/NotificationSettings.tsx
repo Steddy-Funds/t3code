@@ -87,6 +87,8 @@ export function NotificationSettings() {
 }
 
 export function MachineStressedNotificationSetting() {
+  const gt = useGT();
+
   const searchableSetting = useSearchableSetting();
   const mode = useScopedSettings((settings) => settings.notificationMode);
   const inAppEnabled = useScopedSettings((settings) => settings.inAppNotificationsEnabled);
@@ -100,15 +102,15 @@ export function MachineStressedNotificationSetting() {
       {...searchableSetting("machine-stressed-notifications")}
       description={
         reachable
-          ? "Notify when a connected machine goes from ok to stressed."
-          : "Turn on desktop or in-app notifications to get this alert."
+          ? gt`Notify when a connected machine goes from ok to stressed.`
+          : gt`Turn on desktop or in-app notifications to get this alert.`
       }
       control={
         <Switch
           checked={enabled}
           disabled={!reachable}
           onCheckedChange={(checked) => updateSettings({ notifyOnMachineStressed: checked })}
-          aria-label="Machine becomes stressed"
+          aria-label={gt`Machine becomes stressed`}
         />
       }
     />

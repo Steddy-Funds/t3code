@@ -1,3 +1,5 @@
+import { m as resolveMessage } from "~/i18n/messages";
+import { msg } from "gt-react";
 import type { ThemeEditorColors } from "@t3tools/shared/themePalettes";
 import type { CSSProperties, PointerEvent } from "react";
 
@@ -9,7 +11,9 @@ const AGENT_COMMENTS_ICON = encodeURIComponent(
 /** The tree row decoration for a file's comments sent to the agent; the CSS draws its icon. */
 export const agentCommentsDecoration = (count: number) => ({
   text: String(count),
-  title: `${count} ${count === 1 ? "comment" : "comments"} sent to the agent`,
+  title: resolveMessage(
+    msg`${{ count }} ${{ value: count === 1 ? "comment" : "comments" }} sent to the agent`,
+  ),
 });
 
 export const PIERRE_TREE_UNSAFE_CSS = `

@@ -183,8 +183,16 @@ it.effect.each([
             },
           ]
         : [],
-    turnItems:
-      scenario === "running-delegated-stopped"
+    turnItems: scenario.endsWith("request")
+      ? [
+          {
+            type: "user_input_request",
+            requestId: RuntimeRequestId.make("pending-recovery-request"),
+            nodeId:
+              scenario === "starting-own-request" ? rootNodeId : NodeId.make("other-run-request"),
+          },
+        ]
+      : scenario === "running-delegated-stopped"
         ? [
             {
               id: TurnItemId.make("turn_item_queued_restart_stop"),

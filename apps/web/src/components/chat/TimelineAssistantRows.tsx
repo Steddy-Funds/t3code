@@ -65,7 +65,17 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
         data-swipe-reply-surface={canReplyToAssistantMessage(row.message) || undefined}
       >
         <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
-        <div data-thread-find-text="true">
+        <div
+          data-thread-find-text="true"
+          ref={readAloudHighlightRoot(readAloudId)}
+          onMouseMove={(event) => hoverReadAloudWord(readAloudId, event.nativeEvent)}
+          onMouseLeave={() => clearReadAloudHover(readAloudId)}
+          onClick={(event) => {
+            const reading = jumpReadAloudOnClick(readAloudId, text, event.nativeEvent);
+            if (reading)
+              void reading.then(() => toastReadAloudError(readAloudId, gt`Could not read aloud`));
+          }}
+        >
           <CurrentMessageIdContext value={row.message.id}>
             <AssistantCitationSource
               messageId={row.message.id}

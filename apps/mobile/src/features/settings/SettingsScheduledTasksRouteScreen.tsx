@@ -1311,7 +1311,7 @@ function TaskForm({
           ) : draft.schedule.mode === "load" ? (
             <>
               <LoadConditionRows
-                label="When"
+                label={gt`When`}
                 condition={draft.schedule.load.condition}
                 disabled={saving}
                 onChange={(condition) =>
@@ -1326,10 +1326,10 @@ function TaskForm({
               />
               <View className="min-h-14 flex-row items-center gap-3 border-t border-border-subtle px-4 py-3">
                 <Text textRole="body" className="min-w-0 flex-1 text-foreground">
-                  Clear condition
+                  {gt`Clear condition`}
                 </Text>
                 <ThemedSwitch
-                  accessibilityLabel="Clear condition"
+                  accessibilityLabel={gt`Clear condition`}
                   value={draft.schedule.load.clearEnabled}
                   onValueChange={(clearEnabled) =>
                     setDraft((current) => ({
@@ -1344,7 +1344,7 @@ function TaskForm({
               </View>
               {draft.schedule.load.clearEnabled ? (
                 <LoadConditionRows
-                  label="Clear when"
+                  label={gt`Clear when`}
                   condition={draft.schedule.load.clear}
                   disabled={saving}
                   onChange={(clear) =>
@@ -1356,8 +1356,7 @@ function TaskForm({
                 />
               ) : null}
               <Text className="px-4 pb-3 text-sm text-foreground-muted">
-                Runs once, then waits for the clear condition, or for the condition to stop holding,
-                before it can run again.
+                {gt`Runs once, then waits for the clear condition, or for the condition to stop holding, before it can run again.`}
               </Text>
             </>
           ) : draft.schedule.mode === "once" ? (
@@ -1585,13 +1584,15 @@ function LoadConditionRows(props: {
   readonly disabled: boolean;
   readonly onChange: (condition: LoadConditionDraft) => void;
 }) {
+  const gt = useGT();
+
   const { condition, onChange } = props;
   const metric = LOAD_METRICS.find((entry) => entry.metric === condition.metric);
   const comparison =
     condition.metric === "verdict"
       ? [
-          { id: "stressed", title: "is stressed", on: condition.op === ">=" },
-          { id: "ok", title: "is ok", on: condition.op === "<=" },
+          { id: "stressed", title: gt`is stressed`, on: condition.op === ">=" },
+          { id: "ok", title: gt`is ok`, on: condition.op === "<=" },
         ]
       : [
           { id: ">=", title: "≥", on: condition.op === ">=" },
@@ -1614,7 +1615,7 @@ function LoadConditionRows(props: {
         }}
       />
       <SelectRow
-        label={condition.metric === "verdict" ? "Status" : "Comparison"}
+        label={condition.metric === "verdict" ? gt`Status` : gt`Comparison`}
         value={comparison.find((option) => option.on)?.title ?? ""}
         borderTop
         actions={comparison.map((option) => ({
@@ -1629,7 +1630,7 @@ function LoadConditionRows(props: {
       />
       {condition.metric === "verdict" ? null : (
         <FormField
-          label={metric?.unit ? `Threshold (${metric.unit})` : "Threshold"}
+          label={metric?.unit ? gt`Threshold (${{ unit: metric.unit }})` : gt`Threshold`}
           value={condition.threshold}
           keyboardType="decimal-pad"
           disabled={props.disabled}
@@ -1638,7 +1639,7 @@ function LoadConditionRows(props: {
         />
       )}
       <FormField
-        label="For (seconds)"
+        label={gt`For (seconds)`}
         value={condition.sustainSeconds}
         keyboardType="number-pad"
         disabled={props.disabled}
@@ -1649,7 +1650,7 @@ function LoadConditionRows(props: {
         <FormField
           label="GPU"
           value={condition.gpuId}
-          placeholder="Any"
+          placeholder={gt`Any`}
           disabled={props.disabled}
           borderTop
           onChange={(gpuId) => onChange({ ...condition, gpuId })}

@@ -23,7 +23,6 @@ import {
 import { Input } from "../ui/input";
 import { ScrollArea } from "../ui/scroll-area";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
-import { IconColorSwatches, LucideIconSearchGrid } from "./IconColorPicker";
 
 const DEFAULT_ICON = "folder-code";
 

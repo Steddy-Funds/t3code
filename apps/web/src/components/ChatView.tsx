@@ -248,11 +248,7 @@ import {
 import { threadPullRequestPanelTarget } from "./pullRequest/pullRequestDetail.logic";
 import { LinkPullRequestDialogHost } from "./pullRequest/LinkPullRequestDialog";
 import { GuestPendingMessages } from "./chat/GuestShareControls";
-import {
-  ThreadHandoffFollower,
-  threadHandoffSendBlockReason,
-  useThreadHandoffBannerItem,
-} from "./chat/ThreadHandoffBanner";
+import { ThreadHandoffFollower, useThreadHandoffBannerItem } from "./chat/ThreadHandoffBanner";
 import { BranchToolbar, type BranchToolbarHandle } from "./BranchToolbar";
 import { ComposerContextPermissions } from "./ComposerContextPermissions";
 import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
@@ -3391,11 +3387,7 @@ export default function ChatView(props: ChatViewProps) {
           (composerDockAvailable &&
             getShortcutContext(event.target).composerFocus &&
             promptRef.current.trim().length > 0);
-        return (
-          !composerOwnsChord &&
-          routeKind !== "draft" &&
-          queuedRunsControlRef.current?.steerNext(event.repeat) === true
-        );
+        if (composerOwnsChord) return false;
         if (event.isComposing || event.keyCode === 229) return false;
         // Frozen dictation blurs the composer to the page; keep Ctrl+Enter free for dictation submit on non-Mac.
         if (

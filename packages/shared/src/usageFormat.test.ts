@@ -2,15 +2,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { UsageSource } from "@t3tools/contracts";
 
-import {
-  formatCompactUsd,
-  formatDateTimeShort,
-  formatHourShort,
-  formatTokens,
-  makeWindow,
-  usageSourceMessages,
-} from "./usageFormat.ts";
-import { usageSourceMessages as localizedUsageSourceMessages } from "./usageFormatCopy.ts";
+import { formatCompactUsd, formatTokens, makeWindow, usageSourceMessages } from "./usageFormat.ts";
 
 describe("compact amounts", () => {
   it("keeps three significant digits and moves up a unit when rounding reaches it", () => {
@@ -23,7 +15,11 @@ describe("compact amounts", () => {
       "$1.57K",
       "$15.7M",
     ]);
-    expect([999, 1_608_400, 999_600].map(formatTokens)).toEqual(["999", "1.61M", "1M"]);
+    expect([999, 1_608_400, 999_600].map((value) => formatTokens(value))).toEqual([
+      "999",
+      "1.61M",
+      "1M",
+    ]);
   });
 });
 

@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import {
   type ReviewItem,
   reviewNoteRangeLabel,
@@ -60,6 +61,8 @@ export function ReviewItemText({
 
 /** What was said under a note or comment: the user's follow-ups, and the agent's replies marked. */
 function ReviewConversation({ entries }: { entries: ReadonlyArray<ReviewThreadEntry> }) {
+  const gt = useGT();
+
   if (entries.length === 0) return null;
   return (
     <ol className="divide-y divide-border/30 border-t border-border/30">
@@ -74,11 +77,11 @@ function ReviewConversation({ entries }: { entries: ReadonlyArray<ReviewThreadEn
         >
           {entry.kind === "reply" ? (
             <BotMessageSquareIcon
-              aria-label="Agent"
+              aria-label={gt`Agent`}
               className="mt-0.5 size-3.5 shrink-0 text-primary"
             />
           ) : (
-            <span className="mt-px shrink-0 font-medium text-muted-foreground text-xs">You</span>
+            <span className="mt-px shrink-0 font-medium text-muted-foreground text-xs">{gt`You`}</span>
           )}
           <p className="min-w-0 flex-1 whitespace-pre-wrap break-words">{entry.text}</p>
         </li>
@@ -111,6 +114,8 @@ export function ReviewNoteAnnotation({
   onReply: () => void;
   onDismiss: () => void;
 }) {
+  const gt = useGT();
+
   return (
     <div
       data-review-note-id={note.id}
@@ -120,29 +125,31 @@ export function ReviewNoteAnnotation({
     >
       <div className="flex min-w-0 items-start gap-2 border-s-2 border-muted-foreground/40 bg-muted/50 px-3 py-2">
         {note.kind === "review_comment_thread" ? (
-          <span className="mt-1 shrink-0 font-medium text-muted-foreground text-xs">You</span>
+          <span className="mt-1 shrink-0 font-medium text-muted-foreground text-xs">{gt`You`}</span>
         ) : null}
         <ReviewItemText item={note} className="flex-1 py-0.5" />
         <div className="-my-0.5 -me-1 flex shrink-0 items-center gap-1">
           {moved ? (
             <Tooltip>
-              <TooltipTrigger render={<Badge variant="outline" size="sm" />}>Moved</TooltipTrigger>
+              <TooltipTrigger
+                render={<Badge variant="outline" size="sm" />}
+              >{gt`Moved`}</TooltipTrigger>
               <TooltipPopup side="top">
-                {`${note.kind === "review_note" ? "Flagged" : "Commented"} at ${reviewNoteRangeLabel(note)} of an earlier version of this file`}
+                {gt`${{ value: note.kind === "review_note" ? "Flagged" : "Commented" }} at ${{ reviewNoteRangeLabel: reviewNoteRangeLabel(note) }} of an earlier version of this file`}
               </TooltipPopup>
             </Tooltip>
           ) : null}
           {answered ? (
             <Badge variant="success" size="sm">
-              Answered
+              {gt`Answered`}
             </Badge>
           ) : null}
           {replying ? null : (
             <>
-              <ReviewNoteIconAction label="Reply" onClick={onReply}>
+              <ReviewNoteIconAction label={gt`Reply`} onClick={onReply}>
                 <ReplyIcon className="size-3" />
               </ReviewNoteIconAction>
-              <ReviewNoteIconAction label="Dismiss" onClick={onDismiss}>
+              <ReviewNoteIconAction label={gt`Dismiss`} onClick={onDismiss}>
                 <EyeOffIcon className="size-3" />
               </ReviewNoteIconAction>
             </>

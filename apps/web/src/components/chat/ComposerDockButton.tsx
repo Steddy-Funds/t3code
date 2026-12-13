@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { FoldVerticalIcon, UnfoldVerticalIcon } from "lucide-react";
 
 import { formatShortcutLabel } from "../../keybindings";
@@ -14,6 +15,8 @@ const DOCK_SHORTCUT = {
 };
 
 export function ComposerDockButton(props: { docked: boolean; onToggle: () => void }) {
+  const gt = useGT();
+
   const label = props.docked ? "Return composer to the bottom" : "Open full-height composer";
   const shortcut = formatShortcutLabel(DOCK_SHORTCUT);
   return (
@@ -34,7 +37,7 @@ export function ComposerDockButton(props: { docked: boolean; onToggle: () => voi
         {props.docked ? <FoldVerticalIcon /> : <UnfoldVerticalIcon />}
       </TooltipTrigger>
       <TooltipPopup>
-        {props.docked ? `${label} · ${shortcut} sends` : `${label} · ${shortcut}`}
+        {props.docked ? gt`${{ label }} · ${{ shortcut }} sends` : `${label} · ${shortcut}`}
       </TooltipPopup>
     </Tooltip>
   );

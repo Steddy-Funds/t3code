@@ -1,22 +1,3 @@
-import { FolderIcon } from "lucide-react";
-import { FolderPlusIcon } from "lucide-react";
-import { SettingsIcon } from "lucide-react";
-import { ProjectEnvironmentBadge } from "./ProjectEnvironmentBadge";
-import { ProjectRowActions } from "./ProjectComboboxRow";
-import { ADD_PROJECT_SCOPE_ITEM_VALUE } from "./Sidebar.logic";
-import { firstValidTimestampMs } from "./Sidebar.logic";
-import { resolveSidebarThreadSection } from "./Sidebar.logic";
-import { ProjectFavicon } from "./ProjectFavicon";
-import { Button } from "./ui/button";
-import { isProjectPinShortcut } from "./ProjectPinButton";
-import { ProjectPinButton } from "./ProjectPinButton";
-import { Combobox } from "./ui/combobox";
-import { ComboboxEmpty } from "./ui/combobox";
-import { ComboboxSearchInput } from "./ui/combobox";
-import { ComboboxItem } from "./ui/combobox";
-import { ComboboxList } from "./ui/combobox";
-import { ComboboxPopup } from "./ui/combobox";
-import { ComboboxTrigger } from "./ui/combobox";
 import { part as gtPart } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
@@ -96,7 +77,6 @@ import {
   DEFAULT_PIN_TAG,
   isBackgroundedThread,
   type PinTagSlug,
-  ProjectId,
   type ScopedThreadRef,
   type ThreadGroup,
   type ThreadId,
@@ -217,7 +197,6 @@ import { cn } from "~/lib/utils";
 import {
   buildDraftActionMenuItems,
   buildPinAsMenuItem,
-  buildThreadActionMenuItems,
   disableMenuItem,
   buildGroupMenuItems,
   buildSidebarThreadMenuItems,
@@ -253,11 +232,7 @@ import {
   shortProjectDisplayNames,
   sidebarListItemId,
   sidebarThreadKeyAtY,
-  sortInboxThreadsByReturn,
-  sortPinnedThreadsForSidebar,
-  sortThreadsForSidebar,
   groupThreadsByCreatedDay,
-  sortWorkingThreadsBySend,
   useSnoozeWakeClock,
   threadShortcutContext,
   useThreadJumpHintsVisible,
@@ -313,7 +288,7 @@ import {
 } from "./sidebar/SidebarThreadGroup";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarModes } from "./sidebar/SidebarModes";
-import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
+import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarPinChips } from "./sidebar/SidebarPinChips";
 import {
   filterPinnedRowsByChips,
@@ -331,7 +306,7 @@ import {
 import { provideSidebarShownPinClasses, usePinChips } from "../state/pinChips";
 import { readPinTagMenuState } from "../state/pinTagCatalogs";
 import { formatDayHeading, formatShortTimestamp } from "../timestampFormat";
-import { TooltipScrollDismissArea } from "./ui/tooltip";
+
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 

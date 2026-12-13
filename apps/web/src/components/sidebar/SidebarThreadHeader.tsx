@@ -111,6 +111,33 @@ export function SidebarThreadHeader({
         }
         className="min-w-0 flex-1"
       />
+      {history.queries.length > 0 ? (
+        <Menu>
+          <MenuTrigger
+            render={
+              <Button size="icon-micro" variant="ghost-muted" aria-label={gt`Recent searches`} />
+            }
+          >
+            <HistoryIcon className="size-3" />
+          </MenuTrigger>
+          <MenuPopup align="end" finalFocus={searchInputRef}>
+            {history.queries.map((query) => (
+              <MenuItem key={query} onClick={() => onSearchQueryChange(query)}>
+                <MenuItemLabel>{query}</MenuItemLabel>
+              </MenuItem>
+            ))}
+            <MenuSeparator />
+            <MenuItem
+              onClick={() => {
+                onSearchQueryChange("");
+                history.clear();
+              }}
+            >
+              <MenuItemLabel>{gt`Clear search history`}</MenuItemLabel>
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
+      ) : null}
       {isSearching || !searchBar ? (
         <Button
           type="button"

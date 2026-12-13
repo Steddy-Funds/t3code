@@ -8,9 +8,9 @@ that are not visible from one file. The code is in
 
 ## Who may make a language server see what
 
-Every `codeIntel` read requires only the scope `projects.readFile` requires; `codeIntel.syncBuffer`
-requires what `projects.writeFile` requires. That split holds because of three rules, and stops
-holding the moment one is relaxed:
+Every `codeIntel` method, `codeIntel.syncBuffer` included, requires only the scope
+`projects.readFile` requires. That holds because of three rules, and stops holding the moment one
+is relaxed:
 
 - **Nothing that lives in a workspace is executed.** The Python environment is found by reading
   `pyvenv.cfg`, `pyrightconfig.json`, `pyproject.toml`, and the worktree's `.git` pointer; no
@@ -19,12 +19,13 @@ holding the moment one is relaxed:
   packages from npm, is answered off. `tsp lsp` is never started with `--allow-comptime`, so it
   evaluates none of a project's comptime code. A language server that can only work by running a
   project's code does not fit here: starting one would need `terminal:operate`.
-- **Nothing reaches a language server that the caller could not have saved.** A read names a file
-  and a position, and its text is read from disk through
-  [`WorkspaceFileSystem`](../../apps/server/src/workspace/WorkspaceFileSystem.ts) under the read
-  rule. Unsaved text arrives only through `syncBuffer`, from a connection with filesystem write, for
-  a path the write rule accepts. A read-only client that could send text could write an `import` of
-  a file it may not read and learn that file's symbols from completions.
+- **Files reach a language server only through the read rule.** A request names a file and a
+  position, and the file is read through
+  [`WorkspaceFileSystem`](../../apps/server/src/workspace/WorkspaceFileSystem.ts) under the rule
+  `projects.readFile` applies. Unsaved text from any reader reaches the language server too, through
+  `syncBuffer`, for a file that rule accepts. So a reader can write an `import` of a path it may not
+  read and learn that file's names from completions. The user accepted that on 2026-12-13: a reader
+  learns names and types, never a file's text.
 - **A buffer is its connection's alone.** Buffers are kept per RPC connection
   ([`BufferStore`](../../apps/server/src/codeIntel/BufferStore.ts)) and dropped with it. A request
   naming a buffer revision is answered from that connection's buffer or not at all.

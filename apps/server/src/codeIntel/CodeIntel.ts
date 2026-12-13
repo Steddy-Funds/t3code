@@ -82,6 +82,8 @@ const LOADING_RETRY_INTERVAL = Duration.millis(250);
 const BUFFER_WAIT = Duration.millis(250);
 /** How long pushed diagnostics for the synced text are waited for. */
 const PUSHED_DIAGNOSTICS_WAIT = Duration.seconds(5);
+/** A server that pushes without a version is taken at its last push once it is quiet this long. */
+const UNVERSIONED_PUSH_QUIET = Duration.millis(100);
 // Never asked of a server: these keys belong to the editor's own typing rules.
 const LOCAL_TYPING_CHARACTERS: ReadonlySet<string> = new Set([">", "\n", "\r", "\r\n"]);
 const LOCATION_CONCURRENCY = 8;
@@ -139,7 +141,7 @@ export class CodeIntel extends Context.Service<
       client?: CodeIntelClient,
     ) => Effect.Effect<CodeIntelSemanticTokensResult, CodeIntelError>;
     /**
-     * Keeps the client's unsaved text of a file it may write. Answers `stale_buffer` when the
+     * Keeps the client's unsaved text of a file it may read. Answers `stale_buffer` when the
      * change's base or the result's revision is not the server's: the client resends it whole.
      */
     readonly syncBuffer: (
@@ -683,19 +685,8 @@ const make = Effect.gen(function* () {
         return yield* fail("unsupported_language", "No language server handles this kind of file.");
       }
       const key = { root, path: input.path };
-      // The write rule is checked once, when the buffer is first held; later changes reuse it.
-      const target =
-        (yield* client.buffer(key)) ??
-        (yield* workspaceFileSystem.resolveWritePath({ cwd: root, relativePath: input.path }).pipe(
-          Effect.map(({ realPath }) => ({
-            row: language.row,
-            documentLanguageId: language.documentLanguageId,
-            realPath,
-          })),
-          Effect.mapError(() =>
-            fail("path_not_allowed", "This path is outside what the server may write."),
-          ),
-        ));
+      // The read rule is checked once, when the buffer is first held; later changes reuse it.
+      const target = (yield* client.buffer(key)) ?? (yield* readDocument(root, input.path));
       const outcome = yield* client.sync(key, target, input.sync, input.revision);
       switch (outcome._tag) {
         case "synced":
@@ -846,7 +837,8 @@ const make = Effect.gen(function* () {
           case "push":
             // Only the version the text went to the server under is read here; the wait for its
             // push runs after, outside the document's lock.
-            return Effect.succeed({ push: live, uri, synced: live.session.synced(uri) });
+            // Read when the request runs: `withDocument` syncs the text before it, not before this.
+            return Effect.sync(() => ({ push: live, uri, synced: live.session.synced(uri) }));
         }
       });
       if (!("push" in found)) return { ...found, revision: document.revision };
@@ -867,7 +859,22 @@ const make = Effect.gen(function* () {
         )
         .pipe(within(deadline));
       if (published === undefined) return yield* timedOut();
-      return { ...LspResults.toDiagnostics(published.diagnostics), revision: document.revision };
+      // An unversioned server may push for older text first (TSP rebuilds the whole workspace
+      // on a change): its last push once it goes quiet is the one for this text.
+      let settled = published;
+      while (settled.version === undefined) {
+        const previous = settled;
+        const later = yield* found.push.server
+          .awaitPublished(
+            found.uri,
+            (candidate) => candidate.sequence > previous.sequence,
+            UNVERSIONED_PUSH_QUIET,
+          )
+          .pipe(within(deadline));
+        if (later === undefined) break;
+        settled = later;
+      }
+      return { ...LspResults.toDiagnostics(settled.diagnostics), revision: document.revision };
 
     },
   );

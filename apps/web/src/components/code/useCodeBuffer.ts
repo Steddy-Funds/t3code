@@ -39,8 +39,8 @@ const failureReason = (cause: Cause.Cause<unknown>) => {
 };
 
 /**
- * Keeps the server's copy of the file's unsaved text, for a connection that may save it and a
- * server new enough to take it. Requests then answer about what is on screen, not on disk.
+ * Keeps the server's copy of the file's unsaved text, for a server new enough to take it.
+ * Requests then answer about what is on screen, not on disk.
  */
 export function useCodeBuffer(options: {
   readonly environmentId: EnvironmentId;

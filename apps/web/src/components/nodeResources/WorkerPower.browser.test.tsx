@@ -58,8 +58,8 @@ describe("Worker power", () => {
       .getByRole("button", { name: "Sleep" });
     await sleep.click();
     await expect.element(screen.getByText("Sleeping stops these threads.")).toBeVisible();
-    await expect.element(screen.getByText("Review changes")).toBeVisible();
-    await expect.element(screen.getByText("Build")).toBeVisible();
+    await expect.element(screen.getByText(/Review changes/)).toBeVisible();
+    await expect.element(screen.getByText(/Build/)).toBeVisible();
     await screen.getByRole("button", { name: "Cancel" }).click();
     expect(calls).toEqual([{ action: "preview", slot: "aws-w1" }]);
     await sleep.click();

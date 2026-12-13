@@ -52,6 +52,15 @@ import { EnvironmentToolkit } from "./tools.ts";
 
 const environmentId = EnvironmentId.make("environment:preferences");
 const threadId = ThreadId.make("thread:preferences");
+const hostSnapshot = Effect.succeed({
+  sampledAt: 0,
+  cpuUtilization: 0.934,
+  cpuCount: 16,
+  availableMemoryBytes: 3.26e9,
+  totalMemoryBytes: 64e9,
+  diskFreeBytes: 812e9,
+  diskTotalBytes: 2e12,
+});
 const layerMachineRead = (
   fakes: {
     readonly hostProcesses?: Partial<HostProcesses.HostProcesses["Service"]>;
@@ -126,15 +135,7 @@ const layerEnvironment = (overrides: {
       overrides.consumeSecret === undefined ? {} : { consume: overrides.consumeSecret },
     ),
     Layer.mock(HostResources.HostResources)({
-      read: Effect.succeed({
-        sampledAt: 0,
-        cpuUtilization: 0.934,
-        cpuCount: 16,
-        availableMemoryBytes: 3.26e9,
-        totalMemoryBytes: 64e9,
-        diskFreeBytes: 812e9,
-        diskTotalBytes: 2e12,
-      }),
+      read: hostSnapshot,
       readPressure: Effect.succeed({ ...CALM_HOST_PRESSURE, memory: "severe", cpu: "elevated" }),
     }),
   );
@@ -348,6 +349,7 @@ it.effect("reads the pin catalog in priority order, and never takes it as a pref
           Layer.mergeAll(
             layerMachineReadUnused,
             Layer.mock(HostResources.HostResources)({
+              read: hostSnapshot,
               readPressure: Effect.succeed(CALM_HOST_PRESSURE),
             }),
             Layer.mock(McpSignIn.McpSignIn)({}),
@@ -441,6 +443,7 @@ const machineHarness = (
     const dependencies = Layer.mergeAll(
       layerMachineRead(machine),
       Layer.mock(HostResources.HostResources)({
+        read: hostSnapshot,
         readPressure: Effect.succeed(CALM_HOST_PRESSURE),
       }),
       Layer.mock(McpSignIn.McpSignIn)({}),

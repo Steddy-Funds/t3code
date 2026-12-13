@@ -62,7 +62,22 @@ export class BufferSync {
     this.#text = text;
     this.#revision = undefined;
     this.#pending.push(...changes);
-    if (this.#inFlight === null && this.active) this.#inFlight = this.#flush();
+    if (this.#inFlight === null && this.active) this.#startFlush();
+  }
+
+  // The flush clears itself once settled, not from inside: one with nothing to send ends before
+  // `change` could store it. Text that came in as it ended starts the next one.
+  #startFlush(): void {
+    const run: Promise<void> = this.#flush().finally(() => {
+      if (this.#inFlight !== run) return;
+      this.#inFlight = null;
+      if (!this.#off && this.active && this.#unsent()) this.#startFlush();
+    });
+    this.#inFlight = run;
+  }
+
+  #unsent(): boolean {
+    return this.#pending.length > 0 || this.#confirmed !== this.revision;
   }
 
   /** Resolves once everything changed so far has been sent. */
@@ -76,11 +91,13 @@ export class BufferSync {
       const text = this.#text;
       const changes = this.#pending;
       this.#pending = [];
-      if (this.#confirmed !== null && changes.length === 0) break;
       const revision = this.revision;
+      if (this.#confirmed === revision && changes.length === 0) break;
       const changedLength = changes.reduce((total, change) => total + change.text.length, 0);
+      // Text that moved with no changes reported (a host that reopens it) goes whole.
       const whole =
         this.#confirmed === null ||
+        changes.length === 0 ||
         changes.length > MAX_CHANGES_PER_SYNC ||
         changedLength > CODE_INTEL_BUFFER_CHANGE_MAX_LENGTH;
       const sync: CodeBufferSync = whole
@@ -100,7 +117,6 @@ export class BufferSync {
       }
       this.#off = true;
     }
-    this.#inFlight = null;
   }
 }
 

@@ -300,6 +300,7 @@ const bufferKeyOf = (
 /** TSP's own rule for a placement path: workspace-relative, plain segments, a TSP file. */
 const isScopePath = (relative: string) =>
   relative.length > 0 &&
+  !relative.startsWith("~") &&
   !/[\\:]/.test(relative) &&
   relative.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..") &&
   /\.tspx?$/.test(relative);
@@ -1444,6 +1445,24 @@ const make = Effect.gen(function* () {
     );
 
   /**
+   * The real path of the nearest folder of `relative` that exists, when it stays inside the root
+   * and outside the server's own state: a link there could name a folder anywhere.
+   */
+  const realFolderInside = Effect.fnUntraced(function* (root: string, relative: string) {
+    const segments = relative.split("/").slice(0, -1);
+    for (let depth = segments.length; depth >= 0; depth -= 1) {
+      const real = yield* fileSystem
+        .realPath(path.join(root, ...segments.slice(0, depth)))
+        .pipe(Effect.option);
+      if (Option.isNone(real)) continue;
+      if (!KnownWorkspaces.isWithinRoot(path, real.value, root)) return undefined;
+      if (yield* isServerInternalPath(real.value)) return undefined;
+      return depth === segments.length ? real.value : null;
+    }
+    return undefined;
+  });
+
+  /**
    * Where code placed at `relative` is checked: the file, read through the read rule, with the
    * namespace its server gives it; or a new file and its folder's namespace. `undefined` for a
    * path that is not a TSP file the client may read, or one inside the server's own state.
@@ -1461,6 +1480,7 @@ const make = Effect.gen(function* () {
     const read = yield* readDocument(root, relative).pipe(Effect.result);
     if (read._tag === "Failure") {
       if (read.failure.reason !== "not_found") return undefined;
+      if ((yield* realFolderInside(root, relative)) === undefined) return undefined;
       return {
         anchor: { path: relative, exists: false, namespace: folderNamespace(relative) },
       };
@@ -1544,9 +1564,14 @@ const make = Effect.gen(function* () {
         };
       }
       const folder = input.path.split("/").slice(0, -1);
-      const entries = yield* fileSystem
-        .readDirectory(path.join(root, ...folder))
-        .pipe(Effect.orElseSucceed((): Array<string> => []));
+      // Listed only by its checked real path; a folder not made yet has nothing beside.
+      const realFolder = yield* realFolderInside(root, input.path);
+      const entries =
+        realFolder === undefined || realFolder === null
+          ? []
+          : yield* fileSystem
+              .readDirectory(realFolder)
+              .pipe(Effect.orElseSucceed((): Array<string> => []));
       const beside = entries
         .filter((name) => /\.tspx?$/.test(name))
         .toSorted()

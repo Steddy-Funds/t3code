@@ -14,6 +14,7 @@ import type {
   EnvironmentId,
 } from "@t3tools/contracts";
 import { fileContentRevision } from "@t3tools/shared/fileContentRevision";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
 import { TextSelection } from "@tiptap/pm/state";
 import type { Editor as TiptapEditor } from "@tiptap/react";
@@ -60,13 +61,23 @@ interface ActiveBlock {
   readonly pos: number;
   readonly language: TspBlockLanguage;
   readonly index: number;
+  /** A new one each time the caret enters a block or the composer's state is replaced. */
+  readonly generation: number;
 }
 
 /** Code intelligence in the composer's ```tsp blocks, through the file editor's own hooks. */
 export function ComposerTspIntel(props: { readonly editor: TiptapEditor | null }) {
   const { environmentId, cwd } = use(ComposerContextActionsContext);
   if (props.editor === null || environmentId === null || cwd === undefined) return null;
-  return <ComposerTspIntelHost editor={props.editor} environmentId={environmentId} cwd={cwd} />;
+  // Another workspace starts over: places, sections and requests belong to the one they came from.
+  return (
+    <ComposerTspIntelHost
+      key={`${environmentId}\n${cwd}`}
+      editor={props.editor}
+      environmentId={environmentId}
+      cwd={cwd}
+    />
+  );
 }
 
 function ComposerTspIntelHost(props: {
@@ -98,6 +109,9 @@ function ComposerTspIntelHost(props: {
   const sectionsRef = useRef<ReadonlyArray<CodeScopeSection>>([]);
   const marksRef = useRef<ReadonlyArray<Marker>>([]);
   const drawnRef = useRef<string | null>(null);
+  const lastDocRef = useRef<ProseMirrorNode | null>(null);
+  const generationRef = useRef(0);
+  const blockHandleRef = useRef<CodeEditorHandle | null>(null);
   const scopesAsked = useRef<string | null>(null);
   const scopesRequest = useRef<AbortController | null>(null);
   const cardTimer = useRef<number | null>(null);
@@ -187,8 +201,12 @@ function ComposerTspIntelHost(props: {
     });
     if (drawn === drawnRef.current) return;
     drawnRef.current = drawn;
+    const generation = current.at.generation;
     queueMicrotask(() => {
-      if (!editor.isDestroyed) editor.view.dispatch(setComposerTspIntel(editor.state, view));
+      // A transaction since may have moved, removed or replaced the block.
+      if (editor.isDestroyed || blockRef.current?.generation !== generation) return;
+      if (blockRef.current.pos !== view.pos) return;
+      editor.view.dispatch(setComposerTspIntel(editor.state, view));
     });
   };
 
@@ -267,7 +285,8 @@ function ComposerTspIntelHost(props: {
 
   const view: CodeView = {
     surface: () => editor.view.dom,
-    editor: () => (currentBlock() === null ? null : stableHandle),
+    editor: () =>
+      currentBlock() === null ? null : (blockHandleRef.current ??= delegatingHandle()),
     anchorAt: rectAt,
     caret: caretPosition,
     hint: (position, message) => setPopup({ kind: "hint", anchor: rectAt(position), message }),
@@ -308,6 +327,20 @@ function ComposerTspIntelHost(props: {
     applyEdits: (edits) => {
       const current = currentBlock();
       if (current === null || edits.length === 0) return;
+      // The server answers about the lowered text: a line it rewrote would put a marker in the prompt.
+      const rawLines = current.node.textContent.split("\n");
+      const loweredLines = (loweredRef.current ?? "").split("\n");
+      const rewritten = (line: number) => rawLines[line] !== loweredLines[line];
+      if (
+        edits.some((edit) => {
+          for (let line = edit.range.start.line; line <= edit.range.end.line; line += 1) {
+            if (rewritten(line)) return true;
+          }
+          return false;
+        })
+      ) {
+        return;
+      }
       const lines = blockLines(current.node.textContent);
       const start = current.at.pos + 1;
       const tr = editor.state.tr;
@@ -340,10 +373,11 @@ function ComposerTspIntelHost(props: {
     },
     hasEditPrediction: () => false,
   };
-  // The editing hooks compare the handle across an await: it is one object for the host's life,
-  // and runs the latest render's methods.
+  // The editing hooks compare the handle across an await: it is one object while the caret stays in
+  // one block, so a completion resolved late never lands in another, and it runs the latest render's
+  // methods.
   const handleRef = useRef(handle);
-  const [stableHandle] = useState<CodeEditorHandle>(() => ({
+  const delegatingHandle = (): CodeEditorHandle => ({
     getViewState: () => handleRef.current.getViewState(),
     focus: (options) => handleRef.current.focus(options),
     getText: () => handleRef.current.getText?.() ?? "",
@@ -351,7 +385,7 @@ function ComposerTspIntelHost(props: {
     setSelections: (selections) => handleRef.current.setSelections?.(selections),
     setMarkers: (markers) => handleRef.current.setMarkers?.(markers),
     hasEditPrediction: () => false,
-  }));
+  });
 
   const codeEditing = useCodeEditing({
     environmentId,
@@ -383,12 +417,22 @@ function ComposerTspIntelHost(props: {
   });
 
   const onTransaction = useEffectEvent((transaction: Transaction) => {
-    if (!transaction.docChanged && !transaction.selectionSet) return;
+    // Switching drafts replaces the editor's state without a transaction: start over.
+    const replaced = lastDocRef.current !== null && transaction.before !== lastDocRef.current;
+    lastDocRef.current = transaction.doc;
+    if (replaced && blockRef.current !== null) {
+      blockRef.current = null;
+      blockHandleRef.current = null;
+      drawnRef.current = null;
+      setBlock(null);
+    }
+    if (!transaction.docChanged && !transaction.selectionSet && !replaced) return;
     const at = tspBlockAtCaret(editor.state);
     const previous = blockRef.current;
     if (at === null) {
       if (previous === null) return;
       blockRef.current = null;
+      blockHandleRef.current = null;
       setBlock(null);
       setPopup(null);
       setCard(null);
@@ -398,10 +442,18 @@ function ComposerTspIntelHost(props: {
       });
       return;
     }
-    const next = { pos: at.pos, language: at.language, index: at.index };
-    if (previous === null || previous.index !== next.index || previous.language !== next.language) {
+    if (previous === null || previous.index !== at.index || previous.language !== at.language) {
       // Another block: its buffer opens once the hooks follow its path (the effect below).
+      generationRef.current += 1;
+      const next = {
+        pos: at.pos,
+        language: at.language,
+        index: at.index,
+        generation: generationRef.current,
+      };
       blockRef.current = next;
+      blockHandleRef.current = null;
+      drawnRef.current = null;
       rawRef.current = null;
       loweredRef.current = null;
       sectionsRef.current = [];
@@ -409,11 +461,13 @@ function ComposerTspIntelHost(props: {
       setBlock(next);
       return;
     }
-    if (previous.pos !== next.pos) {
-      blockRef.current = next;
-      setBlock(next);
+    if (previous.pos !== at.pos) {
+      const moved = { ...previous, pos: at.pos };
+      blockRef.current = moved;
+      setBlock(moved);
     }
-    if (transaction.docChanged && at.node.textContent !== rawRef.current) refresh(transaction);
+    if (at.node.textContent !== rawRef.current)
+      refresh(transaction.docChanged ? transaction : null);
     else draw();
   });
 
@@ -434,10 +488,11 @@ function ComposerTspIntelHost(props: {
     refresh(null);
   });
 
+  const generation = block?.generation;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a block entered, or its server's status arrived: the server is sent the block's text
   useEffect(() => {
-    if (path !== null && bufferUsable) openBlock();
-  }, [path, bufferUsable]);
+    if (path !== null && bufferUsable && generation !== undefined) openBlock();
+  }, [path, bufferUsable, generation]);
 
   const redraw = useEffectEvent(() => draw());
   const { errors, warnings } = diagnostics.count;

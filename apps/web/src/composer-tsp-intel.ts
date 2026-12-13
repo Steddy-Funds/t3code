@@ -153,7 +153,7 @@ function chipElement(chip: TspChipView): HTMLElement {
 }
 
 function buildDecorations(doc: ProseMirrorNode, view: TspIntelView): DecorationSet {
-  const node = doc.nodeAt(view.pos);
+  const node = view.pos <= doc.content.size ? doc.nodeAt(view.pos) : null;
   if (node === null || tspLanguageOf(node) === undefined) return DecorationSet.empty;
   const start = view.pos + 1;
   const lines = blockLines(node.textContent);

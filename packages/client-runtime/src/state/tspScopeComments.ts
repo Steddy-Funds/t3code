@@ -43,7 +43,14 @@ export function scopeComments(text: string): ReadonlyArray<ScopeComment> {
       continue;
     }
     if (character === '"' || character === "'" || character === "`") {
-      index = endOfString(text, index);
+      const end = endOfString(text, index);
+      for (let at = index; at < end; at += 1) {
+        if (text[at] === "\n") {
+          line += 1;
+          lineStart = at + 1;
+        }
+      }
+      index = end;
       continue;
     }
     const opensBlock = text.startsWith("/*", index);
@@ -230,10 +237,13 @@ export function scopeChips(
   }));
 }
 
-/** The comments whose place lowering writes: resolved by a path, a pick or evidence. */
+/**
+ * The comments whose place lowering writes: resolved by a path or a pick. The server's evidence
+ * stays the server's: written as a marker, it would read back as the user's own.
+ */
 export function scopeResolutions(chips: ReadonlyArray<ScopeChip>): ReadonlyArray<ScopeResolution> {
   return chips.flatMap((chip) =>
-    chip.state._tag === "resolved" && chip.state.by !== "marker"
+    chip.state._tag === "resolved" && (chip.state.by === "path" || chip.state.by === "user")
       ? [{ comment: chip.comment, anchor: chip.state.anchor }]
       : [],
   );

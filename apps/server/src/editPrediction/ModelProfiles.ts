@@ -19,7 +19,8 @@ export const MODEL_PROFILES: ReadonlyArray<ModelProfile> = [
   // `service_tier` today (every tier answers "default"): add one here the day it honours it.
   { match: /-astra$/, params: { reasoning_effort: "none" }, format: "taggedLines", maxOutputTokens: 120 },
   { match: /-luna$/, params: { reasoning_effort: "none" }, format: "taggedLines", maxOutputTokens: 120 },
-  { match: /^claude-haiku-/, params: {}, format: "taggedLines", maxOutputTokens: 160 },
+  // Through the proxy Haiku reasons too, and spends the whole output cap on it without this.
+  { match: /^claude-haiku-/, params: { reasoning_effort: "none" }, format: "taggedLines", maxOutputTokens: 160 },
   // The tab models' own prompt format is not public; they read tagged lines well enough.
   { match: /^tab_/, params: {}, format: "taggedLines", maxOutputTokens: 120 },
   { match: /./, params: {}, format: "taggedLines", maxOutputTokens: 160 },

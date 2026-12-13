@@ -37,6 +37,7 @@ import {
 } from "./useScopedSettings";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import { firstManagedDenial, usePrimaryManagedPolicy } from "~/state/managedPolicy";
+import { TabCompletionRow } from "./TabCompletionRow";
 
 /** Features still settling in. */
 export function LabsSettingsPanel() {
@@ -54,6 +55,7 @@ export function LabsSettingsPanel() {
         <PromptSuggestionsRow />
         <AgentReviewNotesRow />
         <SmartDiffRow />
+        <TabCompletionRow />
         <SimlockHostsRow />
         <FastWorktreeCheckoutRow />
         <NativeTrackpadDialogsRow />

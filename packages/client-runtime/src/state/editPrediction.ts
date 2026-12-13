@@ -1,0 +1,361 @@
+import {
+  type CodeDocument,
+  type CodePosition,
+  EDIT_PREDICTION_BROKEN_REASONS,
+  type EditPredictionEdit,
+  type EditPredictionErrorReason,
+  type EditPredictionHistoryEntry,
+  type EditPredictionPredictInput,
+  type EditPredictionPredictResult,
+  WS_METHODS,
+} from "@t3tools/contracts";
+import type { Atom } from "effect/reactivity";
+
+import type { EnvironmentRegistry } from "../connection/registry.ts";
+import { request } from "../rpc/client.ts";
+import { createEnvironmentQueryAtomFamily, createEnvironmentRpcCommand } from "./runtime.ts";
+
+export function createEditPredictionEnvironmentAtoms<R, E>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
+) {
+  return {
+    /** Guarded like a save: the caller's unsaved text and edits go to a model. */
+    predict: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:edit-prediction:predict",
+      tag: WS_METHODS.editPredictionPredict,
+    }),
+    prepare: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:edit-prediction:prepare",
+      tag: WS_METHODS.editPredictionPrepare,
+    }),
+    status: createEnvironmentQueryAtomFamily(runtime, {
+      label: "environment-data:edit-prediction:status",
+      staleTimeMs: 5_000,
+      idleTtlMs: 60_000,
+      execute: (input: { readonly retryNow?: boolean }) =>
+        request(WS_METHODS.editPredictionStatus, input),
+    }),
+  };
+}
+
+/** The type-through limits: past either, the user has left the guess behind. */
+export const TYPE_THROUGH_MAX_CHARS = 24;
+export const TYPE_THROUGH_MAX_MS = 2_500;
+/** A ghost on screen this long is likely to be taken: ask now for the edit after it. */
+export const CHAIN_AFTER_MS = 300;
+const CHAINED_KEEP_MS = 10_000;
+
+/** What the editor asks at a pause, in its own terms. */
+export interface PredictionAsk {
+  readonly document: CodeDocument;
+  readonly caret: CodePosition;
+  /** The caret's line as it reads now. */
+  readonly lineText: string;
+  /** The revision of the whole text now: a chained prediction is used only for its own text. */
+  readonly revision: string;
+  readonly history: ReadonlyArray<EditPredictionHistoryEntry>;
+}
+
+export interface PredictionShown {
+  readonly id: string;
+  readonly edits: ReadonlyArray<EditPredictionEdit>;
+  readonly newCursor: CodePosition;
+}
+
+export type PredictOutcome =
+  | { readonly _tag: "ok"; readonly result: EditPredictionPredictResult }
+  | {
+      readonly _tag: "failed";
+      readonly reason: EditPredictionErrorReason;
+      readonly retryAt?: number | undefined;
+    }
+  | { readonly _tag: "interrupted" };
+
+export interface PredictionSessionDeps {
+  readonly predict: (input: EditPredictionPredictInput, signal: AbortSignal) => Promise<PredictOutcome>;
+  readonly now: () => number;
+  readonly setTimer: (run: () => void, ms: number) => unknown;
+  readonly clearTimer: (timer: unknown) => void;
+  /** A broken model API, or `null` once a prediction works again. */
+  readonly onBroken: (broken: { readonly reason: EditPredictionErrorReason } | null) => void;
+}
+
+/** One edit as the editor reports it, against the text before it. */
+export interface PredictionEdit {
+  readonly changes: ReadonlyArray<{
+    readonly range: { readonly start: CodePosition; readonly end: CodePosition };
+    readonly text: string;
+  }>;
+}
+
+interface Upstream {
+  readonly ask: PredictionAsk;
+  readonly controller: AbortController;
+  readonly startedAt: number;
+  readonly done: Promise<PredictOutcome>;
+  /** Text typed at its caret since it was asked, while every key matched. */
+  typed: string;
+  /** The editor gave up on the request it was for; it stays only while typing joins it. */
+  orphaned: boolean;
+  keptByEdit: boolean;
+}
+
+interface Shown {
+  readonly ask: PredictionAsk;
+  readonly prediction: PredictionShown;
+  readonly at: number;
+}
+
+interface Chained {
+  readonly afterId: string;
+  readonly upstream: Upstream;
+  readonly startedAt: number;
+}
+
+const samePosition = (left: CodePosition, right: CodePosition) =>
+  left.line === right.line && left.character === right.character;
+
+/**
+ * What the ask typed since `earlier` on the same line, when it typed nothing else there: the
+ * earlier line is the new one with those characters taken out again at the earlier caret.
+ */
+export function typedSince(earlier: PredictionAsk, now: PredictionAsk): string | undefined {
+  if (earlier.caret.line !== now.caret.line || now.caret.character < earlier.caret.character) {
+    return undefined;
+  }
+  const typed = now.lineText.slice(earlier.caret.character, now.caret.character);
+  const rebuilt =
+    now.lineText.slice(0, earlier.caret.character) + now.lineText.slice(now.caret.character);
+  return rebuilt === earlier.lineText ? typed : undefined;
+}
+
+/**
+ * The prediction with `typed` already written: its first edit, an insertion at the earlier
+ * caret, loses that much from its head, and what follows on that line moves right.
+ */
+export function trimTyped(
+  prediction: PredictionShown,
+  caret: CodePosition,
+  typed: string,
+): PredictionShown | undefined {
+  if (typed === "") return prediction;
+  const [first, ...rest] = prediction.edits;
+  if (
+    first === undefined ||
+    !samePosition(first.range.start, caret) ||
+    !samePosition(first.range.end, caret) ||
+    !first.newText.startsWith(typed) ||
+    /[\r\n]/.test(typed)
+  ) {
+    return undefined;
+  }
+  const shift = (position: CodePosition): CodePosition =>
+    position.line === caret.line && position.character >= caret.character
+      ? { line: position.line, character: position.character + typed.length }
+      : position;
+  const remaining = first.newText.slice(typed.length);
+  const edits = [
+    ...(remaining === ""
+      ? []
+      : [{ range: { start: shift(first.range.start), end: shift(first.range.end) }, newText: remaining }]),
+    ...rest.map((edit) => ({
+      range: { start: shift(edit.range.start), end: shift(edit.range.end) },
+      newText: edit.newText,
+    })),
+  ];
+  // Every edit is applied: the text after them, where the caret lands, is the same.
+  return edits.length === 0 ? undefined : { id: prediction.id, edits, newCursor: prediction.newCursor };
+}
+
+/**
+ * One open document's predictions. It keeps the last one shown and at most two upstream calls,
+ * a regular one and a chained one, so typing what a guess says, or taking it with Tab, shows the
+ * next guess with no request.
+ */
+export class PredictionSession {
+  readonly #deps: PredictionSessionDeps;
+  #regular: Upstream | undefined;
+  #chained: Chained | undefined;
+  #shown: Shown | undefined;
+  #chainTimer: unknown;
+  #brokenUntil = 0;
+  #disposed = false;
+
+  constructor(deps: PredictionSessionDeps) {
+    this.#deps = deps;
+  }
+
+  /** The editor's provider: what to show at this pause, or nothing. */
+  async predict(ask: PredictionAsk, signal: AbortSignal): Promise<PredictionShown | undefined> {
+    this.#cancelChainTimer();
+    const answer = await this.#answer(ask);
+    if (answer === undefined || signal.aborted || this.#disposed) return undefined;
+    this.#shown = { ask, prediction: answer, at: this.#deps.now() };
+    this.#scheduleChain(ask, answer, signal);
+    return answer;
+  }
+
+  /**
+   * Every edit the editor reports. A key typed at the caret of the request in flight, matching
+   * so far, keeps that request for the next pause to join; anything else ends it.
+   */
+  noteEdit(edit: PredictionEdit): void {
+    const upstream = this.#regular;
+    if (upstream === undefined) return;
+    const change = edit.changes.length === 1 ? edit.changes[0] : undefined;
+    const expected = {
+      line: upstream.ask.caret.line,
+      character: upstream.ask.caret.character + upstream.typed.length,
+    };
+    const typing =
+      change !== undefined &&
+      change.text !== "" &&
+      !/[\r\n]/.test(change.text) &&
+      samePosition(change.range.start, expected) &&
+      samePosition(change.range.end, expected) &&
+      upstream.typed.length + change.text.length <= TYPE_THROUGH_MAX_CHARS &&
+      this.#deps.now() - upstream.startedAt <= TYPE_THROUGH_MAX_MS;
+    if (typing) {
+      upstream.typed += change.text;
+      upstream.keptByEdit = true;
+      return;
+    }
+    this.#end(upstream);
+  }
+
+  dispose(): void {
+    this.#disposed = true;
+    this.#cancelChainTimer();
+    if (this.#regular) this.#end(this.#regular);
+    if (this.#chained) this.#end(this.#chained.upstream);
+    this.#chained = undefined;
+  }
+
+  async #answer(ask: PredictionAsk): Promise<PredictionShown | undefined> {
+    const now = this.#deps.now();
+
+    // Taken with Tab: the caret sits where that guess put it. Anywhere else, the chain is moot.
+    const chained = this.#chained;
+    if (chained !== undefined) {
+      this.#chained = undefined;
+      if (samePosition(chained.upstream.ask.caret, ask.caret)) {
+        const outcome = await chained.upstream.done;
+        if (outcome._tag === "ok" && outcome.result.revision === ask.revision) {
+          return outcome.result.edits.length > 0 ? this.#toShown(outcome.result) : undefined;
+        }
+      } else {
+        this.#end(chained.upstream);
+      }
+    }
+
+    const shown = this.#shown;
+    if (shown !== undefined && now - shown.at <= TYPE_THROUGH_MAX_MS) {
+      const typed = typedSince(shown.ask, ask);
+      const trimmed =
+        typed !== undefined && typed.length <= TYPE_THROUGH_MAX_CHARS
+          ? trimTyped(shown.prediction, shown.ask.caret, typed)
+          : undefined;
+      if (trimmed !== undefined) return trimmed;
+    }
+
+    const running = this.#regular;
+    if (running !== undefined) {
+      const typed = typedSince(running.ask, ask);
+      if (typed !== undefined && typed === running.typed && now - running.startedAt <= TYPE_THROUGH_MAX_MS) {
+        running.orphaned = false;
+        const outcome = await running.done;
+        if (outcome._tag !== "ok") return undefined;
+        return trimTyped(this.#toShown(outcome.result), running.ask.caret, typed);
+      }
+      this.#end(running);
+    }
+
+    if (this.#brokenUntil > now) return undefined;
+    const upstream = this.#start(ask);
+    this.#regular = upstream;
+    const outcome = await upstream.done;
+    return outcome._tag === "ok" && outcome.result.edits.length > 0
+      ? this.#toShown(outcome.result)
+      : undefined;
+  }
+
+  #start(ask: PredictionAsk, assume?: string): Upstream {
+    const controller = new AbortController();
+    const input: EditPredictionPredictInput = {
+      document: ask.document,
+      caret: ask.caret,
+      history: ask.history,
+      ...(assume === undefined ? {} : { assume }),
+    };
+    const upstream: Upstream = {
+      ask,
+      controller,
+      startedAt: this.#deps.now(),
+      typed: "",
+      orphaned: false,
+      keptByEdit: false,
+      done: this.#deps.predict(input, controller.signal).then((outcome) => {
+        this.#settle(outcome);
+        return outcome;
+      }),
+    };
+    void upstream.done.finally(() => {
+      if (this.#regular === upstream) this.#regular = undefined;
+    });
+    return upstream;
+  }
+
+  #settle(outcome: PredictOutcome) {
+    if (outcome._tag === "ok") {
+      this.#brokenUntil = 0;
+      this.#deps.onBroken(null);
+    } else if (outcome._tag === "failed" && EDIT_PREDICTION_BROKEN_REASONS.has(outcome.reason)) {
+      this.#brokenUntil = outcome.retryAt ?? 0;
+      this.#deps.onBroken({ reason: outcome.reason });
+    }
+  }
+
+  #end(upstream: Upstream) {
+    upstream.controller.abort();
+    if (this.#regular === upstream) this.#regular = undefined;
+  }
+
+  #toShown(result: EditPredictionPredictResult): PredictionShown {
+    return { id: result.id, edits: result.edits, newCursor: result.newCursor };
+  }
+
+  /** The editor gave up on this pause: the request lives on only if typing kept it. */
+  orphan(): void {
+    const upstream = this.#regular;
+    if (upstream === undefined) return;
+    upstream.orphaned = true;
+    upstream.keptByEdit = false;
+    // The edit that aborted it is reported right after, in the same task.
+    this.#deps.setTimer(() => {
+      if (this.#regular === upstream && upstream.orphaned && !upstream.keptByEdit) this.#end(upstream);
+    }, 0);
+  }
+
+  #scheduleChain(ask: PredictionAsk, shown: PredictionShown, signal: AbortSignal) {
+    this.#chainTimer = this.#deps.setTimer(() => {
+      this.#chainTimer = undefined;
+      if (signal.aborted || this.#disposed || this.#shown?.prediction !== shown) return;
+      if (this.#chained !== undefined) this.#end(this.#chained.upstream);
+      const after: PredictionAsk = { ...ask, caret: shown.newCursor, lineText: "", revision: "" };
+      const upstream = this.#start(after, shown.id);
+      const chained: Chained = { afterId: shown.id, upstream, startedAt: this.#deps.now() };
+      this.#chained = chained;
+      this.#deps.setTimer(() => {
+        if (this.#chained === chained) {
+          this.#end(upstream);
+          this.#chained = undefined;
+        }
+      }, CHAINED_KEEP_MS);
+    }, CHAIN_AFTER_MS);
+  }
+
+  #cancelChainTimer() {
+    if (this.#chainTimer !== undefined) this.#deps.clearTimer(this.#chainTimer);
+    this.#chainTimer = undefined;
+  }
+}

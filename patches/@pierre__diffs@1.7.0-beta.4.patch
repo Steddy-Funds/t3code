@@ -1,8 +1,41 @@
+diff --git a/dist/editor/editor.d.ts b/dist/editor/editor.d.ts
+index 30c476c7b7e559644fd8e190f570d25cc5c94eea..b50a5d57f64ef99d5380c5f3e9ec0d04d12007c5 100644
+--- a/dist/editor/editor.d.ts
++++ b/dist/editor/editor.d.ts
+@@ -81,6 +81,19 @@ interface EditorOptions<EType extends EditorType, LAnnotation, Caret> {
+      * The edit prediction provider.
+      */
+     provider: EditPredictProvider;
++    /**
++     * Milliseconds of pause before the provider is asked.
++     * @default 300
++     */
++    debounceMs?: number;
++    /**
++     * Edits may lie anywhere in the document, not only round the caret. A prediction with no
++     * edit on the caret's line is a jump: a chip at the caret names its line, the first Tab moves
++     * the caret there, and the second writes it.
++     */
++    jumps?: boolean;
++    /** The chip's words for a jump to a one-based line. @default `line ${line}` */
++    jumpLabel?: (line: number) => string;
+     /**
+      * Glob or regular-expression patterns for files to include in prediction.
+      * String patterns support `?`, segment-local `*`, and cross-segment `**`.
 diff --git a/dist/editor/editor.js b/dist/editor/editor.js
-index b4c280390b52434f63fbe7916d81b150d9006fb4..db87ba385f927d793a80d908cd575216d22a09a7 100644
+index b4c280390b52434f63fbe7916d81b150d9006fb4..8221f08935318ea95f17ab8811c9d113983a23cf 100644
 --- a/dist/editor/editor.js
 +++ b/dist/editor/editor.js
-@@ -95,6 +95,8 @@ var Editor = class {
+@@ -56,6 +56,8 @@ function isVirtualizedEditorComponent(instance) {
+ }
+ const MAX_WRAP_OFFSETS_CACHE_LINES = 1e4;
+ const EDIT_PREDICTION_DEBOUNCE_MS = 300;
++const EDIT_PREDICTION_TYPE_THROUGH_MAX_CHARS = 24;
++const EDIT_PREDICTION_TYPE_THROUGH_MAX_MS = 2500;
+ const MAX_EDIT_PREDICTION_RESPONSE_EDITS = 256;
+ const MAX_EDIT_PREDICTION_RESPONSE_BYTES = 131072;
+ const editPredictionTextEncoder = new TextEncoder();
+@@ -95,6 +97,8 @@ var Editor = class {
  	#deletionsColumn;
  	#overlayElement;
  	#overlayElements;
@@ -11,7 +44,7 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..db87ba385f927d793a80d908cd575216
  	#caretElements;
  	#caretHighlightElements;
  	#primaryCaretElement;
-@@ -125,6 +127,7 @@ var Editor = class {
+@@ -125,6 +129,7 @@ var Editor = class {
  	#altColumnDrag;
  	#shiftKeyPressed = false;
  	#selectionStart;
@@ -19,7 +52,16 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..db87ba385f927d793a80d908cd575216
  	#deletedSelectionText = "";
  	#reservedSelections;
  	#initSelections;
-@@ -536,6 +539,7 @@ var Editor = class {
+@@ -148,6 +153,8 @@ var Editor = class {
+ 	#editPrediction;
+ 	#editPredictionHistory = [];
+ 	#editPredictionSpacers = /* @__PURE__ */ new Map();
++	#editPredictionKeep = false;
++	#editPredictionImmediate = false;
+ 	#ghostTextRows = /* @__PURE__ */ new Map();
+ 	#onDeferTokenize = (lines) => {
+ 		this.#fileInstance?.applyTokens(lines);
+@@ -536,6 +543,7 @@ var Editor = class {
  		const fileInstance = this.#fileInstance;
  		const recycle = reason === "recycle";
  		this.#virtualizedInstance?.cancelScroll(this.#handleCaretRevealDone);
@@ -27,7 +69,7 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..db87ba385f927d793a80d908cd575216
  		this.#cancelEditPrediction(true, false);
  		if (!recycle) this.#editPredictionHistory = [];
  		const editSession = this.#editSession;
-@@ -584,6 +588,7 @@ var Editor = class {
+@@ -584,6 +592,7 @@ var Editor = class {
  		this.#contentHasFocus = false;
  		this.#overlayElement?.remove();
  		this.#overlayElement = void 0;
@@ -35,7 +77,7 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..db87ba385f927d793a80d908cd575216
  		this.#resizeObserver?.disconnect();
  		this.#resizeObserver = void 0;
  		this.#fontRemeasureScheduled = false;
-@@ -657,6 +662,7 @@ var Editor = class {
+@@ -657,6 +666,7 @@ var Editor = class {
  	}
  	/** @internal */
  	__captureFocusForDOMReplacement() {
@@ -43,7 +85,7 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..db87ba385f927d793a80d908cd575216
  		const contentElement = this.#contentElement;
  		const shadowActiveElement = this.#fileContainer?.shadowRoot?.activeElement;
  		if (contentElement != null && (this.#contentHasFocus || shadowActiveElement === contentElement || shadowActiveElement != null && contentElement.contains(shadowActiveElement))) {
-@@ -839,7 +845,9 @@ var Editor = class {
+@@ -839,7 +849,9 @@ var Editor = class {
  				this.#initSelections = void 0;
  				this.#scrollToPrimaryCaret(false, "center");
  			} else if (this.#scrollingToLine !== void 0) this.#scrollToLine(this.#scrollingToLine, this.#scrollingToLineChar, this.#scrollingToLineNoFocus);
@@ -54,7 +96,7 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..db87ba385f927d793a80d908cd575216
  			else if (this.#selections !== void 0 && this.#selections.length > 0 && this.#contentHasFocus && !this.#retainSearchPanelFocus) this.focus({ preventScroll: true });
  			if (this.#retainSearchPanelFocus) this.#searchPanel?.focus();
  			if (restoreEditorStateOnSync) {
-@@ -1022,6 +1030,19 @@ var Editor = class {
+@@ -1022,6 +1034,19 @@ var Editor = class {
  		this.#tokenizer?.applyStyle();
  		this.#spriteElement = createSpriteElement();
  		this.#overlayElement = h("div", { dataset: "editorOverlay" });
@@ -74,7 +116,7 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..db87ba385f927d793a80d908cd575216
  		const replacementFocusTargetIsContent = (event) => {
  			const target = event.composedPath()[0];
  			return target instanceof Node && this.#contentElement?.contains(target) === true;
-@@ -1034,7 +1055,11 @@ var Editor = class {
+@@ -1034,7 +1059,11 @@ var Editor = class {
  		const finishMouseSelection = (event) => {
  			if (event.pointerType !== "mouse") return;
  			const refocusEditor = this.#isGutterMouseDown;
@@ -86,7 +128,7 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..db87ba385f927d793a80d908cd575216
  			if (refocusEditor) this.#focus();
  			if (this.#options.enabledSelectionAction === true && this.#selections !== void 0 && this.#selections.length > 0 && !isCollapsedSelection(this.#selections.at(-1))) this.#updateSelections(this.#selections);
  		};
-@@ -1061,15 +1086,17 @@ var Editor = class {
+@@ -1061,15 +1090,17 @@ var Editor = class {
  				if (this.#selections !== void 0 && this.#selections.length > 1 && !this.#isContentMouseDown) return;
  				const composedRange = getComposedSelectionRange(shadowRoot);
  				if (composedRange === void 0 || !this.#rangeBelongsToEditor(composedRange)) return;
@@ -107,7 +149,7 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..db87ba385f927d793a80d908cd575216
  				else if (this.#selections !== void 0 && this.#selections.length === 1) {
  					const previous = this.#selections[0];
  					if (comparePosition(previous.start, selection.start) === 0 && comparePosition(previous.end, selection.end) === 0) selection.direction = previous.direction;
-@@ -1104,8 +1131,50 @@ var Editor = class {
+@@ -1104,8 +1135,50 @@ var Editor = class {
  		this.#altColumnDrag = void 0;
  		this.#shiftKeyPressed = false;
  		this.#selectionStart = void 0;
@@ -158,7 +200,7 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..db87ba385f927d793a80d908cd575216
  	#replaceSelectEventListeners(disposes) {
  		this.#selectEventDisposes?.forEach((dispose) => dispose());
  		this.#selectEventDisposes = disposes;
-@@ -1130,6 +1199,7 @@ var Editor = class {
+@@ -1130,6 +1203,7 @@ var Editor = class {
  		this.#editorEventDisposes = [
  			addEventListener(contentEl, "focus", () => {
  				this.#contentHasFocus = true;
@@ -166,7 +208,7 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..db87ba385f927d793a80d908cd575216
  				onFocus?.();
  				if (!this.#isContentMouseDown && !this.#isComposing && this.#focusRequest == null && this.#selections !== void 0 && this.#selections.length > 0) this.#setWindowSelection(this.#selections.at(-1));
  			}, { passive: true }),
-@@ -1163,6 +1233,7 @@ var Editor = class {
+@@ -1163,6 +1237,7 @@ var Editor = class {
  				this.#isContentMouseDown = true;
  				const isAltColumnDrag = e.button === 0 && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
  				this.#selectionStart = void 0;
@@ -174,7 +216,19 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..db87ba385f927d793a80d908cd575216
  				if (isAltColumnDrag) {
  					this.#altColumnDrag = {
  						pointerId: e.pointerId,
-@@ -1397,6 +1468,7 @@ var Editor = class {
+@@ -1201,8 +1276,9 @@ var Editor = class {
+ 				this.#canMountSelectionAction = true;
+ 				this.#suppressNativeSelectionSync = false;
+ 				if (e.isComposing || e.keyCode === 229) return;
+-				if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.isComposing && !this.#isComposing && (!e.altKey || this.#options.editPrediction?.mode === "subtle") && this.#editPrediction?.rendered === true) {
+-					this.#acceptEditPrediction();
++				if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.isComposing && !this.#isComposing && (!e.altKey || this.#options.editPrediction?.mode === "subtle") && (this.#editPrediction?.rendered === true || this.#editPrediction?.jump !== void 0)) {
++					if (this.#editPrediction.jump !== void 0) this.#jumpToEditPrediction();
++					else this.#acceptEditPrediction();
+ 					e.preventDefault();
+ 					return;
+ 				}
+@@ -1397,6 +1473,7 @@ var Editor = class {
  		this.#resizeObserver = new ResizeObserver(this.#handleLayoutResize);
  		this.#resizeObserver.observe(contentEl);
  		this.#resizeObserver.observe(contentEl.parentElement);
@@ -182,7 +236,7 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..db87ba385f927d793a80d908cd575216
  		this.#computeContentOffset(contentEl);
  	}
  	#handleCustomPasteEvent = async () => {
-@@ -1852,7 +1924,9 @@ var Editor = class {
+@@ -1852,7 +1929,9 @@ var Editor = class {
  		const change = textDocument.applyEdits(edits, true, selections, nextSelections, true);
  		if (change !== void 0) this.#applyChange(change, nextSelections);
  	}
@@ -193,7 +247,7 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..db87ba385f927d793a80d908cd575216
  		const lineAnnotations = this.#lineAnnotations?.length ?? 0;
  		const prevGutterWidth = this.#gutterWidthCache;
  		const prevContentWidth = this.#contentWidthCache;
-@@ -1860,12 +1934,12 @@ var Editor = class {
+@@ -1860,12 +1939,12 @@ var Editor = class {
  		this.#contentWidthCache = void 0;
  		const gutterWidthChanged = this.#getGutterWidth() !== prevGutterWidth;
  		const contentWidthChanged = this.#getContentWidth() !== prevContentWidth;
@@ -209,7 +263,7 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..db87ba385f927d793a80d908cd575216
  		}
  		if (this.#selections !== void 0 || this.#matches !== void 0 || this.#markerRenderer !== void 0) {
  			this.#updateSelections(this.#selections ?? []);
-@@ -2013,7 +2087,13 @@ var Editor = class {
+@@ -2013,7 +2092,13 @@ var Editor = class {
  			return;
  		}
  		const primaryPosition = primarySelection.direction === -1 ? primarySelection.end : primarySelection.start;
@@ -224,7 +278,7 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..db87ba385f927d793a80d908cd575216
  		this.#focus(primaryPosition, true, restore);
  	}
  	#replacementFocusIsAvailable(contentElement) {
-@@ -2123,6 +2203,16 @@ var Editor = class {
+@@ -2123,6 +2208,16 @@ var Editor = class {
  			this.#scrollCaretIntoView(line, character, "nearest");
  		}
  	};
@@ -241,7 +295,7 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..db87ba385f927d793a80d908cd575216
  	#focusAt(position) {
  		if (this.#focusRequest?.restore != null) this.#restoreReplacementFocus(position);
  		else this.#focus(position);
-@@ -2145,6 +2235,19 @@ var Editor = class {
+@@ -2145,6 +2240,19 @@ var Editor = class {
  			this.#scrollingToLineNoFocus = false;
  			return;
  		}
@@ -261,7 +315,189 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..db87ba385f927d793a80d908cd575216
  		let yFix = 0;
  		if (this.#scrollingToLine === line && this.#contentElement !== void 0) for (let i = this.#contentElement.childElementCount - 1; i >= 0; i--) {
  			const child = this.#contentElement.children[i];
-@@ -3370,6 +3473,7 @@ var Editor = class {
+@@ -2566,6 +2674,7 @@ var Editor = class {
+ 		}
+ 	}
+ 	#cancelEditPrediction(removeRendered, notifyComponent = true) {
++		if (this.#editPredictionKeep) return;
+ 		if (this.#editPredictionTimer !== void 0) {
+ 			clearTimeout(this.#editPredictionTimer);
+ 			this.#editPredictionTimer = void 0;
+@@ -2586,7 +2695,9 @@ var Editor = class {
+ 		return (options.include === void 0 || options.include.some((pattern) => matchesEditPredictionPattern(normalizedPath, pattern))) && options.exclude?.some((pattern) => matchesEditPredictionPattern(normalizedPath, pattern)) !== true;
+ 	}
+ 	#scheduleEditPrediction() {
++		if (this.#editPredictionKeep) return;
+ 		this.#cancelEditPrediction(true);
++		const immediate = this.#editPredictionImmediate;
+ 		const selection = this.#selections?.[0];
+ 		if (this.#options.editPrediction === void 0 || this.#editSession?.document === void 0 || this.#editSession?.fileInfo === void 0 || this.#selections?.length !== 1 || selection === void 0 || !isCollapsedSelection(selection)) return;
+ 		const document = this.#editSession?.document;
+@@ -2643,7 +2754,7 @@ var Editor = class {
+ 				});
+ 				for (let index = 0; index < resolvedEdits.length; index++) {
+ 					const edit = resolvedEdits[index];
+-					if (edit.start < editableStart || edit.end > editableEnd || index > 0 && resolvedEdits[index - 1].end > edit.start) return;
++					if (options.jumps !== true && (edit.start < editableStart || edit.end > editableEnd) || index > 0 && resolvedEdits[index - 1].end > edit.start) return;
+ 				}
+ 				const edits = resolvedEdits.filter((edit) => edit.text !== document.getTextSlice(edit.start, edit.end));
+ 				if (edits.length === 0) return;
+@@ -2681,11 +2792,19 @@ var Editor = class {
+ 					});
+ 					if (splitsSurrogatePair(document.charAt(originalOffset - 1) + document.charAt(originalOffset), 1)) return;
+ 				}
++				const caretLine = document.positionAt(cursorOffset).line;
++				const jumpLine = options.jumps === true && !edits.some((edit) => document.positionAt(edit.start).line <= caretLine && document.positionAt(edit.end).line >= caretLine) ? firstEditPosition.line : void 0;
+ 				this.#editPrediction = {
+ 					document,
+ 					version: request.version,
+ 					cursorOffset,
+ 					rendered: false,
++					shownAt: Date.now(),
++					typedChars: 0,
++					jump: jumpLine === void 0 ? void 0 : {
++						from: caretLine,
++						line: jumpLine
++					},
+ 					response: {
+ 						edits: edits.map((edit) => ({
+ 							range: {
+@@ -2701,7 +2820,7 @@ var Editor = class {
+ 			}).catch(() => {}).finally(() => {
+ 				if (this.#editPredictionAbortController === controller) this.#editPredictionAbortController = void 0;
+ 			});
+-		}, EDIT_PREDICTION_DEBOUNCE_MS);
++		}, immediate ? 0 : this.#options.editPrediction?.debounceMs ?? EDIT_PREDICTION_DEBOUNCE_MS);
+ 	}
+ 	#recordEditPredictionHistory(change, source) {
+ 		const textDocument = this.#editSession?.document;
+@@ -2735,15 +2854,123 @@ var Editor = class {
+ 			direction: 0
+ 		}];
+ 		textDocument.setLastUndoSelectionsAfter(nextSelections);
+-		this.#applyChange(change, nextSelections, this.#applyChangeToLineAnnotations(change), { editSource: "prediction" });
++		this.#editPredictionImmediate = true;
++		try {
++			this.#applyChange(change, nextSelections, this.#applyChangeToLineAnnotations(change), { editSource: "prediction" });
++		} finally {
++			this.#editPredictionImmediate = false;
++		}
++	}
++	#jumpToEditPrediction() {
++		const prediction = this.#editPrediction;
++		const textDocument = this.#editSession?.document;
++		if (prediction?.jump === void 0 || textDocument === void 0 || prediction.document !== textDocument || prediction.version !== textDocument.version) return;
++		const target = { ...prediction.response.edits[0].range.start };
++		this.#editPrediction = {
++			...prediction,
++			cursorOffset: textDocument.offsetAt(target),
++			rendered: false,
++			jump: void 0
++		};
++		this.#editPredictionKeep = true;
++		try {
++			this.#revealLineIfCollapsed(target.line);
++			this.#updateSelections([{
++				start: target,
++				end: target,
++				direction: 0
++			}]);
++		} finally {
++			this.#editPredictionKeep = false;
++		}
++		if (this.#virtualizedInstance !== void 0) this.#requestCaretReveal("center");
++		else this.#scrollToLine(target.line, target.character);
++	}
++	#typeThroughEditPrediction(change) {
++		const prediction = this.#editPrediction;
++		const textDocument = this.#editSession?.document;
++		const typed = change.changes.length === 1 ? change.changes[0] : void 0;
++		if (prediction === void 0 || !prediction.rendered || prediction.jump !== void 0 || textDocument === void 0 || prediction.document !== textDocument || typed === void 0 || typed.text.length === 0 || /[\r\n]/.test(typed.text) || comparePosition(typed.range.start, typed.range.end) !== 0 || textDocument.offsetAt(typed.range.start) !== prediction.cursorOffset) return false;
++		const [first, ...rest] = prediction.response.edits;
++		const typedChars = prediction.typedChars + typed.text.length;
++		if (comparePosition(first.range.start, typed.range.start) !== 0 || comparePosition(first.range.start, first.range.end) !== 0 || !first.newText.startsWith(typed.text) || typedChars > EDIT_PREDICTION_TYPE_THROUGH_MAX_CHARS || Date.now() - prediction.shownAt > EDIT_PREDICTION_TYPE_THROUGH_MAX_MS) return false;
++		const shift = (position) => position.line === typed.range.start.line && position.character >= typed.range.start.character ? {
++			line: position.line,
++			character: position.character + typed.text.length
++		} : { ...position };
++		const remaining = first.newText.slice(typed.text.length);
++		const edits = [...remaining.length === 0 ? [] : [{
++			range: {
++				start: shift(first.range.start),
++				end: shift(first.range.end)
++			},
++			newText: remaining
++		}], ...rest.map((edit) => ({
++			range: {
++				start: shift(edit.range.start),
++				end: shift(edit.range.end)
++			},
++			newText: edit.newText
++		}))];
++		if (edits.length === 0) return false;
++		this.#editPrediction = {
++			...prediction,
++			version: textDocument.version,
++			cursorOffset: prediction.cursorOffset + typed.text.length,
++			typedChars,
++			response: {
++				edits,
++				newCursor: prediction.response.newCursor
++			}
++		};
++		return true;
++	}
++	#renderEditPredictionJump(renderCtx, prediction, textDocument) {
++		const { from, line } = prediction.jump;
++		if (!this.#isLineVisible(from)) return;
++		const lineLength = textDocument.getLineLength(from);
++		const [left, wrapLine] = this.#getCharX(from, lineLength);
++		const top = this.#getLineY(from) + wrapLine * this.#metrics.lineHeight;
++		const label = this.#options.editPrediction?.jumpLabel?.(line + 1) ?? `line ${line + 1}`;
++		const key = "editPredictionJump";
++		let element = this.#overlayElements?.get(key);
++		if (element !== void 0) {
++			this.#overlayElements?.delete(key);
++			element.replaceChildren();
++		} else element = h("span", {
++			ariaHidden: "true",
++			contentEditable: "false",
++			dataset: "editPredictionJump"
++		}, renderCtx.fragment);
++		h("kbd", { textContent: "Tab" }, element);
++		h("span", { textContent: `${line > from ? "\u2193" : "\u2191"} ${label}` }, element);
++		element.style.position = "absolute";
++		element.style.top = "0";
++		element.style.left = "0";
++		element.style.transform = `translateX(${left}px) translateY(${top}px)`;
++		renderCtx.elements.set(key, element);
+ 	}
+ 	#renderEditPrediction(renderCtx) {
+ 		const prediction = this.#editPrediction;
+ 		const textDocument = this.#editSession?.document;
+ 		if (prediction !== void 0) prediction.rendered = false;
+ 		const composed = this.#getEditPredictionGroups();
++		if (prediction?.jump !== void 0 && composed != null && textDocument != null) this.#renderEditPredictionJump(renderCtx, prediction, textDocument);
+ 		if (prediction == null || textDocument == null || composed == null || !composed.allVisible) return;
+-		for (const group of composed.groups) {
++		for (const composedGroup of composed.groups) {
++			const raw = composedGroup.startIndex === composedGroup.endIndex ? prediction.response.edits[composedGroup.startIndex] : void 0;
++			const inLine = raw !== void 0 && raw.newText.length > 0 && raw.range.start.line === raw.range.end.line && comparePosition(raw.range.start, raw.range.end) !== 0 && !/[\r\n]/.test(raw.newText);
++			if (inLine) this.#renderSelection(renderCtx, "editPredictionDeletion", raw.range);
++			const group = inLine ? {
++				...composedGroup,
++				edit: {
++					range: {
++						start: raw.range.end,
++						end: raw.range.end
++					},
++					newText: raw.newText
++				}
++			} : composedGroup;
+ 			const { edit, endIndex } = group;
+ 			const { start, end } = edit.range;
+ 			const isDeletion = edit.newText.length === 0;
+@@ -3370,6 +3597,7 @@ var Editor = class {
  		this.#searchPanel = searchPanel;
  		this.#retainSearchPanelFocus = false;
  		searchPanel.mount();
@@ -269,6 +505,24 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..db87ba385f927d793a80d908cd575216
  	}
  	#searchWithNavigationTarget(textDocument, searchParams) {
  		const viewport = this.#getSearchViewportBounds();
+@@ -3509,7 +3737,16 @@ var Editor = class {
+ 		if (change !== void 0) this.#applyChange(change, nextSelections, this.#applyChangeToLineAnnotations(change));
+ 	}
+ 	#applyChange(change, newSelections, newLineAnnotations, options) {
+-		if (this.#editPrediction != null) this.#cancelEditPrediction(true);
++		const typedThrough = this.#editPrediction != null && this.#typeThroughEditPrediction(change);
++		if (this.#editPrediction != null && !typedThrough) this.#cancelEditPrediction(true);
++		this.#editPredictionKeep = typedThrough;
++		try {
++			this.#applyChangeKeepingPrediction(change, newSelections, newLineAnnotations, options);
++		} finally {
++			this.#editPredictionKeep = false;
++		}
++	}
++	#applyChangeKeepingPrediction(change, newSelections, newLineAnnotations, options) {
+ 		const textDocument = this.#editSession?.document;
+ 		if (textDocument !== void 0 && this.#carets !== void 0) for (const trackedCaret of this.#carets) {
+ 			trackedCaret.anchorOffset = remapOffsetThroughEdits(trackedCaret.anchorOffset, change.changes);
 diff --git a/dist/editor/textMeasure.d.ts b/dist/editor/textMeasure.d.ts
 index 89e938d89eca77d351aeed65f3c5495383effd97..cde1d6ba89a97bbb1614754a48f8994388c186bd 100644
 --- a/dist/editor/textMeasure.d.ts

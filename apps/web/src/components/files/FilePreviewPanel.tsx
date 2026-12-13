@@ -162,6 +162,7 @@ import { CodeIntelStatusChip, LibraryCodeNotice } from "../code/CodeIntelChrome"
 import { type CodeEdit, useCodeBuffer } from "../code/useCodeBuffer";
 import { CodeProblemCount, useCodeDiagnostics } from "../code/useCodeDiagnostics";
 import { useCodeEditing } from "../code/useCodeEditing";
+import { useEditPrediction } from "../code/useEditPrediction";
 import { useCodeIntelFile } from "../code/useCodeIntelFile";
 import { CodeEditorSlotContext, useCodeNavigation } from "../code/useCodeNavigation";
 import { useSemanticHighlighting } from "../code/useSemanticHighlighting";
@@ -886,6 +887,8 @@ interface EditableFileSurfaceProps {
   onEditorChange: (editor: FileEditor | null) => void;
   /** Every change the editor reports, after the file's text in the cache follows it. */
   onCodeEdit?: ((edit: CodeEdit) => void) | undefined;
+  /** Tab completion's provider; stable while the file stays open. */
+  editPrediction?: EditorOptions<"file", FileCommentAnnotationGroup, undefined>["editPrediction"];
 }
 
 interface FileSelectionOverride {
@@ -909,6 +912,7 @@ function EditableFileSurface({
   onPendingChange,
   onEditorChange,
   onCodeEdit,
+  editPrediction,
 }: EditableFileSurfaceProps) {
   const diffThemeName = useDiffThemeName(resolvedTheme);
   const themeCss = useThemeEditorSurfaceCss();
@@ -1001,6 +1005,7 @@ function EditableFileSurface({
   const editorFocusedRef = useRef(false);
   const setCodeEditor = useContext(CodeEditorSlotContext);
   const editorOptions: EditorOptions<"file", FileCommentAnnotationGroup, undefined> = {
+    ...(editPrediction === undefined ? {} : { editPrediction }),
     onAttach: (editor) => {
       editorRef.current = editor;
       onEditorChange(editor);
@@ -1655,9 +1660,19 @@ export default function FilePreviewPanel({
     view: codeNavigation.view,
     currentText: currentCodeText,
   });
+  const editPrediction = useEditPrediction({
+    environmentId,
+    cwd,
+    path: previewPath,
+    threadRef,
+    editable: codeEditable && codeIntel.supported,
+    document: codeBuffer.document,
+    text: currentCodeText,
+  });
   const onCodeEdit = (edit: CodeEdit) => {
     codeBuffer.onEdit(edit);
     codeEditing.onEdit(edit);
+    editPrediction.onEdit(edit);
   };
   const semanticHighlighting = useSemanticHighlighting({
     environmentId,
@@ -1753,7 +1768,7 @@ export default function FilePreviewPanel({
   }
 
   const surface = (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+    <div className="@container/file-surface flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
       {breadcrumbPath !== null && breadcrumbTrail !== null ? (
         <div className={FILE_SURFACE_SUBHEADER_CLASS} data-surface-subheader>
           <ScrollArea
@@ -1861,6 +1876,7 @@ export default function FilePreviewPanel({
               <Globe2 className="size-3.5" />
             </FileSurfaceAction>
           ) : null}
+          {showsRawText ? editPrediction.chip : null}
           {codeIntel.supported && codeIntel.server !== null && showsRawText ? (
             <CodeProblemCount count={codeDiagnostics.count} onNext={codeDiagnostics.goToNext} />
           ) : null}
@@ -2111,6 +2127,7 @@ export default function FilePreviewPanel({
                   onPendingChange={onPendingChange}
                   onEditorChange={handleEditorChangeStable}
                   onCodeEdit={onCodeEdit}
+                  editPrediction={editPrediction.option}
                 />
               </DiffWorkerPoolProvider>
             )

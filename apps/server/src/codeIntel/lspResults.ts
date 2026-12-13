@@ -410,12 +410,18 @@ const toTextChange = (value: unknown): CodeTextChange | undefined => {
   return range === undefined ? undefined : { range, text: value.newText };
 };
 
-/** `TextEdit[]`, cut to the contract's cap. */
-export const toTextEdits = (result: unknown): ReadonlyArray<CodeTextChange> =>
-  (Array.isArray(result) ? result : [])
-    .slice(0, MAX_TEXT_EDITS)
-    .map(toTextChange)
-    .filter((edit) => edit !== undefined);
+/**
+ * `TextEdit[]`. A set past the contract's cap is none at all: part of an edit set applied
+ * alone would leave the text half changed.
+ */
+export const toTextEdits = (
+  result: unknown,
+  max: number = MAX_TEXT_EDITS,
+): ReadonlyArray<CodeTextChange> => {
+  const all = Array.isArray(result) ? result : [];
+  if (all.length > max) return [];
+  return all.map(toTextChange).filter((edit) => edit !== undefined);
+};
 
 export interface CompletionAnswer {
   readonly items: ReadonlyArray<CodeCompletionItem>;
@@ -461,18 +467,22 @@ export function toCompletion(result: unknown, wordRange: CodeRange): CompletionA
             .filter((part): part is string => typeof part === "string")
             .join(" ");
     const detail = firstLine(detailSource, MAX_DETAIL_CHARS);
-    const additional = toTextEdits(raw.additionalTextEdits).slice(0, MAX_ADDITIONAL_EDITS);
+    const additionalRaw = Array.isArray(raw.additionalTextEdits) ? raw.additionalTextEdits : [];
+    // An item whose edit would not fit whole is left out rather than inserted in part.
+    if (additionalRaw.length > MAX_ADDITIONAL_EDITS) continue;
+    const additional = toTextEdits(additionalRaw);
     const tags = Array.isArray(raw.tags) ? raw.tags : [];
     const item: CodeCompletionItem = {
       label: raw.label.slice(0, MAX_LABEL_CHARS),
       kind: COMPLETION_KINDS[typeof raw.kind === "number" ? raw.kind : 0] ?? "other",
       ...(detail.length === 0 ? {} : { detail }),
-      edit: { range, text: text.slice(0, MAX_EDIT_CHARS) },
+      edit: { range, text },
       ...(typeof raw.filterText === "string" ? { filterText: raw.filterText } : {}),
       ...(typeof raw.sortText === "string" ? { sortText: raw.sortText } : {}),
       ...(raw.deprecated === true || tags.includes(1) ? { deprecated: true } : {}),
       ...(additional.length === 0 ? {} : { additionalEdits: additional }),
     };
+    if (text.length > MAX_EDIT_CHARS) continue;
     mapped.push({ item, raw, key: item.sortText ?? item.label });
   }
   mapped.sort((left, right) => (left.key < right.key ? -1 : left.key > right.key ? 1 : 0));
@@ -503,7 +513,7 @@ export function toCompletionDetails(item: unknown): {
         ? record.detail.slice(0, MAX_SIGNATURE_LABEL_CHARS)
         : undefined,
     documentation: toHoverMarkdown(record.documentation)?.slice(0, MAX_DOCUMENTATION_CHARS) ?? null,
-    additionalEdits: toTextEdits(record.additionalTextEdits).slice(0, MAX_ADDITIONAL_EDITS),
+    additionalEdits: toTextEdits(record.additionalTextEdits, MAX_ADDITIONAL_EDITS),
   };
 }
 

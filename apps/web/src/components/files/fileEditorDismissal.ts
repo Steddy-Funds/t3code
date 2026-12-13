@@ -27,6 +27,17 @@ function isFileEditorFocused(root: HTMLElement): boolean {
   return file?.shadowRoot?.activeElement?.hasAttribute("data-content") === true;
 }
 
+// The editor's own popups (completion list, signature box) are portaled outside `root`: Escape
+// and a press on them are theirs, and must not blur the editor or drop its caret first.
+const EDITING_POPUPS = "[data-code-completion],[data-code-signature]";
+
+const editingPopupOpen = () => document.querySelector(EDITING_POPUPS) !== null;
+
+const insideEditingPopup = (event: Event) =>
+  event
+    .composedPath()
+    .some((target) => target instanceof Element && target.matches(EDITING_POPUPS));
+
 export function installFileEditorDismissal({
   root,
   editor,
@@ -34,11 +45,12 @@ export function installFileEditorDismissal({
   onDismiss,
 }: FileEditorDismissalOptions): () => void {
   const handlePointerDown = (event: PointerEvent) => {
-    if (isBlocked() || event.composedPath().includes(root)) return;
+    if (isBlocked() || event.composedPath().includes(root) || insideEditingPopup(event)) return;
     dismissFileEditorInteraction({ root, editor, onDismiss });
   };
   const handleKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || isBlocked() || !isFileEditorFocused(root)) return;
+    if (editingPopupOpen()) return;
     event.stopImmediatePropagation();
     if (event.isComposing || event.keyCode === 229) return;
     event.preventDefault();

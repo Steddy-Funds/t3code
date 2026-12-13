@@ -31,6 +31,7 @@ import type { CodePopupAnchor } from "./CodeNavigationPopup";
 import type { CodeEditorHandle } from "./useCodeNavigation";
 
 const DOC_DELAY_MS = 60;
+const CARET_KEYS: ReadonlySet<string> = new Set(["ArrowLeft", "ArrowRight", "Home", "End"]);
 
 /** What the editing hooks need from the viewer that navigation already owns. */
 export interface CodeView {
@@ -338,57 +339,97 @@ export function useCodeEditing(options: CodeEditingOptions) {
     });
   };
 
+  /** The editor's own text: the one an edit is applied to. */
+  const editorText = (editor: CodeEditorHandle) => editor.getText?.() ?? options.text();
+
+  /**
+   * Applies edits computed for `revision` only to the editor they were asked from, and only
+   * while it still holds that text: a keystroke or a switch to another file since drops them.
+   */
+  const applyIfCurrent = (
+    editor: CodeEditorHandle,
+    revision: string,
+    edits: ReadonlyArray<CodeTextChange>,
+  ) => {
+    if (edits.length === 0 || view.editor() !== editor) return false;
+    if (fileContentRevision(editorText(editor)) !== revision) return false;
+    editor.applyEdits?.(toEdits(edits));
+    return true;
+  };
+
   const formatOnType = async (caret: CodePosition, character: string) => {
-    if (options.path === null) return;
     const editor = view.editor();
-    if (!editor?.applyEdits) return;
-    const asked = options.text();
+    if (options.path === null || !editor?.applyEdits) return;
     const result = await runAtomCommand(
       appAtomRegistry,
       codeIntelEnvironment.onTypeFormatting,
       {
         environmentId,
-        input: { document: buffer.document(asked), position: caret, character, tabSize: 4, insertSpaces: true },
+        input: {
+          document: buffer.document(editorText(editor)),
+          position: caret,
+          character,
+          tabSize: 4,
+          insertSpaces: true,
+        },
       },
       { reportFailure: false, reportDefect: false },
     );
-    // Applied only to the text it was computed for: a keystroke since makes it stale.
-    if (result._tag !== "Success" || result.value.edits.length === 0) return;
-    if (result.value.revision !== fileContentRevision(options.text())) return;
-    view.editor()?.applyEdits?.(toEdits(result.value.edits));
+    if (result._tag === "Success") applyIfCurrent(editor, result.value.revision, result.value.edits);
   };
 
   const formatDocument = async () => {
-    if (options.path === null || !features?.formatting) return;
-    const asked = options.text();
+    const editor = view.editor();
+    if (options.path === null || !features?.formatting || !editor?.applyEdits) return;
     const result = await runAtomCommand(
       appAtomRegistry,
       codeIntelEnvironment.format,
-      { environmentId, input: { document: buffer.document(asked), tabSize: 4, insertSpaces: true } },
+      {
+        environmentId,
+        input: { document: buffer.document(editorText(editor)), tabSize: 4, insertSpaces: true },
+      },
       { reportFailure: false, reportDefect: false },
     );
-    if (result._tag !== "Success" || result.value.revision !== fileContentRevision(options.text())) return;
-    if (result.value.edits.length > 0) view.editor()?.applyEdits?.(toEdits(result.value.edits));
+    if (result._tag === "Success") applyIfCurrent(editor, result.value.revision, result.value.edits);
   };
 
-  const accept = (match: CompletionMatch) => {
+  const accept = async (match: CompletionMatch) => {
     const open = listRef.current;
     const editor = view.editor();
     const caret = view.caret();
     if (open === null || !editor?.applyEdits || caret === null) return;
+    const text = editorText(editor);
     const answered = match.item.edit.range;
-    const current = open.revision === fileContentRevision(options.text());
-    // Letters typed after the answer belong to the word the item replaces.
-    const range: CodeRange =
-      !current && answered.end.line === caret.line && caret.character >= answered.end.character
+    const current = open.revision === fileContentRevision(text);
+    // Typed on since the answer: the item replaces the word from its start to the caret, and
+    // only while what lies between is still that word. Anything else asks again.
+    const typed = typedSince(answered.start, caret);
+    const range: CodeRange | null = current
+      ? answered
+      : typed !== null && answered.start.line === caret.line
         ? { start: answered.start, end: caret }
-        : answered;
-    const resolved = detail?.key === `${open.listId}:${match.index}` ? detail.result : null;
+        : null;
+    showList(null);
+    if (range === null) return;
+    // Its edits elsewhere (an import) may come only from resolving it: it is resolved first.
+    const cached = detail?.key === `${open.listId}:${match.index}` ? detail.result : undefined;
+    const resolved =
+      cached !== undefined
+        ? cached
+        : await runAtomCommand(
+            appAtomRegistry,
+            codeIntelEnvironment.completionItem,
+            {
+              environmentId,
+              input: { document: buffer.document(text), listId: open.listId, index: match.index },
+            },
+            { reportFailure: false, reportDefect: false },
+          ).then((result) => (result._tag === "Success" ? result.value : null));
+    if (view.editor() !== editor || editorText(editor) !== text) return;
     // Edits elsewhere were computed for the answer's text: kept only above the word's line.
     const elsewhere = (resolved?.additionalEdits ?? match.item.additionalEdits ?? []).filter(
       (edit) => current || edit.range.end.line < range.start.line,
     );
-    showList(null);
     editor.applyEdits([{ range, newText: match.item.edit.text }, ...toEdits(elsewhere)]);
     const linesAdded = elsewhere.reduce(
       (total, edit) =>
@@ -457,9 +498,13 @@ export function useCodeEditing(options: CodeEditingOptions) {
       else if (event.key === "Tab" && options.predictionShowing?.() === true) handled = false;
       else if ((event.key === "Enter" || event.key === "Tab") && !event.shiftKey && !event.altKey) {
         const match = open.matches[open.selected];
-        if (match) accept(match);
+        if (match) void accept(match);
       } else if (event.key === "Escape") showList(null);
-      else handled = false;
+      else if (CARET_KEYS.has(event.key)) {
+        // The caret leaves the word: the list closes and the editor moves it.
+        showList(null);
+        handled = false;
+      } else handled = false;
       if (handled) {
         event.preventDefault();
         event.stopPropagation();
@@ -552,7 +597,7 @@ export function useCodeEditing(options: CodeEditingOptions) {
           detail={detail?.key === `${list.listId}:${selectedMatch.index}` ? detail.result : undefined}
           onPick={(index) => {
             const match = list.matches[index];
-            if (match) accept(match);
+            if (match) void accept(match);
           }}
           onHover={(index) => {
             const open = listRef.current;

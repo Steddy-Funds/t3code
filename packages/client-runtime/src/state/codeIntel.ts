@@ -133,7 +133,7 @@ export function createCodeIntelEnvironmentAtoms<R, E>(
     }),
     // Editing asks: each answers one keystroke's text, so none is cached and each is cancelled
     // by aborting its signal when the text moves on.
-    /** Guarded: only a connection that may save the file may send its unsaved text. */
+    /** Any reader may send its unsaved text; the server keeps it for this connection alone. */
     syncBuffer: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:code-intel:sync-buffer",
       tag: WS_METHODS.codeIntelSyncBuffer,

@@ -217,26 +217,15 @@ describe("BufferStore", () => {
       }),
     );
 
-    it.effect("drops every buffer and list when its scope closes, and lets its waiters go", () =>
+    // The RPC layer that makes a connection's client closes its build scope before the first
+    // request: a client must keep working once the scope it was made in is gone.
+    it.effect("keeps its buffers after the scope it was made in has closed", () =>
       Effect.gen(function* () {
-        const scope = yield* Scope.make();
-        const client = yield* BufferStore.connect.pipe(Scope.provide(scope));
+        const client = yield* Effect.scoped(BufferStore.connect);
         yield* open(client, "text\n");
-        const listId = client.keepList({ key, revision: "r", items: [] });
-        const waiting = yield* forkRequest(
-          client.awaitRevision(key, fileContentRevision("never\n"), Duration.seconds(10)),
-        );
-        yield* TestClock.adjust(1);
-        expect(yield* waiting.settled).toBe(false);
-
-        yield* Scope.close(scope, Exit.void);
-        // Far less than the 10 seconds the waiter was given.
-        yield* TestClock.adjust(1);
-
-        expect(yield* client.buffer(key)).toBeUndefined();
-        expect(client.list(listId)).toBeUndefined();
-        expect(yield* waiting.settled).toBe(true);
-        expect(yield* waiting.outcome).toEqual({ _tag: "Success", value: undefined });
+        expect(
+          yield* client.awaitRevision(key, fileContentRevision("text\n"), Duration.millis(250)),
+        ).toMatchObject({ text: "text\n" });
       }),
     );
   });

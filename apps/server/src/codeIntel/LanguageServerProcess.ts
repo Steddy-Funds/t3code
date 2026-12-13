@@ -423,7 +423,16 @@ export const spawn = Effect.fn("LanguageServerProcess.spawn")(function* (
         const waiting = publishWaiters.get(uri) ?? [];
         waiting.push(next);
         publishWaiters.set(uri, waiting);
-        yield* Deferred.await(next).pipe(Effect.timeoutOption(Duration.millis(left)));
+        yield* Deferred.await(next).pipe(
+          Effect.timeoutOption(Duration.millis(left)),
+          Effect.ensuring(
+            Effect.sync(() => {
+              const still = publishWaiters.get(uri)?.filter((waiter) => waiter !== next) ?? [];
+              if (still.length === 0) publishWaiters.delete(uri);
+              else publishWaiters.set(uri, still);
+            }),
+          ),
+        );
       }
     },
   );

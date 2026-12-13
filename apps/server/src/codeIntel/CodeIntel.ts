@@ -47,9 +47,9 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
-import type * as Scope from "effect/Scope";
 
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import * as KnownWorkspaces from "../workspace/KnownWorkspaces.ts";
@@ -107,8 +107,8 @@ export type CodeIntelClient = BufferStore.CodeIntelClient;
 export class CodeIntel extends Context.Service<
   CodeIntel,
   {
-    /** A connection's buffers, dropped when the scope closes. */
-    readonly connect: Effect.Effect<CodeIntelClient, never, Scope.Scope>;
+    /** A connection's buffers, held as long as the connection holds the client. */
+    readonly connect: Effect.Effect<CodeIntelClient>;
     /** Never starts a language server. */
     readonly status: (
       input: CodeIntelStatusInput,
@@ -314,6 +314,9 @@ const make = Effect.gen(function* () {
           ? undefined
           : yield* client.awaitRevision({ root, path: document.path }, document.buffer, BUFFER_WAIT);
       if (buffer === undefined) {
+        // A buffer dropped while idle, for text that is saved: the disk is the same text.
+        const disk = yield* readDocument(root, document.path).pipe(Effect.option);
+        if (Option.isSome(disk) && disk.value.revision === document.buffer) return disk.value;
         return yield* fail("stale_document", "The server does not hold the text shown.");
       }
       return {
@@ -679,6 +682,7 @@ const make = Effect.gen(function* () {
 
   const syncBuffer: CodeIntel["Service"]["syncBuffer"] = Effect.fn("CodeIntel.syncBuffer")(
     function* (input, client) {
+      yield* pool.assertEnabled;
       const root = yield* resolveRoot(input.cwd);
       const language = languageForPath(input.path);
       if (language === undefined) {
@@ -758,7 +762,12 @@ const make = Effect.gen(function* () {
   )(function* (input, client) {
     const deadline = yield* startDeadline(POSITION_DEADLINE);
     const document = yield* resolveDocument(input.document, client).pipe(within(deadline));
-    const raw = client?.list(input.listId)?.items[input.index];
+    const kept = client?.list(input.listId);
+    // A list is resolved only against the file it was asked about.
+    const raw =
+      kept !== undefined && kept.key.root === document.root && kept.key.path === input.document.path
+        ? kept.items[input.index]
+        : undefined;
     if (raw === undefined) {
       return yield* fail("not_found", "That completion list is no longer kept.");
     }
@@ -861,8 +870,10 @@ const make = Effect.gen(function* () {
       if (published === undefined) return yield* timedOut();
       // An unversioned server may push for older text first (TSP rebuilds the whole workspace
       // on a change): its last push once it goes quiet is the one for this text.
+      // Only while the server still holds this text: another request's sync ends the settling.
+      const stillSynced = () => found.push.session.synced(found.uri)?.version === synced.version;
       let settled = published;
-      while (settled.version === undefined) {
+      while (settled.version === undefined && stillSynced()) {
         const previous = settled;
         const later = yield* found.push.server
           .awaitPublished(
@@ -871,7 +882,8 @@ const make = Effect.gen(function* () {
             UNVERSIONED_PUSH_QUIET,
           )
           .pipe(within(deadline));
-        if (later === undefined) break;
+        if (later === undefined || !stillSynced()) break;
+        if (later.version !== undefined && later.version !== synced.version) break;
         settled = later;
       }
       return { ...LspResults.toDiagnostics(settled.diagnostics), revision: document.revision };

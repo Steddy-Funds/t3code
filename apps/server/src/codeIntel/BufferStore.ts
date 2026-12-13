@@ -9,7 +9,6 @@ import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import type * as Scope from "effect/Scope";
 
 import type { LanguageRow } from "./LanguageRegistry.ts";
 
@@ -113,14 +112,17 @@ export function applyTextChanges(
   return current;
 }
 
-/** The per-connection buffer state. `connect` lives as long as the scope it is given. */
-export const connect: Effect.Effect<CodeIntelClient, never, Scope.Scope> = Effect.gen(function* () {
+/**
+ * One connection's buffer state. It holds nothing outside memory, so it needs no scope: it goes
+ * when the connection's handlers that hold it do. (The RPC layer's own scope closes once the
+ * socket's handler is built, before the first request.)
+ */
+export const connect: Effect.Effect<CodeIntelClient> = Effect.sync(() => {
   const entries = new Map<string, Entry>();
   // Requests waiting for a revision of a file, held apart from the entry: the first sync may not have come.
   const waiters = new Map<string, Array<Deferred.Deferred<void>>>();
   const lists = new Map<string, KeptList>();
   let nextListId = 0;
-  let closed = false;
 
   const wake = (id: string) =>
     Effect.suspend(() => {
@@ -131,16 +133,6 @@ export const connect: Effect.Effect<CodeIntelClient, never, Scope.Scope> = Effec
         discard: true,
       });
     });
-
-  yield* Effect.addFinalizer(() =>
-    Effect.suspend(() => {
-      closed = true;
-      const ids = [...waiters.keys()];
-      entries.clear();
-      lists.clear();
-      return Effect.forEach(ids, wake, { discard: true });
-    }),
-  );
 
   /** Drops idle buffers, then the least recently used past the cap. */
   const evict = (now: number, keep: string | undefined) => {
@@ -198,7 +190,6 @@ export const connect: Effect.Effect<CodeIntelClient, never, Scope.Scope> = Effec
       const id = keyOf(key);
       const deadline = (yield* Clock.currentTimeMillis) + Duration.toMillis(wait);
       for (;;) {
-        if (closed) return undefined;
         const entry = yield* live(id);
         if (entry?.buffer.revision === revision) return entry.buffer;
         const left = deadline - (yield* Clock.currentTimeMillis);
@@ -207,7 +198,17 @@ export const connect: Effect.Effect<CodeIntelClient, never, Scope.Scope> = Effec
         const waiting = waiters.get(id) ?? [];
         waiting.push(changed);
         waiters.set(id, waiting);
-        yield* Deferred.await(changed).pipe(Effect.timeoutOption(Duration.millis(left)));
+        yield* Deferred.await(changed).pipe(
+          Effect.timeoutOption(Duration.millis(left)),
+          // A wait that timed out or was cancelled leaves nothing behind.
+          Effect.ensuring(
+            Effect.sync(() => {
+              const still = waiters.get(id)?.filter((waiter) => waiter !== changed) ?? [];
+              if (still.length === 0) waiters.delete(id);
+              else waiters.set(id, still);
+            }),
+          ),
+        );
       }
     },
   );

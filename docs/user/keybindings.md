@@ -40,8 +40,6 @@ Remap under **Copy Link or Thread** and **Copy Number** in **Settings → Keybin
 - **PDF** (`preview.find`, default `mod+f`): Search the loaded document with the PDF pane focused. Press Esc to close Find.
 - **Browser page** (`preview.find`, default `mod+f` in a desktop browser tab): Searches the open page. If a page handles `mod+f` itself, use the browser's **⋮** menu. Not supported in web clients or streamed browser tabs.
 
-## Hardware keyboards on iPad and Android
-
 ## Find in a diff
 
 Click into a diff in the Diff panel or a pull request's Code tab, then press
@@ -95,26 +93,10 @@ Shortcuts come from your primary environment. If its server is older than this a
 `mod+shift+o` and `mod+alt+arrowleft` / `mod+alt+arrowright` are missing until you update it;
 the rest of the table works.
 
-## iPad
+## Hardware keyboards on iPad and Android
 
-With a hardware keyboard, use `Cmd+1` through `Cmd+9` to open the first nine
-displayed threads. The shortcuts follow the current list filters and order.
-`Cmd+K` opens the command palette to search commands, projects, and threads.
-Use the arrow keys and Return to choose a result, or `Cmd+1` through `Cmd+9` to
-choose directly. Escape or `Cmd+K` closes the palette. Start a search with `>`
-to show only actions.
-
-In a new thread, `Cmd+Shift+H` moves the draft to the next machine.
-
-In the composer, Return sends and `Shift+Return` inserts a new line. While a
-turn is running, `Cmd+Return` sends with the other follow-up action. To make
-Return insert a new line instead, change the Return key behavior in Settings →
-Keyboard; `Cmd+Return` then sends.
-
-## Android
-
-With a hardware keyboard, the composer handles Return as on iPad, with `Ctrl` in
-place of `Cmd`. The on-screen keyboard's Return always inserts a new line.
+- **iPad**: `Cmd+1`–`Cmd+9` open the first nine visible threads; `Cmd+K` opens the command palette (prefix with `>` for actions only); `Cmd+Shift+H` cycles host on a new thread. `Return` sends (`Shift+Return` for newline; `Cmd+Return` for opposite follow-up). Change Return behavior in **Settings → Keyboard**.
+- **Android**: Same composer Return behavior using `Ctrl` instead of `Cmd`. The on-screen keyboard's Return always inserts a newline.
 
 ## Edit the configuration file
 
@@ -144,14 +126,10 @@ Join modifiers and keys with `+` (`mod`, `cmd`/`meta`, `ctrl`/`control`, `alt`/`
 
 ### When conditions
 
-Available context keys: `terminalFocus`, `terminalOpen`, `previewFocus`, `previewOpen`, `rightPanelOpen`, `modelPickerOpen`, `usagePageOpen`, `composerFocus`, `draftThreadRoute`, `turnRunning`, `composerEmpty`, `editableFocus`, `isMac`, `isWeb`, `isDesktop`. Unknown keys evaluate to `false`.
-
-## When conditions
-
 Available context keys are `terminalFocus`, `terminalOpen`, `previewFocus`,
 `previewOpen`, `rightPanelOpen`, `modelPickerOpen`, `usagePageOpen`, `composerFocus`,
 `draftThreadRoute`, `turnRunning`, `composerEmpty`, `editableFocus`, `codeFocus`, `diffFocus`,
-`projectTreeFocus`, `codeNavigation`, `codeSymbols`, `projectPane`, `isWeb`, and `isDesktop`.
+`projectTreeFocus`, `codeNavigation`, `codeSymbols`, `projectPane`, `isMac`, `isWeb`, and `isDesktop`.
 In a thread, `rightPanelOpen` is true while its right panel is open; the default
 `mod+t` uses it to open the panel's new-tab menu.
 `draftThreadRoute` is true on a draft thread, including a restored draft, until it is first sent.

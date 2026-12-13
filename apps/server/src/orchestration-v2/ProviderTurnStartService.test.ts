@@ -914,6 +914,7 @@ function makeLocalCommandHarness(input: {
   const getTurnStartContext = vi.fn(() =>
     Effect.succeed({
       ...projection,
+      routableSubagents: [],
       hasConversation: projection.messages.some(
         (m) =>
           m.role === "user" &&

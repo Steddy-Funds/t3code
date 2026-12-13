@@ -366,6 +366,16 @@ describe("NativeTelemetryClient with a native monitor", () => {
         ["setExternalProcesses", 3],
       ]);
       expect((yield* client.capabilities).hostProcesses).toBeUndefined();
+      const pressure = yield* client.memoryPressureLevel.pipe(Effect.forkChild);
+      const request = yield* takeCommand(monitor, "memoryPressure");
+      expect(request.version).toBe(3);
+      yield* monitor.emit({
+        version: request.version,
+        type: "memoryPressure",
+        requestId: request.requestId,
+        level: 2,
+      });
+      expect(yield* Fiber.join(pressure)).toBe(2);
 
       yield* client.setClaimedProcesses(claims(2));
       const samples = yield* collectHostSamples(

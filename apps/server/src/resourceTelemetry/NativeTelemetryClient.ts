@@ -1514,7 +1514,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
       );
       // The timeout covers the write too: another command can hold the pipe under backpressure.
       return yield* writeCommand(Option.getOrThrow(current.handle), {
-        version: RESOURCE_MONITOR_PROTOCOL_VERSION,
+        version: protocolVersionOf(current),
         type: "memoryPressure",
         requestId,
       }).pipe(

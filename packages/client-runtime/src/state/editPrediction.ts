@@ -121,7 +121,7 @@ interface Shown {
 interface Chained {
   readonly afterId: string;
   readonly upstream: Upstream;
-  readonly startedAt: number;
+  readonly expiry: unknown;
 }
 
 const samePosition = (left: CodePosition, right: CodePosition) =>
@@ -200,7 +200,7 @@ export class PredictionSession {
   /** The editor's provider: what to show at this pause, or nothing. */
   async predict(ask: PredictionAsk, signal: AbortSignal): Promise<PredictionShown | undefined> {
     this.#cancelChainTimer();
-    const answer = await this.#answer(ask);
+    const answer = await this.#answer(ask, signal);
     if (answer === undefined || signal.aborted || this.#disposed) return undefined;
     if (this.#deps.holdWhile?.() === true) {
       // Kept for the next pause: typing what it says, or nothing, brings it back with no request.
@@ -208,7 +208,7 @@ export class PredictionSession {
       return undefined;
     }
     this.#shown = { ask, prediction: answer, at: this.#deps.now(), signal };
-    this.#scheduleChain(ask, answer, signal);
+    if (this.#chained?.afterId !== answer.id) this.#scheduleChain(ask, answer, signal);
     return answer;
   }
 
@@ -259,25 +259,20 @@ export class PredictionSession {
   dispose(): void {
     this.#disposed = true;
     this.#cancelChainTimer();
+    this.#dropChain();
     if (this.#regular) this.#end(this.#regular);
-    if (this.#chained) this.#end(this.#chained.upstream);
-    this.#chained = undefined;
   }
 
-  async #answer(ask: PredictionAsk): Promise<PredictionShown | undefined> {
+  async #answer(ask: PredictionAsk, signal: AbortSignal): Promise<PredictionShown | undefined> {
     const now = this.#deps.now();
 
-    // Taken with Tab: the caret sits where that guess put it. Anywhere else, the chain is moot.
     const chained = this.#chained;
-    if (chained !== undefined) {
-      this.#chained = undefined;
-      if (samePosition(chained.upstream.ask.caret, ask.caret)) {
-        const outcome = await chained.upstream.done;
-        if (outcome._tag === "ok" && outcome.result.revision === ask.revision) {
-          return outcome.result.edits.length > 0 ? this.#toShown(outcome.result) : undefined;
-        }
-      } else {
-        this.#end(chained.upstream);
+    if (chained !== undefined && samePosition(chained.upstream.ask.caret, ask.caret)) {
+      const outcome = await chained.upstream.done;
+      if (signal.aborted || this.#chained !== chained || this.#disposed) return undefined;
+      this.#dropChain();
+      if (outcome._tag === "ok" && outcome.result.revision === ask.revision) {
+        return outcome.result.edits.length > 0 ? this.#toShown(outcome.result) : undefined;
       }
     }
 
@@ -291,6 +286,7 @@ export class PredictionSession {
       if (trimmed !== undefined) return trimmed;
     }
 
+    this.#dropChain();
     const running = this.#regular;
     if (running !== undefined) {
       const typed = typedSince(running.ask, ask);
@@ -373,23 +369,27 @@ export class PredictionSession {
     this.#chainTimer = this.#deps.setTimer(() => {
       this.#chainTimer = undefined;
       if (signal.aborted || this.#disposed || this.#shown?.prediction !== shown) return;
-      if (this.#chained !== undefined) this.#end(this.#chained.upstream);
-      const after: PredictionAsk = { ...ask, caret: shown.newCursor, lineText: "", revision: "" };
+      this.#dropChain();
+      const after = { ...ask, caret: shown.newCursor, lineText: "", revision: "" };
       const upstream = this.#start(after, shown.id);
-      const chained: Chained = { afterId: shown.id, upstream, startedAt: this.#deps.now() };
-      this.#chained = chained;
-      this.#deps.setTimer(() => {
-        if (this.#chained === chained) {
-          this.#end(upstream);
-          this.#chained = undefined;
-        }
+      const expiry = this.#deps.setTimer(() => {
+        if (this.#chained?.upstream === upstream) this.#dropChain();
       }, CHAINED_KEEP_MS);
+      this.#chained = { afterId: shown.id, upstream, expiry };
     }, CHAIN_AFTER_MS);
   }
 
   #cancelChainTimer() {
     if (this.#chainTimer !== undefined) this.#deps.clearTimer(this.#chainTimer);
     this.#chainTimer = undefined;
+  }
+
+  #dropChain() {
+    const chained = this.#chained;
+    if (chained === undefined) return;
+    this.#chained = undefined;
+    this.#deps.clearTimer(chained.expiry);
+    this.#end(chained.upstream);
   }
 }
 

@@ -52,8 +52,11 @@ export function useCodeBuffer(options: {
   readonly path: string | null;
   readonly editable: boolean;
   readonly intel: CodeIntelFile;
+  /** Text with no file (a composer's ```tsp block): `path` is the name the client gave it. */
+  readonly scratch?: boolean;
 }): CodeBuffer {
   const { environmentId, cwd, path, editable, intel } = options;
+  const scratch = options.scratch === true ? ({ scratch: true } as const) : {};
   // Buffers need code intelligence on for this environment, not a live language server: one not
   // installed, starting or stopped still keeps the text. A server that refuses `syncBuffer`
   // (older than buffers) turns syncing off, and requests go back to asking about disk.
@@ -70,7 +73,7 @@ export function useCodeBuffer(options: {
         const result = await runAtomCommand(
           appAtomRegistry,
           codeIntelEnvironment.syncBuffer,
-          { environmentId, input: { cwd, path, sync, revision } },
+          { environmentId, input: { cwd, path, sync, revision, ...scratch } },
           { reportFailure: false, reportDefect: false },
         );
         if (result._tag === "Success") return "synced" as const;
@@ -91,7 +94,11 @@ export function useCodeBuffer(options: {
     document: (text) => {
       const sync = current();
       if (path !== null && usable && sync !== null && sync.active && sync.started) {
-        return { cwd, path, buffer: sync.revisionFor(text) };
+        return { cwd, path, buffer: sync.revisionFor(text), ...scratch };
+      }
+      // Text with no file has no disk to answer from: the server waits for its sync, or says stale.
+      if (options.scratch === true) {
+        return { cwd, path: path ?? "", buffer: fileContentRevision(text), scratch: true };
       }
       return { cwd, path: path ?? "", ifRevision: fileContentRevision(text) };
     },

@@ -162,5 +162,16 @@ export function createCodeIntelEnvironmentAtoms<R, E>(
       label: "environment-data:code-intel:format",
       tag: WS_METHODS.codeIntelFormat,
     }),
+    /** A ```tsp block's sections and the places its comments name; asked as the block changes. */
+    scopes: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:code-intel:scopes",
+      tag: WS_METHODS.codeIntelScopes,
+    }),
+    scopePeek: createEnvironmentQueryAtomFamily(runtime, {
+      label: "environment-data:code-intel:scope-peek",
+      ...POSITION_QUERY,
+      execute: (input: EnvironmentRpcInput<typeof WS_METHODS.codeIntelScopePeek>) =>
+        whenSupported(request(WS_METHODS.codeIntelScopePeek, input)),
+    }),
   };
 }

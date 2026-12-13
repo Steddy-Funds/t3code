@@ -140,6 +140,8 @@ import {
 } from "./composerContextPresentation";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { ComposerCodeBlockNodeView } from "./chat/ComposerCodeBlockNodeView";
+import { ComposerTspIntel } from "./chat/ComposerTspIntel";
+import { ComposerTspIntelExtension } from "~/composer-tsp-intel";
 import {
   codeBlockIndentUnit,
   ComposerTspTypingExtension,
@@ -913,6 +915,7 @@ function createComposerExtensions(richText: boolean) {
           ComposerStrikeExtension,
           ComposerCodeExtension,
           ComposerTspTypingExtension,
+          ComposerTspIntelExtension,
           ComposerCodeBlockExtension.extend({
             addNodeView() {
               return ReactNodeViewRenderer(ComposerCodeBlockNodeView, {
@@ -2075,6 +2078,7 @@ function ComposerPromptEditorTiptapInner(
               onCopyCapture={(event) => handleCopyCut(event, false)}
               onCutCapture={(event) => handleCopyCut(event, true)}
             />
+            {richText ? <ComposerTspIntel editor={editor} /> : null}
             {isEmpty && contextRecords.size === 0 && placeholder ? (
               <div
                 className={cn(

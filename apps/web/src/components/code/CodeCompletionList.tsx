@@ -80,6 +80,7 @@ export function CodeCompletionList(props: {
   readonly onPick: (index: number) => void;
   readonly onHover: (index: number) => void;
   readonly onClose: () => void;
+  readonly side?: "top" | "bottom";
 }) {
   const gt = useGT();
   const listRef = useRef<HTMLDivElement>(null);
@@ -139,7 +140,7 @@ export function CodeCompletionList(props: {
       <PopoverPopup
         data-code-completion=""
         anchor={props.anchor}
-        side="bottom"
+        side={props.side ?? "bottom"}
         align="start"
         padding="none"
         initialFocus={false}

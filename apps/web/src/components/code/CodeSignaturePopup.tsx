@@ -13,6 +13,7 @@ export function CodeSignaturePopup(props: {
   readonly anchor: CodePopupAnchor;
   readonly help: CodeIntelSignatureHelpResult;
   readonly shown: number;
+  readonly side?: "top" | "bottom";
 }) {
   const signature = props.help.signatures[props.shown];
   if (signature === undefined) return null;
@@ -24,7 +25,7 @@ export function CodeSignaturePopup(props: {
       <PopoverPopup
         data-code-signature=""
         anchor={props.anchor}
-        side="top"
+        side={props.side ?? "top"}
         align="start"
         padding="none"
         initialFocus={false}

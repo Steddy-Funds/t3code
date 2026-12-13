@@ -411,6 +411,10 @@
       "types": "./src/state/codeIntelEditing.ts",
       "default": "./src/state/codeIntelEditing.ts"
     },
+    "./state/tsp-scope-comments": {
+      "types": "./src/state/tspScopeComments.ts",
+      "default": "./src/state/tspScopeComments.ts"
+    },
     "./state/edit-prediction": {
       "types": "./src/state/editPrediction.ts",
       "default": "./src/state/editPrediction.ts"

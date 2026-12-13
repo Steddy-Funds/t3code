@@ -1,18 +1,27 @@
 import { NodeViewContent, NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
+import { useGT } from "gt-react";
 
 import { languageOfInfoString, withInfoStringLanguage } from "~/composer-code-languages";
+import { TSP_HEADER_SPEC, type TspHeaderView } from "~/composer-tsp-intel";
 
 import { useRenderedAppearance } from "../../hooks/useTheme";
 import { MarkdownCodeBlockFrame } from "./MarkdownCodeBlock";
 import { ComposerCodeBlockLanguagePicker } from "./ComposerCodeBlockLanguagePicker";
+import { CodeProblemCount } from "../code/useCodeDiagnostics";
 
 export function ComposerCodeBlockNodeView({
   node,
   editor,
   getPos,
   updateAttributes,
+  decorations,
 }: NodeViewProps) {
+  const gt = useGT();
   const resolvedTheme = useRenderedAppearance();
+  // The composer's TSP intelligence: a count and the server's chip, only while something is wrong.
+  const header = decorations
+    .map((decoration) => (decoration.spec as Record<string, unknown>)[TSP_HEADER_SPEC])
+    .find((value): value is TspHeaderView => value !== undefined);
   const info = typeof node.attrs.language === "string" ? node.attrs.language : "";
   const language = languageOfInfoString(info);
 
@@ -41,6 +50,22 @@ export function ComposerCodeBlockNodeView({
           disabled={!editor.isEditable}
           onChange={changeLanguage}
         />
+      }
+      actions={
+        header === undefined ? null : (
+          <span className="flex items-center gap-1">
+            <CodeProblemCount
+              count={{ errors: header.errors, warnings: header.warnings }}
+              onNext={header.onNextProblem}
+            />
+            {header.serverFailed ? (
+              <span className="flex items-center gap-1 rounded-full border border-destructive/40 px-1.5 text-2xs text-destructive">
+                <span className="size-1.5 rounded-full bg-destructive" aria-hidden />
+                {gt("tsp stopped")}
+              </span>
+            ) : null}
+          </span>
+        )
       }
     >
       <div className="chat-markdown-shiki">

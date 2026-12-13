@@ -1,5 +1,6 @@
 import { type CodeServerStatus, EnvironmentId } from "@t3tools/contracts";
 import { fileContentRevision } from "@t3tools/shared/fileContentRevision";
+import * as Cause from "effect/Cause";
 import { Atom } from "effect/reactivity";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -9,17 +10,24 @@ import { render } from "../../../test/render";
 
 const mocks = vi.hoisted(() => ({
   calls: [] as Array<{ command: string; input: Record<string, unknown> }>,
+  /** Set: `syncBuffer` is refused with this cause, as by a server older than buffers. */
+  refusal: null as unknown,
 }));
 
 function setup() {
   mocks.calls.length = 0;
+  mocks.refusal = null;
 }
 
 vi.mock(import("@t3tools/client-runtime/state/runtime"), async (original) => ({
   ...(await original()),
   runAtomCommand: ((_registry: unknown, command: { name: string }, input: never) => {
     mocks.calls.push({ command: command.name, input });
-    return Promise.resolve({ _tag: "Success", value: {} });
+    return Promise.resolve(
+      mocks.refusal === null
+        ? { _tag: "Success", value: {} }
+        : { _tag: "Failure", cause: mocks.refusal },
+    );
   }) as never,
 }));
 vi.mock(import("~/state/codeIntel"), () => ({
@@ -37,10 +45,13 @@ const PATH = "invoices.tsp";
 const TEXT = "model Invoice {}\n";
 const rev = fileContentRevision;
 
-const server = (withFeatures = true): CodeServerStatus => ({
+const server = (
+  withFeatures = true,
+  state: CodeServerStatus["state"] = "ready",
+): CodeServerStatus => ({
   languageId: "tsp",
   name: "tsp",
-  state: "ready",
+  state,
   libraryRoots: [],
   ...(withFeatures
     ? {
@@ -55,7 +66,12 @@ const server = (withFeatures = true): CodeServerStatus => ({
     : {}),
 });
 
-function Probe(props: { readonly server: CodeServerStatus | null; readonly editable?: boolean }) {
+function Probe(props: {
+  readonly server: CodeServerStatus | null;
+  readonly editable?: boolean;
+  readonly supported?: boolean;
+  readonly turnedOff?: boolean;
+}) {
   const [shown, setShown] = useState("");
   const buffer = useCodeBuffer({
     environmentId,
@@ -63,9 +79,9 @@ function Probe(props: { readonly server: CodeServerStatus | null; readonly edita
     path: PATH,
     editable: props.editable ?? true,
     intel: {
-      supported: true,
+      supported: props.supported ?? true,
       servers: props.server === null ? [] : [props.server],
-      turnedOff: false,
+      turnedOff: props.turnedOff ?? false,
       server: props.server,
       libraryRoot: null,
       libraryCode: false,
@@ -140,13 +156,50 @@ describe("useCodeBuffer", () => {
     });
   });
 
-  it.each([
-    { name: "a server that sends no features", server: server(false), editable: true },
-    { name: "no server", server: null, editable: true },
-    { name: "a file that cannot be edited", server: server(), editable: false },
-  ])("syncs nothing for $name", async ({ server: forFile, editable }) => {
+  // A language server not running yet has no features, but the buffer does not need one: a
+  // prediction or the first completion asks about the text on screen, not the saved file.
+  it.each(["unavailable", "starting", "stopped"] as const)(
+    "syncs with no live language server (%s), and later requests name the buffer",
+    async (state) => {
+      setup();
+      await using _screen = await render(<Probe server={server(false, state)} />);
+
+      await editThenShow();
+
+      expect(mocks.calls.map((call) => call.command)).toEqual(["syncBuffer"]);
+      expect(shown()).toEqual({
+        document: { cwd: CWD, path: PATH, buffer: rev(TEXT) },
+        live: true,
+      });
+    },
+  );
+
+  it("stops syncing once the server refuses syncBuffer, and asks about disk again", async () => {
     setup();
-    await using _screen = await render(<Probe server={forFile} editable={editable} />);
+    mocks.refusal = Cause.die("Unknown request tag: codeIntel.syncBuffer");
+    await using _screen = await render(<Probe server={server(false, "stopped")} />);
+
+    await editThenShow();
+    await page.getByRole("button", { name: "Show" }).click();
+
+    expect(shown()).toEqual({
+      document: { cwd: CWD, path: PATH, ifRevision: rev(TEXT) },
+      live: false,
+    });
+    await page.getByRole("button", { name: "Edit" }).click();
+    expect(mocks.calls).toHaveLength(1);
+  });
+
+  it.each([
+    { name: "no server", server: null, editable: true, supported: true, turnedOff: false },
+    { name: "a file that cannot be edited", server: server(), editable: false, supported: true, turnedOff: false },
+    { name: "a server older than code intelligence", server: server(), editable: true, supported: false, turnedOff: false },
+    { name: "code intelligence turned off", server: server(), editable: true, supported: true, turnedOff: true },
+  ])("syncs nothing for $name", async ({ server: forFile, editable, supported, turnedOff }) => {
+    setup();
+    await using _screen = await render(
+      <Probe server={forFile} editable={editable} supported={supported} turnedOff={turnedOff} />,
+    );
 
     await editThenShow();
 

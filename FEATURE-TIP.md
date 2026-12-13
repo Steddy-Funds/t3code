@@ -94,6 +94,8 @@ upstream; a feature can, from its own branch, when Akiva decides.
 | Mobile pin class chips, Pin as, class icons, and threads by date created with day headings (built on #124, #127, #128)                            | #130 | 7d6287b |
 | TSP is a built-in language: .tsp, .tspx templates and ```tsp/```tspx chat blocks highlight as TSP, not TypeSpec                                   | #131 | 9793416 |
 | TSP typing rules: instant indent, caret placement after Enter and auto-close from TSP's own typing module (built on #131)                         | #132 | 5caec3d |
+| TSP in code intelligence: completion list, signature help, problems, Format Document, answers on unsaved text (built on #131)                     | #133 | c58fe78 |
+| Tab completion (Labs, off by default): ghost text, jumps, Tab Tab Tab through the proxy (gpt-6.3-astra; built on #133)                            | #134 | f59a9f8 |
 
 Held: #38 (pods notes in the t3-orchestration skill). It edits
 `.agents/skills/t3-orchestration/`, which exists only on

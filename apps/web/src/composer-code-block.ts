@@ -150,15 +150,22 @@ export function indentCodeBlock(
   if (nextLines.join("\n") === originalLines.join("\n")) return true;
 
   if (dispatch) {
-    const transaction = state.tr.insertText(
-      nextLines.join("\n"),
-      block.from + lineStart,
-      block.from + lineEnd,
-    );
-    const firstDelta = (nextLines[0]?.length ?? 0) - (originalLines[0]?.length ?? 0);
-    const totalDelta = nextLines.join("\n").length - originalLines.join("\n").length;
-    const nextFrom = Math.max(block.from + lineStart, from + firstDelta);
-    const nextTo = Math.max(nextFrom, to + totalDelta);
+    // Edit only each line's indentation, so changes elsewhere in the line (tracked pairs) survive.
+    const transaction = state.tr;
+    let lineAt = block.from + lineEnd;
+    for (let index = originalLines.length - 1; index >= 0; index--) {
+      const before = originalLines[index]!;
+      const after = nextLines[index]!;
+      lineAt -= before.length;
+      if (after.length > before.length) {
+        transaction.insertText(after.slice(0, after.length - before.length), lineAt);
+      } else if (after.length < before.length) {
+        transaction.delete(lineAt, lineAt + before.length - after.length);
+      }
+      lineAt -= 1;
+    }
+    const nextFrom = transaction.mapping.map(from);
+    const nextTo = Math.max(nextFrom, transaction.mapping.map(to));
     transaction.setSelection(TextSelection.create(transaction.doc, nextFrom, nextTo));
     dispatch(transaction.scrollIntoView());
   }

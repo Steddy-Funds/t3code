@@ -1482,7 +1482,8 @@ function ComposerPromptEditorTiptapInner(
               return (
                 exitCodeBlockOnClosingFence(view.state, dispatch) ||
                 exitCodeBlockOnTrailingBlankLines(view) ||
-                handleComposerTspKey(view, { kind: "enter" }) ||
+                // Shift+Enter stays the plain newline that keeps the indent.
+                (!event.shiftKey && handleComposerTspKey(view, { kind: "enter" })) ||
                 indentedNewlineInCodeBlock(view.state, dispatch) ||
                 newlineInCode(view.state, dispatch)
               );

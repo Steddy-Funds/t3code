@@ -11,6 +11,7 @@ import {
 import type { EditorView } from "@tiptap/pm/view";
 
 import { languageOfInfoString } from "~/composer-code-languages";
+import { markAsOwnUndoStep } from "~/composer-undo-grouping";
 
 type TspTypingModule = typeof import("@t3tools/client-runtime/tsp-typing");
 type TspLanguage = import("@t3tools/client-runtime/tsp-typing").TspLanguage;
@@ -30,7 +31,14 @@ let loading: Promise<TspTypingModule> | undefined;
 
 /** The rules load with the first ```tsp block the caret enters; keys before that keep the defaults. */
 export function loadComposerTspTyping(): Promise<TspTypingModule> {
-  loading ??= import("@t3tools/client-runtime/tsp-typing").then((module) => (loaded = module));
+  loading ??= import("@t3tools/client-runtime/tsp-typing").then(
+    (module) => (loaded = module),
+    (error: unknown) => {
+      // A failed chunk load keeps the defaults; the next ```tsp block tries again.
+      loading = undefined;
+      throw error;
+    },
+  );
   return loading;
 }
 
@@ -108,7 +116,7 @@ export function handleComposerTspKey(view: EditorView, key: TypingKey): boolean 
   const caret = textLines(next).offsetAt(result.caret);
   tr.setSelection(TextSelection.create(tr.doc, block.start + caret));
   if (fresh) tr.setMeta(composerTspTypingKey, fresh);
-  view.dispatch(tr.scrollIntoView());
+  view.dispatch(markAsOwnUndoStep(tr).scrollIntoView());
   return true;
 }
 
@@ -189,16 +197,18 @@ export function composerTspTypingPlugin() {
     view: (view) => {
       const loadWhenInTspBlock = (state: EditorState) => {
         if (loaded === undefined && caretInTspBlock(state) !== undefined) {
-          void loadComposerTspTyping();
+          loadComposerTspTyping().catch(() => undefined);
         }
       };
       loadWhenInTspBlock(view.state);
       return { update: (next) => loadWhenInTspBlock(next.state) };
     },
     props: {
-      handleTextInput(view, from, to, text) {
+      handleTextInput(view, from, to, text, deflt) {
         const { selection } = view.state;
         if (view.composing || text.length !== 1 || from !== to) return false;
+        // An IME commit can arrive after composing ends; its text is not a typed key.
+        if (deflt().getMeta("composition") != null) return false;
         if (selection.from !== from || selection.to !== to) return false;
         return handleComposerTspKey(view, { kind: "text", text });
       },

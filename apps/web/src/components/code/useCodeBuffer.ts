@@ -83,7 +83,7 @@ export function useCodeBuffer(options: {
     document: (text) => {
       const sync = current();
       if (path !== null && usable && sync !== null && sync.active && sync.started) {
-        return { cwd, path, buffer: fileContentRevision(text) };
+        return { cwd, path, buffer: sync.revisionFor(text) };
       }
       return { cwd, path: path ?? "", ifRevision: fileContentRevision(text) };
     },

@@ -1,6 +1,6 @@
-import {type ThreadMoveAvailability} from "./threadOrder";
-import {resolveThreadListV2SwipeActions} from "./threadListV2";
-import {type ThreadListV2ListItem} from "./threadListV2";
+import { type ThreadMoveAvailability } from "./threadOrder";
+import { resolveThreadListV2SwipeActions } from "./threadListV2";
+import { type ThreadListV2ListItem } from "./threadListV2";
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
 import {
   areAllVisibleThreadsSelected,

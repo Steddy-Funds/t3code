@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import {
   DEFAULT_SNOOZE_REASONS,
   MAX_SHOWN_SNOOZE_REASONS,
@@ -17,17 +18,18 @@ import { useSearchableSetting } from "./settingsSearch";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 
 export function SnoozeReasonPromptRow() {
+  const gt = useGT();
   const searchableSetting = useSearchableSetting();
   const enabled = useScopedSettings((settings) => settings.snoozeReasonPromptEnabled);
   const updateSettings = useUpdateScopedSettings();
   return (
     <SettingsRow
       {...searchableSetting("snooze-reason-prompt")}
-      description="After each snooze, a small prompt asks why. Esc or a click outside skips it. Answers show in Snooze history."
+      description={gt`After each snooze, a small prompt asks why. Esc or a click outside skips it. Answers show in Snooze history.`}
       resetAction={
         enabled ? null : (
           <SettingResetButton
-            ariaLabel="Reset snooze reason prompt to default"
+            ariaLabel={gt`Reset snooze reason prompt to default`}
             onClick={() => updateSettings({ snoozeReasonPromptEnabled: true })}
           />
         )
@@ -38,7 +40,7 @@ export function SnoozeReasonPromptRow() {
           onCheckedChange={(checked) =>
             updateSettings({ snoozeReasonPromptEnabled: Boolean(checked) })
           }
-          aria-label="Ask why after snoozing"
+          aria-label={gt`Ask why after snoozing`}
         />
       }
     />
@@ -46,6 +48,7 @@ export function SnoozeReasonPromptRow() {
 }
 
 export function SnoozeReasonsRow() {
+  const gt = useGT();
   const searchableSetting = useSearchableSetting();
   const reasons = useScopedSettings((settings) => settings.snoozeReasons);
   const enabled = useScopedSettings((settings) => settings.snoozeReasonPromptEnabled);
@@ -60,11 +63,11 @@ export function SnoozeReasonsRow() {
   return (
     <SettingsRow
       {...searchableSetting("snooze-reasons")}
-      description={`The prompt offers ${MIN_SHOWN_SNOOZE_REASONS} to ${MAX_SHOWN_SNOOZE_REASONS} of these. "Other" also asks for a note.`}
+      description={gt`The prompt offers ${{ min: MIN_SHOWN_SNOOZE_REASONS }} to ${{ max: MAX_SHOWN_SNOOZE_REASONS }} of these. "Other" also asks for a note.`}
       resetAction={
         Equal.equals(reasons, DEFAULT_SNOOZE_REASONS) ? null : (
           <SettingResetButton
-            ariaLabel="Reset snooze reasons to default"
+            ariaLabel={gt`Reset snooze reasons to default`}
             onClick={() => save(DEFAULT_SNOOZE_REASONS)}
           />
         )
@@ -78,7 +81,7 @@ export function SnoozeReasonsRow() {
               key={reason.label}
               size="sm"
               className="w-48"
-              aria-label="Reason"
+              aria-label={gt`Reason`}
               defaultValue={reason.label}
               maxLength={40}
               onKeyDown={(event) => {
@@ -98,12 +101,12 @@ export function SnoozeReasonsRow() {
                   : shownCount >= MAX_SHOWN_SNOOZE_REASONS
               }
               onCheckedChange={(checked) => replace(reason.id, { ...reason, shown: checked })}
-              aria-label={`Offer ${reason.label} in the prompt`}
+              aria-label={gt`Offer ${{ label: reason.label }} in the prompt`}
             />
             <Button
               variant="ghost-muted"
               size="icon-sm"
-              aria-label={`Remove ${reason.label}`}
+              aria-label={gt`Remove ${{ label: reason.label }}`}
               disabled={reason.shown && shownCount <= MIN_SHOWN_SNOOZE_REASONS}
               onClick={() => save(reasons.filter((candidate) => candidate.id !== reason.id))}
             >
@@ -122,14 +125,14 @@ export function SnoozeReasonsRow() {
                 {
                   // Snoozes keep the id they were given, so a new reason never reuses an old one.
                   id: `reason-${randomUUID()}`,
-                  label: "New reason",
+                  label: gt`New reason`,
                   shown: shownCount < MAX_SHOWN_SNOOZE_REASONS,
                 },
               ])
             }
           >
             <PlusIcon />
-            Add reason
+            {gt`Add reason`}
           </Button>
         </div>
       </div>

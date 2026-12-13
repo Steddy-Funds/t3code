@@ -1,7 +1,7 @@
-import {threadSearchSubject} from "@t3tools/client-runtime/state/thread-search";
-import {isThreadWorking} from "@t3tools/client-runtime/state/thread-inbox";
-import {sortInboxThreadsByReturn} from "@t3tools/client-runtime/state/thread-inbox";
-import {sortWorkingThreadsBySend} from "@t3tools/client-runtime/state/thread-inbox";
+import { threadSearchSubject } from "@t3tools/client-runtime/state/thread-search";
+import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
+import { sortInboxThreadsByReturn } from "@t3tools/client-runtime/state/thread-inbox";
+import { sortWorkingThreadsBySend } from "@t3tools/client-runtime/state/thread-inbox";
 import {
   adjacentGroupMembers,
   threadGroupRows,
@@ -36,7 +36,8 @@ import {
   deriveThreadListShelves,
   filterVisibleThreadListThreads,
   layoutThreadListV2RowMenuActions,
-  getThreadListV2OrderedSection,partitionThreadList,
+  getThreadListV2OrderedSection,
+  partitionThreadList,
   projectFolderListItemsAreEqual,
   resolveThreadListSection,
   searchThreadList,
@@ -344,7 +345,7 @@ export function threadListV2RowAccessibilityLabel(
 
 export const resolveThreadListV2RowStatus = resolveThreadListRowStatus;
 
-export {getThreadListV2OrderedSection};
+export { getThreadListV2OrderedSection };
 export interface ThreadListV2Item {
   readonly outline?: ThreadGroupRow | undefined;
   readonly thread: EnvironmentThreadShell;
@@ -456,10 +457,9 @@ export type ThreadListV2ListItem =
   | ThreadListV2PendingListItem
   | ThreadListV2ShelfListItem
   | ThreadListV2DayListItem
-| ThreadListV2PinChipsListItem
+  | ThreadListV2PinChipsListItem
   | ThreadListV2ProjectFolderListItem
-  | ThreadListV2ProjectFolderMoreListItem
-;
+  | ThreadListV2ProjectFolderMoreListItem;
 
 export function isThreadListV2ListItem(value: {
   readonly type: string;
@@ -469,9 +469,9 @@ export function isThreadListV2ListItem(value: {
     value.type === "v2-pending" ||
     value.type === "v2-shelf" ||
     value.type === "v2-day" ||
-value.type === "v2-pin-chips" ||
+    value.type === "v2-pin-chips" ||
     value.type === "v2-project-folder" ||
-value.type === "v2-project-folder-more"
+    value.type === "v2-project-folder-more"
   );
 }
 
@@ -514,7 +514,7 @@ export function threadListV2ListItemsAreEqual(
     case "v2-project-folder":
     case "v2-project-folder-more":
       return projectFolderListItemsAreEqual(previous, item);
-case "v2-shelf":
+    case "v2-shelf":
       return (
         previous.type === "v2-shelf" &&
         previous.shelf === item.shelf &&
@@ -572,7 +572,7 @@ const EMPTY_REVIEW_FILTER_COUNTS: Readonly<Record<PullRequestShelfFilter, number
 export function buildThreadListV2ListItems(input: {
   readonly items: ReadonlyArray<ThreadListV2Item>;
   readonly pendingTasks: ReadonlyArray<PendingNewTask>;
-  readonly projectFolders?:ThreadListV2Layout["projectFolders"];
+  readonly projectFolders?: ThreadListV2Layout["projectFolders"];
   readonly shelves?: ReadonlyArray<ThreadListV2ShelfMeta>;
   readonly reviewShelfExpanded?: boolean;
   readonly reviewShelfFilter?: PullRequestShelfFilter;
@@ -661,7 +661,14 @@ export function buildThreadListV2ListItems(input: {
         ]
       : []),
     ...pendingItems,
-    ...(input.projectFolders != null ? spliceProjectFolderListItems(threadItems,firstHeaderIndex,input.projectFolders,input.shelfPreferencesLoading === true) : threadItems.slice(0, firstHeaderIndex)),
+    ...(input.projectFolders != null
+      ? spliceProjectFolderListItems(
+          threadItems,
+          firstHeaderIndex,
+          input.projectFolders,
+          input.shelfPreferencesLoading === true,
+        )
+      : threadItems.slice(0, firstHeaderIndex)),
   ];
   for (let index = 0; index < days.length; index += 1) {
     const day = days[index]!;
@@ -805,14 +812,21 @@ export function buildThreadListV2Items(input: {
     queuedThreadKeys: input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined,
     workingShelfEnabled,
     isReview: reviewShelfEnabled ? threadWatchesPullRequest : undefined,
-    isBackgrounded: backgroundedShelfEnabled ? thread=>isBackgroundedThread(thread.source) : undefined,
+    isBackgrounded: backgroundedShelfEnabled
+      ? (thread) => isBackgroundedThread(thread.source)
+      : undefined,
     sortActiveBySend: projectFolders !== null,
     isWorking: input.isWorking,
     inboxReturnAt: input.inboxReturnAt,
     sortSettled: sortSettledThreadsReusingLast,
   });
 
-  const {reviewThreads:review,backgroundedThreads:backgrounded,snoozedThreads:snoozed,nextSnoozeWakeAt}=partition;
+  const {
+    reviewThreads: review,
+    backgroundedThreads: backgrounded,
+    snoozedThreads: snoozed,
+    nextSnoozeWakeAt,
+  } = partition;
   if (foldSearchQuery(input.searchQuery).length > 0) {
     // Searching lists every match by rank across shelves, as the palette and
     // the web sidebar do, then threads listed for their messages in the
@@ -842,8 +856,13 @@ export function buildThreadListV2Items(input: {
         threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id }),
       ),
     );
-    const backgroundedThreads=new Set(backgrounded);const reviewThreads=new Set(review);
-    const slim = new Set([...partition.snoozedThreads, ...partition.settledThreads,...backgrounded]);
+    const backgroundedThreads = new Set(backgrounded);
+    const reviewThreads = new Set(review);
+    const slim = new Set([
+      ...partition.snoozedThreads,
+      ...partition.settledThreads,
+      ...backgrounded,
+    ]);
     const snoozedThreads = new Set(partition.snoozedThreads);
     const pinnedThreads = new Set(partition.pinnedThreads);
     const results = [...titleMatches, ...contentMatches];
@@ -901,7 +920,8 @@ export function buildThreadListV2Items(input: {
           threadKey({ environmentId: thread.environmentId, threadId: thread.id }),
         )
       : orderedWorkingBySend;
-  const orderedSnoozed = snoozed;const orderedBackgrounded=backgrounded;
+  const orderedSnoozed = snoozed;
+  const orderedBackgrounded = backgrounded;
   const selectedThreadKey = input.selectedThreadKey ?? null;
   const reviewFilter = input.reviewShelfFilter ?? "all";
   // The selected thread stays listed even when the review filter or a collapsed shelf would hide it.
@@ -921,7 +941,14 @@ export function buildThreadListV2Items(input: {
       : orderedBackgrounded.filter(
           (thread) => `${thread.environmentId}:${thread.id}` === selectedThreadKey,
         );
-  const {visibleWorkingThreads:visibleWorking,visibleSnoozedThreads:visibleSnoozed,listedSettledThreads:listedSettled,settledCount:settledTotal,hiddenSettledCount,renderedSettledThreads:visibleSettled} = deriveThreadListShelves({
+  const {
+    visibleWorkingThreads: visibleWorking,
+    visibleSnoozedThreads: visibleSnoozed,
+    listedSettledThreads: listedSettled,
+    settledCount: settledTotal,
+    hiddenSettledCount,
+    renderedSettledThreads: visibleSettled,
+  } = deriveThreadListShelves({
     workingThreads: orderedWorking,
     snoozedThreads: partition.snoozedThreads,
     settledThreads: partition.settledThreads,
@@ -947,7 +974,7 @@ export function buildThreadListV2Items(input: {
           input.pinFilter.shown,
           selectedThreadKey,
         );
-  const orderedPinnedGroups=threadGroupRows(displayedPinned);
+  const orderedPinnedGroups = threadGroupRows(displayedPinned);
   for (const thread of displayedPinned) {
     items.push({
       thread,
@@ -955,7 +982,7 @@ export function buildThreadListV2Items(input: {
       variant: "card",
       snoozed: false,
       backgrounded: false,
-      pinned: thread.pinnedAt!=null,
+      pinned: thread.pinnedAt != null,
       review: false,
       wokeAt: resolveThreadListV2WokeAt(thread, { now }),
       isLast: false,
@@ -1023,7 +1050,6 @@ export function buildThreadListV2Items(input: {
         });
   const orderedActiveGroups = builtFolders ? null : threadGroupRows(orderedActive);
   for (const thread of builtFolders ? builtFolders.visibleThreads : orderedActive) {
-
     items.push({
       thread,
       outline: orderedActiveGroups?.get(thread),
@@ -1053,10 +1079,11 @@ export function buildThreadListV2Items(input: {
   }
   if (orderedWorking.length > 0) {
     shelves.push({ shelf: "working", count: orderedWorking.length, headerIndex: items.length });
-    const groups=threadGroupRows(visibleWorking);
+    const groups = threadGroupRows(visibleWorking);
     for (const thread of visibleWorking) {
       items.push({
-        thread,outline:groups.get(thread),
+        thread,
+        outline: groups.get(thread),
         variant: "card",
         snoozed: false,
         backgrounded: false,
@@ -1069,10 +1096,11 @@ export function buildThreadListV2Items(input: {
   }
   if (orderedSnoozed.length > 0) {
     shelves.push({ shelf: "snoozed", count: orderedSnoozed.length, headerIndex: items.length });
-    const groups=threadGroupRows(visibleSnoozed);
+    const groups = threadGroupRows(visibleSnoozed);
     for (const thread of visibleSnoozed) {
       items.push({
-        thread,outline:groups.get(thread),
+        thread,
+        outline: groups.get(thread),
         variant: "slim",
         snoozed: true,
         backgrounded: false,
@@ -1104,10 +1132,11 @@ export function buildThreadListV2Items(input: {
   }
   if (settledTotal > 0) {
     shelves.push({ shelf: "settled", count: settledTotal, headerIndex: items.length });
-    const groups=threadGroupRows(visibleSettled,partition.settledThreads);
+    const groups = threadGroupRows(visibleSettled, partition.settledThreads);
     for (const thread of visibleSettled) {
       items.push({
-        thread,outline:groups.get(thread),
+        thread,
+        outline: groups.get(thread),
         variant: "slim",
         snoozed: false,
         backgrounded: false,
@@ -1124,7 +1153,8 @@ export function buildThreadListV2Items(input: {
   }
   return {
     items,
-    projectFolders:builtFolders?.folders??null, hiddenSettledCount,
+    projectFolders: builtFolders?.folders ?? null,
+    hiddenSettledCount,
     listedSettledThreads: listedSettled,
     shelves,
     days: [],

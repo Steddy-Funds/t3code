@@ -49,7 +49,7 @@ export function ThreadListFilters(props: {
           onPress={props.onToggleCreatedView}
         >
           <Chip
-            label={gt({context:"thread list view: by date created"})`By date`}
+            label={gt({ context: "thread list view: by date created" })`By date`}
             icon="calendar.badge.clock"
             selected={props.createdView === true}
             glass

@@ -154,8 +154,8 @@ describe("command permissions", () => {
   );
 
   it.effect.each([
-    {method: WS_METHODS.serverCheckBrowserRun, scopes:[AuthSettingsWriteScope]},
-    {method: WS_METHODS.serverCheckOtlpEndpoint, scopes:[AuthSettingsWriteScope]},
+    { method: WS_METHODS.serverCheckBrowserRun, scopes: [AuthSettingsWriteScope] },
+    { method: WS_METHODS.serverCheckOtlpEndpoint, scopes: [AuthSettingsWriteScope] },
     {
       method: WS_METHODS.serverCheckSecretSource,
       scopes: [AuthSettingsWriteScope, AuthProvidersManageScope],

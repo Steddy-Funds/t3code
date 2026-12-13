@@ -47,7 +47,7 @@ export function useThreadListV2ShelfPreferences() {
         sidebarDetailsItems: rawCardDetails ?? {},
       }),
     [rawCardDetails],
-);
+  );
   const boringSidebarEnabled = loaded && preferencesResult.value.boringSidebarEnabled === true;
   const collapsedFolders = loaded
     ? preferencesResult.value.threadListCollapsedProjectFolders

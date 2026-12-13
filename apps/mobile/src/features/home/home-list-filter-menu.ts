@@ -66,9 +66,7 @@ export function buildHomeListFilterMenuItems(
       : [
           {
             id: "view",
-            title: resolve(
-              msg({context:"filter menu heading: how threads are listed"})`View`,
-            ),
+            title: resolve(msg({ context: "filter menu heading: how threads are listed" })`View`),
             items: [
               {
                 id: "view:shelves",

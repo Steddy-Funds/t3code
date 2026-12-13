@@ -8,8 +8,8 @@ import { useAtom, useAtomValue } from "@effect/atom-react";
 import { type ReactNode, useState } from "react";
 import { useLocation } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var } from "gt-react";
-import {Fragment} from "react";
-import {plural, part} from "gt-react";
+import { Fragment } from "react";
+import { plural, part } from "gt-react";
 import {
   AuthAccessReadScope,
   AuthAccessWriteScope,

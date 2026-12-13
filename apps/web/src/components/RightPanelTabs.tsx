@@ -700,10 +700,7 @@ function surfaceTitle(
     case "workflow-run":
       return surface.title;
     case "linked-thread":
-      return linkedThreadTitle(
-        surface,
-        resolve(msg`Thread on ${{label: surface.label}}`),
-      );
+      return linkedThreadTitle(surface, resolve(msg`Thread on ${{ label: surface.label }}`));
     case "machine":
       return resolve(msg("Machine"));
     case "preview": {

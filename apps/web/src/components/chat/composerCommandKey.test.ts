@@ -17,7 +17,9 @@ function setup(prompt: string, composerRichTextEnabled: boolean) {
       isWeb: true,
       isDesktop: false,
     }),
-    composerDocked: false,composerDockAvailable:false,setComposerDocked:vi.fn(),
+    composerDocked: false,
+    composerDockAvailable: false,
+    setComposerDocked: vi.fn(),
     sendShortcut: "enter",
     composerRichTextEnabled,
     routeKind: "draft",
@@ -199,8 +201,6 @@ describe("composer menu arrows", () => {
   );
 });
 
-
-
 type HandlerInput = Parameters<typeof composerCommandKeyHandler>[0];
 
 function setupDock(dock: { docked: boolean; available: boolean }) {
@@ -248,7 +248,10 @@ function setupDock(dock: { docked: boolean; available: boolean }) {
 
 describe("composerCommandKeyHandler docked composer", () => {
   it("docks on Cmd+Shift+Enter when there is room, without sending", () => {
-    const { press, submitComposer, setComposerDocked } = setupDock({ docked: false, available: true });
+    const { press, submitComposer, setComposerDocked } = setupDock({
+      docked: false,
+      available: true,
+    });
     expect(press({ metaKey: true, shiftKey: true })).toBe(true);
     expect(setComposerDocked).toHaveBeenCalledWith(true);
     expect(submitComposer).not.toHaveBeenCalled();

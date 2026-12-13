@@ -1,5 +1,5 @@
-import {type RuntimeSubagent} from "@t3tools/client-runtime/state/subagentRuntime";
-import {isOrchestrationV2WorkActive} from "@t3tools/contracts";
+import { type RuntimeSubagent } from "@t3tools/client-runtime/state/subagentRuntime";
+import { isOrchestrationV2WorkActive } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";

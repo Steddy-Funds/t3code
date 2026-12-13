@@ -1,10 +1,10 @@
-import {setSidebarDetailsItem} from "@t3tools/client-runtime/state/thread-shelves";
-import {useState} from "react";
-import {SegmentedControl} from "../../components/ui/SegmentedControl";
-import {LineageAgentsView} from "./LineageAgentsView";
-import {saveMobilePreferences} from "../../state/preferences";
-import {useAtomCommand} from "../../state/use-atom-command";
-import {useOpenAgentThread} from "./useOpenAgentThread";
+import { setSidebarDetailsItem } from "@t3tools/client-runtime/state/thread-shelves";
+import { useState } from "react";
+import { SegmentedControl } from "../../components/ui/SegmentedControl";
+import { LineageAgentsView } from "./LineageAgentsView";
+import { saveMobilePreferences } from "../../state/preferences";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { useOpenAgentThread } from "./useOpenAgentThread";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
@@ -164,7 +164,7 @@ export function useThreadHasSubagents(target: AgentsTarget | null): boolean {
 
 export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
   const target = props.route.params;
-  const [view,setView]=useState<AgentsSheetView>(target.view??"turn");
+  const [view, setView] = useState<AgentsSheetView>(target.view ?? "turn");
   const isInspector = props.presentation === "inspector";
   const navigation = useNavigation();
   const openInspector = useOpenThreadInspector();
@@ -193,9 +193,9 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
   };
 
   const viewOptions = [
-  {value:"turn",label:gt({context:"agents sheet view, current turn"})`Turn`},
-  {value:"active",label:gt({context:"agents sheet view, live agents"})`Active`},
-  {value:"lineage",label:gt({context:"agents sheet view, full agent tree"})`Lineage`}
+    { value: "turn", label: gt({ context: "agents sheet view, current turn" })`Turn` },
+    { value: "active", label: gt({ context: "agents sheet view, live agents" })`Active` },
+    { value: "lineage", label: gt({ context: "agents sheet view, full agent tree" })`Lineage` },
   ] as const;
   useMountThreadFamily(target, "sheet");
 
@@ -314,7 +314,9 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
           role="tab"
         />
       </View>
-      {view!=="turn"?<LineageAgentsView thread={target} scope={view} openAgent={openAgent}/>:sections.length === 0 ? (
+      {view !== "turn" ? (
+        <LineageAgentsView thread={target} scope={view} openAgent={openAgent} />
+      ) : sections.length === 0 ? (
         <Text className="pt-6 text-center text-sm text-foreground-muted">
           <T>No agents yet</T>
         </Text>

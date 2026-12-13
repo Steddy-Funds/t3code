@@ -1235,7 +1235,11 @@ function PullRequestCodeTab({
     if (range && context.item.type === "diff") beginCommentIn(context.item.id, range);
   };
 
-  const beginCommentIn = (fileKey: string, range: SelectedLineRange,explainInvalidSelection=false) => {
+  const beginCommentIn = (
+    fileKey: string,
+    range: SelectedLineRange,
+    explainInvalidSelection = false,
+  ) => {
     if (!canSelectLines || withheldRefetching) return;
     const file = files.find((candidate) => buildFileDiffRenderKey(candidate) === fileKey);
     if (!file) return;
@@ -1617,7 +1621,6 @@ function PullRequestCodeTab({
       />
     );
   };
-
 
   const scopeLabel = selectedCommit ? selectedCommit.messageHeadline : gt`All commits`;
   const reportedFileCount = selectedCommit ? selectedCommit.changedFiles : detail.changedFiles;

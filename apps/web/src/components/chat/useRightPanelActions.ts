@@ -9,7 +9,7 @@ import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { type ScopedThreadRef, type RunId, type PreviewSessionSnapshot } from "@t3tools/contracts";
 import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
-import {type DeviceServiceState, type ServerSettings} from "@t3tools/contracts";
+import { type DeviceServiceState, type ServerSettings } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { readThreadShell } from "../../state/entities";

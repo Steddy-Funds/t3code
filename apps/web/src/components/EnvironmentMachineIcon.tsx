@@ -1,4 +1,4 @@
-import {type Msg} from "gt-react";
+import { type Msg } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, EnvironmentMachineKind } from "@t3tools/contracts";
 import { msg } from "gt-react";

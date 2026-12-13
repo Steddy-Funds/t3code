@@ -423,8 +423,18 @@ export function useThreadListActions(): {
             });
           case "unsnooze":
             return unsnoozeThread(thread);
-          case "pin":
-            {const restore=ThreadUndo.pinUndoInput(step,appAtomRegistry.get(environmentThreadShells.threadShellAtom({environmentId:thread.environmentId,threadId:thread.id})));return pinThread(thread,restore.orderKey,restore.pinTags);}
+          case "pin": {
+            const restore = ThreadUndo.pinUndoInput(
+              step,
+              appAtomRegistry.get(
+                environmentThreadShells.threadShellAtom({
+                  environmentId: thread.environmentId,
+                  threadId: thread.id,
+                }),
+              ),
+            );
+            return pinThread(thread, restore.orderKey, restore.pinTags);
+          }
           case "reorderActive": {
             const result = await reorderActiveMutation({
               environmentId: thread.environmentId,
@@ -593,7 +603,7 @@ export function useThreadListActions(): {
       }
 
       selectionHaptic();
-      const commandId=CommandId.make(uuidv4());
+      const commandId = CommandId.make(uuidv4());
       const sequence = ThreadUndo.nextSequence();
       const plan = ThreadUndo.planThreadUndo("snooze", thread);
       // Pinning clears snooze on the server, so older Unpinned/Settled undos must not re-pin over this snooze.
@@ -624,7 +634,7 @@ export function useThreadListActions(): {
         );
         return false;
       }
-      offerUndo(thread,"Snoozed",claim,plan,sequence);
+      offerUndo(thread, "Snoozed", claim, plan, sequence);
       const origin = choice === undefined ? undefined : snoozeChoiceOrigin(choice);
       const preferences = appAtomRegistry.get(mobilePreferencesAtom);
       const promptEnabled =
@@ -708,7 +718,7 @@ export function useThreadListActions(): {
     (await executeAction("unsettle", thread, undefined, restoreUnsettledAt, onSucceeded)) === true;
   const pinThread = async (
     thread: EnvironmentThreadShell,
-    restoreOrderKey?: string|null,
+    restoreOrderKey?: string | null,
     restorePinTags?: ReadonlyArray<PinTagSlug>,
   ) => {
     if (!checkThreadOperationPermission(thread, m(msg("Could not pin thread")))) return false;
@@ -732,7 +742,11 @@ export function useThreadListActions(): {
     }
     // A pinned thread keeps its place when only its class changes.
     const orderKey =
-      restoreOrderKey === undefined ? (thread.pinnedAt != null ? undefined : (pinOrderKeyBetween(null, firstKey) ?? undefined)) :restoreOrderKey??undefined;
+      restoreOrderKey === undefined
+        ? thread.pinnedAt != null
+          ? undefined
+          : (pinOrderKeyBetween(null, firstKey) ?? undefined)
+        : (restoreOrderKey ?? undefined);
     revealPinnedClass(
       pinLandingClass(thread, restorePinTags, appAtomRegistry.get(pinTagCatalogsAtom)),
     );

@@ -12,8 +12,8 @@ import { mFallback, msg, type M } from "gt-i18n";
 
 import { resolveThreadProviderStack, type EnvironmentThreadShell } from "./models.ts";
 import { threadWatchesPullRequest } from "./threadShelves.ts";
-import {isBackgroundedThread} from "@t3tools/contracts";
-import { createInboxReturnTracker,isThreadWorking } from "./threadInbox.ts";
+import { isBackgroundedThread } from "@t3tools/contracts";
+import { createInboxReturnTracker, isThreadWorking } from "./threadInbox.ts";
 import {
   createMemoizedSettledThreadSorter,
   deriveThreadListShelves,
@@ -345,7 +345,7 @@ export function getThreadListV2OrderedSection(input: {
   readonly queuedThreadKeys?: ReadonlySet<string>;
   readonly reviewShelfEnabled?: boolean;
   readonly backgroundedShelfEnabled?: boolean;
-  readonly isWorking?: (thread:EnvironmentThreadShell)=>boolean;
+  readonly isWorking?: (thread: EnvironmentThreadShell) => boolean;
 }): EnvironmentThreadShell[] {
   const queuedThreadKeys = input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined;
   const visible = filterVisibleThreadListThreads(input.threads, {
@@ -353,7 +353,14 @@ export function getThreadListV2OrderedSection(input: {
   });
   const threads = visible.filter((thread) => {
     if (input.backgroundedShelfEnabled && isBackgroundedThread(thread.source)) return false;
-    if (input.reviewShelfEnabled && input.section==="active" && !thread.group && (input.isWorking??isThreadWorking)(thread) && threadWatchesPullRequest(thread))return false;
+    if (
+      input.reviewShelfEnabled &&
+      input.section === "active" &&
+      !thread.group &&
+      (input.isWorking ?? isThreadWorking)(thread) &&
+      threadWatchesPullRequest(thread)
+    )
+      return false;
     const snoozed =
       (input.snoozeEnvironmentIds?.has(thread.environmentId) ?? true) &&
       effectiveSnoozed(thread, { now: input.now });

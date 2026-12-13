@@ -517,7 +517,9 @@ export function HomeScreen(props: HomeScreenProps) {
     setReviewFilter,
     setWorkingSort,
     setPinChipSelection,
-boringSidebarEnabled, collapsedProjectFolderKeys, toggleProjectFolder,
+    boringSidebarEnabled,
+    collapsedProjectFolderKeys,
+    toggleProjectFolder,
   } = useThreadListV2ShelfPreferences();
   const pinTagCatalogs = useAtomValue(pinTagCatalogsAtom);
   const workingBurnRates = useWorkingShelfBurnRates(workingShelfSort === "burn");
@@ -763,8 +765,8 @@ boringSidebarEnabled, collapsedProjectFolderKeys, toggleProjectFolder,
         pane: sidebarSurface ? "sidebar" : "screen",
       });
     }
-  if (item.type === "v2-pin-chips") { return (
-
+    if (item.type === "v2-pin-chips") {
+      return (
         <ThreadListPinChips
           chips={item.chips}
           shown={item.shown}
@@ -873,7 +875,12 @@ boringSidebarEnabled, collapsedProjectFolderKeys, toggleProjectFolder,
         pinningSupported={pinningEnvironmentIds.has(thread.environmentId)}
         autoSettleOptOutSupported={autoSettleOptOutEnvironmentIds.has(thread.environmentId)}
         loadPrioritySupported={loadPriorityEnvironmentIds.has(thread.environmentId)}
-        reorderSupported={item.reorderSupported && !item.item.review && !item.item.created && (!item.item.pinned || threadListV2Layout.hiddenPinnedCount===0)}
+        reorderSupported={
+          item.reorderSupported &&
+          !item.item.review &&
+          !item.item.created &&
+          (!item.item.pinned || threadListV2Layout.hiddenPinnedCount === 0)
+        }
         canMoveUp={item.canMoveUp}
         canMoveDown={item.canMoveDown}
         onSnoozeThread={handleSnoozeThread}

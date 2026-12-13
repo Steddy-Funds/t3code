@@ -89,10 +89,10 @@ export function SidebarAgentBadge(props: {
               }}
             >
               <ToggleGroupItem value="active">
-                {gt({context:"agent lineage scope"})`Active`}
+                {gt({ context: "agent lineage scope" })`Active`}
               </ToggleGroupItem>
               <ToggleGroupItem value="lineage">
-                {gt({context:"agent lineage scope"})`Lineage`}
+                {gt({ context: "agent lineage scope" })`Lineage`}
               </ToggleGroupItem>
             </ToggleGroup>
           </div>
@@ -115,7 +115,9 @@ function AgentLineageTree(props: {
   fullLineage: boolean;
   onOpenThread: (threadRef: ScopedThreadRef) => void;
 }) {
-  useAtomMount(threadFamilies.mountAtom(props.threadRef.environmentId, props.threadRef.threadId,"lineage"));
+  useAtomMount(
+    threadFamilies.mountAtom(props.threadRef.environmentId, props.threadRef.threadId, "lineage"),
+  );
   const tree = useAgentTree(props.threadRef);
   const burnRates = useAtomValue(tokenBurnRates.treeRatesAtom);
   if (tree === null) return null;
@@ -172,8 +174,8 @@ function AgentLineageRows(props: {
       </span>
       <span className="sr-only">
         {tree.working
-          ? gt({context:"screen reader status suffix"})`, working`
-          : gt({context:"screen reader status suffix"})`, idle`}
+          ? gt({ context: "screen reader status suffix" })`, working`
+          : gt({ context: "screen reader status suffix" })`, idle`}
       </span>
       {node === null ? null : (
         <LineageBurnRate threadRef={scopeThreadRef(node.environmentId, node.thread.id)} />

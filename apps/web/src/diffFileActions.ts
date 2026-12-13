@@ -148,4 +148,3 @@ export function openDiffFilePrimaryAction({
 export function joinDiffFilePath(cwd: string, relativePath: string): string {
   return joinPath(cwd, relativePath, isWindowsAbsolutePath(cwd) ? "\\" : "/");
 }
-

@@ -1,7 +1,7 @@
-import {DEFAULT_SERVER_SETTINGS} from "@t3tools/contracts";
-import {type ServerConfig} from "@t3tools/contracts";
-import {scheduledTaskDefaultModel} from "./scheduledTasksSettings.logic";
-import {scheduleLabel} from "./scheduledTasksSettings.logic";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
+import { type ServerConfig } from "@t3tools/contracts";
+import { scheduledTaskDefaultModel } from "./scheduledTasksSettings.logic";
+import { scheduleLabel } from "./scheduledTasksSettings.logic";
 import {
   EnvironmentId,
   ProjectId,

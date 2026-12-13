@@ -182,34 +182,36 @@ export function makeBackgroundActivity<R>(options: {
   };
 
   const retainScope = (environmentId: EnvironmentId, scope: BackgroundScope) => {
-  const key = stableScopeKey(environmentId, scope);
-  const current = retained.get(key);
-  if (current) {
-    current.refCount += 1;
-  } else {
-    retained.set(key, { environmentId, scope, refCount: 1 });
-    notify();
-  }
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    const entry = retained.get(key);
-    if (!entry) return;
-    entry.refCount -= 1;
-    if (entry.refCount <= 0) {
-      retained.delete(key);
+    const key = stableScopeKey(environmentId, scope);
+    const current = retained.get(key);
+    if (current) {
+      current.refCount += 1;
+    } else {
+      retained.set(key, { environmentId, scope, refCount: 1 });
       notify();
     }
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const entry = retained.get(key);
+      if (!entry) return;
+      entry.refCount -= 1;
+      if (entry.refCount <= 0) {
+        retained.delete(key);
+        notify();
+      }
+    };
   };
-}
 
   const observeSubscription = (
     observation: EnvironmentRpcSubscriptionObservation,
   ): Effect.Effect<Effect.Effect<void>> => {
     const scope = scopeForSubscription(observation);
     if (scope === null) return Effect.succeed(Effect.void);
-    return Effect.sync(() => Effect.sync(retainScope(observation.environmentId as EnvironmentId, scope)));
+    return Effect.sync(() =>
+      Effect.sync(retainScope(observation.environmentId as EnvironmentId, scope)),
+    );
   };
 
   const layerObserver = Layer.succeed(

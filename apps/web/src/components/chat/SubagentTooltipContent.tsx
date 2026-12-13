@@ -182,23 +182,23 @@ export function SubagentTooltipContent(props: {
         >
           <StatusIcon aria-hidden className="size-3 shrink-0" />
           {props.awaitingChildren
-            ? gt({context:"subagent status"})`awaiting children`
+            ? gt({ context: "subagent status" })`awaiting children`
             : props.status === "idle"
-              ? gt({context:"subagent status"})`idle`
+              ? gt({ context: "subagent status" })`idle`
               : props.status === "pending"
-                ? gt({context:"subagent status"})`pending`
+                ? gt({ context: "subagent status" })`pending`
                 : props.status === "running"
-                  ? gt({context:"subagent status"})`running`
+                  ? gt({ context: "subagent status" })`running`
                   : props.status === "waiting"
-                    ? gt({context:"subagent status"})`waiting`
+                    ? gt({ context: "subagent status" })`waiting`
                     : props.status === "completed"
-                      ? gt({context:"subagent status"})`completed`
+                      ? gt({ context: "subagent status" })`completed`
                       : props.status === "failed"
-                        ? gt({context:"subagent status"})`failed`
+                        ? gt({ context: "subagent status" })`failed`
                         : props.status === "cancelled"
-                          ? gt({context:"subagent status"})`cancelled`
+                          ? gt({ context: "subagent status" })`cancelled`
                           : props.status === "interrupted"
-                            ? gt({context:"subagent status"})`interrupted`
+                            ? gt({ context: "subagent status" })`interrupted`
                             : (props.status as string).replaceAll("_", " ")}
         </span>
         {props.elapsed}

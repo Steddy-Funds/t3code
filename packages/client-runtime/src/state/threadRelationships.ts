@@ -1,5 +1,5 @@
 import { mFallback, msg } from "gt-i18n";
-import {type M as MFunctionType, plural, part} from "gt-i18n";
+import { type M as MFunctionType, plural, part } from "gt-i18n";
 import {
   isOrchestrationV2WorkActive,
   type OrchestrationV2ThreadShell,
@@ -44,8 +44,10 @@ export function resolveThreadWait(
       reason: "agents",
       label:
         agents === 0
-          ? resolve(msg({context:"waiting on agents"})`Agents`)
-          : resolve(msg`${plural({count: agents}, {one:part`${{count: agents}} agent`, other:part`${{count: agents}} agents`})}`),
+          ? resolve(msg({ context: "waiting on agents" })`Agents`)
+          : resolve(
+              msg`${plural({ count: agents }, { one: part`${{ count: agents }} agent`, other: part`${{ count: agents }} agents` })}`,
+            ),
     };
   }
   const pullRequests = tasks.filter(isPullRequestWatchTask).length;
@@ -54,13 +56,15 @@ export function resolveThreadWait(
       reason: "pull_request",
       label:
         pullRequests === 1
-          ? resolve(msg({context:"waiting on one pull request"})`PR`)
-          : resolve(msg`${plural({count: pullRequests}, {one:part`${{count: pullRequests}} PR`, other:part`${{count: pullRequests}} PRs`})}`),
+          ? resolve(msg({ context: "waiting on one pull request" })`PR`)
+          : resolve(
+              msg`${plural({ count: pullRequests }, { one: part`${{ count: pullRequests }} PR`, other: part`${{ count: pullRequests }} PRs` })}`,
+            ),
     };
   }
   return {
     reason: "background",
-    label: resolve(msg({context:"thread waiting on background work"})`Waiting`),
+    label: resolve(msg({ context: "thread waiting on background work" })`Waiting`),
   };
 }
 

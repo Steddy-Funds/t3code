@@ -12,7 +12,7 @@ import { T, useGT, Var, plural, part } from "gt-react";
 import { useState } from "react";
 
 import { useRenderedAppearance } from "~/hooks/useTheme";
-import {getRenderablePatch, resolveFileDiffPreviousPath} from "~/lib/diffRendering";
+import { getRenderablePatch, resolveFileDiffPreviousPath } from "~/lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 import {
   buildDiffReviewComment,

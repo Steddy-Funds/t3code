@@ -313,7 +313,7 @@ export default function DiffPanel({
       sendableReviewComments(store.getComposerDraft(composerDraftTarget)?.reviewComments ?? [])
         .length,
   );
-  const sendCommentsLabel = gt`${plural({count: unsentCommentCount},{"one": gtPart`Send ${{count: unsentCommentCount}} comment`,"other": gtPart`Send ${{count: unsentCommentCount}} comments`})}`;
+  const sendCommentsLabel = gt`${plural({ count: unsentCommentCount }, { one: gtPart`Send ${{ count: unsentCommentCount }} comment`, other: gtPart`Send ${{ count: unsentCommentCount }} comments` })}`;
   const [sendingComments, setSendingComments] = useState(false);
   const sendAllComments = async () => {
     const comments = sendableReviewComments(
@@ -1883,10 +1883,10 @@ export default function DiffPanel({
                 onClick={() => void sendAllComments()}
               />
             }
-            label={gt`${plural({count: unsentCommentCount},{"one": gtPart`Send ${{count: unsentCommentCount}} comment to the agent`,"other": gtPart`Send ${{count: unsentCommentCount}} comments to the agent`})}`}
+            label={gt`${plural({ count: unsentCommentCount }, { one: gtPart`Send ${{ count: unsentCommentCount }} comment to the agent`, other: gtPart`Send ${{ count: unsentCommentCount }} comments to the agent` })}`}
           >
             {/* The full label would push the base picker out of a panel of the usual width. */}
-            {gt`Send ${{count: unsentCommentCount}}`}
+            {gt`Send ${{ count: unsentCommentCount }}`}
           </SharedTooltipTrigger>
         ) : null}
         {reviewNotes.toolbar ? <ReviewNotesToolbar {...reviewNotes.toolbar} /> : null}
@@ -2440,7 +2440,10 @@ export default function DiffPanel({
                             fileKey={fileKey}
                             collapsed={collapsed}
                             onToggle={toggleDiffFileCollapsed}
-                            needsLoad={Boolean(fileDiff.cacheKey?.endsWith(":pending") && !collapsedDiffFileKeys.has(fileKey))}
+                            needsLoad={Boolean(
+                              fileDiff.cacheKey?.endsWith(":pending") &&
+                              !collapsedDiffFileKeys.has(fileKey),
+                            )}
                             onLoadFile={requestFile}
                           />
                         );

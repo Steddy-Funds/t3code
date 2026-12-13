@@ -45,63 +45,28 @@ Free T3 Connect accounts can link up to **3 host machines** (phones and browsers
 
 A host can have multiple routes (LAN, Tailscale, VPN, public URL, SSH, T3 Connect). T3 Code automatically learns LAN and Tailscale routes when network access is enabled, connects over the fastest working route, and switches back to higher-priority routes when you return home. On Android, connections follow the saved order. For example, placing LAN and Tailscale above T3 Connect gives both direct routes time to respond before the app tries the relay. Reorder or add routes in **Settings → Environments** (**Add route**).
 
-While connected through T3 Connect or a paired address, T3 Code also learns the
-machine's current LAN and Tailscale addresses and adds them as routes, so
-pairing once through T3 Connect is enough to use the LAN at home. When the
-machine's LAN address changes, for example after it joins another Wi-Fi network,
-the learned route follows it. The machine must allow network access for its LAN
-address to be learned: **Network access** in the desktop app, or the
-[local network](./background-service.md#local-network-access) choice in `t3 up`.
-You can reorder a learned route, but not remove it; it
-goes away with the route it was learned through, or when the machine stops
-reporting that address.
+Routes T3 Code finds for a machine you added through T3 Connect still sign in through T3 Connect, so they stop working if T3 Connect is unreachable. To make one independent, choose **Pair directly** on that route while you are connected through T3 Connect. The button appears only when the machine runs a T3 Code version that supports it; update the machine if you don't see it. The host then lists this device under **Sharing & access** like any paired device, and you can revoke it there. Signing out of T3 Connect, or switching accounts, removes these routes from the device.
 
-T3 Code connects over the first route that answers. Away from home, a LAN
-address that does not answer is checked briefly and skipped. It is only tried
-again, after the other routes, if none of them connect. While connected over a
-later route, T3 Code checks the earlier ones when your network changes, when you
-return to the app, and every minute, and moves back as soon as one works. A
-route whose machine refused this device's sign-in is marked **Sign-in
-refused**; pair that address again with **Add route** to use it.
+### Tailscale HTTPS
 
-On web and desktop, select the route count under the machine's name in
-**Settings → Environments** to see its routes. Drag a route to change the order,
-or remove it. On mobile, open the machine under **Settings → Environments** and
-choose **Edit**. Signing out of T3 Connect removes only that route; a machine
-you can still reach another way stays saved.
+Join both devices to a tailnet with [MagicDNS and HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) enabled (on Linux, grant [operator permission](https://tailscale.com/docs/reference/troubleshooting/linux/linux-operator-permission)).
 
-Open **Permissions** next to **Routes** in web or desktop, or **Your permissions**
-in the mobile route details, to see what your current connection can do on that
-environment. For a remote environment, this is in its route details. Permissions
-shown there apply only to the route marked **In use**; other routes are not
-checked. Direct pairing and T3 Connect have separate sessions and may grant
-different permissions.
+- **Desktop**: Enable **Settings → Sharing & access → Tailscale HTTPS**. In WSL-only mode, sign in to Tailscale on Windows and keep WSL localhost forwarding enabled.
+- **CLI**: Run `t3 serve --tailscale-serve` or `t3 pair --tailscale` (use `--tailscale-serve-port` if 443 is taken; remove with `tailscale serve --https=443 --set-path=/ off`).
 
 ### Balance new threads across machines
 
-Auto balance is off by default. On web and desktop, enable it in
-**Settings → Environments → Load balancing** to automatically choose a machine for
-new threads in projects grouped across connected environments. The section
-appears once two or more machines are switched on.
-Each machine starts at **Normal**. Choose **Prefer** to favor it when it has CPU and
-memory available, **Less often** to reduce its share, or **Manual only** to exclude
-it from automatic selection. These are preferences, not fixed traffic percentages.
-Preferences are saved separately in each client.
+On web and desktop with 2+ connected machines, enable **Settings → Environments → Load balancing** (per client) to auto-select a host for new threads in shared projects. Set each machine to **Prefer**, **Normal**, **Less often**, or **Manual only**.
 
-The composer checks eligible machines when choosing a draft's environment, then keeps
-that choice stable. Choose **Auto balance** again to check current resources, or choose
-a specific machine to override it. Choosing a branch or worktree also keeps the draft
-on that machine. Existing threads stay where they started. If resource checks are
-unavailable or all eligible machines are full or stressed, choose a machine manually to
-continue. A machine marked [stressed](#see-when-a-machine-is-stressed) is skipped until it
-recovers. Mobile keeps its manual environment selection.
+A stressed machine is skipped until it recovers. Among eligible machines, T3 prefers ones that stay online. If none is available, choose a machine manually. Mobile keeps its manual environment selection.
+
+### Machines that are often offline
+
+T3 Code learns which machines stay online. A machine that is online less than 22 hours on most days, such as a laptop, counts as often offline after two days of use. While another machine is connected or connecting, mobile loads without waiting for it and does not report it as failing to connect. Load balancing picks it only when no other machine can take the thread, also while it is online. There is no setting.
 
 ### See when a machine is stressed
 
-Machine icons stay plain while a machine is fine. When its load or memory stays over a
-limit for a while, its icon turns red and drips, and a thread's hover preview says why, for
-example "Stressed: load 14.0 / 12.5 per core, 2 m". A dimmed icon means no reading has arrived yet
-or the machine is unreachable; an unreachable machine says when it was last seen.
+When a machine comes under pressure, open its load warning to see which resources and agents are involved. Open **Task manager** from the warning on web and desktop or **Machine resources** on mobile. A dimmed machine icon means the reading is unavailable.
 
 On web and desktop, hover or click the machine icon in the chat header, on a connection row,
 or on a machine you mention in a message; on mobile, tap it on a connection row or use the machine button
@@ -191,34 +156,6 @@ thread you are looking at or opened in the last 15 minutes, a thread waiting on 
 answer, a thread coordinating other agents, a thread whose delegated agents are still working, or
 a delegated thread its parent is waiting on.
 
-### Tailscale HTTPS
-
-Join both devices to a tailnet with [MagicDNS and HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) enabled (on Linux, grant [operator permission](https://tailscale.com/docs/reference/troubleshooting/linux/linux-operator-permission)).
-
-- **Desktop**: Enable **Settings → Sharing & access → Tailscale HTTPS**. In WSL-only mode, sign in to Tailscale on Windows and keep WSL localhost forwarding enabled.
-- **CLI**: Run `t3 serve --tailscale-serve` or `t3 pair --tailscale` (use `--tailscale-serve-port` if 443 is taken; remove with `tailscale serve --https=443 --set-path=/ off`).
-
-### Balance new threads across machines
-
-On web and desktop with 2+ connected machines, enable **Settings → Environments → Load balancing** (per client) to auto-select a host for new threads in shared projects. Set each machine to **Prefer**, **Normal**, **Less often**, or **Manual only**.
-
-### Machines that are often offline
-
-```bash
-t3 pair --tailscale
-```
-
-The pairing link uses an address such as `https://machine.tailnet.ts.net/`.
-The mapping created by `pair --tailscale` persists across restarts. Remove its
-default-port mapping with:
-
-```bash
-tailscale serve --https=443 --set-path=/ off
-```
-
-If that port is already in use, choose another with
-`--tailscale-serve-port`. See `t3 pair --help` for other pairing options.
-
 ### Share a server an agent started
 
 Ask an agent to share a server it started and it publishes the server at an
@@ -239,17 +176,6 @@ public URL; exit code 3 refuses the site. It runs
 Names are unique per T3 server, not per machine, so a hook shared by several
 servers should key on `T3_ENVIRONMENT_ID` and the name. Exposed routes stay up
 while T3 Code is stopped and are cleaned up when it starts again.
-
-### Hosted web app
-
-[app.t3.codes](https://app.t3.codes) needs an HTTPS endpoint. It connects directly
-to your server; a hosted pairing link does not make an unreachable backend
-reachable or convert HTTP to HTTPS. Opening a hosted pairing link shows the
-server address and asks you to confirm before adding it.
-
-For a plain HTTP LAN endpoint, use the direct pairing URL in a browser that can
-open it, or pair from the desktop app. On mobile, an IP address entered without a
-scheme uses HTTP, so include `https://` when your server uses HTTPS.
 
 ## Desktop-managed SSH
 
@@ -279,31 +205,7 @@ The first server browser tab downloads ~120 MB headless Chromium (shared with [H
 sudo t3 browser setup
 ```
 
-The server shows the exact line for how you started it, and keeps your `PATH`
-when you started it with `npx` and Node is installed only for your user. Where `t3` is not on your `PATH`, such as with only the
-desktop app installed, it names the full path of the app's own `t3` instead. It allows Chrome's sandbox with an AppArmor profile and installs
-any missing libraries and system fonts with apt; pages that load without text
-can mean the host has no fonts. It is safe to run again, and each run reloads
-the AppArmor profile: run it again if the browser reports a blocked sandbox on a
-host restored from an image or snapshot, where the profile can be on disk
-without being loaded. Without `sudo`, it only reports what it would change.
-
-The browser runs in Chrome's sandbox by default. Chrome cannot start that sandbox
-as root. If your T3 server runs as root, run it as a nonroot user to keep
-sandboxing enabled. `t3 browser setup` does not fix this root restriction.
-
-If you need to run as root, or cannot enable the sandbox on your host, set
-`T3CODE_SERVER_BROWSER_SANDBOX=0` in the **T3 server's environment** and restart
-the server. This disables Chrome's sandbox. For a manual launch:
-
-```sh
-T3CODE_SERVER_BROWSER_SANDBOX=0 t3 serve
-```
-
-For a systemd service, add `Environment=T3CODE_SERVER_BROWSER_SANDBOX=0` under
-`[Service]` in its configuration, run `sudo systemctl daemon-reload`, then restart
-your T3 service. Setting the variable in an agent's terminal does not change the
-environment of an already running T3 server.
+This installs an AppArmor profile for Chrome's sandbox plus missing libraries and fonts. Never run the T3 server as root (Chrome's sandbox rejects root); if sandboxing is impossible on your host, set `T3CODE_SERVER_BROWSER_SANDBOX=0` in the server environment and restart.
 
 ### Cloudflare Browser Run
 
@@ -336,12 +238,6 @@ A tab keeps the browser it opened in. In a Browser Run tab:
 Cloudflare bills browser time and concurrent browsers. An environment's Browser
 Run tabs share one browser, which T3 Code closes five minutes after its last
 tab.
-
-## Connect an outside agent
-
-Claude Code, Codex, ChatGPT and other agents T3 Code did not start can drive
-threads on an environment through its MCP server. See
-[outside agents](./outside-agents.md) for setup.
 
 ## Link another environment
 

@@ -28,11 +28,14 @@ Choose **Move to project…** from an idle thread's menu or the command palette.
 
 If a turn fails because its workspace folder is missing, T3 pauses sending and shows recovery options at the end of the conversation. If you restore the folder yourself, use **Check again** to re-enable sending.
 
-Pin a thread from its menu to keep it above your active work. On web and desktop, a pin can
-carry a tag such as **Incident** or **Focus**, and chips at the top of the sidebar choose which
-pinned threads you see; see [Pin tags](./pin-tags.md).
+- **Change project folder** opens the folder picker on the thread's machine. Threads that use the project folder pick up the new path. For a thread in a missing worktree, **Choose folder** changes that thread's workspace.
+- **Continue without project** moves only this thread to an empty folder managed by T3 Code. Use **Move to project…** when you want to attach it to a project again.
 
 ## Sidebar layout and organization
+
+Pin a thread from its menu to keep it above your active work. A pin can
+carry a tag such as **Incident** or **Focus**, and chips at the top of the sidebar choose which
+pinned threads you see; see [Pin tags](./pin-tags.md).
 
 - **Resize or hide** (web/desktop): Drag the sidebar's right edge past its minimum width to hide it; hover the left window edge and click or drag the handle to bring it back.
 - **Drop files onto a thread** (web/desktop): Drag files from your computer onto any thread row to open it and attach them to its composer.
@@ -93,6 +96,12 @@ Enable **Settings → Labs → Boring sidebar (group by project)** on web, deskt
 
 Customize presets in **Settings → Threads → Snooze options** (durations like `3 hours` or times like `9:00 PM tomorrow`), or pick **Snooze → Custom…** for an exact date/time or duration. **Snooze → Indefinitely** keeps a thread snoozed until you wake it (it still wakes early on approvals, questions, errors, or new messages). Choose **Wake thread** to bring a thread back early.
 
+On web and desktop, a small prompt asks why after each snooze. Pick a reason, or press Esc to
+skip it; the snooze happens either way. **Settings → Threads → Snooze** turns the prompt off and
+edits its reasons. **Settings → Snooze history** totals your snoozes by reason, lists when each
+one woke, and exports them as CSV or JSON. A thread's details panel lists its own snoozes.
+History starts once the server has this feature. Snoozes from mobile are logged without a reason.
+
 ## Link a pull request
 
 The server automatically links open PRs matching an unsettled thread's branch. On web/desktop, right-click any PR link in a thread and choose **Link to thread** or **Unlink from thread** to override it. Linked PRs participate in auto-settlement.
@@ -135,52 +144,8 @@ In the desktop app, enable **Settings → Labs → Thread pop-out windows**. The
 
 Ask a quick side question about a thread without polluting its history. A side chat starts with the parent thread's context, folder, model, and permissions while the parent keeps working.
 
-On web and desktop, start a message with `/side` or `/btw`, then your question.
-You can also choose **Side chat** from the **+** menu in the right panel. The side
-chat opens as a tab there, with its own composer. Side chats do not show in the
-sidebar. Find one again under **Side chats** in thread details, where it opens
-[like a subagent does](#open-a-thread-beside-the-one-you-are-in).
-
-A side chat works in the same folder as the thread and starts with the permissions,
-model, and reasoning level shown in the thread's composer, including for its first
-reply. Change them for an individual side chat in its composer. Later changes to the
-parent do not change existing side chats.
-
-To use what you learned, choose **Add to chat** at the top of the side chat, or type
-`@` and a word from its title in the thread's composer. The thread's message gets a
-link to the side chat, and the agent reads as much of it as it needs. This works
-while the thread is busy, once you have sent a message in the side chat. An agent on
-an external OpenCode server cannot read the link, so put the details in your message
-instead.
-
-Closing a side chat you never sent a message in deletes it. To delete one you used,
-choose **Delete** at the top of the side chat. Deleting a thread also deletes its
-side chats. Archiving a thread also archives its side chats and stops their work, and
-unarchiving the thread brings them back.
-
-On mobile, a thread lists its side chats above the composer. Tap one to open it and
-answer its questions.
-
-## Snooze until later
-
-To change the choices in the snooze menu, open **Settings → Threads → Snooze options**.
-Each option is a duration, such as 3 hours, or a time on a day, such as 9:00 PM
-tomorrow. A weekday means the next one after today. Menus list the options soonest
-first and hide a today option after its time passes. Saved with **All environments**
-selected, the options apply to every connected environment, and the mobile app uses them too.
-
-Choose **Snooze → Custom…** from a thread's menu to pick a date and time in your
-local time zone, or a duration in minutes, hours, or days. Durations start when
-you confirm; one day means 24 hours. On web and desktop, you can also snooze
-several selected threads together. Choose **Wake thread** to bring a thread back early.
-
-A snoozed thread keeps working and stays hidden until its wake time, even while
-its agent wakes itself for background work. It comes back early for an approval,
-a new question, a failed run, or a message or answer you send. You can snooze an existing
-question and answer when the thread wakes; the question stays unanswered.
-
-On web and desktop, a small prompt asks why after each snooze. Pick a reason, or press Esc to
-skip it; the snooze happens either way. **Settings → Threads → Snooze** turns the prompt off and
-edits its reasons. **Settings → Snooze history** totals your snoozes by reason, lists when each
-one woke, and exports them as CSV or JSON. A thread's details panel lists its own snoozes.
-History starts once the server has this feature. Snoozes from mobile are logged without a reason.
+- **Start** (web/desktop): Send `/side <question>` or `/btw <question>`, or choose **Side chat** from the right panel's **+** menu.
+- **Ask about a passage** (web/desktop): Select text in an assistant message and click **Ask in side chat**. A new side chat opens with the selection quoted in its composer. Nothing is sent until you send it, and the parent thread's draft stays as it is. The action shows once the thread's worktree is set up, and needs a server that supports side chats.
+- **Find later**: Listed under **Side chats** in thread details (web/desktop) or above the composer (mobile); hidden from the main sidebar.
+- **Bring results back**: Click **Add to chat** in the side chat, or `@`-mention its title in the parent composer (not readable by external OpenCode servers).
+- **Lifecycle**: Closing an unused side chat deletes it. Deleting or archiving the parent thread deletes or archives its side chats.

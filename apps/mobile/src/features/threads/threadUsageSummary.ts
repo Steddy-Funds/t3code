@@ -1,4 +1,4 @@
-import { plural,part as gtPart } from "gt-react-native";
+import { plural, part as gtPart } from "gt-react-native";
 import type { ThreadUsage, ThreadUsageScope } from "@t3tools/contracts";
 import { formatCompactUsd, formatCount, formatTokens } from "@t3tools/shared/usageFormat";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
@@ -40,9 +40,11 @@ export function formatThreadUsageSummary(
   const partialCost = priced && (scope.unpricedTurns > 0 || scope.unmeasuredTurns > 0);
   const cost = priced
     ? `${formatCompactUsd(scope.costUsd)}${partialCost ? "+" : ""}`
-    : resolve(msg({context:"thread cost unavailable"})`Unpriced`);
+    : resolve(msg({ context: "thread cost unavailable" })`Unpriced`);
   const tokens = formatTokens(totalTokens(scope));
-  const turns = resolve(msg`${plural({count: scope.providerTurns},{"one": gtPart`${{turns: formatCount(scope.providerTurns)}} turn`,"other": gtPart`${{turns: formatCount(scope.providerTurns)}} turns`})}`);
+  const turns = resolve(
+    msg`${plural({ count: scope.providerTurns }, { one: gtPart`${{ turns: formatCount(scope.providerTurns) }} turn`, other: gtPart`${{ turns: formatCount(scope.providerTurns) }} turns` })}`,
+  );
   const active = formatActiveDuration(scope.activeMs, resolve);
 
   return {

@@ -1,3 +1,5 @@
+import { MachineHoverTarget } from "../nodeResources/MachineHoverTarget";
+import { machineIndicator } from "../../state/machineResources";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
@@ -114,6 +116,7 @@ export const SidebarHostPressureWarning = memo(function SidebarHostPressureWarni
               pressure={only.pressure}
               machineName={only.label}
             />
+            <MachineDetails entry={only} />
             <AgentList environmentId={only.environmentId} pressure={only.pressure} />
           </>
         )}
@@ -206,6 +209,21 @@ function KindExplanations(props: {
 }
 
 /** Each problem is explained once; each machine then lists its own problems and agents. */
+function MachineDetails({ entry }: { readonly entry: Strained }) {
+  const available = useAtomValue(
+    machineIndicator.machineIndicatorAtom(entry.environmentId),
+    (state) => state.show,
+  );
+  if (!available) return null;
+  return (
+    <MachineHoverTarget environmentId={entry.environmentId} side="right">
+      <button type="button" className="text-xs text-info-foreground hover:underline">
+        <T>Task manager</T>
+      </button>
+    </MachineHoverTarget>
+  );
+}
+
 function MachinesDetails(props: { readonly strained: ReadonlyArray<Strained> }) {
   const gt = useGT();
   const kinds = HOST_PRESSURE_KINDS.filter((kind) =>
@@ -222,6 +240,7 @@ function MachinesDetails(props: { readonly strained: ReadonlyArray<Strained> }) 
               {[...new Set(entry.kinds.map((kind) => kindTitle(gt, kind, null)))].join(" · ")}
             </p>
           ) : null}
+          <MachineDetails entry={entry} />
           <AgentList environmentId={entry.environmentId} pressure={entry.pressure} />
         </section>
       ))}

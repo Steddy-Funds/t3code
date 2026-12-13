@@ -1,4 +1,4 @@
-import { plural,part as gtPart } from "gt-react";
+import { plural, part as gtPart } from "gt-react";
 import {
   closestCenter,
   DndContext,
@@ -95,37 +95,37 @@ import { useSettingsScope } from "./SettingsScopeContext";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 
 const COUNT_MODE_LABELS = {
-  attention: msg({context:"pin tag chip count mode"})`Waiting on me`,
-  working: msg({context:"pin tag chip count mode"})`Working`,
-  total: msg({context:"pin tag chip count mode"})`All`,
+  attention: msg({ context: "pin tag chip count mode" })`Waiting on me`,
+  working: msg({ context: "pin tag chip count mode" })`Working`,
+  total: msg({ context: "pin tag chip count mode" })`All`,
 } satisfies Record<PinTagCountMode, string | Msg>;
 
 const ALERT_LABELS = {
-  quiet: msg({context:"pin tag alert level"})`Quiet`,
-  normal: msg({context:"pin tag alert level"})`Normal`,
-  urgent: msg({context:"pin tag alert level"})`Urgent`,
+  quiet: msg({ context: "pin tag alert level" })`Quiet`,
+  normal: msg({ context: "pin tag alert level" })`Normal`,
+  urgent: msg({ context: "pin tag alert level" })`Urgent`,
 } satisfies Record<PinTagAlert, string | Msg>;
 
 const ANIMATION_LABELS = {
-  none: msg({context:"pin tag chip animation"})`None`,
-  pop: msg({context:"pin tag chip animation"})`Pop`,
-  ring: msg({context:"pin tag chip animation"})`Ring`,
+  none: msg({ context: "pin tag chip animation" })`None`,
+  pop: msg({ context: "pin tag chip animation" })`Pop`,
+  ring: msg({ context: "pin tag chip animation" })`Ring`,
 } satisfies Record<PinTagAnimation, string | Msg>;
 
 const SOUND_LABELS = {
-  default: msg({context:"pin tag alert sound"})`Default`,
-  none: msg({context:"pin tag alert sound"})`None`,
-  chime: msg({context:"pin tag alert sound"})`Chime`,
-  bell: msg({context:"pin tag alert sound"})`Bell`,
-  alarm: msg({context:"pin tag alert sound"})`Alarm`,
-  knock: msg({context:"pin tag alert sound"})`Knock`,
+  default: msg({ context: "pin tag alert sound" })`Default`,
+  none: msg({ context: "pin tag alert sound" })`None`,
+  chime: msg({ context: "pin tag alert sound" })`Chime`,
+  bell: msg({ context: "pin tag alert sound" })`Bell`,
+  alarm: msg({ context: "pin tag alert sound" })`Alarm`,
+  knock: msg({ context: "pin tag alert sound" })`Knock`,
 } satisfies Record<PinTagSound, string | Msg>;
 
 const REMIND_LABELS = {
-  off: msg({context:"pin tag repeat alert"})`Off`,
-  "2m": msg({context:"pin tag repeat alert"})`Every 2 min`,
-  "5m": msg({context:"pin tag repeat alert"})`Every 5 min`,
-  "10m": msg({context:"pin tag repeat alert"})`Every 10 min`,
+  off: msg({ context: "pin tag repeat alert" })`Off`,
+  "2m": msg({ context: "pin tag repeat alert" })`Every 2 min`,
+  "5m": msg({ context: "pin tag repeat alert" })`Every 5 min`,
+  "10m": msg({ context: "pin tag repeat alert" })`Every 10 min`,
 } satisfies Record<PinTagRemind, string | Msg>;
 
 const PREVIEW_KEYFRAMES = {
@@ -357,7 +357,7 @@ function IconPicker({
           <Button
             variant="outline"
             size="sm"
-            aria-label={gt`Icon and color for ${{label: definition.label}}`}
+            aria-label={gt`Icon and color for ${{ label: definition.label }}`}
           />
         }
       >
@@ -511,9 +511,7 @@ function PinTagEditor({
             <SharedTooltipTrigger
               render={<span className="inline-flex" />}
               label={
-                soundOff
-                  ? gt`Sound is off on this device. Change it in General.`
-                  : gt`Play sound`
+                soundOff ? gt`Sound is off on this device. Change it in General.` : gt`Play sound`
               }
             >
               <Button
@@ -623,7 +621,7 @@ function PinTagRow({
           ref={setActivatorNodeRef}
           type="button"
           className="flex size-6 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing"
-          aria-label={gt`Reorder ${{label: definition.label}}`}
+          aria-label={gt`Reorder ${{ label: definition.label }}`}
           disabled={readOnly}
           {...attributes}
           {...listeners}
@@ -667,14 +665,14 @@ function PinTagRow({
             render={<span className="inline-flex" />}
             label={
               deletable
-                ? gt`Delete ${{label: definition.label}}`
+                ? gt`Delete ${{ label: definition.label }}`
                 : gt`Pin is where every pinned thread starts`
             }
           >
             <Button
               variant="ghost-muted"
               size="icon-sm"
-              aria-label={gt`Delete ${{label: definition.label}}`}
+              aria-label={gt`Delete ${{ label: definition.label }}`}
               disabled={readOnly || !deletable}
               onClick={onDelete}
             >
@@ -687,8 +685,8 @@ function PinTagRow({
               size="icon-sm"
               aria-label={
                 open
-                  ? gt`Close ${{label: definition.label}}`
-                  : gt`Edit ${{label: definition.label}}`
+                  ? gt`Close ${{ label: definition.label }}`
+                  : gt`Edit ${{ label: definition.label }}`
               }
               aria-expanded={open}
               onClick={onToggle}
@@ -739,7 +737,7 @@ function NewPinTagRow({
   };
   const problemText =
     problem === "taken"
-      ? gt`"${{slug: effectiveSlug}}" is already a tag`
+      ? gt`"${{ slug: effectiveSlug }}" is already a tag`
       : problem === "invalid"
         ? gt`Use lowercase letters, numbers and single dashes`
         : null;
@@ -830,15 +828,15 @@ function describeDifferences(
     const { label } = difference;
     return [
       difference.onlyThere.length > 0
-        ? gt`Only on ${{label}}: ${{slugs: difference.onlyThere.join(", ")}}.`
+        ? gt`Only on ${{ label }}: ${{ slugs: difference.onlyThere.join(", ") }}.`
         : null,
       difference.missingThere.length > 0
-        ? gt`Missing on ${{label}}: ${{slugs: difference.missingThere.join(", ")}}.`
+        ? gt`Missing on ${{ label }}: ${{ slugs: difference.missingThere.join(", ") }}.`
         : null,
       difference.changed.length > 0
-        ? gt`Set differently on ${{label}}: ${{slugs: difference.changed.join(", ")}}.`
+        ? gt`Set differently on ${{ label }}: ${{ slugs: difference.changed.join(", ") }}.`
         : null,
-      difference.reordered ? gt`${{label}} has them in another order.` : null,
+      difference.reordered ? gt`${{ label }} has them in another order.` : null,
     ].filter((line) => line !== null);
   });
   return [...lines, gt`Use these everywhere replaces those lists with this one.`].join(" ");
@@ -866,12 +864,12 @@ function PinTagRemovalDialog({
         <AlertDialogTitle>
           {removal.kind === "reset"
             ? gt`Reset pin tags to default?`
-            : gt`Delete ${{label: labels}}?`}
+            : gt`Delete ${{ label: labels }}?`}
         </AlertDialogTitle>
         <AlertDialogDescription>
           {removal.kind === "reset"
-            ? gt`${plural({count},{"one": gtPart`${{count}} thread is pinned as ${{labels}}, which the reset removes. It stays pinned, as plain Pin.`,"other": gtPart`${{count}} threads are pinned as ${{labels}}, which the reset removes. They stay pinned, as plain Pin.`})}`
-            : gt`${plural({count},{"one": gtPart`${{count}} thread is pinned as ${{labels}}. It stays pinned, as plain Pin.`,"other": gtPart`${{count}} threads are pinned as ${{labels}}. They stay pinned, as plain Pin.`})}`}
+            ? gt`${plural({ count }, { one: gtPart`${{ count }} thread is pinned as ${{ labels }}, which the reset removes. It stays pinned, as plain Pin.`, other: gtPart`${{ count }} threads are pinned as ${{ labels }}, which the reset removes. They stay pinned, as plain Pin.` })}`
+            : gt`${plural({ count }, { one: gtPart`${{ count }} thread is pinned as ${{ labels }}. It stays pinned, as plain Pin.`, other: gtPart`${{ count }} threads are pinned as ${{ labels }}. They stay pinned, as plain Pin.` })}`}
         </AlertDialogDescription>
       </AlertDialogHeader>
       <AlertDialogFooter>

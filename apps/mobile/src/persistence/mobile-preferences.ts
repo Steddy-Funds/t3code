@@ -521,7 +521,7 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.snoozeReasonPromptEnabled === "boolean") {
     preferences.snoozeReasonPromptEnabled = parsed.snoozeReasonPromptEnabled;
-}
+  }
   if (typeof parsed.boringSidebarEnabled === "boolean") {
     preferences.boringSidebarEnabled = parsed.boringSidebarEnabled;
   }

@@ -1247,7 +1247,8 @@ export function deriveRevertTurnCountByUserMessageId(input: {
       ordinal >= historyGaps[nextGap]!.ordinal
     ) {
       while (nextGap < historyGaps.length && ordinal >= historyGaps[nextGap]!.ordinal) nextGap += 1;
-      previousRunId = null; previousRunPromptId=null;
+      previousRunId = null;
+      previousRunPromptId = null;
       targetByRunId.clear();
     }
     const runId =
@@ -1267,7 +1268,7 @@ export function deriveRevertTurnCountByUserMessageId(input: {
             : undefined
           : turnCountByRunId.get(previousRunId);
       targetByRunId.set(runId, target);
-      if(previousRunPromptId !==null && target!==undefined){
+      if (previousRunPromptId !== null && target !== undefined) {
         keepByUserMessageId.set(previousRunPromptId, target);
       }
       previousRunId = runId;
@@ -1279,7 +1280,7 @@ export function deriveRevertTurnCountByUserMessageId(input: {
     if (message.inputIntent !== "turn_start" && message.inputIntent !== "queued_turn") continue;
     previousRunPromptId = message.id;
     const target = targetByRunId.get(runId);
-    if(target!==undefined)byUserMessageId.set(message.id,target);
+    if (target !== undefined) byUserMessageId.set(message.id, target);
   }
   return { edit: byUserMessageId, keep: keepByUserMessageId };
 }

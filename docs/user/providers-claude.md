@@ -42,9 +42,6 @@ context window and beats the provider setting. **Provider setting**, the default
 alone. An agent can set the same option, `autoCompactWindow`, on a task it
 delegates or a thread it launches.
 
-You can also send `/compact` in an existing conversation. Claude Code also
-compacts automatically. To see context usage, see
-
 ## Steering, usage limits, and tasks
 
 - **Steering**: Steered messages wait until Claude finishes its active tool calls, then enter the same turn (or queue for the next turn if Claude exits or drops them).

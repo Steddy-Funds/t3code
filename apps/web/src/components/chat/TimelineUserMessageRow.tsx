@@ -656,7 +656,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
   );
   const isAnnotationScreenshot = (image: { readonly id: string }) =>
     annotationScreenshotIds.has(image.id);
-  const {revertTurnCount,keepTurnCount}=row;
+  const { revertTurnCount, keepTurnCount } = row;
   const attachmentReferences = collectComposerContextReferences(resolvedContext.text).flatMap(
     (occurrence) => {
       const record = asKnownContextRecord(resolvedContext.recordsById.get(occurrence.contextId));
@@ -744,7 +744,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
     otherUserFiles.length > 0;
   const fileCopyMarkdown = (file: ChatFileAttachment) =>
     attachmentReferences.find((reference) => reference.attachmentId === file.id)?.source;
-  const canReply=ctx.onReplyToMessage!==undefined && /\S/.test(resolvedContext.text);
+  const canReply = ctx.onReplyToMessage !== undefined && /\S/.test(resolvedContext.text);
   const plainText = replaceComposerContextReferences(
     resolvedContext.text,
     (reference) => reference.label,
@@ -1274,7 +1274,8 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
               <div onCopyCapture={onBodyCopyCapture}>
                 <CurrentMessageIdContext value={row.message.id}>
                   <CollapsibleUserMessageBody
-                    text={body.text} quotes={body.quotes}
+                    text={body.text}
+                    quotes={body.quotes}
                     renderContextReference={renderContextReference}
                     skills={ctx.skills}
                     markdownCwd={ctx.markdownCwd}

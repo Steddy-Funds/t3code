@@ -1,4 +1,3 @@
-
 import {
   narrowPinChipRows,
   pinClassByThreadKey,
@@ -239,7 +238,7 @@ export function useThreadListV2(input: {
   } = input;
   // Rows hold resolved text, so two builds of an unchanged row compare equal; a language switch rebuilds them.
   const messages = useMessages();
-  const {projectFolders=null}=input;
+  const { projectFolders = null } = input;
   const activeReorderDisabled = workingShelfEnabled || projectFolders !== null;
   const layoutTime = useMemo(
     () => threadListV2LayoutTime({ threads, now: input.now, searchQuery: input.searchQuery }),
@@ -264,7 +263,10 @@ export function useThreadListV2(input: {
         now: layoutTime,
         settlementEnvironmentIds: input.settlementEnvironmentIds,
         snoozeEnvironmentIds: input.snoozeEnvironmentIds,
-        queuedThreadKeys:input.queuedThreadKeys, backgroundedShelfEnabled,reviewShelfEnabled,isWorking:inbox.isWorking,
+        queuedThreadKeys: input.queuedThreadKeys,
+        backgroundedShelfEnabled,
+        reviewShelfEnabled,
+        isWorking: inbox.isWorking,
       }),
       active: activeReorderDisabled
         ? []
@@ -275,7 +277,10 @@ export function useThreadListV2(input: {
             now: layoutTime,
             settlementEnvironmentIds: input.settlementEnvironmentIds,
             snoozeEnvironmentIds: input.snoozeEnvironmentIds,
-            queuedThreadKeys:input.queuedThreadKeys, backgroundedShelfEnabled,reviewShelfEnabled,isWorking:inbox.isWorking,
+            queuedThreadKeys: input.queuedThreadKeys,
+            backgroundedShelfEnabled,
+            reviewShelfEnabled,
+            isWorking: inbox.isWorking,
           }),
     }),
     [
@@ -285,7 +290,10 @@ export function useThreadListV2(input: {
       input.settlementEnvironmentIds,
       input.snoozeEnvironmentIds,
       input.queuedThreadKeys,
-      activeReorderDisabled, backgroundedShelfEnabled,reviewShelfEnabled,inbox.isWorking,
+      activeReorderDisabled,
+      backgroundedShelfEnabled,
+      reviewShelfEnabled,
+      inbox.isWorking,
     ],
   );
   const pinnedReorderMask =
@@ -551,7 +559,8 @@ export function useThreadListV2(input: {
         ...(pinSelection === null || searching
           ? {}
           : { pinChips, shownPinClasses: pinSelection.shown }),
-        resolve: messages,projectFolders:layout.projectFolders,
+        resolve: messages,
+        projectFolders: layout.projectFolders,
       }),
     [
       layout,

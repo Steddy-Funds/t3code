@@ -12,6 +12,14 @@ const state = vi.hoisted(() => ({
   presentationsAtom: Symbol("presentationsAtom"),
   hostPressureAtom: Symbol("hostPressureAtom"),
 }));
+vi.mock("../../state/machineResources", async () => {
+  const { Atom } = await import("effect/reactivity");
+  const indicator = Atom.make({ show: true });
+  return { machineIndicator: { machineIndicatorAtom: () => indicator } };
+});
+vi.mock("../nodeResources/MachineHoverTarget", () => ({
+  MachineHoverTarget: ({ children }: { children: React.ReactNode }) => children,
+}));
 vi.mock("../../state/presentation", () => ({
   environmentPresentations: { presentationsAtom: state.presentationsAtom },
   environmentHostPressureAtom: state.hostPressureAtom,
@@ -94,6 +102,7 @@ describe("SidebarHostPressureWarning", () => {
       expect(button).toBeDefined();
       return button!;
     });
+    expect(document.body.textContent).toContain("Task manager");
     await act(() => untilClear.click());
     expect(screen.container.textContent).toBe("");
 

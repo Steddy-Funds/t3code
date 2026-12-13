@@ -1,4 +1,4 @@
-import {shortProjectDisplayNames} from "./threadShelves.ts";
+import { shortProjectDisplayNames } from "./threadShelves.ts";
 import type {
   EnvironmentId,
   ProjectId,
@@ -68,7 +68,7 @@ export function buildHomeProjectScopes(
     },
     resolve,
   );
-  const shortNames = shortProjectDisplayNames(groups.map(group => group.label));
+  const shortNames = shortProjectDisplayNames(groups.map((group) => group.label));
   return groups.map((group) => {
     return {
       key: group.key,

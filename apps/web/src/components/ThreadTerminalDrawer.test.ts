@@ -32,7 +32,6 @@ describe("terminal selection actions", () => {
   });
 });
 
-
 it("retains visible output and selection until a replacement subscription receives its snapshot", () => {
   const terminal = {
     resetAndWrite: vi.fn(),

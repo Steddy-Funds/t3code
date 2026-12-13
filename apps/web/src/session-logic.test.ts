@@ -384,7 +384,10 @@ describe("V2 session presentation", () => {
             timelineEntries: [1, 2, 3].flatMap(turn),
             checkpoints: [checkpoint(1), checkpoint(2), checkpoint(3)],
             threadStartCheckpointAvailable: true,
-            availableRevertTurnCounts:new Map([[null,0],[runId(1),1]]),
+            availableRevertTurnCounts: new Map([
+              [null, 0],
+              [runId(1), 1],
+            ]),
           }).edit,
         ),
       ).toEqual({ "user-1": 0, "user-2": 1 });

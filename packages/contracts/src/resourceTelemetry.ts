@@ -203,6 +203,7 @@ export const ResourceMonitorProcessSample = Schema.Struct({
   runTimeMs: NonNegativeInt,
   name: Schema.String,
   command: Schema.String,
+  ownershipCommand: Schema.optionalKey(Schema.String),
   electronRole: Schema.optionalKey(Schema.Literals(["renderer", "gpu"])),
   status: Schema.String,
   cpuPercent: Schema.Number,
@@ -320,7 +321,7 @@ export const ResourceMonitorGpuTotalsCommand = Schema.Struct({
 });
 export type ResourceMonitorGpuTotalsCommand = typeof ResourceMonitorGpuTotalsCommand.Type;
 export const ResourceMonitorMemoryPressureCommand = Schema.Struct({
-  version: Schema.Literal(RESOURCE_MONITOR_PROTOCOL_VERSION),
+  version: SharedProtocolVersion,
   type: Schema.Literal("memoryPressure"),
   requestId: TrimmedNonEmptyString,
 });
@@ -409,7 +410,7 @@ export const ResourceMonitorHistoryChunkEvent = Schema.Struct({
 export type ResourceMonitorHistoryChunkEvent = typeof ResourceMonitorHistoryChunkEvent.Type;
 
 export const ResourceMonitorMemoryPressureEvent = Schema.Struct({
-  version: Schema.Literal(RESOURCE_MONITOR_PROTOCOL_VERSION),
+  version: SharedProtocolVersion,
   type: Schema.Literal("memoryPressure"),
   requestId: TrimmedNonEmptyString,
   /** macOS `kern.memorystatus_vm_pressure_level`: 1 normal, 2 warning, 4 critical. */

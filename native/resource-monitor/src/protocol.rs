@@ -180,6 +180,8 @@ pub(crate) struct ProcessSample {
     pub(crate) name: String,
     pub(crate) command: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) ownership_command: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) electron_role: Option<ElectronRole>,
     pub(crate) status: String,
     pub(crate) cpu_percent: f32,

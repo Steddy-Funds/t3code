@@ -259,9 +259,22 @@ export function partitionThreadList<T extends PartitionableThread>(
       supportsSettlement &&
       thread.settledOverride === "settled" &&
       queuedThreadKeys?.has(key) !== true;
-    if(!isSettled && input.isBackgrounded?.(thread)){backgrounded.push(thread);continue;}
+    if (!isSettled && input.isBackgrounded?.(thread)) {
+      backgrounded.push(thread);
+      continue;
+    }
     const isPinned = thread.pinnedAt != null;
-    if (!isSnoozed && !isSettled && !isPinned && !thread.group && input.isReview?.(thread) && checkWorking(thread)) {review.push(thread);continue;}
+    if (
+      !isSnoozed &&
+      !isSettled &&
+      !isPinned &&
+      !thread.group &&
+      input.isReview?.(thread) &&
+      checkWorking(thread)
+    ) {
+      review.push(thread);
+      continue;
+    }
     const section = resolveThreadListSection({
       snoozed: isSnoozed,
       settled: isSettled,
@@ -303,13 +316,17 @@ export function partitionThreadList<T extends PartitionableThread>(
     visibleThreads,
     pinnedThreads,
     activeThreads,
-    workingThreads, reviewThreads, backgroundedThreads,
+    workingThreads,
+    reviewThreads,
+    backgroundedThreads,
     snoozedThreads,
     settledThreads,
     searchableThreads: [
       ...pinnedThreads,
       ...activeThreads,
-      ...workingThreads,...reviewThreads,...backgroundedThreads,
+      ...workingThreads,
+      ...reviewThreads,
+      ...backgroundedThreads,
       ...snoozedThreads,
       ...settledThreads,
     ],

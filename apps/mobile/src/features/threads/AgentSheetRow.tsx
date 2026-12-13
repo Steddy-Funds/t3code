@@ -42,7 +42,7 @@ export function AgentSheetRow(props: {
         accessibilityHint={
           target.linked === undefined
             ? gt`Opens this agent's thread`
-            : gt`Opens a read-only view of this agent's thread on ${{label: target.linked.label}}`
+            : gt`Opens a read-only view of this agent's thread on ${{ label: target.linked.label }}`
         }
         onPress={() => props.onOpen(target, props.title ?? null)}
         className="min-w-0 flex-1 active:opacity-70"
@@ -51,9 +51,5 @@ export function AgentSheetRow(props: {
       </Pressable>
     );
 
-  return (
-    <View className="flex-row items-center">
-      {content}
-    </View>
-  );
+  return <View className="flex-row items-center">{content}</View>;
 }

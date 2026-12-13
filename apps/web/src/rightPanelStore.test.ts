@@ -1,4 +1,4 @@
-import {selectThreadPanelVisibility} from "./rightPanelStore";
+import { selectThreadPanelVisibility } from "./rightPanelStore";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
@@ -751,7 +751,7 @@ describe("rightPanelStore", () => {
 
     it("keeps a valid one through a same-version load and through a migration", async () => {
       const { storage, name, version } = useRightPanelStore.persist.getOptions();
-      expect(version).toBe(16);
+      expect(version).toBe(17);
       const valid = machineSurface(studio);
       const bogus = { id: "bogus", kind: "bogus" };
       const saved = savedPanel(valid);
@@ -764,7 +764,7 @@ describe("rightPanelStore", () => {
         expect(
           selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).surfaces,
         ).toEqual([{ id: "diff", kind: "diff" }, valid]);
-        expect((await storage!.getItem(name!))?.version).toBe(16);
+        expect((await storage!.getItem(name!))?.version).toBe(version);
       }
     });
   });

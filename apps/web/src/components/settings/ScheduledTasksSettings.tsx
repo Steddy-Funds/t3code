@@ -1071,7 +1071,7 @@ function ScheduledTaskRow({
             <Switch
               checked={task.enabled}
               disabled={busy || !canOperate}
-              aria-label={gt`Enable ${{title: task.title}}`}
+              aria-label={gt`Enable ${{ title: task.title }}`}
               onCheckedChange={() => void act("toggle")}
             />
           )}
@@ -1158,7 +1158,7 @@ function BuiltInTaskSwitch({
     <Switch
       checked={settingEnabled ?? task.enabled}
       disabled={!writable}
-      aria-label={gt`Enable ${{title: task.title}}`}
+      aria-label={gt`Enable ${{ title: task.title }}`}
       onCheckedChange={(enabled) =>
         updateSettings({ machineResources: { autoBuckets: { enabled } } })
       }

@@ -2346,7 +2346,6 @@ describe("environment query lifecycle", () => {
       }),
     ),
   );
-
 });
 
 describe("runtime command runner", () => {

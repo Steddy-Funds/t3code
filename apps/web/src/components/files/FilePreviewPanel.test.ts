@@ -1,5 +1,5 @@
-import {resolveEditorSelectedLineRange} from "./FileSelectionToolbar";
-import {isMarkdownPreviewFile} from "./filePreviewMode";
+import { resolveEditorSelectedLineRange } from "./FileSelectionToolbar";
+import { isMarkdownPreviewFile } from "./filePreviewMode";
 import JSZip from "jszip";
 import { openRtf, openNotebook, openDocument } from "./extendedDocumentPreview";
 import { openEpub } from "./epubPreview";

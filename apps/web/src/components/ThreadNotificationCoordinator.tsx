@@ -52,9 +52,7 @@ import {
   resolveThreadListStatus,
   type ThreadListStatus,
 } from "@t3tools/client-runtime/state/thread-status";
-import {
-  resolveThreadLastVisitedAt,
-} from "./Sidebar.logic";
+import { resolveThreadLastVisitedAt } from "./Sidebar.logic";
 import {
   createPinReminder,
   createThreadNotificationGate,
@@ -105,7 +103,7 @@ export function startThreadNotifications(
     environmentId: EnvironmentId;
     threadId: ThreadId;
     notification: Notification;
-visitedAtMs:number;
+    visitedAtMs: number;
   };
   const pending = new Map<string, TrackedNotification>();
   // Urgent ones survive focus and badge clears: they close on their own click, when the thread
@@ -266,7 +264,8 @@ visitedAtMs:number;
     kind: ThreadNotificationKind,
   ) => {
     const { thread, status } = state;
-const threadRef = { environmentId, threadId: thread.id };const key=threadKey(threadRef);
+    const threadRef = { environmentId, threadId: thread.id };
+    const key = threadKey(threadRef);
     if (registry.get(environmentThreadShells.hiddenThreadKeysAtom).has(key)) return;
     const {
       notificationMode: mode,
@@ -369,7 +368,10 @@ const threadRef = { environmentId, threadId: thread.id };const key=threadKey(thr
       },
     });
     if (notification) {
-trackNotification({environmentId, threadId:thread.id, notification,visitedAtMs: visitedAtMs(thread)},sticky);
+      trackNotification(
+        { environmentId, threadId: thread.id, notification, visitedAtMs: visitedAtMs(thread) },
+        sticky,
+      );
     }
   };
 

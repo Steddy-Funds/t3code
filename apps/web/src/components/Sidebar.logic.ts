@@ -359,7 +359,8 @@ export function resolveSidebarDropTarget(
   }
   const moved = [...rest.slice(0, at), ...block, ...rest.slice(at)];
   const section = sectionAtSidebarSlot(moved, at);
-  if (isPlacedSidebarSection(section) || section === "backgrounded" || section === "snoozed") return null;
+  if (isPlacedSidebarSection(section) || section === "backgrounded" || section === "snoozed")
+    return null;
   if (active.kind === "group" && (section !== active.section || section === "settled")) return null;
   const pinnedOrder: string[] = [];
   const activeOrder: string[] = [];

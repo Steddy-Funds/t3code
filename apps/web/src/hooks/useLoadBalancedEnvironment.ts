@@ -50,7 +50,7 @@ const candidateResourcesAtom = Atom.family((environmentIdsKey: string) =>
       const receivedAt = result._tag === "Success" ? result.timestamp : 0;
       return {
         environmentId,
-          alwaysOn,
+        alwaysOn,
         resources: result._tag === "Success" ? result.value : null,
         receivedAt,
         freshUntil: receivedAt + HOST_RESOURCES_FRESH_MS,
@@ -88,7 +88,8 @@ export function useLoadBalancedEnvironment(
   const refreshSelection = async (ids: readonly EnvironmentId[]) => {
     const candidates = await Promise.all(
       ids.map(async (environmentId): Promise<LoadBalanceCandidate> => {
-        const alwaysOn = registry.get(serverEnvironment.configValueAtom(environmentId))?.environment.alwaysOn;
+        const alwaysOn = registry.get(serverEnvironment.configValueAtom(environmentId))?.environment
+          .alwaysOn;
         const weight = weights[environmentId] ?? 50;
         if (registry.get(machineIndicator.machineCapableAtom(environmentId))) {
           const result = registry.get(
@@ -96,7 +97,7 @@ export function useLoadBalancedEnvironment(
           );
           return {
             environmentId,
-          alwaysOn,
+            alwaysOn,
             weight,
             machine: {
               status: result._tag === "Success" ? result.value : null,

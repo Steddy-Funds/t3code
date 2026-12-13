@@ -219,6 +219,8 @@ Queued messages appear at the end of the thread (web/desktop) or above the compo
 
 If you stop the agent or the server restarts, queued messages pause in order. Click **Resume** in an empty composer (or send a new message) to continue. When the provider supports native continuation, **Resume** continues without sending a new prompt.
 
+Consecutive messages from agents can share one turn while a thread is busy. Each message stays visible separately. A message explicitly queued for a separate turn always starts its own turn.
+
 ## Commands and skills
 
 Type `/` for commands or `$` for skills from the selected environment and provider.

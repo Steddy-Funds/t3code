@@ -606,10 +606,10 @@ export function summarizeT3ToolCalls(
       const count = selected.length;
       label = done
         ? resolve(
-            msg`${plural({count},{"one": gtPart`Flagged ${{count}} change for review`,"other": gtPart`Flagged ${{count}} changes for review`})}`,
+            msg`${plural({ count }, { one: gtPart`Flagged ${{ count }} change for review`, other: gtPart`Flagged ${{ count }} changes for review` })}`,
           )
         : resolve(
-            msg`${plural({count},{"one": gtPart`Tried to flag ${{count}} change for review`,"other": gtPart`Tried to flag ${{count}} changes for review`})}`,
+            msg`${plural({ count }, { one: gtPart`Tried to flag ${{ count }} change for review`, other: gtPart`Tried to flag ${{ count }} changes for review` })}`,
           );
       break;
     }
@@ -617,10 +617,10 @@ export function summarizeT3ToolCalls(
       const count = selected.length;
       label = done
         ? resolve(
-            msg`${plural({count},{"one": gtPart`Replied to ${{count}} review comment`,"other": gtPart`Replied to ${{count}} review comments`})}`,
+            msg`${plural({ count }, { one: gtPart`Replied to ${{ count }} review comment`, other: gtPart`Replied to ${{ count }} review comments` })}`,
           )
         : resolve(
-            msg`${plural({count},{"one": gtPart`Tried to reply to ${{count}} review comment`,"other": gtPart`Tried to reply to ${{count}} review comments`})}`,
+            msg`${plural({ count }, { one: gtPart`Tried to reply to ${{ count }} review comment`, other: gtPart`Tried to reply to ${{ count }} review comments` })}`,
           );
       break;
     }
@@ -628,10 +628,10 @@ export function summarizeT3ToolCalls(
       const count = selected.length;
       label = done
         ? resolve(
-            msg`${plural({count},{"one": gtPart`Read machine load ${{count}} time`,"other": gtPart`Read machine load ${{count}} times`})}`,
+            msg`${plural({ count }, { one: gtPart`Read machine load ${{ count }} time`, other: gtPart`Read machine load ${{ count }} times` })}`,
           )
         : resolve(
-            msg`${plural({count},{"one": gtPart`Tried to read machine load ${{count}} time`,"other": gtPart`Tried to read machine load ${{count}} times`})}`,
+            msg`${plural({ count }, { one: gtPart`Tried to read machine load ${{ count }} time`, other: gtPart`Tried to read machine load ${{ count }} times` })}`,
           );
       break;
     }
@@ -639,10 +639,10 @@ export function summarizeT3ToolCalls(
       const count = selected.length;
       label = done
         ? resolve(
-            msg`${plural({count},{"one": gtPart`Used machine buckets ${{count}} time`,"other": gtPart`Used machine buckets ${{count}} times`})}`,
+            msg`${plural({ count }, { one: gtPart`Used machine buckets ${{ count }} time`, other: gtPart`Used machine buckets ${{ count }} times` })}`,
           )
         : resolve(
-            msg`${plural({count},{"one": gtPart`Tried to use machine buckets ${{count}} time`,"other": gtPart`Tried to use machine buckets ${{count}} times`})}`,
+            msg`${plural({ count }, { one: gtPart`Tried to use machine buckets ${{ count }} time`, other: gtPart`Tried to use machine buckets ${{ count }} times` })}`,
           );
       break;
     }
@@ -650,10 +650,10 @@ export function summarizeT3ToolCalls(
       const count = selected.length;
       label = done
         ? resolve(
-            msg`${plural({count},{"one": gtPart`Used resource claims ${{count}} time`,"other": gtPart`Used resource claims ${{count}} times`})}`,
+            msg`${plural({ count }, { one: gtPart`Used resource claims ${{ count }} time`, other: gtPart`Used resource claims ${{ count }} times` })}`,
           )
         : resolve(
-            msg`${plural({count},{"one": gtPart`Tried to use resource claims ${{count}} time`,"other": gtPart`Tried to use resource claims ${{count}} times`})}`,
+            msg`${plural({ count }, { one: gtPart`Tried to use resource claims ${{ count }} time`, other: gtPart`Tried to use resource claims ${{ count }} times` })}`,
           );
       break;
     }
@@ -661,10 +661,10 @@ export function summarizeT3ToolCalls(
       const count = selected.length;
       label = done
         ? resolve(
-            msg`${plural({count},{"one": gtPart`Published ${{count}} site`,"other": gtPart`Published ${{count}} sites`})}`,
+            msg`${plural({ count }, { one: gtPart`Published ${{ count }} site`, other: gtPart`Published ${{ count }} sites` })}`,
           )
         : resolve(
-            msg`${plural({count},{"one": gtPart`Tried to publish ${{count}} site`,"other": gtPart`Tried to publish ${{count}} sites`})}`,
+            msg`${plural({ count }, { one: gtPart`Tried to publish ${{ count }} site`, other: gtPart`Tried to publish ${{ count }} sites` })}`,
           );
       break;
     }
@@ -672,10 +672,10 @@ export function summarizeT3ToolCalls(
       const count = selected.length;
       label = done
         ? resolve(
-            msg`${plural({count},{"one": gtPart`Listed published sites ${{count}} time`,"other": gtPart`Listed published sites ${{count}} times`})}`,
+            msg`${plural({ count }, { one: gtPart`Listed published sites ${{ count }} time`, other: gtPart`Listed published sites ${{ count }} times` })}`,
           )
         : resolve(
-            msg`${plural({count},{"one": gtPart`Tried to list published sites ${{count}} time`,"other": gtPart`Tried to list published sites ${{count}} times`})}`,
+            msg`${plural({ count }, { one: gtPart`Tried to list published sites ${{ count }} time`, other: gtPart`Tried to list published sites ${{ count }} times` })}`,
           );
       break;
     }
@@ -683,10 +683,10 @@ export function summarizeT3ToolCalls(
       const count = selected.length;
       label = done
         ? resolve(
-            msg`${plural({count},{"one": gtPart`Stopped ${{count}} site`,"other": gtPart`Stopped ${{count}} sites`})}`,
+            msg`${plural({ count }, { one: gtPart`Stopped ${{ count }} site`, other: gtPart`Stopped ${{ count }} sites` })}`,
           )
         : resolve(
-            msg`${plural({count},{"one": gtPart`Tried to stop ${{count}} site`,"other": gtPart`Tried to stop ${{count}} sites`})}`,
+            msg`${plural({ count }, { one: gtPart`Tried to stop ${{ count }} site`, other: gtPart`Tried to stop ${{ count }} sites` })}`,
           );
       break;
     }

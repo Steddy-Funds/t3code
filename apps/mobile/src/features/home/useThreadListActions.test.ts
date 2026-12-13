@@ -206,7 +206,9 @@ vi.mock("../../state/threads", () => ({
     threadShellsAtom: "thread-shells",
     threadShellAtom: (ref: { threadId: string }) => `thread-shell:${ref.threadId}`,
   },
-  showLatestThreadRows:()=>{state.holdingRows=state.heldReplay;},
+  showLatestThreadRows: () => {
+    state.holdingRows = state.heldReplay;
+  },
   steadyNavigationThreadShellsAtom: "thread-shells",
   steadyShellsHoldingAtom: "steady-shells-holding",
   threadEnvironment: {
@@ -630,7 +632,8 @@ describe("thread management actions and snooze reasons", () => {
     expect(await actions.setThreadPriority(denied, "normal")).toBe(false);
     expect(await actions.setThreadAutonomy(denied, "off")).toBe(false);
     expect(state.requests).toHaveLength(3);
-}); });
+  });
+});
 describe("bulk thread actions", () => {
   it("settles multiple threads with one bulk undo notice and only undoes still-current threads", async () => {
     const actions = useThreadListActions();

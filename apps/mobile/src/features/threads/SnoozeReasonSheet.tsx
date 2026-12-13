@@ -139,7 +139,7 @@ export function SnoozeReasonSheet({ route }: StaticScreenProps<SnoozeReasonRoute
           <View className="flex-row gap-3">
             <View className="flex-1">
               <Button
-                label={gt({context:"verb, return to snooze reasons list"})`Back`}
+                label={gt({ context: "verb, return to snooze reasons list" })`Back`}
                 tone="secondary"
                 fullWidth
                 onPress={() => updateDraft(null, "")}
@@ -147,7 +147,7 @@ export function SnoozeReasonSheet({ route }: StaticScreenProps<SnoozeReasonRoute
             </View>
             <View className="flex-1">
               <Button
-                label={gt({context:"verb, save snooze reason"})`Save`}
+                label={gt({ context: "verb, save snooze reason" })`Save`}
                 tone="primary"
                 fullWidth
                 onPress={submitOther}

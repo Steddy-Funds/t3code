@@ -1,5 +1,5 @@
-import {pendingThreadOrderAtom} from "./thread-order";
-import {environmentServerConfigsAtom} from "./server";
+import { pendingThreadOrderAtom } from "./thread-order";
+import { environmentServerConfigsAtom } from "./server";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { BACKGROUNDED_THREAD_TAG, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { Atom } from "effect/reactivity";

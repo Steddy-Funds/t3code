@@ -17,7 +17,6 @@ import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type Ref }
 import { useGT } from "gt-react";
 import { QuoteIcon } from "lucide-react";
 
-
 import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { fnv1a32, resolveFileDiffPath, resolveFileDiffPreviousPath } from "~/lib/diffRendering";
 import {
@@ -26,9 +25,6 @@ import {
   restoreDiffReviewCommentRange,
   type ReviewCommentContext,
 } from "~/reviewCommentContext";
-
-
-
 
 import { buildReviewItemReply } from "~/reviewNotes";
 
@@ -183,7 +179,8 @@ export function AnnotatableCodeView({
   renderHeaderMetadata,
   renderHeaderFilenameSuffix,
   renderHeaderPrefix,
-  onFileCollapsedChange,onTokenActivate,
+  onFileCollapsedChange,
+  onTokenActivate,
   imagePreviewPath,
   renderImagePreview,
 }: AnnotatableCodeViewProps) {
@@ -309,8 +306,13 @@ export function AnnotatableCodeView({
           text: annotation.comment.text,
         });
       }
-      const imagePath=imagePreviewPath?.(fileDiff)??null;
-      if(imagePath!==null)annotations.push({side:"additions",lineNumber:0,metadata:{entries:[],imagePath}});
+      const imagePath = imagePreviewPath?.(fileDiff) ?? null;
+      if (imagePath !== null)
+        annotations.push({
+          side: "additions",
+          lineNumber: 0,
+          metadata: { entries: [], imagePath },
+        });
       return {
         id: fileKey,
         type: "diff",
@@ -390,7 +392,8 @@ export function AnnotatableCodeView({
             : null
         }
         renderAnnotation={(...[annotation]) => {
-          if(annotation.metadata.imagePath!==undefined)return renderImagePreview?.(annotation.metadata.imagePath)??null;
+          if (annotation.metadata.imagePath !== undefined)
+            return renderImagePreview?.(annotation.metadata.imagePath) ?? null;
           const hasDraft = annotation.metadata.entries.some((entry) => entry.kind === "draft");
           return (
             <div

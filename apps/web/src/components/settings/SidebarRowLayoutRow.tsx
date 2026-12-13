@@ -824,7 +824,8 @@ function PreviewSidebar(props: { layout: SidebarRowLayout }) {
                 onContextMenu={noop}
                 onSettle={noop}
                 onActionSweepStart={noop}
-                onUnsettle={noop} onForeground={noop}
+                onUnsettle={noop}
+                onForeground={noop}
                 onSnooze={noop}
                 onUnsnooze={noop}
                 onUnpin={noop}

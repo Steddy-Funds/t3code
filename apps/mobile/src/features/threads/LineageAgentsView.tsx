@@ -65,8 +65,8 @@ export function LineageAgentsView(props: {
             : null;
         const title = node?.thread.title ?? gt`Starting agent`;
         const statusLabel = row.working
-          ? gt({context:"agent status"})`Working`
-          : gt({context:"agent status"})`Idle`;
+          ? gt({ context: "agent status" })`Working`
+          : gt({ context: "agent status" })`Idle`;
 
         return (
           <View key={row.key} className="border-b border-border">
@@ -85,8 +85,8 @@ export function LineageAgentsView(props: {
                   className="min-w-0 flex-row items-center gap-2"
                   accessibilityLabel={
                     projectName
-                      ? gt`${{title}}, ${{project: projectName}}, ${{status: statusLabel}}`
-                      : gt`${{title}}, ${{status: statusLabel}}`
+                      ? gt`${{ title }}, ${{ project: projectName }}, ${{ status: statusLabel }}`
+                      : gt`${{ title }}, ${{ status: statusLabel }}`
                   }
                 >
                   <View
@@ -117,7 +117,7 @@ export function LineageAgentsView(props: {
                 formattedRate ? (
                   <View
                     accessible
-                    accessibilityLabel={gt`${{rate: formattedRate}} tokens per minute`}
+                    accessibilityLabel={gt`${{ rate: formattedRate }} tokens per minute`}
                     className="shrink-0 flex-row items-center gap-0.5"
                   >
                     <SymbolView

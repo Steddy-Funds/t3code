@@ -972,7 +972,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           composerImages,
           imageId,
           copyComposerSnapshotStable,
-undefined,
+          undefined,
           saveComposerImageEditStable,
         ) ??
         buildExpandedImagePreview(
@@ -3406,7 +3406,12 @@ undefined,
     }
     const prompt = promptRef.current;
     const cursor = position === "cursor" ? readComposerSnapshot().expandedCursor : prompt.length;
-    const boundary = options?.ensureLeadingLineBreak && cursor>0 && prompt[cursor-1]!=="\n" ? "\n" : options?.ensureLeadingBoundary ? leadingBoundary(prompt,cursor) : "";
+    const boundary =
+      options?.ensureLeadingLineBreak && cursor > 0 && prompt[cursor - 1] !== "\n"
+        ? "\n"
+        : options?.ensureLeadingBoundary
+          ? leadingBoundary(prompt, cursor)
+          : "";
     const rangeEnd = extendReplacementRangeForTrailingSpace(prompt, cursor, text);
     return applyPromptReplacement(
       cursor,

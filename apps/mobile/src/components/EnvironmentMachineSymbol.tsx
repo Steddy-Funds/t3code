@@ -1,4 +1,4 @@
-import {type Msg} from "gt-react-native";
+import { type Msg } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useIsFocused } from "@react-navigation/native";
 import type { MachineIndicator } from "@t3tools/client-runtime/state/machineIndicator";

@@ -1,3 +1,5 @@
+import { MachineResourcesSheet } from "../../components/machineResources/MachineResourcesSheet";
+import { machineIndicator } from "../../state/machineResources";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
@@ -257,6 +259,7 @@ function SingleMachineDetails(props: {
           </AppText>
         </View>
       ))}
+      <MachineDetails entry={props.entry} />
       <AgentRows entry={props.entry} onOpenThread={props.onOpenThread} />
     </>
   );
@@ -297,9 +300,37 @@ function MachinesDetails(props: {
               </AppText>
             ) : null}
           </View>
+          <MachineDetails entry={entry} />
           <AgentRows entry={entry} onOpenThread={props.onOpenThread} />
         </View>
       ))}
+    </>
+  );
+}
+
+function MachineDetails({ entry }: { readonly entry: Strained }) {
+  const [open, setOpen] = useState(false);
+  const available = useAtomValue(
+    machineIndicator.machineIndicatorAtom(entry.environmentId),
+    (state) => state.show,
+  );
+  const gt = useGT();
+  if (!available) return null;
+  return (
+    <>
+      <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setOpen(true)}>
+        <AppText
+          textRole="footnote"
+          className="text-info-foreground"
+        >{gt`Machine resources`}</AppText>
+      </Pressable>
+      {open ? (
+        <MachineResourcesSheet
+          environmentId={entry.environmentId}
+          title={entry.label}
+          onClose={() => setOpen(false)}
+        />
+      ) : null}
     </>
   );
 }

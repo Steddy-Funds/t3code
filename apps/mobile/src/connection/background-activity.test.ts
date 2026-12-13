@@ -3,7 +3,16 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 
 import { BackgroundActivity } from "@t3tools/client-runtime/rpc";
-const {onRetainedScopesChange:onRetainedMobileBackgroundScopesChange,observeSubscription:observeMobileBackgroundActivitySubscription,retainedScopes:retainedMobileBackgroundScopes,retainScope:retainMobileBackgroundScope} = BackgroundActivity.makeBackgroundActivity({clientKind:"mobile",clientId:Effect.succeed("client"),appState:{current:()=>"active",onChange:()=>()=>{}}});
+const {
+  onRetainedScopesChange: onRetainedMobileBackgroundScopesChange,
+  observeSubscription: observeMobileBackgroundActivitySubscription,
+  retainedScopes: retainedMobileBackgroundScopes,
+  retainScope: retainMobileBackgroundScope,
+} = BackgroundActivity.makeBackgroundActivity({
+  clientKind: "mobile",
+  clientId: Effect.succeed("client"),
+  appState: { current: () => "active", onChange: () => () => {} },
+});
 describe("mobile background activity", () => {
   it.effect("retains VCS demand only while the mobile subscription is active", () =>
     Effect.gen(function* () {

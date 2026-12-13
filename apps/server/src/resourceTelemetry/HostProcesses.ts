@@ -1,3 +1,4 @@
+import { processOwnershipCommand } from "./Model.ts";
 import {
   MACHINE_PROCESSES_MAX_ROWS,
   MACHINE_PROCESSES_MIN_INTERVAL_MS,
@@ -230,7 +231,7 @@ export function subtreeOwnershipRows(
     ppid: process.ppid,
     startTimeMs: process.identity.startTimeMs,
     name: process.name,
-    command: process.command,
+    command: processOwnershipCommand(process),
     exe: "",
     cwd: "",
     user: "",

@@ -1008,3 +1008,24 @@ it.effect("checks filters after the signature and max age, and runs only matchin
     }),
   ),
 );
+it.effect("lists the readable tasks when one row cannot be decoded, and marks built-ins", () =>
+  withService(({ service, sql }) =>
+    Effect.gen(function* () {
+      yield* service.upsert(yield* loadTaskInput());
+      // Upsert refuses built-in ids, so the built-in row is renamed into place.
+      yield* service.upsert(yield* loadTaskInput({ id: "scheduled-task:to-builtin" }));
+      yield* sql`UPDATE scheduled_tasks SET task_id = 'builtin:machine-buckets' WHERE task_id = 'scheduled-task:to-builtin'`;
+      yield* service.upsert(yield* webhookTaskInput());
+      yield* sql`UPDATE scheduled_tasks SET schedule_json = '{"type":"on_commit"}' WHERE task_id = 'scheduled-task:hook'`;
+      const { tasks } = yield* service.list();
+      assert.deepEqual(tasks.map((task) => [task.id, task.builtIn]).sort(), [
+        ["builtin:machine-buckets", "machine-buckets"],
+        ["scheduled-task:load", undefined],
+      ]);
+      assert.deepEqual(
+        tasks.find((task) => task.id === "scheduled-task:load")?.schedule,
+        loadSchedule,
+      );
+    }),
+  ),
+);

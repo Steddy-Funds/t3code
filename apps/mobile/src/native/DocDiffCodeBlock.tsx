@@ -236,11 +236,11 @@ function renderMobileSegments(
 function inlineKindLabel(kind: DocDiffInlineLabelKind, gt: ReturnType<typeof useGT>): string {
   switch (kind) {
     case "was":
-      return gt({context:"label above replaced original text"})`Was`;
+      return gt({ context: "label above replaced original text" })`Was`;
     case "added":
-      return gt({context:"label for newly added prose"})`Added`;
+      return gt({ context: "label for newly added prose" })`Added`;
     case "removed":
-      return gt({context:"label for removed prose"})`Removed`;
+      return gt({ context: "label for removed prose" })`Removed`;
     case "bold-added":
       return gt`Bold added`;
     case "bold-removed":
@@ -262,7 +262,7 @@ function inlineKindLabel(kind: DocDiffInlineLabelKind, gt: ReturnType<typeof use
     case "strike-removed":
       return gt`Strikethrough removed`;
     case "formatting":
-      return gt({context:"label for formatting-only prose change"})`Formatting`;
+      return gt({ context: "label for formatting-only prose change" })`Formatting`;
   }
 }
 
@@ -481,7 +481,7 @@ function MobileStubActions({
           }}
         >
           <Text style={{ color: textStyle.linkColor, fontSize: textStyle.fontSize * 0.8 }}>
-            {gt({context:"verb, reply to this change"})`Reply`}
+            {gt({ context: "verb, reply to this change" })`Reply`}
           </Text>
         </Pressable>
       ) : null}
@@ -1185,11 +1185,11 @@ export function DocDiffCodeBlock(props: {
   const modeLabel = (mMode: DocDiffMode) => {
     switch (mMode) {
       case "changes":
-        return gt({context:"document diff view showing changes"})`Changes`;
+        return gt({ context: "document diff view showing changes" })`Changes`;
       case "redline":
-        return gt({context:"document diff view showing inline deletions"})`Redline`;
+        return gt({ context: "document diff view showing inline deletions" })`Redline`;
       case "clean":
-        return gt({context:"document diff view showing final text"})`Clean`;
+        return gt({ context: "document diff view showing final text" })`Clean`;
     }
   };
 
@@ -1451,7 +1451,7 @@ export function DocDiffCodeBlock(props: {
                     <Text
                       style={{ color: textStyle.linkColor, fontSize: textStyle.fontSize * 0.8 }}
                     >
-                      {gt({context:"verb, reply to this change"})`Reply`}
+                      {gt({ context: "verb, reply to this change" })`Reply`}
                     </Text>
                   </Pressable>
                 ) : null}

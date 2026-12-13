@@ -1859,7 +1859,9 @@ function OpenCommandPaletteDialog(props: {
       icon: <CpuIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         useRightPanelStore.getState().openMachine(threadRef, environmentId);
-}, }); }
+      },
+    });
+  }
   if (activeThread != null) {
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
     const hasSubagents =

@@ -347,7 +347,9 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     setReviewFilter,
     setWorkingSort,
     setPinChipSelection,
-boringSidebarEnabled, collapsedProjectFolderKeys, toggleProjectFolder,
+    boringSidebarEnabled,
+    collapsedProjectFolderKeys,
+    toggleProjectFolder,
   } = useThreadListV2ShelfPreferences();
   const pinTagCatalogs = useAtomValue(pinTagCatalogsAtom);
   const workingBurnRates = useWorkingShelfBurnRates(workingShelfSort === "burn");
@@ -451,34 +453,34 @@ boringSidebarEnabled, collapsedProjectFolderKeys, toggleProjectFolder,
       onBeforeEnterSelection: () => openSwipeableRef.current?.close(),
     });
   const baseListItems: readonly Exclude<SidebarListItem, ThreadListV2ShelfSpacerItem>[] =
-created.active
-    ? created.hasOlder
-      ? [
-          ...threadListV2Items,
-          {
-            type: "v2-show-more",
-            key: "v2-show-older",
-            hiddenCount: 0,
-            older: true,
-            ...olderRowState,
-          },
-        ]
-      : threadListV2Items
-    : settledShelfExpanded && threadListV2Layout.hiddenSettledCount > 0
-      ? [
-          ...threadListV2Items,
-          {
-            type: "v2-show-more",
-            key: "v2-show-more",
-            hiddenCount: threadListV2Layout.hiddenSettledCount,
-            ...(olderSettledShelf.loading
-              ? { state: "loading" as const }
-              : olderSettledShelf.failed
-                ? { state: "failed" as const }
-                : {}),
-          },
-        ]
-      : threadListV2Items;
+    created.active
+      ? created.hasOlder
+        ? [
+            ...threadListV2Items,
+            {
+              type: "v2-show-more",
+              key: "v2-show-older",
+              hiddenCount: 0,
+              older: true,
+              ...olderRowState,
+            },
+          ]
+        : threadListV2Items
+      : settledShelfExpanded && threadListV2Layout.hiddenSettledCount > 0
+        ? [
+            ...threadListV2Items,
+            {
+              type: "v2-show-more",
+              key: "v2-show-more",
+              hiddenCount: threadListV2Layout.hiddenSettledCount,
+              ...(olderSettledShelf.loading
+                ? { state: "loading" as const }
+                : olderSettledShelf.failed
+                  ? { state: "failed" as const }
+                  : {}),
+            },
+          ]
+        : threadListV2Items;
   const listItems: readonly SidebarListItem[] = insertThreadListShelfSpacer(baseListItems);
   const iosListPaddingBottom = Math.max(noticeClearance, Math.max(insets.bottom, 16) + 16);
   const androidListPaddingBottom = Math.max(
@@ -719,7 +721,12 @@ created.active
             pinningSupported={pinningEnvironmentIds.has(thread.environmentId)}
             autoSettleOptOutSupported={autoSettleOptOutEnvironmentIds.has(thread.environmentId)}
             loadPrioritySupported={loadPriorityEnvironmentIds.has(thread.environmentId)}
-            reorderSupported={item.reorderSupported && !item.item.review && !item.item.created && (!item.item.pinned || threadListV2Layout.hiddenPinnedCount===0)}
+            reorderSupported={
+              item.reorderSupported &&
+              !item.item.review &&
+              !item.item.created &&
+              (!item.item.pinned || threadListV2Layout.hiddenPinnedCount === 0)
+            }
             canMoveUp={item.canMoveUp}
             canMoveDown={item.canMoveDown}
             onSnoozeThread={snoozeThread}

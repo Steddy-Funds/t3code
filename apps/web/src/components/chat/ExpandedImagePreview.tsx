@@ -235,7 +235,7 @@ export function buildExpandedImagePreview(
       mimeType: image.mimeType,
       ...(options?.sent
         ? { commentImage: { source: "attachment" as const, attachmentId: image.id } }
-: {}),
+        : {}),
       ...(onSaveImageEdit && image.file
         ? {
             edit: {

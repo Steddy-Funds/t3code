@@ -92,7 +92,7 @@ export function ThreadServedSitesBar(props: {
       title: gt`Run the agent's stop command?`,
       message: gt`It runs on this machine outside the agent's sandbox:
 
-${{command: site.stopCommand}}`,
+${{ command: site.stopCommand }}`,
       confirmText: gt`Run and stop`,
       destructive: true,
       onConfirm: () => {
@@ -144,9 +144,7 @@ ${{command: site.stopCommand}}`,
             <View className="flex-row items-center gap-2">
               <Pressable
                 accessibilityRole={url ? "link" : "text"}
-                accessibilityLabel={
-                  host ? gt`${{name: site.name}}, ${{host}}` : site.name
-                }
+                accessibilityLabel={host ? gt`${{ name: site.name }}, ${{ host }}` : site.name}
                 accessibilityHint={
                   url ? gt`Opens the site. Long-press to copy its URL.` : undefined
                 }
@@ -167,7 +165,7 @@ ${{command: site.stopCommand}}`,
                 {site.visibility === "public" && !ended ? (
                   <View className="rounded bg-primary/15 px-1.5 py-0.5">
                     <Text className="text-[10px] font-t3-medium text-primary">
-                      {gt({context:"served site visibility badge"})`Public`}
+                      {gt({ context: "served site visibility badge" })`Public`}
                     </Text>
                   </View>
                 ) : null}
@@ -193,7 +191,7 @@ ${{command: site.stopCommand}}`,
                 />
               ) : showStop ? (
                 <Button
-                  label={gt({context:"verb, stop served site"})`Stop`}
+                  label={gt({ context: "verb, stop served site" })`Stop`}
                   tone="text"
                   disabled={busy}
                   onPress={() => {

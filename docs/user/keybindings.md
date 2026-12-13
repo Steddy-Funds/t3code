@@ -4,6 +4,8 @@ Customize keyboard shortcuts in **Settings → Keybindings** on web and desktop.
 
 To free a default shortcut, choose **Unassign** from its row menu (**Reset to default** restores it).
 
+> Note: `mod` means `Cmd` on macOS and `Ctrl` on Windows and Linux.
+
 ## Quick reference
 
 On a thread, hold Command on macOS or Ctrl on Windows and Linux for a moment to list the
@@ -13,8 +15,6 @@ Any other key, a click, or moving the pointer hides the list until you hold the 
 does not open while the pointer rests on code, where the held key starts a `mod+click`, or while
 the command palette is open. Turn it off with **Show shortcuts while Cmd is held** (**Ctrl** on
 Windows and Linux) in **Settings → Keybindings**.
-
-## Composer controls
 
 ## Common composer shortcuts
 
@@ -49,17 +49,6 @@ Remap under **Copy Link or Thread** and **Copy Number** in **Settings → Keybin
 - **Diffs** (`mod+f` inside a diff or PR Code tab): Searches all loaded files in the diff, unfolding matching files. Not configurable. Very large uncommitted diffs only search files loaded so far.
 - **PDF** (`preview.find`, default `mod+f`): Search the loaded document with the PDF pane focused. Press Esc to close Find.
 - **Browser page** (`preview.find`, default `mod+f` in a desktop browser tab): Searches the open page. If a page handles `mod+f` itself, use the browser's **⋮** menu. Not supported in web clients or streamed browser tabs.
-
-## Hardware keyboards on iPad and Android
-
-## Find in a diff
-
-Click into a diff in the Diff panel or a pull request's Code tab, then press
-`mod+f` to search every file in it, including folded files and unchanged lines
-hidden between changes. Enter and `Shift+Enter` move between matches, and a
-match in a folded file opens it. Escape closes the search. This shortcut is not
-configurable. A very large uncommitted diff loads its files as you scroll, and
-find only searches the files loaded so far.
 
 The side-by-side layout finds in one side of one file instead: the side the
 keyboard is in. That one is the `diff.find` command, which you can rebind.
@@ -111,26 +100,10 @@ Shortcuts come from your primary environment. If its server is older than this a
 `mod+shift+o`, `mod+alt+arrowleft` / `mod+alt+arrowright`, and `mod+b` in a side-by-side diff
 are missing until you update it; the rest of the table works.
 
-## iPad
+## Hardware keyboards on iPad and Android
 
-With a hardware keyboard, use `Cmd+1` through `Cmd+9` to open the first nine
-displayed threads. The shortcuts follow the current list filters and order.
-`Cmd+K` opens the command palette to search commands, projects, and threads.
-Use the arrow keys and Return to choose a result, or `Cmd+1` through `Cmd+9` to
-choose directly. Escape or `Cmd+K` closes the palette. Start a search with `>`
-to show only actions.
-
-In a new thread, `Cmd+Shift+H` moves the draft to the next machine.
-
-In the composer, Return sends and `Shift+Return` inserts a new line. While a
-turn is running, `Cmd+Return` sends with the other follow-up action. To make
-Return insert a new line instead, change the Return key behavior in Settings →
-Keyboard; `Cmd+Return` then sends.
-
-## Android
-
-With a hardware keyboard, the composer handles Return as on iPad, with `Ctrl` in
-place of `Cmd`. The on-screen keyboard's Return always inserts a new line.
+- **iPad**: `Cmd+1`–`Cmd+9` open the first nine visible threads; `Cmd+K` opens the command palette (prefix with `>` for actions only); `Cmd+Shift+H` cycles host on a new thread. `Return` sends (`Shift+Return` for newline; `Cmd+Return` for opposite follow-up). Change Return behavior in **Settings → Keyboard**.
+- **Android**: Same composer Return behavior using `Ctrl` instead of `Cmd`. The on-screen keyboard's Return always inserts a newline.
 
 ## Edit the configuration file
 
@@ -160,35 +133,11 @@ Join modifiers and keys with `+` (`mod`, `cmd`/`meta`, `ctrl`/`control`, `alt`/`
 
 ### When conditions
 
-Available context keys: `terminalFocus`, `terminalOpen`, `previewFocus`, `previewOpen`, `rightPanelOpen`, `modelPickerOpen`, `usagePageOpen`, `composerFocus`, `draftThreadRoute`, `turnRunning`, `composerEmpty`, `editableFocus`, `isMac`, `isWeb`, `isDesktop`. Unknown keys evaluate to `false`.
+Available context keys: `terminalFocus`, `terminalOpen`, `previewFocus`, `previewOpen`, `rightPanelOpen`, `modelPickerOpen`, `usagePageOpen`, `composerFocus`, `draftThreadRoute`, `turnRunning`, `composerEmpty`, `editableFocus`, `codeFocus`, `diffFocus`, `projectTreeFocus`, `codeNavigation`, `codeSymbols`, `projectPane`, `isMac`, `isWeb`, `isDesktop`. Unknown keys evaluate to `false`.
 
-## When conditions
+Code and diff shortcuts turn off while you type in a text field such as a comment box. `projectTreeFocus` includes the Project pane search field. Code navigation and symbol search require support on the thread's machine.
 
-Available context keys are `terminalFocus`, `terminalOpen`, `previewFocus`,
-`previewOpen`, `rightPanelOpen`, `modelPickerOpen`, `usagePageOpen`, `composerFocus`,
-`draftThreadRoute`, `turnRunning`, `composerEmpty`, `editableFocus`, `codeFocus`, `diffFocus`,
-`projectTreeFocus`, `codeNavigation`, `codeSymbols`, `projectPane`, `isWeb`, and `isDesktop`.
-In a thread, `rightPanelOpen` is true while its right panel is open; the default
-`mod+t` uses it to open the panel's new-tab menu.
-`draftThreadRoute` is true on a draft thread, including a restored draft, until it is first sent.
-`composerEmpty` is true while the composer has no text, attachments, or context, and is not
-editing a queued message or answering a question.
-`editableFocus` is true while a text field, the composer, or another editor has
-the keyboard. `codeFocus` is true while the keyboard is in code, such as an open file.
-`diffFocus` is true in the side-by-side diff. `projectTreeFocus` is true in the Project pane,
-including its search field. A text field inside code or a diff, such as a comment box, turns
-`codeFocus` and `diffFocus` off. `codeNavigation`, `codeSymbols` and `projectPane` are true
-where code navigation, symbol search and the Project pane work: code navigation, for one,
-needs the thread's machine to run a server that has it. `isWeb` is true in a browser tab. `isDesktop` is true in
-the desktop app. Unknown keys evaluate to `false`.
-
-`mod+1` through `mod+9` jump to the first nine threads, and to models while the
-model picker is open. The thread jumps do not run while the model picker is open.
-Those defaults use `isDesktop` so they do not steal the
-browser's tab-switch shortcuts. Remove that condition in Settings if you want
-the same jumps in a browser.
-
-Combine keys with `!` for not, `&&` for and, `||` for or, and parentheses:
+Combine with `!`, `&&`, `||`, and parentheses:
 
 ```json
 { "key": "mod+j", "command": "terminal.toggle", "when": "terminalOpen && !terminalFocus" }

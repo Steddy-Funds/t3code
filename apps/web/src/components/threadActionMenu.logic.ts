@@ -5,7 +5,7 @@ import type {
   ThreadPriority,
 } from "@t3tools/contracts";
 import type { ThreadPriorityChoice } from "@t3tools/client-runtime/state/loadPause";
-import type {KeybindingCommand, ThreadGroup} from "@t3tools/contracts";
+import type { KeybindingCommand, ThreadGroup } from "@t3tools/contracts";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
 import { msg } from "gt-react";
 
@@ -642,7 +642,7 @@ export function buildThreadActionMenuItems(
         ? [
             buildPinAsMenuItem<ThreadActionMenuId>(
               state.pinTags,
-              resolve(msg({context:"submenu: pin the thread with a tag"})`Pin as`),
+              resolve(msg({ context: "submenu: pin the thread with a tag" })`Pin as`),
               (slug) => `${PIN_AS_PREFIX}${slug}` as const,
               "pin-as",
             ),
@@ -691,9 +691,7 @@ export function buildThreadActionMenuItems(
               }
             : {
                 id: "background" as const,
-                label: resolve(
-                  msg({context:"move the thread to the background"})`Background`,
-                ),
+                label: resolve(msg({ context: "move the thread to the background" })`Background`),
                 icon: "moon",
               },
         ]),
@@ -821,12 +819,12 @@ function priorityMenuItem(
     children: [
       {
         id: "priority:low" as const,
-        label: resolve(msg({context:"thread priority"})`Low`),
+        label: resolve(msg({ context: "thread priority" })`Low`),
         checked: priority.choice === "low",
       },
       {
         id: "priority:normal" as const,
-        label: resolve(msg({context:"thread priority"})`Normal`),
+        label: resolve(msg({ context: "thread priority" })`Normal`),
         checked: priority.choice === "normal",
       },
       {

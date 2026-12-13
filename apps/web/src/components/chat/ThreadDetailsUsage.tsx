@@ -6,7 +6,8 @@ import {
   type ServerProviderUsageLimits,
   type ServerProviderUsageWindow,
   type UsageLimitSourceSnapshots,
-type ThreadId,type ThreadUsageScope,
+  type ThreadId,
+  type ThreadUsageScope,
 } from "@t3tools/contracts";
 import {
   formatCompactUsd,
@@ -28,7 +29,7 @@ import { msg, useGT, useLocale, useMessages } from "gt-react";
 import { MessagesSquareIcon } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 
-import {useId, useState} from "react";
+import { useId, useState } from "react";
 
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -301,7 +302,7 @@ export function ThreadDetailsCost({
   const pricingKnown = usage.pricing.status !== "unavailable";
   const title =
     scope.threads > 1
-      ? gt`Lineage, ${{threads: formatCount(scope.threads)}} threads`
+      ? gt`Lineage, ${{ threads: formatCount(scope.threads) }} threads`
       : gt`This thread`;
   const tokens = formatTokens(inputTokens(scope) + scope.totals.outputTokens);
   const turns = formatCount(scope.providerTurns);
@@ -316,7 +317,7 @@ export function ThreadDetailsCost({
     >
       <div className="flex min-h-6 flex-wrap items-center px-1 text-xs font-medium text-muted-foreground tabular-nums">
         <CostSegment
-          label={gt({context:"thread cost at API list prices"})`Cost`}
+          label={gt({ context: "thread cost at API list prices" })`Cost`}
           scope={scope}
           pricingKnown={pricingKnown}
         />
@@ -324,12 +325,12 @@ export function ThreadDetailsCost({
         <Segment
           label={gt`Tokens`}
           value={tokens}
-          ariaValue={gt`${{tokens}} tokens`}
+          ariaValue={gt`${{ tokens }} tokens`}
           tooltip={<TokenBreakdown scope={scope} title={title} />}
         />
         <Separator />
         <Segment
-          label={gt({context:"agent turns in a thread"})`Turns`}
+          label={gt({ context: "agent turns in a thread" })`Turns`}
           value={
             <>
               <MessagesSquareIcon aria-hidden className="size-3.5" />
@@ -341,7 +342,7 @@ export function ThreadDetailsCost({
         />
         <Separator />
         <Segment
-          label={gt({context:"time an agent spent working"})`Active`}
+          label={gt({ context: "time an agent spent working" })`Active`}
           value={active}
           ariaValue={active}
           tooltip={activity}
@@ -377,17 +378,17 @@ function CostSegment({
     <Segment
       label={label}
       value={priced ? formatCompactUsd(scope.costUsd) : gt`Unpriced`}
-      ariaValue={priced ? gt`about ${{cost}}` : gt`no price available`}
+      ariaValue={priced ? gt`about ${{ cost }}` : gt`no price available`}
       tooltip={
         <>
           <span className="text-foreground">
             {priced
-              ? gt`${{label}}: about ${{cost}} at API list prices`
-              : gt`${{label}}: no price`}
+              ? gt`${{ label }}: about ${{ cost }} at API list prices`
+              : gt`${{ label }}: no price`}
           </span>
           {scope.threads > 1 ? (
             <span className="text-muted-foreground">
-              {gt`${{threads: formatCount(scope.threads)}} threads: forks, side chats, and delegated tasks`}
+              {gt`${{ threads: formatCount(scope.threads) }} threads: forks, side chats, and delegated tasks`}
             </span>
           ) : null}
           {scope.models.map((model) => (
@@ -397,12 +398,12 @@ function CostSegment({
           ))}
           {scope.unpricedTurns > 0 ? (
             <span className="text-muted-foreground">
-              {gt`${{turns: formatCount(scope.unpricedTurns)}} turns from unpriced models are not counted`}
+              {gt`${{ turns: formatCount(scope.unpricedTurns) }} turns from unpriced models are not counted`}
             </span>
           ) : null}
           {scope.unmeasuredTurns > 0 ? (
             <span className="text-muted-foreground">
-              {gt`${{turns: formatCount(scope.unmeasuredTurns)}} turns reported no token counts`}
+              {gt`${{ turns: formatCount(scope.unmeasuredTurns) }} turns reported no token counts`}
             </span>
           ) : null}
           <span className="text-muted-foreground">
@@ -466,21 +467,21 @@ function TokenBreakdown({
   return (
     <>
       <span className="text-foreground">
-        {gt`${{title}}: ${{tokens: formatTokens(inputTokens(scope) + totals.outputTokens)}} tokens`}
+        {gt`${{ title }}: ${{ tokens: formatTokens(inputTokens(scope) + totals.outputTokens) }} tokens`}
       </span>
       <span className="text-muted-foreground tabular-nums">
-        {gt`Input ${{count: formatCount(totals.uncachedInputTokens)}}`}
+        {gt`Input ${{ count: formatCount(totals.uncachedInputTokens) }}`}
       </span>
       <span className="text-muted-foreground tabular-nums">
-        {gt`Cache read ${{count: formatCount(totals.cachedInputTokens)}}`}
+        {gt`Cache read ${{ count: formatCount(totals.cachedInputTokens) }}`}
       </span>
       <span className="text-muted-foreground tabular-nums">
-        {gt`Cache write ${{count: formatCount(totals.cacheCreationTokens)}}`}
+        {gt`Cache write ${{ count: formatCount(totals.cacheCreationTokens) }}`}
       </span>
       <span className="text-muted-foreground tabular-nums">
         {totals.reasoningTokens > 0
-          ? gt`Output ${{count: formatCount(totals.outputTokens)}} (${{reasoning: formatCount(totals.reasoningTokens)}} reasoning)`
-          : gt`Output ${{count: formatCount(totals.outputTokens)}}`}
+          ? gt`Output ${{ count: formatCount(totals.outputTokens) }} (${{ reasoning: formatCount(totals.reasoningTokens) }} reasoning)`
+          : gt`Output ${{ count: formatCount(totals.outputTokens) }}`}
       </span>
     </>
   );
@@ -499,16 +500,16 @@ function ActivityLines({
   return (
     <>
       <span className="text-foreground">
-        {gt`${{title}}: ${{turns: formatCount(scope.providerTurns)}} turns, ${{toolCalls: formatCount(scope.toolCalls)}} tool calls`}
+        {gt`${{ title }}: ${{ turns: formatCount(scope.providerTurns) }} turns, ${{ toolCalls: formatCount(scope.toolCalls) }} tool calls`}
       </span>
       <span className="text-muted-foreground">
-        {gt`${{active: formatActive(scope.activeMs)}} active in total`}
+        {gt`${{ active: formatActive(scope.activeMs) }} active in total`}
       </span>
       {scope.firstActivityAt ? (
         <span className="text-muted-foreground">
           {scope.lastActivityAt
-            ? gt`First turn ${{first: formatRelativeTimeLabel(scope.firstActivityAt, now)}}, last ${{last: formatRelativeTimeLabel(scope.lastActivityAt, now)}}`
-            : gt`First turn ${{first: formatRelativeTimeLabel(scope.firstActivityAt, now)}}`}
+            ? gt`First turn ${{ first: formatRelativeTimeLabel(scope.firstActivityAt, now) }}, last ${{ last: formatRelativeTimeLabel(scope.lastActivityAt, now) }}`
+            : gt`First turn ${{ first: formatRelativeTimeLabel(scope.firstActivityAt, now) }}`}
         </span>
       ) : null}
     </>

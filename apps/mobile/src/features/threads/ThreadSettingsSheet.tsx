@@ -1192,7 +1192,7 @@ function ThreadUsageLine(props: {
   return (
     <View className="px-5 pt-6">
       <Text className="pb-1 text-xs font-t3-medium text-foreground-muted">
-        {gt`${plural({threads: summary.threads},{"=1": "Thread usage","other": gtPart`Lineage usage (${{threads: summary.threads}} threads)`})}`}
+        {gt`${plural({ threads: summary.threads }, { "=1": "Thread usage", other: gtPart`Lineage usage (${{ threads: summary.threads }} threads)` })}`}
       </Text>
       <Text className="text-xs text-foreground-secondary tabular-nums">{summary.line}</Text>
     </View>

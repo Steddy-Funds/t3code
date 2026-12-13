@@ -190,7 +190,7 @@ function ThemeCard(props: {
               : gt`Sets the dark appearance`
             : gt`Sets both light and dark appearances`
         }
-        accessibilityLabel={gt`${{theme: props.label}} theme`}
+        accessibilityLabel={gt`${{ theme: props.label }} theme`}
         accessibilityRole="button"
         accessibilityState={{
           disabled: props.disabled,

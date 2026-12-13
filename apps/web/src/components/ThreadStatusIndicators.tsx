@@ -22,8 +22,8 @@ import {
 } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { GlobeIcon, TerminalIcon } from "lucide-react";
-import {Var, plural, part, select} from "gt-react";
-import {FolderGit2Icon} from "lucide-react";
+import { Var, plural, part, select } from "gt-react";
+import { FolderGit2Icon } from "lucide-react";
 import { m, type MessageResolver } from "../i18n/messages";
 import { useEnvironment, usePrimaryEnvironmentId } from "../state/environments";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
@@ -1118,7 +1118,7 @@ export function ThreadTerminalStatusButton({
 export function ThreadSitesIndicator({ lines }: { lines: ReadonlyArray<string> }) {
   const gt = useGT();
   if (lines.length === 0) return null;
-  const label = gt`${plural({count: lines.length},{"one": gtPart`${{count: lines.length}} site live`,"other": gtPart`${{count: lines.length}} sites live`})}`;
+  const label = gt`${plural({ count: lines.length }, { one: gtPart`${{ count: lines.length }} site live`, other: gtPart`${{ count: lines.length }} sites live` })}`;
   return (
     <SharedTooltipTrigger
       render={
@@ -1134,7 +1134,9 @@ export function ThreadSitesIndicator({ lines }: { lines: ReadonlyArray<string> }
       }
     >
       <GlobeIcon className="size-3.5 shrink-0 text-icon-muted" />
-</SharedTooltipTrigger> ); }
+    </SharedTooltipTrigger>
+  );
+}
 export function ThreadWorktreeIndicator({
   thread,
 }: {

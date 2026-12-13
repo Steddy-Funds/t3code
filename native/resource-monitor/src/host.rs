@@ -366,7 +366,7 @@ fn read_statics(
     (added, inaccessible)
 }
 
-fn command_line(process: &Process) -> String {
+pub(crate) fn command_line(process: &Process) -> String {
     process
         .cmd()
         .iter()

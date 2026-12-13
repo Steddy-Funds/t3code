@@ -1,6 +1,6 @@
-import {plural} from "gt-react";
-import {part} from "gt-react";
-import {formatCpuPercent} from "./ResourceTelemetryDiagnostics.logic";
+import { plural } from "gt-react";
+import { part } from "gt-react";
+import { formatCpuPercent } from "./ResourceTelemetryDiagnostics.logic";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { AuthEnvironmentMaintainScope } from "@t3tools/contracts";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
@@ -616,7 +616,7 @@ function LiveProcessTable({
                     startTimeMs: process.startTimeMs,
                     name: process.name,
                     command: process.command,
-                    summary: gt`${{cpu: process.cpuPercent.toFixed(1)}}% CPU · ${{memory: formatBytes(process.residentBytes)}}`,
+                    summary: gt`${{ cpu: process.cpuPercent.toFixed(1) }}% CPU · ${{ memory: formatBytes(process.residentBytes) }}`,
                     childCount: process.childPids.length,
                   }),
               }

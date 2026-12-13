@@ -1869,8 +1869,8 @@ function EnvironmentTasks({
               accessibilityRole="button"
               accessibilityLabel={
                 task.builtIn
-                  ? gt`${{title: task.title}}, built-in. Open its setting`
-                  : gt`Edit ${{title: task.title}}`
+                  ? gt`${{ title: task.title }}, built-in. Open its setting`
+                  : gt`Edit ${{ title: task.title }}`
               }
               onPress={() => (task.builtIn ? openBuiltInSetting() : onEdit(task))}
               className="min-w-0 flex-1 gap-1 active:opacity-70"

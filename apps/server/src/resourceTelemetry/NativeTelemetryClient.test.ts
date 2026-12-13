@@ -1,7 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   type GpuDeviceSample,
-  type HostPowerSnapshot,
   ResourceMonitorCommand,
   type ResourceMonitorExternalProcess,
   type ResourceMonitorHostProcessStatic,
@@ -10,7 +9,6 @@ import {
 import { describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -366,6 +364,16 @@ describe("NativeTelemetryClient with a native monitor", () => {
         ["setExternalProcesses", 3],
       ]);
       expect((yield* client.capabilities).hostProcesses).toBeUndefined();
+      const pressure = yield* client.memoryPressureLevel.pipe(Effect.forkChild);
+      const request = yield* takeCommand(monitor, "memoryPressure");
+      expect(request.version).toBe(3);
+      yield* monitor.emit({
+        version: request.version,
+        type: "memoryPressure",
+        requestId: request.requestId,
+        level: 2,
+      });
+      expect(yield* Fiber.join(pressure)).toBe(2);
 
       yield* client.setClaimedProcesses(claims(2));
       const samples = yield* collectHostSamples(

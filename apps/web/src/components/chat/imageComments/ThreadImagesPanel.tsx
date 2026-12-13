@@ -1,4 +1,4 @@
-import { plural,part as gtPart } from "gt-react";
+import { plural, part as gtPart } from "gt-react";
 import { T, useGT } from "gt-react";
 import { ChevronLeftIcon, ImageIcon } from "lucide-react";
 import { useState } from "react";
@@ -62,8 +62,8 @@ function ImageTile(props: {
         <p className="truncate text-xs">{group.name}</p>
         <p className="text-2xs text-muted-foreground">
           {group.pending.length > 0
-            ? gt`${{sent: group.sent.length}} sent · ${{pending: group.pending.length}} pending`
-            : gt`${plural({count: group.sent.length},{"one": gtPart`${{count: group.sent.length}} pin`,"other": gtPart`${{count: group.sent.length}} pins`})}`}
+            ? gt`${{ sent: group.sent.length }} sent · ${{ pending: group.pending.length }} pending`
+            : gt`${plural({ count: group.sent.length }, { one: gtPart`${{ count: group.sent.length }} pin`, other: gtPart`${{ count: group.sent.length }} pins` })}`}
         </p>
       </div>
     </button>
@@ -140,7 +140,7 @@ function ImageDetail(props: {
                 {thread.comment}
                 {replies.length > 0 ? (
                   <span className="ms-1.5 text-2xs text-muted-foreground">
-                    {gt`${plural({count: replies.length},{"one": gtPart`${{count: replies.length}} reply`,"other": gtPart`${{count: replies.length}} replies`})}`}
+                    {gt`${plural({ count: replies.length }, { one: gtPart`${{ count: replies.length }} reply`, other: gtPart`${{ count: replies.length }} replies` })}`}
                   </span>
                 ) : null}
               </button>

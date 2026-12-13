@@ -1,5 +1,5 @@
-import {vi} from "vite-plus/test";
-vi.mock("react-native",()=>({Platform:{OS:"ios"}}));
+import { vi } from "vite-plus/test";
+vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
@@ -30,7 +30,8 @@ const APPEARANCES: ReadonlyArray<MobileThemeAppearance> = ["light", "dark"];
 
 const initialState: MobileThemeRuntimeState = {
   baseFontSize: 16,
-  fontId:"system",monoFontId:"system",
+  fontId: "system",
+  monoFontId: "system",
   themeAppearance: "light",
   themeMode: "system",
 };
@@ -85,7 +86,8 @@ describe("text scale operations", () => {
   it("updates the dark-only theme's dark variant and no light one", () => {
     const operations = createMobileThemeRuntimeOperations(null, {
       baseFontSize: 16,
-  fontId:"system",monoFontId:"system",
+      fontId: "system",
+      monoFontId: "system",
       themeAppearance: "dark",
       themeMode: "dark",
     });

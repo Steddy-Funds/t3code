@@ -956,8 +956,11 @@ export function useThreadActions() {
     }
     // A pinned thread keeps its place when only its class changes.
     const orderKey =
-      opts.orderKey !== undefined ? (opts.orderKey ?? undefined) :
-      (readThreadShell(target)?.pinnedAt != null ? undefined : topOfPinnedRunOrderKey());
+      opts.orderKey !== undefined
+        ? (opts.orderKey ?? undefined)
+        : readThreadShell(target)?.pinnedAt != null
+          ? undefined
+          : topOfPinnedRunOrderKey();
     ThreadUndo.invalidate("pin", scopedThreadKey(target));
     // Pinning clears snooze, so older Settled or Snoozed undos would fight this pin.
     ThreadUndo.invalidate("settle", scopedThreadKey(target));

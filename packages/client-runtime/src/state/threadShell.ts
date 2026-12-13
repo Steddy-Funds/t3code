@@ -184,8 +184,14 @@ function childRequest(thread: OrchestrationV2ThreadShell): PendingSubagentReques
 /** Provider-native
     subagents ask on their parent, so they are skipped. */
 function waitingRequest(thread: OrchestrationV2ThreadShell): PendingSubagentRequest | null {
-  const wait = thread.pendingBackgroundTasks?.find(task => task.needsUserAction);
-  return wait ? {kind: "user_input", id: wait.taskId, createdAt: wait.needsUserActionAt ?? DateTime.formatIso(thread.updatedAt)} : null;
+  const wait = thread.pendingBackgroundTasks?.find((task) => task.needsUserAction);
+  return wait
+    ? {
+        kind: "user_input",
+        id: wait.taskId,
+        createdAt: wait.needsUserActionAt ?? DateTime.formatIso(thread.updatedAt),
+      }
+    : null;
 }
 
 export function subagentRequest(thread: OrchestrationV2ThreadShell): PendingSubagentRequest | null {
@@ -226,19 +232,21 @@ const rolledUpRequest = (
   thread: OrchestrationV2ThreadShell,
   request: PendingSubagentRequest | null,
 ): RolledUpRequest | null =>
-  request?.kind === "user_input" && (thread.pendingRuntimeRequest?.userOnly === true || backgroundWorkNeedsUserAction(thread.pendingBackgroundTasks ?? []))
+  request?.kind === "user_input" &&
+  (thread.pendingRuntimeRequest?.userOnly === true ||
+    backgroundWorkNeedsUserAction(thread.pendingBackgroundTasks ?? []))
     ? { ...request, kind: "user_only_input" }
     : request;
 
 /** A side chat asks its user directly, so questions roll up to the parent as well as approvals. */
 function sideChatRequest(thread: OrchestrationV2ThreadShell): PendingSubagentRequest | null {
-  return thread.lineage.sideChat === true ? childRequest(thread) ?? waitingRequest(thread) : null;
+  return thread.lineage.sideChat === true ? (childRequest(thread) ?? waitingRequest(thread)) : null;
 }
 
 /** An approval wins over a question; among equals the newest shows, so a visit marks what it saw. */
 function outranks(next: RolledUpRequest, current: RolledUpRequest | undefined): boolean {
   if (current === undefined) return true;
-  if(next.kind !== current.kind) return REQUEST_RANK[next.kind] > REQUEST_RANK[current.kind];
+  if (next.kind !== current.kind) return REQUEST_RANK[next.kind] > REQUEST_RANK[current.kind];
   return Date.parse(next.createdAt) > Date.parse(current.createdAt);
 }
 

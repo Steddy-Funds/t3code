@@ -172,7 +172,8 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
     imageCount > 0 ? (((preview.index + imageOffset) % imageCount) + imageCount) % imageCount : 0;
 
   const comments = useImageComments();
-  const commentImage = preview.images[index] && comments ? commentedImageOf(preview.images[index]!) : undefined;
+  const commentImage =
+    preview.images[index] && comments ? commentedImageOf(preview.images[index]!) : undefined;
   const [openPinState, setOpenPinState] = useState<{
     readonly index: number;
     readonly pin: OpenPin | null;
@@ -289,7 +290,8 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
         if (eventDetails.reason === "escape-key" && openPin !== null) {
           eventDetails.cancel();
           setOpenPin(null);
-return; }
+          return;
+        }
         // While drawing, Escape cancels the drawing and nothing else closes the preview.
         if (editing) {
           eventDetails.cancel();

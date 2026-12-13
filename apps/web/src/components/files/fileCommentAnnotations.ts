@@ -1,6 +1,6 @@
-import {msg} from "gt-react";
-import {m} from "~/i18n/messages";
-import {type MessageResolver} from "~/i18n/messages";
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
+import { type MessageResolver } from "~/i18n/messages";
 import type { LineAnnotation, SelectedLineRange } from "@pierre/diffs";
 
 import type { ReviewCommentAnnotation } from "../diffs/useReviewCommentDrafts";

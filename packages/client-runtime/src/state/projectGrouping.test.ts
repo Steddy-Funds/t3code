@@ -1,4 +1,4 @@
-import {mFallback,type M} from "gt-i18n";
+import { mFallback, type M } from "gt-i18n";
 import {
   EnvironmentId,
   type MachineStatusSnapshot,
@@ -122,11 +122,18 @@ describe("load balancing shared project machines", () => {
   });
 
   it("prefers a healthy always-on host until its verdict is stale or overloaded", () => {
-    const fast = {environmentId: "fast", weight: 100, machine: machine(), alwaysOn: false};
-    const host = {environmentId: "host", weight: 1, machine: machine(), alwaysOn: true};
-    expect(chooseLoadBalancedEnvironment([fast,host],now)).toBe("host");
-    expect(chooseLoadBalancedEnvironment([{...host,machine:machine({}, now - 75_001)}, fast],now)).toBe("fast");
-    expect(chooseLoadBalancedEnvironment([fast, {...host,machine:machine({verdict:"stressed"})}],now)).toBe("fast");
+    const fast = { environmentId: "fast", weight: 100, machine: machine(), alwaysOn: false };
+    const host = { environmentId: "host", weight: 1, machine: machine(), alwaysOn: true };
+    expect(chooseLoadBalancedEnvironment([fast, host], now)).toBe("host");
+    expect(
+      chooseLoadBalancedEnvironment([{ ...host, machine: machine({}, now - 75_001) }, fast], now),
+    ).toBe("fast");
+    expect(
+      chooseLoadBalancedEnvironment(
+        [fast, { ...host, machine: machine({ verdict: "stressed" }) }],
+        now,
+      ),
+    ).toBe("fast");
   });
   it("scores a verdict machine from its totals and trusts the verdict over CPU cut-offs", () => {
     const busy = machine({ totals: { ...status.totals!, cpuUtilization: 0.96 } });

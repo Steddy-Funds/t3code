@@ -1,4 +1,4 @@
-import { plural,part as gtPart } from "gt-react";
+import { plural, part as gtPart } from "gt-react";
 import { AuthFilesystemReadScope, type EnvironmentId } from "@t3tools/contracts";
 import {
   blockPlainText,
@@ -1169,11 +1169,11 @@ function FoldedSectionView({
 function inlineUnitLabel(kind: DocDiffInlineLabelKind, gt: ReturnType<typeof useGT>): string {
   switch (kind) {
     case "was":
-      return gt({context:"label above replaced original text"})`Was`;
+      return gt({ context: "label above replaced original text" })`Was`;
     case "added":
-      return gt({context:"label for newly added prose"})`Added`;
+      return gt({ context: "label for newly added prose" })`Added`;
     case "removed":
-      return gt({context:"label for removed prose"})`Removed`;
+      return gt({ context: "label for removed prose" })`Removed`;
     case "bold-added":
       return gt`Bold added`;
     case "bold-removed":
@@ -1195,7 +1195,7 @@ function inlineUnitLabel(kind: DocDiffInlineLabelKind, gt: ReturnType<typeof use
     case "strike-removed":
       return gt`Strikethrough removed`;
     case "formatting":
-      return gt({context:"label for formatting-only prose change"})`Formatting`;
+      return gt({ context: "label for formatting-only prose change" })`Formatting`;
   }
 }
 
@@ -1314,7 +1314,7 @@ function DocDiffPopover({
                   onClick={onReply}
                 />
               }
-              label={gt({context:"verb, reply to this change"})`Reply`}
+              label={gt({ context: "verb, reply to this change" })`Reply`}
             >
               <ReplyIcon className="size-3.5" />
             </SharedTooltipTrigger>
@@ -1552,11 +1552,11 @@ export function MarkdownDocBlock({
   const modeLabel = (m: DocDiffMode) => {
     switch (m) {
       case "changes":
-        return gt({context:"document diff view showing changes"})`Changes`;
+        return gt({ context: "document diff view showing changes" })`Changes`;
       case "redline":
-        return gt({context:"document diff view showing inline deletions"})`Redline`;
+        return gt({ context: "document diff view showing inline deletions" })`Redline`;
       case "clean":
-        return gt({context:"document diff view showing final text"})`Clean`;
+        return gt({ context: "document diff view showing final text" })`Clean`;
     }
   };
 
@@ -1564,8 +1564,8 @@ export function MarkdownDocBlock({
     focusedUnitId: activeCursor,
     openStubs,
     removedTextLabel: gt`Removed text`,
-    removedStubTip: gt({context:"tooltip for removed line"})`Removed`,
-    originalStubTip: gt({context:"tooltip for replaced original line"})`Original`,
+    removedStubTip: gt({ context: "tooltip for removed line" })`Removed`,
+    originalStubTip: gt({ context: "tooltip for replaced original line" })`Original`,
     onUnitClick: (unitId, element) => {
       clearTimers();
       if (popover?.pinned && popover.unitId === unitId) {
@@ -1630,8 +1630,8 @@ export function MarkdownDocBlock({
   const canJumpToBase = threadBase !== null && threadDocCtx !== null;
   const countLabel =
     activeCursor !== null
-      ? gt`${{current: activeCursor + 1}} of ${{total: view.units.length}}`
-      : gt`${plural({count: view.units.length},{"one": gtPart`${{count: view.units.length}} change`,"other": gtPart`${{count: view.units.length}} changes`})}`;
+      ? gt`${{ current: activeCursor + 1 }} of ${{ total: view.units.length }}`
+      : gt`${plural({ count: view.units.length }, { one: gtPart`${{ count: view.units.length }} change`, other: gtPart`${{ count: view.units.length }} changes` })}`;
 
   const copyTooltipLabel = isStreaming
     ? gt`Available when the reply finishes`
@@ -1674,7 +1674,7 @@ export function MarkdownDocBlock({
                             }
                           />
                         }
-                        label={gt`Jump to ${{version: baseVersionLabel}}`}
+                        label={gt`Jump to ${{ version: baseVersionLabel }}`}
                       >
                         {baseVersionLabel}
                       </SharedTooltipTrigger>

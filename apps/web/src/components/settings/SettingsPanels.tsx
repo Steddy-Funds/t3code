@@ -75,7 +75,7 @@ import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 import { ThreadTitleInstructionsSettings } from "./ThreadTitleInstructionsSettings";
 import { SnoozePresetsRow } from "./SnoozePresetsSettings";
 import { SnoozeReasonPromptRow, SnoozeReasonsRow } from "./SnoozeReasonsSettings";
-import {sameSnoozePresets} from "./SnoozePresetsSettings";
+import { sameSnoozePresets } from "./SnoozePresetsSettings";
 import { useDesktopUpdateState } from "../../state/desktopUpdate";
 import { managedTelemetryOffMessage, usePrimaryManagedPolicy } from "../../state/managedPolicy";
 import {
@@ -172,9 +172,9 @@ const TIMESTAMP_FORMAT_LABELS = {
 
 // Side by side is its own setting, so a build without it still reads the stored layout.
 const DIFF_LAYOUT_LABELS: Record<DiffLayout | "side-by-side", string | Msg> = {
-  stacked: msg({context:"diff layout"})`Stacked`,
-  split: msg({context:"diff layout"})`Split`,
-  "side-by-side": msg({context:"diff layout"})`Side by side`,
+  stacked: msg({ context: "diff layout" })`Stacked`,
+  split: msg({ context: "diff layout" })`Split`,
+  "side-by-side": msg({ context: "diff layout" })`Side by side`,
 };
 
 const QUIT_CONFIRMATION_MODE_LABELS: Record<QuitConfirmationMode, string> = {
@@ -1531,13 +1531,13 @@ export function ChatSettingsPanel() {
               <SelectTrigger size="sm" className="w-auto min-w-0" aria-label={gt`Swipe to reply`}>
                 <SelectValue>
                   {settings.swipeReplyTarget === "section"
-                    ? gt({context:"swipe reply target"})`Section`
+                    ? gt({ context: "swipe reply target" })`Section`
                     : gt`Whole message`}
                 </SelectValue>
               </SelectTrigger>
               <SelectPopup align="end" alignItemWithTrigger={false}>
                 <SelectItem value="section">
-                  {gt({context:"swipe reply target"})`Section`}
+                  {gt({ context: "swipe reply target" })`Section`}
                 </SelectItem>
                 <SelectItem value="message">
                   <T>Whole message</T>

@@ -5902,7 +5902,10 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         yield* driver.commit(cwd, "Commit selection", "", {
           stage: { filePaths: status.workingTree.files.map((file) => file.path) },
         });
-        assert.equal(yield* git(cwd, ["status", "--porcelain"]), "");
+        // The staged rename destination was deleted before commit. It has no working-tree
+        // change against HEAD and is outside the selection, so Git preserves its index entry.
+        assert.equal(yield* git(cwd, ["status", "--porcelain"]), "AD lib/gone-again.ts");
+        assert.deepEqual((yield* driver.statusDetails(cwd)).workingTree.files, []);
       }),
     );
 

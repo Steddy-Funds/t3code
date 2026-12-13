@@ -699,7 +699,9 @@ it("anchors a scrolled thread list only when new active chats are inserted", () 
   const row = (id: string, variant: "card" | "slim" = "card", pinned = false) => ({
     thread: presentThreadShell(env, makeRawThreadShell({ id: ThreadId.make(id), title: id })),
     variant,
-    snoozed: false,backgrounded:false,review:false,
+    snoozed: false,
+    backgrounded: false,
+    review: false,
     pinned,
     wokeAt: null,
     isLast: false,
@@ -708,7 +710,8 @@ it("anchors a scrolled thread list only when new active chats are inserted", () 
     buildThreadListV2ListItems({
       items: ids,
       pendingTasks: [],
-      shelves:[{shelf:"settled",count:1,headerIndex:ids.length-1}],settledShelfExpanded:true,
+      shelves: [{ shelf: "settled", count: 1, headerIndex: ids.length - 1 }],
+      settledShelfExpanded: true,
     });
   const [pinned, a1, a2, settled] = [
     row("p1", "card", true),

@@ -29,6 +29,13 @@ export function providerProcessGroup(name: string, command: string) {
   return PROVIDER_GROUPS.find(([pattern]) => pattern.test(label))?.[1];
 }
 
+// A command line is private to attribution. Keying it by the live row keeps arguments out
+// of the enumerable snapshot, history, and RPC payloads, even for a reused PID.
+const ownershipCommands = new WeakMap<ResourceTelemetryProcess, string>();
+export function processOwnershipCommand(process: ResourceTelemetryProcess) {
+  return ownershipCommands.get(process) ?? process.command;
+}
+
 export interface ProcessState {
   readonly process: ResourceTelemetryProcess;
   readonly sampledAtMs: number;
@@ -592,6 +599,9 @@ export function mergeProcesses(input: MergeProcessesInput): MergeProcessesResult
       firstSeenAt,
       lastSeenAt: DateTime.makeUnsafe(sampledAtMs),
     };
+    if (process.ownershipCommand !== undefined) {
+      ownershipCommands.set(normalizedProcess, process.ownershipCommand);
+    }
     nextPrevious.set(identityKey, {
       process: normalizedProcess,
       sampledAtMs: counterSampledAtMs,

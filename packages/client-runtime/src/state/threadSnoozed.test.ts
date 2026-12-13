@@ -416,7 +416,7 @@ describe("planThreadUndo snooze restoration", () => {
     expect(planThreadUndo("settle", pinned, { now: NOW })).toEqual([
       { action: "unsettle", restoreUnsettledAt: null },
       { action: "reorderActive", orderKey: "a1" },
-      { action: "pin", orderKey: "p1",pinTags:[] },
+      { action: "pin", orderKey: "p1", pinTags: [] },
     ]);
   });
 

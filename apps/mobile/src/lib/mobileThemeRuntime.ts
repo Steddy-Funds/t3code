@@ -1,4 +1,4 @@
-import type {UniwindConfig} from "uniwind";
+import type { UniwindConfig } from "uniwind";
 import { resolveTextScaleVariables } from "./appearancePreferences";
 import {
   resolveFontFamilyVariables,

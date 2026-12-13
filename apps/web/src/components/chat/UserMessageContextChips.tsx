@@ -29,11 +29,10 @@ import { ThreadContextChip } from "../ThreadContextChip";
 import { ResponseReplyCard } from "./AssistantCitationChip";
 import { MapPinIcon, MessageCircleIcon, MousePointerClickIcon, PaintbrushIcon } from "lucide-react";
 
-
 import { RenderErrorBoundary } from "../RenderErrorBoundary";
 import { fileToolResultGridClassName, fileToolResultLineNumberClassName } from "./FileToolResult";
 import { HighlightedTokens } from "./HighlightedTokens";
-import {CitationCardTitle, citationCardClassName} from "./AssistantCitationChip";
+import { CitationCardTitle, citationCardClassName } from "./AssistantCitationChip";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { cn } from "~/lib/utils";
 import { isFileQuoteReviewComment } from "@t3tools/shared/reviewCommentFormat";
@@ -547,9 +546,9 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
           ? pullRequestContextKindLabel(record, context.m)
           : record.image
             ? context.m(msg("Image comment"))
-          : isFileQuote
-            ? context.m(msg("File excerpt"))
-            : context.m(msg("Review comment"));
+            : isFileQuote
+              ? context.m(msg("File excerpt"))
+              : context.m(msg("Review comment"));
         const pullRequestState = pullRequestContextDisplayState(record) ?? "unknown";
         if (isPullRequest && record.pullRequest !== undefined) {
           return (

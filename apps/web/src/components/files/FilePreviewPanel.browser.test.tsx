@@ -1,7 +1,7 @@
 import { DEFAULT_THEMES, preloadHighlighter } from "@pierre/diffs";
 import { EnvironmentId, ThreadId, type ProjectReadFileResult } from "@t3tools/contracts";
 import { type ReviewCommentThread, reviewThreadSectionId } from "@t3tools/shared/reviewNote";
-import {ProjectReadFileError} from "@t3tools/contracts";
+import { ProjectReadFileError } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { StrictMode, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";

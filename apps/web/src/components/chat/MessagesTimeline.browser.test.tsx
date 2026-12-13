@@ -70,7 +70,6 @@ import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { DEFAULT_CLIENT_SETTINGS, type ClientSettings } from "@t3tools/contracts/settings";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
 
-
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 
 const environmentQuery = vi.hoisted(() => ({
@@ -332,7 +331,7 @@ it("opens Edit on the first destination prompt and only offers a conversation re
         supportsConversationRollback
         availableRevertTurnCounts={new Map(runs.map((id, index) => [id, index + 1]))}
         onRevertToTurnCount={(turnCount, messageId) =>
-          openRevertConfirm(props.routeThreadKey, {turnCount,messageId,mode:"edit"})
+          openRevertConfirm(props.routeThreadKey, { turnCount, messageId, mode: "edit" })
         }
       />
       <RevertConfirmHost

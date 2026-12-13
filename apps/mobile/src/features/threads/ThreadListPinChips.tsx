@@ -53,7 +53,7 @@ export const ThreadListPinChips = memo(function ThreadListPinChips(props: {
             accessibilityLabel={
               count === null
                 ? chip.definition.label
-                : gt`${{label: chip.definition.label}}, ${{count}}`
+                : gt`${{ label: chip.definition.label }}, ${{ count }}`
             }
             accessibilityHint={gt`Long press to show it alongside the others`}
             onPress={() => props.onPick(chip.slug, false)}

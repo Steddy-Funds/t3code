@@ -1,6 +1,6 @@
-import {EnvironmentId} from "@t3tools/contracts";
-import {getThreadAutoSettlementSearchAvailability} from "./settingsSearch";
-import {SETTINGS_SEARCH_ITEMS} from "./settingsSearch";
+import { EnvironmentId } from "@t3tools/contracts";
+import { getThreadAutoSettlementSearchAvailability } from "./settingsSearch";
+import { SETTINGS_SEARCH_ITEMS } from "./settingsSearch";
 import { describe, expect, it } from "vite-plus/test";
 import { mFallback, type Msg } from "gt-react";
 
@@ -177,8 +177,8 @@ describe("searchSettings", () => {
   });
 
   it("sends commands without a default binding to the section", () => {
-    expect(searchSettings("thread.stop")[0]).toMatchObject({
-      id: "keybinding-thread.stop",
+    expect(searchSettings("thread.regenerateTitle")[0]).toMatchObject({
+      id: "keybinding-thread.regenerateTitle",
       targetId: "keybindings",
     });
     expect(searchSettings("sidebar.toggle")[0]?.targetId).toBeUndefined();
@@ -312,30 +312,38 @@ describe("auto-settlement search availability", () => {
   });
 });
 
-  it("opens Labs search results under All environments", () => {
-    const labsItems = filterAvailableSettingsSearchItems({
-      hasCloudPublicConfig: true,
-      hasEnvironment: true,
-      hasProviderSettingsEnvironment: true,
-      canManageLocalBackend: true,
-      isWslSettingsRowVisible: true,
-      hasThreadAutoSettlement: true,
-      hasPrimaryEnvironment: true,
-      managedTunnelActive: true,
-      hasPeerLinkHost: true,
-      hasFastWorktreeCheckoutEnvironment: true,
-      hasAgentFeedbackEnvironment: true,
-      hasTextGeneratorsEnvironment: true,
-      hasSecretProvidersEnvironment: true,
-      hasMcpGatewayEnvironment: true,
-    }).filter((item) => item.to === "/settings/labs");
+it("opens Labs search results under All environments", () => {
+  const labsItems = filterAvailableSettingsSearchItems({
+    hasCloudPublicConfig: true,
+    hasEnvironment: true,
+    hasProviderSettingsEnvironment: true,
+    canManageLocalBackend: true,
+    isWslSettingsRowVisible: true,
+    hasThreadAutoSettlement: true,
+    hasPrimaryEnvironment: true,
+    managedTunnelActive: true,
+    hasPeerLinkHost: true,
+    hasFastWorktreeCheckoutEnvironment: true,
+    hasAgentFeedbackEnvironment: true,
+    hasTextGeneratorsEnvironment: true,
+    hasSecretProvidersEnvironment: true,
+    hasMcpGatewayEnvironment: true,
+  }).filter((item) => item.to === "/settings/labs");
 
-    const blockedInAllScope = labsItems
-      .filter(
-        (item) =>
-          !isSettingsSearchScopeAvailable(getSettingsSearchTargetScope(item.id)!.scope, "all"),
-      )
-      .map((item) => item.id);
+  const blockedInAllScope = labsItems
+    .filter(
+      (item) =>
+        !isSettingsSearchScopeAvailable(getSettingsSearchTargetScope(item.id)!.scope, "all"),
+    )
+    .map((item) => item.id);
 
-    expect(blockedInAllScope).toEqual(["worktree-fast-checkout"]);
-  });
+  expect(blockedInAllScope).toEqual(["agent-review-notes", "worktree-fast-checkout"]);
+});
+
+it("opens commit and pull request writing targets from project and checkout scopes", () => {
+  for (const id of ["source-control-writing-style", "follow-change-request-templates"]) {
+    const scope = getSettingsSearchTargetScope(id)!.scope;
+    expect(isSettingsSearchScopeAvailable(scope, "project")).toBe(true);
+    expect(isSettingsSearchScopeAvailable(scope, "checkout")).toBe(true);
+  }
+});

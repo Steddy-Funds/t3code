@@ -392,7 +392,11 @@ function SidebarThreadTooltip({
             ) : null}
             {supportsMultiplePullRequests && thread.pullRequests.length > 0 ? (
               <div className="border-t border-border/60 pt-2 pl-0.5 text-xs text-muted-foreground">
-                <ThreadPullRequestsMiniList environmentId={thread.environmentId} projectId={thread.projectId} pullRequests={thread.pullRequests} />
+                <ThreadPullRequestsMiniList
+                  environmentId={thread.environmentId}
+                  projectId={thread.projectId}
+                  pullRequests={thread.pullRequests}
+                />
               </div>
             ) : null}
           </>
@@ -962,7 +966,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     environmentId: thread.environmentId,
     threadId: thread.id,
   });
-  const projectIconFallbacks=props.projectIconFallbacks??[];
+  const projectIconFallbacks = props.projectIconFallbacks ?? [];
   const hasUnsentDraft = useThreadHasUnsentDraft(props.isRouteThread ? null : threadRef);
   const handleDiscardDraftClick = (event: ReactMouseEvent) => {
     event.preventDefault();
@@ -1040,7 +1044,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         ? waitingTopStatus(
             resolveThreadWait(thread),
             liveAgents,
-            gt({context:"thread status"})`Waiting`,
+            gt({ context: "thread status" })`Waiting`,
           )
         : status === "approval"
           ? {
@@ -1449,7 +1453,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           if (!props.isRouteThread) onThreadActivate(threadRef);
         }}
       />
-  ) : null;
+    ) : null;
   const agentBadge = showsAgentBadge(agents, details.agentLineage) ? (
     <SidebarAgentBadge
       threadRef={threadRef}
@@ -1689,7 +1693,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           </span>
         );
       case "branch":
-        if (!checkoutThread.branch) return null;
+        if (!details.branch || !checkoutThread.branch) return null;
         return token.form === "compact" ? (
           compactBranch
         ) : (
@@ -1712,7 +1716,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "issues":
         return issueBadge;
       case "agents":
-return providerStack;
+        return providerStack;
       case "spacer":
         return (
           <span
@@ -1991,7 +1995,9 @@ return providerStack;
               titleLineItems
             ) : null}
             {pinIndicator}
-            {hostPressureIcon}{loadPauseIndicator}<ThreadSitesIndicator lines={liveSiteLines} />
+            {hostPressureIcon}
+            {loadPauseIndicator}
+            <ThreadSitesIndicator lines={liveSiteLines} />
             {multiline || !shows("terminals") ? null : terminalStatusIcon}
             {multiline || !shows("issues") ? null : issueBadge}
             {isRegeneratingTitle ? (
@@ -2258,7 +2264,9 @@ return providerStack;
               {/* Left of the status slot, the pin would slide when hover swaps the
                   label for the wider row controls. */}
               {pinIndicator}
-              {hostPressureIcon}{loadPauseIndicator}<ThreadSitesIndicator lines={liveSiteLines} />
+              {hostPressureIcon}
+              {loadPauseIndicator}
+              <ThreadSitesIndicator lines={liveSiteLines} />
               {renderLine("top", topTokens.slice(leadingTopTokens))}
             </div>
             {sortable?.isDragging ? (

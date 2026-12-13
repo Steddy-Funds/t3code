@@ -1,3 +1,4 @@
+import { processOwnershipCommand } from "./Model.ts";
 import {
   type DesktopElectronProcessMetric,
   type DesktopHostTelemetrySnapshot,
@@ -114,6 +115,24 @@ function merge(input: {
 }
 
 describe("resource telemetry process model", () => {
+  it("keeps command arguments available to ownership but out of diagnostics", () => {
+    const command = "node project.js --private";
+    const result = merge({
+      native: nativeSnapshot(BASE_TIME_MS, [
+        processSample({
+          pid: SERVER_PID,
+          ppid: 1,
+          startTimeMs: 1000,
+          name: "node",
+          command: "node",
+          ownershipCommand: command,
+        }),
+      ]),
+    });
+    expect(processOwnershipCommand(result.processes[0]!)).toBe(command);
+    expect(JSON.stringify(result.processes)).not.toContain("--private");
+  });
+
   it("leaves claimed processes to their claimant", () => {
     const result = merge({
       native: {

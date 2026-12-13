@@ -53,8 +53,11 @@ function syntaxThemeName(theme: "light" | "dark", syntax: ThemeSyntax): string {
 }
 
 // Imported syntax colors become a Highlights palette once it resolves; until then code keeps Pierre.
-export function resolveDiffThemeName(theme: ThemeAppearance, editorColors: ThemeEditorColors | null = null): DiffThemeName {
- if(editorColors?.syntax.appearance === theme) return editorColors.syntax.name;
+export function resolveDiffThemeName(
+  theme: ThemeAppearance,
+  editorColors: ThemeEditorColors | null = null,
+): DiffThemeName {
+  if (editorColors?.syntax.appearance === theme) return editorColors.syntax.name;
   const syntax = getAppliedThemeSyntax(theme);
   if (!syntax) return DIFF_THEME_NAMES[theme];
   const name = syntaxThemeName(theme, syntax);

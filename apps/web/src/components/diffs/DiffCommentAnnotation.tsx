@@ -1,4 +1,4 @@
-import {textDirection} from "~/textDirection";
+import { textDirection } from "~/textDirection";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { reviewCommentRangeText } from "~/lib/composerContextRecords";
@@ -185,7 +185,7 @@ export function DiffCommentAnnotation({
         value={displayedText}
         dir={textDirection(displayedText)}
         placeholder={placeholder ?? gt`Add a comment…`}
-        aria-label={gt`Comment on lines ${{rangeLabel: reviewCommentRangeText(rangeLabel, messages)}}`}
+        aria-label={gt`Comment on lines ${{ rangeLabel: reviewCommentRangeText(rangeLabel, messages) }}`}
         onValueChange={onTextChange ?? setLocalDraftText}
         onFocus={(event) => {
           const end = event.currentTarget.value.length;
@@ -241,7 +241,7 @@ export function DiffCommentAnnotation({
             disabled={speech?.preparing || pending || (!speech?.blocksSubmission && !trimmedText)}
             onClick={() => submit(speech, onComment)}
           >
-            {submitLabel ?? gt({context:"verb, submit button"})`Comment`}
+            {submitLabel ?? gt({ context: "verb, submit button" })`Comment`}
           </Button>
         </div>
       </div>

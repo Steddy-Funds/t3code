@@ -155,7 +155,7 @@ export function SidebarModes({
             onClick={() => useProjectPaneStore.getState().setMode("threads")}
           >
             <ArrowLeftIcon className="size-3.5" />
-            {gt({context:"sidebar mode, back to the thread list"})`Threads`}
+            {gt({ context: "sidebar mode, back to the thread list" })`Threads`}
           </Button>
           {target ? <ProjectPaneLabel target={target} /> : null}
         </div>

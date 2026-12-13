@@ -1,6 +1,6 @@
-import {sortWorkingThreadsBySend} from "@t3tools/client-runtime/state/thread-inbox";
-import {plural} from "gt-react-native";
-import {part} from "gt-react-native";
+import { sortWorkingThreadsBySend } from "@t3tools/client-runtime/state/thread-inbox";
+import { plural } from "gt-react-native";
+import { part } from "gt-react-native";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { appAtomRegistry } from "../../state/atom-registry";
@@ -209,7 +209,7 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
   const { moveThread } = useThreadListActions();
   const { backgroundedShelfEnabled, reviewShelfEnabled, workingShelfEnabled } =
     useThreadListV2ShelfPreferences();
-  const {boringSidebarEnabled}=useThreadListV2ShelfPreferences();
+  const { boringSidebarEnabled } = useThreadListV2ShelfPreferences();
   const now = useThreadListNow(threads);
   const [expanded, setExpanded] = useState({ snoozed: false, settled: false });
   const [settledVisibleCount, setSettledVisibleCount] = useState(

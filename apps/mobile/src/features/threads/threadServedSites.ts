@@ -21,22 +21,22 @@ export function servedSiteStatusLabel(
   resolve: MessageResolver = m,
 ): string | null {
   if (isServedSiteTearingDown(site)) {
-    return resolve(msg({context:"served site status"})`Taking down`);
+    return resolve(msg({ context: "served site status" })`Taking down`);
   }
   switch (site.status) {
     case "publishing":
-      return resolve(msg({context:"served site status"})`Publishing`);
+      return resolve(msg({ context: "served site status" })`Publishing`);
     case "stopping":
       return site.awaitingExit === true
-        ? resolve(msg({context:"served site status"})`Waiting`)
-        : resolve(msg({context:"served site status"})`Stopping`);
+        ? resolve(msg({ context: "served site status" })`Waiting`)
+        : resolve(msg({ context: "served site status" })`Stopping`);
     case "live":
       return null;
     case "failed":
-      return resolve(msg({context:"served site status"})`Failed`);
+      return resolve(msg({ context: "served site status" })`Failed`);
     case "removed":
       return site.removedReason === "pids-exited"
-        ? resolve(msg({context:"served site status"})`Exited`)
-        : resolve(msg({context:"served site status"})`Stopped`);
+        ? resolve(msg({ context: "served site status" })`Exited`)
+        : resolve(msg({ context: "served site status" })`Stopped`);
   }
 }

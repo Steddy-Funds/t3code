@@ -1,4 +1,4 @@
-import {loadPriorityControlsShown} from "./loadPause.ts";
+import { loadPriorityControlsShown } from "./loadPause.ts";
 import {
   resolveEnvironmentMachineKind,
   type EnvironmentId,
@@ -143,13 +143,20 @@ function collectEnvironments(
   >();
   for (const [
     id,
-    { providers, machineKind, loadPrioritySupported, threadAutoSettleOptOut, isConnected, snoozePresets },
+    {
+      providers,
+      machineKind,
+      loadPrioritySupported,
+      threadAutoSettleOptOut,
+      isConnected,
+      snoozePresets,
+    },
   ] of environments) {
     nextProvidersByEnvironmentId.set(id, providers);
     nextSnoozePresetsByEnvironmentId.set(id, snoozePresets);
     nextMachineByEnvironmentId.set(id, machineKind);
     nextLoadedEnvironmentIds.add(id);
-    if(loadPrioritySupported) nextLoadPriorityEnvironmentIds.add(id);
+    if (loadPrioritySupported) nextLoadPriorityEnvironmentIds.add(id);
     if (threadAutoSettleOptOut) nextAutoSettleOptOutEnvironmentIds.add(id);
     if (isConnected) nextReorderableEnvironmentIds.add(id);
   }
@@ -171,7 +178,11 @@ function collectEnvironments(
     sameSet(previous.autoSettleOptOutEnvironmentIds, nextAutoSettleOptOutEnvironmentIds)
       ? previous.autoSettleOptOutEnvironmentIds
       : nextAutoSettleOptOutEnvironmentIds;
-  const loadPriorityEnvironmentIds = previous !== undefined && sameSet(previous.loadPriorityEnvironmentIds,nextLoadPriorityEnvironmentIds) ? previous.loadPriorityEnvironmentIds : nextLoadPriorityEnvironmentIds;
+  const loadPriorityEnvironmentIds =
+    previous !== undefined &&
+    sameSet(previous.loadPriorityEnvironmentIds, nextLoadPriorityEnvironmentIds)
+      ? previous.loadPriorityEnvironmentIds
+      : nextLoadPriorityEnvironmentIds;
   const reorderableEnvironmentIds =
     previous !== undefined &&
     sameSet(previous.pinReorderEnvironmentIds, nextReorderableEnvironmentIds)

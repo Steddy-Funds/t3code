@@ -322,7 +322,7 @@ function ProcessDiagnosticsTable({
                     startTimeMs: process.startTimeMs,
                     name: process.name,
                     command: process.command,
-                    summary: gt`${{cpu: process.cpuPercent.toFixed(1)}}% CPU · ${{memory: formatBytes(process.rssBytes)}}`,
+                    summary: gt`${{ cpu: process.cpuPercent.toFixed(1) }}% CPU · ${{ memory: formatBytes(process.rssBytes) }}`,
                     childCount: process.childPids.length,
                   }),
               }

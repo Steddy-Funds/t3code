@@ -23,7 +23,7 @@ export function EnvironmentContextChip(props: {
     <ContextChip
       kind="environment"
       tabIndex={0}
-      aria-label={gt`Machine, ${{label}}`}
+      aria-label={gt`Machine, ${{ label }}`}
       data-markdown-copy={props.copyMarkdown}
     >
       <EnvironmentMachineIcon

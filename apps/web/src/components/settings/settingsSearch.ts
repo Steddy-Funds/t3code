@@ -444,7 +444,9 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/appearance",
     searchTerms: [
       "customize show hide sidebar thread card branch model provider two rows compact agents subagents lineage tree machine environment remote",
-], }, {
+    ],
+  },
+  {
     id: "sidebar-row-layout",
     title: msg("Sidebar thread rows"),
     to: "/settings/appearance",
@@ -634,7 +636,8 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
     desktopOnly: true,
     macOnly: true,
-}, {
+  },
+  {
     id: "thread-groups",
     title: msg("Thread groups"),
     to: "/settings/labs",
@@ -949,7 +952,8 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: "Machine becomes stressed",
     to: "/settings/general",
     searchTerms: ["notification alert machine stressed overloaded load memory cpu resources"],
-}, {
+  },
+  {
     id: "usage-limits-show-used",
     title: msg("Show usage consumed"),
     to: "/settings/general",

@@ -1,4 +1,4 @@
-import {create} from "zustand";
+import { create } from "zustand";
 import { useId, useRef, useState } from "react";
 import { T, useGT } from "gt-react";
 import { useNavigate } from "@tanstack/react-router";

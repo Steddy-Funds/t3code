@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { createPendingThreadOrderHold } from "@t3tools/client-runtime/state/thread-order-hold";
-import {mobilePreferencesAtom} from "./preferences";
+import { mobilePreferencesAtom } from "./preferences";
 import { Atom, AsyncResult } from "effect/reactivity";
 
 import { appAtomRegistry } from "./atom-registry";
@@ -19,9 +19,15 @@ export const { pendingThreadOrderAtom, getPendingThreadOrder, beginPendingThread
     serverConfigsAtom: environmentServerConfigsAtom,
     queuedThreadKeysAtom,
     label: "mobile:pending-thread-order",
-    shelvesAtom:Atom.make(get=>{
-      const preferences=get(mobilePreferencesAtom);
-      return {backgroundedShelfEnabled:AsyncResult.isSuccess(preferences)&&preferences.value.backgroundedShelfEnabled!==false,reviewShelfEnabled:AsyncResult.isSuccess(preferences)&&preferences.value.reviewShelfEnabled!==false};
+    shelvesAtom: Atom.make((get) => {
+      const preferences = get(mobilePreferencesAtom);
+      return {
+        backgroundedShelfEnabled:
+          AsyncResult.isSuccess(preferences) &&
+          preferences.value.backgroundedShelfEnabled !== false,
+        reviewShelfEnabled:
+          AsyncResult.isSuccess(preferences) && preferences.value.reviewShelfEnabled !== false,
+      };
     }),
   });
 

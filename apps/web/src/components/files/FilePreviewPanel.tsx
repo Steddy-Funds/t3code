@@ -1,7 +1,7 @@
-import {observeResize} from "~/lib/observeResize";
-import {type FileCommentAnnotationEntry} from "./fileCommentAnnotations";
-import {formatFileCommentRange} from "./fileCommentAnnotations";
-import {nextReviewCommentId} from "../diffs/useReviewCommentDrafts";
+import { observeResize } from "~/lib/observeResize";
+import { type FileCommentAnnotationEntry } from "./fileCommentAnnotations";
+import { formatFileCommentRange } from "./fileCommentAnnotations";
+import { nextReviewCommentId } from "../diffs/useReviewCommentDrafts";
 import { part as gtPart } from "gt-react";
 import { useDiffThemeName, useThemeEditorSurfaceCss } from "~/hooks/useDiffThemeName";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -138,7 +138,7 @@ import {
 } from "./fileCommentAnnotations";
 import { useDismissedFileReviewThreads, useFileReviewThreads } from "./fileReviewThreads";
 import { installFileEditorDismissal } from "./fileEditorDismissal";
-import {clearFileEditorNativeSelection} from "./fileEditorDismissal";
+import { clearFileEditorNativeSelection } from "./fileEditorDismissal";
 import {
   FILE_LINK_REVEAL_ATTRIBUTE,
   FILE_LINK_REVEAL_UNSAFE_CSS,
@@ -1212,7 +1212,8 @@ function EditableFileSurface({
       ? editorSelectedText(editor.getText(), editor.getViewState().selections ?? [])
       : undefined;
     editor?.setSelections([]);
-    editor?.blur();clearFileEditorNativeSelection(surfaceRef.current);
+    editor?.blur();
+    clearFileEditorNativeSelection(surfaceRef.current);
     comments.beginComment(normalizeFileCommentRange(range), selectedText);
   };
   const hasOpenCommentForm =
@@ -1393,7 +1394,7 @@ function EditableFileSurface({
                       ])}
                       annotation={live}
                       drafts={comments}
-                      onDismiss={()=>setSelectedRange(null)}
+                      onDismiss={() => setSelectedRange(null)}
                     />
                   ) : null;
                 })}
@@ -1824,7 +1825,8 @@ function FilePreviewPanelContent({
       : relativePath && attachment === undefined
         ? resolvePathLinkTarget(relativePath, cwd)
         : null;
-  const revealFileLine = useFileLineReveal(relativePath, positionKey,revealLine, revealRequestId);
+  const positionKey = useContext(PreviewPositionKey);
+  const revealFileLine = useFileLineReveal(relativePath, positionKey, revealLine, revealRequestId);
   const codeIntel = useCodeIntelFile(
     environmentId,
     cwd,
@@ -1857,11 +1859,12 @@ function FilePreviewPanelContent({
     shown: codeIntelShown,
     intel: codeIntel,
   });
-  const fileLineReveal:typeof revealFileLine=(scroller,complete)=> (fileContainer, instance, phase) => {
-    revealFileLine(scroller,complete)(fileContainer, instance, phase);
-    codeNavigation.onPostRender(fileContainer, phase);
-    semanticHighlighting.onPostRender(fileContainer, phase);
-  };
+  const fileLineReveal: typeof revealFileLine =
+    (scroller, complete) => (fileContainer, instance, phase) => {
+      revealFileLine(scroller, complete)(fileContainer, instance, phase);
+      codeNavigation.onPostRender(fileContainer, phase);
+      semanticHighlighting.onPostRender(fileContainer, phase);
+    };
   // Mounting the file read under the workspace mutation id refetches it after each mutation.
   useAtomMount(
     canReadFiles &&
@@ -1961,8 +1964,8 @@ function FilePreviewPanelContent({
     );
   }
 
-const showsHeader = breadcrumbPath !== null && breadcrumbTrail !== null;
-const surface = (
+  const showsHeader = breadcrumbPath !== null && breadcrumbTrail !== null;
+  const surface = (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
       {showsHeader ? (
         <div className={FILE_SURFACE_SUBHEADER_CLASS} data-surface-subheader>
@@ -2045,16 +2048,16 @@ const surface = (
           ) : null}
           {dismissedThreads.count > 0 ? (
             <FileSurfaceAction
-              label={gt`${plural({count: dismissedThreads.count},{"one": gtPart`Restore ${{count: dismissedThreads.count}} dismissed comment thread`,"other": gtPart`Restore ${{count: dismissedThreads.count}} dismissed comment threads`})}`}
+              label={gt`${plural({ count: dismissedThreads.count }, { one: gtPart`Restore ${{ count: dismissedThreads.count }} dismissed comment thread`, other: gtPart`Restore ${{ count: dismissedThreads.count }} dismissed comment threads` })}`}
               onPress={dismissedThreads.restoreAll}
             >
               <MessageSquareReply className="size-3.5" />
             </FileSurfaceAction>
           ) : null}
-          {copyableContents !== null ? (
+          {previewPath !== null && copyableContents !== null ? (
             <FileSurfaceAction
               label={isCopied ? gt`Copied` : gt`Copy contents`}
-              onPress={() => copyToClipboard(copyableContents,previewPath)}
+              onPress={() => copyToClipboard(copyableContents, previewPath)}
             >
               {isCopied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
             </FileSurfaceAction>

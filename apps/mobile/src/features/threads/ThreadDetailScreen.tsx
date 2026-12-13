@@ -32,7 +32,7 @@ import { retainMobileBackgroundScope } from "../../connection/background-activit
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { threadHandoffClosesComposer } from "@t3tools/client-runtime/state/peerLinks";
 import { ThreadHandoffCard } from "./ThreadHandoffCard";
-import {useIsFocused} from "@react-navigation/native";
+import { useIsFocused } from "@react-navigation/native";
 import { useAppActive } from "../../lib/appState";
 import {
   effectiveSnoozed,

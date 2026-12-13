@@ -247,7 +247,11 @@ export function HomeRouteScreen() {
         onSnoozeThread={snoozeThread}
         onUnsnoozeThread={unsnoozeThread}
         onUnsettleThread={unsettleThread}
-        onPinThread={pinThread} onPinThreadAs={pinThreadAs} onSetThreadBackgrounded={setThreadBackgrounded} onSetThreadPriority={setThreadPriority} onSetThreadAutonomy={setThreadAutonomy}
+        onPinThread={pinThread}
+        onPinThreadAs={pinThreadAs}
+        onSetThreadBackgrounded={setThreadBackgrounded}
+        onSetThreadPriority={setThreadPriority}
+        onSetThreadAutonomy={setThreadAutonomy}
         onUnpinThread={unpinThread}
         onSetThreadAutoSettle={setThreadAutoSettle}
         onMoveThread={moveThread}

@@ -1,7 +1,7 @@
-import {getStandardThemeColors} from "./themePalette";
-import {parseThemeHalves} from "./themePalette";
-import {publishedThemeDefinitions} from "./themePalette";
-import {GROVE_THEME} from "./themePalette";
+import { getStandardThemeColors } from "./themePalette";
+import { parseThemeHalves } from "./themePalette";
+import { publishedThemeDefinitions } from "./themePalette";
+import { GROVE_THEME } from "./themePalette";
 
 import { describe, expect, it, vi } from "vite-plus/test";
 import { converter } from "culori/fn";
@@ -574,7 +574,7 @@ describe("stored theme preferences", () => {
     expect(themes).toHaveLength(1);
     expect(themes[0]).toMatchObject({
       id: "aurora",
-      colors: { canvas: canonical("#f8fbff"), accent: getStandardThemeColors("light").accent },
+      colors: { canvas: canonical("#f8fbff"), accent: T3_CHAT_THEME.colors.accent },
     });
     expect(getThemeModes(themes[0]!)).toEqual(["light", "dark"]);
     expect(getThemeColorsForMode(themes[0]!, "dark")?.canvas).toBe(canonical("rgb(16 24 39)"));

@@ -1,5 +1,5 @@
-import {BUILT_IN_THEME_IDS} from "@t3tools/shared/themePalettes";
-import {createMobileThemeSelectionPatch} from "./mobileTheme";
+import { BUILT_IN_THEME_IDS } from "@t3tools/shared/themePalettes";
+import { createMobileThemeSelectionPatch } from "./mobileTheme";
 import { describe, expect, it } from "vite-plus/test";
 import {
   BUILT_IN_THEMES,
@@ -414,4 +414,3 @@ function compositeOver(overlay: string, background: string): string {
   );
   return `#${channels.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
 }
-

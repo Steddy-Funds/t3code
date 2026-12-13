@@ -50,17 +50,15 @@ function usePinChipTooltip() {
   const gt = useGT();
   return (chip: PinChip) => {
     const counts = [
-      chip.attention.length > 0
-        ? gt`${{count: chip.attention.length}} waiting on you`
-        : null,
-      chip.working.length > 0 ? gt`${{count: chip.working.length}} working` : null,
-      chip.snoozed.length > 0 ? gt`${{count: chip.snoozed.length}} snoozed` : null,
+      chip.attention.length > 0 ? gt`${{ count: chip.attention.length }} waiting on you` : null,
+      chip.working.length > 0 ? gt`${{ count: chip.working.length }} working` : null,
+      chip.snoozed.length > 0 ? gt`${{ count: chip.snoozed.length }} snoozed` : null,
     ].filter((part) => part !== null);
     return (
       <span className="flex max-w-60 flex-col gap-0.5">
         <span className="font-medium">
           {counts.length > 0
-            ? gt`${{label: chip.definition.label}}: ${{counts: counts.join(", ")}}`
+            ? gt`${{ label: chip.definition.label }}: ${{ counts: counts.join(", ") }}`
             : chip.definition.label}
         </span>
         {chip.definition.description ? (
@@ -108,7 +106,7 @@ function PinChipButton({
           aria-label={
             countLabel === null
               ? definition.label
-              : gt`${{label: definition.label}}, ${{count: countLabel}}`
+              : gt`${{ label: definition.label }}, ${{ count: countLabel }}`
           }
           onClick={(event) => onClick(chip.slug, isMultiSelectClick(event))}
           style={{ width: pinChipWidth(chip.shown) }}

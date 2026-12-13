@@ -1,8 +1,8 @@
 import * as Layer from "effect/Layer";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import { createThreadFamilyAtoms } from "./threadFamilies.ts";
-import {flattenAgentTree} from "./threadRelationships.ts";
-import {EMPTY_SHELL_STATE} from "./shell.ts";
+import { flattenAgentTree } from "./threadRelationships.ts";
+import { EMPTY_SHELL_STATE } from "./shell.ts";
 import {
   EnvironmentId,
   ProjectId,
@@ -72,11 +72,25 @@ function makeHarness(environmentIds: ReadonlyArray<EnvironmentId> = [environment
     ),
   });
   const families = createThreadFamilyAtoms(
-    Atom.runtime(Layer.succeed(EnvironmentRegistry.EnvironmentRegistry,{} as EnvironmentRegistry.EnvironmentRegistry["Service"])),
-    id=>Atom.make(get=>AsyncResult.success<EnvironmentShellState>({...EMPTY_SHELL_STATE,status:"live",generation:1,snapshot:Option.fromNullishOr(get(snapshotAtom(id)))}))
+    Atom.runtime(
+      Layer.succeed(
+        EnvironmentRegistry.EnvironmentRegistry,
+        {} as EnvironmentRegistry.EnvironmentRegistry["Service"],
+      ),
+    ),
+    (id) =>
+      Atom.make((get) =>
+        AsyncResult.success<EnvironmentShellState>({
+          ...EMPTY_SHELL_STATE,
+          status: "live",
+          generation: 1,
+          snapshot: Option.fromNullishOr(get(snapshotAtom(id))),
+        }),
+      ),
   );
   return {
-    families,registry: AtomRegistry.make(),
+    families,
+    registry: AtomRegistry.make(),
     snapshotAtom,
     catalogValueAtom,
     connectionPhaseAtom,
@@ -96,21 +110,33 @@ function makeHarness(environmentIds: ReadonlyArray<EnvironmentId> = [environment
 }
 
 describe("v2 thread shell lists", () => {
-  it("includes finished nested subagents omitted by Home while the lineage view holds the family",()=>{
-    const {registry,threads,snapshotAtom,families}=makeHarness();
-    const root={...v2ThreadShell,status:"completed" as const,activityRunStatus:null};
-    const descendant=(id:string,parentThreadId:ThreadId)=>({...root,id:ThreadId.make(id),lineage:{...root.lineage,parentThreadId,relationshipToParent:"subagent" as const}});
-    const child=descendant("child",root.id);
-    const nested=descendant("finished",child.id);
-    registry.set(snapshotAtom(environmentId),{...v2ShellSnapshot,threads:[root,child]});
-    const tree=threads.agentTreeAtom({environmentId,threadId:root.id});
-    const unmount=registry.mount(tree);
-    const rows=()=>flattenAgentTree(registry.get(tree)!,"lineage",new Map()).map(row=>row.node?.thread.id);
-    expect(rows()).toEqual([root.id,child.id]);
-    const release=families.mountRows(registry,environmentId,"lineage",Atom.make<ReadonlyArray<OrchestrationV2ThreadFamily>>([{snapshotSequence:v2ShellSnapshot.snapshotSequence,threads:[child,nested]}]));
-    expect(rows()).toEqual([root.id,child.id,nested.id]);
+  it("includes finished nested subagents omitted by Home while the lineage view holds the family", () => {
+    const { registry, threads, snapshotAtom, families } = makeHarness();
+    const root = { ...v2ThreadShell, status: "completed" as const, activityRunStatus: null };
+    const descendant = (id: string, parentThreadId: ThreadId) => ({
+      ...root,
+      id: ThreadId.make(id),
+      lineage: { ...root.lineage, parentThreadId, relationshipToParent: "subagent" as const },
+    });
+    const child = descendant("child", root.id);
+    const nested = descendant("finished", child.id);
+    registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [root, child] });
+    const tree = threads.agentTreeAtom({ environmentId, threadId: root.id });
+    const unmount = registry.mount(tree);
+    const rows = () =>
+      flattenAgentTree(registry.get(tree)!, "lineage", new Map()).map((row) => row.node?.thread.id);
+    expect(rows()).toEqual([root.id, child.id]);
+    const release = families.mountRows(
+      registry,
+      environmentId,
+      "lineage",
+      Atom.make<ReadonlyArray<OrchestrationV2ThreadFamily>>([
+        { snapshotSequence: v2ShellSnapshot.snapshotSequence, threads: [child, nested] },
+      ]),
+    );
+    expect(rows()).toEqual([root.id, child.id, nested.id]);
     release();
-    expect(rows()).toEqual([root.id,child.id]);
+    expect(rows()).toEqual([root.id, child.id]);
     unmount();
     registry.dispose();
   });

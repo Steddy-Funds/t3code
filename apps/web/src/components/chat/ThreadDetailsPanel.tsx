@@ -1,6 +1,6 @@
-import {useGT} from "gt-react";
-import {ThreadDetailsSection} from "./ThreadDetailsSection";
-import { plural,part as gtPart } from "gt-react";
+import { useGT } from "gt-react";
+import { ThreadDetailsSection } from "./ThreadDetailsSection";
+import { plural, part as gtPart } from "gt-react";
 import type {
   EditorId,
   EnvironmentId,
@@ -433,7 +433,7 @@ function ThreadDetailsImages() {
       >
         <ImagesIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
         <span className={cn("ml-0.5", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-          {gt`Images · ${plural({images: comments.groups.length},{"one": gtPart`${{images: comments.groups.length}} image`,"other": gtPart`${{images: comments.groups.length}} images`})}, ${plural({pins},{"one": gtPart`${{pins}} pin`,"other": gtPart`${{pins}} pins`})}`}
+          {gt`Images · ${plural({ images: comments.groups.length }, { one: gtPart`${{ images: comments.groups.length }} image`, other: gtPart`${{ images: comments.groups.length }} images` })}, ${plural({ pins }, { one: gtPart`${{ pins }} pin`, other: gtPart`${{ pins }} pins` })}`}
         </span>
       </ThreadDetailsControl>
     </ThreadDetailsSection>

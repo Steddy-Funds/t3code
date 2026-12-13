@@ -398,7 +398,8 @@ it("keeps a focused inspector registered across renders and updates its content"
   } = {};
   const load = (name: string) => {
     if (name === "react" || name.startsWith("react/")) return requireMobile(name);
-    if (name === "./workspace-presentation-context") return {WorkspaceVisibleRouteContext:React.createContext(null)};
+    if (name === "./workspace-presentation-context")
+      return { WorkspaceVisibleRouteContext: React.createContext(null) };
     if (name === "./adaptive-workspace-context")
       return {
         useAdaptiveWorkspaceLayout: () => ({ registerWorkspaceInspector }),

@@ -1,8 +1,8 @@
-import {createElement} from "react";
-import {lucideIconByName} from "../../lib/lucideIconByName";
-import {filterProjectIconNames} from "../../projectIconOptions";
-import {PROJECT_ICON_COLORS} from "../../projectIconOptions";
-import {projectIconColorClassName} from "../../projectIconOptions";
+import { createElement } from "react";
+import { lucideIconByName } from "../../lib/lucideIconByName";
+import { filterProjectIconNames } from "../../projectIconOptions";
+import { PROJECT_ICON_COLORS } from "../../projectIconOptions";
+import { projectIconColorClassName } from "../../projectIconOptions";
 import { deriveProjectIdentity } from "../../projectIdentity";
 import { ProjectMonogram } from "../ProjectMonogram";
 import type { ProjectIconColor, ProjectIconOverride } from "@t3tools/contracts";

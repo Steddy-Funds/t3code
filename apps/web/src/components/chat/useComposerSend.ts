@@ -475,7 +475,7 @@ export function useComposerSend(input: ComposerSendInput) {
         description: send.keepOutOfDraft
           ? reason
           : m(
-              msg`${{reason}} ${plural({count},{"one": "It is","other": "They are"})} in your message draft.`,
+              msg`${{ reason }} ${plural({ count }, { one: "It is", other: "They are" })} in your message draft.`,
             ),
       }),
     );
@@ -1768,7 +1768,7 @@ export function useComposerSend(input: ComposerSendInput) {
           for (const comment of reviewSend.comments) {
             store.removeReviewComment(composerDraftTarget, comment.id);
           }
-}
+        }
         if (isSkillReloadCommand(trimmed)) {
           void refreshProviders({
             environmentId,

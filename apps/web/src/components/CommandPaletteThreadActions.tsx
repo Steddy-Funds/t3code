@@ -1,4 +1,4 @@
-import {pinAsTag} from "./threadActionMenu.logic";
+import { pinAsTag } from "./threadActionMenu.logic";
 import {
   type ContextMenuItem,
   DEFAULT_PIN_TAG,
@@ -102,7 +102,7 @@ export function useCommandPaletteThreadActions(input: {
           kind: "action" as const,
           value: `thread-action:${child.id}`,
           searchTerms: [child.label, slug],
-          title: plain ? gt`Pin thread` : gt`Pin as ${{tag: child.label}}`,
+          title: plain ? gt`Pin thread` : gt`Pin as ${{ tag: child.label }}`,
           icon: definition ? (
             <PinClassIcon definition={definition} className={ITEM_ICON_CLASS} />
           ) : (

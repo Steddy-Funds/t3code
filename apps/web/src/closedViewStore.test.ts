@@ -94,7 +94,11 @@ describe("closedViewStore", () => {
     await useClosedViewStore.persist.rehydrate();
     expect(useClosedViewStore.persist.hasHydrated()).toBe(true);
     expect(useClosedViewStore.getState().entries).toEqual([{ ...diff(refA), id }]);
-    expect(() => useClosedViewStore.getState().remember(diff(scopeThreadRef(refA.environmentId,ThreadId.make("thread-B"))))).not.toThrow();
+    expect(() =>
+      useClosedViewStore
+        .getState()
+        .remember(diff(scopeThreadRef(refA.environmentId, ThreadId.make("thread-B")))),
+    ).not.toThrow();
   });
 
   it("keeps private tabs available in memory without saving their metadata", async () => {

@@ -247,19 +247,19 @@ const CARD_DETAIL_META: Record<
 > = {
   branch: {
     icon: "arrow.triangle.branch",
-    label: msg({context:"thread card detail toggle"})`Branch`,
+    label: msg({ context: "thread card detail toggle" })`Branch`,
   },
   model: {
     icon: "cpu",
-    label: msg({context:"thread card detail toggle"})`Model`,
+    label: msg({ context: "thread card detail toggle" })`Model`,
   },
   machine: {
     icon: "desktopcomputer",
-    label: msg({context:"thread card detail toggle"})`Machine`,
+    label: msg({ context: "thread card detail toggle" })`Machine`,
   },
   agentLineage: {
     icon: "person.2",
-    label: msg({context:"thread card detail toggle"})`Full agent lineage`,
+    label: msg({ context: "thread card detail toggle" })`Full agent lineage`,
     subtitle: msg("Show agent counts even when descendants are idle."),
   },
 };

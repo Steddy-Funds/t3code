@@ -860,7 +860,7 @@ export default function FileBrowserPanel({
               }
               label={
                 projectPane.selectOpenedFileShortcut
-                  ? gt`Select opened file (${{shortcut: projectPane.selectOpenedFileShortcut}})`
+                  ? gt`Select opened file (${{ shortcut: projectPane.selectOpenedFileShortcut }})`
                   : gt`Select opened file`
               }
             >

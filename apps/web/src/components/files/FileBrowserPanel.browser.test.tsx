@@ -12,8 +12,6 @@ import FileBrowserPanel, { type ProjectPaneOptions } from "./FileBrowserPanel";
 import { dispatchPreviewAction } from "../preview/previewActionBus";
 import { writeExpandedDirectories } from "./fileTreeExpansion";
 
-
-
 type DirectoryState = Omit<
   ReturnType<typeof import("./useDirectoryEntries").useDirectoryEntries>,
   "entries"

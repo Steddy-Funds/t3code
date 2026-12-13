@@ -1,5 +1,3 @@
-import {getStandardThemeColors} from "./themePalette";
-
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import indexHtml from "../index.html?raw";
@@ -439,11 +437,15 @@ describe("index.html boot script", () => {
     });
 
     expect(boot.themeId).toBe("partial");
-    expect(boot.bootVariables["--boot-background"]).toBe(getStandardThemeColors("dark").canvas);
+    expect(boot.bootVariables["--boot-background"]).toBe(
+      getThemeColorsForMode(T3_CHAT_THEME, "dark")!.canvas,
+    );
     expect(boot.bootVariables["--boot-foreground"]).toBe("#fffaff");
-    expect(boot.bootVariables["--boot-accent"]).toBe(getStandardThemeColors("dark").accent);
-    expect(boot.backgroundColor).toBe(getStandardThemeColors("dark").canvas);
-    expect(boot.metaContent).toBe(getStandardThemeColors("dark").canvas);
+    expect(boot.bootVariables["--boot-accent"]).toBe(
+      getThemeColorsForMode(T3_CHAT_THEME, "dark")!.accent,
+    );
+    expect(boot.backgroundColor).toBe(getThemeColorsForMode(T3_CHAT_THEME, "dark")!.canvas);
+    expect(boot.metaContent).toBe(getThemeColorsForMode(T3_CHAT_THEME, "dark")!.canvas);
   });
 
   it("follows the OS appearance when storage is unavailable", () => {

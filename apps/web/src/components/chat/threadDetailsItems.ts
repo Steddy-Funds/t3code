@@ -22,7 +22,7 @@ export const THREAD_DETAILS_ITEMS = [
   },
   {
     id: "sites",
-    label: msg({context:"thread details item: servers shared at a URL"})`Sites`,
+    label: msg({ context: "thread details item: servers shared at a URL" })`Sites`,
     defaultVisible: true,
   },
   { id: "automations", label: msg("Automations"), defaultVisible: true },
@@ -35,7 +35,7 @@ export const THREAD_DETAILS_ITEMS = [
   { id: "sideChats", label: msg("Side chats"), defaultVisible: true },
   {
     id: "resources",
-    label: msg({context:"thread details item: machine resources"})`Resources`,
+    label: msg({ context: "thread details item: machine resources" })`Resources`,
     defaultVisible: true,
   },
   { id: "usage", label: msg("Usage limits"), defaultVisible: false },

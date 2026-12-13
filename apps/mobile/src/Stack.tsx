@@ -844,7 +844,7 @@ const RootStackConfig = createWorkspaceStackNavigator({
     SnoozeReason: createNativeStackScreen({
       screen: SnoozeReasonSheet,
       options: sheetRoute({ detent: 0.45, androidFit: true }),
-}),
+    }),
     ThreadWorkspaceFolder: createNativeStackScreen({
       screen: ThreadWorkspaceFolderRoute,
       options: pageRoute(),

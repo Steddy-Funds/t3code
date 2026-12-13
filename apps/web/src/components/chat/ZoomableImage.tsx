@@ -201,7 +201,7 @@ export function ZoomableImage({
       <div
         ref={attachViewport}
         role="region"
-        aria-label={gt`${{name}}, zoomable image`}
+        aria-label={gt`${{ name }}, zoomable image`}
         aria-description={
           onPin
             ? gt`Click to pin a comment. Pinch or Ctrl+scroll to zoom, scroll or drag to pan. Use Enter to toggle zoom, plus or minus to zoom, and 0 to fit.`

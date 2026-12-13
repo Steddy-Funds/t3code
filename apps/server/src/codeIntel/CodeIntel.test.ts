@@ -2134,6 +2134,8 @@ describe("CodeIntel", () => {
           yield* readEverythingSent(documentOf("alpha\n"), client);
           expect(yield* first.settled).toBe(false);
           yield* hoverOf("alpha\n");
+          // The fixture publishes after it replies to hover. Drain that push before advancing the clock.
+          yield* readEverythingSent(documentOf("alpha\n"), client);
           // An unversioned push is taken once the server has been quiet for a moment.
           yield* TestClock.adjust("100 millis");
           expect(yield* first.outcome).toMatchObject({
@@ -2151,6 +2153,7 @@ describe("CodeIntel", () => {
           yield* readEverythingSent(documentOf("beta\n"), client);
           expect(yield* second.settled).toBe(false);
           yield* hoverOf("beta\n");
+          yield* readEverythingSent(documentOf("beta\n"), client);
           // An unversioned push is taken once the server has been quiet for a moment.
           yield* TestClock.adjust("100 millis");
           expect(yield* second.outcome).toMatchObject({

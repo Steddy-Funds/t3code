@@ -49,8 +49,11 @@ export function useCodeBuffer(options: {
   readonly intel: CodeIntelFile;
 }): CodeBuffer {
   const { environmentId, cwd, path, editable, intel } = options;
-  // `features` comes only from a server that has buffers; an older one is asked about disk.
-  const usable = editable && path !== null && intel.server?.features !== undefined;
+  // Buffers need code intelligence on for this environment, not a live language server: one not
+  // installed, starting or stopped still keeps the text. A server that refuses `syncBuffer`
+  // (older than buffers) turns syncing off, and requests go back to asking about disk.
+  const usable =
+    editable && path !== null && intel.supported && !intel.turnedOff && intel.server !== null;
   const syncRef = useRef<{ readonly key: string; readonly sync: BufferSync } | null>(null);
   const key = `${environmentId}\n${cwd}\n${path ?? ""}`;
   const current = () => (syncRef.current?.key === key ? syncRef.current.sync : null);

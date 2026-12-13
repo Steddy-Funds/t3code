@@ -15,6 +15,14 @@
       "types": "./src/tspHighlighting.ts",
       "default": "./src/tspHighlighting.ts"
     },
+    "./tsp-typing": {
+      "types": "./src/tspTyping.ts",
+      "default": "./src/tspTyping.ts"
+    },
+    "./tsp-typing-cases": {
+      "types": "./src/tspEditing/editing.cases.json",
+      "default": "./src/tspEditing/editing.cases.json"
+    },
     "./zip/bounded-zip": {
       "types": "./src/zip/boundedZip.ts",
       "default": "./src/zip/boundedZip.ts"

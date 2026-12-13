@@ -508,7 +508,7 @@ describe("flag_for_review", () => {
         expect(input.excerptTruncated).toBe(true);
         expect(input.excerpt.split("\n").length).toBeLessThanOrEqual(40);
         expect(input.excerpt.length).toBeLessThanOrEqual(4_000);
-        expect(`${Array(60).fill(line).join("\n")}`.startsWith(`${input.excerpt}`)).toBe(true);
+        expect(Array(60).fill(line).join("\n").startsWith(input.excerpt)).toBe(true);
         expect(Buffer.byteLength(JSON.stringify(input), "utf8")).toBeLessThanOrEqual(
           ReviewNotes.REVIEW_NOTE_MAX_INPUT_BYTES,
         );

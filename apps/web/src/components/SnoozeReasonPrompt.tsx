@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import {
   MAX_SNOOZE_REASON_NOTE_LENGTH,
   SNOOZE_REASON_OTHER_ID,
@@ -42,6 +43,7 @@ function SnoozeReasonPrompt({
   anchor: SnoozeReasonAnchor | null;
   reasons: ReadonlyArray<SnoozeReasonSetting>;
 }) {
+  const gt = useGT();
   const [other, setOther] = useState<SnoozeReasonSetting | null>(null);
   const [note, setNote] = useState("");
   const [virtualAnchor] = useState(() => ({
@@ -69,7 +71,7 @@ function SnoozeReasonPrompt({
         aria-labelledby="snooze-reason-title"
       >
         <p id="snooze-reason-title" className="mb-2 text-xs text-muted-foreground">
-          {other ? "What's going on?" : "Why snooze?"}
+          {other ? gt`What's going on?` : gt`Why snooze?`}
         </p>
         {other ? (
           <form
@@ -82,14 +84,14 @@ function SnoozeReasonPrompt({
             <Input
               autoFocus
               size="sm"
-              aria-label="Note"
-              placeholder="Optional note"
+              aria-label={gt`Note`}
+              placeholder={gt`Optional note`}
               maxLength={MAX_SNOOZE_REASON_NOTE_LENGTH}
               value={note}
               onChange={(event) => setNote(event.target.value)}
             />
             <Button type="submit" size="sm">
-              Save
+              {gt`Save`}
             </Button>
           </form>
         ) : (

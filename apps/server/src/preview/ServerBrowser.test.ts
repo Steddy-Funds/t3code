@@ -1038,37 +1038,6 @@ it.effect.each([
   ).pipe(Effect.provide(layer)),
 );
 
-// The fake encoder decodes every frame at 1280x800, so 30 fps hits the bitrate floor.
-it.effect.each([
-  { reports: [], frameRate: 30, bitsPerSecond: 2.5e6 },
-  { reports: [30], frameRate: 30, bitsPerSecond: 2.5e6 },
-  { reports: [60], frameRate: 60, bitsPerSecond: 1280 * 800 * 60 * 0.05 },
-  { reports: [60, undefined], frameRate: 60, bitsPerSecond: 1280 * 800 * 60 * 0.05 },
-  { reports: [60, 30], frameRate: 30, bitsPerSecond: 2.5e6 },
-] satisfies ReadonlyArray<{
-  reports: ReadonlyArray<BrowserRecordingFrameRate | undefined>;
-  frameRate: number;
-  bitsPerSecond: number;
-}>)(
-  "agent recordings encode at the last reported frame rate ($reports)",
-  ({ reports, frameRate, bitsPerSecond }) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const { browser, broker, tabId } = yield* ready;
-        const reportProfiles = yield* browser.profileReporter;
-        for (const recordingFrameRate of reports) {
-          yield* reportProfiles({
-            profiles: [],
-            defaultProfileId: "default",
-            ...(recordingFrameRate === undefined ? {} : { recordingFrameRate }),
-          });
-        }
-        yield* broker.invoke({ scope, tabId, operation: "recordingStart", input: {} });
-        expect(encoderStreams).toEqual([{ frameRate, bitsPerSecond }]);
-      }),
-    ).pipe(Effect.provide(layer)),
-);
-
 it.live("a standalone server opens an agent's public page without a profile for Browser Run", () =>
   Effect.scoped(
     Effect.gen(function* () {

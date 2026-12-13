@@ -540,15 +540,15 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "snooze-reason-prompt",
-    title: "Ask why after snoozing",
+    title: msg("Ask why after snoozing"),
     to: "/settings/threads",
-    searchTerms: ["snooze reason prompt why retrospective adhd"],
+    searchTerms: [msg("snooze reason prompt why retrospective adhd")],
   },
   {
     id: "snooze-reasons",
-    title: "Snooze reasons",
+    title: msg("Snooze reasons"),
     to: "/settings/threads",
-    searchTerms: ["snooze reason not now later blocked other prompt choices"],
+    searchTerms: [msg("snooze reason not now later blocked other prompt choices")],
   },
   {
     id: "snooze-limited-threads",
@@ -570,9 +570,9 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "backgrounded-shelf",
-    title: "Background threads",
+    title: msg("Background threads"),
     to: "/settings/general",
-    searchTerms: ["backgrounded autonomous long running agents hide sidebar shelf"],
+    searchTerms: [msg("backgrounded autonomous long running agents hide sidebar shelf")],
   },
   {
     id: "boring-sidebar",
@@ -605,9 +605,9 @@ const SETTINGS_SEARCH_ITEMS = [
 
   {
     id: "gamba-mode",
-    title: "Gamba mode",
+    title: msg("Gamba mode"),
     to: "/settings/labs",
-    searchTerms: ["beta coin sound turn finished subagents swarm audio casino"],
+    searchTerms: [msg("beta coin sound turn finished subagents swarm audio casino")],
   },
   {
     id: "tool-call-visibility",
@@ -1395,11 +1395,11 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "browser-cloudflare",
-    title: "Cloudflare Browser Run",
+    title: msg("Cloudflare Browser Run"),
     to: "/settings/browser",
     targetId: "browser-cloudflare",
     scope: "environment",
-    searchTerms: ["hosted remote chrome agent tabs account id api token check connection"],
+    searchTerms: [msg("hosted remote chrome agent tabs account id api token check connection")],
   },
   {
     id: "pull-request-links-open-in-app",
@@ -1717,9 +1717,9 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "snooze-history",
-    title: "Snooze history",
+    title: msg("Snooze history"),
     to: "/settings/snoozes",
-    searchTerms: ["snooze reasons retrospective log export csv json how long why"],
+    searchTerms: [msg("snooze reasons retrospective log export csv json how long why")],
   },
   {
     id: "archive",

@@ -20,7 +20,7 @@ import {
 } from "@t3tools/shared/usageLimits";
 import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { Link } from "@tanstack/react-router";
-import { msg, useLocale, useGT, useMessages } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
@@ -269,6 +269,7 @@ export function ThreadDetailsCost({
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
 }) {
+  const gt = useGT();
   const query = useEnvironmentQuery(
     serverEnvironment.threadUsage({ environmentId, input: { threadId } }),
   );
@@ -288,35 +289,35 @@ export function ThreadDetailsCost({
   return (
     <ThreadDetailsSection
       headingId="thread-details-cost-heading"
-      title="Cost and activity"
+      title={gt`Cost and activity`}
       showHeading={false}
     >
       <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 text-xs">
-        <CostRow label="Thread cost" scope={usage.thread} pricingKnown={pricingKnown} />
+        <CostRow label={gt`Thread cost`} scope={usage.thread} pricingKnown={pricingKnown} />
         {showLineage ? (
           <CostRow
-            label={`Lineage · ${usage.lineage.threads}`}
+            label={gt`Lineage · ${{ threads: usage.lineage.threads }}`}
             scope={usage.lineage}
             pricingKnown={pricingKnown}
           />
         ) : null}
         <UsageRow
-          label="Tokens"
+          label={gt`Tokens`}
           fill={null}
           tone={null}
           value={`${formatTokens(inputTokens(usage.thread))} in · ${formatTokens(usage.thread.totals.outputTokens)} out`}
-          tooltip={<TokenBreakdown scope={usage.thread} title="This thread" />}
+          tooltip={<TokenBreakdown scope={usage.thread} title={gt`This thread`} />}
         />
         <UsageRow
-          label="Activity"
+          label={gt`Activity`}
           fill={null}
           tone={null}
           value={`${formatCount(usage.thread.providerTurns)} turns · ${formatActive(usage.thread.activeMs)}`}
           tooltip={
             <>
-              <ActivityLines scope={usage.thread} now={now} title="This thread" />
+              <ActivityLines scope={usage.thread} now={now} title={gt`This thread`} />
               {showLineage ? (
-                <ActivityLines scope={usage.lineage} now={now} title="Lineage" />
+                <ActivityLines scope={usage.lineage} now={now} title={gt`Lineage`} />
               ) : null}
             </>
           }
@@ -344,6 +345,7 @@ function CostRow({
   readonly scope: ThreadUsageScope;
   readonly pricingKnown: boolean;
 }) {
+  const gt = useGT();
   const measured = scope.providerTurns - scope.unmeasuredTurns;
   const priced = pricingKnown && measured > scope.unpricedTurns;
   return (
@@ -356,30 +358,32 @@ function CostRow({
       tooltip={
         <>
           <span className="text-foreground">
-            {priced ? `About ${formatUsd(scope.costUsd)} at API list prices` : "No price available"}
+            {priced
+              ? gt`About ${{ amount: formatUsd(scope.costUsd) }} at API list prices`
+              : gt`No price available`}
           </span>
           {scope.threads > 1 ? (
             <span className="text-muted-foreground">
-              {formatCount(scope.threads)} threads: forks, side chats, and delegated tasks
+              {gt`${{ count: formatCount(scope.threads) }} threads: forks, side chats, and delegated tasks`}
             </span>
           ) : null}
           {scope.models.map((model) => (
             <span key={model.model} className="text-muted-foreground tabular-nums">
-              {model.model}: {model.costUsd === null ? "unpriced" : formatUsd(model.costUsd)}
+              {model.model}: {model.costUsd === null ? gt`unpriced` : formatUsd(model.costUsd)}
             </span>
           ))}
           {scope.unpricedTurns > 0 ? (
             <span className="text-muted-foreground">
-              {formatCount(scope.unpricedTurns)} turns from unpriced models are not counted
+              {gt`${{ count: formatCount(scope.unpricedTurns) }} turns from unpriced models are not counted`}
             </span>
           ) : null}
           {scope.unmeasuredTurns > 0 ? (
             <span className="text-muted-foreground">
-              {formatCount(scope.unmeasuredTurns)} turns reported no token counts
+              {gt`${{ count: formatCount(scope.unmeasuredTurns) }} turns reported no token counts`}
             </span>
           ) : null}
           <span className="text-muted-foreground">
-            Subscriptions bill differently; this is what the tokens would cost on the API.
+            {gt`Subscriptions bill differently. This is what the tokens would cost on the API.`}
           </span>
         </>
       }
@@ -394,24 +398,27 @@ function TokenBreakdown({
   readonly scope: ThreadUsageScope;
   readonly title: string;
 }) {
+  const gt = useGT();
   const { totals } = scope;
   return (
     <>
       <span className="text-foreground">
-        {title}: {formatTokens(inputTokens(scope) + totals.outputTokens)} tokens
+        {gt`${{ title }}: ${{ tokens: formatTokens(inputTokens(scope) + totals.outputTokens) }} tokens`}
       </span>
       <span className="text-muted-foreground tabular-nums">
-        Input {formatCount(totals.uncachedInputTokens)}
+        {gt`Input ${{ tokens: formatCount(totals.uncachedInputTokens) }}`}
       </span>
       <span className="text-muted-foreground tabular-nums">
-        Cache read {formatCount(totals.cachedInputTokens)}
+        {gt`Cache read ${{ tokens: formatCount(totals.cachedInputTokens) }}`}
       </span>
       <span className="text-muted-foreground tabular-nums">
-        Cache write {formatCount(totals.cacheCreationTokens)}
+        {gt`Cache write ${{ tokens: formatCount(totals.cacheCreationTokens) }}`}
       </span>
       <span className="text-muted-foreground tabular-nums">
-        Output {formatCount(totals.outputTokens)}
-        {totals.reasoningTokens > 0 ? ` (${formatCount(totals.reasoningTokens)} reasoning)` : ""}
+        {gt`Output ${{ tokens: formatCount(totals.outputTokens) }}`}
+        {totals.reasoningTokens > 0
+          ? gt` (${{ tokens: formatCount(totals.reasoningTokens) }} reasoning)`
+          : ""}
       </span>
     </>
   );
@@ -426,17 +433,18 @@ function ActivityLines({
   readonly now: number;
   readonly title: string;
 }) {
+  const gt = useGT();
   return (
     <>
       <span className="text-foreground">
-        {title}: {formatCount(scope.providerTurns)} turns, {formatCount(scope.toolCalls)} tool calls
+        {gt`${{ title }}: ${{ turns: formatCount(scope.providerTurns) }} turns, ${{ calls: formatCount(scope.toolCalls) }} tool calls`}
       </span>
-      <span className="text-muted-foreground">{formatActive(scope.activeMs)} in total</span>
+      <span className="text-muted-foreground">{gt`${{ duration: formatActive(scope.activeMs) }} in total`}</span>
       {scope.firstActivityAt ? (
         <span className="text-muted-foreground">
-          First turn {formatRelativeTimeLabel(scope.firstActivityAt, now)}
+          {gt`First turn ${{ time: formatRelativeTimeLabel(scope.firstActivityAt, now) }}`}
           {scope.lastActivityAt
-            ? `, last ${formatRelativeTimeLabel(scope.lastActivityAt, now)}`
+            ? gt`, last ${{ time: formatRelativeTimeLabel(scope.lastActivityAt, now) }}`
             : ""}
         </span>
       ) : null}

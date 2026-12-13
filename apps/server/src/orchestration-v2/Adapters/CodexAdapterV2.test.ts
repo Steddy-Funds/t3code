@@ -49,7 +49,6 @@ import {
   ProcessOwnershipRegistry,
   type ProcessRoot,
 } from "@t3tools/shared/ProcessOwnershipRegistry";
-import { toolOutputImages } from "@t3tools/shared/toolOutput";
 import { resolveAttachmentPath, resolveAttachmentPathById } from "../../attachmentStore.ts";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";

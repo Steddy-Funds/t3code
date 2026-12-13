@@ -14,9 +14,6 @@ const launches = vi.hoisted(() => ({
   mkdir: vi.fn().mockResolvedValue(undefined),
   rm: vi.fn().mockResolvedValue(undefined),
 }));
-const launchChromium = chromium.launch.bind(chromium);
-const launchPersistentChromium = chromium.launchPersistentContext.bind(chromium);
-const connectChromium = chromium.connectOverCDP.bind(chromium);
 vi.spyOn(chromium, "launch").mockImplementation(launches.launch);
 vi.spyOn(chromium, "connectOverCDP").mockImplementation(launches.connect);
 vi.spyOn(chromium, "launchPersistentContext").mockImplementation(launches.persistent);

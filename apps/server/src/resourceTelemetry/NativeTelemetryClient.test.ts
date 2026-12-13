@@ -17,9 +17,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
-import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
@@ -37,19 +35,6 @@ import {
   type NativeTelemetryClientHealth,
 } from "./NativeTelemetryClient.ts";
 import * as ResourceMonitorBinary from "./ResourceMonitorBinary.ts";
-
-const basePower: HostPowerSnapshot = {
-  source: "electron-main",
-  idle: "false",
-  idleSeconds: 0,
-  locked: "false",
-  suspended: false,
-  onBattery: "false",
-  lowPowerMode: "false",
-  thermalState: "nominal",
-  stale: false,
-  updatedAt: DateTime.makeUnsafe("2026-06-17T12:00:00.000Z"),
-};
 
 const OFF: HostSampleDemand = { intervalMs: 0, processes: false, gpus: false, gpuProcesses: false };
 

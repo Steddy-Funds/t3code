@@ -1,12 +1,9 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import { assert, it, vi } from "@effect/vitest";
+import { assert, it } from "@effect/vitest";
 import {
   MessageId,
   NodeId,
-  ProviderDriverKind,
   ProviderInstanceId,
-  ProviderSessionId,
-  ProviderThreadId,
   ProviderTurnId,
   RunAttemptId,
   RunId,
@@ -331,5 +328,5 @@ it.effect.each([
           ]
         : [],
     );
-  }).pipe(Effect.provide(layer), Effect.provide(NodeCrypto.layer));
+  }).pipe(Effect.provide(layer.pipe(Layer.provide(NodeCrypto.layer))));
 });

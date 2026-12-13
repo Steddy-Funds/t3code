@@ -101,6 +101,7 @@ const make = Effect.gen(function* () {
       Effect.tapError((error) =>
         Effect.logWarning("Host process sampling stopped; retrying", { cause: error.message }),
       ),
+      // oxlint-disable-next-line t3code/no-unbounded-retry -- The process sampler must reconnect throughout the server lifetime.
       Effect.retry(Schedule.spaced("30 seconds")),
     ),
   );

@@ -17,7 +17,6 @@ import {
 } from "./index.ts";
 import {
   latestProviderTurnForAttempt,
-  OrchestrationV2CheckpointFileSummary,
   OrchestrationV2Command,
   OrchestrationV2ThreadShellJson,
   repositoryRewindCheckpoint,

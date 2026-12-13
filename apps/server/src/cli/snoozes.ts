@@ -1,4 +1,3 @@
-// oxlint-disable effecttsgo/node-builtin-import -- reads the database read-only while the server may hold it.
 import * as NodeSqlite from "node:sqlite";
 
 import {

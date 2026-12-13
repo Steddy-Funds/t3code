@@ -1,19 +1,12 @@
 import * as BackgroundCompactionService from "./BackgroundCompactionService.ts";
-import {
-  serializeAssistantCitation,
-  expandAssistantCitationsForProvider,
-} from "@t3tools/shared/assistantCitations";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, vi } from "vite-plus/test";
 import { it as effectIt } from "@effect/vitest";
 import {
   CheckpointScopeId,
-  CommandId,
   ComposerContextId,
   ContextHandoffId,
   ContextTransferId,
-  GitCommandError,
   MessageId,
   NodeId,
   ProviderSessionId,
@@ -26,63 +19,30 @@ import {
   RunId,
   ScheduledTaskId,
   ThreadId,
-  TurnItemId,
   ProjectId,
-  EnvironmentId,
-  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   type OrchestrationV2ThreadProjection,
   OrchestrationV2DomainEvent,
 } from "@t3tools/contracts";
-import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
-import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
-import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
-import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
-import * as CheckpointService from "./CheckpointService.ts";
-import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
-import {
-  withCheckpointRestoreReservation,
-  withWorkspaceLease,
-} from "../workspace/workspaceLease.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
-import {
-  layerThreadWorktreeRestore,
-  ThreadWorktreeRestore,
-} from "../workspace/restoreMissingWorktree.ts";
-import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
-import { layerNoTaskFolders, layerRealGit } from "./ProviderTurnStartService.testkit.ts";
+import { ThreadWorktreeRestore } from "../workspace/restoreMissingWorktree.ts";
+import { layerNoTaskFolders } from "./ProviderTurnStartService.testkit.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
-import { withInlineContext } from "./ContextHandoffDelivery.ts";
 import * as EventSink from "./EventSink.ts";
-import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import * as EffectOutbox from "./EffectOutbox.ts";
-import * as EffectWorker from "./EffectWorker.ts";
-import * as CheckpointRollbackService from "./CheckpointRollbackService.ts";
-import * as ProviderTurnControlService from "./ProviderTurnControlService.ts";
-import * as RunFinalizationService from "./RunFinalizationService.ts";
-import * as RuntimeRequestService from "./RuntimeRequestService.ts";
-import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
-import * as ThreadManagementService from "./ThreadManagementService.ts";
-import * as ThreadTitleRegenerationService from "./ThreadTitleRegenerationService.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
-import * as ProjectionMaintenance from "./ProjectionMaintenance.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
@@ -95,15 +55,6 @@ import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 const isDomainEvent = Schema.is(OrchestrationV2DomainEvent);
 
 const managedWorktreesDir = "/tmp/provider-turn-start-worktrees";
-// fs.realpath applies `..` and `.` before following symlinks.
-const normalize = (target: string) => {
-  const parts: Array<string> = [];
-  for (const part of target.split("/")) {
-    if (part === "..") parts.pop();
-    else if (part !== "" && part !== ".") parts.push(part);
-  }
-  return `/${parts.join("/")}`;
-};
 const layerWorktreeLocation = (
   worktreesDir = managedWorktreesDir,
   settings: Parameters<typeof ServerSettings.layerTest>[0] = {},
@@ -131,7 +82,6 @@ function makeLocalCommandHarness(input: {
   readonly gitWorkflow?: GitWorkflow.GitWorkflowService["Service"];
   readonly fileSystem?: FileSystem.FileSystem;
   readonly runSetup?: ProjectSetupScriptRunner.ProjectSetupScriptRunner["Service"]["runForThread"];
-  readonly recreatedBeforeDispatch?: boolean;
   readonly previousNativeSession?: boolean;
   readonly previousMessages?: ReadonlyArray<string>;
   readonly createdBy?: "agent" | "system";
@@ -996,7 +946,6 @@ function makeLocalCommandHarness(input: {
       projection.runs.find((candidate) => candidate.id === id),
     ),
   );
-  const recreatedBeforeDispatch = { pending: input.recreatedBeforeDispatch === true };
   const layer = ProviderTurnStart.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -1117,8 +1066,17 @@ function makeLocalCommandHarness(input: {
     start: Effect.gen(function* () {
       yield* (yield* ProviderTurnStart.ProviderTurnStartServiceV2).start({ threadId, runId });
     }).pipe(
-      Effect.provide(layer),
-      Effect.provide(Layer.mergeAll(BackgroundCompactionService.layer, NodeCrypto.layer)),
+      Effect.provide(
+        layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              BackgroundCompactionService.layer,
+              NodeCrypto.layer,
+              Layer.mock(ThreadWorktreeRestore)({ restore: () => Effect.void }),
+            ),
+          ),
+        ),
+      ),
     ),
     startWithRetry: Effect.gen(function* () {
       yield* (yield* ProviderTurnStart.ProviderTurnStartServiceV2).start({
@@ -1127,8 +1085,17 @@ function makeLocalCommandHarness(input: {
         willRetry: true,
       });
     }).pipe(
-      Effect.provide(layer),
-      Effect.provide(Layer.mergeAll(BackgroundCompactionService.layer, NodeCrypto.layer)),
+      Effect.provide(
+        layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              BackgroundCompactionService.layer,
+              NodeCrypto.layer,
+              Layer.mock(ThreadWorktreeRestore)({ restore: () => Effect.void }),
+            ),
+          ),
+        ),
+      ),
     ),
   };
 }

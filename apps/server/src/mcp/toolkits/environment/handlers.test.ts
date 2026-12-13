@@ -1,8 +1,6 @@
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
-import * as Deferred from "effect/Deferred";
 import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
@@ -351,7 +349,6 @@ it.effect("reads the pin catalog in priority order, and never takes it as a pref
             layerMachineReadUnused,
             Layer.mock(HostResources.HostResources)({
               readPressure: Effect.succeed(CALM_HOST_PRESSURE),
-              read: Effect.succeed(null),
             }),
             Layer.mock(McpSignIn.McpSignIn)({}),
             ThreadCommandExecutor.layer,
@@ -445,7 +442,6 @@ const machineHarness = (
       layerMachineRead(machine),
       Layer.mock(HostResources.HostResources)({
         readPressure: Effect.succeed(CALM_HOST_PRESSURE),
-        read: Effect.succeed(null),
       }),
       Layer.mock(McpSignIn.McpSignIn)({}),
       Layer.succeed(ThreadResources.ThreadResources, {

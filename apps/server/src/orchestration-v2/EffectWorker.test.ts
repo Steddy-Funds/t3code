@@ -425,18 +425,14 @@ it.effect(
       const failed = yield* Effect.gen(function* () {
         const executor = yield* EffectWorker.OrchestrationEffectExecutorV2;
         const { id, commandId, request } = cleanup(true);
-        const attempts = [];
-        for (const willRetry of [true, false]) {
-          attempts.push(
-            yield* Effect.result(
-              executor.execute(
-                { ...restartEffect(now, { type: "detach" }), id, commandId, request },
-                { willRetry },
-              ),
+        return yield* Effect.forEach([true, false], (willRetry) =>
+          Effect.result(
+            executor.execute(
+              { ...restartEffect(now, { type: "detach" }), id, commandId, request },
+              { willRetry },
             ),
-          );
-        }
-        return attempts;
+          ),
+        );
       }).pipe(Effect.provide(layer));
       assert.deepEqual(
         failed.map((attempt) => attempt._tag),

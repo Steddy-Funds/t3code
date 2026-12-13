@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import {
   type EnvironmentId,
   formatSnoozeDuration,
@@ -28,6 +29,7 @@ export function ThreadSnoozesPanel(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
 }) {
+  const gt = useGT();
   const navigate = useNavigate();
   const nowMs = Date.parse(`${useNowMinute()}Z`);
   // A server without the snooze log fails this read; the section then stays hidden.
@@ -53,7 +55,7 @@ export function ThreadSnoozesPanel(props: {
   return (
     <ThreadDetailsSection
       headingId="thread-details-snoozes-heading"
-      title="Snoozes"
+      title={gt`Snoozes`}
       actions={
         <Tooltip>
           <TooltipTrigger
@@ -62,14 +64,14 @@ export function ThreadSnoozesPanel(props: {
                 size="icon-xs"
                 variant="ghost"
                 part="icon"
-                aria-label="Snooze history"
+                aria-label={gt`Snooze history`}
                 onClick={() => void navigate({ to: "/settings/snoozes" })}
               >
                 <HistoryIcon className="size-3.5" />
               </ThreadDetailsControl>
             }
           />
-          <TooltipPopup>Snooze history</TooltipPopup>
+          <TooltipPopup>{gt`Snooze history`}</TooltipPopup>
         </Tooltip>
       }
     >
@@ -87,7 +89,7 @@ export function ThreadSnoozesPanel(props: {
               <AlarmClockIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} />
               <div className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium text-foreground/80">
-                  {entry.reasonLabel ?? "No reason"}
+                  {entry.reasonLabel ?? gt`No reason`}
                   {entry.reasonNote ? (
                     <span className="font-normal text-muted-foreground">
                       {` · ${entry.reasonNote}`}
@@ -96,8 +98,10 @@ export function ThreadSnoozesPanel(props: {
                 </span>
                 <p className="truncate text-2xs text-muted-foreground">
                   <RelativeTime timestamp={entry.snoozedAt} />
-                  {` · ${formatSnoozeDuration(spent)} of ${formatSnoozeDuration(entry.requestedMs)}`}
-                  {entry.endKind ? ` · ${SNOOZE_END_LABELS[entry.endKind]}` : " · still snoozed"}
+                  {gt` · ${{ spent: formatSnoozeDuration(spent) }} of ${{ requested: formatSnoozeDuration(entry.requestedMs) }}`}
+                  {entry.endKind
+                    ? gt` · ${{ outcome: SNOOZE_END_LABELS[entry.endKind] }}`
+                    : gt` · still snoozed`}
                 </p>
               </div>
             </li>

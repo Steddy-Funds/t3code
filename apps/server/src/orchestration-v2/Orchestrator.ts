@@ -18502,13 +18502,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           },
         };
       }
-      case "thread.metadata.update":
-        if (command.loadPause !== undefined) {
-          yield* dispatchLoadPauseClear(command, events, effects);
-        } else {
-          yield* dispatchThreadMutation(command, events, effects);
-        }
-        break;
       case "thread.load-pause.set":
         cancelUnsettledEffects = yield* dispatchLoadPauseSet(command, events, effects);
         break;
@@ -18578,6 +18571,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* dispatchThreadMutation(command, events, effects);
         break;
       case "thread.metadata.update": {
+        if (command.loadPause !== undefined) {
+          yield* dispatchLoadPauseClear(command, events, effects);
+          break;
+        }
         const continuation = metadataUpdateContinuation(command);
         if (continuation !== undefined) {
           const thread = yield* refuseNativeSubagentMessage(command);

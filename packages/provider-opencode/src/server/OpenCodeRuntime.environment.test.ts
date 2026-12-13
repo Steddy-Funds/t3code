@@ -131,8 +131,7 @@ describe("OpenCode serve ownership", () => {
       );
       return yield* OpenCodeRuntime.OpenCodeRuntime.pipe(
         Effect.flatMap((runtime) => body(runtime, registered)),
-        Effect.provide(layer),
-        Effect.provide(NodeCrypto.layer),
+        Effect.provide(layer.pipe(Layer.provide(NodeCrypto.layer))),
         Effect.provideService(AgentScope, {
           ...AgentScope.defaultValue(),
           wrap: ({ command, args }) => Effect.succeed({ command, args, unit: "t3-opencode.scope" }),

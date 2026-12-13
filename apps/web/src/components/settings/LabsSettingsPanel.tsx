@@ -158,18 +158,19 @@ function ThreadPopoutWindowsRow() {
 }
 
 function GambaModeRow() {
+  const gt = useGT();
   const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   return (
     <SettingsRow
       {...searchableSetting("gamba-mode")}
-      description="Play a coin every time an agent finishes a turn, subagents included, so you can hear how busy the swarm is."
+      description={gt`Play a coin every time an agent finishes a turn, subagents included, so you can hear how busy the swarm is.`}
       control={
         <Switch
           checked={settings.gambaModeEnabled}
           onCheckedChange={(checked) => updateSettings({ gambaModeEnabled: Boolean(checked) })}
-          aria-label="Gamba mode"
+          aria-label={gt`Gamba mode`}
         />
       }
     />

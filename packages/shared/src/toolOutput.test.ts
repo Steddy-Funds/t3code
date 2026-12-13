@@ -6,7 +6,6 @@ import {
   compactT3McpToolOutput,
   machineCardFromToolItem,
   machineCardsEqual,
-  MAX_TOOL_OUTPUT_IMAGES,
   mcpToolResultOutput,
   SEND_TO_USER_MAX_LENGTH,
   sentMessageFromToolItem,

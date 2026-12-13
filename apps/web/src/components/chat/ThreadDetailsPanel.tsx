@@ -304,6 +304,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 threadId={props.threadId}
               />
             ) : null,
+          snoozes:
+            density === "full" && !props.draftId && visible.snoozes ? (
+              <ThreadSnoozesPanel environmentId={props.environmentId} threadId={props.threadId} />
+            ) : null,
           relationships:
             density === "full" && !props.draftId && (visible.lineage || visible.sideChats) ? (
               <ThreadRelationshipsPanel

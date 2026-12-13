@@ -158,6 +158,7 @@ describe("queued agent messages that start in one turn", () => {
       runs: entries.map((entry, index) => ({
         id: `run:${index}`,
         ordinal: index + 2,
+        requestedAt: DateTime.makeUnsafe(index * 1000),
         queuePosition: index + 1,
         status: "queued",
         userMessageId: `message:${index}`,

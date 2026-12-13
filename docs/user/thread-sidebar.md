@@ -140,7 +140,6 @@ Ask a quick side question about a thread without polluting its history. A side c
 - **Bring results back**: Click **Add to chat** in the side chat, or `@`-mention its title in the parent composer (not readable by external OpenCode servers).
 - **Lifecycle**: Closing an unused side chat deletes it. Deleting or archiving the parent thread deletes or archives its side chats.
 
-
 On web and desktop, a small prompt asks why after each snooze. Pick a reason, or press Esc to
 skip it; the snooze happens either way. **Settings → Threads → Snooze** turns the prompt off and
 edits its reasons. **Settings → Snooze history** totals your snoozes by reason, lists when each

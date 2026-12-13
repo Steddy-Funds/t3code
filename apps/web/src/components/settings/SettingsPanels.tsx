@@ -1032,12 +1032,12 @@ export function GeneralSettingsPanel() {
         />
         <SettingsRow
           {...setting("backgrounded-shelf")}
-          description="Add Background to the thread menu. Backgrounded threads leave the inbox for a collapsed Backgrounded section and send no notifications. Agents can background threads too."
+          description={gt`Add Background to the thread menu. Backgrounded threads leave the inbox for a collapsed Backgrounded section and send no notifications. Agents can background threads too.`}
           resetAction={
             settings.sidebarBackgroundedShelfEnabled !==
             DEFAULT_UNIFIED_SETTINGS.sidebarBackgroundedShelfEnabled ? (
               <SettingResetButton
-                ariaLabel="Reset background threads to default"
+                ariaLabel={gt`Reset background threads to default`}
                 onClick={() =>
                   updateSettings({
                     sidebarBackgroundedShelfEnabled:
@@ -1053,7 +1053,7 @@ export function GeneralSettingsPanel() {
               onCheckedChange={(checked) =>
                 updateSettings({ sidebarBackgroundedShelfEnabled: Boolean(checked) })
               }
-              aria-label="Background threads"
+              aria-label={gt`Background threads`}
             />
           }
         />

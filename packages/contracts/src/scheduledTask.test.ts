@@ -3,7 +3,6 @@ import * as Schema from "effect/Schema";
 
 import {
   MAX_LOAD_SUSTAIN_SECONDS,
-  MIN_SCHEDULED_TASK_INTERVAL_MS,
   ScheduledTask,
   ScheduledTaskListResult,
   ScheduledTaskSchedule,

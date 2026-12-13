@@ -906,7 +906,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       PendingSettleScripts.layer,
     ),
   ),
-  Layer.provideMerge(Layer.mergeAll(SecretCheck.layer, SecretResolver.layer)),
+  Layer.provideMerge(SecretCheck.layer.pipe(Layer.provideMerge(SecretResolver.layer))),
   // Above the settings it writes when a theme is applied.
   Layer.provideMerge(EnvironmentTheme.layer),
   Layer.provideMerge(layerServerSettings),

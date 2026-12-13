@@ -282,7 +282,7 @@ const make = Effect.fn("makeMachineStatus")(function* () {
         ? {
             ...measured,
             verdict: "stressed" as const,
-            since: prev.verdict === "stressed" ? prev.since : now,
+            since: prev.verdict.verdict === "stressed" ? prev.verdict.since : now,
           }
         : measured;
     const changed = verdictChanged(prev.verdict, verdict);

@@ -74,7 +74,6 @@ import {
   AuthOrchestrationOperateScope,
   type ContextMenuSource,
   isBackgroundedThread,
-  ProjectId,
   type ScopedThreadRef,
   type ThreadGroup,
   type ThreadId,
@@ -272,7 +271,7 @@ import {
   useSidebarOutlines,
 } from "./sidebar/SidebarThreadGroup";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
-import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
+import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { formatDayHeading, formatShortTimestamp } from "../timestampFormat";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";

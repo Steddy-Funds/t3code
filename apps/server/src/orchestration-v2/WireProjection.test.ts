@@ -35,11 +35,7 @@ import {
   projectThreadProjectionForWire,
 } from "./WireProjection.ts";
 import { threadShellFromProjection } from "./ProjectionStore.ts";
-import {
-  machineCardFromToolItem,
-  MAX_TOOL_OUTPUT_IMAGES,
-  toolOutputImages,
-} from "@t3tools/shared/toolOutput";
+import { machineCardFromToolItem } from "@t3tools/shared/toolOutput";
 
 const decodeTurnItem = Schema.decodeUnknownSync(OrchestrationV2TurnItem);
 const encodeTurnItemJson = Schema.encodeSync(OrchestrationV2TurnItemJson);

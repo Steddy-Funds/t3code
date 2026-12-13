@@ -58,7 +58,7 @@ const typing = (at: CodePosition, text: string) => ({
 });
 
 /** A manual clock and timer queue, and an RPC whose answers the test hands out. */
-function harness() {
+function harness(options: { readonly holdWhile?: () => boolean } = {}) {
   let clock = 0;
   let nextTimer = 1;
   const timers = new Map<number, { readonly at: number; readonly run: () => void }>();
@@ -90,7 +90,9 @@ function harness() {
           },
         };
         // The web wrapper turns an aborted command into this.
-        signal.addEventListener("abort", () => call.resolve({ _tag: "interrupted" }), { once: true });
+        signal.addEventListener("abort", () => call.resolve({ _tag: "interrupted" }), {
+          once: true,
+        });
         calls.push(call);
         for (const waiter of waiters) {
           if (calls.length < waiter.count) continue;
@@ -110,6 +112,7 @@ function harness() {
     onBroken: (state) => {
       broken.push(state);
     },
+    ...(options.holdWhile === undefined ? {} : { holdWhile: options.holdWhile }),
   });
 
   /** Moves the clock, firing every timer that falls due on the way, in order. */
@@ -163,7 +166,11 @@ describe("typedSince", () => {
 describe("trimTyped", () => {
   const caret = pos(5, 4);
   const prediction = shown(
-    [insertion(caret, "return x;"), { range: { start: pos(5, 12), end: pos(5, 14) }, newText: "Z" }, insertion(pos(9, 0), "other")],
+    [
+      insertion(caret, "return x;"),
+      { range: { start: pos(5, 12), end: pos(5, 14) }, newText: "Z" },
+      insertion(pos(9, 0), "other"),
+    ],
     pos(5, 13),
   );
 
@@ -247,7 +254,9 @@ describe("PredictionSession", () => {
     async function showAbc(h: ReturnType<typeof harness>, text = "abc") {
       const first = new AbortController();
       const answer = h.session.predict(ask(pos(5, 4), "let "), first.signal);
-      h.calls[0]!.resolve(okOutcome(result("p1", [insertion(pos(5, 4), text)], pos(5, 4 + text.length))));
+      h.calls[0]!.resolve(
+        okOutcome(result("p1", [insertion(pos(5, 4), text)], pos(5, 4 + text.length))),
+      );
       await answer;
       // The editor aborts the signal of a pause once the user types.
       first.abort();
@@ -256,10 +265,19 @@ describe("PredictionSession", () => {
     it("answers from what is left of the guess, with no request", async () => {
       const h = harness();
       await showAbc(h);
+      // The editor reports each key it applies; the session only reuses a guess they all match.
+      h.session.noteEdit(typing(pos(5, 4), "ab"));
 
-      const answer = await h.session.predict(ask(pos(5, 6), "let ab"), new AbortController().signal);
+      const answer = await h.session.predict(
+        ask(pos(5, 6), "let ab"),
+        new AbortController().signal,
+      );
 
-      expect(answer).toEqual({ id: "p1", edits: [insertion(pos(5, 6), "c")], newCursor: pos(5, 7) });
+      expect(answer).toEqual({
+        id: "p1",
+        edits: [insertion(pos(5, 6), "c")],
+        newCursor: pos(5, 7),
+      });
       expect(h.calls).toHaveLength(1);
     });
 
@@ -268,11 +286,14 @@ describe("PredictionSession", () => {
     it("answers at 24 typed characters", async () => {
       const h = harness();
       await showAbc(h, "x".repeat(40));
+      h.session.noteEdit(typing(pos(5, 4), "x".repeat(TYPE_THROUGH_MAX_CHARS)));
       const answer = await h.session.predict(
         ask(pos(5, 4 + TYPE_THROUGH_MAX_CHARS), `let ${"x".repeat(TYPE_THROUGH_MAX_CHARS)}`),
         new AbortController().signal,
       );
-      expect(answer?.edits).toEqual([insertion(pos(5, 4 + TYPE_THROUGH_MAX_CHARS), "x".repeat(16))]);
+      expect(answer?.edits).toEqual([
+        insertion(pos(5, 4 + TYPE_THROUGH_MAX_CHARS), "x".repeat(16)),
+      ]);
       expect(h.calls).toHaveLength(1);
     });
 
@@ -280,7 +301,10 @@ describe("PredictionSession", () => {
       const h = harness();
       await showAbc(h, "x".repeat(40));
       void h.session.predict(
-        ask(pos(5, 4 + TYPE_THROUGH_MAX_CHARS + 1), `let ${"x".repeat(TYPE_THROUGH_MAX_CHARS + 1)}`),
+        ask(
+          pos(5, 4 + TYPE_THROUGH_MAX_CHARS + 1),
+          `let ${"x".repeat(TYPE_THROUGH_MAX_CHARS + 1)}`,
+        ),
         new AbortController().signal,
       );
       expect(h.calls).toHaveLength(2);
@@ -291,12 +315,14 @@ describe("PredictionSession", () => {
 
       const atLimit = harness();
       await showAbc(atLimit);
+      atLimit.session.noteEdit(typing(pos(5, 4), "ab"));
       atLimit.advance(TYPE_THROUGH_MAX_MS);
       await atLimit.session.predict(typedAb, new AbortController().signal);
       expect(atLimit.calls).toHaveLength(1);
 
       const past = harness();
       await showAbc(past);
+      past.session.noteEdit(typing(pos(5, 4), "ab"));
       past.advance(TYPE_THROUGH_MAX_MS + 1);
       void past.session.predict(typedAb, new AbortController().signal);
       expect(past.calls).toHaveLength(2);
@@ -334,7 +360,11 @@ describe("PredictionSession", () => {
       expect(h.calls).toHaveLength(1);
       h.calls[0]!.resolve(okOutcome(result("p1", [insertion(start, "abc")], pos(3, 3))));
 
-      await expect(joined).resolves.toEqual({ id: "p1", edits: [insertion(pos(3, 1), "bc")], newCursor: pos(3, 3) });
+      await expect(joined).resolves.toEqual({
+        id: "p1",
+        edits: [insertion(pos(3, 1), "bc")],
+        newCursor: pos(3, 3),
+      });
       await expect(first).resolves.toBeUndefined();
       expect(h.calls).toHaveLength(1);
     });
@@ -534,7 +564,9 @@ describe("PredictionSession", () => {
       h.advance(CHAIN_AFTER_MS);
       h.calls[1]!.resolve(okOutcome(result("p2", [], pos(5, 7), "r2")));
 
-      await expect(h.session.predict(ask(pos(5, 7), "let abc", "r2"), open())).resolves.toBeUndefined();
+      await expect(
+        h.session.predict(ask(pos(5, 7), "let abc", "r2"), open()),
+      ).resolves.toBeUndefined();
       expect(h.calls).toHaveLength(2);
     });
 
@@ -621,7 +653,9 @@ describe("PredictionSession", () => {
       await failed;
 
       h.advance(4_999);
-      await expect(h.session.predict(ask(pos(0, 0), ""), new AbortController().signal)).resolves.toBeUndefined();
+      await expect(
+        h.session.predict(ask(pos(0, 0), ""), new AbortController().signal),
+      ).resolves.toBeUndefined();
       expect(h.calls).toHaveLength(1);
 
       h.advance(1);
@@ -674,5 +708,87 @@ describe("PredictionSession", () => {
       h.calls[0]!.resolve(okOutcome(result("p1", [insertion(pos(0, 0), "x")], pos(0, 1))));
       await expect(answer).resolves.toBeUndefined();
     });
+  });
+});
+
+describe("PredictionSession after review", () => {
+  it("asks again at once after Try now, though the old backoff has not run out", async () => {
+    const h = harness();
+    const first = h.session.predict(ask(pos(0, 3), "abc"), new AbortController().signal);
+    await h.callsReached(1);
+    h.calls[0]!.resolve({ _tag: "failed", reason: "unreachable", retryAt: 40_000 });
+    expect(await first).toBeUndefined();
+    h.session.retryNow();
+    const second = h.session.predict(ask(pos(0, 3), "abc"), new AbortController().signal);
+    await h.callsReached(2);
+    h.calls[1]!.resolve(okOutcome(result("2", [insertion(pos(0, 3), "d")], pos(0, 4))));
+    expect((await second)?.edits).toEqual([insertion(pos(0, 3), "d")]);
+  });
+
+  it("never reuses a guess after an edit elsewhere, even back at the same caret", async () => {
+    const h = harness();
+    const at = pos(0, 3);
+    const first = h.session.predict(ask(at, "abc", "r1"), new AbortController().signal);
+    await h.callsReached(1);
+    h.calls[0]!.resolve(okOutcome(result("1", [insertion(pos(4, 0), "x")], at)));
+    expect(await first).toBeDefined();
+    // The user changes line 4, then comes back: the old guess would overwrite that change.
+    h.session.noteEdit(typing(pos(4, 0), "y"));
+    void h.session.predict(ask(at, "abc", "r2"), new AbortController().signal);
+    await h.callsReached(2);
+    expect(h.calls).toHaveLength(2);
+  });
+
+  it("does not reuse a guess for different text when nothing was typed", async () => {
+    const h = harness();
+    const at = pos(0, 3);
+    const first = h.session.predict(ask(at, "abc", "r1"), new AbortController().signal);
+    await h.callsReached(1);
+    h.calls[0]!.resolve(okOutcome(result("1", [insertion(at, "d")], pos(0, 4))));
+    await first;
+    void h.session.predict(ask(at, "abc", "r2"), new AbortController().signal);
+    await h.callsReached(2);
+    expect(h.calls).toHaveLength(2);
+  });
+
+  it("shows a guess held under the completion list at the next pause, list or no list", async () => {
+    const h = harness({ holdWhile: () => true });
+    const at = pos(0, 3);
+    const held = h.session.predict(ask(at, "abc"), new AbortController().signal);
+    await h.callsReached(1);
+    h.calls[0]!.resolve(okOutcome(result("1", [insertion(at, "def")], pos(0, 6))));
+    expect(await held).toBeUndefined();
+    expect(h.session.predictedIdentifiers()).toEqual([]);
+    h.session.noteEdit(typing(at, "d"));
+    const next = await h.session.predict(ask(pos(0, 4), "abcd"), new AbortController().signal);
+    expect(next?.edits).toEqual([insertion(pos(0, 4), "ef")]);
+    expect(h.calls).toHaveLength(1);
+  });
+
+  it("asks afresh when the joined request guessed something other than was typed", async () => {
+    const h = harness();
+    const at = pos(0, 3);
+    const signal = new AbortController();
+    void h.session.predict(ask(at, "abc"), signal.signal);
+    await h.callsReached(1);
+    signal.abort();
+    h.session.orphan();
+    h.session.noteEdit(typing(at, "f"));
+    h.advance(0);
+    const second = h.session.predict(ask(pos(0, 4), "abcf"), new AbortController().signal);
+    h.calls[0]!.resolve(okOutcome(result("1", [insertion(at, "bar(")], pos(0, 7))));
+    await h.callsReached(2);
+    expect(h.calls[1]!.input.caret).toEqual(pos(0, 4));
+    h.calls[1]!.resolve(okOutcome(result("2", [insertion(pos(0, 4), "oo")], pos(0, 6))));
+    expect((await second)?.edits).toEqual([insertion(pos(0, 4), "oo")]);
+  });
+
+  it("sends nothing once disposed", async () => {
+    const h = harness();
+    h.session.dispose();
+    expect(
+      await h.session.predict(ask(pos(0, 3), "abc"), new AbortController().signal),
+    ).toBeUndefined();
+    expect(h.calls).toHaveLength(0);
   });
 });

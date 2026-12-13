@@ -28,6 +28,7 @@ import {
   RunId,
   WS_METHODS,
   WsRpcGroup,
+  clientRpcRequiredScopes,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -1313,6 +1314,13 @@ describe("edit prediction scopes", () => {
         ),
       ),
     );
+
+  it("asks filesystem write scope to end the shared backoff through status", () => {
+    expect(clientRpcRequiredScopes(WS_METHODS.editPredictionStatus, { retryNow: true })).toEqual([
+      AuthFilesystemWriteScope,
+    ]);
+    expect(clientRpcRequiredScopes(WS_METHODS.editPredictionStatus, {})).toEqual([]);
+  });
 
   it("asks filesystem write scope for prepare and predict, and read scope for status", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.editPredictionPrepare)).toBe(

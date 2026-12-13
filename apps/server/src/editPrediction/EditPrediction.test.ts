@@ -467,6 +467,26 @@ describe("EditPrediction: a failing model API", () => {
       ),
   );
 
+  it.effect(
+    "status, shared with every reader of the server, never repeats the provider's words",
+    () =>
+      session(
+        ({ service, client }) =>
+          Effect.gen(function* () {
+            const error = yield* service.predict(predictInput(), client).pipe(Effect.flip);
+            expect(error.message).toBe("upstream said key_refused");
+            const failure = (yield* service.status({})).failure;
+            expect(failure?.reason).toBe("key_refused");
+            expect(failure?.message).not.toContain("upstream said");
+          }),
+        {
+          setup: (fx) => {
+            fx.fallback = [{ fail: refused() }];
+          },
+        },
+      ),
+  );
+
   it.effect("a success clears the failure and the next failure starts over at 5 s", () =>
     session(
       ({ fx, service, client }) =>
@@ -1034,9 +1054,9 @@ describe("EditPrediction: racing a second model", () => {
           expect(fx.streamCalls.find((call) => call.model === "gpt-6.3-astra")?.params).toEqual({
             reasoning_effort: "none",
           });
-          expect(fx.streamCalls.find((call) => call.model === "claude-haiku-5-5")?.params).toEqual(
-            {},
-          );
+          expect(fx.streamCalls.find((call) => call.model === "claude-haiku-5-5")?.params).toEqual({
+            reasoning_effort: "none",
+          });
           expect(result.edits.length).toBeGreaterThan(0);
           // The loser's stream was interrupted, not left running.
           expect(fx.finalized).toBe(2);

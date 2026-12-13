@@ -20,12 +20,18 @@ describe("globMatches", () => {
 });
 
 describe("isSecretShaped", () => {
-  it.each([".env", ".env.local", "config/.env", "certs/a.pem", "secrets/x.tsp", "a\\.ssh\\config"])(
-    "%s is never sent to a model",
-    (path) => {
-      expect(isSecretShaped(path)).toBe(true);
-    },
-  );
+  it.each([
+    ".env",
+    ".env.local",
+    ".envrc",
+    ".env-production",
+    "config/.env",
+    "certs/a.pem",
+    "secrets/x.tsp",
+    "a\\.ssh\\config",
+  ])("%s is never sent to a model", (path) => {
+    expect(isSecretShaped(path)).toBe(true);
+  });
 
   it.each(["environment.tsp", "src/pay.tsp", "keys.tsp", "notsecrets/x.tsp"])(
     "%s is ordinary code",

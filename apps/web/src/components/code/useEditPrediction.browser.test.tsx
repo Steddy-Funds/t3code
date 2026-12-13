@@ -1,6 +1,11 @@
 /* oxlint-disable t3code/no-wall-clock-in-tests -- the latency cases measure time between a key and the ghost; the rest compare a fake model's call times with the debounce */
 import { DEFAULT_THEMES, preloadHighlighter } from "@pierre/diffs";
-import { Editor, type EditorFactory, type EditorOptions, type EditPredictRequest } from "@pierre/diffs/edit";
+import {
+  Editor,
+  type EditorFactory,
+  type EditorOptions,
+  type EditPredictRequest,
+} from "@pierre/diffs/edit";
 import { EditProvider, File } from "@pierre/diffs/react";
 import {
   type PredictionAsk,
@@ -15,7 +20,9 @@ const DEBOUNCE_MS = 120;
 /** One frame at 60 Hz: the user's bar for a guess that needs no model. */
 const FRAME_MS = 16;
 
-type EditPredictionOption = NonNullable<EditorOptions<"file", undefined, undefined>["editPrediction"]>;
+type EditPredictionOption = NonNullable<
+  EditorOptions<"file", undefined, undefined>["editPrediction"]
+>;
 type Provider = EditPredictionOption["provider"];
 type Answer = Awaited<ReturnType<Provider["predict"]>>;
 interface Position {
@@ -56,7 +63,11 @@ function scriptedModel(answers: ReadonlyArray<(caret: Position) => Answer>) {
   return { provider, calls };
 }
 
-async function mount(contents: string, provider: Provider, options: Partial<EditPredictionOption> = {}) {
+async function mount(
+  contents: string,
+  provider: Provider,
+  options: Partial<EditPredictionOption> = {},
+) {
   await using stack = new AsyncDisposableStack();
   let editor: Editor<"file" | "file-diff", undefined, undefined> | undefined;
   const createEditor: EditorFactory<undefined, undefined> = (...args) =>
@@ -92,7 +103,7 @@ async function mount(contents: string, provider: Provider, options: Partial<Edit
     /** Moves the caret, as a click does: the pause before the first guess starts here. */
     placeCaret: (position: Position) =>
       view.setSelections([{ start: position, end: position, direction: "none" }]),
-    caret: () => view.getViewState()?.selections[0]?.start as Position,
+    caret: () => view.getViewState()?.selections?.[0]?.start as Position,
     type: (text: string) => {
       for (const character of text) {
         content.dispatchEvent(
@@ -206,7 +217,9 @@ const ok = (
 
 describe("tab completion in the file editor", () => {
   it("shows the ghost text once the user pauses after typing", async () => {
-    const model = scriptedModel([() => ({ edits: [insertion(at(0, 13), " 1;")], newCursor: at(0, 16) })]);
+    const model = scriptedModel([
+      () => ({ edits: [insertion(at(0, 13), " 1;")], newCursor: at(0, 16) }),
+    ]);
     await using editor = await mount("const total\n", model.provider);
     editor.placeCaret(at(0, 11));
 
@@ -220,7 +233,9 @@ describe("tab completion in the file editor", () => {
   });
 
   it("writes the ghost text on Tab, asks nothing until the text is in, then asks at once for the next", async () => {
-    const model = scriptedModel([() => ({ edits: [insertion(at(0, 9), " = 1;")], newCursor: at(0, 14) })]);
+    const model = scriptedModel([
+      () => ({ edits: [insertion(at(0, 9), " = 1;")], newCursor: at(0, 14) }),
+    ]);
     await using editor = await mount("let tota\n", model.provider);
     editor.placeCaret(at(0, 8));
     editor.type("l");
@@ -241,7 +256,9 @@ describe("tab completion in the file editor", () => {
   });
 
   it("removes the ghost on Esc and leaves the text as it was", async () => {
-    const model = scriptedModel([() => ({ edits: [insertion(at(0, 9), " = 1;")], newCursor: at(0, 14) })]);
+    const model = scriptedModel([
+      () => ({ edits: [insertion(at(0, 9), " = 1;")], newCursor: at(0, 14) }),
+    ]);
     await using editor = await mount("let total\n", model.provider);
     editor.placeCaret(at(0, 9));
     await vi.waitFor(() => expect(editor.ghostText()).toBe(" = 1;"));
@@ -255,7 +272,9 @@ describe("tab completion in the file editor", () => {
   });
 
   it("keeps the ghost while the user types what it says, without asking the model", async () => {
-    const model = scriptedModel([() => ({ edits: [insertion(at(1, 2), "return x;")], newCursor: at(1, 11) })]);
+    const model = scriptedModel([
+      () => ({ edits: [insertion(at(1, 2), "return x;")], newCursor: at(1, 11) }),
+    ]);
     await using editor = await mount("function f() {\n  \n}\n", model.provider);
     editor.placeCaret(at(1, 2));
     await vi.waitFor(() => expect(editor.ghostText()).toBe("return x;"));
@@ -316,7 +335,9 @@ describe("tab completion in the file editor", () => {
     editor.placeCaret(at(0, 17));
     await vi.waitFor(() => expect(editor.ghostText()).toBe("total"));
 
-    const replaced = editor.shadow.querySelector<HTMLElement>("[data-edit-prediction-replaced-range]");
+    const replaced = editor.shadow.querySelector<HTMLElement>(
+      "[data-edit-prediction-replaced-range]",
+    );
     expect(replaced).toBeTruthy();
     expect(replaced!.getBoundingClientRect().width).toBeGreaterThan(0);
     expect(editor.shadow.querySelector("[data-edit-prediction-deletion-range]")).toBeNull();
@@ -328,7 +349,10 @@ describe("tab completion in the file editor", () => {
 
   it("strikes through the words an edit only removes, with no ghost, and Tab removes them", async () => {
     const model = scriptedModel([
-      () => ({ edits: [{ range: { start: at(2, 0), end: at(3, 0) }, newText: "" }], newCursor: at(2, 4) }),
+      () => ({
+        edits: [{ range: { start: at(2, 0), end: at(3, 0) }, newText: "" }],
+        newCursor: at(2, 4),
+      }),
     ]);
     await using editor = await mount("enum Kind {\n  A,\n  B,\n  C,\n}\n", model.provider);
     editor.placeCaret(at(2, 4));
@@ -346,7 +370,9 @@ describe("tab completion in the file editor", () => {
 
   describe("latency of a guess that needs no model", () => {
     it("shows the rest of the ghost within a frame of a key that types it through", async () => {
-      const model = scriptedModel([() => ({ edits: [insertion(at(1, 2), "return x;")], newCursor: at(1, 11) })]);
+      const model = scriptedModel([
+        () => ({ edits: [insertion(at(1, 2), "return x;")], newCursor: at(1, 11) }),
+      ]);
       await using editor = await mount("function f() {\n  \n}\n", model.provider);
       editor.placeCaret(at(1, 2));
       await vi.waitFor(() => expect(editor.ghostText()).toBe("return x;"));
@@ -359,7 +385,9 @@ describe("tab completion in the file editor", () => {
       );
 
       const took = shownAt - startedAt;
-      console.info(`[tab-completion latency] editor type-through, key to ghost: ${took.toFixed(2)} ms`);
+      console.info(
+        `[tab-completion latency] editor type-through, key to ghost: ${took.toFixed(2)} ms`,
+      );
       expect(took).toBeLessThanOrEqual(FRAME_MS);
       expect(model.calls).toHaveLength(1);
     });

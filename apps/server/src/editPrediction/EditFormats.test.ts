@@ -263,3 +263,16 @@ describe("tagged lines: the window", () => {
     expect(shown.filter((line) => line.includes("‸"))).toHaveLength(1);
   });
 });
+
+describe("tagged lines: the caret mark", () => {
+  it("never writes the prompt's caret mark into the file when a model copies it", () => {
+    const lines = numbered(30);
+    lines[22] = "    let total = ";
+    const caret = at(22, lines[22].length);
+    const { prediction } = run(lines.join("\n"), caret, "=23│    let total = ‸sum(xs);\n");
+
+    expect(prediction.edits).toEqual([
+      { range: { start: caret, end: caret }, newText: "sum(xs);" },
+    ]);
+  });
+});

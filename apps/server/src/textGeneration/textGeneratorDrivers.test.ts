@@ -340,3 +340,57 @@ describe("anthropic stream", () => {
     }).pipe(Effect.scoped),
   );
 });
+
+describe("stream failures the API reports its own way", () => {
+  it.live("a gateway that can't reach its upstream (502) is unreachable, not one bad request", () =>
+    Effect.gen(function* () {
+      const upstream = yield* fakeUpstream((response) => {
+        response.writeHead(502, { "content-type": "application/json" });
+        response.end(JSON.stringify({ error: { message: "bad gateway" } }));
+      });
+
+      const error = yield* Effect.flip(collect("openaiCompatible", upstream.baseUrl));
+
+      expect(error.failure).toBe("unreachable");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("an error event inside a 200 stream fails it instead of ending as an empty reply", () =>
+    Effect.gen(function* () {
+      const upstream = yield* fakeUpstream(
+        respondWith(sse({ error: { type: "rate_limit_error", message: "slow down" } })),
+      );
+
+      const error = yield* Effect.flip(collect("openaiCompatible", upstream.baseUrl));
+
+      expect(error.failure).toBe("rate_limited");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("Anthropic's error event fails the stream too", () =>
+    Effect.gen(function* () {
+      const upstream = yield* fakeUpstream(
+        respondWith(sse({ type: "error", error: { type: "overloaded_error", message: "busy" } })),
+      );
+
+      const error = yield* Effect.flip(collect("anthropic", upstream.baseUrl));
+
+      expect(error.failure).toBe("unreachable");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("Anthropic is never sent OpenAI's reasoning_effort", () =>
+    Effect.gen(function* () {
+      const upstream = yield* fakeUpstream(respondWith(sse({ type: "message_stop" })));
+
+      yield* collect("anthropic", upstream.baseUrl, {
+        ...request,
+        params: { reasoning_effort: "none", top_k: 5 },
+      });
+
+      const body = upstream.seen[0]?.body as Record<string, unknown>;
+      expect(body.reasoning_effort).toBeUndefined();
+      expect(body.top_k).toBe(5);
+    }).pipe(Effect.scoped),
+  );
+});

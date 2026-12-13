@@ -9,7 +9,10 @@ describe("profileFor", () => {
       params: { reasoning_effort: "none" },
     });
     expect(profileFor("gpt-6-luna").params).toEqual({ reasoning_effort: "none" });
-    expect(profileFor("claude-haiku-5-5")).toMatchObject({ format: "taggedLines", params: { reasoning_effort: "none" } });
+    expect(profileFor("claude-haiku-5-5")).toMatchObject({
+      format: "taggedLines",
+      params: { reasoning_effort: "none" },
+    });
     expect(profileFor("tab_jump_flash_lite_preview")).toMatchObject({
       format: "taggedLines",
       params: {},

@@ -161,6 +161,33 @@ describe("BufferSync", () => {
     expect(sent.map((entry) => entry.sync._tag)).toEqual(["open", "open", "change", "open"]);
   });
 
+  it("sends the whole text when it moved with no changes reported, and keeps sending after", async () => {
+    const { send, sent } = scriptedSend();
+    const sync = new BufferSync("", send);
+    sync.change("a", [insertAt(at(0, 0), "a")]);
+    await sync.settled();
+
+    // A host that reopens the same buffer: nothing to send for the same text.
+    sync.change("a", []);
+    await sync.settled();
+    expect(sent).toHaveLength(1);
+    // Reopened with other text: the server gets it whole.
+    sync.change("xyz", []);
+    await sync.settled();
+    // Typing after both still reaches the server.
+    const typed = [insertAt(at(0, 3), "!")];
+    sync.change("xyz!", typed);
+    await sync.settled();
+
+    expect(sent.slice(1)).toEqual([
+      { sync: { _tag: "open", text: "xyz" }, revision: fileContentRevision("xyz") },
+      {
+        sync: { _tag: "change", base: fileContentRevision("xyz"), changes: typed },
+        revision: fileContentRevision("xyz!"),
+      },
+    ]);
+  });
+
   it("turns off at once on an off answer", async () => {
     const { send } = scriptedSend("off");
     const sync = new BufferSync("", send);

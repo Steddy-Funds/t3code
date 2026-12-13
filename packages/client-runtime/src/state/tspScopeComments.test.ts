@@ -61,6 +61,12 @@ describe("scopeComments", () => {
     expect(scopeComments(text)).toEqual([]);
   });
 
+  it("counts the lines of a multi-line string, so a later comment keeps its line", () => {
+    const text = "let s = `one\ntwo\nthree`;\n// shop/pay.tsp\nlet a = 1;";
+
+    expect(scopeComments(text).map((comment) => comment.line)).toEqual([3]);
+  });
+
   it("spans a multi-line comment, and reads TSP's marker as one", () => {
     const text =
       "/* the shop's\n   contracts.tsp file */\nlet a = 1;\n/* shop/pay.tsp: namespace shop */";
@@ -176,6 +182,12 @@ describe("scopeChips", () => {
     expect(
       scopeChips(comments, 10, lookup({}), noPick, []).some((chip) => chip.comment.line === 3),
     ).toBe(false);
+  });
+
+  it("leaves the server's own evidence unlowered, so its chip stays put", () => {
+    const chips = scopeChips(comments, 10, lookup({}), noPick, [evidence]);
+
+    expect(scopeResolutions(chips)).toEqual([]);
   });
 
   it("lets a pick outrank the path, and lowers what was picked", () => {

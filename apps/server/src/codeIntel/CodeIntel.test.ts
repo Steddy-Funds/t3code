@@ -2204,6 +2204,8 @@ describe("CodeIntel", () => {
             "src/shop/pay.tsp": "record Order(total: int);\nfunction pay() {}\n",
             "notes.md": "x\n",
           });
+          const outside = yield* makeWorkspace({ "elsewhere.tsp": "x\n" });
+          NodeFS.symlinkSync(outside, NodePath.join(cwd, "linked"));
           const text = "greet\n";
           yield* syncScratch(cwd, "block.tsp", text, client);
 
@@ -2216,6 +2218,8 @@ describe("CodeIntel", () => {
                 "../outside.tsp",
                 "notes.md",
                 "/etc/x.tsp",
+                "~/home.tsp",
+                "linked/new.tsp",
               ],
             },
             client,
@@ -2226,6 +2230,9 @@ describe("CodeIntel", () => {
             { path: "src/shop/fees.tsp", exists: false, namespace: "shop" },
             null,
             null,
+            null,
+            null,
+            // A new file under a link that leaves the workspace is no place.
             null,
           ]);
           // A server without `tsp/fileContext` has no sections to give.
@@ -2260,6 +2267,15 @@ describe("CodeIntel", () => {
           expect(fresh.text).toEqual([]);
           expect(fresh.beside).toEqual(["pay.tsp", "refunds.tsp"]);
           expect(yield* reasonOf(codeIntel.scopePeek({ cwd, path: "../x.tsp" }))).toBe(
+            "path_not_allowed",
+          );
+          // A link out of the workspace never lists what sits beside it there.
+          const outside = yield* makeWorkspace({ "secret.tsp": "x\n" });
+          NodeFS.symlinkSync(outside, NodePath.join(cwd, "shop", "linked"));
+          expect(yield* reasonOf(codeIntel.scopePeek({ cwd, path: "shop/linked/new.tsp" }))).toBe(
+            "path_not_allowed",
+          );
+          expect(yield* reasonOf(codeIntel.scopePeek({ cwd, path: "~/new.tsp" }))).toBe(
             "path_not_allowed",
           );
         }),

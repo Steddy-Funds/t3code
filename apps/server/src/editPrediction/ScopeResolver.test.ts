@@ -165,6 +165,24 @@ describe("ScopeCache", () => {
       }),
   );
 
+  it.live("fails a caller that joined a lookup its starter cancelled, and keeps nothing", () =>
+    Effect.gen(function* () {
+      const cache = new ScopeCache();
+      const lookup = Effect.never as Effect.Effect<{ chosen: null }>;
+      const starter = yield* cache.resolve("k", lookup).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      const joined = yield* Effect.flip(cache.resolve("k", lookup)).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      yield* Fiber.interrupt(starter);
+
+      expect(yield* Fiber.join(joined)).toMatchObject({
+        _tag: "EditPredictionError",
+        reason: "failed",
+      });
+      expect(cache.has("k")).toBe(false);
+    }).pipe(Effect.timeout("2 seconds")),
+  );
+
   it.effect("keeps no failure, so the next caller asks again", () =>
     Effect.gen(function* () {
       const cache = new ScopeCache();

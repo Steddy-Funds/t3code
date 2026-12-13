@@ -92,3 +92,24 @@ describe.each([
     }
   });
 });
+
+describe("fork default sidebar row layout", () => {
+  it("is two rows: project and icons, then title and status", () => {
+    const layout = resolveSidebarRowLayout({});
+    const ids = (line: ReadonlyArray<{ readonly id: string }>) =>
+      line.map((token) => token.id).filter((id) => id !== "spacer");
+    expect(ids(layout.top)).toEqual([
+      "projectIcon",
+      "projectName",
+      "terminals",
+      "subagents",
+      "pullRequest",
+      "issues",
+      "environment",
+      "agents",
+    ]);
+    expect(ids(layout.middle)).toEqual(["title", "time"]);
+    expect(layout.bottom).toEqual([]);
+    expect(ids(layout.hidden)).toEqual(["branch"]);
+  });
+});

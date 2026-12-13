@@ -74,20 +74,22 @@ type DefaultStoredLayout = Readonly<Record<SidebarRowLine, ReadonlyArray<string>
 };
 
 // Stored as "id" or "id:form". Spacers may repeat; every other item appears once.
-// The card as it looked before rows could be arranged, so nobody's sidebar changes until they edit
-// it. Running subagents is new; it only shows while a thread runs some.
+// Fork default (#54): the two-row card the feature tip had before rows could be arranged.
+// Project and the thread's icons on top, title and status below; the branch stays hidden.
 const DEFAULT_STORED_LAYOUT: DefaultStoredLayout = {
-  top: ["projectIcon", "projectName", "spacer", "time"],
-  middle: ["title"],
-  bottom: [
-    "environment:wide",
+  top: [
+    "projectIcon",
+    "projectName",
     "spacer",
     "terminals",
     "subagents",
     "pullRequest",
     "issues",
+    "environment:compact",
     "agents",
   ],
+  middle: ["title", "time"],
+  bottom: [],
   hidden: ["branch:wide"],
 };
 

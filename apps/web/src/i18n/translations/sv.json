@@ -12310,6 +12310,16 @@
       }
     ]
   ],
+  "96d0a9d0e6ec43e4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " rad"],
+        "other": [["count"], " rader"]
+      }
+    ]
+  ],
   "c9cebcbb002b8170": "Behåll bilagorna på den här datorn",
   "57c5c4fe882f1167": "Ta bort bilagorna innan du väljer automatisk routning och bifoga dem sedan på den valda datorn.",
   "f7f2709e6c390635": "Kunde inte byta dator",
@@ -21513,7 +21523,7 @@
   "a899361f5deb3476": "Alla lokala filer",
   "8c92f29a2b29adb5": "Ej committade ändringar",
   "deb572d6e83f3818": "Redigerade spårade filer",
-  "b21c2e996e2f3b8c": "Förutser nästa rader, och nästa ändring någon annanstans i filen, medan du skriver i en TSP-fil. Tab godkänner. Skickar koden runt markören, dina senaste ändringar, dispositioner av nyligen öppnade filer och trådens senaste meddelanden till modellen.",
+  "b8e36fe8943a0cd9": "Tryck på Tab för att godkänna förslag i en TSP-fil eller ett ```tsp-block i meddelandefältet. Modellen får koden runt markören, dina senaste ändringar, en översikt över nyligen öppnade filer, de senaste meddelandena i tråden och, för ett block, var det aktuella avsnittet kontrolleras och vilka namn som är tillgängliga där.",
   "ebe15e35f6c6f2c1": [
     "Oftast ",
     ["p50"],

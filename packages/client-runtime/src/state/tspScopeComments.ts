@@ -1,4 +1,9 @@
-import type { CodeScopeAnchor, CodeScopePlacement, CodeScopeSection } from "@t3tools/contracts";
+import type {
+  CodeScopeAnchor,
+  CodeScopePlacement,
+  CodeScopeSection,
+  EditPredictionEdit,
+} from "@t3tools/contracts";
 
 /**
  * A comment on its own lines at a ```tsp block's top level: it may say where the code under it
@@ -15,6 +20,17 @@ export interface ScopeComment {
   readonly marker: CodeScopePlacement | null;
   /** A TSP path its words name. */
   readonly path: string | null;
+}
+
+export function predictionTouchesScopeComment(
+  edits: ReadonlyArray<EditPredictionEdit>,
+  comments: ReadonlyArray<ScopeComment>,
+): boolean {
+  return edits.some(({ range }) =>
+    comments.some(
+      ({ line, lineCount }) => range.start.line < line + lineCount && range.end.line >= line,
+    ),
+  );
 }
 
 // TSP's own marker grammar: `^/\*[ \t]+([^:\s]+):[ \t]+namespace[ \t]+(ns)[ \t]+\*\/$`.

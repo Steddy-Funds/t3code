@@ -86,7 +86,7 @@ export function TabCompletionRow() {
       serverScoped
       {...searchableSetting("tab-completion")}
       settingKeys={["tabCompletion"]}
-      description={gt`Predict the next lines, and the next edit elsewhere in the file, as you type in a TSP file. Tab accepts. Sends the code around the caret, your recent edits, outlines of recently opened files and this thread's last few messages to the model.`}
+      description={gt`Press Tab to accept suggestions in a TSP file or a \`\`\`tsp block in the composer. The model receives the code around the caret, your recent edits, outlines of recently opened files, this thread's last few messages and, for a block, where the current section is checked and which names are available there.`}
       control={
         <span className="flex items-center gap-2">
           {warning}

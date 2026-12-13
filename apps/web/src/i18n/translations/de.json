@@ -12477,6 +12477,16 @@
       }
     ]
   ],
+  "96d0a9d0e6ec43e4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Zeile"],
+        "other": [["count"], " Zeilen"]
+      }
+    ]
+  ],
   "c9cebcbb002b8170": "Anhänge auf diesem Rechner behalten",
   "57c5c4fe882f1167": "Entferne die Anhänge, bevor du automatisches Routing wählst, und hänge sie dann auf dem ausgewählten Rechner an.",
   "f7f2709e6c390635": "Rechner konnte nicht gewechselt werden",
@@ -21696,7 +21706,7 @@
   "a899361f5deb3476": "Beliebige lokale Dateien",
   "8c92f29a2b29adb5": "Nicht committete Änderungen",
   "deb572d6e83f3818": "Bearbeitete versionierte Dateien",
-  "b21c2e996e2f3b8c": "Sagt beim Tippen in einer TSP-Datei die nächsten Zeilen und die nächste Änderung an anderer Stelle der Datei voraus. Tab übernimmt. Sendet den Code um die Einfügemarke, deine letzten Änderungen, Gliederungen zuletzt geöffneter Dateien und die letzten Nachrichten dieses Threads an das Modell.",
+  "b8e36fe8943a0cd9": "Mit Tab übernimmst du Vorschläge in einer TSP-Datei oder einem ```tsp-Block im Eingabefeld. Das Modell erhält den Code rund um den Cursor, deine letzten Änderungen, die Gliederung kürzlich geöffneter Dateien, die letzten Nachrichten dieses Threads und bei einem Block auch den Ort, an dem der aktuelle Abschnitt geprüft wird, sowie die dort verfügbaren Namen.",
   "ebe15e35f6c6f2c1": [
     "Meist ",
     ["p50"],

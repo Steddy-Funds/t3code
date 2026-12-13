@@ -12430,6 +12430,16 @@
       }
     ]
   ],
+  "96d0a9d0e6ec43e4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ligne"],
+        "other": [["count"], " lignes"]
+      }
+    ]
+  ],
   "c9cebcbb002b8170": "Garder les pièces jointes sur cette machine",
   "57c5c4fe882f1167": "Retirez les pièces jointes avant de choisir le routage automatique, puis joignez-les sur la machine sélectionnée.",
   "f7f2709e6c390635": "Impossible de changer de machine",
@@ -21731,7 +21741,7 @@
   "a899361f5deb3476": "Tous les fichiers locaux",
   "8c92f29a2b29adb5": "Modifications non commitées",
   "deb572d6e83f3818": "Fichiers suivis modifiés",
-  "b21c2e996e2f3b8c": "Prédit les lignes suivantes, et la prochaine modification ailleurs dans le fichier, pendant que vous tapez dans un fichier TSP. Tab accepte. Envoie au modèle le code autour du curseur, vos modifications récentes, le plan des fichiers ouverts récemment et les derniers messages de ce fil.",
+  "b8e36fe8943a0cd9": "Appuyez sur Tab pour accepter les suggestions dans un fichier TSP ou un bloc ```tsp de la zone de saisie. Le modèle reçoit le code autour du curseur, vos dernières modifications, le plan des fichiers ouverts récemment, les derniers messages de ce fil et, pour un bloc, l’emplacement où la section actuelle est vérifiée et les noms qui y sont disponibles.",
   "ebe15e35f6c6f2c1": [
     "En général ",
     ["p50"],

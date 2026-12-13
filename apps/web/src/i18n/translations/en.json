@@ -12177,6 +12177,16 @@
       }
     ]
   ],
+  "96d0a9d0e6ec43e4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " line"],
+        "other": [["count"], " lines"]
+      }
+    ]
+  ],
   "c9cebcbb002b8170": "Keep attachments on this machine",
   "57c5c4fe882f1167": "Remove attachments before choosing automatic routing, then attach them on the selected machine.",
   "f7f2709e6c390635": "Could not switch machine",
@@ -21398,7 +21408,7 @@
   "a899361f5deb3476": "Any local files",
   "8c92f29a2b29adb5": "Uncommitted changes",
   "deb572d6e83f3818": "Edited tracked files",
-  "b21c2e996e2f3b8c": "Predict the next lines, and the next edit elsewhere in the file, as you type in a TSP file. Tab accepts. Sends the code around the caret, your recent edits, outlines of recently opened files and this thread's last few messages to the model.",
+  "b8e36fe8943a0cd9": "Press Tab to accept suggestions in a TSP file or a ```tsp block in the composer. The model receives the code around the caret, your recent edits, outlines of recently opened files, this thread's last few messages and, for a block, where the current section is checked and which names are available there.",
   "ebe15e35f6c6f2c1": [
     "Usually ",
     ["p50"],

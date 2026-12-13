@@ -403,6 +403,7 @@
   "apps/web/src/components/CommandPalette.browser.test.tsx",
   "apps/web/src/components/CommandPalette.composition.browser.test.tsx",
   "apps/web/src/components/ComposerPromptEditorTiptap.input.browser.test.tsx",
+  "apps/web/src/components/ComposerPromptEditorTiptap.tspTab.browser.test.tsx",
   "apps/web/src/components/DiffPanel.browser.test.tsx",
   "apps/web/src/components/DiffWorkerPoolProvider.test.ts",
   "apps/web/src/components/EnvironmentMachineIcon.browser.test.tsx",

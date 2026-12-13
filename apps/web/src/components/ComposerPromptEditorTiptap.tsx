@@ -153,7 +153,8 @@ import {
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { ComposerCodeBlockNodeView } from "./chat/ComposerCodeBlockNodeView";
 import { ComposerTspIntel } from "./chat/ComposerTspIntel";
-import { ComposerTspIntelExtension } from "~/composer-tsp-intel";
+import { ComposerTspGhostExtension, setComposerTspGhost } from "~/composer-tsp-ghost";
+import { ComposerTspIntelExtension, tspBlockAtCaret } from "~/composer-tsp-intel";
 import {
   findAssistantCitationOccurrence,
   readStoredAssistantCitationComment,
@@ -1165,6 +1166,7 @@ function createComposerExtensions(richText: boolean) {
           ComposerCodeExtension,
           ComposerTspTypingExtension,
           ComposerTspIntelExtension,
+          ComposerTspGhostExtension,
           ComposerCodeBlockExtension.extend({
             addNodeView() {
               return ReactNodeViewRenderer(ComposerCodeBlockNodeView, {
@@ -2098,7 +2100,11 @@ function ComposerPromptEditorTiptapInner(
       draftSetAsideRef.current = null;
       if (draftKey === questionAnswerKey(previousDraftKey)) {
         saveCitationDraft(editor, previousSnapshot.value, previousDraftKey, true);
-        draftSetAsideRef.current = { key: previousDraftKey, state: editor.state };
+        // A ghost belongs to the moment it was asked for, not to the draft that comes back.
+        draftSetAsideRef.current = {
+          key: previousDraftKey,
+          state: editor.state.apply(setComposerTspGhost(editor.state, null)),
+        };
       }
       citationRequestRef.current = null;
       saveCitationDraft(editor, previousSnapshot.value, previousDraftKey);
@@ -2430,6 +2436,27 @@ function ComposerPromptEditorTiptapInner(
             <EditorContent
               editor={editor}
               className="col-start-1 row-start-1"
+              onKeyDownCapture={(event) => {
+                // The menu owns Tab before either capture listener on the editor itself.
+                if (
+                  event.key === "Tab" &&
+                  activeSuggestionId &&
+                  editor &&
+                  !event.shiftKey &&
+                  !event.altKey &&
+                  !event.metaKey &&
+                  !event.ctrlKey &&
+                  !event.nativeEvent.isComposing &&
+                  event.nativeEvent.keyCode !== 229 &&
+                  editor.view.hasFocus() &&
+                  !editor.view.composing &&
+                  tspBlockAtCaret(editor.state) !== null &&
+                  onCommandKeyDown?.("Tab", event.nativeEvent)
+                ) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                }
+              }}
               onKeyDown={(event) => {
                 if (
                   event.key === "Control" ||
@@ -2471,7 +2498,7 @@ function ComposerPromptEditorTiptapInner(
               onCopyCapture={(event) => handleCopyCut(event, false)}
               onCutCapture={(event) => handleCopyCut(event, true)}
             />
-            {richText ? <ComposerTspIntel editor={editor} /> : null}
+            {richText ? <ComposerTspIntel editor={editor} editable={!disabled} /> : null}
             {isEmpty && contextRecords.size === 0 && placeholder ? (
               <div
                 dir="auto"

@@ -7,6 +7,7 @@ import { fileContentRevision } from "@t3tools/shared/fileContentRevision";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 
+import { formatSection, type TspFileContext } from "../editPrediction/ContextFetchers.ts";
 import * as CodeIntel from "./CodeIntel.ts";
 import { inScenario, makeWorkspace, type Scenario } from "./testing/harness.ts";
 
@@ -285,6 +286,40 @@ describe.skipIf(!isExecutable(tspBinary))("CodeIntel against a real tsp server",
             ["marker", "shop.payments"],
             ["marker", "shop.contracts"],
           ]);
+        }),
+      ),
+    );
+
+    it.live("describes the caret's section to tab completion, not the block's first", () =>
+      withRealTsp(() =>
+        Effect.gen(function* () {
+          const codeIntel = yield* CodeIntel.CodeIntel;
+          const client = yield* codeIntel.connect;
+          const cwd = yield* makeWorkspace(FILES);
+          yield* syncBlock(cwd, BLOCK, client);
+          const sectionAt = (position: { line: number; character: number }) =>
+            codeIntel
+              .languageRequest(
+                {
+                  document: document(cwd, BLOCK),
+                  languageId: "tsp",
+                  method: "tsp/fileContext",
+                  params: { position },
+                  deadline: Duration.seconds(5),
+                },
+                client,
+              )
+              .pipe(Effect.map((answer) => formatSection(answer as TspFileContext, position)));
+
+          const contracts = yield* sectionAt(at(3, 11));
+          const payments = yield* sectionAt(at(1, 12));
+
+          expect(contracts).toContain("src/shop/contracts/fees.tsp");
+          expect(contracts).toContain("namespace shop.contracts");
+          expect(contracts).toContain("Fee");
+          expect(contracts).not.toContain("Hold");
+          expect(payments).toContain("namespace shop.payments");
+          expect(payments).toContain("Hold");
         }),
       ),
     );

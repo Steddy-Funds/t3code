@@ -13393,6 +13393,18 @@
       }
     ]
   ],
+  "96d0a9d0e6ec43e4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " linia"],
+        "few": [["count"], " linie"],
+        "many": [["count"], " linii"],
+        "other": [["count"], " linii"]
+      }
+    ]
+  ],
   "c9cebcbb002b8170": "Zachowaj załączniki na tym komputerze",
   "57c5c4fe882f1167": "Usuń załączniki przed wyborem automatycznego routingu, a potem załącz je na wybranym komputerze.",
   "f7f2709e6c390635": "Nie udało się przełączyć komputera",
@@ -23107,7 +23119,7 @@
   "a899361f5deb3476": "Dowolne lokalne pliki",
   "8c92f29a2b29adb5": "Niezacommitowane zmiany",
   "deb572d6e83f3818": "Edytowane pliki śledzone",
-  "b21c2e996e2f3b8c": "Podczas pisania w pliku TSP przewiduj kolejne wiersze i następną zmianę w innym miejscu pliku. Naciśnij Tab, aby zaakceptować. Do modelu trafia kod wokół kursora, ostatnie zmiany, zarysy niedawno otwartych plików i kilka ostatnich wiadomości z tego wątku.",
+  "b8e36fe8943a0cd9": "Naciśnij Tab, aby przyjąć podpowiedź w pliku TSP lub w bloku ```tsp w polu wiadomości. Model otrzymuje kod wokół kursora, Twoje ostatnie zmiany, zarys ostatnio otwartych plików, kilka ostatnich wiadomości z tego wątku, a w przypadku bloku także to, gdzie sprawdzana jest bieżąca sekcja i jakie nazwy są tam dostępne.",
   "ebe15e35f6c6f2c1": [
     "Zwykle ",
     ["p50"],

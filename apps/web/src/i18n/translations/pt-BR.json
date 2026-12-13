@@ -12386,6 +12386,16 @@
       }
     ]
   ],
+  "96d0a9d0e6ec43e4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " linha"],
+        "other": [["count"], " linhas"]
+      }
+    ]
+  ],
   "c9cebcbb002b8170": "Manter os anexos nesta máquina",
   "57c5c4fe882f1167": "Remova os anexos antes de escolher o roteamento automático e depois anexe-os na máquina selecionada.",
   "f7f2709e6c390635": "Não foi possível trocar de máquina",
@@ -21652,7 +21662,7 @@
   "a899361f5deb3476": "Quaisquer arquivos locais",
   "8c92f29a2b29adb5": "Alterações sem commit",
   "deb572d6e83f3818": "Arquivos rastreados editados",
-  "b21c2e996e2f3b8c": "Prevê as próximas linhas, e a próxima edição em outra parte do arquivo, enquanto você digita em um arquivo TSP. Tab aceita. Envia ao modelo o código ao redor do cursor, suas edições recentes, as estruturas dos arquivos abertos recentemente e as últimas mensagens desta conversa.",
+  "b8e36fe8943a0cd9": "Pressione Tab para aceitar sugestões em um arquivo TSP ou em um bloco ```tsp no editor de mensagens. O modelo recebe o código ao redor do cursor, suas alterações recentes, a estrutura dos arquivos abertos recentemente, as últimas mensagens desta conversa e, no caso de um bloco, onde a seção atual é verificada e quais nomes estão disponíveis ali.",
   "ebe15e35f6c6f2c1": [
     "Normalmente ",
     ["p50"],

@@ -12358,6 +12358,16 @@
       }
     ]
   ],
+  "96d0a9d0e6ec43e4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " línea"],
+        "other": [["count"], " líneas"]
+      }
+    ]
+  ],
   "c9cebcbb002b8170": "Mantener los adjuntos en esta máquina",
   "57c5c4fe882f1167": "Quita los adjuntos antes de elegir el enrutamiento automático y adjúntalos en la máquina seleccionada.",
   "f7f2709e6c390635": "No se pudo cambiar de máquina",
@@ -21636,7 +21646,7 @@
   "a899361f5deb3476": "Cualquier archivo local",
   "8c92f29a2b29adb5": "Cambios sin commit",
   "deb572d6e83f3818": "Archivos con seguimiento editados",
-  "b21c2e996e2f3b8c": "Predice las siguientes líneas, y la siguiente edición en otra parte del archivo, mientras escribes en un archivo TSP. Tab acepta. Envía al modelo el código alrededor del cursor, tus ediciones recientes, los esquemas de los archivos abiertos hace poco y los últimos mensajes de este hilo.",
+  "b8e36fe8943a0cd9": "Pulsa Tab para aceptar sugerencias en un archivo TSP o en un bloque ```tsp del editor de mensajes. El modelo recibe el código alrededor del cursor, tus últimos cambios, los esquemas de los archivos abiertos recientemente, los últimos mensajes de este hilo y, si estás en un bloque, dónde se comprueba la sección actual y qué nombres están disponibles allí.",
   "ebe15e35f6c6f2c1": [
     "Normalmente ",
     ["p50"],

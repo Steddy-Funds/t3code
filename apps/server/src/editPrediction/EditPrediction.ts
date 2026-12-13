@@ -196,13 +196,15 @@ export const make = Effect.gen(function* () {
   });
 
   const resolveText = (document: CodeDocument, client: EditPredictionClient) =>
-    codeIntel.documentText(document, client.codeIntel).pipe(
-      Effect.mapError((error) =>
-        error.reason === "stale_document"
-          ? fail("stale_document", error.message)
-          : fail("failed", error.message),
-      ),
-    );
+    codeIntel
+      .documentText(document, client.codeIntel)
+      .pipe(
+        Effect.mapError((error) =>
+          error.reason === "stale_document"
+            ? fail("stale_document", error.message)
+            : fail("failed", error.message),
+        ),
+      );
 
   const documentOf = (client: EditPredictionClient, key: string, now: number) => {
     const { documents } = client.state;
@@ -230,10 +232,15 @@ export const make = Effect.gen(function* () {
   /** Runs one row under its deadline; a failure or a late answer is an empty block. */
   const runRow = Effect.fnUntraced(function* (row: ContextFetcher, env: FetchEnv) {
     const startedAt = yield* Clock.currentTimeMillis;
-    const exit = yield* row.fetch(env).pipe(
-      Effect.timeoutOrElse({ duration: row.deadline, orElse: () => Effect.fail("late" as const) }),
-      Effect.exit,
-    );
+    const exit = yield* row
+      .fetch(env)
+      .pipe(
+        Effect.timeoutOrElse({
+          duration: row.deadline,
+          orElse: () => Effect.fail("late" as const),
+        }),
+        Effect.exit,
+      );
     const ms = (yield* Clock.currentTimeMillis) - startedAt;
     const text = Exit.isSuccess(exit) ? capToTokens(exit.value, row.maxTokens) : "";
     const block: ContextBlock = {
@@ -424,52 +431,51 @@ export const make = Effect.gen(function* () {
 
       const freshBlocks = fresh.map((entry) => entry.block);
       // A race asks a second model at once and takes the first clean answer; the loser is aborted.
-      const models = settings.raceWith !== "" && settings.raceWith !== model
-        ? [model, settings.raceWith]
-        : [model];
-      const askModel = (asked: string) =>
-        Effect.gen(function* () {
-          const profile = profileFor(asked);
-          const format = EDIT_FORMATS[profile.format] ?? EDIT_FORMATS.taggedLines;
-          if (format === undefined) return yield* Effect.fail("unformatted" as const);
-          const prompt = assemblePrompt(format, cached, freshBlocks, window);
-          const parser = format.parser(window);
-          let reply: ParsedReply = { changes: [], done: false };
-          let firstTokenAt: number | undefined;
-          let firstEditAt: number | undefined;
-          yield* textGenerators
-            .stream(generator.id, {
-              model: asked,
-              system: prompt.system,
-              user: prompt.user,
-              maxOutputTokens: profile.maxOutputTokens,
-              params: profile.params,
-            })
-            .pipe(
-              Stream.tap((chunk) =>
-                Effect.map(Clock.currentTimeMillis, (now) => {
-                  if (chunk._tag !== "text") return;
-                  firstTokenAt ??= now;
-                  reply = parser.feed(chunk.text);
-                  if (reply.changes.length > 0) firstEditAt ??= now;
-                }),
-              ),
-              // The third changed line ends the call: the rest of the reply is never paid for.
-              Stream.takeUntil(() => reply.done),
-              Stream.runDrain,
-            );
-          if (!reply.done) reply = parser.end();
-          // In a race a broken reply loses; alone, what parsed before the break still stands.
-          if (reply.malformed === true && models.length > 1) {
-            return yield* Effect.fail("malformed" as const);
-          }
-          return { model: asked, format, reply, firstTokenAt, firstEditAt };
-        });
+      const models =
+        settings.raceWith !== "" && settings.raceWith !== model
+          ? [model, settings.raceWith]
+          : [model];
+      const askModel = Effect.fn("EditPrediction.askModel")(function* (asked: string) {
+        const profile = profileFor(asked);
+        const format = EDIT_FORMATS[profile.format] ?? EDIT_FORMATS.taggedLines;
+        if (format === undefined) return yield* Effect.fail("unformatted" as const);
+        const prompt = assemblePrompt(format, cached, freshBlocks, window);
+        const parser = format.parser(window);
+        let reply: ParsedReply = { changes: [], done: false };
+        let firstTokenAt: number | undefined;
+        let firstEditAt: number | undefined;
+        yield* textGenerators
+          .stream(generator.id, {
+            model: asked,
+            system: prompt.system,
+            user: prompt.user,
+            maxOutputTokens: profile.maxOutputTokens,
+            params: profile.params,
+          })
+          .pipe(
+            Stream.tap((chunk) =>
+              Effect.map(Clock.currentTimeMillis, (now) => {
+                if (chunk._tag !== "text") return;
+                firstTokenAt ??= now;
+                reply = parser.feed(chunk.text);
+                if (reply.changes.length > 0) firstEditAt ??= now;
+              }),
+            ),
+            // The third changed line ends the call: the rest of the reply is never paid for.
+            Stream.takeUntil(() => reply.done),
+            Stream.runDrain,
+          );
+        if (!reply.done) reply = parser.end();
+        // In a race a broken reply loses; alone, what parsed before the break still stands.
+        if (reply.malformed === true && models.length > 1) {
+          return yield* Effect.fail("malformed" as const);
+        }
+        return { model: asked, format, reply, firstTokenAt, firstEditAt };
+      });
 
       state.inFlight += 1;
-      const streamed = yield* (models.length === 1
-        ? askModel(model)
-        : Effect.raceAll(models.map(askModel))
+      const streamed = yield* (
+        models.length === 1 ? askModel(model) : Effect.raceAll(models.map(askModel))
       ).pipe(
         Effect.timeoutOrElse({
           duration: PREDICT_TIMEOUT,
@@ -549,7 +555,11 @@ export const make = Effect.gen(function* () {
       const recorded = generator === undefined ? undefined : failures.get(generator.id);
       const failure =
         generator === undefined && settings.enabled
-          ? { reason: "no_model_api" as const, message: "This server has no model API to ask.", retryAt: 0 }
+          ? {
+              reason: "no_model_api" as const,
+              message: "This server has no model API to ask.",
+              retryAt: 0,
+            }
           : recorded === undefined
             ? null
             : { reason: recorded.reason, message: recorded.message, retryAt: recorded.retryAt };
@@ -566,13 +576,10 @@ export const make = Effect.gen(function* () {
   );
 
   const connect: EditPrediction["Service"]["connect"] = (codeIntelClient) =>
-    Effect.map(
-      Effect.scope,
-      (scope): EditPredictionClient => ({
-        codeIntel: codeIntelClient,
-        state: { scope, nextId: 0, documents: new Map(), predictions: new Map() },
-      }),
-    );
+    Effect.map(Effect.scope, (scope): EditPredictionClient => ({
+      codeIntel: codeIntelClient,
+      state: { scope, nextId: 0, documents: new Map(), predictions: new Map() },
+    }));
 
   return EditPrediction.of({ connect, prepare, predict, status });
 });

@@ -123,7 +123,7 @@ const placementText = (placement: TspSection["placement"] | TspFileContext["plac
         .filter((part) => part !== undefined && part !== "")
         .join(" ");
 
-interface TspCursorContext {
+export interface TspCursorContext {
   readonly namespace?: string;
   readonly enclosing?: ReadonlyArray<{
     readonly kind?: string;
@@ -371,7 +371,7 @@ const cursor: ContextFetcher = {
   },
 };
 
-function formatCursor(context: TspCursorContext | undefined): string {
+export function formatCursor(context: TspCursorContext | undefined): string {
   if (context === undefined) return "";
   const lines: Array<string> = [];
   if (context.position) lines.push(`the caret is in: ${context.position}`);

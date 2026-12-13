@@ -32,7 +32,7 @@ index 30c476c7b7e559644fd8e190f570d25cc5c94eea..b06f0b78cc7aac755e3ef394cd53c9c2
  }
  //#endregion
 diff --git a/dist/editor/editor.js b/dist/editor/editor.js
-index b4c280390b52434f63fbe7916d81b150d9006fb4..ddb7070548c1f1660115439a1067519346775375 100644
+index b4c280390b52434f63fbe7916d81b150d9006fb4..04e7c44ea557829ffe7b9fea7ea8f0a32b702107 100644
 --- a/dist/editor/editor.js
 +++ b/dist/editor/editor.js
 @@ -56,6 +56,8 @@ function isVirtualizedEditorComponent(instance) {
@@ -231,7 +231,7 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..ddb7070548c1f1660115439a10675193
  				if (e.isComposing || e.keyCode === 229) return;
 -				if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.isComposing && !this.#isComposing && (!e.altKey || this.#options.editPrediction?.mode === "subtle") && this.#editPrediction?.rendered === true) {
 -					this.#acceptEditPrediction();
-+				if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.isComposing && !this.#isComposing && (!e.altKey || this.#options.editPrediction?.mode === "subtle") && (this.#editPrediction?.rendered === true || this.#editPrediction?.jump !== void 0)) {
++				if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.isComposing && !this.#isComposing && (!e.altKey || this.#options.editPrediction?.mode === "subtle") && (this.#editPrediction?.rendered === true || this.#editPrediction?.jump !== void 0 || this.#editPrediction?.jumped === true)) {
 +					if (this.#editPrediction.jump !== void 0) this.#jumpToEditPrediction();
 +					else this.#acceptEditPrediction();
  					e.preventDefault();
@@ -380,7 +380,16 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..ddb7070548c1f1660115439a10675193
  	}
  	#recordEditPredictionHistory(change, source) {
  		const textDocument = this.#editSession?.document;
-@@ -2735,15 +2854,128 @@ var Editor = class {
+@@ -2714,7 +2833,7 @@ var Editor = class {
+ 		const prediction = this.#editPrediction;
+ 		const textDocument = this.#editSession?.document;
+ 		const selection = this.#selections?.[0];
+-		if (prediction === void 0 || !prediction.rendered || textDocument === void 0 || prediction.document !== textDocument || prediction.version !== textDocument.version || this.#selections?.length !== 1 || selection === void 0 || !isCollapsedSelection(selection) || textDocument.offsetAt(getCaretPosition(selection)) !== prediction.cursorOffset) return;
++		if (prediction === void 0 || !prediction.rendered && prediction.jumped !== true || textDocument === void 0 || prediction.document !== textDocument || prediction.version !== textDocument.version || this.#selections?.length !== 1 || selection === void 0 || !isCollapsedSelection(selection) || textDocument.offsetAt(getCaretPosition(selection)) !== prediction.cursorOffset) return;
+ 		const { edits, newCursor } = prediction.response;
+ 		this.#cancelEditPrediction(true);
+ 		const change = textDocument.applyEdits(edits.map((edit) => ({
+@@ -2735,15 +2854,129 @@ var Editor = class {
  			direction: 0
  		}];
  		textDocument.setLastUndoSelectionsAfter(nextSelections);
@@ -395,7 +404,7 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..ddb7070548c1f1660115439a10675193
 +	/** Whether a prediction shows: its ghost text is drawn, or its jump chip sits at the caret. */
 +	hasEditPrediction() {
 +		const prediction = this.#editPrediction;
-+		return prediction !== void 0 && (prediction.rendered || prediction.jump !== void 0);
++		return prediction !== void 0 && (prediction.rendered || prediction.jump !== void 0 || prediction.jumped === true);
 +	}
 +	#jumpToEditPrediction() {
 +		const prediction = this.#editPrediction;
@@ -406,7 +415,8 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..ddb7070548c1f1660115439a10675193
 +			...prediction,
 +			cursorOffset: textDocument.offsetAt(target),
 +			rendered: false,
-+			jump: void 0
++			jump: void 0,
++			jumped: true
 +		};
 +		this.#editPredictionKeep = true;
 +		try {
@@ -511,7 +521,7 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..ddb7070548c1f1660115439a10675193
  			const { edit, endIndex } = group;
  			const { start, end } = edit.range;
  			const isDeletion = edit.newText.length === 0;
-@@ -3370,6 +3602,7 @@ var Editor = class {
+@@ -3370,6 +3603,7 @@ var Editor = class {
  		this.#searchPanel = searchPanel;
  		this.#retainSearchPanelFocus = false;
  		searchPanel.mount();
@@ -519,7 +529,7 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..ddb7070548c1f1660115439a10675193
  	}
  	#searchWithNavigationTarget(textDocument, searchParams) {
  		const viewport = this.#getSearchViewportBounds();
-@@ -3509,7 +3742,16 @@ var Editor = class {
+@@ -3509,7 +3743,16 @@ var Editor = class {
  		if (change !== void 0) this.#applyChange(change, nextSelections, this.#applyChangeToLineAnnotations(change));
  	}
  	#applyChange(change, newSelections, newLineAnnotations, options) {

@@ -8,7 +8,7 @@ import { ProviderInstanceId } from "./providerInstance.ts";
 /** The user's "guess the next two or three lines": a reply stops at its third changed line. */
 export const EDIT_PREDICTION_MAX_CHANGED_LINES = 3;
 export const EDIT_PREDICTION_MAX_HISTORY = 10;
-const EDIT_PREDICTION_HISTORY_DIFF_MAX_LENGTH = 6 * 1024;
+export const EDIT_PREDICTION_HISTORY_DIFF_MAX_LENGTH = 6 * 1024;
 const EDIT_PREDICTION_RECENT_FILES_MAX = 3;
 const EDIT_PREDICTION_FIRST_LINE_MAX_LENGTH = 400;
 const EDIT_PREDICTION_EDIT_TEXT_MAX_LENGTH = 2_000;

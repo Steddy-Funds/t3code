@@ -54,7 +54,6 @@ export function TabCompletionRow() {
         ...(checked && tab.model === "" && known?.defaultModel
           ? { model: known.defaultModel }
           : {}),
-        ...(checked && tab.generatorId === "" && generator ? { generatorId: generator.id } : {}),
       },
     });
   const warning = noModelApi ? (
@@ -118,7 +117,9 @@ export function TabCompletionRow() {
 }
 
 function TabCompletionModel(props: {
-  readonly environmentId: NonNullable<ReturnType<typeof useSettingsScope>["environment"]>["environmentId"];
+  readonly environmentId: NonNullable<
+    ReturnType<typeof useSettingsScope>["environment"]
+  >["environmentId"];
   readonly generatorId: ProviderInstanceId;
   readonly config: TextGeneratorConfig;
   readonly model: string;
@@ -158,7 +159,11 @@ function TabCompletionModel(props: {
             if (typeof value === "string" && value !== "") props.onModel(value);
           }}
         >
-          <SelectTrigger size="sm" className="w-auto min-w-0" aria-label={gt("Tab completion model")}>
+          <SelectTrigger
+            size="sm"
+            className="w-auto min-w-0"
+            aria-label={gt("Tab completion model")}
+          >
             <SelectValue>{modelLabel(props.model)}</SelectValue>
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>

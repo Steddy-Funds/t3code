@@ -108,12 +108,40 @@ const failureForStatus = (status: number): TextGeneratorFailure =>
       ? "not_found"
       : status === 429
         ? "rate_limited"
-        : "http";
+        : // A gateway that can't reach its upstream: the API is down, not this request.
+          status === 502 || status === 503 || status === 504
+          ? "unreachable"
+          : "http";
 
 const endpoint = (connection: TextGeneratorConnection, path: string) =>
   `${connection.baseUrl.replace(/\/+$/, "")}${path}`;
 
 const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+
+/** An error the API sends inside a 200 stream: OpenAI's `{error}`, Anthropic's `{type: "error", error}`. */
+const StreamError = Schema.Struct({
+  error: Schema.Struct({
+    type: Schema.optional(Schema.NullOr(Schema.String)),
+    code: Schema.optional(Schema.NullOr(Schema.Union([Schema.String, Schema.Number]))),
+    message: Schema.optional(Schema.NullOr(Schema.String)),
+  }),
+});
+const decodeStreamError = Schema.decodeUnknownOption(StreamError);
+
+const streamErrorFailure = (label: string, error: (typeof StreamError.Type)["error"]) => {
+  const kind = `${error.type ?? ""} ${error.code ?? ""}`.toLowerCase();
+  const failure: TextGeneratorFailure = /rate|429/.test(kind)
+    ? "rate_limited"
+    : /auth|permission|401|403/.test(kind)
+      ? "key_refused"
+      : /overload|unavailable|timeout|5\d\d/.test(kind)
+        ? "unreachable"
+        : "http";
+  return new TextGeneratorRequestError({
+    detail: `${label} stopped with an error${error.message ? `: ${error.message.trim().slice(0, 300)}` : "."}`,
+    failure,
+  });
+};
 const isTextGeneratorRequestError = Schema.is(TextGeneratorRequestError);
 
 const unreachable = (label: string) => (cause: unknown) =>
@@ -166,11 +194,13 @@ const streamEvents = (label: string, request: HttpClientRequest.HttpClientReques
   Stream.unwrap(
     Effect.gen(function* () {
       const http = yield* HttpClient.HttpClient;
-      const response = yield* http.execute(request).pipe(
-        Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
-        Effect.provideService(HttpClient.TracerPropagationEnabled, false),
-        Effect.mapError(unreachable(label)),
-      );
+      const response = yield* http
+        .execute(request)
+        .pipe(
+          Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+          Effect.provideService(HttpClient.TracerPropagationEnabled, false),
+          Effect.mapError(unreachable(label)),
+        );
       if (response.status < 200 || response.status >= 300) {
         const body = yield* response.json.pipe(Effect.orElseSucceed((): unknown => undefined));
         const message = decodeApiErrorBody(body).pipe((option) =>
@@ -199,6 +229,12 @@ const streamEvents = (label: string, request: HttpClientRequest.HttpClientReques
             ),
           ),
         ),
+        Stream.mapEffect((event) => {
+          const error = decodeStreamError(event);
+          return error._tag === "None"
+            ? Effect.succeed(event)
+            : Effect.fail(streamErrorFailure(label, error.value.error));
+        }),
         Stream.mapError((error) =>
           isTextGeneratorRequestError(error) ? error : unreachable(label)(error),
         ),
@@ -404,6 +440,12 @@ const anthropicChunks = () => {
   };
 };
 
+/** `reasoning_effort` is OpenAI's field; Anthropic's API refuses unknown fields. */
+const anthropicParams = ({
+  reasoning_effort: _openAIOnly,
+  ...params
+}: Readonly<Record<string, unknown>>) => params;
+
 const anthropicRequest = (request: HttpClientRequest.HttpClientRequest, apiKey: string) =>
   request.pipe(
     HttpClientRequest.setHeader("x-api-key", apiKey),
@@ -475,7 +517,7 @@ const anthropic: TextGeneratorDriver = {
         anthropicRequest(
           HttpClientRequest.post(endpoint(connection, "/messages")).pipe(
             HttpClientRequest.bodyJsonUnsafe({
-              ...request.params,
+              ...anthropicParams(request.params),
               model: request.model,
               stream: true,
               max_tokens: request.maxOutputTokens,

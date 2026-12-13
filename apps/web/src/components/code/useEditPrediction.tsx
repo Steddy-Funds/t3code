@@ -9,11 +9,13 @@ import {
   type PredictOutcome,
   PredictionSession,
 } from "@t3tools/client-runtime/state/edit-prediction";
-import type {
-  CodeDocument,
-  EditPredictionErrorReason,
-  EnvironmentId,
-  ScopedThreadRef,
+import {
+  type CodeDocument,
+  EDIT_PREDICTION_HISTORY_DIFF_MAX_LENGTH,
+  EDIT_PREDICTION_MAX_HISTORY,
+  type EditPredictionErrorReason,
+  type EnvironmentId,
+  type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { fileContentRevision } from "@t3tools/shared/fileContentRevision";
 import type { EditPredictRequest, EditorOptions } from "@pierre/diffs/edit";
@@ -38,7 +40,9 @@ const DEBOUNCE_MS = 120;
 const RECENT_FILES = 3;
 const NO_FILES: ReadonlyArray<string> = [];
 
-type EditPredictionOption = NonNullable<EditorOptions<"file", unknown, undefined>["editPrediction"]>;
+type EditPredictionOption = NonNullable<
+  EditorOptions<"file", unknown, undefined>["editPrediction"]
+>;
 
 export interface EditPrediction {
   /** The editor's option; undefined while tab completion is off for this file. Stable per file. */
@@ -77,14 +81,19 @@ export function caretOf(request: EditPredictRequest) {
   };
 }
 
-const outcomeOf = (
-  result: Awaited<ReturnType<typeof runAtomCommand>>,
-): PredictOutcome => {
+const outcomeOf = (result: Awaited<ReturnType<typeof runAtomCommand>>): PredictOutcome => {
   if (result._tag === "Success") {
-    return { _tag: "ok", result: result.value as Extract<PredictOutcome, { _tag: "ok" }>["result"] };
+    return {
+      _tag: "ok",
+      result: result.value as Extract<PredictOutcome, { _tag: "ok" }>["result"],
+    };
   }
   const failure = squashAtomCommandFailure(result) as
-    | { readonly _tag?: string; readonly reason?: EditPredictionErrorReason; readonly retryAt?: number }
+    | {
+        readonly _tag?: string;
+        readonly reason?: EditPredictionErrorReason;
+        readonly retryAt?: number;
+      }
     | undefined;
   if (failure?._tag === "EditPredictionError" && failure.reason !== undefined) {
     return { _tag: "failed", reason: failure.reason, retryAt: failure.retryAt };
@@ -107,6 +116,8 @@ export function useEditPrediction(options: {
   readonly text: () => string;
   /** Another owner holds Tab (an open completion list): a guess landing then waits a keystroke. */
   readonly holdWhile?: () => boolean;
+  /** The editor's own answer to whether a guess shows (ghost text or a jump chip). */
+  readonly editorShowing: () => boolean;
 }): EditPrediction {
   const { environmentId, cwd, path, threadRef, editable } = options;
   const gt = useGT();
@@ -122,7 +133,9 @@ export function useEditPrediction(options: {
   const recorded = useCodeSymbolsStore((state) =>
     threadKey === null ? NO_FILES : (state.recentFilesByThreadKey[threadKey] ?? NO_FILES),
   );
-  const panel = useRightPanelStore((state) => (threadKey === null ? undefined : state.byThreadKey[threadKey]));
+  const panel = useRightPanelStore((state) =>
+    threadKey === null ? undefined : state.byThreadKey[threadKey],
+  );
   const recentFiles = recentFileList(recorded, panel)
     .filter((entry) => entry !== path)
     .slice(0, RECENT_FILES);
@@ -134,8 +147,15 @@ export function useEditPrediction(options: {
   const latest = useRef(options);
   latest.current = options;
 
-  const key = on ? `${environmentId}\n${cwd}\n${path}` : null;
-  const sessionRef = useRef<{ readonly key: string; readonly session: PredictionSession; readonly option: EditPredictionOption } | null>(null);
+  // A new model or generator starts a new session, and with it a clean backoff.
+  const key = on
+    ? `${environmentId}\n${cwd}\n${path}\n${settings?.generatorId ?? ""}\n${settings?.model ?? ""}`
+    : null;
+  const sessionRef = useRef<{
+    readonly key: string;
+    readonly session: PredictionSession;
+    readonly option: EditPredictionOption;
+  } | null>(null);
   if (key !== null && sessionRef.current?.key !== key) {
     sessionRef.current?.session.dispose();
     const session = new PredictionSession({
@@ -165,7 +185,11 @@ export function useEditPrediction(options: {
             caret,
             lineText,
             revision: document.buffer ?? fileContentRevision(text),
-            history: request.editHistory.map(({ diff, source }) => ({ diff, source })),
+            // The contract's caps: the newest edits, and no diff too large to send.
+            history: request.editHistory
+              .slice(-EDIT_PREDICTION_MAX_HISTORY)
+              .filter(({ diff }) => diff.length <= EDIT_PREDICTION_HISTORY_DIFF_MAX_LENGTH)
+              .map(({ diff, source }) => ({ diff, source })),
           };
           context.signal.addEventListener("abort", () => session.orphan(), { once: true });
           const shown = await session.predict(ask, context.signal);
@@ -223,15 +247,19 @@ export function useEditPrediction(options: {
   return {
     option: current?.option,
     onEdit: (edit) => current?.session.noteEdit(edit),
-    showing: () => current?.session.showing === true,
-    predictedIdentifiers: () => current?.session.predictedIdentifiers() ?? [],
+    showing: () => current !== null && options.editorShowing(),
+    predictedIdentifiers: () =>
+      current !== null && options.editorShowing() ? current.session.predictedIdentifiers() : [],
     chip:
       current !== null && broken !== null ? (
         <TabCompletionChip
           environmentId={environmentId}
           reason={broken}
           model={settings?.model ?? ""}
-          onRetry={() => setBroken(null)}
+          onRetry={() => {
+            current.session.retryNow();
+            setBroken(null);
+          }}
         />
       ) : null,
   };
@@ -271,11 +299,16 @@ export function TabCompletionChip(props: {
       case "rate_limited":
         return retryAt > 0
           ? gt("The model API is rate limited. It tries again at {time}.", {
-              time: new Date(retryAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+              time: new Date(retryAt).toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+              }),
             })
           : gt("The model API is rate limited. It tries again on its own.");
       case "model_gone":
-        return gt("The model API no longer serves {model}.", { model: props.model || gt("the chosen model") });
+        return gt("The model API no longer serves {model}.", {
+          model: props.model || gt("the chosen model"),
+        });
       case "no_model_api":
         return gt("This server has no model API to ask.");
       default:
@@ -336,7 +369,9 @@ export function TabCompletionChip(props: {
                 <Button
                   variant="outline"
                   size="xs"
-                  render={<Link to={button === "labs" ? "/settings/labs" : "/settings/providers"} />}
+                  render={
+                    <Link to={button === "labs" ? "/settings/labs" : "/settings/providers"} />
+                  }
                 >
                   {button === "labs" ? gt("Labs settings") : gt("Providers")}
                 </Button>

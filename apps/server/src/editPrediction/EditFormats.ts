@@ -143,11 +143,20 @@ function taggedLineParser(window: Window): ReplyParser {
       done = true;
       return;
     }
+    // A model may copy the caret mark from the prompt: it is never part of the text.
     if (replace) {
       replaced.add(number);
-      changes.push({ _tag: "replace", line: number, text: replace[2] ?? "" });
+      changes.push({
+        _tag: "replace",
+        line: number,
+        text: (replace[2] ?? "").replaceAll(CARET_MARK, ""),
+      });
     } else if (insert) {
-      changes.push({ _tag: "insert", after: number, text: insert[2] ?? "" });
+      changes.push({
+        _tag: "insert",
+        after: number,
+        text: (insert[2] ?? "").replaceAll(CARET_MARK, ""),
+      });
     } else {
       replaced.add(number);
       changes.push({ _tag: "delete", line: number });
@@ -236,7 +245,9 @@ function taggedLinesToPrediction(text: string, window: Window, reply: ParsedRepl
   const lineEnd = (line: number) => {
     const next = starts[line + 1];
     if (next === undefined) return text.length;
-    return text.charCodeAt(next - 2) === 13 && text.charCodeAt(next - 1) === 10 ? next - 2 : next - 1;
+    return text.charCodeAt(next - 2) === 13 && text.charCodeAt(next - 1) === 10
+      ? next - 2
+      : next - 1;
   };
   const byLine = new Map<number, LineEdit>();
   const at = (line: number) => {
@@ -255,7 +266,7 @@ function taggedLinesToPrediction(text: string, window: Window, reply: ParsedRepl
 
   const edits: Array<OffsetEdit> = [];
   const changed = [...byLine.keys()].sort((left, right) => left - right);
-  for (let index = 0; index < changed.length; ) {
+  for (let index = 0; index < changed.length;) {
     const first = changed[index] as number;
     let last = first;
     while (changed[index + 1] === last + 1) {
@@ -266,7 +277,8 @@ function taggedLinesToPrediction(text: string, window: Window, reply: ParsedRepl
     const newLines: Array<string> = [];
     for (let line = first; line <= last; line += 1) {
       const entry = byLine.get(line) as LineEdit;
-      if (!entry.deleted) newLines.push(entry.replacement ?? text.slice(starts[line], lineEnd(line)));
+      if (!entry.deleted)
+        newLines.push(entry.replacement ?? text.slice(starts[line], lineEnd(line)));
       newLines.push(...entry.inserted);
     }
     let start = starts[first] ?? 0;
@@ -303,7 +315,9 @@ function taggedLinesToPrediction(text: string, window: Window, reply: ParsedRepl
   }
   const afterStarts = lineOffsets(textAfter);
   const lastEdit = edits.at(-1);
-  const shift = edits.slice(0, -1).reduce((total, e) => total + e.text.length - (e.end - e.start), 0);
+  const shift = edits
+    .slice(0, -1)
+    .reduce((total, e) => total + e.text.length - (e.end - e.start), 0);
   const defaultCursor =
     lastEdit === undefined
       ? window.caret

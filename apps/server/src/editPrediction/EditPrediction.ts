@@ -115,6 +115,20 @@ const PREDICT_TIMEOUT = Duration.seconds(8);
 const BACKOFF_FIRST_MS = 5_000;
 const BACKOFF_MAX_MS = 60_000;
 const LATENCY_SAMPLES = 50;
+const INPUT_CHANGES: ReadonlySet<Change> = new Set(["firstLine", "fileSwitch", "threadMessage"]);
+
+/** What the shared status says for each failure: never the provider's own words. */
+const FAILURE_TEXT: Partial<Record<EditPredictionErrorReason, string>> = {
+  unreachable: "This server can't reach the model API.",
+  key_refused: "The model API refused this server's key.",
+  rate_limited: "The model API is rate limiting this server.",
+  model_gone: "The model API no longer serves the chosen model.",
+  no_model_api: "This server has no model API to ask.",
+};
+
+/** A failure is the generator's and model's: picking another model asks again at once. */
+const failureKey = (generatorId: string, model: string) => `${generatorId}\u0000${model}`;
+
 /** No watcher reaches this service: blocks fed by scope and sibling files are refetched by age. */
 const FOLDER_BLOCK_MAX_AGE_MS = 10_000;
 
@@ -232,15 +246,13 @@ export const make = Effect.gen(function* () {
   /** Runs one row under its deadline; a failure or a late answer is an empty block. */
   const runRow = Effect.fnUntraced(function* (row: ContextFetcher, env: FetchEnv) {
     const startedAt = yield* Clock.currentTimeMillis;
-    const exit = yield* row
-      .fetch(env)
-      .pipe(
-        Effect.timeoutOrElse({
-          duration: row.deadline,
-          orElse: () => Effect.fail("late" as const),
-        }),
-        Effect.exit,
-      );
+    const exit = yield* row.fetch(env).pipe(
+      Effect.timeoutOrElse({
+        duration: row.deadline,
+        orElse: () => Effect.fail("late" as const),
+      }),
+      Effect.exit,
+    );
     const ms = (yield* Clock.currentTimeMillis) - startedAt;
     const text = Exit.isSuccess(exit) ? capToTokens(exit.value, row.maxTokens) : "";
     const block: ContextBlock = {
@@ -313,6 +325,17 @@ export const make = Effect.gen(function* () {
           row.staleOn.some((change) => changed(change, before, input, now - cached.at))
         );
       });
+      // A block made for another first line, file list or thread is wrong, not just old: it goes
+      // now, so a request never sends it while its replacement is on its way.
+      for (const row of due) {
+        if (
+          row.staleOn.some(
+            (change) => INPUT_CHANGES.has(change) && changed(change, before, input, 0),
+          )
+        ) {
+          state.blocks.delete(row.id);
+        }
+      }
       const env = yield* envFor(client, input.document, languageId, input);
       yield* refreshRows(state, due, env);
       return {
@@ -428,7 +451,7 @@ export const make = Effect.gen(function* () {
         [generatorFor(settings), contextFor(input, client, state, assumed, startedAt)],
         { concurrency: "unbounded" },
       );
-      const failure = failures.get(generator.id);
+      const failure = failures.get(failureKey(generator.id, model));
       if (failure !== undefined && failure.retryAt > startedAt) {
         return yield* fail(failure.reason, failure.message, failure.retryAt);
       }
@@ -519,10 +542,10 @@ export const make = Effect.gen(function* () {
             ? `${generator.label} took too long to answer.`
             : error.detail;
         if (reason === "failed") return yield* fail(reason, message);
-        const recorded = yield* recordFailure(generator.id, reason, message);
+        const recorded = yield* recordFailure(failureKey(generator.id, model), reason, message);
         return yield* fail(reason, message, recorded.retryAt);
       }
-      failures.delete(generator.id);
+      failures.delete(failureKey(generator.id, model));
       const { format, reply, firstTokenAt, firstEditAt } = streamed.value;
       yield* Effect.annotateCurrentSpan({ "editPrediction.answeredBy": streamed.value.model });
 
@@ -559,7 +582,9 @@ export const make = Effect.gen(function* () {
     function* (input) {
       const settings = yield* readSettings;
       const generator = yield* textGenerators.pick(settings.generatorId);
-      if (input.retryNow === true && generator !== undefined) failures.delete(generator.id);
+      const model = settings.model || DEFAULT_TAB_COMPLETION_MODEL;
+      const key = generator === undefined ? undefined : failureKey(generator.id, model);
+      if (input.retryNow === true && key !== undefined) failures.delete(key);
       const latency: Array<EditPredictionModelLatency> = [...latencies.entries()].map(
         ([model, samples]) => {
           const sorted = samples.toSorted((left, right) => left - right);
@@ -571,7 +596,7 @@ export const make = Effect.gen(function* () {
           };
         },
       );
-      const recorded = generator === undefined ? undefined : failures.get(generator.id);
+      const recorded = key === undefined ? undefined : failures.get(key);
       const failure =
         generator === undefined && settings.enabled
           ? {
@@ -581,7 +606,12 @@ export const make = Effect.gen(function* () {
             }
           : recorded === undefined
             ? null
-            : { reason: recorded.reason, message: recorded.message, retryAt: recorded.retryAt };
+            : {
+                reason: recorded.reason,
+                // Shared with every reader of this server: a fixed text, never the provider's words.
+                message: FAILURE_TEXT[recorded.reason] ?? "Tab completion stopped working.",
+                retryAt: recorded.retryAt,
+              };
       return {
         enabled: settings.enabled,
         include: settings.include,

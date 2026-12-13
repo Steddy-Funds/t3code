@@ -77,7 +77,10 @@ export type PredictOutcome =
   | { readonly _tag: "interrupted" };
 
 export interface PredictionSessionDeps {
-  readonly predict: (input: EditPredictionPredictInput, signal: AbortSignal) => Promise<PredictOutcome>;
+  readonly predict: (
+    input: EditPredictionPredictInput,
+    signal: AbortSignal,
+  ) => Promise<PredictOutcome>;
   readonly now: () => number;
   readonly setTimer: (run: () => void, ms: number) => unknown;
   readonly clearTimer: (timer: unknown) => void;
@@ -114,8 +117,10 @@ interface Shown {
   readonly ask: PredictionAsk;
   readonly prediction: PredictionShown;
   readonly at: number;
-  /** The editor's request it answered: aborted once the editor drops it. Absent while held. */
-  readonly signal?: AbortSignal | undefined;
+  /** Landed while another owner held Tab: the next pause shows it, held or not. */
+  readonly held: boolean;
+  /** Typed at its caret since, every key matching; any other edit forgets the guess. */
+  typed: string;
 }
 
 interface Chained {
@@ -169,14 +174,21 @@ export function trimTyped(
   const edits = [
     ...(remaining === ""
       ? []
-      : [{ range: { start: shift(first.range.start), end: shift(first.range.end) }, newText: remaining }]),
+      : [
+          {
+            range: { start: shift(first.range.start), end: shift(first.range.end) },
+            newText: remaining,
+          },
+        ]),
     ...rest.map((edit) => ({
       range: { start: shift(edit.range.start), end: shift(edit.range.end) },
       newText: edit.newText,
     })),
   ];
   // Every edit is applied: the text after them, where the caret lands, is the same.
-  return edits.length === 0 ? undefined : { id: prediction.id, edits, newCursor: prediction.newCursor };
+  return edits.length === 0
+    ? undefined
+    : { id: prediction.id, edits, newCursor: prediction.newCursor };
 }
 
 /**
@@ -192,6 +204,7 @@ export class PredictionSession {
   #chainTimer: unknown;
   #brokenUntil = 0;
   #disposed = false;
+  #releasingHeld = false;
 
   constructor(deps: PredictionSessionDeps) {
     this.#deps = deps;
@@ -199,33 +212,34 @@ export class PredictionSession {
 
   /** The editor's provider: what to show at this pause, or nothing. */
   async predict(ask: PredictionAsk, signal: AbortSignal): Promise<PredictionShown | undefined> {
+    if (this.#disposed) return undefined;
     this.#cancelChainTimer();
+    this.#releasingHeld = false;
     const answer = await this.#answer(ask, signal);
     if (answer === undefined || signal.aborted || this.#disposed) return undefined;
-    if (this.#deps.holdWhile?.() === true) {
-      // Kept for the next pause: typing what it says, or nothing, brings it back with no request.
-      this.#shown = { ask, prediction: answer, at: this.#deps.now() };
+    // A guess held once shows at the next pause even with the list still open: one keystroke, no more.
+    if (this.#deps.holdWhile?.() === true && !this.#releasingHeld) {
+      this.#shown = { ask, prediction: answer, at: this.#deps.now(), held: true, typed: "" };
       return undefined;
     }
-    this.#shown = { ask, prediction: answer, at: this.#deps.now(), signal };
+    this.#shown = { ask, prediction: answer, at: this.#deps.now(), held: false, typed: "" };
     if (this.#chained?.afterId !== answer.id) this.#scheduleChain(ask, answer, signal);
     return answer;
   }
 
-  /** A guess is on screen now: Tab is its, even over an open completion list. */
-  get showing(): boolean {
-    const signal = this.#shown?.signal;
-    return signal !== undefined && !signal.aborted;
-  }
-
   /**
-   * The identifiers the shown guess writes: the word at the caret completed by its ghost text
-   * first, then those in its other edits. A completion list ranks matching items first.
+   * The identifiers the last guess writes: the word at the caret completed by its ghost text
+   * first, then those in its other edits. Whether it still shows is the editor's to say.
    */
   predictedIdentifiers(): ReadonlyArray<string> {
     const shown = this.#shown;
-    if (shown === undefined || !this.showing) return [];
+    if (shown === undefined || shown.held) return [];
     return predictedIdentifiers(shown.ask, shown.prediction);
+  }
+
+  /** The chip's Try now: the server ended its backoff, so this session asks at the next pause. */
+  retryNow(): void {
+    this.#brokenUntil = 0;
   }
 
   /**
@@ -233,9 +247,25 @@ export class PredictionSession {
    * so far, keeps that request for the next pause to join; anything else ends it.
    */
   noteEdit(edit: PredictionEdit): void {
+    const change = edit.changes.length === 1 ? edit.changes[0] : undefined;
+    const shown = this.#shown;
+    if (shown !== undefined) {
+      const at = {
+        line: shown.ask.caret.line,
+        character: shown.ask.caret.character + shown.typed.length,
+      };
+      const typesThrough =
+        change !== undefined &&
+        change.text !== "" &&
+        !/[\r\n]/.test(change.text) &&
+        samePosition(change.range.start, at) &&
+        samePosition(change.range.end, at);
+      // Any other edit may have moved or changed what the guess would write: it is forgotten.
+      if (typesThrough) shown.typed += change.text;
+      else this.#shown = undefined;
+    }
     const upstream = this.#regular;
     if (upstream === undefined) return;
-    const change = edit.changes.length === 1 ? edit.changes[0] : undefined;
     const expected = {
       line: upstream.ask.caret.line,
       character: upstream.ask.caret.character + upstream.typed.length,
@@ -279,30 +309,43 @@ export class PredictionSession {
     const shown = this.#shown;
     if (shown !== undefined && now - shown.at <= TYPE_THROUGH_MAX_MS) {
       const typed = typedSince(shown.ask, ask);
-      const trimmed =
-        typed !== undefined && typed.length <= TYPE_THROUGH_MAX_CHARS
-          ? trimTyped(shown.prediction, shown.ask.caret, typed)
-          : undefined;
-      if (trimmed !== undefined) return trimmed;
+      // Nothing typed is only the same guess for the same text.
+      const fits =
+        typed !== undefined &&
+        typed === shown.typed &&
+        typed.length <= TYPE_THROUGH_MAX_CHARS &&
+        (typed !== "" || shown.ask.revision === ask.revision);
+      const trimmed = fits ? trimTyped(shown.prediction, shown.ask.caret, typed) : undefined;
+      if (trimmed !== undefined) {
+        this.#releasingHeld = shown.held;
+        return trimmed;
+      }
     }
 
     this.#dropChain();
     const running = this.#regular;
     if (running !== undefined) {
       const typed = typedSince(running.ask, ask);
-      if (typed !== undefined && typed === running.typed && now - running.startedAt <= TYPE_THROUGH_MAX_MS) {
+      if (
+        typed !== undefined &&
+        typed === running.typed &&
+        now - running.startedAt <= TYPE_THROUGH_MAX_MS
+      ) {
         running.orphaned = false;
         const outcome = await running.done;
         if (signal.aborted || this.#disposed) return undefined;
         if (this.#regular === running) this.#regular = undefined;
-        if (outcome._tag !== "ok") return undefined;
-        const trimmed = trimTyped(this.#toShown(outcome.result), running.ask.caret, typed);
+        const trimmed =
+          outcome._tag === "ok"
+            ? trimTyped(this.#toShown(outcome.result), running.ask.caret, typed)
+            : undefined;
         if (trimmed !== undefined) return trimmed;
+        // It guessed something else than was typed since: this pause asks afresh.
       }
       this.#end(running);
     }
 
-    if (this.#brokenUntil > now) return undefined;
+    if (this.#brokenUntil > this.#deps.now() || this.#disposed) return undefined;
     const upstream = this.#start(ask);
     this.#regular = upstream;
     const outcome = await upstream.done;
@@ -366,7 +409,8 @@ export class PredictionSession {
     upstream.keptByEdit = false;
     // The edit that aborted it is reported right after, in the same task.
     this.#deps.setTimer(() => {
-      if (this.#regular === upstream && upstream.orphaned && !upstream.keptByEdit) this.#end(upstream);
+      if (this.#regular === upstream && upstream.orphaned && !upstream.keptByEdit)
+        this.#end(upstream);
     }, 0);
   }
 

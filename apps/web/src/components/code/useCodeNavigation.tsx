@@ -84,6 +84,8 @@ export interface CodeEditorHandle {
   readonly applyEdits?: (
     edits: Array<{ readonly range: CodeRange; readonly newText: string }>,
   ) => void;
+  /** Tab completion's guess shows: its ghost text, or its jump chip. */
+  readonly hasEditPrediction?: () => boolean;
   readonly setSelections?: (
     selections: Array<CodeRange & { readonly direction: "none" | "backward" | "forward" }>,
   ) => void;
@@ -348,7 +350,9 @@ export function useCodeNavigation(options: CodeNavigationOptions) {
     }, WAITING_HINT_DELAY_MS);
     const result = await executeAtomQuery(
       appAtomRegistry,
-      query(options.document?.(askedText) ?? { cwd, path, ifRevision: fileContentRevision(askedText) }),
+      query(
+        options.document?.(askedText) ?? { cwd, path, ifRevision: fileContentRevision(askedText) },
+      ),
       { refresh: true, reportFailure: false, reportDefect: false, signal: controller.signal },
     );
     window.clearTimeout(waiting);

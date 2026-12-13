@@ -342,7 +342,11 @@ const make = Effect.gen(function* () {
       const buffer =
         client === undefined
           ? undefined
-          : yield* client.awaitRevision({ root, path: document.path }, document.buffer, BUFFER_WAIT);
+          : yield* client.awaitRevision(
+              { root, path: document.path },
+              document.buffer,
+              BUFFER_WAIT,
+            );
       if (buffer === undefined) {
         return yield* fail("stale_document", "The server does not hold the text shown.");
       }
@@ -639,32 +643,31 @@ const make = Effect.gen(function* () {
 
   // A hover carries text only from files a server loads as modules. The server's own files
   // (`secrets/*.bin`, `*.sqlite`) never are; a secret with a module extension would need a filter here.
-  const hover: CodeIntel["Service"]["hover"] = Effect.fn("CodeIntel.hover")(function* (
-    input,
-    client,
-  ) {
-    const deadline = yield* startDeadline(POSITION_DEADLINE);
-    const document = yield* resolveDocument(input.document, client).pipe(within(deadline));
-    const answer = yield* askDocument(document, deadline, (live, send, uri) =>
-      supports(live, "hoverProvider")
-        ? askUntilLoaded(
-            live,
-            send("textDocument/hover", { textDocument: { uri }, position: input.position }),
-            isEmptyAnswer,
-          )
-        : Effect.succeed(null),
-    );
-    const contents =
-      typeof answer === "object" && answer !== null
-        ? (answer as { readonly contents?: unknown; readonly range?: unknown })
-        : {};
-    const range = LspResults.toRange(contents.range);
-    return {
-      markdown: LspResults.toHoverMarkdown(contents.contents),
-      ...(range === undefined ? {} : { range }),
-      revision: document.revision,
-    };
-  });
+  const hover: CodeIntel["Service"]["hover"] = Effect.fn("CodeIntel.hover")(
+    function* (input, client) {
+      const deadline = yield* startDeadline(POSITION_DEADLINE);
+      const document = yield* resolveDocument(input.document, client).pipe(within(deadline));
+      const answer = yield* askDocument(document, deadline, (live, send, uri) =>
+        supports(live, "hoverProvider")
+          ? askUntilLoaded(
+              live,
+              send("textDocument/hover", { textDocument: { uri }, position: input.position }),
+              isEmptyAnswer,
+            )
+          : Effect.succeed(null),
+      );
+      const contents =
+        typeof answer === "object" && answer !== null
+          ? (answer as { readonly contents?: unknown; readonly range?: unknown })
+          : {};
+      const range = LspResults.toRange(contents.range);
+      return {
+        markdown: LspResults.toHoverMarkdown(contents.contents),
+        ...(range === undefined ? {} : { range }),
+        revision: document.revision,
+      };
+    },
+  );
 
   const documentSymbols: CodeIntel["Service"]["documentSymbols"] = Effect.fn(
     "CodeIntel.documentSymbols",
@@ -729,8 +732,10 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const askRetrying = (live: LanguageServerPool.LiveServer, ask: Effect.Effect<unknown, LspError>) =>
-    askUntilLoaded(live, ask, () => false);
+  const askRetrying = (
+    live: LanguageServerPool.LiveServer,
+    ask: Effect.Effect<unknown, LspError>,
+  ) => askUntilLoaded(live, ask, () => false);
 
   const lineOf = (text: string, line: number) => {
     let start = 0;
@@ -905,7 +910,6 @@ const make = Effect.gen(function* () {
         settled = later;
       }
       return { ...LspResults.toDiagnostics(settled.diagnostics), revision: document.revision };
-
     },
   );
 
@@ -930,25 +934,24 @@ const make = Effect.gen(function* () {
     return { edits, revision: document.revision };
   });
 
-  const format: CodeIntel["Service"]["format"] = Effect.fn("CodeIntel.format")(function* (
-    input,
-    client,
-  ) {
-    const deadline = yield* startDeadline(POSITION_DEADLINE);
-    const document = yield* resolveDocument(input.document, client).pipe(within(deadline));
-    const edits = yield* askDocument(document, deadline, (live, send, uri) =>
-      supports(live, "documentFormattingProvider")
-        ? askRetrying(
-            live,
-            send("textDocument/formatting", {
-              textDocument: { uri },
-              options: { tabSize: input.tabSize, insertSpaces: input.insertSpaces },
-            }),
-          ).pipe(Effect.map(LspResults.toTextEdits))
-        : Effect.succeed([]),
-    );
-    return { edits, revision: document.revision };
-  });
+  const format: CodeIntel["Service"]["format"] = Effect.fn("CodeIntel.format")(
+    function* (input, client) {
+      const deadline = yield* startDeadline(POSITION_DEADLINE);
+      const document = yield* resolveDocument(input.document, client).pipe(within(deadline));
+      const edits = yield* askDocument(document, deadline, (live, send, uri) =>
+        supports(live, "documentFormattingProvider")
+          ? askRetrying(
+              live,
+              send("textDocument/formatting", {
+                textDocument: { uri },
+                options: { tabSize: input.tabSize, insertSpaces: input.insertSpaces },
+              }),
+            ).pipe(Effect.map(LspResults.toTextEdits))
+          : Effect.succeed([]),
+      );
+      return { edits, revision: document.revision };
+    },
+  );
 
   const triggerCharacters = (value: unknown) =>
     (Array.isArray(value) ? value : [])
@@ -974,7 +977,11 @@ const make = Effect.gen(function* () {
       completion:
         capabilities.completionProvider === undefined
           ? null
-          : { triggerCharacters: triggerCharacters(capabilities.completionProvider.triggerCharacters) },
+          : {
+              triggerCharacters: triggerCharacters(
+                capabilities.completionProvider.triggerCharacters,
+              ),
+            },
       signatureHelp:
         signature === undefined
           ? null
@@ -1231,16 +1238,20 @@ const make = Effect.gen(function* () {
   const languageRequest: CodeIntel["Service"]["languageRequest"] = Effect.fn(
     "CodeIntel.languageRequest",
   )(function* (input, client) {
-    const deadline = yield* startDeadline(input.deadline);
-    const document = yield* resolveDocument(input.document, client).pipe(within(deadline));
-    if (document.row.id !== input.languageId) return undefined;
-    return yield* askDocument(document, deadline, (_live, send, uri) =>
-      send(input.method, { ...input.params, textDocument: { uri } }).pipe(
-        Effect.catchTag("LspResponseError", (error) =>
-          error.code === LSP_METHOD_NOT_FOUND ? Effect.undefined : Effect.fail(error),
+    // The server is judged by the usual deadline; the caller's shorter one only interrupts, so a
+    // late answer (TSP rebuilds on every change) never counts toward restarting it.
+    const deadline = yield* startDeadline(POSITION_DEADLINE);
+    return yield* Effect.gen(function* () {
+      const document = yield* resolveDocument(input.document, client).pipe(within(deadline));
+      if (document.row.id !== input.languageId) return undefined;
+      return yield* askDocument(document, deadline, (_live, send, uri) =>
+        send(input.method, { ...input.params, textDocument: { uri } }).pipe(
+          Effect.catchTag("LspResponseError", (error) =>
+            error.code === LSP_METHOD_NOT_FOUND ? Effect.undefined : Effect.fail(error),
+          ),
         ),
-      ),
-    );
+      );
+    }).pipe(boundedBy(input.deadline));
   });
 
   return CodeIntel.of({

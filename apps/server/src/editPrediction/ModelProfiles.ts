@@ -17,10 +17,25 @@ export interface ModelProfile {
 export const MODEL_PROFILES: ReadonlyArray<ModelProfile> = [
   // Both reason by default; a tab completion has no time for it. The proxy ignores a
   // `service_tier` today (every tier answers "default"): add one here the day it honours it.
-  { match: /-astra$/, params: { reasoning_effort: "none" }, format: "taggedLines", maxOutputTokens: 120 },
-  { match: /-luna$/, params: { reasoning_effort: "none" }, format: "taggedLines", maxOutputTokens: 120 },
+  {
+    match: /-astra$/,
+    params: { reasoning_effort: "none" },
+    format: "taggedLines",
+    maxOutputTokens: 120,
+  },
+  {
+    match: /-luna$/,
+    params: { reasoning_effort: "none" },
+    format: "taggedLines",
+    maxOutputTokens: 120,
+  },
   // Through the proxy Haiku reasons too, and spends the whole output cap on it without this.
-  { match: /^claude-haiku-/, params: { reasoning_effort: "none" }, format: "taggedLines", maxOutputTokens: 160 },
+  {
+    match: /^claude-haiku-/,
+    params: { reasoning_effort: "none" },
+    format: "taggedLines",
+    maxOutputTokens: 160,
+  },
   // The tab models' own prompt format is not public; they read tagged lines well enough.
   { match: /^tab_/, params: {}, format: "taggedLines", maxOutputTokens: 120 },
   { match: /./, params: {}, format: "taggedLines", maxOutputTokens: 160 },

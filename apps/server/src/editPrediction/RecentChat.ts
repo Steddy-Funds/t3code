@@ -14,7 +14,10 @@ export interface ChatMessage {
 export class RecentChat extends Context.Service<
   RecentChat,
   {
-    readonly recent: (threadId: ThreadId, count: number) => Effect.Effect<ReadonlyArray<ChatMessage>>;
+    readonly recent: (
+      threadId: ThreadId,
+      count: number,
+    ) => Effect.Effect<ReadonlyArray<ChatMessage>>;
   }
 >()("t3/editPrediction/RecentChat") {}
 
@@ -25,28 +28,52 @@ export const layer = Layer.effect(
   RecentChat,
   Effect.gen(function* () {
     const threads = yield* ThreadManagementService.ThreadManagementService;
-    const recent = Effect.fn("RecentChat.recent")(function* (threadId: ThreadId, count: number) {
-      const snapshot = yield* threads.getThreadSnapshotWindow(threadId, {
-        rowLimit: count * ROWS_PER_MESSAGE,
-        userTurnLimit: count,
-      });
-      const picked: Array<{ readonly role: ChatMessage["role"]; readonly text: string; readonly messageId: MessageId; readonly omitted: boolean }> = [];
-      for (const { item } of snapshot.projection.visibleTurnItems) {
-        if (item.type === "user_message") {
-          picked.push({ role: "user", text: item.text, messageId: item.messageId, omitted: item.textOmitted === true });
-        } else if (item.type === "assistant_message" && !item.streaming && item.delivery !== "async") {
-          picked.push({ role: "assistant", text: item.text, messageId: item.messageId, omitted: item.textOmitted === true });
+    const recent = Effect.fn("RecentChat.recent")(
+      function* (threadId: ThreadId, count: number) {
+        const snapshot = yield* threads.getThreadSnapshotWindow(threadId, {
+          rowLimit: count * ROWS_PER_MESSAGE,
+          userTurnLimit: count,
+        });
+        const picked: Array<{
+          readonly role: ChatMessage["role"];
+          readonly text: string;
+          readonly messageId: MessageId;
+          readonly omitted: boolean;
+        }> = [];
+        for (const { item } of snapshot.projection.visibleTurnItems) {
+          if (item.type === "user_message") {
+            picked.push({
+              role: "user",
+              text: item.text,
+              messageId: item.messageId,
+              omitted: item.textOmitted === true,
+            });
+          } else if (
+            item.type === "assistant_message" &&
+            !item.streaming &&
+            item.delivery !== "async"
+          ) {
+            picked.push({
+              role: "assistant",
+              text: item.text,
+              messageId: item.messageId,
+              omitted: item.textOmitted === true,
+            });
+          }
         }
-      }
-      const last = picked.slice(-count);
-      const omitted = last.filter((message) => message.omitted).map((message) => message.messageId);
-      const bodies =
-        omitted.length === 0 ? new Map() : yield* threads.getMessagesById(threadId, omitted);
-      return last.flatMap(({ role, text, messageId, omitted: wasOmitted }) => {
-        const body = wasOmitted ? (bodies.get(messageId)?.text ?? "") : text;
-        return body.trim() === "" ? [] : [{ role, text: body }];
-      });
-    }, Effect.orElseSucceed((): ReadonlyArray<ChatMessage> => []));
+        const last = picked.slice(-count);
+        const omitted = last
+          .filter((message) => message.omitted)
+          .map((message) => message.messageId);
+        const bodies =
+          omitted.length === 0 ? new Map() : yield* threads.getMessagesById(threadId, omitted);
+        return last.flatMap(({ role, text, messageId, omitted: wasOmitted }) => {
+          const body = wasOmitted ? (bodies.get(messageId)?.text ?? "") : text;
+          return body.trim() === "" ? [] : [{ role, text: body }];
+        });
+      },
+      Effect.orElseSucceed((): ReadonlyArray<ChatMessage> => []),
+    );
     return RecentChat.of({ recent });
   }),
 );

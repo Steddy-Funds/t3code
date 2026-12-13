@@ -15,7 +15,7 @@ import {
   type AuthEnvironmentScope,
   mcpClientScopes,
 } from "./auth.ts";
-import { EditPredictionPrepareInput } from "./editPrediction.ts";
+import { EditPredictionPrepareInput, EditPredictionStatusInput } from "./editPrediction.ts";
 import { PeerLinkLinkPairingInput } from "./peerLink.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS } from "./rpc.ts";
@@ -126,6 +126,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
+const decodePredictionStatus = Schema.decodeUnknownSync(Schema.toType(EditPredictionStatusInput));
 const decodePredictionPrepare = Schema.decodeUnknownSync(Schema.toType(EditPredictionPrepareInput));
 const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThreadInput);
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
@@ -151,6 +152,13 @@ export function clientRpcRequiredScopes(
     )
       return [AuthSourceControlWriteScope, AuthOrchestrationReadScope];
   }
+  // Ending the backoff changes it for every client of this server, as a prediction would.
+  if (
+    method === WS_METHODS.editPredictionStatus &&
+    input !== undefined &&
+    decodePredictionStatus(input).retryNow === true
+  )
+    return [AuthFilesystemWriteScope];
   // The thread's last messages go into the prompt: reading them takes the thread grant too.
   if (
     method === WS_METHODS.editPredictionPrepare &&

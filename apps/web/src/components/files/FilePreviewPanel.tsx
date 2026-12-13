@@ -1678,6 +1678,7 @@ export default function FilePreviewPanel({
     document: codeBuffer.document,
     text: currentCodeText,
     holdWhile: codeEditing.ownsKeys,
+    editorShowing: () => codeNavigation.view.editor()?.hasEditPrediction?.() === true,
   });
   const onCodeEdit = (edit: CodeEdit) => {
     codeBuffer.onEdit(edit);

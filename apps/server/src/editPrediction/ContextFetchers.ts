@@ -68,7 +68,7 @@ export const capToTokens = (text: string, maxTokens: number) => {
 
 /** Paths whose text never goes to a model, whatever asks for it. */
 const SECRET_SHAPED = [
-  /(^|[\\/])\.env($|[.\\/])/i,
+  /(^|[\\/])\.env/i,
   /\.(pem|key|p12|pfx|keystore)$/i,
   /(^|[\\/])secrets?([\\/]|$)/i,
   /(^|[\\/])\.ssh([\\/]|$)/i,
@@ -112,8 +112,15 @@ export interface TspFileContext {
 }
 
 interface TspSection {
-  readonly range?: { readonly start?: { readonly line?: number }; readonly end?: { readonly line?: number } };
-  readonly placement?: { readonly source?: string; readonly path?: string; readonly namespace?: string };
+  readonly range?: {
+    readonly start?: { readonly line?: number };
+    readonly end?: { readonly line?: number };
+  };
+  readonly placement?: {
+    readonly source?: string;
+    readonly path?: string;
+    readonly namespace?: string;
+  };
 }
 
 const placementText = (placement: TspSection["placement"] | TspFileContext["placement"]) =>
@@ -135,7 +142,10 @@ export interface TspCursorContext {
     readonly kind?: string;
     readonly type?: string;
   }> | null;
-  readonly expected?: { readonly type?: string; readonly enumMembers?: ReadonlyArray<string> } | null;
+  readonly expected?: {
+    readonly type?: string;
+    readonly enumMembers?: ReadonlyArray<string>;
+  } | null;
   readonly position?: string;
   /** TSP's L12: the section the caret is in, which outranks every other guess at its placement. */
   readonly section?: TspSection | null;
@@ -145,7 +155,11 @@ const asObject = <T>(value: unknown): T | undefined =>
   typeof value === "object" && value !== null ? (value as T) : undefined;
 
 const shortPath = (uri: string | undefined) =>
-  (uri ?? "").replace(/^file:\/\//, "").split("/").slice(-3).join("/");
+  (uri ?? "")
+    .replace(/^file:\/\//, "")
+    .split("/")
+    .slice(-3)
+    .join("/");
 
 const settingsLine = (settings: Readonly<Record<string, string>> | null | undefined) =>
   Object.entries(settings ?? {})
@@ -240,8 +254,8 @@ const namespace: ContextFetcher = {
   fetch: (env) =>
     Effect.map(env.fileContext, (context) => {
       if (context === undefined) return "";
-      const siblings = (context.siblings ?? []).map(
-        (sibling) => `${sibling.kind ?? ""} ${sibling.signature || sibling.name || ""}`.trim(),
+      const siblings = (context.siblings ?? []).map((sibling) =>
+        `${sibling.kind ?? ""} ${sibling.signature || sibling.name || ""}`.trim(),
       );
       return [`namespace ${context.namespace || "(none)"}`, ...siblings].join("\n");
     }),
@@ -294,7 +308,9 @@ const recentFiles: ContextFetcher = {
         env.codeIntel
           .documentSymbols({ document: { cwd: env.document.cwd, path } }, env.client)
           .pipe(
-            Effect.map(({ symbols }) => capToTokens(`${path}\n${outline(symbols).join("\n")}`, 400)),
+            Effect.map(({ symbols }) =>
+              capToTokens(`${path}\n${outline(symbols).join("\n")}`, 400),
+            ),
             Effect.orElseSucceed(() => ""),
           ),
       { concurrency: "unbounded" },
@@ -407,7 +423,8 @@ export const CONTEXT_FETCHERS: ReadonlyArray<ContextFetcher> = [
 
 export const fetchersFor = (when: ContextFetcher["when"], languageId: string) =>
   CONTEXT_FETCHERS.filter(
-    (row) => row.when === when && (row.languages === undefined || row.languages.includes(languageId)),
+    (row) =>
+      row.when === when && (row.languages === undefined || row.languages.includes(languageId)),
   );
 
 /** `tsp/fileContext`, asked once for every row that reads it. */

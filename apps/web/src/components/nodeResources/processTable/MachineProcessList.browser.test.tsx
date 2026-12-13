@@ -213,6 +213,11 @@ describe("MachineProcessList", () => {
       message: "Process list needs the resource monitor",
     },
   ])("keeps an open kill confirm while the table $label", async ({ result, message }) => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    await page.viewport(1024, 640);
     setup([process(2)]);
     await using screen = await renderList(false);
     await screen.getByRole("button", { name: "Kill p2 (PID 2)" }).click();

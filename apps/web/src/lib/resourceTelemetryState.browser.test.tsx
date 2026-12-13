@@ -50,7 +50,8 @@ vi.mock("../components/settings/settingsLayout", () => ({
 }));
 
 vi.mock("../state/environments", () => ({ usePrimaryEnvironment: () => null }));
-vi.mock("../state/session", () => ({
+vi.mock("../state/session", async (original) => ({
+  ...(await original<typeof import("../state/session")>()),
   readEnvironmentScope: () => true,
   useEnvironmentScope: () => true,
 }));
@@ -65,6 +66,7 @@ vi.mock("../state/server", async () => {
       resourceTelemetryHistory: monitor.history,
       signalProcess: { permissionAtom: () => cannotSignal },
       configValueAtom: () => noConfig,
+      threadGroupsEnabledAtom: () => cannotSignal,
     },
   };
 });

@@ -1019,6 +1019,7 @@ function EditableFileSurface({
       ),
     ownsComment: (comment) =>
       comment.sectionId === fileReviewSectionId(relativePath) &&
+      comment.text.trim() !== "" &&
       fileCommentStillFits(contents, comment),
   });
   const reviewThreads = useFileReviewThreads({ threadRef, relativePath, contents });

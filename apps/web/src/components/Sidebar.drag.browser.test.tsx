@@ -85,27 +85,21 @@ it("shows the titled preview inside and outside search results from a collapsed 
     document.dispatchEvent(pointer("pointermove", bounds.x + 30, bounds.y + 10));
   });
   await vi.waitFor(() => {
-    expect(
-      document.querySelector('body > div[aria-hidden="true"].pointer-events-none')?.textContent,
-    ).toBe(second.title);
+    expect(page.getByTestId("thread-context-drag-ghost").query()?.textContent).toBe(second.title);
   });
   await act(() => document.dispatchEvent(pointer("pointermove", -100, 100)));
   await vi.waitFor(() => {
-    expect(
-      document.querySelector('body > div[aria-hidden="true"].pointer-events-none')?.textContent,
-    ).toBe(second.title);
+    expect(page.getByTestId("thread-context-drag-ghost").query()?.textContent).toBe(second.title);
   });
   await act(() => document.dispatchEvent(pointer("pointermove", bounds.x + 30, bounds.y + 10)));
   await vi.waitFor(() => {
-    expect(
-      document.querySelector('body > div[aria-hidden="true"].pointer-events-none')?.textContent,
-    ).toBe(second.title);
+    expect(page.getByTestId("thread-context-drag-ghost").query()?.textContent).toBe(second.title);
   });
   await act(() =>
     document.dispatchEvent(new KeyboardEvent("keydown", { code: "Escape", bubbles: true })),
   );
   await vi.waitFor(() => {
-    expect(document.querySelector('body > div[aria-hidden="true"].pointer-events-none')).toBeNull();
+    expect(page.getByTestId("thread-context-drag-ghost").query()).toBeNull();
   });
 });
 

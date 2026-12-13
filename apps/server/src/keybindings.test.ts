@@ -587,15 +587,18 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       const full = [...EXISTING_INSTALL_KEYBINDINGS, ...fillers];
       assert.deepStrictEqual(yield* syncExisting(full), full);
 
-      // Five free slots end between the two shortcuts of code.findUsages. Once one of a
+      // Eight free slots end between the two shortcuts of code.findUsages. Once one of a
       // command's rules is in the file the sync leaves the command alone, so it waits whole.
-      const nearlyFull = full.slice(0, -5);
+      const nearlyFull = full.slice(0, -8);
       const added = (yield* syncExisting(nearlyFull)).filter(
         (rule) => !nearlyFull.some((entry) => isSameRule(entry, rule)),
       );
       assert.sameMembers(
         added.map((rule) => rule.command),
         [
+          "rightPanel.toggleMaximized",
+          "thread.stop",
+          "composer.sendAndNextThread",
           "code.goToDeclaration",
           "code.goToDeclaration",
           "code.goToTypeDeclaration",

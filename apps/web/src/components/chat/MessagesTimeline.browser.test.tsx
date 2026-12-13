@@ -343,7 +343,10 @@ it("opens Edit on the first destination prompt and only offers a conversation re
   await edits.first().click();
   await expect.element(page.getByRole("button", { name: "Revert files too" })).toBeDisabled();
   await page.getByRole("button", { name: "Revert and keep changes" }).click();
-  expect(onConfirm).toHaveBeenCalledWith(1, MessageId.make("destination"), false);
+  expect(onConfirm).toHaveBeenCalledWith(
+    { turnCount: 1, messageId: MessageId.make("destination"), mode: "edit" },
+    false,
+  );
 });
 
 describe("MessagesTimeline work rows", () => {

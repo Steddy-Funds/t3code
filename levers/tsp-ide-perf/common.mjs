@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-export const fixture = readFileSync(".t3/perf/records.tsp", "utf8");
+import * as NodeFS from "node:fs";
+export const fixture = NodeFS.readFileSync(".t3/perf/records.tsp", "utf8");
 export const large = fixture
   .repeat(Math.ceil(5000 / (fixture.split("\n").length - 1)))
   .split("\n")

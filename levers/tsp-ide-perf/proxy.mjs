@@ -1,12 +1,12 @@
-import { readFileSync } from "node:fs";
-import { parseEnv } from "node:util";
+import * as NodeFS from "node:fs";
+import * as NodeUtil from "node:util";
 import { fixture, report } from "./common.mjs";
 import { EDIT_FORMATS, cutWindow } from "../../apps/server/src/editPrediction/EditFormats.ts";
 import { TSP_RULES_PLACEHOLDER } from "../../apps/server/src/editPrediction/ContextFetchers.ts";
 import { assemblePrompt } from "../../apps/server/src/editPrediction/Prompt.ts";
 
-const key = parseEnv(
-  readFileSync(process.env.HOME + "/projects/steddyfunds.ai/.env", "utf8"),
+const key = NodeUtil.parseEnv(
+  NodeFS.readFileSync(process.env.HOME + "/projects/steddyfunds.ai/.env", "utf8"),
 ).CLIPROXYAPI_API_KEY;
 if (!key) throw Error("Missing proxy key");
 const base = "http://127.0.0.1:8317/v1/";

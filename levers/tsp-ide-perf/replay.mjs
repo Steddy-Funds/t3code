@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import * as NodeAssert from "node:assert/strict";
 import { fixture, large, bytes, report } from "./common.mjs";
 import {
   BufferSync,
@@ -46,7 +46,7 @@ const sizes = [];
 let last;
 const sync = new BufferSync(large, async (payload, revision) => {
   last = payload._tag === "open" ? payload.text : applyTextChanges(last, payload.changes);
-  assert.equal(fileContentRevision(last), revision);
+  NodeAssert.equal(fileContentRevision(last), revision);
   sizes.push(bytes({ ...file, sync: payload, revision }));
   return "synced";
 });
@@ -56,7 +56,7 @@ for (const letter of "records".repeat(10)) {
   sync.change(text, [{ range, text: letter }]);
   await sync.settled();
 }
-assert.equal(last, text);
+NodeAssert.equal(last, text);
 console.log("first sync", sizes.shift(), "B");
 report("incremental sync", sizes, "B");
 
@@ -122,7 +122,7 @@ for (const dwell of [150, 500]) {
       };
       const previous = now;
       const answer = await session.predict(ask, new AbortController().signal);
-      assert.equal(answer.newCursor.character, step + 1);
+      NodeAssert.equal(answer.newCursor.character, step + 1);
       const arrival = arrivals[step];
       if (step) {
         starts.push(arrival.start - shownAt);

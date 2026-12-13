@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import * as NodeAssert from "node:assert/strict";
 import { large, report } from "./common.mjs";
 import { BufferSync } from "../../packages/client-runtime/src/state/codeIntelEditing.ts";
 import { fileContentRevision } from "../../packages/shared/src/fileContentRevision.ts";
@@ -22,8 +22,8 @@ for (let i = 0; i < 70; i++) {
   const elapsed = process.threadCpuUsage(start);
   if (i >= 20) samples.push((elapsed.user + elapsed.system) / 1000);
   await sync.settled();
-  assert.equal(revision, sent.at(-1));
-  if (sync.revisionFor) assert.equal(sync.revisionFor(previous), fileContentRevision(previous));
+  NodeAssert.equal(revision, sent.at(-1));
+  if (sync.revisionFor) NodeAssert.equal(sync.revisionFor(previous), fileContentRevision(previous));
 }
 report("5k lines, sync plus completion revision", samples, "ms thread CPU");
 console.log("sync calls", sent.length);

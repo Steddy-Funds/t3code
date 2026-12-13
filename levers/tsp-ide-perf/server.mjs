@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import * as NodePath from "node:path";
 import { fixture, bytes, report } from "./common.mjs";
 import * as Effect from "../../apps/server/node_modules/effect/dist/Effect.js";
 import * as Layer from "../../apps/server/node_modules/effect/dist/Layer.js";
@@ -39,7 +39,7 @@ const layer = Layer.effect(EditPrediction, makePrediction).pipe(
           name: "TSP",
           version: "local",
           source: "external",
-          command: resolve(process.argv[2]),
+          command: NodePath.resolve(process.argv[2]),
           args: ["lsp"],
         }),
     }),
@@ -69,6 +69,23 @@ const tracer = Tracer.make({
   },
 });
 const metrics = new Map();
+const pairs = new Map();
+function measurePipe(name, method) {
+  const outer = spans.find((s) => s.name === name && s.status._tag === "Ended");
+  if (!outer) return;
+  const total = Number(outer.status.endTime - outer.status.startTime) / 1e6;
+  const calls = spans.filter(
+    (s) => s.status._tag === "Ended" && s.attributes.get("rpc.method") === method,
+  );
+  if (!calls.length) return;
+  const lsp = calls.reduce(
+    (sum, s) => sum + Number(s.status.endTime - s.status.startTime) / 1e6,
+    0,
+  );
+  sample(name + " outside pipe", total - lsp);
+  if (!pairs.has(name)) pairs.set(name, []);
+  pairs.get(name).push({ total, lsp });
+}
 function sample(name, value) {
   if (!metrics.has(name)) metrics.set(name, []);
   metrics.get(name).push(value);
@@ -102,6 +119,15 @@ const program = Effect.gen(function* () {
       { concurrency: "unbounded" },
     ).pipe(Effect.map((x) => x[1]));
     if (!list.items.length) throw Error("Empty list");
+    const help = yield* intel.signatureHelp(
+      {
+        document,
+        position: { line: position.line, character: "    let defaults = Settings(".length },
+        triggerCharacter: "(",
+        isRetrigger: false,
+      },
+      client,
+    );
     const prepared = yield* service.prepare(
       { document, firstLine: before[0], recentFiles: ["scope.tsp"] },
       session,
@@ -113,6 +139,8 @@ const program = Effect.gen(function* () {
         "warmup",
         list.items.length,
         "items",
+        help.signatures.length,
+        "signatures",
         prepared.blocks,
         semantic.data?.length,
         "semantic integers",
@@ -120,14 +148,12 @@ const program = Effect.gen(function* () {
       );
       continue;
     }
-    let total = 0,
-      lsp = 0;
+
     for (const span of spans) {
       if (span.status._tag !== "Ended") continue;
       const ms = Number(span.status.endTime - span.status.startTime) / 1e6;
       const method = span.attributes.get("rpc.method");
-      if (span.name === "CodeIntel.completion") total = ms;
-      if (method === "textDocument/completion") lsp += ms;
+
       if (
         (method || /^(EditPrediction|CodeIntel)\./.test(span.name)) &&
         span.status.exit._tag === "Success"
@@ -136,10 +162,10 @@ const program = Effect.gen(function* () {
         sample((method || span.name) + " CPU", span.cpu);
       }
     }
-    if (total > 0 && lsp > 0) {
-      sample("T3 outside completion pipe", total - lsp);
-      console.log("completion ms / LSP ms", total, lsp);
-    }
+    measurePipe("CodeIntel.completion", "textDocument/completion");
+    measurePipe("CodeIntel.signatureHelp", "textDocument/signatureHelp");
+    measurePipe("CodeIntel.semanticTokens", "textDocument/semanticTokens/full");
+    measurePipe("CodeIntel.documentSymbols", "textDocument/documentSymbol");
     sample("list bytes", bytes(list));
     if (diagnostics._tag === "Failure")
       console.log("diagnostics failure", diagnostics.failure.reason);
@@ -154,3 +180,7 @@ for (const [name, samples] of metrics)
     samples,
     name === "list bytes" ? "B" : name.endsWith("CPU") ? "ms thread CPU" : "ms wall",
   );
+for (const [name, rows] of pairs) {
+  const sorted = rows.toSorted((a, b) => a.total - b.total);
+  console.log(name, "p95 request wall ms", sorted[Math.ceil(rows.length * 0.95) - 1]);
+}

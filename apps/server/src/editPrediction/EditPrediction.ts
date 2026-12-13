@@ -364,62 +364,76 @@ export const make = Effect.gen(function* () {
     }
   };
 
+  const contextFor = Effect.fnUntraced(function* (
+    input: EditPredictionPredictInput,
+    client: EditPredictionClient,
+    state: DocumentState,
+    assumed: KeptPrediction | undefined,
+    startedAt: number,
+  ) {
+    const base =
+      assumed === undefined
+        ? yield* resolveText(input.document, client)
+        : { languageId: assumed.languageId, text: assumed.textAfter, revision: assumed.revision };
+    const { languageId } = base;
+
+    const env = {
+      ...(yield* envFor(client, input.document, languageId, state.opened)),
+      caret: input.caret,
+      history: input.history,
+    };
+    // Scope and sibling blocks age out with no watcher: refreshed beside this request, never awaited.
+    const stale = fetchersFor("onOpen", languageId).filter((row) => {
+      const cached = state.blocks.get(row.id);
+      return (
+        cached !== undefined &&
+        !state.refreshing.has(row.id) &&
+        row.staleOn.some(
+          (change) =>
+            (change === "scopeFile" || change === "folderFile") &&
+            changed(change, state.opened, state.opened, startedAt - cached.at),
+        )
+      );
+    });
+    if (stale.length > 0) {
+      yield* refreshRows(state, stale, env).pipe(Effect.forkIn(client.state.scope));
+    }
+    const cached = [...state.blocks.values()].map((entry) => entry.block);
+    // The caret's context describes the buffer, not the text a chained prediction assumes.
+    const perRequest = fetchersFor("perRequest", languageId).filter(
+      (row) => assumed === undefined || row.id !== "cursor",
+    );
+    const fresh = yield* Effect.forEach(perRequest, (row) => runRow(row, env), {
+      concurrency: "unbounded",
+    });
+    return { base, cached, fresh };
+  });
+
   const predict: EditPrediction["Service"]["predict"] = Effect.fn("EditPrediction.predict")(
     function* (input, client) {
       const startedAt = yield* Clock.currentTimeMillis;
       const settings = yield* activeFor(input.document.path);
-      const { generator, model } = yield* generatorFor(settings);
-      const failure = failures.get(generator.id);
-      if (failure !== undefined && failure.retryAt > startedAt) {
-        return yield* fail(failure.reason, failure.message, failure.retryAt);
-      }
       const key = documentKey(input.document);
       const state = documentOf(client, key, startedAt);
       if (state.inFlight >= MAX_UPSTREAM_PER_DOCUMENT) {
         return yield* fail("busy", "Two predictions for this file are already running.");
       }
-
       const assumed =
         input.assume === undefined ? undefined : client.state.predictions.get(input.assume);
       if (input.assume !== undefined && (assumed === undefined || assumed.key !== key)) {
         return yield* fail("stale_document", "That prediction is no longer kept.");
       }
-      const base =
-        assumed === undefined
-          ? yield* resolveText(input.document, client)
-          : { languageId: assumed.languageId, text: assumed.textAfter, revision: assumed.revision };
-      const { languageId } = base;
 
-      const window = cutWindow(base.text, input.caret);
-      const env = {
-        ...(yield* envFor(client, input.document, languageId, state.opened)),
-        caret: input.caret,
-        history: input.history,
-      };
-      // Scope and sibling blocks age out with no watcher: refreshed beside this request, never awaited.
-      const stale = fetchersFor("onOpen", languageId).filter((row) => {
-        const cached = state.blocks.get(row.id);
-        return (
-          cached !== undefined &&
-          !state.refreshing.has(row.id) &&
-          row.staleOn.some(
-            (change) =>
-              (change === "scopeFile" || change === "folderFile") &&
-              changed(change, state.opened, state.opened, startedAt - cached.at),
-          )
-        );
-      });
-      if (stale.length > 0) {
-        yield* refreshRows(state, stale, env).pipe(Effect.forkIn(client.state.scope));
-      }
-      const cached = [...state.blocks.values()].map((entry) => entry.block);
-      // The caret's context describes the buffer, not the text a chained prediction assumes.
-      const perRequest = fetchersFor("perRequest", languageId).filter(
-        (row) => assumed === undefined || row.id !== "cursor",
+      const [{ generator, model }, { base, cached, fresh }] = yield* Effect.all(
+        [generatorFor(settings), contextFor(input, client, state, assumed, startedAt)],
+        { concurrency: "unbounded" },
       );
-      const fresh = yield* Effect.forEach(perRequest, (row) => runRow(row, env), {
-        concurrency: "unbounded",
-      });
+      const failure = failures.get(generator.id);
+      if (failure !== undefined && failure.retryAt > startedAt) {
+        return yield* fail(failure.reason, failure.message, failure.retryAt);
+      }
+      const { languageId } = base;
+      const window = cutWindow(base.text, input.caret);
       const contextMs = (yield* Clock.currentTimeMillis) - startedAt;
       yield* Effect.annotateCurrentSpan({
         "editPrediction.model": model,
@@ -473,7 +487,12 @@ export const make = Effect.gen(function* () {
         return { model: asked, format, reply, firstTokenAt, firstEditAt };
       });
 
-      state.inFlight += 1;
+      // Other predictions can claim slots during context lookup. A race uses both streams.
+      const current = documentOf(client, key, yield* Clock.currentTimeMillis);
+      if (current.inFlight + models.length > MAX_UPSTREAM_PER_DOCUMENT) {
+        return yield* fail("busy", "Two predictions for this file are already running.");
+      }
+      current.inFlight += models.length;
       const streamed = yield* (
         models.length === 1 ? askModel(model) : Effect.raceAll(models.map(askModel))
       ).pipe(
@@ -484,7 +503,7 @@ export const make = Effect.gen(function* () {
         Effect.exit,
         Effect.ensuring(
           Effect.sync(() => {
-            state.inFlight -= 1;
+            current.inFlight -= models.length;
           }),
         ),
       );

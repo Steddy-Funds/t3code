@@ -1021,6 +1021,8 @@ describe("EditPrediction: racing a second model", () => {
           const fiber = yield* Effect.forkChild(service.predict(predictInput(), client));
           yield* Queue.take(fx.started);
           yield* Queue.take(fx.started);
+          const busy = yield* service.predict(predictInput(), client).pipe(Effect.flip);
+          expect(busy.reason).toBe("busy");
           yield* TestClock.adjust("1 second");
           const result = yield* Fiber.join(fiber);
 

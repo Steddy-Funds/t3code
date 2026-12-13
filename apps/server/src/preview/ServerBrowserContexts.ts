@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off -- Owns Playwright resources and their idle timer outside the Effect runtime.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- Owns Playwright resources and their idle timer outside the Effect runtime.
 import { INCOGNITO_BROWSER_PROFILE_ID } from "@t3tools/contracts";
 import { constVoid } from "effect/Function";
 import * as NodeFSP from "node:fs/promises";
@@ -392,7 +392,10 @@ export class ServerBrowserContexts {
     if (cached) return cached;
     const cleared = this.clearing.get(key)?.catch(constVoid) ?? Promise.resolve();
     const pending = cleared
-      .then(() => this.createContext(profileId, isolationKey, url))
+      .then(() => {
+        if (this.closing) throw new Error("The preview browser is closed.");
+        return this.createContext(profileId, isolationKey, url);
+      })
       .then(async (context) => {
         context.on("close", () => {
           if (this.contexts.get(key) === pending) this.contexts.delete(key);
@@ -498,9 +501,11 @@ export class ServerBrowserContexts {
   }
 
   private async dispose() {
-    await Promise.allSettled(
-      [...this.contexts.values()].map(async (pending) => (await pending).close()),
-    );
+    clearTimeout(this.idleTimer);
+    await Promise.allSettled([
+      ...this.clearing.values(),
+      ...[...this.contexts.values()].map(async (pending) => (await pending).close()),
+    ]);
     await Promise.all([this.local.close(), this.remote.close()]);
     this.contexts.clear();
   }

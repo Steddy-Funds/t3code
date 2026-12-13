@@ -15,7 +15,7 @@ import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
 import * as HostProcesses from "../resourceTelemetry/HostProcesses.ts";
-import * as HostResources from "../resourceTelemetry/HostResources.ts";
+import * as MachineStatus from "../resourceTelemetry/MachineStatus.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
@@ -205,7 +205,7 @@ const watchedTask = (task: ScheduledTask): ReadonlyArray<WatchedTask> =>
 export const monitorLayer = Layer.effectDiscard(
   Effect.gen(function* () {
     const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
-    const host = yield* HostResources.HostResources;
+    const host = yield* MachineStatus.MachineStatus;
     const hostProcesses = yield* HostProcesses.HostProcesses;
     const scheduler = yield* Scheduler.Scheduler;
     const watched = yield* Ref.make<ReadonlyArray<WatchedTask>>([]);

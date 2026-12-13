@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- Review notes resolve local file paths on the server.
 import * as NodeCrypto from "node:crypto";
 
 import {

@@ -33,7 +33,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProcessRunner from "../processRunner.ts";
-import * as HostResources from "../resourceTelemetry/HostResources.ts";
+import * as MachineStatus from "../resourceTelemetry/MachineStatus.ts";
 import { ProcessOwnership, type ResolvedClaim } from "../resourceTelemetry/ProcessOwnership.ts";
 import { ThreadResources } from "../resourceTelemetry/ThreadResources.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -254,7 +254,7 @@ const startWorker = (world: World) =>
                 ),
               ),
       }),
-      Effect.provideService(HostResources.HostResources, {
+      Effect.provideService(MachineStatus.MachineStatus, {
         status: Stream.suspend(() =>
           world.status === null ? Stream.empty : Stream.make(world.status),
         ),

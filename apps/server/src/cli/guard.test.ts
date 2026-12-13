@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- runGuard drives a real child process through a FIFO handshake.
+// oxlint-disable effecttsgo/node-builtin-import -- runGuard drives a real child process through a FIFO handshake.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the server's own cgroup is one tiny file, read once.
+// oxlint-disable effecttsgo/node-builtin-import -- the server's own cgroup is one tiny file, read once.
 import * as NodeFS from "node:fs";
 
 import {
@@ -18,7 +18,7 @@ import * as Stream from "effect/Stream";
 
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import { ProcessOwnership } from "../resourceTelemetry/ProcessOwnership.ts";
-import * as HostResources from "../resourceTelemetry/HostResources.ts";
+import * as MachineStatus from "../resourceTelemetry/MachineStatus.ts";
 import { ThreadResources } from "../resourceTelemetry/ThreadResources.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
@@ -56,7 +56,7 @@ export const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const settings = yield* ServerSettingsService;
-  const host = yield* HostResources.HostResources;
+  const host = yield* MachineStatus.MachineStatus;
   const threadResources = yield* ThreadResources;
   const ownership = yield* ProcessOwnership;
   const background = yield* BackgroundPolicy.BackgroundPolicy;

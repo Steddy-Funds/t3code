@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- links and a file's bytes are laid out with node:fs.
+// oxlint-disable effecttsgo/node-builtin-import -- links and a file's bytes are laid out with node:fs.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeProcess from "node:process";

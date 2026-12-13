@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- one listing tells folders from files without a stat each.
+// oxlint-disable effecttsgo/node-builtin-import -- one listing tells folders from files without a stat each.
 import * as NodeFSP from "node:fs/promises";
 
 import { fromLenientJson } from "@t3tools/shared/schemaJson";

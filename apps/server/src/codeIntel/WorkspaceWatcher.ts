@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off -- Effect's watch cannot skip a directory, and OS file events are debounced in real time on Node callbacks.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- Effect's watch cannot skip a directory, and OS file events are debounced in real time on Node callbacks.
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

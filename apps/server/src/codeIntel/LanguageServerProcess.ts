@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- LSP names files by URL, and the child learns this process's PID.
+// oxlint-disable effecttsgo/node-builtin-import -- LSP names files by URL, and the child learns this process's PID.
 import * as NodeProcess from "node:process";
 import * as NodeURL from "node:url";
 

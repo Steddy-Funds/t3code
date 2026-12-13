@@ -149,6 +149,15 @@ import {
   CodeIntelTextEditsResult,
 } from "./codeIntel.ts";
 import {
+  EditPredictionError,
+  EditPredictionPredictInput,
+  EditPredictionPredictResult,
+  EditPredictionPrepareInput,
+  EditPredictionPrepareResult,
+  EditPredictionStatusInput,
+  EditPredictionStatusResult,
+} from "./editPrediction.ts";
+import {
   WorkspaceFoldersError,
   TaskFolder,
   TaskFolderError,
@@ -622,6 +631,9 @@ export const WS_METHODS = {
   codeIntelDiagnostics: "codeIntel.diagnostics",
   codeIntelOnTypeFormatting: "codeIntel.onTypeFormatting",
   codeIntelFormat: "codeIntel.format",
+  editPredictionPrepare: "editPrediction.prepare",
+  editPredictionPredict: "editPrediction.predict",
+  editPredictionStatus: "editPrediction.status",
 
   agentSessionsScan: "agentSessions.scan",
   agentSessionsImport: "agentSessions.import",
@@ -2071,6 +2083,26 @@ const WsCodeIntelFormatRpc = Rpc.make(WS_METHODS.codeIntelFormat, {
   error: CodeIntelRpcError,
 });
 
+const EditPredictionRpcError = Schema.Union([EditPredictionError, EnvironmentAuthorizationError]);
+
+const WsEditPredictionPrepareRpc = Rpc.make(WS_METHODS.editPredictionPrepare, {
+  payload: EditPredictionPrepareInput,
+  success: EditPredictionPrepareResult,
+  error: EditPredictionRpcError,
+});
+
+const WsEditPredictionPredictRpc = Rpc.make(WS_METHODS.editPredictionPredict, {
+  payload: EditPredictionPredictInput,
+  success: EditPredictionPredictResult,
+  error: EditPredictionRpcError,
+});
+
+const WsEditPredictionStatusRpc = Rpc.make(WS_METHODS.editPredictionStatus, {
+  payload: EditPredictionStatusInput,
+  success: EditPredictionStatusResult,
+  error: EditPredictionRpcError,
+});
+
 const WsFilesystemBrowseRpc = Rpc.make(WS_METHODS.filesystemBrowse, {
   payload: FilesystemBrowseInput,
   success: FilesystemBrowseResult,
@@ -3180,6 +3212,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsCodeIntelDiagnosticsRpc,
   WsCodeIntelOnTypeFormattingRpc,
   WsCodeIntelFormatRpc,
+  WsEditPredictionPrepareRpc,
+  WsEditPredictionPredictRpc,
+  WsEditPredictionStatusRpc,
   WsCodeIntelRestartRpc,
   WsAgentSessionsScanRpc,
   WsAgentSessionsImportRpc,

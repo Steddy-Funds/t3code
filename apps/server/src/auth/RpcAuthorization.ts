@@ -228,6 +228,10 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.codeIntelFormat]: AuthFilesystemReadScope,
   // Unsaved text from any reader reaches a language server: the user's call (2026-12-13).
   [WS_METHODS.codeIntelSyncBuffer]: AuthFilesystemReadScope,
+  // Code around the caret and recent edits leave the machine for the chosen model API.
+  [WS_METHODS.editPredictionPrepare]: AuthFilesystemWriteScope,
+  [WS_METHODS.editPredictionPredict]: AuthFilesystemWriteScope,
+  [WS_METHODS.editPredictionStatus]: AuthFilesystemReadScope,
   // A read already starts and evicts language servers; a restart causes nothing more.
   [WS_METHODS.codeIntelRestart]: AuthFilesystemReadScope,
   [WS_METHODS.agentSessionsScan]: AuthOrchestrationReadScope,

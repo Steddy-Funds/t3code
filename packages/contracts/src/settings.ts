@@ -37,6 +37,7 @@ import {
   ThreadEnvMode,
   WorktreeSubmodules,
 } from "./environment.ts";
+import { TabCompletionSettings, TabCompletionSettingsPatch } from "./editPrediction.ts";
 import { KeybindingShortcut } from "./keybindings.ts";
 import { MachineResourcesSettings, MachineResourcesSettingsPatch } from "./machineResources.ts";
 import {
@@ -1737,6 +1738,8 @@ export const ServerSettings = Schema.Struct({
   ),
   observability: ObservabilitySettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   codeIntel: CodeIntelSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  /** Settings → Labs → Tab completion. Off: nothing is sent to a model. */
+  tabCompletion: TabCompletionSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   sourceControlHosts: Schema.Record(Schema.String, SourceControlHostSettings).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
@@ -2409,6 +2412,7 @@ export const ServerSettingsPatch = Schema.Struct({
       otlpLogsUrl: Schema.optionalKey(TrimmedString),
     }),
   ),
+  tabCompletion: Schema.optionalKey(TabCompletionSettingsPatch),
   /** Merges per entry; an empty path unsets one. */
   codeIntel: Schema.optionalKey(
     Schema.Struct({

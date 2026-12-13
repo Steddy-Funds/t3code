@@ -183,8 +183,38 @@ export class CodeIntel extends Context.Service<
     readonly restart: (
       input: CodeIntelRestartInput,
     ) => Effect.Effect<CodeIntelStatusResult, CodeIntelError>;
+    /** The text a request about `document` would see: the client's buffer, else the file on disk. */
+    readonly documentText: (
+      document: CodeDocument,
+      client?: CodeIntelClient,
+    ) => Effect.Effect<CodeDocumentText, CodeIntelError>;
+    /**
+     * A language server's own request (`tsp/cursorContext`) about `document`, under `deadline`.
+     * `undefined` when the file is another language's or its server does not know the method.
+     */
+    readonly languageRequest: (
+      input: CodeLanguageRequest,
+      client?: CodeIntelClient,
+    ) => Effect.Effect<unknown, CodeIntelError>;
   }
 >()("t3/codeIntel/CodeIntel") {}
+
+export interface CodeDocumentText {
+  readonly languageId: string;
+  readonly text: string;
+  readonly revision: string;
+}
+
+export interface CodeLanguageRequest {
+  readonly document: CodeDocument;
+  readonly languageId: string;
+  readonly method: string;
+  /** Sent with `textDocument` added. */
+  readonly params: Readonly<Record<string, unknown>>;
+  readonly deadline: Duration.Duration;
+}
+
+const LSP_METHOD_NOT_FOUND = -32601;
 
 const DEFINITION_METHODS = {
   definition: { method: "textDocument/definition", capability: "definitionProvider" },
@@ -1212,7 +1242,37 @@ const make = Effect.gen(function* () {
     return yield* statusOf(root);
   }, boundedBy(POSITION_DEADLINE));
 
+  const documentText: CodeIntel["Service"]["documentText"] = Effect.fn("CodeIntel.documentText")(
+    function* (document, client) {
+      const resolved = yield* resolveDocument(document, client);
+      return { languageId: resolved.row.id, text: resolved.text, revision: resolved.revision };
+    },
+    boundedBy(POSITION_DEADLINE),
+  );
+
+  const languageRequest: CodeIntel["Service"]["languageRequest"] = Effect.fn(
+    "CodeIntel.languageRequest",
+  )(function* (input, client) {
+    // The server is judged by the usual deadline; the caller's shorter one only interrupts, so a
+    // late answer (TSP rebuilds on every change) never counts toward restarting it.
+    const deadline = yield* startDeadline(POSITION_DEADLINE);
+    return yield* Effect.gen(function* () {
+      const document = yield* resolveDocument(input.document, client).pipe(within(deadline));
+      if (document.row.id !== input.languageId) return undefined;
+      return yield* askDocument(document, deadline, (_live, send, uri) =>
+        send(input.method, { ...input.params, textDocument: { uri } }).pipe(
+          Effect.catchTags({
+            LspResponseError: (error) =>
+              error.code === LSP_METHOD_NOT_FOUND ? Effect.undefined : Effect.fail(error),
+          }),
+        ),
+      );
+    }).pipe(boundedBy(input.deadline));
+  });
+
   return CodeIntel.of({
+    documentText,
+    languageRequest,
     connect: BufferStore.connect,
     status,
     definition,

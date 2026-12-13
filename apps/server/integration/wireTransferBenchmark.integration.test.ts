@@ -201,6 +201,7 @@ import * as TextGenerators from "../src/textGeneration/TextGenerators.ts";
 import * as TriageService from "../src/triage/TriageService.ts";
 import * as UsageLimitSources from "../src/usage/UsageLimitSources.ts";
 import * as NodePower from "../src/resourceTelemetry/NodePower.ts";
+import * as EditPrediction from "../src/editPrediction/EditPrediction.ts";
 import * as MachineStatus from "../src/resourceTelemetry/MachineStatus.ts";
 import * as HostProcesses from "../src/resourceTelemetry/HostProcesses.ts";
 import * as ThreadSnoozeLog from "../src/orchestration-v2/ThreadSnoozeLog.ts";
@@ -1405,6 +1406,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(ThreadSearch.ThreadSearch)({}),
         Layer.mock(MachineStatus.MachineStatus)({}),
         Layer.mock(NodePower.NodePower)({}),
+        Layer.mock(EditPrediction.EditPrediction)({ connect: EditPrediction.connect }),
         Layer.mock(HostProcesses.HostProcesses)({}),
         Layer.mock(ThreadSnoozeLog.ThreadSnoozeLog)({}),
         Layer.mock(ThreadUsageService.ThreadUsageService)({}),

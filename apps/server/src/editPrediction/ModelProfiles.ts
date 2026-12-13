@@ -3,6 +3,7 @@
  * Luna at no reasoning. A fixed id: a newer model is a choice someone makes, never automatic.
  */
 export const DEFAULT_TAB_COMPLETION_MODEL = "gpt-6.3-astra";
+export const SCOPE_RESOLVER_MODEL = "gpt-6.3-astra";
 
 /** How one family of models is asked: a new model is a row. The first row whose `match` fits wins. */
 export interface ModelProfile {

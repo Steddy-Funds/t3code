@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { NonNegativeInt, ThreadId, TrimmedNonEmptyString, TrimmedString } from "./baseSchemas.ts";
-import { CodeDocument, CodePosition, CodeRange } from "./codeIntel.ts";
+import { CodeDocument, CodePosition, CodeRange, CodeScopePlacement } from "./codeIntel.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 
 /** The user's "guess the next two or three lines": a reply stops at its third changed line. */
@@ -90,6 +90,57 @@ export const EditPredictionPredictResult = Schema.Struct({
   timing: EditPredictionTiming,
 });
 export type EditPredictionPredictResult = typeof EditPredictionPredictResult.Type;
+
+export const EDIT_PREDICTION_SCOPE_COMMENT_MAX_LENGTH = 1_000;
+const SCOPE_PATH_MAX_LENGTH = 512;
+
+const EditPredictionScopeCandidate = Schema.Struct({
+  ...CodeScopePlacement.fields,
+  path: TrimmedNonEmptyString.check(Schema.isMaxLength(SCOPE_PATH_MAX_LENGTH)),
+});
+export type EditPredictionScopeCandidate = typeof EditPredictionScopeCandidate.Type;
+
+export const EditPredictionResolveScopeInput = Schema.Struct({
+  cwd: TrimmedNonEmptyString,
+  comment: TrimmedNonEmptyString.check(
+    Schema.isMaxLength(EDIT_PREDICTION_SCOPE_COMMENT_MAX_LENGTH),
+  ),
+  candidates: Schema.Array(EditPredictionScopeCandidate).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(8),
+  ),
+  threadId: Schema.optional(ThreadId),
+});
+export type EditPredictionResolveScopeInput = typeof EditPredictionResolveScopeInput.Type;
+
+export const EditPredictionResolveScopeResult = Schema.Struct({
+  chosen: Schema.NullOr(EditPredictionScopeCandidate),
+});
+export type EditPredictionResolveScopeResult = typeof EditPredictionResolveScopeResult.Type;
+
+/** A workspace-relative path that fits in a TSP placement marker. */
+export const isTspScopePath = (path: string) =>
+  path.length <= SCOPE_PATH_MAX_LENGTH &&
+  !path.startsWith("~") &&
+  !/[\\:\s\0]/.test(path) &&
+  !path.includes("*/") &&
+  path.split("/").every((part) => part !== "" && part !== "." && part !== "..") &&
+  /\.tspx?$/.test(path);
+
+export const isTspScopeNamespace = (namespace: string) =>
+  /^[A-Za-z_$][\w$-]*(?:\.[A-Za-z_$][\w$-]*)*$/.test(namespace);
+
+export const isTspScopeCandidate = (
+  candidate: CodeScopePlacement,
+): candidate is EditPredictionScopeCandidate =>
+  candidate.path !== undefined &&
+  isTspScopePath(candidate.path) &&
+  (candidate.namespace === "" || isTspScopeNamespace(candidate.namespace));
+
+export const scopeCandidatesKey = (candidates: ReadonlyArray<EditPredictionScopeCandidate>) =>
+  JSON.stringify(
+    [...new Set(candidates.map(({ path, namespace }) => `${path}\0${namespace}`))].sort(),
+  );
 
 export const EditPredictionErrorReason = Schema.Literals([
   /** Tab completion is off, or this file is outside its `include`. */

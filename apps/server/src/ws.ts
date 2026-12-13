@@ -4128,6 +4128,8 @@ export const layerWsRpc = (
           editPrediction.prepare(input, editPredictionClient),
         [WS_METHODS.editPredictionPredict]: (input) =>
           editPrediction.predict(input, editPredictionClient),
+        [WS_METHODS.editPredictionResolveScope]: (input) =>
+          editPrediction.resolveScope(input, editPredictionClient),
         [WS_METHODS.editPredictionStatus]: (input) => editPrediction.status(input),
         [WS_METHODS.codeIntelInstallServer]: (input) => codeIntel.installServer(input),
         [WS_METHODS.codeIntelRestart]: (input) => codeIntel.restart(input),

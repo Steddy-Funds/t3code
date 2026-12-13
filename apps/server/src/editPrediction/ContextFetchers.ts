@@ -4,6 +4,7 @@ import type {
   CodeSymbol,
   EditPredictionHistoryEntry,
   EditPredictionPrepareInput,
+  EditPredictionResolveScopeInput,
 } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -31,6 +32,7 @@ export interface FetchEnv {
   readonly opened: EditPredictionPrepareInput | undefined;
   readonly caret: CodePosition | undefined;
   readonly history: ReadonlyArray<EditPredictionHistoryEntry>;
+  readonly scope?: Pick<EditPredictionResolveScopeInput, "comment" | "candidates">;
   /** One `tsp/fileContext` answer for every row that reads it. */
   readonly fileContext: Effect.Effect<TspFileContext | undefined>;
 }
@@ -40,7 +42,7 @@ export interface ContextFetcher {
   readonly id: string;
   /** The block's heading in the prompt. */
   readonly title: string;
-  readonly when: "onOpen" | "perRequest";
+  readonly when: "onOpen" | "perRequest" | "perScope";
   readonly staleOn: ReadonlyArray<Change>;
   readonly maxTokens: number;
   /** Prompt order: what changes least comes first, so the cached prefix is as long as it can be. */
@@ -59,6 +61,7 @@ const ON_OPEN_DEADLINE = Duration.seconds(2);
 // tsp/cursorContext answers in 10 to 28 ms warm; one that misses this is left out, never waited for.
 const CURSOR_DEADLINE = Duration.millis(40);
 const SECTION_DEADLINE = Duration.millis(50);
+const SCOPE_DEADLINE = Duration.millis(300);
 
 /** A rough count: four characters a token, which is what a cap needs. */
 export const estimateTokens = (text: string) => Math.ceil(text.length / 4);
@@ -306,6 +309,20 @@ const placement: ContextFetcher = {
     }),
 };
 
+function fileOutlines(env: FetchEnv, paths: ReadonlyArray<string>, tokens: number) {
+  return Effect.forEach(
+    paths.filter((path) => !isSecretShaped(path)),
+    (path) =>
+      env.codeIntel.documentSymbols({ document: { cwd: env.document.cwd, path } }, env.client).pipe(
+        Effect.map(({ symbols }) =>
+          capToTokens(`${env.scope ? "### " : ""}${path}\n${outline(symbols).join("\n")}`, tokens),
+        ),
+        Effect.orElseSucceed(() => ""),
+      ),
+    { concurrency: "unbounded" },
+  ).pipe(Effect.map((outlines) => outlines.filter((text) => text !== "").join("\n\n")));
+}
+
 const recentFiles: ContextFetcher = {
   id: "recentFiles",
   title: "Files open lately (outlines)",
@@ -315,24 +332,37 @@ const recentFiles: ContextFetcher = {
   slot: 4,
   deadline: ON_OPEN_DEADLINE,
   fetch: (env) =>
-    Effect.forEach(
-      (env.opened?.recentFiles ?? []).filter(
-        (path) => path !== env.document.path && !isSecretShaped(path),
-      ),
-      (path) =>
-        env.codeIntel
-          .documentSymbols({ document: { cwd: env.document.cwd, path } }, env.client)
-          .pipe(
-            Effect.map(({ symbols }) =>
-              capToTokens(`${path}\n${outline(symbols).join("\n")}`, 400),
-            ),
-            Effect.orElseSucceed(() => ""),
-          ),
-      { concurrency: "unbounded" },
-    ).pipe(Effect.map((outlines) => outlines.filter((text) => text !== "").join("\n\n"))),
+    fileOutlines(
+      env,
+      (env.opened?.recentFiles ?? []).filter((path) => path !== env.document.path),
+      400,
+    ),
+};
+
+const candidateOutlines: ContextFetcher = {
+  id: "candidateOutlines",
+  title: "Candidate outlines",
+  when: "perScope",
+  staleOn: ["always"],
+  languages: ["tsp"],
+  maxTokens: 1_600,
+  slot: 1,
+  deadline: SCOPE_DEADLINE,
+  fetch: (env) =>
+    fileOutlines(env, [...new Set(env.scope?.candidates.map(({ path }) => path))], 200),
 };
 
 const CHAT_MESSAGES = 4;
+
+function chatMessages(env: FetchEnv) {
+  const threadId = env.opened?.threadId;
+  if (threadId === undefined) return Effect.succeed("");
+  return Effect.map(env.chat.recent(threadId, CHAT_MESSAGES), (messages) =>
+    messages
+      .map(({ role, text }) => `${role}: ${capToTokens(text.trim(), 600 / CHAT_MESSAGES)}`)
+      .join("\n"),
+  );
+}
 
 const recentChat: ContextFetcher = {
   id: "recentChat",
@@ -342,15 +372,17 @@ const recentChat: ContextFetcher = {
   maxTokens: 600,
   slot: 5,
   deadline: ON_OPEN_DEADLINE,
-  fetch: (env) => {
-    const threadId = env.opened?.threadId;
-    if (threadId === undefined) return Effect.succeed("");
-    return Effect.map(env.chat.recent(threadId, CHAT_MESSAGES), (messages) =>
-      messages
-        .map(({ role, text }) => `${role}: ${capToTokens(text.trim(), 600 / CHAT_MESSAGES)}`)
-        .join("\n"),
-    );
-  },
+  fetch: chatMessages,
+};
+
+const scopeChat: ContextFetcher = {
+  ...recentChat,
+  id: "scopeChat",
+  title: "Recent messages (latest last)",
+  when: "perScope",
+  staleOn: ["always"],
+  slot: 0,
+  deadline: SCOPE_DEADLINE,
 };
 
 export function formatSection(context: TspFileContext | undefined, caret: CodePosition): string {
@@ -482,6 +514,8 @@ export const CONTEXT_FETCHERS: ReadonlyArray<ContextFetcher> = [
   section,
   history,
   cursor,
+  scopeChat,
+  candidateOutlines,
 ];
 
 export const fetchersFor = (when: ContextFetcher["when"], languageId: string, scratch: boolean) =>

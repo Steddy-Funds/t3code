@@ -15,7 +15,11 @@ import {
   type AuthEnvironmentScope,
   mcpClientScopes,
 } from "./auth.ts";
-import { EditPredictionPrepareInput, EditPredictionStatusInput } from "./editPrediction.ts";
+import {
+  EditPredictionPrepareInput,
+  EditPredictionResolveScopeInput,
+  EditPredictionStatusInput,
+} from "./editPrediction.ts";
 import { PeerLinkLinkPairingInput } from "./peerLink.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS } from "./rpc.ts";
@@ -48,6 +52,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // A prediction offers edits and sends the caller's unsaved text to a model: write scope.
   [WS_METHODS.editPredictionPrepare]: AuthFilesystemWriteScope,
   [WS_METHODS.editPredictionPredict]: AuthFilesystemWriteScope,
+  [WS_METHODS.editPredictionResolveScope]: AuthFilesystemWriteScope,
   [WS_METHODS.serverCheckSecretSource]: AuthSettingsWriteScope,
   // Listing models spends the stored API key, so only those who can choose a model may.
   [WS_METHODS.serverListTextGeneratorModels]: AuthSettingsWriteScope,
@@ -134,6 +139,7 @@ export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
 const decodePredictionStatus = Schema.decodeUnknownSync(Schema.toType(EditPredictionStatusInput));
 const decodePredictionPrepare = Schema.decodeUnknownSync(Schema.toType(EditPredictionPrepareInput));
+const decodeResolveScope = Schema.decodeUnknownSync(Schema.toType(EditPredictionResolveScopeInput));
 const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThreadInput);
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
 const decodeLinkPairing = Schema.decodeUnknownSync(PeerLinkLinkPairingInput);
@@ -167,9 +173,11 @@ export function clientRpcRequiredScopes(
     return [AuthFilesystemWriteScope];
   // The thread's last messages go into the prompt: reading them takes the thread grant too.
   if (
-    method === WS_METHODS.editPredictionPrepare &&
     input !== undefined &&
-    decodePredictionPrepare(input).threadId !== undefined
+    ((method === WS_METHODS.editPredictionPrepare &&
+      decodePredictionPrepare(input).threadId !== undefined) ||
+      (method === WS_METHODS.editPredictionResolveScope &&
+        decodeResolveScope(input).threadId !== undefined))
   )
     return [AuthFilesystemWriteScope, AuthOrchestrationReadScope];
   // Handing out access takes holding it: the caller gets back a credential it can spend itself.

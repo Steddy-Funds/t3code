@@ -158,6 +158,8 @@ import {
   EditPredictionPredictResult,
   EditPredictionPrepareInput,
   EditPredictionPrepareResult,
+  EditPredictionResolveScopeInput,
+  EditPredictionResolveScopeResult,
   EditPredictionStatusInput,
   EditPredictionStatusResult,
 } from "./editPrediction.ts";
@@ -639,6 +641,7 @@ export const WS_METHODS = {
   codeIntelScopePeek: "codeIntel.scopePeek",
   editPredictionPrepare: "editPrediction.prepare",
   editPredictionPredict: "editPrediction.predict",
+  editPredictionResolveScope: "editPrediction.resolveScope",
   editPredictionStatus: "editPrediction.status",
 
   agentSessionsScan: "agentSessions.scan",
@@ -2115,6 +2118,12 @@ const WsEditPredictionPredictRpc = Rpc.make(WS_METHODS.editPredictionPredict, {
   error: EditPredictionRpcError,
 });
 
+const WsEditPredictionResolveScopeRpc = Rpc.make(WS_METHODS.editPredictionResolveScope, {
+  payload: EditPredictionResolveScopeInput,
+  success: EditPredictionResolveScopeResult,
+  error: EditPredictionRpcError,
+});
+
 const WsEditPredictionStatusRpc = Rpc.make(WS_METHODS.editPredictionStatus, {
   payload: EditPredictionStatusInput,
   success: EditPredictionStatusResult,
@@ -3234,6 +3243,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsCodeIntelScopePeekRpc,
   WsEditPredictionPrepareRpc,
   WsEditPredictionPredictRpc,
+  WsEditPredictionResolveScopeRpc,
   WsEditPredictionStatusRpc,
   WsCodeIntelRestartRpc,
   WsAgentSessionsScanRpc,

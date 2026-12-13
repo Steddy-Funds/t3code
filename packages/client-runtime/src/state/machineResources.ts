@@ -2,11 +2,15 @@ import {
   type EnvironmentId,
   type LinkedMachineInput,
   type MachineStatusSnapshot,
+  type WorkerNode,
+  type NodePowerStatus,
   type SubscribeMachineInput,
   type SubscribeMachineProcessesInput,
   type ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
+import { msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
@@ -111,5 +115,47 @@ export function createMachineResourcesAtoms<R, E>(
   const linkedMachine = (viaEnvironmentId: EnvironmentId, input: LinkedMachineInput) =>
     linked({ environmentId: viaEnvironmentId, input });
 
-  return { machine, machineProcesses, releaseClaim, threadResources, linkedMachine };
+  const nodePower = createEnvironmentRpcCommand(runtime, {
+    label: "machine:node-power",
+    tag: WS_METHODS.machineNodePower,
+  });
+
+  return { machine, machineProcesses, nodePower, releaseClaim, threadResources, linkedMachine };
+}
+
+export function nodePowerCopy(
+  status: Extract<NodePowerStatus, { nodes: unknown }>,
+  resolve: MFunctionType,
+) {
+  const usd = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" });
+  return {
+    title: resolve(msg("AWS workers")),
+    budget: resolve(
+      msg("{spent} of {cap} this month", {
+        spent: usd.format(status.spentUsd),
+        cap: usd.format(status.capUsd),
+      }),
+    ),
+    cap: resolve(msg("Monthly cap reached")),
+    hold: resolve(msg("Wake blocked by guard")),
+    states: {
+      asleep: resolve(msg("Asleep", { $context: "worker node" })),
+      awake: resolve(msg("Awake", { $context: "worker node" })),
+      waking: resolve(msg("Waking", { $context: "worker node" })),
+      draining: resolve(msg("Draining", { $context: "worker node stopping work before shutdown" })),
+    },
+    wake: resolve(msg("Wake", { $context: "start a worker node" })),
+    sleep: resolve(msg("Sleep", { $context: "stop a worker node" })),
+    cancel: resolve(msg("Cancel")),
+    warning: resolve(msg("Sleeping stops pods and can interrupt running threads.")),
+    none: resolve(msg("No running threads")),
+    failure: resolve(msg("Could not contact the hub.")),
+    confirm: (slot: string) => resolve(msg("Sleep {slot}?", { slot })),
+  };
+}
+
+export function nodePowerAction(node: WorkerNode, capped: boolean) {
+  if (node.state === "awake") return "preview";
+  if (node.state === "asleep" && !node.held && !capped) return "wake";
+  return null;
 }

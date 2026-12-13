@@ -183,6 +183,24 @@ describe("command permissions", () => {
     }),
   );
 
+  it.effect("requires both maintenance and thread read on the hub for worker power", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      const power = createCommandPermissions(runtime, WS_METHODS.machineNodePower);
+      for (const scopes of [
+        [AuthEnvironmentMaintainScope],
+        [AuthOrchestrationReadScope],
+        [AuthEnvironmentMaintainScope, AuthOrchestrationReadScope],
+      ]) {
+        registry.set(
+          sessions(env),
+          AsyncResult.success({ ...grant(false), scopes, permissions: scopes }),
+        );
+        expect(registry.get(power.permissionAtom(env))).toBe(scopes.length === 2);
+      }
+    }),
+  );
+
   it.effect.each([
     ["signal a process", WS_METHODS.serverSignalProcess],
     ["release a machine claim", WS_METHODS.machineClaimsRelease],

@@ -1204,3 +1204,44 @@ describe("code intelligence scopes", () => {
     }).pipe(Effect.scoped),
   );
 });
+
+it.effect.each([
+  { scopes: [AuthOrchestrationReadScope], missing: AuthEnvironmentMaintainScope },
+  { scopes: [AuthEnvironmentMaintainScope], missing: AuthOrchestrationReadScope },
+  { scopes: [AuthEnvironmentMaintainScope, AuthOrchestrationReadScope], missing: undefined },
+])("checks worker power permissions for $scopes before dispatch", ({ scopes, missing }) =>
+  Effect.gen(function* () {
+    const method = WS_METHODS.machineNodePower;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof method> => tag !== method,
+      ),
+    );
+    const handled: string[] = [];
+    const client = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          group.toLayerHandler(method, ({ action }) =>
+            Effect.sync(() => {
+              handled.push(action);
+              return { ok: true } as const;
+            }),
+          ),
+          RpcAuthorization.layer(scopes),
+        ),
+      ),
+    );
+    for (const action of ["preview", "sleep", "wake"] as const) {
+      const result = yield* client[method]({ slot: "aws-w1", action }).pipe(Effect.exit);
+      if (missing) {
+        expect(yield* Effect.flip(result)).toMatchObject({
+          _tag: "EnvironmentAuthorizationError",
+          requiredPermission: missing,
+        });
+      } else {
+        expect(result._tag).toBe("Success");
+      }
+    }
+    expect(handled).toEqual(missing ? [] : ["preview", "sleep", "wake"]);
+  }).pipe(Effect.scoped),
+);

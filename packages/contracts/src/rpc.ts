@@ -439,6 +439,8 @@ import {
   BucketEditedError,
   MachineBucketLimitError,
   MachineClaimsReleaseInput,
+  NodePowerInput,
+  NodePowerResult,
   MachineProcessFrame,
   MachineStatusSnapshot,
   ServerGetThreadResourcesInput,
@@ -700,6 +702,7 @@ export const WS_METHODS = {
   serverListTextGeneratorModels: "server.listTextGeneratorModels",
   serverPrepareTriage: "server.prepareTriage",
   serverSignalProcess: "server.signalProcess",
+  machineNodePower: "machine.nodePower",
   machineClaimsRelease: "machine.claims.release",
   serverReportClientActivity: "server.reportClientActivity",
   serverGetUsageSummary: "server.getUsageSummary",
@@ -2667,6 +2670,12 @@ const WsSubscribeTokenBurnRatesRpc = Rpc.make(WS_METHODS.subscribeTokenBurnRates
   stream: true,
 });
 
+const WsMachineNodePowerRpc = Rpc.make(WS_METHODS.machineNodePower, {
+  payload: NodePowerInput,
+  success: NodePowerResult,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsMachineClaimsReleaseRpc = Rpc.make(WS_METHODS.machineClaimsRelease, {
   payload: MachineClaimsReleaseInput,
   error: EnvironmentAuthorizationError,
@@ -2783,6 +2792,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetThreadUsageRpc,
   WsServerGetThreadResourcesRpc,
   WsServerSignalProcessRpc,
+  WsMachineNodePowerRpc,
   WsMachineClaimsReleaseRpc,
   WsWorkflowsSubscribeRpc,
   WsWorkflowsCountsRpc,

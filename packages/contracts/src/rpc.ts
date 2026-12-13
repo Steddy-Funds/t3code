@@ -132,6 +132,10 @@ import {
   CodeIntelOnTypeFormattingInput,
   CodeIntelFormatInput,
   CodeIntelTextEditsResult,
+  CodeIntelScopesInput,
+  CodeIntelScopesResult,
+  CodeIntelScopePeekInput,
+  CodeIntelScopePeekResult,
 } from "./codeIntel.ts";
 import {
   EditPredictionError,
@@ -609,6 +613,8 @@ export const WS_METHODS = {
   codeIntelDiagnostics: "codeIntel.diagnostics",
   codeIntelOnTypeFormatting: "codeIntel.onTypeFormatting",
   codeIntelFormat: "codeIntel.format",
+  codeIntelScopes: "codeIntel.scopes",
+  codeIntelScopePeek: "codeIntel.scopePeek",
   editPredictionPrepare: "editPrediction.prepare",
   editPredictionPredict: "editPrediction.predict",
   editPredictionStatus: "editPrediction.status",
@@ -1953,6 +1959,18 @@ const WsCodeIntelFormatRpc = Rpc.make(WS_METHODS.codeIntelFormat, {
   error: CodeIntelRpcError,
 });
 
+const WsCodeIntelScopesRpc = Rpc.make(WS_METHODS.codeIntelScopes, {
+  payload: CodeIntelScopesInput,
+  success: CodeIntelScopesResult,
+  error: CodeIntelRpcError,
+});
+
+const WsCodeIntelScopePeekRpc = Rpc.make(WS_METHODS.codeIntelScopePeek, {
+  payload: CodeIntelScopePeekInput,
+  success: CodeIntelScopePeekResult,
+  error: CodeIntelRpcError,
+});
+
 const EditPredictionRpcError = Schema.Union([EditPredictionError, EnvironmentAuthorizationError]);
 
 const WsEditPredictionPrepareRpc = Rpc.make(WS_METHODS.editPredictionPrepare, {
@@ -3023,6 +3041,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsCodeIntelDiagnosticsRpc,
   WsCodeIntelOnTypeFormattingRpc,
   WsCodeIntelFormatRpc,
+  WsCodeIntelScopesRpc,
+  WsCodeIntelScopePeekRpc,
   WsEditPredictionPrepareRpc,
   WsEditPredictionPredictRpc,
   WsEditPredictionStatusRpc,

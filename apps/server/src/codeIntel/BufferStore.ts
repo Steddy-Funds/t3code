@@ -7,6 +7,7 @@ import {
 import { fileContentRevision } from "@t3tools/shared/fileContentRevision";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 
@@ -20,8 +21,11 @@ const MAX_LISTS_PER_CLIENT = 4;
 export interface Buffer {
   readonly row: LanguageRow;
   readonly documentLanguageId: string;
-  /** Approved by the rule `projects.readFile` applies, when the buffer was first synced. */
-  readonly realPath: string;
+  /**
+   * What the language server is told: the file's real path, approved by the rule
+   * `projects.readFile` applies when the buffer was first synced, or this connection's scratch URI.
+   */
+  readonly uri: string;
   readonly text: string;
   readonly revision: string;
 }
@@ -75,7 +79,15 @@ export interface CodeIntelClient {
   ) => Effect.Effect<Buffer | undefined>;
   readonly keepList: (list: KeptList) => string;
   readonly list: (listId: string) => KeptList | undefined;
+  /**
+   * The URI a scratch document of this connection goes to the language server under. Its secret
+   * is the connection's own, so no other connection can name the document.
+   */
+  readonly scratchUri: (name: string) => string;
 }
+
+/** Scratch buffers share the key space with files: this prefix can never begin a client path. */
+export const scratchKeyPath = (name: string) => `\u0000scratch/${name}`;
 
 const keyOf = (key: BufferKey) => `${key.root}\u0000${key.path}`;
 
@@ -123,6 +135,7 @@ export const connect: Effect.Effect<CodeIntelClient> = Effect.sync(() => {
   const waiters = new Map<string, Array<Deferred.Deferred<void>>>();
   const lists = new Map<string, KeptList>();
   let nextListId = 0;
+  const scratchSecret = SecureRandom.uuidV4Unsafe();
 
   const wake = (id: string) =>
     Effect.suspend(() => {
@@ -235,5 +248,6 @@ export const connect: Effect.Effect<CodeIntelClient> = Effect.sync(() => {
     awaitRevision,
     keepList,
     list: (listId) => lists.get(listId),
+    scratchUri: (name) => `t3-scratch://${scratchSecret}/${encodeURIComponent(name)}`,
   } satisfies CodeIntelClient;
 });

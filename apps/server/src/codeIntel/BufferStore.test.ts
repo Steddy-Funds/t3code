@@ -27,7 +27,7 @@ const language = languageForPath("a.tsp")!;
 const target: BufferStore.BufferTarget = {
   row: language.row,
   documentLanguageId: language.documentLanguageId,
-  realPath: "/root/a.tsp",
+  uri: "file:///root/a.tsp",
 };
 const keyOf = (path: string): BufferStore.BufferKey => ({ root: "/root", path });
 const key = keyOf("a.tsp");
@@ -82,7 +82,7 @@ describe("BufferStore", () => {
           expect(yield* client.buffer(key)).toMatchObject({
             text,
             revision,
-            realPath: "/root/a.tsp",
+            uri: "file:///root/a.tsp",
           });
 
           const changed = "aXb\ncd";

@@ -30,6 +30,8 @@ export interface LanguageRow {
    * the server pushes. `off` asks the server for none, which is its own constant cost.
    */
   readonly diagnostics: "pull" | "push" | "off";
+  /** The server checks text with no file (`CodeDocument.scratch`) under a non-file URI. */
+  readonly scratch: boolean;
 }
 
 const hasExtension = (fileName: string, extensions: ReadonlyArray<string>) =>
@@ -62,6 +64,7 @@ const python: LanguageRow = {
     fileName === "pyrightconfig.json" ||
     /^requirements.*\.txt$/.test(fileName),
   diagnostics: "off",
+  scratch: false,
 };
 
 // Type acquisition installs packages from npm; both switches are answered because an
@@ -102,6 +105,7 @@ const typescript: LanguageRow = {
     fileName === "jsconfig.json" ||
     /^tsconfig.*\.json$/.test(fileName),
   diagnostics: "off",
+  scratch: false,
 };
 
 const tsp: LanguageRow = {
@@ -116,6 +120,7 @@ const tsp: LanguageRow = {
   restartsOn: () => false,
   // Until the server answers `textDocument/diagnostic`.
   diagnostics: "push",
+  scratch: true,
 };
 
 export const LANGUAGE_ROWS: ReadonlyArray<LanguageRow> = [python, typescript, tsp];

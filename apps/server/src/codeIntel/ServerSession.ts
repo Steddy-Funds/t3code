@@ -44,10 +44,10 @@ export interface SyncedDocument {
 }
 
 export interface SessionDocument {
-  /** Symlinks resolved; the server is told this path. */
-  readonly realPath: string;
+  /** A file's URI, symlinks resolved, or a scratch document's. */
+  readonly uri: string;
   readonly documentLanguageId: string;
-  /** The file's text as read from disk for this request. */
+  /** The text this request is about: the file on disk, or a client's buffer. */
   readonly text: string;
   readonly revision: string;
 }
@@ -163,7 +163,7 @@ export const make = Effect.fn("ServerSession.make")(function* (
   };
 
   const withDocument: ServerSession["withDocument"] = Effect.fnUntraced(function* (document, use) {
-    const uri = pathToUri(document.realPath);
+    const { uri } = document;
     // A close can remove the entry while a request waits on its lock: that request starts over
     // on the entry that replaced it, so the server never holds two copies of one document.
     while (true) {

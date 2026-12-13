@@ -1664,17 +1664,44 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     switch (token.id) {
       case "projectIcon":
         return projectFavicon;
-      case "projectName":
-        return props.projectDisplayName ? (
+      case "projectName": {
+        if (!props.projectDisplayName) return null;
+        // Fork #57: with the branch hidden, hovering a card shows it in the project name's place.
+        const hoverBranch =
+          variant === "card" && props.layout.hidden.some((hidden) => hidden.id === "branch")
+            ? checkoutThread.branch
+            : null;
+        if (!hoverBranch) {
+          return (
+            <span
+              className={cn(
+                "truncate font-normal text-secondary-label text-xs",
+                sidebarRowItemFlexClassName(token, titleStretches),
+              )}
+            >
+              {props.projectDisplayName}
+            </span>
+          );
+        }
+        return (
           <span
             className={cn(
-              "truncate font-normal text-secondary-label text-xs",
+              "flex min-w-0 font-normal text-secondary-label text-xs",
               sidebarRowItemFlexClassName(token, titleStretches),
             )}
           >
-            {props.projectDisplayName}
+            <span className="min-w-0 truncate group-any-hover/sidebar-row:hidden">
+              {props.projectDisplayName}
+            </span>
+            <span className="hidden min-w-0 flex-1 items-center gap-1 group-any-hover/sidebar-row:flex">
+              <GitBranchIcon aria-hidden className="size-3 shrink-0 text-icon-muted" />
+              <span className="flex min-w-0 flex-1">
+                <MiddleTruncate value={hoverBranch} showTitle={false} />
+              </span>
+            </span>
           </span>
-        ) : null;
+        );
+      }
       case "environment":
         if (!details.machine || props.environmentLabel === null) return null;
         return token.form === "compact" ? (
@@ -1769,10 +1796,21 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     (["top", "middle", "bottom"] as const).find((line) =>
       props.layout[line].some((token) => token.id === "title"),
     ) ?? "middle";
-  // Under Fit, a wrapped title takes a second line only when it needs one. Same height reserves it,
-  // and so does the top line, where hover controls narrow the title and would make it rewrap.
-  const titleGrows = titleWraps && titleLine !== "top" && props.layout.keepLines.length === 0;
   const inFolderVariant = variant !== "card" && variant !== "slim";
+  // A time that ends the top line sits in the status slot, where hover swaps it for row controls.
+  // On a card, a time that ends the title's middle line takes the slot there instead (fork #54:
+  // the two-row card keeps its status, Snooze and Settle beside the title).
+  const slotLine =
+    props.layout.top.at(-1)?.id === "time"
+      ? "top"
+      : !inFolderVariant && titleLine === "middle" && props.layout.middle.at(-1)?.id === "time"
+        ? "middle"
+        : null;
+  const statusSlotLine = slotLine ?? "top";
+  // Under Fit, a wrapped title takes a second line only when it needs one. Same height reserves it,
+  // and so does the status slot's line, where hover controls narrow the title and would make it rewrap.
+  const titleGrows =
+    titleWraps && titleLine !== statusSlotLine && props.layout.keepLines.length === 0;
   // Folder and outline rows sit under a heading and draw the title themselves: the title's line
   // keeps its other items, and every other line joins one line under it.
   // An outline row ends the line under its title with its pull request and provider icon.
@@ -1823,9 +1861,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const middleFolds = resolvedLines.middle === null;
   const bottomFolds = resolvedLines.bottom === null;
   const tokensFor = (line: "top" | "middle" | "bottom") => resolvedLines[line] ?? [];
-  // A time that ends the top line sits in the status slot, where hover swaps it for row controls.
   // Read from the layout: agents folded in from another line join after it.
-  const slotTime = props.layout.top.at(-1)?.id === "time" ? props.layout.top.at(-1) : undefined;
+  const slotTime = slotLine === null ? undefined : props.layout[slotLine].at(-1);
   const timeInStatusSlot = slotTime !== undefined;
   // A hidden time leaves the status in the corner, so a status never goes missing.
   const statusInSlot = timeInStatusSlot || props.layout.hidden.some((token) => token.id === "time");
@@ -1847,7 +1884,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       {renderLine("bottom", tokensFor("bottom"))}
     </div>
   );
-  const titleLineItems = renderLine("middle", tokensFor("middle"));
+  const titleLineItems = renderLine(
+    "middle",
+    tokensFor("middle").filter((token) => token !== slotTime),
+  );
   // Matches the rendered height so content-visibility reserves the right space before a row paints.
   // A growing title is hinted at one line: a card that has not painted yet can be one line short.
   // Summed in px at the 16px default, then set in rem so the card grows with the interface font
@@ -2199,6 +2239,108 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     );
   }
 
+  const statusSlot = (
+    <>
+      {sortable?.isDragging ? (
+        dragDestination
+      ) : (
+        <span
+          className={cn(
+            "group/sidebar-status-slot relative ml-auto flex h-5 shrink-0 items-stretch justify-end text-xs",
+            props.sweepAction !== null && "hidden",
+            jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
+          )}
+        >
+          <span
+            className={cn(
+              // With no controls to swap in, the label stays put and hover cannot reflow the title.
+              !hasStatusSlotControls
+                ? undefined
+                : isWokeStatus && statusInSlot && !pendingSync
+                  ? "pointer-events-auto"
+                  : cn(
+                      "pointer-events-none group-has-[:focus-visible]/sidebar-status-slot:absolute group-has-[:focus-visible]/sidebar-status-slot:right-0 group-has-[:focus-visible]/sidebar-status-slot:opacity-0 group-any-hover/sidebar-row:absolute group-any-hover/sidebar-row:right-0 group-any-hover/sidebar-row:opacity-0",
+                      // The open menu takes the row's hover, so it holds the label where hover
+                      // put it. A Woke label stays in the layout, or the buttons slide from
+                      // under the pointer.
+                      snoozeMenuOpen && "absolute right-0 opacity-0",
+                    ),
+              "flex items-center self-center justify-self-end tabular-nums text-secondary-label",
+            )}
+          >
+            {statusInSlot && statusNode !== null ? (
+              statusNode
+            ) : timeInStatusSlot ? (
+              <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
+            ) : null}
+          </span>
+          {hasStatusSlotControls ? (
+            <span
+              className={cn(
+                // Mouse clicks leave Settle focused; focus-within would pin controls over
+                // the status label after the pointer leaves. Use focus-visible instead.
+                "pointer-events-none absolute inset-y-0 right-0 flex items-stretch opacity-0 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:static has-[:focus-visible]:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:static group-any-hover/sidebar-row:opacity-100",
+                snoozeMenuOpen && "pointer-events-auto static opacity-100",
+              )}
+            >
+              {hasUnsentDraft ? (
+                <SharedTooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label={gt`Discard draft`}
+                      onClick={handleDiscardDraftClick}
+                      className="inline-flex cursor-pointer items-center rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
+                    />
+                  }
+                  label={
+                    <>
+                      <T>Discard draft</T>
+                    </>
+                  }
+                >
+                  <XIcon className="size-3.5" />
+                </SharedTooltipTrigger>
+              ) : null}
+              {showSnoozeButton ? (
+                <SnoozeMenuButton
+                  open={snoozeMenuOpen}
+                  onOpenChange={setSnoozeMenuOpen}
+                  onSnooze={handleSnoozePreset}
+                  timestampFormat={props.timestampFormat}
+                  environmentId={thread.environmentId}
+                />
+              ) : null}
+              {props.settlementSupported ? (
+                <SharedTooltipTrigger
+                  side="right"
+                  render={
+                    <button
+                      type="button"
+                      aria-label={gt`Settle thread`}
+                      onClick={handleSettleClick}
+                      onPointerDown={handleActionPointerDown}
+                      className="-mr-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
+                    />
+                  }
+                  label={
+                    <>
+                      <T>Settle thread</T>
+                    </>
+                  }
+                >
+                  <CheckIcon className="size-3.5" />
+                  <T>Settle</T>
+                </SharedTooltipTrigger>
+              ) : null}
+            </span>
+          ) : null}
+          {jumpHintLabel ? <JumpHintBadge label={jumpHintLabel} /> : null}
+        </span>
+      )}
+      {props.sweepAction !== null ? dragDestination : null}
+    </>
+  );
   return (
     <li
       data-thread-item={threadKey}
@@ -2272,104 +2414,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               <ThreadSitesIndicator lines={liveSiteLines} />
               {renderLine("top", topTokens.slice(leadingTopTokens))}
             </div>
-            {sortable?.isDragging ? (
-              dragDestination
-            ) : (
-              <span
-                className={cn(
-                  "group/sidebar-status-slot relative ml-auto flex h-5 shrink-0 items-stretch justify-end text-xs",
-                  props.sweepAction !== null && "hidden",
-                  jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
-                )}
-              >
-                <span
-                  className={cn(
-                    // With no controls to swap in, the label stays put and hover cannot reflow the title.
-                    !hasStatusSlotControls
-                      ? undefined
-                      : isWokeStatus && statusInSlot && !pendingSync
-                        ? "pointer-events-auto"
-                        : cn(
-                            "pointer-events-none group-has-[:focus-visible]/sidebar-status-slot:absolute group-has-[:focus-visible]/sidebar-status-slot:right-0 group-has-[:focus-visible]/sidebar-status-slot:opacity-0 group-any-hover/sidebar-row:absolute group-any-hover/sidebar-row:right-0 group-any-hover/sidebar-row:opacity-0",
-                            // The open menu takes the row's hover, so it holds the label where hover
-                            // put it. A Woke label stays in the layout, or the buttons slide from
-                            // under the pointer.
-                            snoozeMenuOpen && "absolute right-0 opacity-0",
-                          ),
-                    "flex items-center self-center justify-self-end tabular-nums text-secondary-label",
-                  )}
-                >
-                  {statusInSlot && statusNode !== null ? (
-                    statusNode
-                  ) : timeInStatusSlot ? (
-                    <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
-                  ) : null}
-                </span>
-                {hasStatusSlotControls ? (
-                  <span
-                    className={cn(
-                      // Mouse clicks leave Settle focused; focus-within would pin controls over
-                      // the status label after the pointer leaves. Use focus-visible instead.
-                      "pointer-events-none absolute inset-y-0 right-0 flex items-stretch opacity-0 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:static has-[:focus-visible]:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:static group-any-hover/sidebar-row:opacity-100",
-                      snoozeMenuOpen && "pointer-events-auto static opacity-100",
-                    )}
-                  >
-                    {hasUnsentDraft ? (
-                      <SharedTooltipTrigger
-                        render={
-                          <button
-                            type="button"
-                            aria-label={gt`Discard draft`}
-                            onClick={handleDiscardDraftClick}
-                            className="inline-flex cursor-pointer items-center rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
-                          />
-                        }
-                        label={
-                          <>
-                            <T>Discard draft</T>
-                          </>
-                        }
-                      >
-                        <XIcon className="size-3.5" />
-                      </SharedTooltipTrigger>
-                    ) : null}
-                    {showSnoozeButton ? (
-                      <SnoozeMenuButton
-                        open={snoozeMenuOpen}
-                        onOpenChange={setSnoozeMenuOpen}
-                        onSnooze={handleSnoozePreset}
-                        timestampFormat={props.timestampFormat}
-                        environmentId={thread.environmentId}
-                      />
-                    ) : null}
-                    {props.settlementSupported ? (
-                      <SharedTooltipTrigger
-                        side="right"
-                        render={
-                          <button
-                            type="button"
-                            aria-label={gt`Settle thread`}
-                            onClick={handleSettleClick}
-                            onPointerDown={handleActionPointerDown}
-                            className="-mr-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
-                          />
-                        }
-                        label={
-                          <>
-                            <T>Settle thread</T>
-                          </>
-                        }
-                      >
-                        <CheckIcon className="size-3.5" />
-                        <T>Settle</T>
-                      </SharedTooltipTrigger>
-                    ) : null}
-                  </span>
-                ) : null}
-                {jumpHintLabel ? <JumpHintBadge label={jumpHintLabel} /> : null}
-              </span>
-            )}
-            {props.sweepAction !== null ? dragDestination : null}
+            {statusSlotLine === "top" ? statusSlot : null}
           </div>
           {middleFolds ? null : (
             <div
@@ -2384,6 +2429,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               )}
             >
               {titleLineItems}
+              {statusSlotLine === "middle" ? statusSlot : null}
             </div>
           )}
           {metaLine}

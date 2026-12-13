@@ -1,7 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
-import { NotificationSettings } from "./NotificationSettings";
+import { MachineStressedNotificationSetting, NotificationSettings } from "./NotificationSettings";
 import { PRIVACY_POLICY_URL } from "../../legalLinks";
 import { CheckIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
@@ -71,6 +71,7 @@ import { scopedIdleCompaction } from "./scopedSettings";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 import { ThreadTitleInstructionsSettings } from "./ThreadTitleInstructionsSettings";
 import { SnoozePresetsRow } from "./SnoozePresetsSettings";
+import { SnoozeReasonPromptRow, SnoozeReasonsRow } from "./SnoozeReasonsSettings";
 import { useDesktopUpdateState } from "../../state/desktopUpdate";
 import { managedTelemetryOffMessage, usePrimaryManagedPolicy } from "../../state/managedPolicy";
 import {
@@ -157,9 +158,11 @@ const TIMESTAMP_FORMAT_LABELS = {
   "24-hour": msg("24-hour"),
 };
 
-const DIFF_LAYOUT_LABELS: Record<DiffLayout, string> = {
+// Side by side is its own setting, so a build without it still reads the stored layout.
+const DIFF_LAYOUT_LABELS: Record<DiffLayout | "side-by-side", string> = {
   stacked: msg("Stacked", { $context: "diff layout" }),
   split: msg("Split", { $context: "diff layout" }),
+  "side-by-side": msg("Side by side", { $context: "diff layout" }),
 };
 
 const QUIT_CONFIRMATION_MODE_LABELS: Record<QuitConfirmationMode, string> = {
@@ -538,6 +541,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.inAppNotificationsEnabled !== DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled
       ? [gt("In-app notifications")]
       : []),
+    ...(settings.notifyOnMachineStressed !== DEFAULT_UNIFIED_SETTINGS.notifyOnMachineStressed
+      ? [gt("Machine becomes stressed")]
+      : []),
     ...(settings.sidebarProjectGroupingMode !== DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode
       ? [gt("Project Grouping")]
       : []),
@@ -546,6 +552,17 @@ export function useSettingsRestore(onRestored?: () => void) {
       : []),
     ...(settings.sidebarWorkingShelfEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled
       ? [gt("Working section")]
+      : []),
+    ...(settings.sidebarPullRequestShelfEnabled !==
+    DEFAULT_UNIFIED_SETTINGS.sidebarPullRequestShelfEnabled
+      ? [gt("PR review section")]
+      : []),
+    ...(settings.sidebarBackgroundedShelfEnabled !==
+    DEFAULT_UNIFIED_SETTINGS.sidebarBackgroundedShelfEnabled
+      ? [gt("Background threads")]
+      : []),
+    ...(settings.sidebarSearchBar !== DEFAULT_UNIFIED_SETTINGS.sidebarSearchBar
+      ? [gt("Sidebar search bar")]
       : []),
     ...(settings.sidebarAutoSettleAfterDays !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays
       ? [gt("Auto-settle inactive threads")]
@@ -566,6 +583,12 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(!Equal.equals(settings.snoozePresets, DEFAULT_UNIFIED_SETTINGS.snoozePresets)
       ? [gt("Snooze options")]
       : []),
+    ...(settings.snoozeReasonPromptEnabled !== DEFAULT_UNIFIED_SETTINGS.snoozeReasonPromptEnabled
+      ? [gt("Ask why after snoozing")]
+      : []),
+    ...(!Equal.equals(settings.snoozeReasons, DEFAULT_UNIFIED_SETTINGS.snoozeReasons)
+      ? [gt("Snooze reasons")]
+      : []),
     ...(settings.wordWrap !== DEFAULT_UNIFIED_SETTINGS.wordWrap ? [gt("Word wrap")] : []),
     ...(settings.persistComposerContextStrip !==
     DEFAULT_UNIFIED_SETTINGS.persistComposerContextStrip
@@ -578,18 +601,31 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.diffIgnoreWhitespace !== DEFAULT_UNIFIED_SETTINGS.diffIgnoreWhitespace
       ? [gt("Diff whitespace changes")]
       : []),
-    ...(settings.diffLayout !== DEFAULT_UNIFIED_SETTINGS.diffLayout ? [gt("Diff layout")] : []),
+    ...(settings.diffLayout !== DEFAULT_UNIFIED_SETTINGS.diffLayout ||
+    settings.diffSideBySide !== DEFAULT_UNIFIED_SETTINGS.diffSideBySide
+      ? [gt("Diff layout")]
+      : []),
     ...(settings.proactivePanelsEnabled !== DEFAULT_UNIFIED_SETTINGS.proactivePanelsEnabled
       ? [gt("Open pull requests and changes panels proactively")]
       : []),
     ...(settings.showSkillsInSlashMenu !== DEFAULT_UNIFIED_SETTINGS.showSkillsInSlashMenu
       ? [gt("Show skills in slash menu")]
       : []),
+    ...(settings.shortcutQuickReferenceEnabled !==
+    DEFAULT_UNIFIED_SETTINGS.shortcutQuickReferenceEnabled
+      ? [gt("Shortcut quick reference")]
+      : []),
+    ...(settings.doubleShiftSearchEnabled !== DEFAULT_UNIFIED_SETTINGS.doubleShiftSearchEnabled
+      ? [gt("Double Shift search")]
+      : []),
     ...(settings.composerRichTextEnabled !== DEFAULT_UNIFIED_SETTINGS.composerRichTextEnabled
       ? [gt("Rich text composer")]
       : []),
     ...(settings.sendShortcut !== DEFAULT_UNIFIED_SETTINGS.sendShortcut
       ? [gt("Send shortcut")]
+      : []),
+    ...(settings.swipeReplyTarget !== DEFAULT_UNIFIED_SETTINGS.swipeReplyTarget
+      ? [gt("Swipe to reply")]
       : []),
     ...(settings.followUpBehavior !== DEFAULT_UNIFIED_SETTINGS.followUpBehavior
       ? [gt("Follow-up behavior")]
@@ -719,15 +755,20 @@ export function useSettingsRestore(onRestored?: () => void) {
       timestampFormat: DEFAULT_UNIFIED_SETTINGS.timestampFormat,
       notificationMode: DEFAULT_UNIFIED_SETTINGS.notificationMode,
       inAppNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled,
+      notifyOnMachineStressed: DEFAULT_UNIFIED_SETTINGS.notifyOnMachineStressed,
       wordWrap: DEFAULT_UNIFIED_SETTINGS.wordWrap,
       persistComposerContextStrip: DEFAULT_UNIFIED_SETTINGS.persistComposerContextStrip,
       diffFilesCollapsed: DEFAULT_UNIFIED_SETTINGS.diffFilesCollapsed,
       diffIgnoreWhitespace: DEFAULT_UNIFIED_SETTINGS.diffIgnoreWhitespace,
       diffLayout: DEFAULT_UNIFIED_SETTINGS.diffLayout,
+      diffSideBySide: DEFAULT_UNIFIED_SETTINGS.diffSideBySide,
       proactivePanelsEnabled: DEFAULT_UNIFIED_SETTINGS.proactivePanelsEnabled,
       showSkillsInSlashMenu: DEFAULT_UNIFIED_SETTINGS.showSkillsInSlashMenu,
+      shortcutQuickReferenceEnabled: DEFAULT_UNIFIED_SETTINGS.shortcutQuickReferenceEnabled,
+      doubleShiftSearchEnabled: DEFAULT_UNIFIED_SETTINGS.doubleShiftSearchEnabled,
       composerRichTextEnabled: DEFAULT_UNIFIED_SETTINGS.composerRichTextEnabled,
       sendShortcut: DEFAULT_UNIFIED_SETTINGS.sendShortcut,
+      swipeReplyTarget: DEFAULT_UNIFIED_SETTINGS.swipeReplyTarget,
       followUpBehavior: DEFAULT_UNIFIED_SETTINGS.followUpBehavior,
       sideThreadOpenTarget: DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget,
       toolCallVisibility: DEFAULT_UNIFIED_SETTINGS.toolCallVisibility,
@@ -739,12 +780,17 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarProjectGroupingMode: DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,
       sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
       sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
+      sidebarPullRequestShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarPullRequestShelfEnabled,
+      sidebarBackgroundedShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarBackgroundedShelfEnabled,
+      sidebarSearchBar: DEFAULT_UNIFIED_SETTINGS.sidebarSearchBar,
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
       autoResumeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads,
       snoozeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads,
       snoozePresets: DEFAULT_UNIFIED_SETTINGS.snoozePresets,
+      snoozeReasonPromptEnabled: DEFAULT_UNIFIED_SETTINGS.snoozeReasonPromptEnabled,
+      snoozeReasons: DEFAULT_UNIFIED_SETTINGS.snoozeReasons,
       responseStreamingMode: DEFAULT_UNIFIED_SETTINGS.responseStreamingMode,
       enableProviderUpdateChecks: DEFAULT_UNIFIED_SETTINGS.enableProviderUpdateChecks,
       continueThreadsAfterServerUpdate: DEFAULT_UNIFIED_SETTINGS.continueThreadsAfterServerUpdate,
@@ -860,6 +906,7 @@ export function GeneralSettingsPanel() {
     <SettingsPageContainer>
       <SettingsSection id="notifications" title={gt("Notifications")}>
         <NotificationSettings />
+        <MachineStressedNotificationSetting />
         <SettingsRow
           {...setting("in-app-notifications")}
           description={
@@ -982,6 +1029,87 @@ export function GeneralSettingsPanel() {
                 updateSettings({ sidebarWorkingShelfEnabled: Boolean(checked) })
               }
               aria-label={gt("Working section")}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("pull-request-shelf")}
+          description={gt(
+            "Gather threads watching a pull request into a PR review section, filtered by All, Draft or Open, instead of the Working section.",
+          )}
+          resetAction={
+            settings.sidebarPullRequestShelfEnabled !==
+            DEFAULT_UNIFIED_SETTINGS.sidebarPullRequestShelfEnabled ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset PR review section to default")}
+                onClick={() =>
+                  updateSettings({
+                    sidebarPullRequestShelfEnabled:
+                      DEFAULT_UNIFIED_SETTINGS.sidebarPullRequestShelfEnabled,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.sidebarPullRequestShelfEnabled}
+              onCheckedChange={(checked) =>
+                updateSettings({ sidebarPullRequestShelfEnabled: Boolean(checked) })
+              }
+              aria-label={gt("PR review section")}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("backgrounded-shelf")}
+          description={gt(
+            "Add Background to the thread menu. Backgrounded threads leave the inbox for a collapsed Backgrounded section and send no notifications. Agents can background threads too.",
+          )}
+          resetAction={
+            settings.sidebarBackgroundedShelfEnabled !==
+            DEFAULT_UNIFIED_SETTINGS.sidebarBackgroundedShelfEnabled ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset background threads to default")}
+                onClick={() =>
+                  updateSettings({
+                    sidebarBackgroundedShelfEnabled:
+                      DEFAULT_UNIFIED_SETTINGS.sidebarBackgroundedShelfEnabled,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.sidebarBackgroundedShelfEnabled}
+              onCheckedChange={(checked) =>
+                updateSettings({ sidebarBackgroundedShelfEnabled: Boolean(checked) })
+              }
+              aria-label={gt("Background threads")}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("sidebar-search-bar")}
+          description={gt(
+            "Keep the search field in the sidebar header, with pin tags under it. Off, search is a button beside the pin tags.",
+          )}
+          resetAction={
+            settings.sidebarSearchBar !== DEFAULT_UNIFIED_SETTINGS.sidebarSearchBar ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset sidebar search bar to default")}
+                onClick={() =>
+                  updateSettings({ sidebarSearchBar: DEFAULT_UNIFIED_SETTINGS.sidebarSearchBar })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.sidebarSearchBar}
+              onCheckedChange={(checked) => updateSettings({ sidebarSearchBar: Boolean(checked) })}
+              aria-label={gt("Sidebar search bar")}
             />
           }
         />
@@ -1316,6 +1444,54 @@ export function ChatSettingsPanel() {
                     </span>
                   </SelectItem>
                 ))}
+              </SelectPopup>
+            </Select>
+          }
+        />
+        <SettingsRow
+          {...setting("swipe-reply-target")}
+          description={
+            modifierLabel === "⌘"
+              ? gt(
+                  "What a two-finger swipe right on a message replies to: the section under the pointer or the whole message. Hold ⌘ while you swipe for the other.",
+                )
+              : gt(
+                  "What a two-finger swipe right on a message replies to: the section under the pointer or the whole message.",
+                )
+          }
+          resetAction={
+            settings.swipeReplyTarget !== DEFAULT_UNIFIED_SETTINGS.swipeReplyTarget ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset swipe to reply to default")}
+                onClick={() =>
+                  updateSettings({ swipeReplyTarget: DEFAULT_UNIFIED_SETTINGS.swipeReplyTarget })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Select
+              value={settings.swipeReplyTarget}
+              onValueChange={(value) => {
+                if (value === "section" || value === "message") {
+                  updateSettings({ swipeReplyTarget: value });
+                }
+              }}
+            >
+              <SelectTrigger size="sm" className="w-auto min-w-0" aria-label={gt("Swipe to reply")}>
+                <SelectValue>
+                  {settings.swipeReplyTarget === "section"
+                    ? gt("Section", { $context: "swipe reply target" })
+                    : gt("Whole message")}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                <SelectItem value="section">
+                  {gt("Section", { $context: "swipe reply target" })}
+                </SelectItem>
+                <SelectItem value="message">
+                  <T>Whole message</T>
+                </SelectItem>
               </SelectPopup>
             </Select>
           }
@@ -1710,27 +1886,41 @@ export function DiffsSettingsPanel() {
         <SettingsRow
           {...setting("diff-layout")}
           description={gt(
-            "Show diffs stacked or side by side. The toggle in the diff toolbar changes this too.",
+            "Show diffs stacked, split, or side by side as two whole files. The toggle in the diff toolbar changes this too.",
           )}
           resetAction={
-            settings.diffLayout !== DEFAULT_UNIFIED_SETTINGS.diffLayout ? (
+            settings.diffLayout !== DEFAULT_UNIFIED_SETTINGS.diffLayout ||
+            settings.diffSideBySide !== DEFAULT_UNIFIED_SETTINGS.diffSideBySide ? (
               <SettingResetButton
                 ariaLabel={gt("Reset diff layout to default")}
-                onClick={() => updateSettings({ diffLayout: DEFAULT_UNIFIED_SETTINGS.diffLayout })}
+                onClick={() =>
+                  updateSettings({
+                    diffLayout: DEFAULT_UNIFIED_SETTINGS.diffLayout,
+                    diffSideBySide: DEFAULT_UNIFIED_SETTINGS.diffSideBySide,
+                  })
+                }
               />
             ) : null
           }
           control={
             <Select
-              value={settings.diffLayout}
+              value={settings.diffSideBySide ? "side-by-side" : settings.diffLayout}
               onValueChange={(value) => {
                 if (value === "stacked" || value === "split") {
-                  updateSettings({ diffLayout: value });
+                  updateSettings({ diffLayout: value, diffSideBySide: false });
+                } else if (value === "side-by-side") {
+                  updateSettings({ diffSideBySide: true });
                 }
               }}
             >
               <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt("Diff layout")}>
-                <SelectValue>{messages(DIFF_LAYOUT_LABELS[settings.diffLayout])}</SelectValue>
+                <SelectValue>
+                  {messages(
+                    DIFF_LAYOUT_LABELS[
+                      settings.diffSideBySide ? "side-by-side" : settings.diffLayout
+                    ],
+                  )}
+                </SelectValue>
               </SelectTrigger>
               <SelectPopup align="end" alignItemWithTrigger={false}>
                 <SelectItem hideIndicator value="stacked">
@@ -1738,6 +1928,9 @@ export function DiffsSettingsPanel() {
                 </SelectItem>
                 <SelectItem hideIndicator value="split">
                   {messages(DIFF_LAYOUT_LABELS.split)}
+                </SelectItem>
+                <SelectItem hideIndicator value="side-by-side">
+                  {messages(DIFF_LAYOUT_LABELS["side-by-side"])}
                 </SelectItem>
               </SelectPopup>
             </Select>
@@ -2060,6 +2253,8 @@ export function ThreadsSettingsPanel() {
       {!isProjectScope ? (
         <SettingsSection id="snooze" title={gt("Snooze")}>
           <SnoozePresetsRow />
+          <SnoozeReasonPromptRow />
+          <SnoozeReasonsRow />
         </SettingsSection>
       ) : null}
 

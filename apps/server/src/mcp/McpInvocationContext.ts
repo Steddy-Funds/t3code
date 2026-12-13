@@ -155,6 +155,8 @@ export interface McpInvocationScope {
   readonly client: McpClientCaller | undefined;
   /** False while the Linked environments beta is off here; `/mcp` reads it per request. */
   readonly linkedEnvironments?: boolean;
+  /** False while agent review notes are off here; `/mcp` reads it per request. */
+  readonly reviewNotes?: boolean;
   /** The Agent feedback mode here; `/mcp` reads it per request. Unset is off. */
   readonly agentFeedback?: AgentFeedbackMode;
   /** The broadest runtime mode an administrator lets a thread run in here. Unset is full access. */
@@ -234,6 +236,13 @@ export const hiddenWhileLinksOff = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope?.linkedEnvironments !== false;
+};
+
+/** `hiddenFromOutsideClients`, and hidden while review notes are off. */
+export const hiddenWhileReviewNotesOff = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope === undefined || (scope.thread !== undefined && scope.reviewNotes !== false);
 };
 
 /** `McpSchema.EnabledWhen` for agent feedback tools, for every client including `t3 feedback`. */

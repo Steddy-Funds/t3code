@@ -118,7 +118,7 @@ import {
   markAsCompositionReplace,
 } from "~/composer-undo-grouping";
 import { collectInlineContextIds } from "~/lib/composerContextReferences";
-import { resolveDiffThemeName } from "~/lib/diffRendering";
+import { getDiffThemeName } from "~/hooks/useDiffThemeName";
 import { isRichTextFormattingShortcut } from "~/keybindings";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { isThreadNavigationShortcut } from "~/keybindings";
@@ -142,6 +142,8 @@ import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection
 import { ComposerCodeBlockNodeView } from "./chat/ComposerCodeBlockNodeView";
 import { resolveAssistantCitationCommentDismissal } from "./chat/assistantCitationCommentDismissal";
 import { composerCodeBlockHighlight } from "./composerCodeBlockHighlight";
+import { composerColorChips } from "./composerColorChips";
+import { getClientSettings } from "../hooks/useSettings";
 import {
   importPastedComposerText,
   readPastedComposerContext,
@@ -896,6 +898,8 @@ function createComposerExtensions(richText: boolean) {
     ComposerCitationExtension,
     ComposerContextReferenceExtension,
     ComposerChipSelectionExtension,
+    // `/color` inserts hex codes; their swatches show while Glint's native dialogs are on.
+    composerColorChips({ isEnabled: () => getClientSettings().glintEnabled }),
     ...(richText
       ? [
           ComposerMarkdownSourceExtension,
@@ -919,7 +923,7 @@ function createComposerExtensions(richText: boolean) {
           }),
           composerCodeBlockHighlight({
             resolveTheme: () =>
-              resolveDiffThemeName(
+              getDiffThemeName(
                 document.documentElement.classList.contains("dark") ? "dark" : "light",
               ),
           }),

@@ -26,6 +26,7 @@ type SecretUseSettings = Pick<
   | "easDeviceHosts"
   | "simlockDeviceHosts"
   | "cloudSpeechCredentials"
+  | "browserRun"
 >;
 
 interface SecretProviderUse {
@@ -126,5 +127,9 @@ export function secretProviderUses(
           ]
         : [];
     }),
+    ...(isSecretReference(settings.browserRun.apiToken) &&
+    settings.browserRun.apiToken.provider === providerId
+      ? [{ id: "browser-run:apiToken", label: "Browser · Cloudflare Browser Run" }]
+      : []),
   ];
 }

@@ -19,7 +19,7 @@ import {
   type VcsStatusResult,
 } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { TerminalIcon } from "lucide-react";
+import { GlobeIcon, TerminalIcon } from "lucide-react";
 import { m, type MessageResolver } from "../i18n/messages";
 import { useEnvironment, usePrimaryEnvironmentId } from "../state/environments";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
@@ -796,6 +796,32 @@ export function ThreadTerminalStatusButton({
   );
 }
 
+/** A globe while the thread has live sites; `lines` are `name: url`. */
+export function ThreadSitesIndicator({ lines }: { lines: ReadonlyArray<string> }) {
+  const gt = useGT();
+  if (lines.length === 0) return null;
+  const label = gt("{count, plural, one {{count} site live} other {{count} sites live}}", {
+    count: lines.length,
+  });
+  return (
+    <SharedTooltipTrigger
+      render={
+        <span role="img" aria-label={label} className="inline-flex items-center justify-center" />
+      }
+      variant="code"
+      label={
+        <div className="flex flex-col">
+          {lines.map((line) => (
+            <span key={line}>{line}</span>
+          ))}
+        </div>
+      }
+    >
+      <GlobeIcon className="size-3.5 shrink-0 text-icon-muted" />
+    </SharedTooltipTrigger>
+  );
+}
+
 function ThreadStatusLabel({
   status,
   compact = false,
@@ -1003,6 +1029,7 @@ export function ThreadRowTrailingStatus({ thread }: { thread: SidebarThreadSumma
         >
           <EnvironmentMachineIcon
             kind={remoteMachine}
+            environmentId={thread.environmentId}
             className="size-3 text-muted-foreground/60"
           />
         </SharedTooltipTrigger>

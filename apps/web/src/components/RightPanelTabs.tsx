@@ -49,6 +49,7 @@ import {
   ChevronRight,
   FileDiff,
   Files,
+  Images,
   Globe2,
   MessagesSquare,
   Plus,
@@ -103,6 +104,8 @@ import {
   useSharedPullRequestSummary,
 } from "~/state/pullRequests";
 import { useEnvironmentQuery } from "~/state/query";
+import { useEnvironmentIdentities, useEnvironmentMachines } from "~/state/environments";
+import { EnvironmentMachineIcon } from "~/components/EnvironmentMachineIcon";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 
 import { PreviewPanelShell, type PreviewPanelMode } from "./preview/PreviewPanelShell";
@@ -598,6 +601,8 @@ function surfaceTitle(
   switch (surface.kind) {
     case "diff":
       return resolve(msg("Diff"));
+    case "images":
+      return resolve(msg("Images"));
     case "files":
       return resolve(msg("Files"));
     case "file":
@@ -626,6 +631,8 @@ function surfaceTitle(
         surface,
         resolve(msg("Thread on {label}", { label: surface.label })),
       );
+    case "machine":
+      return resolve(msg("Machine"));
     case "preview": {
       const snapshot = surface.resourceId ? sessions[surface.resourceId] : null;
       if (!snapshot || snapshot.navStatus._tag === "Idle") return resolve(msg("Browser"));
@@ -691,6 +698,8 @@ function SurfaceIcon({
       return <PreviewFavicon capturedUrl={previewCapturedUrl} url={previewUrl} />;
     case "diff":
       return <FileDiff className="size-3 shrink-0" />;
+    case "images":
+      return <Images className="size-3 shrink-0" />;
     case "files":
       return <Files className="size-3 shrink-0" />;
     case "file":
@@ -720,6 +729,8 @@ function SurfaceIcon({
       return <SideChatTabIcon environmentId={environmentId} threadId={surface.threadId} />;
     case "linked-thread":
       return <MessagesSquare className="size-3 shrink-0" />;
+    case "machine":
+      return <MachineTabIcon environmentId={surface.environmentId} />;
     case "device":
       return surface.target?.platform === "ios" ? (
         <AppleIcon className="size-3 shrink-0" />
@@ -731,6 +742,17 @@ function SurfaceIcon({
   }
 }
 
+function MachineTabIcon(props: { environmentId: EnvironmentId }) {
+  const kind = useEnvironmentMachines().get(props.environmentId) ?? "server";
+  return (
+    <EnvironmentMachineIcon
+      kind={kind}
+      environmentId={props.environmentId}
+      className="size-3 shrink-0"
+    />
+  );
+}
+
 const SIDE_CHAT_STATE_LABELS = {
   "needs approval": msg("needs approval"),
   "needs input": msg("needs input"),
@@ -740,10 +762,10 @@ const SIDE_CHAT_STATE_LABELS = {
 /** What a side chat tab's dot shows and its title's accessible name says. */
 function sideChatTabState(shell: EnvironmentThreadShell | null) {
   if (shell === null) return null;
-  if (shell.hasPendingApprovals || shell.pendingSubagentRequest === "approval") {
+  if (shell.hasPendingApprovals || shell.pendingSubagentRequest?.kind === "approval") {
     return "needs approval";
   }
-  if (shell.hasPendingUserInput || shell.pendingSubagentRequest === "user_input") {
+  if (shell.hasPendingUserInput || shell.pendingSubagentRequest?.kind === "user_input") {
     return "needs input";
   }
   return threadRuntimeIsActive(shell.runtime) ? "running" : null;
@@ -979,9 +1001,12 @@ function RightPanelTab(
       ? scopeThreadRef(props.environmentId, surface.threadId)
       : null,
   );
+  const machineLabel = useEnvironmentIdentities().find(
+    (identity) => surface.kind === "machine" && identity.environmentId === surface.environmentId,
+  )?.label;
   const title =
     sideChatShell === null
-      ? props.title
+      ? (machineLabel ?? props.title)
       : sideChatShell.lineage.sideChat === true
         ? sideChatShell.title
         : formatSubagentDisplayTitle(sideChatShell.title);

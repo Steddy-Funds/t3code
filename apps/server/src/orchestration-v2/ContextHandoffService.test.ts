@@ -210,6 +210,17 @@ it.effect("caps the side chat context block without summarizing discarded parent
     });
     assert.isTrue(framingOnly.startsWith("You are in a side chat beside the main thread."));
     assert.notInclude(framingOnly, "Main thread activity");
+    assert.include(framingOnly, "Answer the user's questions");
+
+    const askedByAgent = ContextHandoffService.makeSideChatContext({
+      parentThreadId,
+      digest: [],
+      openedByAgent: true,
+    });
+    assert.include(askedByAgent, "opened by another agent");
+    assert.include(askedByAgent, "do not edit files");
+    assert.include(askedByAgent, `t3_thread_send to thread ${parentThreadId} (mode queue)`);
+    assert.notInclude(askedByAgent, "the user's questions");
 
     const multiFilePatch = ContextHandoffService.makeSideChatContext({
       parentThreadId,

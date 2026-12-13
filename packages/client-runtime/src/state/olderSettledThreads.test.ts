@@ -34,6 +34,7 @@ import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import type * as RpcSession from "../rpc/session.ts";
 import { EMPTY_SHELL_STATE, type EnvironmentShellState } from "./shell.ts";
 import {
+  completeSettledSince,
   createOlderSettledThreadAtoms,
   isListedSettledThread,
   olderSettledCountKey,
@@ -143,6 +144,31 @@ describe("settled shelf listing", () => {
         { older, pages: pages({ settledAt: at(20) }) },
       ]),
     ).toEqual({ settledAt: at(20) });
+  });
+
+  it("a gapless list waits for failed and unsynced environments too", () => {
+    const read = { ...pages(null), reads: [{} as OlderSettledPages["reads"][number]] };
+    // A failed environment still holds the list back at its last good cursor.
+    expect(
+      completeSettledSince([
+        { older, pages: { ...pages({ settledAt: at(40) }), status: "failed" } },
+        { older, pages: pages({ settledAt: at(20) }) },
+      ]),
+    ).toBe(at(40));
+    // A shell that has not synced reads no pages; its cut holds the list.
+    expect(
+      completeSettledSince([
+        { older, pages: pages(null) },
+        { older, pages: read },
+      ]),
+    ).toBe(before);
+    // Every page read, or nothing omitted: no cut.
+    expect(
+      completeSettledSince([
+        { older, pages: read },
+        { older: null, pages: pages(null) },
+      ]),
+    ).toBe(null);
   });
 
   it("on a settle-time tie, stops at the cursor that admits fewest rows", () => {

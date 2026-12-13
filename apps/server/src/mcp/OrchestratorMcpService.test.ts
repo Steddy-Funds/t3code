@@ -5687,9 +5687,10 @@ describe("OrchestratorMcpService thread list", () => {
       : [],
   });
   const shells = [
-    shell("thread:a-snoozed", "project:a", true),
+    // An unpinned thread's leftover class is not reported.
+    { ...shell("thread:a-snoozed", "project:a", true), tags: ["pin:focus"] },
     shell("thread:a-awake", "project:a", false),
-    shell("thread:b-snoozed", "project:b", true, true, true),
+    { ...shell("thread:b-snoozed", "project:b", true, true, true), tags: ["pin:incident"] },
     {
       ...shell("thread:a-awaiting-command", "project:a", false),
       activityRunStatus: null,
@@ -5708,6 +5709,21 @@ describe("OrchestratorMcpService thread list", () => {
       pendingBackgroundTasks: [
         { taskId: "sleep-600", kind: "command" as const, awaited: true as const },
       ],
+    },
+    {
+      ...shell("thread:d-paused", "project:d", false),
+      tags: ["backgrounded"],
+      loadPause: {
+        runId: RunId.make("run:d-paused"),
+        episodeId: "episode:1",
+        pausedAt: "2026-01-01T00:00:00.000Z",
+        reason: { rule: "loadPerCore", value: 4, threshold: 3, shareOfLoad: 0.8 },
+        containersPaused: [],
+      },
+    },
+    {
+      ...shell("thread:d-pinned-normal", "project:d", false),
+      tags: ["backgrounded", "priority:normal"],
     },
   ];
   const shellRequests: Array<ReadonlyArray<ThreadId>> = [];
@@ -5783,8 +5799,11 @@ describe("OrchestratorMcpService thread list", () => {
         ],
       );
       assert.deepStrictEqual(
-        listed.threads.map((thread) => thread.pinned),
-        [false, true],
+        listed.threads.map((thread) => [thread.pinned, thread.pinTag]),
+        [
+          [false, undefined],
+          [true, "incident"],
+        ],
       );
       assert.deepStrictEqual(
         listed.threads.map((thread) => [thread.blockedOnThreadWait, thread.pendingBackgroundTasks]),
@@ -5873,6 +5892,32 @@ describe("OrchestratorMcpService thread list", () => {
       const error = yield* mcp.listThreads(client, {}).pipe(Effect.flip);
       assert.equal(error.code, "target_required");
       assert.include(error.message, "allProjects");
+    }).pipe(Effect.provide(service)),
+  );
+
+  it.effect("summarizes a thread's load pause and effective priority", () =>
+    Effect.gen(function* () {
+      const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+      const listed = yield* mcp.listThreads(client, { projectId: ProjectId.make("project:d") });
+      assert.deepStrictEqual(
+        listed.threads.map(({ threadId, loadPaused, effectivePriority }) => ({
+          threadId,
+          loadPaused,
+          effectivePriority,
+        })),
+        [
+          {
+            threadId: ThreadId.make("thread:d-paused"),
+            loadPaused: true,
+            effectivePriority: "low",
+          },
+          {
+            threadId: ThreadId.make("thread:d-pinned-normal"),
+            loadPaused: undefined,
+            effectivePriority: "normal",
+          },
+        ],
+      );
     }).pipe(Effect.provide(service)),
   );
 });

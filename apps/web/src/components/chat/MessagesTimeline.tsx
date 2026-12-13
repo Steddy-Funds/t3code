@@ -7,6 +7,12 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import { AudioPreviewUnmountContext } from "../files/AudioPreview";
 import { ThreadFindTimelineContext } from "./ThreadFindProvider";
+import {
+  ThreadDocContext,
+  useStableThreadDocEntries,
+  type DocUnitReplyInput,
+  type ThreadDocContextValue,
+} from "./threadDocContext";
 import { MarkdownFindContext } from "./markdownFindContext";
 import { useChatCanvas } from "./ChatCanvasContext";
 import { WorkLogBlock } from "./WorkLog";
@@ -16,7 +22,7 @@ import { deriveTimelineMinimapItems } from "./timelineMinimapItems";
 import {
   type AssistantCitation,
   type EnvironmentId,
-  type MessageId,
+  MessageId,
   type OrchestrationV2TurnItem,
   type RunAttemptId,
   type ServerProviderSkill,
@@ -37,6 +43,7 @@ const EMPTY_RESPONDING_REQUEST_IDS: TimelineRowSharedState["respondingRequestIds
 const NOOP_OPEN_ATTACHMENT = (_attachment: ChatFileAttachment) => {};
 
 import { resolveChatListAnchoredEndSpace } from "@t3tools/shared/chatList";
+import { stripDocFencesToCleanMarkdown } from "@t3tools/shared/docDiff";
 import { observeVisibleAnimation } from "../../lib/visibleAnimation";
 import {
   memo,
@@ -77,7 +84,15 @@ import {
   resolveDisclosureRevealScrollDelta,
 } from "./timelineScrollAnchoring";
 import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
-import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
+import { MessageSwipeReply } from "./MessageSwipeReply";
+import { MARKDOWN_IMAGE_SELECTOR } from "./messageSwipeReply.logic";
+import {
+  captureAssistantMessageSelector,
+  type AssistantCitationSourceAnchor,
+} from "~/lib/assistantTextSelection";
+import { serializeRenderedMarkdownBlock } from "../../markdown-clipboard";
+import { type MessageReply } from "../../composer-logic";
+import { userMessageReplyText, withoutRepliedCitations } from "./TimelineUserMessageRow.logic";
 import { type AssistantCitationRequest } from "./AssistantCitationSource";
 import { useAssistantCitationTarget } from "./useAssistantCitationTarget";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
@@ -131,10 +146,12 @@ import {
   AssistantMetaTimelineRow,
   ProposedPlanTimelineRow,
   HtmlRenderTimelineRow,
+  MachineCardTimelineRow,
   SentMessageTimelineRow,
   McpAppTimelineRow,
 } from "./TimelineAssistantRows";
 import { V2EventTimelineRow } from "./TimelineV2EventRow";
+import { ReviewNoteCard, ReviewReplyCard } from "./ReviewNoteCard";
 import { startTimelinePositionRestore } from "./useTimelinePositionRestore";
 import {
   attachTimelineViewport,
@@ -244,6 +261,8 @@ interface MessagesTimelineProps {
     citation: AssistantCitation,
     sourceAnchor: AssistantCitationSourceAnchor,
   ) => boolean;
+  /** Absent turns off swipe and button replies, as in the guest view. */
+  onReplyToMessage?: (reply: MessageReply) => boolean;
   onReplyToResponse?: TimelineRowSharedState["onReplyToResponse"];
   isWorking: boolean;
   /** The thread is catching up from a cached copy, whose working state may be stale. */
@@ -281,6 +300,7 @@ interface MessagesTimelineProps {
   /** Off where another region already speaks the thread's status, like a subagent's bar. */
   announceTurnStatus?: boolean;
   onOpenToolDiff?: (target: ToolCallDiffTarget) => void;
+  onOpenTurnDiff?: (runId: RunId, filePath?: string) => void;
   onOpenThread: (
     threadId: OrchestrationV2TurnItem["threadId"],
     environmentId?: EnvironmentId,
@@ -288,7 +308,9 @@ interface MessagesTimelineProps {
     intent?: SideThreadOpenIntent,
   ) => void;
   renderHtmlRender?: TimelineRowSharedState["renderHtmlRender"];
+  liveMachineCards?: boolean;
   turnItemSource?: TimelineRowSharedState["turnItemSource"];
+  reviewNoteReplies?: TimelineRowSharedState["reviewNoteReplies"];
   /**
    * The thread this one is a subagent or side chat of; `open` is absent when it cannot be
    * opened from here.
@@ -311,7 +333,7 @@ interface MessagesTimelineProps {
   supportsConversationRollback: boolean;
   threadStartCheckpointAvailable?: boolean;
   availableRevertTurnCounts?: ReadonlySet<number> | undefined;
-  onRevertToTurnCount: (targetTurnCount: number, messageId: MessageId) => void;
+  onRevertToTurnCount: TimelineRowSharedState["onRevertToTurnCount"];
   onUseArtifactTemplate?: (template: CodexArtifactTemplate) => void;
   onSendAppMessage?: (text: string) => Promise<void>;
   onRunShellCommand?: (command: string) => void;
@@ -370,6 +392,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   citationRequest = null,
   citationHistory = CITED_HISTORY_LOADING,
   onCiteAssistantText,
+  onReplyToMessage,
   onReplyToResponse,
   isWorking,
   syncing = false,
@@ -405,9 +428,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
   displayThreadKey,
   announceTurnStatus = true,
   onOpenToolDiff,
+  onOpenTurnDiff,
   onOpenThread,
   renderHtmlRender,
+  liveMachineCards = true,
   turnItemSource,
+  reviewNoteReplies,
   parentThreadLink = null,
   workflowOpening = null,
   onForkFromRun,
@@ -797,6 +823,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   // Run status/timestamps change per stream event; keep them out of shared row context.
   const runs = useStableHandoffRuns(runsProp);
+  const threadDocEntries = useStableThreadDocEntries(timelineEntries);
   const minimapItems = deriveTimelineMinimapItems(rows);
   const minimapRowIndices = minimapItems.map((item) => item.rowIndex);
   const restoreRowIndex =
@@ -1121,6 +1148,119 @@ const ConversationTimeline = memo(function ConversationTimeline({
     };
   };
 
+  // A section narrows the reply to one Markdown block; without one it covers the whole message.
+  const replyToMessage = useStableCallback(
+    (messageId: MessageId, section: HTMLElement | null = null) => {
+      if (!onReplyToMessage || !citationThreadRef) return;
+      const row = rows.find(
+        (candidate) => candidate.kind === "message" && candidate.message.id === messageId,
+      );
+      if (row?.kind !== "message") return;
+      const sectionMarkdown = section ? serializeRenderedMarkdownBlock(section) : null;
+      if (row.message.role === "user") {
+        onReplyToMessage({
+          kind: "quote",
+          text: sectionMarkdown
+            ? withoutRepliedCitations(sectionMarkdown)
+            : userMessageReplyText(row.message),
+        });
+        return;
+      }
+      const source = timelineViewportElement?.querySelector<HTMLElement>(
+        `[data-assistant-citation-source="${CSS.escape(messageId)}"]`,
+      );
+      // A citation anchors on text, which an image has none of; its Markdown keeps the path.
+      const image = section?.matches(MARKDOWN_IMAGE_SELECTOR) ?? false;
+      const selector =
+        source && !image
+          ? captureAssistantMessageSelector(
+              source,
+              section && source.contains(section) ? section : source,
+            )
+          : null;
+      // A virtualized-away message, or one with no readable text such as a diagram or removed diff stub, is quoted.
+      const docDiffReplyText = section?.dataset.docDiffReplyText;
+      onReplyToMessage(
+        selector
+          ? {
+              kind: "citation",
+              citation: { version: 1, ...citationThreadRef, messageId, ...selector },
+            }
+          : {
+              kind: "quote",
+              text:
+                docDiffReplyText ||
+                sectionMarkdown ||
+                stripDocFencesToCleanMarkdown(row.message.text),
+            },
+      );
+    },
+  );
+  const jumpToDoc = useStableCallback((sourceMessageId: string, sourceDocKey: string) => {
+    const targetIndex = rows.findIndex(
+      (candidate) =>
+        (candidate.kind === "message" && candidate.message.id === sourceMessageId) ||
+        (candidate.kind === "sent-message" && candidate.id === sourceMessageId),
+    );
+    const flashDoc = (attemptsLeft: number) => {
+      const target = timelineViewportElement?.querySelector<HTMLElement>(
+        `[data-doc-key="${CSS.escape(sourceDocKey)}"]`,
+      );
+      if (target) {
+        target.scrollIntoView({
+          block: "center",
+          behavior: prefersReducedMotion ? "auto" : "smooth",
+        });
+        target.removeAttribute("data-doc-flash");
+        void target.offsetWidth;
+        target.setAttribute("data-doc-flash", "true");
+        window.setTimeout(() => {
+          target.removeAttribute("data-doc-flash");
+        }, 1450);
+        return;
+      }
+      if (attemptsLeft > 0) {
+        requestAnimationFrame(() => flashDoc(attemptsLeft - 1));
+      }
+    };
+    if (targetIndex >= 0) {
+      navigateTimeline();
+      void listRef.current?.scrollToIndex({
+        index: targetIndex,
+        animated: !prefersReducedMotion,
+        viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+      });
+    }
+    flashDoc(12);
+  });
+  const replyToDocUnit = useStableCallback((input: DocUnitReplyInput) => {
+    if (!onReplyToMessage || !citationThreadRef) return;
+    if (input.messageId && input.unitElement && input.newText.trim()) {
+      const source = timelineViewportElement?.querySelector<HTMLElement>(
+        `[data-assistant-citation-source="${CSS.escape(input.messageId)}"]`,
+      );
+      const selector =
+        source && source.contains(input.unitElement)
+          ? captureAssistantMessageSelector(source, input.unitElement)
+          : null;
+      if (selector) {
+        onReplyToMessage({
+          kind: "citation",
+          citation: {
+            version: 1,
+            ...citationThreadRef,
+            messageId: MessageId.make(input.messageId),
+            ...selector,
+          },
+        });
+        return;
+      }
+    }
+    const text = input.newText.trim() || input.oldText.trim();
+    if (text) {
+      onReplyToMessage({ kind: "quote", text });
+    }
+  });
   // Built from props after the last hook so the compiler can memoize the row context; a map
   // made before a hook would rebuild it, and re-render every row, on each streamed update.
   const pendingApprovalsByRequestId = new Map(
@@ -1146,6 +1286,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     runs,
     activeThreadEnvironmentId,
     onRevertToTurnCount,
+    onReplyToMessage: onReplyToMessage && citationThreadRef ? replyToMessage : undefined,
     onRunShellCommand,
     findActive,
     onImageExpand,
@@ -1156,9 +1297,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onFileDownload,
     openPullRequest,
     onOpenToolDiff,
+    onOpenTurnDiff,
     onOpenThread,
     renderHtmlRender,
+    liveMachineCards,
     turnItemSource,
+    reviewNoteReplies,
     workflowOpening,
     onForkFromRun,
     onToggleTurnFold,
@@ -1402,6 +1546,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
       return next;
     });
   });
+  const threadDocContext: ThreadDocContextValue = {
+    entries: threadDocEntries,
+    onJumpToDoc: jumpToDoc,
+    onReplyToDocUnit: onReplyToMessage && citationThreadRef ? replyToDocUnit : undefined,
+  };
   const renderItem = ({ item }: { item: MessagesTimelineRow }) => (
     <TimelineRowCtx value={sharedState}>
       <div
@@ -1479,87 +1628,95 @@ const ConversationTimeline = memo(function ConversationTimeline({
     <>
       {activityAnnouncer}
       <MarkdownFindContext value={findActive}>
-        <TimelineRowActivityCtx value={activityState}>
-          <TooltipScrollDismissArea
-            ref={attachTimelineViewportElement}
-            className="relative h-full min-h-0"
-            data-assistant-citation-viewport="true"
-          >
-            {onCiteAssistantText && citationThreadRef ? (
-              <AssistantSelectionToolbar
-                viewport={timelineViewportElement}
-                threadRef={citationThreadRef}
-                onCite={onCiteAssistantText}
+        <ThreadDocContext value={threadDocContext}>
+          <TimelineRowActivityCtx value={activityState}>
+            <TooltipScrollDismissArea
+              ref={attachTimelineViewportElement}
+              className="relative h-full min-h-0"
+              data-assistant-citation-viewport="true"
+            >
+              {onReplyToMessage && citationThreadRef ? (
+                <MessageSwipeReply viewport={timelineViewportElement} onReply={replyToMessage} />
+              ) : null}
+              {onCiteAssistantText && citationThreadRef ? (
+                <AssistantSelectionToolbar
+                  viewport={timelineViewportElement}
+                  threadRef={citationThreadRef}
+                  onCite={onCiteAssistantText}
+                />
+              ) : null}
+              <LegendList<MessagesTimelineRow>
+                ref={setTimelineList}
+                data={rows}
+                extraData={listExtraData}
+                keyExtractor={keyExtractor}
+                getItemType={getItemType}
+                renderItem={renderItem}
+                estimatedItemSize={90}
+                initialScrollAtEnd={
+                  !findActive && citationRequest === null && rememberedPosition?.atEnd !== false
+                }
+                // Legend needs a data refresh to mount new pins without a scroll event.
+                dataVersion={`${readyCitationRequest?.key ?? listIdentityKey}:${alwaysRenderKeys.join(",")}`}
+                {...(alwaysRender ? { alwaysRender } : {})}
+                onLoad={handleListLoad}
+                {...(anchoredEndSpace ? { anchoredEndSpace } : {})}
+                contentInsetEndAdjustment={anchoredEndSpace ? contentInsetEndAdjustment : 0}
+                maintainScrollAtEnd={
+                  citationPositioning ||
+                  (restoringThreadPosition && rememberedPosition?.atEnd === false) ||
+                  anchoredEndSpace ||
+                  !liveFollowEnabled ||
+                  fullscreenAppRowId !== null
+                    ? false
+                    : isWorking &&
+                        !syncing &&
+                        !prefersReducedMotion &&
+                        settlingListIdentity === null
+                      ? TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH
+                      : TIMELINE_MAINTAIN_SCROLL_AT_END
+                }
+                // A restore owns the scroll position until it lands. Anchoring would
+                // move it for the previous thread's header as the list swaps threads.
+                maintainVisibleContentPosition={
+                  findActive || citationPositioning || restoringThreadPosition
+                    ? false
+                    : maintainVisibleContentPosition
+                }
+                maintainScrollAtEndThreshold={1}
+                onScroll={handleScroll}
+                onItemSizeChanged={scheduleMinimapRefresh}
+                onMetricsChange={scheduleMinimapRefresh}
+                // Keyboard scrolling only moves the focused element; F6 and clicks land here.
+                tabIndex={-1}
+                data-workspace-focus-default
+                className={cn(
+                  "messages-timeline-scroll scrollbar-gutter-both h-full min-h-0 overflow-x-hidden overscroll-y-contain [overflow-anchor:none]",
+                  topFadeEnabled && "topbar-scroll-fade",
+                )}
+                ListHeaderComponent={listHeader}
+                ListFooterComponent={timelineListFooter}
               />
-            ) : null}
-            <LegendList<MessagesTimelineRow>
-              ref={setTimelineList}
-              data={rows}
-              extraData={listExtraData}
-              keyExtractor={keyExtractor}
-              getItemType={getItemType}
-              renderItem={renderItem}
-              estimatedItemSize={90}
-              initialScrollAtEnd={
-                !findActive && citationRequest === null && rememberedPosition?.atEnd !== false
-              }
-              // Legend needs a data refresh to mount new pins without a scroll event.
-              dataVersion={`${readyCitationRequest?.key ?? listIdentityKey}:${alwaysRenderKeys.join(",")}`}
-              {...(alwaysRender ? { alwaysRender } : {})}
-              onLoad={handleListLoad}
-              {...(anchoredEndSpace ? { anchoredEndSpace } : {})}
-              contentInsetEndAdjustment={anchoredEndSpace ? contentInsetEndAdjustment : 0}
-              maintainScrollAtEnd={
-                citationPositioning ||
-                (restoringThreadPosition && rememberedPosition?.atEnd === false) ||
-                anchoredEndSpace ||
-                !liveFollowEnabled ||
-                fullscreenAppRowId !== null
-                  ? false
-                  : isWorking && !syncing && !prefersReducedMotion && settlingListIdentity === null
-                    ? TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH
-                    : TIMELINE_MAINTAIN_SCROLL_AT_END
-              }
-              // A restore owns the scroll position until it lands. Anchoring would
-              // move it for the previous thread's header as the list swaps threads.
-              maintainVisibleContentPosition={
-                findActive || citationPositioning || restoringThreadPosition
-                  ? false
-                  : maintainVisibleContentPosition
-              }
-              maintainScrollAtEndThreshold={1}
-              onScroll={handleScroll}
-              onItemSizeChanged={scheduleMinimapRefresh}
-              onMetricsChange={scheduleMinimapRefresh}
-              // Keyboard scrolling only moves the focused element; F6 and clicks land here.
-              tabIndex={-1}
-              data-workspace-focus-default
-              className={cn(
-                "messages-timeline-scroll scrollbar-gutter-both h-full min-h-0 overflow-x-hidden overscroll-y-contain [overflow-anchor:none]",
-                topFadeEnabled && "topbar-scroll-fade",
-              )}
-              ListHeaderComponent={listHeader}
-              ListFooterComponent={timelineListFooter}
-            />
-            <TimelineMinimap
-              items={minimapItems}
-              hasPersistentGutter={minimapHasPersistentGutter}
-              hitStrip={minimapHitStrip}
-              currentIndex={minimapCurrentIndex}
-              atEnd={minimapAtEnd}
-              stripMap={minimapStripMap}
-              onWheel={forwardMinimapWheel}
-              onSelect={(item) => {
-                navigateTimeline();
-                void listRef.current?.scrollToIndex({
-                  index: item.rowIndex,
-                  animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-                  viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
-                });
-              }}
-            />
-          </TooltipScrollDismissArea>
-        </TimelineRowActivityCtx>
+              <TimelineMinimap
+                items={minimapItems}
+                hasPersistentGutter={minimapHasPersistentGutter}
+                hitStrip={minimapHitStrip}
+                currentIndex={minimapCurrentIndex}
+                atEnd={minimapAtEnd}
+                stripMap={minimapStripMap}
+                onWheel={forwardMinimapWheel}
+                onSelect={(item) => {
+                  navigateTimeline();
+                  void listRef.current?.scrollToIndex({
+                    index: item.rowIndex,
+                    animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+                    viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+                  });
+                }}
+              />
+            </TooltipScrollDismissArea>
+          </TimelineRowActivityCtx>
+        </ThreadDocContext>
       </MarkdownFindContext>
     </>
   );
@@ -1691,9 +1848,12 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
                   row.kind === "event" ||
                   row.kind === "attempt-fold" ||
                   row.kind === "html-render" ||
+                  row.kind === "machine-card" ||
                   row.kind === "sent-message" ||
                   row.kind === "mcp-app" ||
-                  row.kind === "viewed-images"
+                  row.kind === "viewed-images" ||
+                  row.kind === "review-note" ||
+                  row.kind === "review-reply"
                 ? "pb-2"
                 : "pb-4",
         (row.kind === "message" && row.message.role === "assistant") ||
@@ -1742,9 +1902,12 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       {row.kind === "assistant-meta" ? <AssistantMetaTimelineRow row={row} /> : null}
       {row.kind === "proposed-plan" ? <ProposedPlanTimelineRow row={row} /> : null}
       {row.kind === "html-render" ? <HtmlRenderTimelineRow row={row} /> : null}
+      {row.kind === "machine-card" ? <MachineCardTimelineRow row={row} /> : null}
       {row.kind === "sent-message" ? <SentMessageTimelineRow row={row} /> : null}
       {row.kind === "viewed-images" ? <ViewedImagesTimelineRow row={row} /> : null}
       {row.kind === "mcp-app" ? <McpAppTimelineRow row={row} /> : null}
+      {row.kind === "review-note" ? <ReviewNoteCard note={row.note} /> : null}
+      {row.kind === "review-reply" ? <ReviewReplyCard reply={row.reply} /> : null}
       {row.kind === "working" ? <WorkingTimelineRow row={row} /> : null}
       {row.kind === "worktree-setup" ? <WorktreeSetupTimelineRow row={row} /> : null}
       {row.kind === "event" ? <V2EventTimelineRow row={row} /> : null}

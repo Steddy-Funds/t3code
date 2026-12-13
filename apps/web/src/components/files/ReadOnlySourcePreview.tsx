@@ -3,9 +3,9 @@ import type { FileOptions } from "@pierre/diffs/react";
 import { type ClipboardEvent, useEffect, useRef, useState } from "react";
 
 import { StyledDiffCodeView } from "~/components/diffs/StyledDiffCodeView";
+import { useDiffThemeName } from "~/hooks/useDiffThemeName";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useRenderedAppearance } from "~/hooks/useTheme";
-import { resolveDiffThemeName } from "~/lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 
 import { FILE_LINK_REVEAL_UNSAFE_CSS } from "./fileSurfaceChrome";
@@ -29,6 +29,7 @@ export default function ReadOnlySourcePreview(props: {
   readonly tokenizeMaxLength?: number;
 }) {
   const resolvedTheme = useRenderedAppearance();
+  const diffThemeName = useDiffThemeName(resolvedTheme);
   const defaultWordWrap = useClientSettings((settings) => settings.wordWrap);
   const wordWrap = props.wordWrap ?? defaultWordWrap;
   const { text, onPostRender } = props;
@@ -116,14 +117,14 @@ export default function ReadOnlySourcePreview(props: {
     >
       <StyledDiffCodeView<unknown>
         // Not keyed on the text: a file that grows or finishes downloading keeps its scroll position.
-        key={`${props.name}:${resolvedTheme}`}
+        key={`${props.name}:${resolvedTheme}:${diffThemeName}`}
         className="file-preview-virtualizer min-h-0 flex-1 overflow-auto"
         items={items}
         unsafeCSSExtra={READ_ONLY_SOURCE_UNSAFE_CSS}
         options={{
           disableFileHeader: true,
           overflow: wordWrap ? "wrap" : "scroll",
-          theme: resolveDiffThemeName(resolvedTheme),
+          theme: diffThemeName,
           preferredHighlighter: PREFERRED_HIGHLIGHTER,
           ...(props.tokenizeMaxLength === undefined
             ? {}

@@ -13,12 +13,14 @@ import {
   isProviderNativeSubagentThread,
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
 
 import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
 import { presentThreadShell, threadRuntimeIsActive } from "./models.ts";
 import { hiddenThreadKeys, NO_HIDDEN_THREADS } from "./threadTagFilter.ts";
+import { type AgentTree, buildAgentTree } from "./threadRelationships.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
 import {
   arrayElementsEqual,
@@ -38,6 +40,23 @@ const EMPTY_SIDE_CHATS_BY_PARENT: ReadonlyMap<
   ReadonlyArray<OrchestrationV2ThreadShell>
 > = new Map();
 const EMPTY_THREAD_SHELLS: ReadonlyArray<EnvironmentThreadShell> = Object.freeze([]);
+
+export interface AgentLineageNode {
+  readonly key: string;
+  readonly environmentId: EnvironmentId;
+  readonly thread: OrchestrationV2ThreadShell;
+}
+
+export interface AgentTreeSummary {
+  /** Live agents in the tree, the thread itself included. */
+  readonly live: number;
+  /** Every agent in the tree, the thread itself included. */
+  readonly size: number;
+  /** Live agents below the thread. */
+  readonly descendantsLive: number;
+}
+
+const EMPTY_AGENT_TREE_SUMMARY: AgentTreeSummary = { live: 0, size: 0, descendantsLive: 0 };
 const EMPTY_THREAD_REFS_BY_PROJECT: ReadonlyMap<
   ProjectId,
   ReadonlyArray<ScopedThreadRef>
@@ -109,41 +128,56 @@ export function resolveListedAncestorThreadRef(
   return ref;
 }
 
+function childRequest(thread: OrchestrationV2ThreadShell): PendingSubagentRequest | null {
+  const request = thread.pendingRuntimeRequest;
+  if (request === null || request.kind === "auth_refresh") return null;
+  return {
+    kind: request.kind === "user_input" ? "user_input" : "approval",
+    id: request.id,
+    createdAt: DateTime.formatIso(request.createdAt),
+  };
+}
+
 /** Provider-native
     subagents ask on their parent, so they are skipped. */
 function subagentRequest(thread: OrchestrationV2ThreadShell): PendingSubagentRequest | null {
-  const kind = thread.pendingRuntimeRequest?.kind;
   if (
-    kind === undefined ||
-    kind === "auth_refresh" ||
     (thread.lineage.relationshipToParent !== "subagent" && thread.delegatedFrom === undefined) ||
     isProviderNativeSubagentThread(thread) ||
     !isChildRunLive(thread)
   ) {
     return null;
   }
-  return kind === "user_input" ? "user_input" : "approval";
+  return childRequest(thread);
 }
 
 /** A user-only card keeps its mark through roll-ups; clients see it as user_input. */
-type RolledUpRequest = PendingSubagentRequest | "user_only_input";
+type RolledUpRequest = Omit<PendingSubagentRequest, "kind"> & {
+  readonly kind: PendingSubagentRequest["kind"] | "user_only_input";
+};
 
 const rolledUpRequest = (
   thread: OrchestrationV2ThreadShell,
   request: PendingSubagentRequest | null,
 ): RolledUpRequest | null =>
-  request === "user_input" && thread.pendingRuntimeRequest?.userOnly === true
-    ? "user_only_input"
+  request?.kind === "user_input" && thread.pendingRuntimeRequest?.userOnly === true
+    ? { ...request, kind: "user_only_input" }
     : request;
 
 /** A side chat asks its user directly, so questions roll up to the parent as well as approvals. */
 function sideChatRequest(thread: OrchestrationV2ThreadShell): PendingSubagentRequest | null {
-  const kind = thread.pendingRuntimeRequest?.kind;
-  if (kind === undefined || kind === "auth_refresh" || thread.lineage.sideChat !== true) {
-    return null;
-  }
-  return kind === "user_input" ? "user_input" : "approval";
+  return thread.lineage.sideChat === true ? childRequest(thread) : null;
 }
+
+/** An approval wins over a question; among equals the newest shows, so a visit marks what it saw. */
+function outranks(next: RolledUpRequest, current: RolledUpRequest | undefined): boolean {
+  if (current === undefined) return true;
+  if ((next.kind === "approval") !== (current.kind === "approval")) return next.kind === "approval";
+  return Date.parse(next.createdAt) > Date.parse(current.createdAt);
+}
+
+const sameRequest = (left: RolledUpRequest | undefined, right: RolledUpRequest) =>
+  left !== undefined && left.kind === right.kind && left.id === right.id;
 
 const asksParent = (thread: OrchestrationV2ThreadShell) =>
   subagentRequest(thread) !== null || sideChatRequest(thread) !== null;
@@ -165,12 +199,12 @@ function pendingSubagentRequestsByThread(
   let byId: ReadonlyMap<ThreadId, OrchestrationV2ThreadShell> | undefined;
   const flag = (firstParentId: ThreadId | null, request: RolledUpRequest, seen: Set<ThreadId>) => {
     // The coordinator answers child questions; approvals and user-only cards need the user.
-    if (request === "user_input") return;
+    if (request.kind === "user_input") return;
     byId ??= new Map(threads.map((thread) => [thread.id, thread] as const));
     let parentId = firstParentId;
     while (parentId !== null && !seen.has(parentId)) {
       seen.add(parentId);
-      if (requests.get(parentId) !== "approval") requests.set(parentId, request);
+      if (outranks(request, requests.get(parentId))) requests.set(parentId, request);
       const parent = byId.get(parentId);
       parentId =
         parent?.lineage.relationshipToParent === "subagent" || parent?.lineage.sideChat === true
@@ -182,7 +216,7 @@ function pendingSubagentRequestsByThread(
     const parentId = child.lineage.parentThreadId;
     if (child.lineage.sideChat === true) {
       const request = sideChatRequest(child);
-      if (parentId !== null && request !== null && requests.get(parentId) !== "approval") {
+      if (parentId !== null && request !== null && outranks(request, requests.get(parentId))) {
         requests.set(parentId, request);
       }
       continue;
@@ -200,7 +234,7 @@ const sameRequests = (
   right: ReadonlyMap<ThreadId, RolledUpRequest>,
 ) =>
   left.size === right.size &&
-  [...right].every(([threadId, request]) => left.get(threadId) === request);
+  [...right].every(([threadId, request]) => sameRequest(left.get(threadId), request));
 
 export function childThreadInputsTitle(
   children: ReadonlyArray<Pick<EnvironmentThreadShell, "hasPendingApprovals" | "lineage">>,
@@ -274,9 +308,13 @@ export function createEnvironmentThreadShellAtoms(input: {
 }) {
   // Point reads and aggregate lists share values without keeping an atom alive
   // for every listed thread. Replaced source objects can be collected.
+  // One presented shell per environment, replaced when the request it shows changes.
   const scopedThreads = new WeakMap<
     OrchestrationV2ThreadShell,
-    Map<string, EnvironmentThreadShell>
+    Map<
+      EnvironmentId,
+      { readonly request: PendingSubagentRequest | null; readonly value: EnvironmentThreadShell }
+    >
   >();
   const scopedThread = (
     environmentId: EnvironmentId,
@@ -289,12 +327,16 @@ export function createEnvironmentThreadShellAtoms(input: {
       scopedThreads.set(thread, byEnvironment);
     }
     const request = subagentRequests.get(thread.id) ?? null;
-    const key = request === null ? environmentId : `${environmentId}:${request}`;
-    let value = byEnvironment.get(key);
-    if (value === undefined) {
-      value = presentThreadShell(environmentId, thread, request);
-      byEnvironment.set(key, value);
+    const cached = byEnvironment.get(environmentId);
+    if (
+      cached !== undefined &&
+      (cached.request === request ||
+        (cached.request !== null && request !== null && sameRequest(cached.request, request)))
+    ) {
+      return cached.value;
     }
+    const value = presentThreadShell(environmentId, thread, request);
+    byEnvironment.set(environmentId, { request, value });
     return value;
   };
 
@@ -377,7 +419,15 @@ export function createEnvironmentThreadShellAtoms(input: {
         const delegated = tasks.flatMap(({ runsIn, thread, parentThreadId }) => {
           const own = rolledUpRequest(thread, subagentRequest(thread));
           const nested = requestsOf(runsIn).get(thread.id);
-          const request = own === "approval" ? own : (nested ?? own);
+          // A plain question is the coordinator's to answer, so it never hides what needs the user.
+          const asks = [own, nested ?? null].filter(
+            (ask): ask is RolledUpRequest => ask !== null && ask.kind !== "user_input",
+          );
+          const request =
+            asks.reduce<RolledUpRequest | null>(
+              (best, ask) => (outranks(ask, best ?? undefined) ? ask : best),
+              null,
+            ) ?? own;
           return request === null ? [] : [{ parentThreadId, request }];
         });
         if (delegated.length === 0) continue;
@@ -402,7 +452,13 @@ export function createEnvironmentThreadShellAtoms(input: {
         get(localSubagentRequestsAtom(environmentId));
       const next = new Map<ThreadId, PendingSubagentRequest>();
       for (const [threadId, request] of rolledUp) {
-        next.set(threadId, request === "user_only_input" ? "user_input" : request);
+        const shown: PendingSubagentRequest = {
+          ...request,
+          kind: request.kind === "user_only_input" ? "user_input" : request.kind,
+        };
+        const kept = previous.get(threadId);
+        // Kept identity lets shells and notification state skip unchanged threads.
+        next.set(threadId, kept !== undefined && sameRequest(kept, shown) ? kept : shown);
       }
       if (sameRequests(previous, next)) return previous;
       previous = next;
@@ -507,6 +563,38 @@ export function createEnvironmentThreadShellAtoms(input: {
   // Child approvals and questions are hidden with their sidebar rows. Read their
   // shell summaries, without subscribing to every child transcript. A task
   // delegated to a linked environment is a child too, with its own subagents.
+  type ChildThread = {
+    readonly environmentId: EnvironmentId;
+    readonly thread: OrchestrationV2ThreadShell;
+  };
+  // Child threads by parent key, built once per change for every row that walks its tree.
+  const childThreadsByParentAtom = Atom.make((get) => {
+    const children = new Map<string, ChildThread[]>();
+    const addChild = (
+      parent: ScopedThreadRef,
+      environmentId: EnvironmentId,
+      thread: OrchestrationV2ThreadShell,
+    ) => {
+      const siblings = children.get(threadKey(parent));
+      if (siblings) siblings.push({ environmentId, thread });
+      else children.set(threadKey(parent), [{ environmentId, thread }]);
+    };
+    for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
+      for (const thread of get(environmentThreadsAtom(environmentId))) {
+        const parent = thread.lineage.parentThreadId;
+        if (
+          parent !== null &&
+          (thread.lineage.relationshipToParent === "subagent" || thread.lineage.sideChat === true)
+        ) {
+          addChild({ environmentId, threadId: parent }, environmentId, thread);
+        } else if (thread.delegatedFrom !== undefined) {
+          addChild(thread.delegatedFrom, environmentId, thread);
+        }
+      }
+    }
+    return children as ReadonlyMap<string, ReadonlyArray<ChildThread>>;
+  }).pipe(Atom.withLabel("environment-child-threads-by-parent"));
+
   const childThreadInputsAtomFamily = Atom.family((key: string) => {
     let previous: ReadonlyArray<EnvironmentThreadShell> = [];
     return Atom.make((get) => {
@@ -514,32 +602,7 @@ export function createEnvironmentThreadShellAtoms(input: {
         if (previous.length !== 0) previous = [];
         return previous;
       }
-      const children = new Map<
-        string,
-        Array<{ environmentId: EnvironmentId; thread: OrchestrationV2ThreadShell }>
-      >();
-      const addChild = (
-        parent: ScopedThreadRef,
-        environmentId: EnvironmentId,
-        thread: OrchestrationV2ThreadShell,
-      ) => {
-        const siblings = children.get(threadKey(parent));
-        if (siblings) siblings.push({ environmentId, thread });
-        else children.set(threadKey(parent), [{ environmentId, thread }]);
-      };
-      for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
-        for (const thread of get(environmentThreadsAtom(environmentId))) {
-          const parent = thread.lineage.parentThreadId;
-          if (
-            parent !== null &&
-            (thread.lineage.relationshipToParent === "subagent" || thread.lineage.sideChat === true)
-          ) {
-            addChild({ environmentId, threadId: parent }, environmentId, thread);
-          } else if (thread.delegatedFrom !== undefined) {
-            addChild(thread.delegatedFrom, environmentId, thread);
-          }
-        }
-      }
+      const children = get(childThreadsByParentAtom);
       const seen = new Set<string>([key]);
       const pending = [key];
       const next: EnvironmentThreadShell[] = [];
@@ -573,6 +636,48 @@ export function createEnvironmentThreadShellAtoms(input: {
       previous = next;
       return next;
     }).pipe(Atom.withLabel(`environment-child-thread-inputs:${key}`));
+  });
+
+  const agentTreeAtomFamily = Atom.family((key: string) =>
+    Atom.make((get): AgentTree<AgentLineageNode> | null => {
+      const ref = parseThreadKey(key);
+      const thread = get(environmentThreadIndexAtom(ref.environmentId)).get(ref.threadId);
+      if (thread === undefined) return null;
+      const children = get(childThreadsByParentAtom);
+      const node = (environmentId: EnvironmentId, child: OrchestrationV2ThreadShell) => ({
+        key: threadKey({ environmentId, threadId: child.id }),
+        environmentId,
+        thread: child,
+      });
+      return buildAgentTree(node(ref.environmentId, thread), (parent) =>
+        (children.get(parent.key) ?? []).map((child) => node(child.environmentId, child.thread)),
+      );
+    }).pipe(Atom.withLabel(`environment-agent-tree:${key}`)),
+  );
+
+  // Counts only, kept by identity while they hold, so a row re-renders only when one changes.
+  const agentTreeSummaryAtomFamily = Atom.family((key: string) => {
+    let previous: AgentTreeSummary = EMPTY_AGENT_TREE_SUMMARY;
+    return Atom.make((get) => {
+      const tree = get(agentTreeAtomFamily(key));
+      const next: AgentTreeSummary =
+        tree === null
+          ? EMPTY_AGENT_TREE_SUMMARY
+          : {
+              live: tree.live,
+              size: tree.size,
+              descendantsLive: tree.live - (tree.working ? 1 : 0),
+            };
+      if (
+        previous.live === next.live &&
+        previous.size === next.size &&
+        previous.descendantsLive === next.descendantsLive
+      ) {
+        return previous;
+      }
+      previous = next;
+      return next;
+    }).pipe(Atom.withLabel(`environment-agent-tree-summary:${key}`));
   });
 
   // A parent's side chats. Rows read only ids, titles and whether one needs the user, so
@@ -805,11 +910,14 @@ export function createEnvironmentThreadShellAtoms(input: {
     navigationThreadShellsAtom,
     delegatedUnderParentAtom,
     pendingSubagentRequestsAtom,
+    childThreadsByParentAtom,
     threadShellsForProjectRefsAtom: (refs: ReadonlyArray<ScopedProjectRef>) =>
       threadShellsForProjectRefsAtomFamily(projectRefCollectionKey(refs)),
     threadShellAtom: (ref: ScopedThreadRef) => threadShellAtomFamily(threadKey(ref)),
     quietThreadShellAtom: (ref: ScopedThreadRef) => quietThreadShellAtomFamily(threadKey(ref)),
     childThreadInputsAtom: (ref: ScopedThreadRef) => childThreadInputsAtomFamily(threadKey(ref)),
+    agentTreeAtom: (ref: ScopedThreadRef) => agentTreeAtomFamily(threadKey(ref)),
+    agentTreeSummaryAtom: (ref: ScopedThreadRef) => agentTreeSummaryAtomFamily(threadKey(ref)),
     sideChatsAtom: (ref: ScopedThreadRef) => sideChatsAtomFamily(threadKey(ref)),
   };
 }

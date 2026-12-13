@@ -221,6 +221,9 @@ describe("searchSettings", () => {
     expect(searchSettings("toggle sidebar")[0]?.id).toBe("keybinding-sidebar.toggle");
     expect(searchSettings("sidebar.toggle")[0]?.id).toBe("keybinding-sidebar.toggle");
     expect(searchSettings("mod+b")[0]?.id).toBe("keybinding-sidebar.toggle");
+    expect(searchSettings("mod+b").map((item) => item.id)).toContain(
+      "keybinding-code.goToDeclaration",
+    );
     expect(searchSettings("copy link")[0]).toMatchObject({
       id: "keybinding-thread.copyReference",
       to: "/settings/keybindings",
@@ -248,6 +251,15 @@ describe("searchSettings", () => {
     ] as const) {
       expect(searchSettings(title)[0]?.id, title).toBe(id);
     }
+    expect(searchSettings("machine stressed")[0]).toMatchObject({
+      id: "machine-stressed-notifications",
+      to: "/settings/general",
+    });
+    expect(searchSettings("stress thresholds")[0]).toMatchObject({
+      id: "machine-stress-thresholds",
+      to: "/settings/access",
+      targetId: "connections-environment",
+    });
   });
 
   it("keeps catalog result ids unique", () => {

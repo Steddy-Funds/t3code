@@ -8,6 +8,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import {
+  AlarmClockIcon,
   ArchiveIcon,
   FlaskConicalIcon,
   BotIcon,
@@ -20,6 +21,7 @@ import {
   InfoIcon,
   MessageSquareTextIcon,
   MessagesSquareIcon,
+  PinIcon,
   PanelsTopLeftIcon,
   KeyboardIcon,
   KeyRoundIcon,
@@ -104,6 +106,8 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/snap-shot": SnapShotIcon,
   "/settings/providers": BotIcon,
   "/settings/threads": MessagesSquareIcon,
+  "/settings/pin-tags": PinIcon,
+  "/settings/snoozes": AlarmClockIcon,
   "/settings/browser": GlobeIcon,
   "/settings/devices": SmartphoneIcon,
   "/settings/scheduled-tasks": CalendarClockIcon,

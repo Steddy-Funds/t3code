@@ -1,5 +1,9 @@
-import { useMessages } from "gt-react";
-import { type ReactNode } from "react";
+import { type MessageId } from "@t3tools/contracts";
+import { useGT, useMessages } from "gt-react";
+import { ReplyIcon } from "lucide-react";
+import { type ReactNode, use } from "react";
+import { Button } from "../ui/button";
+import { TimelineRowCtx } from "./timelineRowContext";
 import { cn } from "~/lib/utils";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
@@ -9,6 +13,29 @@ export const MESSAGE_HEADING_LEVEL = 3;
 
 export function MessageAuthorHeading({ children }: { children: string }) {
   return <h3 className="sr-only select-none">{children}</h3>;
+}
+
+/** Also reachable by swiping the message right with two fingers. */
+export function MessageReplyButton({ messageId }: { messageId: MessageId }) {
+  const { onReplyToMessage } = use(TimelineRowCtx);
+  const gt = useGT();
+  if (!onReplyToMessage) return null;
+  return (
+    <SharedTooltipTrigger
+      render={
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost-muted"
+          aria-label={gt("Reply")}
+          onClick={() => onReplyToMessage(messageId)}
+        />
+      }
+      label={<p>{gt("Reply")}</p>}
+    >
+      <ReplyIcon className="size-3" />
+    </SharedTooltipTrigger>
+  );
 }
 
 export function TimelineRowTimestamp({

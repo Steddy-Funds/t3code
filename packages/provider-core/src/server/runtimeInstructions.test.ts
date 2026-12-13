@@ -15,6 +15,9 @@ describe("buildRuntimeInstructions", () => {
     });
 
     assert.include(instructions, "through the Antigravity harness, as gemini-3.8-flash.");
+    assert.include(instructions, "```doc fence");
+    assert.include(instructions, "workspace-relative base=file:path");
+    assert.include(instructions, "````doc");
     assert.notInclude(instructions, "<pull_request_linking>");
   });
 

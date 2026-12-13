@@ -57,6 +57,7 @@
       "entry": [
         "src/bin.ts!",
         "src/claude-history-worker.ts!",
+        "src/guard.ts!",
         "src/process-launcher.ts!",
         "scripts/cli.ts",
         "scripts/fetch-expo-schema.ts",
@@ -78,6 +79,7 @@
         "@t3tools/web",
         "ffi-rs",
         "transcribe-cpp",
+        "typescript-lsp",
       ],
     },
     "apps/desktop": {
@@ -98,6 +100,8 @@
         "src/preview-pip-preload.ts!",
         "src/mac-permission-preload.ts!",
         "src/preview/Annotation.css!",
+        // The mock Glint helper runs by path, from tests and from Settings → Labs.
+        "test/fixtures/glint-mock-helper.mjs",
       ],
       // The injected runtime resolves Playwright by string; release tooling runs
       // electron-builder from this workspace, outside its package scripts.

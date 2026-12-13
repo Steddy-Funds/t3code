@@ -11,6 +11,7 @@ import {
 import { canSnooze, effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import {
   AuthOrchestrationOperateScope,
+  isBackgroundedThread,
   type ScopedThreadRef,
   type ThreadId,
   type ContextMenuSource,
@@ -22,6 +23,7 @@ import { pickSnoozePreset, resolveSnoozePresets } from "../components/Sidebar.sn
 import {
   buildThreadActionMenuItems,
   isThreadTriageAction,
+  pinAsTag,
   threadActionRequiresOperate,
   type ThreadActionMenuId,
 } from "../components/threadActionMenu.logic";
@@ -34,12 +36,14 @@ import { threadEnvironment } from "../state/threads";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import { readEnvironmentScope } from "../state/session";
 import {
+  readEnvironmentServerConfig,
   readEnvironmentServerConfigLoaded,
   readEnvironmentSupportsAutoSettleOptOut,
   readThreadShell,
   useProjects,
 } from "../state/entities";
 import { usePrimaryEnvironmentId } from "../state/environments";
+import { readPinTagMenuState } from "../state/pinTagCatalogs";
 import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import {
@@ -52,6 +56,7 @@ import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { useCopyToClipboard } from "./useCopyToClipboard";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import { useClientSettings } from "./useSettings";
+import { threadLoadMenuState, useThreadLoadMenuActions } from "./useThreadLoadMenuActions";
 import { canTurnThreadIntoProject, useThreadActions } from "./useThreadActions";
 
 function failureToast(title: string, error: unknown) {
@@ -90,6 +95,7 @@ export function useThreadActionMenu(input: {
     pinThread,
     confirmAndUnpinThread,
     setThreadAutoSettle,
+    setThreadBackgrounded,
     archiveThread,
     deleteThread,
     markThreadUnread,
@@ -98,10 +104,12 @@ export function useThreadActionMenu(input: {
   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
     reportFailure: false,
   });
+  const runLoadMenuAction = useThreadLoadMenuActions();
   const handleNewThread = useNewThreadHandler();
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
+  const backgroundedShelfEnabled = useClientSettings((s) => s.sidebarBackgroundedShelfEnabled);
   const { copyToClipboard: copyPathToClipboard } = useCopyToClipboard<{ path: string }>({
     onError: (error) => failureToast(m(msg("Failed to copy path")), error),
   });
@@ -118,7 +126,7 @@ export function useThreadActionMenu(input: {
   });
 
   /** The thread's menu as of now, and a runner for its actions. Null until the thread loads. */
-  const readMenu = () => {
+  const readMenu = (position?: { x: number; y: number }) => {
     if (threadRef === null) return null;
     const thread = readThreadShell(threadRef);
     if (!thread) return null;
@@ -132,6 +140,7 @@ export function useThreadActionMenu(input: {
       titleRegeneration: configLoaded,
     };
     const isRegeneratingTitle = thread.titleRegeneration != null;
+    const serverConfig = readEnvironmentServerConfig(threadRef.environmentId);
     const snoozePresets = resolveSnoozePresets(now, timestampFormat, threadRef.environmentId);
     const items = buildThreadActionMenuItems({
       canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
@@ -144,14 +153,17 @@ export function useThreadActionMenu(input: {
       isSettled: supports.settlement && thread.settledOverride === "settled",
       autoSettleEnabled: thread.autoSettleDisabledAt == null,
       isSnoozed: supports.snooze && effectiveSnoozed(thread, { now: now.toISOString() }),
+      isBackgrounded: backgroundedShelfEnabled ? isBackgroundedThread(thread.source) : undefined,
       canSnoozeNow: canSnooze(thread, { now: now.toISOString() }),
       isRegeneratingTitle,
       isRunning: !threadRuntimeCanArchive(thread.runtime),
       hasCompletedRun: thread.latestRun?.completedAt != null,
       supports,
       snoozePresets,
+      pinTags: readPinTagMenuState([thread]),
       canShareWithGuest,
       canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+      ...threadLoadMenuState(serverConfig, thread),
     });
     const run = async (action: ThreadActionMenuId) => {
       const api = readLocalApi();
@@ -171,7 +183,7 @@ export function useThreadActionMenu(input: {
       if (action.startsWith("snooze:")) {
         const preset =
           action === "snooze:custom"
-            ? await requestCustomSnooze()
+            ? await requestCustomSnooze(position)
             : pickSnoozePreset(
                 snoozePresets,
                 action.slice("snooze:".length),
@@ -179,7 +191,7 @@ export function useThreadActionMenu(input: {
                 threadRef.environmentId,
               );
         if (!preset) return;
-        const result = await snoozeThread(threadRef, preset.snoozedUntil);
+        const result = await snoozeThread(threadRef, preset.snoozedUntil, preset);
         if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
           failureToast(m(msg("Failed to snooze thread")), squashAtomCommandFailure(result));
         }
@@ -194,6 +206,13 @@ export function useThreadActionMenu(input: {
           failureToast(title, squashAtomCommandFailure(result));
         }
       };
+      const pinTag = pinAsTag(action);
+      if (pinTag !== null) {
+        await reportFailure(m(msg("Failed to pin thread")), () =>
+          pinThread(threadRef, { tag: pinTag }),
+        );
+        return;
+      }
       switch (action) {
         case "find":
           onFind?.(threadRef);
@@ -241,6 +260,12 @@ export function useThreadActionMenu(input: {
         case "pin":
           await reportFailure(m(msg("Failed to pin thread")), () => pinThread(threadRef));
           return;
+        case "background":
+        case "unbackground":
+          await reportFailure("Failed to update thread", () =>
+            setThreadBackgrounded(threadRef, action === "background"),
+          );
+          return;
         case "unpin": {
           await reportFailure(m(msg("Failed to unpin thread")), () =>
             confirmAndUnpinThread(threadRef),
@@ -252,6 +277,12 @@ export function useThreadActionMenu(input: {
           await reportFailure(m(msg("Failed to update auto-settle")), () =>
             setThreadAutoSettle(threadRef, action === "auto-settle:enabled"),
           );
+          return;
+        case "priority:low":
+        case "priority:normal":
+        case "priority:default":
+        case "resume-load-pause":
+          await runLoadMenuAction(action, threadRef);
           return;
         case "rename":
           onStartRename?.();
@@ -375,7 +406,7 @@ export function useThreadActionMenu(input: {
     void (async () => {
       const api = readLocalApi();
       if (!api || threadRef === null) return;
-      const menu = readMenu();
+      const menu = readMenu(position);
       if (!menu) {
         failureToast(
           m(msg("Thread actions unavailable")),

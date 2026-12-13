@@ -9,6 +9,7 @@ import {
   assistantCitationNavigation,
 } from "../../lib/assistantCitationNavigation";
 import {
+  isSidebarUtilityPage,
   startMainAppLocationTracking,
   useCloseAppModal,
   useNavigateToMainApp,
@@ -107,5 +108,20 @@ describe("main app return location", () => {
     await vi.waitFor(() => expect(router.state.location.pathname).toBe(otherThreadPath));
     router.history.forward();
     await vi.waitFor(() => expect(router.state.location.pathname).toBe(otherThreadPath));
+  });
+});
+
+describe("isSidebarUtilityPage", () => {
+  it.each([
+    ["/machines", true],
+    ["/machines/machine-a", true],
+    ["/projects/a", true],
+    ["/pull-requests", true],
+    ["/machinesx", false],
+    ["/settings/connections", false],
+    [THREAD_PATH, false],
+    ["/", false],
+  ])("%s → %s", (pathname, expected) => {
+    expect(isSidebarUtilityPage(pathname)).toBe(expected);
   });
 });

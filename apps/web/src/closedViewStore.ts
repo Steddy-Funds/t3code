@@ -64,6 +64,7 @@ const isClosedViewEntry = (entry: unknown): entry is ClosedViewEntry => {
     case "diff":
     case "files":
     case "pull-requests":
+    case "images":
       return surface.id === surface.kind;
     case "preview":
       return surface.resourceId === null || typeof surface.resourceId === "string";
@@ -90,6 +91,11 @@ const isClosedViewEntry = (entry: unknown): entry is ClosedViewEntry => {
       return (
         (surface.title === null || typeof surface.title === "string") &&
         decodeLinkedThreadSurface(surface)?.id === surface.id
+      );
+    case "machine":
+      return (
+        typeof surface.environmentId === "string" &&
+        surface.id === `machine:${surface.environmentId}`
       );
     case "pull-request":
       return (

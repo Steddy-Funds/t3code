@@ -38,6 +38,16 @@ import {
 import { scheduleTimeZoneLabel } from "@t3tools/client-runtime/scheduled-task-time-zone";
 import { scheduledTaskWorktreeBaseRef } from "@t3tools/client-runtime/scheduled-task-worktree";
 import {
+  DEFAULT_LOAD_SCHEDULE_DRAFT,
+  isGpuLoadMetric,
+  LOAD_METRICS,
+  loadVerdictState,
+  withLoadMetric,
+  withLoadVerdictState,
+  type LoadConditionDraft,
+} from "@t3tools/client-runtime/scheduled-task-schedule";
+import {
+  MAX_LOAD_SUSTAIN_SECONDS,
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
   MAX_WEBHOOK_FILTERS,
   MIN_SCHEDULED_TASK_INTERVAL_MS,
@@ -53,7 +63,11 @@ import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../../i18n/messages";
 
 import { formatRelativeTime } from "../../timestampFormat";
-import { useClientSettings, useEnvironmentSettings } from "../../hooks/useSettings";
+import {
+  useClientSettings,
+  useEnvironmentSettings,
+  useUpdateEnvironmentSettings,
+} from "../../hooks/useSettings";
 import { getCustomModelOptionsByInstance, selectsPlanAgent } from "../../modelSelection";
 import { providerInstanceEntriesFor } from "../../providerInstances";
 import { usePrimaryCloudLinkState } from "../../cloud/cloudLinkState";
@@ -65,6 +79,7 @@ import { useNowMinute } from "../../hooks/useNowMinute";
 import {
   useEnvironment,
   useEnvironmentHttpBaseUrl,
+  usePrimaryEnvironmentId,
   type EnvironmentPresentation,
 } from "../../state/environments";
 import {
@@ -84,13 +99,18 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { WorktreeBaseBranchPicker } from "../WorktreeBaseBranchPicker";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { ConnectionStatusDot, connectionPhaseDotClassName } from "../ConnectionStatusDot";
-import { AuthOrchestrationOperateScope, clampManagedRuntimeMode } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  AuthSettingsWriteScope,
+  clampManagedRuntimeMode,
+} from "@t3tools/contracts";
 import { resolvePastedPath } from "@t3tools/shared/path";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { ManagedNotice } from "../ManagedPolicy";
-import { readEnvironmentScope } from "~/state/session";
+import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { EnvironmentRow, useEnvironmentTransportLabel } from "./EnvironmentRow";
+import { environmentSettingsTargetId } from "./SavedEnvironmentRows";
 import { SettingsGroup } from "./SettingsGroup";
 import { settingsScopeEnvironmentLabel, settingsScopeEnvironmentLabels } from "./settingsScopeAxis";
 import {
@@ -214,6 +234,7 @@ const EMPTY_DRAFT: DraftState = {
   coalesceWindowSeconds: "",
   filters: [],
   savedFilters: [],
+  load: DEFAULT_LOAD_SCHEDULE_DRAFT,
 };
 
 function WebhookFiltersField({
@@ -438,7 +459,8 @@ export function ScheduledTasksSettings(target: {
   }
   if (linkedTask && linkedEnvironmentId !== undefined && openedLinkTaskId !== target.taskId) {
     setOpenedLinkTaskId(target.taskId);
-    if (editor === null) setEditor({ environmentId: linkedEnvironmentId, task: linkedTask });
+    if (editor === null && linkedTask.builtIn === undefined)
+      setEditor({ environmentId: linkedEnvironmentId, task: linkedTask });
   }
   const navigate = useNavigate({ from: "/settings/scheduled-tasks" });
   const closeEditor = () => {
@@ -609,6 +631,7 @@ function ScheduledTaskEnvironmentList({
           <div key={environment.environmentId} className="divide-y divide-border/50">
             <EnvironmentRow
               kind={resolveEnvironmentMachineKind(environment.serverConfig)}
+              environmentId={environment.environmentId}
               label={primary}
               subtitle={
                 <ScheduledTaskEnvironmentSubtitle environment={environment} secondary={secondary} />
@@ -725,6 +748,7 @@ function ScheduledTaskEnvironmentSection({
       icon={
         <EnvironmentMachineIcon
           kind={resolveEnvironmentMachineKind(environment.serverConfig)}
+          environmentId={environment.environmentId}
           className="size-3.5"
         />
       }
@@ -825,6 +849,8 @@ function ScheduledTaskRow({
   const [busy, setBusy] = useState(false);
   const [deliveriesOpen, setDeliveriesOpen] = useState(false);
   const isWebhook = task.schedule.type === "webhook";
+  const builtIn = task.builtIn !== undefined;
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
   const toggle = useAtomCommand(serverEnvironment.setScheduledTaskEnabled, {
     label: "scheduled task enabled",
   });
@@ -855,7 +881,10 @@ function ScheduledTaskRow({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not update scheduled task"),
+          title:
+            action === "run"
+              ? gt("Could not run scheduled task")
+              : gt("Could not update scheduled task"),
           description: String(squashAtomCommandFailure(result)),
         }),
       );
@@ -867,6 +896,11 @@ function ScheduledTaskRow({
       description={<span className="line-clamp-2">{task.prompt}</span>}
       status={
         <div className="flex flex-wrap items-center gap-2">
+          {builtIn ? (
+            <Badge variant="outline">
+              <T>Built-in</T>
+            </Badge>
+          ) : null}
           <span>
             {scheduleLabel(
               task.schedule,
@@ -883,6 +917,8 @@ function ScheduledTaskRow({
               gt("Paused")
             ) : isWebhook ? (
               gt("Listening")
+            ) : task.schedule.type === "load" ? (
+              gt("Watching")
             ) : task.nextRunAt ? (
               <T>
                 Next run <ScheduledRelativeLabel value={task.nextRunAt} />
@@ -900,16 +936,33 @@ function ScheduledTaskRow({
             <ScheduledTaskThreadLink environmentId={environmentId} threadId={task.threadId} />
           ) : null}
           {task.lastRunError ? <span className="text-destructive">{task.lastRunError}</span> : null}
+          {builtIn ? (
+            <Link
+              {...(environmentId === primaryEnvironmentId
+                ? { to: "/settings/access", hash: "connections-environment" }
+                : {
+                    to: "/settings/connections",
+                    hash: environmentSettingsTargetId(environmentId),
+                  })}
+              className="text-foreground underline-offset-4 hover:underline"
+            >
+              Machine settings
+            </Link>
+          ) : null}
         </div>
       }
       control={
         <div className="flex items-center gap-2">
-          <Switch
-            checked={task.enabled}
-            disabled={busy || !canOperate}
-            aria-label={gt("Enable {title}", { title: task.title })}
-            onCheckedChange={() => void act("toggle")}
-          />
+          {builtIn ? (
+            <BuiltInTaskSwitch environmentId={environmentId} task={task} />
+          ) : (
+            <Switch
+              checked={task.enabled}
+              disabled={busy || !canOperate}
+              aria-label={gt("Enable {title}", { title: task.title })}
+              onCheckedChange={() => void act("toggle")}
+            />
+          )}
           <Menu>
             <MenuTrigger
               render={
@@ -924,10 +977,12 @@ function ScheduledTaskRow({
               <MoreHorizontalIcon className="size-4" />
             </MenuTrigger>
             <MenuPopup align="end">
-              <MenuItem onClick={onEdit}>
-                <PencilIcon />
-                <T>Edit</T>
-              </MenuItem>
+              {builtIn ? null : (
+                <MenuItem onClick={onEdit}>
+                  <PencilIcon />
+                  <T>Edit</T>
+                </MenuItem>
+              )}
               {isWebhook ? (
                 <MenuItem onClick={() => setDeliveriesOpen(true)}>
                   <InboxIcon />
@@ -939,11 +994,15 @@ function ScheduledTaskRow({
                   <T>Run now</T>
                 </MenuItem>
               )}
-              <MenuSeparator />
-              <MenuItem onClick={() => void act("delete")}>
-                <Trash2Icon />
-                Delete
-              </MenuItem>
+              {builtIn ? null : (
+                <>
+                  <MenuSeparator />
+                  <MenuItem onClick={() => void act("delete")}>
+                    <Trash2Icon />
+                    Delete
+                  </MenuItem>
+                </>
+              )}
             </MenuPopup>
           </Menu>
           {deliveriesOpen ? (
@@ -954,6 +1013,42 @@ function ScheduledTaskRow({
             />
           ) : null}
         </div>
+      }
+    />
+  );
+}
+
+/**
+ * T3 keeps a built-in task in step with its setting; the switch shows and writes that setting,
+ * so it reads on while a block (shown in the row) keeps the task off.
+ */
+function BuiltInTaskSwitch({
+  environmentId,
+  task,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly task: ScheduledTask;
+}) {
+  const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const settingEnabled = useAtomValue(
+    serverEnvironment.settingsValueAtom(environmentId),
+    (settings) => settings?.machineResources.autoBuckets.enabled,
+  );
+  const gt = useGT();
+  const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const updateSettings = useUpdateEnvironmentSettings(environmentId);
+  // Without the setting, a blocked row's `enabled` says nothing about what a flip would write.
+  const writable =
+    canWrite &&
+    config?.environment.capabilities.machineAutoBuckets === true &&
+    (settingEnabled !== undefined || task.blockedByPolicy === undefined);
+  return (
+    <Switch
+      checked={settingEnabled ?? task.enabled}
+      disabled={!writable}
+      aria-label={gt("Enable {title}", { title: task.title })}
+      onCheckedChange={(enabled) =>
+        updateSettings({ machineResources: { autoBuckets: { enabled } } })
       }
     />
   );
@@ -1283,6 +1378,120 @@ function WebhookDeliveryMode({ environmentId }: { readonly environmentId: Enviro
   );
 }
 
+function LoadConditionFields({
+  idPrefix,
+  label,
+  condition,
+  onChange,
+}: {
+  readonly idPrefix: string;
+  readonly label: string;
+  readonly condition: LoadConditionDraft;
+  readonly onChange: (condition: LoadConditionDraft) => void;
+}) {
+  const metric = LOAD_METRICS.find((entry) => entry.metric === condition.metric);
+  const verdictState = loadVerdictState({
+    op: condition.op,
+    threshold: Number(condition.threshold),
+  });
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Label htmlFor={`${idPrefix}-metric`}>{label}</Label>
+        <Select
+          value={condition.metric}
+          onValueChange={(value) => {
+            const next = LOAD_METRICS.find((entry) => entry.metric === value);
+            if (next) onChange(withLoadMetric(condition, next.metric));
+          }}
+        >
+          <SelectTrigger id={`${idPrefix}-metric`} size="sm" className="w-44">
+            <SelectValue>{metric?.label}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup>
+            {LOAD_METRICS.map((entry) => (
+              <SelectItem key={entry.metric} value={entry.metric}>
+                {entry.label}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+        {condition.metric === "verdict" ? (
+          <Select
+            value={verdictState ?? (condition.op === ">=" ? "stressed" : "ok")}
+            onValueChange={(value) =>
+              onChange(withLoadVerdictState(condition, value === "stressed" ? "stressed" : "ok"))
+            }
+          >
+            <SelectTrigger aria-label="Machine status" size="sm" className="w-32">
+              <SelectValue>{condition.op === ">=" ? "is stressed" : "is ok"}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup>
+              <SelectItem value="stressed">is stressed</SelectItem>
+              <SelectItem value="ok">is ok</SelectItem>
+            </SelectPopup>
+          </Select>
+        ) : (
+          <>
+            <Select
+              value={condition.op}
+              onValueChange={(value) =>
+                onChange({ ...condition, op: value === "<=" ? "<=" : ">=" })
+              }
+            >
+              <SelectTrigger aria-label="Comparison" size="sm" className="w-16">
+                <SelectValue>{condition.op === ">=" ? "≥" : "≤"}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                <SelectItem value=">=">≥</SelectItem>
+                <SelectItem value="<=">≤</SelectItem>
+              </SelectPopup>
+            </Select>
+            <Input
+              aria-label="Threshold"
+              type="number"
+              nativeInput
+              step="any"
+              className="w-20"
+              value={condition.threshold}
+              onChange={(event) => onChange({ ...condition, threshold: event.target.value })}
+            />
+            {metric?.unit ? (
+              <span className="text-xs text-muted-foreground">{metric.unit}</span>
+            ) : null}
+          </>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Label htmlFor={`${idPrefix}-sustain`}>For</Label>
+        <Input
+          id={`${idPrefix}-sustain`}
+          type="number"
+          nativeInput
+          min={0}
+          max={MAX_LOAD_SUSTAIN_SECONDS}
+          className="w-20"
+          value={condition.sustainSeconds}
+          onChange={(event) => onChange({ ...condition, sustainSeconds: event.target.value })}
+        />
+        <span className="text-xs text-muted-foreground">seconds</span>
+        {isGpuLoadMetric(condition.metric) ? (
+          <>
+            <Label htmlFor={`${idPrefix}-gpu`}>GPU</Label>
+            <Input
+              id={`${idPrefix}-gpu`}
+              className="w-28"
+              placeholder="Any"
+              value={condition.gpuId}
+              onChange={(event) => onChange({ ...condition, gpuId: event.target.value })}
+            />
+          </>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 function ScheduledTaskEditorDialog({
   initialEnvironmentId,
   task,
@@ -1513,6 +1722,7 @@ function ScheduledTaskEditorForm({
   const offersOnce =
     environment?.serverConfig?.environment.capabilities.oneTimeSchedules === true ||
     task?.schedule.type === "once";
+  const offersLoad = environment?.serverConfig?.environment.capabilities.loadSchedules === true;
   const offersThreadModes =
     environment?.serverConfig?.environment.capabilities.scheduledTaskThreadModes === true;
   const connected =
@@ -1744,8 +1954,8 @@ function ScheduledTaskEditorForm({
         <DialogTitle>{draft.editingId ? gt("Edit task") : gt("New task")}</DialogTitle>
         <DialogDescription>
           <T>
-            Run a prompt automatically on an interval, at a fixed time, once at a set date, or when
-            a webhook is called.
+            Run a prompt automatically on an interval, at a fixed time, once at a set date, when a
+            webhook is called, or when this machine's load crosses a threshold.
           </T>
         </DialogDescription>
       </DialogHeader>
@@ -1766,8 +1976,13 @@ function ScheduledTaskEditorForm({
                 const next = connectedEnvironments.find((entry) => entry.environmentId === id);
                 if (!next) return;
                 setEnvironmentId(next.environmentId);
+                const nextOffersLoad =
+                  next.serverConfig?.environment.capabilities.loadSchedules === true;
                 setDraft((current) => ({
                   ...unbindDraftFromThread(current),
+                  ...(current.scheduleMode === "load" && !nextOffersLoad
+                    ? { scheduleMode: EMPTY_DRAFT.scheduleMode }
+                    : {}),
                   projectId: defaultScheduledTaskProjectId(projectsOn(next.environmentId), scope),
                   modelSelection: null,
                   baseRef: "",
@@ -1781,6 +1996,7 @@ function ScheduledTaskEditorForm({
                   <span className="flex items-center gap-2">
                     <EnvironmentMachineIcon
                       kind={resolveEnvironmentMachineKind(environment?.serverConfig ?? null)}
+                      environmentId={environment?.environmentId}
                       className="size-4"
                     />
                     {environment?.label ?? gt("Unavailable environment")}
@@ -1802,6 +2018,7 @@ function ScheduledTaskEditorForm({
                       <span className="flex min-w-0 items-center gap-2">
                         <EnvironmentMachineIcon
                           kind={resolveEnvironmentMachineKind(entry.serverConfig)}
+                          environmentId={entry.environmentId}
                           className="size-4"
                         />
                         <span className="min-w-0">
@@ -2037,7 +2254,8 @@ function ScheduledTaskEditorForm({
                     mode === "fixed" ||
                     mode === "once" ||
                     mode === "interval" ||
-                    mode === "webhook"
+                    mode === "webhook" ||
+                    mode === "load"
                   )
                     setDraft((current) => {
                       const suggested =
@@ -2079,6 +2297,11 @@ function ScheduledTaskEditorForm({
                 >
                   <T>On webhook</T>
                 </Toggle>
+                {offersLoad ? (
+                  <Toggle value="load">
+                    <T>On load</T>
+                  </Toggle>
+                ) : null}
               </ToggleGroup>
             </div>
 
@@ -2276,6 +2499,48 @@ function ScheduledTaskEditorForm({
                       />
                     </Field>
                   </div>
+                ) : null}
+              </div>
+            ) : draft.scheduleMode === "load" ? (
+              <div className="space-y-3">
+                <LoadConditionFields
+                  idPrefix="scheduled-task-load"
+                  label="When"
+                  condition={draft.load.condition}
+                  onChange={(condition) =>
+                    setDraft((current) => ({ ...current, load: { ...current.load, condition } }))
+                  }
+                />
+                <div className="flex items-center justify-between gap-4">
+                  <div className="min-w-0 space-y-1">
+                    <Label htmlFor="scheduled-task-load-clear">
+                      <T>Clear condition</T>
+                    </Label>
+                    <p className="text-sm text-muted-foreground">
+                      Runs once, then waits for this before it can run again. Off: when the
+                      condition stops holding.
+                    </p>
+                  </div>
+                  <Switch
+                    id="scheduled-task-load-clear"
+                    checked={draft.load.clearEnabled}
+                    onCheckedChange={(clearEnabled) =>
+                      setDraft((current) => ({
+                        ...current,
+                        load: { ...current.load, clearEnabled },
+                      }))
+                    }
+                  />
+                </div>
+                {draft.load.clearEnabled ? (
+                  <LoadConditionFields
+                    idPrefix="scheduled-task-load-clear"
+                    label="Clear when"
+                    condition={draft.load.clear}
+                    onChange={(clear) =>
+                      setDraft((current) => ({ ...current, load: { ...current.load, clear } }))
+                    }
+                  />
                 ) : null}
               </div>
             ) : draft.scheduleMode === "once" ? (

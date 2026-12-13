@@ -1,5 +1,9 @@
 import type { FileDiffMetadata, SelectedLineRange, SelectionSide } from "@pierre/diffs";
-import { PullRequestContextMetadata, type PullRequestReviewPosition } from "@t3tools/contracts";
+import {
+  ImageCommentAnchor,
+  PullRequestContextMetadata,
+  type PullRequestReviewPosition,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 import { isLineInFileDiff } from "./components/pullRequest/pullRequestDiff.logic";
@@ -25,6 +29,7 @@ export const ReviewCommentContextSchema = Schema.Struct({
   fenceLanguage: Schema.optional(Schema.String),
   selection: Schema.optional(ReviewCommentSelectionSchema),
   pullRequest: Schema.optional(PullRequestContextMetadata),
+  image: Schema.optional(ImageCommentAnchor),
 });
 
 export interface ReviewCommentContext {
@@ -40,6 +45,8 @@ export interface ReviewCommentContext {
   readonly fenceLanguage?: string | undefined;
   readonly selection?: ReviewCommentSelection | undefined;
   readonly pullRequest?: PullRequestContextMetadata | undefined;
+  /** Set when the comment is a pin on an image rather than on lines. */
+  readonly image?: ImageCommentAnchor | undefined;
 }
 
 interface DiffReviewLine {
@@ -58,6 +65,11 @@ export function formatReviewCommentFence(language: string, contents: string): st
   return [`${fence}${language}`, contents.trimEnd(), fence].join("\n");
 }
 
+/** The section a comment on a file, rather than on a diff of it, belongs to. */
+export function fileReviewSectionId(filePath: string): string {
+  return `file:${filePath}`;
+}
+
 export function buildFileReviewComment(input: {
   id: string;
   filePath: string;
@@ -71,7 +83,7 @@ export function buildFileReviewComment(input: {
   const selectedLines = input.contents.split("\n").slice(startLine - 1, endLine);
   return {
     id: input.id,
-    sectionId: `file:${input.filePath}`,
+    sectionId: fileReviewSectionId(input.filePath),
     // oxlint-disable-next-line t3code/no-untranslated-copy -- stored in the review comment record sent to the agent
     sectionTitle: "File comment",
     filePath: input.filePath,

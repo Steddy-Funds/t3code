@@ -47,6 +47,19 @@ const task: ScheduledTask = {
   runCount: 0,
 };
 
+const builtInTask: ScheduledTask = {
+  ...task,
+  id: ScheduledTaskId.make("machine-buckets"),
+  title: "Machine buckets",
+  builtIn: "machine-buckets",
+  threadId: null,
+  schedule: {
+    type: "load",
+    condition: { metric: "unbucketedSharePercent", op: ">=", threshold: 25, sustainSeconds: 0 },
+    clear: { metric: "unbucketedSharePercent", op: "<=", threshold: 15, sustainSeconds: 0 },
+  },
+};
+
 // Stands in for the thread family read the editor makes when the shell lacks the bound thread.
 const threadFamilyRead = {
   snapshotSequence: 1,
@@ -65,6 +78,12 @@ const state = vi.hoisted(() => ({
   remove: vi.fn(),
   tasks: [] as ScheduledTask[],
   secondary: false,
+  loadSchedules: false,
+  secondaryLoadSchedules: false,
+  autoBuckets: false,
+  autoBucketsSetting: null as boolean | null,
+  canWriteSettings: true,
+  settingsPatches: [] as unknown[],
   providers: null as unknown as Atom.Writable<ReadonlyArray<ServerProvider>>,
   settings: null as unknown as UnifiedSettings,
   upsert: vi.fn(),
@@ -88,6 +107,12 @@ function setup() {
   state.remove.mockReset().mockReturnValue(Effect.succeed({ id: task.id }));
   state.tasks = [task];
   state.secondary = false;
+  state.loadSchedules = false;
+  state.secondaryLoadSchedules = false;
+  state.autoBuckets = false;
+  state.autoBucketsSetting = null;
+  state.canWriteSettings = true;
+  state.settingsPatches = [];
   state.providers = Atom.make<ReadonlyArray<ServerProvider>>([]);
   state.settings = DEFAULT_UNIFIED_SETTINGS;
   state.upsert.mockReset().mockReturnValue(Effect.succeed({ id: task.id }));
@@ -99,12 +124,25 @@ function setup() {
 }
 
 function secondaryEnvironment() {
-  return { ...environment(), environmentId: secondaryId, label: "Secondary" };
+  const entry = environment();
+  return {
+    ...entry,
+    environmentId: secondaryId,
+    label: "Secondary",
+    serverConfig: entry.serverConfig && {
+      environment: {
+        ...entry.serverConfig.environment,
+        capabilities: { oneTimeSchedules: true, loadSchedules: state.secondaryLoadSchedules },
+      },
+    },
+  };
 }
 
 vi.mock(import("../../state/session"), async (original) => ({
   ...(await original()),
   readEnvironmentScope: () => true,
+  useEnvironmentScope: ((_id: unknown, scope: string) =>
+    scope === "settings:write" ? state.canWriteSettings : true) as never,
 }));
 
 function environment() {
@@ -114,7 +152,12 @@ function environment() {
     entry: { target: { _tag: "PrimaryConnectionTarget" } },
     connection: { phase: state.connected ? "connected" : "disconnected" },
     serverConfig: state.connected
-      ? { environment: { platform: "linux", capabilities: { oneTimeSchedules: true } } }
+      ? {
+          environment: {
+            platform: "linux",
+            capabilities: { oneTimeSchedules: true, loadSchedules: state.loadSchedules },
+          },
+        }
       : null,
   };
 }
@@ -147,6 +190,16 @@ vi.mock(import("../../state/server"), async (original) => {
     ...actual,
     serverEnvironment: {
       ...actual.serverEnvironment,
+      configValueAtom: (() =>
+        Atom.make({
+          environment: { capabilities: { machineAutoBuckets: state.autoBuckets } },
+        })) as never,
+      settingsValueAtom: (() =>
+        Atom.make(
+          state.autoBucketsSetting === null
+            ? null
+            : { machineResources: { autoBuckets: { enabled: state.autoBucketsSetting } } },
+        )) as never,
       deleteScheduledTask: {
         ...actual.serverEnvironment.deleteScheduledTask,
         run: state.remove,
@@ -194,6 +247,9 @@ vi.mock(import("../../state/entities"), async (original) => ({
 vi.mock(import("../../hooks/useSettings"), async (original) => ({
   ...(await original()),
   useEnvironmentSettings: (() => state.settings) as never,
+  useUpdateEnvironmentSettings: (() => (patch: unknown) => {
+    state.settingsPatches.push(patch);
+  }) as never,
 }));
 
 function setupEffortTask() {
@@ -452,6 +508,93 @@ describe("ScheduledTasksSettings", () => {
     await expect.element(dialog.getByRole("heading", { name: "New task" })).toBeInTheDocument();
     await expect.element(name).toHaveValue("My draft");
   });
+
+  it("offers On load only where the target environment supports it", async () => {
+    setup();
+    state.secondary = true;
+    await using screen = await render(<ScheduledTasksSettings />);
+    await screen.getByRole("button", { name: "New task" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByText("Every interval")).toBeVisible();
+    expect(dialog.getByText("On load").query()).toBeNull();
+  });
+
+  it("drops an On load draft when Runs on moves to an environment without it", async () => {
+    setup();
+    state.secondary = true;
+    state.loadSchedules = true;
+    await using screen = await render(<ScheduledTasksSettings />);
+    await screen.getByRole("button", { name: "New task" }).click();
+    const dialog = page.getByRole("dialog");
+    await userEvent.click(dialog.getByText("On load"));
+    await expect.element(dialog.getByLabelText("Machine status")).toBeVisible();
+    await userEvent.click(page.getByLabelText("Runs on"));
+    await userEvent.click(page.getByRole("option", { name: /Secondary/ }));
+    await expect.element(page.getByLabelText("Runs on")).toHaveTextContent("Secondary");
+    expect(dialog.getByText("On load").query()).toBeNull();
+    expect(dialog.getByLabelText("Machine status").query()).toBeNull();
+  });
+
+  it("shows a built-in task without edit or delete, and keeps its deep link closed", async () => {
+    setup();
+    state.tasks = [builtInTask];
+    await using screen = await render(<ScheduledTasksSettings taskId={builtInTask.id} />);
+    await expect.element(screen.getByText("Built-in")).toBeVisible();
+    await expect.element(screen.getByRole("link", { name: "Machine settings" })).toBeVisible();
+    await expect
+      .element(screen.getByText(/On load · unbucketed share ≥ 25% · clears when/))
+      .toBeVisible();
+    expect(page.getByRole("dialog").query()).toBeNull();
+    await expect
+      .element(screen.getByRole("switch", { name: "Enable Machine buckets" }))
+      .toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Machine buckets" }));
+    await expect.element(page.getByRole("menuitem", { name: "Run now" })).toBeVisible();
+    expect(page.getByRole("menuitem", { name: "Edit" }).query()).toBeNull();
+    expect(page.getByRole("menuitem", { name: "Delete" }).query()).toBeNull();
+  });
+
+  it.each([
+    ["without the capability", false, true],
+    ["without settings write", true, false],
+  ])("keeps the built-in switch read-only %s", async (_label, autoBuckets, canWrite) => {
+    setup();
+    state.tasks = [builtInTask];
+    state.autoBuckets = autoBuckets;
+    state.canWriteSettings = canWrite;
+    await using screen = await render(<ScheduledTasksSettings />);
+    await expect
+      .element(screen.getByRole("switch", { name: "Enable Machine buckets" }))
+      .toBeDisabled();
+  });
+
+  it.each([
+    ["from the task when settings are not loaded", undefined, null],
+    // Blocked keeps the task off, so the switch shows the setting the click flips.
+    ["from the setting while blocked", "No provider available", true],
+  ] as const)(
+    "pauses the built-in task through its machine setting, %s",
+    async (_label, block, setting) => {
+      setup();
+      state.tasks = [
+        block === undefined
+          ? builtInTask
+          : { ...builtInTask, enabled: false, blockedByPolicy: block },
+      ];
+      state.autoBuckets = true;
+      state.autoBucketsSetting = setting;
+      await using screen = await render(<ScheduledTasksSettings />);
+      const toggle = screen.getByRole("switch", { name: "Enable Machine buckets" });
+      await expect.element(toggle).toBeEnabled();
+      await expect.element(toggle).toBeChecked();
+      if (block !== undefined)
+        await expect.element(screen.getByText(new RegExp(`· ${block}$`))).toBeVisible();
+      await userEvent.click(toggle);
+      expect(state.settingsPatches).toEqual([
+        { machineResources: { autoBuckets: { enabled: false } } },
+      ]);
+    },
+  );
 
   it("keeps a new task's draft when the user clicks outside the editor", async () => {
     setup();

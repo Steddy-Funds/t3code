@@ -7,6 +7,8 @@ import { describe, expect, it } from "vite-plus/test";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import {
+  pullRequestShelfMatches,
+  threadWatchesPullRequest,
   ADD_PROJECT_SCOPE_ITEM_VALUE,
   filterSidebarProjectScopeItems,
   shouldCreateNewThreadInCurrentProject,
@@ -16,6 +18,7 @@ import {
   hasUnseenCompletion,
   orderItemsByPreferredIds,
   pinOrderKeyBetween,
+  pinOrderKeysAbove,
   resolveSidebarSweepKeys,
   resolveSidebarRowStatus,
   resolveSidebarThreadStatus,
@@ -27,6 +30,7 @@ import {
   sortInboxThreadsByReturn,
   resolveSidebarDropTarget,
   planSidebarThreadDrop,
+  groupThreadsByCreatedDay,
   resolveSidebarReorderableThreadKeys,
   sortPinnedThreadsForSidebar,
   sortScopedProjectsForSidebar,
@@ -36,9 +40,11 @@ import {
   type SidebarListMarker,
   type SidebarSection,
   resolveSidebarDropVerb,
+  resolveSidebarThreadSection,
   groupSidebarThreadsByProject,
   resolveSidebarFolderDot,
   sidebarFolderExpansionKeys,
+  shortProjectDisplayNames,
   withoutRemovedCheckout,
 } from "./Sidebar.logic";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -63,6 +69,7 @@ import {
   pendingSidebarRouteReveal,
   resolveSidebarRouteReveal,
 } from "./sidebar/routeReveal";
+import { widenPinnedDropOrder } from "./sidebar/pinChips.logic";
 
 const localEnvironmentId = EnvironmentId.make("environment-local");
 
@@ -218,6 +225,61 @@ describe("orderItemsByPreferredIds", () => {
       "physical-a",
       "physical-b",
     ]);
+  });
+});
+
+describe("shortProjectDisplayNames", () => {
+  it("names the owner only when forks share a repo name", () => {
+    expect([
+      ...shortProjectDisplayNames([
+        "Steddy-Funds/steddyfunds.ai",
+        "Steddy-Funds/t3code",
+        "pingdotgg/T3Code",
+        "server",
+      ]),
+    ]).toEqual([
+      ["Steddy-Funds/steddyfunds.ai", "steddyfunds.ai"],
+      ["Steddy-Funds/t3code", "Steddy-Funds/t3code"],
+      ["pingdotgg/T3Code", "pingdotgg/T3Code"],
+      ["server", "server"],
+    ]);
+  });
+});
+
+describe("PR review shelf", () => {
+  const link = (
+    snapshot: { state: "open" | "closed" | "merged"; isDraft: boolean } | null,
+    watched = true,
+    source = "agent",
+  ) => ({ snapshot, source, ...(watched ? { watch: {} } : {}) });
+
+  it.each([
+    ["an open draft", [link({ state: "open", isDraft: true })], [true, true, true, false]],
+    ["an open PR", [link({ state: "open", isDraft: false })], [true, true, false, true]],
+    ["a PR not synced yet", [link(null)], [true, true, false, false]],
+    ["a closed PR", [link({ state: "closed", isDraft: false })], [true, true, false, false]],
+    ["a merged PR", [link({ state: "merged", isDraft: false })], [false, true, false, false]],
+    [
+      "an unwatched PR",
+      [link({ state: "open", isDraft: false }, false)],
+      [false, true, false, false],
+    ],
+    [
+      "a dismissed stack layer",
+      [link({ state: "open", isDraft: false }, true, "stack-dismissed")],
+      [false, true, false, false],
+    ],
+    [
+      "a draft and an open PR",
+      [link({ state: "open", isDraft: true }), link({ state: "open", isDraft: false })],
+      [true, true, true, true],
+    ],
+  ])("places a thread watching %s", (_, pullRequests, [watches, all, draft, open]) => {
+    const thread = { pullRequests } as never;
+    expect(threadWatchesPullRequest(thread)).toBe(watches);
+    expect(pullRequestShelfMatches(thread, "all")).toBe(all);
+    expect(pullRequestShelfMatches(thread, "draft")).toBe(draft);
+    expect(pullRequestShelfMatches(thread, "open")).toBe(open);
   });
 });
 
@@ -486,7 +548,7 @@ describe("resolveThreadStatusPill", () => {
     const blocked = { ...baseThread, blockedOnThreadWait: true };
     expect(resolveSidebarThreadStatus(blocked)).toBe("waiting");
     expect(resolveThreadStatusPill({ thread: blocked })).toMatchObject({
-      label: "Waiting",
+      label: "Agents",
       pulse: false,
     });
 
@@ -610,7 +672,7 @@ describe("resolveThreadStatusPill", () => {
       blockedOnThreadWait: true,
     };
     expect(resolveSidebarThreadStatus(blocked)).toBe("waiting");
-    expect(resolveThreadStatusPill({ thread: blocked })).toMatchObject({ label: "Waiting" });
+    expect(resolveThreadStatusPill({ thread: blocked })).toMatchObject({ label: "Agents" });
   });
 
   it("shows failed, not plan ready, when a plan run proposed a plan and then failed", () => {
@@ -930,6 +992,19 @@ describe("pinOrderKeyBetween", () => {
     }
   });
 
+  it("gives a bulk pin distinct keys above the top, in list order", () => {
+    const keys = pinOrderKeysAbove("m", 3);
+    expect(keys).toHaveLength(3);
+    expect(new Set(keys).size).toBe(3);
+    expect(keys.every((key) => key !== undefined && key < "m")).toBe(true);
+    expect(keys.toSorted()).toEqual(keys);
+    expect(pinOrderKeysAbove(null, 2).toSorted()).toEqual(pinOrderKeysAbove(null, 2));
+  });
+
+  it("leaves a bulk pin to the server above a corrupt top key", () => {
+    expect(pinOrderKeysAbove("ma", 2)).toEqual([undefined, undefined]);
+  });
+
   it("returns null for corrupt or out-of-order bounds instead of throwing", () => {
     expect(pinOrderKeyBetween("z", "a")).toBeNull();
     expect(pinOrderKeyBetween("A!", null)).toBeNull();
@@ -1204,6 +1279,26 @@ describe("Working shelf (beta)", () => {
         activeOrder: ["a1", "a2", "p1"],
       });
       expect(resolveSidebarDropVerb("active", "working")).toBeNull();
+    });
+
+    it("never drops into the Backgrounded shelf, and keeps it out of the inbox order", () => {
+      const withBackgrounded: SidebarListItem[] = [
+        ...items.slice(0, -2),
+        marker("backgrounded-header"),
+        row("b1", "backgrounded"),
+        ...items.slice(-2),
+      ];
+      expect(resolveSidebarDropTarget(withBackgrounded, "a1", "b1")).toBeNull();
+      expect(resolveSidebarDropTarget(withBackgrounded, "p1", "a2")?.activeOrder).toEqual([
+        "a1",
+        "a2",
+        "p1",
+      ]);
+      expect(resolveSidebarDropVerb("active", "backgrounded")).toBeNull();
+      const shelf = { backgrounded: true, snoozed: false, settled: false, pinned: true };
+      expect(resolveSidebarThreadSection(shelf)).toBe("backgrounded");
+      expect(resolveSidebarThreadSection({ ...shelf, snoozed: true })).toBe("backgrounded");
+      expect(resolveSidebarThreadSection({ ...shelf, settled: true })).toBe("settled");
     });
 
     it.each([
@@ -1566,6 +1661,80 @@ describe("Working shelf (beta)", () => {
         unsnooze: false,
       });
     });
+
+    describe("with pin chips hiding pinned rows", () => {
+      const activeKeysById = new Map([
+        ["a1", "f"],
+        ["a2", "t"],
+      ]);
+
+      it.each([
+        ["chips hide every pin", ["p1"]],
+        ["nothing is pinned", []],
+      ])("keeps an Active drop in Active when %s", (_, pinnedOrder) => {
+        const withMarkers: readonly SidebarListItem[] = [
+          marker("pinned-header"),
+          marker("pinned-divider"),
+          marker("active-placeholder"),
+          row("a1", "active"),
+          row("a2", "active"),
+        ];
+        const target = resolveSidebarDropTarget(withMarkers, "a1", "a2");
+        expect(target).toEqual({ section: "active", pinnedOrder: [], activeOrder: ["a2", "a1"] });
+        const plan = planSidebarThreadDrop({
+          activeKey: "a1",
+          activeSection: "active",
+          target: target!,
+          pinnedOrder,
+          pinnedKeysById: new Map(pinnedOrder.map((key) => [key, "m"])),
+          activeOrder: ["a1", "a2"],
+          activeKeysById,
+        });
+        expect(plan.kind).toBe("move-active");
+        if (plan.kind !== "move-active") return;
+        expect(plan.unpin).toBe(false);
+        expect(plan.assignments.map(({ id }) => id)).toEqual(["a1"]);
+
+        // Without the pinned markers every row reads as pinned, which is why they stay.
+        const withoutMarkers = withMarkers.filter((item) => item.kind === "thread");
+        expect(resolveSidebarDropTarget(withoutMarkers, "a1", "a2")?.section).toBe("pinned");
+      });
+
+      it("reorders shown pins without rewriting a hidden one's key", () => {
+        const whole = ["i1", "f1", "i2"];
+        const pinnedKeysById = new Map([
+          ["i1", "f"],
+          ["f1", "m"],
+          ["i2", "t"],
+        ]);
+        const displayedItems: readonly SidebarListItem[] = [
+          marker("pinned-header"),
+          row("i1", "pinned"),
+          row("i2", "pinned"),
+          marker("pinned-divider"),
+          marker("active-placeholder"),
+          row("a1", "active"),
+        ];
+        const target = resolveSidebarDropTarget(displayedItems, "i2", "i1")!;
+        expect(target.pinnedOrder).toEqual(["i2", "i1"]);
+        const widened = widenPinnedDropOrder(whole, target.pinnedOrder, "i2");
+        expect(widened).toEqual(["i2", "i1", "f1"]);
+
+        const plan = planSidebarThreadDrop({
+          activeKey: "i2",
+          activeSection: "pinned",
+          target: { ...target, pinnedOrder: widened },
+          pinnedOrder: whole,
+          pinnedKeysById,
+          activeOrder: ["a1"],
+          activeKeysById: new Map([["a1", "f"]]),
+        });
+        expect(plan.kind).toBe("reorder-pinned");
+        if (plan.kind !== "reorder-pinned") return;
+        expect(plan.assignments.map(({ id }) => id)).toEqual(["i2"]);
+        expect(plan.assignments[0]!.orderKey < "f").toBe(true);
+      });
+    });
   });
 });
 
@@ -1854,5 +2023,50 @@ describe("filterSidebarProjectScopeItems", () => {
 
     expect(filter("")).toEqual([ADD_PROJECT_SCOPE_ITEM_VALUE, "all", "p1"]);
     expect(filter("project")).toEqual(["p1"]);
+  });
+});
+
+describe("groupThreadsByCreatedDay", () => {
+  const environmentId = EnvironmentId.make("env-created");
+  const at = (id: string, year: number, month: number, day: number, hour: number) => ({
+    environmentId,
+    id: ThreadId.make(id),
+    createdAt: new Date(year, month - 1, day, hour).toISOString(),
+  });
+
+  it("lists newest first in runs of the same local day", () => {
+    const days = groupThreadsByCreatedDay(
+      [
+        at("monday-morning", 2026, 12, 7, 9),
+        at("tuesday", 2026, 12, 8, 15),
+        at("monday-night", 2026, 12, 7, 23),
+      ],
+      null,
+    );
+    expect(days.map((day) => day.threads.map((thread) => thread.id))).toEqual([
+      ["tuesday"],
+      ["monday-night", "monday-morning"],
+    ]);
+  });
+
+  it("drops threads created before the loaded range, which may have gaps", () => {
+    const days = groupThreadsByCreatedDay(
+      [at("inside", 2026, 12, 8, 12), at("before", 2026, 12, 6, 12)],
+      new Date(2026, 11, 7, 0).toISOString(),
+    );
+    expect(days.flatMap((day) => day.threads.map((thread) => thread.id))).toEqual(["inside"]);
+  });
+
+  it("keeps the open thread when it is older than the loaded range", () => {
+    const open = at("open", 2026, 12, 1, 12);
+    const days = groupThreadsByCreatedDay(
+      [at("inside", 2026, 12, 8, 12), open, at("other-old", 2026, 12, 2, 12)],
+      new Date(2026, 11, 7, 0).toISOString(),
+      scopedThreadKey(scopeThreadRef(open.environmentId, open.id)),
+    );
+    expect(days.flatMap((day) => day.threads.map((thread) => thread.id))).toEqual([
+      "inside",
+      "open",
+    ]);
   });
 });

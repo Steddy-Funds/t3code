@@ -846,7 +846,12 @@ const createParent = (threadId: ThreadId) =>
     });
   });
 
-const forkSideChat = (commandId: string, sourceThreadId: ThreadId, targetThreadId: ThreadId) =>
+const forkSideChat = (
+  commandId: string,
+  sourceThreadId: ThreadId,
+  targetThreadId: ThreadId,
+  openedBy: "user" | "agent" = "user",
+) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     return yield* orchestrator.dispatch({
@@ -856,8 +861,8 @@ const forkSideChat = (commandId: string, sourceThreadId: ThreadId, targetThreadI
       targetThreadId,
       sourcePoint: { type: "latest_stable" },
       sideChat: true,
-      createdBy: "user",
-      creationSource: "web",
+      createdBy: openedBy,
+      creationSource: openedBy === "agent" ? "mcp" : "web",
     });
   });
 
@@ -1198,6 +1203,30 @@ it.effect("a side chat of an idle parent still starts with the framing note", ()
       handoff!.summaryText.startsWith("You are in a side chat beside the main thread."),
     );
     assert.notInclude(handoff!.summaryText, "Main thread activity");
+  }).pipe(Effect.provide(forkCases[0]!.layer)),
+);
+
+it.effect("a side chat an agent opened tells it an agent asks, and where to report", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const parentId = ThreadId.make("side-chat-agent-parent");
+    const sideChatId = ThreadId.make("side-chat-agent-child");
+    yield* createParent(parentId);
+    yield* writeParentRun({
+      threadId: parentId,
+      runId: RunId.make("side-chat-agent-parent-run"),
+      ordinal: 1,
+      status: "completed",
+      text: "Parent work",
+      stable: true,
+    });
+    yield* forkSideChat("side-chat-agent-fork", parentId, sideChatId, "agent");
+    yield* askSideChat(sideChatId, "side-chat-agent-first-message");
+
+    const [handoff] = (yield* orchestrator.getThreadProjection(sideChatId)).contextHandoffs;
+    assert.include(handoff!.summaryText, "opened by another agent");
+    assert.include(handoff!.summaryText, `t3_thread_send to thread ${parentId}`);
+    assert.notInclude(handoff!.summaryText, "the user's questions");
   }).pipe(Effect.provide(forkCases[0]!.layer)),
 );
 

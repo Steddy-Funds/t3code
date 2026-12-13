@@ -23,6 +23,14 @@ import {
   webhookFilterDraftsChanged,
   type WebhookFilterDraft,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
+import {
+  DEFAULT_LOAD_SCHEDULE_DRAFT,
+  LOAD_SCHEDULE_DRAFT_ERROR,
+  loadScheduleDraft,
+  loadScheduleFromDraft,
+  type LoadScheduleDraft,
+  scheduledTaskScheduleSummary,
+} from "@t3tools/client-runtime/scheduled-task-schedule";
 import { scheduleTimeZoneLabel } from "@t3tools/client-runtime/scheduled-task-time-zone";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { msg } from "gt-react";
@@ -54,6 +62,7 @@ export function scheduleLabel(
   locale: string = getActiveLocale(),
 ): string {
   if (schedule.type === "webhook") return resolve(msg("On webhook"));
+  if (schedule.type === "load") return scheduledTaskScheduleSummary(schedule);
   if (schedule.type === "once") {
     return resolve(
       msg("Once, {time}", { time: formatDateTimeTimestamp(schedule.runAt, timestampFormat) }),
@@ -111,7 +120,7 @@ export function validateScheduledTasksSearch(raw: Record<string, unknown>) {
   };
 }
 
-export type ScheduleMode = "fixed" | "once" | "interval" | "webhook";
+export type ScheduleMode = "fixed" | "once" | "interval" | "webhook" | "load";
 export type WorkspaceMode = "root" | "worktree" | "existing_worktree";
 
 export interface DraftState {
@@ -152,6 +161,7 @@ export interface DraftState {
   readonly filters: ReadonlyArray<WebhookFilterDraft>;
   /** The filter rows the form opened with. */
   readonly savedFilters: ReadonlyArray<WebhookFilterDraft>;
+  readonly load: LoadScheduleDraft;
 }
 
 export const WEBHOOK_SIGNATURE_DEFAULTS = {
@@ -178,6 +188,8 @@ export function scheduleDraftErrors(draft: DraftState, resolve: MessageResolver 
       return invalidRunTime(resolve(msg("That time does not exist in your time zone.")));
     return [];
   }
+  if (draft.scheduleMode === "load")
+    return loadScheduleFromDraft(draft.load) === null ? [LOAD_SCHEDULE_DRAFT_ERROR] : [];
   if (draft.scheduleMode === "fixed" && !draft.timeOfDay)
     return invalidRunTime(resolve(msg("Pick a time.")));
   if (draft.scheduleMode !== "webhook") return [];
@@ -296,6 +308,7 @@ export function scheduleFromDraft(draft: DraftState): ScheduledTaskUpsertSchedul
         : {}),
     };
   }
+  if (draft.scheduleMode === "load") return loadScheduleFromDraft(draft.load);
   if (draft.scheduleMode === "interval") {
     const everyMs = Math.round(Number(draft.intervalMinutes) * 60_000);
     return { type: "interval", everyMs };
@@ -366,6 +379,7 @@ export function taskToDraft(task: ScheduledTask): DraftState {
         : "",
     filters,
     savedFilters: filters,
+    load: schedule.type === "load" ? loadScheduleDraft(schedule) : DEFAULT_LOAD_SCHEDULE_DRAFT,
   };
 }
 

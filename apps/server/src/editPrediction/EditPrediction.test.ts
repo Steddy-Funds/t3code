@@ -1385,7 +1385,9 @@ describe("EditPrediction: placing a scope comment", () => {
           const none = yield* service.resolveScope(ask("just a note"), client);
           const noneAgain = yield* service.resolveScope(ask("just a note"), client);
 
-          expect([first, second, reordered]).toEqual(Array(3).fill({ chosen: REFUNDS }));
+          expect([first, second, reordered]).toEqual(
+            Array.from({ length: 3 }, () => ({ chosen: REFUNDS })),
+          );
           expect([none, noneAgain]).toEqual([{ chosen: null }, { chosen: null }]);
           expect(fx.streamCalls).toHaveLength(2);
         }),
@@ -1412,30 +1414,60 @@ describe("EditPrediction: placing a scope comment", () => {
           expect(fx.streamCalls).toHaveLength(6);
           yield* TestClock.adjust("500 millis");
 
-          expect(yield* Fiber.join(run)).toEqual(Array(6).fill({ chosen: RETURNS }));
+          expect(yield* Fiber.join(run)).toEqual(
+            Array.from({ length: 6 }, () => ({ chosen: RETURNS })),
+          );
         }),
       { setup: (fx) => (fx.fallback = [{ sleep: "500 millis" }, "2"]) },
     ),
   );
 
-  it.effect("gives up after 2 s as failed, with no backoff, so the next comment still asks", () =>
+  it.effect("counts the 4 s from the model call, not from the wait for a permit", () =>
     session(
       ({ fx, service, client }) =>
         Effect.gen(function* () {
-          const slow = yield* Effect.flip(service.resolveScope(ask(), client)).pipe(
-            Effect.forkChild,
-          );
+          const run = yield* Effect.all(
+            Array.from({ length: 5 }, (_, index) =>
+              service.resolveScope(ask(`comment ${index}`), client),
+            ),
+            { concurrency: "unbounded" },
+          ).pipe(Effect.forkChild);
+          for (let index = 0; index < 4; index += 1) yield* Queue.take(fx.started);
+          yield* TestClock.adjust("3 seconds");
           yield* Queue.take(fx.started);
-          yield* TestClock.adjust("2 seconds");
-          const error = yield* Fiber.join(slow);
-          const next = yield* service.resolveScope(ask("another comment"), client);
+          yield* TestClock.adjust("3 seconds");
 
-          expect(error).toMatchObject({ reason: "failed", message: "The place lookup took too long." });
-          expect(next).toEqual({ chosen: REFUNDS });
-          expect(fx.streamCalls).toHaveLength(2);
+          expect(yield* Fiber.join(run)).toEqual(
+            Array.from({ length: 5 }, () => ({ chosen: RETURNS })),
+          );
         }),
-      { setup: (fx) => fx.scripts.push([{ hang: true }], ["1"]) },
+      { setup: (fx) => (fx.fallback = [{ sleep: "3 seconds" }, "2"]) },
     ),
+  );
+
+  it.effect(
+    "gives up on a model call after 4 s as failed, with no backoff, so the next still asks",
+    () =>
+      session(
+        ({ fx, service, client }) =>
+          Effect.gen(function* () {
+            const slow = yield* Effect.flip(service.resolveScope(ask(), client)).pipe(
+              Effect.forkChild,
+            );
+            yield* Queue.take(fx.started);
+            yield* TestClock.adjust("4 seconds");
+            const error = yield* Fiber.join(slow);
+            const next = yield* service.resolveScope(ask("another comment"), client);
+
+            expect(error).toMatchObject({
+              reason: "failed",
+              message: "The place lookup took too long.",
+            });
+            expect(next).toEqual({ chosen: REFUNDS });
+            expect(fx.streamCalls).toHaveLength(2);
+          }),
+        { setup: (fx) => fx.scripts.push([{ hang: true }], ["1"]) },
+      ),
   );
 
   it.effect("shares the model API's backoff with predictions", () =>

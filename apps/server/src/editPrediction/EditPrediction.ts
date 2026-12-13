@@ -128,7 +128,8 @@ const MAX_KEPT_PREDICTIONS = 8;
 /** The user's guard against flooding the proxy's pool: a typed-through and a chained call. */
 const MAX_UPSTREAM_PER_DOCUMENT = 2;
 const PREDICT_TIMEOUT = Duration.seconds(8);
-const SCOPE_TIMEOUT = Duration.seconds(2);
+/** Astra at no reasoning answers a place lookup in about 1.9 s at p50, 3.5 s at p95 (2026-12-13). */
+const SCOPE_TIMEOUT = Duration.seconds(4);
 const MAX_SCOPE_LOOKUPS = 4;
 const BACKOFF_FIRST_MS = 5_000;
 const BACKOFF_MAX_MS = 60_000;
@@ -664,7 +665,13 @@ export const make = Effect.gen(function* () {
           return yield* fail("failed", "The model's reply named no listed place.");
         failures.delete(key);
         return result;
-      }),
+      }).pipe(
+        // The cap is the model's, not the queue's: a block's fifth comment waits for a permit.
+        Effect.timeoutOrElse({
+          duration: SCOPE_TIMEOUT,
+          orElse: () => Effect.fail(fail("failed", "The place lookup took too long.")),
+        }),
+      ),
     );
   });
 
@@ -684,10 +691,6 @@ export const make = Effect.gen(function* () {
       if (candidates.length < 2) return { chosen: candidates[0] ?? null };
       return yield* scopeCache.resolve(key, askScope({ ...input, candidates }, client, settings));
     }).pipe(
-      Effect.timeoutOrElse({
-        duration: SCOPE_TIMEOUT,
-        orElse: () => Effect.fail(fail("failed", "The place lookup took too long.")),
-      }),
       Effect.ensuring(
         Effect.flatMap(Clock.currentTimeMillis, (now) =>
           Effect.annotateCurrentSpan("editPrediction.ms", now - startedAt),

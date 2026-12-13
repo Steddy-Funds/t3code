@@ -139,26 +139,30 @@ describe("scopeCacheKey", () => {
 });
 
 describe("ScopeCache", () => {
-  it.effect("shares one lookup among callers of one key while it runs, then answers from memory", () =>
-    Effect.gen(function* () {
-      const cache = new ScopeCache();
-      const gate = yield* Deferred.make<void>();
-      let calls = 0;
-      const lookup = Effect.suspend(() => {
-        calls += 1;
-        return Deferred.await(gate).pipe(Effect.as({ chosen: REFUNDS }));
-      });
-      const waiting = yield* Effect.all(
-        Array.from({ length: 5 }, () => cache.resolve("k", lookup)),
-        { concurrency: "unbounded" },
-      ).pipe(Effect.forkChild);
-      yield* Effect.yieldNow;
-      yield* Deferred.succeed(gate, undefined);
+  it.effect(
+    "shares one lookup among callers of one key while it runs, then answers from memory",
+    () =>
+      Effect.gen(function* () {
+        const cache = new ScopeCache();
+        const gate = yield* Deferred.make<void>();
+        let calls = 0;
+        const lookup = Effect.suspend(() => {
+          calls += 1;
+          return Deferred.await(gate).pipe(Effect.as({ chosen: REFUNDS }));
+        });
+        const waiting = yield* Effect.all(
+          Array.from({ length: 5 }, () => cache.resolve("k", lookup)),
+          { concurrency: "unbounded" },
+        ).pipe(Effect.forkChild);
+        yield* Effect.yieldNow;
+        yield* Deferred.succeed(gate, undefined);
 
-      expect(yield* Fiber.join(waiting)).toEqual(Array(5).fill({ chosen: REFUNDS }));
-      expect(yield* cache.resolve("k", lookup)).toEqual({ chosen: REFUNDS });
-      expect(calls).toBe(1);
-    }),
+        expect(yield* Fiber.join(waiting)).toEqual(
+          Array.from({ length: 5 }, () => ({ chosen: REFUNDS })),
+        );
+        expect(yield* cache.resolve("k", lookup)).toEqual({ chosen: REFUNDS });
+        expect(calls).toBe(1);
+      }),
   );
 
   it.effect("keeps no failure, so the next caller asks again", () =>

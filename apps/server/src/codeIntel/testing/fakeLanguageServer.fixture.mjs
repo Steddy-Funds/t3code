@@ -193,6 +193,32 @@ const capabilities = () => ({
   documentHighlightProvider: true,
   documentSymbolProvider: true,
   workspaceSymbolProvider: true,
+  // Editing features are off until a switch turns them on, so a bare server answers none of them.
+  ...(flag("completion")
+    ? {
+        completionProvider: {
+          ...(flag("completion-triggers")
+            ? { triggerCharacters: flag("completion-triggers").split(",") }
+            : {}),
+          ...(flag("resolve") ? { resolveProvider: true } : {}),
+        },
+      }
+    : {}),
+  ...(flag("signature")
+    ? { signatureHelpProvider: { triggerCharacters: ["(", ","], retriggerCharacters: [")"] } }
+    : {}),
+  ...(flag("pull-diagnostics")
+    ? { diagnosticProvider: { interFileDependencies: false, workspaceDiagnostics: false } }
+    : {}),
+  // `--on-type=local` lists only the characters a client types for itself (`>` and a line break).
+  ...(flag("on-type")
+    ? {
+        documentOnTypeFormattingProvider:
+          flag("on-type") === "local"
+            ? { firstTriggerCharacter: "\n", moreTriggerCharacter: [">"] }
+            : { firstTriggerCharacter: "}", moreTriggerCharacter: [";", ">", "\n"] },
+      }
+    : {}),
   ...(flag("no-semantic-tokens")
     ? {}
     : {
@@ -203,6 +229,35 @@ const capabilities = () => ({
         },
       }),
 });
+
+const json = (name, fallback) => (flag(name) === undefined ? fallback : JSON.parse(flag(name)));
+
+// `--completion-count=N`: N items whose sort order is the reverse of their order in the list.
+const completionItems = () => {
+  const count = Number(flag("completion-count") ?? 0);
+  if (count > 0) {
+    return Array.from({ length: count }, (_, index) => ({
+      label: `item${index}`,
+      sortText: String(count - index).padStart(4, "0"),
+    }));
+  }
+  return json("completion-items", [
+    { label: "greet", kind: 3, detail: "def greet", sortText: "b" },
+    { label: "greeting", kind: 6, sortText: "a" },
+  ]);
+};
+
+const SIGNATURE_HELP = {
+  signatures: [
+    {
+      label: "greet(name, greeting)",
+      parameters: [{ label: "name" }, { label: "greeting" }],
+      documentation: { kind: "markdown", value: "Greets." },
+    },
+  ],
+  activeSignature: 0,
+  activeParameter: 0,
+};
 
 const answer = (method, params) => {
   switch (method) {
@@ -277,9 +332,56 @@ const answer = (method, params) => {
       }
       return { data };
     }
+    case "textDocument/completion":
+      return {
+        isIncomplete: Boolean(flag("completion-incomplete")),
+        ...(flag("completion-defaults") ? { itemDefaults: json("completion-defaults") } : {}),
+        items: completionItems(),
+      };
+    case "completionItem/resolve":
+      return {
+        ...params,
+        documentation: { kind: "markdown", value: `docs for ${params.label}` },
+        additionalTextEdits: [{ range: range(0, 0, 0), newText: "import greet\n" }],
+      };
+    case "textDocument/signatureHelp":
+      return json("signature-help", SIGNATURE_HELP);
+    case "textDocument/diagnostic":
+      return { kind: "full", items: json("pull-items", []) };
+    case "textDocument/onTypeFormatting":
+      return json("on-type-edits", [{ range: range(params.position.line, 0, 0), newText: "  " }]);
     default:
       return null;
   }
+};
+
+// `--publish=versioned|unversioned|older|never`: what a server says about a text it was just told.
+// `older` says it under the version before; `--publish-on=hover` holds the current text's answer
+// until the next hover, so a test can see a request wait for it. A text's diagnostic message
+// carries the text, to tell which one an answer describes.
+const syncedDocuments = new Map();
+const publish = (uri, { version, text }, withVersion) =>
+  send({
+    method: "textDocument/publishDiagnostics",
+    params: {
+      uri,
+      ...(withVersion ? { version } : {}),
+      diagnostics: json("publish-items", [
+        { range: range(0, 0, 1), severity: 1, message: `text:${text.trim()}` },
+      ]),
+    },
+  });
+const publishAfterSync = (uri, synced) => {
+  syncedDocuments.set(uri, synced);
+  const mode = flag("publish") ?? "never";
+  if (mode === "older") return publish(uri, { ...synced, version: synced.version - 1 }, true);
+  if (flag("publish-on") === "hover") return;
+  if (mode === "versioned" || mode === "unversioned") publish(uri, synced, mode === "versioned");
+};
+const publishAfterHover = () => {
+  const mode = flag("publish") ?? "never";
+  if (mode === "never" || (mode !== "older" && flag("publish-on") !== "hover")) return;
+  for (const [uri, synced] of syncedDocuments) publish(uri, synced, mode !== "unversioned");
 };
 
 const notified = (method, params) => {
@@ -307,6 +409,10 @@ const notified = (method, params) => {
     case "textDocument/didOpen":
       openDocuments.set(params.textDocument.uri, params.textDocument.text);
       anyOpened = true;
+      publishAfterSync(params.textDocument.uri, {
+        version: params.textDocument.version,
+        text: params.textDocument.text,
+      });
       if (flag("progress") && !loading) {
         loading = true;
         send({
@@ -322,9 +428,14 @@ const notified = (method, params) => {
       return;
     case "textDocument/didChange":
       openDocuments.set(params.textDocument.uri, params.contentChanges.at(-1).text);
+      publishAfterSync(params.textDocument.uri, {
+        version: params.textDocument.version,
+        text: params.contentChanges.at(-1).text,
+      });
       return;
     case "textDocument/didClose":
       openDocuments.delete(params.textDocument.uri);
+      syncedDocuments.delete(params.textDocument.uri);
       diskCache.delete(params.textDocument.uri);
       return;
     case "workspace/didChangeWatchedFiles":
@@ -356,6 +467,7 @@ const handle = (message) => {
   if (flag("ignore") === message.method && misbehaves()) return;
   const respond = () => {
     send({ id: message.id, result: answer(message.method, message.params ?? {}) });
+    if (message.method === "textDocument/hover") publishAfterHover();
     if (message.method === "initialize" && flag("exit-after-initialize")) {
       process.exit(Number(flag("exit-after-initialize")));
     }

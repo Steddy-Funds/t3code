@@ -2,6 +2,7 @@ import {
   AuthEnvironmentMaintainScope,
   AuthDiagnosticsReadScope,
   AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   AuthAccessWriteScope,
@@ -1123,22 +1124,47 @@ describe("code intelligence scopes", () => {
     [WS_METHODS.codeIntelWorkspaceSymbols]: { cwd: "/repo", query: "greet", limit: 10 },
     [WS_METHODS.codeIntelSemanticTokens]: { document },
     [WS_METHODS.codeIntelRestart]: { cwd: "/repo" },
+    [WS_METHODS.codeIntelCompletion]: { document, position },
+    [WS_METHODS.codeIntelCompletionItem]: { document, listId: "list", index: 0 },
+    [WS_METHODS.codeIntelSignatureHelp]: { document, position, isRetrigger: false },
+    [WS_METHODS.codeIntelDiagnostics]: { document },
+    [WS_METHODS.codeIntelOnTypeFormatting]: {
+      document,
+      position,
+      character: "}",
+      tabSize: 2,
+      insertSpaces: true,
+    },
+    [WS_METHODS.codeIntelFormat]: { document, tabSize: 2, insertSpaces: true },
   } as const;
+  // Keeping a buffer is a write: it is the one call that leaves text on the server.
+  const writeCalls = {
+    [WS_METHODS.codeIntelSyncBuffer]: {
+      cwd: "/repo",
+      path: "app.py",
+      sync: { _tag: "open", text: "x\n" },
+      revision: "r",
+    },
+  } as const;
+  const calls = { ...readCalls, ...writeCalls };
 
-  it("asks filesystem read scope for every read and for restart, and settings write to install", () => {
+  it("asks filesystem read scope for every read and for restart, filesystem write to sync a buffer, and settings write to install", () => {
     for (const method of Object.keys(readCalls) as Array<keyof typeof readCalls>) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthFilesystemReadScope);
     }
+    expect(requiredScopeForRpcMethod(WS_METHODS.codeIntelSyncBuffer)).toBe(
+      AuthFilesystemWriteScope,
+    );
     expect(requiredScopeForRpcMethod(WS_METHODS.codeIntelInstallServer)).toBe(
       AuthSettingsWriteScope,
     );
   });
 
-  it.effect("denies each call before its handler without filesystem read scope", () =>
+  it.effect("denies each call before its handler without the scope it needs", () =>
     Effect.gen(function* () {
       let handled = 0;
-      const method = (tag: keyof typeof readCalls) => tag;
-      for (const tag of Object.keys(readCalls) as Array<keyof typeof readCalls>) {
+      const method = (tag: keyof typeof calls) => tag;
+      for (const tag of Object.keys(calls) as Array<keyof typeof calls>) {
         const group = WsRpcGroup.omit(
           ...[...WsRpcGroup.requests.keys()].filter(
             (other): other is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof tag> =>
@@ -1154,15 +1180,20 @@ describe("code intelligence scopes", () => {
                   return {} as never;
                 }),
               ),
-              RpcAuthorization.layer([AuthOrchestrationReadScope, AuthSettingsWriteScope]),
+              // Reading the filesystem is not writing it: a sync is denied with read scope in hand.
+              RpcAuthorization.layer(
+                tag in writeCalls
+                  ? [AuthOrchestrationReadScope, AuthFilesystemReadScope]
+                  : [AuthOrchestrationReadScope, AuthSettingsWriteScope],
+              ),
             ),
           ),
         );
         const call = client[method(tag)] as (
           input: unknown,
         ) => Effect.Effect<object, EnvironmentAuthorizationError | CodeIntelError>;
-        expect(yield* call(readCalls[tag]).pipe(Effect.flip)).toMatchObject({
-          requiredPermission: AuthFilesystemReadScope,
+        expect(yield* call(calls[tag]).pipe(Effect.flip)).toMatchObject({
+          requiredPermission: tag in writeCalls ? AuthFilesystemWriteScope : AuthFilesystemReadScope,
         });
       }
       expect(handled).toBe(0);

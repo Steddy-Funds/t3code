@@ -516,7 +516,7 @@ export function buildDiffReviewComment(input: {
 }
 
 /** Moves a diff comment to the rows it quotes in a refreshed diff, or null when they are gone. */
-export function relocateDiffReviewComment(
+function relocateDiffReviewComment(
   fileDiff: FileDiffMetadata,
   comment: ReviewCommentContext,
 ): ReviewCommentContext | null {

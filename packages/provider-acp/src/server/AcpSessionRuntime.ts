@@ -249,7 +249,7 @@ function decodeMountInfoPath(value: string): string {
   );
 }
 
-export function isSafeCgroupPath(value: string): boolean {
+function isSafeCgroupPath(value: string): boolean {
   return (
     value.startsWith("/") &&
     !value.includes("(deleted)") &&

@@ -248,7 +248,11 @@ import {
 import { threadPullRequestPanelTarget } from "./pullRequest/pullRequestDetail.logic";
 import { LinkPullRequestDialogHost } from "./pullRequest/LinkPullRequestDialog";
 import { GuestPendingMessages } from "./chat/GuestShareControls";
-import { ThreadHandoffFollower, useThreadHandoffBannerItem } from "./chat/ThreadHandoffBanner";
+import {
+  ThreadHandoffFollower,
+  threadHandoffSendBlockReason,
+  useThreadHandoffBannerItem,
+} from "./chat/ThreadHandoffBanner";
 import { BranchToolbar, type BranchToolbarHandle } from "./BranchToolbar";
 import { ComposerContextPermissions } from "./ComposerContextPermissions";
 import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
@@ -4145,22 +4149,24 @@ export default function ChatView(props: ChatViewProps) {
         queuedRunEdit.isSaving ||
         isResuming
       }
-      canResume={canResume}
+      canResume={canResume && missingWorkspace === null}
       isRevertingCheckpoint={isRevertingCheckpoint}
       sendDisabledReason={
         !canOperateThread
           ? gt`This connection cannot change threads.`
-          : isEnvironmentChanging
-            ? gt`Preparing machine`
-            : isRevertingCheckpoint
-              ? gt`Rewinding conversation`
-              : feedbackUploading
-                ? gt`Sending feedback`
-                : threadDetailLoading
-                  ? gt`Messages loading`
-                  : worktreeSetupBlocksSend
-                    ? gt`Preparing worktree`
-                    : projectCloneSendBlockReason
+          : ((missingWorkspace && !queuedRunEdit.isEditing ? gt`Workspace folder missing` : null) ??
+            threadHandoffSendBlockReason(activeThreadShell, messages) ??
+            (isEnvironmentChanging
+              ? gt`Preparing machine`
+              : isRevertingCheckpoint
+                ? gt`Rewinding conversation`
+                : feedbackUploading
+                  ? gt`Sending feedback`
+                  : threadDetailLoading
+                    ? gt`Messages loading`
+                    : worktreeSetupBlocksSend
+                      ? gt`Preparing worktree`
+                      : projectCloneSendBlockReason))
       }
       isPreparingWorktree={isPreparingWorktree && !sendQueuesBehindSetup}
       bannerItems={

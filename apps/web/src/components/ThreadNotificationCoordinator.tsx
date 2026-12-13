@@ -64,7 +64,7 @@ import {
   type ThreadNotificationKind,
   type ThreadNotificationObservation,
 } from "./ThreadNotificationCoordinator.logic";
-import { revealThreadPopout } from "../threadPopoutStore";
+import { isThreadPoppedOut, isThreadPopoutFocused, revealThreadPopout } from "../threadPopoutStore";
 import { toastManager } from "./ui/toast";
 import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
 import {
@@ -283,7 +283,10 @@ export function startThreadNotifications(
     const presentation = resolveThreadAlertPresentation({
       alert,
       foreground: isAppInForeground(),
-      threadOpen: active.environmentId === environmentId && active.threadId === thread.id,
+      threadOpen:
+        active.environmentId === environmentId &&
+        active.threadId === thread.id &&
+        !isThreadPoppedOut(threadRef),
       inAppNotificationsEnabled,
       notificationMode: mode,
     });
@@ -309,6 +312,7 @@ export function startThreadNotifications(
         if (played && pinClass !== null && pinClassReminds(pinClass)) reminder.soundPlayed();
       });
     }
+    if (isThreadPopoutFocused(threadRef)) return;
     if (presentation.toast !== "none") {
       const sticky = presentation.toast === "sticky";
       const toastId: ToastId = toastManager.add({

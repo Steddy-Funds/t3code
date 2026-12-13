@@ -830,7 +830,7 @@ describe("scrolling the panes together", () => {
     const left = scrollerOf(screen, "deletions");
     const right = scrollerOf(screen, "additions");
 
-    expect(left.scrollWidth).toBeGreaterThan(left.clientWidth);
+    await vi.waitFor(() => expect(left.scrollWidth).toBeGreaterThan(left.clientWidth));
     right.scrollLeft = 150;
     await vi.waitFor(() => expect(Math.abs(left.scrollLeft - right.scrollLeft)).toBeLessThan(1));
     expect(left.scrollLeft).toBeGreaterThan(100);

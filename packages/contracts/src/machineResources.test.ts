@@ -4,6 +4,8 @@ import * as Schema from "effect/Schema";
 import { isUnknownUnionMember } from "./baseSchemas.ts";
 import {
   MachineProcessFrame,
+  MachineStatusSnapshot,
+  NodePowerInput,
   MachineResourcesSettings,
   type MachineBucketId,
 } from "./machineResources.ts";
@@ -110,4 +112,26 @@ describe("MachineProcessFrame", () => {
     expect(Object.keys(settings.buckets)).toEqual(["builds"]);
     expect(settings.buckets["builds" as MachineBucketId]?.rules).toHaveLength(1);
   });
+});
+
+it("round-trips worker power on machine status and rejects invalid actions and slot names", () => {
+  const codec = Schema.toCodecJson(MachineStatusSnapshot);
+  const wire = {
+    sequence: 1,
+    verdict: "ok",
+    verdictAgeMs: 100,
+    reason: null,
+    sampleAgeMs: 100,
+    totals: null,
+    nodePower: {
+      nodes: [{ slot: "aws-w1", state: "draining", held: false }],
+      spentUsd: 20.4,
+      capUsd: 100,
+      capped: false,
+    },
+  };
+  expect(Schema.encodeSync(codec)(Schema.decodeSync(codec)(wire))).toEqual(wire);
+  const decode = Schema.decodeUnknownSync(NodePowerInput);
+  expect(() => decode({ action: "wake", slot: "--force-budget" })).toThrow();
+  expect(() => decode({ action: "force", slot: "aws-w1" })).toThrow();
 });

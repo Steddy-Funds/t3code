@@ -110,6 +110,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.serverGetThreadUsage]: "server",
   [WS_METHODS.serverGetThreadResources]: "server",
   [WS_METHODS.serverSignalProcess]: "server",
+  [WS_METHODS.machineNodePower]: "server",
   [WS_METHODS.machineClaimsRelease]: "server",
   [WS_METHODS.serverReportClientActivity]: "server",
   [WS_METHODS.workflowsSubscribe]: "workflows",

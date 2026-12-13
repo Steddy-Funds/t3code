@@ -301,6 +301,41 @@ export const ThreadResources = Schema.Struct({
 });
 export type ThreadResources = typeof ThreadResources.Type;
 
+const NodeSlot = TrimmedNonEmptyString.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,62}$/));
+export const WorkerNode = Schema.Struct({
+  slot: NodeSlot,
+  state: Schema.Literals(["asleep", "waking", "awake", "draining"]),
+  held: Schema.Boolean,
+});
+export type WorkerNode = typeof WorkerNode.Type;
+
+const NodePowerError = Schema.Struct({
+  error: TrimmedNonEmptyString.check(Schema.isMaxLength(500)),
+});
+export const NodePowerStatus = Schema.Union([
+  Schema.Struct({
+    nodes: Schema.Array(WorkerNode),
+    spentUsd: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
+    capUsd: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
+    capped: Schema.Boolean,
+  }),
+  NodePowerError,
+]);
+export type NodePowerStatus = typeof NodePowerStatus.Type;
+
+export const NodePowerInput = Schema.Struct({
+  slot: NodeSlot,
+  action: Schema.Literals(["preview", "sleep", "wake"]),
+});
+export type NodePowerInput = typeof NodePowerInput.Type;
+
+export const NodePowerResult = Schema.Union([
+  Schema.Struct({ ok: Schema.Literal(true) }),
+  Schema.Struct({ threads: Schema.Array(Schema.String) }),
+  NodePowerError,
+]);
+export type NodePowerResult = typeof NodePowerResult.Type;
+
 export const MachineClaimsReleaseInput = Schema.Struct({ claimId: ClaimId });
 export type MachineClaimsReleaseInput = typeof MachineClaimsReleaseInput.Type;
 
@@ -465,6 +500,7 @@ export const MachineHistory = Schema.Struct({
 export type MachineHistory = typeof MachineHistory.Type;
 
 export const MachineStatusSnapshot = Schema.Struct({
+  nodePower: Schema.optionalKey(NodePowerStatus),
   /** Advances only when the verdict or reason rule changes; heartbeats repeat it. */
   sequence: NonNegativeInt,
   verdict: MachineVerdict,

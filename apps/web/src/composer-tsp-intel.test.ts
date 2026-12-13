@@ -69,7 +69,9 @@ describe("loweredEdit", () => {
 
     const edit = loweredEdit(before, after, RAW, tr, blockPos);
 
-    expect(before.split("\n")[0]).toBe("/* shop/payments/pay.tsp: namespace shop.payments */");
+    expect(before.split("\n")[0]).toBe(
+      "/* shop/payments/pay.tsp: namespace shop.payments; shop/payments/pay.tsp */",
+    );
     expect(edit.forServer.changes).toEqual([
       {
         start: before.length,

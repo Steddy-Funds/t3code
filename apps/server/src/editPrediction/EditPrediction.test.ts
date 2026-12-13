@@ -1260,3 +1260,196 @@ describe("EditPrediction: a composer block", () => {
     ),
   );
 });
+
+describe("EditPrediction: placing a scope comment", () => {
+  const REFUNDS = { path: "src/shop/refunds.tsp", namespace: "shop.refunds" };
+  const RETURNS = { path: "src/shop/returns.tsp", namespace: "shop.returns" };
+  const ask = (comment = "where refunds are handled", candidates = [REFUNDS, RETURNS]) => ({
+    cwd: "/repo",
+    comment,
+    candidates,
+  });
+
+  it.effect("asks the fixed model with no reasoning, with outlines and the thread's chat", () =>
+    session(
+      ({ fx, service, client }) =>
+        Effect.gen(function* () {
+          const result = yield* service.resolveScope({ ...ask(), threadId: THREAD }, client);
+
+          expect(result).toEqual({ chosen: REFUNDS });
+          expect(fx.streamCalls).toHaveLength(1);
+          const [call] = fx.streamCalls;
+          expect(call?.model).toBe("gpt-6.3-astra");
+          expect(call?.params).toEqual({ reasoning_effort: "none" });
+          expect(call?.user).toContain("Comment: where refunds are handled");
+          expect(call?.user).toContain(
+            "1. src/shop/refunds.tsp (namespace shop.refunds)\n   function refund",
+          );
+          expect(call?.user).toContain("user: fix refunds");
+          expect(fx.symbolRequests.toSorted()).toEqual([REFUNDS.path, RETURNS.path]);
+          expect(fx.chatCalls).toEqual([{ threadId: THREAD, count: 4 }]);
+        }),
+      {
+        // The tab model the user chose does not change the resolver's.
+        tabCompletion: { model: "gpt-6-luna" },
+        setup: (fx) => {
+          fx.fallback = ["1"];
+          fx.chat = [{ role: "user", text: "fix refunds" }];
+          fx.symbols = (path) =>
+            Effect.succeed({
+              symbols:
+                path === REFUNDS.path
+                  ? [
+                      {
+                        name: "refund",
+                        kind: "function",
+                        range: {
+                          start: { line: 0, character: 0 },
+                          end: { line: 0, character: 1 },
+                        },
+                        selectionRange: {
+                          start: { line: 0, character: 0 },
+                          end: { line: 0, character: 1 },
+                        },
+                        children: [],
+                      },
+                    ]
+                  : [],
+              revision: "sym",
+            });
+        },
+      },
+    ),
+  );
+
+  it.effect("calls no model while tab completion is off", () =>
+    session(
+      ({ fx, service, client }) =>
+        Effect.gen(function* () {
+          const error = yield* Effect.flip(service.resolveScope(ask(), client));
+
+          expect(error.reason).toBe("off");
+          expect(fx.streamCalls).toEqual([]);
+          expect(fx.symbolRequests).toEqual([]);
+        }),
+      { tabCompletion: { enabled: false } },
+    ),
+  );
+
+  it.effect("takes a lone candidate, and has no place with no valid one, without a call", () =>
+    session(({ fx, service, client }) =>
+      Effect.gen(function* () {
+        expect(yield* service.resolveScope(ask("x", [REFUNDS]), client)).toEqual({
+          chosen: REFUNDS,
+        });
+        expect(
+          yield* service.resolveScope(
+            ask("x", [{ path: "config/secrets/a.tsp", namespace: "a" }]),
+            client,
+          ),
+        ).toEqual({ chosen: null });
+        expect(fx.streamCalls).toEqual([]);
+      }),
+    ),
+  );
+
+  it.effect("refuses a reply that names no listed place, and asks again next time", () =>
+    session(
+      ({ fx, service, client }) =>
+        Effect.gen(function* () {
+          const unlisted = yield* Effect.flip(service.resolveScope(ask(), client));
+          const outside = yield* Effect.flip(service.resolveScope(ask(), client));
+          const answered = yield* service.resolveScope(ask(), client);
+
+          expect(unlisted.reason).toBe("failed");
+          expect(outside.reason).toBe("failed");
+          expect(answered).toEqual({ chosen: RETURNS });
+          expect(fx.streamCalls).toHaveLength(3);
+        }),
+      { setup: (fx) => fx.scripts.push(["3"], ["src/shop/fees.tsp"], ["2"]) },
+    ),
+  );
+
+  it.effect("answers a comment asked again from memory, the candidates in any order", () =>
+    session(
+      ({ fx, service, client }) =>
+        Effect.gen(function* () {
+          const [first, second] = yield* Effect.all(
+            [service.resolveScope(ask(), client), service.resolveScope(ask(), client)],
+            { concurrency: "unbounded" },
+          );
+          const reordered = yield* service.resolveScope(
+            ask("where  refunds are handled", [RETURNS, REFUNDS]),
+            client,
+          );
+          const none = yield* service.resolveScope(ask("just a note"), client);
+          const noneAgain = yield* service.resolveScope(ask("just a note"), client);
+
+          expect([first, second, reordered]).toEqual(Array(3).fill({ chosen: REFUNDS }));
+          expect([none, noneAgain]).toEqual([{ chosen: null }, { chosen: null }]);
+          expect(fx.streamCalls).toHaveLength(2);
+        }),
+      { setup: (fx) => fx.scripts.push(["1"], ["none"]) },
+    ),
+  );
+
+  it.effect("runs at most four model calls at once for one connection", () =>
+    session(
+      ({ fx, service, client }) =>
+        Effect.gen(function* () {
+          const run = yield* Effect.all(
+            Array.from({ length: 6 }, (_, index) =>
+              service.resolveScope(ask(`comment ${index}`), client),
+            ),
+            { concurrency: "unbounded" },
+          ).pipe(Effect.forkChild);
+          for (let index = 0; index < 4; index += 1) yield* Queue.take(fx.started);
+          yield* Effect.yieldNow;
+          expect(fx.streamCalls).toHaveLength(4);
+
+          yield* TestClock.adjust("500 millis");
+          for (let index = 0; index < 2; index += 1) yield* Queue.take(fx.started);
+          expect(fx.streamCalls).toHaveLength(6);
+          yield* TestClock.adjust("500 millis");
+
+          expect(yield* Fiber.join(run)).toEqual(Array(6).fill({ chosen: RETURNS }));
+        }),
+      { setup: (fx) => (fx.fallback = [{ sleep: "500 millis" }, "2"]) },
+    ),
+  );
+
+  it.effect("gives up after 2 s as failed, with no backoff, so the next comment still asks", () =>
+    session(
+      ({ fx, service, client }) =>
+        Effect.gen(function* () {
+          const slow = yield* Effect.flip(service.resolveScope(ask(), client)).pipe(
+            Effect.forkChild,
+          );
+          yield* Queue.take(fx.started);
+          yield* TestClock.adjust("2 seconds");
+          const error = yield* Fiber.join(slow);
+          const next = yield* service.resolveScope(ask("another comment"), client);
+
+          expect(error).toMatchObject({ reason: "failed", message: "The place lookup took too long." });
+          expect(next).toEqual({ chosen: REFUNDS });
+          expect(fx.streamCalls).toHaveLength(2);
+        }),
+      { setup: (fx) => fx.scripts.push([{ hang: true }], ["1"]) },
+    ),
+  );
+
+  it.effect("shares the model API's backoff with predictions", () =>
+    session(
+      ({ fx, service, client }) =>
+        Effect.gen(function* () {
+          const broken = yield* Effect.flip(service.resolveScope(ask(), client));
+          const held = yield* Effect.flip(service.resolveScope(ask("another comment"), client));
+
+          expect(broken.reason).toBe("key_refused");
+          expect(held.reason).toBe("key_refused");
+          expect(fx.streamCalls).toHaveLength(1);
+        }),
+      { setup: (fx) => fx.scripts.push([{ fail: refused() }]) },
+    ),
+  );
+});

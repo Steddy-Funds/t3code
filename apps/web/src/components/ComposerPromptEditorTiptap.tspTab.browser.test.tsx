@@ -9,7 +9,7 @@ import "~/index.css";
 import { act, fakeTimers, render } from "../../test/render";
 
 const LOWERED_AFTER_TAB =
-  "/* shop/payments/pay.tsp: namespace shop.payments */\nlet total = price + fee;";
+  "/* shop/payments/pay.tsp: namespace shop.payments; shop/payments/pay.tsp */\nlet total = price + fee;";
 
 const mocks = vi.hoisted(() => ({
   /** The server's copy of the block, as the syncs it was sent leave it. */

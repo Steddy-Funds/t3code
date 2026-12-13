@@ -185,6 +185,12 @@ interface LineEdit {
 
 function lineOffsets(text: string): ReadonlyArray<number> {
   const starts = [0];
+  if (!text.includes("\r")) {
+    for (let end = text.indexOf("\n"); end !== -1; end = text.indexOf("\n", end + 1)) {
+      starts.push(end + 1);
+    }
+    return starts;
+  }
   for (let index = 0; index < text.length; index += 1) {
     const code = text.charCodeAt(index);
     if (code === 13 && text.charCodeAt(index + 1) === 10) {

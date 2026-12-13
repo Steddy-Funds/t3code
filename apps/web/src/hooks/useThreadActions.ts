@@ -10,9 +10,14 @@ import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-se
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import {
   AuthOrchestrationOperateScope,
+  BACKGROUNDED_THREAD_TAG,
   AuthSourceControlWriteScope,
+  CommandId,
   EnvironmentAuthorizationError,
   EnvironmentId,
+  DEFAULT_PIN_TAG,
+  effectivePinClass,
+  type PinTagSlug,
   type ScopedThreadRef,
   ThreadId,
   sessionGrantsScope,
@@ -24,11 +29,16 @@ import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-react";
 import { useRouter } from "@tanstack/react-router";
 
-import { getFallbackThreadIdAfterDelete, pinOrderKeyBetween } from "../components/Sidebar.logic";
+import {
+  getFallbackThreadIdAfterDelete,
+  pinOrderKeyBetween,
+  pinOrderKeysAbove,
+} from "../components/Sidebar.logic";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { environmentSession, readEnvironmentScope } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentServerConfigsAtom } from "../state/server";
+import { readPinTagCatalog, revealPinnedClass } from "../state/pinTagCatalogs";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { orchestrationEnvironment } from "../state/orchestration";
 import { projectEnvironment } from "../state/projects";
@@ -59,6 +69,14 @@ import { buildThreadRouteParams, resolveThreadRouteRef } from "../threadRoutes";
 import { formatWorktreePathForDisplay, getOrphanedWorktreePathForThread } from "../worktreeCleanup";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { useClientSettings } from "./useSettings";
+import { randomUUID } from "../lib/utils";
+import { endGlintChain } from "../lib/glint";
+import { requestSnoozeReason, snoozeReasonAnchor } from "../components/SnoozeReasonPrompt";
+import {
+  promptSnoozeReasons,
+  type SnoozeChoice,
+  snoozeChoiceOrigin,
+} from "../components/SnoozeReasonPrompt.logic";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { showThreadUndoNotice } from "./showThreadUndoNotice";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -123,13 +141,22 @@ export class ThreadSnoozeBlockedError extends Schema.TaggedError<ThreadSnoozeBlo
   }
 }
 
-function topOfPinnedRunOrderKey(): string | undefined {
+function firstPinnedOrderKey(): string | null {
   let firstKey: string | null = null;
   for (const shell of readThreadShells()) {
     if (shell.pinnedAt == null || shell.pinOrderKey == null) continue;
     if (firstKey === null || shell.pinOrderKey < firstKey) firstKey = shell.pinOrderKey;
   }
-  return pinOrderKeyBetween(null, firstKey) ?? undefined;
+  return firstKey;
+}
+
+function topOfPinnedRunOrderKey(): string | undefined {
+  return pinOrderKeyBetween(null, firstPinnedOrderKey()) ?? undefined;
+}
+
+/** Pins sent together see the same shells, so each new one takes its own key, in this order. */
+export function topOfPinnedRunOrderKeys(count: number): ReadonlyArray<string | undefined> {
+  return pinOrderKeysAbove(firstPinnedOrderKey(), count);
 }
 
 export class ThreadAutoSettleOptOutUnsupportedError extends Schema.TaggedError<ThreadAutoSettleOptOutUnsupportedError>()(
@@ -329,6 +356,9 @@ export function useThreadActions() {
   const setThreadAutoSettleMutation = useOrchestrationCommand(threadEnvironment.setAutoSettle, {
     reportFailure: false,
   });
+  const setThreadTagMutation = useOrchestrationCommand(threadEnvironment.setTag, {
+    reportFailure: false,
+  });
   const reorderPinnedThreadMutation = useOrchestrationCommand(threadEnvironment.reorderPin, {
     reportFailure: false,
   });
@@ -345,6 +375,14 @@ export function useThreadActions() {
     { reportFailure: false },
     threadTriagePermitted,
   );
+  // A server without the snooze log rejects this; the snooze itself already landed.
+  const recordSnoozeMutation = useAtomCommand(orchestrationEnvironment.recordSnooze, {
+    reportFailure: false,
+  });
+  const snoozeReasonPromptEnabled = useClientSettings(
+    (settings) => settings.snoozeReasonPromptEnabled,
+  );
+  const snoozeReasons = useClientSettings((settings) => settings.snoozeReasons);
   const markThreadUnread = useMarkThreadUnread();
   const createProjectFromThread = useAtomCommand(projectEnvironment.createFromThread, {
     reportFailure: false,
@@ -784,7 +822,16 @@ export function useThreadActions() {
     });
   };
 
-  const sendPin = async (target: ScopedThreadRef, opts: { orderKey?: string } = {}) => {
+  const setThreadBackgrounded = (target: ScopedThreadRef, backgrounded: boolean) =>
+    setThreadTagMutation({
+      environmentId: target.environmentId,
+      input: { threadId: target.threadId, tag: BACKGROUNDED_THREAD_TAG, tagged: backgrounded },
+    });
+
+  const sendPin = async (
+    target: ScopedThreadRef,
+    opts: { orderKey?: string; pinTags?: ReadonlyArray<PinTagSlug> } = {},
+  ) => {
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
       return AsyncResult.failure(
         Cause.fail(
@@ -795,7 +842,10 @@ export function useThreadActions() {
         ),
       );
     }
-    const orderKey = opts.orderKey ?? topOfPinnedRunOrderKey();
+    // A pinned thread keeps its place when only its class changes.
+    const orderKey =
+      opts.orderKey ??
+      (readThreadShell(target)?.pinnedAt != null ? undefined : topOfPinnedRunOrderKey());
     ThreadUndo.invalidate("pin", scopedThreadKey(target));
     // Pinning clears snooze, so older Settled or Snoozed undos would fight this pin.
     ThreadUndo.invalidate("settle", scopedThreadKey(target));
@@ -805,12 +855,39 @@ export function useThreadActions() {
       input: {
         threadId: target.threadId,
         ...(orderKey !== undefined ? { orderKey } : {}),
+        ...(opts.pinTags !== undefined ? { pinTags: opts.pinTags } : {}),
       },
     });
   };
 
-  const pinThread = async (target: ScopedThreadRef, opts: { orderKey?: string } = {}) => {
-    const result = await sendPin(target, opts);
+  /** A user's pin; `tag` sets its class (`pin` is plain), on nodes that have pin classes. */
+  const pinThread = async (
+    target: ScopedThreadRef,
+    opts: { orderKey?: string; tag?: PinTagSlug } = {},
+  ) => {
+    const thread = readThreadShell(target);
+    const alreadyPinned = thread?.pinnedAt != null;
+    // An untagged pin of an unpinned thread is plain; nothing else needs the catalog.
+    const catalog =
+      opts.tag === undefined && !alreadyPinned ? null : readPinTagCatalog(target.environmentId);
+    // The orchestrator stores any slug it is sent; only this node's catalog is offered.
+    const tag =
+      opts.tag === undefined || catalog === null
+        ? undefined
+        : catalog.some((definition) => definition.slug === opts.tag)
+          ? opts.tag
+          : DEFAULT_PIN_TAG;
+    revealPinnedClass(
+      tag ??
+        (thread != null && alreadyPinned
+          ? (effectivePinClass({ pinnedAt: thread.pinnedAt, tags: thread.source.tags }, catalog) ??
+            DEFAULT_PIN_TAG)
+          : DEFAULT_PIN_TAG),
+    );
+    const result = await sendPin(target, {
+      ...(opts.orderKey === undefined ? {} : { orderKey: opts.orderKey }),
+      ...(tag === undefined ? {} : { pinTags: tag === DEFAULT_PIN_TAG ? [] : [tag] }),
+    });
     if (result._tag === "Success") announce(m(msg("Pinned 1 thread")));
     return result;
   };
@@ -958,7 +1035,12 @@ export function useThreadActions() {
     });
   };
 
-  const snoozeThread = async (target: ScopedThreadRef, snoozedUntil: string) => {
+  /** `choice` is the picked preset or custom time; without one the log records no picker. */
+  const snoozeThread = async (
+    target: ScopedThreadRef,
+    snoozedUntil: string,
+    choice?: SnoozeChoice,
+  ) => {
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
       return AsyncResult.failure(
         Cause.fail(
@@ -981,14 +1063,33 @@ export function useThreadActions() {
       );
     }
     const action = ThreadUndo.begin("snooze", scopedThreadKey(target));
+    // The server keys the snooze log by this command, so the reason can find its snooze.
+    const snoozeId = CommandId.make(randomUUID());
+    const anchor = snoozeReasonPromptEnabled ? snoozeReasonAnchor(scopedThreadKey(target)) : null;
     const result = await snoozeThreadMutation({
       environmentId: target.environmentId,
-      input: { threadId: target.threadId, snoozedUntil },
+      input: { threadId: target.threadId, snoozedUntil, commandId: snoozeId },
     });
     if (result._tag !== "Success") {
       action.finish();
+      endGlintChain();
       return result;
     }
+    void (async () => {
+      const reason = snoozeReasonPromptEnabled
+        ? await requestSnoozeReason({ anchor, reasons: promptSnoozeReasons(snoozeReasons) })
+        : undefined;
+      if (reason === undefined && choice === undefined) return;
+      await recordSnoozeMutation({
+        environmentId: target.environmentId,
+        input: {
+          threadId: target.threadId,
+          snoozeId,
+          ...(choice === undefined ? {} : snoozeChoiceOrigin(choice)),
+          ...(reason === undefined ? {} : { reason }),
+        },
+      });
+    })();
     showThreadUndoNotice({
       action: "Snoozed",
       claim: action,
@@ -1013,8 +1114,16 @@ export function useThreadActions() {
           }
           case "unsnooze":
             return unsnoozeThread(target);
-          case "pin":
-            return sendPin(target, step.orderKey === undefined ? {} : { orderKey: step.orderKey });
+          case "pin": {
+            const current = readThreadShell(target);
+            const revealed = ThreadUndo.pinUndoRevealedClass(
+              step,
+              current,
+              readPinTagCatalog(target.environmentId),
+            );
+            if (revealed !== null) revealPinnedClass(revealed);
+            return sendPin(target, ThreadUndo.pinUndoInput(step, current));
+          }
           case "reorderActive":
             return reorderActiveThread(target, step.orderKey);
           case "snooze":
@@ -1074,6 +1183,7 @@ export function useThreadActions() {
     reorderActiveThread,
     markThreadUnread,
     setThreadAutoSettle,
+    setThreadBackgrounded,
     turnThreadIntoProject: (target: ScopedThreadRef) =>
       createProjectFromThread({
         environmentId: target.environmentId,

@@ -1,5 +1,6 @@
 import { markdownMathRanges } from "@t3tools/shared/markdownMath";
 import { createAssistantTextSelector } from "@t3tools/shared/assistantCitations";
+import { isDocFenceLanguage, splitDocFenceBody } from "@t3tools/shared/docDiff";
 import {
   splitCodexArtifactTemplateMarkdown,
   renderCodexInlineDirectivesAsMarkdown,
@@ -21,6 +22,11 @@ function renderedText(node: MarkdownNode, restoreMath: (value: string) => string
     (node.type === "code" && node.lang === "mermaid")
   )
     return "";
+  if (node.type === "code" && isDocFenceLanguage(node.lang ?? undefined)) {
+    const split = splitDocFenceBody(node.value);
+    const body = split.beforeComplete ? split.after : node.value;
+    return renderedText(parseMarkdownDocument(body), restoreMath);
+  }
   if ("value" in node) return restoreMath(node.value);
   if ("children" in node) {
     const inline =
@@ -91,6 +97,16 @@ function occurrences(text: string, quote: string): number[] {
   for (let index = text.indexOf(quote); index !== -1; index = text.indexOf(quote, index + 1))
     result.push(index);
   return result;
+}
+
+export function findFirstMobileAssistantTextSelector(markdown: string, text: string) {
+  if (!text.trim()) return null;
+  for (const segment of citationSegments(markdown)) {
+    if (!segment.text.trim()) continue;
+    const selectors = collectMobileAssistantTextSelectors(markdown, segment.path, text);
+    if (selectors.length > 0) return selectors[0]!.selector;
+  }
+  return null;
 }
 
 export function collectMobileAssistantTextSelectors(markdown: string, path: string, text: string) {

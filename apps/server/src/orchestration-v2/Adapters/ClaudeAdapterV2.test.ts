@@ -408,6 +408,49 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     assert.isUndefined(options.extraArgs?.["dangerously-skip-permissions"]);
   });
 
+  it.each([
+    { picked: "500k", window: 500_000 },
+    { picked: "default", window: 300_000 },
+  ])("sends the thread's auto-compact window $picked ahead of the instance's", (row) => {
+    const options = ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: {
+        ...CLAUDE_TEST_MODEL_SELECTION,
+        model: "claude-opus-5-5",
+        options: [{ id: "autoCompactWindow", value: row.picked }],
+      },
+      nativeThreadId: "native-auto-compact",
+      resume: false,
+      cwd: "/workspace",
+      settings: AUTO_COMPACT_CLAUDE_SETTINGS,
+    });
+    assert.deepInclude(options.settings, { autoCompactWindow: row.window });
+  });
+
+  it("sends the thread's auto-compact window ahead of a launch-argument window for its model", () => {
+    const launchModelSettings = (window: number | "auto") => ({
+      "claude-opus-5-5": { maxEffortLevel: "high" as const, autoCompactWindow: window },
+      "claude-sonnet-5-5": { autoCompactWindow: 450_000 },
+    });
+    const settingsFor = (picked: string) =>
+      ClaudeAdapterV2.makeClaudeQueryOptions({
+        modelSelection: {
+          ...CLAUDE_TEST_MODEL_SELECTION,
+          model: "claude-opus-5-5",
+          options: [{ id: "autoCompactWindow", value: picked }],
+        },
+        nativeThreadId: "native-auto-compact-model",
+        resume: false,
+        cwd: "/workspace",
+        sdkSettings: { modelSettings: launchModelSettings(400_000) },
+      }).settings;
+    assert.deepInclude(settingsFor("200k"), {
+      autoCompactWindow: 200_000,
+      modelSettings: launchModelSettings(200_000),
+    });
+    assert.deepInclude(settingsFor("default"), { modelSettings: launchModelSettings(400_000) });
+    assert.notProperty(settingsFor("default"), "autoCompactWindow");
+  });
+
   it("passes the thread's other folders and every --add-dir and --plugin-dir launch directory to Claude", () => {
     const options = ClaudeAdapterV2.makeClaudeQueryOptions({
       modelSelection: CLAUDE_TEST_MODEL_SELECTION,
@@ -8550,6 +8593,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         for (const [ordinal, selection] of [
           [5, CLAUDE_TEST_RESTART_MODEL_SELECTION],
           [6, { ...normal, model: "claude-haiku-4-5-20251001" }],
+          [7, { ...normal, options: [{ id: "autoCompactWindow", value: "300k" }] }],
         ] as const) {
           const refused = yield* harness.runtime
             .startTurn(turn(ordinal, selection))
@@ -10040,6 +10084,172 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           ),
         ),
       ),
+  );
+
+  it.effect("rolls back before a compaction by forking the session without it", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const configDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-claude-compact-rollback-",
+      });
+      const projectDir = NodePath.join(configDir, "projects", "-workspace");
+      yield* fileSystem.makeDirectory(projectDir, { recursive: true });
+      const entry = (type: string, uuid: string, extra: object = {}) =>
+        JSON.stringify({ type, uuid, sessionId: WAKE_NATIVE_SESSION, ...extra });
+      yield* fileSystem.writeFileString(
+        NodePath.join(projectDir, `${WAKE_NATIVE_SESSION}.jsonl`),
+        [
+          entry("user", "first-prompt"),
+          entry("assistant", "first-reply"),
+          entry("user", "second-prompt"),
+          entry("assistant", "second-reply"),
+          entry("user", "compact-prompt"),
+          entry("system", "compact-boundary", { subtype: "compact_boundary" }),
+          entry("user", "compact-summary"),
+          entry("user", "third-prompt"),
+          entry("assistant", "third-reply"),
+          "",
+        ].join("\n"),
+      );
+      const forkCalls: Array<ClaudeAdapterV2.ClaudeAgentSdkSessionForkInput> = [];
+      const forkedSession = "forked-before-compaction";
+      const harness = yield* makeWakeHarnessWithOptions({
+        close: (sdkMessages) => Queue.shutdown(sdkMessages),
+        freshQueueOnReopen: true,
+        environment: { CLAUDE_CONFIG_DIR: configDir },
+        forkSession: (input) =>
+          Effect.gen(function* () {
+            forkCalls.push(input);
+            // The SDK copies messages under fresh uuids and records where each came from.
+            const copied = ["first-prompt", "first-reply", "second-prompt", "second-reply"];
+            yield* fileSystem.writeFileString(
+              NodePath.join(projectDir, `${forkedSession}.jsonl`),
+              copied
+                .map((uuid) =>
+                  JSON.stringify({
+                    type: uuid.endsWith("reply") ? "assistant" : "user",
+                    uuid: `copy-of-${uuid}`,
+                    sessionId: forkedSession,
+                    forkedFrom: { sessionId: WAKE_NATIVE_SESSION, messageUuid: uuid },
+                  }),
+                )
+                .join("\n"),
+            );
+            return { sessionId: forkedSession };
+          }).pipe(Effect.orDie),
+      });
+      const turnInput = makeClaudeTestTurnInput({
+        threadId: harness.threadId,
+        providerThread: harness.providerThread,
+        now: yield* DateTime.now,
+        attemptId: RunAttemptId.make("attempt-claude-compact-rollback"),
+        text: "Continue.",
+        attachments: [],
+      });
+      yield* harness.runtime.startTurn(turnInput);
+      yield* Queue.offerAll(harness.sdkMessages, [
+        makeAssistantTextFrame({ uuid: "first-reply", text: "First." }),
+        makeResultFrame({ uuid: "first-result", result: "First." }),
+      ]);
+      yield* Queue.take(harness.terminalReceipts);
+      const firstTurn = lastProviderTurn(harness.events);
+      const turnWithCursor = (ordinal: number, cursor: string) => ({
+        ...firstTurn,
+        id: ProviderTurnId.make(`provider-turn-${cursor}`),
+        ordinal,
+        nativeTurnRef: {
+          driver: ClaudeAdapterV2.CLAUDE_PROVIDER,
+          nativeId: cursor,
+          strength: "weak" as const,
+        },
+      });
+      const secondTurn = turnWithCursor(firstTurn.ordinal + 1, "second-reply");
+      // A compaction run records no assistant message, so its cursor is synthetic.
+      const compactTurn = turnWithCursor(firstTurn.ordinal + 2, "turn:compact");
+      const providerThreadTurns = [
+        firstTurn,
+        secondTurn,
+        compactTurn,
+        turnWithCursor(firstTurn.ordinal + 3, "third-reply"),
+      ];
+      const rollbackTo = (
+        providerThread: typeof harness.providerThread,
+        providerTurn: typeof firstTurn,
+        turns: ReadonlyArray<typeof firstTurn> = providerThreadTurns,
+        text = "Continue.",
+      ) =>
+        harness.runtime.rollbackThread({
+          providerThread,
+          target: {
+            type: "provider_turn",
+            checkpointId: CheckpointId.make(`checkpoint-${providerTurn.id}`),
+            appRunOrdinal: providerTurn.ordinal,
+            providerTurn,
+            message: { role: "user", text, attachments: [] },
+          },
+          providerThreadTurns: turns,
+        });
+
+      // Reverting to the compaction itself keeps it: no fork, Claude re-applies its own boundary.
+      const keptCompaction = yield* rollbackTo(
+        harness.providerThread,
+        compactTurn,
+        providerThreadTurns,
+        "/compact",
+      );
+      assert.equal(forkCalls.length, 0);
+      assert.equal(keptCompaction.providerThread.nativeThreadRef?.nativeId, WAKE_NATIVE_SESSION);
+      assert.equal(
+        keptCompaction.providerThread.nativeConversationHeadRef?.nativeId,
+        "second-reply",
+      );
+
+      const beforeCompaction = yield* rollbackTo(harness.providerThread, secondTurn);
+      assert.deepStrictEqual(
+        forkCalls.map((call) => [call.sessionId, call.options.upToMessageId]),
+        [[WAKE_NATIVE_SESSION, "second-reply"]],
+      );
+      assert.equal(beforeCompaction.providerThread.id, harness.providerThread.id);
+      assert.equal(beforeCompaction.providerThread.nativeThreadRef?.nativeId, forkedSession);
+      assert.equal(
+        beforeCompaction.providerThread.nativeConversationHeadRef?.nativeId,
+        "copy-of-second-reply",
+      );
+
+      const movedTurns = beforeCompaction.providerTurns ?? [];
+      assert.deepStrictEqual(
+        movedTurns.map((turn) => [turn.id, turn.nativeTurnRef?.nativeId]),
+        [
+          [firstTurn.id, "copy-of-first-reply"],
+          [secondTurn.id, "copy-of-second-reply"],
+        ],
+      );
+
+      // The fork has no compaction, so a later rollback on the moved turns stays on it.
+      const [movedFirst] = movedTurns;
+      assert.isDefined(movedFirst);
+      if (movedFirst === undefined) return;
+      const firstOnly = yield* rollbackTo(beforeCompaction.providerThread, movedFirst, movedTurns);
+      assert.equal(forkCalls.length, 1);
+      assert.equal(firstOnly.providerThread.nativeThreadRef?.nativeId, forkedSession);
+      yield* harness.runtime.startTurn({
+        ...turnInput,
+        attemptId: RunAttemptId.make("attempt-claude-after-compact-rollback"),
+        providerThread: firstOnly.providerThread,
+        providerTurnOrdinal: firstTurn.ordinal + 1,
+      });
+      assert.equal(harness.getOpenedOptions()?.resume, forkedSession);
+      assert.equal(harness.getOpenedOptions()?.resumeSessionAt, "copy-of-first-reply");
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
   );
 
   it.effect("an interrupted turn after a rollback stops resuming at the rolled-back head", () =>
@@ -11558,11 +11768,27 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       environment: { DISABLE_AUTO_COMPACT: "1" },
       threshold: undefined,
     },
+    // A window picked for the thread beats the instance's and Claude's own settings.
+    {
+      autoCompactWindow: "300000",
+      model: "claude-opus-5-5",
+      picked: "200k",
+      userSettings: '{"autoCompactWindow":500000}',
+      threshold: 167_000,
+    },
+    { autoCompactWindow: "300000", model: "claude-opus-5-5", picked: "1m", threshold: undefined },
+    {
+      autoCompactWindow: "300000",
+      model: "claude-opus-5-5",
+      picked: "default",
+      threshold: 267_000,
+    },
   ])(
     "ignores stale snapshots after compaction and reports threshold $autoCompactWindow for $model",
     ({
       autoCompactWindow,
       model,
+      picked,
       threshold,
       userSettings,
       projectSettings,
@@ -11601,7 +11827,13 @@ describe("ClaudeAdapterV2 background wake turns", () => {
             attemptId: RunAttemptId.make("attempt-snapshot-usage-compaction"),
             text: "Continue.",
             attachments: [],
-            modelSelection: { ...CLAUDE_TEST_MODEL_SELECTION, model },
+            modelSelection: {
+              ...CLAUDE_TEST_MODEL_SELECTION,
+              model,
+              ...(picked === undefined
+                ? {}
+                : { options: [{ id: "autoCompactWindow", value: picked }] }),
+            },
             runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
               ...CLAUDE_TEST_RUNTIME_POLICY,
               cwd: project,
@@ -15464,7 +15696,8 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           "real",
           "tmp",
           `claude-${process.getuid?.()}`,
-          "project",
+          // Claude Code names the folder after the physical working directory.
+          physicalCwd.replace(/[^a-zA-Z0-9]/g, "-"),
           WAKE_NATIVE_SESSION,
           "tasks",
         );
@@ -19802,6 +20035,149 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           ),
         ),
       ),
+  );
+
+  // regression: a wake run settled on an aborted turn's result while the turn after it ran on,
+  // with no run, until its own result
+  it.effect.each([
+    { label: "stays open for the turn after an abort", nextTurnOpened: true },
+    { label: "settles interrupted on a lone abort", nextTurnOpened: false },
+  ])("a wake run $label", ({ nextTurnOpened }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const harness = yield* makeWakeHarness;
+        const now = yield* DateTime.now;
+        const wakeAttempt = RunAttemptId.make("attempt-claude-aborted-wake-2");
+        // The process's running totals, as each result reports them.
+        const ledger = (inputTokens: number, outputTokens: number) => ({
+          m: {
+            inputTokens,
+            outputTokens,
+            cacheReadInputTokens: 0,
+            cacheCreationInputTokens: 0,
+            webSearchRequests: 0,
+            costUSD: 0,
+            contextWindow: 200_000,
+            maxOutputTokens: 32_000,
+          },
+        });
+
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now,
+            attemptId: RunAttemptId.make("attempt-claude-aborted-wake-1"),
+            text: "Run the build in the background.",
+            attachments: [],
+          }),
+        );
+        yield* Queue.offer(
+          harness.sdkMessages,
+          makeResultFrame({
+            uuid: "00000000-0000-4000-8000-000000000970",
+            result: "Kicked off the build in the background.",
+            modelUsage: ledger(1, 1),
+          }),
+        );
+        yield* harness.awaitTerminal(1);
+
+        // Claude opens a turn for a prompt sent as the last one ended, a second prompt aborts
+        // it, and the turn for that one opens: all before the wake run attaches.
+        for (const frame of [
+          wakeTurnInit,
+          makeAssistantTextFrame({
+            uuid: "00000000-0000-4000-8000-000000000971",
+            text: "Looking.",
+          }),
+          makeResultFrame({
+            uuid: "00000000-0000-4000-8000-000000000972",
+            result: "",
+            numTurns: 3,
+            terminalReason: "aborted_streaming",
+            usage: {
+              input_tokens: 10,
+              output_tokens: 20,
+              cache_creation_input_tokens: 0,
+              cache_read_input_tokens: 0,
+            },
+            modelUsage: ledger(16, 26),
+          }),
+          ...(nextTurnOpened
+            ? [claudeSdkFrame({ ...wakeTurnInit, uuid: "00000000-0000-4000-8000-000000000973" })]
+            : []),
+        ]) {
+          yield* harness.offerAndWait(frame);
+        }
+        assert.lengthOf(harness.continuationRequests, 1);
+
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now,
+            attemptId: wakeAttempt,
+            text: "Background task completed.",
+            attachments: [],
+            providerTurnOrdinal: 2,
+            messageCreatedBy: "agent",
+            messageCreationSource: "provider",
+          }),
+        );
+        if (!nextTurnOpened) {
+          yield* harness.awaitTerminal(2);
+          assert.equal(harness.terminalEvents()[1]?.status, "interrupted");
+          return;
+        }
+
+        yield* harness.offerAndWait(wakeAssistant);
+        yield* harness.offerAndWait(
+          makeResultFrame({
+            uuid: "00000000-0000-4000-8000-000000000974",
+            result: WAKE_RESULT_TEXT,
+            origin: { kind: "task-notification" },
+            modelUsage: ledger(18, 28),
+          }),
+        );
+        yield* harness.awaitTerminal(2);
+        assert.deepStrictEqual(
+          harness.terminalEvents().map((terminal) => terminal.status),
+          ["completed", "completed"],
+        );
+        // The live turn's output is this run's, and it asked for no second wake run.
+        assert.lengthOf(harness.continuationRequests, 1);
+        // The aborted turn's tokens count in the run beside the live turn's (1 in, 1 out). The
+        // totals grew by 17 in and 27 out over both, so 6 and 6 were spent outside the results.
+        const settled = harness.events.findLast((event) => event.type === "provider_turn.updated");
+        const usage =
+          settled?.type === "provider_turn.updated"
+            ? settled.providerTurn.turnTokenUsage
+            : undefined;
+        assert.deepStrictEqual(
+          usage?.usageStatus === "complete"
+            ? [usage.inputTokens, usage.outputTokens, usage.otherUsage]
+            : usage,
+          [11, 21, { inputTokens: 6, outputTokens: 6 }],
+        );
+        assert.isTrue(
+          harness.events.some(
+            (event) =>
+              event.type === "message.updated" &&
+              event.message.runId === RunId.make(`run-${wakeAttempt}`) &&
+              event.message.text === WAKE_RESULT_TEXT,
+          ),
+        );
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+    ),
   );
 
   // A Stop closes the first process, and a turn replaces it before its stream ends.

@@ -70,9 +70,14 @@ import {
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/shell";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import { resolveT3McpToolDefinition } from "@t3tools/shared/t3McpToolPresentation";
-import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
+import {
+  compactDynamicToolOutput,
+  type MachineCard,
+  machineCardsEqual,
+} from "@t3tools/shared/toolOutput";
 import { htmlRenderReferencesEqual, type HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import { mcpAppReferencesEqual, type McpAppReference } from "@t3tools/shared/mcpApp";
+import type { ReviewNote, ReviewReply } from "@t3tools/shared/reviewNote";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { formatWorkspaceRelativePath } from "../../filePathDisplay";
 import { m, type MessageResolver } from "../../i18n/messages";
@@ -91,7 +96,14 @@ export function timelineEntryRunId(entry: TimelineEntry): RunId | null {
   if (entry.kind === "proposed-plan") {
     return entry.proposedPlan.runId;
   }
-  if (entry.kind === "html-render" || entry.kind === "mcp-app" || entry.kind === "sent-message") {
+  if (
+    entry.kind === "html-render" ||
+    entry.kind === "mcp-app" ||
+    entry.kind === "sent-message" ||
+    entry.kind === "machine-card" ||
+    entry.kind === "review-note" ||
+    entry.kind === "review-reply"
+  ) {
     return entry.runId;
   }
   return entry.kind === "work" ? (entry.entry.runId ?? null) : null;
@@ -631,6 +643,7 @@ type MessagesTimelineRowContent =
       showAssistantCopyButton: boolean;
       assistantCopyStreaming: boolean;
       revertTurnCount?: number | undefined;
+      keepTurnCount?: number | undefined;
       /** Another of your messages follows directly, so the two sit closer together. */
       groupedWithNext?: boolean;
       /** Another of your messages sits directly above, so the joined corners tighten. */
@@ -666,6 +679,25 @@ type MessagesTimelineRowContent =
       id: string;
       createdAt: string;
       htmlRender: HtmlRenderReference;
+    }
+  | {
+      kind: "machine-card";
+      id: string;
+      createdAt: string;
+      runId: RunId | null;
+      machineCard: MachineCard;
+    }
+  | {
+      kind: "review-note";
+      id: string;
+      createdAt: string;
+      note: ReviewNote;
+    }
+  | {
+      kind: "review-reply";
+      id: string;
+      createdAt: string;
+      reply: ReviewReply;
     }
   | {
       kind: "sent-message";
@@ -856,6 +888,9 @@ function deriveSupersededAttemptFolds(
       (entry.kind === "event" && entry.projectedItem.item.type === "handoff") ||
       entry.kind === "html-render" ||
       entry.kind === "mcp-app" ||
+      entry.kind === "machine-card" ||
+      entry.kind === "review-note" ||
+      entry.kind === "review-reply" ||
       entry.kind === "sent-message" ||
       timelineEntryIsPersistentResourceCard(entry) ||
       liveSubagentEntryIds.has(entry.id) ||
@@ -1647,7 +1682,7 @@ export function deriveMessagesTimelineRows(
     );
   };
   const unsettledRunId = deriveUnsettledRunId(input.latestRun ?? null, input.runningRunId ?? null);
-  const revertTurnCountByUserMessageId = input.supportsConversationRollback
+  const revertTurnCounts = input.supportsConversationRollback
     ? deriveRevertTurnCountByUserMessageId({
         timelineEntries: input.timelineEntries,
         checkpoints: input.turnDiffSummaries,
@@ -1655,7 +1690,7 @@ export function deriveMessagesTimelineRows(
         unsettledRunId,
         availableRevertTurnCounts: input.availableRevertTurnCounts,
       })
-    : new Map<MessageId, number>();
+    : null;
   const nextRows: MessagesTimelineRow[] = [];
   const terminalAssistantMessageIds = deriveTerminalAssistantMessageIds(timelineEntries);
   const failedRunIds = failedTimelineRunIds(timelineEntries, input.latestRun ?? null);
@@ -2224,6 +2259,37 @@ export function deriveMessagesTimelineRows(
       continue;
     }
 
+    if (timelineEntry.kind === "machine-card") {
+      nextRows.push({
+        kind: "machine-card",
+        id: timelineEntry.id,
+        createdAt: timelineEntry.createdAt,
+        runId: timelineEntry.runId,
+        machineCard: timelineEntry.machineCard,
+      });
+      continue;
+    }
+
+    if (timelineEntry.kind === "review-note") {
+      nextRows.push({
+        kind: "review-note",
+        id: timelineEntry.id,
+        createdAt: timelineEntry.createdAt,
+        note: timelineEntry.note,
+      });
+      continue;
+    }
+
+    if (timelineEntry.kind === "review-reply") {
+      nextRows.push({
+        kind: "review-reply",
+        id: timelineEntry.id,
+        createdAt: timelineEntry.createdAt,
+        reply: timelineEntry.reply,
+      });
+      continue;
+    }
+
     if (timelineEntry.kind === "sent-message") {
       nextRows.push({
         kind: "sent-message",
@@ -2324,7 +2390,11 @@ export function deriveMessagesTimelineRows(
       assistantCopyStreaming: timelineEntry.message.streaming || assistantResponseStillInProgress,
       revertTurnCount:
         timelineEntry.message.role === "user"
-          ? revertTurnCountByUserMessageId.get(timelineEntry.message.id)
+          ? revertTurnCounts?.edit.get(timelineEntry.message.id)
+          : undefined,
+      keepTurnCount:
+        timelineEntry.message.role === "user"
+          ? revertTurnCounts?.keep.get(timelineEntry.message.id)
           : undefined,
     });
   }
@@ -2844,6 +2914,23 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       return a.createdAt === bh.createdAt && htmlRenderReferencesEqual(a.htmlRender, bh.htmlRender);
     }
 
+    case "machine-card": {
+      // Entries rebuild on every tool update; the card is the same while its output is.
+      const bc = b as typeof a;
+      return (
+        a.createdAt === bc.createdAt &&
+        a.runId === bc.runId &&
+        machineCardsEqual(a.machineCard, bc.machineCard)
+      );
+    }
+
+    case "review-note":
+      // The server records a note once and never edits it.
+      return a.note.id === (b as typeof a).note.id;
+
+    case "review-reply":
+      return a.reply.id === (b as typeof a).reply.id;
+
     case "sent-message": {
       const bs = b as typeof a;
       return a.createdAt === bs.createdAt && a.text === bs.text;
@@ -2912,6 +2999,7 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.showAssistantCopyButton === bm.showAssistantCopyButton &&
         a.assistantCopyStreaming === bm.assistantCopyStreaming &&
         a.revertTurnCount === bm.revertTurnCount &&
+        a.keepTurnCount === bm.keepTurnCount &&
         a.groupedWithNext === bm.groupedWithNext &&
         a.groupedWithPrevious === bm.groupedWithPrevious &&
         a.continuesSteer === bm.continuesSteer

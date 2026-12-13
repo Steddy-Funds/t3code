@@ -15,7 +15,7 @@ const state = vi.hoisted(() => ({
   closeToast: vi.fn(),
   shells: null as unknown as { set: (id: string, value: unknown) => void },
   navigate: vi.fn(),
-  sound: vi.fn(),
+  sound: vi.fn(async () => true),
   unlock: vi.fn(),
   badge: vi.fn(),
   settingsListeners: new Set<() => void>(),

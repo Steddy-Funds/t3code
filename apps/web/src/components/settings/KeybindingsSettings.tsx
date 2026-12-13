@@ -34,6 +34,7 @@ import {
   type ServerRemoveKeybindingInput,
   type ServerUpsertKeybindingInput,
 } from "@t3tools/contracts";
+import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
 import {
   mergeWithDefaultKeybindings,
   parseKeybindingWhenExpression,
@@ -49,6 +50,8 @@ import { formatShortcutLabel } from "../../keybindings";
 import { cn } from "../../lib/utils";
 import { serverEnvironment } from "../../state/server";
 import { useSettingsScope } from "./SettingsScopeContext";
+import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
+import { snapShotUsesShiftPair } from "../code/pickers/doubleShift";
 import { useClientSettings } from "../../hooks/useSettings";
 import { Badge } from "../ui/badge";
 import { Skeleton } from "../ui/skeleton";
@@ -58,6 +61,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group"
 import { Kbd, KbdGroup } from "../ui/kbd";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
+import { Switch } from "../ui/switch";
 import {
   Combobox,
   ComboboxTrigger,
@@ -99,7 +103,12 @@ import {
   whenNodeRemoveLabel,
 } from "./KeybindingsSettings.logic";
 import { SettingsGroup } from "./SettingsGroup";
-import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
+import {
+  SettingResetButton,
+  SettingsPageContainer,
+  SettingsRow,
+  SettingsSection,
+} from "./settingsLayout";
 import { keybindingSearchAnchorId, useSearchableSetting } from "./settingsSearch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -1561,6 +1570,14 @@ export function KeybindingsSettingsPanel() {
     setHandledSearchTargetId(searchTargetId);
     if (searchTargetId.startsWith("keybinding-")) setQuery("");
   }
+  const shortcutQuickReferenceEnabled = useScopedSettings(
+    (settings) => settings.shortcutQuickReferenceEnabled,
+  );
+  const doubleShiftSearchEnabled = useScopedSettings(
+    (settings) => settings.doubleShiftSearchEnabled,
+  );
+  const snapShotTakesShift = useScopedSettings(snapShotUsesShiftPair);
+  const updateSettings = useUpdateScopedSettings();
   const whenVariables = buildWhenVariableOptions();
   const { commandOptions, allRows } = useKeybindingCatalog();
   const rows = filterKeybindingRows(allRows, query, m);
@@ -1741,6 +1758,63 @@ export function KeybindingsSettingsPanel() {
             }
           />
         </div>
+        <SettingsRow
+          {...searchableSetting("shortcut-quick-reference")}
+          description={gt("After a short hold, lists the shortcuts that work where you are.")}
+          resetAction={
+            shortcutQuickReferenceEnabled !==
+            DEFAULT_UNIFIED_SETTINGS.shortcutQuickReferenceEnabled ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset shortcut quick reference to default")}
+                onClick={() =>
+                  updateSettings({
+                    shortcutQuickReferenceEnabled:
+                      DEFAULT_UNIFIED_SETTINGS.shortcutQuickReferenceEnabled,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={shortcutQuickReferenceEnabled}
+              onCheckedChange={(checked) =>
+                updateSettings({ shortcutQuickReferenceEnabled: Boolean(checked) })
+              }
+              aria-label={searchableSetting("shortcut-quick-reference").title}
+            />
+          }
+        />
+        <SettingsRow
+          {...searchableSetting("double-shift-search")}
+          description={
+            snapShotTakesShift
+              ? gt("Off while SnapShot captures with both Shift keys.")
+              : gt("Tap Shift twice, outside a text field, to search everything.")
+          }
+          resetAction={
+            doubleShiftSearchEnabled !== DEFAULT_UNIFIED_SETTINGS.doubleShiftSearchEnabled ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset double Shift to default")}
+                onClick={() =>
+                  updateSettings({
+                    doubleShiftSearchEnabled: DEFAULT_UNIFIED_SETTINGS.doubleShiftSearchEnabled,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={doubleShiftSearchEnabled && !snapShotTakesShift}
+              disabled={snapShotTakesShift}
+              onCheckedChange={(checked) =>
+                updateSettings({ doubleShiftSearchEnabled: Boolean(checked) })
+              }
+              aria-label={searchableSetting("double-shift-search").title}
+            />
+          }
+        />
       </SettingsSection>
 
       {!canWriteSettings ? (

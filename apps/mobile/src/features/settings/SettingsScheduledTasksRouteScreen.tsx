@@ -4,10 +4,11 @@ import * as Dialog from "../../components/ui/Dialog";
 import { useAtomValue } from "@effect/atom-react";
 import {
   AuthOrchestrationOperateScope,
+  AuthSettingsWriteScope,
   clampManagedRuntimeMode,
   resolveProjectProviderInstanceEnabled,
 } from "@t3tools/contracts";
-import { readEnvironmentScope } from "../../state/session";
+import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import type {
   EnvironmentId,
   ProjectId,
@@ -39,6 +40,15 @@ import {
   WEBHOOK_FILTER_OPS,
   type WebhookFilterDraft,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
+import {
+  isGpuLoadMetric,
+  LOAD_METRICS,
+  LOAD_SCHEDULE_DRAFT_ERROR,
+  scheduledTaskScheduleSummary,
+  withLoadMetric,
+  withLoadVerdictState,
+  type LoadConditionDraft,
+} from "@t3tools/client-runtime/scheduled-task-schedule";
 import { scheduledTaskWorktreeBaseRef } from "@t3tools/client-runtime/scheduled-task-worktree";
 import { scheduleTimeZoneLabel } from "@t3tools/client-runtime/scheduled-task-time-zone";
 import type { MessageResolver } from "../../i18n/messages";
@@ -78,6 +88,7 @@ import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
 import {
+  DEFAULT_SCHEDULE,
   changeDraftProject,
   editDraft,
   parseIntervalMinutes,
@@ -102,6 +113,7 @@ import {
 } from "./scheduledTaskPresentation";
 
 type ScheduledTaskRoutes = {
+  SettingsEnvironmentDetail: { readonly environmentId: EnvironmentId };
   SettingsScheduledTaskNew: undefined;
   SettingsScheduledTaskEdit: undefined;
   SettingsScheduledTaskModel: undefined;
@@ -139,6 +151,7 @@ function describeSchedule(
   }
   if (task.schedule.type === "interval")
     return formatScheduledTaskInterval(task.schedule.everyMs, resolve);
+  if (task.schedule.type === "load") return scheduledTaskScheduleSummary(task.schedule);
   const days = task.schedule.weekdays?.length
     ? repeatLabel(task.schedule.weekdays, resolve, locale)
     : resolve(msg("Every day"));
@@ -681,7 +694,11 @@ function SettingsScheduledTaskEditorScreen({ title }: { readonly title: string }
                         ...draftForEnvironment(target.environmentId),
                         title: current.draft.title,
                         prompt: current.draft.prompt,
-                        schedule: current.draft.schedule,
+                        schedule:
+                          current.draft.schedule.mode === "load" &&
+                          target.serverConfig?.environment.capabilities.loadSchedules !== true
+                            ? DEFAULT_SCHEDULE
+                            : current.draft.schedule,
                         enabled: current.draft.enabled,
                       },
                     },
@@ -799,6 +816,7 @@ function TaskForm({
   const offersOnce =
     config?.environment.capabilities.oneTimeSchedules === true ||
     draft.task?.schedule.type === "once";
+  const offersLoad = config?.environment.capabilities.loadSchedules === true;
   const offersThreadModes = config?.environment.capabilities.scheduledTaskThreadModes === true;
   const save = async () => {
     const current = readEditor();
@@ -841,6 +859,10 @@ function TaskForm({
           { product: "T3 Code" },
         ),
       );
+      return;
+    }
+    if (draft.schedule.mode === "load" && schedule === null) {
+      Dialog.alert(LOAD_SCHEDULE_DRAFT_ERROR.title, LOAD_SCHEDULE_DRAFT_ERROR.description);
       return;
     }
     const parsedFilters = parseWebhookFilterDrafts(draft.schedule.filters, m);
@@ -939,6 +961,7 @@ function TaskForm({
             value={environmentLabel}
             valueIcon={
               <EnvironmentMachineSymbol
+                environmentId={environmentId}
                 kind={resolveEnvironmentMachineKind(config)}
                 size={18}
                 tintColorClassName="accent-foreground-muted"
@@ -1166,6 +1189,7 @@ function TaskForm({
                 ...(webhookDenial === undefined || draft.schedule.mode === "webhook"
                   ? [{ value: "webhook" as const, label: gt("On webhook") }]
                   : []),
+                ...(offersLoad ? [{ value: "load" as const, label: gt("On load") }] : []),
               ]}
               selected={draft.schedule.mode}
               onSelect={(mode) => {
@@ -1286,6 +1310,58 @@ function TaskForm({
                 reason: webhookDenial,
               })}
             </Text>
+          ) : draft.schedule.mode === "load" ? (
+            <>
+              <LoadConditionRows
+                label="When"
+                condition={draft.schedule.load.condition}
+                disabled={saving}
+                onChange={(condition) =>
+                  setDraft((current) => ({
+                    ...current,
+                    schedule: {
+                      ...current.schedule,
+                      load: { ...current.schedule.load, condition },
+                    },
+                  }))
+                }
+              />
+              <View className="min-h-14 flex-row items-center gap-3 border-t border-border-subtle px-4 py-3">
+                <Text textRole="body" className="min-w-0 flex-1 text-foreground">
+                  Clear condition
+                </Text>
+                <ThemedSwitch
+                  accessibilityLabel="Clear condition"
+                  value={draft.schedule.load.clearEnabled}
+                  onValueChange={(clearEnabled) =>
+                    setDraft((current) => ({
+                      ...current,
+                      schedule: {
+                        ...current.schedule,
+                        load: { ...current.schedule.load, clearEnabled },
+                      },
+                    }))
+                  }
+                />
+              </View>
+              {draft.schedule.load.clearEnabled ? (
+                <LoadConditionRows
+                  label="Clear when"
+                  condition={draft.schedule.load.clear}
+                  disabled={saving}
+                  onChange={(clear) =>
+                    setDraft((current) => ({
+                      ...current,
+                      schedule: { ...current.schedule, load: { ...current.schedule.load, clear } },
+                    }))
+                  }
+                />
+              ) : null}
+              <Text className="px-4 pb-3 text-sm text-foreground-muted">
+                Runs once, then waits for the clear condition, or for the condition to stop holding,
+                before it can run again.
+              </Text>
+            </>
           ) : draft.schedule.mode === "once" ? (
             (["date", "time"] as const).map((field) => {
               const runAt = new Date(draft.schedule.runAt);
@@ -1491,6 +1567,86 @@ function TaskForm({
   );
 }
 
+function LoadConditionRows(props: {
+  readonly label: string;
+  readonly condition: LoadConditionDraft;
+  readonly disabled: boolean;
+  readonly onChange: (condition: LoadConditionDraft) => void;
+}) {
+  const { condition, onChange } = props;
+  const metric = LOAD_METRICS.find((entry) => entry.metric === condition.metric);
+  const comparison =
+    condition.metric === "verdict"
+      ? [
+          { id: "stressed", title: "is stressed", on: condition.op === ">=" },
+          { id: "ok", title: "is ok", on: condition.op === "<=" },
+        ]
+      : [
+          { id: ">=", title: "≥", on: condition.op === ">=" },
+          { id: "<=", title: "≤", on: condition.op === "<=" },
+        ];
+  return (
+    <>
+      <SelectRow
+        label={props.label}
+        value={metric?.label ?? condition.metric}
+        borderTop
+        actions={LOAD_METRICS.map((entry) => ({
+          id: entry.metric,
+          title: entry.label,
+          state: entry.metric === condition.metric ? ("on" as const) : undefined,
+        }))}
+        onSelect={(id) => {
+          const next = LOAD_METRICS.find((entry) => entry.metric === id);
+          if (next) onChange(withLoadMetric(condition, next.metric));
+        }}
+      />
+      <SelectRow
+        label={condition.metric === "verdict" ? "Status" : "Comparison"}
+        value={comparison.find((option) => option.on)?.title ?? ""}
+        borderTop
+        actions={comparison.map((option) => ({
+          id: option.id,
+          title: option.title,
+          state: option.on ? ("on" as const) : undefined,
+        }))}
+        onSelect={(id) => {
+          if (id === "stressed" || id === "ok") onChange(withLoadVerdictState(condition, id));
+          else if (id === ">=" || id === "<=") onChange({ ...condition, op: id });
+        }}
+      />
+      {condition.metric === "verdict" ? null : (
+        <FormField
+          label={metric?.unit ? `Threshold (${metric.unit})` : "Threshold"}
+          value={condition.threshold}
+          keyboardType="decimal-pad"
+          disabled={props.disabled}
+          borderTop
+          onChange={(threshold) => onChange({ ...condition, threshold })}
+        />
+      )}
+      <FormField
+        label="For (seconds)"
+        value={condition.sustainSeconds}
+        keyboardType="number-pad"
+        disabled={props.disabled}
+        borderTop
+        onChange={(sustainSeconds) => onChange({ ...condition, sustainSeconds })}
+      />
+      {isGpuLoadMetric(condition.metric) ? (
+        <FormField
+          label="GPU"
+          value={condition.gpuId}
+          placeholder="Any"
+          disabled={props.disabled}
+          borderTop
+          onChange={(gpuId) => onChange({ ...condition, gpuId })}
+        />
+      ) : null}
+    </>
+  );
+}
+
 function WebhookScheduleDetails({
   environmentId,
   task,
@@ -1601,10 +1757,13 @@ function EnvironmentTasks({
   readonly projectIds: readonly ProjectId[] | null;
   readonly onEdit: (task: ScheduledTask) => void;
 }) {
+  const navigation = useNavigation<NativeStackNavigationProp<ScheduledTaskRoutes>>();
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
   const environmentId = environment.environmentId;
+  const openBuiltInSetting = () =>
+    navigation.navigate("SettingsEnvironmentDetail", { environmentId });
   const tasks = useEnvironmentQuery(
     serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
   );
@@ -1626,6 +1785,24 @@ function EnvironmentTasks({
     label: "scheduled task delete",
     reportFailure: false,
   });
+  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
+    label: "built-in scheduled task enabled",
+    reportFailure: false,
+  });
+  const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const canToggleBuiltIn =
+    canWriteSettings &&
+    environment.serverConfig?.environment.capabilities.machineAutoBuckets === true;
+  // The built-in row follows this setting; a block shown in the row can keep the task off.
+  const autoBucketsEnabled = environment.serverConfig.settings.machineResources.autoBuckets.enabled;
+  const toggleBuiltIn = async () => {
+    if (!readEnvironmentScope(environmentId, AuthSettingsWriteScope)) return;
+    const result = await updateSettings({
+      environmentId,
+      input: { patch: { machineResources: { autoBuckets: { enabled: !autoBucketsEnabled } } } },
+    });
+    failure(gt("Could not update task"), result);
+  };
   const selectDetail = useSelectWorkspaceDetail();
   const failure = (title: string, result: AtomCommandResult<unknown, unknown>) => {
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
@@ -1656,6 +1833,7 @@ function EnvironmentTasks({
       title={environment.label}
       titleIcon={
         <EnvironmentMachineSymbol
+          environmentId={environmentId}
           kind={resolveEnvironmentMachineKind(environment.serverConfig)}
           size={16}
           tintColorClassName={
@@ -1686,15 +1864,20 @@ function EnvironmentTasks({
           >
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={gt("Edit {title}", { title: task.title })}
-              onPress={() => {
-                onEdit(task);
-              }}
+              accessibilityLabel={
+                task.builtIn
+                  ? gt("{title}, built-in. Open its setting", { title: task.title })
+                  : gt("Edit {title}", { title: task.title })
+              }
+              onPress={() => (task.builtIn ? openBuiltInSetting() : onEdit(task))}
               className="min-w-0 flex-1 gap-1 active:opacity-70"
             >
               <Text textRole="body" className="text-foreground" numberOfLines={1}>
                 {task.title}
               </Text>
+              {task.builtIn ? (
+                <Text className="text-sm text-foreground-muted">{gt("Built-in")}</Text>
+              ) : null}
               <Text className="text-sm text-foreground-muted" numberOfLines={2}>
                 {!task.enabled
                   ? gt("{schedule} · Paused", {
@@ -1721,28 +1904,48 @@ function EnvironmentTasks({
               ) : null}
             </Pressable>
             <Menu
-              actions={[
-                { id: "edit", title: gt("Edit") },
-                ...(task.threadId !== null && scheduledTaskThreadMode(task) !== "new_thread"
-                  ? [{ id: "thread", title: gt("Open thread") }]
-                  : []),
-                {
-                  id: "toggle",
-                  title: task.enabled ? gt("Pause") : gt("Resume"),
-                  attributes: { disabled: !canOperate },
-                },
-                ...(task.schedule.type === "webhook"
-                  ? []
-                  : [{ id: "run", title: gt("Run now"), attributes: { disabled: !canOperate } }]),
-                {
-                  id: "delete",
-                  title: gt("Delete"),
-                  attributes: { destructive: true, disabled: !canOperate },
-                },
-              ]}
+              actions={
+                task.builtIn
+                  ? [
+                      { id: "setting", title: gt("Machine settings") },
+                      {
+                        id: "toggle",
+                        title: autoBucketsEnabled ? gt("Pause") : gt("Resume"),
+                        attributes: { disabled: !canToggleBuiltIn },
+                      },
+                      { id: "run", title: gt("Run now"), attributes: { disabled: !canOperate } },
+                    ]
+                  : [
+                      { id: "edit", title: gt("Edit") },
+                      ...(task.threadId !== null && scheduledTaskThreadMode(task) !== "new_thread"
+                        ? [{ id: "thread", title: gt("Open thread") }]
+                        : []),
+                      {
+                        id: "toggle",
+                        title: task.enabled ? gt("Pause") : gt("Resume"),
+                        attributes: { disabled: !canOperate },
+                      },
+                      ...(task.schedule.type === "webhook"
+                        ? []
+                        : [
+                            {
+                              id: "run",
+                              title: gt("Run now"),
+                              attributes: { disabled: !canOperate },
+                            },
+                          ]),
+                      {
+                        id: "delete",
+                        title: gt("Delete"),
+                        attributes: { destructive: true, disabled: !canOperate },
+                      },
+                    ]
+              }
               onPressAction={({ nativeEvent }) => {
                 const action = nativeEvent.event;
-                if (action === "edit") {
+                if (action === "setting") {
+                  openBuiltInSetting();
+                } else if (action === "edit") {
                   onEdit(task);
                 } else if (action === "thread" && task.threadId !== null) {
                   selectDetail({
@@ -1761,6 +1964,8 @@ function EnvironmentTasks({
                       onPress: () => void act(task, "delete"),
                     },
                   ]);
+                } else if (action === "toggle" && task.builtIn) {
+                  void toggleBuiltIn();
                 } else if (action === "toggle" || action === "run") {
                   void act(task, action);
                 }

@@ -446,6 +446,140 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "review-note": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg(
+              "{count, plural, one {Flagged {count} change for review} other {Flagged {count} changes for review}}",
+              { count },
+            ),
+          )
+        : resolve(
+            msg(
+              "{count, plural, one {Tried to flag {count} change for review} other {Tried to flag {count} changes for review}}",
+              { count },
+            ),
+          );
+      break;
+    }
+    case "review-reply": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg(
+              "{count, plural, one {Replied to {count} review comment} other {Replied to {count} review comments}}",
+              { count },
+            ),
+          )
+        : resolve(
+            msg(
+              "{count, plural, one {Tried to reply to {count} review comment} other {Tried to reply to {count} review comments}}",
+              { count },
+            ),
+          );
+      break;
+    }
+    case "machine-read": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg(
+              "{count, plural, one {Read machine load {count} time} other {Read machine load {count} times}}",
+              { count },
+            ),
+          )
+        : resolve(
+            msg(
+              "{count, plural, one {Tried to read machine load {count} time} other {Tried to read machine load {count} times}}",
+              { count },
+            ),
+          );
+      break;
+    }
+    case "machine-buckets": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg(
+              "{count, plural, one {Used machine buckets {count} time} other {Used machine buckets {count} times}}",
+              { count },
+            ),
+          )
+        : resolve(
+            msg(
+              "{count, plural, one {Tried to use machine buckets {count} time} other {Tried to use machine buckets {count} times}}",
+              { count },
+            ),
+          );
+      break;
+    }
+    case "resource-claims": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg(
+              "{count, plural, one {Used resource claims {count} time} other {Used resource claims {count} times}}",
+              { count },
+            ),
+          )
+        : resolve(
+            msg(
+              "{count, plural, one {Tried to use resource claims {count} time} other {Tried to use resource claims {count} times}}",
+              { count },
+            ),
+          );
+      break;
+    }
+    case "site-publish": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg("{count, plural, one {Published {count} site} other {Published {count} sites}}", {
+              count,
+            }),
+          )
+        : resolve(
+            msg(
+              "{count, plural, one {Tried to publish {count} site} other {Tried to publish {count} sites}}",
+              { count },
+            ),
+          );
+      break;
+    }
+    case "site-list": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg(
+              "{count, plural, one {Listed published sites {count} time} other {Listed published sites {count} times}}",
+              { count },
+            ),
+          )
+        : resolve(
+            msg(
+              "{count, plural, one {Tried to list published sites {count} time} other {Tried to list published sites {count} times}}",
+              { count },
+            ),
+          );
+      break;
+    }
+    case "site-stop": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg("{count, plural, one {Stopped {count} site} other {Stopped {count} sites}}", {
+              count,
+            }),
+          )
+        : resolve(
+            msg(
+              "{count, plural, one {Tried to stop {count} site} other {Tried to stop {count} sites}}",
+              { count },
+            ),
+          );
+      break;
+    }
     case "worktree-handoff": {
       const count = countEntities(entityIds("worktreePath"));
       label = done

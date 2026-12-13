@@ -423,10 +423,24 @@ export const make = Effect.gen(function* () {
           )
           .map((message) => message.id),
       );
-      // A saved user message the provider never accepted stays available through the held queue.
-      const retryableRuns = unstartedRuns.filter((run) =>
-        retryableMessageIds.has(run.userMessageId),
-      );
+      const unstartedItems =
+        unstartedRuns.length === 0
+          ? []
+          : (yield* projections
+              .getThreadRecords(projection.thread.id, ["turnItems"], {
+                turnItemTypes: ["user_message"],
+                turnItemRunIds: unstartedRuns.map((run) => run.id),
+              })
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProviderRuntimeRecoveryError({
+                      operation: "read-projections",
+                      threadId: projection.thread.id,
+                      cause,
+                    }),
+                ),
+              )).turnItems.filter((item) => item.type === "user_message");
       // Nobody reviews a delegated, agent-sent or scheduled prompt, so it is sent again instead.
       const unattendedRuns = continueAfterRestart
         ? unstartedRuns.filter((run) =>
@@ -495,6 +509,21 @@ export const make = Effect.gen(function* () {
           payload: run,
         });
       }
+      // A run that opens with several messages carries queued agent messages merged into its
+      // turn. Cancelling it would drop every one, where each used to wait in the held queue.
+      const mergedBatchRunIds = new Set(
+        unstartedRuns
+          .filter(
+            (run) =>
+              !resentRuns.some((resent) => resent.id === run.id) &&
+              unstartedItems.filter((item) => item.runId === run.id).length > 1,
+          )
+          .map((run) => run.id),
+      );
+      // A saved user message the provider never accepted stays available through the held queue.
+      const retryableRuns = unstartedRuns.filter(
+        (run) => retryableMessageIds.has(run.userMessageId) || mergedBatchRunIds.has(run.id),
+      );
       const keptRuns = [...retryableRuns, ...resentRuns];
       for (const run of keptRuns) {
         for (const attempt of projection.attempts.filter(
@@ -526,26 +555,11 @@ export const make = Effect.gen(function* () {
           });
         }
       }
-      const retryableItems =
-        retryableRuns.length === 0
-          ? []
-          : (yield* projections
-              .getThreadRecords(projection.thread.id, ["turnItems"], {
-                turnItemTypes: ["user_message"],
-                turnItemRunIds: retryableRuns.map((run) => run.id),
-              })
-              .pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new ProviderRuntimeRecoveryError({
-                      operation: "read-projections",
-                      threadId: projection.thread.id,
-                      cause,
-                    }),
-                ),
-              )).turnItems;
-      for (const item of retryableItems) {
-        if (item.type !== "user_message" || !retryableMessageIds.has(item.messageId)) continue;
+      for (const item of unstartedItems) {
+        if (item.type !== "user_message" || item.runId === null) continue;
+        if (!retryableMessageIds.has(item.messageId) && !mergedBatchRunIds.has(item.runId)) {
+          continue;
+        }
         events.push({
           id: yield* allocateEventId(),
           type: "turn-item.updated",

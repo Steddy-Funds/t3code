@@ -287,6 +287,35 @@ export function formatDayAwareTimestamp(
   return `${formatNumericDate(date, messageDay.year === today.year, timeZone)} ${time}`;
 }
 
+const dayHeadingFormatters = new Map<boolean, Intl.DateTimeFormat>();
+
+/** A list's day heading: Today, Yesterday, then the weekday and date (the year only when it differs). */
+export function formatDayHeading(
+  isoDate: string,
+  nowMs: number = Date.now(),
+  resolve: MessageResolver = m,
+): string {
+  const date = parseTimestampDate(isoDate);
+  if (!date) return "";
+  const today = calendarDay(new Date(nowMs), undefined);
+  const day = calendarDay(date, undefined);
+  const dayDiff = today.index - day.index;
+  if (dayDiff <= 0) return resolve(msg("Today"));
+  if (dayDiff === 1) return resolve(msg("Yesterday"));
+  const sameYear = day.year === today.year;
+  let formatter = dayHeadingFormatters.get(sameYear);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(timestampLocale, {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      ...(sameYear ? {} : { year: "numeric" }),
+    });
+    dayHeadingFormatters.set(sameYear, formatter);
+  }
+  return formatter.format(date);
+}
+
 /** `timeZone` overrides the system's current zone. */
 export function formatUpcomingTimestamp(
   isoDate: string,

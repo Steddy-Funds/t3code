@@ -152,6 +152,10 @@ export const CANCEL_PROVIDER_AUTH_CALLBACK_CHANNEL = "desktop:cancel-provider-au
 export const TAKE_LEGACY_LOCAL_STORAGE_CHANNEL = "desktop:take-legacy-local-storage";
 export const COMPLETE_LEGACY_LOCAL_STORAGE_CHANNEL = "desktop:complete-legacy-local-storage";
 
+export const GLINT_IS_AVAILABLE_CHANNEL = "desktop:glint-is-available";
+export const GLINT_PRESENT_CHANNEL = "desktop:glint-present";
+export const GLINT_SEND_CHANNEL = "desktop:glint-send";
+export const GLINT_EVENT_CHANNEL = "desktop:glint-event";
 export const RESTART_AUDIO_SERVICE_CHANNEL = "desktop:restart-audio-service";
 
 export const START_FILE_DRAG_CHANNEL = "desktop:start-file-drag";

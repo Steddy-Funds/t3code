@@ -29,6 +29,8 @@ export type SettingsPath =
   | "/settings/snap-shot"
   | "/settings/providers"
   | "/settings/threads"
+  | "/settings/pin-tags"
+  | "/settings/snoozes"
   | "/settings/browser"
   | "/settings/devices"
   | "/settings/scheduled-tasks"
@@ -56,6 +58,8 @@ export interface SettingsSearchItem {
   readonly to: SettingsPath;
   readonly targetId?: string;
   readonly searchTerms?: ReadonlyArray<string>;
+  /** Of `searchTerms`, the keys bound only in a scope: an exact match there ranks below others. */
+  readonly scopedSearchTerms?: ReadonlyArray<string>;
   readonly scope?: SettingsSearchScope;
   readonly desktopOnly?: boolean;
   readonly macOnly?: boolean;
@@ -107,6 +111,8 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/snap-shot": msg("SnapShots"),
   "/settings/providers": msg("Providers"),
   "/settings/threads": msg("Threads"),
+  "/settings/pin-tags": msg("Pin tags"),
+  "/settings/snoozes": msg("Snooze history"),
   "/settings/browser": msg("Browser"),
   "/settings/devices": msg("Devices"),
   "/settings/scheduled-tasks": msg("Scheduled tasks"),
@@ -157,6 +163,8 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     paths: [
       "/settings/providers",
       "/settings/threads",
+      "/settings/pin-tags",
+      "/settings/snoozes",
       "/settings/browser",
       "/settings/devices",
       "/settings/scheduled-tasks",
@@ -193,19 +201,21 @@ export function keybindingSearchAnchorId<Command extends KeybindingCommand>(comm
   return `keybinding-${command}` as const;
 }
 
+const SHORTCUT_MODIFIER_NAME =
+  typeof navigator !== "undefined" && isMacPlatform(navigator.platform) ? "Cmd" : "Ctrl";
 const untranslated = ((message) => message) as MessageResolver;
 
 const KEYBINDING_SEARCH_ITEMS = STATIC_KEYBINDING_COMMANDS.toSorted((left, right) =>
   commandLabel(left).localeCompare(commandLabel(right)),
 ).map((command) => {
-  const defaultKeys = DEFAULT_KEYBINDINGS.filter((binding) => binding.command === command).map(
-    (binding) => binding.key,
-  );
+  const defaults = DEFAULT_KEYBINDINGS.filter((binding) => binding.command === command);
+  const defaultKeys = defaults.map((binding) => binding.key);
   return {
     id: keybindingSearchAnchorId(command),
     title: commandLabel(command, untranslated),
     to: "/settings/keybindings" as const,
     searchTerms: [command, ...defaultKeys],
+    scopedSearchTerms: defaults.flatMap(({ key, when }) => (when === undefined ? [] : [key])),
     secondary: true,
     ...(defaultKeys.length === 0 ? { targetId: "keybindings" } : {}),
   };
@@ -397,6 +407,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "sidebar-details-items",
+    title: "Sidebar details",
+    to: "/settings/appearance",
+    searchTerms: [
+      "customize show hide sidebar thread card branch model provider two rows compact agents subagents lineage tree machine environment remote",
+    ],
+  },
+  {
     id: "effort-display",
     title: msg("Effort display"),
     to: "/settings/appearance",
@@ -489,6 +507,32 @@ export const SETTINGS_SEARCH_ITEMS = [
     scope: "environment-defaults",
   },
   {
+    id: "snooze-reason-prompt",
+    title: "Ask why after snoozing",
+    to: "/settings/threads",
+    searchTerms: ["snooze reason prompt why retrospective adhd"],
+  },
+  {
+    id: "snooze-reasons",
+    title: "Snooze reasons",
+    to: "/settings/threads",
+    searchTerms: ["snooze reason not now later blocked other prompt choices"],
+  },
+  {
+    id: "pin-tags",
+    title: msg("Pin tags"),
+    to: "/settings/pin-tags",
+    searchTerms: [
+      msg("pin class incident focus follow-up urgent alert sound reminder repeat chip priority"),
+    ],
+  },
+  {
+    id: "snooze-history",
+    title: "Snooze history",
+    to: "/settings/snoozes",
+    searchTerms: ["snooze reasons retrospective log export csv json how long why"],
+  },
+  {
     id: "snooze-limited-threads",
     title: msg("Snooze until limits reset"),
     to: "/settings/threads",
@@ -507,10 +551,44 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("hide fold running monitoring threads inbox sidebar shelf")],
   },
   {
+    id: "pull-request-shelf",
+    title: "PR review section",
+    to: "/settings/general",
+    searchTerms: ["pull request watch draft open review sidebar shelf"],
+  },
+  {
+    id: "sidebar-search-bar",
+    title: msg("Sidebar search bar"),
+    to: "/settings/general",
+    searchTerms: [msg("search field always visible pin tags chips header sidebar")],
+  },
+  {
+    id: "backgrounded-shelf",
+    title: "Background threads",
+    to: "/settings/general",
+    searchTerms: ["backgrounded autonomous long running agents hide sidebar shelf"],
+  },
+  {
     id: "boring-sidebar",
     title: msg("Boring sidebar (group by project)"),
     to: "/settings/labs",
     searchTerms: [msg("beta folders project tree classic sidebar")],
+  },
+  {
+    id: "smart-diff",
+    title: "Smart Diff",
+    to: "/settings/labs",
+    searchTerms: ["beta moved code refactor move detection side by side diff purple"],
+  },
+  {
+    id: "native-trackpad-dialogs",
+    title: "Native trackpad dialogs (macOS, experimental)",
+    to: "/settings/labs",
+    searchTerms: [
+      "beta glint native dialog trackpad dial snooze model picker color color helper dialog size mini full demo",
+    ],
+    desktopOnly: true,
+    macOnly: true,
   },
   {
     id: "boring-sidebar-multiline",
@@ -521,6 +599,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("beta boring sidebar folder rows multiline branch pull request details")],
   },
 
+  {
+    id: "gamba-mode",
+    title: "Gamba mode",
+    to: "/settings/labs",
+    searchTerms: ["beta coin sound volume turn finished subagents swarm audio casino"],
+  },
   {
     id: "tool-call-visibility",
     title: msg("Tool calls in chat"),
@@ -587,6 +671,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/labs",
     scope: "environment",
     searchTerms: [msg("beta tab autocomplete predict next message claude codex ghost text")],
+  },
+  {
+    id: "agent-review-notes",
+    title: "Agent review notes",
+    to: "/settings/labs",
+    scope: "environment",
+    searchTerms: ["beta flag_for_review agent note question diff lines changed reply"],
   },
   {
     id: "simlock-hosts",
@@ -779,6 +870,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "machine-stressed-notifications",
+    title: "Machine becomes stressed",
+    to: "/settings/general",
+    searchTerms: ["notification alert machine stressed overloaded load memory cpu resources"],
+  },
+  {
     id: "time-format",
     title: msg("Time format"),
     to: "/settings/general",
@@ -834,6 +931,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Send shortcut"),
     to: "/settings/chat",
     searchTerms: [msg("enter return command ctrl multiline prompt new line composer")],
+  },
+  {
+    id: "swipe-reply-target",
+    title: "Swipe to reply",
+    to: "/settings/chat",
+    searchTerms: ["trackpad two finger gesture reply quote cite section whole message command"],
   },
   {
     id: "follow-up-behavior",
@@ -1043,6 +1146,18 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/keybindings",
     searchTerms: [msg("keyboard shortcuts hotkeys commands bindings json")],
   },
+  {
+    id: "shortcut-quick-reference",
+    title: `Show shortcuts while ${SHORTCUT_MODIFIER_NAME} is held`,
+    to: "/settings/keybindings",
+    searchTerms: ["quick reference cheat sheet hold command control overlay hints"],
+  },
+  {
+    id: "double-shift-search",
+    title: "Double Shift opens the command palette",
+    to: "/settings/keybindings",
+    searchTerms: ["search everywhere shift shift tap twice jetbrains"],
+  },
   ...KEYBINDING_SEARCH_ITEMS,
   {
     id: "snap-shot-enabled",
@@ -1226,6 +1341,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Search engine"),
     to: "/settings/browser",
     searchTerms: [msg("address bar duckduckgo google bing brave kagi ecosia custom url")],
+  },
+  {
+    id: "browser-cloudflare",
+    title: "Cloudflare Browser Run",
+    to: "/settings/browser",
+    targetId: "browser-cloudflare",
+    scope: "environment",
+    searchTerms: ["hosted remote chrome agent tabs account id api token check connection"],
   },
   {
     id: "pull-request-links-open-in-app",
@@ -1497,6 +1620,47 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "machine-stress-thresholds",
+    title: "Stress thresholds",
+    to: "/settings/access",
+    targetId: "connections-environment",
+    searchTerms: [
+      "machine resources stressed load per core memory ram cpu pressure hold clear hysteresis limit",
+    ],
+  },
+  {
+    id: "machine-load-management",
+    title: "Load management",
+    to: "/settings/access",
+    targetId: "connections-environment",
+    searchTerms: [
+      "load management guard t3 guard pause priority low normal stressed kill hold machine resources",
+    ],
+  },
+  {
+    id: "machine-auto-buckets",
+    title: "Auto-buckets",
+    to: "/settings/access",
+    targetId: "connections-environment",
+    searchTerms: [
+      "auto buckets group unowned unbucketed processes task manager background machine resources",
+    ],
+  },
+  {
+    id: "machine-auto-buckets-model",
+    title: "Auto-buckets model",
+    to: "/settings/access",
+    targetId: "connections-environment",
+    searchTerms: ["auto buckets model provider haiku"],
+  },
+  {
+    id: "machine-process-buckets",
+    title: "Process buckets",
+    to: "/settings/access",
+    targetId: "connections-environment",
+    searchTerms: ["machine resources process owner bucket group rule match exe command cwd pin"],
+  },
+  {
     id: "pull-request-routing",
     title: msg("Pull request sharing"),
     to: "/settings/connections",
@@ -1518,6 +1682,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     targetId: "secret-providers",
     searchTerms: [msg("new 1password vault op cli account")],
     secretProvidersOnly: true,
+  },
+  {
+    id: "scheduled-task-load-monitor",
+    title: "Load monitor",
+    to: "/settings/scheduled-tasks",
+    searchTerms: [
+      "when machine is busy stressed load cpu memory gpu scheduled task trigger on load wake",
+    ],
   },
   {
     id: "archive",
@@ -1543,6 +1715,8 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/keybindings": null,
   "/settings/providers": null,
   "/settings/threads": null,
+  "/settings/pin-tags": null,
+  "/settings/snoozes": null,
   "/settings/browser": null,
   "/settings/devices": null,
   "/settings/source-control": "environment-defaults",
@@ -1734,7 +1908,10 @@ export function searchSettings(
       ];
       if (!queryTokens.every((token) => fields.some((field) => field.includes(token)))) return [];
 
-      const exactPhraseField = fields.findIndex((field) => field.includes(normalizedQuery));
+      const scopedTerms = (item.scopedSearchTerms ?? []).map(normalizeSearchText);
+      const exactPhraseField = fields.findIndex(
+        (field) => field.includes(normalizedQuery) && !scopedTerms.includes(field),
+      );
       const rank =
         title === normalizedQuery
           ? 5

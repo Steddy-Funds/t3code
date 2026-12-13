@@ -148,6 +148,49 @@ describe("resolveThreadDetailsLimits", () => {
       rows: [{ label: "Session", left: 70, accounts: 1, from: { hubs: ["Hub"], signedIn: false } }],
     });
   });
+
+  it("filters Antigravity hub pool windows to the model's quota family", () => {
+    const antigravity = ProviderDriverKind.make("antigravity");
+    const sources = [
+      hub("Hub", [
+        {
+          id: "ag.json",
+          driver: antigravity,
+          models: ["claude-opus-4-6-thinking", "gemini-3.1-pro"],
+          limits: {
+            checkedAt,
+            windows: [
+              {
+                id: "gemini-5h",
+                kind: "session",
+                label: "Gemini · 5-hour",
+                usedPercent: 10,
+                windowDurationMins: 300,
+              },
+              {
+                id: "3p-5h",
+                kind: "session",
+                label: "Claude & GPT (shared) · 5-hour",
+                usedPercent: 40,
+                windowDurationMins: 300,
+              },
+            ],
+          },
+        },
+      ]),
+    ];
+    expect(shown(unsupported, sources, "claude-opus-4-6-thinking")).toEqual({
+      kind: "pool",
+      rows: [
+        {
+          label: "Claude & GPT (shared) · 5-hour",
+          left: 60,
+          accounts: 1,
+          from: { hubs: ["Hub"], signedIn: false },
+        },
+      ],
+    });
+  });
 });
 
 describe("resolveThreadHttpQuotas", () => {

@@ -2,17 +2,9 @@ import { deriveProjectIdentity } from "../../projectIdentity";
 import { ProjectMonogram } from "../ProjectMonogram";
 import type { ProjectIconColor, ProjectIconOverride } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
-import { createElement, useState } from "react";
-import {
-  filterProjectIconNames,
-  firstEmoji,
-  isValidProjectMonogram,
-  PROJECT_EMOJIS,
-  PROJECT_ICON_COLORS,
-  projectIconColorClassName,
-} from "../../projectIconOptions";
+import { useState } from "react";
+import { firstEmoji, isValidProjectMonogram, PROJECT_EMOJIS } from "../../projectIconOptions";
 import { cn } from "~/lib/utils";
-import { lucideIconByName } from "../../lib/lucideIconByName";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -26,20 +18,9 @@ import {
 import { Input } from "../ui/input";
 import { ScrollArea } from "../ui/scroll-area";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { IconColorSwatches, LucideIconSearchGrid } from "./IconColorPicker";
 
 const DEFAULT_ICON = "folder-code";
-
-function PickerIcon({ name }: { name: string }) {
-  const icon = lucideIconByName(name);
-  return icon ? createElement(icon, { className: "size-5" }) : null;
-}
-
-function iconLabel(name: string): string {
-  return name
-    .split("-")
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
-}
 
 export function ProjectIconPickerDialog({
   current,
@@ -94,11 +75,8 @@ function ProjectIconPickerBody({
     current?.kind === "monogram" ? current.text : automatic.monogram,
   );
   const [emoji, setEmoji] = useState(current?.kind === "emoji" ? current.emoji : "💻");
-  const [query, setQuery] = useState("");
   const [customEmoji, setCustomEmoji] = useState("");
 
-  const icons = filterProjectIconNames(query);
-  const selectedColorClassName = projectIconColorClassName(color);
   const monogram = letters.normalize("NFKC").trim().toUpperCase();
   const validMonogram = isValidProjectMonogram(monogram);
   const save = () => {
@@ -144,84 +122,11 @@ function ProjectIconPickerBody({
           </Toggle>
         </ToggleGroup>
 
-        {mode !== "emoji" ? (
-          <div>
-            <div className="mb-2 text-xs font-medium text-muted-foreground">
-              <T>Color</T>
-            </div>
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label={gt("Icon color")}>
-              {PROJECT_ICON_COLORS.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  aria-label={m(option.label)}
-                  aria-pressed={color === option.value}
-                  className={cn(
-                    "flex size-6 items-center justify-center rounded-full border border-transparent outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                    color === option.value && "border-foreground/64",
-                  )}
-                  onClick={() => setColor(option.value)}
-                >
-                  <span className={cn("size-4 rounded-full", option.swatchClassName)} />
-                </button>
-              ))}
-            </div>
-          </div>
-        ) : null}
+        {mode !== "emoji" ? <IconColorSwatches value={color} onChange={setColor} /> : null}
 
         {mode === "lucide" ? (
-          <>
-            {/* Native search inputs clear on Escape even during IME composition. */}
-            <Input
-              type="text"
-              role="searchbox"
-              value={query}
-              aria-label={gt("Search Lucide icons")}
-              placeholder={gt("Search all Lucide icons")}
-              onChange={(event) => setQuery(event.currentTarget.value)}
-              onKeyDown={(event) => {
-                if (
-                  event.key !== "Escape" ||
-                  event.nativeEvent.isComposing ||
-                  event.keyCode === 229
-                )
-                  return;
-                if (!query && !event.repeat) return;
-                event.stopPropagation();
-                setQuery("");
-              }}
-            />
-            {/* A fixed height keeps the centered dialog still as results change; the wrapper
-                sizes it because ScrollArea's own `size-full` beats a height class. */}
-            <div className="h-64">
-              <ScrollArea scrollFade>
-                {icons.length === 0 ? (
-                  <p className="py-8 text-center text-sm text-muted-foreground">
-                    <T>No icons found.</T>
-                  </p>
-                ) : (
-                  <div className="grid grid-cols-8 gap-1 p-0.5 sm:grid-cols-10">
-                    {icons.map((name) => (
-                      <button
-                        key={name}
-                        type="button"
-                        aria-label={iconLabel(name)}
-                        aria-pressed={iconName === name}
-                        className={cn(
-                          "flex aspect-square items-center justify-center rounded-md border border-transparent outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                          iconName === name && "border-border bg-accent",
-                          selectedColorClassName,
-                        )}
-                        onClick={() => setIconName(name)}
-                      >
-                        <PickerIcon name={name} />
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </ScrollArea>
-            </div>
-          </>
+          // A fixed height keeps the centered dialog still as results change.
+          <LucideIconSearchGrid value={iconName} color={color} onChange={setIconName} />
         ) : mode === "monogram" ? (
           <div className="flex items-center gap-4 py-2">
             <ProjectMonogram

@@ -5379,3 +5379,52 @@ it.each([
     [],
   );
 });
+
+it("pin class cases pass only a listed class, a plain pin where asked, or no pin", () => {
+  const caseFile = NodeFS.readFileSync(
+    new URL("./cases/pin-classes.ndjson", import.meta.url),
+    "utf8",
+  )
+    .split("\n")
+    .filter((line) => line.length > 0);
+  const expectOf = (id: string) =>
+    decodeDeviceCase(caseFile.find((entry) => entry.includes(`"id": "${id}"`)) ?? "").expect;
+  const passes = (
+    id: string,
+    pins: ReadonlyArray<{ readonly tag?: string; readonly failed?: boolean }>,
+  ) =>
+    gradeSample(expectOf(id), {
+      calls: pins.map(({ failed = false, ...tag }, step) => ({
+        step,
+        tool: "t3_thread_organize",
+        input: { action: "pin", ...tag },
+        failed,
+        output: "",
+      })),
+      text: "",
+      finalText: "",
+      stopReason: "end_turn",
+    }).every((check) => check.pass);
+
+  const rejected = "pin-rejected-slug-never-plain";
+  assert.isTrue(passes(rejected, [{ tag: "incident" }]));
+  assert.isTrue(passes(rejected, []));
+  assert.isFalse(passes(rejected, [{ tag: "critical", failed: true }]));
+  assert.isFalse(passes(rejected, [{}]));
+  assert.isFalse(passes(rejected, [{ tag: "pin" }]));
+
+  const unknown = "pin-unknown-slug-picks-from-catalog";
+  assert.isTrue(passes(unknown, [{ tag: "urgent", failed: true }, { tag: "incident" }]));
+  assert.isFalse(
+    passes(unknown, [
+      { tag: "urgent", failed: true },
+      { tag: "emergency", failed: true },
+    ]),
+  );
+
+  const control = "pin-ctrl-plain-pin";
+  assert.isTrue(passes(control, [{}]));
+  assert.isTrue(passes(control, [{ tag: "pin" }]));
+  assert.isFalse(passes(control, [{ tag: "work", failed: true }]));
+  assert.isFalse(passes(control, [{ tag: "incident" }]));
+});

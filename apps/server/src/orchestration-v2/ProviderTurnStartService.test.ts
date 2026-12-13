@@ -9,6 +9,7 @@ import { it as effectIt } from "@effect/vitest";
 import {
   CheckpointScopeId,
   CommandId,
+  ComposerContextId,
   ContextHandoffId,
   ContextTransferId,
   GitCommandError,
@@ -102,11 +103,14 @@ const normalize = (target: string) => {
   }
   return `/${parts.join("/")}`;
 };
-const layerWorktreeLocation = (worktreesDir = managedWorktreesDir) =>
+const layerWorktreeLocation = (
+  worktreesDir = managedWorktreesDir,
+  settings: Parameters<typeof ServerSettings.layerTest>[0] = {},
+) =>
   Layer.mergeAll(
     Path.layer,
     Layer.mock(ServerConfig.ServerConfig)({ worktreesDir } as ServerConfig.ServerConfig["Service"]),
-    ServerSettings.layerTest(),
+    ServerSettings.layerTest(settings),
   );
 
 function startWithMissingWorktree(
@@ -474,6 +478,8 @@ it.each([
 
 function makeLocalCommandHarness(input: {
   readonly text: string;
+  readonly context?: OrchestrationV2ThreadProjection["messages"][number]["context"];
+  readonly agentReviewNotesEnabled?: boolean;
   readonly manualContinuation?: boolean;
   readonly nativeResumeUnsupported?: boolean;
   readonly steeringRestart?: boolean;
@@ -492,6 +498,15 @@ function makeLocalCommandHarness(input: {
   readonly previousMessages?: ReadonlyArray<string>;
   readonly createdBy?: "agent" | "system";
   readonly scheduledTaskId?: ScheduledTaskId;
+  readonly tags?: ReadonlyArray<string>;
+  readonly lineage?: {
+    readonly relationshipToParent: "subagent" | "fork";
+    readonly sideChat?: true;
+  };
+  /** A remote delegate_task child: no local parent, a stamped parent there. */
+  readonly delegatedFrom?: true;
+  /** Slash commands reach the provider and the session can compact. */
+  readonly promptedTurn?: boolean;
   readonly logoutFailure?: string;
   readonly openFailure?: unknown;
   readonly ensureThreadFailure?: unknown;
@@ -588,6 +603,7 @@ function makeLocalCommandHarness(input: {
     nodeId: rootNodeId,
     role: "user",
     text: input.text,
+    ...(input.context === undefined ? {} : { context: input.context }),
     attachments: [],
     streaming: false,
     createdBy: input.createdBy ?? "user",
@@ -605,7 +621,24 @@ function makeLocalCommandHarness(input: {
       interactionMode: "default",
       branch: input.worktreePath === undefined ? null : "feature/restore",
       worktreePath: input.worktreePath ?? null,
-      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+      lineage:
+        input.lineage === undefined
+          ? { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId }
+          : {
+              parentThreadId: ThreadId.make("autonomy-parent"),
+              rootThreadId: ThreadId.make("autonomy-parent"),
+              ...input.lineage,
+            },
+      tags: input.tags ?? [],
+      ...(input.delegatedFrom
+        ? {
+            delegatedFrom: {
+              environmentId: "environment-laptop",
+              threadId: ThreadId.make("thread-laptop-parent"),
+              title: "Laptop parent",
+            },
+          }
+        : {}),
     } as OrchestrationV2ThreadProjection["thread"],
     runs: [
       ...(input.previousNativeSession
@@ -1170,6 +1203,7 @@ function makeLocalCommandHarness(input: {
     ensureThread: fallbackEnsureThread,
   };
   const startTurn = vi.fn((_turn: ProviderAdapter.ProviderAdapterV2TurnInput) => Effect.void);
+  const compactThread = vi.fn((_turn: ProviderAdapter.ProviderAdapterV2TurnInput) => Effect.void);
   const sideChatThread = {
     ...providerThread,
     nativeThreadRef: {
@@ -1192,9 +1226,10 @@ function makeLocalCommandHarness(input: {
       ? undefined
       : (input: ProviderAdapter.ProviderAdapterV2ResumeTurnInput) =>
           startTurn(ProviderAdapter.resumeTurnInput(input)),
+    compactThread,
   };
   const open = vi.fn(() =>
-    input.sideChat !== undefined
+    input.sideChat !== undefined || input.promptedTurn === true
       ? Effect.succeed(sideChatSession as never)
       : input.interruptOpen === true
         ? Effect.interrupt
@@ -1230,13 +1265,15 @@ function makeLocalCommandHarness(input: {
       input: RunExecutionService.RunExecutionServiceV2StartRootRunInput,
     ) => Effect.Effect<void, RunExecutionService.RunExecutionServiceV2Error>
   >((runInput) =>
-    input.sideChat !== undefined
+    input.sideChat !== undefined || input.promptedTurn === true
       ? (runInput.resume
           ? runInput.session.resumeTurn!({
               ...runInput,
               messageId: runInput.message.messageId,
             } as never)
-          : runInput.session.startTurn(runInput as never)
+          : runInput.message.text.trim().toLowerCase() === "/compact"
+            ? runInput.session.compactThread!(runInput as never)
+            : runInput.session.startTurn(runInput as never)
         ).pipe(Effect.orDie)
       : input.failReadsAfterRunning === true || input.previousTurn !== undefined
         ? Effect.suspend(() =>
@@ -1254,7 +1291,7 @@ function makeLocalCommandHarness(input: {
   );
   const tryHandlePromptCommand = vi.fn(() =>
     input.logoutFailure === undefined
-      ? Effect.succeed(true)
+      ? Effect.succeed(input.promptedTurn !== true)
       : Effect.fail(
           new ProviderSetupError({
             instanceId: oldInstanceId,
@@ -1387,7 +1424,12 @@ function makeLocalCommandHarness(input: {
               };
             }),
         }),
-        layerWorktreeLocation(input.worktreesDir),
+        layerWorktreeLocation(
+          input.worktreesDir,
+          input.agentReviewNotesEnabled === undefined
+            ? {}
+            : { agentReviewNotesEnabled: input.agentReviewNotesEnabled },
+        ),
         layerNoTaskFolders,
         input.fileSystem === undefined
           ? FileSystem.layerNoop({ exists: () => Effect.succeed(true) })
@@ -1412,7 +1454,9 @@ function makeLocalCommandHarness(input: {
           getRuntimeRecoveryProjection,
           getRun,
           getTurnStartHistory: () =>
-            input.sideChat !== undefined || input.previousTurn !== undefined
+            input.sideChat !== undefined ||
+            input.previousTurn !== undefined ||
+            input.promptedTurn === true
               ? Effect.succeed([])
               : Effect.fail(
                   new ProjectionStore.ProjectionStoreReadError({
@@ -1468,6 +1512,7 @@ function makeLocalCommandHarness(input: {
     writeIfRunCurrent,
     startRootRun,
     startTurn,
+    compactThread,
     forkThread,
     prepareProviderHandoff,
     interruptTurn,
@@ -2520,6 +2565,133 @@ effectIt.effect.each([
           delivery: { nativeThreadId: "side-chat-native", status: "inline" },
         },
       ]);
+    }),
+);
+
+effectIt.effect.each([
+  { tags: ["autonomy:on"], text: "Ship it", autonomy: "Autonomy is on" },
+  { tags: ["autonomy:off"], text: "Ship it", autonomy: "Autonomy is off" },
+  { tags: [], text: "Ship it", autonomy: null },
+  { tags: ["autonomy:on"], text: "/compact", previousMessages: ["Earlier"], autonomy: null },
+  // Compaction drops earlier inline context, so the next prompted turn must carry it again.
+  {
+    tags: ["autonomy:on"],
+    text: "Continue",
+    previousMessages: ["Earlier", "/compact"],
+    autonomy: "Autonomy is on",
+  },
+  { tags: ["autonomy:on"], text: "/goal ship the release", autonomy: null },
+  { tags: ["autonomy:on"], text: "/review", autonomy: null },
+  { tags: ["autonomy:on"], text: "/tmp/out.log shows the crash", autonomy: "Autonomy is on" },
+  {
+    tags: ["autonomy:on"],
+    text: "Ship it",
+    lineage: { relationshipToParent: "subagent" },
+    autonomy: "Autonomy is on",
+    delegated: true,
+  },
+  {
+    tags: ["autonomy:off"],
+    text: "Ship it",
+    lineage: { relationshipToParent: "subagent" },
+    autonomy: "ask your parent thread and wait",
+  },
+  {
+    tags: ["autonomy:on"],
+    text: "Ship it",
+    delegatedFrom: true,
+    autonomy: "Autonomy is on",
+    delegated: true,
+  },
+  // Forks and side chats copy the tags but still answer to the user.
+  {
+    tags: ["autonomy:on"],
+    text: "Ship it",
+    lineage: { relationshipToParent: "fork" },
+    autonomy: "Autonomy is on",
+    delegated: false,
+  },
+  {
+    tags: ["autonomy:on"],
+    text: "Ship it",
+    lineage: { relationshipToParent: "fork", sideChat: true },
+    autonomy: "Autonomy is on",
+    delegated: false,
+  },
+  {
+    tags: ["autonomy:off"],
+    text: "Ship it",
+    lineage: { relationshipToParent: "fork", sideChat: true },
+    autonomy: "ask the user and wait",
+  },
+] as const)(
+  "sends the thread autonomy block ahead of the prompt: $tags $text $lineage",
+  ({ tags, text, autonomy, ...row }) =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text,
+        tags,
+        promptedTurn: true,
+        ...("previousMessages" in row ? { previousMessages: row.previousMessages } : {}),
+        ...("lineage" in row ? { lineage: row.lineage } : {}),
+        ...("delegatedFrom" in row ? { delegatedFrom: row.delegatedFrom } : {}),
+      });
+
+      yield* harness.start;
+
+      const sent = [...harness.startTurn.mock.calls, ...harness.compactThread.mock.calls].map(
+        ([turn]) => turn.message.text,
+      );
+      expect(sent).toHaveLength(1);
+      const [prompt] = sent;
+      if (autonomy === null) {
+        expect(prompt).toBe(text);
+      } else {
+        expect(prompt?.startsWith("<autonomy>")).toBe(true);
+        expect(prompt).toContain(autonomy);
+        expect(prompt?.endsWith(`\n\nUser message:\n${text}`)).toBe(true);
+        if ("delegated" in row) {
+          expect(prompt?.includes("This is a delegated thread")).toBe(row.delegated);
+        }
+      }
+      expect(harness.projection().messages.at(-1)?.text).toBe(text);
+    }),
+);
+
+effectIt.effect.each([true, false])(
+  "asks for an inline reply to a review comment only while agents can send one: %s",
+  (agentReviewNotesEnabled) =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text: "Look at [client.ts +21](t3-context://v1/review-comment/ctx_retry)",
+        promptedTurn: true,
+        agentReviewNotesEnabled,
+        context: {
+          version: 1,
+          records: [
+            {
+              version: 1,
+              kind: "review-comment",
+              contextId: ComposerContextId.make("ctx_retry"),
+              label: "client.ts +21",
+              sectionId: "turn:run-1",
+              sectionTitle: "Turn 1",
+              filePath: "src/client.ts",
+              startIndex: 0,
+              endIndex: 0,
+              rangeLabel: "+21",
+              text: "Only retry GETs.",
+              diff: "@@ -21,1 +21,1 @@\n-  retries = 0,\n+  retries = 3,",
+            },
+          ],
+        },
+      });
+
+      yield* harness.start;
+
+      const prompt = harness.startTurn.mock.calls[0]?.[0].message.text ?? "";
+      expect(prompt).toContain("Only retry GETs.");
+      expect(prompt.includes("reply_to_review_comment")).toBe(agentReviewNotesEnabled);
     }),
 );
 

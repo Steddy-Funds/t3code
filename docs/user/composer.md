@@ -37,6 +37,22 @@ at the end, leave the block. **Backspace** at the start of a code block turns it
 back into plain lines. Choose the language in a code block's corner to change
 it. Very large code blocks are shown without syntax highlighting.
 
+### Write a long prompt
+
+When the chat has room beside the conversation, press **Cmd+Shift+Enter**
+(Ctrl+Shift+Enter on Windows and Linux) to move the composer into a full-height
+editor beside the conversation. There, Enter and Cmd+Enter add lines, and
+Cmd+Shift+Enter sends and returns the composer to the bottom. Once a prompt grows
+past a few lines, a button beside Send does the same. When the chat gets too narrow,
+the composer returns to the bottom, and it moves back beside the conversation once
+there is room again, until you send. Drag the editor's left edge to widen it for
+the rest of the session, or double-click the edge to reset it.
+
+While the long prompt is open, a second composer rests just below the conversation.
+Point at the conversation and it slides up, so you can ask the agent something
+without touching the long prompt. It keeps its own draft and uses
+the thread's model.
+
 ## Attach files
 
 Attach up to 100 files per message. Each image can be up to 10 MiB, with at most
@@ -163,6 +179,19 @@ if a short passage appears too often. Tap a quote in a draft to add
 or edit its comment, or to remove it. To open the source message, tap a quote in
 a draft or sent message, then choose **Go to message**.
 
+### Reply to a message
+
+Swipe a message right with two fingers on a trackpad to reply to the part under the pointer, or
+the nearest one: the heading, paragraph, single list item, image, code block, quote, or table. That part lights up and
+moves as you swipe. To reply to the whole message, choose **Reply** in its actions, or on macOS hold
+Cmd while you swipe. An assistant response arrives as a citation and your own message as a quote, on
+a new line at the caret. The composer takes focus without the pointer moving, so you can swipe,
+type, and swipe the next message.
+
+To make a plain swipe reply to the whole message instead, set **Settings → Chat → Swipe to reply**
+to **Whole message**. Then, on macOS, holding Cmd highlights the part under the pointer, and a Cmd
+swipe replies to just that part.
+
 ## Recall a sent prompt
 
 Press `ArrowUp` in an empty composer to bring back the last prompt you sent in this thread. Press
@@ -186,22 +215,39 @@ thread and near usage limits. Codex needs version 0.165 or later; if T3 Code man
 Codex, update it in Settings > Providers. Codex follows a change to the setting at once; open Claude
 threads follow it after they restart. Suggestions show on web and desktop.
 
-## Edit an earlier prompt
+## Review notes from the agent
+
+When an agent changes something you should weigh before it ships, such as a shared default or a
+behavior other code relies on, it can pin a short note or question to those lines. The note shows in
+the conversation and on the lines in the diff. Agents leave them rarely, and never wait on one.
+
+Choose **Reply** on a note to answer it. The reply goes to the agent with the noted lines quoted,
+and the note then shows as answered. **Show in diff** opens the change at the noted lines. If the
+file changed since, the note moves with its lines when they can still be found, and otherwise waits
+in the diff's notes list. On mobile, notes show in the conversation; reply from web or desktop.
+
+Notes are on by default. Turn off **Agent review notes** in Settings > Labs to stop agents leaving
+them, or answering your review comments on their lines.
+
+## Edit an earlier prompt or revert to it
 
 On web and desktop, choose **Edit from here** beneath a sent message to rewind
-the conversation to before that message. Choose **Revert and keep changes** to
+the conversation to before that message. Choose **Revert to here** instead to keep
+that message and its reply and drop everything after it, such as an automation's
+turn, a prompt that sent the agent off course, or a compaction you did not want
+yet. Choose **Revert and keep changes** to
 leave workspace files as they are, or **Revert files too** to put the workspace back
-to its checkpoint from before that message. That also undoes edits you made yourself.
+to its checkpoint from that point. That also undoes edits you made yourself.
 File restore is only offered for threads running in a worktree, and it is
 refused when another thread or agent session also uses that directory, a folder
 inside it, or a folder that contains it, since
 restoring would erase their changes. Completed subagents belonging to the reverting
 thread do not block restoring that same worktree, provided they have no queued or
 active work, pending requests, or background tasks. A thread that works in the project
-directory rewinds the conversation only. The selected prompt and its attachments return to the composer for editing and
+directory rewinds the conversation only. With **Edit from here**, the selected prompt and its attachments return to the composer for editing and
 resending. Any unsent draft stays above the restored prompt.
 
-This removes the selected message and later conversation from the active thread
+This removes the rewound conversation from the active thread
 and provider history. It does not undo external actions or separate provider
 memory. The action is available only when the provider supports rewind.
 
@@ -287,6 +333,11 @@ the provider, Resume sends that request again.
 
 Sending a new message also resumes the queue, unless it steers a turn that is already
 running. You can edit or remove held messages without starting them.
+
+Messages that other agents sent to a busy thread start together. When the queue reaches one, the
+agent messages directly behind it join the same turn, so the agent reads them all before it answers.
+Each still appears as its own message. Your own queued messages start one turn each, and an agent's
+message never moves ahead of one you queued before it.
 
 The pencil on a queued message opens it in the composer for editing. The original message
 stays in the queue until you save, and it is highlighted while you edit. The message's
@@ -431,6 +482,21 @@ return to the thumbnail to open this menu after watching a full-screen video.
 File links refer to the environment's machine, including when you connect remotely.
 Previews use the original file, even outside the workspace. Moving or deleting it
 can break the preview, so save a copy if you need to keep it.
+
+### Comment on an image
+
+On web and desktop, click anywhere on an open image to pin a comment there. **Add**
+(`Cmd+Enter` or `Ctrl+Enter`) keeps the pin pending, so you can pin several spots,
+even on other images, and send them together with **Send N pins**. **Send now**
+(add **Shift**) sends one pin at once. Pending pins stay in this browser until you
+send or delete them.
+
+The agent gets each pin's place and a copy of the image with numbered pins drawn on
+it. With **Agent review notes** on in Settings > Labs, it answers each pin, and the
+answer shows on the pin. Click a sent pin to read its thread and reply. **Images** in
+Thread details, or **Show thread images** in the command palette, lists every image
+in the thread that has pins. The mobile app shows sent pin comments and answers in
+the conversation, but can't add pins.
 
 ## Files outside the workspace
 

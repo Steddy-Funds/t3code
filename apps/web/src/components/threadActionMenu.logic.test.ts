@@ -1,6 +1,12 @@
+import { DEFAULT_PIN_TAGS } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildThreadActionMenuItems, type ThreadActionMenuState } from "./threadActionMenu.logic";
+import {
+  buildThreadActionMenuItems,
+  pinAsTag,
+  threadActionRequiresOperate,
+  type ThreadActionMenuState,
+} from "./threadActionMenu.logic";
 
 const baseState: ThreadActionMenuState = {
   canOperate: true,
@@ -66,6 +72,60 @@ describe("buildThreadActionMenuItems", () => {
     },
   );
 
+  it("shows no priority item or Resume now unless the state asks for them", () => {
+    const ids = buildThreadActionMenuItems(baseState).map((item) => item.id);
+    expect(ids).not.toContain("priority");
+    expect(ids).not.toContain("resume-load-pause");
+  });
+
+  it.each([
+    ["low", "low", "Priority: Low"],
+    ["normal", "normal", "Priority: Normal"],
+    ["default", "low", "Priority: Low"],
+    ["default", "normal", "Priority: Normal"],
+  ] as const)(
+    "labels priority by the effective value and checks only the choice (%s → %s)",
+    (choice, effective, label) => {
+      const item = buildThreadActionMenuItems({
+        ...baseState,
+        priority: { choice, effective },
+      }).find((candidate) => candidate.id === "priority");
+      expect(item?.label).toBe(label);
+      expect(item?.children?.filter((child) => child.checked).map((child) => child.id)).toEqual([
+        `priority:${choice}`,
+      ]);
+    },
+  );
+
+  it("offers Resume now on a load-paused thread", () => {
+    const ids = buildThreadActionMenuItems({ ...baseState, loadPaused: true }).map(
+      (item) => item.id,
+    );
+    expect(ids).toContain("resume-load-pause");
+  });
+
+  it("disables priority and Resume now without permission", () => {
+    const items = buildThreadActionMenuItems({
+      ...baseState,
+      canOperate: false,
+      loadPaused: true,
+      priority: { choice: "default", effective: "low" },
+    });
+    expect(items.find((item) => item.id === "resume-load-pause")?.disabled).toBe(true);
+    const priority = items.find((item) => item.id === "priority");
+    expect(priority?.disabled).toBe(true);
+    expect(priority?.children?.every((child) => child.disabled)).toBe(true);
+    for (const id of [
+      "priority",
+      "priority:low",
+      "priority:normal",
+      "priority:default",
+      "resume-load-pause",
+    ] as const) {
+      expect(threadActionRequiresOperate(id)).toBe(true);
+    }
+  });
+
   it("disables archive and turning into a project while the thread is running", () => {
     const items = buildThreadActionMenuItems({
       ...baseState,
@@ -82,6 +142,57 @@ describe("buildThreadActionMenuItems", () => {
   ])("omits mark unread %s", (_, overrides) => {
     const items = buildThreadActionMenuItems({ ...baseState, ...overrides });
     expect(items.map((item) => item.id)).not.toContain("mark-unread");
+  });
+
+  it.each([
+    [false, null, ["pin-as"]],
+    [true, "focus", ["pin-as", "unpin"]],
+  ] as const)(
+    "offers Pin as with the catalog where the node has pin classes (pinned: %s)",
+    (isPinned, current, pinIds) => {
+      const items = buildThreadActionMenuItems({
+        ...baseState,
+        isPinned,
+        pinTags: { options: DEFAULT_PIN_TAGS, current },
+      });
+      const ids = items.map((item) => item.id);
+      expect(ids.filter((id) => id === "pin" || id.startsWith("pin-as") || id === "unpin")).toEqual(
+        pinIds,
+      );
+      const pinAs = items.find((item) => item.id === "pin-as");
+      expect(pinAs?.children?.map((child) => child.id)).toEqual(
+        DEFAULT_PIN_TAGS.map((tag) => `pin-as:${tag.slug}`),
+      );
+      expect(pinAs?.children?.filter((child) => child.checked).map((child) => child.id)).toEqual(
+        current === null ? [] : [`pin-as:${current}`],
+      );
+
+      const locked = buildThreadActionMenuItems({
+        ...baseState,
+        canOperate: false,
+        isPinned,
+        pinTags: { options: DEFAULT_PIN_TAGS, current },
+      }).find((item) => item.id === "pin-as");
+      expect(locked?.disabled).toBe(true);
+      expect(locked?.children?.every((child) => child.disabled)).toBe(true);
+    },
+  );
+
+  it.each([false, true])(
+    "keeps plain Pin and Unpin without pin classes (pinned: %s)",
+    (isPinned) => {
+      const ids = buildThreadActionMenuItems({ ...baseState, isPinned }).map((item) => item.id);
+      expect(ids).toContain(isPinned ? "unpin" : "pin");
+      expect(ids).not.toContain(isPinned ? "pin" : "unpin");
+      expect(ids).not.toContain("pin-as");
+    },
+  );
+
+  it("reads the class a Pin as choice names", () => {
+    expect(pinAsTag("pin-as:follow-up")).toBe("follow-up");
+    expect(pinAsTag("pin-as")).toBeNull();
+    expect(pinAsTag("pin")).toBeNull();
+    expect(pinAsTag("unpin")).toBeNull();
   });
 
   it("disables only rename where no inline title editor exists", () => {

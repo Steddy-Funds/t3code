@@ -18,15 +18,27 @@ export const THREAD_DETAILS_ITEMS = [
     label: msg("Servers", { $context: "thread details item: running dev servers" }),
     defaultVisible: true,
   },
+  {
+    id: "sites",
+    label: msg("Sites", { $context: "thread details item: servers shared at a URL" }),
+    defaultVisible: true,
+  },
   { id: "automations", label: msg("Automations"), defaultVisible: true },
+  { id: "snoozes", label: msg("Snoozes"), defaultVisible: true },
   {
     id: "lineage",
     label: msg("Lineage", { $context: "thread details item: parent and child agents" }),
     defaultVisible: true,
   },
   { id: "sideChats", label: msg("Side chats"), defaultVisible: true },
+  {
+    id: "resources",
+    label: msg("Resources", { $context: "thread details item: machine resources" }),
+    defaultVisible: true,
+  },
   { id: "usage", label: msg("Usage limits"), defaultVisible: false },
   { id: "context", label: msg("Context window"), defaultVisible: false },
+  { id: "cost", label: msg("Cost and activity"), defaultVisible: false },
 ] as const;
 
 export type ThreadDetailsItemId = (typeof THREAD_DETAILS_ITEMS)[number]["id"];

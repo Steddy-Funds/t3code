@@ -19,6 +19,9 @@ import {
   NodeId,
   PlanId,
   ProjectId,
+  REVIEW_NOTE_TOOL_NAME,
+  REVIEW_NOTE_TURN_ITEM_PREFIX,
+  REVIEW_REPLY_TURN_ITEM_PREFIX,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
@@ -2211,6 +2214,9 @@ const threadWorktreePathsIncludeArchivedOnRequest = Effect.gen(function* () {
       [ThreadId.make("thread:archived")]: "Title for thread:archived",
     },
   );
+  assert.equal(yield* store.getLineageUsageRecords(deleted.id), null);
+  const archivedUsage = yield* store.getLineageUsageRecords(ThreadId.make("thread:archived"));
+  assert.deepEqual(archivedUsage?.threadIds, [ThreadId.make("thread:archived")]);
 });
 
 const commandReadsSkipSettledLeafNodes = Effect.gen(function* () {
@@ -2774,6 +2780,13 @@ const runlessNativeSubagentNeedsRecovery = Effect.gen(function* () {
     assert.equal(
       (yield* store.getRecoveryThreadIds("runtime")).includes(threadId),
       status !== "completed",
+    );
+    const expected = status === "completed" ? 1 : undefined;
+    assert.equal((yield* store.getThreadShell(threadId))?.nativeSubagentsCompleted, expected);
+    assert.equal(
+      ProjectionStore.threadShellFromProjection(yield* store.getThreadProjection(threadId))
+        .nativeSubagentsCompleted,
+      expected,
     );
   }
 });
@@ -3786,6 +3799,60 @@ it.effect("lists only active subagent IDs without loading shell data", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("lists live subagent links, without forks or deleted threads", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const sql = yield* SqlClient.SqlClient;
+    const createdAt = "2026-01-05T00:00:00.000Z";
+    for (const [id, relationship, parent, archivedAt, deletedAt] of [
+      ["parent", null, null, null, null],
+      ["child", "subagent", "parent", null, null],
+      ["grandchild", "subagent", "child", null, null],
+      ["sibling", "subagent", "parent", null, null],
+      ["archived", "subagent", "parent", createdAt, null],
+      ["deleted", "subagent", "parent", null, createdAt],
+      ["under-deleted", "subagent", "deleted", null, null],
+      ["fork", "fork", "parent", null, null],
+      ["under-fork", "subagent", "fork", null, null],
+      ["unrelated", null, null, null, null],
+      ["loop-a", "subagent", "loop-b", null, null],
+      ["loop-b", "subagent", "loop-a", null, null],
+    ] as const) {
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_threads (
+          thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+          created_at, updated_at, archived_at, deleted_at, payload_json
+        ) VALUES (
+          ${id}, 'project:test', ${id}, 'codex', 'full-access', 'default',
+          ${createdAt}, ${createdAt}, ${archivedAt}, ${deletedAt},
+          ${JSON.stringify({
+            lineage: { relationshipToParent: relationship, parentThreadId: parent },
+            archivedAt,
+          })}
+        )
+      `;
+    }
+    const link = (threadId: string, parentThreadId: string) => ({
+      threadId: ThreadId.make(threadId),
+      parentThreadId: ThreadId.make(parentThreadId),
+    });
+    // A fork is no link but tops its own tree; a deleted thread loses its links both ways.
+    assert.sameDeepMembers(
+      [...(yield* store.listSubagentLinks())],
+      [
+        link("child", "parent"),
+        link("grandchild", "child"),
+        link("sibling", "parent"),
+        link("archived", "parent"),
+        link("under-fork", "fork"),
+        // A corrupt cycle reads back as is; the lineage walks end on it.
+        link("loop-a", "loop-b"),
+        link("loop-b", "loop-a"),
+      ],
+    );
+  }).pipe(Effect.provide(layerTest)),
+);
+
 // regression: #25621 SQLite rejects statements binding more than 32,766 variables
 it.effect("lists every thread in the shell snapshot past SQLite's bound variable limit", () =>
   Effect.gen(function* () {
@@ -3976,6 +4043,47 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
   it.effect(
     "worktree path and title lookups skip deleted threads, and can include archived ones",
     () => threadWorktreePathsIncludeArchivedOnRequest,
+  );
+
+  it.effect("opening prompt is the first user message with text, cut to a preview", () =>
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = yield* addRolledBackRecoveryCandidate("opening-prompt");
+      const emptyId = yield* addRolledBackRecoveryCandidate("opening-prompt-empty");
+      const start = (yield* store.getThreadProjection(threadId)).thread.createdAt;
+      const message = (id: string, role: "user" | "assistant", text: string, second: number) => {
+        const at = DateTime.add(start, { seconds: second });
+        return store.apply({
+          id: EventId.make(`event:opening-prompt:${id}`),
+          type: "message.updated",
+          threadId,
+          occurredAt: at,
+          payload: {
+            id: MessageId.make(`message:opening-prompt:${id}`),
+            threadId,
+            runId: null,
+            nodeId: null,
+            role,
+            text,
+            attachments: [],
+            streaming: false,
+            createdBy: role === "user" ? "user" : "agent",
+            creationSource: "web",
+            createdAt: at,
+            updatedAt: at,
+          },
+        });
+      };
+      yield* message("assistant", "assistant", "An assistant message first", 1);
+      yield* message("blank", "user", "  \n ", 2);
+      yield* message("first", "user", `  ${"Find the thread I started. ".repeat(40)}`, 3);
+      yield* message("later", "user", "A later prompt", 4);
+
+      const text = yield* store.getThreadOpeningPrompt(threadId);
+      assert.equal(text?.length, 400);
+      assert.isTrue(text?.startsWith("Find the thread I started."));
+      assert.isNull(yield* store.getThreadOpeningPrompt(emptyId));
+    }),
   );
 
   it.effect(
@@ -4997,6 +5105,38 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         assert.lengthOf(payloadScans, 1);
         assert.include(payloadScans[0], "item.run_id IS json_extract(wanted.value, '$.id')");
       }
+      // The server's review note or reply stays out; a provider row with its name and input folds in.
+      for (const [itemId, firstDeferred] of [
+        [`${REVIEW_NOTE_TURN_ITEM_PREFIX}bounded-sql-history`, 3],
+        [`${REVIEW_REPLY_TURN_ITEM_PREFIX}bounded-sql-history`, 3],
+        [secondItemId, 2],
+      ] as const) {
+        yield* sql`DELETE FROM orchestration_v2_projection_turn_items
+          WHERE thread_id = ${threadId} AND ordinal = 2`;
+        yield* writeSecondItem({
+          ...secondItem,
+          id: TurnItemId.make(itemId),
+          type: "dynamic_tool",
+          toolName: REVIEW_NOTE_TOOL_NAME,
+          input: { kind: "review_note" },
+        });
+        const window = yield* projectionStore.getThreadSnapshotWindow(threadId, {
+          rowLimit: sqlPageLimit,
+          userTurnLimit: 10,
+          deferWork: true,
+        });
+        assert.strictEqual(
+          window.projection.visibleTurnItems.find((row) => row.item.deferredWork)?.item.ordinal,
+          firstDeferred,
+        );
+      }
+      yield* writeSecondItem({
+        ...secondItem,
+        type: "dynamic_tool",
+        input: {},
+        toolName: "execute",
+        output: JSON.stringify({ sentMessage: "Draft" }),
+      });
       // Until its run is scanned, a cursor on inline output is hidden inside a work group.
       yield* sql`UPDATE orchestration_v2_projection_turn_items SET type = 'dynamic_tool',
         payload_json = json_set(payload_json, '$.type', 'dynamic_tool', '$.toolName', 't3-code.delegate_task'),
@@ -8997,6 +9137,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             settledOverride: sqlShell.settledOverride,
             pendingRuntimeRequest: null,
             limitRecovery: sqlShell.limitRecovery,
+            loadPause: null,
             snoozedUntil: sqlShell.snoozedUntil,
           });
         } else assert.isUndefined(candidate);

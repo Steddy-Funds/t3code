@@ -6,9 +6,11 @@ import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 const navigateHistory = vi.hoisted(() => vi.fn());
 vi.mock("../navigationHistory", () => ({ canNavigateHistory: () => true, navigateHistory }));
 
-function swipe(target: Element, deltaX: number) {
+function swipe(target: Element, deltaX: number, metaKey = false) {
   for (const delta of [deltaX, 0]) {
-    target.dispatchEvent(new WheelEvent("wheel", { deltaX: delta, bubbles: true, composed: true }));
+    target.dispatchEvent(
+      new WheelEvent("wheel", { deltaX: delta, bubbles: true, composed: true, metaKey }),
+    );
   }
 }
 
@@ -39,6 +41,16 @@ describe("HistorySwipeNavigation", () => {
     ["scrolling over a streamed preview keeps the thread", "server-browser", 0, -130, false],
     ["swiping back over a panel without overflow navigates", "none", 0, -130, true],
     ["a swipe that started in a closed dialog keeps the thread", "closed-dialog", 0, -130, false],
+    ["swiping back over a message you can reply to replies instead", "reply-row", 0, -130, false],
+    ["swiping forward over a message navigates", "reply-row", 0, 130, true],
+    [
+      "Cmd swiping back over a sidebar thread mentions it instead",
+      "thread-row-cmd",
+      0,
+      -130,
+      false,
+    ],
+    ["swiping back over a sidebar thread navigates", "thread-row", 0, -130, true],
     ["swiping back over an open alert dialog keeps the thread", "alertdialog", 0, -130, false],
   ] as const)("%s", async (_name, scroller, scrollLeft, deltaX, navigates) => {
     navigateHistory.mockReset();
@@ -57,6 +69,13 @@ describe("HistorySwipeNavigation", () => {
     content.style.cssText = `height: 20px; width: ${noOverflow ? 100 : 1000}px`;
     viewport.scrollLeft = scrollLeft;
 
+    if (scroller === "reply-row") {
+      panel.dataset.messageRole = "assistant";
+      viewport.toggleAttribute("data-swipe-reply-surface", true);
+    }
+
+    if (scroller.startsWith("thread-row")) panel.dataset.threadItem = "environment:thread";
+
     if (scroller === "closed-dialog") {
       panel.setAttribute("role", "dialog");
       content.dispatchEvent(new WheelEvent("wheel", { deltaX: -1, bubbles: true, composed: true }));
@@ -71,7 +90,7 @@ describe("HistorySwipeNavigation", () => {
       replacement.scrollLeft = scrollLeft;
       swipe(replacement, deltaX);
     } else {
-      swipe(content, deltaX);
+      swipe(content, deltaX, scroller === "thread-row-cmd");
     }
 
     expect(navigateHistory).toHaveBeenCalledTimes(navigates ? 1 : 0);

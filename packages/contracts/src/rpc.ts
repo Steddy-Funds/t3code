@@ -101,6 +101,27 @@ import {
   FilesystemBrowseError,
 } from "./filesystem.ts";
 import {
+  CodeIntelDefinitionInput,
+  CodeIntelDefinitionResult,
+  CodeIntelDocumentHighlightsResult,
+  CodeIntelDocumentInput,
+  CodeIntelDocumentSymbolsResult,
+  CodeIntelError,
+  CodeIntelHoverResult,
+  CodeIntelInstallServerInput,
+  CodeIntelInstallServerResult,
+  CodeIntelPositionInput,
+  CodeIntelReferencesInput,
+  CodeIntelReferencesResult,
+  CodeIntelRestartInput,
+  CodeIntelSemanticTokensInput,
+  CodeIntelSemanticTokensResult,
+  CodeIntelStatusInput,
+  CodeIntelStatusResult,
+  CodeIntelWorkspaceSymbolsInput,
+  CodeIntelWorkspaceSymbolsResult,
+} from "./codeIntel.ts";
+import {
   WorkspaceFoldersError,
   TaskFolder,
   TaskFolderError,
@@ -141,6 +162,7 @@ import {
 import {
   OrchestrationGetFullThreadDiffError,
   OrchestrationGetTurnDiffError,
+  OrchestrationGetTurnDiffFileContentsError,
 } from "./checkpointDiff.ts";
 import {
   WorktreeSetupCancelInput,
@@ -186,6 +208,12 @@ import {
 } from "./review.ts";
 import { KeybindingsConfigError } from "./keybindings.ts";
 import { OrchestrationSearchThreadsError } from "./threadSearch.ts";
+import {
+  ThreadSnoozeLogError,
+  ThreadSnoozeLogListInput,
+  ThreadSnoozeLogListResult,
+  ThreadSnoozeLogRecordInput,
+} from "./snoozeLog.ts";
 import {
   ProviderMcpSignInCompleteInput,
   ProviderMcpSignInCompleteResult,
@@ -371,6 +399,7 @@ import {
 import {
   ServerConfigStreamEvent,
   DesktopUpdateCommitInput,
+  BrowserRunCheckResult,
   OtlpEndpointCheckInput,
   ServerPrepareTriageError,
   ServerPrepareTriageInput,
@@ -407,11 +436,33 @@ import {
   ResourceTelemetrySnapshot,
 } from "./resourceTelemetry.ts";
 import {
+  BucketEditedError,
+  LinkedMachineFrame,
+  LinkedMachineInput,
+  LinkedMachineReadError,
+  MachineBucketLimitError,
+  MachineClaimsReleaseInput,
+  MachineProcessFrame,
+  MachineStatusSnapshot,
+  ServerGetThreadResourcesInput,
+  SubscribeMachineInput,
+  SubscribeMachineProcessesInput,
+  ThreadResources,
+} from "./machineResources.ts";
+import {
   UsageLimitSourceError,
   ProviderConsumeResetCreditInput,
   ProviderConsumeResetCreditResult,
 } from "./providerUsageLimits.ts";
-import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
+import {
+  ThreadUsage,
+  ThreadUsageInput,
+  TokenBurnRates,
+  UsagePricing,
+  UsageReadError,
+  UsageSummary,
+  UsageSummaryInput,
+} from "./usage.ts";
 import {
   StorageCleanupReport,
   DatabaseReclaimError,
@@ -458,6 +509,12 @@ import {
   ScheduledTaskUpsertInput,
   ScheduledTaskMutationResult,
 } from "./scheduledTask.ts";
+import {
+  ServedSiteDismissInput,
+  ServedSiteError,
+  ServedSiteStopInput,
+  ServedSitesSnapshot,
+} from "./servedSites.ts";
 import { SecretRequestAnswerInput, SecretRequestError } from "./secretRequest.ts";
 import { AgentFeedbackAnswerInput, AgentFeedbackRequestError } from "./agentFeedback.ts";
 import {
@@ -500,6 +557,9 @@ export const WS_METHODS = {
   projectsCreateNew: "projects.createNew",
   projectsCreateFromThread: "projects.createFromThread",
 
+  threadsSnoozeLog: "threads.snoozeLog",
+  threadsRecordSnooze: "threads.recordSnooze",
+
   shellOpenInEditor: "shell.openInEditor",
 
   filesystemBrowse: "filesystem.browse",
@@ -510,6 +570,18 @@ export const WS_METHODS = {
   workspaceLayoutCommands: "workspace.layoutCommands",
   workspaceApproveLayoutCommands: "workspace.approveLayoutCommands",
   filesystemGetMetadata: "filesystem.getMetadata",
+
+  codeIntelStatus: "codeIntel.status",
+  codeIntelDefinition: "codeIntel.definition",
+  codeIntelReferences: "codeIntel.references",
+  codeIntelDocumentHighlights: "codeIntel.documentHighlights",
+  codeIntelHover: "codeIntel.hover",
+  codeIntelDocumentSymbols: "codeIntel.documentSymbols",
+  codeIntelWorkspaceSymbols: "codeIntel.workspaceSymbols",
+  codeIntelSemanticTokens: "codeIntel.semanticTokens",
+  codeIntelInstallServer: "codeIntel.installServer",
+  codeIntelRestart: "codeIntel.restart",
+
   agentSessionsScan: "agentSessions.scan",
   agentSessionsImport: "agentSessions.import",
   assetsCreateUrl: "assets.createUrl",
@@ -576,6 +648,10 @@ export const WS_METHODS = {
   previewReportStatus: "preview.reportStatus",
   previewStopLocalServer: "preview.stopLocalServer",
 
+  servedSitesSubscribe: "servedSites.subscribe",
+  servedSitesStop: "servedSites.stop",
+  servedSitesDismiss: "servedSites.dismiss",
+
   deviceConfigure: "device.configure",
   deviceList: "device.list",
   deviceTestHost: "device.testHost",
@@ -609,6 +685,7 @@ export const WS_METHODS = {
   peerLinksSubscribeThread: "peerLinks.subscribeThread",
   peerLinksThreadHistoryPage: "peerLinks.threadHistoryPage",
   peerLinksThreadItem: "peerLinks.threadItem",
+  peerLinksSubscribeMachine: "peerLinks.subscribeMachine",
   peerLinksPairClient: "peerLinks.pairClient",
   peerLinksPairLink: "peerLinks.pairLink",
   serverGetSettings: "server.getSettings",
@@ -633,12 +710,16 @@ export const WS_METHODS = {
   serverGetResourceTelemetryHistory: "server.getResourceTelemetryHistory",
   serverRetryResourceTelemetry: "server.retryResourceTelemetry",
   serverCheckOtlpEndpoint: "server.checkOtlpEndpoint",
+  serverCheckBrowserRun: "server.checkBrowserRun",
   serverListTextGeneratorModels: "server.listTextGeneratorModels",
   serverPrepareTriage: "server.prepareTriage",
   serverSignalProcess: "server.signalProcess",
+  machineClaimsRelease: "machine.claims.release",
   serverReportClientActivity: "server.reportClientActivity",
   serverGetUsageSummary: "server.getUsageSummary",
   serverRefreshUsageRates: "server.refreshUsageRates",
+  serverGetThreadUsage: "server.getThreadUsage",
+  serverGetThreadResources: "server.getThreadResources",
 
   workflowsSubscribe: "workflows.subscribe",
   workflowsCounts: "workflows.counts",
@@ -745,6 +826,9 @@ export const WS_METHODS = {
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
   subscribeResourceTelemetry: "subscribeResourceTelemetry",
+  subscribeMachine: "subscribeMachine",
+  subscribeTokenBurnRates: "subscribeTokenBurnRates",
+  subscribeMachineProcesses: "subscribeMachineProcesses",
 } as const;
 
 const WsServerUpsertKeybindingRpc = Rpc.make(WS_METHODS.serverUpsertKeybinding, {
@@ -1005,6 +1089,14 @@ const WsPeerLinksThreadItemRpc = Rpc.make(WS_METHODS.peerLinksThreadItem, {
   error: Schema.Union([PeerLinkThreadReadError, EnvironmentAuthorizationError]),
 });
 
+/** A linked machine's status, read over this environment's link to it. */
+const WsPeerLinksSubscribeMachineRpc = Rpc.make(WS_METHODS.peerLinksSubscribeMachine, {
+  payload: LinkedMachineInput,
+  success: LinkedMachineFrame,
+  error: Schema.Union([LinkedMachineReadError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
 const WsPeerLinksPairClientRpc = Rpc.make(WS_METHODS.peerLinksPairClient, {
   payload: PeerLinkClientPairingInput,
   success: PeerLinkClientPairingResult,
@@ -1035,7 +1127,13 @@ const WsServerUpdateSettingsRpc = Rpc.make(WS_METHODS.serverUpdateSettings, {
     providerInstanceMutation: Schema.optionalKey(ProviderInstanceMutation),
   }),
   success: ServerSettings,
-  error: Schema.Union([ServerSettingsError, EnvironmentAuthorizationError]),
+  // Bucket errors only answer fork clients writing `machineResources.buckets`.
+  error: Schema.Union([
+    ServerSettingsError,
+    BucketEditedError,
+    MachineBucketLimitError,
+    EnvironmentAuthorizationError,
+  ]),
 });
 
 const WsServerDiscoverSourceControlRpc = Rpc.make(WS_METHODS.serverDiscoverSourceControl, {
@@ -1167,6 +1265,12 @@ const WsServerCheckOtlpEndpointRpc = Rpc.make(WS_METHODS.serverCheckOtlpEndpoint
   error: EnvironmentAuthorizationError,
 });
 
+const WsServerCheckBrowserRunRpc = Rpc.make(WS_METHODS.serverCheckBrowserRun, {
+  payload: Schema.Struct({}),
+  success: BrowserRunCheckResult,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsServerListTextGeneratorModelsRpc = Rpc.make(WS_METHODS.serverListTextGeneratorModels, {
   payload: ListTextGeneratorModelsInput,
   success: ListTextGeneratorModelsResult,
@@ -1183,6 +1287,18 @@ const WsServerGetUsageSummaryRpc = Rpc.make(WS_METHODS.serverGetUsageSummary, {
   payload: UsageSummaryInput,
   success: UsageSummary,
   error: Schema.Union([EnvironmentAuthorizationError, UsageReadError]),
+});
+
+const WsServerGetThreadUsageRpc = Rpc.make(WS_METHODS.serverGetThreadUsage, {
+  payload: ThreadUsageInput,
+  success: ThreadUsage,
+  error: Schema.Union([EnvironmentAuthorizationError, UsageReadError]),
+});
+
+const WsServerGetThreadResourcesRpc = Rpc.make(WS_METHODS.serverGetThreadResources, {
+  payload: ServerGetThreadResourcesInput,
+  success: ThreadResources,
+  error: EnvironmentAuthorizationError,
 });
 
 const WsServerRefreshUsageRatesRpc = Rpc.make(WS_METHODS.serverRefreshUsageRates, {
@@ -1702,6 +1818,68 @@ const WsFilesystemGetMetadataRpc = Rpc.make(WS_METHODS.filesystemGetMetadata, {
   error: EnvironmentAuthorizationError,
 });
 
+const CodeIntelRpcError = Schema.Union([CodeIntelError, EnvironmentAuthorizationError]);
+
+const WsCodeIntelStatusRpc = Rpc.make(WS_METHODS.codeIntelStatus, {
+  payload: CodeIntelStatusInput,
+  success: CodeIntelStatusResult,
+  error: CodeIntelRpcError,
+});
+
+const WsCodeIntelDefinitionRpc = Rpc.make(WS_METHODS.codeIntelDefinition, {
+  payload: CodeIntelDefinitionInput,
+  success: CodeIntelDefinitionResult,
+  error: CodeIntelRpcError,
+});
+
+const WsCodeIntelReferencesRpc = Rpc.make(WS_METHODS.codeIntelReferences, {
+  payload: CodeIntelReferencesInput,
+  success: CodeIntelReferencesResult,
+  error: CodeIntelRpcError,
+});
+
+const WsCodeIntelDocumentHighlightsRpc = Rpc.make(WS_METHODS.codeIntelDocumentHighlights, {
+  payload: CodeIntelPositionInput,
+  success: CodeIntelDocumentHighlightsResult,
+  error: CodeIntelRpcError,
+});
+
+const WsCodeIntelHoverRpc = Rpc.make(WS_METHODS.codeIntelHover, {
+  payload: CodeIntelPositionInput,
+  success: CodeIntelHoverResult,
+  error: CodeIntelRpcError,
+});
+
+const WsCodeIntelDocumentSymbolsRpc = Rpc.make(WS_METHODS.codeIntelDocumentSymbols, {
+  payload: CodeIntelDocumentInput,
+  success: CodeIntelDocumentSymbolsResult,
+  error: CodeIntelRpcError,
+});
+
+const WsCodeIntelWorkspaceSymbolsRpc = Rpc.make(WS_METHODS.codeIntelWorkspaceSymbols, {
+  payload: CodeIntelWorkspaceSymbolsInput,
+  success: CodeIntelWorkspaceSymbolsResult,
+  error: CodeIntelRpcError,
+});
+
+const WsCodeIntelSemanticTokensRpc = Rpc.make(WS_METHODS.codeIntelSemanticTokens, {
+  payload: CodeIntelSemanticTokensInput,
+  success: CodeIntelSemanticTokensResult,
+  error: CodeIntelRpcError,
+});
+
+const WsCodeIntelInstallServerRpc = Rpc.make(WS_METHODS.codeIntelInstallServer, {
+  payload: CodeIntelInstallServerInput,
+  success: CodeIntelInstallServerResult,
+  error: CodeIntelRpcError,
+});
+
+const WsCodeIntelRestartRpc = Rpc.make(WS_METHODS.codeIntelRestart, {
+  payload: CodeIntelRestartInput,
+  success: CodeIntelStatusResult,
+  error: CodeIntelRpcError,
+});
+
 const WsFilesystemBrowseRpc = Rpc.make(WS_METHODS.filesystemBrowse, {
   payload: FilesystemBrowseInput,
   success: FilesystemBrowseResult,
@@ -2044,6 +2222,23 @@ const WsPreviewStopLocalServerRpc = Rpc.make(WS_METHODS.previewStopLocalServer, 
   error: Schema.Union([PreviewStopLocalServerError, EnvironmentAuthorizationError]),
 });
 
+const WsServedSitesSubscribeRpc = Rpc.make(WS_METHODS.servedSitesSubscribe, {
+  payload: Schema.Struct({}),
+  success: ServedSitesSnapshot,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsServedSitesStopRpc = Rpc.make(WS_METHODS.servedSitesStop, {
+  payload: ServedSiteStopInput,
+  error: Schema.Union([ServedSiteError, EnvironmentAuthorizationError]),
+});
+
+const WsServedSitesDismissRpc = Rpc.make(WS_METHODS.servedSitesDismiss, {
+  payload: ServedSiteDismissInput,
+  error: Schema.Union([ServedSiteError, EnvironmentAuthorizationError]),
+});
+
 const WsSubscribeDiscoveredLocalServersRpc = Rpc.make(WS_METHODS.subscribeDiscoveredLocalServers, {
   payload: Schema.Struct({
     configuredUrls: Schema.optional(ConfiguredLocalServerUrls),
@@ -2130,6 +2325,15 @@ const WsOrchestrationV2GetTurnDiffRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.get
   error: Schema.Union([OrchestrationGetTurnDiffError, EnvironmentAuthorizationError]),
 });
 
+const WsOrchestrationV2GetTurnDiffFileContentsRpc = Rpc.make(
+  ORCHESTRATION_V2_WS_METHODS.getTurnDiffFileContents,
+  {
+    payload: OrchestrationV2RpcSchemas.getTurnDiffFileContents.input,
+    success: OrchestrationV2RpcSchemas.getTurnDiffFileContents.output,
+    error: Schema.Union([OrchestrationGetTurnDiffFileContentsError, EnvironmentAuthorizationError]),
+  },
+);
+
 const WsOrchestrationV2GetFullThreadDiffRpc = Rpc.make(
   ORCHESTRATION_V2_WS_METHODS.getFullThreadDiff,
   {
@@ -2187,6 +2391,15 @@ const WsOrchestrationV2GetThreadLinkMetadataRpc = Rpc.make(
   {
     payload: OrchestrationV2RpcSchemas.getThreadLinkMetadata.input,
     success: OrchestrationV2RpcSchemas.getThreadLinkMetadata.output,
+    error: Schema.Union([OrchestrationV2GetShellSnapshotError, EnvironmentAuthorizationError]),
+  },
+);
+
+const WsOrchestrationV2GetThreadOpeningPromptRpc = Rpc.make(
+  ORCHESTRATION_V2_WS_METHODS.getThreadOpeningPrompt,
+  {
+    payload: OrchestrationV2RpcSchemas.getThreadOpeningPrompt.input,
+    success: OrchestrationV2RpcSchemas.getThreadOpeningPrompt.output,
     error: Schema.Union([OrchestrationV2GetShellSnapshotError, EnvironmentAuthorizationError]),
   },
 );
@@ -2479,12 +2692,52 @@ const WsSubscribeResourceTelemetryRpc = Rpc.make(WS_METHODS.subscribeResourceTel
   stream: true,
 });
 
+const WsSubscribeMachineRpc = Rpc.make(WS_METHODS.subscribeMachine, {
+  payload: SubscribeMachineInput,
+  success: MachineStatusSnapshot,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsSubscribeTokenBurnRatesRpc = Rpc.make(WS_METHODS.subscribeTokenBurnRates, {
+  payload: Schema.Struct({}),
+  success: TokenBurnRates,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsMachineClaimsReleaseRpc = Rpc.make(WS_METHODS.machineClaimsRelease, {
+  payload: MachineClaimsReleaseInput,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsSubscribeMachineProcessesRpc = Rpc.make(WS_METHODS.subscribeMachineProcesses, {
+  payload: SubscribeMachineProcessesInput,
+  success: MachineProcessFrame,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
 export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthorization>()(
   "t3/contracts/RpcScopeAuthorization",
   { error: EnvironmentAuthorizationError },
 ) {}
 
+const WsThreadsSnoozeLogRpc = Rpc.make(WS_METHODS.threadsSnoozeLog, {
+  payload: ThreadSnoozeLogListInput,
+  success: ThreadSnoozeLogListResult,
+  error: ThreadSnoozeLogError,
+});
+
+const WsThreadsRecordSnoozeRpc = Rpc.make(WS_METHODS.threadsRecordSnooze, {
+  payload: ThreadSnoozeLogRecordInput,
+  success: Schema.Void,
+  error: ThreadSnoozeLogError,
+});
+
 export const WsRpcGroup = RpcGroup.make(
+  WsThreadsSnoozeLogRpc,
+  WsThreadsRecordSnoozeRpc,
   WsIssuesListRpc,
   WsIssuesDetailRpc,
   WsIssuesCommentsRpc,
@@ -2539,6 +2792,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsPeerLinksSubscribeThreadRpc,
   WsPeerLinksThreadHistoryPageRpc,
   WsPeerLinksThreadItemRpc,
+  WsPeerLinksSubscribeMachineRpc,
   WsPeerLinksPairClientRpc,
   WsPeerLinksPairLinkRpc,
   WsServerDiscoverSourceControlRpc,
@@ -2561,11 +2815,15 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetResourceTelemetryHistoryRpc,
   WsServerRetryResourceTelemetryRpc,
   WsServerCheckOtlpEndpointRpc,
+  WsServerCheckBrowserRunRpc,
   WsServerListTextGeneratorModelsRpc,
   WsServerPrepareTriageRpc,
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,
+  WsServerGetThreadUsageRpc,
+  WsServerGetThreadResourcesRpc,
   WsServerSignalProcessRpc,
+  WsMachineClaimsReleaseRpc,
   WsWorkflowsSubscribeRpc,
   WsWorkflowsCountsRpc,
   WsWorkflowsGetRpc,
@@ -2656,6 +2914,16 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkspaceLayoutCommandsRpc,
   WsWorkspaceApproveLayoutCommandsRpc,
   WsFilesystemGetMetadataRpc,
+  WsCodeIntelStatusRpc,
+  WsCodeIntelDefinitionRpc,
+  WsCodeIntelReferencesRpc,
+  WsCodeIntelDocumentHighlightsRpc,
+  WsCodeIntelHoverRpc,
+  WsCodeIntelDocumentSymbolsRpc,
+  WsCodeIntelWorkspaceSymbolsRpc,
+  WsCodeIntelSemanticTokensRpc,
+  WsCodeIntelInstallServerRpc,
+  WsCodeIntelRestartRpc,
   WsAgentSessionsScanRpc,
   WsAgentSessionsImportRpc,
   WsAssetsCreateUrlRpc,
@@ -2706,6 +2974,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsPreviewReportStatusRpc,
   WsSubscribePreviewEventsRpc,
   WsPreviewStopLocalServerRpc,
+  WsServedSitesSubscribeRpc,
+  WsServedSitesStopRpc,
+  WsServedSitesDismissRpc,
   WsSubscribeDiscoveredLocalServersRpc,
   WsDeviceConfigureRpc,
   WsDeviceListRpc,
@@ -2722,6 +2993,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeServerLifecycleRpc,
   WsSubscribeAuthAccessRpc,
   WsSubscribeResourceTelemetryRpc,
+  WsSubscribeMachineRpc,
+  WsSubscribeTokenBurnRatesRpc,
+  WsSubscribeMachineProcessesRpc,
   WsOrchestrationV2DispatchCommandRpc,
   WsOrchestrationV2GetWorkflowScriptRpc,
   WsOrchestrationV2GetNativeChildWorkRpc,
@@ -2729,6 +3003,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2ForceStopThreadRpc,
   WsOrchestrationV2GetTurnItemRpc,
   WsOrchestrationV2GetTurnDiffRpc,
+  WsOrchestrationV2GetTurnDiffFileContentsRpc,
   WsOrchestrationV2GetFullThreadDiffRpc,
   WsOrchestrationV2SearchThreadsRpc,
   WsOrchestrationV2SearchThreadRpc,
@@ -2737,6 +3012,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2GetThreadFamilyRpc,
   WsOrchestrationV2GetThreadTitlesRpc,
   WsOrchestrationV2GetThreadLinkMetadataRpc,
+  WsOrchestrationV2GetThreadOpeningPromptRpc,
   WsOrchestrationV2GetWorktreeThreadIdsRpc,
   WsOrchestrationV2GetOlderSettledThreadsRpc,
   WsOrchestrationV2GetThreadProjectionRpc,

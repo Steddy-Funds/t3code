@@ -1,4 +1,10 @@
-import type { ContextMenuItem } from "@t3tools/contracts";
+import type {
+  ContextMenuItem,
+  PinTagDefinition,
+  PinTagSlug,
+  ThreadPriority,
+} from "@t3tools/contracts";
+import type { ThreadPriorityChoice } from "@t3tools/client-runtime/state/loadPause";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
 import { msg } from "gt-react";
 
@@ -11,6 +17,8 @@ export type ThreadActionMenuId =
   | "turn-into-project"
   | "project-settings"
   | "pin"
+  | "pin-as"
+  | `pin-as:${string}`
   | "unpin"
   | "settle"
   | "unsettle"
@@ -20,6 +28,13 @@ export type ThreadActionMenuId =
   | "snooze"
   | `snooze:${string}`
   | "unsnooze"
+  | "background"
+  | "unbackground"
+  | "priority"
+  | "priority:low"
+  | "priority:normal"
+  | "priority:default"
+  | "resume-load-pause"
   | "rename"
   | "regenerate-title"
   | "mark-unread"
@@ -109,6 +124,8 @@ export interface ThreadActionMenuState {
   readonly isSettled: boolean;
   readonly autoSettleEnabled: boolean;
   readonly isSnoozed: boolean;
+  /** Undefined while the Background threads setting is off: the menu offers neither action. */
+  readonly isBackgrounded?: boolean | undefined;
   readonly canSnoozeNow: boolean;
   readonly isRegeneratingTitle: boolean;
   /** Archive rejects attached providers, so disable it while running. */
@@ -123,10 +140,18 @@ export interface ThreadActionMenuState {
     readonly titleRegeneration: boolean;
   };
   readonly snoozePresets: ReadonlyArray<SnoozePreset>;
+  /** On nodes with pin classes, Pin becomes "Pin as" with the catalog in priority order. */
+  readonly pinTags?: PinTagMenuState | undefined;
   /** Guest links need their own grant, so the caller checks it instead of `canOperate`. */
   readonly canShareWithGuest?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
+  /** Undefined unless the server pauses for load and the lane is on. */
+  readonly priority?:
+    | { readonly choice: ThreadPriorityChoice; readonly effective: ThreadPriority }
+    | undefined;
+  /** The server load-paused this thread. */
+  readonly loadPaused?: boolean;
 }
 
 /** Local navigation, read markers, and copying remain available to read-only clients. */
@@ -155,6 +180,51 @@ export function isThreadTriageAction(action: string): boolean {
   );
 }
 
+export interface PinTagMenuState {
+  readonly options: ReadonlyArray<Pick<PinTagDefinition, "slug" | "label">>;
+  /** The pinned thread's class, checked in the menu; null when unpinned or several differ. */
+  readonly current: PinTagSlug | null;
+}
+
+const PIN_AS_PREFIX = "pin-as:";
+
+/** The class a "Pin as" choice names, or null for any other action. */
+export function pinAsTag(action: string): PinTagSlug | null {
+  return action.startsWith(PIN_AS_PREFIX) ? action.slice(PIN_AS_PREFIX.length) : null;
+}
+
+export function buildPinAsMenuItem<T extends string>(
+  pinTags: PinTagMenuState,
+  label: string,
+  idOf: (slug: PinTagSlug) => T,
+  parentId: T,
+): ContextMenuItem<T> {
+  return {
+    id: parentId,
+    label,
+    children: pinTags.options.map((option) => ({
+      id: idOf(option.slug),
+      label: option.label,
+      checked: option.slug === pinTags.current,
+    })),
+  };
+}
+
+/** Disables an item and its submenu together. */
+export function disableMenuItem<T extends string>(
+  item: ContextMenuItem<T>,
+  disabled: boolean,
+): ContextMenuItem<T> {
+  if (!disabled) return item;
+  return {
+    ...item,
+    disabled: true,
+    ...(item.children
+      ? { children: item.children.map((child) => ({ ...child, disabled: true })) }
+      : {}),
+  };
+}
+
 export function buildThreadActionMenuItems(
   state: ThreadActionMenuState,
   resolve: MessageResolver = m,
@@ -173,11 +243,23 @@ export function buildThreadActionMenuItems(
         ]
       : []),
     ...(state.supports.pinning
-      ? [
-          state.isPinned
-            ? { id: "unpin" as const, label: resolve(msg("Unpin thread")), icon: "pin-off" }
-            : { id: "pin" as const, label: resolve(msg("Pin thread")), icon: "pin" },
-        ]
+      ? state.pinTags
+        ? [
+            buildPinAsMenuItem<ThreadActionMenuId>(
+              state.pinTags,
+              resolve(msg("Pin as", { $context: "submenu: pin the thread with a tag" })),
+              (slug) => `${PIN_AS_PREFIX}${slug}` as const,
+              "pin-as",
+            ),
+            ...(state.isPinned
+              ? [{ id: "unpin" as const, label: resolve(msg("Unpin thread")), icon: "pin-off" }]
+              : []),
+          ]
+        : [
+            state.isPinned
+              ? { id: "unpin" as const, label: resolve(msg("Unpin thread")), icon: "pin-off" }
+              : { id: "pin" as const, label: resolve(msg("Pin thread")), icon: "pin" },
+          ]
       : []),
     ...(state.supports.settlement
       ? [
@@ -214,6 +296,27 @@ export function buildThreadActionMenuItems(
               },
         ]
       : []),
+    ...(state.isBackgrounded === undefined
+      ? []
+      : [
+          state.isBackgrounded
+            ? {
+                id: "unbackground" as const,
+                label: resolve(msg("Bring to foreground")),
+                icon: "sun",
+              }
+            : {
+                id: "background" as const,
+                label: resolve(
+                  msg("Background", { $context: "move the thread to the background" }),
+                ),
+                icon: "moon",
+              },
+        ]),
+    ...(state.loadPaused
+      ? [{ id: "resume-load-pause" as const, label: resolve(msg("Resume now")), icon: "play" }]
+      : []),
+    ...(state.priority === undefined ? [] : [priorityMenuItem(state.priority, resolve)]),
     {
       id: "rename",
       label: resolve(msg("Rename thread")),
@@ -338,4 +441,36 @@ export function buildThreadActionMenuItems(
             }
           : item,
       );
+}
+
+function priorityMenuItem(
+  priority: NonNullable<ThreadActionMenuState["priority"]>,
+  resolve: MessageResolver,
+) {
+  return {
+    id: "priority" as const,
+    label:
+      priority.effective === "low"
+        ? resolve(msg("Priority: Low"))
+        : resolve(msg("Priority: Normal")),
+    icon: "gauge",
+    children: [
+      {
+        id: "priority:low" as const,
+        label: resolve(msg("Low", { $context: "thread priority" })),
+        checked: priority.choice === "low",
+      },
+      {
+        id: "priority:normal" as const,
+        label: resolve(msg("Normal", { $context: "thread priority" })),
+        checked: priority.choice === "normal",
+      },
+      {
+        id: "priority:default" as const,
+        label: resolve(msg("Default (low when backgrounded)")),
+        checked: priority.choice === "default",
+        separatorBefore: true,
+      },
+    ],
+  };
 }

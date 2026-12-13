@@ -40,7 +40,23 @@ interface ScopedSettingsEnvironment {
   readonly connection: { readonly phase: EnvironmentConnectionPhase };
   readonly serverConfig: {
     readonly settings: ServerSettings;
+    readonly environment?: {
+      readonly capabilities: Readonly<Record<string, unknown>> & {
+        readonly threadPinTags?: boolean;
+      };
+    };
   } | null;
+}
+
+/** Keys an older server drops on write; sending them only reports a failed save there. */
+function forCapabilities(
+  environment: ScopedSettingsEnvironment,
+  patch: ServerSettingsPatch,
+): ServerSettingsPatch {
+  if (patch.pinTags === undefined) return patch;
+  if (environment.serverConfig?.environment?.capabilities.threadPinTags === true) return patch;
+  const { pinTags: _unsupported, ...rest } = patch;
+  return rest;
 }
 
 const SERVER_KEYS = new Set<string>(Object.keys(ServerSettings.fields));
@@ -365,6 +381,8 @@ export function planScopedSettingsPatch(
           ? connectedEnvironments.flatMap((environment) => {
               const previous = environment.serverConfig?.settings;
               if (!previous) return [];
+              const environmentPatch = forCapabilities(environment, serverPatch);
+              if (Object.keys(environmentPatch).length === 0) return [];
               return [
                 {
                   environmentId: environment.environmentId,
@@ -373,25 +391,25 @@ export function planScopedSettingsPatch(
                   patch: forDestination(
                     previous,
                     previous.worktreeCleanup != null &&
-                      serverPatch.storageCleanup &&
-                      Object.keys(serverPatch.storageCleanup).some((key) =>
+                      environmentPatch.storageCleanup &&
+                      Object.keys(environmentPatch.storageCleanup).some((key) =>
                         key.startsWith("worktree"),
                       )
                       ? {
-                          ...serverPatch,
+                          ...environmentPatch,
                           worktreeCleanup: {
                             mode: "custom",
                             rules: {
                               ...resolveWorktreeCleanup(previous, null),
                               ...Object.fromEntries(
-                                Object.entries(serverPatch.storageCleanup).filter(([key]) =>
+                                Object.entries(environmentPatch.storageCleanup).filter(([key]) =>
                                   key.startsWith("worktree"),
                                 ),
                               ),
                             },
                           },
                         }
-                      : serverPatch,
+                      : environmentPatch,
                   ),
                 },
               ];

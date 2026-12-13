@@ -73,7 +73,9 @@ and worktree while you stay in the new thread composer. This requires a Git proj
 
 ## Pin and reorder threads
 
-Pin a thread from its menu to keep it above your active work.
+Pin a thread from its menu to keep it above your active work. On web and desktop, a pin can
+carry a tag such as **Incident** or **Focus**, and chips at the top of the sidebar choose which
+pinned threads you see; see [Pin tags](./pin-tags.md).
 
 On web and desktop, unpinning, settling, snoozing, and archiving a thread each show
 a notification with **Undo** for five seconds. Undo restores the thread's previous
@@ -408,3 +410,9 @@ A snoozed thread keeps working and stays hidden until its wake time, even while
 its agent wakes itself for background work. It comes back early for an approval,
 a new question, a failed run, or a message or answer you send. You can snooze an existing
 question and answer when the thread wakes; the question stays unanswered.
+
+On web and desktop, a small prompt asks why after each snooze. Pick a reason, or press Esc to
+skip it; the snooze happens either way. **Settings → Threads → Snooze** turns the prompt off and
+edits its reasons. **Settings → Snooze history** totals your snoozes by reason, lists when each
+one woke, and exports them as CSV or JSON. A thread's details panel lists its own snoozes.
+History starts once the server has this feature. Snoozes from mobile are logged without a reason.

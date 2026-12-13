@@ -2,6 +2,14 @@ import {
   effectiveSnoozed,
   type ThreadSnoozeShell,
 } from "@t3tools/client-runtime/state/thread-settled";
+import type { PinTagAlert, PinTagDefinition, PinTagRemind, PinTagSound } from "@t3tools/contracts";
+import type { ClientSettings } from "@t3tools/contracts/settings";
+
+import {
+  hasDesktopNotifications,
+  hasNotificationSound,
+  type NotificationSoundId,
+} from "../threadNotifications";
 
 export type ThreadNotificationKind = "input" | "completion";
 
@@ -130,4 +138,119 @@ export function createThreadNotificationGate<Key>(
       attended.clear();
     },
   };
+}
+
+type NotificationMode = ClientSettings["notificationMode"];
+
+export interface ThreadAlertContext {
+  /** The alert level of the thread's pin class on its own node; unpinned threads alert as normal. */
+  readonly alert: PinTagAlert;
+  readonly foreground: boolean;
+  /** This thread is the one open in this window. */
+  readonly threadOpen: boolean;
+  readonly inAppNotificationsEnabled: boolean;
+  readonly notificationMode: NotificationMode;
+}
+
+export interface ThreadAlertPresentation {
+  readonly sound: boolean;
+  /** A sticky toast stays until it is dismissed, the thread opens, or nothing is owed. */
+  readonly toast: "none" | "timed" | "sticky";
+  /** A sticky desktop notification survives focus and badge clears. */
+  readonly desktop: "none" | "transient" | "sticky";
+}
+
+const SILENT: ThreadAlertPresentation = { sound: false, toast: "none", desktop: "none" };
+
+/**
+ * What one alert does. The client's notification mode always has the last word on sound and
+ * desktop notifications; in-app toasts follow their own switch, as they always have.
+ */
+export function resolveThreadAlertPresentation(
+  context: ThreadAlertContext,
+): ThreadAlertPresentation {
+  if (context.alert === "quiet") return SILENT;
+  const urgent = context.alert === "urgent";
+  const sound = hasNotificationSound(context.notificationMode);
+  if (context.inAppNotificationsEnabled && context.foreground && !context.threadOpen) {
+    return { sound, toast: urgent ? "sticky" : "timed", desktop: "none" };
+  }
+  // The OS refuses a background notification while this window has focus.
+  const desktop =
+    !context.foreground && hasDesktopNotifications(context.notificationMode)
+      ? urgent
+        ? "sticky"
+        : "transient"
+      : "none";
+  return { sound, toast: "none", desktop };
+}
+
+/** Which bundled sound an alert plays: a class's own sound, or today's sound for its kind. */
+export function resolveThreadAlertSound(
+  kind: ThreadNotificationKind,
+  sound: PinTagSound,
+): NotificationSoundId | null {
+  if (sound === "none") return null;
+  return sound === "default" ? kind : sound;
+}
+
+export const PIN_REMIND_INTERVAL_MS = {
+  "2m": 2 * 60_000,
+  "5m": 5 * 60_000,
+  "10m": 10 * 60_000,
+} satisfies Record<Exclude<PinTagRemind, "off">, number>;
+
+/** A class reminds only when it has a cadence and something to play. */
+export function pinClassReminds(
+  definition: Pick<PinTagDefinition, "alert" | "sound" | "remind">,
+): boolean {
+  return definition.remind !== "off" && definition.alert !== "quiet" && definition.sound !== "none";
+}
+
+export interface PinReminderMember {
+  /** The class definition from the thread's own node. */
+  readonly definition: Pick<PinTagDefinition, "alert" | "sound" | "remind">;
+  readonly owed: boolean;
+  /** When the member's snooze ends, while it is snoozed. */
+  readonly snoozedUntil: number | null;
+}
+
+export interface PinReminderInput {
+  readonly now: number;
+  /** When this clock started: load, reconnect, or something becoming owed after nothing was. */
+  readonly since: number;
+  /** The last sound a reminding class actually played, first alerts included. */
+  readonly lastSoundAt: number | null;
+  /** In chip order: the first owed member's class picks the sound. */
+  readonly members: ReadonlyArray<PinReminderMember>;
+}
+
+export interface PinReminder {
+  /** When to look again: the reminder itself, or a snooze ending before it. */
+  readonly wakeAt: number;
+  /** The sound to play at `wakeAt`; null when `wakeAt` is a snooze end, which only looks again. */
+  readonly sound: PinTagSound | null;
+}
+
+/** The one reminder clock of a client, derived from its pinned threads alone. */
+export function createPinReminder(input: PinReminderInput): PinReminder | null {
+  const reminding = input.members.filter((member) => pinClassReminds(member.definition));
+  const owed = reminding.filter((member) => member.owed);
+  let due: PinReminder | null = null;
+  const first = owed[0];
+  if (first !== undefined) {
+    const interval = Math.min(...owed.map((member) => remindIntervalMs(member.definition.remind)));
+    const wakeAt = Math.max(input.since, input.lastSoundAt ?? -Infinity) + interval;
+    due = { wakeAt, sound: first.definition.sound };
+  }
+  for (const member of reminding) {
+    const until = member.snoozedUntil;
+    if (until === null || until <= input.now) continue;
+    if (due === null || until < due.wakeAt) due = { wakeAt: until, sound: null };
+  }
+  return due;
+}
+
+function remindIntervalMs(remind: PinTagRemind): number {
+  return remind === "off" ? Infinity : PIN_REMIND_INTERVAL_MS[remind];
 }

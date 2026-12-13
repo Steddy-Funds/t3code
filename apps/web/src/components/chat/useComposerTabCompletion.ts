@@ -84,7 +84,10 @@ export function useComposerTabCompletion(
   const { editor, path } = options;
   const gt = useGT();
   const [focused, setFocused] = useState(() => editor.isFocused);
-  const { current, tabCompletion } = usePredictionSession({ ...options, paused: !focused });
+  const { current, tabCompletion, allowedForScopes } = usePredictionSession({
+    ...options,
+    paused: !focused,
+  });
   const history = useRef<PredictionHistory>([]);
   const shown = useRef<Shown | null>(null);
   const pause = useRef<AbortController | null>(null);
@@ -302,6 +305,7 @@ export function useComposerTabCompletion(
   return {
     change,
     cancel,
+    allowedForScopes,
     showing: () => current !== null && shown.current !== null,
     predictedIdentifiers: () =>
       current !== null && shown.current !== null ? current.session.predictedIdentifiers() : [],

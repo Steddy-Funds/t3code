@@ -1,23 +1,35 @@
-import { executeAtomQuery, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import {
+  executeAtomQuery,
+  runAtomCommand,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import {
   lowerBlock,
   type ScopeChip,
   type ScopeComment,
+  type ScopeModelResolution,
+  type ScopePick,
+  scopeAsks,
+  scopeCandidatesKey,
   scopeChips,
   scopeComments,
   scopeResolutions,
 } from "@t3tools/client-runtime/state/tsp-scope-comments";
-import type {
-  CodePosition,
-  CodeScopeAnchor,
-  CodeScopeSection,
-  EnvironmentId,
+import {
+  type CodePosition,
+  type CodeScopeAnchor,
+  type CodeScopeSection,
+  EDIT_PREDICTION_BROKEN_REASONS,
+  EditPredictionError,
+  type EditPredictionResolveScopeInput,
+  type EnvironmentId,
 } from "@t3tools/contracts";
 import { fileContentRevision } from "@t3tools/shared/fileContentRevision";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
 import { TextSelection } from "@tiptap/pm/state";
 import type { Editor as TiptapEditor } from "@tiptap/react";
+import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import { use, useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -35,6 +47,7 @@ import {
 } from "~/composer-tsp-intel";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { codeIntelEnvironment } from "~/state/codeIntel";
+import { editPredictionEnvironment } from "~/state/editPrediction";
 
 import { ComposerContextActionsContext } from "../composerContextActions";
 import {
@@ -58,7 +71,53 @@ type Marker = Parameters<NonNullable<CodeEditorHandle["setMarkers"]>>[0][number]
 
 // A pick holds while its comment's words stand, as long as the page lives (DESIGN-D2, choice 5:
 // the user's pick stays client-side and the comment is never rewritten).
-const picks = new Map<string, CodeScopeAnchor>();
+const picks = new Map<string, ScopePick>();
+type StoredResolution = ScopeModelResolution & { readonly candidatesKey: string };
+const resolutions = new Map<string, StoredResolution>();
+const scopeListeners = new Set<(workspace: string) => void>();
+const isEditPredictionError = Schema.is(EditPredictionError);
+
+async function resolveScope(
+  environmentId: EnvironmentId,
+  workspace: string,
+  input: EditPredictionResolveScopeInput,
+) {
+  const { candidates } = input;
+  const key = `${workspace}\n${input.comment}`;
+  const candidatesKey = scopeCandidatesKey(candidates);
+  if (resolutions.get(key)?.candidatesKey === candidatesKey) return;
+  if (candidates.length === 1) {
+    resolutions.set(key, { _tag: "chosen", candidate: candidates[0]!, candidates, candidatesKey });
+    return;
+  }
+  const pending: StoredResolution = { _tag: "pending", candidates, candidatesKey };
+  resolutions.set(key, pending);
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    editPredictionEnvironment.resolveScope,
+    { environmentId, input },
+    { reportFailure: false, reportDefect: false },
+  );
+  if (resolutions.get(key) !== pending) return;
+  if (result._tag === "Success") {
+    const candidate = result.value.chosen;
+    resolutions.set(
+      key,
+      candidate === null
+        ? { _tag: "none", candidates, candidatesKey }
+        : { _tag: "chosen", candidate, candidates, candidatesKey },
+    );
+  } else {
+    const error = squashAtomCommandFailure(result);
+    const reason = isEditPredictionError(error) ? error.reason : "failed";
+    if (reason === "off") resolutions.delete(key);
+    else if (EDIT_PREDICTION_BROKEN_REASONS.has(reason))
+      resolutions.set(key, { _tag: "paused", candidatesKey });
+    else resolutions.set(key, { _tag: "failed", candidates, candidatesKey });
+  }
+  // Another composer may have joined this lookup, or replaced the one that started it.
+  for (const notify of scopeListeners) notify(workspace);
+}
 
 interface ActiveBlock {
   readonly pos: number;
@@ -100,7 +159,7 @@ function ComposerTspIntelHost(props: {
   const [lowered, setLowered] = useState<string | null>(null);
   const [popup, setPopup] = useState<CodePopup | null>(null);
   const [card, setCard] = useState<{
-    readonly chip: ScopeChip;
+    readonly chip: ScopeChip | { readonly comment: ScopeComment };
     readonly anchor: CodePopupAnchor;
   } | null>(null);
   // Asked again each time a block opens: a path's place changes only when files do.
@@ -236,8 +295,17 @@ function ComposerTspIntelHost(props: {
 
   const lookupAnchor = (scopePath: string) => anchors.get(scopePath);
   const pickedFor = (comment: ScopeComment) => picks.get(`${workspaceKey}\n${comment.words}`);
+  const resolvedFor = (comment: ScopeComment) =>
+    prediction.allowedForScopes ? resolutions.get(`${workspaceKey}\n${comment.words}`) : undefined;
   const pathsOf = (comments: ReadonlyArray<ScopeComment>) => [
-    ...new Set(comments.flatMap((comment) => (comment.path === null ? [] : [comment.path]))),
+    ...new Set(
+      comments.flatMap((comment) => {
+        if (pickedFor(comment) !== undefined) return [];
+        if (comment.path !== null) return [comment.path];
+        const resolution = resolvedFor(comment);
+        return resolution?._tag === "chosen" ? [resolution.candidate.path] : [];
+      }),
+    ),
   ];
 
   /**
@@ -255,11 +323,24 @@ function ComposerTspIntelHost(props: {
       lookupAnchor,
       pickedFor,
       sectionsRef.current,
+      resolvedFor,
     );
     const next = lowerBlock(raw, scopeResolutions(chips));
     const previous = loweredRef.current;
     const previousRaw = rawRef.current;
     chipsRef.current = chips;
+    if (card && "state" in card.chip && card.chip.state._tag === "resolving") {
+      const { line, words } = card.chip.comment;
+      const chip = chips.find(({ comment }) => comment.line === line && comment.words === words);
+      if (chip && chip.state._tag !== "resolving") {
+        // ProseMirror replaces the dashed chip's DOM node when the answer arrives.
+        const anchor = rectAt({
+          line: line + chip.comment.lineCount - 1,
+          character: chip.comment.endCharacter,
+        });
+        setCard((open) => (open === card ? { chip, anchor } : open));
+      }
+    }
     rawRef.current = raw;
     loweredRef.current = next;
     if (previous === null) {
@@ -279,6 +360,35 @@ function ComposerTspIntelHost(props: {
     }
   };
 
+  const applySections = useEffectEvent((sections: ReadonlyArray<CodeScopeSection>) => {
+    sectionsRef.current = sections;
+    if (prediction.allowedForScopes && rawRef.current !== null) {
+      const comments = scopeComments(rawRef.current);
+      const threadId = actions.threadRef?.threadId;
+      for (const { comment, candidates } of scopeAsks(comments, sections, pickedFor, resolvedFor)) {
+        void resolveScope(environmentId, workspaceKey, {
+          cwd,
+          comment: comment.words,
+          candidates,
+          ...(threadId === undefined ? {} : { threadId }),
+        });
+      }
+    }
+    refresh(null);
+  });
+
+  const refreshPlaces = useEffectEvent(() => refresh(null));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- model replies are shared across composers in this workspace
+  useEffect(() => {
+    const notify = (workspace: string) => {
+      if (workspace === workspaceKey) refreshPlaces();
+    };
+    scopeListeners.add(notify);
+    return () => {
+      scopeListeners.delete(notify);
+    };
+  }, [workspaceKey]);
+
   const askScopes = useEffectEvent(async () => {
     const asked = loweredRef.current;
     const raw = rawRef.current;
@@ -297,17 +407,22 @@ function ComposerTspIntelHost(props: {
       { environmentId, input: { document: buffer.document(asked), paths } },
       { reportFailure: false, reportDefect: false, signal: controller.signal },
     );
-    if (scopesRequest.current !== controller || result._tag !== "Success") return;
+    if (
+      controller.signal.aborted ||
+      scopesRequest.current !== controller ||
+      result._tag !== "Success"
+    )
+      return;
     scopesRequest.current = null;
+    if (blockRef.current?.generation !== generation) return;
     paths.forEach((scopePath, index) =>
       anchors.set(scopePath, result.value.anchors[index] ?? null),
     );
-    if (result.value.revision === fileContentRevision(loweredRef.current ?? "")) {
-      sectionsRef.current = result.value.sections;
-    }
     // The first ask starts the language server; its features show once status sees it.
     if (intel.server?.features === undefined) intel.refreshStatus();
-    refresh(null);
+    if (result.value.revision === fileContentRevision(loweredRef.current ?? "")) {
+      applySections(result.value.sections);
+    } else refreshPlaces();
   });
 
   const view: CodeView = {
@@ -523,6 +638,25 @@ function ComposerTspIntelHost(props: {
     if (path !== null && bufferUsable && generation !== undefined) openBlock();
   }, [path, bufferUsable, generation]);
 
+  const resumeScopes = useEffectEvent(() => {
+    if (rawRef.current === null) return;
+    for (const { words } of scopeComments(rawRef.current)) {
+      const key = `${workspaceKey}\n${words}`;
+      if (resolutions.get(key)?._tag === "paused") resolutions.delete(key);
+    }
+    if (scopesAsked.current !== null) {
+      scopesAsked.current = null;
+      setScopesWanted((count) => count + 1);
+    }
+    refresh(null);
+  });
+  const modelPaused = prediction.tabCompletion !== null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronize the server's copy when model access changes or a paused session resumes
+  useEffect(() => {
+    if (!prediction.allowedForScopes) refreshPlaces();
+    else if (!modelPaused) resumeScopes();
+  }, [prediction.allowedForScopes, modelPaused]);
+
   const redraw = useEffectEvent(() => draw());
   const { errors, warnings } = diagnostics.count;
   const serverState = intel.server?.state;
@@ -560,6 +694,21 @@ function ComposerTspIntelHost(props: {
     keepCard();
     cardTimer.current = window.setTimeout(() => setCard(null), CARD_CLOSE_DELAY_MS);
   };
+
+  // A comment marked "Not a place" has no chip. Its own text still offers Find one again.
+  const showCommentCard = useEffectEvent((event: MouseEvent | KeyboardEvent) => {
+    const position = caretPosition();
+    if (position === null || !editor.state.selection.empty) return;
+    const contains = (comment: ScopeComment) =>
+      position.line >= comment.line && position.line < comment.line + comment.lineCount;
+    const chip = chipsRef.current.find((entry) => contains(entry.comment));
+    if (chip && event.type !== "keydown") return;
+    const comment = chip?.comment ?? scopeComments(rawRef.current ?? "").find(contains);
+    if (!comment || (!chip && pickedFor(comment) !== "none")) return;
+    event.preventDefault();
+    keepCard();
+    setCard({ chip: chip ?? { comment }, anchor: rectAt(position) });
+  });
 
   const showHover = useEffectEvent(async (clientX: number, clientY: number) => {
     const found = editor.view.posAtCoords({ left: clientX, top: clientY });
@@ -639,15 +788,21 @@ function ComposerTspIntelHost(props: {
     const onPointerLeave = () => {
       if (hoverTimer.current !== null) window.clearTimeout(hoverTimer.current);
     };
-    const onKeyDown = () =>
+    const onClick = (event: MouseEvent) => {
+      if (chipAt(event.target) === null) showCommentCard(event);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "F1") showCommentCard(event);
       setPopup((shown) =>
         shown?.kind === "hint" || shown?.kind === "documentation" ? null : shown,
       );
+    };
     dom.addEventListener("pointerover", onPointerOver);
     dom.addEventListener("pointerout", onPointerOut);
     dom.addEventListener("pointerdown", onPointerDown, true);
     dom.addEventListener("pointermove", onPointerMove);
     dom.addEventListener("pointerleave", onPointerLeave);
+    dom.addEventListener("click", onClick);
     dom.addEventListener("keydown", onKeyDown);
     return () => {
       dom.removeEventListener("pointerover", onPointerOver);
@@ -655,6 +810,7 @@ function ComposerTspIntelHost(props: {
       dom.removeEventListener("pointerdown", onPointerDown, true);
       dom.removeEventListener("pointermove", onPointerMove);
       dom.removeEventListener("pointerleave", onPointerLeave);
+      dom.removeEventListener("click", onClick);
       dom.removeEventListener("keydown", onKeyDown);
       if (hoverTimer.current !== null) window.clearTimeout(hoverTimer.current);
       if (cardTimer.current !== null) window.clearTimeout(cardTimer.current);
@@ -663,12 +819,34 @@ function ComposerTspIntelHost(props: {
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the editor's DOM lives as long as the editor.
   }, [editor]);
 
-  const pick = (comment: ScopeComment, anchor: CodeScopeAnchor | null) => {
+  const pick = (comment: ScopeComment, anchor: ScopePick | null) => {
     const key = `${workspaceKey}\n${comment.words}`;
-    if (anchor === null) picks.delete(key);
-    else picks.set(key, anchor);
+    if (anchor === null) {
+      picks.delete(key);
+      if (prediction.allowedForScopes && comment.path === null && !resolutions.has(key)) {
+        scopesAsked.current = null;
+        setScopesWanted((count) => count + 1);
+      }
+    } else picks.set(key, anchor);
     setCard(null);
     refresh(null);
+  };
+
+  const lookupPath = async (scopePath: string) => {
+    const text = loweredRef.current;
+    if (text === null || !bufferUsable) return null;
+    const known = lookupAnchor(scopePath);
+    if (known !== undefined) return known;
+    const result = await runAtomCommand(
+      appAtomRegistry,
+      codeIntelEnvironment.scopes,
+      { environmentId, input: { document: buffer.document(text), paths: [scopePath] } },
+      { reportFailure: false, reportDefect: false },
+    );
+    if (result._tag !== "Success" || blockRef.current?.generation !== generation) return null;
+    const anchor = result.value.anchors[0] ?? null;
+    anchors.set(scopePath, anchor);
+    return anchor;
   };
 
   return (
@@ -685,11 +863,13 @@ function ComposerTspIntelHost(props: {
       ) : null}
       {card !== null ? (
         <ComposerScopeCard
+          key={card.chip.comment.words}
           environmentId={environmentId}
           cwd={cwd}
           chip={card.chip}
           anchor={card.anchor}
           onPick={(anchor) => pick(card.chip.comment, anchor)}
+          lookupPath={lookupPath}
           onFindAgain={() => pick(card.chip.comment, null)}
           onOpenFile={(file) => {
             setCard(null);

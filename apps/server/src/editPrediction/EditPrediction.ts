@@ -7,6 +7,8 @@ import {
   type EditPredictionPredictResult,
   type EditPredictionPrepareInput,
   type EditPredictionPrepareResult,
+  type EditPredictionResolveScopeInput,
+  type EditPredictionResolveScopeResult,
   type EditPredictionStatusInput,
   type EditPredictionStatusResult,
   type TabCompletionSettings,
@@ -19,6 +21,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import { scratchKeyPath } from "../codeIntel/BufferStore.ts";
@@ -38,9 +41,16 @@ import {
   isSecretShaped,
 } from "./ContextFetchers.ts";
 import { cutWindow, EDIT_FORMATS, type ParsedReply } from "./EditFormats.ts";
-import { DEFAULT_TAB_COMPLETION_MODEL, profileFor } from "./ModelProfiles.ts";
+import { DEFAULT_TAB_COMPLETION_MODEL, profileFor, SCOPE_RESOLVER_MODEL } from "./ModelProfiles.ts";
 import { assemblePrompt, type ContextBlock } from "./Prompt.ts";
 import * as RecentChat from "./RecentChat.ts";
+import {
+  checkedCandidates,
+  parseScopeReply,
+  ScopeCache,
+  scopeCacheKey,
+  scopePrompt,
+} from "./ScopeResolver.ts";
 
 /** One RPC connection's cached context and recent predictions, dropped when it closes. */
 export interface EditPredictionClient {
@@ -65,6 +75,10 @@ export class EditPrediction extends Context.Service<
       input: EditPredictionPredictInput,
       client: EditPredictionClient,
     ) => Effect.Effect<EditPredictionPredictResult, EditPredictionError>;
+    readonly resolveScope: (
+      input: EditPredictionResolveScopeInput,
+      client: EditPredictionClient,
+    ) => Effect.Effect<EditPredictionResolveScopeResult, EditPredictionError>;
     readonly status: (
       input: EditPredictionStatusInput,
     ) => Effect.Effect<EditPredictionStatusResult, EditPredictionError>;
@@ -95,6 +109,7 @@ interface KeptPrediction {
 
 interface ClientState {
   readonly scope: Scope.Scope;
+  readonly scopeLookups: Semaphore.Semaphore;
   /** Ids are this connection's own: a chained request may only name one it was given. */
   nextId: number;
   readonly documents: Map<string, DocumentState>;
@@ -113,6 +128,8 @@ const MAX_KEPT_PREDICTIONS = 8;
 /** The user's guard against flooding the proxy's pool: a typed-through and a chained call. */
 const MAX_UPSTREAM_PER_DOCUMENT = 2;
 const PREDICT_TIMEOUT = Duration.seconds(8);
+const SCOPE_TIMEOUT = Duration.seconds(2);
+const MAX_SCOPE_LOOKUPS = 4;
 const BACKOFF_FIRST_MS = 5_000;
 const BACKOFF_MAX_MS = 60_000;
 const LATENCY_SAMPLES = 50;
@@ -189,7 +206,13 @@ const percentile = (sorted: ReadonlyArray<number>, fraction: number) =>
 export const connect: EditPrediction["Service"]["connect"] = (codeIntelClient) =>
   Effect.map(Effect.scope, (scope): EditPredictionClient => ({
     codeIntel: codeIntelClient,
-    state: { scope, nextId: 0, documents: new Map(), predictions: new Map() },
+    state: {
+      scope,
+      scopeLookups: Semaphore.makeUnsafe(MAX_SCOPE_LOOKUPS),
+      nextId: 0,
+      documents: new Map(),
+      predictions: new Map(),
+    },
   }));
 
 export const make = Effect.gen(function* () {
@@ -198,6 +221,7 @@ export const make = Effect.gen(function* () {
   const textGenerators = yield* TextGenerators.TextGenerators;
   const chat = yield* RecentChat.RecentChat;
   const failures = new Map<string, Failure>();
+  const scopeCache = new ScopeCache();
   const latencies = new Map<string, Array<number>>();
 
   const readSettings = settingsService.getSettings.pipe(
@@ -205,10 +229,11 @@ export const make = Effect.gen(function* () {
     Effect.mapError(() => fail("failed", "Couldn't read this environment's settings.")),
   );
 
-  /** The settings, when tab completion is on for this file. */
-  const activeFor = Effect.fnUntraced(function* (document: CodeDocument) {
+  /** Scope lookups have no file to match against the inclusion globs. */
+  const activeFor = Effect.fnUntraced(function* (document?: CodeDocument) {
     const settings = yield* readSettings;
     if (!settings.enabled) return yield* fail("off", "Tab completion is off on this server.");
+    if (document === undefined) return settings;
     const relative = document.path.replaceAll("\\", "/");
     const included =
       document.scratch === true ||
@@ -367,17 +392,25 @@ export const make = Effect.gen(function* () {
     return { generator, model: settings.model || DEFAULT_TAB_COMPLETION_MODEL };
   });
 
-  const recordFailure = Effect.fnUntraced(function* (
-    generatorId: string,
+  const checkBackoff = (key: string, now: number) => {
+    const failure = failures.get(key);
+    return failure !== undefined && failure.retryAt > now
+      ? Effect.fail(fail(failure.reason, failure.message, failure.retryAt))
+      : Effect.void;
+  };
+
+  const failUpstream = Effect.fnUntraced(function* (
+    key: string,
     reason: EditPredictionErrorReason,
     message: string,
   ) {
+    if (reason === "failed") return yield* fail(reason, message);
     const now = yield* Clock.currentTimeMillis;
-    const streak = (failures.get(generatorId)?.streak ?? 0) + 1;
+    const streak = (failures.get(key)?.streak ?? 0) + 1;
     const delay = Math.min(BACKOFF_MAX_MS, BACKOFF_FIRST_MS * 2 ** (streak - 1));
     const failure = { reason, message, retryAt: now + delay, streak };
-    failures.set(generatorId, failure);
-    return failure;
+    failures.set(key, failure);
+    return yield* fail(reason, message, failure.retryAt);
   });
 
   const recordLatency = (model: string, totalMs: number) => {
@@ -465,10 +498,7 @@ export const make = Effect.gen(function* () {
         [generatorFor(settings), contextFor(input, client, state, assumed, startedAt)],
         { concurrency: "unbounded" },
       );
-      const failure = failures.get(failureKey(generator.id, model));
-      if (failure !== undefined && failure.retryAt > startedAt) {
-        return yield* fail(failure.reason, failure.message, failure.retryAt);
-      }
+      yield* checkBackoff(failureKey(generator.id, model), startedAt);
       const { languageId } = base;
       const window = cutWindow(base.text, input.caret);
       const contextMs = (yield* Clock.currentTimeMillis) - startedAt;
@@ -555,9 +585,7 @@ export const make = Effect.gen(function* () {
           error === undefined || error === "timeout"
             ? `${generator.label} took too long to answer.`
             : error.detail;
-        if (reason === "failed") return yield* fail(reason, message);
-        const recorded = yield* recordFailure(failureKey(generator.id, model), reason, message);
-        return yield* fail(reason, message, recorded.retryAt);
+        return yield* failUpstream(failureKey(generator.id, model), reason, message);
       }
       failures.delete(failureKey(generator.id, model));
       const { format, reply, firstTokenAt, firstEditAt } = streamed.value;
@@ -591,6 +619,82 @@ export const make = Effect.gen(function* () {
       };
     },
   );
+
+  const askScope = Effect.fnUntraced(function* (
+    input: EditPredictionResolveScopeInput,
+    client: EditPredictionClient,
+    settings: TabCompletionSettings,
+  ) {
+    const { generator } = yield* generatorFor(settings);
+    const model = SCOPE_RESOLVER_MODEL;
+    const key = failureKey(generator.id, model);
+    yield* checkBackoff(key, yield* Clock.currentTimeMillis);
+    return yield* client.state.scopeLookups.withPermit(
+      Effect.gen(function* () {
+        // An earlier lookup may have put the API into backoff while this one queued.
+        yield* checkBackoff(key, yield* Clock.currentTimeMillis);
+        const { cwd, comment, candidates, threadId } = input;
+        const document = { cwd, path: candidates[0]!.path };
+        const env = yield* envFor(client, document, "tsp", {
+          document,
+          firstLine: "",
+          recentFiles: [],
+          threadId,
+        });
+        const rows = yield* Effect.forEach(
+          fetchersFor("perScope", "tsp", true),
+          (row) => runRow(row, { ...env, scope: input }),
+          { concurrency: "unbounded" },
+        );
+        const prompt = scopePrompt({ comment, candidates, blocks: rows.map(({ block }) => block) });
+        const reply = yield* textGenerators
+          .stream(generator.id, {
+            ...prompt,
+            model,
+            maxOutputTokens: 16,
+            params: profileFor(model).params,
+          })
+          .pipe(
+            Stream.map((chunk) => (chunk._tag === "text" ? chunk.text : "")),
+            Stream.mkString,
+            Effect.catch((error) => failUpstream(key, reasonFor(error), error.detail)),
+          );
+        const result = parseScopeReply(reply, candidates);
+        if (result === "malformed")
+          return yield* fail("failed", "The model's reply named no listed place.");
+        failures.delete(key);
+        return result;
+      }),
+    );
+  });
+
+  const resolveScope: EditPrediction["Service"]["resolveScope"] = Effect.fn(
+    "EditPrediction.resolveScope",
+  )(function* (input, client) {
+    const startedAt = yield* Clock.currentTimeMillis;
+    const candidates = checkedCandidates(input.candidates);
+    const key = scopeCacheKey(input.cwd, input.comment, candidates);
+    yield* Effect.annotateCurrentSpan({
+      "editPrediction.model": SCOPE_RESOLVER_MODEL,
+      "editPrediction.candidates": candidates.length,
+      "editPrediction.cacheHit": scopeCache.has(key),
+    });
+    return yield* Effect.gen(function* () {
+      const settings = yield* activeFor();
+      if (candidates.length < 2) return { chosen: candidates[0] ?? null };
+      return yield* scopeCache.resolve(key, askScope({ ...input, candidates }, client, settings));
+    }).pipe(
+      Effect.timeoutOrElse({
+        duration: SCOPE_TIMEOUT,
+        orElse: () => Effect.fail(fail("failed", "The place lookup took too long.")),
+      }),
+      Effect.ensuring(
+        Effect.flatMap(Clock.currentTimeMillis, (now) =>
+          Effect.annotateCurrentSpan("editPrediction.ms", now - startedAt),
+        ),
+      ),
+    );
+  });
 
   const status: EditPrediction["Service"]["status"] = Effect.fn("EditPrediction.status")(
     function* (input) {
@@ -638,7 +742,7 @@ export const make = Effect.gen(function* () {
     },
   );
 
-  return EditPrediction.of({ connect, prepare, predict, status });
+  return EditPrediction.of({ connect, prepare, predict, resolveScope, status });
 });
 
 export const layer = Layer.effect(EditPrediction, make).pipe(Layer.provide(RecentChat.layer));

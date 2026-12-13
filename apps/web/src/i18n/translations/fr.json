@@ -10300,6 +10300,7 @@
   "71469d9788f25f92": "Cliquez pour garder tout l’historique",
   "5ee0a4ddf93a60c6": "Garder",
   "5f99025eb98f010d": "Compacter",
+  "c251def09695cc73": "Saisissez le chemin d’un fichier .tsp ou .tspx relatif à l’espace de travail.",
   "8638debeb5576cc1": "No place",
   "c37843a51c89ca89": "File",
   "8e999a3e77c6d9cc": "New file",
@@ -10322,9 +10323,11 @@
     ]
   ],
   "bfdc2f563cd1e1f4": "in scope",
+  "473e21c8d0bc160e": "Ce n’est pas un emplacement",
   "acc2408d568d6bfa": "You picked this place.",
   "6dc4b017b6920a7d": "Find one again",
   "48cc5e4bdf03a2c8": "Other places it considered",
+  "37724f85b88291d2": "Nouveau fichier…",
   "10365074973908d6": "Échec de la saisie vocale",
   "0c9a4cf1a81a384e": ["Téléchargement du modèle ", ["percent"], " %"],
   "b40f317a248dc666": "Enregistrement",
@@ -21741,7 +21744,7 @@
   "a899361f5deb3476": "Tous les fichiers locaux",
   "8c92f29a2b29adb5": "Modifications non commitées",
   "deb572d6e83f3818": "Fichiers suivis modifiés",
-  "b8e36fe8943a0cd9": "Appuyez sur Tab pour accepter les suggestions dans un fichier TSP ou un bloc ```tsp de la zone de saisie. Le modèle reçoit le code autour du curseur, vos dernières modifications, le plan des fichiers ouverts récemment, les derniers messages de ce fil et, pour un bloc, l’emplacement où la section actuelle est vérifiée et les noms qui y sont disponibles.",
+  "2cc45cc6e5d4a157": "Appuyez sur Tab pour accepter les suggestions dans un fichier TSP ou un bloc ```tsp de la zone de saisie. Le modèle reçoit le code autour du curseur, vos dernières modifications, le plan des fichiers ouverts récemment, les derniers messages de ce fil et, pour un bloc, l’emplacement où la section actuelle est vérifiée et les noms qui y sont disponibles. Pour situer une section d’un bloc, le modèle reçoit aussi le commentaire de portée ainsi que les chemins et les plans des fichiers susceptibles de correspondre.",
   "ebe15e35f6c6f2c1": [
     "En général ",
     ["p50"],

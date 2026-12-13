@@ -86,7 +86,7 @@ export function TabCompletionRow() {
       serverScoped
       {...searchableSetting("tab-completion")}
       settingKeys={["tabCompletion"]}
-      description={gt`Press Tab to accept suggestions in a TSP file or a \`\`\`tsp block in the composer. The model receives the code around the caret, your recent edits, outlines of recently opened files, this thread's last few messages and, for a block, where the current section is checked and which names are available there.`}
+      description={gt`Press Tab to accept suggestions in a TSP file or a \`\`\`tsp block in the composer. The model receives the code around the caret, your recent edits, outlines of recently opened files, this thread's last few messages and, for a block, where the current section is checked and which names are available there. To locate a section in a block, the model also receives the scope comment and the paths and outlines of possible matches.`}
       control={
         <span className="flex items-center gap-2">
           {warning}

@@ -11191,6 +11191,7 @@
   "71469d9788f25f92": "Kliknij, aby zachować pełną historię",
   "5ee0a4ddf93a60c6": "Zachowaj",
   "5f99025eb98f010d": "Skompaktuj",
+  "c251def09695cc73": "Podaj ścieżkę do pliku .tsp lub .tspx względem obszaru roboczego.",
   "8638debeb5576cc1": "No place",
   "c37843a51c89ca89": "File",
   "8e999a3e77c6d9cc": "New file",
@@ -11213,9 +11214,11 @@
     ]
   ],
   "bfdc2f563cd1e1f4": "in scope",
+  "473e21c8d0bc160e": "To nie jest miejsce",
   "acc2408d568d6bfa": "You picked this place.",
   "6dc4b017b6920a7d": "Find one again",
   "48cc5e4bdf03a2c8": "Other places it considered",
+  "37724f85b88291d2": "Nowy plik…",
   "10365074973908d6": "Wprowadzanie głosowe nie powiodło się",
   "0c9a4cf1a81a384e": ["Pobieranie modelu ", ["percent"], "%"],
   "b40f317a248dc666": "Nagrywanie",
@@ -23119,7 +23122,7 @@
   "a899361f5deb3476": "Dowolne lokalne pliki",
   "8c92f29a2b29adb5": "Niezacommitowane zmiany",
   "deb572d6e83f3818": "Edytowane pliki śledzone",
-  "b8e36fe8943a0cd9": "Naciśnij Tab, aby przyjąć podpowiedź w pliku TSP lub w bloku ```tsp w polu wiadomości. Model otrzymuje kod wokół kursora, Twoje ostatnie zmiany, zarys ostatnio otwartych plików, kilka ostatnich wiadomości z tego wątku, a w przypadku bloku także to, gdzie sprawdzana jest bieżąca sekcja i jakie nazwy są tam dostępne.",
+  "2cc45cc6e5d4a157": "Naciśnij Tab, aby przyjąć podpowiedź w pliku TSP lub w bloku ```tsp w polu wiadomości. Model otrzymuje kod wokół kursora, Twoje ostatnie zmiany, zarys ostatnio otwartych plików, kilka ostatnich wiadomości z tego wątku, a w przypadku bloku także to, gdzie sprawdzana jest bieżąca sekcja i jakie nazwy są tam dostępne. Aby ustalić miejsce sekcji w bloku, model otrzymuje też komentarz opisujący zakres oraz ścieżki i zarysy pasujących plików.",
   "ebe15e35f6c6f2c1": [
     "Zwykle ",
     ["p50"],

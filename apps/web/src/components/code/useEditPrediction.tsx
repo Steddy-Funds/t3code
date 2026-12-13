@@ -151,7 +151,9 @@ export function usePredictionSession(
   const coarse = useMediaQuery({ pointer: "coarse" });
   const hovers = useMediaQuery("(hover: hover)");
   const touchOnly = coarse && !hovers;
-  const on = settings?.enabled === true && allowed && editable && path !== null && !touchOnly;
+  // A place lookup needs no Tab, so a touch screen gets it.
+  const allowedForScopes = settings?.enabled === true && allowed && editable && path !== null;
+  const on = allowedForScopes && !touchOnly;
 
   const threadKey = on && threadRef !== null ? codeNavigationThreadKey(threadRef) : null;
   const recorded = useCodeSymbolsStore((state) =>
@@ -273,7 +275,7 @@ export function usePredictionSession(
             setBroken(null);
           },
         };
-  return { current: live, include: settings?.include, tabCompletion };
+  return { current: live, include: settings?.include, tabCompletion, allowedForScopes };
 }
 
 /** Tab completion for one editable file: Pierre's provider over the shared session. */

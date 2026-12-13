@@ -118,13 +118,20 @@ export interface CodeEditingOptions {
   readonly buffer: CodeBuffer;
   readonly view: CodeView;
   readonly text: () => string;
+  /**
+   * Precedence for Tab: true while a prediction (ghost text) is showing, and then Tab is the
+   * prediction's and the open list lets it through. Enter still accepts the list's row.
+   */
+  readonly predictionShowing?: () => boolean;
+  /** Labels to rank first (what a prediction would write). Read when the list is built or typed into. */
+  readonly preferredLabels?: () => ReadonlyArray<string>;
 }
 
 /**
  * Typing in an editable file: the completion list, signature help, the server's on-type
  * formatting and Format Document. Each runs only when the started server advertises it. The
- * list owns Enter, Tab, Esc and the arrows while open; `ownsKeys` says so to anything else that
- * reads those keys (ghost text gives way to it).
+ * list owns Enter, Esc and the arrows while open, and Tab unless a prediction is showing
+ * (`predictionShowing`): Tab goes to the prediction first.
  */
 export function useCodeEditing(options: CodeEditingOptions) {
   const { environmentId, active, intel, buffer, view } = options;
@@ -167,6 +174,10 @@ export function useCodeEditing(options: CodeEditingOptions) {
     showList(null);
     showSignature(null);
   };
+
+  // Read only when the list is built or narrowed by typing: arrowing never reorders it.
+  const rank = (items: ReadonlyArray<CodeCompletionItem>, typed: string) =>
+    matchCompletions(items, typed, new Set(options.preferredLabels?.() ?? []));
 
   const typedSince = (wordStart: CodePosition, caret: CodePosition) => {
     if (caret.line !== wordStart.line || caret.character < wordStart.character) return null;
@@ -238,7 +249,7 @@ export function useCodeEditing(options: CodeEditingOptions) {
       if (byKey) explainEmpty(caret, answer === null);
       return;
     }
-    const matches = matchCompletions(answer.items, typed);
+    const matches = rank(answer.items, typed);
     if (matches.length === 0) {
       showList(null);
       if (byKey) explainEmpty(caret, false);
@@ -283,7 +294,7 @@ export function useCodeEditing(options: CodeEditingOptions) {
       void requestCompletion(caret, undefined, false);
       return;
     }
-    const matches = matchCompletions(open.items, typed);
+    const matches = rank(open.items, typed);
     if (matches.length === 0) {
       showList(null);
       return;
@@ -443,6 +454,7 @@ export function useCodeEditing(options: CodeEditingOptions) {
       else if (event.key === "ArrowUp") moveSelection(-1);
       else if (event.key === "PageDown") moveSelection(8);
       else if (event.key === "PageUp") moveSelection(-8);
+      else if (event.key === "Tab" && options.predictionShowing?.() === true) handled = false;
       else if ((event.key === "Enter" || event.key === "Tab") && !event.shiftKey && !event.altKey) {
         const match = open.matches[open.selected];
         if (match) accept(match);
@@ -555,7 +567,7 @@ export function useCodeEditing(options: CodeEditingOptions) {
 
   return {
     onEdit,
-    /** The completion list is open: Enter, Tab, Esc and the arrows are its own. */
+    /** The completion list is open: Enter, Esc and the arrows are its own, and Tab without a prediction. */
     ownsKeys: () => listRef.current !== null,
     popups: node,
   };

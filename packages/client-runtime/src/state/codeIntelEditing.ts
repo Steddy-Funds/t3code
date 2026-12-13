@@ -126,6 +126,8 @@ export function wordBefore(lineText: string, character: number): string {
   return lineText.slice(start, character);
 }
 
+const NO_PREFERRED: ReadonlySet<string> = new Set();
+
 export interface CompletionMatch {
   readonly index: number;
   readonly item: CodeCompletionItem;
@@ -136,11 +138,13 @@ export interface CompletionMatch {
 /**
  * The items that fit the typed word, best first: an exact prefix, then a prefix in another case,
  * then the word's letters in order at word starts (`gU` finds `getUser`), then anywhere in order.
- * Within a rank the server's order holds. An empty word keeps every item.
+ * Within a rank the server's order holds. An empty word keeps every item. A label in `preferred`
+ * (what a prediction is about to write) goes ahead of every other match.
  */
 export function matchCompletions(
   items: ReadonlyArray<CodeCompletionItem>,
   typed: string,
+  preferred: ReadonlySet<string> = NO_PREFERRED,
 ): Array<CompletionMatch> {
   const ranked: Array<{ readonly match: CompletionMatch; readonly rank: number }> = [];
   items.forEach((item, index) => {
@@ -148,7 +152,10 @@ export function matchCompletions(
     const found = rankMatch(target, typed);
     if (found === null) return;
     const matched = target === item.label ? found.matched : (rankMatch(item.label, typed)?.matched ?? []);
-    ranked.push({ match: { index, item, matched }, rank: found.rank });
+    ranked.push({
+      match: { index, item, matched },
+      rank: preferred.has(item.label) ? -1 : found.rank,
+    });
   });
   ranked.sort((left, right) => left.rank - right.rank || left.match.index - right.match.index);
   return ranked.map((entry) => entry.match);

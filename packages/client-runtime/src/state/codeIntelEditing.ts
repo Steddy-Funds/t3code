@@ -23,6 +23,7 @@ const MAX_CHANGES_PER_SYNC = 256;
 export class BufferSync {
   #confirmed: string | null = null;
   #text: string;
+  #revision: string | undefined;
   #pending: Array<CodeTextChange> = [];
   #inFlight: Promise<void> | null = null;
   #off = false;
@@ -43,7 +44,12 @@ export class BufferSync {
 
   /** The revision a request names: the editor's text now, whether or not its sync has landed. */
   get revision(): string {
-    return fileContentRevision(this.#text);
+    return (this.#revision ??= fileContentRevision(this.#text));
+  }
+
+  /** A viewer can still ask about a previous snapshot while its successor is syncing. */
+  revisionFor(text: string): string {
+    return text === this.#text ? this.revision : fileContentRevision(text);
   }
 
   /** True once the server holds some text of this buffer. */
@@ -54,6 +60,7 @@ export class BufferSync {
   /** `changes` apply in order, each against the text the one before left; `text` is the result. */
   change(text: string, changes: ReadonlyArray<CodeTextChange>): void {
     this.#text = text;
+    this.#revision = undefined;
     this.#pending.push(...changes);
     if (this.#inFlight === null && this.active) this.#inFlight = this.#flush();
   }
@@ -70,7 +77,7 @@ export class BufferSync {
       const changes = this.#pending;
       this.#pending = [];
       if (this.#confirmed !== null && changes.length === 0) break;
-      const revision = fileContentRevision(text);
+      const revision = this.revision;
       const changedLength = changes.reduce((total, change) => total + change.text.length, 0);
       const whole =
         this.#confirmed === null ||

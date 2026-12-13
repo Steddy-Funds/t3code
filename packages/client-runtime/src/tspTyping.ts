@@ -39,8 +39,7 @@ export interface DocumentChange {
   readonly text: string;
 }
 
-/** Enough lines before the caret for the trailing-comma probe, which looks back 64 lines. */
-const LOOKBACK_LINES = rules.brokenList.maxLookbackLines + 1;
+const TEMPLATE_CLOSER = new RegExp(rules.templateClose.closer);
 
 /** A tracked closer in document offsets; the module takes and returns them relative to its text. */
 type DocumentPair = TspAutoPair;
@@ -83,15 +82,17 @@ function contextKeys(language: TspLanguage): ReadonlySet<string> {
   return keys;
 }
 
-/**
- * The first line the module needs for a context key: back to the line that takes the prefix past
- * `maxContextUnits`, where every probe of the module stops, and at least the comma probe's lines.
- */
-function contextStart(input: TypingInput): number {
-  const caretLineStart = input.offsetAt({ line: input.position.line, character: 0 });
-  if (caretLineStart <= rules.maxContextUnits) return 0;
-  const crossing = input.positionAt(caretLineStart - rules.maxContextUnits - 1).line;
-  return Math.max(0, Math.min(crossing, input.position.line - LOOKBACK_LINES));
+// Past the prefix limit TSP declines pairing, pipe and comma probes. Only template
+// closers can still match a nearby opener without scanning back to the start.
+function contextStart(input: TypingInput, typed: string): number | undefined {
+  const { line, character } = input.position;
+  const start = input.offsetAt({ line, character: 0 });
+  if (start <= rules.maxContextUnits) return 0;
+  if (typed !== ">") return undefined;
+  const text = input.lineAt(line);
+  if (!TEMPLATE_CLOSER.test(text.slice(0, character) + typed + text.slice(character)))
+    return undefined;
+  return input.positionAt(start - rules.maxContextUnits - 1).line;
 }
 
 /**
@@ -144,6 +145,7 @@ const KEY_NAMES = { enter: "\n", backspace: "Backspace" } as const;
  */
 export function createTspTyping(language: TspLanguage) {
   const handle = createKeyHandler(rules, language);
+  const pastLimit = createKeyHandler({ ...rules, maxContextUnits: 0 }, language);
   const needsContext = contextKeys(language);
   let pairs: ReadonlyArray<DocumentPair> = [];
   /** Our own edit, about to reach `onChange`, and the pairs as they stand after it. */
@@ -155,14 +157,16 @@ export function createTspTyping(language: TspLanguage) {
     // Literal text that spells a command name the module reserves.
     if (key.kind === "text" && key.text === KEY_NAMES.backspace) return undefined;
     const typed = key.kind === "text" ? key.text : KEY_NAMES[key.kind];
-    const first = needsContext.has(typed) ? contextStart(input) : Math.max(0, position.line - 1);
+    const local = Math.max(0, position.line - 1);
+    const context = needsContext.has(typed) ? contextStart(input, typed) : local;
+    const first = context ?? local;
     const lines: string[] = [];
     for (let line = first; line <= position.line; line++) lines.push(input.lineAt(line));
     const base = input.offsetAt({ line: first, character: 0 });
     const before = lines.join("\n");
     const caret = input.offsetAt(position) - base;
 
-    const result = handle(
+    const result = (context === undefined ? pastLimit : handle)(
       lines,
       { line: position.line - first, character: position.character },
       typed,

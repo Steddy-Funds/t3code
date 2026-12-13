@@ -1130,7 +1130,11 @@ export function HomeScreen(props: HomeScreenProps) {
                 renderItem={renderV2Item}
                 keyExtractor={v2KeyExtractor}
                 getItemType={(item) =>
-                  item.type === "v2-shelf" ? `v2-shelf:${item.shelf}` : item.type
+                  item.type === "v2-thread"
+                    ? `v2-thread:${item.item.variant}`
+                    : item.type === "v2-shelf"
+                      ? `v2-shelf:${item.shelf}`
+                      : item.type
                 }
                 itemsAreEqual={homeItemsAreEqual}
                 estimatedItemSize={ESTIMATED_THREAD_LIST_V2_ROW_HEIGHT}

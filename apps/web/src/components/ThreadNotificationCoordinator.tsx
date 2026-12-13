@@ -267,7 +267,11 @@ export function startThreadNotifications(
     const { thread, status } = state;
     const threadRef = { environmentId, threadId: thread.id };
     const key = threadKey(threadRef);
-    if (registry.get(environmentThreadShells.hiddenThreadKeysAtom).has(key)) return;
+    if (
+      !inProjectScope(environmentId, thread) ||
+      registry.get(environmentThreadShells.hiddenThreadKeysAtom).has(key)
+    )
+      return;
     const {
       notificationMode: mode,
       inAppNotificationsEnabled,

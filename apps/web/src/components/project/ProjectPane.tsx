@@ -154,8 +154,8 @@ function ProjectFiles({ target }: { target: ProjectPaneTarget }) {
         projectName={target.projectName}
         selectedPath={openedPath}
         selectedPathRevealId={openedRevealId}
-        onOpenFile={(relativePath) =>
-          useRightPanelStore.getState().openFile(threadRef, relativePath)
+        onOpenFile={(relativePath, tabMode) =>
+          useRightPanelStore.getState().openFile(threadRef, relativePath, undefined, tabMode)
         }
         workspaceMutationId={refreshToken}
         projectPane={{

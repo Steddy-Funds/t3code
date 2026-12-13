@@ -4241,7 +4241,7 @@ export default function ChatView(props: ChatViewProps) {
       focusComposer={focusComposerStable}
       scheduleComposerFocus={scheduleComposerFocusStable}
       setThreadError={setThreadError}
-      onExpandImage={onExpandTimelineImageStable}
+      onExpandImage={onExpandDraftImage}
       onFileOpen={openFileAttachmentStable}
       editingQueuedAttachments={queuedRunEdit.editingAttachments}
       removedEditingQueuedAttachments={queuedRunEdit.removedEditingAttachments}

@@ -151,6 +151,8 @@ export function loadAudioBuffer(context: AudioContext, url: string): Promise<Aud
  * during interaction so the first sound is ready when it is needed.
  */
 export function unlockAudio(urls: ReadonlyArray<string>) {
+  // Firefox's dom.webaudio.enabled=false removes AudioContext.
+  if (typeof AudioContext === "undefined") return;
   audioContext ??= new AudioContext();
   void audioContext.resume().catch(() => undefined);
   // Once per sound: a failed preload is retried when the sound plays, not on every keypress.

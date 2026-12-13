@@ -594,6 +594,15 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
       ),
     );
   }
+  if (Array.isArray(parsed.threadListCollapsedProjectFolders)) {
+    preferences.threadListCollapsedProjectFolders = [
+      ...new Set(
+        parsed.threadListCollapsedProjectFolders.filter(
+          (key): key is string => typeof key === "string" && key.length > 0,
+        ),
+      ),
+    ];
+  }
   if (isThreadListFilters(parsed.threadListFilters)) {
     preferences.threadListFilters = parsed.threadListFilters;
   }

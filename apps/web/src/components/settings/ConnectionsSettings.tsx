@@ -3,7 +3,7 @@ import { m as resolveMessage } from "~/i18n/messages";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { SessionPermissions } from "./SessionPermissions";
 import { useSearch } from "@tanstack/react-router";
-import { ChevronRightIcon, EllipsisIcon } from "lucide-react";
+import { ChevronRightIcon, EllipsisIcon, PencilIcon, PinIcon, PinOffIcon } from "lucide-react";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { type ReactNode, useState } from "react";
 import { useLocation } from "@tanstack/react-router";
@@ -92,7 +92,7 @@ import {
 } from "../ui/alert-dialog";
 import { Spinner } from "../ui/spinner";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -1406,10 +1406,29 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                       <EllipsisIcon className="size-3.5" />
                     </MenuTrigger>
                     <MenuPopup align="end">
+                      {accessEnvironment ? (
+                        <MenuItem
+                          onClick={() =>
+                            handleSetEnvironmentPinned(
+                              accessEnvironment.environmentId,
+                              !accessEnvironment.pinned,
+                            )
+                          }
+                        >
+                          {accessEnvironment.pinned ? <PinOffIcon /> : <PinIcon />}
+                          {accessEnvironment.pinned
+                            ? gt({ context: "verb, unpin an environment" })`Unpin`
+                            : gt({ context: "verb, pin an environment" })`Pin`}
+                        </MenuItem>
+                      ) : null}
                       <EnvironmentIconMenu
                         environmentId={accessEnvironmentId}
                         serverConfig={accessServerConfig}
                       />
+                      <MenuItem onClick={() => setRenameEnvironmentId(accessEnvironmentId)}>
+                        <PencilIcon />
+                        <T>Rename…</T>
+                      </MenuItem>
                     </MenuPopup>
                   </Menu>
                 </div>

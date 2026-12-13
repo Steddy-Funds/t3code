@@ -433,7 +433,7 @@ export default function FileBrowserPanel({
       const selectedPath = selectedPaths.at(-1)?.replace(/\/$/, "");
       if (selectedPath && entryKindsRef.current.get(selectedPath) === "file") {
         treeSelectionPathRef.current = selectedPath;
-        openFile(panelPath(selectedPath));
+        openFile(panelPath(selectedPath), "preview");
       }
     },
     paths: [],
@@ -984,7 +984,7 @@ export default function FileBrowserPanel({
               );
             if (!clickedSelectedRow) return;
             treeSelectionPathRef.current = path;
-            openFile(panelPath(path));
+            openFile(panelPath(path), event.detail >= 2 ? "kept" : "preview");
           }}
           style={pierreTreeStyle(resolvedTheme, fileStatusColors)}
           onPointerOver={titleClippedPierreTreeRow}

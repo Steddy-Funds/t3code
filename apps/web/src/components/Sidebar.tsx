@@ -4245,7 +4245,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               isRenaming={renamingThreadKey === threadKey}
                               renamingTitle={renamingThreadKey === threadKey ? renamingTitle : ""}
                               onContextMenu={handleThreadContextMenu}
-                              onSettle={attemptSettle}
+                              onSettle={attemptSettleStable}
                               onActionSweepStart={startActionSweep}
                               onUnsettle={attemptUnsettle}
                               onSnooze={attemptSnooze}

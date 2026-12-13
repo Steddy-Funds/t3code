@@ -7,7 +7,13 @@ import type { EditorView } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { indentCodeBlock } from "./composer-code-block";
 import { ComposerCodeBlockExtension } from "./composer-rich-text-doc";
+import {
+  COMPOSER_UNDO_GROUP_DELAY,
+  type ComposerChangeKind,
+  groupUndoByChangeKind,
+} from "./composer-undo-grouping";
 import {
   codeBlockIndentUnit,
   composerTspTypingKey,
@@ -42,11 +48,14 @@ function composer(language: string, code: string, caret: Position) {
   const view = {
     state: EditorState.create({
       doc,
-      plugins: [composerTspTypingPlugin(), history()],
+      plugins: [composerTspTypingPlugin(), history({ newGroupDelay: COMPOSER_UNDO_GROUP_DELAY })],
       selection: TextSelection.create(doc, blockStart + offsetOf(code, caret)),
     }),
     composing: false,
+    undoGroup: null as ComposerChangeKind | null,
+    /** Applies a transaction through the composer's undo grouping, as its editor does. */
     dispatch(tr: Transaction) {
+      view.undoGroup = groupUndoByChangeKind(tr, view.undoGroup);
       view.state = view.state.apply(tr);
     },
   };
@@ -129,6 +138,24 @@ describe("TSP typing in composer code blocks", () => {
       text: "flow route() {}",
       caret: { line: 0, character: 14 },
     });
+  });
+
+  it("undoes a typing rule apart from the typing on either side", () => {
+    const draft = composer("tsp", "", { line: 0, character: 0 });
+    for (const key of "f(x") draft.press(key);
+    expect(draft.state().text).toBe("f(x)");
+    undo(draft.view.state, draft.view.dispatch);
+    expect(draft.state().text).toBe("f()");
+    undo(draft.view.state, draft.view.dispatch);
+    expect(draft.state().text).toBe("f");
+  });
+
+  it("keeps a pair through Shift+Tab on its line", () => {
+    const draft = composer("tsp", "    let n = ", { line: 0, character: 12 });
+    draft.press("(");
+    indentCodeBlock(draft.view.state, "out", draft.view.dispatch, "    ");
+    draft.press(")");
+    expect(draft.state()).toEqual({ text: "let n = ()", caret: { line: 0, character: 10 } });
   });
 
   it("reads the language from the info string, metadata after it", () => {

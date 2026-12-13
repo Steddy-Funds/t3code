@@ -69,11 +69,17 @@ it("types TSP with its own rules in a ```tsp block and still sends on Mod+Enter"
   expect(code()).toBe("```tsp\nflow f() {\n    x\n}\n```");
 
   // Backspace in an empty auto-closed pair takes both halves.
-  await userEvent.keyboard("[[{Backspace}");
+  await userEvent.keyboard("[[");
+  expect(code()).toBe("```tsp\nflow f() {\n    x[]\n}\n```");
+  await userEvent.keyboard("{Backspace}");
   expect(code()).toBe("```tsp\nflow f() {\n    x\n}\n```");
+
+  // Shift+Enter stays the plain newline that keeps the indent, even between braces.
+  await userEvent.keyboard("{{{Shift>}{Enter}{/Shift}");
+  expect(code()).toBe("```tsp\nflow f() {\n    x{\n    }\n}\n```");
 
   const mod = isMacPlatform(navigator.platform) ? "Meta" : "Control";
   await userEvent.keyboard(`{${mod}>}{Enter}{/${mod}}`);
   expect(onCommandKeyDown).toHaveLastReturnedWith(true);
-  expect(code()).toBe("```tsp\nflow f() {\n    x\n}\n```");
+  expect(code()).toBe("```tsp\nflow f() {\n    x{\n    }\n}\n```");
 });

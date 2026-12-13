@@ -276,15 +276,7 @@ const make = Effect.fn("makeMachineStatus")(function* () {
     history.record(totals, now);
     const pressure = yield* host.readPressure;
     if (guard.publishPressure) yield* guard.publishPressure(pressure, now);
-    const measured = stepVerdict(prev.verdict, totals, th, now, pressure);
-    const verdict =
-      measured.verdict !== "stressed" && (pressure.io === "severe" || pressure.disk === "severe")
-        ? {
-            ...measured,
-            verdict: "stressed" as const,
-            since: prev.verdict.verdict === "stressed" ? prev.verdict.since : now,
-          }
-        : measured;
+    const verdict = stepVerdict(prev.verdict, totals, th, now, pressure);
     const changed = verdictChanged(prev.verdict, verdict);
     const next: TickState = {
       counters: read._tag === "Some" ? read.value.next : prev.counters,

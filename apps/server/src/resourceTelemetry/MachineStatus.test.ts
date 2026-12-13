@@ -119,9 +119,16 @@ function makeLayer(
         }),
     }),
   );
-  const pressure: { cpu: HostPressure["cpu"]; memory: HostPressure["memory"] } = {
+  const pressure: {
+    cpu: HostPressure["cpu"];
+    memory: HostPressure["memory"];
+    io: HostPressure["io"];
+    disk: HostPressure["disk"];
+  } = {
     cpu: "none",
     memory: "none",
+    io: "none",
+    disk: "none",
   };
   const layer = hostResourcesLayer.pipe(
     Layer.provide(
@@ -245,6 +252,61 @@ describe("MachineStatus status", () => {
         verdict: "stressed",
         reason: { rule: "load", value: 5, threshold: 4 },
       });
+    }).pipe(Effect.scoped, Effect.provide(layer));
+  });
+
+  it.effect(
+    "severe CPU pressure under the threshold records a reason pause policy can act on",
+    () => {
+      const host = setup();
+      const { layer, tick, pressure } = makeLayer();
+      return Effect.gen(function* () {
+        const resources = yield* MachineStatus;
+        const changes = yield* statusQueue(resources.status);
+        yield* take(changes);
+        host.load = 3;
+        yield* tick;
+        expect(yield* take(changes)).toMatchObject({ verdict: "ok" });
+        pressure.cpu = "severe";
+        yield* tick;
+        expect(yield* take(changes)).toMatchObject({
+          verdict: "stressed",
+          reason: { rule: "load", value: 3, threshold: 3 },
+        });
+      }).pipe(Effect.scoped, Effect.provide(layer));
+    },
+  );
+
+  it.effect("a load over the user's threshold stresses a host that grades no pressure", () => {
+    const host = setup();
+    const { layer, tick } = makeLayer();
+    return Effect.gen(function* () {
+      const resources = yield* MachineStatus;
+      const changes = yield* statusQueue(resources.status);
+      yield* take(changes);
+      host.load = 20;
+      yield* tick;
+      expect(yield* take(changes)).toMatchObject({
+        verdict: "stressed",
+        reason: { rule: "load", value: 20, threshold: 12.5 },
+      });
+    }).pipe(Effect.scoped, Effect.provide(layer));
+  });
+
+  it.effect("severe disk or io pressure alone leaves the verdict ok", () => {
+    const host = setup();
+    const { layer, tick, pressure } = makeLayer();
+    return Effect.gen(function* () {
+      const resources = yield* MachineStatus;
+      const changes = yield* statusQueue(resources.status);
+      yield* take(changes);
+      host.load = 1;
+      pressure.disk = "severe";
+      pressure.io = "severe";
+      yield* tick;
+      expect(yield* take(changes)).toMatchObject({ verdict: "ok", reason: null });
+      yield* tick;
+      expect(yield* Queue.size(changes)).toBe(0);
     }).pipe(Effect.scoped, Effect.provide(layer));
   });
 

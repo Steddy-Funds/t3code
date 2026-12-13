@@ -155,6 +155,7 @@ vi.mock(import("./FileBrowserPanel"), () => ({
   ),
 }));
 vi.mock(import("../DiffWorkerPoolProvider"), () => ({
+  useDiffWorkerPool: () => undefined,
   // Like the real provider, a pool that is still starting unmounts the viewer it wraps.
   DiffWorkerPoolProvider: ({ children }: { children?: ReactNode }) => (
     <>{state.diffWorkersReady ? children : null}</>

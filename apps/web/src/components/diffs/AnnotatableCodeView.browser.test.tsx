@@ -72,10 +72,10 @@ function file(
   fileVersion = 1,
   type: FileDiffMetadata["type"] = "change",
   prevName?: string,
-  added = "new",
+  patchBody = "@@ -1 +1 @@\n-old\n+new\n",
 ) {
   const fileDiff = parsePatchFiles(
-    `diff --git a/${name} b/${name}\n--- a/${name}\n+++ b/${name}\n@@ -1 +1 @@\n-old\n+${added}\n`,
+    `diff --git a/${name} b/${name}\n--- a/${name}\n+++ b/${name}\n${patchBody}`,
     { cacheKeyPrefix: name },
   )[0]!.files[0]!;
   fileDiff.type = type;
@@ -220,7 +220,9 @@ describe("diff comment drafts", () => {
   it("quotes the words selected in the commented line at the top of the comment", async () => {
     using _drafts = setup();
     await using _screen = await render(
-      view([file("shared.ts", 1, "change", undefined, "const value = foo(bar);")]),
+      view([
+        file("shared.ts", 1, "change", undefined, "@@ -1 +1 @@\n-old\n+const value = foo(bar);\n"),
+      ]),
       { container },
     );
     const code = container.querySelector("code")!.firstChild!;

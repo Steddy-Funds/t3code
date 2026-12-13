@@ -1099,14 +1099,13 @@ function EditableFileSurface({
     // hidden yet keep line selection and the comment button off for the whole file.
     // Lone CR breaks lines too, as the editor and resolveRevealLine count them.
     const lineCount = contents.split(/\r\n|\r|\n/).length;
-    if (lineAnnotations.some((annotation) => annotation.lineNumber > lineCount)) {
-      setLineAnnotations(
-        lineAnnotations.flatMap((annotation) => {
-          if (annotation.lineNumber <= lineCount) return [annotation];
-          const entries = annotation.metadata.entries.filter((entry) => entry.kind !== "draft");
-          return entries.length > 0 ? [{ ...annotation, metadata: { entries } }] : [];
-        }),
-      );
+    if (
+      comments.annotations.some(
+        (entry) => entry.kind === "draft" && entry.range.endLine > lineCount,
+      )
+    ) {
+      comments.cancel();
+      setSelectedRange(null);
     }
   }
   const { ready: editable, onPostRender: onEditablePostRender } =
@@ -1383,6 +1382,10 @@ function EditableFileSurface({
                       ])}
                       annotation={live}
                       drafts={comments}
+                      onQuote={() => {
+                        quoteSelectedRange(entry);
+                        comments.cancel();
+                      }}
                       onDismiss={() => setSelectedRange(null)}
                     />
                   ) : null;

@@ -2261,53 +2261,6 @@ function PullRequestCodeTab({
         </p>
       ) : null}
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <div
-          className="relative min-h-0 min-w-0 flex-1"
-          aria-keyshortcuts="Space Shift+Space"
-          onWheelCapture={codeViewReveal.cancel}
-          onTouchStartCapture={codeViewReveal.cancel}
-          onPointerDownCapture={codeViewReveal.cancel}
-          onKeyDownCapture={codeViewReveal.cancel}
-          // Headers live in shadow DOM; composedPath crosses that boundary.
-          onClickCapture={(event) => {
-            const composedPath = event.nativeEvent.composedPath?.() ?? [];
-            for (const node of composedPath) {
-              if (!(node instanceof HTMLElement)) continue;
-              if (node instanceof HTMLButtonElement || node instanceof HTMLAnchorElement) {
-                return;
-              }
-              if (node.hasAttribute("data-viewed-toggle")) return;
-              if (node.hasAttribute("data-diffs-header")) {
-                const fileKey = getDiffHeaderFileKey(node);
-                if (fileKey) toggleFile(fileKey);
-                return;
-              }
-            }
-          }}
-        >
-          {/* The viewer must own its scroll element to position virtual rows within it. */}
-          <FileViewedToggleContext value={fileViewedToggle}>
-            <StyledDiffCodeView<ReviewAnnotationGroup>
-              className="@container h-full overflow-auto [scrollbar-gutter:stable]"
-              containerRef={(node) => {
-                // Pierre sets tabIndex -1 on this root and forwards no data attributes.
-                node?.setAttribute("data-workspace-focus-default", "");
-                scrollerRef(node);
-              }}
-              viewerRef={attachCodeView}
-              onScroll={codeViewScroll.onScroll}
-              items={items}
-              selectedLines={selectedLines}
-              onSelectedLinesChange={setSelectedLines}
-              options={diffViewOptions}
-              renderCodeViewFooter={renderCodeViewFooter}
-              renderHeaderPrefix={renderHeaderPrefix}
-              renderHeaderMetadata={renderHeaderMetadata}
-              renderAnnotation={renderAnnotation}
-              unsafeCSSExtra={`${REPLACE_FILE_COUNTS_CSS}\n${CUT_LINES_CSS}`}
-            />
-          </FileViewedToggleContext>
-        </div>
         {fileTreeOpen ? (
           <FileExplorerPane
             side="left"
@@ -2387,6 +2340,7 @@ function PullRequestCodeTab({
           <div
             ref={observeArea}
             className="relative min-h-0 min-w-0 flex-1"
+            aria-keyshortcuts="Space Shift+Space"
             onWheelCapture={codeViewReveal.cancel}
             onTouchStartCapture={codeViewReveal.cancel}
             onPointerDownCapture={codeViewReveal.cancel}
@@ -2401,12 +2355,8 @@ function PullRequestCodeTab({
                 }
                 if (node.hasAttribute("data-viewed-toggle")) return;
                 if (node.hasAttribute("data-diffs-header")) {
-                  const filePath = node.querySelector("[data-title]")?.textContent?.trim();
-                  if (filePath === undefined || filePath === "") return;
-                  const item = items.find(
-                    (candidate) => resolveFileDiffPath(candidate.fileDiff) === filePath,
-                  );
-                  if (item !== undefined) toggleFile(item.id);
+                  const fileKey = getDiffHeaderFileKey(node);
+                  if (fileKey) toggleFile(fileKey);
                   return;
                 }
               }
@@ -2421,7 +2371,9 @@ function PullRequestCodeTab({
                   node?.setAttribute("data-workspace-focus-default", "");
                   scrollerRef(node);
                 }}
-                viewerRef={codeViewReveal.attach}
+                viewerRef={attachCodeView}
+                onTokenActivate={codeNavigation.onCodeViewTokenActivate}
+                onScroll={codeViewScroll.onScroll}
                 items={items}
                 selectedLines={selectedLines}
                 onSelectedLinesChange={setSelectedLines}
@@ -2431,7 +2383,6 @@ function PullRequestCodeTab({
                 renderHeaderMetadata={renderHeaderMetadata}
                 renderAnnotation={renderAnnotation}
                 unsafeCSSExtra={`${REPLACE_FILE_COUNTS_CSS}\n${CUT_LINES_CSS}`}
-                onTokenActivate={codeNavigation.onCodeViewTokenActivate}
               />
             </FileViewedToggleContext>
             {codeNavigation.popup}

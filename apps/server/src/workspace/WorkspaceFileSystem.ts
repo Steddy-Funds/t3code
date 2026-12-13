@@ -127,7 +127,7 @@ export const WorkspaceFileSystemError = Schema.Union([
 ]);
 export type WorkspaceFileSystemError = typeof WorkspaceFileSystemError.Type;
 
-// MCP review notes can only quote files in the thread workspace, even through symlinks.
+// Project-relative code intelligence and review notes must stay in the workspace, even through symlinks.
 type WorkspaceReadFileInput = ProjectReadFileInput & { readonly workspaceOnly?: true };
 
 export class WorkspaceFileSystem extends Context.Service<

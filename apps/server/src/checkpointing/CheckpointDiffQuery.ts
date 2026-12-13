@@ -288,8 +288,16 @@ export const make = Effect.gen(function* () {
       ),
       Effect.withSpan("checkpoint.turnDiff.lookupContext"),
     );
-    const completedRunIds = new Set(
-      projection.runs.filter((run) => run.status === "completed").map((run) => run.id),
+    // Stopped runs capture a checkpoint too (RunExecutionService), so they are turns with a diff.
+    const turnRunIds = new Set(
+      projection.runs
+        .filter(
+          (run) =>
+            run.status === "completed" ||
+            run.status === "interrupted" ||
+            run.status === "cancelled",
+        )
+        .map((run) => run.id),
     );
     // A thread folder that is not a Git repository records missing checkpoints; its turns still
     // exist, for the repositories inside it and as an empty patch while none of them changed.
@@ -298,7 +306,7 @@ export const make = Effect.gen(function* () {
         (checkpoint.status === "ready" || checkpoint.status === "missing") &&
         checkpoint.appRunOrdinal !== null &&
         checkpoint.runId !== null &&
-        completedRunIds.has(checkpoint.runId),
+        turnRunIds.has(checkpoint.runId),
     );
     const maxTurnCount = turnCheckpoints.reduce(
       (max, checkpoint) => Math.max(max, checkpoint.appRunOrdinal ?? 0),

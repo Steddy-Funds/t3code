@@ -102,6 +102,7 @@ process launcher.
 | Tab completion (Labs, off by default): ghost text, jumps, Tab Tab Tab through the proxy (gpt-6.3-astra; built on #133)                            | #134 | f59a9f8 |
 | TSP typing rules in composer blocks tagged `tsp` or `tspx` include indentation, Enter, auto-close and 4-space Tab (built on #132)                 | #136 | 1982624 |
 | Code intelligence finds TSP's install manifest in %LOCALAPPDATA% on Windows (built on #133)                                                       | #137 | 5658475 |
+| Code intelligence in composer ```tsp blocks: completion, signature help, problems, hover, scope chips; path comments act as virtual files (built on #133, #136) | #138 | 6663a32 |
 | AWS workers on and off from the Machines view (hub only, through orch `_t3-power`; agentic #393): state, month spend vs cap, confirm before sleep | #135 | 720a3a2 |
 
 Held: #38 (pods notes in the t3-orchestration skill). It edits

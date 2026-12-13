@@ -134,7 +134,12 @@ vi.mock("~/state/use-atom-command", () => ({
         }
       : async () => {},
 }));
-vi.mock("~/editorPreferences", () => ({ useOpenInPreferredEditor: () => async () => {} }));
+vi.mock("~/editorPreferences", () => ({
+  useOpenInPreferredEditor: () => async (target: string) => {
+    state.editorOpens.push(target);
+    return { _tag: "Success" };
+  },
+}));
 vi.mock("~/fileContextMenu", () => ({ useFileContextMenuHandler: () => () => {} }));
 vi.mock("~/browser/useOpenLink", () => ({ useOpenLink: () => async () => {} }));
 vi.mock("./diffs/DiffCommentAnnotation", () => ({
@@ -358,7 +363,9 @@ it.each([
       </div>
     </RegistryContext.Provider>,
   );
-  await userEvent.click(screen.getByText(path, { exact: true }));
+  const changedFile = screen.getByText(path, { exact: true });
+  await expect.element(changedFile).toBeVisible();
+  await userEvent.click(changedFile);
   const { activeSurfaceId } = selectThreadRightPanelState(
     useRightPanelStore.getState().byThreadKey,
     context.threadRef,

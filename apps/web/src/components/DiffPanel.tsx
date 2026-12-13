@@ -2163,122 +2163,6 @@ export default function DiffPanel({
               <DiffPanelLoadingState label={selectedPatchLoadingLabel} />
             ) : lazySource || renderablePatch?.kind === "files" ? (
               <div className="flex min-h-0 flex-1 overflow-hidden">
-                <div
-                  className="min-h-0 min-w-0 flex-1"
-                  aria-keyshortcuts="Space Shift+Space"
-                  onWheelCapture={codeViewReveal.cancel}
-                  onTouchStartCapture={codeViewReveal.cancel}
-                  onPointerDownCapture={codeViewReveal.cancel}
-                  onKeyDownCapture={codeViewReveal.cancel}
-                  onClickCapture={(event) => {
-                    const action = getDiffHeaderClickAction(event.nativeEvent);
-                    if (action?.type === "open") openDiffFile(action.filePath);
-                    else if (action?.type === "toggle") toggleDiffFileCollapsed(action.fileKey);
-                  }}
-                  onContextMenuCapture={(event) => {
-                    const composedPath = event.nativeEvent.composedPath?.() ?? [];
-                    const title = composedPath.find(
-                      (node): node is HTMLElement =>
-                        node instanceof HTMLElement && node.hasAttribute("data-title"),
-                    );
-                    const filePath = title?.textContent;
-                    if (!filePath) return;
-                    event.preventDefault();
-                    const repositoryFile = repositoryFileTarget(filePath);
-                    onFileContextMenu(
-                      repositoryFile?.cwd === undefined
-                        ? {
-                            environmentId: activeThread?.environmentId ?? null,
-                            filePath,
-                            workspaceRoot: activeCwd,
-                            repositoryRoot: repositoryFile ? undefined : diffPathRepositoryRoot,
-                          }
-                        : {
-                            environmentId: activeThread?.environmentId ?? null,
-                            filePath: repositoryFile.path,
-                            workspaceRoot: repositoryFile.cwd,
-                          },
-                      event,
-                    );
-                  }}
-                >
-                  <AnnotatableCodeView
-                    key={collapseScopeKey ?? reviewSectionId}
-                    environmentId={activeThread?.environmentId}
-                    projectId={activeThread?.projectId}
-                    viewerRef={attachCodeView}
-                    onScroll={codeViewScroll.onScroll}
-                    codeViewKey={codeViewMountKey}
-                    className="h-full min-h-0 overflow-auto"
-                    files={codeViewFiles}
-                    pendingFiles={pendingFiles}
-                    renderCodeViewFooter={renderLoadingBoundary}
-                    sectionId={reviewSectionId}
-                    sectionTitle={reviewSectionTitle}
-                    composerDraftTarget={composerDraftTarget}
-                    renderHeaderFilenameSuffix={(fileDiff) => {
-                      const path = resolveFileDiffPath(fileDiff);
-                      const state = fileStates.get(path);
-                      return (
-                        <DiffFileHeaderSuffix
-                          filePath={path}
-                          workspaceRoot={activeCwd}
-                          hasStat={fileStats.has(path)}
-                          error={state?.error ?? false}
-                          truncated={state?.truncated ?? false}
-                          onRetry={retry}
-                        />
-                      );
-                    }}
-                    {...(lazySource
-                      ? {
-                          unsafeCSSExtra:
-                            "[data-additions-count], [data-deletions-count] { display: none; }",
-                          renderHeaderMetadata: (fileDiff: FileDiffMetadata) => {
-                            const path = resolveFileDiffPath(fileDiff);
-                            const stat = repeatedStatPaths.has(path)
-                              ? undefined
-                              : fileStats.get(path);
-                            return stat ? (
-                              <DiffStatLabel
-                                additions={stat.additions}
-                                deletions={stat.deletions}
-                              />
-                            ) : null;
-                          },
-                        }
-                      : {})}
-                    onFileCollapsedChange={setDiffFileCollapsed}
-                    imagePreviewPath={imagePreviewPath}
-                    renderImagePreview={renderImagePreview}
-                    renderHeaderPrefix={(fileDiff, fileKey, collapsed) => {
-                      return (
-                        <DiffFileCollapseToggle
-                          filePath={resolveFileDiffPath(fileDiff)}
-                          fileKey={fileKey}
-                          collapsed={collapsed}
-                          needsLoad={Boolean(
-                            fileDiff.cacheKey?.endsWith(":pending") &&
-                            !collapsedDiffFileKeys.has(fileKey),
-                          )}
-                          onToggle={toggleDiffFileCollapsed}
-                          onLoadFile={requestFile}
-                        />
-                      );
-                    }}
-                    options={{
-                      diffStyle: diffLayout === "split" ? "split" : "unified",
-                      lineDiffType: "none",
-                      overflow: wordWrap ? "wrap" : "scroll",
-                      theme: diffThemeName,
-                      preferredHighlighter: PREFERRED_HIGHLIGHTER,
-                      themeType: resolvedTheme as DiffThemeType,
-                      stickyHeaders: true,
-                      onPostRender: flushCodeView,
-                      ...(currentLoadDiffFiles ? { loadDiffFiles } : {}),
-                    }}
-                  />
-                </div>
                 {fileTreeOpen ? (
                   <FileExplorerPane
                     side="left"
@@ -2354,6 +2238,11 @@ export default function DiffPanel({
                   <div
                     ref={observeDiffArea}
                     className="min-h-0 min-w-0 flex-1"
+                    aria-keyshortcuts="Space Shift+Space"
+                    onWheelCapture={codeViewReveal.cancel}
+                    onTouchStartCapture={codeViewReveal.cancel}
+                    onPointerDownCapture={codeViewReveal.cancel}
+                    onKeyDownCapture={codeViewReveal.cancel}
                     onClickCapture={(event) => {
                       const action = getDiffHeaderClickAction(event.nativeEvent);
                       if (action?.type === "open") openDiffFile(action.filePath);
@@ -2365,7 +2254,7 @@ export default function DiffPanel({
                         (node): node is HTMLElement =>
                           node instanceof HTMLElement && node.hasAttribute("data-title"),
                       );
-                      const filePath = title?.textContent?.trim();
+                      const filePath = title?.textContent;
                       if (!filePath) return;
                       event.preventDefault();
                       const repositoryFile = repositoryFileTarget(filePath);
@@ -2402,6 +2291,7 @@ export default function DiffPanel({
                       composerDraftTarget={composerDraftTarget}
                       onSendComments={onSendReviewComments}
                       reviewNotes={reviewNotes.codeView}
+                      onTokenActivate={codeNavigation.onCodeViewTokenActivate}
                       renderHeaderFilenameSuffix={(fileDiff) => {
                         const path = resolveFileDiffPath(fileDiff);
                         const state = fileStates.get(path);
@@ -2421,7 +2311,10 @@ export default function DiffPanel({
                             unsafeCSSExtra:
                               "[data-additions-count], [data-deletions-count] { display: none; }",
                             renderHeaderMetadata: (fileDiff: FileDiffMetadata) => {
-                              const stat = fileStats.get(resolveFileDiffPath(fileDiff));
+                              const path = resolveFileDiffPath(fileDiff);
+                              const stat = repeatedStatPaths.has(path)
+                                ? undefined
+                                : fileStats.get(path);
                               return stat ? (
                                 <DiffStatLabel
                                   additions={stat.additions}
@@ -2432,18 +2325,19 @@ export default function DiffPanel({
                           }
                         : {})}
                       onFileCollapsedChange={setDiffFileCollapsed}
-                      onTokenActivate={codeNavigation.onCodeViewTokenActivate}
+                      imagePreviewPath={imagePreviewPath}
+                      renderImagePreview={renderImagePreview}
                       renderHeaderPrefix={(fileDiff, fileKey, collapsed) => {
                         return (
                           <DiffFileCollapseToggle
                             filePath={resolveFileDiffPath(fileDiff)}
                             fileKey={fileKey}
                             collapsed={collapsed}
-                            onToggle={toggleDiffFileCollapsed}
                             needsLoad={Boolean(
                               fileDiff.cacheKey?.endsWith(":pending") &&
                               !collapsedDiffFileKeys.has(fileKey),
                             )}
+                            onToggle={toggleDiffFileCollapsed}
                             onLoadFile={requestFile}
                           />
                         );

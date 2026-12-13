@@ -29,8 +29,10 @@ vi.mock("~/lib/openIssueLink", () => ({ useOpenIssueLink: () => links.openIssueL
 vi.mock(import("~/state/server"), async (original) => {
   const actual = await original();
   const { Atom } = await import("effect/reactivity");
-  const { compileResolvedKeybindingsConfig } = await import("@t3tools/shared/keybindings");
+  const { compileResolvedKeybindingsConfig, DEFAULT_KEYBINDINGS } =
+    await import("@t3tools/shared/keybindings");
   const keybindings = compileResolvedKeybindingsConfig([
+    ...DEFAULT_KEYBINDINGS,
     { key: "mod+shift+]", command: "thread.next" },
   ]);
   return { ...actual, primaryServerKeybindingsAtom: Atom.make(keybindings) };

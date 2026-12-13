@@ -51,6 +51,7 @@ vi.mock(import("~/state/server"), async () => {
     serverEnvironment: {
       signalProcess: { permissionAtom: () => permission },
       configValueAtom: () => config,
+      threadGroupsEnabledAtom: () => permission,
     } as never,
   };
 });

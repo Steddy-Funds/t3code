@@ -77,6 +77,7 @@ vi.mock(import("~/state/entities"), async (importOriginal) => {
       ? null
       : {
           id: "thread",
+          source: { tags: [] },
           environmentId: "environment",
           projectId: "project",
           worktreePath: state.folder,

@@ -106,6 +106,7 @@ export function startThreadNotifications(
     visitedAtMs: number;
   };
   const pending = new Map<string, TrackedNotification>();
+  let notificationSequence = 0;
   // Urgent ones survive focus and badge clears: they close on their own click, when the thread
   // opens, or when it no longer waits on the user.
   const urgentPending = new Map<string, TrackedNotification>();
@@ -127,7 +128,7 @@ export function startThreadNotifications(
     updateBadge();
   };
   const trackNotification = (entry: TrackedNotification, urgent: boolean) => {
-    const tag = entry.notification.tag;
+    const tag = threadNotificationTag(entry.environmentId, entry.threadId);
     pending.get(tag)?.notification.close();
     urgentPending.get(tag)?.notification.close();
     pending.delete(tag);
@@ -357,14 +358,17 @@ export function startThreadNotifications(
     }
     if (presentation.desktop === "none") return;
     const sticky = presentation.desktop === "sticky";
+    const windows = isWindowsPlatform(navigator.platform);
+    const tag = threadNotificationTag(environmentId, thread.id);
     const notification = showBackgroundNotification({
       title,
       body: thread.title,
-      tag: threadNotificationTag(environmentId, thread.id),
+      // Windows closes a new toast with a reused tag. Track replacements by thread instead.
+      tag: windows ? `${tag}-${(notificationSequence += 1)}` : tag,
       // Windows drops clicks after a toast moves into Notification Center.
-      requireInteraction:
-        sticky || (kind === "completion" && isWindowsPlatform(navigator.platform)),
+      requireInteraction: sticky || (kind === "completion" && windows),
       onClick: () => {
+        if (revealThreadPopout(threadRef)) return;
         void router.navigate({
           to: "/$environmentId/$threadId",
           params: { environmentId, threadId: thread.id },

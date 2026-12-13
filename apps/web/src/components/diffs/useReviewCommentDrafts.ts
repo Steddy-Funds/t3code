@@ -27,6 +27,7 @@ export type ReviewCommentAnnotation<TRange> =
       readonly id: string;
       readonly range: TRange;
       readonly rangeLabel: string;
+      readonly quote: ReviewCommentContext;
       /** Shown above the box, because the comment will open with it quoted. */
       readonly selectedText: string | undefined;
       readonly text: string;
@@ -138,6 +139,7 @@ interface OpenComment<TRange> {
   readonly id: string;
   readonly range: TRange;
   readonly rangeLabel: string;
+  readonly quote: ReviewCommentContext;
   readonly selectedText: string | undefined;
   readonly text: string;
   readonly sending: boolean;
@@ -189,6 +191,7 @@ export function useReviewCommentDrafts<TRange = SelectedLineRange>({
         id,
         range,
         rangeLabel: comment.rangeLabel,
+        quote: comment,
         // A comment built from no words has text only when the surface quoted the selection.
         selectedText: comment.text === "" ? undefined : selectedText,
         text: "",
@@ -201,7 +204,9 @@ export function useReviewCommentDrafts<TRange = SelectedLineRange>({
       const comment = buildComment({ id: open.id, range, text: "", selectedText: undefined });
       if (!comment) return;
       setOpen((current) =>
-        current?.id === open.id ? { ...current, range, rangeLabel: comment.rangeLabel } : current,
+        current?.id === open.id
+          ? { ...current, range, quote: comment, rangeLabel: comment.rangeLabel }
+          : current,
       );
     },
     addToMessage: (text) => {

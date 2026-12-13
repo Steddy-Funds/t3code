@@ -371,9 +371,10 @@ export function snippetToText(snippet: string): string {
         out += char;
         continue;
       }
-      const [inner, length] = braced(rest);
+      const [inner, closing] = braced(rest);
       out += inner;
-      index += length;
+      // Onto the closing brace; the loop steps past it.
+      index += closing + 1;
     } else {
       out += char;
     }
@@ -381,7 +382,7 @@ export function snippetToText(snippet: string): string {
   return out;
 }
 
-/** `{...}` after a `$`: its default text, and how many characters it spans. */
+/** `{...}` after a `$`: its default text, and the index of its closing brace in `rest`. */
 function braced(rest: string): [string, number] {
   let depth = 0;
   let end = 0;

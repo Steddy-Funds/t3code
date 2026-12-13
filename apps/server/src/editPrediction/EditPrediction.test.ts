@@ -59,6 +59,8 @@ interface Fixture {
   readonly started: Queue.Queue<string>;
   readonly requests: Array<string>;
   readonly symbolRequests: Array<string>;
+  /** The params of each `tsp/fileContext` a test records. */
+  readonly sectionAsks: Array<Record<string, unknown>>;
   documentTextCalls: number;
   answers: Record<string, Answer | undefined>;
   symbols: (path: string) => Effect.Effect<CodeIntelDocumentSymbolsResult, CodeIntelError>;
@@ -95,6 +97,7 @@ const makeFixture = Effect.gen(function* () {
     started,
     requests: [],
     symbolRequests: [],
+    sectionAsks: [],
     documentTextCalls: 0,
     answers: {
       "tsp/digest": () => Effect.succeed({ text: "DIGEST RULES" }),
@@ -1169,6 +1172,91 @@ describe("EditPrediction: racing a second model", () => {
           fx.fallback = [EDIT_TOTAL, "and that is all\n"];
         },
       },
+    ),
+  );
+});
+
+describe("EditPrediction: a composer block", () => {
+  const BLOCK: CodeDocument = { cwd: "/repo", path: "composer-1.tsp", scratch: true };
+
+  it.effect(
+    "asks for the caret's section, leaves out the first section's namespace, and ignores include",
+    () =>
+      session(
+        ({ fx, service, client }) =>
+          Effect.gen(function* () {
+            yield* service.prepare(prepareInput({ document: BLOCK }), client);
+            yield* service.predict(predictInput({ document: BLOCK }), client);
+
+            const prompt = promptOf(fx.streamCalls[0]);
+            expect(prompt).toContain("The section at the caret");
+            expect(prompt).toContain("lines 1-5: marker src/shop/pay.tsp shop.payments");
+            expect(prompt).not.toContain("This namespace");
+            const sectionAsks = fx.sectionAsks.filter((params) => params.position !== undefined);
+            expect(sectionAsks).toEqual([{ position: CARET }]);
+          }),
+        {
+          // A pattern no block name matches: a block is never a workspace file.
+          tabCompletion: { include: ["src/**/*.tsp"] },
+          setup: (fx) => {
+            fx.answers["tsp/fileContext"] = (input) =>
+              Effect.sync(() => {
+                fx.sectionAsks.push(input.params);
+                return {
+                  namespace: "shop.payments",
+                  siblings: [],
+                  sections: [
+                    {
+                      range: { start: { line: 0, character: 0 }, end: { line: 4, character: 0 } },
+                      placement: {
+                        source: "marker",
+                        path: "src/shop/pay.tsp",
+                        namespace: "shop.payments",
+                      },
+                    },
+                  ],
+                };
+              });
+            fx.fallback = [EDIT_TOTAL];
+          },
+        },
+      ),
+  );
+
+  it.effect(
+    "asks for no section on a chained prediction, which describes text not yet written",
+    () =>
+      session(
+        ({ fx, service, client }) =>
+          Effect.gen(function* () {
+            const first = yield* service.predict(predictInput({ document: BLOCK }), client);
+            yield* service.predict(predictInput({ document: BLOCK, assume: first.id }), client);
+            expect(fx.sectionAsks.filter((params) => params.position !== undefined)).toHaveLength(
+              1,
+            );
+          }),
+        {
+          setup: (fx) => {
+            fx.answers["tsp/fileContext"] = (input) =>
+              Effect.sync(() => {
+                fx.sectionAsks.push(input.params);
+                return { namespace: "shop", siblings: [] };
+              });
+            fx.scripts.push([EDIT_TOTAL], ["=3│let fee = 2;\n"]);
+          },
+        },
+      ),
+  );
+
+  it.effect("keeps a block's secret-shaped name off the model", () =>
+    session(({ fx, service, client }) =>
+      Effect.gen(function* () {
+        const failure = yield* Effect.flip(
+          service.predict(predictInput({ document: { ...BLOCK, path: ".env.tsp" } }), client),
+        );
+        expect(failure.reason).toBe("off");
+        expect(fx.streamCalls).toHaveLength(0);
+      }),
     ),
   );
 });

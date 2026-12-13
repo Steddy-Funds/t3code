@@ -21,6 +21,7 @@ import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
+import { scratchKeyPath } from "../codeIntel/BufferStore.ts";
 import * as CodeIntel from "../codeIntel/CodeIntel.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import type { TextGeneratorRequestError } from "../textGeneration/textGeneratorDrivers.ts";
@@ -135,7 +136,8 @@ const FOLDER_BLOCK_MAX_AGE_MS = 10_000;
 const fail = (reason: EditPredictionErrorReason, message: string, retryAt?: number) =>
   new EditPredictionError({ reason, message, ...(retryAt === undefined ? {} : { retryAt }) });
 
-const documentKey = (document: CodeDocument) => `${document.cwd}\u0000${document.path}`;
+const documentKey = (document: CodeDocument) =>
+  `${document.cwd}\u0000${document.scratch === true ? scratchKeyPath(document.path) : document.path}`;
 
 const sameList = (left: ReadonlyArray<string>, right: ReadonlyArray<string>) =>
   left.length === right.length && left.every((value, index) => value === right[index]);
@@ -204,11 +206,13 @@ export const make = Effect.gen(function* () {
   );
 
   /** The settings, when tab completion is on for this file. */
-  const activeFor = Effect.fnUntraced(function* (path: string) {
+  const activeFor = Effect.fnUntraced(function* (document: CodeDocument) {
     const settings = yield* readSettings;
     if (!settings.enabled) return yield* fail("off", "Tab completion is off on this server.");
-    const relative = path.replaceAll("\\", "/");
-    const included = settings.include.some((pattern) => globMatches(pattern, relative));
+    const relative = document.path.replaceAll("\\", "/");
+    const included =
+      document.scratch === true ||
+      settings.include.some((pattern) => globMatches(pattern, relative));
     if (!included || isSecretShaped(relative)) {
       return yield* fail("off", "Tab completion does not cover this file.");
     }
@@ -316,13 +320,13 @@ export const make = Effect.gen(function* () {
 
   const prepare: EditPrediction["Service"]["prepare"] = Effect.fn("EditPrediction.prepare")(
     function* (input, client) {
-      yield* activeFor(input.document.path);
+      yield* activeFor(input.document);
       const { languageId } = yield* resolveText(input.document, client);
       const now = yield* Clock.currentTimeMillis;
       const state = documentOf(client, documentKey(input.document), now);
       const before = state.opened;
       state.opened = input;
-      const rows = fetchersFor("onOpen", languageId);
+      const rows = fetchersFor("onOpen", languageId, input.document.scratch === true);
       const due = rows.filter((row) => {
         const cached = state.blocks.get(row.id);
         return (
@@ -412,26 +416,30 @@ export const make = Effect.gen(function* () {
       history: input.history,
     };
     // Scope and sibling blocks age out with no watcher: refreshed beside this request, never awaited.
-    const stale = fetchersFor("onOpen", languageId).filter((row) => {
-      const cached = state.blocks.get(row.id);
-      return (
-        cached !== undefined &&
-        !state.refreshing.has(row.id) &&
-        row.staleOn.some(
-          (change) =>
-            (change === "scopeFile" || change === "folderFile") &&
-            changed(change, state.opened, state.opened, startedAt - cached.at),
-        )
-      );
-    });
+    const stale = fetchersFor("onOpen", languageId, input.document.scratch === true).filter(
+      (row) => {
+        const cached = state.blocks.get(row.id);
+        return (
+          cached !== undefined &&
+          !state.refreshing.has(row.id) &&
+          row.staleOn.some(
+            (change) =>
+              (change === "scopeFile" || change === "folderFile") &&
+              changed(change, state.opened, state.opened, startedAt - cached.at),
+          )
+        );
+      },
+    );
     if (stale.length > 0) {
       yield* refreshRows(state, stale, env).pipe(Effect.forkIn(client.state.scope));
     }
     const cached = [...state.blocks.values()].map((entry) => entry.block);
     // The caret's context describes the buffer, not the text a chained prediction assumes.
-    const perRequest = fetchersFor("perRequest", languageId).filter(
-      (row) => assumed === undefined || row.id !== "cursor",
-    );
+    const perRequest = fetchersFor(
+      "perRequest",
+      languageId,
+      input.document.scratch === true,
+    ).filter((row) => assumed === undefined || !row.atCaret);
     const fresh = yield* Effect.forEach(perRequest, (row) => runRow(row, env), {
       concurrency: "unbounded",
     });
@@ -441,7 +449,7 @@ export const make = Effect.gen(function* () {
   const predict: EditPrediction["Service"]["predict"] = Effect.fn("EditPrediction.predict")(
     function* (input, client) {
       const startedAt = yield* Clock.currentTimeMillis;
-      const settings = yield* activeFor(input.document.path);
+      const settings = yield* activeFor(input.document);
       const key = documentKey(input.document);
       const state = documentOf(client, key, startedAt);
       if (state.inFlight >= MAX_UPSTREAM_PER_DOCUMENT) {

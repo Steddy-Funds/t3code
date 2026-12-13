@@ -47,6 +47,9 @@ export interface ContextFetcher {
   readonly slot: number;
   /** Languages it serves; absent, every language. */
   readonly languages?: ReadonlyArray<string>;
+  readonly documents?: "file" | "scratch";
+  /** Reads the real buffer at the caret, so it cannot describe an assumed edit. */
+  readonly atCaret?: true;
   readonly deadline: Duration.Duration;
   /** The block's text; empty leaves it out. A failure counts as empty. */
   readonly fetch: (env: FetchEnv) => Effect.Effect<string, CodeIntelError>;
@@ -55,6 +58,7 @@ export interface ContextFetcher {
 const ON_OPEN_DEADLINE = Duration.seconds(2);
 // tsp/cursorContext answers in 10 to 28 ms warm; one that misses this is left out, never waited for.
 const CURSOR_DEADLINE = Duration.millis(40);
+const SECTION_DEADLINE = Duration.millis(50);
 
 /** A rough count: four characters a token, which is what a cap needs. */
 export const estimateTokens = (text: string) => Math.ceil(text.length / 4);
@@ -94,7 +98,7 @@ export function globMatches(pattern: string, path: string): boolean {
 
 export interface TspFileContext {
   readonly namespace?: string;
-  readonly placement?: { readonly source?: string; readonly path?: string };
+  readonly placement?: TspSection["placement"];
   readonly scopeFiles?: ReadonlyArray<{
     readonly uri?: string;
     readonly aliases?: ReadonlyArray<string> | null;
@@ -113,8 +117,8 @@ export interface TspFileContext {
 
 interface TspSection {
   readonly range?: {
-    readonly start?: { readonly line?: number };
-    readonly end?: { readonly line?: number };
+    readonly start?: Partial<CodePosition>;
+    readonly end?: Partial<CodePosition>;
   };
   readonly placement?: {
     readonly source?: string;
@@ -123,10 +127,10 @@ interface TspSection {
   };
 }
 
-const placementText = (placement: TspSection["placement"] | TspFileContext["placement"]) =>
+const placementText = (placement: TspSection["placement"]) =>
   placement === undefined
     ? ""
-    : [placement.source, placement.path, "namespace" in placement ? placement.namespace : undefined]
+    : [placement.source, placement.path, placement.namespace]
         .filter((part) => part !== undefined && part !== "")
         .join(" ");
 
@@ -217,6 +221,28 @@ const rules: ContextFetcher = {
       ),
 };
 
+function formatScopeChain(context: TspFileContext | undefined) {
+  if (context === undefined) return "";
+  const files = (context.scopeFiles ?? []).map((file) =>
+    [
+      `${shortPath(file.uri)}:`,
+      file.aliases?.length ? ` aliases ${file.aliases.join(", ")};` : "",
+      file.imports?.length ? ` imports ${file.imports.join(", ")};` : "",
+      Object.keys(file.settings ?? {}).length ? ` settings ${settingsLine(file.settings)}` : "",
+    ].join(""),
+  );
+  const inForce = settingsLine(context.settingsInForce);
+  return [...files, ...(inForce ? [`settings in force: ${inForce}`] : [])].join("\n");
+}
+
+function formatNamespace(context: TspFileContext | undefined) {
+  if (context === undefined) return "";
+  const siblings = (context.siblings ?? []).map((sibling) =>
+    `${sibling.kind ?? ""} ${sibling.signature || sibling.name || ""}`.trim(),
+  );
+  return [`namespace ${context.namespace || "(none)"}`, ...siblings].join("\n");
+}
+
 const scopeChain: ContextFetcher = {
   id: "scopeChain",
   title: "Scope files in force",
@@ -225,21 +251,9 @@ const scopeChain: ContextFetcher = {
   maxTokens: 1_500,
   slot: 1,
   languages: ["tsp"],
+  documents: "file",
   deadline: ON_OPEN_DEADLINE,
-  fetch: (env) =>
-    Effect.map(env.fileContext, (context) => {
-      if (context === undefined) return "";
-      const files = (context.scopeFiles ?? []).map((file) =>
-        [
-          `${shortPath(file.uri)}:`,
-          file.aliases?.length ? ` aliases ${file.aliases.join(", ")};` : "",
-          file.imports?.length ? ` imports ${file.imports.join(", ")};` : "",
-          Object.keys(file.settings ?? {}).length ? ` settings ${settingsLine(file.settings)}` : "",
-        ].join(""),
-      );
-      const inForce = settingsLine(context.settingsInForce);
-      return [...files, ...(inForce ? [`settings in force: ${inForce}`] : [])].join("\n");
-    }),
+  fetch: (env) => Effect.map(env.fileContext, formatScopeChain),
 };
 
 const namespace: ContextFetcher = {
@@ -250,16 +264,19 @@ const namespace: ContextFetcher = {
   maxTokens: 1_000,
   slot: 2,
   languages: ["tsp"],
+  documents: "file",
   deadline: ON_OPEN_DEADLINE,
-  fetch: (env) =>
-    Effect.map(env.fileContext, (context) => {
-      if (context === undefined) return "";
-      const siblings = (context.siblings ?? []).map((sibling) =>
-        `${sibling.kind ?? ""} ${sibling.signature || sibling.name || ""}`.trim(),
-      );
-      return [`namespace ${context.namespace || "(none)"}`, ...siblings].join("\n");
-    }),
+  fetch: (env) => Effect.map(env.fileContext, formatNamespace),
 };
+
+function sectionLine(section: TspSection, lastSection: boolean) {
+  const start = (section.range?.start?.line ?? 0) + 1;
+  const end = section.range?.end;
+  const exclusive = !lastSection && end?.character === 0;
+  const last =
+    end?.line === undefined ? undefined : Math.max(start, end.line + (exclusive ? 0 : 1));
+  return `lines ${start}${last === undefined ? "+" : `-${last}`}: ${placementText(section.placement)}`;
+}
 
 const placement: ContextFetcher = {
   id: "placement",
@@ -272,11 +289,9 @@ const placement: ContextFetcher = {
   deadline: ON_OPEN_DEADLINE,
   fetch: (env) =>
     Effect.map(env.fileContext, (context) => {
-      const sections = (context?.sections ?? []).map((section) => {
-        const start = (section.range?.start?.line ?? 0) + 1;
-        const end = section.range?.end?.line;
-        return `lines ${start}${end === undefined ? "+" : `-${end + 1}`}: ${placementText(section.placement)}`;
-      });
+      const sections = (context?.sections ?? []).map((entry, index, all) =>
+        sectionLine(entry, index === all.length - 1),
+      );
       // Until TSP returns sections (its L12), line 1's comment stands for the whole file.
       const firstLine = env.opened?.firstLine.trim() ?? "";
       const fallback =
@@ -338,13 +353,59 @@ const recentChat: ContextFetcher = {
   },
 };
 
+export function formatSection(context: TspFileContext | undefined, caret: CodePosition): string {
+  if (context === undefined) return "";
+  // Sections share a boundary. Its exact position belongs to the later one, including at EOF.
+  const current = context.sections?.findLast(({ range }) => {
+    const line = range?.start?.line ?? 0;
+    return (
+      line < caret.line ||
+      (line === caret.line && (range?.start?.character ?? 0) <= caret.character)
+    );
+  });
+  const place =
+    current === undefined
+      ? placementText(context.placement)
+      : sectionLine(current, current === context.sections?.at(-1));
+  return [place, formatNamespace(context), formatScopeChain(context)].filter(Boolean).join("\n");
+}
+
+const section: ContextFetcher = {
+  id: "section",
+  title: "The section at the caret",
+  when: "perRequest",
+  staleOn: ["always"],
+  maxTokens: 1_200,
+  slot: 6,
+  languages: ["tsp"],
+  documents: "scratch",
+  atCaret: true,
+  deadline: SECTION_DEADLINE,
+  fetch: (env) => {
+    const caret = env.caret;
+    if (caret === undefined) return Effect.succeed("");
+    return env.codeIntel
+      .languageRequest(
+        {
+          document: env.document,
+          languageId: "tsp",
+          method: "tsp/fileContext",
+          params: { position: caret },
+          deadline: SECTION_DEADLINE,
+        },
+        env.client,
+      )
+      .pipe(Effect.map((answer) => formatSection(asObject<TspFileContext>(answer), caret)));
+  },
+};
+
 const history: ContextFetcher = {
   id: "history",
   title: "Recent edits (oldest first)",
   when: "perRequest",
   staleOn: ["always"],
   maxTokens: 1_200,
-  slot: 6,
+  slot: 7,
   deadline: CURSOR_DEADLINE,
   fetch: (env) => {
     // The newest edits matter most: keep them, dropping the oldest past the cap.
@@ -366,8 +427,9 @@ const cursor: ContextFetcher = {
   when: "perRequest",
   staleOn: ["always"],
   maxTokens: 400,
-  slot: 7,
+  slot: 8,
   languages: ["tsp"],
+  atCaret: true,
   deadline: CURSOR_DEADLINE,
   fetch: (env) => {
     const caret = env.caret;
@@ -417,14 +479,17 @@ export const CONTEXT_FETCHERS: ReadonlyArray<ContextFetcher> = [
   placement,
   recentFiles,
   recentChat,
+  section,
   history,
   cursor,
 ];
 
-export const fetchersFor = (when: ContextFetcher["when"], languageId: string) =>
+export const fetchersFor = (when: ContextFetcher["when"], languageId: string, scratch: boolean) =>
   CONTEXT_FETCHERS.filter(
     (row) =>
-      row.when === when && (row.languages === undefined || row.languages.includes(languageId)),
+      row.when === when &&
+      (row.documents === undefined || row.documents === (scratch ? "scratch" : "file")) &&
+      (row.languages === undefined || row.languages.includes(languageId)),
   );
 
 /** `tsp/fileContext`, asked once for every row that reads it. */

@@ -128,6 +128,11 @@ export interface CodeEditingOptions {
   readonly predictionShowing?: () => boolean;
   /** Labels to rank first (what a prediction would write). Read when the list is built or typed into. */
   readonly preferredLabels?: () => ReadonlyArray<string>;
+  /**
+   * The side of the caret's line the list opens on; signature help takes the other. A composer
+   * at the window's foot opens the list upward, over the thread.
+   */
+  readonly listSide?: "top" | "bottom";
 }
 
 /**
@@ -611,6 +616,7 @@ export function useCodeEditing(options: CodeEditingOptions) {
     <>
       {signature !== null ? (
         <CodeSignaturePopup
+          side={options.listSide === "top" ? "bottom" : "top"}
           anchor={view.anchorAt(signature.position)}
           help={signature.help}
           shown={signature.shown}
@@ -618,6 +624,7 @@ export function useCodeEditing(options: CodeEditingOptions) {
       ) : null}
       {list !== null && selectedMatch !== undefined ? (
         <CodeCompletionList
+          side={options.listSide ?? "bottom"}
           anchor={view.anchorAt(list.wordStart)}
           matches={list.matches}
           selected={list.selected}

@@ -32,6 +32,18 @@ import {
   type CodeIntelOnTypeFormattingInput,
   type CodeIntelFormatInput,
   type CodeIntelTextEditsResult,
+  type CodeIntelScopesInput,
+  type CodeIntelScopesResult,
+  type CodeIntelScopePeekInput,
+  type CodeIntelScopePeekResult,
+  type CodeScopeAnchor,
+  type CodeScopeName,
+  type CodeScopePlacement,
+  type CodeScopeSection,
+  type CodeScopeSource,
+  type CodeSymbolKind,
+  CODE_INTEL_SCOPE_NAMES_MAX,
+  CODE_INTEL_SCOPE_PEEK_LINES,
   type CodeServerFeatures,
   type CodeLibraryRoot,
   type CodeLocation,
@@ -196,6 +208,18 @@ export class CodeIntel extends Context.Service<
       input: CodeLanguageRequest,
       client?: CodeIntelClient,
     ) => Effect.Effect<unknown, CodeIntelError>;
+    /**
+     * Where each path a TSP document's comments name would place code, and how the language
+     * server sectioned the document itself (`tsp/fileContext`).
+     */
+    readonly scopes: (
+      input: CodeIntelScopesInput,
+      client?: CodeIntelClient,
+    ) => Effect.Effect<CodeIntelScopesResult, CodeIntelError>;
+    /** A place's last lines and the names it sees; for a new file, the files beside it. */
+    readonly scopePeek: (
+      input: CodeIntelScopePeekInput,
+    ) => Effect.Effect<CodeIntelScopePeekResult, CodeIntelError>;
   }
 >()("t3/codeIntel/CodeIntel") {}
 
@@ -256,10 +280,119 @@ interface ResolvedDocument {
   readonly root: string;
   readonly row: LanguageRow;
   readonly documentLanguageId: string;
-  readonly realPath: string;
+  /** The real path's URI, or the connection's scratch URI. */
+  readonly uri: string;
   readonly text: string;
   readonly revision: string;
 }
+
+const SCRATCH_NAME = /^[\w.-]{1,64}$/;
+
+/** A scratch document's buffer key: never a client's file path. */
+const bufferKeyOf = (
+  root: string,
+  document: { readonly path: string; readonly scratch?: boolean | undefined },
+): BufferStore.BufferKey => ({
+  root,
+  path: document.scratch === true ? BufferStore.scratchKeyPath(document.path) : document.path,
+});
+
+/** TSP's own rule for a placement path: workspace-relative, plain segments, a TSP file. */
+const isScopePath = (relative: string) =>
+  relative.length > 0 &&
+  !relative.startsWith("~") &&
+  !/[\\:]/.test(relative) &&
+  relative.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..") &&
+  /\.tspx?$/.test(relative);
+
+/** The namespace TSP gives a file from its folder: `src/` and the root give none. */
+const folderNamespace = (relative: string) => {
+  const folder = relative.split("/").slice(0, -1).join("/");
+  if (folder === "" || folder === "src") return "";
+  return folder
+    .replace(/^src\//, "")
+    .split("/")
+    .join(".");
+};
+
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const stringField = (record: Readonly<Record<string, unknown>>, key: string) =>
+  typeof record[key] === "string" ? record[key] : undefined;
+
+const toScopePlacement = (value: unknown): CodeScopePlacement | undefined => {
+  if (!isRecord(value)) return undefined;
+  const path = stringField(value, "path");
+  return {
+    namespace: stringField(value, "namespace") ?? "",
+    ...(path === undefined || path === "" ? {} : { path }),
+  };
+};
+
+/** TSP's placement sources, as the chip tells them. */
+const SCOPE_SOURCES: Readonly<Record<string, CodeScopeSource>> = {
+  marker: "marker",
+  namespaceLine: "marker",
+  hint: "marker",
+  index: "evidence",
+  model: "model",
+};
+
+/** `tsp/fileContext`'s sections; a server without them answers one section, or none. */
+export const toScopeSections = (context: unknown): Array<CodeScopeSection> => {
+  const sections = isRecord(context) && Array.isArray(context.sections) ? context.sections : [];
+  return sections.flatMap((section: unknown) => {
+    if (!isRecord(section)) return [];
+    const range = LspResults.toRange(section.range);
+    const placement = toScopePlacement(section.placement);
+    if (range === undefined || placement === undefined) return [];
+    const source = isRecord(section.placement)
+      ? SCOPE_SOURCES[stringField(section.placement, "source") ?? ""]
+      : undefined;
+    const candidates = Array.isArray(section.candidates)
+      ? section.candidates.map(toScopePlacement).filter((value) => value !== undefined)
+      : [];
+    return [{ range, source: source ?? "none", placement, candidates }];
+  });
+};
+
+const SIBLING_KINDS: Readonly<Record<string, CodeSymbolKind>> = {
+  function: "function",
+  flow: "function",
+  record: "struct",
+  struct: "struct",
+  class: "class",
+  enum: "enum",
+  interface: "interface",
+  trait: "interface",
+  alias: "typeParameter",
+  type: "typeParameter",
+  newtype: "typeParameter",
+  let: "variable",
+  const: "constant",
+  store: "variable",
+  module: "module",
+  namespace: "namespace",
+};
+
+/** The names a namespace gives from its other files: `tsp/fileContext`'s siblings. */
+const toSiblingNames = (context: unknown): Array<CodeScopeName> => {
+  const siblings = isRecord(context) && Array.isArray(context.siblings) ? context.siblings : [];
+  return siblings.flatMap((sibling: unknown) => {
+    if (!isRecord(sibling)) return [];
+    const name = stringField(sibling, "name");
+    if (name === undefined) return [];
+    const signature = stringField(sibling, "signature");
+    return [
+      {
+        name,
+        kind: SIBLING_KINDS[stringField(sibling, "kind") ?? ""] ?? "other",
+        ...(signature === undefined || signature === "" ? {} : { type: signature }),
+      },
+    ];
+  });
+};
 
 const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -326,10 +459,19 @@ const make = Effect.gen(function* () {
       root,
       row: language.row,
       documentLanguageId: language.documentLanguageId,
-      realPath,
+      uri: pathToUri(realPath),
       text: file.contents,
       revision: fileContentRevision(file.contents),
     } satisfies ResolvedDocument;
+  });
+
+  /** A scratch document's language: one plain name, of a language that checks text with no file. */
+  const scratchLanguage = Effect.fnUntraced(function* (name: string) {
+    const language = SCRATCH_NAME.test(name) ? languageForPath(name) : undefined;
+    if (language === undefined || !language.row.scratch) {
+      return yield* fail("unsupported_language", "No language server checks text with no file.");
+    }
+    return language;
   });
 
   /**
@@ -341,6 +483,18 @@ const make = Effect.gen(function* () {
     client: CodeIntelClient | undefined,
   ) {
     const root = yield* resolveRoot(document.cwd);
+    if (document.scratch === true) {
+      yield* scratchLanguage(document.path);
+      const buffer =
+        client === undefined || document.buffer === undefined
+          ? undefined
+          : yield* client.awaitRevision(bufferKeyOf(root, document), document.buffer, BUFFER_WAIT);
+      // Text with no file has no disk to fall back on.
+      if (buffer === undefined) {
+        return yield* fail("stale_document", "The server does not hold the text shown.");
+      }
+      return { root, ...buffer } satisfies ResolvedDocument;
+    }
     if (document.buffer !== undefined) {
       const buffer =
         client === undefined
@@ -356,14 +510,7 @@ const make = Effect.gen(function* () {
         if (Option.isSome(disk) && disk.value.revision === document.buffer) return disk.value;
         return yield* fail("stale_document", "The server does not hold the text shown.");
       }
-      return {
-        root,
-        row: buffer.row,
-        documentLanguageId: buffer.documentLanguageId,
-        realPath: buffer.realPath,
-        text: buffer.text,
-        revision: buffer.revision,
-      } satisfies ResolvedDocument;
+      return { root, ...buffer } satisfies ResolvedDocument;
     }
     const resolved = yield* readDocument(root, document.path);
     if (document.ifRevision !== undefined && document.ifRevision !== resolved.revision) {
@@ -478,7 +625,7 @@ const make = Effect.gen(function* () {
     ) => Effect.Effect<A, CodeIntelError | LspError>,
   ) =>
     withServer(document.row, document.root, deadline, (live, send) =>
-      live.session.withDocument(document, ask(live, send, pathToUri(document.realPath))),
+      live.session.withDocument(document, ask(live, send, document.uri)),
     );
 
   const supports = (live: LanguageServerPool.LiveServer, capability: string) => {
@@ -720,13 +867,23 @@ const make = Effect.gen(function* () {
     function* (input, client) {
       yield* pool.assertEnabled;
       const root = yield* resolveRoot(input.cwd);
-      const language = languageForPath(input.path);
+      const language =
+        input.scratch === true ? yield* scratchLanguage(input.path) : languageForPath(input.path);
       if (language === undefined) {
         return yield* fail("unsupported_language", "No language server handles this kind of file.");
       }
-      const key = { root, path: input.path };
+      const key = bufferKeyOf(root, input);
       // The read rule is checked once, when the buffer is first held; later changes reuse it.
-      const target = (yield* client.buffer(key)) ?? (yield* readDocument(root, input.path));
+      // A scratch document reads nothing: it goes to the server under this connection's URI.
+      const target =
+        (yield* client.buffer(key)) ??
+        (input.scratch === true
+          ? {
+              row: language.row,
+              documentLanguageId: language.documentLanguageId,
+              uri: client.scratchUri(input.path),
+            }
+          : yield* readDocument(root, input.path));
       const outcome = yield* client.sync(key, target, input.sync, input.revision);
       switch (outcome._tag) {
         case "synced":
@@ -782,7 +939,7 @@ const make = Effect.gen(function* () {
         client === undefined
           ? ""
           : client.keepList({
-              key: { root: document.root, path: input.document.path },
+              key: bufferKeyOf(document.root, input.document),
               revision: document.revision,
               items: answer.raw,
             });
@@ -801,9 +958,10 @@ const make = Effect.gen(function* () {
     const deadline = yield* startDeadline(POSITION_DEADLINE);
     const document = yield* resolveDocument(input.document, client).pipe(within(deadline));
     const kept = client?.list(input.listId);
+    const key = bufferKeyOf(document.root, input.document);
     // A list is resolved only against the file it was asked about.
     const raw =
-      kept !== undefined && kept.key.root === document.root && kept.key.path === input.document.path
+      kept !== undefined && kept.key.root === key.root && kept.key.path === key.path
         ? kept.items[input.index]
         : undefined;
     if (raw === undefined) {
@@ -842,7 +1000,16 @@ const make = Effect.gen(function* () {
                   isRetrigger: input.isRetrigger,
                 },
               }),
-            ).pipe(Effect.map(LspResults.toSignatureHelp))
+            ).pipe(
+              Effect.map(LspResults.toSignatureHelp),
+              // A TSP server before scratch signature help answers "expected file URI".
+              Effect.catchTags({
+                LspResponseError: (error) =>
+                  input.document.scratch === true
+                    ? Effect.succeed(LspResults.toSignatureHelp(null))
+                    : Effect.fail(error),
+              }),
+            )
           : Effect.succeed(LspResults.toSignatureHelp(null)),
       );
       return {
@@ -1270,9 +1437,171 @@ const make = Effect.gen(function* () {
     }).pipe(boundedBy(input.deadline));
   });
 
+  /** `tsp/fileContext` of a document; `undefined` from a server that does not know it. */
+  const askFileContext = (document: ResolvedDocument, deadline: Deadline) =>
+    askDocument(document, deadline, (_live, send, uri) =>
+      send("tsp/fileContext", { textDocument: { uri } }).pipe(
+        Effect.catchTags({
+          LspResponseError: (error) =>
+            error.code === LSP_METHOD_NOT_FOUND ? Effect.undefined : Effect.fail(error),
+        }),
+      ),
+    );
+
+  /**
+   * The real path of the nearest folder of `relative` that exists, when it stays inside the root
+   * and outside the server's own state: a link there could name a folder anywhere.
+   */
+  const realFolderInside = Effect.fnUntraced(function* (root: string, relative: string) {
+    const segments = relative.split("/").slice(0, -1);
+    for (let depth = segments.length; depth >= 0; depth -= 1) {
+      const real = yield* fileSystem
+        .realPath(path.join(root, ...segments.slice(0, depth)))
+        .pipe(Effect.option);
+      if (Option.isNone(real)) continue;
+      if (!KnownWorkspaces.isWithinRoot(path, real.value, root)) return undefined;
+      if (yield* isServerInternalPath(real.value)) return undefined;
+      return depth === segments.length ? real.value : null;
+    }
+    return undefined;
+  });
+
+  /**
+   * Where code placed at `relative` is checked: the file, read through the read rule, with the
+   * namespace its server gives it; or a new file and its folder's namespace. `undefined` for a
+   * path that is not a TSP file the client may read, or one inside the server's own state.
+   */
+  const placeOf = Effect.fnUntraced(function* (
+    root: string,
+    relative: string,
+    deadline: Deadline,
+  ): Effect.fn.Return<
+    { readonly anchor: CodeScopeAnchor; readonly document?: ResolvedDocument } | undefined,
+    CodeIntelError
+  > {
+    if (!isScopePath(relative)) return undefined;
+    if (yield* isServerInternalPath(path.join(root, ...relative.split("/")))) return undefined;
+    const read = yield* readDocument(root, relative).pipe(Effect.result);
+    if (read._tag === "Failure") {
+      if (read.failure.reason !== "not_found") return undefined;
+      if ((yield* realFolderInside(root, relative)) === undefined) return undefined;
+      return {
+        anchor: { path: relative, exists: false, namespace: folderNamespace(relative) },
+      };
+    }
+    const document = read.success;
+    if (document.row.id !== "tsp") return undefined;
+    const context = yield* askFileContext(document, deadline);
+    const namespace =
+      isRecord(context) && typeof context.namespace === "string"
+        ? context.namespace
+        : folderNamespace(relative);
+    const lines = document.text.replace(/\r?\n$/, "").split(/\r?\n/);
+    return {
+      anchor: { path: relative, exists: true, namespace, line: Math.max(1, lines.length) },
+      document,
+    };
+  });
+
+  const scopes: CodeIntel["Service"]["scopes"] = Effect.fn("CodeIntel.scopes")(
+    function* (input, client) {
+      const deadline = yield* startDeadline(POSITION_DEADLINE);
+      const document = yield* resolveDocument(input.document, client).pipe(within(deadline));
+      if (document.row.id !== "tsp") {
+        return yield* fail("unsupported_language", "Only TSP documents have scopes.");
+      }
+      const anchors = yield* Effect.forEach(
+        input.paths,
+        (relative) =>
+          placeOf(document.root, relative, deadline).pipe(
+            Effect.map((place) => place?.anchor ?? null),
+          ),
+        { concurrency: LOCATION_CONCURRENCY },
+      );
+      const context = yield* askFileContext(document, deadline);
+      return { anchors, sections: toScopeSections(context), revision: document.revision };
+    },
+  );
+
+  /** The file's own top-level declarations, then what its namespace gives from other files. */
+  const namesAt = Effect.fnUntraced(function* (document: ResolvedDocument, deadline: Deadline) {
+    const own = yield* askDocument(document, deadline, (live, send, uri) =>
+      supports(live, "documentSymbolProvider")
+        ? send("textDocument/documentSymbol", { textDocument: { uri } }).pipe(
+            Effect.map((result) => LspResults.toDocumentSymbols(result, uri)),
+          )
+        : Effect.succeed([]),
+    );
+    const siblings = toSiblingNames(yield* askFileContext(document, deadline));
+    const names: Array<CodeScopeName> = own.map((symbol) => ({
+      name: symbol.name,
+      kind: symbol.kind,
+      ...(symbol.detail === undefined ? {} : { type: symbol.detail }),
+    }));
+    const seen = new Set(names.map((name) => name.name));
+    for (const sibling of siblings) {
+      if (!seen.has(sibling.name)) names.push(sibling);
+      seen.add(sibling.name);
+    }
+    return names.slice(0, CODE_INTEL_SCOPE_NAMES_MAX);
+  });
+
+  const scopePeek: CodeIntel["Service"]["scopePeek"] = Effect.fn("CodeIntel.scopePeek")(
+    function* (input) {
+      const deadline = yield* startDeadline(POSITION_DEADLINE);
+      const root = yield* resolveRoot(input.cwd).pipe(within(deadline));
+      const place = yield* placeOf(root, input.path, deadline);
+      if (place === undefined) {
+        return yield* fail("path_not_allowed", "This is not a TSP file the server may read.");
+      }
+      if (place.document !== undefined) {
+        const lines = place.document.text.replace(/\r?\n$/, "").split(/\r?\n/);
+        const startLine = Math.max(0, lines.length - CODE_INTEL_SCOPE_PEEK_LINES);
+        return {
+          anchor: place.anchor,
+          startLine,
+          text: lines
+            .slice(startLine)
+            .map((line) => line.slice(0, CODE_INTEL_LINE_TEXT_MAX_LENGTH)),
+          beside: [],
+          names: yield* namesAt(place.document, deadline),
+        };
+      }
+      const folder = input.path.split("/").slice(0, -1);
+      // Listed only by its checked real path; a folder not made yet has nothing beside.
+      const realFolder = yield* realFolderInside(root, input.path);
+      const entries =
+        realFolder === undefined || realFolder === null
+          ? []
+          : yield* fileSystem
+              .readDirectory(realFolder)
+              .pipe(Effect.orElseSucceed((): Array<string> => []));
+      const beside = entries
+        .filter((name) => /\.tspx?$/.test(name))
+        .toSorted()
+        .slice(0, 12);
+      const neighbour =
+        beside[0] === undefined
+          ? undefined
+          : yield* readDocument(root, [...folder, beside[0]].join("/")).pipe(Effect.option);
+      return {
+        anchor: place.anchor,
+        startLine: 0,
+        text: [],
+        beside,
+        names:
+          neighbour === undefined || Option.isNone(neighbour)
+            ? []
+            : yield* namesAt(neighbour.value, deadline),
+      };
+    },
+  );
+
   return CodeIntel.of({
     documentText,
     languageRequest,
+    scopes,
+    scopePeek,
     connect: BufferStore.connect,
     status,
     definition,

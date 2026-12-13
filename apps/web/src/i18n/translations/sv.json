@@ -10073,6 +10073,7 @@
   "8af18b4dc099e213": ["Kodspråk: ", ["language"]],
   "62e73a0258ffec13": "Sök språk",
   "71d8b593668d2106": "Inga matchande språk.",
+  "f4a9fe7bd5258b74": "tsp stopped",
   "f7801b67d901b54d": "Filer och mappar",
   "a1959ad320a84f28": "Kommandon",
   "3625049ca3119da9": "Färdigheter",
@@ -10181,6 +10182,31 @@
   "71469d9788f25f92": "Klicka för att behålla hela historiken",
   "5ee0a4ddf93a60c6": "Behåll",
   "5f99025eb98f010d": "Komprimera",
+  "8638debeb5576cc1": "No place",
+  "c37843a51c89ca89": "File",
+  "8e999a3e77c6d9cc": "New file",
+  "7cb92c86edd1339a": "checked on its own",
+  "1525d33c17f85281": [
+    "Nothing in this project matches “",
+    ["words"],
+    "”. The code under it sees the names in this prompt only."
+  ],
+  "a0d3bb2596d1d360": "No file yet. The section is checked as a new file in this folder.",
+  "df850e4b6f73eef6": "beside",
+  "197f15aa00c83424": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["this section, ", ["count"], " line"],
+        "other": ["this section, ", ["count"], " lines"]
+      }
+    ]
+  ],
+  "bfdc2f563cd1e1f4": "in scope",
+  "acc2408d568d6bfa": "You picked this place.",
+  "6dc4b017b6920a7d": "Find one again",
+  "48cc5e4bdf03a2c8": "Other places it considered",
   "10365074973908d6": "Röstinmatningen misslyckades",
   "0c9a4cf1a81a384e": ["Laddar ned modell ", ["percent"], " %"],
   "b40f317a248dc666": "Spelar in",
@@ -10259,6 +10285,11 @@
     },
     " med en prompt i inmatningsfältet för att lägga undan den."
   ],
+  "c578b7c772715977": [["source"], " · at ", ["place"]],
+  "fba815e1a8ee4ce9": "no place found",
+  "3e913d04c4aef15a": [["file"], ":", ["line"], " · end of file"],
+  "7aacdbbe3796bdb2": ["new · ", ["path"]],
+  "677e568690cae72c": ["1 of ", ["count"]],
   "07937f191225f79b": [
     [
       "count",
@@ -17399,6 +17430,8 @@
   "49811d498a77ce28": "Primär miljö",
   "a2ba193e74ee5e1b": "this machine",
   "7174ec78d27b54d4": "Fler åtgärder för den här datorn",
+  "70cf445fcddd0a13": "Lossa",
+  "a0264063c718257f": "Fäst",
   "32f50e2de26da758": "Version",
   "7bc4713b617218c1": "server",
   "a6fb12d3c1a0859c": "Försök uppdatera igen",
@@ -17449,6 +17482,7 @@
   ],
   "2b382086196fdd96": "Standarddistribution",
   "dd2ebe5b11195240": "Ändringar av nätverksexponering startar om backenden och måste styras där serverprocessen startas.",
+  "a7f525695195f5b3": "Byt namn…",
   "5efa21c55ba2ac54": "Den här anslutningen kan skapa åtkomstlänkar men kan inte visa auktoriserade klienter.",
   "40335d08877bc746": "Tillämpar…",
   "84fc63fcbcce915e": "Inaktivera Tailscale HTTPS?",
@@ -19780,8 +19814,6 @@
   "7c16da895b8f6c2a": "Uppdatera",
   "36fe056f9e13d36f": ["Lossa ", ["label"]],
   "b71568956ab7ff02": ["Fäst ", ["label"]],
-  "70cf445fcddd0a13": "Lossa",
-  "a0264063c718257f": "Fäst",
   "b0c86b3130480d20": ["Stäng av ", ["label"]],
   "84cc62623bcaa084": ["Slå på ", ["label"]],
   "9e36adf4dc5897ed": "Stäng av",
@@ -19833,7 +19865,6 @@
   "74e07ef595e2da40": "Parkoppla den här anslutningen med både behörigheterna Visa relä och Hantera relä för att redigera de här inställningarna.",
   "381a8aa201ad37bb": "Klicka på ”Lägg till miljö” för att parkoppla en annan miljö, eller anslut en från T3 Connect.",
   "65bd4de1da736b95": "Klicka på ”Lägg till miljö” för att parkoppla en annan miljö.",
-  "a7f525695195f5b3": "Byt namn…",
   "579a261154e2db62": "Kopiera MCP-URL",
   "4a1e6124e121d54f": "Kopiera spårnings-ID",
   "ffd3cdd328e21c9d": "Kopiera",

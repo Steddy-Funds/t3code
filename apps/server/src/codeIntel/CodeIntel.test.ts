@@ -2044,6 +2044,245 @@ describe("CodeIntel", () => {
     );
   });
 
+  describe("scratch documents", () => {
+    const syncScratch = (
+      cwd: string,
+      name: string,
+      text: string,
+      client: CodeIntel.CodeIntelClient,
+    ) =>
+      Effect.flatMap(CodeIntel.CodeIntel, (codeIntel) =>
+        codeIntel.syncBuffer(
+          {
+            cwd,
+            path: name,
+            scratch: true,
+            sync: { _tag: "open", text },
+            revision: fileContentRevision(text),
+          },
+          client,
+        ),
+      );
+    const scratchDocument = (cwd: string, name: string, text: string) => ({
+      cwd,
+      path: name,
+      scratch: true,
+      buffer: fileContentRevision(text),
+    });
+    const openedUris = (record: string) =>
+      requestsOf(record, "textDocument/didOpen").map(
+        (message) => message.params?.textDocument.uri as string,
+      );
+
+    it.effect(
+      "checks text with no file, under a URI that is no file and differs per connection",
+      () =>
+        inScenario({ flags: TSP_FLAGS }, (s) =>
+          Effect.gen(function* () {
+            const codeIntel = yield* CodeIntel.CodeIntel;
+            const first = yield* codeIntel.connect;
+            const second = yield* codeIntel.connect;
+            const cwd = yield* makeWorkspace({ "pay.tsp": "hello\n" });
+            const text = "greet\n";
+
+            yield* syncScratch(cwd, "block.tsp", text, first);
+            yield* syncScratch(cwd, "block.tsp", text, second);
+            const hover = (client: CodeIntel.CodeIntelClient) =>
+              codeIntel.hover(
+                { document: scratchDocument(cwd, "block.tsp", text), position: at(0, 1) },
+                client,
+              );
+
+            expect((yield* hover(first)).markdown).toBe("**greet**");
+            expect((yield* hover(second)).markdown).toBe("**greet**");
+            const uris = openedUris(s.record);
+            expect(uris).toHaveLength(2);
+            expect(uris.every((uri) => uri.startsWith("t3-scratch://"))).toBe(true);
+            expect(uris[0]).not.toBe(uris[1]);
+            // Nothing was written beside the workspace's own file.
+            expect(NodeFS.readdirSync(cwd)).toEqual(["pay.tsp"]);
+          }),
+        ),
+    );
+
+    it.effect("serves a scratch document only to the connection that synced it", () =>
+      inScenario({ flags: TSP_FLAGS }, (s) =>
+        Effect.gen(function* () {
+          const codeIntel = yield* CodeIntel.CodeIntel;
+          const owner = yield* codeIntel.connect;
+          const other = yield* codeIntel.connect;
+          const cwd = yield* makeWorkspace({ "pay.tsp": "hello\n" });
+          const text = "greet\n";
+          yield* syncScratch(cwd, "block.tsp", text, owner);
+          const input = { document: scratchDocument(cwd, "block.tsp", text), position: at(0, 1) };
+
+          const fromOther = yield* forkRequest(codeIntel.hover(input, other));
+          yield* TestClock.adjust(250);
+
+          expect(yield* fromOther.outcome).toMatchObject({
+            _tag: "Failure",
+            error: { reason: "stale_document" },
+          });
+          expect(yield* reasonOf(codeIntel.hover(input))).toBe("stale_document");
+          expect(noWorkspaceStarted(s.record)).toBe(true);
+        }),
+      ),
+    );
+
+    it.effect("keeps a scratch document apart from a file of the same name", () =>
+      inScenario({ flags: TSP_FLAGS }, () =>
+        Effect.gen(function* () {
+          const codeIntel = yield* CodeIntel.CodeIntel;
+          const client = yield* codeIntel.connect;
+          const cwd = yield* makeWorkspace({ "a.tsp": "hello\n" });
+          yield* syncText(cwd, "a.tsp", "fromFile\n", client);
+          yield* syncScratch(cwd, "a.tsp", "fromBlock\n", client);
+
+          const file = yield* codeIntel.hover(
+            {
+              document: { cwd, path: "a.tsp", buffer: fileContentRevision("fromFile\n") },
+              position: at(0, 1),
+            },
+            client,
+          );
+          const block = yield* codeIntel.hover(
+            { document: scratchDocument(cwd, "a.tsp", "fromBlock\n"), position: at(0, 1) },
+            client,
+          );
+
+          expect(file.markdown).toBe("**fromFile**");
+          expect(block.markdown).toBe("**fromBlock**");
+        }),
+      ),
+    );
+
+    it.effect.each([
+      ["a name with a folder", "shop/block.tsp"],
+      ["a language that checks no text without a file", "block.py"],
+      ["no extension", "block"],
+    ] as const)("refuses a scratch document with $0", ([, name]) =>
+      inScenario({ flags: TSP_FLAGS }, (s) =>
+        Effect.gen(function* () {
+          const codeIntel = yield* CodeIntel.CodeIntel;
+          const client = yield* codeIntel.connect;
+          const cwd = yield* makeWorkspace({ "a.tsp": "hello\n" });
+
+          expect(yield* reasonOf(syncScratch(cwd, name, "x\n", client))).toBe(
+            "unsupported_language",
+          );
+          expect(noWorkspaceStarted(s.record)).toBe(true);
+        }),
+      ),
+    );
+
+    it.effect("answers a scratch request without a buffer revision as stale, never from disk", () =>
+      inScenario({ flags: TSP_FLAGS }, (s) =>
+        Effect.gen(function* () {
+          const codeIntel = yield* CodeIntel.CodeIntel;
+          const client = yield* codeIntel.connect;
+          const cwd = yield* makeWorkspace({ "block.tsp": "onDisk\n" });
+
+          expect(
+            yield* reasonOf(
+              codeIntel.hover(
+                { document: { cwd, path: "block.tsp", scratch: true }, position: at(0, 1) },
+                client,
+              ),
+            ),
+          ).toBe("stale_document");
+          expect(noWorkspaceStarted(s.record)).toBe(true);
+        }),
+      ),
+    );
+
+    it.effect("places the paths a block names: a file, a new file, and paths it may not use", () =>
+      inScenario({ flags: TSP_FLAGS }, () =>
+        Effect.gen(function* () {
+          const codeIntel = yield* CodeIntel.CodeIntel;
+          const client = yield* codeIntel.connect;
+          const cwd = yield* makeWorkspace({
+            "src/shop/pay.tsp": "record Order(total: int);\nfunction pay() {}\n",
+            "notes.md": "x\n",
+          });
+          const outside = yield* makeWorkspace({ "elsewhere.tsp": "x\n" });
+          NodeFS.symlinkSync(outside, NodePath.join(cwd, "linked"));
+          const text = "greet\n";
+          yield* syncScratch(cwd, "block.tsp", text, client);
+
+          const answer = yield* codeIntel.scopes(
+            {
+              document: scratchDocument(cwd, "block.tsp", text),
+              paths: [
+                "src/shop/pay.tsp",
+                "src/shop/fees.tsp",
+                "../outside.tsp",
+                "notes.md",
+                "/etc/x.tsp",
+                "~/home.tsp",
+                "linked/new.tsp",
+              ],
+            },
+            client,
+          );
+
+          expect(answer.anchors).toEqual([
+            { path: "src/shop/pay.tsp", exists: true, namespace: "shop", line: 2 },
+            { path: "src/shop/fees.tsp", exists: false, namespace: "shop" },
+            null,
+            null,
+            null,
+            null,
+            // A new file under a link that leaves the workspace is no place.
+            null,
+          ]);
+          // A server without `tsp/fileContext` has no sections to give.
+          expect(answer.sections).toEqual([]);
+          expect(answer.revision).toBe(fileContentRevision(text));
+        }),
+      ),
+    );
+
+    it.effect("peeks at a file's last lines, and at what sits beside a new one", () =>
+      inScenario({ flags: TSP_FLAGS }, () =>
+        Effect.gen(function* () {
+          const codeIntel = yield* CodeIntel.CodeIntel;
+          const lines = Array.from({ length: 9 }, (_, index) => `def line${index}`);
+          const cwd = yield* makeWorkspace({
+            "shop/pay.tsp": `${lines.join("\n")}\n`,
+            "shop/refunds.tsp": "def refund\n",
+          });
+
+          const file = yield* codeIntel.scopePeek({ cwd, path: "shop/pay.tsp" });
+          const fresh = yield* codeIntel.scopePeek({ cwd, path: "shop/fees.tsp" });
+
+          expect(file.anchor).toEqual({
+            path: "shop/pay.tsp",
+            exists: true,
+            namespace: "shop",
+            line: 9,
+          });
+          expect(file.startLine).toBe(3);
+          expect(file.text).toEqual(lines.slice(3));
+          expect(fresh.anchor).toEqual({ path: "shop/fees.tsp", exists: false, namespace: "shop" });
+          expect(fresh.text).toEqual([]);
+          expect(fresh.beside).toEqual(["pay.tsp", "refunds.tsp"]);
+          expect(yield* reasonOf(codeIntel.scopePeek({ cwd, path: "../x.tsp" }))).toBe(
+            "path_not_allowed",
+          );
+          // A link out of the workspace never lists what sits beside it there.
+          const outside = yield* makeWorkspace({ "secret.tsp": "x\n" });
+          NodeFS.symlinkSync(outside, NodePath.join(cwd, "shop", "linked"));
+          expect(yield* reasonOf(codeIntel.scopePeek({ cwd, path: "shop/linked/new.tsp" }))).toBe(
+            "path_not_allowed",
+          );
+          expect(yield* reasonOf(codeIntel.scopePeek({ cwd, path: "~/new.tsp" }))).toBe(
+            "path_not_allowed",
+          );
+        }),
+      ),
+    );
+  });
+
   describe("diagnostics", () => {
     const messages = (result: { readonly diagnostics: ReadonlyArray<{ message: string }> }) =>
       result.diagnostics.map((diagnostic) => diagnostic.message);

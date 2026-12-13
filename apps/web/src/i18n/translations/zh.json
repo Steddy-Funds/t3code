@@ -9321,6 +9321,7 @@
   "8af18b4dc099e213": ["代码语言：", ["language"]],
   "62e73a0258ffec13": "搜索语言",
   "71d8b593668d2106": "没有匹配的语言。",
+  "f4a9fe7bd5258b74": "tsp stopped",
   "f7801b67d901b54d": "文件和文件夹",
   "a1959ad320a84f28": "命令",
   "3625049ca3119da9": "技能",
@@ -9417,6 +9418,31 @@
   "71469d9788f25f92": "点击以保留完整历史记录",
   "5ee0a4ddf93a60c6": "保留",
   "5f99025eb98f010d": "压缩",
+  "8638debeb5576cc1": "No place",
+  "c37843a51c89ca89": "File",
+  "8e999a3e77c6d9cc": "New file",
+  "7cb92c86edd1339a": "checked on its own",
+  "1525d33c17f85281": [
+    "Nothing in this project matches “",
+    ["words"],
+    "”. The code under it sees the names in this prompt only."
+  ],
+  "a0d3bb2596d1d360": "No file yet. The section is checked as a new file in this folder.",
+  "df850e4b6f73eef6": "beside",
+  "197f15aa00c83424": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["this section, ", ["count"], " line"],
+        "other": ["this section, ", ["count"], " lines"]
+      }
+    ]
+  ],
+  "bfdc2f563cd1e1f4": "in scope",
+  "acc2408d568d6bfa": "You picked this place.",
+  "6dc4b017b6920a7d": "Find one again",
+  "48cc5e4bdf03a2c8": "Other places it considered",
   "10365074973908d6": "语音输入失败",
   "0c9a4cf1a81a384e": ["正在下载模型 ", ["percent"], "%"],
   "b40f317a248dc666": "正在录音",
@@ -9490,6 +9516,11 @@
     },
     " 即可暂存。"
   ],
+  "c578b7c772715977": [["source"], " · at ", ["place"]],
+  "fba815e1a8ee4ce9": "no place found",
+  "3e913d04c4aef15a": [["file"], ":", ["line"], " · end of file"],
+  "7aacdbbe3796bdb2": ["new · ", ["path"]],
+  "677e568690cae72c": ["1 of ", ["count"]],
   "07937f191225f79b": [
     [
       "count",
@@ -16290,6 +16321,8 @@
   "49811d498a77ce28": "主环境",
   "a2ba193e74ee5e1b": "this machine",
   "7174ec78d27b54d4": "此机器的更多操作",
+  "70cf445fcddd0a13": "取消置顶",
+  "a0264063c718257f": "置顶",
   "32f50e2de26da758": "版本",
   "7bc4713b617218c1": "服务器",
   "a6fb12d3c1a0859c": "重试更新",
@@ -16340,6 +16373,7 @@
   ],
   "2b382086196fdd96": "默认发行版",
   "dd2ebe5b11195240": "更改网络开放设置会重启后端，必须在启动服务器进程的位置操作。",
+  "a7f525695195f5b3": "重命名…",
   "5efa21c55ba2ac54": "此连接可以创建访问链接，但无法查看已授权的客户端。",
   "40335d08877bc746": "正在应用…",
   "84fc63fcbcce915e": "停用 Tailscale HTTPS？",
@@ -18586,8 +18620,6 @@
   "7c16da895b8f6c2a": "更新",
   "36fe056f9e13d36f": ["取消置顶 ", ["label"]],
   "b71568956ab7ff02": ["置顶 ", ["label"]],
-  "70cf445fcddd0a13": "取消置顶",
-  "a0264063c718257f": "置顶",
   "b0c86b3130480d20": ["关闭 ", ["label"]],
   "84cc62623bcaa084": ["开启 ", ["label"]],
   "9e36adf4dc5897ed": "关闭",
@@ -18633,7 +18665,6 @@
   "74e07ef595e2da40": "要编辑这些设置，请在配对此连接时同时授予“查看中继”和“管理中继”权限。",
   "381a8aa201ad37bb": "点击“添加环境”配对其他环境，或从 T3 Connect 连接一个环境。",
   "65bd4de1da736b95": "点击“添加环境”配对其他环境。",
-  "a7f525695195f5b3": "重命名…",
   "579a261154e2db62": "复制 MCP URL",
   "4a1e6124e121d54f": "复制追踪 ID",
   "ffd3cdd328e21c9d": "复制",

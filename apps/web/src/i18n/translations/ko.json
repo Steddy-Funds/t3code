@@ -9518,6 +9518,7 @@
   "8af18b4dc099e213": ["코드 언어: ", ["language"]],
   "62e73a0258ffec13": "언어 검색",
   "71d8b593668d2106": "일치하는 언어가 없습니다.",
+  "f4a9fe7bd5258b74": "tsp stopped",
   "f7801b67d901b54d": "파일 및 폴더",
   "a1959ad320a84f28": "명령",
   "3625049ca3119da9": "스킬",
@@ -9626,6 +9627,31 @@
   "71469d9788f25f92": "클릭하면 전체 기록 유지",
   "5ee0a4ddf93a60c6": "유지",
   "5f99025eb98f010d": "압축",
+  "8638debeb5576cc1": "No place",
+  "c37843a51c89ca89": "File",
+  "8e999a3e77c6d9cc": "New file",
+  "7cb92c86edd1339a": "checked on its own",
+  "1525d33c17f85281": [
+    "Nothing in this project matches “",
+    ["words"],
+    "”. The code under it sees the names in this prompt only."
+  ],
+  "a0d3bb2596d1d360": "No file yet. The section is checked as a new file in this folder.",
+  "df850e4b6f73eef6": "beside",
+  "197f15aa00c83424": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["this section, ", ["count"], " line"],
+        "other": ["this section, ", ["count"], " lines"]
+      }
+    ]
+  ],
+  "bfdc2f563cd1e1f4": "in scope",
+  "acc2408d568d6bfa": "You picked this place.",
+  "6dc4b017b6920a7d": "Find one again",
+  "48cc5e4bdf03a2c8": "Other places it considered",
   "10365074973908d6": "음성 입력 실패",
   "0c9a4cf1a81a384e": ["모델 다운로드 중 ", ["percent"], "%"],
   "b40f317a248dc666": "녹음 중",
@@ -9699,6 +9725,11 @@
     },
     "을(를) 누르면 임시 저장됩니다."
   ],
+  "c578b7c772715977": [["source"], " · at ", ["place"]],
+  "fba815e1a8ee4ce9": "no place found",
+  "3e913d04c4aef15a": [["file"], ":", ["line"], " · end of file"],
+  "7aacdbbe3796bdb2": ["new · ", ["path"]],
+  "677e568690cae72c": ["1 of ", ["count"]],
   "07937f191225f79b": [
     [
       "count",
@@ -16553,6 +16584,8 @@
   "49811d498a77ce28": "기본 환경",
   "a2ba193e74ee5e1b": "this machine",
   "7174ec78d27b54d4": "이 머신의 추가 작업",
+  "70cf445fcddd0a13": "고정 해제",
+  "a0264063c718257f": "고정",
   "32f50e2de26da758": "버전",
   "7bc4713b617218c1": "서버",
   "a6fb12d3c1a0859c": "업데이트 다시 시도",
@@ -16603,6 +16636,7 @@
   ],
   "2b382086196fdd96": "기본 배포판",
   "dd2ebe5b11195240": "네트워크 노출을 변경하면 백엔드가 다시 시작되므로 서버 프로세스를 실행하는 곳에서 제어해야 합니다.",
+  "a7f525695195f5b3": "이름 변경…",
   "5efa21c55ba2ac54": "이 연결로는 액세스 링크를 만들 수 있지만 승인된 클라이언트는 볼 수 없습니다.",
   "40335d08877bc746": "적용하는 중…",
   "84fc63fcbcce915e": "Tailscale HTTPS를 끌까요?",
@@ -18874,8 +18908,6 @@
   "7c16da895b8f6c2a": "업데이트",
   "36fe056f9e13d36f": [["label"], " 고정 해제"],
   "b71568956ab7ff02": [["label"], " 고정"],
-  "70cf445fcddd0a13": "고정 해제",
-  "a0264063c718257f": "고정",
   "b0c86b3130480d20": [["label"], " 끄기"],
   "84cc62623bcaa084": [["label"], " 켜기"],
   "9e36adf4dc5897ed": "끄기",
@@ -18927,7 +18959,6 @@
   "74e07ef595e2da40": "이 설정을 편집하려면 릴레이 보기 및 릴레이 관리 권한을 모두 사용해 이 연결을 페어링하세요.",
   "381a8aa201ad37bb": "다른 환경을 페어링하려면 “환경 추가”를 클릭하거나 T3 Connect에서 연결하세요.",
   "65bd4de1da736b95": "다른 환경을 페어링하려면 “환경 추가”를 클릭하세요.",
-  "a7f525695195f5b3": "이름 변경…",
   "579a261154e2db62": "MCP URL 복사",
   "4a1e6124e121d54f": "추적 ID 복사",
   "ffd3cdd328e21c9d": "복사",

@@ -55,6 +55,12 @@ export const CodeDocument = Schema.Struct({
    * The server waits briefly for a `syncBuffer` still on its way, then answers `stale_document`.
    */
   buffer: Schema.optional(Schema.String),
+  /**
+   * Text with no file (a composer's ```tsp block): `path` is a name the client chose, one segment
+   * ending `.tsp` or `.tspx`, and `buffer` is required. Nothing is read from or written to disk,
+   * and no other connection can name it.
+   */
+  scratch: Schema.optional(Schema.Boolean),
 });
 export type CodeDocument = typeof CodeDocument.Type;
 
@@ -345,8 +351,97 @@ export const CodeIntelSyncBufferInput = Schema.Struct({
   sync: CodeBufferSync,
   /** `fileContentRevision` of the text after the sync; a mismatch answers `stale_buffer`. */
   revision: Schema.String,
+  /** `CodeDocument.scratch`: the text has no file. */
+  scratch: Schema.optional(Schema.Boolean),
 });
 export type CodeIntelSyncBufferInput = typeof CodeIntelSyncBufferInput.Type;
+
+const CODE_INTEL_SCOPE_PATHS_MAX = 64;
+const CODE_INTEL_SCOPE_PATH_MAX_LENGTH = 512;
+export const CODE_INTEL_SCOPE_PEEK_LINES = 6;
+export const CODE_INTEL_SCOPE_NAMES_MAX = 24;
+const CODE_INTEL_SCOPE_BESIDE_MAX = 12;
+
+/** Where a section of a scratch document is checked: as if its lines sat at the end of `path`. */
+export const CodeScopeAnchor = Schema.Struct({
+  /** Workspace-relative, `.tsp` or `.tspx`. */
+  path: Schema.String,
+  exists: Schema.Boolean,
+  namespace: Schema.String,
+  /** One-based: the file's last line, where the section is read. Absent for a new file. */
+  line: Schema.optional(PositiveInt),
+});
+export type CodeScopeAnchor = typeof CodeScopeAnchor.Type;
+
+/** The language server's placement of a section: a path when it names one, and its namespace. */
+export const CodeScopePlacement = Schema.Struct({
+  path: Schema.optional(Schema.String),
+  namespace: Schema.String,
+});
+export type CodeScopePlacement = typeof CodeScopePlacement.Type;
+
+/**
+ * What placed a section: a marker in its text, the server's name evidence, the server's model,
+ * or nothing (the block's own names only).
+ */
+export const CodeScopeSource = Schema.Literals(["marker", "evidence", "model", "none"]);
+export type CodeScopeSource = typeof CodeScopeSource.Type;
+
+export const CodeScopeSection = Schema.Struct({
+  range: CodeRange,
+  source: CodeScopeSource,
+  placement: CodeScopePlacement,
+  /** Tied scopes the server weighed, when it reports them. */
+  candidates: Schema.Array(CodeScopePlacement),
+});
+export type CodeScopeSection = typeof CodeScopeSection.Type;
+
+export const CodeIntelScopesInput = Schema.Struct({
+  /** A scratch document, synced. */
+  document: CodeDocument,
+  /** Paths the block's comments name, each answered in `anchors` at its index. */
+  paths: Schema.Array(
+    TrimmedNonEmptyString.check(Schema.isMaxLength(CODE_INTEL_SCOPE_PATH_MAX_LENGTH)),
+  ).check(Schema.isMaxLength(CODE_INTEL_SCOPE_PATHS_MAX)),
+});
+export type CodeIntelScopesInput = typeof CodeIntelScopesInput.Type;
+
+export const CodeIntelScopesResult = Schema.Struct({
+  /** `null`: not a workspace path the server may read, or not a TSP file. */
+  anchors: Schema.Array(Schema.NullOr(CodeScopeAnchor)),
+  sections: Schema.Array(CodeScopeSection),
+  revision: Schema.String,
+});
+export type CodeIntelScopesResult = typeof CodeIntelScopesResult.Type;
+
+export const CodeIntelScopePeekInput = Schema.Struct({
+  cwd: TrimmedNonEmptyString,
+  path: TrimmedNonEmptyString.check(Schema.isMaxLength(CODE_INTEL_SCOPE_PATH_MAX_LENGTH)),
+});
+export type CodeIntelScopePeekInput = typeof CodeIntelScopePeekInput.Type;
+
+export const CodeScopeName = Schema.Struct({
+  name: Schema.String,
+  kind: CodeSymbolKind,
+  /** A signature or a type, one line. */
+  type: Schema.optional(Schema.String),
+});
+export type CodeScopeName = typeof CodeScopeName.Type;
+
+/** What a chip's card shows: the file's last lines, or for a new file what sits beside it. */
+export const CodeIntelScopePeekResult = Schema.Struct({
+  anchor: CodeScopeAnchor,
+  /** Zero-based line of `text[0]`. */
+  startLine: NonNegativeInt,
+  text: Schema.Array(
+    Schema.String.check(Schema.isMaxLength(CODE_INTEL_LINE_TEXT_MAX_LENGTH)),
+  ).check(Schema.isMaxLength(CODE_INTEL_SCOPE_PEEK_LINES)),
+  /** TSP files in the folder, for a new file. */
+  beside: Schema.Array(Schema.String).check(Schema.isMaxLength(CODE_INTEL_SCOPE_BESIDE_MAX)),
+  /** The file's own declarations, then what its namespace gives from other files. */
+  names: Schema.Array(CodeScopeName).check(Schema.isMaxLength(CODE_INTEL_SCOPE_NAMES_MAX)),
+});
+export type CodeIntelScopePeekResult = typeof CodeIntelScopePeekResult.Type;
 
 export const CodeIntelSyncBufferResult = Schema.Struct({ revision: Schema.String });
 export type CodeIntelSyncBufferResult = typeof CodeIntelSyncBufferResult.Type;

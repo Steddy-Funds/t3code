@@ -10157,6 +10157,7 @@
   "8af18b4dc099e213": ["Linguagem do código: ", ["language"]],
   "62e73a0258ffec13": "Pesquisar linguagens",
   "71d8b593668d2106": "Nenhuma linguagem correspondente.",
+  "f4a9fe7bd5258b74": "tsp stopped",
   "f7801b67d901b54d": "Arquivos e pastas",
   "a1959ad320a84f28": "Comandos",
   "3625049ca3119da9": "Skills",
@@ -10265,6 +10266,31 @@
   "71469d9788f25f92": "Clique para manter o histórico completo",
   "5ee0a4ddf93a60c6": "Manter",
   "5f99025eb98f010d": "Compactar",
+  "8638debeb5576cc1": "No place",
+  "c37843a51c89ca89": "File",
+  "8e999a3e77c6d9cc": "New file",
+  "7cb92c86edd1339a": "checked on its own",
+  "1525d33c17f85281": [
+    "Nothing in this project matches “",
+    ["words"],
+    "”. The code under it sees the names in this prompt only."
+  ],
+  "a0d3bb2596d1d360": "No file yet. The section is checked as a new file in this folder.",
+  "df850e4b6f73eef6": "beside",
+  "197f15aa00c83424": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["this section, ", ["count"], " line"],
+        "other": ["this section, ", ["count"], " lines"]
+      }
+    ]
+  ],
+  "bfdc2f563cd1e1f4": "in scope",
+  "acc2408d568d6bfa": "You picked this place.",
+  "6dc4b017b6920a7d": "Find one again",
+  "48cc5e4bdf03a2c8": "Other places it considered",
   "10365074973908d6": "Falha na entrada de voz",
   "0c9a4cf1a81a384e": ["Baixando o modelo ", ["percent"], "%"],
   "b40f317a248dc666": "Gravando",
@@ -10343,6 +10369,11 @@
     },
     " com um prompt no editor de mensagens para guardá-lo."
   ],
+  "c578b7c772715977": [["source"], " · at ", ["place"]],
+  "fba815e1a8ee4ce9": "no place found",
+  "3e913d04c4aef15a": [["file"], ":", ["line"], " · end of file"],
+  "7aacdbbe3796bdb2": ["new · ", ["path"]],
+  "677e568690cae72c": ["1 of ", ["count"]],
   "07937f191225f79b": [
     [
       "count",
@@ -17521,6 +17552,8 @@
   "49811d498a77ce28": "Ambiente principal",
   "a2ba193e74ee5e1b": "this machine",
   "7174ec78d27b54d4": "Mais ações para esta máquina",
+  "70cf445fcddd0a13": "Desafixar",
+  "a0264063c718257f": "Fixar",
   "32f50e2de26da758": "Versão",
   "7bc4713b617218c1": "servidor",
   "a6fb12d3c1a0859c": "Tentar atualizar novamente",
@@ -17571,6 +17604,7 @@
   ],
   "2b382086196fdd96": "Distro padrão",
   "dd2ebe5b11195240": "Mudanças na exposição na rede reiniciam o backend e precisam ser controladas onde o processo do servidor é iniciado.",
+  "a7f525695195f5b3": "Renomear…",
   "5efa21c55ba2ac54": "Esta conexão pode criar links de acesso, mas não pode ver os clientes autorizados.",
   "40335d08877bc746": "Aplicando…",
   "84fc63fcbcce915e": "Desativar o Tailscale HTTPS?",
@@ -19919,8 +19953,6 @@
   "7c16da895b8f6c2a": "Atualizar",
   "36fe056f9e13d36f": ["Desafixar ", ["label"]],
   "b71568956ab7ff02": ["Fixar ", ["label"]],
-  "70cf445fcddd0a13": "Desafixar",
-  "a0264063c718257f": "Fixar",
   "b0c86b3130480d20": ["Desligar ", ["label"]],
   "84cc62623bcaa084": ["Ligar ", ["label"]],
   "9e36adf4dc5897ed": "Desligar",
@@ -19972,7 +20004,6 @@
   "74e07ef595e2da40": "Para editar estas configurações, pareie esta conexão com as permissões View relay e Manage relay.",
   "381a8aa201ad37bb": "Clique em “Adicionar ambiente” para parear outro ambiente ou conecte um pelo T3 Connect.",
   "65bd4de1da736b95": "Clique em “Adicionar ambiente” para parear outro ambiente.",
-  "a7f525695195f5b3": "Renomear…",
   "579a261154e2db62": "Copiar URL do MCP",
   "4a1e6124e121d54f": "Copiar ID de rastreamento",
   "ffd3cdd328e21c9d": "Copiar",

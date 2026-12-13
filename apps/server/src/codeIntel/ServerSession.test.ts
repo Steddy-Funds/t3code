@@ -13,7 +13,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as CodeIntel from "./CodeIntel.ts";
 import { languageRow } from "./LanguageRegistry.ts";
-import type { RunningLanguageServer } from "./LanguageServerProcess.ts";
+import { pathToUri, type RunningLanguageServer } from "./LanguageServerProcess.ts";
 import * as ServerSession from "./ServerSession.ts";
 import * as WorkspaceWatcher from "./WorkspaceWatcher.ts";
 import {
@@ -108,7 +108,7 @@ const makeLocalSession = Effect.fnUntraced(function* (
 });
 
 const documentAt = (realPath: string, text: string): ServerSession.SessionDocument => ({
-  realPath,
+  uri: pathToUri(realPath),
   documentLanguageId: "python",
   text,
   revision: fileContentRevision(text),

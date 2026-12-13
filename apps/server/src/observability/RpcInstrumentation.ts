@@ -246,6 +246,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.codeIntelDiagnostics]: "workspace",
   [WS_METHODS.codeIntelOnTypeFormatting]: "workspace",
   [WS_METHODS.codeIntelFormat]: "workspace",
+  [WS_METHODS.codeIntelScopes]: "workspace",
+  [WS_METHODS.codeIntelScopePeek]: "workspace",
   [WS_METHODS.editPredictionPrepare]: "workspace",
   [WS_METHODS.editPredictionPredict]: "workspace",
   [WS_METHODS.editPredictionStatus]: "workspace",

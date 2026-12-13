@@ -2100,17 +2100,33 @@ export const layerQueryRunner: Layer.Layer<
       const spawnClaudeCodeProcess = (spawnOptions: ClaudeSpawnOptions) => {
         const child = spawnProcess(spawnOptions);
         spawnedProcess = child;
-        // The SDK's process type hides the pid that Node's child carries.
-        const pid = "pid" in child && typeof child.pid === "number" ? child.pid : undefined;
         const releaseAgent = portDiscovery.trackAgent();
-        const releaseRoot = ownership.registerRoot({
-          ...(pid === undefined ? {} : { pid }),
-          ...(cgroup === undefined ? {} : { cgroup }),
-          owner: { type: "thread", threadId: input.threadId },
-        });
+        let releaseRoot: (() => void) | undefined;
+        let released = false;
+        const register = () => {
+          if (released) return;
+          const pid = "pid" in child && typeof child.pid === "number" ? child.pid : undefined;
+          releaseRoot = ownership.registerRoot({
+            ...(pid === undefined ? {} : { pid }),
+            ...(cgroup === undefined ? {} : { cgroup }),
+            owner: { type: "thread", threadId: input.threadId },
+          });
+        };
+        // Our launchers supply the pid at spawn. The SDK's custom process interface hides that event.
+        if (
+          options.spawnClaudeCodeProcess === undefined &&
+          !("pid" in child && typeof child.pid === "number")
+        ) {
+          (child as ClaudeSpawnedProcess & Pick<NodeChildProcess.ChildProcess, "once">).once(
+            "spawn",
+            register,
+          );
+        } else register();
         const release = () => {
+          if (released) return;
+          released = true;
           releaseAgent();
-          releaseRoot();
+          releaseRoot?.();
         };
         // A spawn that fails emits only "error".
         child.once("exit", release);

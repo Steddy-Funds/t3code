@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { nodePowerAction, nodePowerCopy } from "@t3tools/client-runtime/state/machineResources";
+import {
+  nodePowerAction,
+  nodePowerCopy,
+  nodePowerPreview,
+} from "@t3tools/client-runtime/state/machineResources";
 import type {
   EnvironmentId,
   NodePowerInput,
@@ -50,6 +54,7 @@ export function WorkerPanel({
         {status.error}
       </p>
     );
+  if (!("nodes" in status)) return null;
   const copy = nodePowerCopy(status, m);
   return (
     <MachineSection title={copy.title} detail={copy.budget}>
@@ -81,7 +86,7 @@ function WorkerRow({
   const [pending, setPending] = useState(false);
   const [reply, setReply] = useState<NodePowerResult | null>(null);
   const action = nodePowerAction(node, capped);
-  const confirm = reply && "threads" in reply && action === "preview" ? reply.threads : null;
+  const confirm = action === "preview" ? nodePowerPreview(reply) : null;
   const invoke = async (intent: NodePowerInput["action"]) => {
     setPending(true);
     setReply(null);
@@ -116,6 +121,11 @@ function WorkerRow({
           </Button>
         ) : null}
       </div>
+      {node.note && (
+        <p role="status" className="text-muted-foreground wrap-anywhere">
+          {copy.note(node.note)}
+        </p>
+      )}
       {reply && "error" in reply && (
         <p role="alert" className="text-destructive">
           {reply.error}
@@ -124,13 +134,17 @@ function WorkerRow({
       {confirm && (
         <div className="flex flex-col gap-2 border-t pt-2">
           <strong>{copy.confirm(node.slot)}</strong>
-          <p>{copy.warning}</p>
-          {confirm.length === 0 ? (
+          {confirm === "unavailable" ? (
+            <p>{copy.unavailable}</p>
+          ) : confirm.length === 0 ? (
             <p className="text-muted-foreground">{copy.none}</p>
           ) : (
-            <p className="max-h-40 overflow-y-auto whitespace-pre-wrap wrap-anywhere">
-              {confirm.join("\n")}
-            </p>
+            <>
+              <p>{copy.warning}</p>
+              <p className="max-h-40 overflow-y-auto whitespace-pre-wrap wrap-anywhere">
+                {confirm.join("\n")}
+              </p>
+            </>
           )}
           <div className="flex flex-wrap justify-end gap-1">
             <Button size="xs" variant="ghost" onClick={() => setReply(null)}>

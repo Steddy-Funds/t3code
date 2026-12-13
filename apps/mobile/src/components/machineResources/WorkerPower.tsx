@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { nodePowerAction, nodePowerCopy } from "@t3tools/client-runtime/state/machineResources";
+import {
+  nodePowerAction,
+  nodePowerCopy,
+  nodePowerPreview,
+} from "@t3tools/client-runtime/state/machineResources";
 import type {
   EnvironmentId,
   NodePowerInput,
@@ -28,6 +32,7 @@ export function WorkerPower({ environmentId }: { readonly environmentId: Environ
         {status.error}
       </Text>
     );
+  if (!("nodes" in status)) return null;
   const copy = nodePowerCopy(status, m);
   return (
     <View className="gap-2">
@@ -62,7 +67,7 @@ function WorkerRow({
   const [pending, setPending] = useState(false);
   const [reply, setReply] = useState<NodePowerResult | null>(null);
   const action = nodePowerAction(node, capped);
-  const confirm = reply && "threads" in reply && action === "preview" ? reply.threads : null;
+  const confirm = action === "preview" ? nodePowerPreview(reply) : null;
   const invoke = async (intent: NodePowerInput["action"]) => {
     setPending(true);
     setReply(null);
@@ -93,6 +98,9 @@ function WorkerRow({
           />
         ) : null}
       </View>
+      {node.note ? (
+        <Text className="text-sm text-foreground-muted">{copy.note(node.note)}</Text>
+      ) : null}
       {reply && "error" in reply ? (
         <Text accessibilityRole="alert" className="text-sm text-danger-foreground">
           {reply.error}
@@ -101,11 +109,15 @@ function WorkerRow({
       {confirm ? (
         <View className="gap-2">
           <Text className="text-sm font-t3-medium">{copy.confirm(node.slot)}</Text>
-          <Text className="text-sm">{copy.warning}</Text>
-          {confirm.length === 0 ? (
+          {confirm === "unavailable" ? (
+            <Text className="text-sm">{copy.unavailable}</Text>
+          ) : confirm.length === 0 ? (
             <Text className="text-sm text-foreground-muted">{copy.none}</Text>
           ) : (
-            <Text className="text-sm text-foreground-muted">{confirm.join("\n")}</Text>
+            <>
+              <Text className="text-sm">{copy.warning}</Text>
+              <Text className="text-sm text-foreground-muted">{confirm.join("\n")}</Text>
+            </>
           )}
           <View className="flex-row flex-wrap justify-end gap-2">
             <Button size="compact" label={copy.cancel} onPress={() => setReply(null)} />

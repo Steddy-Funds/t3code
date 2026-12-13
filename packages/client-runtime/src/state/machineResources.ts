@@ -4,6 +4,7 @@ import {
   type MachineStatusSnapshot,
   type WorkerNode,
   type NodePowerStatus,
+  type NodePowerResult,
   type SubscribeMachineInput,
   type SubscribeMachineProcessesInput,
   type ThreadId,
@@ -147,7 +148,22 @@ export function nodePowerCopy(
     wake: resolve(msg("Wake", { $context: "start a worker node" })),
     sleep: resolve(msg("Sleep", { $context: "stop a worker node" })),
     cancel: resolve(msg("Cancel")),
-    warning: resolve(msg("Sleeping stops pods and can interrupt running threads.")),
+    warning: resolve(msg("Sleeping stops these threads.")),
+    unavailable: resolve(msg("Couldn’t list threads. Sleeping stops any running threads.")),
+    note: (note: string) => {
+      const hold = /^held \(by (.+), (.+)\)$/.exec(note);
+      if (hold)
+        return resolve(msg("Held by {actor} since {time}", { actor: hold[1]!, time: hold[2]! }));
+      if (note.startsWith("drain failed: "))
+        return resolve(
+          msg("Drain failed: {reason}", { reason: note.slice("drain failed: ".length) }),
+        );
+      if (note.startsWith("bringup failed: "))
+        return resolve(
+          msg("Wake failed: {reason}", { reason: note.slice("bringup failed: ".length) }),
+        );
+      return resolve(msg("Worker notice: {note}", { note }));
+    },
     none: resolve(msg("No running threads")),
     failure: resolve(msg("Could not contact the hub.")),
     confirm: (slot: string) => resolve(msg("Sleep {slot}?", { slot })),
@@ -155,7 +171,13 @@ export function nodePowerCopy(
 }
 
 export function nodePowerAction(node: WorkerNode, capped: boolean) {
-  if (node.state === "awake") return "preview";
+  if (node.state === "awake" || node.state === "waking") return "preview";
   if (node.state === "asleep" && !node.held && !capped) return "wake";
+  return null;
+}
+
+export function nodePowerPreview(reply: NodePowerResult | null) {
+  if (reply && "threads" in reply) return reply.threads;
+  if (reply && "threadsUnavailable" in reply) return "unavailable";
   return null;
 }

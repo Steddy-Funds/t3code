@@ -80,7 +80,7 @@ export interface CodeIntelClient {
 const keyOf = (key: BufferKey) => `${key.root}\u0000${key.path}`;
 
 /** UTF-16 offset of an LSP position; `undefined` when it lies outside `text`. */
-export function offsetOf(text: string, position: CodePosition): number | undefined {
+function offsetOf(text: string, position: CodePosition): number | undefined {
   let lineStart = 0;
   for (let line = 0; line < position.line; line += 1) {
     const newline = text.indexOf("\n", lineStart);
@@ -163,27 +163,32 @@ export const connect: Effect.Effect<CodeIntelClient> = Effect.sync(() => {
   const buffer: CodeIntelClient["buffer"] = (key) =>
     Effect.map(live(keyOf(key)), (entry) => entry?.buffer);
 
-  const sync: CodeIntelClient["sync"] = Effect.fnUntraced(function* (key, target, change, revision) {
-    const id = keyOf(key);
-    const now = yield* Clock.currentTimeMillis;
-    const entry = entries.get(id);
-    let text: string | undefined;
-    if (change._tag === "open") {
-      text = change.text;
-    } else if (entry !== undefined && entry.buffer.revision === change.base) {
-      text = applyTextChanges(entry.buffer.text, change.changes);
-    }
-    if (text === undefined) return { _tag: "stale" } as const;
-    if (text.length > CODE_INTEL_BUFFER_MAX_LENGTH) {
-      entries.delete(id);
-      return { _tag: "too_large" } as const;
-    }
-    if (fileContentRevision(text) !== revision) return { _tag: "stale" } as const;
-    entries.set(id, { buffer: { ...(entry?.buffer ?? target), text, revision }, lastUsedAt: now });
-    evict(now, id);
-    yield* wake(id);
-    return { _tag: "synced", revision } as const;
-  });
+  const sync: CodeIntelClient["sync"] = Effect.fnUntraced(
+    function* (key, target, change, revision) {
+      const id = keyOf(key);
+      const now = yield* Clock.currentTimeMillis;
+      const entry = entries.get(id);
+      let text: string | undefined;
+      if (change._tag === "open") {
+        text = change.text;
+      } else if (entry !== undefined && entry.buffer.revision === change.base) {
+        text = applyTextChanges(entry.buffer.text, change.changes);
+      }
+      if (text === undefined) return { _tag: "stale" } as const;
+      if (text.length > CODE_INTEL_BUFFER_MAX_LENGTH) {
+        entries.delete(id);
+        return { _tag: "too_large" } as const;
+      }
+      if (fileContentRevision(text) !== revision) return { _tag: "stale" } as const;
+      entries.set(id, {
+        buffer: { ...(entry?.buffer ?? target), text, revision },
+        lastUsedAt: now,
+      });
+      evict(now, id);
+      yield* wake(id);
+      return { _tag: "synced", revision } as const;
+    },
+  );
 
   const awaitRevision: CodeIntelClient["awaitRevision"] = Effect.fnUntraced(
     function* (key, revision, wait) {

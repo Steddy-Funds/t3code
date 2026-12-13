@@ -50,7 +50,6 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
-
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import * as KnownWorkspaces from "../workspace/KnownWorkspaces.ts";
 import * as WorkspaceFileSystem from "../workspace/WorkspaceFileSystem.ts";
@@ -312,7 +311,11 @@ const make = Effect.gen(function* () {
       const buffer =
         client === undefined
           ? undefined
-          : yield* client.awaitRevision({ root, path: document.path }, document.buffer, BUFFER_WAIT);
+          : yield* client.awaitRevision(
+              { root, path: document.path },
+              document.buffer,
+              BUFFER_WAIT,
+            );
       if (buffer === undefined) {
         // A buffer dropped while idle, for text that is saved: the disk is the same text.
         const disk = yield* readDocument(root, document.path).pipe(Effect.option);
@@ -612,32 +615,31 @@ const make = Effect.gen(function* () {
 
   // A hover carries text only from files a server loads as modules. The server's own files
   // (`secrets/*.bin`, `*.sqlite`) never are; a secret with a module extension would need a filter here.
-  const hover: CodeIntel["Service"]["hover"] = Effect.fn("CodeIntel.hover")(function* (
-    input,
-    client,
-  ) {
-    const deadline = yield* startDeadline(POSITION_DEADLINE);
-    const document = yield* resolveDocument(input.document, client).pipe(within(deadline));
-    const answer = yield* askDocument(document, deadline, (live, send, uri) =>
-      supports(live, "hoverProvider")
-        ? askUntilLoaded(
-            live,
-            send("textDocument/hover", { textDocument: { uri }, position: input.position }),
-            isEmptyAnswer,
-          )
-        : Effect.succeed(null),
-    );
-    const contents =
-      typeof answer === "object" && answer !== null
-        ? (answer as { readonly contents?: unknown; readonly range?: unknown })
-        : {};
-    const range = LspResults.toRange(contents.range);
-    return {
-      markdown: LspResults.toHoverMarkdown(contents.contents),
-      ...(range === undefined ? {} : { range }),
-      revision: document.revision,
-    };
-  });
+  const hover: CodeIntel["Service"]["hover"] = Effect.fn("CodeIntel.hover")(
+    function* (input, client) {
+      const deadline = yield* startDeadline(POSITION_DEADLINE);
+      const document = yield* resolveDocument(input.document, client).pipe(within(deadline));
+      const answer = yield* askDocument(document, deadline, (live, send, uri) =>
+        supports(live, "hoverProvider")
+          ? askUntilLoaded(
+              live,
+              send("textDocument/hover", { textDocument: { uri }, position: input.position }),
+              isEmptyAnswer,
+            )
+          : Effect.succeed(null),
+      );
+      const contents =
+        typeof answer === "object" && answer !== null
+          ? (answer as { readonly contents?: unknown; readonly range?: unknown })
+          : {};
+      const range = LspResults.toRange(contents.range);
+      return {
+        markdown: LspResults.toHoverMarkdown(contents.contents),
+        ...(range === undefined ? {} : { range }),
+        revision: document.revision,
+      };
+    },
+  );
 
   const documentSymbols: CodeIntel["Service"]["documentSymbols"] = Effect.fn(
     "CodeIntel.documentSymbols",
@@ -703,8 +705,10 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const askRetrying = (live: LanguageServerPool.LiveServer, ask: Effect.Effect<unknown, LspError>) =>
-    askUntilLoaded(live, ask, () => false);
+  const askRetrying = (
+    live: LanguageServerPool.LiveServer,
+    ask: Effect.Effect<unknown, LspError>,
+  ) => askUntilLoaded(live, ask, () => false);
 
   const lineOf = (text: string, line: number) => {
     let start = 0;
@@ -887,7 +891,6 @@ const make = Effect.gen(function* () {
         settled = later;
       }
       return { ...LspResults.toDiagnostics(settled.diagnostics), revision: document.revision };
-
     },
   );
 
@@ -912,25 +915,24 @@ const make = Effect.gen(function* () {
     return { edits, revision: document.revision };
   });
 
-  const format: CodeIntel["Service"]["format"] = Effect.fn("CodeIntel.format")(function* (
-    input,
-    client,
-  ) {
-    const deadline = yield* startDeadline(POSITION_DEADLINE);
-    const document = yield* resolveDocument(input.document, client).pipe(within(deadline));
-    const edits = yield* askDocument(document, deadline, (live, send, uri) =>
-      supports(live, "documentFormattingProvider")
-        ? askRetrying(
-            live,
-            send("textDocument/formatting", {
-              textDocument: { uri },
-              options: { tabSize: input.tabSize, insertSpaces: input.insertSpaces },
-            }),
-          ).pipe(Effect.map(LspResults.toTextEdits))
-        : Effect.succeed([]),
-    );
-    return { edits, revision: document.revision };
-  });
+  const format: CodeIntel["Service"]["format"] = Effect.fn("CodeIntel.format")(
+    function* (input, client) {
+      const deadline = yield* startDeadline(POSITION_DEADLINE);
+      const document = yield* resolveDocument(input.document, client).pipe(within(deadline));
+      const edits = yield* askDocument(document, deadline, (live, send, uri) =>
+        supports(live, "documentFormattingProvider")
+          ? askRetrying(
+              live,
+              send("textDocument/formatting", {
+                textDocument: { uri },
+                options: { tabSize: input.tabSize, insertSpaces: input.insertSpaces },
+              }),
+            ).pipe(Effect.map(LspResults.toTextEdits))
+          : Effect.succeed([]),
+      );
+      return { edits, revision: document.revision };
+    },
+  );
 
   const triggerCharacters = (value: unknown) =>
     (Array.isArray(value) ? value : [])
@@ -956,7 +958,11 @@ const make = Effect.gen(function* () {
       completion:
         capabilities.completionProvider === undefined
           ? null
-          : { triggerCharacters: triggerCharacters(capabilities.completionProvider.triggerCharacters) },
+          : {
+              triggerCharacters: triggerCharacters(
+                capabilities.completionProvider.triggerCharacters,
+              ),
+            },
       signatureHelp:
         signature === undefined
           ? null

@@ -3258,8 +3258,7 @@ export const layerWsRpc = (
           codeIntel.completionItem(input, codeIntelClient),
         [WS_METHODS.codeIntelSignatureHelp]: (input) =>
           codeIntel.signatureHelp(input, codeIntelClient),
-        [WS_METHODS.codeIntelDiagnostics]: (input) =>
-          codeIntel.diagnostics(input, codeIntelClient),
+        [WS_METHODS.codeIntelDiagnostics]: (input) => codeIntel.diagnostics(input, codeIntelClient),
         [WS_METHODS.codeIntelOnTypeFormatting]: (input) =>
           codeIntel.onTypeFormatting(input, codeIntelClient),
         [WS_METHODS.codeIntelFormat]: (input) => codeIntel.format(input, codeIntelClient),

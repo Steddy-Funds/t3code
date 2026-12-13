@@ -109,9 +109,7 @@ function ServerPathField(props: {
       }}
     >
       <label className="flex flex-col gap-1">
-        <span className="text-muted-foreground">
-          {gt("Path to {name}", { name: props.name })}
-        </span>
+        <span className="text-muted-foreground">{gt("Path to {name}", { name: props.name })}</span>
         <Input
           size="compact"
           value={draft}

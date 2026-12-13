@@ -158,7 +158,8 @@ export function matchCompletions(
     const target = item.filterText ?? item.label;
     const found = rankMatch(target, typed);
     if (found === null) return;
-    const matched = target === item.label ? found.matched : (rankMatch(item.label, typed)?.matched ?? []);
+    const matched =
+      target === item.label ? found.matched : (rankMatch(item.label, typed)?.matched ?? []);
     ranked.push({
       match: { index, item, matched },
       rank: preferred.has(item.label) ? -1 : found.rank,
@@ -242,9 +243,12 @@ export function nextProblem(
   for (const severity of ["error", "warning"] as const) {
     const ordered = diagnostics
       .filter((diagnostic) => diagnostic.severity === severity)
-      .toSorted((left, right) => comparePositions(left.range.start, right.range.start));
+      .sort((left, right) => comparePositions(left.range.start, right.range.start));
     if (ordered.length === 0) continue;
-    return ordered.find((diagnostic) => comparePositions(diagnostic.range.start, caret) > 0) ?? ordered[0]!;
+    return (
+      ordered.find((diagnostic) => comparePositions(diagnostic.range.start, caret) > 0) ??
+      ordered[0]!
+    );
   }
   return null;
 }

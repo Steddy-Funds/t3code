@@ -25,7 +25,8 @@ const isExecutable = (file: string | undefined) => {
   }
 };
 
-const PAY = "record Order(total: int, paid: bool);\nfunction charge(o: Order): int {\n    return o\n}\n";
+const PAY =
+  "record Order(total: int, paid: bool);\nfunction charge(o: Order): int {\n    return o\n}\n";
 /** The end of `return o`. */
 const AFTER_O = { line: 2, character: 12 } as const;
 const TIMED_CALLS = 20;
@@ -38,12 +39,7 @@ const withRealTsp = <A, E, R>(body: (scenario: Scenario) => Effect.Effect<A, E, 
     return body(scenario);
   });
 
-const syncOpen = (
-  cwd: string,
-  text: string,
-  client: CodeIntel.CodeIntelClient,
-  path = "pay.tsp",
-) =>
+const syncOpen = (cwd: string, text: string, client: CodeIntel.CodeIntelClient, path = "pay.tsp") =>
   Effect.flatMap(CodeIntel.CodeIntel, (codeIntel) =>
     codeIntel.syncBuffer(
       { cwd, path, sync: { _tag: "open", text }, revision: fileContentRevision(text) },
@@ -52,18 +48,17 @@ const syncOpen = (
   );
 
 /** Types one character at the end of the text, as the editor does, and asks for a completion. */
-const timedCompletions = (
-  cwd: string,
-  client: CodeIntel.CodeIntelClient,
-  first: string,
-) =>
+const timedCompletions = (cwd: string, client: CodeIntel.CodeIntelClient, first: string) =>
   Effect.gen(function* () {
     const codeIntel = yield* CodeIntel.CodeIntel;
     let text = first;
     yield* syncOpen(cwd, text, client);
     const ask = () =>
       codeIntel.completion(
-        { document: { cwd, path: "pay.tsp", buffer: fileContentRevision(text) }, position: AFTER_O },
+        {
+          document: { cwd, path: "pay.tsp", buffer: fileContentRevision(text) },
+          position: AFTER_O,
+        },
         client,
       );
     // The first call starts the server and loads the project: only warm calls are measured.
@@ -80,7 +75,15 @@ const timedCompletions = (
           sync: {
             _tag: "change",
             base: fileContentRevision(text),
-            changes: [{ range: { start: at(lastLine, text.length - text.lastIndexOf("\n") - 1), end: at(lastLine, text.length - text.lastIndexOf("\n") - 1) }, text: "x" }],
+            changes: [
+              {
+                range: {
+                  start: at(lastLine, text.length - text.lastIndexOf("\n") - 1),
+                  end: at(lastLine, text.length - text.lastIndexOf("\n") - 1),
+                },
+                text: "x",
+              },
+            ],
           },
           revision: fileContentRevision(next),
         },

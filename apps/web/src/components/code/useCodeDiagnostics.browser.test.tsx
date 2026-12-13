@@ -92,8 +92,6 @@ const noBuffer: CodeBuffer = {
 
 function Viewer(props: { readonly server: CodeServerStatus; readonly text: string }) {
   const surface = useRef<HTMLDivElement>(null);
-  const live = useRef(props.text);
-  live.current = props.text;
   const found = useCodeDiagnostics({
     environmentId,
     path: PATH,
@@ -123,7 +121,7 @@ function Viewer(props: { readonly server: CodeServerStatus; readonly text: strin
         if (surface.current) surface.current.dataset.hint = message;
       },
     },
-    currentText: () => live.current,
+    currentText: () => props.text,
   });
   return (
     <div ref={surface} tabIndex={-1}>
@@ -161,7 +159,12 @@ describe("diagnostics", () => {
     await settle(0, answerFor(TEXT));
 
     expect(mocks.setMarkers).toHaveBeenLastCalledWith([
-      { start: { line: 1, character: 4 }, end: { line: 1, character: 9 }, severity: "warning", message: "unused value" },
+      {
+        start: { line: 1, character: 4 },
+        end: { line: 1, character: 9 },
+        severity: "warning",
+        message: "unused value",
+      },
       {
         start: { line: 0, character: 2 },
         end: { line: 0, character: 5 },
@@ -250,7 +253,9 @@ describe("CodeProblemCount", () => {
   it("shows the error and the warning counts", async () => {
     await using _screen = await count(3, 2);
 
-    const button = page.getByRole("button", { name: "3 errors, 2 warnings. Go to the next problem" });
+    const button = page.getByRole("button", {
+      name: "3 errors, 2 warnings. Go to the next problem",
+    });
     await expect.element(button).toHaveTextContent("32");
   });
 

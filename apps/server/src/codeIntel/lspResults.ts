@@ -2,6 +2,7 @@
 import {
   CODE_INTEL_COMPLETION_MAX_ITEMS,
   CODE_INTEL_DIAGNOSTICS_MAX,
+  CODE_INTEL_TEXT_EDITS_MAX,
   type CodeCompletionItem,
   type CodeCompletionKind,
   type CodeDiagnostic,
@@ -304,7 +305,7 @@ const MAX_DOCUMENTATION_CHARS = 16 * 1024;
 const MAX_SIGNATURES = 10;
 const MAX_SIGNATURE_LABEL_CHARS = 1_000;
 const MAX_DIAGNOSTIC_MESSAGE_CHARS = 2_000;
-const MAX_TEXT_EDITS = 5_000;
+const MAX_TEXT_EDITS = CODE_INTEL_TEXT_EDITS_MAX;
 
 // LSP's CompletionItemKind, 1-based.
 const COMPLETION_KINDS: ReadonlyArray<CodeCompletionKind> = [
@@ -444,8 +445,11 @@ export function toCompletion(result: unknown, wordRange: CodeRange): CompletionA
   const defaults = isRecord(list?.itemDefaults) ? list.itemDefaults : {};
   const defaultRange = toEditRange(defaults.editRange) ?? wordRange;
   const defaultFormat = defaults.insertTextFormat;
-  const mapped: Array<{ readonly item: CodeCompletionItem; readonly raw: unknown; readonly key: string }> =
-    [];
+  const mapped: Array<{
+    readonly item: CodeCompletionItem;
+    readonly raw: unknown;
+    readonly key: string;
+  }> = [];
   for (const raw of items) {
     if (!isRecord(raw) || typeof raw.label !== "string") continue;
     const format = raw.insertTextFormat ?? defaultFormat;
@@ -575,22 +579,27 @@ export function toDiagnostics(value: unknown): {
   readonly truncated: boolean;
 } {
   const all = Array.isArray(value) ? value : [];
-  const diagnostics = all.slice(0, CODE_INTEL_DIAGNOSTICS_MAX).flatMap((item): Array<CodeDiagnostic> => {
-    if (!isRecord(item) || typeof item.message !== "string") return [];
-    const range = toRange(item.range);
-    if (range === undefined) return [];
-    const code =
-      typeof item.code === "string" || typeof item.code === "number" ? String(item.code) : undefined;
-    return [
-      {
-        range,
-        severity: DIAGNOSTIC_SEVERITIES[typeof item.severity === "number" ? item.severity : 1] ?? "error",
-        message: item.message.slice(0, MAX_DIAGNOSTIC_MESSAGE_CHARS),
-        ...(code === undefined ? {} : { code }),
-        ...(typeof item.source === "string" ? { source: item.source } : {}),
-      },
-    ];
-  });
+  const diagnostics = all
+    .slice(0, CODE_INTEL_DIAGNOSTICS_MAX)
+    .flatMap((item): Array<CodeDiagnostic> => {
+      if (!isRecord(item) || typeof item.message !== "string") return [];
+      const range = toRange(item.range);
+      if (range === undefined) return [];
+      const code =
+        typeof item.code === "string" || typeof item.code === "number"
+          ? String(item.code)
+          : undefined;
+      return [
+        {
+          range,
+          severity:
+            DIAGNOSTIC_SEVERITIES[typeof item.severity === "number" ? item.severity : 1] ?? "error",
+          message: item.message.slice(0, MAX_DIAGNOSTIC_MESSAGE_CHARS),
+          ...(code === undefined ? {} : { code }),
+          ...(typeof item.source === "string" ? { source: item.source } : {}),
+        },
+      ];
+    });
   return { diagnostics, truncated: all.length > CODE_INTEL_DIAGNOSTICS_MAX };
 }
 

@@ -1,6 +1,11 @@
 import { BufferSync, sequentialChanges } from "@t3tools/client-runtime/state/code-intel-editing";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import type { CodeBufferSync, CodeDocument, CodeIntelError, EnvironmentId } from "@t3tools/contracts";
+import type {
+  CodeBufferSync,
+  CodeDocument,
+  CodeIntelError,
+  EnvironmentId,
+} from "@t3tools/contracts";
 import { fileContentRevision } from "@t3tools/shared/fileContentRevision";
 import * as Cause from "effect/Cause";
 import { useRef } from "react";
@@ -69,7 +74,9 @@ export function useCodeBuffer(options: {
           { reportFailure: false, reportDefect: false },
         );
         if (result._tag === "Success") return "synced" as const;
-        return failureReason(result.cause) === "stale_buffer" ? ("stale" as const) : ("off" as const);
+        return failureReason(result.cause) === "stale_buffer"
+          ? ("stale" as const)
+          : ("off" as const);
       };
       syncRef.current = { key, sync: new BufferSync(text, send) };
     }

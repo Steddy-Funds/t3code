@@ -368,8 +368,16 @@ export const make = Effect.fn("LanguageServerBinaries.make")(function* (
   /** Where TSP's installer records the binary: the user's config folder, never a workspace. */
   const tspManifestPath =
     platform === "win32"
-      ? path.join(hostEnvironment.APPDATA ?? path.join(home, "AppData", "Roaming"), "tsp", "install.json")
-      : path.join(hostEnvironment.XDG_CONFIG_HOME ?? path.join(home, ".config"), "tsp", "install.json");
+      ? path.join(
+          hostEnvironment.APPDATA ?? path.join(home, "AppData", "Roaming"),
+          "tsp",
+          "install.json",
+        )
+      : path.join(
+          hostEnvironment.XDG_CONFIG_HOME ?? path.join(home, ".config"),
+          "tsp",
+          "install.json",
+        );
   // A binary is hashed once for each (path, size, mtime) it has.
   const verifiedBinaries = new Set<string>();
 

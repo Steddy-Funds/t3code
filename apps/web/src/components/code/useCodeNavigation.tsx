@@ -348,7 +348,9 @@ export function useCodeNavigation(options: CodeNavigationOptions) {
     }, WAITING_HINT_DELAY_MS);
     const result = await executeAtomQuery(
       appAtomRegistry,
-      query(options.document?.(askedText) ?? { cwd, path, ifRevision: fileContentRevision(askedText) }),
+      query(
+        options.document?.(askedText) ?? { cwd, path, ifRevision: fileContentRevision(askedText) },
+      ),
       { refresh: true, reportFailure: false, reportDefect: false, signal: controller.signal },
     );
     window.clearTimeout(waiting);

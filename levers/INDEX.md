@@ -1,0 +1,1 @@
+- [TSP editor latency](tsp-ide-perf/README.md) — replay typing, completions and chained predictions, including an opt-in proxy comparison.

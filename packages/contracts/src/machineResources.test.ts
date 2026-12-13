@@ -15,6 +15,8 @@ import {
 const decodeWire = Schema.decodeUnknownSync(Schema.toCodecJson(MachineProcessFrame));
 const encodeWire = Schema.encodeSync(Schema.toCodecJson(MachineProcessFrame));
 const decodeSettings = Schema.decodeSync(Schema.toCodecJson(MachineResourcesSettings));
+const decodeStatusSnapshot = Schema.decodeSync(Schema.toCodecJson(MachineStatusSnapshot));
+const decodeNodePowerResult = Schema.decodeSync(Schema.toCodecJson(NodePowerResult));
 
 const base = {
   generation: 0,
@@ -171,12 +173,11 @@ it("tolerates unknown node status and command replies but rejects malformed know
     sampleAgeMs: 1,
     totals: null,
   };
-  const status = Schema.decodeSync(Schema.toCodecJson(MachineStatusSnapshot))({
+  const status = decodeStatusSnapshot({
     ...machine,
     nodePower: { maintenance: true },
   });
   expect(isUnknownUnionMember(status.nodePower)).toBe(true);
-  const decode = Schema.decodeSync(Schema.toCodecJson(NodePowerResult));
-  expect(isUnknownUnionMember(decode({ queued: "ticket" }))).toBe(true);
-  expect(() => decode({ threads: 42 })).toThrow();
+  expect(isUnknownUnionMember(decodeNodePowerResult({ queued: "ticket" }))).toBe(true);
+  expect(() => decodeNodePowerResult({ threads: 42 })).toThrow();
 });

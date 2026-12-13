@@ -133,6 +133,18 @@ export class WorkspaceFileSystem extends Context.Service<
       { readonly file: ProjectReadFileResult; readonly realPath: string | null },
       WorkspaceFileSystemError | WorkspacePaths.WorkspacePathOutsideRootError
     >;
+    /**
+     * The path `writeFile` would write for `relativePath`, symlinks resolved, without writing:
+     * for a caller that acts only on what a save would be allowed to touch.
+     */
+    readonly resolveWritePath: (
+      input: Pick<ProjectWriteFileInput, "cwd" | "relativePath">,
+    ) => Effect.Effect<
+      { readonly relativePath: string; readonly realPath: string },
+      | WorkspaceFileSystemError
+      | WorkspacePaths.WorkspacePathOutsideRootError
+      | KnownWorkspaces.UnknownWorkspaceError
+    >;
     /** Writes inside a known workspace only. */
     readonly writeFile: (
       input: ProjectWriteFileInput,
@@ -524,7 +536,7 @@ export const make = Effect.gen(function* () {
 
   // Resolve existing ancestors and reject dangling links so creation cannot follow symlinks outside root.
   const resolveWriteTarget = Effect.fn("WorkspaceFileSystem.resolveWriteTarget")(function* (
-    input: ProjectWriteFileInput,
+    input: Pick<ProjectWriteFileInput, "cwd" | "relativePath">,
   ) {
     const target = yield* workspacePaths.resolveRelativePathWithinRoot({
       workspaceRoot: input.cwd,
@@ -662,7 +674,21 @@ export const make = Effect.gen(function* () {
     return { relativePath: target.relativePath };
   });
 
-  return WorkspaceFileSystem.of({ getMetadata, readFile, readFileWithRealPath, writeFile });
+  const resolveWritePath: WorkspaceFileSystem["Service"]["resolveWritePath"] = Effect.fn(
+    "WorkspaceFileSystem.resolveWritePath",
+  )(function* (input) {
+    yield* knownWorkspaces.assertContains(input.cwd);
+    const target = yield* resolveWriteTarget(input);
+    return { relativePath: target.relativePath, realPath: target.realTargetPath };
+  });
+
+  return WorkspaceFileSystem.of({
+    getMetadata,
+    readFile,
+    readFileWithRealPath,
+    resolveWritePath,
+    writeFile,
+  });
 });
 
 export const layer = Layer.effect(WorkspaceFileSystem, make);

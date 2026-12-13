@@ -1,10 +1,18 @@
 /** Reads language server answers as untrusted JSON and maps them to the contract's shapes. */
-import type {
-  CodeHighlightKind,
-  CodePosition,
-  CodeRange,
-  CodeSymbol,
-  CodeSymbolKind,
+import {
+  CODE_INTEL_COMPLETION_MAX_ITEMS,
+  CODE_INTEL_DIAGNOSTICS_MAX,
+  type CodeCompletionItem,
+  type CodeCompletionKind,
+  type CodeDiagnostic,
+  type CodeDiagnosticSeverity,
+  type CodeHighlightKind,
+  type CodePosition,
+  type CodeRange,
+  type CodeSignature,
+  type CodeSymbol,
+  type CodeSymbolKind,
+  type CodeTextChange,
 } from "@t3tools/contracts";
 
 export interface LspLocation {
@@ -286,3 +294,300 @@ export const toSemanticTokensLegend = (
 
 export const supportsRange = (provider: unknown): boolean =>
   isRecord(provider) && provider.range !== undefined && provider.range !== false;
+
+// Wire caps the contract checks; an answer is cut to them here rather than refused there.
+const MAX_LABEL_CHARS = 200;
+const MAX_DETAIL_CHARS = 200;
+const MAX_EDIT_CHARS = 2_000;
+const MAX_ADDITIONAL_EDITS = 16;
+const MAX_DOCUMENTATION_CHARS = 16 * 1024;
+const MAX_SIGNATURES = 10;
+const MAX_SIGNATURE_LABEL_CHARS = 1_000;
+const MAX_DIAGNOSTIC_MESSAGE_CHARS = 2_000;
+const MAX_TEXT_EDITS = 5_000;
+
+// LSP's CompletionItemKind, 1-based.
+const COMPLETION_KINDS: ReadonlyArray<CodeCompletionKind> = [
+  "other",
+  "text",
+  "method",
+  "function",
+  "constructor",
+  "field",
+  "variable",
+  "class",
+  "interface",
+  "module",
+  "property",
+  "value",
+  "value",
+  "enum",
+  "keyword",
+  "snippet",
+  "value",
+  "file",
+  "other",
+  "folder",
+  "enumMember",
+  "constant",
+  "struct",
+  "other",
+  "operator",
+  "typeParameter",
+];
+
+const DIAGNOSTIC_SEVERITIES: ReadonlyArray<CodeDiagnosticSeverity> = [
+  "error",
+  "error",
+  "warning",
+  "info",
+  "hint",
+];
+
+const firstLine = (text: string, max: number) => {
+  const newline = text.indexOf("\n");
+  return (newline === -1 ? text : text.slice(0, newline)).trim().slice(0, max);
+};
+
+/**
+ * A snippet as the text it inserts with every placeholder at its default: `${1:name}` is
+ * `name`, `$1` and `$0` are nothing, `${2|a,b|}` is `a`. Tab stops are not kept.
+ */
+export function snippetToText(snippet: string): string {
+  let out = "";
+  for (let index = 0; index < snippet.length; index += 1) {
+    const char = snippet[index];
+    if (char === "\\" && index + 1 < snippet.length) {
+      out += snippet[index + 1];
+      index += 1;
+    } else if (char === "$") {
+      const rest = snippet.slice(index + 1);
+      const bare = /^(\d+|[A-Za-z_][A-Za-z0-9_]*)/.exec(rest);
+      if (bare !== null) {
+        index += bare[0].length;
+        continue;
+      }
+      if (!rest.startsWith("{")) {
+        out += char;
+        continue;
+      }
+      const [inner, length] = braced(rest);
+      out += inner;
+      index += length;
+    } else {
+      out += char;
+    }
+  }
+  return out;
+}
+
+/** `{...}` after a `$`: its default text, and how many characters it spans. */
+function braced(rest: string): [string, number] {
+  let depth = 0;
+  let end = 0;
+  for (; end < rest.length; end += 1) {
+    if (rest[end] === "\\") {
+      end += 1;
+      continue;
+    }
+    if (rest[end] === "{") depth += 1;
+    if (rest[end] === "}") {
+      depth -= 1;
+      if (depth === 0) break;
+    }
+  }
+  const body = rest.slice(1, end);
+  const choice = /^\d+\|([^,|]*)/.exec(body);
+  if (choice !== null) return [choice[1] ?? "", end];
+  const placeholder = /^(?:\d+|[A-Za-z_][A-Za-z0-9_]*):/.exec(body);
+  return [placeholder === null ? "" : snippetToText(body.slice(placeholder[0].length)), end];
+}
+
+const toTextChange = (value: unknown): CodeTextChange | undefined => {
+  if (!isRecord(value) || typeof value.newText !== "string") return undefined;
+  const range = toRange(value.range);
+  return range === undefined ? undefined : { range, text: value.newText };
+};
+
+/** `TextEdit[]`, cut to the contract's cap. */
+export const toTextEdits = (result: unknown): ReadonlyArray<CodeTextChange> =>
+  (Array.isArray(result) ? result : [])
+    .slice(0, MAX_TEXT_EDITS)
+    .map(toTextChange)
+    .filter((edit) => edit !== undefined);
+
+export interface CompletionAnswer {
+  readonly items: ReadonlyArray<CodeCompletionItem>;
+  /** The server's own items, index for index with `items`, kept to resolve one later. */
+  readonly raw: ReadonlyArray<unknown>;
+  readonly isIncomplete: boolean;
+}
+
+/**
+ * `CompletionItem[] | CompletionList`, sorted as the server asks and cut to the cap. `wordRange`
+ * is what an item without its own edit replaces: the word being typed, up to the caret.
+ */
+export function toCompletion(result: unknown, wordRange: CodeRange): CompletionAnswer {
+  const list = isRecord(result) && !Array.isArray(result) ? result : undefined;
+  const items: ReadonlyArray<unknown> = Array.isArray(result)
+    ? result
+    : Array.isArray(list?.items)
+      ? list.items
+      : [];
+  const defaults = isRecord(list?.itemDefaults) ? list.itemDefaults : {};
+  const defaultRange = toEditRange(defaults.editRange) ?? wordRange;
+  const defaultFormat = defaults.insertTextFormat;
+  const mapped: Array<{ readonly item: CodeCompletionItem; readonly raw: unknown; readonly key: string }> =
+    [];
+  for (const raw of items) {
+    if (!isRecord(raw) || typeof raw.label !== "string") continue;
+    const format = raw.insertTextFormat ?? defaultFormat;
+    const asText = (text: string) => (format === 2 ? snippetToText(text) : text);
+    const own = isRecord(raw.textEdit) ? raw.textEdit : undefined;
+    const range = toEditRange(own) ?? defaultRange;
+    const text = asText(
+      typeof own?.newText === "string"
+        ? own.newText
+        : typeof raw.insertText === "string"
+          ? raw.insertText
+          : raw.label,
+    );
+    const labelDetails = isRecord(raw.labelDetails) ? raw.labelDetails : {};
+    const detailSource =
+      typeof raw.detail === "string" && raw.detail.trim().length > 0
+        ? raw.detail
+        : [labelDetails.detail, labelDetails.description]
+            .filter((part): part is string => typeof part === "string")
+            .join(" ");
+    const detail = firstLine(detailSource, MAX_DETAIL_CHARS);
+    const additional = toTextEdits(raw.additionalTextEdits).slice(0, MAX_ADDITIONAL_EDITS);
+    const tags = Array.isArray(raw.tags) ? raw.tags : [];
+    const item: CodeCompletionItem = {
+      label: raw.label.slice(0, MAX_LABEL_CHARS),
+      kind: COMPLETION_KINDS[typeof raw.kind === "number" ? raw.kind : 0] ?? "other",
+      ...(detail.length === 0 ? {} : { detail }),
+      edit: { range, text: text.slice(0, MAX_EDIT_CHARS) },
+      ...(typeof raw.filterText === "string" ? { filterText: raw.filterText } : {}),
+      ...(typeof raw.sortText === "string" ? { sortText: raw.sortText } : {}),
+      ...(raw.deprecated === true || tags.includes(1) ? { deprecated: true } : {}),
+      ...(additional.length === 0 ? {} : { additionalEdits: additional }),
+    };
+    mapped.push({ item, raw, key: item.sortText ?? item.label });
+  }
+  mapped.sort((left, right) => (left.key < right.key ? -1 : left.key > right.key ? 1 : 0));
+  const kept = mapped.slice(0, CODE_INTEL_COMPLETION_MAX_ITEMS);
+  return {
+    items: kept.map((entry) => entry.item),
+    raw: kept.map((entry) => entry.raw),
+    isIncomplete: list?.isIncomplete === true || mapped.length > kept.length,
+  };
+}
+
+/** `Range`, or an `InsertReplaceEdit`'s insert range: the caret's text after it stays. */
+const toEditRange = (value: unknown): CodeRange | undefined => {
+  if (!isRecord(value)) return undefined;
+  return toRange(value.insert) ?? toRange(value.range) ?? toRange(value);
+};
+
+/** A resolved `CompletionItem`'s documentation, detail and edits elsewhere. */
+export function toCompletionDetails(item: unknown): {
+  readonly detail: string | undefined;
+  readonly documentation: string | null;
+  readonly additionalEdits: ReadonlyArray<CodeTextChange>;
+} {
+  const record = isRecord(item) ? item : {};
+  return {
+    detail:
+      typeof record.detail === "string" && record.detail.trim().length > 0
+        ? record.detail.slice(0, MAX_SIGNATURE_LABEL_CHARS)
+        : undefined,
+    documentation: toHoverMarkdown(record.documentation)?.slice(0, MAX_DOCUMENTATION_CHARS) ?? null,
+    additionalEdits: toTextEdits(record.additionalTextEdits).slice(0, MAX_ADDITIONAL_EDITS),
+  };
+}
+
+/** `SignatureHelp | null`, each parameter as offsets into its signature's label. */
+export function toSignatureHelp(result: unknown): {
+  readonly signatures: ReadonlyArray<CodeSignature>;
+  readonly activeSignature: number;
+  readonly activeParameter: number | undefined;
+} {
+  const help = isRecord(result) ? result : {};
+  const signatures = (Array.isArray(help.signatures) ? help.signatures : [])
+    .slice(0, MAX_SIGNATURES)
+    .flatMap((value): Array<CodeSignature> => {
+      if (!isRecord(value) || typeof value.label !== "string") return [];
+      const label = value.label.slice(0, MAX_SIGNATURE_LABEL_CHARS);
+      let searchFrom = 0;
+      const parameters = (Array.isArray(value.parameters) ? value.parameters : []).flatMap(
+        (parameter): Array<{ start: number; end: number }> => {
+          if (!isRecord(parameter)) return [];
+          const name = parameter.label;
+          if (
+            Array.isArray(name) &&
+            isIndex(name[0]) &&
+            isIndex(name[1]) &&
+            name[0] <= name[1] &&
+            name[1] <= label.length
+          ) {
+            searchFrom = name[1];
+            return [{ start: name[0], end: name[1] }];
+          }
+          if (typeof name !== "string" || name.length === 0) return [];
+          const start = label.indexOf(name, searchFrom);
+          if (start === -1) return [];
+          searchFrom = start + name.length;
+          return [{ start, end: start + name.length }];
+        },
+      );
+      const documentation = toHoverMarkdown(value.documentation)?.slice(0, MAX_DOCUMENTATION_CHARS);
+      return [
+        {
+          label,
+          ...(documentation === undefined ? {} : { documentation }),
+          parameters,
+          ...(isIndex(value.activeParameter) ? { activeParameter: value.activeParameter } : {}),
+        },
+      ];
+    });
+  const activeSignature = isIndex(help.activeSignature) ? help.activeSignature : 0;
+  return {
+    signatures,
+    activeSignature: activeSignature < signatures.length ? activeSignature : 0,
+    activeParameter: isIndex(help.activeParameter) ? help.activeParameter : undefined,
+  };
+}
+
+/** `Diagnostic[]`, cut to the contract's cap. */
+export function toDiagnostics(value: unknown): {
+  readonly diagnostics: ReadonlyArray<CodeDiagnostic>;
+  readonly truncated: boolean;
+} {
+  const all = Array.isArray(value) ? value : [];
+  const diagnostics = all.slice(0, CODE_INTEL_DIAGNOSTICS_MAX).flatMap((item): Array<CodeDiagnostic> => {
+    if (!isRecord(item) || typeof item.message !== "string") return [];
+    const range = toRange(item.range);
+    if (range === undefined) return [];
+    const code =
+      typeof item.code === "string" || typeof item.code === "number" ? String(item.code) : undefined;
+    return [
+      {
+        range,
+        severity: DIAGNOSTIC_SEVERITIES[typeof item.severity === "number" ? item.severity : 1] ?? "error",
+        message: item.message.slice(0, MAX_DIAGNOSTIC_MESSAGE_CHARS),
+        ...(code === undefined ? {} : { code }),
+        ...(typeof item.source === "string" ? { source: item.source } : {}),
+      },
+    ];
+  });
+  return { diagnostics, truncated: all.length > CODE_INTEL_DIAGNOSTICS_MAX };
+}
+
+const WORD_CHARACTER = /[\p{L}\p{N}_$]/u;
+
+/** The word ending at `position` on its line, as the range an item without its own edit replaces. */
+export function wordRangeBefore(lineText: string, position: CodePosition): CodeRange {
+  let start = Math.min(position.character, lineText.length);
+  while (start > 0 && WORD_CHARACTER.test(lineText[start - 1] ?? "")) start -= 1;
+  return { start: { line: position.line, character: start }, end: position };
+}

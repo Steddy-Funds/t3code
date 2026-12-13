@@ -208,6 +208,14 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.codeIntelDocumentSymbols]: AuthFilesystemReadScope,
   [WS_METHODS.codeIntelWorkspaceSymbols]: AuthFilesystemReadScope,
   [WS_METHODS.codeIntelSemanticTokens]: AuthFilesystemReadScope,
+  [WS_METHODS.codeIntelCompletion]: AuthFilesystemReadScope,
+  [WS_METHODS.codeIntelCompletionItem]: AuthFilesystemReadScope,
+  [WS_METHODS.codeIntelSignatureHelp]: AuthFilesystemReadScope,
+  [WS_METHODS.codeIntelDiagnostics]: AuthFilesystemReadScope,
+  [WS_METHODS.codeIntelOnTypeFormatting]: AuthFilesystemReadScope,
+  [WS_METHODS.codeIntelFormat]: AuthFilesystemReadScope,
+  // Text a client sends reaches a language server: only one that could have saved it may.
+  [WS_METHODS.codeIntelSyncBuffer]: AuthFilesystemWriteScope,
   // A read already starts and evicts language servers; a restart causes nothing more.
   [WS_METHODS.codeIntelRestart]: AuthFilesystemReadScope,
   [WS_METHODS.agentSessionsScan]: AuthOrchestrationReadScope,

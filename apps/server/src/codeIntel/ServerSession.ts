@@ -32,6 +32,15 @@ interface OpenDocument {
   version: number;
   revision: string;
   lastUsedAt: number;
+  /** The first published-diagnostics number that can describe the text synced last. */
+  publishedFrom: number;
+}
+
+/** What the server was last told about a document a request holds. */
+export interface SyncedDocument {
+  /** The `version` of its last `didOpen` or `didChange`; never reused within a session. */
+  readonly version: number;
+  readonly publishedFrom: number;
 }
 
 export interface SessionDocument {
@@ -52,6 +61,8 @@ export interface ServerSession {
     document: SessionDocument,
     use: Effect.Effect<A, E>,
   ) => Effect.Effect<A, E | LspConnectionClosedError>;
+  /** Read inside `withDocument`'s `use`: the version the server holds that text under. */
+  readonly synced: (uri: string) => SyncedDocument | undefined;
   readonly watchState: Effect.Effect<WorkspaceWatcher.WatchState>;
   /**
    * Without a watcher an edit on disk is invisible to the server. Checks the files an answer
@@ -81,6 +92,9 @@ export const make = Effect.fn("ServerSession.make")(function* (
   const sessionScope = yield* Effect.scope;
   const documents = new Map<string, OpenDocument>();
   const answerFileStats = new Map<string, string>();
+  // One counter for the session, so a document closed and opened again never repeats a version
+  // that diagnostics for its older text were published under.
+  let lastVersion = 0;
 
   const closeHeld = (document: OpenDocument) =>
     Effect.suspend(() => {
@@ -108,8 +122,10 @@ export const make = Effect.fn("ServerSession.make")(function* (
 
   const sync = Effect.fnUntraced(function* (open: OpenDocument, document: SessionDocument) {
     if (open.open && open.revision === document.revision) return;
+    lastVersion += 1;
+    open.version = lastVersion;
+    open.publishedFrom = yield* server.nextPublishSequence;
     if (open.open) {
-      open.version += 1;
       yield* server.notify("textDocument/didChange", {
         textDocument: { uri: open.uri, version: open.version },
         contentChanges: [{ text: document.text }],
@@ -136,9 +152,10 @@ export const make = Effect.fn("ServerSession.make")(function* (
         uri,
         lock: Semaphore.makeUnsafe(DOCUMENT_PERMITS),
         open: false,
-        version: 1,
+        version: 0,
         revision: "",
         lastUsedAt: 0,
+        publishedFrom: 0,
       };
       documents.set(uri, entry);
     }
@@ -250,5 +267,12 @@ export const make = Effect.fn("ServerSession.make")(function* (
     },
   );
 
-  return { withDocument, watchState: tree.state, refreshChangedFiles };
+  const synced: ServerSession["synced"] = (uri) => {
+    const document = documents.get(uri);
+    return document?.open === true
+      ? { version: document.version, publishedFrom: document.publishedFrom }
+      : undefined;
+  };
+
+  return { withDocument, synced, watchState: tree.state, refreshChangedFiles };
 });

@@ -4,6 +4,7 @@ import {
   AuthAccessWriteScope,
   AuthEnvironmentMaintainScope,
   AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
@@ -42,6 +43,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverCheckBrowserRun]: AuthSettingsWriteScope,
   // Downloads and installs a language server binary on the host, as a settings change can.
   [WS_METHODS.codeIntelInstallServer]: AuthSettingsWriteScope,
+  // Unsaved text reaches a language server only from a client that could have saved it.
+  [WS_METHODS.codeIntelSyncBuffer]: AuthFilesystemWriteScope,
   [WS_METHODS.serverCheckSecretSource]: AuthSettingsWriteScope,
   // Listing models spends the stored API key, so only those who can choose a model may.
   [WS_METHODS.serverListTextGeneratorModels]: AuthSettingsWriteScope,

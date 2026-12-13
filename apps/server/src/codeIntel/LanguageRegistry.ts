@@ -25,6 +25,11 @@ export interface LanguageRow {
   readonly watches: (fileName: string) => boolean;
   /** A changed file that means third-party code moved: the server restarts. */
   readonly restartsOn: (fileName: string) => boolean;
+  /**
+   * How a document's problems are had: asked for (`textDocument/diagnostic`), or kept from what
+   * the server pushes. `off` asks the server for none, which is its own constant cost.
+   */
+  readonly diagnostics: "pull" | "push" | "off";
 }
 
 const hasExtension = (fileName: string, extensions: ReadonlyArray<string>) =>
@@ -56,6 +61,7 @@ const python: LanguageRow = {
     fileName === "pyproject.toml" ||
     fileName === "pyrightconfig.json" ||
     /^requirements.*\.txt$/.test(fileName),
+  diagnostics: "off",
 };
 
 // Type acquisition installs packages from npm; both switches are answered because an
@@ -95,9 +101,24 @@ const typescript: LanguageRow = {
     fileName === "yarn.lock" ||
     fileName === "jsconfig.json" ||
     /^tsconfig.*\.json$/.test(fileName),
+  diagnostics: "off",
 };
 
-export const LANGUAGE_ROWS: ReadonlyArray<LanguageRow> = [python, typescript];
+const tsp: LanguageRow = {
+  id: "tsp",
+  extensions: { ".tsp": "tsp", ".tspx": "tspx" },
+  memoryMaxBytes: 2 * GiB,
+  // tsp is Go.
+  environment: { GOMEMLIMIT: String(1.5 * GiB) },
+  initializationOptions: () => ({}),
+  configuration: () => null,
+  watches: (fileName) => hasExtension(fileName, [".tsp", ".tspx"]),
+  restartsOn: () => false,
+  // Until the server answers `textDocument/diagnostic`.
+  diagnostics: "push",
+};
+
+export const LANGUAGE_ROWS: ReadonlyArray<LanguageRow> = [python, typescript, tsp];
 
 export const languageRow = (languageId: string): LanguageRow | undefined =>
   LANGUAGE_ROWS.find((row) => row.id === languageId);

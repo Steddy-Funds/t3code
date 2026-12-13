@@ -10,6 +10,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -19,12 +20,31 @@ import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as KnownWorkspaces from "../workspace/KnownWorkspaces.ts";
 
-const TY = { languageId: "python", name: "ty", args: ["server"] } as const;
+/**
+ * Where each language's server comes from. `bundled` ships inside T3 Code, `managed` is a pinned
+ * download T3 Code installs, `external` is installed by the user and found only where they or its
+ * installer said: never on `PATH`, where `tsp` is also TypeSpec's compiler and a task spooler.
+ */
+interface BinaryRow {
+  readonly languageId: string;
+  /** Display name: "ty", "TypeScript". */
+  readonly name: string;
+  readonly args: ReadonlyArray<string>;
+  readonly source: "bundled" | "managed" | "external";
+}
+
+const TY = { languageId: "python", name: "ty", args: ["server"], source: "managed" } as const;
 const TYPESCRIPT = {
   languageId: "typescript",
   name: "TypeScript",
   args: ["--lsp", "--stdio"],
+  source: "bundled",
 } as const;
+// Never `--allow-comptime`: without it `tsp lsp` evaluates none of a workspace's comptime code,
+// which is what lets it run under file-read scope (docs/internals/code-intelligence.md).
+const TSP = { languageId: "tsp", name: "TSP", args: ["lsp"], source: "external" } as const;
+
+const BINARY_ROWS: ReadonlyArray<BinaryRow> = [TY, TYPESCRIPT, TSP];
 
 // ty ships weekly and is pre-1.0: bump the version and every row of the table together.
 const TY_VERSION = "0.0.94";
@@ -72,13 +92,14 @@ export interface LaunchSpec {
   readonly languageId: string;
   /** Display name: "ty", "TypeScript". */
   readonly name: string;
-  /** The pinned version for a bundled or managed binary; absent for a user-set path. */
+  /** The pinned version for a bundled or managed binary, or the installer's; absent for a user-set path. */
   readonly version: string | undefined;
   /** Absolute path of the executable. Never inside a workspace. */
   readonly command: string;
   /** `["server"]` for ty, `["--lsp", "--stdio"]` for tsc. */
   readonly args: ReadonlyArray<string>;
-  readonly source: "bundled" | "managed" | "setting";
+  /** `installed`: named by the server's own installer manifest, and its sha256 checked. */
+  readonly source: "bundled" | "managed" | "setting" | "installed";
 }
 
 export interface Unavailable {
@@ -90,6 +111,7 @@ export interface Unavailable {
     | "unsupported_platform"
     | "setting_path_missing"
     | "setting_path_in_project"
+    | "installed_binary_changed"
     | "unknown_language";
   /** True when `install(languageId)` can fix it. */
   readonly installable: boolean;
@@ -142,7 +164,10 @@ export interface LanguageServerBinariesOptions {
 export class LanguageServerBinaries extends Context.Service<
   LanguageServerBinaries,
   {
-    /** Never fails. Order: the user's `serverPaths` entry, then bundled (TypeScript) or managed (ty). */
+    /**
+     * Never fails. Order: the user's `serverPaths` entry, then bundled (TypeScript), managed (ty)
+     * or the installer's manifest (TSP). `PATH` is never searched.
+     */
     readonly resolve: (languageId: string) => Effect.Effect<LaunchSpec | Unavailable>;
     /** Installs the pinned managed binary. Concurrent calls for one language share one install. */
     readonly install: (languageId: string) => Effect.Effect<LaunchSpec, LanguageServerInstallError>;
@@ -155,7 +180,11 @@ export class LanguageServerBinaries extends Context.Service<
 const requireFromServer = NodeModule.createRequire(import.meta.url);
 
 const unavailable = (
-  language: { readonly languageId: string; readonly name: string },
+  language: {
+    readonly languageId: string;
+    readonly name: string;
+    readonly source?: BinaryRow["source"];
+  },
   reason: Unavailable["reason"],
   message: string,
 ): Unavailable => ({
@@ -163,9 +192,16 @@ const unavailable = (
   languageId: language.languageId,
   name: language.name,
   reason,
-  installable: reason === "not_installed",
+  installable: reason === "not_installed" && language.source === "managed",
   message,
 });
+
+const InstallManifest = Schema.Struct({
+  path: Schema.String,
+  version: Schema.optional(Schema.String),
+  sha256: Schema.String,
+});
+const decodeInstallManifest = Schema.decodeUnknownOption(Schema.fromJsonString(InstallManifest));
 
 const tarField = (archive: Uint8Array, start: number, length: number) => {
   const bytes = archive.subarray(start, start + length);
@@ -209,6 +245,7 @@ export const make = Effect.fn("LanguageServerBinaries.make")(function* (
   const arch = yield* HostProcess.Architecture;
   const libc = yield* HostProcess.LinuxLibc;
   const home = yield* HostProcess.HomeDirectory;
+  const hostEnvironment = yield* HostProcess.Environment;
   const knownWorkspaces = yield* KnownWorkspaces.KnownWorkspaces;
 
   const tyRoot = path.join(config.stateDir, "language-servers", "ty");
@@ -255,7 +292,7 @@ export const make = Effect.fn("LanguageServerBinaries.make")(function* (
   const isInstalled = (binary: string) =>
     statFile(binary).pipe(Effect.map((info) => info !== undefined && (info.mode & 0o111) !== 0));
 
-  const resolveFromSetting = Effect.fnUntraced(function* (language: typeof TY | typeof TYPESCRIPT) {
+  const resolveFromSetting = Effect.fnUntraced(function* (language: BinaryRow) {
     const setting = yield* settings.getSettings.pipe(
       Effect.map((current) => current.codeIntel.serverPaths[language.languageId]),
       Effect.orElseSucceed(() => undefined),
@@ -328,10 +365,66 @@ export const make = Effect.fn("LanguageServerBinaries.make")(function* (
     }
   });
 
+  /** Where TSP's installer records the binary: the user's config folder, never a workspace. */
+  const tspManifestPath =
+    platform === "win32"
+      ? path.join(hostEnvironment.APPDATA ?? path.join(home, "AppData", "Roaming"), "tsp", "install.json")
+      : path.join(hostEnvironment.XDG_CONFIG_HOME ?? path.join(home, ".config"), "tsp", "install.json");
+  // A binary is hashed once for each (path, size, mtime) it has.
+  const verifiedBinaries = new Set<string>();
+
+  const resolveTsp = Effect.fnUntraced(function* () {
+    const notFound = unavailable(
+      TSP,
+      "not_installed",
+      "The TSP language server was not found on this server. Set the path to tsp in Settings.",
+    );
+    const manifest = yield* fileSystem.readFileString(tspManifestPath).pipe(
+      Effect.map((text) => Option.getOrUndefined(decodeInstallManifest(text))),
+      Effect.orElseSucceed(() => undefined),
+    );
+    if (manifest === undefined || !path.isAbsolute(manifest.path)) return notFound;
+    const command = yield* fileSystem
+      .realPath(manifest.path)
+      .pipe(Effect.orElseSucceed(() => undefined));
+    const info = command === undefined ? undefined : yield* statFile(command);
+    if (command === undefined || info === undefined) return notFound;
+    if (yield* knownWorkspaces.contains(command)) {
+      return unavailable(
+        TSP,
+        "setting_path_in_project",
+        "The installed TSP language server is inside a project. T3 Code never runs a project's files: install it outside it.",
+      );
+    }
+    const signature = `${command}:${info.size}:${Option.match(info.mtime, { onNone: () => 0, onSome: (mtime) => mtime.getTime() })}:${manifest.sha256}`;
+    if (!verifiedBinaries.has(signature)) {
+      const bytes = yield* fileSystem.readFile(command).pipe(Effect.orElseSucceed(() => undefined));
+      const actual =
+        bytes === undefined ? undefined : yield* digest.digestHex(Digest.sha256, bytes);
+      if (actual !== manifest.sha256.toLowerCase()) {
+        return unavailable(
+          TSP,
+          "installed_binary_changed",
+          "The installed TSP language server does not match the checksum its installer recorded. Install it again.",
+        );
+      }
+      verifiedBinaries.add(signature);
+    }
+    return {
+      _tag: "LaunchSpec",
+      languageId: TSP.languageId,
+      name: TSP.name,
+      version: manifest.version,
+      command,
+      args: TSP.args,
+      source: "installed",
+    } satisfies LaunchSpec;
+  });
+
   const resolve: LanguageServerBinaries["Service"]["resolve"] = Effect.fn(
     "LanguageServerBinaries.resolve",
   )(function* (languageId) {
-    const language = [TY, TYPESCRIPT].find((candidate) => candidate.languageId === languageId);
+    const language = BINARY_ROWS.find((candidate) => candidate.languageId === languageId);
     if (language === undefined) {
       return unavailable(
         { languageId, name: languageId },
@@ -341,7 +434,14 @@ export const make = Effect.fn("LanguageServerBinaries.make")(function* (
     }
     const fromSetting = yield* resolveFromSetting(language);
     if (fromSetting !== undefined) return fromSetting;
-    return yield* language === TY ? resolveTy() : resolveTypeScript;
+    switch (language.languageId) {
+      case TY.languageId:
+        return yield* resolveTy();
+      case TSP.languageId:
+        return yield* resolveTsp();
+      default:
+        return yield* resolveTypeScript;
+    }
   });
 
   const downloadTy = Effect.fn("LanguageServerBinaries.downloadTy")(

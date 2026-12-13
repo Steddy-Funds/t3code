@@ -43,6 +43,8 @@ export interface ParsedReply {
   readonly caret?: { readonly line: number; readonly column: number } | undefined;
   /** No more lines are read: the reply said NONE, reached the limit, or broke the format. */
   readonly done: boolean;
+  /** A line broke the format: the changes before it stand, the reply is not a clean answer. */
+  readonly malformed?: boolean | undefined;
 }
 
 export interface EditPrediction {
@@ -110,9 +112,10 @@ function taggedLineParser(window: Window): ReplyParser {
   const replaced = new Set<number>();
   let caret: ParsedReply["caret"];
   let done = false;
+  let malformed = false;
   let pending = "";
 
-  const state = (): ParsedReply => ({ changes: [...changes], caret, done });
+  const state = (): ParsedReply => ({ changes: [...changes], caret, done, malformed });
 
   const take = (raw: string) => {
     const line = raw.replace(/\r$/, "");
@@ -131,11 +134,12 @@ function taggedLineParser(window: Window): ReplyParser {
       return;
     }
     const number = Number((replace ?? insert ?? remove)?.[1]);
-    const malformed =
+    if (
       (replace === null && insert === null && remove === null) ||
       !inWindow(number) ||
-      ((replace !== null || remove !== null) && replaced.has(number));
-    if (malformed) {
+      ((replace !== null || remove !== null) && replaced.has(number))
+    ) {
+      malformed = true;
       done = true;
       return;
     }

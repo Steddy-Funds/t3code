@@ -36,6 +36,23 @@ export const FILE_LINK_REVEAL_UNSAFE_CSS = `
     color: color-mix(in lab, var(--diffs-fg) 60%, transparent);
     background: var(--diffs-bg);
   }
+  /* A prediction's replaced characters: underlined in place, the new text in grey after them.
+     Characters it only removes keep the editor's strike-through. */
+  [data-edit-prediction-replaced-range] {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 1;
+    height: 1lh;
+    pointer-events: none;
+    background: linear-gradient(
+      to top,
+      transparent 1px,
+      color-mix(in lab, var(--diffs-fg) 55%, transparent) 1px,
+      color-mix(in lab, var(--diffs-fg) 55%, transparent) 2px,
+      transparent 2px
+    );
+  }
   [data-edit-prediction-jump] kbd {
     font: inherit;
     padding-inline: 0.4ch;

@@ -1668,6 +1668,7 @@ export default function FilePreviewPanel({
     editable: codeEditable && codeIntel.supported,
     document: codeBuffer.document,
     text: currentCodeText,
+    holdWhile: codeEditing.ownsKeys,
   });
   const onCodeEdit = (edit: CodeEdit) => {
     codeBuffer.onEdit(edit);

@@ -107,7 +107,21 @@ export interface TspFileContext {
     readonly kind?: string;
     readonly signature?: string;
   }> | null;
+  /** TSP's L12: each placement comment governs the lines below it until the next one. */
+  readonly sections?: ReadonlyArray<TspSection> | null;
 }
+
+interface TspSection {
+  readonly range?: { readonly start?: { readonly line?: number }; readonly end?: { readonly line?: number } };
+  readonly placement?: { readonly source?: string; readonly path?: string; readonly namespace?: string };
+}
+
+const placementText = (placement: TspSection["placement"] | TspFileContext["placement"]) =>
+  placement === undefined
+    ? ""
+    : [placement.source, placement.path, "namespace" in placement ? placement.namespace : undefined]
+        .filter((part) => part !== undefined && part !== "")
+        .join(" ");
 
 interface TspCursorContext {
   readonly namespace?: string;
@@ -123,6 +137,8 @@ interface TspCursorContext {
   }> | null;
   readonly expected?: { readonly type?: string; readonly enumMembers?: ReadonlyArray<string> } | null;
   readonly position?: string;
+  /** TSP's L12: the section the caret is in, which outranks every other guess at its placement. */
+  readonly section?: TspSection | null;
 }
 
 const asObject = <T>(value: unknown): T | undefined =>
@@ -235,25 +251,30 @@ const placement: ContextFetcher = {
   id: "placement",
   title: "Where this file sits",
   when: "onOpen",
-  staleOn: ["firstLine"],
-  maxTokens: 50,
+  // A section marker can sit on any top-level line: refetched by age, and on a new line 1.
+  staleOn: ["firstLine", "folderFile"],
+  maxTokens: 150,
   slot: 3,
   deadline: ON_OPEN_DEADLINE,
-  fetch: (env) => {
-    const firstLine = env.opened?.firstLine.trim() ?? "";
-    const comment = firstLine.startsWith("/*") ? `line 1: ${firstLine}` : "";
-    return Effect.map(env.fileContext, (context) =>
-      [
+  fetch: (env) =>
+    Effect.map(env.fileContext, (context) => {
+      const sections = (context?.sections ?? []).map((section) => {
+        const start = (section.range?.start?.line ?? 0) + 1;
+        const end = section.range?.end?.line;
+        return `lines ${start}${end === undefined ? "+" : `-${end + 1}`}: ${placementText(section.placement)}`;
+      });
+      // Until TSP returns sections (its L12), line 1's comment stands for the whole file.
+      const firstLine = env.opened?.firstLine.trim() ?? "";
+      const fallback =
+        sections.length === 0 && firstLine.startsWith("/*") ? [`line 1: ${firstLine}`] : [];
+      const placed = placementText(context?.placement);
+      return [
         `file: ${env.document.path}`,
-        comment,
-        context?.placement?.source
-          ? `placed by ${context.placement.source}${context.placement.path ? ` ${context.placement.path}` : ""}`
-          : "",
-      ]
-        .filter((line) => line !== "")
-        .join("\n"),
-    );
-  },
+        ...fallback,
+        ...(placed === "" ? [] : [`placed by ${placed}`]),
+        ...sections,
+      ].join("\n");
+    }),
 };
 
 const recentFiles: ContextFetcher = {
@@ -354,6 +375,8 @@ function formatCursor(context: TspCursorContext | undefined): string {
   if (context === undefined) return "";
   const lines: Array<string> = [];
   if (context.position) lines.push(`the caret is in: ${context.position}`);
+  const section = placementText(context.section?.placement);
+  if (section !== "") lines.push(`this section is placed by ${section}`);
   for (const scope of context.enclosing ?? []) {
     lines.push(`inside ${scope.kind ?? ""} ${scope.signature || scope.name || ""}`.trim());
   }

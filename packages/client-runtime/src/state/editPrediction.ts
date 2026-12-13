@@ -41,8 +41,13 @@ export function createEditPredictionEnvironmentAtoms<R, E>(
 /** The type-through limits: past either, the user has left the guess behind. */
 export const TYPE_THROUGH_MAX_CHARS = 24;
 export const TYPE_THROUGH_MAX_MS = 2_500;
-/** A ghost on screen this long is likely to be taken: ask now for the edit after it. */
-export const CHAIN_AFTER_MS = 300;
+/**
+ * Tab, Tab, Tab is the main loop (the user, 2026-12-13): the edit after a shown guess is asked for
+ * as soon as the guess shows, so a Tab never waits for the next one.
+ */
+export const CHAIN_AFTER_MS = 0;
+const IDENTIFIER = /[A-Za-z_$][\w$]*/g;
+const MAX_PREDICTED_IDENTIFIERS = 8;
 const CHAINED_KEEP_MS = 10_000;
 
 /** What the editor asks at a pause, in its own terms. */
@@ -78,6 +83,11 @@ export interface PredictionSessionDeps {
   readonly clearTimer: (timer: unknown) => void;
   /** A broken model API, or `null` once a prediction works again. */
   readonly onBroken: (broken: { readonly reason: EditPredictionErrorReason } | null) => void;
+  /**
+   * True while another owner holds Tab (an open completion list). A guess that lands then is kept
+   * and shows on the next keystroke, so Tab never changes meaning between keydown and keyup.
+   */
+  readonly holdWhile?: () => boolean;
 }
 
 /** One edit as the editor reports it, against the text before it. */
@@ -104,6 +114,8 @@ interface Shown {
   readonly ask: PredictionAsk;
   readonly prediction: PredictionShown;
   readonly at: number;
+  /** The editor's request it answered: aborted once the editor drops it. Absent while held. */
+  readonly signal?: AbortSignal | undefined;
 }
 
 interface Chained {
@@ -190,9 +202,30 @@ export class PredictionSession {
     this.#cancelChainTimer();
     const answer = await this.#answer(ask);
     if (answer === undefined || signal.aborted || this.#disposed) return undefined;
-    this.#shown = { ask, prediction: answer, at: this.#deps.now() };
+    if (this.#deps.holdWhile?.() === true) {
+      // Kept for the next pause: typing what it says, or nothing, brings it back with no request.
+      this.#shown = { ask, prediction: answer, at: this.#deps.now() };
+      return undefined;
+    }
+    this.#shown = { ask, prediction: answer, at: this.#deps.now(), signal };
     this.#scheduleChain(ask, answer, signal);
     return answer;
+  }
+
+  /** A guess is on screen now: Tab is its, even over an open completion list. */
+  get showing(): boolean {
+    const signal = this.#shown?.signal;
+    return signal !== undefined && !signal.aborted;
+  }
+
+  /**
+   * The identifiers the shown guess writes: the word at the caret completed by its ghost text
+   * first, then those in its other edits. A completion list ranks matching items first.
+   */
+  predictedIdentifiers(): ReadonlyArray<string> {
+    const shown = this.#shown;
+    if (shown === undefined || !this.showing) return [];
+    return predictedIdentifiers(shown.ask, shown.prediction);
   }
 
   /**
@@ -358,4 +391,25 @@ export class PredictionSession {
     if (this.#chainTimer !== undefined) this.#deps.clearTimer(this.#chainTimer);
     this.#chainTimer = undefined;
   }
+}
+
+/** The word being typed at the caret, completed by the guess, then every other word it writes. */
+export function predictedIdentifiers(
+  ask: Pick<PredictionAsk, "caret" | "lineText">,
+  prediction: PredictionShown,
+): ReadonlyArray<string> {
+  const found: Array<string> = [];
+  const add = (identifier: string) => {
+    if (identifier !== "" && !found.includes(identifier)) found.push(identifier);
+  };
+  const [first, ...rest] = prediction.edits;
+  if (first !== undefined && samePosition(first.range.start, ask.caret)) {
+    const typed = /[A-Za-z_$][\w$]*$/.exec(ask.lineText.slice(0, ask.caret.character))?.[0] ?? "";
+    const head = /^[\w$]*/.exec(first.newText)?.[0] ?? "";
+    add(typed + head);
+  }
+  for (const edit of [first, ...rest]) {
+    for (const match of edit?.newText.matchAll(IDENTIFIER) ?? []) add(match[0]);
+  }
+  return found.slice(0, MAX_PREDICTED_IDENTIFIERS);
 }

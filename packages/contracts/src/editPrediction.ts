@@ -146,7 +146,7 @@ export const EditPredictionStatusResult = Schema.Struct({
   include: Schema.Array(Schema.String),
   generator: Schema.NullOr(Schema.Struct({ id: ProviderInstanceId, label: Schema.String })),
   model: Schema.NullOr(Schema.String),
-  /** The newest `*-luna` the generator lists: what turning it on chooses. */
+  /** What turning it on chooses. */
   defaultModel: Schema.NullOr(Schema.String),
   latency: Schema.Array(EditPredictionModelLatency),
   failure: Schema.NullOr(
@@ -163,11 +163,13 @@ export const TabCompletionSettings = Schema.Struct({
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** The text generator asked; empty: the first enabled one. */
   generatorId: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  /** Empty until turned on, which writes the generator's newest `*-luna`. */
+  /** Empty until turned on, which writes the default model; empty asks the default. */
   model: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   include: Schema.Array(TrimmedNonEmptyString)
     .check(Schema.isMaxLength(EDIT_PREDICTION_INCLUDE_MAX))
     .pipe(Schema.withDecodingDefault(Effect.succeed(TAB_COMPLETION_DEFAULT_INCLUDE))),
+  /** A second model asked at the same time; the first clean answer wins. Empty: no race. */
+  raceWith: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
 });
 export type TabCompletionSettings = typeof TabCompletionSettings.Type;
 
@@ -175,6 +177,7 @@ export const TabCompletionSettingsPatch = Schema.Struct({
   enabled: Schema.optionalKey(Schema.Boolean),
   generatorId: Schema.optionalKey(TrimmedString),
   model: Schema.optionalKey(TrimmedString),
+  raceWith: Schema.optionalKey(TrimmedString),
   include: Schema.optionalKey(
     Schema.Array(TrimmedNonEmptyString).check(Schema.isMaxLength(EDIT_PREDICTION_INCLUDE_MAX)),
   ),

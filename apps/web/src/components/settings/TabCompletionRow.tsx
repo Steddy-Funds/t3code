@@ -50,7 +50,7 @@ export function TabCompletionRow() {
     updateSettings({
       tabCompletion: {
         enabled: checked,
-        // Turning it on chooses the newest Luna once; it never changes the choice by itself.
+        // Turning it on writes the default once; it never changes the choice by itself.
         ...(checked && tab.model === "" && known?.defaultModel
           ? { model: known.defaultModel }
           : {}),

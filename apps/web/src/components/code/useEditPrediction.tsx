@@ -47,6 +47,10 @@ export interface EditPrediction {
   readonly onEdit: (edit: { readonly changes: ReadonlyArray<EditorEdit> }) => void;
   /** The header's chip while the model API is broken. */
   readonly chip: React.ReactNode;
+  /** A guess shows: Tab is its, even over the completion list (which keeps Enter). */
+  readonly showing: () => boolean;
+  /** What the shown guess writes, for the completion list to rank first. */
+  readonly predictedIdentifiers: () => ReadonlyArray<string>;
 }
 
 interface EditorEdit {
@@ -101,6 +105,8 @@ export function useEditPrediction(options: {
   /** The document a request names for the text now: the synced buffer once there is one. */
   readonly document: (text: string) => CodeDocument;
   readonly text: () => string;
+  /** Another owner holds Tab (an open completion list): a guess landing then waits a keystroke. */
+  readonly holdWhile?: () => boolean;
 }): EditPrediction {
   const { environmentId, cwd, path, threadRef, editable } = options;
   const gt = useGT();
@@ -146,6 +152,7 @@ export function useEditPrediction(options: {
       setTimer: (run, ms) => window.setTimeout(run, ms),
       clearTimer: (timer) => window.clearTimeout(timer as number),
       onBroken: (state) => setBroken(state?.reason ?? null),
+      holdWhile: () => latest.current.holdWhile?.() === true,
     });
     const option: EditPredictionOption = {
       provider: {
@@ -216,6 +223,8 @@ export function useEditPrediction(options: {
   return {
     option: current?.option,
     onEdit: (edit) => current?.session.noteEdit(edit),
+    showing: () => current?.session.showing === true,
+    predictedIdentifiers: () => current?.session.predictedIdentifiers() ?? [],
     chip:
       current !== null && broken !== null ? (
         <TabCompletionChip

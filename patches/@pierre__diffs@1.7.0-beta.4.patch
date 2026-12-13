@@ -1,5 +1,5 @@
 diff --git a/dist/editor/editor.d.ts b/dist/editor/editor.d.ts
-index 30c476c7b7e559644fd8e190f570d25cc5c94eea..b50a5d57f64ef99d5380c5f3e9ec0d04d12007c5 100644
+index 30c476c7b7e559644fd8e190f570d25cc5c94eea..b06f0b78cc7aac755e3ef394cd53c9c23d3562ea 100644
 --- a/dist/editor/editor.d.ts
 +++ b/dist/editor/editor.d.ts
 @@ -81,6 +81,19 @@ interface EditorOptions<EType extends EditorType, LAnnotation, Caret> {
@@ -22,8 +22,17 @@ index 30c476c7b7e559644fd8e190f570d25cc5c94eea..b50a5d57f64ef99d5380c5f3e9ec0d04
      /**
       * Glob or regular-expression patterns for files to include in prediction.
       * String patterns support `?`, segment-local `*`, and cross-segment `**`.
+@@ -239,6 +252,8 @@ declare class Editor<EType extends EditorType = EditorType, LAnnotation = undefi
+    */
+   __assertOutsideChangeCallback(caller: string): void;
+   /** @internal */
++  /** Whether a prediction shows: its ghost text is drawn, or its jump chip sits at the caret. */
++  hasEditPrediction(): boolean;
+   __syncRenderView(props: SyncRenderViewProps<EType, LAnnotation>): void;
+ }
+ //#endregion
 diff --git a/dist/editor/editor.js b/dist/editor/editor.js
-index b4c280390b52434f63fbe7916d81b150d9006fb4..8221f08935318ea95f17ab8811c9d113983a23cf 100644
+index b4c280390b52434f63fbe7916d81b150d9006fb4..ddb7070548c1f1660115439a1067519346775375 100644
 --- a/dist/editor/editor.js
 +++ b/dist/editor/editor.js
 @@ -56,6 +56,8 @@ function isVirtualizedEditorComponent(instance) {
@@ -371,7 +380,7 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..8221f08935318ea95f17ab8811c9d113
  	}
  	#recordEditPredictionHistory(change, source) {
  		const textDocument = this.#editSession?.document;
-@@ -2735,15 +2854,123 @@ var Editor = class {
+@@ -2735,15 +2854,128 @@ var Editor = class {
  			direction: 0
  		}];
  		textDocument.setLastUndoSelectionsAfter(nextSelections);
@@ -382,6 +391,11 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..8221f08935318ea95f17ab8811c9d113
 +		} finally {
 +			this.#editPredictionImmediate = false;
 +		}
++	}
++	/** Whether a prediction shows: its ghost text is drawn, or its jump chip sits at the caret. */
++	hasEditPrediction() {
++		const prediction = this.#editPrediction;
++		return prediction !== void 0 && (prediction.rendered || prediction.jump !== void 0);
 +	}
 +	#jumpToEditPrediction() {
 +		const prediction = this.#editPrediction;
@@ -483,7 +497,7 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..8221f08935318ea95f17ab8811c9d113
 +		for (const composedGroup of composed.groups) {
 +			const raw = composedGroup.startIndex === composedGroup.endIndex ? prediction.response.edits[composedGroup.startIndex] : void 0;
 +			const inLine = raw !== void 0 && raw.newText.length > 0 && raw.range.start.line === raw.range.end.line && comparePosition(raw.range.start, raw.range.end) !== 0 && !/[\r\n]/.test(raw.newText);
-+			if (inLine) this.#renderSelection(renderCtx, "editPredictionDeletion", raw.range);
++			if (inLine) this.#renderSelection(renderCtx, "editPredictionReplaced", raw.range);
 +			const group = inLine ? {
 +				...composedGroup,
 +				edit: {
@@ -497,7 +511,7 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..8221f08935318ea95f17ab8811c9d113
  			const { edit, endIndex } = group;
  			const { start, end } = edit.range;
  			const isDeletion = edit.newText.length === 0;
-@@ -3370,6 +3597,7 @@ var Editor = class {
+@@ -3370,6 +3602,7 @@ var Editor = class {
  		this.#searchPanel = searchPanel;
  		this.#retainSearchPanelFocus = false;
  		searchPanel.mount();
@@ -505,7 +519,7 @@ index b4c280390b52434f63fbe7916d81b150d9006fb4..8221f08935318ea95f17ab8811c9d113
  	}
  	#searchWithNavigationTarget(textDocument, searchParams) {
  		const viewport = this.#getSearchViewportBounds();
-@@ -3509,7 +3737,16 @@ var Editor = class {
+@@ -3509,7 +3742,16 @@ var Editor = class {
  		if (change !== void 0) this.#applyChange(change, nextSelections, this.#applyChangeToLineAnnotations(change));
  	}
  	#applyChange(change, newSelections, newLineAnnotations, options) {

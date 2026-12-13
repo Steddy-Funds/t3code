@@ -37,7 +37,7 @@ import {
   isSecretShaped,
 } from "./ContextFetchers.ts";
 import { cutWindow, EDIT_FORMATS, type ParsedReply } from "./EditFormats.ts";
-import { newestLuna, profileFor } from "./ModelProfiles.ts";
+import { DEFAULT_TAB_COMPLETION_MODEL, profileFor } from "./ModelProfiles.ts";
 import { assemblePrompt, type ContextBlock } from "./Prompt.ts";
 import * as RecentChat from "./RecentChat.ts";
 
@@ -324,15 +324,7 @@ export const make = Effect.gen(function* () {
     if (generator === undefined) {
       return yield* fail("no_model_api", "This server has no model API to ask.");
     }
-    if (settings.model !== "") return { generator, model: settings.model };
-    const listed = yield* textGenerators
-      .listModels({ id: generator.id })
-      .pipe(Effect.orElseSucceed(() => ({ models: [] })));
-    const model = newestLuna(listed.models.map((entry) => entry.id));
-    if (model === undefined) {
-      return yield* fail("model_gone", "No model is chosen for tab completion.");
-    }
-    return { generator, model };
+    return { generator, model: settings.model || DEFAULT_TAB_COMPLETION_MODEL };
   });
 
   const recordFailure = Effect.fnUntraced(function* (
@@ -430,54 +422,71 @@ export const make = Effect.gen(function* () {
         ),
       });
 
-      const profile = profileFor(model);
-      const format = EDIT_FORMATS[profile.format] ?? EDIT_FORMATS.taggedLines;
-      if (format === undefined) return yield* fail("failed", "No edit format is configured.");
-      const prompt = assemblePrompt(
-        format,
-        cached,
-        fresh.map((entry) => entry.block),
-        window,
-      );
-      const parser = format.parser(window);
-      let reply: ParsedReply = { changes: [], done: false };
-      let firstTokenAt: number | undefined;
-      let firstEditAt: number | undefined;
+      const freshBlocks = fresh.map((entry) => entry.block);
+      // A race asks a second model at once and takes the first clean answer; the loser is aborted.
+      const models = settings.raceWith !== "" && settings.raceWith !== model
+        ? [model, settings.raceWith]
+        : [model];
+      const askModel = (asked: string) =>
+        Effect.gen(function* () {
+          const profile = profileFor(asked);
+          const format = EDIT_FORMATS[profile.format] ?? EDIT_FORMATS.taggedLines;
+          if (format === undefined) return yield* Effect.fail("unformatted" as const);
+          const prompt = assemblePrompt(format, cached, freshBlocks, window);
+          const parser = format.parser(window);
+          let reply: ParsedReply = { changes: [], done: false };
+          let firstTokenAt: number | undefined;
+          let firstEditAt: number | undefined;
+          yield* textGenerators
+            .stream(generator.id, {
+              model: asked,
+              system: prompt.system,
+              user: prompt.user,
+              maxOutputTokens: profile.maxOutputTokens,
+              params: profile.params,
+            })
+            .pipe(
+              Stream.tap((chunk) =>
+                Effect.map(Clock.currentTimeMillis, (now) => {
+                  if (chunk._tag !== "text") return;
+                  firstTokenAt ??= now;
+                  reply = parser.feed(chunk.text);
+                  if (reply.changes.length > 0) firstEditAt ??= now;
+                }),
+              ),
+              // The third changed line ends the call: the rest of the reply is never paid for.
+              Stream.takeUntil(() => reply.done),
+              Stream.runDrain,
+            );
+          if (!reply.done) reply = parser.end();
+          // In a race a broken reply loses; alone, what parsed before the break still stands.
+          if (reply.malformed === true && models.length > 1) {
+            return yield* Effect.fail("malformed" as const);
+          }
+          return { model: asked, format, reply, firstTokenAt, firstEditAt };
+        });
 
       state.inFlight += 1;
-      const streamed = yield* textGenerators
-        .stream(generator.id, {
-          model,
-          system: prompt.system,
-          user: prompt.user,
-          maxOutputTokens: profile.maxOutputTokens,
-          params: profile.params,
-        })
-        .pipe(
-          Stream.tap((chunk) =>
-            Effect.map(Clock.currentTimeMillis, (now) => {
-              if (chunk._tag !== "text") return;
-              firstTokenAt ??= now;
-              reply = parser.feed(chunk.text);
-              if (reply.changes.length > 0) firstEditAt ??= now;
-            }),
-          ),
-          // The third changed line ends the call: the rest of the reply is never paid for.
-          Stream.takeUntil(() => reply.done),
-          Stream.runDrain,
-          Effect.timeoutOrElse({
-            duration: PREDICT_TIMEOUT,
-            orElse: () => Effect.fail("timeout" as const),
+      const streamed = yield* (models.length === 1
+        ? askModel(model)
+        : Effect.raceAll(models.map(askModel))
+      ).pipe(
+        Effect.timeoutOrElse({
+          duration: PREDICT_TIMEOUT,
+          orElse: () => Effect.fail("timeout" as const),
+        }),
+        Effect.exit,
+        Effect.ensuring(
+          Effect.sync(() => {
+            state.inFlight -= 1;
           }),
-          Effect.exit,
-          Effect.ensuring(
-            Effect.sync(() => {
-              state.inFlight -= 1;
-            }),
-          ),
-        );
+        ),
+      );
       if (Exit.isFailure(streamed)) {
         const error = streamed.cause.reasons.find((reason) => reason._tag === "Fail")?.error;
+        if (error === "unformatted" || error === "malformed") {
+          return yield* fail("failed", "The model's reply could not be read.");
+        }
         const reason =
           error === undefined || error === "timeout" ? "unreachable" : reasonFor(error);
         const message =
@@ -488,13 +497,14 @@ export const make = Effect.gen(function* () {
         const recorded = yield* recordFailure(generator.id, reason, message);
         return yield* fail(reason, message, recorded.retryAt);
       }
-      if (!reply.done) reply = parser.end();
       failures.delete(generator.id);
+      const { format, reply, firstTokenAt, firstEditAt } = streamed.value;
+      yield* Effect.annotateCurrentSpan({ "editPrediction.answeredBy": streamed.value.model });
 
       const prediction = format.toPrediction(base.text, window, reply);
       const finishedAt = yield* Clock.currentTimeMillis;
       const totalMs = finishedAt - startedAt;
-      recordLatency(model, totalMs);
+      recordLatency(streamed.value.model, totalMs);
       client.state.nextId += 1;
       const id = String(client.state.nextId);
       if (prediction.edits.length > 0) {
@@ -525,13 +535,6 @@ export const make = Effect.gen(function* () {
       const settings = yield* readSettings;
       const generator = yield* textGenerators.pick(settings.generatorId);
       if (input.retryNow === true && generator !== undefined) failures.delete(generator.id);
-      const defaultModel =
-        generator === undefined
-          ? undefined
-          : yield* textGenerators.listModels({ id: generator.id }).pipe(
-              Effect.map((listed) => newestLuna(listed.models.map((entry) => entry.id))),
-              Effect.orElseSucceed(() => undefined),
-            );
       const latency: Array<EditPredictionModelLatency> = [...latencies.entries()].map(
         ([model, samples]) => {
           const sorted = samples.toSorted((left, right) => left - right);
@@ -555,7 +558,7 @@ export const make = Effect.gen(function* () {
         include: settings.include,
         generator: generator ?? null,
         model: settings.model === "" ? null : settings.model,
-        defaultModel: defaultModel ?? null,
+        defaultModel: DEFAULT_TAB_COMPLETION_MODEL,
         latency,
         failure,
       };

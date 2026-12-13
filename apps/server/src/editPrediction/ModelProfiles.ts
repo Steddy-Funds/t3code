@@ -1,3 +1,9 @@
+/**
+ * What turning tab completion on chooses: the user's pick (2026-12-13), cheap and as fast as
+ * Luna at no reasoning. A fixed id: a newer model is a choice someone makes, never automatic.
+ */
+export const DEFAULT_TAB_COMPLETION_MODEL = "gpt-6.3-astra";
+
 /** How one family of models is asked: a new model is a row. The first row whose `match` fits wins. */
 export interface ModelProfile {
   readonly match: RegExp;
@@ -9,7 +15,9 @@ export interface ModelProfile {
 }
 
 export const MODEL_PROFILES: ReadonlyArray<ModelProfile> = [
-  // Luna reasons by default; a tab completion has no time for it.
+  // Both reason by default; a tab completion has no time for it. The proxy ignores a
+  // `service_tier` today (every tier answers "default"): add one here the day it honours it.
+  { match: /-astra$/, params: { reasoning_effort: "none" }, format: "taggedLines", maxOutputTokens: 120 },
   { match: /-luna$/, params: { reasoning_effort: "none" }, format: "taggedLines", maxOutputTokens: 120 },
   { match: /^claude-haiku-/, params: {}, format: "taggedLines", maxOutputTokens: 160 },
   // The tab models' own prompt format is not public; they read tagged lines well enough.
@@ -20,25 +28,3 @@ export const MODEL_PROFILES: ReadonlyArray<ModelProfile> = [
 export const profileFor = (model: string): ModelProfile =>
   MODEL_PROFILES.find((profile) => profile.match.test(model)) ??
   (MODEL_PROFILES.at(-1) as ModelProfile);
-
-const LUNA = /^gpt-(\d+(?:\.\d+)*)-luna$/;
-
-/** The newest `gpt-<version>-luna` a model API lists, versions compared number by number. */
-export function newestLuna(models: ReadonlyArray<string>): string | undefined {
-  let best: { readonly id: string; readonly version: ReadonlyArray<number> } | undefined;
-  for (const id of models) {
-    const match = LUNA.exec(id);
-    if (match === null) continue;
-    const version = (match[1] as string).split(".").map(Number);
-    if (best === undefined || compareVersions(version, best.version) > 0) best = { id, version };
-  }
-  return best?.id;
-}
-
-function compareVersions(left: ReadonlyArray<number>, right: ReadonlyArray<number>): number {
-  for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
-    const difference = (left[index] ?? 0) - (right[index] ?? 0);
-    if (difference !== 0) return difference;
-  }
-  return 0;
-}

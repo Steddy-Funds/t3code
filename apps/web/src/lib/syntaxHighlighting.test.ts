@@ -1,4 +1,4 @@
-import { getFiletypeFromFileName } from "@pierre/diffs";
+import { getFiletypeFromFileName, resolveLanguage, withEmbeddedLanguages } from "@pierre/diffs";
 import { MATERIAL_OCEAN_THEME } from "@t3tools/shared/themePalettes";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -52,81 +52,6 @@ it.each(SAMPLES)("highlights $name in $hint", async ({ code, hint }) => {
     expect(tokens.map((line) => line.map((token) => token.content).join("")).join("\n")).toBe(code);
     expect(new Set(tokens.flat().map((token) => token.color)).size).toBeGreaterThan(1);
   }
-});
-
-describe("TSP", () => {
-  const tokensOf = (path: string, code: string) =>
-    grammarTokens(getFiletypeFromFileName(path), code);
-
-  it("highlights a .tsp file, with its Python block in Python", async () => {
-    const code =
-      "record Decision(side: Side);\nfunction similar(c: Credit): float <?python\n    return 0.0\n?>";
-    const tokens = await tokensOf("credits/label.tsp", code);
-    expect(tokens.map((token) => token.content).join("")).toBe(code.replaceAll("\n", ""));
-    expect(grammarToken(tokens, "record").scopes).toContain("storage.type.record.tsp");
-    expect(grammarToken(tokens, "Decision").scopes).toContain("entity.name.type.record.tsp");
-    expect(grammarToken(tokens, "similar").scopes).toContain("entity.name.function.tsp");
-    expect(grammarToken(tokens, "return").scopes).toContain("keyword.control.flow.python");
-    expect(new Set(tokens.map((token) => token.colors[0])).size).toBeGreaterThan(3);
-  });
-
-  it("highlights a .md.tspx template as Markdown with TSP in its tags", async () => {
-    const tokens = await tokensOf(
-      "billing/invoice-email.md.tspx",
-      "# Invoice\n<? params loan: Loan ?>\nDear ${loan.borrower}, **thanks**",
-    );
-    expect(grammarToken(tokens, "#").scopes).toContain("punctuation.definition.heading.markdown");
-    expect(grammarToken(tokens, "params").scopes).toContain("storage.type.params.tspx");
-    expect(grammarToken(tokens, "Loan").scopes).toContain("entity.name.type.tsp");
-    expect(grammarToken(tokens, "borrower").scopes).toContain("variable.other.property.tsp");
-    expect(grammarToken(tokens, "thanks").scopes).toContain("markup.bold.markdown");
-  });
-
-  it("highlights a .html.tspx template as HTML with TSP in its tags", async () => {
-    const tokens = await tokensOf(
-      "web/board.html.tspx",
-      '<? params top: list[Player] ?>\n<ol class="board">${top.length}</ol>',
-    );
-    expect(grammarToken(tokens, "ol").scopes).toContain("entity.name.tag.html");
-    expect(grammarToken(tokens, "Player").scopes).toContain("entity.name.type.tsp");
-    expect(grammarToken(tokens, "length").scopes).toContain("variable.other.property.tsp");
-  });
-
-  it.each([
-    ["label.tsp", "tsp"],
-    ["src/specs/label.tsp", "tsp"],
-    ["page.html.tspx", "tspx-html"],
-    ["page.htm.tspx", "tspx-html"],
-    ["reminder.md.tspx", "tspx-markdown"],
-    ["icon.svg.tspx", "tspx-xml"],
-    ["notes.tspx", "tspx"],
-    ["notes.txt.tspx", "tspx"],
-  ])("%s highlights as %s", (path, language) => {
-    expect(getFiletypeFromFileName(path)).toBe(language);
-  });
-
-  it("is what .tsp means, never TypeSpec", async () => {
-    expect(getFiletypeFromFileName("main.tsp")).not.toBe("typespec");
-    // TypeSpec syntax under TSP's grammar gets TSP scopes, and no TypeSpec ones.
-    const tokens = await tokensOf("main.tsp", "model Pet { name: string; }");
-    const scopes = tokens.flatMap((token) => token.scopes);
-    expect(scopes).toContain("source.tsp");
-    expect(scopes.filter((scope) => scope.endsWith(".typespec"))).toEqual([]);
-  });
-
-  it("highlights tsp and tspx fences, as a chat code block names them", async () => {
-    const tsp = await grammarTokens("tsp", "record Decision(side: Side);");
-    expect(grammarToken(tsp, "record").scopes).toContain("storage.type.record.tsp");
-    const tspx = await grammarTokens("tspx", "Dear ${loan.borrower}");
-    expect(grammarToken(tspx, "borrower").scopes).toContain("variable.other.property.tsp");
-  });
-
-  it("keeps an unknown <?lang block as one plain run inside the TSP", async () => {
-    const tokens = await tokensOf("x.tsp", 'let a = <?cobol\nDISPLAY "hi".\n?>;');
-    expect(grammarToken(tokens, "cobol").scopes).toContain("entity.name.tag.language.tsp");
-    expect(grammarToken(tokens, 'DISPLAY "hi".').scopes).toContain("source.tsp");
-    expect(grammarToken(tokens, ";").scopes).toContain("punctuation.terminator.statement.tsp");
-  });
 });
 
 describe("theme syntax tables", () => {
@@ -223,5 +148,111 @@ describe("theme syntax tables", () => {
         .tokens.flat()
         .map((token) => token.color);
     expect(colours(theme)).not.toEqual(colours(DIFF_THEME_NAMES.dark));
+  });
+});
+
+describe("TSP", () => {
+  const tokensOf = (path: string, code: string) =>
+    grammarTokens(getFiletypeFromFileName(path), code);
+
+  it("highlights a .tsp file, with its Python block in Python", async () => {
+    const code =
+      "record Decision(side: Side);\nfunction similar(c: Credit): float <?python\n    return 0.0\n?>";
+    const tokens = await tokensOf("credits/label.tsp", code);
+    expect(tokens.map((token) => token.content).join("")).toBe(code.replaceAll("\n", ""));
+    expect(grammarToken(tokens, "record").scopes).toContain("storage.type.record.tsp");
+    expect(grammarToken(tokens, "Decision").scopes).toContain("entity.name.type.record.tsp");
+    expect(grammarToken(tokens, "similar").scopes).toContain("entity.name.function.tsp");
+    expect(grammarToken(tokens, "return").scopes).toContain("keyword.control.flow.python");
+    expect(new Set(tokens.map((token) => token.colors[0])).size).toBeGreaterThan(3);
+  });
+
+  it("highlights a .md.tspx template as Markdown with TSP in its tags", async () => {
+    const tokens = await tokensOf(
+      "billing/invoice-email.md.tspx",
+      "# Invoice\n<? params loan: Loan ?>\nDear ${loan.borrower}, **thanks**",
+    );
+    expect(grammarToken(tokens, "#").scopes).toContain("punctuation.definition.heading.markdown");
+    expect(grammarToken(tokens, "params").scopes).toContain("storage.type.params.tspx");
+    expect(grammarToken(tokens, "Loan").scopes).toContain("entity.name.type.tsp");
+    expect(grammarToken(tokens, "borrower").scopes).toContain("variable.other.property.tsp");
+    expect(grammarToken(tokens, "thanks").scopes).toContain("markup.bold.markdown");
+  });
+
+  it("highlights a .html.tspx template as HTML with TSP in its tags", async () => {
+    const tokens = await tokensOf(
+      "web/board.html.tspx",
+      '<? params top: list[Player] ?>\n<ol class="board">${top.length}</ol>',
+    );
+    expect(grammarToken(tokens, "ol").scopes).toContain("entity.name.tag.html");
+    expect(grammarToken(tokens, "Player").scopes).toContain("entity.name.type.tsp");
+    expect(grammarToken(tokens, "length").scopes).toContain("variable.other.property.tsp");
+  });
+
+  it.each([
+    ["label.tsp", "tsp"],
+    ["src/specs/label.tsp", "tsp"],
+    ["page.html.tspx", "tspx-html"],
+    ["page.htm.tspx", "tspx-html"],
+    ["reminder.md.tspx", "tspx-markdown"],
+    ["icon.svg.tspx", "tspx-xml"],
+    ["notes.tspx", "tspx"],
+    ["notes.txt.tspx", "tspx"],
+    ["card.email.html.tspx", "tspx-html"],
+    [".card.html.tspx", "tspx-html"],
+    ["mail/v1.2/card.email.md.tspx", "tspx-markdown"],
+  ])("%s highlights as %s", (path, language) => {
+    expect(getFiletypeFromFileName(path)).toBe(language);
+  });
+
+  it("is what .tsp means, never TypeSpec", async () => {
+    expect(getFiletypeFromFileName("main.tsp")).not.toBe("typespec");
+    // TypeSpec syntax under TSP's grammar gets TSP scopes, and no TypeSpec ones.
+    const tokens = await tokensOf("main.tsp", "model Pet { name: string; }");
+    const scopes = tokens.flatMap((token) => token.scopes);
+    expect(scopes).toContain("source.tsp");
+    expect(scopes.filter((scope) => scope.endsWith(".typespec"))).toEqual([]);
+  });
+
+  it("highlights tsp and tspx fences, as a chat code block names them", async () => {
+    const tsp = await grammarTokens("tsp", "record Decision(side: Side);");
+    expect(grammarToken(tsp, "record").scopes).toContain("storage.type.record.tsp");
+    const tspx = await grammarTokens("tspx", "Dear ${loan.borrower}");
+    expect(grammarToken(tspx, "borrower").scopes).toContain("variable.other.property.tsp");
+  });
+
+  it("loads only the grammars a file's blocks use", async () => {
+    const { data } = await resolveLanguage("tsp");
+    expect(data.map((grammar) => grammar.scopeName)).toEqual(["source.tsp"]);
+    expect(data[0]?.embeddedLangsLazy).toContain("python");
+    expect(withEmbeddedLanguages(["tsp"], "record Decision(side: Side);")).toEqual(["tsp"]);
+    expect(
+      withEmbeddedLanguages(["tsp"], "let a = <?py 1 ?>;\nlet q = sql`select 1`;\n<??c++ x ??>"),
+    ).toEqual(["tsp", "python", "sql", "cpp"]);
+    expect(withEmbeddedLanguages(["tsp"], "let r = <?cobol x ?>; go`x`")).toEqual(["tsp"]);
+  });
+
+  it("gives a template's ${} to JavaScript inside a <?javascript block, and to TSP around it", async () => {
+    const tokens = await tokensOf(
+      "web/greeting.html.tspx",
+      "<p>${person}</p>\n<?javascript\nconst s = `hello ${person}`;\n?>",
+    );
+    const [inHtml, inJavaScript] = tokens.filter((token) => token.content === "person");
+    expect(inHtml?.scopes).toContain("meta.template.expression.tspx");
+    expect(inJavaScript?.scopes).toContain("meta.template.expression.js");
+    expect(inJavaScript?.scopes).not.toContain("meta.template.expression.tspx");
+  });
+
+  it("keeps a template's ${} inside the output language's own blocks", async () => {
+    // A Markdown fence is a meta.embedded.block too, but the template still fills it in.
+    const tokens = await tokensOf("notes/report.md.tspx", "```python\nx = ${count}\n```");
+    expect(grammarToken(tokens, "count").scopes).toContain("meta.template.expression.tspx");
+  });
+
+  it("keeps an unknown <?lang block as one plain run inside the TSP", async () => {
+    const tokens = await tokensOf("x.tsp", 'let a = <?cobol\nDISPLAY "hi".\n?>;');
+    expect(grammarToken(tokens, "cobol").scopes).toContain("entity.name.tag.language.tsp");
+    expect(grammarToken(tokens, 'DISPLAY "hi".').scopes).toContain("source.tsp");
+    expect(grammarToken(tokens, ";").scopes).toContain("punctuation.terminator.statement.tsp");
   });
 });

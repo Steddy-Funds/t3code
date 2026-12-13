@@ -19,7 +19,12 @@ import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
 import { HostImageUrlContext } from "./chat/hostImageUrl";
 import { getSyntaxHighlighterPromise } from "~/lib/syntaxHighlighting";
 import { cssColor, cssColors } from "../../test/cssColor";
-import { grammarToken, grammarTokens } from "../../test/grammarTokens";
+import {
+  COLD_GRAMMAR_MS,
+  COLD_GRAMMAR_TEST_MS,
+  grammarToken,
+  grammarTokens,
+} from "../../test/grammarTokens";
 
 const { workspaceSearch, filesystemMetadata } = vi.hoisted(() => ({
   workspaceSearch: vi.fn(),
@@ -391,23 +396,28 @@ it("highlights a code block's own source when an earlier block of the same lengt
 it.each([
   ["tsp", "record Decision(side: Side);", ["record", "Decision", "side"]],
   ["tspx", "Dear ${loan.borrower}", ["Dear", "${", "borrower"]],
-])("colours a %s code block by the TSP grammar", async (fence, source, words) => {
-  setup();
-  const expected = await grammarTokens(fence, source);
-  await using screen = await renderText(`\`\`\`${fence}\n${source}\n\`\`\``);
-  const tokenColor = (text: string) =>
-    [...screen.container.querySelectorAll<HTMLElement>(".chat-markdown-shiki span")].find(
-      (span) => span.textContent?.trim() === text,
-    )?.style.color;
-  for (const word of words) {
-    await vi.waitFor(() =>
+])(
+  "colours a %s code block by the TSP grammar",
+  async (fence, source, words) => {
+    setup();
+    await using screen = await renderText(`\`\`\`${fence}\n${source}\n\`\`\``);
+    const tokenColor = (text: string) =>
+      [...screen.container.querySelectorAll<HTMLElement>(".chat-markdown-shiki span")].find(
+        (span) => span.textContent?.trim() === text,
+      )?.style.color;
+    await vi.waitFor(() => expect(new Set(words.map(tokenColor)).size).toBe(words.length), {
+      timeout: COLD_GRAMMAR_MS,
+    });
+    // Only now: the expected tokens load the grammar too, so they can't have loaded it first.
+    const expected = await grammarTokens(fence, source);
+    for (const word of words) {
       expect(cssColors(grammarToken(expected, word).colors)).toContain(
         cssColor(tokenColor(word) ?? ""),
-      ),
-    );
-  }
-  expect(new Set(words.map(tokenColor)).size).toBe(words.length);
-});
+      );
+    }
+  },
+  COLD_GRAMMAR_TEST_MS,
+);
 
 describe("ChatMarkdown favicon privacy", () => {
   it("suppresses private link images while preserving public links across updates", async () => {

@@ -21,7 +21,7 @@ const MAX_LISTS_PER_CLIENT = 4;
 export interface Buffer {
   readonly row: LanguageRow;
   readonly documentLanguageId: string;
-  /** Approved by the rule `projects.writeFile` applies, when the buffer was first synced. */
+  /** Approved by the rule `projects.readFile` applies, when the buffer was first synced. */
   readonly realPath: string;
   readonly text: string;
   readonly revision: string;

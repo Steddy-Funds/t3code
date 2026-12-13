@@ -99,6 +99,7 @@ const TSP_FLAGS = [
   "--resolve",
   "--signature",
   "--on-type",
+  "--formatting",
   "--publish=versioned",
 ];
 
@@ -1403,6 +1404,7 @@ describe("CodeIntel", () => {
               semanticTokens: true,
               // The server also lists `>` and a line break: the editor types those for itself.
               onTypeFormatting: { triggerCharacters: ["}", ";"] },
+              formatting: true,
             },
           });
         }),
@@ -1419,6 +1421,7 @@ describe("CodeIntel", () => {
           diagnostics: true,
           semanticTokens: true,
           onTypeFormatting: null,
+          formatting: false,
         },
       ],
       [
@@ -1430,6 +1433,7 @@ describe("CodeIntel", () => {
           diagnostics: true,
           semanticTokens: false,
           onTypeFormatting: null,
+          formatting: false,
         },
       ],
       [
@@ -1441,6 +1445,7 @@ describe("CodeIntel", () => {
           diagnostics: true,
           semanticTokens: true,
           onTypeFormatting: null,
+          formatting: false,
         },
       ],
       [
@@ -1452,6 +1457,7 @@ describe("CodeIntel", () => {
           diagnostics: true,
           semanticTokens: true,
           onTypeFormatting: null,
+          formatting: false,
         },
       ],
     ] as const)("offers the features of $0", ([, flags, features]) =>
@@ -1642,12 +1648,13 @@ describe("CodeIntel", () => {
         "x\n",
         "path_not_allowed",
       ],
+      // A buffer follows the read rule: a file it cannot read is no buffer either.
       [
-        "a path inside .git",
-        ".git/hooks/pre.tsp",
+        "a file the read rule cannot find",
+        "missing.tsp",
         { _tag: "open", text: "x\n" },
         "x\n",
-        "path_not_allowed",
+        "not_found",
       ],
       [
         "a language nobody serves",
@@ -2006,12 +2013,9 @@ describe("CodeIntel", () => {
           const document = { cwd, path: "a.tsp", buffer: fileContentRevision(text) };
           yield* syncText(cwd, "a.tsp", text, client);
 
-          // The server holds the text, and has said what it says about the older version, before
-          // the wait starts: a first request keeps the document to itself while it waits.
-          yield* readEverythingSent(document, client);
-          expect(countOf(s.record, "textDocument/didOpen")).toBe(1);
           const waiting = yield* forkRequest(codeIntel.diagnostics({ document }, client));
-          // Answering this means the request above has reached its wait.
+          yield* waitForMethod(s.record, "textDocument/didOpen");
+          // The server has said what it says about the older version once this has answered.
           yield* readEverythingSent(document, client);
           yield* TestClock.adjust(4999);
           expect(yield* waiting.settled).toBe(false);
@@ -2042,13 +2046,15 @@ describe("CodeIntel", () => {
 
           // The server says nothing about "alpha" until a hover, and then says it unversioned.
           yield* syncText(cwd, "a.tsp", "alpha\n", client);
-          yield* readEverythingSent(documentOf("alpha\n"), client);
           const first = yield* forkRequest(
             codeIntel.diagnostics({ document: documentOf("alpha\n") }, client),
           );
+          yield* waitForMethod(s.record, "textDocument/didOpen");
           yield* readEverythingSent(documentOf("alpha\n"), client);
           expect(yield* first.settled).toBe(false);
           yield* hoverOf("alpha\n");
+          // An unversioned push is taken once the server has been quiet for a moment.
+          yield* TestClock.adjust("100 millis");
           expect(yield* first.outcome).toMatchObject({
             _tag: "Success",
             value: { diagnostics: [{ message: "text:alpha" }] },
@@ -2057,14 +2063,15 @@ describe("CodeIntel", () => {
 
           // That publish is older than the sync of "beta": it is not an answer about it.
           yield* syncText(cwd, "a.tsp", "beta\n", client);
-          yield* readEverythingSent(documentOf("beta\n"), client);
-          expect(countOf(s.record, "textDocument/didChange")).toBe(1);
           const second = yield* forkRequest(
             codeIntel.diagnostics({ document: documentOf("beta\n") }, client),
           );
+          yield* waitForMethod(s.record, "textDocument/didChange");
           yield* readEverythingSent(documentOf("beta\n"), client);
           expect(yield* second.settled).toBe(false);
           yield* hoverOf("beta\n");
+          // An unversioned push is taken once the server has been quiet for a moment.
+          yield* TestClock.adjust("100 millis");
           expect(yield* second.outcome).toMatchObject({
             _tag: "Success",
             value: { diagnostics: [{ message: "text:beta" }] },
@@ -2082,15 +2089,42 @@ describe("CodeIntel", () => {
           const text = "alpha\n";
           const document = { cwd, path: "a.tsp", buffer: fileContentRevision(text) };
           yield* syncText(cwd, "a.tsp", text, client);
-          yield* readEverythingSent(document, client);
 
           const waiting = yield* forkRequest(codeIntel.diagnostics({ document }, client));
-          // Answering this means the request above has reached its wait.
+          yield* waitForMethod(s.record, "textDocument/didOpen");
           yield* readEverythingSent(document, client);
           yield* TestClock.adjust(4999);
           expect(yield* waiting.settled).toBe(false);
           yield* TestClock.adjust(1);
 
+          expect(yield* waiting.outcome).toMatchObject({
+            _tag: "Failure",
+            error: { reason: "timeout" },
+          });
+        }),
+      ),
+    );
+
+    it.effect("does not hold up a hover on the same fresh document while it waits for a publish", () =>
+      inScenario({ flags: ["--publish=never"] }, (s) =>
+        Effect.gen(function* () {
+          const codeIntel = yield* CodeIntel.CodeIntel;
+          const client = yield* codeIntel.connect;
+          const cwd = yield* makeWorkspace({ "a.tsp": "disk\n" });
+          const text = "greet\n";
+          const document = { cwd, path: "a.tsp", buffer: fileContentRevision(text) };
+          yield* syncText(cwd, "a.tsp", text, client);
+
+          // The first request on the document opens it on the server, then waits for a publish
+          // that never comes.
+          const waiting = yield* forkRequest(codeIntel.diagnostics({ document }, client));
+          yield* waitForMethod(s.record, "textDocument/didOpen");
+          const hover = yield* codeIntel.hover({ document, position: at(0, 1) }, client);
+
+          // The clock has not moved: the hover answered while the wait was still on.
+          expect(hover.markdown).toBe("**greet**");
+          expect(yield* waiting.settled).toBe(false);
+          yield* TestClock.adjust(5000);
           expect(yield* waiting.outcome).toMatchObject({
             _tag: "Failure",
             error: { reason: "timeout" },
@@ -2184,6 +2218,73 @@ describe("CodeIntel", () => {
 
           expect(result.map((answer) => answer.edits)).toEqual([[], [], []]);
           expect(countOf(s.record, "textDocument/onTypeFormatting")).toBe(0);
+        }),
+      ),
+    );
+  });
+
+  describe("format", () => {
+    const formatted = (cwd: string, client?: CodeIntel.CodeIntelClient, buffer?: string) =>
+      Effect.flatMap(CodeIntel.CodeIntel, (codeIntel) =>
+        codeIntel.format(
+          {
+            document: { cwd, path: "a.tsp", ...(buffer === undefined ? {} : { buffer }) },
+            tabSize: 4,
+            insertSpaces: false,
+          },
+          client,
+        ),
+      );
+
+    it.effect("asks for the whole text to be formatted with the editor's options, and answers its edits", () =>
+      inScenario({ flags: TSP_FLAGS }, (s) =>
+        Effect.gen(function* () {
+          const cwd = yield* makeWorkspace({ "a.tsp": "a  {\n}\n" });
+
+          const result = yield* formatted(cwd);
+
+          expect(result).toEqual({
+            edits: [{ range: { start: at(0, 0), end: at(0, 1) }, text: "formatted" }],
+            revision: fileContentRevision("a  {\n}\n"),
+          });
+          expect(
+            requestsOf(s.record, "textDocument/formatting").map((message) => message.params),
+          ).toMatchObject([{ options: { tabSize: 4, insertSpaces: false } }]);
+        }),
+      ),
+    );
+
+    it.effect("formats the unsaved buffer, and answers at its revision", () =>
+      inScenario({ flags: TSP_FLAGS }, (s) =>
+        Effect.gen(function* () {
+          const codeIntel = yield* CodeIntel.CodeIntel;
+          const client = yield* codeIntel.connect;
+          const cwd = yield* makeWorkspace({ "a.tsp": "disk\n" });
+          const text = "a  {\n}\n";
+          yield* syncText(cwd, "a.tsp", text, client);
+
+          const result = yield* formatted(cwd, client, fileContentRevision(text));
+
+          expect(result.revision).toBe(fileContentRevision(text));
+          expect(
+            requestsOf(s.record, "textDocument/didOpen").map(
+              (message) => message.params?.textDocument.text,
+            ),
+          ).toEqual([text]);
+          expect(countOf(s.record, "textDocument/formatting")).toBe(1);
+        }),
+      ),
+    );
+
+    it.effect("answers no edits, and asks nothing, of a server that cannot format", () =>
+      inScenario({}, (s) =>
+        Effect.gen(function* () {
+          const cwd = yield* makeWorkspace({ "a.tsp": "a  {\n}\n" });
+
+          const result = yield* formatted(cwd);
+
+          expect(result).toEqual({ edits: [], revision: fileContentRevision("a  {\n}\n") });
+          expect(countOf(s.record, "textDocument/formatting")).toBe(0);
         }),
       ),
     );

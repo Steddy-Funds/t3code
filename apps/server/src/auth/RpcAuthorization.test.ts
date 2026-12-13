@@ -1136,9 +1136,7 @@ describe("code intelligence scopes", () => {
       insertSpaces: true,
     },
     [WS_METHODS.codeIntelFormat]: { document, tabSize: 2, insertSpaces: true },
-  } as const;
-  // Keeping a buffer is a write: it is the one call that leaves text on the server.
-  const writeCalls = {
+    // Any reader may send its unsaved text (the user's call, 2026-12-13).
     [WS_METHODS.codeIntelSyncBuffer]: {
       cwd: "/repo",
       path: "app.py",
@@ -1146,15 +1144,12 @@ describe("code intelligence scopes", () => {
       revision: "r",
     },
   } as const;
-  const calls = { ...readCalls, ...writeCalls };
+  const calls = readCalls;
 
-  it("asks filesystem read scope for every read and for restart, filesystem write to sync a buffer, and settings write to install", () => {
+  it("asks filesystem read scope for every read, a buffer sync and restart, and settings write to install", () => {
     for (const method of Object.keys(readCalls) as Array<keyof typeof readCalls>) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthFilesystemReadScope);
     }
-    expect(requiredScopeForRpcMethod(WS_METHODS.codeIntelSyncBuffer)).toBe(
-      AuthFilesystemWriteScope,
-    );
     expect(requiredScopeForRpcMethod(WS_METHODS.codeIntelInstallServer)).toBe(
       AuthSettingsWriteScope,
     );
@@ -1180,12 +1175,7 @@ describe("code intelligence scopes", () => {
                   return {} as never;
                 }),
               ),
-              // Reading the filesystem is not writing it: a sync is denied with read scope in hand.
-              RpcAuthorization.layer(
-                tag in writeCalls
-                  ? [AuthOrchestrationReadScope, AuthFilesystemReadScope]
-                  : [AuthOrchestrationReadScope, AuthSettingsWriteScope],
-              ),
+              RpcAuthorization.layer([AuthOrchestrationReadScope, AuthSettingsWriteScope]),
             ),
           ),
         );
@@ -1193,10 +1183,37 @@ describe("code intelligence scopes", () => {
           input: unknown,
         ) => Effect.Effect<object, EnvironmentAuthorizationError | CodeIntelError>;
         expect(yield* call(calls[tag]).pipe(Effect.flip)).toMatchObject({
-          requiredPermission: tag in writeCalls ? AuthFilesystemWriteScope : AuthFilesystemReadScope,
+          requiredPermission: AuthFilesystemReadScope,
         });
       }
       expect(handled).toBe(0);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("lets a client that may only read files sync its unsaved text", () =>
+    Effect.gen(function* () {
+      const tag = WS_METHODS.codeIntelSyncBuffer;
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (other): other is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof tag> => other !== tag,
+        ),
+      );
+      let handled = 0;
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            group.toLayerHandler(tag, () =>
+              Effect.sync(() => {
+                handled++;
+                return { revision: "r" };
+              }),
+            ),
+            RpcAuthorization.layer([AuthOrchestrationReadScope, AuthFilesystemReadScope]),
+          ),
+        ),
+      );
+      expect(yield* client[tag](readCalls[tag])).toEqual({ revision: "r" });
+      expect(handled).toBe(1);
     }).pipe(Effect.scoped),
   );
 

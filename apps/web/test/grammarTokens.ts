@@ -7,6 +7,13 @@ type ExplainedToken = ThemedToken & {
   explanation?: ReadonlyArray<{ scopes: ReadonlyArray<{ scopeName: string }> }>;
 };
 
+/**
+ * A first TSP file loads and compiles its grammars, in the browser or the diff worker: a second
+ * on a quiet machine, many on a loaded one. Tests that wait for it get COLD_GRAMMAR_TEST_MS.
+ */
+export const COLD_GRAMMAR_MS = 25_000;
+export const COLD_GRAMMAR_TEST_MS = 30_000;
+
 export interface GrammarToken {
   readonly content: string;
   readonly scopes: ReadonlyArray<string>;
@@ -22,10 +29,11 @@ export async function grammarTokens(
   language: string,
   code: string,
 ): Promise<ReadonlyArray<GrammarToken>> {
-  const highlighter = await getSyntaxHighlighterPromise(language);
+  const highlighter = await getSyntaxHighlighterPromise(language, code);
   const byTheme = Object.values(DIFF_THEME_NAMES).map((theme) => {
-    // Shiki reads includeExplanation; the Highlights-facing type doesn't declare it.
-    const options = { lang: language, theme, includeExplanation: true };
+    // Shiki reads these; the Highlights-facing type doesn't declare them. No time limit: a cold
+    // grammar compiles on the first line, and a limit would leave that line untokenized.
+    const options = { lang: language, theme, includeExplanation: true, tokenizeTimeLimit: 0 };
     return highlighter.codeToTokens(code, options).tokens.flat() as ReadonlyArray<ExplainedToken>;
   });
   const [first = []] = byTheme;

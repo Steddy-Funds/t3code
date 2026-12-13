@@ -134,6 +134,14 @@ function ServerPathField(props: {
   );
 }
 
+/**
+ * The chip shows only when something needs doing: no server found, one that failed or crashed,
+ * or code intelligence turned off. Starting, indexing and ready say nothing (the user, 2026-12-13).
+ */
+export function codeIntelNeedsAction(server: CodeServerStatus, turnedOff: boolean): boolean {
+  return turnedOff || server.state === "failed" || server.state === "unavailable";
+}
+
 /** The language server behind the viewer: its state, and the way to fix it when it is down. */
 export function CodeIntelStatusChip(props: {
   readonly environmentId: EnvironmentId;

@@ -44,9 +44,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverCheckBrowserRun]: AuthSettingsWriteScope,
   // Downloads and installs a language server binary on the host, as a settings change can.
   [WS_METHODS.codeIntelInstallServer]: AuthSettingsWriteScope,
-  // Unsaved text reaches a language server only from a client that could have saved it.
-  [WS_METHODS.codeIntelSyncBuffer]: AuthFilesystemWriteScope,
-  // A prediction sends the caller's unsaved text to a model: only a client that could save it may.
+  // A prediction offers edits and sends the caller's unsaved text to a model: write scope.
   [WS_METHODS.editPredictionPrepare]: AuthFilesystemWriteScope,
   [WS_METHODS.editPredictionPredict]: AuthFilesystemWriteScope,
   [WS_METHODS.serverCheckSecretSource]: AuthSettingsWriteScope,

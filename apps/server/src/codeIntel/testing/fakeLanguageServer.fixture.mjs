@@ -207,6 +207,7 @@ const capabilities = () => ({
   ...(flag("signature")
     ? { signatureHelpProvider: { triggerCharacters: ["(", ","], retriggerCharacters: [")"] } }
     : {}),
+  ...(flag("formatting") ? { documentFormattingProvider: true } : {}),
   ...(flag("pull-diagnostics")
     ? { diagnosticProvider: { interFileDependencies: false, workspaceDiagnostics: false } }
     : {}),
@@ -348,6 +349,8 @@ const answer = (method, params) => {
       return json("signature-help", SIGNATURE_HELP);
     case "textDocument/diagnostic":
       return { kind: "full", items: json("pull-items", []) };
+    case "textDocument/formatting":
+      return json("format-edits", [{ range: range(0, 0, 1), newText: "formatted" }]);
     case "textDocument/onTypeFormatting":
       return json("on-type-edits", [{ range: range(params.position.line, 0, 0), newText: "  " }]);
     default:

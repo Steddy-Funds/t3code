@@ -158,7 +158,11 @@ import {
   setProjectFileQueryData,
   useProjectFileQuery,
 } from "./projectFilesQueryState";
-import { CodeIntelStatusChip, LibraryCodeNotice } from "../code/CodeIntelChrome";
+import {
+  CodeIntelStatusChip,
+  codeIntelNeedsAction,
+  LibraryCodeNotice,
+} from "../code/CodeIntelChrome";
 import { type CodeEdit, useCodeBuffer } from "../code/useCodeBuffer";
 import { CodeProblemCount, useCodeDiagnostics } from "../code/useCodeDiagnostics";
 import { useCodeEditing } from "../code/useCodeEditing";
@@ -1641,6 +1645,9 @@ export default function FilePreviewPanel({
     (previewPath === null ? null : getProjectFileContents(environmentId, cwd, previewPath)) ??
     file.data?.contents ??
     "";
+  // Tab first: a showing guess takes Tab from the completion list, whose order follows the guess.
+  const predictionShowing = useEffectEvent(() => editPrediction.showing());
+  const predictedLabels = useEffectEvent(() => editPrediction.predictedIdentifiers());
   const codeEditing = useCodeEditing({
     environmentId,
     path: previewPath,
@@ -1649,6 +1656,8 @@ export default function FilePreviewPanel({
     buffer: codeBuffer,
     view: codeNavigation.view,
     text: currentCodeText,
+    predictionShowing,
+    preferredLabels: predictedLabels,
   });
   const codeDiagnostics = useCodeDiagnostics({
     environmentId,
@@ -1881,7 +1890,10 @@ export default function FilePreviewPanel({
           {codeIntel.supported && codeIntel.server !== null && showsRawText ? (
             <CodeProblemCount count={codeDiagnostics.count} onNext={codeDiagnostics.goToNext} />
           ) : null}
-          {codeIntel.supported && codeIntel.server !== null && showsRawText ? (
+          {codeIntel.supported &&
+          codeIntel.server !== null &&
+          showsRawText &&
+          codeIntelNeedsAction(codeIntel.server, codeIntel.turnedOff) ? (
             <CodeIntelStatusChip
               environmentId={environmentId}
               cwd={cwd}

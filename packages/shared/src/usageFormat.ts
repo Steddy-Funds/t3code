@@ -89,18 +89,31 @@ export function formatCount(value: number, locale?: string): string {
   return numberFormatter(formatLocale(locale), false).format(Math.round(value));
 }
 
-const TOKEN_SUFFIXES = ["K", "M", "B", "T"] as const;
-
 export function formatTokens(value: number): string {
-  if (Math.abs(Math.round(value)) < 1e3) return INTEGER.format(Math.round(value));
-  let scaled = value / 1e3;
-  let unit = 0;
-  // Choose the unit after rounding, so 999,999 reads 1M rather than 1000K.
-  while (Math.abs(Number(trim(scaled))) >= 1e3 && unit < TOKEN_SUFFIXES.length - 1) {
-    scaled /= 1e3;
-    unit += 1;
+  return compact(value) ?? INTEGER.format(Math.round(value));
+}
+
+/** Three significant digits with K, M, B, T, and cents below $10: $0.68, $15.7, $1.57K. */
+export function formatCompactUsd(value: number): string {
+  const sign = value < 0 ? "-" : "";
+  const abs = Math.abs(value);
+  return `${sign}$${compact(abs) ?? trim(abs)}`;
+}
+
+const UNITS = [
+  [1e12, "T"],
+  [1e9, "B"],
+  [1e6, "M"],
+  [1e3, "K"],
+] as const;
+
+// Picks the unit after rounding, so 999,600 reads 1M rather than 1000K.
+function compact(value: number): string | null {
+  const rounded = Number(value.toPrecision(3));
+  for (const [size, suffix] of UNITS) {
+    if (Math.abs(rounded) >= size) return `${trim(rounded / size)}${suffix}`;
   }
-  return `${trim(scaled)}${TOKEN_SUFFIXES[unit]}`;
+  return null;
 }
 
 function trim(value: number): string {

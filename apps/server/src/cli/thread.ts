@@ -36,6 +36,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import { readLiveServerRuntimeState } from "../serverRuntimeState.ts";
 import { unsetInheritedRepositoryEnv } from "../vcs/VcsProcess.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
+import { threadSnoozesCommand } from "./snoozes.ts";
 
 /**
  * Short enough that a run which stops to ask the user something is noticed
@@ -1115,5 +1116,6 @@ export const threadCommand = Command.make("thread").pipe(
     threadStartCommand,
     threadSendCommand,
     threadShowCommand,
+    threadSnoozesCommand,
   ]),
 );

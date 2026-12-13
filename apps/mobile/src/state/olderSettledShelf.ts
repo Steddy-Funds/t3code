@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
+  completeSettledSince,
   isListedSettledThread,
   settledShelfFrontier,
   sortOlderSettledScopes,
@@ -30,9 +31,11 @@ export function useOlderSettledShelf(input: {
   readonly expanded: boolean;
   /** Rows the shelf shows; pages are read until it lists that many. */
   readonly visibleCount: number;
+  /** The created-date view pages on its own, so leaving it drops the pages it asked for. */
+  readonly createdView?: boolean;
 }) {
   const scopes = useMemo(() => sortOlderSettledScopes(input.scopes), [input.scopes]);
-  const scopeKey = JSON.stringify(scopes);
+  const scopeKey = JSON.stringify([scopes, input.createdView === true]);
   const [requested, setRequested] = useState({ scopeKey, pages: NO_PAGES });
   const pages = requested.scopeKey === scopeKey && input.expanded ? requested.pages : NO_PAGES;
   const shelfScopes = scopes.map((scope) => ({
@@ -70,6 +73,8 @@ export function useOlderSettledShelf(input: {
     pages,
     grow: (next: ReadonlyMap<EnvironmentId, number>) => setRequested({ scopeKey, pages: next }),
     isListed: (thread: EnvironmentThreadShell) => isListedSettledThread(thread.source, frontier),
+    /** Every thread settled at or after this is loaded in every environment; null when all is. */
+    completeSince: completeSettledSince([...shelf.values()]),
     /** Older settled threads in scope that are not local; add it to the local Settled rows. */
     unloadedCount: (threads: ReadonlyArray<EnvironmentThreadShell>) =>
       unloadedOlderSettledCount({ olderSettled: olderOf, scopes, threads }),

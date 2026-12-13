@@ -1,4 +1,11 @@
-import type { ContextMenuItem, KeybindingCommand, ScopedThreadRef } from "@t3tools/contracts";
+import {
+  type ContextMenuItem,
+  DEFAULT_PIN_TAG,
+  type KeybindingCommand,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
+import { useGT } from "gt-react";
 import {
   ArchiveIcon,
   CircleCheckIcon,
@@ -20,13 +27,15 @@ import {
 } from "lucide-react";
 
 import { useThreadActionMenu } from "../hooks/useThreadActionMenu";
+import { pinTagCatalogsAtom } from "../state/pinTagCatalogs";
+import { PinClassIcon } from "./sidebar/PinClassIcon";
 import {
   ADDON_ICON_CLASS,
   ITEM_ICON_CLASS,
   type CommandPaletteActionItem,
   type CommandPaletteSubmenuItem,
 } from "./CommandPalette.logic";
-import type { ThreadActionMenuId } from "./threadActionMenu.logic";
+import { pinAsTag, type ThreadActionMenuId } from "./threadActionMenu.logic";
 
 const ICONS: Record<string, LucideIcon> = {
   archive: ArchiveIcon,
@@ -63,9 +72,41 @@ export function useCommandPaletteThreadActions(input: {
   readonly threadRef: ScopedThreadRef | null;
   readonly projectCwd: string | null;
 }): Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> {
+  const gt = useGT();
+  const catalogs = useAtomValue(pinTagCatalogsAtom);
+  const catalog =
+    input.threadRef === null ? undefined : catalogs.get(input.threadRef.environmentId);
   const { readMenu } = useThreadActionMenu({ ...input, canShareWithGuest: false });
   const menu = readMenu();
   if (!menu) return [];
+
+  // One row per tag, found by its label or slug, so pinning as a tag takes no second step.
+  // The shortcut toggles: on a pinned thread it unpins, so only an unpinned thread's Pin row shows it.
+  const pinned = menu.items.some((candidate) => candidate.id === "unpin");
+  const pinAsRows = (item: ContextMenuItem<ThreadActionMenuId>): CommandPaletteActionItem[] =>
+    (item.children ?? []).flatMap((child) => {
+      const slug = pinAsTag(child.id);
+      if (slug === null) return [];
+      const plain = slug === DEFAULT_PIN_TAG;
+      const definition = catalog?.find((candidate) => candidate.slug === slug);
+      return [
+        {
+          kind: "action" as const,
+          value: `thread-action:${child.id}`,
+          searchTerms: [child.label, slug],
+          title: plain ? gt("Pin thread") : gt("Pin as {tag}", { tag: child.label }),
+          icon: definition ? (
+            <PinClassIcon definition={definition} className={ITEM_ICON_CLASS} />
+          ) : (
+            <PinIcon className={ITEM_ICON_CLASS} />
+          ),
+          ...(item.disabled ? { disabled: true } : {}),
+          ...(plain && !pinned ? { shortcutCommand: "thread.pin" as const } : {}),
+          ...(child.checked ? { checked: true } : {}),
+          run: () => menu.run(child.id),
+        },
+      ];
+    });
 
   const toPaletteItem = (
     item: ContextMenuItem<ThreadActionMenuId>,
@@ -103,5 +144,7 @@ export function useCommandPaletteThreadActions(input: {
     };
   };
 
-  return menu.items.flatMap((item) => toPaletteItem(item) ?? []);
+  return menu.items.flatMap((item) =>
+    item.id === "pin-as" ? pinAsRows(item) : (toPaletteItem(item) ?? []),
+  );
 }

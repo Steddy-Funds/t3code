@@ -1,4 +1,7 @@
 import {
+  BACKGROUNDED_THREAD_TAG,
+  LOW_PRIORITY_THREAD_TAG,
+  NORMAL_PRIORITY_THREAD_TAG,
   type CommandId,
   type RuntimeRequestId,
   ThreadId,
@@ -9,7 +12,6 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
-import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -22,7 +24,6 @@ import {
 } from "../../threadAccess.ts";
 import { providerOptionDescriptors, refuseAgentModePick } from "../../delegatedTaskModes.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
-import type * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
@@ -53,20 +54,6 @@ const dispatch = Effect.fn("mcp.dispatchThreadCommand")(function* (
     .dispatch(command({ commandId: yield* newCommandId(), threadId: projection.thread.id }))
     .pipe(Effect.mapError(dispatchFailure));
   return { sequence: result.sequence };
-});
-
-/**
- * Places an agent pin at the top of the Pinned section, as a client pin is placed.
- * Without a key the sidebar sorts the pin below every keyed pin. Ordering is
- * best effort: if the index cannot be read, the pin still lands, keyless.
- */
-const topOfPinnedRunKey = Effect.fn("mcp.topOfPinnedRunKey")(function* (
-  threads: Pick<ThreadManagement.ThreadManagementService["Service"], "listActiveShellIndex">,
-) {
-  const index = yield* threads.listActiveShellIndex().pipe(Effect.orElseSucceed(() => null));
-  if (index === null) return undefined;
-  const pinnedKeys = index.flatMap((entry) => (entry.pinnedAt == null ? [] : [entry.pinOrderKey]));
-  return topOfPinnedRunOrderKey(pinnedKeys) ?? undefined;
 });
 
 const readQuestion = Effect.fn("mcp.readQuestion")(function* (input: {
@@ -185,6 +172,12 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           const { threads, projection } = yield* readThread(input.threadId);
           const commandId = yield* newCommandId();
           if (input.action === "merge_back") {
+            if (input.sideChat === true) {
+              return yield* new OrchestratorMcpFailure({
+                code: "invalid_request",
+                message: "`sideChat` goes with `action: fork` only.",
+              });
+            }
             const targetThreadId = yield* required(input.targetThreadId, "targetThreadId");
             yield* readThread(targetThreadId);
             const result = yield* threads
@@ -209,6 +202,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
               targetThreadId,
               sourcePoint,
               ...(input.title === undefined ? {} : { title: input.title }),
+              ...(input.sideChat === true ? { sideChat: true } : {}),
               createdBy: "agent",
               creationSource: "mcp",
             })
@@ -416,6 +410,12 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
   ),
   t3_thread_organize: writesThread((input) =>
     Effect.gen(function* () {
+      if (input.tag !== undefined && input.action !== "pin") {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "`tag` goes with `action: pin` only.",
+        });
+      }
       const { threads, projection, caller } = yield* readThread(input.threadId);
       const common = { commandId: yield* newCommandId(), threadId: projection.thread.id };
       if (input.action === "settle") {
@@ -423,8 +423,36 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           .settleThread({ ...common, byOwnAgent: caller?.id === projection.thread.id })
           .pipe(Effect.mapError(dispatchFailure));
       }
+      if (input.action === "set_priority") {
+        if (input.priority === undefined) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "set_priority requires priority.",
+          });
+        }
+        let sequence = 0;
+        for (const [tag, priority] of [
+          [LOW_PRIORITY_THREAD_TAG, "low"],
+          [NORMAL_PRIORITY_THREAD_TAG, "normal"],
+        ] as const) {
+          const result = yield* threads
+            .dispatch({
+              commandId: yield* newCommandId(),
+              threadId: projection.thread.id,
+              type: "thread.tag.set",
+              tag,
+              tagged: input.priority === priority,
+            })
+            .pipe(Effect.mapError(dispatchFailure));
+          sequence = result.sequence;
+        }
+        return { sequence };
+      }
       let command: OrchestrationV2Command;
       switch (input.action) {
+        case "resume_load_pause":
+          command = { ...common, type: "thread.metadata.update", loadPause: { resume: true } };
+          break;
         case "snooze":
           if (input.snoozedUntil === undefined) {
             return yield* new OrchestratorMcpFailure({
@@ -441,14 +469,19 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         case "mark_unread":
           command = { ...common, type: "thread.mark-unread" };
           break;
-        case "pin": {
-          // Always send a key, as the client does: the reducer ignores it for a
-          // thread that is already pinned, and a projection read before this
-          // command can be stale if an unpin commits in between.
-          const orderKey = yield* topOfPinnedRunKey(threads);
-          command = { ...common, type: "thread.pin", ...(orderKey ? { orderKey } : {}) };
+        case "background":
+        case "unbackground":
+          command = {
+            ...common,
+            type: "thread.tag.set",
+            tag: BACKGROUNDED_THREAD_TAG,
+            tagged: input.action === "background",
+          };
           break;
-        }
+        case "pin":
+          return yield* threads
+            .pinThread({ ...common, tag: input.tag })
+            .pipe(Effect.mapError(dispatchFailure));
         default:
           command = { ...common, type: `thread.${input.action}` };
       }

@@ -15,6 +15,9 @@ describe("fencedCodeMarkdown", () => {
 describe("codeFenceRenderer", () => {
   it.each([
     ["mermaid", true, { kind: "mermaid" }],
+    ["doc", true, { kind: "doc" }],
+    ["docdiff", true, { kind: "doc" }],
+    ['doc title="Spec" version=v2', true, { kind: "doc" }],
     ["math", true, { kind: "math" }],
     ["math", false, { kind: "native" }],
     ["kotlin", true, { kind: "highlight", language: "kotlin" }],

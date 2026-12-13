@@ -23,7 +23,6 @@ import {
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
-import { pinOrderKeyBetween } from "@t3tools/shared/pinOrderKey";
 import * as DateTime from "effect/DateTime";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as Deferred from "effect/Deferred";
@@ -67,6 +66,7 @@ import * as AttachmentHandlers from "./attachment/handlers.ts";
 import { ThreadToolkit } from "./thread/tools.ts";
 import * as PeerForwarding from "../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../peer/PeerLinkRequests.ts";
+import * as ReviewNotes from "../ReviewNotes.ts";
 import * as PeerLinks from "../../peer/PeerLinks.ts";
 
 const layerOrchestratorToolkit = McpHttpServer.layerOrchestratorToolkit.pipe(
@@ -91,6 +91,7 @@ const layerThreadToolkit = McpHttpServer.layerThreadToolkit.pipe(
   Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
   Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
   Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
+  Layer.provide(Layer.mock(ReviewNotes.ReviewNotes)({})),
   Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
   // Tool analytics read the registry whenever one is present.
   Layer.provide(
@@ -497,6 +498,7 @@ it.effect("records only failed calls of tools that hand off no work", () => {
               ),
             listActiveShellIndex: () => Effect.succeed([]),
             dispatch: () => Effect.succeed({ sequence: 1 } as never),
+            pinThread: () => Effect.succeed({ sequence: 1 }),
           }),
         ),
         Layer.provide(
@@ -681,6 +683,71 @@ it.effect("rejects an unknown organize target instead of archiving the calling t
   );
 });
 
+it.effect("background, set_priority and resume_load_pause dispatch tag and resume commands", () => {
+  const dispatched: Array<unknown> = [];
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const organize = (args: Record<string, unknown>) =>
+      server
+        .callTool({ name: "t3_thread_organize", arguments: args })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+    for (const args of [
+      { action: "background" },
+      { action: "unbackground" },
+      { action: "set_priority", priority: "low" },
+      { action: "set_priority", priority: "normal" },
+      { action: "set_priority", priority: "default" },
+      { action: "resume_load_pause" },
+    ]) {
+      expect((yield* organize(args)).isError).not.toBe(true);
+    }
+    const tag = (name: string, tagged: boolean) => ({
+      type: "thread.tag.set",
+      threadId,
+      tag: name,
+      tagged,
+    });
+    expect(dispatched).toMatchObject([
+      tag("backgrounded", true),
+      tag("backgrounded", false),
+      tag("priority:low", true),
+      tag("priority:normal", false),
+      tag("priority:low", false),
+      tag("priority:normal", true),
+      tag("priority:low", false),
+      tag("priority:normal", false),
+      { type: "thread.metadata.update", threadId, loadPause: { resume: true } },
+    ]);
+    expect(declaredFailure(yield* organize({ action: "set_priority" }))).toMatchObject({
+      code: "invalid_request",
+    });
+    expect(dispatched).toHaveLength(9);
+  }).pipe(
+    Effect.provide(
+      layerThreadToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(NodeCrypto.layer),
+        Layer.provide(
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
+            getProjectThreadRecords: ({ threadId: id }) =>
+              Effect.succeed(
+                McpToolAccessTestkit.idleThreadProjection(McpToolAccessTestkit.liveThreadShell(id)),
+              ),
+            dispatch: (command) => {
+              dispatched.push(command);
+              return Effect.succeed({ sequence: 1 } as never);
+            },
+          }),
+        ),
+      ),
+    ),
+  );
+});
+
 it.effect("keeps unexpected handler defects private through the production registration", () =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
@@ -834,6 +901,7 @@ it.effect("a client caller targets any thread within its ceiling and cannot act 
               } as never),
             listActiveShellIndex: () => Effect.succeed([]),
             dispatch: () => Effect.succeed({ sequence: 7, storedEvents: [] }),
+            pinThread: () => Effect.succeed({ sequence: 7 }),
           }),
         ),
       ),
@@ -841,42 +909,36 @@ it.effect("a client caller targets any thread within its ceiling and cannot act 
   ),
 );
 
-it.effect("an MCP pin lands above every existing pin, as a client pin does", () => {
-  const dispatched: Array<OrchestrationV2ServerCommand> = [];
-  let targetPinnedAt: DateTime.Utc | null = null;
-  const pinnedAt = DateTime.makeUnsafe("2026-11-10T00:00:00.000Z");
-  const indexEntry = (id: string, pinned: boolean, pinOrderKey: string | null) => ({
-    ...McpToolAccessTestkit.liveThreadShell(ThreadId.make(id)),
-    pinnedAt: pinned ? pinnedAt : null,
-    pinOrderKey,
-    mayBeLive: false,
-    hasRemoteTasks: false,
-  });
+it.effect("an MCP pin sends its tag to pinThread, and an unknown slug names the catalog", () => {
+  const pins: Array<{ readonly threadId: ThreadId; readonly tag?: string | undefined }> = [];
   return Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
-    const pin = server
-      .callTool({
-        name: "t3_thread_organize",
-        arguments: { action: "pin", threadId: "pin-target" },
-      })
-      .pipe(
-        Effect.provideService(McpInvocationContext.McpInvocationContext, clientScope("auto")),
-        Effect.provideService(McpSchema.McpServerClient, client),
-      );
+    const pin = (args: Record<string, unknown>) =>
+      server
+        .callTool({
+          name: "t3_thread_organize",
+          arguments: { action: "pin", threadId: "pin-target", ...args },
+        })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, clientScope("auto")),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
 
-    const first = yield* pin;
-    expect(first.isError).toBe(false);
-    const orderKey = (dispatched[0] as { readonly orderKey?: string }).orderKey;
-    expect(dispatched[0]).toMatchObject({ type: "thread.pin", threadId: "pin-target" });
-    // The smallest key among pinned threads is "g"; the unpinned "b" and keyless pin are ignored.
-    expect(orderKey).toBe(pinOrderKeyBetween(null, "g"));
+    expect((yield* pin({})).structuredContent).toEqual({ sequence: 1 });
+    expect((yield* pin({ tag: "incident" })).isError).toBe(false);
+    expect(pins).toMatchObject([
+      { threadId: "pin-target", tag: undefined },
+      { threadId: "pin-target", tag: "incident" },
+    ]);
 
-    // A thread the handler last saw pinned still gets a key: an unpin can commit
-    // before this command, and the reducer ignores the key if the pin holds.
-    targetPinnedAt = pinnedAt;
-    const again = yield* pin;
-    expect(again.isError).toBe(false);
-    expect(dispatched[1]).toMatchObject({ type: "thread.pin", orderKey });
+    expect(declaredFailure(yield* pin({ action: "unpin", tag: "focus" }))).toMatchObject({
+      code: "invalid_request",
+    });
+    expect(pins).toHaveLength(2);
+
+    const unknown = declaredFailure(yield* pin({ tag: "nope" }));
+    expect(unknown).toMatchObject({ code: "invalid_request" });
+    expect(unknown.message).toContain("Its classes: incident, focus, follow-up.");
   }).pipe(
     Effect.provide(
       layerThreadToolkit.pipe(
@@ -886,22 +948,78 @@ it.effect("an MCP pin lands above every existing pin, as a client pin does", () 
           Layer.mock(ThreadManagement.ThreadManagementService)({
             getThreadShell: (id) =>
               Effect.succeed(McpToolAccessTestkit.liveThreadShell(id, { runtimeMode: "auto" })),
-            getProjectThreadRecords: ({ threadId: id }) => {
-              const projection = McpToolAccessTestkit.idleThreadProjection(
-                McpToolAccessTestkit.liveThreadShell(id, { runtimeMode: "auto" }),
-              );
-              return Effect.succeed({
-                ...projection,
-                thread: { ...projection.thread, pinnedAt: targetPinnedAt },
-              });
-            },
-            listActiveShellIndex: () =>
-              Effect.succeed([
-                indexEntry("pinned-late", true, "t"),
-                indexEntry("pinned-top", true, "g"),
-                indexEntry("pinned-keyless", true, null),
-                indexEntry("unpinned-stale-key", false, "b"),
-              ]),
+            getProjectThreadRecords: ({ threadId: id }) =>
+              Effect.succeed(
+                McpToolAccessTestkit.idleThreadProjection(
+                  McpToolAccessTestkit.liveThreadShell(id, { runtimeMode: "auto" }),
+                ),
+              ),
+            pinThread: (input) =>
+              input.tag === "nope"
+                ? Effect.fail(
+                    new ThreadManagement.ThreadManagementUnknownPinTagError({
+                      tag: input.tag,
+                      allowed: ["incident", "focus", "follow-up", "pin"],
+                    }),
+                  )
+                : Effect.sync(() => {
+                    pins.push({ threadId: input.threadId, tag: input.tag });
+                    return { sequence: pins.length };
+                  }),
+          }),
+        ),
+      ),
+    ),
+  );
+});
+
+it.effect("an MCP fork opens a side chat only when asked, and only as a fork", () => {
+  const dispatched: Array<OrchestrationV2ServerCommand> = [];
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const transfer = (args: Record<string, unknown>) =>
+      server
+        .callTool({ name: "t3_thread_transfer", arguments: { threadId: "asked-thread", ...args } })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, clientScope("auto")),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+
+    expect((yield* transfer({ action: "fork", sideChat: true })).isError).toBe(false);
+    expect(dispatched[0]).toMatchObject({
+      type: "thread.fork",
+      sourceThreadId: "asked-thread",
+      sideChat: true,
+      createdBy: "agent",
+      creationSource: "mcp",
+    });
+
+    expect((yield* transfer({ action: "fork" })).isError).toBe(false);
+    expect(dispatched[1]).not.toHaveProperty("sideChat");
+
+    const mergeBack = yield* transfer({
+      action: "merge_back",
+      targetThreadId: "other-thread",
+      sideChat: true,
+    });
+    expect(declaredFailure(mergeBack)).toMatchObject({ code: "invalid_request" });
+    expect(dispatched).toHaveLength(2);
+  }).pipe(
+    Effect.provide(
+      layerThreadToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(NodeCrypto.layer),
+        Layer.provide(
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadShell: (id) =>
+              Effect.succeed(McpToolAccessTestkit.liveThreadShell(id, { runtimeMode: "auto" })),
+            getProjectThreadRecords: ({ threadId: id }) =>
+              Effect.succeed(
+                McpToolAccessTestkit.idleThreadProjection(
+                  McpToolAccessTestkit.liveThreadShell(id, { runtimeMode: "auto" }),
+                ),
+              ),
+            listActiveShellIndex: () => Effect.succeed([]),
             dispatch: (command) => {
               dispatched.push(command);
               return Effect.succeed({ sequence: dispatched.length, storedEvents: [] });
@@ -1142,6 +1260,7 @@ it.effect("hides act-as-caller tools from a client caller", () =>
         Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
         Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
         Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
+        Layer.provide(Layer.mock(ReviewNotes.ReviewNotes)({})),
         Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
         Layer.provide(Layer.mock(ProjectService.ProjectService)({})),
         Layer.provide(Layer.mock(SecretRequests.SecretRequests)({})),
@@ -1208,6 +1327,7 @@ it.effect("a caller cannot rewrite a scheduled task that runs above its own mode
         Layer.provide(Layer.mock(SecretRequests.SecretRequests)({})),
         Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
         Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
+        Layer.provide(Layer.mock(ReviewNotes.ReviewNotes)({})),
         Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
         Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),
       ),
@@ -1264,6 +1384,7 @@ it.effect.each([
         Layer.provide(Layer.mock(ThreadSearch.ThreadSearch)({})),
         Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
         Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
+        Layer.provide(Layer.mock(ReviewNotes.ReviewNotes)({})),
         Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
         Layer.provide(
           Layer.mock(ScheduledTaskService.ScheduledTaskService)({
@@ -1407,6 +1528,7 @@ it.effect.each(["t3_thread_interrupt", "t3_workflow_stop"])(
           Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),
           Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
           Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
+          Layer.provide(Layer.mock(ReviewNotes.ReviewNotes)({})),
           Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
         ),
       ),
@@ -1454,6 +1576,7 @@ it.effect(
           Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
           Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
           Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
+          Layer.provide(Layer.mock(ReviewNotes.ReviewNotes)({})),
         ),
       ),
     ),
@@ -1548,6 +1671,7 @@ it.effect("discovers workflow stop targets and requires orchestration capability
         Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
         Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
         Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
+        Layer.provide(Layer.mock(ReviewNotes.ReviewNotes)({})),
         Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
         Layer.provide(Layer.mock(ProjectService.ProjectService)({})),
         Layer.provide(Layer.mock(SecretRequests.SecretRequests)({})),
@@ -1771,6 +1895,7 @@ it.effect(
           Layer.provide(Layer.mock(SecretRequests.SecretRequests)({})),
           Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
           Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
+          Layer.provide(Layer.mock(ReviewNotes.ReviewNotes)({})),
           Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
           Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),
         ),

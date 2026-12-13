@@ -20,6 +20,7 @@ import {
   RunId,
   RunAttemptId,
   NodeId,
+  threadAutonomy,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -73,9 +74,11 @@ import {
 import { isProviderCommand, outputInstructions } from "./runOutput.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import { buildAutonomyInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
+import { mergedTurnText } from "./QueuedRunOrder.ts";
 import {
   ContextHandoffBackgroundWorkError,
   knownProviderFailureMessage,
@@ -361,6 +364,7 @@ export const layer: Layer.Layer<
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
+    const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree;
     const worktreeRestore = yield* ThreadWorktreeRestore;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
@@ -1184,12 +1188,35 @@ export const layer: Layer.Layer<
       });
       let effectiveHandoffs = handoffs;
       let resumeFellBack = false;
-      const messageText = withMessageSenderNote(
-        providerMessage,
-        projectComposerContextForProvider({
-          text: providerMessage.text,
-          records: providerMessage.context?.records ?? [],
-        }),
+      // Queued agent messages that joined this run go out with its opening message. A restart
+      // delivers a steer instead, and the provider already holds the opening ones.
+      const mergedMessageIds = new Set(
+        projection.runs
+          .filter((candidate) => candidate.mergedIntoRunId === run.id)
+          .map((candidate) => candidate.userMessageId),
+      );
+      const userMessageItems = projection.turnItems.flatMap((item) =>
+        item.type === "user_message" && item.runId === run.id ? [item] : [],
+      );
+      const opensQueuedTurn =
+        userMessageItems.find((item) => item.messageId === message.id)?.inputIntent ===
+        "queued_turn";
+      const mergedItems = opensQueuedTurn
+        ? userMessageItems
+            .filter((item) => mergedMessageIds.has(item.messageId))
+            .toSorted((left, right) => left.ordinal - right.ordinal)
+        : [];
+      const reviewReplies = yield* ServerSettings.reviewRepliesEnabled(serverSettings);
+      const messageText = mergedTurnText(
+        [providerMessage, ...mergedItems].map((part) =>
+          withMessageSenderNote(
+            part,
+            projectComposerContextForProvider(
+              { text: part.text, records: part.context?.records ?? [] },
+              { reviewReplies },
+            ),
+          ),
+        ),
       );
       const slashCommand = isSlashCommandMessage(providerMessage);
       const goalDriver =
@@ -1253,6 +1280,18 @@ export const layer: Layer.Layer<
       ]
         .filter((part) => part !== "")
         .join("\n\n");
+      // Native slash commands must stay first in the prompt.
+      const nativeSlash =
+        message.attachments.length === 0 && /^\/[\w:-]+(\s|$)/.test(userText.trimStart());
+      const autonomyInstructions =
+        goalCommand || nativeSlash
+          ? ""
+          : buildAutonomyInstructions({
+              autonomy: threadAutonomy(projection.thread),
+              delegated:
+                projection.thread.lineage.relationshipToParent === "subagent" ||
+                projection.thread.delegatedFrom !== undefined,
+            });
       const tokenCap = yield* handoffTokenCapConfig.pipe(
         Effect.orElseSucceed(() => DEFAULT_HANDOFF_TOKEN_CAP),
       );
@@ -2307,7 +2346,8 @@ export const layer: Layer.Layer<
             ),
             ...(sideChatContext === "" || sideChatHandoff === undefined ? [] : [sideChatHandoff]),
           ];
-          const context = [delivery.context, sideChatContext, restartNote]
+          const autonomyContext = compact ? "" : autonomyInstructions;
+          const context = [autonomyContext, delivery.context, sideChatContext, restartNote]
             .filter((part) => part !== "")
             .join("\n\n");
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
@@ -2410,9 +2450,10 @@ export const layer: Layer.Layer<
               }),
         ),
       );
-      const deliverySession = carriesPendingContext
-        ? makeDeliverySession(session, startWithHandoffs)
-        : session;
+      const deliverySession =
+        carriesPendingContext || autonomyInstructions !== ""
+          ? makeDeliverySession(session, startWithHandoffs)
+          : session;
       return runExecution.startRootRun({
         commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
         appThread: projection.thread,

@@ -63,15 +63,20 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
+  AtSignIcon,
+  BoxIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
   ChevronRightIcon,
   CornerLeftUpIcon,
+  CpuIcon,
+  ImagesIcon,
   FileSearchIcon,
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
+  HistoryIcon,
   MessageSquareDashedIcon,
   LinkIcon,
   MessageSquareIcon,
@@ -88,6 +93,7 @@ import {
   WorkflowIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
+import { useCapableMachines } from "./nodeResources/capableMachines";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
 import {
@@ -108,6 +114,7 @@ import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstra
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useOpenPanelPullRequestUrl } from "../hooks/useOpenPanelPullRequestUrl";
 import { copyThreadReference } from "../lib/copyThreadReference";
+import { readFocusScopes } from "../lib/focusScopes";
 import { moveDraftToProject } from "../lib/moveDraftToProject";
 import {
   queueWorkspaceFocusFromPalette,
@@ -235,6 +242,8 @@ import {
   getEnvironmentBrowsePlatform,
   remoteProjectInputPlaceholder,
   reduceCommandPaletteSearchState,
+  type ChildSearchMode,
+  escapeGoesBack,
   type SearchOverlayMode,
 } from "./CommandPalette.logic";
 import { resolveEnvironmentOptionLabel } from "./BranchToolbar.logic";
@@ -275,6 +284,15 @@ import {
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
 import { Checkbox } from "./ui/checkbox";
 import { ProjectFilePicker } from "./files/ProjectFilePicker";
+import {
+  runJumpFromPalette,
+  useCodeSymbolCommands,
+  useCodeSymbolsAvailable,
+} from "./code/pickers/codeSymbolCommands";
+import { FileStructurePicker } from "./code/pickers/FileStructurePicker";
+import { RecentFilesPicker } from "./code/pickers/RecentFilesPicker";
+import { WorkspaceSymbolPicker } from "./code/pickers/WorkspaceSymbolPicker";
+import { useActiveProjectTarget } from "../hooks/useActiveProjectTarget";
 import { openLinkPullRequestDialog } from "./pullRequest/LinkPullRequestDialog";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
@@ -338,7 +356,7 @@ export function CommandPalette({ children }: { children: ReactNode }) {
   useCommandPaletteMount();
   const state = useCommandPaletteStore();
   const setOpen = (open: boolean) => dispatchCommandPalette({ _tag: "SetOpen", open });
-  const openChildSearch = (mode: "files" | "content", context: CommandPaletteReturnContext) =>
+  const openChildSearch = (mode: ChildSearchMode, context: CommandPaletteReturnContext) =>
     dispatchCommandPalette({ _tag: "OpenChildSearch", mode, context });
   const composerHandleRef = useRef<ChatComposerHandle | null>(null);
 
@@ -353,7 +371,7 @@ export function CommandPalette({ children }: { children: ReactNode }) {
             eventDetails.cancel();
             return;
           }
-          if (!open && eventDetails.reason === "escape-key" && state.mode !== "command") {
+          if (!open && eventDetails.reason === "escape-key" && escapeGoesBack(state)) {
             eventDetails.cancel();
             dispatchCommandPalette({ _tag: "BackToCommand" });
             return;
@@ -364,8 +382,10 @@ export function CommandPalette({ children }: { children: ReactNode }) {
         <div className="contents" inert={state.open}>
           {children}
         </div>
+        <CodeSymbolShortcuts />
         <CommandPaletteDialog
           mode={state.mode}
+          escapeLabel={escapeGoesBack(state) ? "Back" : "Close"}
           session={state.session}
           openIntent={state.openIntent}
           setOpen={setOpen}
@@ -377,29 +397,37 @@ export function CommandPalette({ children }: { children: ReactNode }) {
   );
 }
 
+/** Mounted with the palette; kept apart so the active project it follows re-renders only this. */
+function CodeSymbolShortcuts() {
+  useCodeSymbolCommands(useActiveProjectTarget());
+  return null;
+}
+
+const MODE_LABELS: Record<SearchOverlayMode, string> = {
+  command: msg("Command palette"),
+  files: msg("File picker"),
+  content: msg("Search project contents"),
+  classes: msg("Go to class"),
+  symbols: msg("Go to symbol"),
+  structure: msg("File structure"),
+  recentFiles: msg("Recent files"),
+};
+
 function CommandPaletteDialog(props: {
   readonly mode: SearchOverlayMode;
+  readonly escapeLabel: "Back" | "Close";
   readonly session: number;
   readonly openIntent: CommandPaletteOpenIntent | null;
   readonly setOpen: (open: boolean) => void;
-  readonly openChildSearch: (
-    mode: "files" | "content",
-    context: CommandPaletteReturnContext,
-  ) => void;
+  readonly openChildSearch: (mode: ChildSearchMode, context: CommandPaletteReturnContext) => void;
   readonly initialContext: CommandPaletteReturnContext | undefined;
 }) {
-  const gt = useGT();
+  const m = useMessages();
   const composerHandleRef = useComposerHandleContext();
 
   return (
     <CommandDialogPopup
-      aria-label={
-        props.mode === "files"
-          ? gt("File picker")
-          : props.mode === "content"
-            ? gt("Search project contents")
-            : gt("Command palette")
-      }
+      aria-label={m(MODE_LABELS[props.mode])}
       className={cn("overflow-hidden", props.mode === "content" && "h-105")}
       data-command-palette="true"
       data-palette-mode={props.mode}
@@ -407,6 +435,12 @@ function CommandPaletteDialog(props: {
       finalFocus={() => {
         if (restoreWorkspaceFocusFromPalette()) return false;
         const returnFocus = getCommandPaletteReturnFocus();
+        if (runJumpFromPalette()) {
+          // The code it was opened from holds focus until the reveal moves it into the editor.
+          return returnFocus instanceof HTMLElement && readFocusScopes(returnFocus).codeFocus
+            ? returnFocus
+            : false;
+        }
         if (returnFocus === false) return false;
         const composer = composerHandleRef?.current;
         // Behind the Settings modal the composer is inert and cannot take focus.
@@ -420,6 +454,17 @@ function CommandPaletteDialog(props: {
     >
       {props.mode === "files" ? (
         <ProjectFilePicker setOpen={props.setOpen} />
+      ) : props.mode === "classes" || props.mode === "symbols" ? (
+        <WorkspaceSymbolPicker
+          key={props.mode}
+          scope={props.mode}
+          escapeLabel={props.escapeLabel}
+          setOpen={props.setOpen}
+        />
+      ) : props.mode === "structure" ? (
+        <FileStructurePicker setOpen={props.setOpen} />
+      ) : props.mode === "recentFiles" ? (
+        <RecentFilesPicker escapeLabel={props.escapeLabel} setOpen={props.setOpen} />
       ) : props.mode === "content" ? (
         <ProjectContentSearchDialog onOpenChange={props.setOpen} />
       ) : (
@@ -438,10 +483,7 @@ function CommandPaletteDialog(props: {
 function OpenCommandPaletteDialog(props: {
   readonly openIntent: CommandPaletteOpenIntent | null;
   readonly setOpen: (open: boolean) => void;
-  readonly openChildSearch: (
-    mode: "files" | "content",
-    context: CommandPaletteReturnContext,
-  ) => void;
+  readonly openChildSearch: (mode: ChildSearchMode, context: CommandPaletteReturnContext) => void;
   readonly initialContext: CommandPaletteReturnContext | undefined;
 }) {
   const gt = useGT();
@@ -449,6 +491,7 @@ function OpenCommandPaletteDialog(props: {
   const navigate = useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
   const { openChildSearch, setOpen } = props;
+  const codeSymbolsAvailable = useCodeSymbolsAvailable(useActiveProjectTarget());
   // Keyed by palette session: the intent and restored search only seed this
   // mount, and closing must not change what the closing palette shows.
   const [initialSearch] = useState(
@@ -747,6 +790,7 @@ function OpenCommandPaletteDialog(props: {
   };
 
   const { projectByKey } = useProjectLookups();
+  const capableMachines = useCapableMachines();
 
   const activeThreadKey = activeThread
     ? scopedThreadKey(scopeThreadRef(activeThread.environmentId, activeThread.id))
@@ -1274,7 +1318,13 @@ function OpenCommandPaletteDialog(props: {
         : option.environmentId
       : option.status,
     disabled: !option.isConnected,
-    icon: <EnvironmentMachineIcon kind={option.machine} className={ITEM_ICON_CLASS} />,
+    icon: (
+      <EnvironmentMachineIcon
+        kind={option.machine}
+        environmentId={option.environmentId}
+        className={ITEM_ICON_CLASS}
+      />
+    ),
     keepOpen: true,
     run: async () => {
       run(option.environmentId);
@@ -1569,6 +1619,43 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
+  if (
+    activeThread !== null &&
+    activeThreadServerConfig?.environment.capabilities.imageComments === true &&
+    readEnvironmentScope(activeThread.environmentId, AuthOrchestrationOperateScope)
+  ) {
+    const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
+    actionItems.push({
+      kind: "action",
+      value: "action:open-thread-images",
+      searchTerms: ["images", "pins", "image comments", "gallery", "screenshots"],
+      title: gt("Show thread images"),
+      icon: <ImagesIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        useRightPanelStore.getState().open(threadRef, "images");
+      },
+    });
+  }
+
+  const activeThreadMachine =
+    activeThread === null
+      ? undefined
+      : capableMachines.find((machine) => machine.environmentId === activeThread.environmentId);
+  if (activeThread !== null && activeThreadMachine) {
+    const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
+    const { environmentId, label } = activeThreadMachine;
+    actionItems.push({
+      kind: "action",
+      value: "action:show-thread-machine",
+      searchTerms: ["machine", "task manager", "resources", "cpu", "memory", "load", label],
+      title: `Show ${label} beside chat`,
+      icon: <CpuIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        useRightPanelStore.getState().openMachine(threadRef, environmentId);
+      },
+    });
+  }
+
   if (activeThread !== null && canShareActiveThreadWithGuest) {
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
     actionItems.push({
@@ -1634,6 +1721,47 @@ function OpenCommandPaletteDialog(props: {
       openChildSearch("files", { query, linkedThreadSearch });
     },
   });
+
+  if (codeSymbolsAvailable) {
+    actionItems.push(
+      {
+        kind: "action",
+        value: "action:go-to-class",
+        searchTerms: ["go to class", "find class", "type", "interface", "navigate class"],
+        title: "Go to class",
+        icon: <BoxIcon className={ITEM_ICON_CLASS} />,
+        keepOpen: true,
+        shortcutCommand: "code.goToClass",
+        run: async () => {
+          openChildSearch("classes", { query, linkedThreadSearch });
+        },
+      },
+      {
+        kind: "action",
+        value: "action:go-to-symbol",
+        searchTerms: ["go to symbol", "find symbol", "function", "method", "workspace symbol"],
+        title: "Go to symbol",
+        icon: <AtSignIcon className={ITEM_ICON_CLASS} />,
+        keepOpen: true,
+        shortcutCommand: "code.goToSymbol",
+        run: async () => {
+          openChildSearch("symbols", { query, linkedThreadSearch });
+        },
+      },
+      {
+        kind: "action",
+        value: "action:recent-files",
+        searchTerms: ["recent files", "recently opened", "switch file", "previous file"],
+        title: "Recent files",
+        icon: <HistoryIcon className={ITEM_ICON_CLASS} />,
+        keepOpen: true,
+        shortcutCommand: "code.recentFiles",
+        run: async () => {
+          openChildSearch("recentFiles", { query, linkedThreadSearch });
+        },
+      },
+    );
+  }
 
   actionItems.push({
     kind: "action",
@@ -1810,6 +1938,34 @@ function OpenCommandPaletteDialog(props: {
       await navigate({ to: "/usage" });
     },
   });
+
+  if (capableMachines.length > 0) {
+    actionItems.push({
+      kind: "action",
+      value: "action:machines",
+      searchTerms: ["machines", "task manager", "resources", "cpu", "memory", "load", "processes"],
+      title: "Open machines",
+      icon: <CpuIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({ to: "/machines" });
+      },
+    });
+  }
+  for (const machine of capableMachines) {
+    actionItems.push({
+      kind: "action",
+      value: `action:machine:${machine.environmentId}`,
+      searchTerms: ["machine", "task manager", "resources", "processes", machine.label],
+      title: `Open ${machine.label} task manager`,
+      icon: <CpuIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({
+          to: "/machines/$environmentId",
+          params: { environmentId: machine.environmentId },
+        });
+      },
+    });
+  }
 
   for (const direction of [1, -1] as const) {
     const title =

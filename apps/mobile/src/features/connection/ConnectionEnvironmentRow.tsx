@@ -15,7 +15,7 @@ import Animated, { FadeIn, FadeOut, LinearTransition } from "react-native-reanim
 import { m as resolveMessage } from "../../i18n/messages";
 
 import { AppText as Text } from "../../components/ui/AppText";
-import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
+import { MachineSymbolButton } from "../../components/machineResources/MachineSymbolButton";
 import { Button } from "../../components/ui/Button";
 import { IconButton } from "../../components/ui/IconButton";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
@@ -132,7 +132,9 @@ export function ConnectionEnvironmentRow(props: {
               pulse={isRetrying}
               size={8}
             />
-            <EnvironmentMachineSymbol
+            <MachineSymbolButton
+              environmentId={props.environment.environmentId}
+              label={props.environment.environmentLabel}
               kind={resolveEnvironmentMachineKind(serverConfig)}
               size={14}
               tintColorClassName="accent-foreground-muted"

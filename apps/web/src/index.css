@@ -227,15 +227,25 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
      compositor updates discrete frames instead of every vsync. */
   --animate-status-pulse: status-pulse 2s infinite;
   --animate-status-ping: status-ping 2s infinite;
+  /* Machine stress: the same 2 s stepped cycle as status-pulse, so they share a phase. */
+  --animate-machine-pulse: machine-pulse 2s infinite;
+  --animate-machine-drip: machine-drip 2s infinite;
   /* Stash pulses hold a highlight for 1.2s; the row then eases back over 200ms, the count snaps.
      The row alternates two identical keyframes so each stash restarts it without a remount. */
   --animate-stash-pulse-row: stash-pulse-row 1400ms;
   --animate-stash-pulse-row-alt: stash-pulse-row-alt 1400ms;
   --animate-stash-pulse-count: stash-pulse-count 1400ms step-start;
+  /* The burn-rate flame's gradient, base to tip; it reads on light and dark alike. */
+  --color-flame-base: var(--color-red-600);
+  --color-flame-body: var(--color-orange-500);
+  --color-flame-tip: var(--color-amber-400);
+  --color-flame-core: var(--color-yellow-200);
   /* One-off arrivals in a workflow run's timeline; nothing here loops. */
   --animate-step-in: step-in 180ms ease-out;
   --animate-step-ping: step-ping 520ms ease-out;
   --animate-check-draw: check-draw 200ms ease-out;
+  /* A pin chip's one play when its count rises. */
+  --animate-pin-chip-ring: pin-chip-ring 600ms ease-in-out;
   --color-warning-foreground: var(--warning-foreground);
   --color-warning: var(--warning);
   --color-warning-surface: var(--warning-surface);
@@ -356,6 +366,20 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
       translate: 0 4px;
     }
   }
+  @keyframes pin-chip-ring {
+    20% {
+      rotate: -16deg;
+    }
+    40% {
+      rotate: 12deg;
+    }
+    60% {
+      rotate: -8deg;
+    }
+    80% {
+      rotate: 4deg;
+    }
+  }
   @keyframes step-ping {
     from {
       opacity: 0.55;
@@ -386,6 +410,71 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
       scale: 2;
     }
   }
+  @keyframes machine-pulse {
+    /* The light-red glyph copy fades fully out to the gray icon beneath it. */
+    0%,
+    40% {
+      opacity: 1;
+      animation-timing-function: steps(6);
+    }
+    50%,
+    90% {
+      opacity: 0;
+      animation-timing-function: steps(6);
+    }
+    100% {
+      opacity: 1;
+    }
+  }
+  @keyframes machine-drip {
+    /* A drop forms, runs down beside the icon and fades. With no animation
+       (reduced motion) it rests formed, at its untransformed pose. */
+    0% {
+      transform: translateY(-20%) scale(0.3);
+      opacity: 0;
+      animation-timing-function: steps(3);
+    }
+    22% {
+      transform: translateY(0) scale(1);
+      opacity: 1;
+      animation-timing-function: steps(8);
+    }
+    72% {
+      transform: translateY(var(--machine-drip-run, 190%)) scale(0.85);
+      opacity: 0.9;
+      animation-timing-function: steps(3);
+    }
+    88%,
+    100% {
+      transform: translateY(var(--machine-drip-end, 240%)) scale(0.7);
+      opacity: 0;
+    }
+  }
+}
+
+/* Machine indicator state lives on the icon's own <svg> (data-machine-icon) and
+   its sweat group, so it wins over whatever text-* colour the caller passes. */
+svg[data-machine-icon] {
+  overflow: visible;
+}
+svg[data-machine-icon="unknown"],
+svg[data-machine-icon="unreachable"],
+svg[data-machine-icon="unreachable-stressed"] {
+  opacity: 0.42;
+}
+[data-machine-sweat="stressed"] {
+  color: var(--machine-stress);
+}
+[data-machine-sweat] [data-machine-drop] {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+[data-machine-sweat][data-machine-size="12"] {
+  --machine-drip-run: 130%;
+  --machine-drip-end: 160%;
+}
+[data-machine-sweat][data-machine-size="12"] [data-machine-drops] {
+  opacity: 0.8;
 }
 
 @utility surface-glass {
@@ -1197,6 +1286,15 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --warning: var(--color-amber-500);
   --warning-foreground: var(--color-amber-700);
   --warning-surface: color-mix(in srgb, var(--warning) 8%, transparent);
+  /* Light red, reserved for the stressed machine verdict. */
+  --machine-stress: var(--color-red-400);
+  /* Owner colours: resource views only (the memory pool and owner dots). */
+  --owner-1: var(--color-indigo-500);
+  --owner-2: var(--color-sky-500);
+  --owner-3: var(--color-teal-500);
+  --owner-4: var(--color-fuchsia-500);
+  --owner-5: var(--color-amber-500);
+  --owner-other: var(--color-zinc-400);
   --update: var(--primary);
   --update-foreground: var(--primary);
   /* Keep every sidebar primitive on the same light surface hierarchy, including
@@ -1249,6 +1347,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --success-foreground: var(--color-emerald-400);
     --warning-foreground: var(--color-amber-400);
     --warning-surface: color-mix(in srgb, var(--warning) 16%, transparent);
+    --machine-stress: var(--color-red-300);
     --update-foreground: var(--color-blue-400);
     --sidebar: var(--card);
     --sidebar-control-surface: var(--muted);
@@ -1890,7 +1989,86 @@ code {
   background: var(--app-scrollbar-thumb-hover);
 }
 
+/* Swipe to reply (MessageSwipeReply): JS follows the fingers, CSS runs the release. */
+[data-swipe-reply-release] {
+  /* An underdamped spring (damping 0.72), sampled; it overshoots by about 4%. */
+  transition: transform 340ms
+    linear(
+      0,
+      0.057,
+      0.188,
+      0.35,
+      0.513,
+      0.66,
+      0.781,
+      0.876,
+      0.944,
+      0.99,
+      1.018,
+      1.033,
+      1.038,
+      1.037,
+      1.033,
+      1.027,
+      1.02,
+      1.015,
+      1.01,
+      1.006,
+      1.003,
+      1.001,
+      1,
+      0.999,
+      1
+    );
+}
+
+.swipe-reply-indicator {
+  transition:
+    background-color 120ms,
+    color 120ms;
+}
+
+.swipe-reply-indicator[data-armed="true"] {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-swipe-reply-release] {
+    transition: none;
+  }
+}
+
 /* Chat markdown rendering */
+
+/* The section a swipe replies to (MessageSwipeReply). */
+.chat-markdown > [data-swipe-reply-section],
+.chat-markdown [data-doc-diff-block][data-swipe-reply-section],
+.chat-markdown li[data-swipe-reply-section]::before {
+  border-radius: 0.375rem;
+  background-color: color-mix(in oklab, var(--primary) 12%, transparent);
+  box-shadow: 0 0 0 0.25rem color-mix(in oklab, var(--primary) 12%, transparent);
+}
+
+/* An item's marker or task box hangs outside its box, in the list's gutter, and moves with that box,
+   so the tint is a layer behind the item that reaches into the gutter. */
+.chat-markdown li[data-swipe-reply-section] {
+  position: relative;
+  isolation: isolate;
+}
+
+.chat-markdown li[data-swipe-reply-section]::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline: calc(-1 * var(--list-gutter, 1.25rem)) 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+/* A ring outside the image's box, so it shows over an opaque image without moving it. */
+.chat-markdown [data-markdown-copy^="!["][data-swipe-reply-section] {
+  box-shadow: 0 0 0 0.25rem color-mix(in oklab, var(--primary) 40%, transparent);
+}
 
 .chat-markdown > :first-child {
   margin-top: 0;
@@ -2376,6 +2554,454 @@ code {
   --diff-deletion-foreground: light-dark(var(--color-red-700), var(--color-red-400));
 }
 
+/* Side-by-side diff. Every theme gets this colour for a changed line; a theme with editor
+   colours replaces the block colours below on the view itself. */
+:root {
+  --diff-modified: light-dark(var(--color-blue-600), var(--color-blue-400));
+}
+
+/* Moved code: purple, since blue is already a changed line and grey a deleted one. */
+:root {
+  --diff-moved: light-dark(var(--color-purple-600), var(--color-purple-400));
+}
+
+/* That scheme's additions are already blue, so changed lines take its violet and moves teal. */
+:root[data-diff-color-scheme="blue-orange"] {
+  --diff-modified: light-dark(var(--color-violet-600), var(--color-violet-400));
+  --diff-moved: light-dark(var(--color-teal-600), var(--color-teal-400));
+}
+
+/* Declared here, not on :root, so they mix over the background this view paints on. */
+.sbs-diff {
+  --diff-block-inserted: color-mix(in srgb, var(--diff-addition) 20%, var(--code-background));
+  --diff-block-deleted: color-mix(in srgb, var(--diff-deletion) 20%, var(--code-background));
+  --diff-block-modified: color-mix(in srgb, var(--diff-modified) 24%, var(--code-background));
+  /* A modified block whose changed words carry the colour, as JetBrains derives it:
+     40% of the block colour over 60% of the editor background. */
+  --diff-block-modified-muted: color-mix(
+    in srgb,
+    var(--diff-block-modified) 40%,
+    var(--code-background)
+  );
+  --diff-block-moved: color-mix(in srgb, var(--diff-moved) 22%, var(--code-background));
+  /* Code that left for another file: nothing to review here, so it sits back. */
+  --diff-block-moved-out: color-mix(in srgb, var(--diff-block-moved) 45%, var(--code-background));
+  --diff-fold-wave: color-mix(in srgb, var(--code-foreground) 32%, transparent);
+  /* The scrollbar's marks and insertion lines: the diff colour itself, or the scheme's marker. */
+  --sbs-marker-inserted: var(--diff-addition);
+  --sbs-marker-deleted: var(--diff-deletion);
+  --sbs-marker-modified: var(--diff-modified);
+  --sbs-marker-moved: var(--diff-moved);
+  --sbs-gutter-width: calc(var(--sbs-gutter-digits, 3) * 1ch + 1.75rem);
+  background: var(--code-background);
+  color: var(--code-foreground);
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+  tab-size: 4;
+}
+
+/* Rows are swapped under the viewport as it scrolls; anchoring to one would move the pane. */
+.sbs-scroller {
+  overflow-anchor: none;
+}
+
+.sbs-sheet {
+  position: relative;
+  min-width: max(100%, calc(var(--sbs-content-columns, 0) * 1ch + var(--sbs-gutter-width) + 2rem));
+}
+
+.sbs-window {
+  position: relative;
+  min-width: max-content;
+}
+
+.sbs-row {
+  --sbs-row-bg: var(--code-background);
+  display: flex;
+  width: 100%;
+  height: var(--sbs-line-height);
+  line-height: var(--sbs-line-height);
+  background: var(--sbs-row-bg);
+}
+
+.sbs-row[data-tint="inserted"] {
+  --sbs-row-bg: var(--diff-block-inserted);
+}
+
+.sbs-row[data-tint="deleted"] {
+  --sbs-row-bg: var(--diff-block-deleted);
+}
+
+.sbs-row[data-tint="modified"] {
+  --sbs-row-bg: var(--diff-block-modified);
+}
+
+.sbs-row[data-tint="modified-muted"] {
+  --sbs-row-bg: var(--diff-block-modified-muted);
+}
+
+.sbs-row[data-tint="moved"] {
+  --sbs-row-bg: var(--diff-block-moved);
+}
+
+.sbs-row[data-tint="moved-out"] {
+  --sbs-row-bg: var(--diff-block-moved-out);
+}
+
+.sbs-row[data-selected],
+[data-sbs-all-selected] .sbs-row {
+  background: color-mix(in srgb, var(--primary) 16%, var(--sbs-row-bg));
+}
+
+/* Where the other side's lines belong on a side that has none: a line, not a row. */
+.sbs-row[data-insert-above="inserted"] {
+  box-shadow: inset 0 2px 0 var(--sbs-marker-inserted);
+}
+
+.sbs-row[data-insert-above="deleted"] {
+  box-shadow: inset 0 2px 0 var(--sbs-marker-deleted);
+}
+
+.sbs-row[data-insert-below="inserted"] {
+  box-shadow: inset 0 -2px 0 var(--sbs-marker-inserted);
+}
+
+.sbs-row[data-insert-above="moved"] {
+  box-shadow: inset 0 2px 0 var(--sbs-marker-moved);
+}
+
+.sbs-row[data-insert-below="moved"] {
+  box-shadow: inset 0 -2px 0 var(--sbs-marker-moved);
+}
+
+.sbs-row[data-insert-below="deleted"] {
+  box-shadow: inset 0 -2px 0 var(--sbs-marker-deleted);
+}
+
+.sbs-gutter {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  flex: none;
+  width: var(--sbs-gutter-width);
+  padding-inline: 0.75rem 0.5rem;
+  background: inherit;
+  color: var(--sbs-line-number, color-mix(in srgb, var(--code-foreground) 45%, transparent));
+  text-align: right;
+  cursor: default;
+  user-select: none;
+}
+
+.sbs-gutter[data-annotated] {
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--primary) 55%, transparent);
+}
+
+.sbs-gutter[data-annotation-open] {
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+
+.sbs-annotation-marker {
+  position: absolute;
+  inset-block: 0;
+  left: 3px;
+  width: 0.75rem;
+  cursor: pointer;
+}
+
+.sbs-annotation-marker::before {
+  position: absolute;
+  top: 50%;
+  left: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--primary);
+  content: "";
+  transform: translateY(-50%);
+}
+
+.sbs-code {
+  flex: 1 0 auto;
+  padding-right: 2rem;
+  white-space: pre;
+}
+
+.sbs-word {
+  border-radius: 2px;
+  background: var(--diff-block-modified);
+}
+
+/* The thread find's colours, or the editor theme's own. */
+.sbs-match {
+  background: var(
+    --sbs-find-match,
+    var(--app-theme-search-match-background, light-dark(oklch(0.915 0.11 85), oklch(0.55 0.1 85)))
+  );
+  color: var(
+    --sbs-find-foreground,
+    var(
+      --app-theme-search-match-foreground,
+      light-dark(oklch(0.216164 0.028283 77.423), oklch(0.970151 0 0))
+    )
+  );
+}
+
+.sbs-match-current {
+  background: var(
+    --sbs-find-current,
+    var(--app-theme-search-match-active-background, oklch(0.774202 0.151946 74.331))
+  );
+  color: var(
+    --sbs-find-foreground,
+    var(--app-theme-search-match-active-foreground, oklch(0.216164 0.028283 77.423))
+  );
+}
+
+/* A collapsed run of unchanged lines: JetBrains' wave, drawn through a mask so it takes a colour. */
+.sbs-fold,
+.sbs-omitted {
+  position: relative;
+  cursor: default;
+}
+
+.sbs-fold::before,
+.sbs-omitted::before {
+  position: absolute;
+  inset: 0;
+  background: var(--diff-fold-wave);
+  content: "";
+  mask: url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2712%27 height=%276%27 viewBox=%270 0 12 6%27%3E%3Cpath d=%27M0 3Q3 0 6 3T12 3%27 fill=%27none%27 stroke=%27%23000%27 stroke-width=%271%27/%3E%3C/svg%3E")
+    repeat-x left center / 12px 6px;
+}
+
+.sbs-fold {
+  cursor: pointer;
+}
+
+.sbs-fold:is(:hover, :focus-visible)::before {
+  background: color-mix(in srgb, var(--code-foreground) 70%, transparent);
+}
+
+/* The same dot as a note's marker, so a fold says it hides one. */
+.sbs-fold[data-annotated] {
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--primary) 55%, transparent);
+}
+
+.sbs-fold[data-annotated]::after {
+  position: absolute;
+  top: 50%;
+  left: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--primary);
+  content: "";
+  transform: translateY(-50%);
+}
+
+.sbs-omitted::before {
+  opacity: 0.6;
+}
+
+.sbs-omitted-label {
+  position: sticky;
+  left: calc(var(--sbs-gutter-width) + 0.5rem);
+  z-index: 1;
+  align-self: center;
+  padding-inline: 0.5rem;
+  background: var(--code-background);
+  color: var(--muted-foreground);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  line-height: 1;
+  user-select: none;
+}
+
+.sbs-divider {
+  background: var(--code-background);
+}
+
+.sbs-connector {
+  stroke-width: 1px;
+}
+
+.sbs-connector[data-kind="inserted"] {
+  fill: var(--diff-block-inserted);
+  stroke: var(--diff-block-inserted);
+}
+
+.sbs-connector[data-kind="deleted"] {
+  fill: var(--diff-block-deleted);
+  stroke: var(--diff-block-deleted);
+}
+
+.sbs-connector[data-kind="modified"] {
+  fill: var(--diff-block-modified);
+  stroke: var(--diff-block-modified);
+}
+
+.sbs-move-shape {
+  fill: var(--diff-block-moved);
+  stroke: var(--sbs-marker-moved);
+  stroke-width: 1px;
+  stroke-opacity: 0.6;
+}
+
+.sbs-move-shape[data-kind="wedge"][data-side="deletions"] {
+  fill: var(--diff-block-moved-out);
+}
+
+/* Rides the first line of a moved block, at the pane's edge by the scrollbar. */
+.sbs-move-chip {
+  position: absolute;
+  right: 0.75rem;
+  z-index: 3;
+  height: calc(var(--sbs-line-height) - 2px);
+  margin-top: 1px;
+  padding: 0 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--sbs-marker-moved) 55%, transparent);
+  border-radius: 999px;
+  background: var(--code-background);
+  color: var(--sbs-marker-moved);
+  font-family: var(--font-sans);
+  font-size: 0.6875rem;
+  line-height: calc(var(--sbs-line-height) - 4px);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sbs-move-chip:is(:hover, :focus-visible) {
+  background: var(--diff-block-moved);
+  outline: none;
+}
+
+/* A moved line opens where its block went on a click. */
+[data-sbs-pane] .sbs-row[data-tint="moved"] .sbs-code,
+[data-sbs-pane] .sbs-row[data-tint="moved-out"] .sbs-code {
+  cursor: pointer;
+}
+
+.sbs-split-bar {
+  display: flex;
+  flex: none;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.25rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+}
+
+.sbs-split-card {
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--sbs-marker-moved) 40%, transparent);
+  border-radius: 4px;
+}
+
+.sbs-split-card-title {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  width: 100%;
+  height: var(--sbs-line-height);
+  padding-inline: 0.75rem;
+  background: color-mix(in srgb, var(--sbs-marker-moved) 10%, var(--code-background));
+  color: var(--sbs-marker-moved);
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sbs-split-card-title:is(:hover, :focus-visible) {
+  text-decoration: underline;
+  outline: none;
+}
+
+.sbs-split-card-count {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted-foreground);
+}
+
+.sbs-split-card-missing {
+  padding: 0.25rem 0.75rem;
+  color: var(--muted-foreground);
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+}
+
+/* The code around a piece: there to read it by, not part of the move. */
+.sbs-row[data-sbs-split-context] .sbs-code {
+  opacity: 0.6;
+}
+
+.sbs-split-band {
+  fill: var(--diff-block-moved);
+  stroke: var(--sbs-marker-moved);
+  stroke-width: 1px;
+  stroke-opacity: 0.6;
+}
+
+.sbs-split-gap[data-side="deletions"] {
+  fill: var(--diff-block-deleted);
+}
+
+.sbs-split-gap[data-side="additions"] {
+  fill: var(--diff-block-inserted);
+}
+
+/* Hovering one piece sets the others back. */
+.sbs-row[data-dim] {
+  --sbs-row-bg: var(--diff-block-moved-out);
+}
+
+.sbs-split-card[data-dim] {
+  border-color: var(--border);
+}
+
+.sbs-split-band[data-dim] {
+  fill: var(--diff-block-moved-out);
+  stroke-opacity: 0.2;
+}
+
+.sbs-fold-link {
+  cursor: pointer;
+}
+
+.sbs-fold-link-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 12px;
+}
+
+.sbs-fold-link-line {
+  fill: none;
+  stroke: var(--diff-fold-wave);
+  stroke-width: 1px;
+}
+
+.sbs-fold-link:hover .sbs-fold-link-line {
+  stroke: color-mix(in srgb, var(--code-foreground) 70%, transparent);
+}
+
+.sbs-scroll-marks rect[data-kind="inserted"] {
+  fill: var(--sbs-marker-inserted);
+}
+
+.sbs-scroll-marks rect[data-kind="deleted"] {
+  fill: var(--sbs-marker-deleted);
+}
+
+.sbs-scroll-marks rect[data-kind="modified"] {
+  fill: var(--sbs-marker-modified);
+}
+
+.sbs-scroll-marks rect[data-kind="moved"] {
+  fill: var(--sbs-marker-moved);
+}
+
 /* Chat width setting. Comfortable keeps the default --chat-content-max-width,
    which sizes the timeline lane, the composer, and ChatCanvas's width probe. */
 :root[data-chat-width="wide"] {
@@ -2657,6 +3283,98 @@ code {
   margin: 0;
 }
 
+/* useDockedEditorFill sizes the docked editor to the column's spare height. */
+[data-chat-composer-overlay][data-composer-docked="true"] [data-composer-rich-text] {
+  height: var(--docked-editor-height, auto);
+  max-height: none;
+}
+/* Beside a docked composer the timeline keeps its full-width scroller and moves its content left. */
+/* The docked composer takes only the space the thread's full text width leaves, so docking
+   or dragging it (ComposerDockResizeHandle) never narrows the thread, and it stops where the
+   composer itself stops growing. */
+[data-chat-canvas][data-composer-docked="true"] {
+  --chat-composer-dock-pad-end: 0.75rem;
+  --chat-composer-dock-width: clamp(
+    24rem,
+    var(--chat-composer-dock-size, min(44rem, 45%)),
+    min(
+      100% - var(--chat-content-max-width) - 3rem - var(--chat-lane-inset-start, 0px) -
+        var(--chat-lane-inset-end, 0px),
+      var(--chat-content-max-width) + 0.75rem + var(--chat-composer-dock-pad-end)
+    )
+  );
+}
+[data-chat-canvas][data-composer-docked="true"]:has([data-thread-details-panel="inline"]) {
+  --chat-composer-dock-pad-end: 7rem;
+}
+[data-chat-canvas][data-composer-docked="true"] .messages-timeline-scroll {
+  padding-inline-end: calc(
+    var(--chat-composer-dock-width) + var(--chat-lane-inset-end, 0px) -
+      var(--chat-timeline-gutter, 0px)
+  );
+}
+/* Centered on the thread's lane, which keeps its 3rem start padding but none at the dock. */
+[data-chat-canvas][data-composer-docked="true"] .chat-scroll-to-bottom {
+  inset-inline: calc(3rem + var(--chat-lane-inset-start, 0px))
+    calc(var(--chat-composer-dock-width) + var(--chat-lane-inset-end, 0px));
+}
+[data-chat-canvas][data-composer-docked="true"] [data-composer-quick-tray] {
+  padding-inline-end: calc(var(--chat-composer-dock-width) + var(--chat-lane-inset-end, 0px));
+}
+/* The docked composer keeps the same gap to the conversation and to the peeking details card. */
+[data-chat-composer-overlay][data-composer-docked="true"] > .chat-composer-lane {
+  padding-inline: 0.75rem var(--chat-composer-dock-pad-end);
+}
+/* The peeking details card and the docking slide both overhang the canvas; neither may scroll it. */
+[data-chat-canvas][data-composer-docked="true"] {
+  overflow: clip;
+}
+/* Beside a docked composer the inline details card tucks off the edge, peeking until hovered. */
+[data-chat-canvas][data-composer-docked="true"] [data-thread-details-panel="inline"] {
+  z-index: 30;
+  transform: translateX(calc(100% - 5.5rem));
+  transition: transform 150ms ease-out;
+}
+[data-chat-canvas][data-composer-docked="true"]
+  [data-thread-details-panel="inline"]:is(:hover, :focus-within) {
+  transform: none;
+}
+/* Hovering the margins on either side of the card opens it too. */
+[data-chat-canvas][data-composer-docked="true"] [data-thread-details-panel="inline"]::before,
+[data-chat-canvas][data-composer-docked="true"] [data-thread-details-panel="inline"]::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  width: 0.75rem;
+}
+[data-chat-canvas][data-composer-docked="true"] [data-thread-details-panel="inline"]::before {
+  right: 100%;
+}
+[data-chat-canvas][data-composer-docked="true"] [data-thread-details-panel="inline"]::after {
+  left: 100%;
+}
+/* Beside a docked composer, a quick composer rests below the timeline until the pointer is in the thread's column. */
+[data-composer-quick-tray-body] {
+  transform: translateY(calc(100% - var(--quick-composer-lip)));
+  transition: transform 160ms ease-out;
+}
+/* On dock the lip rises in from below. */
+@starting-style {
+  [data-composer-quick-tray-body] {
+    transform: translateY(100%);
+  }
+}
+[data-composer-quick-tray]:is([data-pointer-in-thread], :focus-within, :has([aria-expanded="true"]))
+  [data-composer-quick-tray-body] {
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-chat-canvas][data-composer-docked="true"] [data-thread-details-panel="inline"],
+  [data-composer-quick-tray-body] {
+    transition: none;
+  }
+}
+
 @layer components {
   .chat-composer-lane {
     padding-inline-start: calc(
@@ -2711,6 +3429,718 @@ code {
   outline-offset: -2px;
 }
 
+/* The burn-rate flame's hot copy. Opacity and scale only, stepped like the
+   indicator pulses, so it composites without repainting every vsync. */
+.burn-flame-flicker {
+  opacity: 0;
+  transform-origin: 50% 100%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .burn-flame-flicker {
+    animation: burn-flame-flicker var(--burn-flame-period, 2.4s) infinite;
+  }
+  .burn-flame-flicker[data-heat="2"] {
+    --burn-flame-period: 1.6s;
+    --burn-flame-peak: 0.75;
+  }
+  .burn-flame-flicker[data-heat="3"] {
+    --burn-flame-period: 1s;
+    --burn-flame-peak: 0.9;
+  }
+  .burn-flame-flicker[data-heat="4"] {
+    --burn-flame-period: 0.6s;
+    --burn-flame-peak: 1;
+    --burn-flame-lick: 1.15;
+  }
+}
+@keyframes burn-flame-flicker {
+  0%,
+  100% {
+    opacity: 0;
+    scale: 1;
+    animation-timing-function: steps(5);
+  }
+  45% {
+    opacity: var(--burn-flame-peak, 0.55);
+    scale: 1 var(--burn-flame-lick, 1.06);
+    animation-timing-function: steps(5);
+  }
+  70% {
+    opacity: calc(var(--burn-flame-peak, 0.55) * 0.5);
+    scale: 1;
+  }
+}
+
 .messages-timeline-scroll:focus-visible {
   outline: none;
+}
+
+/* Inline document diffs (```doc / ```docdiff): clean prose first, changes on demand. */
+.doc-diff {
+  --doc-diff-add: var(--diff-addition);
+  --doc-diff-add-bg: color-mix(in srgb, var(--diff-addition) 14%, transparent);
+  --doc-diff-del: var(--diff-deletion);
+  --doc-diff-del-fg: var(--diff-deletion-foreground);
+  --doc-diff-del-bg: color-mix(in srgb, var(--diff-deletion) 14%, transparent);
+  --doc-diff-fmt: var(--diff-modified);
+  --doc-diff-bar: color-mix(in srgb, var(--foreground) 20%, transparent);
+  --doc-diff-seg-active: var(--card);
+
+  container: doc-diff / inline-size;
+  margin: 0.65rem 0 0.75rem;
+  border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  background: var(--secondary);
+
+  @variant dark {
+    --doc-diff-seg-active: color-mix(in srgb, var(--foreground) 9%, transparent);
+    border-color: transparent;
+    background: color-mix(in srgb, var(--input) 32%, transparent);
+  }
+}
+
+.doc-diff[data-doc-flash="true"] {
+  animation: doc-diff-flash 1.4s ease-out 1;
+}
+
+@keyframes doc-diff-flash {
+  from {
+    box-shadow: 0 0 0 2px var(--primary);
+  }
+  to {
+    box-shadow: 0 0 0 2px transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .doc-diff[data-doc-flash="true"] {
+    animation: none;
+    box-shadow: 0 0 0 2px var(--primary);
+  }
+}
+
+.doc-diff-h {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.25rem;
+  padding: 0.375rem 0.375rem 0 0.75rem;
+  user-select: none;
+}
+
+.doc-diff-title {
+  display: flex;
+  flex: 1 1 0%;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  font-size: 0.78125rem;
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.doc-diff-title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.doc-diff-ver {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.25rem;
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+
+.doc-diff-ver-btn {
+  color: var(--muted-foreground);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.doc-diff-ver-btn:hover {
+  color: var(--foreground);
+}
+
+.doc-diff-nav {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 1.5rem;
+}
+
+.doc-diff.doc-diff-no-title .doc-diff-nav {
+  margin-inline-end: auto;
+  margin-inline-start: -0.375rem;
+}
+
+.doc-diff-cnt {
+  min-width: 9.5ch;
+  text-align: center;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.doc-diff-seg {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 1.5rem;
+  padding: 2px;
+  gap: 1px;
+  border-radius: 0.375rem;
+  border: 1px solid var(--border);
+  background: var(--muted);
+}
+
+.doc-diff-seg button {
+  height: 1.125rem;
+  padding: 0 0.5rem;
+  border-radius: 0.25rem;
+  font-size: 0.75rem;
+  line-height: 1.125rem;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.doc-diff-seg button:hover {
+  color: var(--foreground);
+}
+
+.doc-diff-seg button[aria-pressed="true"] {
+  background: var(--doc-diff-seg-active);
+  color: var(--foreground);
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.doc-diff-dd {
+  display: none;
+}
+
+.doc-diff-dd-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  height: 1.5rem;
+  padding: 0 0.375rem 0 0.5rem;
+  border-radius: 0.375rem;
+  border: 1px solid var(--border);
+  background: var(--muted);
+  font-size: 0.75rem;
+  color: var(--foreground);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.doc-diff-dd-btn:hover {
+  background: var(--accent);
+}
+
+.doc-diff-copy {
+  flex: none;
+}
+
+.doc-diff-body {
+  padding: 0.375rem 1rem 0.875rem 1.5rem;
+  font-size: 0.875rem;
+  line-height: 1.62;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.doc-diff-body .doc-diff-blk {
+  position: relative;
+  margin: 0 0 0.625rem;
+}
+
+.doc-diff-body .doc-diff-blk:last-child {
+  margin-bottom: 0;
+}
+
+.doc-diff-body .doc-diff-blk.doc-diff-hd {
+  margin-top: 1rem;
+  margin-bottom: 0.25rem;
+}
+
+.doc-diff-body .doc-diff-blk.doc-diff-hd:first-child {
+  margin-top: 0;
+}
+
+.doc-diff-body p,
+.doc-diff-body ul,
+.doc-diff-body ol,
+.doc-diff-body blockquote {
+  margin: 0;
+}
+
+.doc-diff-body h1,
+.doc-diff-body h2,
+.doc-diff-body h3,
+.doc-diff-body h4 {
+  margin: 0;
+  line-height: 1.375rem;
+  font-weight: 600;
+}
+
+.doc-diff-body h1 {
+  font-size: 1rem;
+}
+
+.doc-diff-body h2 {
+  font-size: 0.9375rem;
+}
+
+.doc-diff-body h3,
+.doc-diff-body h4 {
+  font-size: 0.875rem;
+}
+
+.doc-diff-body ul,
+.doc-diff-body ol {
+  padding-inline-start: 1.125rem;
+}
+
+.doc-diff-body li {
+  position: relative;
+  margin: 0.125rem 0;
+}
+
+.doc-diff-body ol > li.doc-diff-rm,
+.doc-diff-body ol > li.doc-diff-stub {
+  list-style-type: none;
+}
+
+.doc-diff-del-tbl {
+  color: var(--muted-foreground);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.doc-diff-del-tbl .doc-diff-del {
+  background: none;
+  color: var(--muted-foreground);
+}
+
+.doc-diff-body blockquote {
+  border-inline-start: 2px solid var(--border);
+  padding-inline-start: 0.75rem;
+  color: var(--muted-foreground);
+}
+
+.doc-diff-body pre.doc-diff-code {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.375rem;
+  background: var(--code-background);
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 0.78125rem;
+  line-height: 1.5;
+}
+
+.doc-diff-body :not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: 0.78125rem;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: color-mix(in oklab, var(--muted-foreground) 12%, transparent);
+}
+
+/* Left gutter change bars (separate span so li[data-swipe-reply-section]::before never collides). */
+.doc-diff-bar {
+  position: absolute;
+  inset-inline-start: -0.75rem;
+  top: 3px;
+  bottom: 3px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--doc-diff-bar);
+  pointer-events: none;
+}
+
+.doc-diff-body li > .doc-diff-bar {
+  inset-inline-start: -1.875rem;
+}
+
+.doc-diff-chg.doc-diff-focus > .doc-diff-bar {
+  background: var(--primary);
+}
+
+.doc-diff-m-redline .doc-diff-chg.doc-diff-add > .doc-diff-bar {
+  background: var(--doc-diff-add);
+}
+
+.doc-diff-m-redline .doc-diff-chg.doc-diff-rm > .doc-diff-bar {
+  background: var(--doc-diff-del);
+}
+
+/* Inline change units */
+.doc-diff-u {
+  border-radius: 3px;
+  cursor: pointer;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.doc-diff-ins,
+.doc-diff-fact {
+  background: var(--doc-diff-add-bg);
+  border-radius: 2px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.doc-diff-fmt {
+  text-decoration: underline dotted var(--doc-diff-fmt) 1.5px;
+  text-underline-offset: 3px;
+}
+
+.doc-diff-del {
+  color: var(--doc-diff-del-fg);
+  background: var(--doc-diff-del-bg);
+  text-decoration: line-through;
+  text-decoration-color: var(--doc-diff-del);
+  border-radius: 2px;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.doc-diff-u > .doc-diff-del:not(:last-child) {
+  margin-inline-end: 0.25em;
+}
+
+.doc-diff-rm .doc-diff-del {
+  background: none;
+  color: var(--muted-foreground);
+}
+
+.doc-diff-rm .doc-diff-del .doc-diff-fact-del {
+  color: var(--doc-diff-del-fg);
+  background: var(--doc-diff-del-bg);
+  border-radius: 2px;
+}
+
+.doc-diff-u:hover,
+.doc-diff-u.doc-diff-focus {
+  box-shadow: 0 0 0 1.5px var(--doc-diff-bar);
+}
+
+.doc-diff-u.doc-diff-focus {
+  box-shadow: 0 0 0 1.5px var(--primary);
+}
+
+.doc-diff-delmark {
+  display: inline-block;
+  position: relative;
+  width: 8px;
+  height: 1.15em;
+  vertical-align: -0.22em;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.doc-diff-delmark::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 1px;
+  bottom: 1px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--doc-diff-del);
+}
+
+.doc-diff-delmark::after {
+  content: "";
+  position: absolute;
+  inset: -3px -4px;
+}
+
+/* Removed lines & rewrite originals in Changes mode: one struck line, opens on click. */
+.doc-diff-stub {
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.doc-diff-stub-text {
+  display: block;
+  color: var(--muted-foreground);
+  text-decoration: line-through;
+  text-decoration-color: var(--doc-diff-del);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.doc-diff-stub.doc-diff-open .doc-diff-stub-text {
+  white-space: normal;
+}
+
+.doc-diff-stub:hover .doc-diff-stub-text {
+  color: var(--foreground);
+}
+
+.doc-diff-rw > .doc-diff-stub {
+  margin-bottom: 2px;
+}
+
+/* Folded unchanged sections: heading remains visible as the toggle row. */
+.doc-diff-fold {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 1.375rem;
+  border-radius: 4px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.doc-diff-chev {
+  position: absolute;
+  inset-inline-start: -1.1875rem;
+  top: 0.3125rem;
+  color: var(--muted-foreground);
+}
+
+.doc-diff-fold-t {
+  font-weight: 600;
+  line-height: 1.375rem;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.doc-diff-fold-l1 {
+  font-size: 1rem;
+}
+
+.doc-diff-fold-l2 {
+  font-size: 0.9375rem;
+}
+
+.doc-diff-fold-l3,
+.doc-diff-fold-l4 {
+  font-size: 0.875rem;
+}
+
+.doc-diff-fold:hover .doc-diff-fold-t,
+.doc-diff-fold:hover .doc-diff-chev,
+.doc-diff-fold.doc-diff-open .doc-diff-fold-t {
+  color: var(--foreground);
+}
+
+/* Tables: normal wide table, stacked key-value cards when narrow. */
+.doc-diff-tbl-wrap {
+  overflow-x: auto;
+}
+
+.doc-diff-body table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.doc-diff-body th,
+.doc-diff-body td {
+  text-align: start;
+  padding: 0.375rem 0.75rem 0.375rem 0;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.doc-diff-body th {
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+
+.doc-diff-body tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.doc-diff-rm-row {
+  color: var(--muted-foreground);
+}
+
+.doc-diff-rm-row .doc-diff-del {
+  background: none;
+  color: var(--muted-foreground);
+}
+
+.doc-diff-tbl-stack {
+  display: none;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.doc-diff-srow {
+  padding: 0.375rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.doc-diff-srow:last-child {
+  border-bottom: 0;
+}
+
+.doc-diff-srow-h {
+  font-weight: 500;
+}
+
+.doc-diff-kv {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.doc-diff-k {
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+
+.doc-diff-v {
+  text-align: end;
+  min-width: 0;
+}
+
+/* Static streaming caret (no continuous repaint animation). */
+.doc-diff-caret {
+  display: inline-block;
+  width: 7px;
+  height: 1.05em;
+  vertical-align: -0.16em;
+  margin-inline-start: 2px;
+  border-radius: 1px;
+  background: var(--foreground);
+  opacity: 0.5;
+}
+
+.doc-diff-pend {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 1.375rem;
+}
+
+/* Floating "Was" inspector popover */
+.doc-diff-pop {
+  position: fixed;
+  z-index: 60;
+  width: max-content;
+  max-width: min(21.25rem, calc(100vw - 1rem));
+  padding: 0.25rem 0.25rem 0.5rem 0.625rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+
+  @variant dark {
+    box-shadow: 0 10px 28px rgb(0 0 0 / 55%);
+  }
+}
+
+.doc-diff-pop-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 1.625rem;
+}
+
+.doc-diff-pop-l {
+  font-size: 0.71875rem;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+
+.doc-diff-pop-a {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.doc-diff-pop-old {
+  padding-inline-end: 0.375rem;
+  overflow-wrap: anywhere;
+}
+
+.doc-diff-pop-old code {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: color-mix(in oklab, var(--muted-foreground) 12%, transparent);
+}
+
+@container doc-diff (max-width: 540px) {
+  .doc-diff-h {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "title copy"
+      "nav mode";
+    row-gap: 2px;
+    padding-bottom: 2px;
+  }
+
+  .doc-diff-title {
+    grid-area: title;
+  }
+
+  .doc-diff-copy {
+    grid-area: copy;
+    justify-self: end;
+  }
+
+  .doc-diff-nav {
+    grid-area: nav;
+    justify-self: start;
+    margin-inline-start: -0.4375rem;
+  }
+
+  .doc-diff-seg {
+    display: none;
+  }
+
+  .doc-diff-dd {
+    display: block;
+    grid-area: mode;
+    justify-self: end;
+  }
+
+  .doc-diff.doc-diff-no-title .doc-diff-h {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "nav mode copy";
+  }
+
+  .doc-diff.doc-diff-plain .doc-diff-h {
+    grid-template-areas: "title copy";
+  }
+
+  .doc-diff-body {
+    padding: 0.375rem 0.75rem 0.75rem 1.375rem;
+  }
+
+  .doc-diff-tbl-wrap {
+    display: none;
+  }
+
+  .doc-diff-tbl-stack {
+    display: block;
+  }
 }

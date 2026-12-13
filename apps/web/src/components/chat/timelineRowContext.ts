@@ -1,4 +1,6 @@
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
+import type { DraftId } from "../../composerDraftStore";
+import type { SendReviewComments } from "../diffs/useReviewCommentDrafts";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/models";
 import type {
@@ -33,6 +35,9 @@ import { type TimestampFormat } from "@t3tools/contracts/settings";
 import type { TurnItemDetailSource } from "../../state/queries";
 import { type HandoffTimelineRun } from "./V2LifecycleRow";
 
+/** `edit` drops the prompt into the composer; `keep` keeps it and its reply. */
+export type TimelineRevertMode = "edit" | "keep";
+
 /**
  * Where an expanded row reads an item's detail and a command's output. The owner's rows read them
  * from the environment; the guest page reads them through its own routes.
@@ -66,7 +71,13 @@ export interface TimelineRowSharedState {
   skills: ReadonlyArray<ServerProviderSkill>;
   runs: ReadonlyArray<HandoffTimelineRun>;
   activeThreadEnvironmentId: EnvironmentId;
-  onRevertToTurnCount: (targetTurnCount: number, messageId: MessageId) => void;
+  onRevertToTurnCount: (
+    targetTurnCount: number,
+    messageId: MessageId,
+    mode: TimelineRevertMode,
+  ) => void;
+  /** Absent hides "Reply", as in the guest view. */
+  onReplyToMessage: ((messageId: MessageId) => void) | undefined;
   onUseArtifactTemplate: (template: CodexArtifactTemplate) => void;
   onSendAppMessage: ((text: string) => Promise<void>) | undefined;
   onAppFullscreenChange: (rowId: string, fullscreen: boolean) => void;
@@ -75,13 +86,24 @@ export interface TimelineRowSharedState {
   onImageExpand: (preview: ExpandedImagePreview) => void;
   displayThreadKey?: string;
   onOpenToolDiff: ((target: ToolCallDiffTarget) => void) | undefined;
+  /** Unset where there is no diff to open, so the timeline shows no "Open diff" button. */
+  onOpenTurnDiff: ((runId: RunId, filePath?: string) => void) | undefined;
   /**
    * Draws a published HTML visual. Unset, the row loads it from the environment; the guest page
    * loads it through its own route.
    */
   renderHtmlRender: ((row: Extract<TimelineRow, { kind: "html-render" }>) => ReactNode) | undefined;
+  /** False where no machine is reachable, as for a guest: machine cards stay snapshots. */
+  liveMachineCards: boolean;
   /** Unset, expanded rows read detail and command output from the environment. */
   turnItemSource: TurnItemSource | undefined;
+  /** Where a reply to a review note goes. Unset where the viewer cannot reply, as a guest. */
+  reviewNoteReplies:
+    | {
+        readonly draftTarget: ScopedThreadRef | DraftId;
+        readonly onSend: SendReviewComments | undefined;
+      }
+    | undefined;
   onOpenThread: (
     threadId: OrchestrationV2TurnItem["threadId"],
     environmentId?: EnvironmentId,

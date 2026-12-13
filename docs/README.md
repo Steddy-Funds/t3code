@@ -8,6 +8,7 @@
 - [Permission modes](./user/permission-modes.md)
 - [Terminal history](./user/terminal.md)
 - [Source control](./user/source-control.md)
+- [Code and the Project pane](./user/code.md)
 - [Project settings](./user/project-settings.md)
 - [Projects with several repositories](./user/multi-repo-projects.md)
 - [Appearance and themes](./user/appearance.md)
@@ -63,6 +64,8 @@ anything.
 - [15 · Testing](./internals/15_testing.md)
 - [16 · Performance regression checks](./internals/16_performance-regressions.md)
 - [17 · Scripts](./internals/17_scripts.md)
+- [Code intelligence](./internals/code-intelligence.md) (fork)
+- [Resource telemetry](./internals/resource-telemetry.md) (fork)
 
 ### Runbooks
 

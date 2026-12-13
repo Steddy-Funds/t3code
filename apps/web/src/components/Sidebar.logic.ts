@@ -2,6 +2,19 @@ import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
+import {
+  groupThreadsByCreatedDay,
+  isPlacedSidebarSection,
+  pullRequestShelfMatches,
+  resolveSidebarThreadSection,
+  shortProjectDisplayNames,
+  sortThreadsByBurnRate,
+  threadWatchesPullRequest,
+  type PullRequestShelfFilter,
+  type SidebarSection,
+  type WorkingShelfSort,
+} from "@t3tools/client-runtime/state/thread-shelves";
+import { resolveThreadWait } from "@t3tools/client-runtime/state/thread-relationships";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { threadPullRequestSearchTerms } from "@t3tools/shared/threadPullRequests";
 import * as React from "react";
@@ -34,6 +47,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-settled";
 import {
   getThreadSortTimestamp,
+  pinOrderKeyBetween,
   planPinnedReorder,
   sortThreads,
   toSortableTimestamp,
@@ -196,20 +210,22 @@ export function useRetainedValue<T>(key: string | null, value: T | null): T | nu
 export const animateSidebarLayoutChanges: AnimateLayoutChanges = (args) =>
   args.isSorting ? defaultAnimateLayoutChanges(args) : false;
 
-// Snoozed rows cannot accept drops without a wake time. Working rows only drag out as chat context.
+// Snoozed rows cannot accept drops without a wake time. Working and review rows only drag out as
+// chat context. Backgrounded rows move only through the thread menu or an agent. A settled one
+// shelves as settled, since the server sends only the newest settled threads.
 
-export type SidebarSection = "pinned" | "active" | "working" | "snoozed" | "settled";
-
-export function resolveSidebarThreadSection(input: {
-  readonly snoozed: boolean;
-  readonly settled: boolean;
-  readonly pinned: boolean;
-}): SidebarSection {
-  if (input.snoozed) return "snoozed";
-  if (input.settled) return "settled";
-  if (input.pinned) return "pinned";
-  return "active";
-}
+export {
+  groupThreadsByCreatedDay,
+  isPlacedSidebarSection,
+  pullRequestShelfMatches,
+  resolveSidebarThreadSection,
+  shortProjectDisplayNames,
+  sortThreadsByBurnRate,
+  threadWatchesPullRequest,
+  type PullRequestShelfFilter,
+  type SidebarSection,
+  type WorkingShelfSort,
+};
 
 const SIDEBAR_MARKER_PREFIX = "sidebar-marker-";
 
@@ -218,8 +234,10 @@ export type SidebarListMarker =
   | "active-placeholder"
   | "settled-placeholder"
   | "pinned-divider"
+  | "review-header"
   | "working-header"
   | "snoozed-header"
+  | "backgrounded-header"
   | "settled-header";
 
 export function sidebarMarkerId(marker: SidebarListMarker): string {
@@ -240,8 +258,10 @@ function sectionAtSidebarSlot(items: readonly SidebarListItem[], index: number):
     const item = items[i]!;
     if (item.kind !== "marker") continue;
     if (item.marker === "pinned-divider") section = "active";
+    else if (item.marker === "review-header") section = "review";
     else if (item.marker === "working-header") section = "working";
     else if (item.marker === "snoozed-header") section = "snoozed";
+    else if (item.marker === "backgrounded-header") section = "backgrounded";
     else if (item.marker === "settled-header") section = "settled";
   }
   return section;
@@ -264,7 +284,8 @@ export function resolveSidebarDropTarget(
   const moved = items.filter((_, index) => index !== activeIndex);
   moved.splice(overIndex, 0, items[activeIndex]!);
   const section = sectionAtSidebarSlot(moved, overIndex);
-  if (section === "working" || section === "snoozed") return null;
+  if (isPlacedSidebarSection(section) || section === "snoozed" || section === "backgrounded")
+    return null;
   const pinnedOrder: string[] = [];
   const activeOrder: string[] = [];
   let currentSection: SidebarSection = "pinned";
@@ -272,8 +293,10 @@ export function resolveSidebarDropTarget(
     if (item.kind === "marker") {
       if (item.marker === "pinned-divider") currentSection = "active";
       else if (
+        item.marker === "review-header" ||
         item.marker === "working-header" ||
         item.marker === "snoozed-header" ||
+        item.marker === "backgrounded-header" ||
         item.marker === "settled-header"
       )
         break;
@@ -306,13 +329,21 @@ type SidebarThreadDropPlan =
     }
   | { readonly kind: "settle" };
 
-export type SidebarDropVerb = "pin" | "unpin" | "settle" | "unsettle" | "wake";
+/** "foreground" only labels a sweep across backgrounded rows; no drop resolves to it. */
+export type SidebarDropVerb = "pin" | "unpin" | "settle" | "unsettle" | "wake" | "foreground";
 
 export function resolveSidebarDropVerb(
   from: SidebarSection,
   to: SidebarSection | null,
 ): SidebarDropVerb | null {
-  if (to === null || to === from || to === "working" || to === "snoozed") return null;
+  if (
+    to === null ||
+    to === from ||
+    isPlacedSidebarSection(to) ||
+    to === "snoozed" ||
+    to === "backgrounded"
+  )
+    return null;
   if (to === "pinned") return "pin";
   if (to === "settled") return "settle";
   if (from === "pinned") return "unpin";
@@ -397,7 +428,7 @@ export function planSidebarThreadDrop(input: {
     activeKeysById,
     activeReorderableKeys,
   } = input;
-  if (activeSection === "working") return { kind: "none" };
+  if (isPlacedSidebarSection(activeSection)) return { kind: "none" };
   if (input.supportsSettlement === false && (target.section === "settled" || activeSettled)) {
     return { kind: "none" };
   }
@@ -962,10 +993,10 @@ type SidebarThreadStatusInput = Pick<
 >;
 
 export function resolveSidebarThreadStatus(thread: SidebarThreadStatusInput): SidebarThreadStatus {
-  if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") {
+  if (thread.hasPendingApprovals || thread.pendingSubagentRequest?.kind === "approval") {
     return "approval";
   }
-  if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
+  if (thread.hasPendingUserInput || thread.pendingSubagentRequest?.kind === "user_input") {
     return "input";
   }
   // A guest is waiting on the owner; the agent's own requests come first.
@@ -1130,6 +1161,22 @@ export {
 } from "@t3tools/client-runtime/state/thread-inbox";
 
 export { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
+
+/** Keys for `count` new pins above `firstKey`, the first sorting highest; undefined past a corrupt key. */
+export function pinOrderKeysAbove(
+  firstKey: string | null,
+  count: number,
+): ReadonlyArray<string | undefined> {
+  const keys: Array<string | undefined> = Array.from({ length: count }, () => undefined);
+  let after = firstKey;
+  for (let index = count - 1; index >= 0; index -= 1) {
+    const key = pinOrderKeyBetween(null, after);
+    if (key === null) break;
+    keys[index] = key;
+    after = key;
+  }
+  return keys;
+}
 export { sortPinnedThreadsByOrderKey as sortPinnedThreadsForSidebar } from "@t3tools/client-runtime/state/thread-sort";
 
 const EMPTY_CONTENT_MATCH_KEYS: ReadonlySet<string> = new Set<string>();
@@ -1235,7 +1282,7 @@ export function resolveThreadStatusPill(input: {
 }): ThreadStatusPill | null {
   const { thread } = input;
 
-  if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") {
+  if (thread.hasPendingApprovals || thread.pendingSubagentRequest?.kind === "approval") {
     return {
       label: msg("Pending Approval"),
       colorClass: "text-amber-600 dark:text-amber-300/90",
@@ -1244,7 +1291,7 @@ export function resolveThreadStatusPill(input: {
     };
   }
 
-  if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
+  if (thread.hasPendingUserInput || thread.pendingSubagentRequest?.kind === "user_input") {
     return {
       label: msg("Awaiting Input"),
       colorClass: "text-indigo-600 dark:text-indigo-300/90",
@@ -1287,13 +1334,23 @@ export function resolveThreadStatusPill(input: {
     };
   }
 
-  const waiting = {
-    label: msg("Waiting"),
-    colorClass: "text-sidebar-muted-foreground",
-    dotClass: "bg-sidebar-muted-foreground",
-    pulse: false,
+  const waiting = (): ThreadStatusPill => {
+    const wait = resolveThreadWait(thread);
+    return wait.reason === "agents"
+      ? {
+          label: wait.label,
+          colorClass: "text-sky-600 dark:text-sky-300/80",
+          dotClass: "bg-sky-500 dark:bg-sky-300/80",
+          pulse: false,
+        }
+      : {
+          label: wait.reason === "background" ? msg("Waiting") : wait.label,
+          colorClass: "text-sidebar-muted-foreground",
+          dotClass: "bg-sidebar-muted-foreground",
+          pulse: false,
+        };
   };
-  if (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) return waiting;
+  if (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) return waiting();
 
   // A failed run goes to the inbox even while background work holds the thread.
   if (hasUnseenRunFailure(thread)) {
@@ -1305,7 +1362,7 @@ export function resolveThreadStatusPill(input: {
     };
   }
 
-  if (backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])) return waiting;
+  if (backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])) return waiting();
 
   const hasPlanReadyPrompt =
     !thread.hasPendingUserInput &&

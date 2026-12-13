@@ -95,6 +95,7 @@ it("resets a subagent child's snooze, title job and remote delegation but keeps 
       threadId: ThreadId.make("linked-parent"),
       title: "Linked parent",
     },
+    tags: ["autonomy:on"],
   };
   const childProviderThreadId = ProviderThreadId.make("provider-thread:subagent-awake-child");
   const parentNodeId = NodeId.make("node:subagent-parent");
@@ -120,6 +121,7 @@ it("resets a subagent child's snooze, title job and remote delegation but keeps 
   assert.equal(childThread.interactionMode, parentThread.interactionMode);
   assert.equal(childThread.branch, parentThread.branch);
   assert.equal(childThread.worktreePath, parentThread.worktreePath);
+  assert.deepEqual(childThread.tags, ["autonomy:on"]);
   assert.equal(childThread.providerInstanceId, childProviderInstanceId);
   assert.deepEqual(childThread.modelSelection, childModelSelection);
   assert.equal(childThread.activeProviderThreadId, childProviderThreadId);
@@ -145,6 +147,7 @@ it.effect.each(["provider", "mcp"] as const)(
         pinnedAt: parentCreatedAt,
         pinOrderKey: "a0",
         autoSettleDisabledAt: parentCreatedAt,
+        tags: ["autonomy:on", "pin:incident"],
       };
       const childThread = makeSubagentChildThread({
         parentThread,
@@ -163,6 +166,7 @@ it.effect.each(["provider", "mcp"] as const)(
       assert.equal(parentThread.pinOrderKey, "a0");
       assert.isNull(childThread.pinnedAt);
       assert.isNull(childThread.pinOrderKey);
+      assert.deepEqual(childThread.tags, ["autonomy:on"]);
       assert.isNull(childThread.autoSettleDisabledAt);
 
       for (const thread of [parentThread, childThread]) {

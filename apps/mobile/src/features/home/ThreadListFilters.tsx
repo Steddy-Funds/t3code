@@ -1,6 +1,8 @@
 import { useGT } from "gt-react-native";
 import { Pressable, ScrollView } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
+import { Chip } from "../../components/ui/Chip";
+import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { ListFilterMenu } from "../layout/workspace/ListFilterMenu";
 import type { EnvironmentId } from "@t3tools/contracts";
 import type {
@@ -17,8 +19,12 @@ export function ThreadListFilters(props: {
   readonly onProjectChange: (projectKey: string | null) => void;
   /** List padding the scroller bleeds through so pills start where row content does. */
   readonly gutter: number;
+  /** Threads listed by date created instead of by shelf. */
+  readonly createdView?: boolean;
+  readonly onToggleCreatedView?: () => void;
 }) {
   const gt = useGT();
+  const { themeAppearance } = useAppearancePreferences();
   const selectedEnvironment = props.environments.find(
     (environment) => environment.environmentId === props.selectedEnvironmentId,
   );
@@ -32,6 +38,23 @@ export function ThreadListFilters(props: {
       style={{ marginHorizontal: -props.gutter, overflow: "visible" }}
       contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 2, paddingBottom: 10, gap: 8 }}
     >
+      {props.onToggleCreatedView ? (
+        <Pressable
+          accessibilityRole="switch"
+          accessibilityLabel={gt("List by date created")}
+          accessibilityState={{ checked: props.createdView === true }}
+          hitSlop={6}
+          onPress={props.onToggleCreatedView}
+        >
+          <Chip
+            label={gt("By date", { $context: "thread list view: by date created" })}
+            icon="calendar.badge.clock"
+            selected={props.createdView === true}
+            glass
+            colorScheme={themeAppearance}
+          />
+        </Pressable>
+      ) : null}
       <ListFilterMenu
         label={selectedEnvironment?.label ?? gt("All environments")}
         accessibilityLabel={gt("Filter threads by environment")}

@@ -11,6 +11,7 @@ import type { NativeMarkdownTextStyle } from "./SelectableMarkdownText.types";
  */
 export function CodeBlockFrame(props: {
   readonly label: string;
+  readonly labelSlot?: ReactNode;
   readonly textStyle: NativeMarkdownTextStyle;
   readonly actions: ReactNode;
   readonly children: ReactNode;
@@ -32,17 +33,19 @@ export function CodeBlockFrame(props: {
           { borderBottomColor: themeColorWithAlpha(textStyle.codeColor, 0.2) },
         ]}
       >
-        <Text
-          style={[
-            styles.label,
-            {
-              color: themeColorWithAlpha(textStyle.codeColor, 0.6),
-              fontSize: textStyle.fontSize * 0.9 * 0.85,
-            },
-          ]}
-        >
-          {props.label}
-        </Text>
+        {props.labelSlot ?? (
+          <Text
+            style={[
+              styles.label,
+              {
+                color: themeColorWithAlpha(textStyle.codeColor, 0.6),
+                fontSize: textStyle.fontSize * 0.9 * 0.85,
+              },
+            ]}
+          >
+            {props.label}
+          </Text>
+        )}
         <View style={styles.actions}>{props.actions}</View>
       </View>
       {props.children}

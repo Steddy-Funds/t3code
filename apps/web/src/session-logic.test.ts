@@ -6,8 +6,10 @@ import {
   CheckpointScopeId,
   NodeId,
   PlanId,
+  ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
+  REVIEW_NOTE_TOOL_NAME,
   RunAttemptId,
   RunId,
   ScheduledTaskId,
@@ -264,8 +266,9 @@ describe("V2 session presentation", () => {
       ],
     });
 
-    expect([...targets]).toEqual([[turnStartMessageId, 0]]);
-    expect(targets.has(steerMessageId)).toBe(false);
+    expect([...targets.edit]).toEqual([[turnStartMessageId, 0]]);
+    expect(targets.edit.has(steerMessageId)).toBe(false);
+    expect(targets.keep.size).toBe(0);
   });
 
   describe("revert targets after a rewind", () => {
@@ -302,19 +305,21 @@ describe("V2 session presentation", () => {
       assistantMessageId: MessageId.make(`assistant-${ordinal}`),
       completedAt: "2026-06-20T00:00:09.000Z",
     });
-    const targets = (
+    const revertTargets = (
       ordinals: ReadonlyArray<number>,
       checkpoints: ReadonlyArray<ReturnType<typeof checkpoint>>,
       options: { threadStartCheckpointAvailable?: boolean; unsettledRunId?: RunId } = {},
     ) =>
-      Object.fromEntries(
-        deriveRevertTurnCountByUserMessageId({
-          timelineEntries: ordinals.flatMap(turn),
-          checkpoints,
-          threadStartCheckpointAvailable: options.threadStartCheckpointAvailable ?? true,
-          unsettledRunId: options.unsettledRunId ?? null,
-        }),
-      );
+      deriveRevertTurnCountByUserMessageId({
+        timelineEntries: ordinals.flatMap(turn),
+        checkpoints,
+        threadStartCheckpointAvailable: options.threadStartCheckpointAvailable ?? true,
+        unsettledRunId: options.unsettledRunId ?? null,
+      });
+    const targets = (...args: Parameters<typeof revertTargets>) =>
+      Object.fromEntries(revertTargets(...args).edit);
+    const keepTargets = (...args: Parameters<typeof revertTargets>) =>
+      Object.fromEntries(revertTargets(...args).keep);
 
     it("keeps rewound and stopped runs editable at the previous visible checkpoint", () => {
       // Runs 1 and 3 were rewound; run 5 stopped without capturing a checkpoint.
@@ -334,6 +339,10 @@ describe("V2 session presentation", () => {
         "user-1": 0,
         "user-2": 1,
       });
+      // Keeping a prompt targets its own run's checkpoint; the latest run has nothing to drop.
+      expect(
+        keepTargets([2, 4, 5], [checkpoint(2), checkpoint(3, "stale"), checkpoint(4)]),
+      ).toEqual({ "user-2": 2, "user-4": 4 });
     });
 
     it("preserves a notification-only wake run while ignoring inherited and unrelated work", () => {
@@ -378,29 +387,22 @@ describe("V2 session presentation", () => {
         },
       };
 
-      expect(
-        Object.fromEntries(
-          deriveRevertTurnCountByUserMessageId({
-            timelineEntries: [
-              ...turn(1),
-              ...deriveTimelineEntriesFromVisibleTurnItems({
-                visibleTurnItems: [notification, inherited],
-                optimisticMessages: [],
-              }),
-              work,
-              ...turn(3),
-            ],
-            checkpoints: [
-              checkpoint(1),
-              checkpoint(2),
-              checkpoint(3),
-              checkpoint(7),
-              checkpoint(8),
-            ],
-            threadStartCheckpointAvailable: true,
+      const wakeTargets = deriveRevertTurnCountByUserMessageId({
+        timelineEntries: [
+          ...turn(1),
+          ...deriveTimelineEntriesFromVisibleTurnItems({
+            visibleTurnItems: [notification, inherited],
+            optimisticMessages: [],
           }),
-        ),
-      ).toEqual({ "user-1": 0, "user-3": 2 });
+          work,
+          ...turn(3),
+        ],
+        checkpoints: [checkpoint(1), checkpoint(2), checkpoint(3), checkpoint(7), checkpoint(8)],
+        threadStartCheckpointAvailable: true,
+      });
+      expect(Object.fromEntries(wakeTargets.edit)).toEqual({ "user-1": 0, "user-3": 2 });
+      // Reverting to the prompt before a wake run drops the wake from the conversation.
+      expect(Object.fromEntries(wakeTargets.keep)).toEqual({ "user-1": 1 });
     });
 
     it("hides edit when the predecessor is unavailable or the run is unsettled", () => {
@@ -413,6 +415,10 @@ describe("V2 session presentation", () => {
       expect(targets([1, 2], [checkpoint(1), checkpoint(2)], { unsettledRunId: runId(2) })).toEqual(
         { "user-1": 0 },
       );
+      expect(keepTargets([1, 2], [checkpoint(2)])).toEqual({});
+      expect(
+        keepTargets([1, 2], [checkpoint(1), checkpoint(2)], { unsettledRunId: runId(2) }),
+      ).toEqual({ "user-1": 1 });
     });
 
     it("can edit a cancelled run but cannot target its checkpoint without a provider turn", () => {
@@ -423,7 +429,7 @@ describe("V2 session presentation", () => {
             checkpoints: [checkpoint(1), checkpoint(2), checkpoint(3)],
             threadStartCheckpointAvailable: true,
             availableRevertTurnCounts: new Set([0, 1]),
-          }),
+          }).edit,
         ),
       ).toEqual({ "user-1": 0, "user-2": 1 });
     });
@@ -486,7 +492,7 @@ describe("V2 session presentation", () => {
             timelineEntries: [...inheritedEntries, ...turn(2)],
             checkpoints: [{ ...checkpoint(7), runId: fixture.historyRunId }, checkpoint(2)],
             threadStartCheckpointAvailable: true,
-          }),
+          }).edit,
         ),
       ).toEqual({ "user-2": 0 });
     });
@@ -1445,6 +1451,46 @@ describe("HTML renders in the timeline", () => {
     ]);
   });
 
+  it("shows the server's review note through the turn fold, and a provider lookalike as work", () => {
+    const input = {
+      kind: "review_note",
+      path: "src/http/retry.ts",
+      startLine: 3,
+      endLine: 4,
+      note: "Every caller now retries **three** times. <b>Payments too.</b>",
+      excerpt: "export const DEFAULT_RETRIES = 3;",
+      excerptTruncated: false,
+      contentRevision: "a".repeat(40),
+      runId,
+    };
+    const note: OrchestrationV2TurnItem = {
+      ...base("turn-item:review-note:render-thread:n1", 2),
+      title: "Review note",
+      type: "dynamic_tool",
+      toolName: REVIEW_NOTE_TOOL_NAME,
+      input,
+    };
+    const entries = turn(note);
+    expect(entries.find((entry) => entry.kind === "review-note")).toMatchObject({
+      id: note.id,
+      runId,
+      note: { ...input, id: note.id },
+    });
+    expect(rowsFor(entries, false)).toEqual(["message", "turn-fold", "review-note", "message"]);
+
+    const lookalike = turn({
+      ...note,
+      id: TurnItemId.make("turn-item:provider:claude:native-item:toolu_1"),
+      nativeItemRef: {
+        driver: ProviderDriverKind.make("claude"),
+        nativeId: "toolu_1",
+        strength: "strong",
+      },
+    });
+    expect(lookalike.some((entry) => entry.kind === "review-note")).toBe(false);
+    expect(rowsFor(lookalike, false)).toEqual(["message", "turn-fold", "message"]);
+  });
+
   it("shows a sent message in place through the turn fold, and only once sent", () => {
     const sentMessage = "Draft reply:\n\n> Thanks, Thursday works.";
     const send = (
@@ -1578,6 +1624,70 @@ describe("HTML renders in the timeline", () => {
   ] as const)("keeps a %s call in the work log", (_label, status, output) => {
     const entries = turn(renderCall(status, output));
     expect(entries.some((entry) => entry.kind === "html-render")).toBe(false);
+    expect(entries.find((entry) => entry.id === "render")?.kind).toBe("work");
+  });
+
+  const machineCard = {
+    environmentId: "environment:mac",
+    snapshot: { verdict: "ok", reason: null, totals: null },
+  };
+  const machineReadCall = (
+    status: OrchestrationV2TurnItem["status"],
+    output: unknown,
+    toolName = "mcp__t3-code__t3_machine_read",
+  ): OrchestrationV2TurnItem => ({
+    ...base("render", 2),
+    status,
+    type: "dynamic_tool",
+    toolName,
+    input: { show: true },
+    output,
+  });
+
+  it("shows a machine card in place, above the reply, through the turn fold", () => {
+    const entries = turn(
+      machineReadCall("completed", { structuredContent: { machineCard }, content: [] }),
+    );
+    expect(entries.find((entry) => entry.kind === "machine-card")).toMatchObject({
+      id: "render",
+      runId,
+      machineCard,
+    });
+    expect(rowsFor(entries, false)).toEqual(["message", "turn-fold", "machine-card", "message"]);
+  });
+
+  it("keeps a machine card visible when its superseded attempt folds", () => {
+    const attempt: OrchestrationV2RunAttempt = {
+      id: RunAttemptId.make("attempt-superseded"),
+      runId,
+      attemptOrdinal: 1,
+      rootNodeId: NodeId.make("node-superseded"),
+      providerInstanceId: ProviderInstanceId.make("codex-default"),
+      providerThreadId: ProviderThreadId.make("provider-thread"),
+      providerTurnId: null,
+      reason: "initial",
+      status: "superseded",
+      startedAt: at(0),
+      completedAt: at(4),
+    };
+    const entries = turn(machineReadCall("completed", { machineCard })).map((entry) =>
+      entry.kind === "message" && entry.message.role === "user" ? entry : { ...entry, attempt },
+    );
+    expect(rowsFor(entries, true)).toEqual([
+      "message",
+      "turn-fold",
+      "attempt-fold",
+      "machine-card",
+    ]);
+  });
+
+  it.each([
+    ["another server's tool", "completed", { machineCard }, "other.t3_machine_read"],
+    ["a failed read", "completed", { machineCard, isError: true }, undefined],
+    ["a running read", "running", { machineCard }, undefined],
+  ] as const)("keeps %s in the work log", (_label, status, output, toolName) => {
+    const entries = turn(machineReadCall(status, output, toolName));
+    expect(entries.some((entry) => entry.kind === "machine-card")).toBe(false);
     expect(entries.find((entry) => entry.id === "render")?.kind).toBe("work");
   });
 });

@@ -1,3 +1,4 @@
+import { useDiffThemeName, useThemeEditorSurfaceCss } from "~/hooks/useDiffThemeName";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { DownloadIcon, CopyIcon, CheckIcon, Code2Icon, EyeIcon, Table2Icon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -47,11 +48,12 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { mediaFileReference } from "@t3tools/client-runtime/media-reference";
-import { FolderTree, Globe2, WrapTextIcon } from "lucide-react";
+import { FolderTree, Globe2, MessageSquareReply, WrapTextIcon } from "lucide-react";
 import * as Schema from "effect/Schema";
 import {
   lazy,
   Suspense,
+  useContext,
   useEffect,
   useEffectEvent,
   useRef,
@@ -72,7 +74,6 @@ import { useClientSettings } from "~/hooks/useSettings";
 import { useTheme } from "~/hooks/useTheme";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { getLocalStorageItem, setLocalStorageItem, useLocalStorage } from "~/hooks/useLocalStorage";
-import { resolveDiffThemeName } from "~/lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { requestWorkspaceFocus } from "~/lib/workspaceFocus";
@@ -82,7 +83,9 @@ import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
-import { buildFileReviewComment, type ReviewCommentContext } from "~/reviewCommentContext";
+import { buildFileReviewComment, fileReviewSectionId } from "~/reviewCommentContext";
+import type { ReviewCommentThread } from "@t3tools/shared/reviewNote";
+import { buildReviewThreadReply } from "~/reviewNotes";
 import { assetEnvironment } from "~/state/assets";
 import { usePreviewAvailable } from "~/browser/previewRuntime";
 import { useEnvironmentHttpBaseUrl, usePrimaryEnvironmentId } from "~/state/environments";
@@ -105,15 +108,16 @@ import { breadcrumbPathOf, retainedBreadcrumbTrail, trailChildOf } from "./fileP
 import { ChunkedMarkdown } from "./ChunkedMarkdown";
 import { splitMarkdown } from "@t3tools/shared/markdownChunks";
 import {
-  type FileCommentAnnotationEntry,
+  editorSelectedText,
   type FileCommentAnnotationGroup,
-  type FileCommentLineAnnotation,
-  formatFileCommentRange,
-  nextFileCommentId,
+  fileCommentLineAnnotations,
+  type FileCommentRange,
+  fileCommentStillFits,
   normalizeFileCommentRange,
   remapFileCommentAnnotations,
-  promptFileCommentEntries,
+  sameFileCommentAnnotations,
 } from "./fileCommentAnnotations";
+import { useDismissedFileReviewThreads, useFileReviewThreads } from "./fileReviewThreads";
 import { installFileEditorDismissal } from "./fileEditorDismissal";
 import {
   FILE_LINK_REVEAL_ATTRIBUTE,
@@ -127,11 +131,19 @@ import SourceFilePreview from "./ReadOnlySourcePreview";
 import LargeFilePreview from "./LargeFilePreview";
 import { FULL_TEXT_MAX_BYTES } from "./largeTextProtocol";
 import { resolveCenteredFileLineScrollTop } from "./fileLineReveal";
-import { DiffCommentAnnotation } from "../diffs/DiffCommentAnnotation";
+import { ReviewCommentBox } from "../diffs/ReviewCommentBox";
+import { ReviewNoteAnnotation } from "../diffs/ReviewNoteAnnotation";
+import {
+  keepDraftWords,
+  type SendReviewComments,
+  useReviewCommentDrafts,
+  withQuotedSelection,
+} from "../diffs/useReviewCommentDrafts";
 import { projectFileCacheKey } from "./fileContentRevision";
 import {
   filePreviewReadErrorMessage,
   isMarkdownPreviewFile,
+  isPatchPreviewFile,
   resolveFilePreviewPath,
   shouldShowFileExplorer,
   workspaceAssetResource,
@@ -146,6 +158,10 @@ import {
   setProjectFileQueryData,
   useProjectFileQuery,
 } from "./projectFilesQueryState";
+import { CodeIntelStatusChip, LibraryCodeNotice } from "../code/CodeIntelChrome";
+import { useCodeIntelFile } from "../code/useCodeIntelFile";
+import { CodeEditorSlotContext, useCodeNavigation } from "../code/useCodeNavigation";
+import { useSemanticHighlighting } from "../code/useSemanticHighlighting";
 
 const NO_FILE_REVISION_ATOM = Atom.make(null);
 
@@ -170,8 +186,13 @@ interface FilePreviewPanelProps {
   onPendingChange: (relativePath: string, pending: boolean) => void;
   selectedFilePending: boolean;
   workspaceMutationId: string | null;
+  /** Absent where a comment can only join the message. */
+  onSendReviewComments?: SendReviewComments | undefined;
 }
 
+const PatchFilePreview = lazy(() =>
+  import("./PatchFilePreview").then((module) => ({ default: module.PatchFilePreview })),
+);
 const MermaidFilePreview = lazy(() =>
   import("./MermaidFilePreview").then((module) => ({ default: module.MermaidFilePreview })),
 );
@@ -180,6 +201,7 @@ const FILE_EXPLORER_STORAGE_KEY = "t3code.fileExplorerOpen";
 const RENDER_MARKDOWN_STORAGE_KEY = "t3code.renderMarkdown";
 const RENDER_BROWSER_FILE_STORAGE_KEY = "t3code.renderBrowserFile";
 const RENDER_TABLE_STORAGE_KEY = "t3code.renderTable";
+const RENDER_PATCH_STORAGE_KEY = "t3code.renderPatch";
 type FilePostRender = <LAnnotation>(
   fileContainer: HTMLElement,
   instance: FileInstance<LAnnotation, undefined>,
@@ -823,8 +845,6 @@ function useFileLineReveal(
   };
 }
 
-const EMPTY_REVIEW_COMMENTS: ReadonlyArray<ReviewCommentContext> = [];
-
 const createFileEditor: EditorFactory<FileCommentAnnotationGroup, undefined> = (
   editorType,
   options,
@@ -847,10 +867,13 @@ function editableFileContents(
 
 interface EditableFileSurfaceProps {
   environmentId: EnvironmentId;
+  /** The thread whose sent comments and their replies show on the file. */
+  threadRef: ScopedThreadRef | null;
   projectId?: ProjectId | undefined;
   cwd: string;
   relativePath: string;
   composerDraftTarget: ScopedThreadRef | DraftId;
+  onSendReviewComments?: SendReviewComments | undefined;
   contents: string;
   resolvedTheme: "light" | "dark";
   revealRequestId: number;
@@ -867,10 +890,12 @@ interface FileSelectionOverride {
 
 function EditableFileSurface({
   environmentId,
+  threadRef,
   projectId,
   cwd,
   relativePath,
   composerDraftTarget,
+  onSendReviewComments,
   contents,
   resolvedTheme,
   revealRequestId,
@@ -879,16 +904,70 @@ function EditableFileSurface({
   onPendingChange,
   onEditorChange,
 }: EditableFileSurfaceProps) {
-  const messages = useMessages();
+  const diffThemeName = useDiffThemeName(resolvedTheme);
+  const themeCss = useThemeEditorSurfaceCss();
   const addReviewComment = useComposerDraftStore((store) => store.addReviewComment);
-  const removeReviewComment = useComposerDraftStore((store) => store.removeReviewComment);
-  const promptCommentIds = new Set(
-    useComposerDraftStore(
-      (store) =>
-        store.getComposerDraft(composerDraftTarget)?.reviewComments ?? EMPTY_REVIEW_COMMENTS,
-    ).map((comment) => comment.id),
+  const comments = useReviewCommentDrafts<FileCommentRange>({
+    composerDraftTarget,
+    onSend: onSendReviewComments,
+    buildComment: ({ id, range, text, selectedText }) =>
+      withQuotedSelection(
+        buildFileReviewComment({ id, filePath: relativePath, ...range, text, contents }),
+        selectedText,
+      ),
+    ownsComment: (comment) =>
+      comment.sectionId === fileReviewSectionId(relativePath) &&
+      fileCommentStillFits(contents, comment),
+  });
+  const reviewThreads = useFileReviewThreads({ threadRef, relativePath, contents });
+  const threadSections = new Map(
+    reviewThreads.placed.map(({ thread }) => [thread.sectionId, thread]),
   );
-  const [lineAnnotations, setLineAnnotations] = useState<FileCommentLineAnnotation[]>([]);
+  const threadReplies = useReviewCommentDrafts<ReviewCommentThread>({
+    composerDraftTarget,
+    onSend: onSendReviewComments,
+    buildComment: ({ id, range, text, selectedText }) =>
+      withQuotedSelection(buildReviewThreadReply({ id, thread: range, text }), selectedText),
+    ownsComment: (comment) => threadSections.has(comment.sectionId),
+  });
+  const replyDraft = threadReplies.annotations.find((annotation) => annotation.kind === "draft");
+  const strandedReply =
+    replyDraft && !reviewThreads.placed.some(({ thread }) => thread.id === replyDraft.range.id)
+      ? replyDraft
+      : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a reply whose thread left the file (its lines changed) keeps its words in the composer's draft store
+  useEffect(() => {
+    if (strandedReply) keepDraftWords(threadReplies, strandedReply.text);
+  }, [strandedReply, threadReplies]);
+  const keepOpenReplyWords = useEffectEvent(() => {
+    if (replyDraft && !replyDraft.sending) keepDraftWords(threadReplies, replyDraft.text);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the file closes or another opens with a reply open; its words go to the composer's draft store
+  useEffect(() => () => keepOpenReplyWords(), []);
+  const repliesIn = (threadId: string) =>
+    threadReplies.annotations.filter((annotation) =>
+      annotation.kind === "draft"
+        ? annotation.range.id === threadId
+        : threadSections.get(annotation.comment.sectionId)?.id === threadId,
+    );
+  // The viewer re-renders its rows for a new array, so it gets one only when a comment changed.
+  const nextLineAnnotations = fileCommentLineAnnotations(
+    comments.annotations,
+    reviewThreads.placed.map(({ thread, startLine, endLine, moved }) => ({
+      id: thread.id,
+      startLine,
+      endLine,
+      text: JSON.stringify([
+        moved,
+        reviewThreads.conversationOf(thread.id).map((entry) => entry.id),
+        repliesIn(thread.id).map((reply) => reply.id),
+      ]),
+    })),
+  );
+  const [lineAnnotations, setLineAnnotations] = useState(nextLineAnnotations);
+  if (!sameFileCommentAnnotations(lineAnnotations, nextLineAnnotations)) {
+    setLineAnnotations(nextLineAnnotations);
+  }
   const [selectionOverride, setSelectionOverride] = useState<FileSelectionOverride | null>(null);
   const selectedRange =
     selectionOverride?.revealRequestId === revealRequestId ? selectionOverride.range : null;
@@ -911,32 +990,60 @@ function EditableFileSurface({
   const { ready: editable, onPostRender: onEditablePostRender } =
     useEditableAfterHighlight(externalFile);
   const editorRef = useRef<FileEditor | null>(null);
+  // A new version detaches the editor until it is highlighted, and focus falls to the page
+  // without a blur. The editor takes it back on attach, unless something else has it by then.
+  const editorFocusedRef = useRef(false);
+  const setCodeEditor = useContext(CodeEditorSlotContext);
   const editorOptions: EditorOptions<"file", FileCommentAnnotationGroup, undefined> = {
     onAttach: (editor) => {
       editorRef.current = editor;
       onEditorChange(editor);
+      setCodeEditor?.(editor);
+      const wasFocused = editorFocusedRef.current;
+      editorFocusedRef.current = false;
+      const focused = document.activeElement;
+      if (wasFocused && (focused === null || focused === document.body)) {
+        editor.focus({ preventScroll: true, lineNumber: "first-visible" });
+      }
     },
     onComplete: () => {
       editorRef.current = null;
       onEditorChange(null);
+      setCodeEditor?.(null);
+    },
+    onFocus: () => {
+      editorFocusedRef.current = true;
+    },
+    onBlur: () => {
+      editorFocusedRef.current = false;
     },
   };
 
   const handleEditChange = ({
     file,
-    lineAnnotations: nextLineAnnotations,
+    lineAnnotations: movedLineAnnotations,
   }: EditorChangeEvent<"file", FileCommentAnnotationGroup, undefined>) => {
     if (file.contents === getProjectFileContents(environmentId, cwd, relativePath)) return;
     setEditedContents(file.contents);
     setProjectFileQueryData(environmentId, cwd, relativePath, file.contents);
     changeFileSaveSession(saveTarget, file.contents);
-    if (!nextLineAnnotations) return;
-    const remapped = remapFileCommentAnnotations(nextLineAnnotations);
-    // The editor hands back the array it was given until an edit moves an annotation.
-    setLineAnnotations((current) => (current === nextLineAnnotations ? current : remapped));
-    for (const annotation of remapped) {
+    if (!movedLineAnnotations) return;
+    for (const annotation of remapFileCommentAnnotations(movedLineAnnotations)) {
       for (const entry of annotation.metadata.entries) {
-        if (entry.kind !== "comment" || !promptCommentIds.has(entry.id)) continue;
+        // A thread places itself from the text each render; it has nothing to save.
+        if (entry.kind === "thread") continue;
+        if (entry.kind === "draft") {
+          const draft = comments.annotations.find((candidate) => candidate.id === entry.id);
+          if (
+            draft?.kind === "draft" &&
+            (draft.range.startLine !== entry.startLine || draft.range.endLine !== entry.endLine)
+          ) {
+            comments.moveDraft({ startLine: entry.startLine, endLine: entry.endLine });
+          }
+          continue;
+        }
+        if (!comments.annotations.some((annotation) => annotation.id === entry.id)) continue;
+        // A saved comment follows its lines, and its excerpt follows the edit.
         addReviewComment(
           composerDraftTarget,
           buildFileReviewComment({
@@ -952,90 +1059,18 @@ function EditableFileSurface({
     }
   };
 
-  const removeAnnotationEntry = (entryId: string) => {
-    setSelectedRange(null);
-    removeReviewComment(composerDraftTarget, entryId);
-    setLineAnnotations((current) => {
-      return current.flatMap((annotation) => {
-        const entries = annotation.metadata.entries.filter((entry) => entry.id !== entryId);
-        return entries.length > 0 ? [{ ...annotation, metadata: { entries } }] : [];
-      });
-    });
-  };
-
-  const submitAnnotationEntry = (entryId: string, text: string) => {
-    setSelectedRange(null);
-    const entry = lineAnnotations
-      .flatMap((annotation) => annotation.metadata.entries)
-      .find((candidate) => candidate.id === entryId);
-    if (entry) {
-      addReviewComment(
-        composerDraftTarget,
-        buildFileReviewComment({
-          id: entry.id,
-          filePath: relativePath,
-          startLine: entry.startLine,
-          endLine: entry.endLine,
-          text,
-          contents,
-        }),
-      );
-    }
-    setLineAnnotations((current) =>
-      current.map((annotation) => ({
-        ...annotation,
-        metadata: {
-          entries: annotation.metadata.entries.map((annotationEntry) =>
-            annotationEntry.id === entryId
-              ? { ...annotationEntry, kind: "comment", text }
-              : annotationEntry,
-          ),
-        },
-      })),
-    );
-  };
-
   const beginComment = (range: SelectedLineRange) => {
-    editorRef.current?.setSelections([]);
-    editorRef.current?.blur();
-    const { startLine, endLine } = normalizeFileCommentRange(range);
-    const draftEntry: FileCommentAnnotationEntry = {
-      id: nextFileCommentId(),
-      kind: "draft",
-      startLine,
-      endLine,
-      text: "",
-    };
-    setLineAnnotations((current) => {
-      const withoutDraft = current.flatMap((annotation) => {
-        const entries = annotation.metadata.entries.filter((entry) => entry.kind !== "draft");
-        return entries.length > 0 ? [{ ...annotation, metadata: { entries } }] : [];
-      });
-      const existingIndex = withoutDraft.findIndex(
-        (annotation) => annotation.lineNumber === endLine,
-      );
-      if (existingIndex < 0) {
-        return [
-          ...withoutDraft,
-          {
-            lineNumber: endLine,
-            metadata: { entries: [draftEntry] },
-          },
-        ];
-      }
-      return withoutDraft.map((annotation, index) =>
-        index === existingIndex
-          ? {
-              ...annotation,
-              metadata: { entries: [...annotation.metadata.entries, draftEntry] },
-            }
-          : annotation,
-      );
-    });
+    const editor = editorRef.current;
+    const selectedText = editor
+      ? editorSelectedText(editor.getText(), editor.getViewState().selections ?? [])
+      : undefined;
+    editor?.setSelections([]);
+    editor?.blur();
+    comments.beginComment(normalizeFileCommentRange(range), selectedText);
   };
-  const hasOpenCommentForm = lineAnnotations.some((annotation) =>
-    annotation.metadata.entries.some((entry) => entry.kind === "draft"),
-  );
+  const hasOpenCommentForm =
+    comments.annotations.some((annotation) => annotation.kind === "draft") ||
+    threadReplies.annotations.some((annotation) => annotation.kind === "draft");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- installs selection dismissal listeners on the editor surface DOM node
   useEffect(() => {
     const root = surfaceRef.current;
@@ -1094,25 +1129,61 @@ function EditableFileSurface({
               onLineSelectionChange: setSelectedRange,
               onLineSelectionEnd: handleLineSelectionEnd,
               overflow: wordWrap ? "wrap" : "scroll",
-              theme: resolveDiffThemeName(resolvedTheme),
+              theme: diffThemeName,
               preferredHighlighter: PREFERRED_HIGHLIGHTER,
               themeType: resolvedTheme,
-              unsafeCSS: FILE_LINK_REVEAL_UNSAFE_CSS,
+              unsafeCSS: `${FILE_LINK_REVEAL_UNSAFE_CSS}${themeCss}`,
               onPostRender: handlePostRender,
             }}
             selectedLines={selectedRange}
             lineAnnotations={lineAnnotations}
-            renderAnnotation={(annotation) => {
-              // Sent comments stay annotated so a failed send can restore them at remapped lines.
-              const entries = promptFileCommentEntries(
-                annotation.metadata.entries,
-                promptCommentIds,
-              );
-              if (entries.length === 0) return null;
-              return (
-                <div className="py-1">
-                  {entries.map((entry) => (
-                    <DiffCommentAnnotation
+            renderAnnotation={(annotation) => (
+              <div className="py-1">
+                {annotation.metadata.entries.map((entry) => {
+                  if (entry.kind === "thread") {
+                    const placed = reviewThreads.placed.find(
+                      ({ thread }) => thread.id === entry.id,
+                    );
+                    if (!placed) return null;
+                    const replies = repliesIn(placed.thread.id);
+                    return (
+                      <ReviewNoteAnnotation
+                        key={entry.id}
+                        note={placed.thread}
+                        conversation={reviewThreads.conversationOf(placed.thread.id)}
+                        moved={placed.moved}
+                        answered={false}
+                        replying={hasOpenCommentForm}
+                        onReply={() => threadReplies.beginComment(placed.thread)}
+                        onDismiss={() => reviewThreads.dismiss(placed.thread.id)}
+                        replies={
+                          replies.length > 0 ? (
+                            <div className="divide-y divide-border/30 border-t border-border/30">
+                              {replies.map((reply) => (
+                                <ReviewCommentBox
+                                  key={reply.id}
+                                  environmentId={environmentId}
+                                  projectId={projectId}
+                                  ownerKey={JSON.stringify([
+                                    environmentId,
+                                    composerDraftTarget,
+                                    relativePath,
+                                    placed.thread.id,
+                                    reply.id,
+                                  ])}
+                                  annotation={reply}
+                                  drafts={threadReplies}
+                                />
+                              ))}
+                            </div>
+                          ) : null
+                        }
+                      />
+                    );
+                  }
+                  const live = comments.annotations.find((candidate) => candidate.id === entry.id);
+                  return live ? (
+                    <ReviewCommentBox
                       key={entry.id}
                       environmentId={environmentId}
                       projectId={projectId}
@@ -1122,17 +1193,14 @@ function EditableFileSurface({
                         relativePath,
                         entry.id,
                       ])}
-                      kind={entry.kind}
-                      rangeLabel={formatFileCommentRange(entry.startLine, entry.endLine, messages)}
-                      text={entry.text}
-                      onCancel={() => removeAnnotationEntry(entry.id)}
-                      onComment={(text) => submitAnnotationEntry(entry.id, text)}
-                      onDelete={() => removeAnnotationEntry(entry.id)}
+                      annotation={live}
+                      drafts={comments}
+                      onDismiss={() => setSelectedRange(null)}
                     />
-                  ))}
-                </div>
-              );
-            }}
+                  ) : null;
+                })}
+              </div>
+            )}
             className="min-h-full"
           />
         </Virtualizer>
@@ -1210,7 +1278,7 @@ function RenderedMarkdownSurface({
 }
 
 function renderedToggleLabel(
-  mode: "markdown" | "mermaid" | "html" | "table",
+  mode: "markdown" | "mermaid" | "html" | "table" | "patch",
   rendered: boolean,
   resolve: MessageResolver,
 ): string {
@@ -1218,6 +1286,8 @@ function renderedToggleLabel(
     return rendered ? resolve(msg("Show Mermaid source")) : resolve(msg("Show rendered diagram"));
   if (mode === "markdown")
     return rendered ? resolve(msg("Show markdown source")) : resolve(msg("Show rendered markdown"));
+  if (mode === "patch")
+    return rendered ? resolve(msg("Show patch source")) : resolve(msg("Show diff"));
   if (mode === "table") return rendered ? resolve(msg("Show source")) : resolve(msg("Show table"));
   return rendered ? resolve(msg("Show HTML source")) : resolve(msg("Show rendered page"));
 }
@@ -1251,12 +1321,14 @@ export default function FilePreviewPanel({
   onPendingChange,
   selectedFilePending,
   workspaceMutationId,
+  onSendReviewComments,
 }: FilePreviewPanelProps) {
   const relativePath =
     attachment === undefined ? resolveFilePreviewPath(requestedPath, cwd) : requestedPath;
   const draft = typeof composerDraftTarget === "string";
   const gt = useGT();
   const m = useMessages();
+  const dismissedThreads = useDismissedFileReviewThreads(threadRef, relativePath ?? "");
   const { resolvedTheme } = useTheme();
   const defaultWordWrap = useClientSettings((settings) => settings.wordWrap);
   const [wordWrapOverride, setWordWrapOverride] = useState<boolean | null>(null);
@@ -1353,6 +1425,12 @@ export default function FilePreviewPanel({
     true,
     Schema.Boolean,
   );
+  const isPatch = previewPath !== null && isPatchPreviewFile(previewPath);
+  const [renderPatchPreferred, setRenderPatchPreferred] = useLocalStorage(
+    RENDER_PATCH_STORAGE_KEY,
+    true,
+    Schema.Boolean,
+  );
   const tableDelimiter =
     previewPath && attachment === undefined ? filePreviewDelimiter({ name: previewPath }) : null;
   const revealHandled =
@@ -1363,25 +1441,31 @@ export default function FilePreviewPanel({
   const renderMermaid = isMermaid && renderMermaidPreferred && revealHandled;
   const renderBrowserFile = isPdf || (isHtml && renderBrowserFilePreferred && revealHandled);
   const renderTable = tableDelimiter !== null && renderTablePreferred && revealHandled;
-  const renderedMode = isMermaid
-    ? ("mermaid" as const)
-    : isMarkdown
-      ? ("markdown" as const)
-      : tableDelimiter
-        ? ("table" as const)
-        : isHtml
-          ? ("html" as const)
-          : null;
+  const patchRenderable = isPatch && attachment === undefined && file.data?.truncated !== true;
+  const renderPatch = patchRenderable && renderPatchPreferred && revealHandled;
+  const renderedMode = isPatch
+    ? ("patch" as const)
+    : isMermaid
+      ? ("mermaid" as const)
+      : isMarkdown
+        ? ("markdown" as const)
+        : tableDelimiter
+          ? ("table" as const)
+          : isHtml
+            ? ("html" as const)
+            : null;
   const canToggleRendered =
     previewPath !== null &&
     attachment === undefined &&
     renderedMode !== null &&
-    (!isMarkdown || markdownRenderable);
+    (!isMarkdown || markdownRenderable) &&
+    (!isPatch || patchRenderable);
   const showsRawText =
     previewPath !== null &&
     file.data !== null &&
     !(isMarkdown && renderMarkdown) &&
     !renderMermaid &&
+    !renderPatch &&
     !(tableDelimiter && renderTable) &&
     !renderBrowserFile &&
     !isDocument;
@@ -1395,6 +1479,7 @@ export default function FilePreviewPanel({
     !isDocument &&
     !renderBrowserFile &&
     !renderMermaid &&
+    !renderPatch &&
     !(isMarkdown && renderMarkdown) &&
     !(tableDelimiter && renderTable);
   const copyableContents =
@@ -1462,20 +1547,24 @@ export default function FilePreviewPanel({
     if (!path || path.endsWith("/")) return;
     requestWorkspaceFocus({ area: "panel", selector: "[data-file-content-focus]" });
   };
-  const rendered = isMermaid
-    ? renderMermaid
-    : isMarkdown
-      ? renderMarkdown
-      : tableDelimiter
-        ? renderTable
-        : renderBrowserFile;
-  const setRenderedPreferred = isMermaid
-    ? setRenderMermaidPreferred
-    : isMarkdown
-      ? setRenderMarkdownPreferred
-      : tableDelimiter
-        ? setRenderTablePreferred
-        : setRenderBrowserFilePreferred;
+  const rendered = isPatch
+    ? renderPatch
+    : isMermaid
+      ? renderMermaid
+      : isMarkdown
+        ? renderMarkdown
+        : tableDelimiter
+          ? renderTable
+          : renderBrowserFile;
+  const setRenderedPreferred = isPatch
+    ? setRenderPatchPreferred
+    : isMermaid
+      ? setRenderMermaidPreferred
+      : isMarkdown
+        ? setRenderMarkdownPreferred
+        : tableDelimiter
+          ? setRenderTablePreferred
+          : setRenderBrowserFilePreferred;
   const canOpenInBrowser =
     canOperatePreview &&
     previewPath !== null &&
@@ -1497,7 +1586,44 @@ export default function FilePreviewPanel({
       : relativePath && attachment === undefined
         ? resolvePathLinkTarget(relativePath, cwd)
         : null;
-  const onFilePostRender = useFileLineReveal(relativePath, revealLine, revealRequestId);
+  const onLineRevealPostRender = useFileLineReveal(relativePath, revealLine, revealRequestId);
+  const codeIntel = useCodeIntelFile(
+    environmentId,
+    cwd,
+    previewPath,
+    canReadFiles &&
+      attachment === undefined &&
+      showsRawText &&
+      file.data !== null &&
+      !file.data.truncated,
+  );
+  const readOnlySource =
+    file.data?.truncated === true || isHostFile || !canWriteFiles || codeIntel.libraryCode;
+  const codeIntelShown =
+    canReadFiles && attachment === undefined && showsRawText && file.data?.truncated === false;
+  const codeNavigation = useCodeNavigation({
+    environmentId,
+    cwd,
+    threadRef,
+    path: previewPath,
+    text: file.data?.contents ?? "",
+    shown: codeIntelShown,
+    editable: !readOnlySource,
+    intel: codeIntel,
+  });
+  const semanticHighlighting = useSemanticHighlighting({
+    environmentId,
+    cwd,
+    path: previewPath,
+    text: file.data?.contents ?? "",
+    shown: codeIntelShown,
+    intel: codeIntel,
+  });
+  const onFilePostRender: FilePostRender = (fileContainer, instance, phase) => {
+    onLineRevealPostRender(fileContainer, instance, phase);
+    codeNavigation.onPostRender(fileContainer, phase);
+    semanticHighlighting.onPostRender(fileContainer, phase);
+  };
   // Mounting the file read under the workspace mutation id refetches it after each mutation.
   useAtomMount(
     canReadFiles &&
@@ -1577,7 +1703,7 @@ export default function FilePreviewPanel({
     );
   }
 
-  return (
+  const surface = (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
       {breadcrumbPath !== null && breadcrumbTrail !== null ? (
         <div className={FILE_SURFACE_SUBHEADER_CLASS} data-surface-subheader>
@@ -1649,6 +1775,17 @@ export default function FilePreviewPanel({
               <WrapTextIcon className="size-3.5" />
             </FileSurfaceAction>
           ) : null}
+          {dismissedThreads.count > 0 ? (
+            <FileSurfaceAction
+              label={gt(
+                "{count, plural, one {Restore {count} dismissed comment thread} other {Restore {count} dismissed comment threads}}",
+                { count: dismissedThreads.count },
+              )}
+              onPress={dismissedThreads.restoreAll}
+            >
+              <MessageSquareReply className="size-3.5" />
+            </FileSurfaceAction>
+          ) : null}
           {copyableContents !== null ? (
             <FileSurfaceAction
               label={isCopied ? gt("Copied") : gt("Copy contents")}
@@ -1675,6 +1812,15 @@ export default function FilePreviewPanel({
               <Globe2 className="size-3.5" />
             </FileSurfaceAction>
           ) : null}
+          {codeIntel.supported && codeIntel.server !== null && showsRawText ? (
+            <CodeIntelStatusChip
+              environmentId={environmentId}
+              cwd={cwd}
+              server={codeIntel.server}
+              turnedOff={codeIntel.turnedOff}
+              onChanged={codeIntel.refreshStatus}
+            />
+          ) : null}
           {!isHostFile && previewPath !== null ? (
             <FileSurfaceAction
               label={explorerOpen ? gt("Hide file explorer") : gt("Show file explorer")}
@@ -1691,6 +1837,9 @@ export default function FilePreviewPanel({
           <T>Read-only connection. Unsaved edits are kept until write access returns.</T>
         </div>
       ) : null}
+      {codeIntel.libraryCode && showsRawText ? (
+        <LibraryCodeNotice root={codeIntel.libraryRoot} />
+      ) : null}
       {previewPath &&
       attachment === undefined &&
       !isMedia &&
@@ -1706,9 +1855,13 @@ export default function FilePreviewPanel({
       ) : null}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <div
-          className={cn("min-w-0 flex-1 flex-col overflow-hidden", previewPath ? "flex" : "hidden")}
+          {...codeNavigation.surfaceProps}
+          className={cn(
+            "min-w-0 flex-1 flex-col overflow-hidden outline-none",
+            previewPath ? "flex" : "hidden",
+          )}
         >
-          {mayOpenEditor ? (
+          {mayOpenEditor && !codeIntel.libraryCode ? (
             // Panel focus lands here and passes to the editor once it attaches. sr-only keeps the
             // 1px box workspace focus needs, and clips it so clicks in the file never reach it.
             // The hand-off waits a microtask: workspace focus checks that focus stayed here.
@@ -1847,7 +2000,16 @@ export default function FilePreviewPanel({
               <Spinner size="lg" />
             </div>
           ) : relativePath && file.data ? (
-            renderMermaid ? (
+            renderPatch ? (
+              <Suspense fallback={<FileSurfaceLoading />}>
+                <PatchFilePreview
+                  name={relativePath}
+                  text={file.data.contents}
+                  cacheKey={projectFileCacheKey(cwd, relativePath, file.data.contents)}
+                  wordWrap={wordWrap}
+                />
+              </Suspense>
+            ) : renderMermaid ? (
               <Suspense fallback={<FileSurfaceLoading />}>
                 <MermaidFilePreview text={file.data.contents} />
               </Suspense>
@@ -1870,7 +2032,7 @@ export default function FilePreviewPanel({
                 text={file.data.contents}
                 delimiter={tableDelimiter}
               />
-            ) : file.data.truncated || isHostFile || !canWriteFiles ? (
+            ) : readOnlySource ? (
               <SourceFilePreview
                 name={relativePath}
                 text={file.data.contents}
@@ -1883,10 +2045,12 @@ export default function FilePreviewPanel({
                 <EditableFileSurface
                   key={`${relativePath}:${resolvedTheme}`}
                   environmentId={environmentId}
+                  threadRef={threadRef}
                   projectId={projectId}
                   cwd={cwd}
                   relativePath={relativePath}
                   composerDraftTarget={composerDraftTarget}
+                  onSendReviewComments={onSendReviewComments}
                   contents={file.data.contents}
                   resolvedTheme={resolvedTheme}
                   revealRequestId={revealRequestId}
@@ -1898,6 +2062,7 @@ export default function FilePreviewPanel({
               </DiffWorkerPoolProvider>
             )
           ) : null}
+          {codeNavigation.popup}
         </div>
         {showExplorer ? (
           <FileExplorerPane resizable={Boolean(previewPath)}>
@@ -1938,6 +2103,7 @@ export default function FilePreviewPanel({
       </div>
     </div>
   );
+  return <CodeEditorSlotContext value={codeNavigation.setEditor}>{surface}</CodeEditorSlotContext>;
 }
 
 // A draft has no thread yet, so its download is scoped to the draft's workspace instead.

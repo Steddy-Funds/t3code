@@ -990,3 +990,35 @@ describe("model selection patches at project scope", () => {
     ).toEqual({ ...saved, options });
   });
 });
+
+describe("pin tags across servers that cannot store them", () => {
+  const withCapability = (id: string, threadPinTags: boolean) => ({
+    ...environment(id),
+    serverConfig: {
+      settings: DEFAULT_SERVER_SETTINGS,
+      environment: { capabilities: { threadPinTags } },
+    },
+  });
+  const current = withCapability("Current", true);
+  const old = withCapability("Old", false);
+  const fleet = [current, old];
+  const scope = resolveSettingsScope({}, [], fleet);
+  const pinTags = [...DEFAULT_SERVER_SETTINGS.pinTags].reverse();
+
+  it("writes pinTags only to the nodes that support them", () => {
+    const plan = planScopedSettingsPatch(scope, fleet, { pinTags });
+    expect(plan.serverWrites.map((write) => write.environmentId)).toEqual([current.environmentId]);
+    expect(plan.serverWrites[0]?.patch).toEqual({ pinTags });
+  });
+
+  it("still sends the other keys of a mixed patch to the old node, without pinTags", () => {
+    const plan = planScopedSettingsPatch(scope, fleet, {
+      pinTags,
+      enableProviderUpdateChecks: false,
+    });
+    expect(plan.serverWrites.map((write) => [write.environmentId, write.patch])).toEqual([
+      [current.environmentId, { pinTags, enableProviderUpdateChecks: false }],
+      [old.environmentId, { enableProviderUpdateChecks: false }],
+    ]);
+  });
+});

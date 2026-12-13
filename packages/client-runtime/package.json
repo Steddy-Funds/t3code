@@ -131,6 +131,10 @@
       "types": "./src/sideThread.ts",
       "default": "./src/sideThread.ts"
     },
+    "./scheduled-task-schedule": {
+      "types": "./src/scheduledTaskSchedule.ts",
+      "default": "./src/scheduledTaskSchedule.ts"
+    },
     "./scheduled-task-webhook": {
       "types": "./src/scheduledTaskWebhook.ts",
       "default": "./src/scheduledTaskWebhook.ts"
@@ -218,6 +222,34 @@
     "./relay": {
       "types": "./src/relay/index.ts",
       "default": "./src/relay/index.ts"
+    },
+    "./state/machineResources": {
+      "types": "./src/state/machineResources.ts",
+      "default": "./src/state/machineResources.ts"
+    },
+    "./state/machineHistory": {
+      "types": "./src/state/machineHistory.ts",
+      "default": "./src/state/machineHistory.ts"
+    },
+    "./state/machineProcessFrames": {
+      "types": "./src/state/machineProcessFrames.ts",
+      "default": "./src/state/machineProcessFrames.ts"
+    },
+    "./state/machineIndicator": {
+      "types": "./src/state/machineIndicator.ts",
+      "default": "./src/state/machineIndicator.ts"
+    },
+    "./state/tokenBurnRates": {
+      "types": "./src/state/tokenBurnRates.ts",
+      "default": "./src/state/tokenBurnRates.ts"
+    },
+    "./state/machineFormat": {
+      "types": "./src/state/machineFormat.ts",
+      "default": "./src/state/machineFormat.ts"
+    },
+    "./state/loadPause": {
+      "types": "./src/state/loadPause.ts",
+      "default": "./src/state/loadPause.ts"
     },
     "./state/auth": {
       "types": "./src/state/auth.ts",
@@ -335,6 +367,10 @@
       "types": "./src/state/preview.ts",
       "default": "./src/state/preview.ts"
     },
+    "./state/servedSites": {
+      "types": "./src/state/servedSites.ts",
+      "default": "./src/state/servedSites.ts"
+    },
     "./state/projects": {
       "types": "./src/state/projects.ts",
       "default": "./src/state/projects.ts"
@@ -358,6 +394,10 @@
     "./state/relay": {
       "types": "./src/state/relayDiscovery.ts",
       "default": "./src/state/relayDiscovery.ts"
+    },
+    "./state/code-intel": {
+      "types": "./src/state/codeIntel.ts",
+      "default": "./src/state/codeIntel.ts"
     },
     "./state/review": {
       "types": "./src/state/review.ts",
@@ -431,9 +471,17 @@
       "types": "./src/state/threadSort.ts",
       "default": "./src/state/threadSort.ts"
     },
+    "./state/thread-shelves": {
+      "types": "./src/state/threadShelves.ts",
+      "default": "./src/state/threadShelves.ts"
+    },
     "./state/thread-inbox": {
       "types": "./src/state/threadInbox.ts",
       "default": "./src/state/threadInbox.ts"
+    },
+    "./state/pin-chips": {
+      "types": "./src/state/pinChips.ts",
+      "default": "./src/state/pinChips.ts"
     },
     "./state/thread-relationships": {
       "types": "./src/state/threadRelationships.ts",

@@ -39,10 +39,40 @@ export function buildHomeListFilterMenuItems(
     readonly selectedProjectKey: string | null;
     readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
     readonly onProjectChange: (projectKey: string | null) => void;
+    /** Omitted, the menu offers no list view choice. */
+    readonly createdView?: boolean;
+    readonly onCreatedViewChange?: (createdView: boolean) => void;
   },
   resolve: MessageResolver = m,
 ): AppBarMenuItem[] {
+  const onCreatedViewChange = props.onCreatedViewChange;
   const items: AppBarMenuItem[] = [
+    ...(onCreatedViewChange === undefined
+      ? []
+      : [
+          {
+            id: "view",
+            title: resolve(
+              msg("View", { $context: "filter menu heading: how threads are listed" }),
+            ),
+            items: [
+              {
+                id: "view:shelves",
+                title: resolve(msg("By status")),
+                subtitle: resolve(msg("Pinned, active, then each shelf")),
+                selected: props.createdView !== true,
+                onPress: () => onCreatedViewChange(false),
+              },
+              {
+                id: "view:created",
+                title: resolve(msg("By date created")),
+                subtitle: resolve(msg("Newest first, under day headings")),
+                selected: props.createdView === true,
+                onPress: () => onCreatedViewChange(true),
+              },
+            ],
+          },
+        ]),
     {
       id: "environment",
       title: resolve(msg("Environment", { $context: "filter menu heading" })),

@@ -46,6 +46,13 @@ export function showThreadUndoNotice(options: UndoNotice) {
   expiry = setTimeout(dismissThreadUndoNotice, 5_000);
 }
 
+/** Gives the user a fresh 5s window once a sheet covering the notice closes. */
+export function restartThreadUndoNoticeExpiry() {
+  if (notice === null) return;
+  clearTimeout(expiry);
+  expiry = setTimeout(dismissThreadUndoNotice, 5_000);
+}
+
 export function useThreadUndoNotice() {
   return useSyncExternalStore((listener) => {
     listeners.add(listener);

@@ -41,6 +41,8 @@ it("shows the titled preview inside and outside search results from a collapsed 
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     boringSidebarEnabled: true,
+    // The always-on field, so no search button tooltip sits beside the drag ghost.
+    sidebarSearchBar: true,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
   const router = getRouter(

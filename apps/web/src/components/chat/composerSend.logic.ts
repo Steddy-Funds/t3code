@@ -1,8 +1,20 @@
-import type { EnvironmentId, ThreadContextRecord } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  PreviewAnnotationPayload,
+  ThreadContextRecord,
+} from "@t3tools/contracts";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "../../i18n/messages";
-import { collectInlineContextIds } from "../../lib/composerContextReferences";
-import type { ComposerThreadDraftState } from "../../composerDraftStore";
+import type { ComposerImageAttachment, ComposerThreadDraftState } from "../../composerDraftStore";
+import {
+  collectInlineContextIds,
+  ensureInlineContextReferences,
+} from "../../lib/composerContextReferences";
+import {
+  imageContextReference,
+  reviewCommentContextReference,
+} from "../../lib/composerContextRecords";
+import type { ReviewCommentContext } from "../../reviewCommentContext";
 
 /** Compare immutable user content without copying image bytes or upload metadata. */
 export function composerDraftContentChanged(
@@ -24,6 +36,57 @@ export function composerDraftContentChanged(
     before.environmentContexts !== after.environmentContexts ||
     before.replyTo !== after.replyTo
   );
+}
+
+/** A send started outside the composer. */
+export type DirectComposerSend =
+  /** The draft as it is, plus an annotation written to it in the same tick. */
+  | {
+      readonly kind: "preview-annotation";
+      readonly annotation: PreviewAnnotationPayload;
+      readonly image: ComposerImageAttachment | null;
+    }
+  /** One message holding these comments and nothing the composer holds. */
+  | {
+      readonly kind: "review-comments";
+      readonly comments: ReadonlyArray<ReviewCommentContext>;
+      /** Pictures the comments point at, such as an image with its pins drawn on. */
+      readonly images?: ReadonlyArray<ComposerImageAttachment> | undefined;
+      /** The caller keeps the comments when the send does not go; they never enter the draft. */
+      readonly keepOutOfDraft?: boolean | undefined;
+    };
+
+/**
+ * How a review send ended. The comments left the draft only when it was `dispatched` (started
+ * a turn or went into the running one) or `queued` (waits behind the running turn).
+ */
+export type ReviewSendOutcome =
+  | { readonly status: "dispatched" }
+  | { readonly status: "queued" }
+  /** The thread could not take a message; nothing was sent. */
+  | { readonly status: "refused"; readonly reason: string }
+  /** The message was sent and the server did not accept it. */
+  | { readonly status: "failed"; readonly reason: string };
+
+/** What a review send carries in place of the composer's draft. */
+export function reviewSendContent(
+  comments: ReadonlyArray<ReviewCommentContext>,
+  images: ReadonlyArray<ComposerImageAttachment> = [],
+) {
+  return {
+    // The marked copies are referenced too, so each pin's `ref=` resolves to its picture.
+    prompt: ensureInlineContextReferences("", [
+      ...comments.map(reviewCommentContextReference),
+      ...images.map(imageContextReference),
+    ]),
+    images,
+    files: [],
+    terminalContexts: [],
+    previewAnnotations: [],
+    reviewComments: comments,
+    threadContexts: [],
+    environmentContexts: [],
+  };
 }
 
 /** Attached threads the prompt still links to; replacing linked text leaves stale records. */

@@ -2,6 +2,7 @@ import { msg } from "gt-react";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { useAuth } from "@clerk/react";
 import { Link } from "@tanstack/react-router";
+import type { CSSProperties } from "react";
 import {
   AgentFeedbackMode,
   DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT,
@@ -10,8 +11,13 @@ import {
 import { T, useGT, useMessages } from "gt-react";
 
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
+import { previewGambaCoin } from "~/gambaMode";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
+import { useState } from "react";
+
+import { isElectron } from "~/env";
 import { Button } from "../ui/button";
+import { Input } from "../ui/input";
 import { NumberField, NumberFieldGroup, NumberFieldInput } from "../ui/number-field";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
@@ -39,14 +45,18 @@ export function LabsSettingsPanel() {
     <SettingsPageContainer>
       <SettingsSection id="beta" title={gt("Beta")}>
         <BoringSidebarRow />
+        <GambaModeRow />
         {/* Clerk is only mounted when this build has T3 Connect. */}
         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
         <LinkedEnvironmentsRow />
         <WorkflowsRow />
         <WorkflowSkippedRunsRow />
         <PromptSuggestionsRow />
+        <AgentReviewNotesRow />
+        <SmartDiffRow />
         <SimlockHostsRow />
         <FastWorktreeCheckoutRow />
+        <NativeTrackpadDialogsRow />
         <AgentFeedbackRow />
       </SettingsSection>
     </SettingsPageContainer>
@@ -105,6 +115,64 @@ function BoringSidebarMultilineRow() {
         />
       }
     />
+  );
+}
+
+function GambaModeRow() {
+  const searchableSetting = useSearchableSetting();
+  const gt = useGT();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const volume = settings.gambaModeVolume;
+  return (
+    <SettingsRow
+      {...searchableSetting("gamba-mode")}
+      description={gt(
+        "Play a coin every time an agent finishes a turn, subagents included, so you can hear how busy the swarm is.",
+      )}
+      control={
+        <Switch
+          checked={settings.gambaModeEnabled}
+          onCheckedChange={(checked) => updateSettings({ gambaModeEnabled: Boolean(checked) })}
+          aria-label={gt("Gamba mode")}
+        />
+      }
+    >
+      {settings.gambaModeEnabled ? (
+        <div className="mt-3 flex items-center gap-3 pb-3.5 sm:w-72">
+          <output
+            className="min-w-12 rounded-md bg-muted px-2 py-1 text-center font-mono text-xs font-medium tabular-nums text-foreground"
+            htmlFor="gamba-mode-volume"
+          >
+            {volume}%
+          </output>
+          <input
+            aria-label={gt("Gamba mode volume")}
+            className="settings-slider min-w-0 flex-1"
+            id="gamba-mode-volume"
+            max={100}
+            min={0}
+            onChange={(event) => {
+              const gambaModeVolume = Number(event.currentTarget.value);
+              if (Number.isInteger(gambaModeVolume) && gambaModeVolume >= 0) {
+                updateSettings({ gambaModeVolume });
+              }
+            }}
+            onPointerUp={previewGambaCoin}
+            onKeyUp={previewGambaCoin}
+            step={5}
+            style={
+              {
+                "--settings-slider-progress": `${volume}%`,
+                "--settings-slider-fill-offset": `${0.5 - volume / 100}rem`,
+              } as CSSProperties
+            }
+            type="range"
+            value={volume}
+          />
+        </div>
+      ) : null}
+    </SettingsRow>
   );
 }
 
@@ -316,6 +384,55 @@ function PromptSuggestionsRow() {
   );
 }
 
+function AgentReviewNotesRow() {
+  const searchableSetting = useSearchableSetting();
+  const gt = useGT();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("agent-review-notes")}
+      settingKeys={["agentReviewNotesEnabled"]}
+      description={gt(
+        "Let agents pin a note or question to lines they changed, and answer your review comments on their lines. You reply from the chat or the diff. Off stops new notes and replies at once.",
+      )}
+      control={
+        <ScopedSwitch
+          settingKeys={["agentReviewNotesEnabled"]}
+          checked={settings.agentReviewNotesEnabled}
+          onCheckedChange={(checked) =>
+            updateSettings({ agentReviewNotesEnabled: Boolean(checked) })
+          }
+          aria-label={gt("Agent review notes")}
+        />
+      }
+    />
+  );
+}
+
+function SmartDiffRow() {
+  const searchableSetting = useSearchableSetting();
+  const gt = useGT();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  return (
+    <SettingsRow
+      {...searchableSetting("smart-diff")}
+      description={gt(
+        "In the side-by-side diff, show code that moved in purple, within a file or to another one, with a chip that jumps to where it went.",
+      )}
+      control={
+        <Switch
+          checked={settings.smartDiffEnabled}
+          onCheckedChange={(checked) => updateSettings({ smartDiffEnabled: Boolean(checked) })}
+          aria-label={gt("Smart Diff")}
+        />
+      }
+    />
+  );
+}
+
 function SimlockHostsRow() {
   const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
@@ -392,6 +509,78 @@ function FastWorktreeCheckoutRow() {
         />
       }
     />
+  );
+}
+
+/** Glint's native dialogs replace a few web pickers; only the macOS desktop app can show them. */
+function NativeTrackpadDialogsRow() {
+  const searchableSetting = useSearchableSetting();
+  const gt = useGT();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const [path, setPath] = useState(settings.glintHelperPath);
+  if (!isElectron || window.desktopBridge?.getClientPlatform() !== "darwin") return null;
+  const commitPath = () => {
+    if (path.trim() !== settings.glintHelperPath) updateSettings({ glintHelperPath: path.trim() });
+  };
+  return (
+    <SettingsRow
+      {...searchableSetting("native-trackpad-dialogs")}
+      description={gt(
+        "Open custom snooze, the model picker and /color as Glint's trackpad dialogs. Needs the glint-helper app; without it, the usual pickers open.",
+      )}
+      control={
+        <Switch
+          checked={settings.glintEnabled}
+          onCheckedChange={(checked) => updateSettings({ glintEnabled: Boolean(checked) })}
+          aria-label={gt("Native trackpad dialogs")}
+        />
+      }
+    >
+      {settings.glintEnabled ? (
+        <div className="mt-2 mb-2 border-l-2 border-border/60 ps-3">
+          <Input
+            size="sm"
+            aria-label={gt("Glint helper path")}
+            placeholder={gt("Helper path (default: $T3CODE_GLINT_HELPER)")}
+            value={path}
+            onValueChange={setPath}
+            onBlur={commitPath}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") commitPath();
+            }}
+          />
+          <div className="mt-2 flex items-center justify-between gap-3">
+            <p className="text-muted-foreground text-xs">
+              <T>
+                Mini draws dialogs at a quarter of the size, for demos. The trackpad works the same.
+              </T>
+            </p>
+            <Select
+              value={settings.glintDialogSize}
+              onValueChange={(value) => {
+                if (value === "full" || value === "mini")
+                  updateSettings({ glintDialogSize: value });
+              }}
+            >
+              <SelectTrigger size="sm" className="w-auto min-w-0" aria-label={gt("Dialog size")}>
+                <SelectValue>
+                  {settings.glintDialogSize === "mini" ? gt("Mini") : gt("Full")}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                <SelectItem value="full">
+                  <T>Full</T>
+                </SelectItem>
+                <SelectItem value="mini">
+                  <T>Mini</T>
+                </SelectItem>
+              </SelectPopup>
+            </Select>
+          </div>
+        </div>
+      ) : null}
+    </SettingsRow>
   );
 }
 

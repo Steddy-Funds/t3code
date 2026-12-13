@@ -8,6 +8,7 @@ import {
   type EnvironmentId,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadShell,
+  withPinTags,
 } from "@t3tools/contracts";
 
 import { createOptimisticThreadLifecycle } from "./threadLifecycle.ts";
@@ -39,6 +40,7 @@ import {
   markThreadUnread,
   mergeThreadBack,
   promoteQueuedRun,
+  resumeThreadLoadPause,
   resumeThreadQueue,
   retryWorkspacePreparation,
   linkThreadPullRequest,
@@ -53,6 +55,9 @@ import {
   reorderPinnedThread,
   reorderActiveThread,
   setThreadAutoSettle,
+  setThreadPriority,
+  setThreadAutonomy,
+  setThreadTag,
   settleThread,
   snoozeThread,
   startThreadTurn,
@@ -96,9 +101,15 @@ function applySettle(
         activeOrderKey: null,
         pinnedAt: null,
         pinOrderKey: null,
+        ...withoutPinClass(thread),
         snoozedAt: null,
         snoozedUntil: null,
       };
+}
+
+/** The server drops a thread's `pin:` tags when it stops being pinned. */
+function withoutPinClass(thread: OrchestrationV2ThreadShell) {
+  return thread.tags === undefined ? {} : { tags: withPinTags(thread.tags, []) };
 }
 
 function applySnooze(
@@ -321,6 +332,30 @@ export function createThreadEnvironmentAtoms<R, E>(
     setAutoSettle: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:set-auto-settle",
       execute: setThreadAutoSettle,
+      scheduler,
+      concurrency,
+    }),
+    setTag: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:set-tag",
+      execute: setThreadTag,
+      scheduler,
+      concurrency,
+    }),
+    setPriority: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:set-priority",
+      execute: setThreadPriority,
+      scheduler,
+      concurrency,
+    }),
+    setAutonomy: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:set-autonomy",
+      execute: setThreadAutonomy,
+      scheduler,
+      concurrency,
+    }),
+    resumeLoadPause: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:resume-load-pause",
+      execute: resumeThreadLoadPause,
       scheduler,
       concurrency,
     }),
@@ -642,24 +677,36 @@ export function createThreadEnvironmentAtoms<R, E>(
       ...thread,
       autoSettleDisabledAt: input.enabled ? null : (thread.autoSettleDisabledAt ?? now),
     })),
-    pin: optimistic.wrap(commands.pin, (thread, input, now) => ({
-      ...thread,
-      pinnedAt: thread.pinnedAt ?? now,
-      pinOrderKey: thread.pinnedAt == null ? (input.orderKey ?? null) : thread.pinOrderKey,
-      ...(thread.settledOverride === "settled"
-        ? {
-            settledOverride: "active" as const,
-            settledAt: null,
-            unsettledAt: now,
-          }
-        : {}),
-      snoozedUntil: null,
-      snoozedAt: null,
-    })),
+    pin: optimistic.wrap(commands.pin, (thread, input, now) => {
+      // Changing a pinned thread's class leaves its snooze and settle state, as the server does.
+      if (thread.pinnedAt != null && input.pinTags !== undefined) {
+        return { ...thread, tags: withPinTags(thread.tags ?? [], input.pinTags) };
+      }
+      return {
+        ...thread,
+        pinnedAt: thread.pinnedAt ?? now,
+        pinOrderKey: thread.pinnedAt == null ? (input.orderKey ?? null) : thread.pinOrderKey,
+        ...(input.pinTags !== undefined
+          ? { tags: withPinTags(thread.tags ?? [], input.pinTags) }
+          : thread.pinnedAt == null
+            ? withoutPinClass(thread)
+            : {}),
+        ...(thread.settledOverride === "settled"
+          ? {
+              settledOverride: "active" as const,
+              settledAt: null,
+              unsettledAt: now,
+            }
+          : {}),
+        snoozedUntil: null,
+        snoozedAt: null,
+      };
+    }),
     unpin: optimistic.wrap(commands.unpin, (thread) => ({
       ...thread,
       pinnedAt: null,
       pinOrderKey: null,
+      ...withoutPinClass(thread),
     })),
     reorderPin: optimistic.wrap(commands.reorderPin, (thread, input) => ({
       ...thread,

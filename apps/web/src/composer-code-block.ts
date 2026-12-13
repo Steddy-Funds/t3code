@@ -11,17 +11,20 @@ function leadingWhitespace(line: string): string {
   return /^[ \t]*/.exec(line)?.[0] ?? "";
 }
 
-function outdentLine(line: string): string {
-  if (line.startsWith(CODE_BLOCK_INDENT)) return line.slice(CODE_BLOCK_INDENT.length);
+function outdentLine(line: string, unit: string): string {
   if (line.startsWith("\t")) return line.slice(1);
-  if (line.startsWith(" ")) return line.slice(1);
-  return line;
+  const spaces = /^ */.exec(line)![0].length;
+  return line.slice(Math.min(spaces, unit.length));
 }
 
-function indentLines(lines: ReadonlyArray<string>, direction: "in" | "out"): string[] {
+function indentLines(
+  lines: ReadonlyArray<string>,
+  direction: "in" | "out",
+  unit: string,
+): string[] {
   return lines.map((line) => {
-    if (direction === "in") return line.length === 0 ? line : `${CODE_BLOCK_INDENT}${line}`;
-    return outdentLine(line);
+    if (direction === "in") return line.length === 0 ? line : `${unit}${line}`;
+    return outdentLine(line, unit);
   });
 }
 
@@ -121,6 +124,7 @@ export function indentCodeBlock(
   state: EditorState,
   direction: "in" | "out",
   dispatch?: (transaction: Transaction) => void,
+  unit = CODE_BLOCK_INDENT,
 ): boolean {
   const block = codeBlockRange(state);
   if (!block) return false;
@@ -131,7 +135,7 @@ export function indentCodeBlock(
 
   if (from === to && direction === "in") {
     if (dispatch) {
-      const transaction = state.tr.insertText(CODE_BLOCK_INDENT, from, to);
+      const transaction = state.tr.insertText(unit, from, to);
       dispatch(transaction.scrollIntoView());
     }
     return true;
@@ -142,19 +146,26 @@ export function indentCodeBlock(
   const lineEnd = newlineAfter === -1 ? block.text.length : newlineAfter;
 
   const originalLines = block.text.slice(lineStart, lineEnd).split("\n");
-  const nextLines = indentLines(originalLines, direction);
+  const nextLines = indentLines(originalLines, direction, unit);
   if (nextLines.join("\n") === originalLines.join("\n")) return true;
 
   if (dispatch) {
-    const transaction = state.tr.insertText(
-      nextLines.join("\n"),
-      block.from + lineStart,
-      block.from + lineEnd,
-    );
-    const firstDelta = (nextLines[0]?.length ?? 0) - (originalLines[0]?.length ?? 0);
-    const totalDelta = nextLines.join("\n").length - originalLines.join("\n").length;
-    const nextFrom = Math.max(block.from + lineStart, from + firstDelta);
-    const nextTo = Math.max(nextFrom, to + totalDelta);
+    // Edit only each line's indentation, so changes elsewhere in the line (tracked pairs) survive.
+    const transaction = state.tr;
+    let lineAt = block.from + lineEnd;
+    for (let index = originalLines.length - 1; index >= 0; index--) {
+      const before = originalLines[index]!;
+      const after = nextLines[index]!;
+      lineAt -= before.length;
+      if (after.length > before.length) {
+        transaction.insertText(after.slice(0, after.length - before.length), lineAt);
+      } else if (after.length < before.length) {
+        transaction.delete(lineAt, lineAt + before.length - after.length);
+      }
+      lineAt -= 1;
+    }
+    const nextFrom = transaction.mapping.map(from);
+    const nextTo = Math.max(nextFrom, transaction.mapping.map(to));
     transaction.setSelection(TextSelection.create(transaction.doc, nextFrom, nextTo));
     dispatch(transaction.scrollIntoView());
   }

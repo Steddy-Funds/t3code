@@ -140,6 +140,11 @@ import {
 } from "./composerContextPresentation";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { ComposerCodeBlockNodeView } from "./chat/ComposerCodeBlockNodeView";
+import {
+  codeBlockIndentUnit,
+  ComposerTspTypingExtension,
+  handleComposerTspKey,
+} from "~/composer-tsp-typing";
 import { resolveAssistantCitationCommentDismissal } from "./chat/assistantCitationCommentDismissal";
 import { composerCodeBlockHighlight } from "./composerCodeBlockHighlight";
 import { composerColorChips } from "./composerColorChips";
@@ -907,6 +912,7 @@ function createComposerExtensions(richText: boolean) {
           ComposerBoldExtension,
           ComposerStrikeExtension,
           ComposerCodeExtension,
+          ComposerTspTypingExtension,
           ComposerCodeBlockExtension.extend({
             addNodeView() {
               return ReactNodeViewRenderer(ComposerCodeBlockNodeView, {
@@ -1455,8 +1461,11 @@ function ComposerPromptEditorTiptapInner(
           ) {
             event.preventDefault();
             event.stopPropagation();
-            return indentCodeBlock(view.state, event.shiftKey ? "out" : "in", (tr) =>
-              view.dispatch(tr),
+            return indentCodeBlock(
+              view.state,
+              event.shiftKey ? "out" : "in",
+              (tr) => view.dispatch(tr),
+              codeBlockIndentUnit(view.state),
             );
           }
           if (
@@ -1473,6 +1482,8 @@ function ComposerPromptEditorTiptapInner(
               return (
                 exitCodeBlockOnClosingFence(view.state, dispatch) ||
                 exitCodeBlockOnTrailingBlankLines(view) ||
+                // Shift+Enter stays the plain newline that keeps the indent.
+                (!event.shiftKey && handleComposerTspKey(view, { kind: "enter" })) ||
                 indentedNewlineInCodeBlock(view.state, dispatch) ||
                 newlineInCode(view.state, dispatch)
               );

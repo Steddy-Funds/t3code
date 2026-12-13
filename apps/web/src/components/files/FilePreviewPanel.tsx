@@ -2126,15 +2126,6 @@ function FilePreviewPanelContent({
               )}
             </FileSurfaceAction>
           ) : null}
-          {copyableContents !== null && previewPath !== null ? (
-            <FileSurfaceAction
-              label={wordWrap ? gt`Disable word wrap` : gt`Enable word wrap`}
-              pressed={wordWrap}
-              onPress={() => setWordWrapOverride(!wordWrap)}
-            >
-              <WrapTextIcon className="size-3.5" />
-            </FileSurfaceAction>
-          ) : null}
           {dismissedThreads.count > 0 ? (
             <FileSurfaceAction
               label={gt`${plural({ count: dismissedThreads.count }, { one: gtPart`Restore ${{ count: dismissedThreads.count }} dismissed comment thread`, other: gtPart`Restore ${{ count: dismissedThreads.count }} dismissed comment threads` })}`}

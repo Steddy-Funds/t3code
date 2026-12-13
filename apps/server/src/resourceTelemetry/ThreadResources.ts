@@ -691,7 +691,7 @@ const sampleOwnershipRow = (row: ResourceMonitorProcessSample): OwnershipRow => 
   ppid: row.ppid,
   startTimeMs: row.startTimeMs,
   name: row.name,
-  command: row.command,
+  command: row.ownershipCommand ?? row.command,
   exe: "",
   cwd: "",
   user: "",

@@ -251,6 +251,7 @@ interface World {
   running: ReadonlyArray<ThreadId> | "fail";
   sample: ReadonlyArray<ResourceMonitorProcessSample>;
   owners: ReadonlyMap<string, ProcessOwner>;
+  attributedCommands?: ReadonlyArray<string>;
   /** What `listSubagentLinks` returns; unset, none. */
   tree?: ReadonlyArray<ProjectionStoreV2.SubagentLink> | "fail";
   readonly scheduled: Array<string>;
@@ -370,7 +371,11 @@ const makeService = (state: World, platform: "linux" | "darwin" = "linux") =>
     Effect.provideService(ProcessOwnership, {
       ...ProcessOwnership.defaultValue(),
       resolvedClaims: Effect.sync(() => state.claims),
-      attribute: () => Effect.sync(() => state.owners),
+      attribute: (rows) =>
+        Effect.sync(() => {
+          state.attributedCommands = rows.map((row) => row.command);
+          return state.owners;
+        }),
     }),
     Effect.provideService(HostProcess.Platform, platform),
   );
@@ -568,7 +573,10 @@ describe("ThreadResources measuring", () => {
             threadRoot(1, threadA, "/a.scope"),
             registered(2, { pid: 302, owner: { type: "thread", threadId: threadA } }),
           ],
-          sample: [sampleRow(301, 0, 20), sampleRow(302, 0, 30)],
+          sample: [
+            sampleRow(301, 0, 20),
+            { ...sampleRow(302, 0, 30), ownershipCommand: "p302 serve" },
+          ],
           owners: new Map([
             ["301:3010", owner],
             ["302:3020", owner],
@@ -581,6 +589,7 @@ describe("ThreadResources measuring", () => {
 
         const { current } = yield* service.read(threadA);
         expect(current).toMatchObject({ processCount, memoryBytes, source });
+        expect(state.attributedCommands).toEqual(["p301", "p302 serve"]);
       }),
   );
 });

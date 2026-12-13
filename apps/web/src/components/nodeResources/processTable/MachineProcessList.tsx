@@ -1,3 +1,5 @@
+import { m as resolveMessage } from "~/i18n/messages";
+import { msg, useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { formatPercent, formatProcessMemory } from "@t3tools/client-runtime/state/machineFormat";
 import type { MachineProcessRow } from "@t3tools/client-runtime/state/machineProcessFrames";
@@ -85,14 +87,14 @@ function columnsFor(names: MachineOwnerNames, palette: OwnerPalette): ReadonlyAr
     },
     {
       id: "user",
-      label: "User",
+      label: resolveMessage(msg("User")),
       width: "6rem",
       sortValue: (row) => row.user,
       render: (row) => row.user,
     },
     {
       id: "owner",
-      label: "Owner",
+      label: resolveMessage(msg("Owner")),
       width: "9rem",
       sortValue: (row) => (row.owner ? ownerLabel(row.owner, names).text : ""),
       render: (row) =>
@@ -105,21 +107,21 @@ function columnsFor(names: MachineOwnerNames, palette: OwnerPalette): ReadonlyAr
     },
     {
       id: "thread",
-      label: "Thread",
+      label: resolveMessage(msg("Thread")),
       width: "6rem",
       sortValue: (row) => ownerThreadId(row.owner) ?? "",
       render: (row) => idCell(ownerThreadId(row.owner)),
     },
     {
       id: "project",
-      label: "Project",
+      label: resolveMessage(msg("Project")),
       width: "6rem",
       sortValue: (row) => projectOf(row, names) ?? "",
       render: (row) => idCell(projectOf(row, names)),
     },
     {
       id: "bucket",
-      label: "Bucket",
+      label: resolveMessage(msg("Bucket")),
       width: "6rem",
       sortValue: (row) => ownerBucketId(row.owner) ?? "",
       render: (row) => idCell(ownerBucketId(row.owner)),
@@ -135,7 +137,7 @@ function columnsFor(names: MachineOwnerNames, palette: OwnerPalette): ReadonlyAr
     },
     {
       id: "memory",
-      label: "Memory",
+      label: resolveMessage(msg("Memory")),
       width: "4.5rem",
       align: "end",
       sortValue: (row) => row.rss,
@@ -168,7 +170,7 @@ function columnsFor(names: MachineOwnerNames, palette: OwnerPalette): ReadonlyAr
     },
     {
       id: "command",
-      label: "Command",
+      label: resolveMessage(msg("Command")),
       width: "minmax(10rem, 3fr)",
       render: (row) => <span className="font-mono text-muted-foreground">{row.command}</span>,
     },
@@ -192,9 +194,9 @@ const DEFAULT_HIDDEN: ReadonlySet<ColumnId> = new Set(["ppid", "thread", "projec
 const DEFAULT_SORT: ProcessTableSort = { columnId: "cpu", descending: true };
 
 const GROUP_BY: ReadonlyArray<{ readonly value: ProcessGroupBy; readonly label: string }> = [
-  { value: "thread", label: "Thread" },
-  { value: "bucket", label: "Bucket" },
-  { value: "provider", label: "Provider" },
+  { value: "thread", label: resolveMessage(msg("Thread")) },
+  { value: "bucket", label: resolveMessage(msg("Bucket")) },
+  { value: "provider", label: resolveMessage(msg("Provider")) },
 ];
 
 /** The task manager's list tabs. Only Threads leaves the process stream unread. */
@@ -278,6 +280,8 @@ export function MachineProcessList({
   readonly viewMode: ProcessViewMode;
   readonly onViewModeChange: (mode: ProcessViewMode) => void;
 }) {
+  const gt = useGT();
+
   const canReadDiagnostics = useEnvironmentScope(environmentId, AuthDiagnosticsReadScope);
   const { hidden, setHidden, filter, setFilter, groupBy, setGroupBy } = state;
   const result = useAtomValue(processes);
@@ -311,13 +315,13 @@ export function MachineProcessList({
     startTimeMs: row.startTimeMs,
     name: row.name,
     command: row.command,
-    summary: `${formatPercent(row.cpu)} CPU · ${formatProcessMemory(row.rss)}`,
+    summary: gt`${{ formatPercent: formatPercent(row.cpu) }} CPU · ${{ formatProcessMemory: formatProcessMemory(row.rss) }}`,
     childCount: rows.filter((other) => other.ppid === row.pid && other.pid !== row.pid).length,
   });
 
   return (
     <MachineSection
-      title="Processes"
+      title={gt`Processes`}
       detail={table && rows.length > 0 ? rows.length : undefined}
       actions={
         <>
@@ -325,14 +329,14 @@ export function MachineProcessList({
             size="compact"
             type="search"
             className="w-36"
-            aria-label="Filter processes"
-            placeholder="Filter"
+            aria-label={gt`Filter processes`}
+            placeholder={gt`Filter`}
             value={filter}
             onChange={(event) => setFilter(event.currentTarget.value)}
           />
           {viewMode === "grouped" && hasOwners ? (
             <ToggleGroup
-              aria-label="Group by"
+              aria-label={gt`Group by`}
               variant="segmented"
               value={[groupBy]}
               onValueChange={(next) => {
@@ -353,18 +357,18 @@ export function MachineProcessList({
       }
     >
       {!canReadDiagnostics ? (
-        <MachineSectionMessage>Process list needs diagnostics access</MachineSectionMessage>
+        <MachineSectionMessage>{gt`Process list needs diagnostics access`}</MachineSectionMessage>
       ) : table === null ? (
         hasGpu === null && unavailable !== null ? (
           <MachineSectionMessage tone="error">{unavailable}</MachineSectionMessage>
         ) : AsyncResult.isFailure(result) ? (
           <MachineSectionMessage tone="error">{errorMessage(result.cause)}</MachineSectionMessage>
         ) : (
-          <MachineSectionMessage>Loading processes…</MachineSectionMessage>
+          <MachineSectionMessage>{gt`Loading processes…`}</MachineSectionMessage>
         )
       ) : rows.length === 0 ? (
         // The T3 subtree always holds the server itself, so an empty table means no monitor.
-        <MachineSectionMessage>Process list needs the resource monitor</MachineSectionMessage>
+        <MachineSectionMessage>{gt`Process list needs the resource monitor`}</MachineSectionMessage>
       ) : (
         <>
           <ProcessTable
@@ -387,7 +391,7 @@ export function MachineProcessList({
             empty="No matching processes"
           />
           {table.truncated ? (
-            <MachineSectionMessage>Showing the busiest processes only</MachineSectionMessage>
+            <MachineSectionMessage>{gt`Showing the busiest processes only`}</MachineSectionMessage>
           ) : null}
         </>
       )}
@@ -417,5 +421,7 @@ function measuredSum(
 
 function errorMessage(cause: Cause.Cause<unknown>): string {
   const error = Cause.squash(cause);
-  return error instanceof Error && error.message ? error.message : "Process list unavailable";
+  return error instanceof Error && error.message
+    ? error.message
+    : resolveMessage(msg("Process list unavailable"));
 }

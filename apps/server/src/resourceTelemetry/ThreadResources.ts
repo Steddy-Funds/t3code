@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- cgroup and /proc files are tiny and read in one pass.
+// oxlint-disable effecttsgo/node-builtin-import -- cgroup and /proc files are tiny and read in one pass.
 import * as NodeFS from "node:fs";
 
 import {
@@ -691,7 +691,7 @@ const sampleOwnershipRow = (row: ResourceMonitorProcessSample): OwnershipRow => 
   ppid: row.ppid,
   startTimeMs: row.startTimeMs,
   name: row.name,
-  command: row.command,
+  command: row.ownershipCommand ?? row.command,
   exe: "",
   cwd: "",
   user: "",

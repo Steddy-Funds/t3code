@@ -62,7 +62,7 @@ export function TabCompletionRow() {
         render={
           <span
             className="inline-flex text-warning"
-            aria-label={gt("This server has no model API to ask.")}
+            aria-label={gt`This server has no model API to ask.`}
             data-tab-completion-warning
           />
         }
@@ -86,9 +86,7 @@ export function TabCompletionRow() {
       serverScoped
       {...searchableSetting("tab-completion")}
       settingKeys={["tabCompletion"]}
-      description={gt(
-        "Press Tab to accept suggestions in a TSP file or a ```tsp block in the composer. The model receives the code around the caret, your recent edits, outlines of recently opened files, this thread's last few messages and, for a block, where the current section is checked and which names are available there.",
-      )}
+      description={gt`Press Tab to accept suggestions in a TSP file or a \`\`\`tsp block in the composer. The model receives the code around the caret, your recent edits, outlines of recently opened files, this thread's last few messages and, for a block, where the current section is checked and which names are available there.`}
       control={
         <span className="flex items-center gap-2">
           {warning}
@@ -97,7 +95,7 @@ export function TabCompletionRow() {
             checked={tab.enabled}
             disabled={noModelApi && !tab.enabled}
             onCheckedChange={(checked) => turn(Boolean(checked))}
-            aria-label={gt("Tab completion")}
+            aria-label={gt`Tab completion`}
           />
         </span>
       }
@@ -144,17 +142,12 @@ function TabCompletionModel(props: {
         {chosen ? (
           <Tooltip>
             <TooltipTrigger
-              render={<span className="text-muted-foreground text-xs tabular-nums" />}
+              render={<span />}
+              className="text-muted-foreground text-xs tabular-nums"
             >
               {seconds(chosen.p50Ms)}
             </TooltipTrigger>
-            <TooltipPopup>
-              {gt("Usually {p50}; slowest {p95}, over the last {count} predictions", {
-                p50: seconds(chosen.p50Ms),
-                p95: seconds(chosen.p95Ms),
-                count: chosen.count,
-              })}
-            </TooltipPopup>
+            <TooltipPopup>{gt`Usually ${{ p50: seconds(chosen.p50Ms) }}; slowest ${{ p95: seconds(chosen.p95Ms) }}, over the last ${{ count: chosen.count }} predictions`}</TooltipPopup>
           </Tooltip>
         ) : null}
         <Select
@@ -163,11 +156,7 @@ function TabCompletionModel(props: {
             if (typeof value === "string" && value !== "") props.onModel(value);
           }}
         >
-          <SelectTrigger
-            size="sm"
-            className="w-auto min-w-0"
-            aria-label={gt("Tab completion model")}
-          >
+          <SelectTrigger size="sm" className="w-auto min-w-0" aria-label={gt`Tab completion model`}>
             <SelectValue>{modelLabel(props.model)}</SelectValue>
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>

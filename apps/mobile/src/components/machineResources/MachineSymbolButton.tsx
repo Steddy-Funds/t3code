@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, EnvironmentMachineKind } from "@t3tools/contracts";
 import { useState } from "react";
@@ -15,6 +16,8 @@ export function MachineSymbolButton(props: {
   readonly size: number;
   readonly tintColorClassName: string;
 }) {
+  const gt = useGT();
+
   const { show } = useAtomValue(machineIndicator.machineIndicatorAtom(props.environmentId));
   const [open, setOpen] = useState(false);
   const symbol = (
@@ -30,7 +33,7 @@ export function MachineSymbolButton(props: {
       {show ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${props.label} machine resources`}
+          accessibilityLabel={gt`${{ label: props.label }} machine resources`}
           hitSlop={10}
           className="active:opacity-60"
           onPress={() => setOpen(true)}

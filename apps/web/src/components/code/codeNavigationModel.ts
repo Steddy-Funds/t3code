@@ -1,3 +1,5 @@
+import { m as resolveMessage } from "~/i18n/messages";
+import { msg } from "gt-react";
 import { isCodeIntelUnsupportedError } from "@t3tools/client-runtime/state/code-intel";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -195,7 +197,7 @@ export function codeIntelOutcome<A>(result: AtomCommandResult<A, unknown>): Code
     message:
       squashed instanceof Error && squashed.message.trim() !== ""
         ? squashed.message
-        : "The language server request failed",
+        : resolveMessage(msg("The language server request failed")),
   };
 }
 
@@ -229,7 +231,7 @@ export function codeIntelStep<A extends { readonly revision: string }>(
       return { _tag: "hint", message: outcome.message };
     case "failed":
       if (outcome.reason !== "stale_document") return outcome;
-      if (shown.unsaved) return { _tag: "hint", message: "Save to navigate" };
+      if (shown.unsaved) return { _tag: "hint", message: resolveMessage(msg("Save to navigate")) };
       return retried ? outcome : { _tag: "reload" };
   }
 }

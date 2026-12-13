@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- fixtures build archives in memory with node's own zlib and hashing.
+// oxlint-disable effecttsgo/node-builtin-import -- fixtures build archives in memory with node's own zlib and hashing.
 import * as NodeCrypto from "node:crypto";
 import * as NodeZlib from "node:zlib";
 

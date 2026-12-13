@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the tests lay out workspaces, worktrees and fake interpreters on a scratch disk.
+// oxlint-disable effecttsgo/node-builtin-import -- the tests lay out workspaces, worktrees and fake interpreters on a scratch disk.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

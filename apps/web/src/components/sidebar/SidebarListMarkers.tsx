@@ -1,3 +1,5 @@
+import { m as resolveMessage } from "~/i18n/messages";
+import { msg, useGT } from "gt-react";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { useSortable } from "@dnd-kit/sortable";
@@ -153,9 +155,9 @@ export function SidebarSectionHeader(props: {
 }
 
 const REVIEW_FILTERS: ReadonlyArray<{ value: PullRequestShelfFilter; label: string }> = [
-  { value: "all", label: "All" },
-  { value: "draft", label: "Draft" },
-  { value: "open", label: "Open" },
+  { value: "all", label: resolveMessage(msg("All")) },
+  { value: "draft", label: resolveMessage(msg("Draft")) },
+  { value: "open", label: resolveMessage(msg("Open")) },
 ];
 
 export function SidebarReviewShelfHeader(props: {
@@ -167,6 +169,8 @@ export function SidebarReviewShelfHeader(props: {
   filterCounts: Readonly<Record<PullRequestShelfFilter, number>>;
   onFilterChange: (filter: PullRequestShelfFilter) => void;
 }) {
+  const gt = useGT();
+
   return (
     <SortableSidebarMarker
       marker="review-header"
@@ -180,11 +184,11 @@ export function SidebarReviewShelfHeader(props: {
         data-testid="sidebar-review-shelf-toggle"
         accessory={<span className="font-normal tabular-nums">{props.count}</span>}
       >
-        PR review
+        {gt`PR review`}
       </CollapsibleSectionHeader>
       {props.expanded ? (
         <ToggleGroup
-          aria-label="Filter pull requests"
+          aria-label={gt`Filter pull requests`}
           className="mx-2 mb-1"
           value={[props.filter]}
           onValueChange={(value) => {
@@ -205,8 +209,8 @@ export function SidebarReviewShelfHeader(props: {
 }
 
 const WORKING_SORTS: ReadonlyArray<{ value: WorkingShelfSort; label: string }> = [
-  { value: "recent", label: "Recent" },
-  { value: "burn", label: "Burn rate" },
+  { value: "recent", label: resolveMessage(msg("Recent")) },
+  { value: "burn", label: resolveMessage(msg("Burn rate")) },
 ];
 
 export function SidebarWorkingShelfHeader(props: {
@@ -217,6 +221,8 @@ export function SidebarWorkingShelfHeader(props: {
   sort: WorkingShelfSort;
   onSortChange: (sort: WorkingShelfSort) => void;
 }) {
+  const gt = useGT();
+
   return (
     <SortableSidebarMarker
       marker="working-header"
@@ -230,11 +236,11 @@ export function SidebarWorkingShelfHeader(props: {
         data-testid="sidebar-working-shelf-toggle"
         accessory={<span className="font-normal tabular-nums">{props.count}</span>}
       >
-        Working
+        {gt`Working`}
       </CollapsibleSectionHeader>
       {props.expanded && props.count > 1 ? (
         <ToggleGroup
-          aria-label="Sort working threads"
+          aria-label={gt`Sort working threads`}
           className="mx-2 mb-1"
           value={[props.sort]}
           onValueChange={(value) => {

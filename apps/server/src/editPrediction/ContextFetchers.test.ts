@@ -74,11 +74,19 @@ describe("formatSection", () => {
     sections: [
       {
         range: { start: { line: 0, character: 0 }, end: { line: 2, character: 0 } },
-        placement: { source: "marker", path: "src/shop/payments/pay.tsp", namespace: "shop.payments" },
+        placement: {
+          source: "marker",
+          path: "src/shop/payments/pay.tsp",
+          namespace: "shop.payments",
+        },
       },
       {
         range: { start: { line: 2, character: 0 }, end: { line: 4, character: 11 } },
-        placement: { source: "marker", path: "src/shop/contracts/fees.tsp", namespace: "shop.contracts" },
+        placement: {
+          source: "marker",
+          path: "src/shop/contracts/fees.tsp",
+          namespace: "shop.contracts",
+        },
       },
     ],
   };

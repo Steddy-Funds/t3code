@@ -132,7 +132,7 @@ export interface QuickReferenceCommand {
 
 export interface QuickReferenceCommandGroup {
   readonly id: string;
-  readonly title: string;
+  readonly title: string | import("gt-react").Msg;
   readonly commands: ReadonlyArray<QuickReferenceCommand>;
 }
 
@@ -192,7 +192,7 @@ export interface QuickReferenceEntry {
 
 export interface QuickReferenceGroup {
   readonly id: string;
-  readonly title: string;
+  readonly title: string | import("gt-react").Msg;
   readonly entries: ReadonlyArray<QuickReferenceEntry>;
 }
 

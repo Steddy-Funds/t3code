@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import type { ServerProcessSignal } from "@t3tools/contracts";
 
 import {
@@ -43,6 +44,8 @@ export function ProcessKillDialog({
   readonly onConfirm: (signal: ServerProcessSignal) => void;
   readonly onClose: () => void;
 }) {
+  const gt = useGT();
+
   const [kill, forceKill] = choices;
   const target = request?.target;
   return (
@@ -56,24 +59,27 @@ export function ProcessKillDialog({
         {request === null || target === undefined ? null : request.phase === "changed" ? (
           <>
             <AlertDialogHeader>
-              <AlertDialogTitle>Process changed</AlertDialogTitle>
+              <AlertDialogTitle>{gt`Process changed`}</AlertDialogTitle>
               <AlertDialogDescription>
-                PID {target.pid} no longer belongs to <code>{target.name}</code>. Nothing was sent.
+                PID {target.pid} {gt`no longer belongs to`} <code>{target.name}</code>
+                {gt`. Nothing was sent.`}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogClose render={<Button variant="outline" />}>Close</AlertDialogClose>
+              <AlertDialogClose render={<Button variant="outline" />}>{gt`Close`}</AlertDialogClose>
             </AlertDialogFooter>
           </>
         ) : (
           <>
             <AlertDialogHeader>
               <AlertDialogTitle>
-                Kill <code>{target.name}</code> (PID {target.pid})?
+                {gt`Kill`} <code>{target.name}</code> {gt`(PID`} {target.pid})?
               </AlertDialogTitle>
               <AlertDialogDescription>
-                Only this process is signalled.
-                {target.childCount ? ` It has ${childCountLabel(target.childCount)}.` : ""}
+                {gt`Only this process is signalled.`}
+                {target.childCount
+                  ? gt` It has ${{ childCountLabel: childCountLabel(target.childCount) }}.`
+                  : ""}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <div className="flex min-w-0 flex-col gap-1 rounded-lg border bg-muted/30 px-3 py-2 text-xs">
@@ -81,14 +87,16 @@ export function ProcessKillDialog({
               {target.summary ? <span className="tabular-nums">{target.summary}</span> : null}
             </div>
             <AlertDialogFooter>
-              <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
+              <AlertDialogClose
+                render={<Button variant="outline" />}
+              >{gt`Cancel`}</AlertDialogClose>
               {forceKill ? (
                 <Button
                   variant="destructive-outline"
                   disabled={request.phase === "sending"}
                   onClick={() => onConfirm(forceKill)}
                 >
-                  Force kill
+                  {gt`Force kill`}
                 </Button>
               ) : null}
               {kill ? (
@@ -97,7 +105,7 @@ export function ProcessKillDialog({
                   disabled={request.phase === "sending"}
                   onClick={() => onConfirm(kill)}
                 >
-                  Kill
+                  {gt`Kill`}
                 </Button>
               ) : null}
             </AlertDialogFooter>

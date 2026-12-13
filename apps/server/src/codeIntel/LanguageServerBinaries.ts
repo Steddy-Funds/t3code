@@ -365,11 +365,11 @@ export const make = Effect.fn("LanguageServerBinaries.make")(function* (
     }
   });
 
-  /** Where TSP's installer records the binary: the user's config folder, never a workspace. */
+  /** Where TSP's installer records the binary: the user's config folder, never a workspace. Windows uses Local, as a binary is per machine. */
   const tspManifestPath =
     platform === "win32"
       ? path.join(
-          hostEnvironment.APPDATA ?? path.join(home, "AppData", "Roaming"),
+          hostEnvironment.LOCALAPPDATA ?? path.join(home, "AppData", "Local"),
           "tsp",
           "install.json",
         )

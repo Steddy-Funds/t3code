@@ -41,6 +41,7 @@ function entry(id: string, ready: boolean): ProviderInstanceEntry {
     displayName: id,
     enabled: true,
     isAvailable: ready,
+    snapshot: { auth: { status: "authenticated" } },
     status: "ready",
     models,
   } as unknown as ProviderInstanceEntry;

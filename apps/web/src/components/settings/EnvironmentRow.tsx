@@ -25,7 +25,9 @@ import { m, type MessageResolver } from "../../i18n/messages";
 const T3_CONNECT_NAME = "T3 Connect";
 
 export function formatDesktopSshTarget(target: DesktopSshEnvironmentTarget): string {
-  const authority = target.username ? `${target.username}@${target.hostname}` : target.hostname;
+  const host =
+    target.port && target.hostname.includes(":") ? `[${target.hostname}]` : target.hostname;
+  const authority = target.username ? `${target.username}@${host}` : host;
   return target.port ? `${authority}:${target.port}` : authority;
 }
 
@@ -46,7 +48,7 @@ export function environmentTransportLabel(
           );
     return active === undefined
       ? connectionRouteLabelText(routes[0]!, resolve)
-      : resolve(msg("via {route}", { route: connectionRouteLabelText(active, resolve) }));
+      : resolve(msg`via ${{ route: connectionRouteLabelText(active, resolve) }}`);
   }
   if (environment.relayManaged) return T3_CONNECT_NAME;
   if (isDesktopLocalConnectionTarget(entry.target)) return "WSL";
@@ -121,7 +123,7 @@ export function EnvironmentRow({
       ref={targetRef}
       tabIndex={settingsTargetId === undefined ? undefined : -1}
       className={cn(
-        "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-3 py-2.5 sm:px-4",
+        "group/env-row grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-3 py-2.5 sm:px-4",
         className,
       )}
     >

@@ -1,7 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 
 import {
-  AGENT_FEEDBACK_INSTRUCTIONS,
   buildRuntimeInstructions,
   PULL_REQUEST_LINKING_INSTRUCTIONS,
 } from "./runtimeInstructions.ts";
@@ -71,7 +70,9 @@ describe("buildRuntimeInstructions", () => {
       for (const pullRequestLinking of [true, false]) {
         assert.include(
           buildRuntimeInstructions({ harness: "Codex", agentFeedback, pullRequestLinking }),
-          AGENT_FEEDBACK_INSTRUCTIONS[agentFeedback],
+          agentFeedback === "auto"
+            ? "`t3_feedback` reports are wanted"
+            : "Use `t3_feedback` only when the user asks",
         );
       }
     }

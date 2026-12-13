@@ -1,3 +1,5 @@
+import { m as resolveMessage } from "~/i18n/messages";
+import { useGT, msg } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { formatGiB, type MachineIndicatorView } from "@t3tools/client-runtime/state/machineFormat";
 import type { MachineProcessTable } from "@t3tools/client-runtime/state/machineProcessFrames";
@@ -137,6 +139,8 @@ function MachineCardHeader({
   readonly kind: EnvironmentMachineKind;
   readonly details: string | null;
 }) {
+  const gt = useGT();
+
   return (
     <div className="flex min-w-0 items-center gap-2 border-b border-border px-3 py-2.5 text-xs">
       <EnvironmentMachineIcon
@@ -145,7 +149,7 @@ function MachineCardHeader({
         environmentId={environmentId}
         className="size-4 shrink-0 text-muted-foreground"
       />
-      <span className="shrink-0 font-semibold text-foreground">{label ?? "Machine"}</span>
+      <span className="shrink-0 font-semibold text-foreground">{label ?? gt`Machine`}</span>
       {details ? <span className="min-w-0 truncate text-muted-foreground">{details}</span> : null}
     </div>
   );
@@ -173,5 +177,7 @@ function processList(result: ProcessesResult): MachineProcessList {
 
 function errorMessage(cause: Cause.Cause<unknown>): string {
   const error = Cause.squash(cause);
-  return error instanceof Error && error.message ? error.message : "Process list unavailable";
+  return error instanceof Error && error.message
+    ? error.message
+    : resolveMessage(msg("Process list unavailable"));
 }

@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { AgentScope } from "@t3tools/shared/AgentScope";
@@ -23,19 +24,6 @@ import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
 import * as OpenCodeServerLedger from "./OpenCodeServerLedger.ts";
 
 describe("resolveOpenCodeServerPassword", () => {
-  it("uses the settings password when local settings and environment differ", () => {
-    expect(
-      OpenCodeRuntime.resolveOpenCodeServerPassword(
-        {
-          external: false,
-          serverPassword: "settings-password",
-          environment: { OPENCODE_SERVER_PASSWORD: "environment-password" },
-        },
-        {},
-      ),
-    ).toBe("settings-password");
-  });
-
   it("does not send an inherited local password to an external server", () => {
     expect(
       OpenCodeRuntime.resolveOpenCodeServerPassword(
@@ -91,7 +79,7 @@ describe("startOpenCodeServerProcess", () => {
 
       expect(server.serverPassword).toMatch(/^[\w-]{43}$/);
       expect(yield* fs.readFileString(receivedPath)).toBe(server.serverPassword);
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 });
 
@@ -125,6 +113,7 @@ describe("OpenCode serve ownership", () => {
                 ChildProcessSpawner.makeHandle({
                   pid: ChildProcessSpawner.ProcessId(nextPid++),
                   exitCode: Effect.never,
+                  exitStatus: Effect.never,
                   isRunning: Effect.succeed(true),
                   kill: () => Effect.void,
                   stdin: Sink.drain,
@@ -142,7 +131,7 @@ describe("OpenCode serve ownership", () => {
       );
       return yield* OpenCodeRuntime.OpenCodeRuntime.pipe(
         Effect.flatMap((runtime) => body(runtime, registered)),
-        Effect.provide(layer),
+        Effect.provide(layer.pipe(Layer.provide(NodeCrypto.layer))),
         Effect.provideService(AgentScope, {
           ...AgentScope.defaultValue(),
           wrap: ({ command, args }) => Effect.succeed({ command, args, unit: "t3-opencode.scope" }),

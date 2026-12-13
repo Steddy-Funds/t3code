@@ -47,7 +47,13 @@ describe("recordPredictionEdit", () => {
     const one = record([], text, text.replace("line 1\n", "line 1!\n"), 0);
     expect(record(one, one[0]!.last!.after, `${one[0]!.last!.after}?`, 1_500)).toHaveLength(2);
     expect(
-      record(one, one[0]!.last!.after, one[0]!.last!.after.replace("line 2\n", "x\n"), 100, "prediction"),
+      record(
+        one,
+        one[0]!.last!.after,
+        one[0]!.last!.after.replace("line 2\n", "x\n"),
+        100,
+        "prediction",
+      ),
     ).toHaveLength(2);
     expect(
       record(one, one[0]!.last!.after, one[0]!.last!.after.replace("line 25", "far"), 100),

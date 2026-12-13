@@ -2,7 +2,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
 
-import type { SubagentThreadTarget } from "./threadAgentsPresentation";
+import type { SubagentThreadTarget } from "@t3tools/client-runtime/state/thread-subagents";
 import { useOpenThreadInspector, useReturnToThread } from "./thread-inspector-navigation";
 import { useOpenLinkedThreadRead } from "./useOpenLinkedThread";
 

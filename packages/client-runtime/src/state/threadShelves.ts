@@ -205,7 +205,7 @@ export function groupThreadsByCreatedDay<
   const days: Array<{ readonly dayKey: string; readonly threads: T[] }> = [];
   for (const { thread, ms } of dated) {
     // Day headings follow the device's calendar, which DateTime does not model.
-    // @effect-diagnostics-next-line globalDate:off
+    // oxlint-disable-next-line effecttsgo/global-date -- This adapter needs direct access to the Node runtime.
     const date = new Date(ms);
     const dayKey = `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
     const last = days.at(-1);

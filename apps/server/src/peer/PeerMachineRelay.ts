@@ -30,13 +30,7 @@ const READ_TIMEOUT = Duration.seconds(15);
 /** A read this much younger than the interval is still the current one for another viewer. */
 const SHARE_SLACK_MS = 500;
 
-/**
- * Relays the status of a machine this environment links to, to a client of this environment.
- * Each read is the linked machine's own `t3_machine_read`, made over the link this environment
- * already holds and with nothing else asked of it: no processes, no `environmentId`, so the read
- * never goes on to a machine that one links to. A read is use of the link, so watching a machine
- * renews its session like any other call; revoking it there ends the reads.
- */
+// Watch the directly linked machine only. Forwarding another environmentId could traverse a second link.
 export class PeerMachineRelay extends Context.Service<
   PeerMachineRelay,
   {
@@ -51,14 +45,14 @@ const make = Effect.gen(function* () {
   const links = yield* PeerLinks.PeerLinks;
   const peers = yield* PeerMcpClient.PeerMcpClient;
 
-  /** Asked again before every read, so turning links off or unlinking ends the stream. */
+  /** Asked again before every read, so a policy denial or unlinking ends the stream. */
   const linkLabel = Effect.fn("PeerMachineRelay.linkLabel")(function* (
     environmentId: EnvironmentId,
   ) {
-    if (!(yield* links.enabled)) {
+    if (links.disabled !== undefined) {
       return yield* new LinkedMachineReadError({
         reason: "disabled",
-        message: PeerLinks.LINKED_ENVIRONMENTS_OFF,
+        message: links.disabled,
       });
     }
     // A storage hiccup is not an unlink: the read reports it instead.

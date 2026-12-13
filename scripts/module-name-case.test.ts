@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Lists tracked files with the real git CLI.
+// oxlint-disable effecttsgo/node-builtin-import -- Lists tracked files with the real git CLI.
 import * as NodeChildProcess from "node:child_process";
 import * as NodePath from "node:path";
 import { expect, it } from "vite-plus/test";

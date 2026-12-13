@@ -2,6 +2,7 @@ import type { ThemeAppearance } from "@t3tools/shared/themePalettes";
 
 import {
   resolveDiffThemeName,
+  useDiffThemeName as useAppliedDiffThemeName,
   themeEditorSurfaceCss,
   type DiffThemeName,
 } from "../lib/diffRendering";
@@ -12,7 +13,9 @@ import {
 
 /** The syntax theme for code painted at `appearance` under the active theme. */
 export function useDiffThemeName(appearance: ThemeAppearance): DiffThemeName {
-  return resolveDiffThemeName(appearance, usePaintedThemeEditorColors());
+  const name = useAppliedDiffThemeName(appearance);
+  const painted = usePaintedThemeEditorColors();
+  return painted?.syntax.appearance === appearance ? painted.syntax.name : name;
 }
 
 /** For code outside React (worker pools, editor plugins) that reads the theme when it paints. */

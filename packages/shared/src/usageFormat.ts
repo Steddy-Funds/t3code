@@ -1,10 +1,12 @@
-// @effect-diagnostics globalDate:off -- Usage windows are calendar days in the viewer's zone, derived from wall-clock "now" via Intl.
+// oxlint-disable effecttsgo/global-date -- Usage windows are calendar days in the viewer's zone, derived from wall-clock "now" via Intl.
 import {
   UsageDay,
   type UsageResolution,
   type UsageSource,
   type UsageSummaryInput,
 } from "@t3tools/contracts";
+
+import { sourceIdentity } from "./usageMerge.ts";
 
 const CURRENCY = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -48,6 +50,7 @@ export function usageSourceMessages(
   sources: readonly UsageSource[],
   malformedWarning: (count: number) => string = formatMalformedUsageWarning,
 ): readonly string[] {
+  const sourceKey = sourceIdentity(sources.map((source) => source.fingerprint));
   const messages = new Set<string>();
   const malformedBySource = new Map<string, number>();
   for (const source of sources) {
@@ -61,8 +64,7 @@ export function usageSourceMessages(
     }
     let message = source.message;
     if (source.malformedRecords > 0) {
-      const { hostId, provider, resolvedHomePath, volumeId } = source.fingerprint;
-      const key = JSON.stringify([hostId, provider, resolvedHomePath, volumeId]);
+      const key = sourceKey(source.fingerprint);
       malformedBySource.set(
         key,
         Math.max(malformedBySource.get(key) ?? 0, source.malformedRecords),
@@ -89,44 +91,77 @@ export function formatCount(value: number, locale?: string): string {
   return numberFormatter(formatLocale(locale), false).format(Math.round(value));
 }
 
-export function formatTokens(value: number): string {
-  return compact(value) ?? INTEGER.format(Math.round(value));
-}
-
 /** Three significant digits with K, M, B, T, and cents below $10: $0.68, $15.7, $1.57K. */
 export function formatCompactUsd(value: number): string {
   const sign = value < 0 ? "-" : "";
   const abs = Math.abs(value);
-  return `${sign}$${compact(abs) ?? trim(abs)}`;
+  return `${sign}$${abs >= 999.5 ? formatTokens(abs) : trim(abs)}`;
 }
 
-const UNITS = [
-  [1e12, "T"],
-  [1e9, "B"],
-  [1e6, "M"],
-  [1e3, "K"],
-] as const;
+const TOKEN_SUFFIXES = ["K", "M", "B", "T"] as const;
 
-// Picks the unit after rounding, so 999,600 reads 1M rather than 1000K.
-function compact(value: number): string | null {
-  const rounded = Number(value.toPrecision(3));
-  for (const [size, suffix] of UNITS) {
-    if (Math.abs(rounded) >= size) return `${trim(rounded / size)}${suffix}`;
+export function formatTokens(value: number, locale?: string): string {
+  if (Math.abs(Math.round(value)) < 1e3) return INTEGER.format(Math.round(value));
+  let scaled = value / 1e3;
+  let unit = 0;
+  // Choose the unit after rounding, so 999,999 reads 1M rather than 1000K.
+  while (Math.abs(Number(trim(scaled))) >= 1e3 && unit < TOKEN_SUFFIXES.length - 1) {
+    scaled /= 1e3;
+    unit += 1;
   }
-  return null;
+  return `${trim(scaled, formatLocale(locale))}${TOKEN_SUFFIXES[unit]}`;
 }
 
-function trim(value: number): string {
+const tokenFormatters = new Map<string, Intl.NumberFormat>();
+
+function tokenFormatter(locale: string, digits: number): Intl.NumberFormat {
+  const key = `${locale}:${digits}`;
+  let formatter = tokenFormatters.get(key);
+  if (formatter === undefined) {
+    formatter = new Intl.NumberFormat(locale, {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+      useGrouping: false,
+    });
+    tokenFormatters.set(key, formatter);
+  }
+  return formatter;
+}
+
+function trim(value: number, locale = "en-US"): string {
   const abs = Math.abs(value);
   const digits = abs >= 100 ? 0 : abs >= 10 ? 1 : 2;
-  return value.toFixed(digits).replace(/\.0+$/, "");
+  const fixed = value.toFixed(digits).replace(/\.0+$/, "");
+  if (locale === "en-US") return fixed;
+  return tokenFormatter(locale, fixed.includes(".") ? digits : 0).format(Number(fixed));
 }
 
-export function formatPercent(share: number, digits = 1): string {
+const percentFormatters = new Map<string, Intl.NumberFormat>();
+
+function percentFormatter(locale: string, digits: number): Intl.NumberFormat {
+  const key = `${locale}:${digits}`;
+  let formatter = percentFormatters.get(key);
+  if (formatter === undefined) {
+    formatter = new Intl.NumberFormat(locale, {
+      style: "percent",
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    });
+    percentFormatters.set(key, formatter);
+  }
+  return formatter;
+}
+
+export function formatPercent(share: number, digits = 1, locale?: string): string {
+  const format = (percent: number) =>
+    percentFormatter(formatLocale(locale), digits).format(Number(percent.toFixed(digits)) / 100);
   const percent = share * 100;
   const smallest = 10 ** -digits;
-  if (percent > 0 && percent < smallest) return `<${smallest.toFixed(digits)}%`;
-  return `${percent.toFixed(digits)}%`;
+  if (percent > 0 && percent < smallest) return `<${format(smallest)}`;
+  // A share short of the whole must not round up to 100%, as a nonzero one must not read 0%.
+  const largest = 100 - smallest;
+  if (percent < 100 && percent > largest) return `>${format(largest)}`;
+  return format(percent);
 }
 
 export function formatDayShort(day: string, locale?: string): string {

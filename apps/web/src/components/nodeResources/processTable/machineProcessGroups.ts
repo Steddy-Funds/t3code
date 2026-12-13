@@ -1,9 +1,11 @@
+import { m as resolveMessage } from "~/i18n/messages";
+import { msg } from "gt-react";
 import type { MachineProcessRow } from "@t3tools/client-runtime/state/machineProcessFrames";
 import { processProviderGroup } from "@t3tools/shared/processProviderGroup";
 
 import type { ProcessGroup } from "./processRows";
 
-const OTHER: ProcessGroup = { id: "other", label: "Other" };
+const OTHER: ProcessGroup = { id: "other", label: resolveMessage(msg("Other")) };
 
 /**
  * Groups a frame's rows by provider, then container, then "Other". A process inherits the group of

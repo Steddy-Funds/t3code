@@ -205,9 +205,13 @@ describe("scopeChips", () => {
 
 describe("predictionTouchesScopeComment", () => {
   const comments = scopeComments(
-    ["/* in shop/pay.tsp,", "   after the hold */", "let fee = 1;", "/* shop/x.tsp */", "let y = 2;"].join(
-      "\n",
-    ),
+    [
+      "/* in shop/pay.tsp,",
+      "   after the hold */",
+      "let fee = 1;",
+      "/* shop/x.tsp */",
+      "let y = 2;",
+    ].join("\n"),
   );
   const at = (line: number, character: number) => ({ line, character });
   const edit = (start: [number, number], end: [number, number], newText = "x") => ({

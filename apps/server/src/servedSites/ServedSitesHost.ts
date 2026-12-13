@@ -32,10 +32,7 @@ import { stoppableProcessTree, type TreeMember } from "./rules.ts";
 const failed = (detail: string) => new ServedSiteError({ reason: "failed", detail });
 const unavailable = (detail: string) => new ServedSiteError({ reason: "unavailable", detail });
 
-const tailscaleDetail = (error: {
-  readonly message: string;
-  readonly stderrDiagnostic?: string;
-}) =>
+const tailscaleDetail = (error: { readonly message: string; readonly stderrDiagnostic?: string }) =>
   error.stderrDiagnostic === undefined
     ? error.message
     : `${error.message} (${error.stderrDiagnostic})`;

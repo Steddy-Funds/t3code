@@ -37,6 +37,9 @@ impl HistoryRecorder {
             .is_some_and(|previous| previous.sampled_at_unix_ms > snapshot.sampled_at_unix_ms);
         let mut retained = snapshot.clone();
         retained.request_id = None;
+        for process in &mut retained.processes {
+            process.ownership_command = None;
+        }
         // Claimed subtrees belong to their claimants, not to T3's own history.
         retained.claimed_processes = None;
         if let Some(claimed_pids) = retained.claimed_pids.take() {
@@ -209,6 +212,8 @@ mod tests {
             run_time_ms: 0,
             name: "process".to_owned(),
             command,
+            ownership_command: None,
+            electron_role: None,
             status: "Run".to_owned(),
             cpu_percent: 0.0,
             cpu_time_ms: 0,
@@ -314,6 +319,8 @@ mod tests {
             run_time_ms: 0,
             name: "process".to_owned(),
             command: String::new(),
+            ownership_command: Some("process --private".to_owned()),
+            electron_role: None,
             status: "Run".to_owned(),
             cpu_percent: 0.0,
             cpu_time_ms: 0,
@@ -344,6 +351,12 @@ mod tests {
 
         let retained = history.read(10_000, 1_000);
         assert_eq!(retained.len(), 1);
+        assert!(
+            retained[0]
+                .processes
+                .iter()
+                .all(|process| process.ownership_command.is_none())
+        );
         assert!(retained[0].claimed_processes.is_none());
         assert!(retained[0].claimed_pids.is_none());
         assert_eq!(

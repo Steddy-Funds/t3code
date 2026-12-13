@@ -14,7 +14,7 @@ import {
 import type { CodePosition } from "@t3tools/contracts";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
-import { useGT } from "gt-react";
+import { part, plural, useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
 import { setComposerTspGhost, type TspGhostView } from "~/composer-tsp-ghost";
@@ -151,6 +151,7 @@ export function useComposerTabCompletion(
     )
       ? null
       : { from: caret.line, to: first.range.start.line };
+    const distance = jump === null ? 0 : Math.abs(jump.to - jump.from);
     const view: TspGhostView = {
       pos,
       edits,
@@ -159,9 +160,7 @@ export function useComposerTabCompletion(
       ...(jump === null
         ? {}
         : {
-            jumpLabel: gt("{count, plural, one {{count} line} other {{count} lines}}", {
-              count: Math.abs(jump.to - jump.from),
-            }),
+            jumpLabel: gt`${plural({ count: distance }, { one: part`${{ count: distance }} line`, other: part`${{ count: distance }} lines` })}`,
           }),
     };
     draw({ ...suggestion, view });

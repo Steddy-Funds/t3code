@@ -150,7 +150,7 @@ export function CodeCompletionList(props: {
           <div
             ref={listRef}
             role="listbox"
-            aria-label={gt("Completions")}
+            aria-label={gt`Completions`}
             className="overflow-y-auto py-0.5 [overflow-anchor:none]"
             onScroll={(event) =>
               setFirstVisible(Math.floor(event.currentTarget.scrollTop / ROW_HEIGHT))

@@ -1,3 +1,5 @@
+import { m as resolveMessage } from "~/i18n/messages";
+import { msg, useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   type AtomCommandResult,
@@ -57,33 +59,44 @@ interface SiteStatus {
 /** Null for a healthy live site; otherwise one short word, with the sentence for the tooltip. */
 function siteStatus(site: ServedSite): SiteStatus | null {
   if (isServedSiteTearingDown(site)) {
-    return { label: "Taking down", detail: "Retrying until its routes come down." };
+    return {
+      label: resolveMessage(msg("Taking down")),
+      detail: resolveMessage(msg("Retrying until its routes come down.")),
+    };
   }
   switch (site.status) {
     case "publishing":
-      return { label: "Publishing", detail: null };
+      return { label: resolveMessage(msg("Publishing")), detail: null };
     case "stopping":
       return site.awaitingExit === true
-        ? { label: "Waiting", detail: "The stop command ran; waiting for the server to exit." }
-        : { label: "Stopping", detail: null };
+        ? {
+            label: resolveMessage(msg("Waiting")),
+            detail: resolveMessage(msg("The stop command ran; waiting for the server to exit.")),
+          }
+        : { label: resolveMessage(msg("Stopping")), detail: null };
     case "live":
       return null;
     case "failed":
-      return { label: "Failed", detail: null };
+      return { label: resolveMessage(msg("Failed")), detail: null };
     case "removed":
       switch (site.removedReason) {
         case "pids-exited":
-          return { label: "Exited", detail: `${pidLabel(site)} exited.` };
+          return { label: resolveMessage(msg("Exited")), detail: `${pidLabel(site)} exited.` };
         case "stop-command":
-          return { label: "Stopped", detail: "Stopped by its stop command." };
+          return {
+            label: resolveMessage(msg("Stopped")),
+            detail: resolveMessage(msg("Stopped by its stop command.")),
+          };
         default:
-          return { label: "Stopped", detail: null };
+          return { label: resolveMessage(msg("Stopped")), detail: null };
       }
   }
 }
 
 /** Sites this thread's agent published. Hidden while it has none. */
 export function ThreadSitesPanel(props: ThreadSitesPanelProps) {
+  const gt = useGT();
+
   const sites = useThreadServedSites(props);
   const publicEnabled =
     useEnvironment(props.environmentId)?.serverConfig?.environment.capabilities.servedSites
@@ -141,7 +154,7 @@ export function ThreadSitesPanel(props: ThreadSitesPanelProps) {
     );
 
   return (
-    <ThreadDetailsSection headingId="thread-details-sites-heading" title="Sites">
+    <ThreadDetailsSection headingId="thread-details-sites-heading" title={gt`Sites`}>
       <ul className="m-0 list-none p-0">
         {sites.map((site, index) => (
           <SiteRow
@@ -158,7 +171,7 @@ export function ThreadSitesPanel(props: ThreadSitesPanelProps) {
       </ul>
       {showPublicHint ? (
         <p className="m-0 px-2 text-2xs text-muted-foreground">
-          Public URLs need servedSites.publicExposeCommand in the server's settings.json.
+          {gt`Public URLs need servedSites.publicExposeCommand in the server's settings.json.`}
         </p>
       ) : null}
     </ThreadDetailsSection>
@@ -178,6 +191,8 @@ interface SiteRowProps {
 // Globe, name, Public badge and copy, then status and action on the right. Only the name shrinks;
 // the widest fixed set (public, tearing down: badge, "Taking down", Dismiss) is ~14rem.
 function SiteRow(props: SiteRowProps) {
+  const gt = useGT();
+
   const { site } = props;
   const ended = isEnded(site);
   const tearingDown = isServedSiteTearingDown(site);
@@ -227,7 +242,7 @@ function SiteRow(props: SiteRowProps) {
         </Tooltip>
         {site.visibility === "public" && !ended ? (
           <Badge size="sm" variant="info">
-            Public
+            {gt`Public`}
           </Badge>
         ) : null}
         {url === null ? null : <CopySiteUrl url={url} />}
@@ -247,7 +262,7 @@ function SiteRow(props: SiteRowProps) {
               disabled={props.busy}
               onClick={() => props.onStop(true)}
             >
-              Force stop
+              {gt`Force stop`}
             </ThreadDetailsControl>
           ) : null}
         </div>
@@ -290,6 +305,8 @@ function SiteError(props: { readonly error: string }) {
 }
 
 function CopySiteUrl(props: { readonly url: string }) {
+  const gt = useGT();
+
   const { copyToClipboard, isCopied } = useCopyToClipboard();
   return (
     <Tooltip>
@@ -299,7 +316,7 @@ function CopySiteUrl(props: { readonly url: string }) {
             size="icon-xs"
             variant="ghost"
             part="icon"
-            aria-label={`Copy ${props.url}`}
+            aria-label={gt`Copy ${{ url: props.url }}`}
             onClick={() => copyToClipboard(props.url, undefined)}
           />
         }
@@ -310,7 +327,7 @@ function CopySiteUrl(props: { readonly url: string }) {
           <CopyIcon aria-hidden className="size-3" />
         )}
       </TooltipTrigger>
-      <TooltipPopup side="top">{isCopied ? "Copied" : "Copy URL"}</TooltipPopup>
+      <TooltipPopup side="top">{isCopied ? gt`Copied` : gt`Copy URL`}</TooltipPopup>
     </Tooltip>
   );
 }
@@ -322,6 +339,8 @@ function SiteActions(
     readonly hasError: boolean;
   },
 ) {
+  const gt = useGT();
+
   const { site } = props;
   if (props.ended || props.tearingDown) {
     if (!props.canDismiss) return null;
@@ -334,7 +353,7 @@ function SiteActions(
         disabled={props.busy}
         onClick={props.onDismiss}
       >
-        Dismiss
+        {gt`Dismiss`}
       </ThreadDetailsControl>
     );
     if (props.ended) return dismiss;
@@ -342,7 +361,7 @@ function SiteActions(
       <Tooltip>
         <TooltipTrigger render={dismiss} />
         <TooltipPopup side="left">
-          Stop retrying; the public or tailnet route may stay up.
+          {gt`Stop retrying; the public or tailnet route may stay up.`}
         </TooltipPopup>
       </Tooltip>
     );
@@ -358,12 +377,12 @@ function SiteActions(
   } as const;
   // Stopping a publishing site interrupts its hook; no stop command runs.
   if (site.status === "publishing") {
-    return <ThreadDetailsControl {...stopProps}>Stop</ThreadDetailsControl>;
+    return <ThreadDetailsControl {...stopProps}>{gt`Stop`}</ThreadDetailsControl>;
   }
   // A live site with an error and a stop command offers Force stop beside the error instead.
   if (site.status !== "live" || (props.hasError && site.stopCommand !== null)) return null;
   if (site.stopCommand === null) {
-    return <ThreadDetailsControl {...stopProps}>Stop</ThreadDetailsControl>;
+    return <ThreadDetailsControl {...stopProps}>{gt`Stop`}</ThreadDetailsControl>;
   }
   return (
     <CustomStop
@@ -380,6 +399,8 @@ function CustomStop(props: {
   readonly busy: boolean;
   readonly onConfirm: () => void;
 }) {
+  const gt = useGT();
+
   const [confirming, setConfirming] = useState(false);
   return (
     <>
@@ -396,18 +417,18 @@ function CustomStop(props: {
             />
           }
         >
-          Stop
+          {gt`Stop`}
         </TooltipTrigger>
         <TooltipPopup side="left">
-          Runs <code className="font-mono">{props.command}</code>
+          {gt`Runs`} <code className="font-mono">{props.command}</code>
         </TooltipPopup>
       </Tooltip>
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Run the agent's stop command?</AlertDialogTitle>
+            <AlertDialogTitle>{gt`Run the agent's stop command?`}</AlertDialogTitle>
             <AlertDialogDescription>
-              It runs on this machine outside the agent's sandbox.
+              {gt`It runs on this machine outside the agent's sandbox.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <pre className="mx-6 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted px-3 py-2 font-mono text-xs">
@@ -415,7 +436,7 @@ function CustomStop(props: {
           </pre>
           <AlertDialogFooter>
             <AlertDialogClose render={<Button variant="outline" size="sm" />}>
-              Cancel
+              {gt`Cancel`}
             </AlertDialogClose>
             <Button
               variant="destructive"
@@ -425,7 +446,7 @@ function CustomStop(props: {
                 props.onConfirm();
               }}
             >
-              Run and stop
+              {gt`Run and stop`}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>

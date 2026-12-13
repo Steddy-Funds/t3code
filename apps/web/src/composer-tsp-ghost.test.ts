@@ -95,21 +95,19 @@ describe("ghostDecorationSpecs", () => {
   it("draws a jump as one chip at the end of the caret's line, with the signed distance", () => {
     const down = ghostDecorationSpecs(
       BLOCK,
-      view(
-        [{ range: { start: at(4, 12), end: at(4, 13) }, newText: "3" }],
-        at(1, 4),
-        { from: 1, to: 4 },
-      ),
+      view([{ range: { start: at(4, 12), end: at(4, 13) }, newText: "3" }], at(1, 4), {
+        from: 1,
+        to: 4,
+      }),
     );
     expect(down).toEqual([{ kind: "jump", from: offset(1, 12), to: offset(1, 12), lines: 3 }]);
 
     const up = ghostDecorationSpecs(
       BLOCK,
-      view(
-        [{ range: { start: at(1, 12), end: at(1, 12) }, newText: "ld" }],
-        at(4, 0),
-        { from: 4, to: 1 },
-      ),
+      view([{ range: { start: at(1, 12), end: at(1, 12) }, newText: "ld" }], at(4, 0), {
+        from: 4,
+        to: 1,
+      }),
     );
     expect(up).toEqual([{ kind: "jump", from: BLOCK.length, to: BLOCK.length, lines: -3 }]);
   });

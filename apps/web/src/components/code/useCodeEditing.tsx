@@ -282,11 +282,11 @@ export function useCodeEditing(options: CodeEditingOptions) {
     const server = intel.server;
     const message =
       server?.state === "starting"
-        ? m(msg("Waiting for {name} to start…", { name: server.name }))
+        ? m(msg`Waiting for ${{ name: server.name }} to start…`)
         : server?.state === "indexing"
-          ? m(msg("Waiting for {name} to finish indexing…", { name: server.name }))
+          ? m(msg`Waiting for ${{ name: server.name }} to finish indexing…`)
           : failed && server
-            ? m(msg("{name} did not answer", { name: server.name }))
+            ? m(msg`${{ name: server.name }} did not answer`)
             : m(msg("No suggestions"));
     view.hint(caret, message);
   };

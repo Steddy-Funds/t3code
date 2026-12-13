@@ -91,11 +91,11 @@ export function PatchFilePreview(props: {
           resizable
           storageKey="t3code:patch-file-tree-width"
           defaultWidthFraction={0.3}
-          resizeLabel={gt("Resize patch files")}
+          resizeLabel={gt`Resize patch files`}
         >
           <Suspense>
             <DiffFileTree
-              ariaLabel={gt("Files in this patch")}
+              ariaLabel={gt`Files in this patch`}
               entries={diffFileTreeEntries(patch.files)}
               selectedPath={shownFile?.filePath ?? null}
               onSelectFile={selectPath}

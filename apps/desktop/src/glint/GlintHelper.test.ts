@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The suite spawns the mock helper fixture as a real executable.
+// oxlint-disable effecttsgo/node-builtin-import -- The suite spawns the mock helper fixture as a real executable.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

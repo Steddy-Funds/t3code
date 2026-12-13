@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import {
   formatSnoozeDuration,
   snoozeLogEntryAsOf,
@@ -39,20 +40,27 @@ function download(filename: string, type: string, contents: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-function entryDescription(entry: EnvironmentSnoozeLogEntry, nowMs: number) {
+function entryDescription(
+  entry: EnvironmentSnoozeLogEntry,
+  nowMs: number,
+  gt: ReturnType<typeof useGT>,
+) {
   const spent = entry.snoozedMs ?? nowMs - Date.parse(entry.snoozedAt);
   const asked = formatSnoozeDuration(entry.requestedMs);
   return (
     <>
       <RelativeTime timestamp={entry.snoozedAt} />
-      {` · ${formatSnoozeDuration(spent)} of ${asked}`}
-      {entry.endKind ? ` · ${SNOOZE_END_LABELS[entry.endKind]}` : " · still snoozed"}
+      {gt` · ${{ spent: formatSnoozeDuration(spent) }} of ${{ requested: asked }}`}
+      {entry.endKind
+        ? gt` · ${{ outcome: SNOOZE_END_LABELS[entry.endKind] }}`
+        : gt` · still snoozed`}
       {entry.presetLabel ? ` · ${entry.presetLabel}` : null}
     </>
   );
 }
 
 export function SnoozeHistoryPanel() {
+  const gt = useGT();
   const searchableSetting = useSearchableSetting();
   const { scope } = useSettingsScope();
   const { entries: allEntries, error, isLoading } = useSnoozeLogs(scope.environmentIds);
@@ -89,7 +97,7 @@ export function SnoozeHistoryPanel() {
                 if (isRange(value)) setRange(value);
               }}
             >
-              <SelectTrigger size="sm" className="w-36" aria-label="Time range">
+              <SelectTrigger size="sm" className="w-36" aria-label={gt`Time range`}>
                 <SelectValue />
               </SelectTrigger>
               <SelectPopup>
@@ -134,13 +142,17 @@ export function SnoozeHistoryPanel() {
                 ) : (
                   <AlarmClockIcon className="size-3.5 text-muted-foreground" />
                 )}
-                {isLoading ? "Loading snoozes" : error ? "Could not load snoozes" : "No snoozes"}
+                {isLoading
+                  ? gt`Loading snoozes`
+                  : error
+                    ? gt`Could not load snoozes`
+                    : gt`No snoozes`}
               </span>
             }
             description={
               isLoading
-                ? "Checking connected environments."
-                : (error ?? "Snoozes from now on show here, with the reason you gave.")
+                ? gt`Checking connected environments.`
+                : (error ?? gt`Snoozes from now on show here, with the reason you gave.`)
             }
           />
         ) : (
@@ -148,18 +160,22 @@ export function SnoozeHistoryPanel() {
             <SettingsRow
               key={group.reasonId ?? ""}
               title={group.label}
-              description={`${group.count} ${group.count === 1 ? "snooze" : "snoozes"} · ${formatSnoozeDuration(group.totalSnoozedMs)} snoozed`}
+              description={
+                group.count === 1
+                  ? gt`1 snooze · ${{ duration: formatSnoozeDuration(group.totalSnoozedMs) }} snoozed`
+                  : gt`${{ count: group.count }} snoozes · ${{ duration: formatSnoozeDuration(group.totalSnoozedMs) }} snoozed`
+              }
             />
           ))
         )}
       </SettingsSection>
       {entries.length > 0 ? (
-        <SettingsSection title="Snoozes">
+        <SettingsSection title={gt`Snoozes`}>
           {entries.slice(0, SHOWN_ENTRIES).map((entry) => (
             <SettingsRow
               key={`${entry.environmentId}:${entry.snoozeId}`}
-              title={entry.threadTitle ?? "Untitled thread"}
-              description={entryDescription(entry, nowMs)}
+              title={entry.threadTitle ?? gt`Untitled thread`}
+              description={entryDescription(entry, nowMs, gt)}
               status={
                 entry.reasonLabel
                   ? [entry.reasonLabel, entry.reasonNote].filter(Boolean).join(": ")

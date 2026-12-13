@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { type EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { Schema } from "effect";
@@ -31,6 +32,8 @@ export function TaskManagerTerminal({
   readonly autoFocus: boolean;
   readonly onClose: () => void;
 }) {
+  const gt = useGT();
+
   const closeTerminal = useAtomCommand(terminalEnvironment.close, "terminal close");
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const [advancedTypography] = useLocalStorage(
@@ -42,7 +45,7 @@ export function TaskManagerTerminal({
   if (config === null || cwd === null) return null;
   return (
     <MachineSection
-      title="Terminal"
+      title={gt`Terminal`}
       detail={cwd}
       actions={
         <>
@@ -61,9 +64,9 @@ export function TaskManagerTerminal({
               onClose();
             }}
           >
-            End session
+            {gt`End session`}
           </Button>
-          <Button variant="ghost" size="icon-xs" aria-label="Hide terminal" onClick={onClose}>
+          <Button variant="ghost" size="icon-xs" aria-label={gt`Hide terminal`} onClick={onClose}>
             <XIcon />
           </Button>
         </>
@@ -74,7 +77,7 @@ export function TaskManagerTerminal({
           threadRef={{ environmentId, threadId: MACHINE_TERMINAL_THREAD_ID }}
           threadId={MACHINE_TERMINAL_THREAD_ID}
           terminalId={MACHINE_TERMINAL_ID}
-          terminalLabel="Machine terminal"
+          terminalLabel={gt`Machine terminal`}
           cwd={cwd}
           advancedTypography={advancedTypography}
           onSessionExited={onClose}

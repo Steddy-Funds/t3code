@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Expected labels use the same local Date formatting as the summary.
+// oxlint-disable effecttsgo/global-date -- Expected labels use the same local Date formatting as the summary.
 import type { LoadCondition, LoadMetric, ScheduledTaskLoadSchedule } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 

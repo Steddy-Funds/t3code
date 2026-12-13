@@ -21,6 +21,7 @@ import {
   type SendReviewComments,
 } from "./imageComments";
 
+const decodeAnchor = Schema.decodeUnknownSync(ImageCommentAnchor);
 const image: CommentedImage = { source: "file", path: "docs/mock.png" };
 const pending = (id: string, overrides: Partial<PendingImagePin> = {}): PendingImagePin => ({
   id,
@@ -88,7 +89,7 @@ describe("pinReviewComment", () => {
     const long = pinReviewComment({ pin: pending("pin_1", { name: "n".repeat(300) }), number: 1 });
     expect(long.image?.name.length).toBeLessThanOrEqual(255);
     expect(long.filePath.length).toBeLessThanOrEqual(255);
-    expect(Schema.decodeUnknownSync(ImageCommentAnchor)(long.image)).toEqual(long.image);
+    expect(decodeAnchor(long.image)).toEqual(long.image);
 
     const blank = pinReviewComment({ pin: pending("pin_1", { name: "  \t " }), number: 1 });
     expect([blank.image?.name, blank.filePath]).toEqual(["image", "image"]);
@@ -154,7 +155,7 @@ describe("planPinSend", () => {
       ["a", 2],
       ["b", 3],
     ]);
-    expect(plan[0]!.numbered.map(({ pin, number }) => number)).toEqual(
+    expect(plan[0]!.numbered.map(({ number }) => number)).toEqual(
       plan[0]!.numbered.map(({ pin }) => pendingPinNumber(plan[0]!.group, pin.id)),
     );
   });

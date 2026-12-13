@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- Local eval reads fixture files and launches its test driver.
 import * as NodeChildProcess from "node:child_process";
-import * as NodeFs from "node:fs";
+import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
-import * as NodeUrl from "node:url";
+import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
 
 import * as Effect from "effect/Effect";
@@ -46,7 +46,7 @@ if (!values.out) throw new Error("Use --out <directory> [--models a,b] [--tsp <t
 const apiKey = process.env.CLIPROXYAPI_API_KEY ?? "";
 if (apiKey === "") throw new Error("Set CLIPROXYAPI_API_KEY (the proxy's key) in the environment.");
 const outDir = values.out;
-NodeFs.mkdirSync(outDir, { recursive: true });
+NodeFS.mkdirSync(outDir, { recursive: true });
 const cases = editPredictionCases.filter(
   (entry) => values.case === undefined || values.case.includes(entry.id),
 );
@@ -74,7 +74,9 @@ class Lsp {
     for (;;) {
       const header = this.#buffer.indexOf("\r\n\r\n");
       if (header === -1) return;
-      const length = Number(/Content-Length: (\d+)/i.exec(this.#buffer.subarray(0, header).toString())?.[1]);
+      const length = Number(
+        /Content-Length: (\d+)/i.exec(this.#buffer.subarray(0, header).toString())?.[1],
+      );
       if (this.#buffer.length < header + 4 + length) return;
       const message = JSON.parse(this.#buffer.subarray(header + 4, header + 4 + length).toString());
       this.#buffer = this.#buffer.subarray(header + 4 + length);
@@ -107,7 +109,7 @@ class Lsp {
   async start(root: string) {
     await this.request("initialize", {
       processId: process.pid,
-      rootUri: NodeUrl.pathToFileURL(root).href,
+      rootUri: NodeURL.pathToFileURL(root).href,
       capabilities: {},
     });
     this.notify("initialized", {});
@@ -117,9 +119,14 @@ class Lsp {
     const version = (this.#versions.get(uri) ?? 0) + 1;
     this.#versions.set(uri, version);
     if (version === 1) {
-      this.notify("textDocument/didOpen", { textDocument: { uri, languageId: "tsp", version, text } });
+      this.notify("textDocument/didOpen", {
+        textDocument: { uri, languageId: "tsp", version, text },
+      });
     } else {
-      this.notify("textDocument/didChange", { textDocument: { uri, version }, contentChanges: [{ text }] });
+      this.notify("textDocument/didChange", {
+        textDocument: { uri, version },
+        contentChanges: [{ text }],
+      });
     }
   }
 
@@ -133,34 +140,53 @@ if (lsp) await lsp.start(FIXTURES);
 
 /** The blocks the server caches when a file opens, built the way its rows build them. */
 async function openBlocks(entry: EditPredictionCase): Promise<Array<ContextBlock>> {
-  const uri = NodeUrl.pathToFileURL(NodePath.join(FIXTURES, entry.path)).href;
+  const uri = NodeURL.pathToFileURL(NodePath.join(FIXTURES, entry.path)).href;
   let fileContext: TspFileContext | undefined;
   if (lsp) {
     lsp.sync(uri, entry.text);
-    fileContext = (await lsp.request("tsp/fileContext", { textDocument: { uri } })) as TspFileContext;
+    fileContext = (await lsp.request("tsp/fileContext", {
+      textDocument: { uri },
+    })) as TspFileContext;
   }
   const env = {
     document: { cwd: FIXTURES, path: entry.path },
-    opened: { document: { cwd: FIXTURES, path: entry.path }, firstLine: entry.text.split("\n")[0] ?? "", recentFiles: [] },
+    opened: {
+      document: { cwd: FIXTURES, path: entry.path },
+      firstLine: entry.text.split("\n")[0] ?? "",
+      recentFiles: [],
+    },
     fileContext: Effect.succeed(fileContext),
   };
   const blocks: Array<ContextBlock> = [];
   for (const row of CONTEXT_FETCHERS) {
-    if (row.when !== "onOpen" || !["scopeChain", "namespace", "placement"].includes(row.id)) continue;
+    if (row.when !== "onOpen" || !["scopeChain", "namespace", "placement"].includes(row.id))
+      continue;
     const text = await Effect.runPromise(
       row.fetch(env as never).pipe(Effect.orElseSucceed(() => "")),
     );
-    blocks.push({ fetcher: row.id, title: row.title, slot: row.slot, text, tokens: estimateTokens(text) });
+    blocks.push({
+      fetcher: row.id,
+      title: row.title,
+      slot: row.slot,
+      text,
+      tokens: estimateTokens(text),
+    });
   }
   const rules = CONTEXT_FETCHERS.find((row) => row.id === "rules")!;
-  blocks.push({ fetcher: "rules", title: rules.title, slot: rules.slot, text: TSP_RULES_PLACEHOLDER, tokens: estimateTokens(TSP_RULES_PLACEHOLDER) });
+  blocks.push({
+    fetcher: "rules",
+    title: rules.title,
+    slot: rules.slot,
+    text: TSP_RULES_PLACEHOLDER,
+    tokens: estimateTokens(TSP_RULES_PLACEHOLDER),
+  });
   return blocks;
 }
 
 /** `tsp/cursorContext` right after a change, as a keystroke would ask it: in time or left out. */
 async function cursorBlock(entry: EditPredictionCase) {
   if (!lsp) return { block: undefined, ms: undefined, inTime: false };
-  const uri = NodeUrl.pathToFileURL(NodePath.join(FIXTURES, entry.path)).href;
+  const uri = NodeURL.pathToFileURL(NodePath.join(FIXTURES, entry.path)).href;
   lsp.sync(uri, `${entry.text}\n`);
   lsp.sync(uri, entry.text);
   const started = performance.now();
@@ -174,7 +200,13 @@ async function cursorBlock(entry: EditPredictionCase) {
   const row = CONTEXT_FETCHERS.find((candidate) => candidate.id === "cursor")!;
   const text = inTime ? formatCursor(answer) : "";
   return {
-    block: { fetcher: "cursor", title: row.title, slot: row.slot, text, tokens: estimateTokens(text) },
+    block: {
+      fetcher: "cursor",
+      title: row.title,
+      slot: row.slot,
+      text,
+      tokens: estimateTokens(text),
+    },
     ms,
     inTime,
   };
@@ -192,7 +224,14 @@ interface Call {
   readonly error?: string | undefined;
 }
 
-async function ask(model: string, text: string, caret: EditPredictionCase["caret"], blocks: ReadonlyArray<ContextBlock>, fresh: ReadonlyArray<ContextBlock>, signal?: AbortSignal): Promise<Call> {
+async function ask(
+  model: string,
+  text: string,
+  caret: EditPredictionCase["caret"],
+  blocks: ReadonlyArray<ContextBlock>,
+  fresh: ReadonlyArray<ContextBlock>,
+  signal?: AbortSignal,
+): Promise<Call> {
   const window = cutWindow(text, caret);
   const prompt = assemblePrompt(format, blocks, fresh, window);
   const profile = profileFor(model);
@@ -254,7 +293,9 @@ function grade(entry: EditPredictionCase, call: Call) {
   const exact =
     entry.kind === "line"
       ? normalize(after[entry.expectedAt]) === expected
-      : after.some((line, index) => Math.abs(index - entry.expectedAt) <= 1 && normalize(line) === expected);
+      : after.some(
+          (line, index) => Math.abs(index - entry.expectedAt) <= 1 && normalize(line) === expected,
+        );
   const typed = normalize(entry.text.split("\n")[entry.caret.line]);
   const wanted = expected.slice(typed.length, typed.length + 8);
   const written = normalize(after[entry.expectedAt]).slice(typed.length, typed.length + 8);
@@ -269,11 +310,16 @@ function grade(entry: EditPredictionCase, call: Call) {
 
 const percentile = (values: ReadonlyArray<number>, fraction: number) => {
   const sorted = values.toSorted((a, b) => a - b);
-  return sorted.length === 0 ? NaN : (sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * fraction))] as number);
+  return sorted.length === 0
+    ? NaN
+    : (sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * fraction))] as number);
 };
 
 const rows: Array<Record<string, unknown>> = [];
-const contextFor = new Map<string, { blocks: Array<ContextBlock>; cursor: Awaited<ReturnType<typeof cursorBlock>> }>();
+const contextFor = new Map<
+  string,
+  { blocks: Array<ContextBlock>; cursor: Awaited<ReturnType<typeof cursorBlock>> }
+>();
 for (const entry of cases) {
   contextFor.set(entry.id, { blocks: await openBlocks(entry), cursor: await cursorBlock(entry) });
 }
@@ -289,7 +335,13 @@ await Promise.all(
       // The chained call: the edit after this one, asked as if it were taken (no cursor block).
       const chained =
         graded.prediction.edits.length > 0
-          ? await ask(model, graded.prediction.textAfter, graded.prediction.newCursor, context.blocks, [])
+          ? await ask(
+              model,
+              graded.prediction.textAfter,
+              graded.prediction.newCursor,
+              context.blocks,
+              [],
+            )
           : undefined;
       rows.push({
         arm: "single",
@@ -325,8 +377,16 @@ if (race.length > 1) {
     const controllers = race.map(() => new AbortController());
     const winner = await Promise.any(
       race.map(async (model, index) => {
-        const call = await ask(model, entry.text, entry.caret, context.blocks, fresh, controllers[index]!.signal);
-        if (call.error !== undefined || call.reply.malformed === true) throw new Error(call.error ?? "malformed");
+        const call = await ask(
+          model,
+          entry.text,
+          entry.caret,
+          context.blocks,
+          fresh,
+          controllers[index]!.signal,
+        );
+        if (call.error !== undefined || call.reply.malformed === true)
+          throw new Error(call.error ?? "malformed");
         controllers.forEach((controller, other) => other !== index && controller.abort());
         return call;
       }),
@@ -348,9 +408,10 @@ if (race.length > 1) {
 }
 lsp?.stop();
 
-NodeFs.writeFileSync(NodePath.join(outDir, "results.json"), JSON.stringify(rows, null, 2));
+NodeFS.writeFileSync(NodePath.join(outDir, "results.json"), JSON.stringify(rows, null, 2));
 const fmt = (ms: number) => (Number.isNaN(ms) ? "–" : `${(ms / 1000).toFixed(2)} s`);
-const pct = (part: number, whole: number) => (whole === 0 ? "–" : `${Math.round((100 * part) / whole)}%`);
+const pct = (part: number, whole: number) =>
+  whole === 0 ? "–" : `${Math.round((100 * part) / whole)}%`;
 const numbers = (list: ReadonlyArray<Record<string, unknown>>, key: string) =>
   list.flatMap((row) => (typeof row[key] === "number" ? [row[key] as number] : []));
 const lines = [
@@ -376,7 +437,9 @@ if (raced.length > 0) {
     `| race (${race.join(" + ")}) | – | ${fmt(percentile(numbers(raced, "firstEditMs"), 0.5))} / ${fmt(percentile(numbers(raced, "firstEditMs"), 0.95))} | ${fmt(percentile(numbers(raced, "totalMs"), 0.5))} / ${fmt(percentile(numbers(raced, "totalMs"), 0.95))} | – | ${pct(raced.filter((row) => row.parsed).length, raced.length)} | ${pct(raced.filter((row) => row.exact).length, raced.length)} | ${pct(raced.filter((row) => row.kind === "line" && row.prefix).length, raced.filter((row) => row.kind === "line").length)} | ${pct(raced.filter((row) => row.none).length, raced.length)} | wins: ${[...wins].map(([model, count]) => `${model} ${count}`).join(", ")} |`,
   );
 }
-const cursorMs = [...contextFor.values()].flatMap((entry) => (entry.cursor.ms === undefined ? [] : [entry.cursor.ms]));
+const cursorMs = [...contextFor.values()].flatMap((entry) =>
+  entry.cursor.ms === undefined ? [] : [entry.cursor.ms],
+);
 lines.push(
   "",
   lsp
@@ -385,5 +448,5 @@ lines.push(
   "",
   "Chained total is the call made for the edit after an answer, as if it were taken; in the editor it starts as the answer shows, so a Tab waits only for what is left of it.",
 );
-NodeFs.writeFileSync(NodePath.join(outDir, "summary.md"), `${lines.join("\n")}\n`);
-console.log(lines.join("\n"));
+NodeFS.writeFileSync(NodePath.join(outDir, "summary.md"), `${lines.join("\n")}\n`);
+process.stdout.write(`${lines.join("\n")}\n`);

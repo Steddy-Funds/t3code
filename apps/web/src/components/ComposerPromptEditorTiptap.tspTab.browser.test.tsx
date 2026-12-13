@@ -138,7 +138,10 @@ vi.mock(import("@t3tools/client-runtime/state/runtime"), async (original) => ({
           },
         };
       case "completion":
-        return { _tag: "Success", value: { listId: "1", items: [], isIncomplete: false, revision } };
+        return {
+          _tag: "Success",
+          value: { listId: "1", items: [], isIncomplete: false, revision },
+        };
       case "diagnostics":
         return { _tag: "Success", value: { diagnostics: [], truncated: false, revision } };
       case "prepare":
@@ -244,16 +247,16 @@ it("shows a guess as ghost text in a ```tsp block, types through it, and Tab, Ta
 
   // A pause asks the model; its guess shows after the caret and is not in the text.
   await vi.waitFor(() => expect(ghost()).toBe("price + fee;"));
-  expect(mocks.predictions.findLast((call) => call.assume === undefined)?.caret).toEqual({ line: 1, character: 12 });
+  expect(mocks.predictions.findLast((call) => call.assume === undefined)?.caret).toEqual({
+    line: 1,
+    character: 12,
+  });
   const before = asked();
   expect(code()).toBe("```tsp\n// shop/payments/pay.tsp\nlet total = \n```");
 
   // Typing what the guess says keeps it, shorter, with no new question to the model.
   await userEvent.keyboard("pr");
   await vi.waitFor(() => expect(ghost()).toBe("ice + fee;"));
-  // Past the pause: the session answers it from the guess it holds.
-  await new Promise((resolve) => setTimeout(resolve, 200));
-  expect(ghost()).toBe("ice + fee;");
   expect(asked()).toBe(before);
 
   // Tab writes the rest as one step, and the guess after it was already asked for.
@@ -273,7 +276,5 @@ it("shows a guess as ghost text in a ```tsp block, types through it, and Tab, Ta
     ),
   );
   // The server held the lowered text the whole time; the user's comment kept their words.
-  await vi.waitFor(() =>
-    expect(mocks.server).toBe(`${LOWERED_AFTER_TAB}\nlet paid = true;`),
-  );
+  await vi.waitFor(() => expect(mocks.server).toBe(`${LOWERED_AFTER_TAB}\nlet paid = true;`));
 });

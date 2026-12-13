@@ -16,12 +16,13 @@ describe("DiffWorkerError", () => {
     );
   });
 
-  it("accepts exactly the names in ALL_DIFF_THEME_NAMES", () => {
+  it("accepts built-in and imported syntax palettes and rejects non-string names", () => {
     const themeName = Schema.Struct(DiffWorkerError.fields).fields.themeName;
     const decode = Schema.is(themeName);
     for (const name of ALL_DIFF_THEME_NAMES) expect(decode(name), name).toBe(true);
-    for (const name of ["material-deep-ocean-2", "github-dark", "", "Pierre-Dark", "t3-light "]) {
-      expect(decode(name), name).toBe(false);
+    expect(decode("t3-syntax-dark-ab123")).toBe(true);
+    for (const name of [null, false, 12, {}]) {
+      expect(decode(name)).toBe(false);
     }
   });
 });

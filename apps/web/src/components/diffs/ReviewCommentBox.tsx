@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 
 import { DiffCommentAnnotation } from "./DiffCommentAnnotation";
@@ -14,6 +15,7 @@ export function ReviewCommentBox<TRange>({
   annotation,
   drafts,
   onDismiss,
+  onQuote,
 }: {
   /** With an environment, the draft can be dictated; its project supplies vocabulary. */
   environmentId?: EnvironmentId | undefined;
@@ -26,7 +28,10 @@ export function ReviewCommentBox<TRange>({
   >;
   /** The box closed or the comment went: drop what the surface kept for it, like a selection. */
   onDismiss?: () => void;
+  onQuote?: () => void;
 }) {
+  const gt = useGT();
+
   if (annotation.kind === "comment") {
     const remove = () => {
       onDismiss?.();
@@ -64,16 +69,35 @@ export function ReviewCommentBox<TRange>({
         onDismiss?.();
         drafts.cancel();
       }}
-      {...(sendNow
+      {...(onQuote && !annotation.text.trim()
         ? {
-            submitLabel: "Send",
-            onComment: (text: string) => {
-              onDismiss?.();
-              void sendNow(text);
+            onComment: addToMessage,
+            secondaryAction: {
+              label: gt({ context: "verb, quotes selected code into the prompt" })`Quote`,
+              allowEmpty: true,
+              onAction: (text: string) => {
+                if (text) addToMessage(text);
+                else {
+                  onDismiss?.();
+                  onQuote();
+                }
+              },
             },
-            secondaryAction: { label: "Add to message", shiftEnter: true, onAction: addToMessage },
           }
-        : { onComment: addToMessage })}
+        : sendNow
+          ? {
+              submitLabel: gt`Send`,
+              onComment: (text: string) => {
+                onDismiss?.();
+                void sendNow(text);
+              },
+              secondaryAction: {
+                label: gt`Add to message`,
+                shiftEnter: true,
+                onAction: addToMessage,
+              },
+            }
+          : { onComment: addToMessage })}
     />
   );
 }

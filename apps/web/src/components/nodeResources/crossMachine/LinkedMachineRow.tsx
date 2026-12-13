@@ -43,7 +43,7 @@ export function LinkedMachineRow({
   const frame = Option.getOrNull(AsyncResult.value(result));
   const status = linkedMachineStatus(result);
   const problem = AsyncResult.isFailure(result)
-    ? linkedFailureMessage(result.cause, gt("This machine can no longer be read."))
+    ? linkedFailureMessage(result.cause, gt`This machine can no longer be read.`)
     : frame?.type === "unavailable"
       ? frame.message
       : null;

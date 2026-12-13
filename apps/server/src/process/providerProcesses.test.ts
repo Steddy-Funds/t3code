@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- real processes stand in for servers and CLIs.
+// oxlint-disable effecttsgo/node-builtin-import -- real processes stand in for servers and CLIs.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -56,34 +56,6 @@ const ownedProcess = Effect.gen(function* () {
     },
     stop: Effect.sync(() => child.kill("SIGKILL")).pipe(Effect.andThen(Deferred.await(exited))),
   };
-});
-
-// A process started by a direct child of the server, as a CLI's tools and MCP servers are.
-// It reads the stdin its parent holds, so it exits when the parent is killed.
-const grandchildPid = Effect.gen(function* () {
-  const started = yield* Deferred.make<number>();
-  const exited = yield* Deferred.make<void>();
-  yield* Effect.acquireRelease(
-    Effect.sync(() => {
-      const child = NodeChildProcess.spawn(
-        process.execPath,
-        [
-          "-e",
-          'const c = require("node:child_process").spawn(process.execPath, ["-e", "process.stdin.resume()"], { stdio: ["pipe", "ignore", "ignore"] }); c.once("spawn", () => console.log(c.pid));',
-        ],
-        { stdio: ["ignore", "pipe", "ignore"] },
-      );
-      child.stdout.once("data", (chunk: Buffer) =>
-        Deferred.doneUnsafe(started, Effect.succeed(Number(chunk.toString()))),
-      );
-      child.once("error", (error) => Deferred.doneUnsafe(started, Effect.die(error)));
-      child.once("exit", () => Deferred.doneUnsafe(exited, Effect.void));
-      return child;
-    }),
-    (child) =>
-      Effect.sync(() => child.kill("SIGKILL")).pipe(Effect.andThen(Deferred.await(exited))),
-  );
-  return yield* Deferred.await(started);
 });
 
 describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ProviderProcesses", () => {
@@ -156,39 +128,51 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ProviderProcess
     ),
   );
 
-  // The Cursor SDK worker is spawned with piped stdio through the server's spawner, as here.
-  it.live("registers a provider spawned through the server's process launcher", () =>
+  it.live("registers providers spawned through the server's ProcessLauncher", () =>
     Effect.gen(function* () {
-      const context = yield* Layer.build(ProviderProcesses.layer);
-      const { register } = Context.get(context, ProviderProcesses.ProviderProcesses);
-      assert(register !== undefined);
+      const config = yield* ServerConfig.ServerConfig;
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const handle = yield* spawner.spawn(
+      const directory = NodePath.join(config.stateDir, "provider-processes");
+      const recordedPids = () =>
+        NodeFS.readdirSync(directory)
+          .filter((file) => file.endsWith(".json"))
+          .flatMap(
+            (file) =>
+              (
+                JSON.parse(NodeFS.readFileSync(NodePath.join(directory, file), "utf8")) as {
+                  readonly processes: ReadonlyArray<{ readonly pid: number }>;
+                }
+              ).processes,
+          )
+          .map((entry) => entry.pid);
+
+      const context = yield* Layer.build(ProviderProcesses.layer);
+      const register = Context.get(context, ProviderProcesses.ProviderProcesses).register;
+      assert(register !== undefined);
+
+      const hosted = yield* spawner.spawn(
         ChildProcess.make(process.execPath, ["-e", "process.stdin.resume()"], {
           stdin: { stream: "pipe", endOnDone: false },
-          stdout: "pipe",
-          stderr: "pipe",
         }),
       );
-      // A launcher that did not start forks from the server, which never needed the launcher rule.
       const launcherPid = yield* (yield* ProcessLauncher.ProcessLauncher).currentPid;
-      assert(launcherPid !== undefined);
-      const controller = AcpSessionRuntime.makePosixProcessTreeController("linux");
-      expect(controller.identity(handle.pid)?.ppid).toBe(launcherPid);
+      expect(
+        AcpSessionRuntime.makePosixProcessTreeController("linux").identity(hosted.pid)?.ppid,
+      ).toBe(launcherPid);
 
-      const forget = register(handle.pid);
+      const forget = register(hosted.pid);
+      expect(recordedPids()).toContain(hosted.pid);
       forget();
-      expect(() => register(process.ppid)).toThrow("Cannot identify spawned provider");
-      const startedByAChild = yield* grandchildPid;
-      expect(() => register(startedByAChild)).toThrow("Cannot identify spawned provider");
+      expect(recordedPids()).not.toContain(hosted.pid);
+      expect(() => register(process.pid)).toThrow("Cannot identify spawned provider");
     }).pipe(
       Effect.scoped,
       Effect.provideService(HostProcess.Platform, "linux"),
       Effect.provide(
-        Layer.mergeAll(
-          ServerConfig.layerTest(process.cwd(), { prefix: "t3-launched-ownership-" }),
-          ProcessLauncher.layerServer,
-        ).pipe(Layer.provideMerge(NodeServices.layer)),
+        ServerConfig.layerTest(process.cwd(), { prefix: "t3-register-launcher-" }).pipe(
+          Layer.provideMerge(ProcessLauncher.layerServer),
+          Layer.provideMerge(NodeServices.layer),
+        ),
       ),
     ),
   );

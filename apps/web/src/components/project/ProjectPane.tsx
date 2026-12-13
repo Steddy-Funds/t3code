@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   scopedThreadKey,
@@ -116,6 +117,8 @@ function useTokenAfterFirst(token: string | null): string | null {
 }
 
 function ProjectFiles({ target }: { target: ProjectPaneTarget }) {
+  const gt = useGT();
+
   const { environmentId, cwd, threadRef } = target;
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   // Unknown until the session loads; only a loaded session without the grant blocks the tree.
@@ -142,7 +145,7 @@ function ProjectFiles({ target }: { target: ProjectPaneTarget }) {
   );
   const focusPending = useProjectPaneStore((state) => state.treeFocusPending);
 
-  if (!canRead) return <PaneMessage>This connection can't browse files.</PaneMessage>;
+  if (!canRead) return <PaneMessage>{gt`This connection can't browse files.`}</PaneMessage>;
   return (
     <>
       <FileBrowserPanel
@@ -151,8 +154,8 @@ function ProjectFiles({ target }: { target: ProjectPaneTarget }) {
         projectName={target.projectName}
         selectedPath={openedPath}
         selectedPathRevealId={openedRevealId}
-        onOpenFile={(relativePath) =>
-          useRightPanelStore.getState().openFile(threadRef, relativePath)
+        onOpenFile={(relativePath, tabMode) =>
+          useRightPanelStore.getState().openFile(threadRef, relativePath, undefined, tabMode)
         }
         workspaceMutationId={refreshToken}
         projectPane={{
@@ -183,13 +186,15 @@ export default function ProjectPane({
   target: ProjectPaneTarget | null;
   active: boolean;
 }) {
+  const gt = useGT();
+
   const [shown, setShown] = useState(target);
   if (active && !sameTarget(shown, target)) setShown(target);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" {...focusScopeProps("project-tree")}>
       {shown === null ? (
-        <PaneMessage>Open a thread to browse its project's files.</PaneMessage>
+        <PaneMessage>{gt`Open a thread to browse its project's files.`}</PaneMessage>
       ) : (
         <ProjectFiles key={`${shown.environmentId}:${shown.cwd}`} target={shown} />
       )}

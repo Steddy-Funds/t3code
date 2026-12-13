@@ -56,6 +56,8 @@ vi.mock(import("~/state/machineResources"), async () => {
   const { Atom, AsyncResult } = await import("effect/reactivity");
   const Cause = await import("effect/Cause");
   const indicator = Atom.make(() => state.indicator);
+  const status = Atom.make(() => AsyncResult.success(state.snapshot));
+  const mayControl = Atom.make(true);
   const capable = Atom.make(() => state.capable);
   const atoms = state.atoms as Map<string, Atom.Atom<unknown>>;
   return {
@@ -64,6 +66,7 @@ vi.mock(import("~/state/machineResources"), async () => {
       machineCapableAtom: () => capable,
     } as never,
     machineResources: {
+      nodePower: { permissionAtom: () => mayControl },
       threadResources: (_id: string, threadId: string) => {
         state.threadResourceRequests.push(threadId);
         return Atom.make(() =>
@@ -72,7 +75,8 @@ vi.mock(import("~/state/machineResources"), async () => {
             : AsyncResult.success({ current: null, history: [], ...state.lineage }),
         );
       },
-      machine: (_id: string, input: { intervalMs: number; historyMs: number }) => {
+      machine: (_id: string, input?: { intervalMs: number; historyMs: number }) => {
+        if (!input) return status;
         const key = `machine:${input.intervalMs}:${input.historyMs}`;
         state.requested.add(key);
         let atom = atoms.get(key);

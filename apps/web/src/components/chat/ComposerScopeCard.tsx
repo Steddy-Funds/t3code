@@ -1,6 +1,6 @@
 import type { ScopeChip } from "@t3tools/client-runtime/state/tsp-scope-comments";
 import type { CodeScopeAnchor, CodeScopePlacement, EnvironmentId } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { part, plural, useGT } from "gt-react";
 
 import { Button } from "~/components/ui/button";
 import { Popover, PopoverPopup } from "~/components/ui/popover";
@@ -21,15 +21,15 @@ export function scopeChipLabel(
 ): { readonly label: string; readonly note?: string } {
   const { state } = chip;
   if (state._tag === "resolving") return { label: "" };
-  if (state._tag === "unresolved") return { label: gt("no place found") };
+  if (state._tag === "unresolved") return { label: gt`no place found` };
   const { anchor } = state;
   const label = anchor.exists
     ? anchor.line === undefined
       ? fileName(anchor.path)
-      : gt("{file}:{line} · end of file", { file: fileName(anchor.path), line: anchor.line })
-    : gt("new · {path}", { path: anchor.path });
+      : gt`${{ file: fileName(anchor.path) }}:${{ line: anchor.line }} · end of file`
+    : gt`new · ${{ path: anchor.path }}`;
   return state.candidates.length > 1
-    ? { label, note: gt("1 of {count}", { count: state.candidates.length }) }
+    ? { label, note: gt`1 of ${{ count: state.candidates.length }}` }
     : { label };
 }
 
@@ -90,13 +90,13 @@ export function ComposerScopeCard(props: {
           <div className="flex min-w-0 items-baseline gap-2">
             <span className="shrink-0 rounded border px-1 font-mono text-2xs text-muted-foreground uppercase">
               {anchor === null
-                ? gt("No place")
+                ? gt`No place`
                 : anchor.exists
-                  ? gt("File", { $context: "a source file, as a label" })
-                  : gt("New file")}
+                  ? gt({ context: "a source file, as a label" })`File`
+                  : gt`New file`}
             </span>
             {anchor === null ? (
-              <span className="font-mono font-semibold">{gt("checked on its own")}</span>
+              <span className="font-mono font-semibold">{gt`checked on its own`}</span>
             ) : (
               <>
                 <span className="shrink-0 font-mono font-semibold">{fileName(anchor.path)}</span>
@@ -109,18 +109,15 @@ export function ComposerScopeCard(props: {
 
           {anchor === null ? (
             <p className="text-muted-foreground">
-              {gt(
-                "Nothing in this project matches “{words}”. The code under it sees the names in this prompt only.",
-                { words: chip.comment.words },
-              )}
+              {gt`Nothing in this project matches “${{ words: chip.comment.words }}”. The code under it sees the names in this prompt only.`}
             </p>
           ) : !anchor.exists ? (
             <>
               <p className="text-muted-foreground">
-                {gt("No file yet. The section is checked as a new file in this folder.")}
+                {gt`No file yet. The section is checked as a new file in this folder.`}
               </p>
               {peek.data !== null && peek.data.beside.length > 0 ? (
-                <NameRow label={gt("beside")} names={peek.data.beside} />
+                <NameRow label={gt`beside`} names={peek.data.beside} />
               ) : null}
             </>
           ) : peek.data !== null ? (
@@ -140,19 +137,20 @@ export function ComposerScopeCard(props: {
                   </div>
                 ))}
               <div className="border-s-2 border-foreground bg-muted/60 px-2 leading-5 text-muted-foreground">
-                {gt(
-                  "{count, plural, one {this section, {count} line} other {this section, {count} lines}}",
+                {gt`${plural(
+                  { count: governed },
                   {
-                    count: governed,
+                    one: part`this section, ${{ count: governed }} line`,
+                    other: part`this section, ${{ count: governed }} lines`,
                   },
-                )}
+                )}`}
               </div>
             </button>
           ) : null}
 
           {names.length > 0 ? (
             <NameRow
-              label={gt("in scope")}
+              label={gt`in scope`}
               names={names.map((name) =>
                 name.type === undefined ? name.name : `${name.name}: ${name.type}`,
               )}
@@ -161,16 +159,16 @@ export function ComposerScopeCard(props: {
 
           {state._tag === "resolved" && state.by === "user" ? (
             <div className="flex items-center justify-between gap-2">
-              <span className="text-muted-foreground">{gt("You picked this place.")}</span>
+              <span className="text-muted-foreground">{gt`You picked this place.`}</span>
               <Button type="button" size="xs" variant="outline" onClick={props.onFindAgain}>
-                {gt("Find one again")}
+                {gt`Find one again`}
               </Button>
             </div>
           ) : null}
 
           {candidates.length > 0 ? (
             <div className="flex flex-col gap-1">
-              <span className="text-muted-foreground">{gt("Other places it considered")}</span>
+              <span className="text-muted-foreground">{gt`Other places it considered`}</span>
               <div className="flex flex-wrap gap-1">
                 {candidates.map((candidate) =>
                   candidate.path === undefined ? null : (

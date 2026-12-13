@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - stubs the node:os and node:fs/promises reads.
+// oxlint-disable effecttsgo/node-builtin-import -- stubs the node:os and node:fs/promises reads.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import { describe, expect, it, vi } from "vite-plus/test";

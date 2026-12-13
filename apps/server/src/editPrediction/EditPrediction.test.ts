@@ -1223,25 +1223,29 @@ describe("EditPrediction: a composer block", () => {
       ),
   );
 
-  it.effect("asks for no section on a chained prediction, which describes text not yet written", () =>
-    session(
-      ({ fx, service, client }) =>
-        Effect.gen(function* () {
-          const first = yield* service.predict(predictInput({ document: BLOCK }), client);
-          yield* service.predict(predictInput({ document: BLOCK, assume: first.id }), client);
-          expect(fx.sectionAsks.filter((params) => params.position !== undefined)).toHaveLength(1);
-        }),
-      {
-        setup: (fx) => {
-          fx.answers["tsp/fileContext"] = (input) =>
-            Effect.sync(() => {
-              fx.sectionAsks.push(input.params);
-              return { namespace: "shop", siblings: [] };
-            });
-          fx.scripts.push([EDIT_TOTAL], ["=3│let fee = 2;\n"]);
+  it.effect(
+    "asks for no section on a chained prediction, which describes text not yet written",
+    () =>
+      session(
+        ({ fx, service, client }) =>
+          Effect.gen(function* () {
+            const first = yield* service.predict(predictInput({ document: BLOCK }), client);
+            yield* service.predict(predictInput({ document: BLOCK, assume: first.id }), client);
+            expect(fx.sectionAsks.filter((params) => params.position !== undefined)).toHaveLength(
+              1,
+            );
+          }),
+        {
+          setup: (fx) => {
+            fx.answers["tsp/fileContext"] = (input) =>
+              Effect.sync(() => {
+                fx.sectionAsks.push(input.params);
+                return { namespace: "shop", siblings: [] };
+              });
+            fx.scripts.push([EDIT_TOTAL], ["=3│let fee = 2;\n"]);
+          },
         },
-      },
-    ),
+      ),
   );
 
   it.effect("keeps a block's secret-shaped name off the model", () =>

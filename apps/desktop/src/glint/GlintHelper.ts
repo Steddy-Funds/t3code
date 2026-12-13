@@ -1,5 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The Glint helper is a long-lived native child process that speaks NDJSON over stdio.
-// @effect-diagnostics globalTimers:off -- The ready deadline runs in child-process callbacks outside any Effect fiber.
+// oxlint-disable effecttsgo/node-builtin-import -- The Glint helper is a long-lived native child process that speaks NDJSON over stdio.
+// oxlint-disable effecttsgo/global-timers -- The ready deadline runs in child-process callbacks outside any Effect fiber.
 
 import * as NodeChildProcess from "node:child_process";
 import * as NodeReadline from "node:readline";

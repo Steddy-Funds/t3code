@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import {
   formatAge,
   formatGiB,
@@ -171,6 +172,8 @@ function CpuSection({
   readonly loadTripped: boolean;
   readonly cpuTripped: boolean;
 }) {
+  const gt = useGT();
+
   const cpu = totals.cpuUtilization === null ? null : formatPercent(totals.cpuUtilization * 100);
   const tripped = (on: boolean) => (on ? "text-error-foreground" : undefined);
   const load = totals.load;
@@ -191,7 +194,7 @@ function CpuSection({
       />
       {load ? (
         <div className="flex items-baseline gap-2 tabular-nums">
-          <span className="text-muted-foreground">Load</span>
+          <span className="text-muted-foreground">{gt`Load`}</span>
           <span className={tripped(loadTripped)}>{formatPerCore(load.one, totals.cpuCount)}</span>
           <span className={cn("font-semibold", tripped(loadTripped))}>
             {formatPerCore(load.five, totals.cpuCount)}
@@ -233,6 +236,8 @@ function MemorySection({
   readonly staleAge: string | null;
   readonly tripped: boolean;
 }) {
+  const gt = useGT();
+
   const usedPercent = memoryUsedPercent(totals);
   const used = `${formatGiB(memoryUsedBytes(totals))} / ${formatGiB(totals.memoryTotalBytes)} GiB`;
   // macOS counts cache as used, so pressure replaces the percent and the RAM limit.
@@ -248,7 +253,7 @@ function MemorySection({
   return (
     <Section>
       <SectionTitle
-        title="Memory"
+        title={gt`Memory`}
         value={withAge(usesPressure ? used : `${used} · ${formatPercent(usedPercent)}`, staleAge)}
       />
       <div className="flex h-1.5 overflow-hidden rounded-full bg-accent">
@@ -264,7 +269,7 @@ function MemorySection({
         ) : null}
         {totals.swapTotalBytes > 0 ? (
           <span className="ms-auto tabular-nums">
-            Swap {formatGiB(totals.swapUsedBytes)} / {formatGiB(totals.swapTotalBytes)} GiB
+            {gt`Swap`} {formatGiB(totals.swapUsedBytes)} / {formatGiB(totals.swapTotalBytes)} GiB
           </span>
         ) : null}
       </div>
@@ -279,9 +284,11 @@ function GpuSection({
   readonly gpus: ReadonlyArray<GpuDeviceSample>;
   readonly reason: MachineVerdictReason | null;
 }) {
+  const gt = useGT();
+
   return (
     <Section>
-      <SectionTitle title={gpus.length === 1 ? "GPU" : "GPUs"} />
+      <SectionTitle title={gpus.length === 1 ? "GPU" : gt`GPUs`} />
       <div className="flex flex-col gap-1">
         {gpus.map((gpu) => {
           const values = gpuRowValues(gpu);
@@ -317,19 +324,21 @@ function ProcessesSection({
   readonly processes: MachineProcessList;
   readonly ownerNames: OwnerNames | undefined;
 }) {
+  const gt = useGT();
+
   switch (processes.status) {
     case "needs-monitor":
-      return <ProcessNotice>Process list needs the resource monitor</ProcessNotice>;
+      return <ProcessNotice>{gt`Process list needs the resource monitor`}</ProcessNotice>;
     case "needs-scope":
-      return <ProcessNotice>Process list needs diagnostics access</ProcessNotice>;
+      return <ProcessNotice>{gt`Process list needs diagnostics access`}</ProcessNotice>;
     case "error":
       return <ProcessNotice>{processes.message}</ProcessNotice>;
     case "loading":
       return (
         <Section>
           <div className="grid grid-cols-2 gap-3">
-            <TopColumn title="Top by CPU" rows={null} />
-            <TopColumn title="Top by memory" rows={null} />
+            <TopColumn title={gt`Top by CPU`} rows={null} />
+            <TopColumn title={gt`Top by memory`} rows={null} />
           </div>
         </Section>
       );
@@ -340,7 +349,7 @@ function ProcessesSection({
         <Section>
           <div className="grid grid-cols-2 gap-3">
             <TopColumn
-              title={`Top by CPU${scope}`}
+              title={gt`Top by CPU${{ scope }}`}
               rows={topProcessesByName(processes.rows, "cpu", TOP_ROWS).map((top) => ({
                 top,
                 value: formatPercent(top.value),
@@ -348,7 +357,7 @@ function ProcessesSection({
               }))}
             />
             <TopColumn
-              title={`Top by memory${scope}`}
+              title={gt`Top by memory${{ scope }}`}
               rows={topProcessesByName(processes.rows, "rss", TOP_ROWS).map((top) => ({
                 top,
                 value: formatProcessMemory(top.value),
@@ -422,6 +431,8 @@ function TopColumn({
 }
 
 function TotalsSkeleton() {
+  const gt = useGT();
+
   return (
     <div className="divide-y divide-border">
       <Section>
@@ -429,7 +440,7 @@ function TotalsSkeleton() {
         <Skeleton className="h-3.5" />
       </Section>
       <Section>
-        <SectionTitle title="Memory" />
+        <SectionTitle title={gt`Memory`} />
         <Skeleton className="h-1.5" shape="pill" />
       </Section>
     </div>

@@ -1,6 +1,6 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a real local HTTP server proves that a cut stream aborts its request.
+// oxlint-disable effecttsgo/node-builtin-import -- a real local HTTP server proves that a cut stream aborts its request.
 import * as NodeHttp from "node:http";
-import type { AddressInfo } from "node:net";
+import type * as NodeNet from "node:net";
 
 import { describe, expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
@@ -53,7 +53,7 @@ const fakeUpstream = (handler: Handler) =>
             });
           });
           server.listen(0, "127.0.0.1", () => {
-            const { port } = server.address() as AddressInfo;
+            const { port } = server.address() as NodeNet.AddressInfo;
             resolve({ server, seen, baseUrl: `http://127.0.0.1:${port}/v1` });
           });
         }),

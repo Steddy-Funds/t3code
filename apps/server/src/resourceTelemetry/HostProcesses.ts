@@ -1,3 +1,4 @@
+import { processOwnershipCommand } from "./Model.ts";
 import {
   MACHINE_PROCESSES_MAX_ROWS,
   MACHINE_PROCESSES_MIN_INTERVAL_MS,
@@ -54,7 +55,7 @@ export class HostProcesses extends Context.Service<
 
 export class HostProcessesUnavailable extends Schema.TaggedError<HostProcessesUnavailable>()(
   "HostProcessesUnavailable",
-  {},
+  { cause: Schema.optionalKey(Schema.Defect()) },
 ) {
   override get message(): string {
     return "This machine's resource monitor is not running, so its processes cannot be listed.";
@@ -230,7 +231,7 @@ export function subtreeOwnershipRows(
     ppid: process.ppid,
     startTimeMs: process.identity.startTimeMs,
     name: process.name,
-    command: process.command,
+    command: processOwnershipCommand(process),
     exe: "",
     cwd: "",
     user: "",
@@ -1113,7 +1114,7 @@ const make = Effect.fn("makeHostProcesses")(function* () {
     if (!(yield* supportsHostProcesses(native))) return yield* new HostProcessesUnavailable();
     const sample = yield* native
       .hostSampleNow({ processes: true, gpus: false, gpuProcesses: false })
-      .pipe(Effect.mapError(() => new HostProcessesUnavailable()));
+      .pipe(Effect.mapError((cause) => new HostProcessesUnavailable({ cause })));
     const owners = yield* ownership.attribute(hostOwnershipRows(sample.sample, sample.statics));
     const nowMs = yield* Clock.currentTimeMillis;
     return buildUnbucketed({ ...input, sample, owners, nowMs });

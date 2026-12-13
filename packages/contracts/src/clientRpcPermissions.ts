@@ -15,6 +15,7 @@ import {
   type AuthEnvironmentScope,
   mcpClientScopes,
 } from "./auth.ts";
+import { EditPredictionPrepareInput } from "./editPrediction.ts";
 import { PeerLinkLinkPairingInput } from "./peerLink.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS } from "./rpc.ts";
@@ -45,6 +46,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.codeIntelInstallServer]: AuthSettingsWriteScope,
   // Unsaved text reaches a language server only from a client that could have saved it.
   [WS_METHODS.codeIntelSyncBuffer]: AuthFilesystemWriteScope,
+  // A prediction sends the caller's unsaved text to a model: only a client that could save it may.
+  [WS_METHODS.editPredictionPrepare]: AuthFilesystemWriteScope,
+  [WS_METHODS.editPredictionPredict]: AuthFilesystemWriteScope,
   [WS_METHODS.serverCheckSecretSource]: AuthSettingsWriteScope,
   // Listing models spends the stored API key, so only those who can choose a model may.
   [WS_METHODS.serverListTextGeneratorModels]: AuthSettingsWriteScope,
@@ -124,6 +128,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
+const decodePredictionPrepare = Schema.decodeUnknownSync(Schema.toType(EditPredictionPrepareInput));
 const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThreadInput);
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
 const decodeLinkPairing = Schema.decodeUnknownSync(PeerLinkLinkPairingInput);
@@ -148,6 +153,13 @@ export function clientRpcRequiredScopes(
     )
       return [AuthSourceControlWriteScope, AuthOrchestrationReadScope];
   }
+  // The thread's last messages go into the prompt: reading them takes the thread grant too.
+  if (
+    method === WS_METHODS.editPredictionPrepare &&
+    input !== undefined &&
+    decodePredictionPrepare(input).threadId !== undefined
+  )
+    return [AuthFilesystemWriteScope, AuthOrchestrationReadScope];
   // Handing out access takes holding it: the caller gets back a credential it can spend itself.
   if (method === WS_METHODS.peerLinksPairLink && input !== undefined) {
     const held = mcpClientScopes(decodeLinkPairing(input).access);

@@ -1,6 +1,7 @@
 import type { TextGeneratorKind, TextGeneratorModel } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import {
   FetchHttpClient,
   HttpClient,
@@ -16,11 +17,46 @@ export interface TextGeneratorConnection {
   readonly label: string;
 }
 
+/** What went wrong, for callers that react to the kind of failure rather than show it. */
+export const TextGeneratorFailure = Schema.Literals([
+  "unreachable",
+  "key_refused",
+  "rate_limited",
+  "not_found",
+  "http",
+  "bad_reply",
+  "timeout",
+]);
+export type TextGeneratorFailure = typeof TextGeneratorFailure.Type;
+
 /** Why a model API call failed, worded for the person who configured it. */
 export class TextGeneratorRequestError extends Schema.TaggedError<TextGeneratorRequestError>()(
   "TextGeneratorRequestError",
-  { detail: Schema.String, cause: Schema.optional(Schema.Defect()) },
+  {
+    detail: Schema.String,
+    failure: Schema.optional(TextGeneratorFailure),
+    cause: Schema.optional(Schema.Defect()),
+  },
 ) {}
+
+/** One streamed call: a system prompt kept apart so a provider can cache it as a prefix. */
+export interface TextGeneratorStreamRequest {
+  readonly model: string;
+  readonly system: string;
+  readonly user: string;
+  readonly maxOutputTokens: number;
+  /** Body fields a model needs beyond the common ones, such as `reasoning_effort`. */
+  readonly params: Readonly<Record<string, unknown>>;
+}
+
+export type TextGeneratorChunk =
+  | { readonly _tag: "text"; readonly text: string }
+  | {
+      readonly _tag: "usage";
+      readonly promptTokens: number;
+      readonly cachedTokens: number;
+      readonly completionTokens: number;
+    };
 
 export interface TextGeneratorDriver {
   readonly kind: TextGeneratorKind;
@@ -36,6 +72,11 @@ export interface TextGeneratorDriver {
     TextGeneratorRequestError,
     HttpClient.HttpClient
   >;
+  /** Text as it arrives. Ending or interrupting the stream aborts the HTTP request. */
+  readonly stream: (
+    connection: TextGeneratorConnection,
+    request: TextGeneratorStreamRequest,
+  ) => Stream.Stream<TextGeneratorChunk, TextGeneratorRequestError, HttpClient.HttpClient>;
 }
 
 const GENERATE_TIMEOUT = "2 minutes";
@@ -60,8 +101,27 @@ const describeStatus = (label: string, status: number, message: string | undefin
   return `${label} ${reason}${detail ? `: ${detail}` : "."}`;
 };
 
+const failureForStatus = (status: number): TextGeneratorFailure =>
+  status === 401 || status === 403
+    ? "key_refused"
+    : status === 404
+      ? "not_found"
+      : status === 429
+        ? "rate_limited"
+        : "http";
+
 const endpoint = (connection: TextGeneratorConnection, path: string) =>
   `${connection.baseUrl.replace(/\/+$/, "")}${path}`;
+
+const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+const isTextGeneratorRequestError = Schema.is(TextGeneratorRequestError);
+
+const unreachable = (label: string) => (cause: unknown) =>
+  new TextGeneratorRequestError({
+    detail: `Couldn't reach ${label}. Check the base URL and your connection.`,
+    failure: "unreachable",
+    cause,
+  });
 
 /** Sends a request and decodes a 2xx JSON body; anything else becomes a readable error. */
 const sendJson = Effect.fn("TextGenerator.sendJson")(function* <S extends Schema.Top>(
@@ -74,13 +134,7 @@ const sendJson = Effect.fn("TextGenerator.sendJson")(function* <S extends Schema
     // A redirect could carry the key to another origin.
     Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
     Effect.provideService(HttpClient.TracerPropagationEnabled, false),
-    Effect.mapError(
-      (cause) =>
-        new TextGeneratorRequestError({
-          detail: `Couldn't reach ${label}. Check the base URL and your connection.`,
-          cause,
-        }),
-    ),
+    Effect.mapError(unreachable(label)),
   );
   const body = yield* response.json.pipe(Effect.orElseSucceed((): unknown => undefined));
   if (response.status < 200 || response.status >= 300) {
@@ -89,6 +143,7 @@ const sendJson = Effect.fn("TextGenerator.sendJson")(function* <S extends Schema
     );
     return yield* new TextGeneratorRequestError({
       detail: describeStatus(label, response.status, message),
+      failure: failureForStatus(response.status),
     });
   }
   return yield* Schema.decodeUnknownEffect(schema)(body).pipe(
@@ -96,11 +151,60 @@ const sendJson = Effect.fn("TextGenerator.sendJson")(function* <S extends Schema
       (cause) =>
         new TextGeneratorRequestError({
           detail: `${label} returned a reply T3 Code couldn't read.`,
+          failure: "bad_reply",
           cause,
         }),
     ),
   );
 });
+
+/**
+ * Sends a request answered with server-sent events and emits each event's `data` as JSON. The
+ * response body stream aborts the request when it ends early or is interrupted.
+ */
+const streamEvents = (label: string, request: HttpClientRequest.HttpClientRequest) =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const http = yield* HttpClient.HttpClient;
+      const response = yield* http.execute(request).pipe(
+        Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+        Effect.provideService(HttpClient.TracerPropagationEnabled, false),
+        Effect.mapError(unreachable(label)),
+      );
+      if (response.status < 200 || response.status >= 300) {
+        const body = yield* response.json.pipe(Effect.orElseSucceed((): unknown => undefined));
+        const message = decodeApiErrorBody(body).pipe((option) =>
+          option._tag === "Some" ? option.value.error.message : undefined,
+        );
+        return yield* new TextGeneratorRequestError({
+          detail: describeStatus(label, response.status, message),
+          failure: failureForStatus(response.status),
+        });
+      }
+      return response.stream.pipe(
+        Stream.decodeText(),
+        Stream.splitLines,
+        Stream.map((line) => (line.startsWith("data:") ? line.slice(5).trim() : "")),
+        Stream.filter((data) => data.length > 0),
+        Stream.takeUntil((data) => data === "[DONE]", { excludeLast: true }),
+        Stream.mapEffect((data) =>
+          decodeJson(data).pipe(
+            Effect.mapError(
+              (cause) =>
+                new TextGeneratorRequestError({
+                  detail: `${label} returned a reply T3 Code couldn't read.`,
+                  failure: "bad_reply",
+                  cause,
+                }),
+            ),
+          ),
+        ),
+        Stream.mapError((error) =>
+          isTextGeneratorRequestError(error) ? error : unreachable(label)(error),
+        ),
+      );
+    }),
+  );
 
 const withTimeout =
   (label: string, duration: typeof GENERATE_TIMEOUT | typeof LIST_MODELS_TIMEOUT) =>
@@ -110,7 +214,10 @@ const withTimeout =
         duration,
         orElse: () =>
           Effect.fail(
-            new TextGeneratorRequestError({ detail: `${label} took too long to respond.` }),
+            new TextGeneratorRequestError({
+              detail: `${label} took too long to respond.`,
+              failure: "timeout",
+            }),
           ),
       }),
     );
@@ -131,6 +238,48 @@ const ChatCompletion = Schema.Struct({
     }),
   ),
 });
+const OpenAIStreamEvent = Schema.Struct({
+  choices: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        delta: Schema.optional(
+          Schema.Struct({ content: Schema.optional(Schema.NullOr(Schema.String)) }),
+        ),
+      }),
+    ),
+  ),
+  usage: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        prompt_tokens: Schema.optional(Schema.Number),
+        completion_tokens: Schema.optional(Schema.Number),
+        prompt_tokens_details: Schema.optional(
+          Schema.NullOr(Schema.Struct({ cached_tokens: Schema.optional(Schema.Number) })),
+        ),
+      }),
+    ),
+  ),
+});
+const decodeOpenAIStreamEvent = Schema.decodeUnknownOption(OpenAIStreamEvent);
+
+const openAIChunks = (data: unknown): ReadonlyArray<TextGeneratorChunk> => {
+  const event = decodeOpenAIStreamEvent(data);
+  if (event._tag === "None") return [];
+  const chunks: Array<TextGeneratorChunk> = [];
+  const text = event.value.choices?.[0]?.delta?.content;
+  if (text) chunks.push({ _tag: "text", text });
+  const usage = event.value.usage;
+  if (usage) {
+    chunks.push({
+      _tag: "usage",
+      promptTokens: usage.prompt_tokens ?? 0,
+      cachedTokens: usage.prompt_tokens_details?.cached_tokens ?? 0,
+      completionTokens: usage.completion_tokens ?? 0,
+    });
+  }
+  return chunks;
+};
+
 const OpenAIModelList = Schema.Struct({
   data: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.optional(Schema.String) })),
 });
@@ -168,6 +317,26 @@ const openAICompatible: TextGeneratorDriver = {
       withTimeout(label, LIST_MODELS_TIMEOUT),
     );
   },
+  stream: (connection, request) => {
+    let http = HttpClientRequest.post(endpoint(connection, "/chat/completions")).pipe(
+      HttpClientRequest.bodyJsonUnsafe({
+        ...request.params,
+        model: request.model,
+        stream: true,
+        stream_options: { include_usage: true },
+        max_tokens: request.maxOutputTokens,
+        messages: [
+          { role: "system", content: request.system },
+          { role: "user", content: request.user },
+        ],
+      }),
+    );
+    if (connection.apiKey) http = HttpClientRequest.bearerToken(http, connection.apiKey);
+    return streamEvents(connection.label, http).pipe(
+      Stream.map(openAIChunks),
+      Stream.flattenIterable,
+    );
+  },
 };
 
 const ANTHROPIC_VERSION = "2023-06-01";
@@ -184,6 +353,56 @@ const AnthropicModelPage = Schema.Struct({
   has_more: Schema.optional(Schema.Boolean),
   last_id: Schema.optional(Schema.NullOr(Schema.String)),
 });
+
+const AnthropicStreamEvent = Schema.Struct({
+  type: Schema.String,
+  delta: Schema.optional(
+    Schema.Struct({ type: Schema.optional(Schema.String), text: Schema.optional(Schema.String) }),
+  ),
+  message: Schema.optional(
+    Schema.Struct({
+      usage: Schema.optional(
+        Schema.Struct({
+          input_tokens: Schema.optional(Schema.Number),
+          cache_read_input_tokens: Schema.optional(Schema.NullOr(Schema.Number)),
+        }),
+      ),
+    }),
+  ),
+  usage: Schema.optional(Schema.Struct({ output_tokens: Schema.optional(Schema.Number) })),
+});
+const decodeAnthropicStreamEvent = Schema.decodeUnknownOption(AnthropicStreamEvent);
+
+/** Anthropic reports input tokens as the stream starts and output tokens as it ends. */
+const anthropicChunks = () => {
+  let promptTokens = 0;
+  let cachedTokens = 0;
+  return (data: unknown): ReadonlyArray<TextGeneratorChunk> => {
+    const event = decodeAnthropicStreamEvent(data);
+    if (event._tag === "None") return [];
+    const { type, delta, message, usage } = event.value;
+    if (type === "message_start") {
+      const cached = message?.usage?.cache_read_input_tokens ?? 0;
+      cachedTokens = cached;
+      promptTokens = (message?.usage?.input_tokens ?? 0) + cached;
+      return [];
+    }
+    if (type === "content_block_delta" && delta?.type === "text_delta" && delta.text) {
+      return [{ _tag: "text", text: delta.text }];
+    }
+    if (type === "message_delta" && usage) {
+      return [
+        {
+          _tag: "usage",
+          promptTokens,
+          cachedTokens,
+          completionTokens: usage.output_tokens ?? 0,
+        },
+      ];
+    }
+    return [];
+  };
+};
 
 const anthropicRequest = (request: HttpClientRequest.HttpClientRequest, apiKey: string) =>
   request.pipe(
@@ -249,6 +468,28 @@ const anthropic: TextGeneratorDriver = {
     },
     (effect, connection) => effect.pipe(withTimeout(connection.label, LIST_MODELS_TIMEOUT)),
   ),
+  stream: (connection, request) =>
+    Stream.suspend(() =>
+      streamEvents(
+        connection.label,
+        anthropicRequest(
+          HttpClientRequest.post(endpoint(connection, "/messages")).pipe(
+            HttpClientRequest.bodyJsonUnsafe({
+              ...request.params,
+              model: request.model,
+              stream: true,
+              max_tokens: request.maxOutputTokens,
+              // The system prompt is the stable prefix: mark it so the API caches it.
+              system: [
+                { type: "text", text: request.system, cache_control: { type: "ephemeral" } },
+              ],
+              messages: [{ role: "user", content: request.user }],
+            }),
+          ),
+          connection.apiKey,
+        ),
+      ).pipe(Stream.map(anthropicChunks()), Stream.flattenIterable),
+    ),
 };
 
 export const TEXT_GENERATOR_DRIVERS: Readonly<Record<TextGeneratorKind, TextGeneratorDriver>> = {

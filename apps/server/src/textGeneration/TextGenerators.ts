@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
+import * as Stream from "effect/Stream";
 import { FetchHttpClient, HttpClient } from "effect/http";
 
 import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
@@ -23,9 +24,17 @@ import * as ServerSettings from "../serverSettings.ts";
 import { SECRET_REDACTED } from "../settingsSecrets.ts";
 import {
   TEXT_GENERATOR_DRIVERS,
+  type TextGeneratorChunk,
   type TextGeneratorConnection,
   TextGeneratorRequestError,
+  type TextGeneratorStreamRequest,
 } from "./textGeneratorDrivers.ts";
+
+/** A configured text generator, named for messages. */
+export interface TextGeneratorChoice {
+  readonly id: ProviderInstanceId;
+  readonly label: string;
+}
 
 /** Text generators configured in settings: model APIs that generate text but cannot run agents. */
 export class TextGenerators extends Context.Service<
@@ -38,6 +47,13 @@ export class TextGenerators extends Context.Service<
     readonly listModels: (
       input: ListTextGeneratorModelsInput,
     ) => Effect.Effect<ListTextGeneratorModelsResult, TextGeneratorError>;
+    /** The enabled generator `id` names; with `id` empty, the first enabled one. */
+    readonly pick: (id: string) => Effect.Effect<TextGeneratorChoice | undefined>;
+    /** A streamed call through an enabled generator. Interrupting it aborts the HTTP request. */
+    readonly stream: (
+      id: ProviderInstanceId,
+      request: TextGeneratorStreamRequest,
+    ) => Stream.Stream<TextGeneratorChunk, TextGeneratorRequestError>;
   }
 >()("t3/textGeneration/TextGenerators") {}
 
@@ -186,7 +202,37 @@ export const make = Effect.gen(function* () {
     Effect.mapError((error) => new TextGeneratorError({ detail: error.detail })),
   );
 
-  return TextGenerators.of({ runner, listModels });
+  const pick = Effect.fn("TextGenerators.pick")(function* (id: string) {
+    if (allowListed) return undefined;
+    const settings = yield* settingsService.getSettings.pipe(
+      Effect.orElseSucceed(() => undefined),
+    );
+    if (settings === undefined) return undefined;
+    const entries = Object.entries(settings.textGenerators).filter(
+      ([candidate, config]) => config.enabled && (id === "" || candidate === id),
+    );
+    const first = entries[0];
+    return first === undefined
+      ? undefined
+      : { id: first[0] as ProviderInstanceId, label: generatorLabel(first[1]) };
+  });
+
+  const stream: TextGenerators["Service"]["stream"] = (id, request) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const config = yield* readConfig(id);
+        if (config === undefined || !config.enabled || allowListed) {
+          return yield* new TextGeneratorRequestError({
+            detail: "That text generator is off or no longer exists.",
+            failure: "not_found",
+          });
+        }
+        const connection = yield* connect(config);
+        return TEXT_GENERATOR_DRIVERS[config.kind].stream(connection, request);
+      }),
+    ).pipe(Stream.provideService(HttpClient.HttpClient, http));
+
+  return TextGenerators.of({ runner, listModels, pick, stream });
 });
 
 export const layer = Layer.effect(TextGenerators, make).pipe(

@@ -433,9 +433,9 @@ export const CodeIntelScopePeekResult = Schema.Struct({
   anchor: CodeScopeAnchor,
   /** Zero-based line of `text[0]`. */
   startLine: NonNegativeInt,
-  text: Schema.Array(Schema.String.check(Schema.isMaxLength(CODE_INTEL_LINE_TEXT_MAX_LENGTH))).check(
-    Schema.isMaxLength(CODE_INTEL_SCOPE_PEEK_LINES),
-  ),
+  text: Schema.Array(
+    Schema.String.check(Schema.isMaxLength(CODE_INTEL_LINE_TEXT_MAX_LENGTH)),
+  ).check(Schema.isMaxLength(CODE_INTEL_SCOPE_PEEK_LINES)),
   /** TSP files in the folder, for a new file. */
   beside: Schema.Array(Schema.String).check(Schema.isMaxLength(CODE_INTEL_SCOPE_BESIDE_MAX)),
   /** The file's own declarations, then what its namespace gives from other files. */

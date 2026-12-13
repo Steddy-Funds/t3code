@@ -254,10 +254,7 @@ describe.skipIf(!isExecutable(tspBinary))("CodeIntel against a real tsp server",
           const cwd = yield* makeWorkspace(FILES);
           yield* syncBlock(cwd, BLOCK, client);
 
-          const problems = yield* codeIntel.diagnostics(
-            { document: document(cwd, BLOCK) },
-            client,
-          );
+          const problems = yield* codeIntel.diagnostics({ document: document(cwd, BLOCK) }, client);
           const scopes = yield* codeIntel.scopes(
             {
               document: document(cwd, BLOCK),
@@ -274,7 +271,12 @@ describe.skipIf(!isExecutable(tspBinary))("CodeIntel against a real tsp server",
             ),
           ).toBe(true);
           expect(scopes.anchors).toEqual([
-            { path: "src/shop/payments/pay.tsp", exists: true, namespace: "shop.payments", line: 1 },
+            {
+              path: "src/shop/payments/pay.tsp",
+              exists: true,
+              namespace: "shop.payments",
+              line: 1,
+            },
             { path: "src/shop/payments/fees.tsp", exists: false, namespace: "shop.payments" },
           ]);
           expect(
@@ -296,7 +298,8 @@ describe.skipIf(!isExecutable(tspBinary))("CodeIntel against a real tsp server",
             ...FILES,
             "src/shop/payments/use.tsp": "let seen: BlockOnly = 1;\n",
           });
-          const block = "/* src/shop/payments/pay.tsp: namespace shop.payments */\nrecord BlockOnly(id: int);";
+          const block =
+            "/* src/shop/payments/pay.tsp: namespace shop.payments */\nrecord BlockOnly(id: int);";
           yield* syncBlock(cwd, block, client);
           yield* codeIntel.diagnostics({ document: document(cwd, block) }, client);
 
@@ -309,9 +312,9 @@ describe.skipIf(!isExecutable(tspBinary))("CodeIntel against a real tsp server",
           });
 
           expect(hover.markdown ?? "").not.toContain("record BlockOnly");
-          expect(problems.diagnostics.some((diagnostic) => diagnostic.message.includes("BlockOnly"))).toBe(
-            true,
-          );
+          expect(
+            problems.diagnostics.some((diagnostic) => diagnostic.message.includes("BlockOnly")),
+          ).toBe(true);
         }),
       ),
     );

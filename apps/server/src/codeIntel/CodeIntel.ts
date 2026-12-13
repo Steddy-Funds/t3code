@@ -308,7 +308,10 @@ const isScopePath = (relative: string) =>
 const folderNamespace = (relative: string) => {
   const folder = relative.split("/").slice(0, -1).join("/");
   if (folder === "" || folder === "src") return "";
-  return folder.replace(/^src\//, "").split("/").join(".");
+  return folder
+    .replace(/^src\//, "")
+    .split("/")
+    .join(".");
 };
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -995,11 +998,12 @@ const make = Effect.gen(function* () {
             ).pipe(
               Effect.map(LspResults.toSignatureHelp),
               // A TSP server before scratch signature help answers "expected file URI".
-              Effect.catchTag("LspResponseError", (error) =>
-                input.document.scratch === true
-                  ? Effect.succeed(LspResults.toSignatureHelp(null))
-                  : Effect.fail(error),
-              ),
+              Effect.catchTags({
+                LspResponseError: (error) =>
+                  input.document.scratch === true
+                    ? Effect.succeed(LspResults.toSignatureHelp(null))
+                    : Effect.fail(error),
+              }),
             )
           : Effect.succeed(LspResults.toSignatureHelp(null)),
       );
@@ -1419,9 +1423,10 @@ const make = Effect.gen(function* () {
       if (document.row.id !== input.languageId) return undefined;
       return yield* askDocument(document, deadline, (_live, send, uri) =>
         send(input.method, { ...input.params, textDocument: { uri } }).pipe(
-          Effect.catchTag("LspResponseError", (error) =>
-            error.code === LSP_METHOD_NOT_FOUND ? Effect.undefined : Effect.fail(error),
-          ),
+          Effect.catchTags({
+            LspResponseError: (error) =>
+              error.code === LSP_METHOD_NOT_FOUND ? Effect.undefined : Effect.fail(error),
+          }),
         ),
       );
     }).pipe(boundedBy(input.deadline));
@@ -1431,9 +1436,10 @@ const make = Effect.gen(function* () {
   const askFileContext = (document: ResolvedDocument, deadline: Deadline) =>
     askDocument(document, deadline, (_live, send, uri) =>
       send("tsp/fileContext", { textDocument: { uri } }).pipe(
-        Effect.catchTag("LspResponseError", (error) =>
-          error.code === LSP_METHOD_NOT_FOUND ? Effect.undefined : Effect.fail(error),
-        ),
+        Effect.catchTags({
+          LspResponseError: (error) =>
+            error.code === LSP_METHOD_NOT_FOUND ? Effect.undefined : Effect.fail(error),
+        }),
       ),
     );
 
@@ -1541,7 +1547,10 @@ const make = Effect.gen(function* () {
       const entries = yield* fileSystem
         .readDirectory(path.join(root, ...folder))
         .pipe(Effect.orElseSucceed((): Array<string> => []));
-      const beside = entries.filter((name) => /\.tspx?$/.test(name)).toSorted().slice(0, 12);
+      const beside = entries
+        .filter((name) => /\.tspx?$/.test(name))
+        .toSorted()
+        .slice(0, 12);
       const neighbour =
         beside[0] === undefined
           ? undefined

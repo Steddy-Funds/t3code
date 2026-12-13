@@ -2074,33 +2074,35 @@ describe("CodeIntel", () => {
         (message) => message.params?.textDocument.uri as string,
       );
 
-    it.effect("checks text with no file, under a URI that is no file and differs per connection", () =>
-      inScenario({ flags: TSP_FLAGS }, (s) =>
-        Effect.gen(function* () {
-          const codeIntel = yield* CodeIntel.CodeIntel;
-          const first = yield* codeIntel.connect;
-          const second = yield* codeIntel.connect;
-          const cwd = yield* makeWorkspace({ "pay.tsp": "hello\n" });
-          const text = "greet\n";
+    it.effect(
+      "checks text with no file, under a URI that is no file and differs per connection",
+      () =>
+        inScenario({ flags: TSP_FLAGS }, (s) =>
+          Effect.gen(function* () {
+            const codeIntel = yield* CodeIntel.CodeIntel;
+            const first = yield* codeIntel.connect;
+            const second = yield* codeIntel.connect;
+            const cwd = yield* makeWorkspace({ "pay.tsp": "hello\n" });
+            const text = "greet\n";
 
-          yield* syncScratch(cwd, "block.tsp", text, first);
-          yield* syncScratch(cwd, "block.tsp", text, second);
-          const hover = (client: CodeIntel.CodeIntelClient) =>
-            codeIntel.hover(
-              { document: scratchDocument(cwd, "block.tsp", text), position: at(0, 1) },
-              client,
-            );
+            yield* syncScratch(cwd, "block.tsp", text, first);
+            yield* syncScratch(cwd, "block.tsp", text, second);
+            const hover = (client: CodeIntel.CodeIntelClient) =>
+              codeIntel.hover(
+                { document: scratchDocument(cwd, "block.tsp", text), position: at(0, 1) },
+                client,
+              );
 
-          expect((yield* hover(first)).markdown).toBe("**greet**");
-          expect((yield* hover(second)).markdown).toBe("**greet**");
-          const uris = openedUris(s.record);
-          expect(uris).toHaveLength(2);
-          expect(uris.every((uri) => uri.startsWith("t3-scratch://"))).toBe(true);
-          expect(uris[0]).not.toBe(uris[1]);
-          // Nothing was written beside the workspace's own file.
-          expect(NodeFS.readdirSync(cwd)).toEqual(["pay.tsp"]);
-        }),
-      ),
+            expect((yield* hover(first)).markdown).toBe("**greet**");
+            expect((yield* hover(second)).markdown).toBe("**greet**");
+            const uris = openedUris(s.record);
+            expect(uris).toHaveLength(2);
+            expect(uris.every((uri) => uri.startsWith("t3-scratch://"))).toBe(true);
+            expect(uris[0]).not.toBe(uris[1]);
+            // Nothing was written beside the workspace's own file.
+            expect(NodeFS.readdirSync(cwd)).toEqual(["pay.tsp"]);
+          }),
+        ),
     );
 
     it.effect("serves a scratch document only to the connection that synced it", () =>

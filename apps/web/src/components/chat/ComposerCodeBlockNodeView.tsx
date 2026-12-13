@@ -1,5 +1,6 @@
 import { NodeViewContent, NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { useGT } from "gt-react";
+import { use } from "react";
 
 import { languageOfInfoString, withInfoStringLanguage } from "~/composer-code-languages";
 import { TSP_HEADER_SPEC, type TspHeaderView } from "~/composer-tsp-intel";
@@ -8,6 +9,8 @@ import { useRenderedAppearance } from "../../hooks/useTheme";
 import { MarkdownCodeBlockFrame } from "./MarkdownCodeBlock";
 import { ComposerCodeBlockLanguagePicker } from "./ComposerCodeBlockLanguagePicker";
 import { CodeProblemCount } from "../code/useCodeDiagnostics";
+import { TabCompletionChip } from "../code/useEditPrediction";
+import { ComposerContextActionsContext } from "../composerContextActions";
 
 export function ComposerCodeBlockNodeView({
   node,
@@ -17,6 +20,7 @@ export function ComposerCodeBlockNodeView({
   decorations,
 }: NodeViewProps) {
   const gt = useGT();
+  const { environmentId } = use(ComposerContextActionsContext);
   const resolvedTheme = useRenderedAppearance();
   // The composer's TSP intelligence: a count and the server's chip, only while something is wrong.
   const header = decorations
@@ -63,6 +67,9 @@ export function ComposerCodeBlockNodeView({
                 <span className="size-1.5 rounded-full bg-destructive" aria-hidden />
                 {gt("tsp stopped")}
               </span>
+            ) : null}
+            {header.tabCompletion && environmentId !== null ? (
+              <TabCompletionChip environmentId={environmentId} {...header.tabCompletion} />
             ) : null}
           </span>
         )

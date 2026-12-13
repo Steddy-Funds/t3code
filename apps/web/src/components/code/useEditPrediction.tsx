@@ -6,6 +6,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   type PredictionAsk,
+  type PredictionEdit,
   type PredictOutcome,
   PredictionSession,
 } from "@t3tools/client-runtime/state/edit-prediction";
@@ -26,6 +27,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { recentFileList, useCodeSymbolsStore } from "~/state/codeSymbols";
 import { editPredictionEnvironment } from "~/state/editPrediction";
@@ -36,7 +38,7 @@ import { useRightPanelStore } from "~/rightPanelStore";
 import { codeNavigationThreadKey } from "./navigation";
 
 /** The user's pick inside their "maybe 100 milliseconds, 150 milliseconds". */
-const DEBOUNCE_MS = 120;
+export const PREDICTION_DEBOUNCE_MS = 120;
 const RECENT_FILES = 3;
 const NO_FILES: ReadonlyArray<string> = [];
 
@@ -48,21 +50,13 @@ export interface EditPrediction {
   /** The editor's option; undefined while tab completion is off for this file. Stable per file. */
   readonly option: EditPredictionOption | undefined;
   /** Every edit the editor reports. */
-  readonly onEdit: (edit: { readonly changes: ReadonlyArray<EditorEdit> }) => void;
+  readonly onEdit: (edit: PredictionEdit) => void;
   /** The header's chip while the model API is broken. */
   readonly chip: React.ReactNode;
   /** A guess shows: Tab is its, even over the completion list (which keeps Enter). */
   readonly showing: () => boolean;
   /** What the shown guess writes, for the completion list to rank first. */
   readonly predictedIdentifiers: () => ReadonlyArray<string>;
-}
-
-interface EditorEdit {
-  readonly range: {
-    readonly start: { readonly line: number; readonly character: number };
-    readonly end: { readonly line: number; readonly character: number };
-  };
-  readonly text: string;
 }
 
 /** The caret and its line, read from the editor's excerpt: the request itself carries no text. */
@@ -101,11 +95,7 @@ const outcomeOf = (result: Awaited<ReturnType<typeof runAtomCommand>>): PredictO
   return { _tag: "interrupted" };
 };
 
-/**
- * Tab completion for one editable file: the editor's provider, the context the server fetches
- * when the file opens, and the chip that says when the model API is broken.
- */
-export function useEditPrediction(options: {
+export interface PredictionSessionOptions {
   readonly environmentId: EnvironmentId;
   readonly cwd: string;
   readonly path: string | null;
@@ -116,11 +106,22 @@ export function useEditPrediction(options: {
   readonly text: () => string;
   /** Another owner holds Tab (an open completion list): a guess landing then waits a keystroke. */
   readonly holdWhile?: () => boolean;
-  /** The editor's own answer to whether a guess shows (ghost text or a jump chip). */
-  readonly editorShowing: () => boolean;
-}): EditPrediction {
+}
+
+export interface TabCompletionFailure {
+  readonly reason: EditPredictionErrorReason;
+  readonly model: string;
+  readonly onRetry: () => void;
+}
+
+export function usePredictionSession(
+  options: PredictionSessionOptions & {
+    /** A new block can have the same scratch name after switching drafts. */
+    readonly generation?: number | undefined;
+    readonly paused?: boolean;
+  },
+) {
   const { environmentId, cwd, path, threadRef, editable } = options;
-  const gt = useGT();
   const settings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId))?.tabCompletion;
   const allowed = useAtomValue(editPredictionEnvironment.predict.permissionAtom(environmentId));
   // A touch keyboard has no Tab: a guess there could be read and never taken.
@@ -129,7 +130,7 @@ export function useEditPrediction(options: {
   const touchOnly = coarse && !hovers;
   const on = settings?.enabled === true && allowed && editable && path !== null && !touchOnly;
 
-  const threadKey = threadRef === null ? null : codeNavigationThreadKey(threadRef);
+  const threadKey = on && threadRef !== null ? codeNavigationThreadKey(threadRef) : null;
   const recorded = useCodeSymbolsStore((state) =>
     threadKey === null ? NO_FILES : (state.recentFilesByThreadKey[threadKey] ?? NO_FILES),
   );
@@ -140,24 +141,30 @@ export function useEditPrediction(options: {
     .filter((entry) => entry !== path)
     .slice(0, RECENT_FILES);
   // The quiet shell skips streaming timestamps: the chat block refetches per message, not per token.
-  const shell = useQuietThreadShell(threadRef);
+  const shell = useQuietThreadShell(on ? threadRef : null);
+  const threadId = threadRef?.threadId;
   const chatRevision = `${shell?.latestUserMessageAt ?? ""}|${shell?.latestRun?.completedAt ?? ""}`;
 
-  const [broken, setBroken] = useState<EditPredictionErrorReason | null>(null);
-  const latest = useRef(options);
-  latest.current = options;
+  const [broken, setBroken] = useState<{ key: string; reason: EditPredictionErrorReason } | null>(
+    null,
+  );
+  const latest = useStableCallback(() => options);
+  const active = useRef<PredictionSession | null>(null);
 
   // A new model or generator starts a new session, and with it a clean backoff.
-  const key = on
-    ? `${environmentId}\n${cwd}\n${path}\n${settings?.generatorId ?? ""}\n${settings?.model ?? ""}`
+  const documentKey = on
+    ? `${environmentId}\n${cwd}\n${path}\n${settings?.generatorId ?? ""}\n${settings?.model ?? ""}\n${options.generation ?? ""}`
     : null;
-  const sessionRef = useRef<{
-    readonly key: string;
-    readonly session: PredictionSession;
-    readonly option: EditPredictionOption;
-  } | null>(null);
-  if (key !== null && sessionRef.current?.key !== key) {
-    sessionRef.current?.session.dispose();
+  const key = options.paused ? null : documentKey;
+  const reportFailure = useStableCallback(
+    (session: PredictionSession, reason: EditPredictionErrorReason | null) => {
+      if (key !== null && active.current === session) {
+        setBroken(reason === null ? null : { key, reason });
+      }
+    },
+  );
+  const open = () => {
+    if (key === null) return null;
     const session = new PredictionSession({
       predict: async (input, signal) =>
         outcomeOf(
@@ -171,51 +178,52 @@ export function useEditPrediction(options: {
       now: () => Date.now(),
       setTimer: (run, ms) => window.setTimeout(run, ms),
       clearTimer: (timer) => window.clearTimeout(timer as number),
-      onBroken: (state) => setBroken(state?.reason ?? null),
-      holdWhile: () => latest.current.holdWhile?.() === true,
+      onBroken: (state) => reportFailure(session, state?.reason ?? null),
+      holdWhile: () => latest().holdWhile?.() === true,
     });
-    const option: EditPredictionOption = {
-      provider: {
-        predict: async (request, context) => {
-          const text = latest.current.text();
-          const { caret, lineText } = caretOf(request);
-          const document = latest.current.document(text);
-          const ask: PredictionAsk = {
+    return {
+      key,
+      session,
+      predict: (
+        { caret, lineText, history }: Pick<PredictionAsk, "caret" | "lineText" | "history">,
+        signal: AbortSignal,
+      ) => {
+        const host = latest();
+        const text = host.text();
+        const document = host.document(text);
+        signal.addEventListener("abort", () => session.orphan(), { once: true });
+        return session.predict(
+          {
             document,
             caret,
             lineText,
             revision: document.buffer ?? fileContentRevision(text),
-            // The contract's caps: the newest edits, and no diff too large to send.
-            history: request.editHistory
+            history: history
               .slice(-EDIT_PREDICTION_MAX_HISTORY)
               .filter(({ diff }) => diff.length <= EDIT_PREDICTION_HISTORY_DIFF_MAX_LENGTH)
               .map(({ diff, source }) => ({ diff, source })),
-          };
-          context.signal.addEventListener("abort", () => session.orphan(), { once: true });
-          const shown = await session.predict(ask, context.signal);
-          // The editor drops an answer with no edits.
-          return shown ?? { edits: [], newCursor: caret };
-        },
+          },
+          signal,
+        );
       },
-      debounceMs: DEBOUNCE_MS,
-      jumps: true,
-      jumpLabel: (line) => gt("line {line}", { line }),
-      ...(settings?.include === undefined ? {} : { include: settings.include }),
     };
-    sessionRef.current = { key, session, option };
-  }
-  const current = key === null ? null : sessionRef.current;
+  };
+  const [current, setCurrent] = useState(open);
+  if ((current?.key ?? null) !== key) setCurrent(open());
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a closed file or a switched-off setting ends its upstream calls on the server
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a closed editor or a switched-off setting ends its upstream calls on the server
   useEffect(() => {
-    const held = sessionRef.current;
+    if (current === null) return;
+    const { session } = current;
+    active.current = session;
     return () => {
-      if (held !== null && sessionRef.current === held) {
-        held.session.dispose();
-        sessionRef.current = null;
-      }
+      active.current = null;
+      // Strict Mode may immediately reattach the same session.
+      queueMicrotask(() => {
+        if (active.current !== session) session.dispose();
+      });
     };
-  }, [key]);
+  }, [current]);
 
   const firstLine = (() => {
     const text = options.text();
@@ -227,41 +235,78 @@ export function useEditPrediction(options: {
   useEffect(() => {
     if (key === null || path === null) return;
     const controller = new AbortController();
+    const host = latest();
     void runAtomCommand(
       appAtomRegistry,
       editPredictionEnvironment.prepare,
       {
         environmentId,
         input: {
-          document: latest.current.document(latest.current.text()),
+          document: host.document(host.text()),
           firstLine: firstLine.slice(0, 400),
           recentFiles: recentKey === "" ? [] : recentKey.split("\n"),
-          ...(threadRef === null ? {} : { threadId: threadRef.threadId, chatRevision }),
+          ...(threadId === undefined ? {} : { threadId, chatRevision }),
         },
       },
       { reportFailure: false, reportDefect: false, signal: controller.signal },
     );
     return () => controller.abort();
-  }, [key, environmentId, path, firstLine, recentKey, threadRef, chatRevision]);
+  }, [key, environmentId, path, firstLine, recentKey, threadId, chatRevision, latest]);
 
+  const tabCompletion: TabCompletionFailure | null =
+    broken !== null && broken.key === documentKey
+      ? {
+          reason: broken.reason,
+          model: settings?.model ?? "",
+          onRetry: () => {
+            active.current?.retryNow();
+            setBroken(null);
+          },
+        }
+      : null;
+  return { current, include: settings?.include, tabCompletion };
+}
+
+/** Pierre keeps this option for the lifetime of its session. */
+export function useEditPrediction(
+  options: PredictionSessionOptions & {
+    readonly editorShowing: () => boolean;
+  },
+): EditPrediction {
+  const gt = useGT();
+  const { current, include, tabCompletion } = usePredictionSession(options);
+  const forEditor = () => {
+    if (current === null) return null;
+    const option: EditPredictionOption = {
+      provider: {
+        predict: async (request, context) => {
+          const { caret, lineText } = caretOf(request);
+          const shown = await current.predict(
+            { caret, lineText, history: request.editHistory },
+            context.signal,
+          );
+          return shown ?? { edits: [], newCursor: caret };
+        },
+      },
+      debounceMs: PREDICTION_DEBOUNCE_MS,
+      jumps: true,
+      jumpLabel: (line) => gt("line {line}", { line }),
+      ...(include === undefined ? {} : { include }),
+    };
+    return { session: current.session, option };
+  };
+  const [editor, setEditor] = useState(forEditor);
+  if (editor?.session !== current?.session) setEditor(forEditor());
   return {
-    option: current?.option,
+    option: editor?.option,
     onEdit: (edit) => current?.session.noteEdit(edit),
     showing: () => current !== null && options.editorShowing(),
     predictedIdentifiers: () =>
       current !== null && options.editorShowing() ? current.session.predictedIdentifiers() : [],
     chip:
-      current !== null && broken !== null ? (
-        <TabCompletionChip
-          environmentId={environmentId}
-          reason={broken}
-          model={settings?.model ?? ""}
-          onRetry={() => {
-            current.session.retryNow();
-            setBroken(null);
-          }}
-        />
-      ) : null,
+      tabCompletion === null ? null : (
+        <TabCompletionChip environmentId={options.environmentId} {...tabCompletion} />
+      ),
   };
 }
 
@@ -278,12 +323,11 @@ const POPUP_BUTTON: Record<EditPredictionErrorReason, "retry" | "providers" | "l
 };
 
 /** Shown only while predictions fail: once, in the file's header, never at the caret. */
-export function TabCompletionChip(props: {
-  readonly environmentId: EnvironmentId;
-  readonly reason: EditPredictionErrorReason;
-  readonly model: string;
-  readonly onRetry: () => void;
-}) {
+export function TabCompletionChip(
+  props: TabCompletionFailure & {
+    readonly environmentId: EnvironmentId;
+  },
+) {
   const gt = useGT();
   const status = useAtomValue(
     editPredictionEnvironment.status({ environmentId: props.environmentId, input: {} }),

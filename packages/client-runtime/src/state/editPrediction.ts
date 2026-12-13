@@ -2,6 +2,8 @@ import {
   type CodeDocument,
   type CodePosition,
   EDIT_PREDICTION_BROKEN_REASONS,
+  EDIT_PREDICTION_HISTORY_DIFF_MAX_LENGTH,
+  EDIT_PREDICTION_MAX_HISTORY,
   type EditPredictionEdit,
   type EditPredictionErrorReason,
   type EditPredictionHistoryEntry,
@@ -49,6 +51,102 @@ export const CHAIN_AFTER_MS = 0;
 const IDENTIFIER = /[A-Za-z_$][\w$]*/g;
 const MAX_PREDICTED_IDENTIFIERS = 8;
 const CHAINED_KEEP_MS = 10_000;
+
+interface HistoryEdit {
+  readonly path: string;
+  readonly before: string;
+  readonly after: string;
+  readonly source: EditPredictionHistoryEntry["source"];
+  readonly at: number;
+}
+
+export type PredictionHistory = ReadonlyArray<
+  EditPredictionHistoryEntry & {
+    readonly last?: HistoryEdit & { readonly start: number; readonly end: number };
+  }
+>;
+
+const diffLines = (text: string) => {
+  const lines = text.split(/\r\n|\r|\n/);
+  if (lines.at(-1) === "") lines.pop();
+  return lines;
+};
+
+function editHunk({ path, before, after }: HistoryEdit) {
+  const oldLines = diffLines(before);
+  const newLines = diffLines(after);
+  let start = 0;
+  let oldEnd = oldLines.length;
+  let end = newLines.length;
+  while (start < oldEnd && start < end && oldLines[start] === newLines[start]) start++;
+  if (start === oldEnd && start === end) return undefined;
+  while (oldEnd > start && end > start && oldLines[oldEnd - 1] === newLines[end - 1]) {
+    oldEnd--;
+    end--;
+  }
+  const first = Math.max(0, start - 3);
+  const tail = Math.min(3, oldLines.length - oldEnd);
+  const range = (to: number) => {
+    const count = to + tail - first;
+    return `${count === 0 ? first : first + 1},${count}`;
+  };
+  const diff = [
+    `--- a/${path}`,
+    `+++ b/${path}`,
+    `@@ -${range(oldEnd)} +${range(end)} @@`,
+    ...oldLines.slice(first, start).map((line) => ` ${line}`),
+    ...oldLines.slice(start, oldEnd).map((line) => `-${line}`),
+    ...newLines.slice(start, end).map((line) => `+${line}`),
+    ...oldLines.slice(oldEnd, oldEnd + tail).map((line) => ` ${line}`),
+  ].join("\n");
+  return diff.length <= EDIT_PREDICTION_HISTORY_DIFF_MAX_LENGTH
+    ? { diff, start, oldEnd, end }
+    : undefined;
+}
+
+/** Pierre's hunk and grouping rules for small buffers. Only the latest edit needs its texts. */
+export function recordPredictionEdit(
+  history: PredictionHistory,
+  edit: HistoryEdit,
+): PredictionHistory {
+  if (edit.before === edit.after) return history;
+  const previous = history.at(-1);
+  const last = previous?.last;
+  const kept = history.slice(-EDIT_PREDICTION_MAX_HISTORY);
+  const hunk = editHunk(edit);
+  if (previous && last) {
+    if (
+      last.path === edit.path &&
+      last.source === edit.source &&
+      last.after === edit.before &&
+      edit.at - last.at < 1_000 &&
+      hunk !== undefined &&
+      hunk.start - last.end <= 8 &&
+      last.start - hunk.oldEnd <= 8
+    ) {
+      if (last.before === edit.after) return kept.slice(0, -1);
+      const merged = { ...edit, before: last.before };
+      const combined = editHunk(merged);
+      if (combined !== undefined) {
+        kept[kept.length - 1] = {
+          source: edit.source,
+          diff: combined.diff,
+          last: { ...merged, start: combined.start, end: combined.end },
+        };
+        return kept;
+      }
+    }
+    kept[kept.length - 1] = { source: previous.source, diff: previous.diff };
+  }
+  if (hunk !== undefined) {
+    kept.push({
+      source: edit.source,
+      diff: hunk.diff,
+      last: { ...edit, start: hunk.start, end: hunk.end },
+    });
+  }
+  return kept.slice(-EDIT_PREDICTION_MAX_HISTORY);
+}
 
 /** What the editor asks at a pause, in its own terms. */
 export interface PredictionAsk {
@@ -129,7 +227,7 @@ interface Chained {
   readonly expiry: unknown;
 }
 
-const samePosition = (left: CodePosition, right: CodePosition) =>
+export const samePosition = (left: CodePosition, right: CodePosition) =>
   left.line === right.line && left.character === right.character;
 
 /**

@@ -1,4 +1,4 @@
-import type { CodePosition } from "@t3tools/contracts";
+import type { CodePosition, EditPredictionEdit } from "@t3tools/contracts";
 import { Extension } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import {
@@ -11,6 +11,7 @@ import {
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
 import type { CodeEdit } from "~/components/code/useCodeBuffer";
+import type { TabCompletionFailure } from "~/components/code/useEditPrediction";
 import { languageOfInfoString } from "~/composer-code-languages";
 
 const AUTO_PAIRS: ReadonlySet<string> = new Set(["()", "[]", "{}", '""', "''", "``", "<>"]);
@@ -70,6 +71,30 @@ export function blockLines(text: string) {
   };
 }
 
+/** Both completion hosts receive ranges against the same pre-edit block. */
+export function editTspBlock(
+  state: EditorState,
+  pos: number,
+  text: string,
+  edits: ReadonlyArray<EditPredictionEdit>,
+) {
+  const lines = blockLines(text);
+  const start = pos + 1;
+  const tr = state.tr;
+  const ordered = edits
+    .map((edit) => ({
+      from: start + lines.offsetAt(edit.range.start),
+      to: start + lines.offsetAt(edit.range.end),
+      text: edit.newText,
+    }))
+    .toSorted((left, right) => right.from - left.from);
+  for (const edit of ordered) {
+    if (edit.text === "") tr.delete(edit.from, edit.to);
+    else tr.insertText(edit.text, edit.from, edit.to);
+  }
+  return tr;
+}
+
 export type TspChipTone = "caret" | "other" | "resolving" | "unresolved";
 
 export interface TspChipView {
@@ -95,6 +120,7 @@ export interface TspHeaderView {
   readonly errors: number;
   readonly warnings: number;
   readonly serverFailed: boolean;
+  readonly tabCompletion: TabCompletionFailure | null;
   readonly onNextProblem: () => void;
 }
 

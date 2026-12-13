@@ -795,6 +795,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const previewFile = composerFiles.find((file) => file.id === previewFileId);
   const composerContextActions = {
     environmentId,
+    threadRef: routeThreadRef,
     cwd: gitCwd ?? undefined,
     projectId: activeProjectId ?? undefined,
     expandImage: (imageId: string) => {
@@ -2089,13 +2090,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     const outcome = await presentGlint("color", anchor, {});
     if (outcome.type === "cancelled") return;
     if (outcome.type === "unavailable") {
-      toastManager.add({ type: "warning", title: "The native color picker is unavailable" });
+      toastManager.add({ type: "warning", title: gt("The native color picker is unavailable") });
       return;
     }
     const { hex, action } = outcome.value;
     if (action === "copy") {
       void navigator.clipboard.writeText(hex);
-      toastManager.add({ type: "success", title: `Copied ${hex}` });
+      toastManager.add({ type: "success", title: gt("Copied {hex}", { hex }) });
       return;
     }
     const { expandedCursor } = readComposerSnapshot();

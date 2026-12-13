@@ -407,6 +407,14 @@
       "types": "./src/state/codeIntel.ts",
       "default": "./src/state/codeIntel.ts"
     },
+    "./state/code-intel-editing": {
+      "types": "./src/state/codeIntelEditing.ts",
+      "default": "./src/state/codeIntelEditing.ts"
+    },
+    "./state/edit-prediction": {
+      "types": "./src/state/editPrediction.ts",
+      "default": "./src/state/editPrediction.ts"
+    },
     "./state/review": {
       "types": "./src/state/review.ts",
       "default": "./src/state/review.ts"

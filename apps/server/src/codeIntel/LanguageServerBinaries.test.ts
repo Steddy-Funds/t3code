@@ -942,7 +942,7 @@ describe("LanguageServerBinaries", () => {
     });
 
     describe("what cannot be installed", () => {
-      it.effect.each(["typescript", "ruby", "constructor", "__proto__", ""])(
+      it.effect.each(["typescript", "tsp", "ruby", "constructor", "__proto__", ""])(
         "says %j is not_installable, with no request",
         (id) =>
           inRig({ respond: serve(tyArchive()) }, (rig) =>
@@ -1110,10 +1110,297 @@ describe("LanguageServerBinaries", () => {
     });
   });
 
+  describe("tsp", () => {
+    const TSP_BYTES = "#!/bin/sh\necho tsp\n";
+    const sha256OfText = (text: string) => sha256Hex(new TextEncoder().encode(text));
+
+    /** A tsp binary, and where its installer leaves the manifest: the user's config folder. */
+    const layoutIn = (dir: string) => ({
+      config: NodePath.join(dir, "config"),
+      manifest: NodePath.join(dir, "config", "tsp", "install.json"),
+      binary: NodePath.join(dir, "bin", "tsp"),
+    });
+    const writeFile = (file: string, contents: string) =>
+      Effect.sync(() => {
+        NodeFS.mkdirSync(NodePath.dirname(file), { recursive: true });
+        NodeFS.writeFileSync(file, contents);
+      });
+    const writeManifest = (file: string, manifest: unknown) =>
+      writeFile(file, typeof manifest === "string" ? manifest : JSON.stringify(manifest));
+
+    it.effect("launches the path the user set, as `tsp lsp`, with no version", () =>
+      inScratch((dir) =>
+        Effect.gen(function* () {
+          const { binary } = layoutIn(dir);
+          yield* putExecutable(binary, TSP_BYTES);
+          yield* inRig({ serverPaths: { tsp: binary } }, ({ binaries }) =>
+            Effect.gen(function* () {
+              expect(yield* binaries.resolve("tsp")).toEqual({
+                _tag: "LaunchSpec",
+                languageId: "tsp",
+                name: "TSP",
+                version: undefined,
+                command: binary,
+                args: ["lsp"],
+                source: "setting",
+              });
+            }),
+          );
+        }),
+      ),
+    );
+
+    it.effect("never runs a path the user set inside a project", () =>
+      inScratch((dir) =>
+        Effect.gen(function* () {
+          const { binary } = layoutIn(dir);
+          yield* putExecutable(binary, TSP_BYTES);
+          yield* inRig({ serverPaths: { tsp: binary }, projects: [dir] }, ({ binaries }) =>
+            Effect.gen(function* () {
+              expect(yield* binaries.resolve("tsp")).toMatchObject({
+                _tag: "Unavailable",
+                languageId: "tsp",
+                reason: "setting_path_in_project",
+                installable: false,
+              });
+            }),
+          );
+        }),
+      ),
+    );
+
+    it.effect("is not installed with no setting and no manifest, and cannot be installed", () =>
+      inRig({}, ({ binaries }) =>
+        Effect.gen(function* () {
+          const missing = yield* binaries.resolve("tsp");
+
+          expect(missing).toMatchObject({
+            _tag: "Unavailable",
+            languageId: "tsp",
+            reason: "not_installed",
+            installable: false,
+          });
+          const message = missing._tag === "Unavailable" ? missing.message : "";
+          expect(message).toContain("TSP language server was not found");
+          expect(message).toContain("Settings");
+        }),
+      ),
+    );
+
+    it.effect("does not look on PATH or in the working directory", () =>
+      inScratch((dir) =>
+        Effect.gen(function* () {
+          const onPath = NodePath.join(dir, "path-bin");
+          const workspace = NodePath.join(dir, "workspace");
+          yield* putExecutable(NodePath.join(onPath, "tsp"), TSP_BYTES);
+          yield* putExecutable(NodePath.join(workspace, "tsp"), TSP_BYTES);
+          yield* putExecutable(NodePath.join(workspace, "node_modules", ".bin", "tsp"), TSP_BYTES);
+          yield* inRig(
+            {
+              environment: { PATH: onPath, XDG_CONFIG_HOME: layoutIn(dir).config },
+              workingDirectory: workspace,
+              projects: [workspace],
+            },
+            ({ binaries }) =>
+              Effect.gen(function* () {
+                expect(yield* binaries.resolve("tsp")).toMatchObject({
+                  _tag: "Unavailable",
+                  reason: "not_installed",
+                });
+              }),
+          );
+        }),
+      ),
+    );
+
+    it.effect.each([
+      ["lowercase", (sha: string) => sha],
+      ["uppercase", (sha: string) => sha.toUpperCase()],
+    ] as const)("launches the binary its manifest names, for a %s checksum", ([, spell]) =>
+      inScratch((dir) =>
+        Effect.gen(function* () {
+          const { config, manifest } = layoutIn(dir);
+          const real = NodePath.join(dir, "real", "tsp");
+          const link = NodePath.join(dir, "link", "tsp");
+          yield* putExecutable(real, TSP_BYTES);
+          NodeFS.mkdirSync(NodePath.dirname(link), { recursive: true });
+          NodeFS.symlinkSync(real, link);
+          yield* writeManifest(manifest, {
+            path: link,
+            version: "0.9.1",
+            sha256: spell(sha256OfText(TSP_BYTES)),
+          });
+          yield* inRig({ environment: { XDG_CONFIG_HOME: config } }, ({ binaries }) =>
+            Effect.gen(function* () {
+              expect(yield* binaries.resolve("tsp")).toEqual({
+                _tag: "LaunchSpec",
+                languageId: "tsp",
+                name: "TSP",
+                version: "0.9.1",
+                command: real,
+                args: ["lsp"],
+                source: "installed",
+              });
+            }),
+          );
+        }),
+      ),
+    );
+
+    it.effect("finds the manifest in ~/.config when XDG_CONFIG_HOME is not set", () =>
+      inScratch((dir) =>
+        Effect.gen(function* () {
+          const { binary } = layoutIn(dir);
+          yield* putExecutable(binary, TSP_BYTES);
+          yield* writeManifest(NodePath.join(dir, ".config", "tsp", "install.json"), {
+            path: binary,
+            sha256: sha256OfText(TSP_BYTES),
+          });
+          yield* inRig({ home: dir }, ({ binaries }) =>
+            Effect.gen(function* () {
+              expect(yield* binaries.resolve("tsp")).toMatchObject({
+                _tag: "LaunchSpec",
+                source: "installed",
+                version: undefined,
+                command: binary,
+              });
+            }),
+          );
+        }),
+      ),
+    );
+
+    it.effect("says the binary changed when its checksum is not the manifest's", () =>
+      inScratch((dir) =>
+        Effect.gen(function* () {
+          const { config, manifest, binary } = layoutIn(dir);
+          yield* putExecutable(binary, TSP_BYTES);
+          yield* writeManifest(manifest, { path: binary, sha256: sha256OfText("another binary") });
+          yield* inRig({ environment: { XDG_CONFIG_HOME: config } }, ({ binaries }) =>
+            Effect.gen(function* () {
+              expect(yield* binaries.resolve("tsp")).toMatchObject({
+                _tag: "Unavailable",
+                languageId: "tsp",
+                reason: "installed_binary_changed",
+                installable: false,
+              });
+            }),
+          );
+        }),
+      ),
+    );
+
+    it.effect.each([
+      ["one of another size", "#!/bin/sh\necho a different tsp\n", undefined],
+      ["one of the same size, written later", "#!/bin/sh\necho TSP\n", 1_924_992_000],
+    ] as const)("notices a binary replaced by %s after it resolved", ([, replacement, mtime]) =>
+      inScratch((dir) =>
+        Effect.gen(function* () {
+          const { config, manifest, binary } = layoutIn(dir);
+          yield* putExecutable(binary, TSP_BYTES);
+          yield* writeManifest(manifest, { path: binary, sha256: sha256OfText(TSP_BYTES) });
+          yield* inRig({ environment: { XDG_CONFIG_HOME: config } }, ({ binaries }) =>
+            Effect.gen(function* () {
+              expect(yield* binaries.resolve("tsp")).toMatchObject({ source: "installed" });
+              expect(yield* binaries.resolve("tsp")).toMatchObject({ source: "installed" });
+
+              yield* putExecutable(binary, replacement);
+              if (mtime !== undefined) NodeFS.utimesSync(binary, mtime, mtime);
+
+              expect(yield* binaries.resolve("tsp")).toMatchObject({
+                _tag: "Unavailable",
+                reason: "installed_binary_changed",
+              });
+            }),
+          );
+        }),
+      ),
+    );
+
+    it.effect.each([
+      ["a relative path", { path: "bin/tsp", sha256: "00" }],
+      ["a file that is not there", { path: "/nonexistent/tsp", sha256: "00" }],
+      ["a directory", { path: "DIR", sha256: "00" }],
+      ["no checksum", { path: "BINARY" }],
+      ["a manifest that is not JSON", "{ not json"],
+      ["a manifest that is empty", ""],
+    ] as const)("is not installed for %s in the manifest", ([, content]) =>
+      inScratch((dir) =>
+        Effect.gen(function* () {
+          const { config, manifest, binary } = layoutIn(dir);
+          yield* putExecutable(binary, TSP_BYTES);
+          const resolved =
+            typeof content === "string"
+              ? content
+              : Object.fromEntries(
+                  Object.entries(content).map(([key, value]) => [
+                    key,
+                    value === "DIR" ? dir : value === "BINARY" ? binary : value,
+                  ]),
+                );
+          yield* writeManifest(manifest, resolved);
+          yield* inRig({ environment: { XDG_CONFIG_HOME: config } }, ({ binaries }) =>
+            Effect.gen(function* () {
+              expect(yield* binaries.resolve("tsp")).toMatchObject({
+                _tag: "Unavailable",
+                reason: "not_installed",
+                installable: false,
+              });
+            }),
+          );
+        }),
+      ),
+    );
+
+    it.effect("never runs the binary its manifest names inside a project", () =>
+      inScratch((dir) =>
+        Effect.gen(function* () {
+          const { config, manifest, binary } = layoutIn(dir);
+          yield* putExecutable(binary, TSP_BYTES);
+          yield* writeManifest(manifest, { path: binary, sha256: sha256OfText(TSP_BYTES) });
+          yield* inRig(
+            { environment: { XDG_CONFIG_HOME: config }, projects: [NodePath.dirname(binary)] },
+            ({ binaries }) =>
+              Effect.gen(function* () {
+                expect(yield* binaries.resolve("tsp")).toMatchObject({
+                  _tag: "Unavailable",
+                  reason: "setting_path_in_project",
+                });
+              }),
+          );
+        }),
+      ),
+    );
+
+    it.effect("prefers the path the user set to the installer's manifest", () =>
+      inScratch((dir) =>
+        Effect.gen(function* () {
+          const { config, manifest, binary } = layoutIn(dir);
+          const own = NodePath.join(dir, "own", "tsp");
+          yield* putExecutable(binary, TSP_BYTES);
+          yield* putExecutable(own, TSP_BYTES);
+          // A manifest that would not pass: it is not even read.
+          yield* writeManifest(manifest, { path: binary, sha256: sha256OfText("another binary") });
+          yield* inRig(
+            { serverPaths: { tsp: own }, environment: { XDG_CONFIG_HOME: config } },
+            ({ binaries }) =>
+              Effect.gen(function* () {
+                expect(yield* binaries.resolve("tsp")).toMatchObject({
+                  _tag: "LaunchSpec",
+                  source: "setting",
+                  command: own,
+                });
+              }),
+          );
+        }),
+      ),
+    );
+  });
+
   it.effect("fails nothing it is asked: every outcome is a value", () =>
     inRig({}, ({ binaries }) =>
       Effect.gen(function* () {
-        for (const id of ["python", "typescript", "ruby", "constructor"]) {
+        for (const id of ["python", "typescript", "tsp", "ruby", "constructor"]) {
           expect(Exit.isSuccess(yield* Effect.exit(binaries.resolve(id)))).toBe(true);
         }
       }),

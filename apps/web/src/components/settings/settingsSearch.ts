@@ -575,6 +575,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("beta folders project tree classic sidebar")],
   },
   {
+    id: "tab-completion",
+    title: msg("Tab completion"),
+    to: "/settings/labs",
+    searchTerms: [msg("beta autocomplete ghost text predict next edit cursor tab luna model tsp")],
+  },
+  {
     id: "smart-diff",
     title: "Smart Diff",
     to: "/settings/labs",

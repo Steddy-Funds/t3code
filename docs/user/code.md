@@ -31,6 +31,9 @@ such as a Python virtualenv's `site-packages`, the standard library, typeshed, a
 Folders list as you expand them, and their files open read-only. The section is hidden when there
 are none.
 
+In TSP files, a Labs feature guesses your next lines as grey text that `Tab` writes: see
+[Tab completion](./tab-completion.md).
+
 ## Code navigation
 
 Python and TypeScript or JavaScript files in the file viewer can be navigated, and so can a turn's

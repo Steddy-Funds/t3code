@@ -105,6 +105,18 @@ describe("command permissions", () => {
     }),
   );
 
+  it.effect("lets any reader sync unsaved text: syncBuffer needs no grant", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      const sync = createCommandPermissions(runtime, WS_METHODS.codeIntelSyncBuffer);
+      expect(Object.keys(CLIENT_GUARDED_RPC_SCOPES)).not.toContain(WS_METHODS.codeIntelSyncBuffer);
+      expect(sync.requiredScopes()).toEqual([]);
+      registry.set(sessions(env), AsyncResult.success(grant(false)));
+      expect(registry.get(sync.permissionAtom(env))).toBe(true);
+      yield* sync.authorize(registry, env);
+    }),
+  );
+
   it.effect("requires the destination preview grant to close a browser tab", () =>
     Effect.gen(function* () {
       const registry = yield* setup;

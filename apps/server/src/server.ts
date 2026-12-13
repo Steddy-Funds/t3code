@@ -155,6 +155,7 @@ import * as TaskFolderStore from "./workspace/TaskFolderStore.ts";
 import * as KnownWorkspaces from "./workspace/KnownWorkspaces.ts";
 import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
 import * as CodeIntel from "./codeIntel/CodeIntel.ts";
+import * as EditPrediction from "./editPrediction/EditPrediction.ts";
 import * as LanguageServerBinaries from "./codeIntel/LanguageServerBinaries.ts";
 import * as LanguageServerPool from "./codeIntel/LanguageServerPool.ts";
 import * as PythonEnvironment from "./codeIntel/PythonEnvironment.ts";
@@ -810,6 +811,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerThreadPullRequestWorker,
   KeepAwake.layer,
   DelegatedTaskAnalytics.layer,
+  // Sends nothing anywhere until Labs → Tab completion is on and an editor asks.
+  EditPrediction.layer,
   Layer.effectDiscard(
     Effect.gen(function* () {
       const service = yield* PullRequestSyncReactor.PullRequestSyncReactor;

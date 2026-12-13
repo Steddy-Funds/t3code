@@ -4,6 +4,83 @@
 /** @typedef {{tabSize: number, insertSpaces: boolean, eol: string}} TypingOptions */
 /** @typedef {(lines: string[] | ((row: number) => string), at: Position, key: string, options: TypingOptions) => Edit[]} TypingHandler */
 
+// Unicode 17 EastAsianWidth.txt, merged W and F ranges.
+/*!
+UNICODE LICENSE V3
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright © 1991-2026 Unicode, Inc.
+
+NOTICE TO USER: Carefully read the following legal agreement. BY
+DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of data files and any associated documentation (the "Data Files") or
+software and any associated documentation (the "Software") to deal in the
+Data Files or Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, and/or sell
+copies of the Data Files or Software, and to permit persons to whom the
+Data Files or Software are furnished to do so, provided that either (a)
+this copyright and permission notice appear with all copies of the Data
+Files or Software, or (b) this copyright and permission notice appear in
+associated Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+THIRD PARTY RIGHTS.
+
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder shall
+not be used in advertising or otherwise to promote the sale, use or other
+dealings in these Data Files or Software without prior written
+authorization of the copyright holder.
+ */
+const wide = new RegExp(String.raw`[
+\u1100-\u115F \u231A-\u231B \u2329-\u232A \u23E9-\u23EC \u23F0 \u23F3 \u25FD-\u25FE \u2614-\u2615
+\u2630-\u2637 \u2648-\u2653 \u267F \u268A-\u268F \u2693 \u26A1 \u26AA-\u26AB \u26BD-\u26BE \u26C4-\u26C5
+\u26CE \u26D4 \u26EA \u26F2-\u26F3 \u26F5 \u26FA \u26FD \u2705 \u270A-\u270B \u2728 \u274C \u274E
+\u2753-\u2755 \u2757 \u2795-\u2797 \u27B0 \u27BF \u2B1B-\u2B1C \u2B50 \u2B55 \u2E80-\u2E99 \u2E9B-\u2EF3
+\u2F00-\u2FD5 \u2FF0-\u303E \u3041-\u3096 \u3099-\u30FF \u3105-\u312F \u3131-\u318E \u3190-\u31E5
+\u31EF-\u321E \u3220-\u3247 \u3250-\uA48C \uA490-\uA4C6 \uA960-\uA97C \uAC00-\uD7A3 \uF900-\uFAFF
+\uFE10-\uFE19 \uFE30-\uFE52 \uFE54-\uFE66 \uFE68-\uFE6B \uFF01-\uFF60 \uFFE0-\uFFE6 \u{16FE0}-\u{16FE4}
+\u{16FF0}-\u{16FF6} \u{17000}-\u{18CD5} \u{18CFF}-\u{18D1E} \u{18D80}-\u{18DF2} \u{1AFF0}-\u{1AFF3}
+\u{1AFF5}-\u{1AFFB} \u{1AFFD}-\u{1AFFE} \u{1B000}-\u{1B122} \u{1B132} \u{1B150}-\u{1B152} \u{1B155}
+\u{1B164}-\u{1B167} \u{1B170}-\u{1B2FB} \u{1D300}-\u{1D356} \u{1D360}-\u{1D376} \u{1F004} \u{1F0CF}
+\u{1F18E} \u{1F191}-\u{1F19A} \u{1F200}-\u{1F202} \u{1F210}-\u{1F23B} \u{1F240}-\u{1F248}
+\u{1F250}-\u{1F251} \u{1F260}-\u{1F265} \u{1F300}-\u{1F320} \u{1F32D}-\u{1F335} \u{1F337}-\u{1F37C}
+\u{1F37E}-\u{1F393} \u{1F3A0}-\u{1F3CA} \u{1F3CF}-\u{1F3D3} \u{1F3E0}-\u{1F3F0} \u{1F3F4}
+\u{1F3F8}-\u{1F43E} \u{1F440} \u{1F442}-\u{1F4FC} \u{1F4FF}-\u{1F53D} \u{1F54B}-\u{1F54E}
+\u{1F550}-\u{1F567} \u{1F57A} \u{1F595}-\u{1F596} \u{1F5A4} \u{1F5FB}-\u{1F64F} \u{1F680}-\u{1F6C5}
+\u{1F6CC} \u{1F6D0}-\u{1F6D2} \u{1F6D5}-\u{1F6D8} \u{1F6DC}-\u{1F6DF} \u{1F6EB}-\u{1F6EC}
+\u{1F6F4}-\u{1F6FC} \u{1F7E0}-\u{1F7EB} \u{1F7F0} \u{1F90C}-\u{1F93A} \u{1F93C}-\u{1F945}
+\u{1F947}-\u{1F9FF} \u{1FA70}-\u{1FA7C} \u{1FA80}-\u{1FA8A} \u{1FA8E}-\u{1FAC6} \u{1FAC8}
+\u{1FACD}-\u{1FADC} \u{1FADF}-\u{1FAEA} \u{1FAEF}-\u{1FAF8} \u{20000}-\u{2FFFD} \u{30000}-\u{3FFFD}
+]`.replace(/\s/g, ""), "u");
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+function displayColumns(line, tabSize) {
+    if (/^[ -~]*$/.test(line)) return line.length;
+    let columns = 0;
+    for (const { segment } of graphemes.segment(line)) {
+        if (segment === "\t") columns += tabSize - columns % tabSize;
+        else if (/^[\p{Mark}\p{Default_Ignorable_Code_Point}]+$/u.test(segment)) continue;
+        else if (wide.test(segment) || /\p{Emoji_Presentation}|\p{Emoji}\uFE0F|\u20E3/u.test(segment)) columns += 2;
+        else columns++;
+    }
+    return columns;
+}
+
 function edit(line, start, end, newText) {
     return { range: { start: { line, character: start }, end: { line, character: end } }, newText };
 }
@@ -74,7 +151,7 @@ export function createTypingHandler(rules, language = "tsp") {
         const stages = parts.slice(1, -1);
         if (!source.test(parts[0]) || !stages.every(s => stage.test(s))) return [];
         const processing = stages.some(s => !plain.test(s));
-        const columns = Array.from(line).reduce((col, ch) => col + (ch === "\t" ? options.tabSize - col % options.tabSize : 1), 0);
+        const columns = displayColumns(line, options.tabSize);
         if (columns <= pipe.maxColumns && !(processing && parts.length - 1 >= pipe.processingStages)) return [];
         if (!inCode(lineAt, at.line, options.eol, rules.maxContextUnits)) return [];
         const continuation = indent + (options.insertSpaces ? " ".repeat(options.tabSize) : "\t");
@@ -167,7 +244,8 @@ export function createKeyHandler(rules, language = "tsp", options = {}) {
                 replace(cursor - width, cursor, "");
             }
         } else {
-            const over = tracked.find(p => p.end + p.consumed === cursor && p.close.startsWith(key, p.consumed));
+            // Leading padding belongs to the automatic closer; a typed space belongs to its contents.
+            const over = key !== " " && tracked.find(p => p.end + p.consumed === cursor && p.close.startsWith(key, p.consumed));
             if (over) {
                 cursor += key.length;
                 over.consumed += key.length;

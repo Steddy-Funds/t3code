@@ -4,7 +4,7 @@ import { useEffect, useState, type CSSProperties } from "react";
 
 type FileTypingOptions = Pick<
   EditorOptions<"file", unknown, undefined>,
-  "typing" | "languageCommentConfig"
+  "typing" | "onChange" | "languageCommentConfig"
 >;
 
 interface FileTypingRules {
@@ -17,9 +17,11 @@ const TSP_PATH = /\.tspx?$/i;
 async function loadTypingRules(path: string): Promise<FileTypingRules> {
   const tsp = await import("@t3tools/client-runtime/tsp-typing");
   const language = tsp.tspLanguageOfPath(path)!;
+  const { typing, onChange } = tsp.createTspTyping(language);
   return {
     editorOptions: {
-      typing: tsp.createTspTyping(language),
+      typing,
+      onChange,
       languageCommentConfig: { [getFiletypeFromFileName(path)]: tsp.tspComments(language) },
     },
     // The editor reads its Tab and Backspace width from the surface's tab-size.

@@ -1,5 +1,5 @@
 diff --git a/dist/editor/editor.d.ts b/dist/editor/editor.d.ts
-index 30c476c..521a4b0 100644
+index 30c476c..ccdcf34 100644
 --- a/dist/editor/editor.d.ts
 +++ b/dist/editor/editor.d.ts
 @@ -2,7 +2,7 @@ import { MatchRange, SearchParams } from "../search/index.js";
@@ -29,8 +29,8 @@ index 30c476c..521a4b0 100644
 +  position: Position;
 +  lineCount: number;
 +  lineAt(line: number): string;
-+  /** The document's version before the key. Undo, redo and every edit change it. */
-+  version: number;
++  offsetAt(position: Position): number;
++  positionAt(offset: number): Position;
 +}
 +interface EditorTypingResult {
 +  /** Edits in the document before the key, applied as one undo step. Empty moves the caret only. */
@@ -41,19 +41,20 @@ index 30c476c..521a4b0 100644
  interface EditorOptions<EType extends EditorType, LAnnotation, Caret> {
    /** The maximum number of entries to keep in the undo stack. */
    historyMaxEntries?: number;
-@@ -61,6 +84,11 @@ interface EditorOptions<EType extends EditorType, LAnnotation, Caret> {
+@@ -61,6 +84,12 @@ interface EditorOptions<EType extends EditorType, LAnnotation, Caret> {
    autoSurround?: AutoSurround;
    /** Per-language comment tokens used by the comment commands. */
    languageCommentConfig?: LanguageConfigMap;
 +  /**
 +   * Answers text, Enter and Backspace at a single collapsed caret, synchronously, before the
 +   * editor's own handling, never while composing. Return undefined to leave the key to the editor.
++   * Its edits reach `onChange` like any other.
 +   */
 +  typing?: (input: EditorTypingInput) => EditorTypingResult | undefined;
    /**
     * Show a floating selection action popover after a user-created selection.
     * Defaults to disabled. Programmatic selection updates do not open it.
-@@ -242,5 +270,5 @@ declare class Editor<EType extends EditorType = EditorType, LAnnotation = undefi
+@@ -242,5 +271,5 @@ declare class Editor<EType extends EditorType = EditorType, LAnnotation = undefi
    __syncRenderView(props: SyncRenderViewProps<EType, LAnnotation>): void;
  }
  //#endregion
@@ -62,7 +63,7 @@ index 30c476c..521a4b0 100644
  //# sourceMappingURL=editor.d.ts.map
 \ No newline at end of file
 diff --git a/dist/editor/editor.js b/dist/editor/editor.js
-index b4c2803..f076e37 100644
+index b4c2803..a3d0419 100644
 --- a/dist/editor/editor.js
 +++ b/dist/editor/editor.js
 @@ -95,6 +95,8 @@ var Editor = class {
@@ -293,7 +294,7 @@ index b4c2803..f076e37 100644
  		switch (inputType) {
  			case "insertText": {
  				const text = data ?? "";
-@@ -1944,6 +2021,49 @@ var Editor = class {
+@@ -1944,6 +2021,50 @@ var Editor = class {
  			default: console.warn(`[diffs] Unknown input type: ${inputType}`, data);
  		}
  	}
@@ -316,7 +317,8 @@ index b4c2803..f076e37 100644
 +			position: { ...getCaretPosition(selection) },
 +			lineCount: textDocument.lineCount,
 +			lineAt: (line) => textDocument.getLineText(line),
-+			version: textDocument.version
++			offsetAt: (position) => textDocument.offsetAt(position),
++			positionAt: (offset) => textDocument.positionAt(offset)
 +		});
 +		if (result === void 0) return false;
 +		const change = result.edits.length === 0 ? void 0 : textDocument.applyEdits(result.edits.map((edit) => ({
@@ -343,7 +345,7 @@ index b4c2803..f076e37 100644
  	#focus(position, preventScroll = true, restore) {
  		this.#contentHasFocus = true;
  		const contentElement = this.#contentElement;
-@@ -2013,7 +2133,13 @@ var Editor = class {
+@@ -2013,7 +2134,13 @@ var Editor = class {
  			return;
  		}
  		const primaryPosition = primarySelection.direction === -1 ? primarySelection.end : primarySelection.start;
@@ -358,7 +360,7 @@ index b4c2803..f076e37 100644
  		this.#focus(primaryPosition, true, restore);
  	}
  	#replacementFocusIsAvailable(contentElement) {
-@@ -2123,6 +2249,16 @@ var Editor = class {
+@@ -2123,6 +2250,16 @@ var Editor = class {
  			this.#scrollCaretIntoView(line, character, "nearest");
  		}
  	};
@@ -375,7 +377,7 @@ index b4c2803..f076e37 100644
  	#focusAt(position) {
  		if (this.#focusRequest?.restore != null) this.#restoreReplacementFocus(position);
  		else this.#focus(position);
-@@ -2145,6 +2281,19 @@ var Editor = class {
+@@ -2145,6 +2282,19 @@ var Editor = class {
  			this.#scrollingToLineNoFocus = false;
  			return;
  		}
@@ -395,7 +397,7 @@ index b4c2803..f076e37 100644
  		let yFix = 0;
  		if (this.#scrollingToLine === line && this.#contentElement !== void 0) for (let i = this.#contentElement.childElementCount - 1; i >= 0; i--) {
  			const child = this.#contentElement.children[i];
-@@ -3370,6 +3519,7 @@ var Editor = class {
+@@ -3370,6 +3520,7 @@ var Editor = class {
  		this.#searchPanel = searchPanel;
  		this.#retainSearchPanelFocus = false;
  		searchPanel.mount();

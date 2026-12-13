@@ -21,55 +21,65 @@ function positionOf(text: string, offset: number): Position {
   return { line: before.split("\n").length - 1, character: offset - before.lastIndexOf("\n") - 1 };
 }
 
-/** A document typed into through the `typing` option, doing the editor's own action when it declines. */
+function keyOf(name: string): TypingInput["key"] {
+  if (name === "\n") return { kind: "enter" };
+  if (name === "Backspace") return { kind: "backspace" };
+  return { kind: "text", text: name };
+}
+
+/**
+ * A document typed into as the editor does: the `typing` option first, the editor's own action
+ * when it declines (Enter keeps the indent, Backspace deletes a four-space soft tab in leading
+ * whitespace), and `onChange` for every change.
+ */
 function editorFor(path: string, text: string, caret: Position) {
-  const typing = createTspTyping(tspLanguageOfPath(path)!);
-  let version = 0;
+  const { typing, onChange } = createTspTyping(tspLanguageOfPath(path)!);
   const state = { text, caret };
-  const press = (name: string) => {
-    const key: TypingInput["key"] =
-      name === "\n"
-        ? { kind: "enter" }
-        : name === "Backspace"
-          ? { kind: "backspace" }
-          : { kind: "text", text: name };
+  const change = (start: number, end: number, inserted: string) => {
+    state.text = state.text.slice(0, start) + inserted + state.text.slice(end);
+    onChange({ changes: [{ start, end, text: inserted }] });
+  };
+  const answer = (key: TypingInput["key"]) => {
     const lines = state.text.split("\n");
-    const result = typing({
+    return typing({
       key,
       position: state.caret,
       lineCount: lines.length,
       lineAt: (line) => lines[line]!,
-      version,
+      offsetAt: (position) => offsetOf(state.text, position),
+      positionAt: (offset) => positionOf(state.text, offset),
     });
-    const offset = offsetOf(state.text, state.caret);
-    if (result === undefined) {
-      const [from, inserted] =
-        key.kind === "backspace"
-          ? [offset - 1, ""]
-          : [
-              offset,
-              key.kind === "enter" ? "\n" + /^[ \t]*/.exec(lines[state.caret.line]!)![0] : key.text,
-            ];
-      state.text = state.text.slice(0, from) + inserted + state.text.slice(offset);
-      state.caret = positionOf(state.text, from + inserted.length);
-      version++;
+  };
+  const press = (name: string) => {
+    const result = answer(keyOf(name));
+    if (result !== undefined) {
+      for (const edit of result.edits) {
+        change(
+          offsetOf(state.text, edit.range.start),
+          offsetOf(state.text, edit.range.end),
+          edit.newText,
+        );
+      }
+      state.caret = result.caret;
       return;
     }
-    for (const edit of result.edits) {
-      state.text =
-        state.text.slice(0, offsetOf(state.text, edit.range.start)) +
-        edit.newText +
-        state.text.slice(offsetOf(state.text, edit.range.end));
-      version++;
+    const offset = offsetOf(state.text, state.caret);
+    const line = state.text.split("\n")[state.caret.line]!;
+    if (name === "Backspace") {
+      const prefix = line.slice(0, state.caret.character);
+      const width = /^ +$/.test(prefix) && prefix.length >= 4 ? 4 : 1;
+      change(offset - width, offset, "");
+      state.caret = positionOf(state.text, offset - width);
+      return;
     }
-    state.caret = result.caret;
+    const inserted = name === "\n" ? "\n" + /^[ \t]*/.exec(line)![0] : name;
+    change(offset, offset, inserted);
+    state.caret = positionOf(state.text, offset + inserted.length);
   };
-  /** Another editor action, such as a paste or an undo, bumps the version without a key. */
-  const editElsewhere = (next: string) => {
-    state.text = next;
-    version++;
+  const moveTo = (position: Position) => {
+    state.caret = position;
   };
-  return { state, press, editElsewhere };
+  return { state, answer, press, change, moveTo };
 }
 
 describe("TSP typing", () => {
@@ -82,11 +92,39 @@ describe("TSP typing", () => {
     });
   });
 
-  it("forgets its auto-closed pairs after a change made elsewhere", () => {
+  it("types over a closer the module moved to its own line", () => {
+    const editor = editorFor("a.tsp", "f ", { line: 0, character: 2 });
+    for (const key of ["{", "\n", "x"]) editor.press(key);
+    editor.moveTo({ line: 2, character: 0 });
+    editor.press("}");
+    expect(editor.state).toEqual({ text: "f {\n    x\n}", caret: { line: 2, character: 1 } });
+  });
+
+  it("follows a pair through the editor's own soft-tab delete", () => {
+    const editor = editorFor("a.tsp", "    ", { line: 0, character: 4 });
+    editor.press("(");
+    editor.moveTo({ line: 0, character: 4 });
+    editor.press("Backspace");
+    editor.moveTo({ line: 0, character: 1 });
+    editor.press(")");
+    expect(editor.state).toEqual({ text: "()", caret: { line: 0, character: 2 } });
+  });
+
+  it("forgets a pair a change elsewhere cut into", () => {
     const editor = editorFor("a.tsp", "let n = ", { line: 0, character: 8 });
     editor.press("(");
-    editor.editElsewhere("let n = ()");
+    editor.change(9, 10, "");
+    editor.change(9, 9, ")");
     editor.press(")");
     expect(editor.state.text).toBe("let n = ())");
+  });
+
+  it.each([
+    ["a letter in a run of the same letter", "aaa", 1, keyOf("a")],
+    ["Backspace in leading whitespace", "        x", 4, keyOf("Backspace")],
+    ["text that spells a command name", "abc", 3, { kind: "text", text: "Backspace" } as const],
+  ])("leaves %s to the editor", (_name, text, character, key) => {
+    const editor = editorFor("a.tsp", text, { line: 0, character });
+    expect(editor.answer(key)).toBeUndefined();
   });
 });

@@ -1,79 +1,95 @@
 // The typing path's budget is 1 ms a key at p95 (tsp-ide DESIGN.md, Latency and wire budgets).
 // Run from the repository root: node packages/client-runtime/src/tspTyping.bench.ts
-// It prints p50, p95 and p99 of one key through the editor hook, for every shared case and for
-// keys deep in a large file.
+// It prints the time of one key through the editor hook: every shared case, and keys at the end
+// of large files, where the module reads the most it ever does.
 
 import cases from "./tspEditing/editing.cases.json" with { type: "json" };
 import { createTspTyping, tspLanguageOfPath, type TypingInput } from "./tspTyping.ts";
 
-const ROUNDS = 1_000;
+const ROUNDS = 500;
+
+/** A document with the editor's own offset lookups: line starts and a binary search. */
+function documentOf(lines: ReadonlyArray<string>) {
+  const starts = [0];
+  for (const line of lines) starts.push(starts.at(-1)! + line.length + 1);
+  return {
+    lineCount: lines.length,
+    lineAt: (line: number) => lines[line]!,
+    offsetAt: (position: { line: number; character: number }) =>
+      starts[position.line]! + position.character,
+    positionAt: (offset: number) => {
+      let low = 0;
+      let high = lines.length - 1;
+      while (low < high) {
+        const middle = (low + high + 1) >> 1;
+        if (starts[middle]! <= offset) low = middle;
+        else high = middle - 1;
+      }
+      return { line: low, character: offset - starts[low]! };
+    },
+  };
+}
+
+function keyOf(name: string): TypingInput["key"] {
+  if (name === "\n") return { kind: "enter" };
+  if (name === "Backspace") return { kind: "backspace" };
+  return { kind: "text", text: name };
+}
 
 interface Key {
   readonly language: "tsp" | "tspx";
   readonly input: TypingInput;
 }
 
-function keyAt(
-  language: Key["language"],
-  lines: ReadonlyArray<string>,
-  at: TypingInput["position"],
-  name: string,
-): Key {
-  const key: TypingInput["key"] =
-    name === "\n"
-      ? { kind: "enter" }
-      : name === "Backspace"
-        ? { kind: "backspace" }
-        : { kind: "text", text: name };
+function keyAt(lines: ReadonlyArray<string>, line: number, character: number, name: string): Key {
   return {
-    language,
-    input: {
-      key,
-      position: at,
-      lineCount: lines.length,
-      lineAt: (line) => lines[line]!,
-      version: 0,
-    },
+    language: "tsp",
+    input: { ...documentOf(lines), key: keyOf(name), position: { line, character } },
   };
 }
 
-const shared = cases.map((entry) =>
-  keyAt(tspLanguageOfPath(entry.file)!, entry.input.split("\n"), entry.position, entry.key),
-);
-
-// 5,000 lines, about 200 KB. The caret sits about 60 Ki units in, just inside the module's context
-// limit, so each probe scans as far as it ever does.
-const large = Array.from(
-  { length: 5_000 },
-  (_, index) => `    let value${index} = "text ${index}" |> trim;`,
-);
-const deep = 1_400;
-const pipe = "items |> map(score) |> sum |";
-const withPipe = [...large.slice(0, deep), pipe, ...large.slice(deep + 1)];
-const largeKeys: ReadonlyArray<readonly [string, Key]> = [
-  ["a letter", keyAt("tsp", large, { line: deep, character: 4 }, "x")],
-  ["a quote", keyAt("tsp", large, { line: deep, character: 4 }, '"')],
-  ["Enter", keyAt("tsp", large, { line: deep, character: large[deep]!.length }, "\n")],
-  ["a pipe break", keyAt("tsp", withPipe, { line: deep, character: pipe.length }, ">")],
-  ["a letter at line 5,000", keyAt("tsp", large, { line: 4_999, character: 4 }, "x")],
-];
-
-function percentiles(keys: ReadonlyArray<Key>): string {
+function report(label: string, keys: ReadonlyArray<Key>) {
   const samples: number[] = [];
-  const typing = { tsp: createTspTyping("tsp"), tspx: createTspTyping("tspx") };
+  const sessions = { tsp: createTspTyping("tsp"), tspx: createTspTyping("tspx") };
   for (let round = 0; round < ROUNDS; round++) {
     for (const { language, input } of keys) {
       const start = performance.now();
-      typing[language](input);
+      sessions[language].typing(input);
       samples.push(performance.now() - start);
     }
   }
   samples.sort((a, b) => a - b);
   const at = (fraction: number) => samples[Math.floor(samples.length * fraction)]!.toFixed(3);
-  return `p50 ${at(0.5)} ms, p95 ${at(0.95)} ms, p99 ${at(0.99)} ms, min ${samples[0]!.toFixed(3)} ms`;
+  process.stdout.write(
+    `${label.padEnd(44)} p50 ${at(0.5)}  p95 ${at(0.95)}  p99 ${at(0.99)}  min ${samples[0]!.toFixed(3)} ms\n`,
+  );
 }
 
-process.stdout.write(`43 shared cases:            ${percentiles(shared)}\n`);
-for (const [label, key] of largeKeys) {
-  process.stdout.write(`${`5,000-line file, ${label}:`.padEnd(28)}${percentiles([key])}\n`);
-}
+report(
+  "43 shared cases",
+  cases.map((entry) => ({
+    language: tspLanguageOfPath(entry.file)!,
+    input: {
+      ...documentOf(entry.input.split("\n")),
+      key: keyOf(entry.key),
+      position: entry.position,
+    },
+  })),
+);
+
+// 20,000 short lines (120 KB), the caret on the last: the most lines a probe ever joins.
+const short = [...Array.from({ length: 20_000 }, () => "/*x*/"), "let total = items"];
+const last = short.length - 1;
+report("120 KB of short lines: a letter", [keyAt(short, last, 17, "a")]);
+report("120 KB of short lines: Enter", [keyAt(short, last, 17, "\n")]);
+report("120 KB of short lines: a quote", [keyAt(short, last, 12, '"')]);
+const pipe = [...short.slice(0, -1), "items |> map(score) |> sum |"];
+report("120 KB of short lines: a pipe break", [keyAt(pipe, last, 28, ">")]);
+
+// 5,000 long lines (200 KB).
+const long = Array.from(
+  { length: 5_000 },
+  (_, index) => `    let value${index} = "text ${index}" |> trim;`,
+);
+report("200 KB of long lines: a letter", [keyAt(long, 4_999, 4, "x")]);
+report("200 KB of long lines: Enter", [keyAt(long, 4_999, long[4_999]!.length, "\n")]);

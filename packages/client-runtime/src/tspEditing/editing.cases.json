@@ -692,5 +692,109 @@
       }
     },
     "since": "E0b"
+  },
+  {
+    "id": "template-closer-keeps-padding",
+    "root": "corpus",
+    "file": "corpus/board.html.tspx",
+    "input": "<",
+    "position": { "line": 0, "character": 1 },
+    "request": "editor/type",
+    "setupKeys": [
+      "?",
+      " "
+    ],
+    "key": "x",
+    "expectation": {
+      "edit": {
+        "text": "<? x ?>",
+        "position": { "line": 0, "character": 4 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "id": "doc-closer-keeps-padding",
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "/*",
+    "position": { "line": 0, "character": 2 },
+    "request": "editor/type",
+    "setupKeys": [
+      "*",
+      " "
+    ],
+    "key": "x",
+    "expectation": {
+      "edit": {
+        "text": "/** x */",
+        "position": { "line": 0, "character": 5 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "id": "pipe-wide-ideograph",
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "read(界) |> xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx |",
+    "position": { "line": 0, "character": 79 },
+    "request": "editor/type",
+    "key": ">",
+    "expectation": {
+      "edit": {
+        "text": "read(界)\n    |> xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n    |>",
+        "position": { "line": 2, "character": 6 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "id": "pipe-wide-emoji",
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "read(😀) |> xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx |",
+    "position": { "line": 0, "character": 80 },
+    "request": "editor/type",
+    "key": ">",
+    "expectation": {
+      "edit": {
+        "text": "read(😀)\n    |> xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n    |>",
+        "position": { "line": 2, "character": 6 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "id": "pipe-emoji-at-limit",
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "read(😀) |> xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx |",
+    "position": { "line": 0, "character": 79 },
+    "request": "editor/type",
+    "key": ">",
+    "expectation": {
+      "edit": {
+        "text": "read(😀) |> xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx |>",
+        "position": { "line": 0, "character": 80 }
+      }
+    },
+    "since": "E0b"
+  },
+  {
+    "id": "pipe-combining-mark-at-limit",
+    "root": "corpus",
+    "file": "corpus/flows.tsp",
+    "input": "read(é) |> xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx |",
+    "position": { "line": 0, "character": 80 },
+    "request": "editor/type",
+    "key": ">",
+    "expectation": {
+      "edit": {
+        "text": "read(é) |> xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx |>",
+        "position": { "line": 0, "character": 81 }
+      }
+    },
+    "since": "E0b"
   }
 ]

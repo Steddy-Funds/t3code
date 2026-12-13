@@ -20,8 +20,8 @@ export interface TypingInput {
   readonly position: Position;
   readonly lineCount: number;
   lineAt(line: number): string;
-  /** The document's version before the key; an unexpected one means a change made elsewhere. */
-  readonly version: number;
+  offsetAt(position: Position): number;
+  positionAt(offset: number): Position;
 }
 
 export interface TypingResult {
@@ -32,52 +32,72 @@ export interface TypingResult {
   readonly caret: Position;
 }
 
-/** A tracked closer in document positions, so it survives the window moving between keys. */
-interface DocumentPair {
-  readonly start: Position;
-  readonly end: Position;
-  readonly open: string;
-  readonly close: string;
-  readonly consumed: number;
+/** A document change as the editor's `onChange` reports it, in offsets before the change. */
+export interface DocumentChange {
+  readonly start: number;
+  readonly end: number;
+  readonly text: string;
 }
 
 /** Enough lines before the caret for the trailing-comma probe, which looks back 64 lines. */
 const LOOKBACK_LINES = rules.brokenList.maxLookbackLines + 1;
 
+/** A tracked closer in document offsets; the module takes and returns them relative to its text. */
+type DocumentPair = TspAutoPair;
+
+/** The module's own rule for a tracked pair across an edit: kept unless the edit cuts into it. */
+function remapPairs(
+  pairs: ReadonlyArray<DocumentPair>,
+  change: DocumentChange,
+): ReadonlyArray<DocumentPair> {
+  const { start: from, end: to } = change;
+  const delta = change.text.length - (to - from);
+  return pairs
+    .filter(
+      (pair) =>
+        to <= pair.start ||
+        from >= pair.end + pair.close.length ||
+        (from >= pair.start + pair.open.length && to <= pair.end),
+    )
+    .map((pair) => ({
+      ...pair,
+      start: to <= pair.start ? pair.start + delta : pair.start,
+      end: to <= pair.end ? pair.end + delta : pair.end,
+    }));
+}
+
+function shiftPairs(pairs: ReadonlyArray<DocumentPair>, by: number): TspAutoPair[] {
+  return pairs.map((pair) => ({ ...pair, start: pair.start + by, end: pair.end + by }));
+}
+
 /**
- * The first line the module needs. It reads nothing after the caret's line, and every probe
- * stops at the first line that takes the prefix past `maxContextUnits`. The module joins and
- * scans all it is given, so a whole document would cost every key in proportion to the file.
+ * Keys whose answer reads text above the caret's line: Enter and `>` (pipe break, comma, template
+ * closer), and the last character of an opener barred from strings or comments. The module joins
+ * and scans every line it is given, so the others get only the caret's line and the one above.
  */
-function windowStart(input: TypingInput): number {
-  let units = 0;
-  for (let line = input.position.line - 1; line >= 0; line--) {
-    units += input.lineAt(line).length + 1;
-    if (units > rules.maxContextUnits) {
-      return Math.max(0, Math.min(line, input.position.line - LOOKBACK_LINES));
-    }
+function contextKeys(language: TspLanguage): ReadonlySet<string> {
+  const keys = new Set(["\n", ">"]);
+  for (const pair of rules.languages[language].config.autoClosingPairs) {
+    if ("notIn" in pair && pair.notIn.length > 0) keys.add(pair.open.at(-1)!);
   }
-  return 0;
+  return keys;
 }
 
-function offsetIn(text: string, first: number, position: Position): number {
-  let offset = 0;
-  for (let line = first; line < position.line; line++) offset = text.indexOf("\n", offset) + 1;
-  return offset + position.character;
-}
-
-function positionIn(text: string, first: number, offset: number): Position {
-  const before = text.slice(0, offset);
-  return {
-    line: first + before.split("\n").length - 1,
-    character: offset - before.lastIndexOf("\n") - 1,
-  };
+/**
+ * The first line the module needs for a context key: back to the line that takes the prefix past
+ * `maxContextUnits`, where every probe of the module stops, and at least the comma probe's lines.
+ */
+function contextStart(input: TypingInput): number {
+  const caretLineStart = input.offsetAt({ line: input.position.line, character: 0 });
+  if (caretLineStart <= rules.maxContextUnits) return 0;
+  const crossing = input.positionAt(caretLineStart - rules.maxContextUnits - 1).line;
+  return Math.max(0, Math.min(crossing, input.position.line - LOOKBACK_LINES));
 }
 
 /**
  * The one edit that turns `before` into `after`, by their common prefix and suffix. The module
- * edits only the caret's line and the one above it, so the compare starts at `from` when the text
- * before it is unchanged: a native compare, where a character loop over 64 Ki costs a third of
+ * edits only the caret's line and the one above, so the compare starts at `from` when the text
+ * before it is unchanged: one native compare, where a character loop over 64 Ki costs a third of
  * the budget.
  */
 function minimalEdit(before: string, after: string, from: number) {
@@ -94,82 +114,115 @@ function minimalEdit(before: string, after: string, from: number) {
   return {
     start: prefix,
     end: before.length - suffix,
-    newText: after.slice(prefix, after.length - suffix),
+    text: after.slice(prefix, after.length - suffix),
   };
+}
+
+/** The editor's own answer to the key, which the module's answer may equal. */
+function plainAction(before: string, caret: number, key: TypingInput["key"]) {
+  if (key.kind === "text") {
+    return {
+      text: before.slice(0, caret) + key.text + before.slice(caret),
+      caret: caret + key.text.length,
+    };
+  }
+  if (key.kind === "backspace") {
+    const width = /[\uD800-\uDBFF][\uDC00-\uDFFF]$/.test(before.slice(0, caret)) ? 2 : 1;
+    const from = Math.max(0, caret - width);
+    return { text: before.slice(0, from) + before.slice(caret), caret: from };
+  }
+  return undefined;
 }
 
 const KEY_NAMES = { enter: "\n", backspace: "Backspace" } as const;
 
 /**
- * The editor's `typing` option for one TSP document. Keys the module answers as the editor would
- * (a plain character, a plain Backspace) are left to the editor, which keeps its undo grouping and
- * soft-tab delete; the module's pair state still follows them.
+ * The editor options for one TSP document: `typing` answers keys through TSP's module, and
+ * `onChange` carries its auto-closed pairs through every other change (paste, undo, the editor's
+ * own typing). Keys the module answers as the editor would are left to the editor, which keeps its
+ * undo grouping and soft-tab delete.
  */
 export function createTspTyping(language: TspLanguage) {
   const handle = createKeyHandler(rules, language);
+  const needsContext = contextKeys(language);
   let pairs: ReadonlyArray<DocumentPair> = [];
-  let expectedVersion: number | undefined;
+  /** Our own edit, about to reach `onChange`, and the pairs as they stand after it. */
+  let pending: { change: DocumentChange; pairs: ReadonlyArray<DocumentPair> } | undefined;
 
-  return (input: TypingInput): TypingResult | undefined => {
-    if (input.version !== expectedVersion) pairs = [];
+  const typing = (input: TypingInput): TypingResult | undefined => {
+    pending = undefined;
     const { key, position } = input;
-    const first = windowStart(input);
+    // Literal text that spells a command name the module reserves.
+    if (key.kind === "text" && key.text === KEY_NAMES.backspace) return undefined;
+    const typed = key.kind === "text" ? key.text : KEY_NAMES[key.kind];
+    const first = needsContext.has(typed) ? contextStart(input) : Math.max(0, position.line - 1);
     const lines: string[] = [];
     for (let line = first; line <= position.line; line++) lines.push(input.lineAt(line));
+    const base = input.offsetAt({ line: first, character: 0 });
     const before = lines.join("\n");
-    const tracked: TspAutoPair[] = pairs
-      .filter((pair) => pair.start.line >= first && pair.end.line <= position.line)
-      .map((pair) => ({
-        ...pair,
-        start: offsetIn(before, first, pair.start),
-        end: offsetIn(before, first, pair.end),
-      }));
+    const caret = input.offsetAt(position) - base;
 
     const result = handle(
       lines,
       { line: position.line - first, character: position.character },
-      key.kind === "text" ? key.text : KEY_NAMES[key.kind],
-      tracked,
+      typed,
+      shiftPairs(pairs, -base),
     );
 
-    pairs = result.autoPairs.map((pair) => ({
-      ...pair,
-      start: positionIn(result.text, first, pair.start),
-      end: positionIn(result.text, first, pair.end),
-    }));
-    const caretOffset = offsetIn(before, first, position);
+    let resultCaret = result.caret.character;
+    for (let line = 0, at = 0; line < result.caret.line; line++) {
+      at = result.text.indexOf("\n", at) + 1;
+      resultCaret = at + result.caret.character;
+    }
+    const plain = plainAction(before, caret, key);
+    if (plain !== undefined && plain.text === result.text && plain.caret === resultCaret) {
+      return undefined;
+    }
+    const nextPairs = shiftPairs(result.autoPairs, base);
     const lineAbove = Math.max(first, position.line - 1);
     const edit = minimalEdit(
       before,
       result.text,
-      offsetIn(before, first, { line: lineAbove, character: 0 }),
+      input.offsetAt({ line: lineAbove, character: 0 }) - base,
     );
-    const changed = edit.start !== edit.end || edit.newText !== "";
-    expectedVersion = input.version + (changed ? 1 : 0);
-    const linePrefix = lines.at(-1)!.slice(0, position.character);
-
-    const plainInsert = edit.start === caretOffset && edit.end === caretOffset;
-    if (key.kind === "text" && plainInsert && edit.newText === key.text) return undefined;
-    if (key.kind === "backspace" && edit.newText === "" && edit.end === caretOffset) {
-      // In leading whitespace the editor deletes a whole soft tab, which the pairs can't follow.
-      if (/^[ \t]*$/.test(linePrefix)) expectedVersion = undefined;
-      return undefined;
+    const caretAfter = { line: first + result.caret.line, character: result.caret.character };
+    if (edit.start === edit.end && edit.text === "") {
+      pairs = nextPairs;
+      return { edits: [], caret: caretAfter };
     }
+    const change = { start: base + edit.start, end: base + edit.end, text: edit.text };
+    pending = { change, pairs: nextPairs };
     return {
-      edits: changed
-        ? [
-            {
-              range: {
-                start: positionIn(before, first, edit.start),
-                end: positionIn(before, first, edit.end),
-              },
-              newText: edit.newText,
-            },
-          ]
-        : [],
-      caret: { line: first + result.caret.line, character: result.caret.character },
+      edits: [
+        {
+          range: { start: input.positionAt(change.start), end: input.positionAt(change.end) },
+          newText: change.text,
+        },
+      ],
+      caret: caretAfter,
     };
   };
+
+  const onChange = (event: { readonly changes: ReadonlyArray<DocumentChange> }) => {
+    const own = pending;
+    pending = undefined;
+    const [only] = event.changes;
+    if (
+      own !== undefined &&
+      event.changes.length === 1 &&
+      only!.start === own.change.start &&
+      only!.end === own.change.end &&
+      only!.text === own.change.text
+    ) {
+      pairs = own.pairs;
+      return;
+    }
+    for (const change of event.changes.toSorted((a, b) => b.start - a.start)) {
+      pairs = remapPairs(pairs, change);
+    }
+  };
+
+  return { typing, onChange };
 }
 
 /** `.tsp` is TSP; `.tspx`, whatever its inner extension, is a TSP template. */

@@ -12,6 +12,8 @@ vi.mock(import("../../hooks/useTheme"), async (original) => ({
 }));
 
 import { buildFileDiffEntries, getRenderablePatch } from "../../lib/diffRendering";
+import { cssColors } from "../../../test/cssColor";
+import { grammarToken, grammarTokens } from "../../../test/grammarTokens";
 import { getDiffHeaderClickAction } from "./diffHeaderClick";
 import { StyledDiffCodeView } from "./StyledDiffCodeView";
 
@@ -149,6 +151,51 @@ describe("repeated diff blocks", () => {
     await click(blocks()[0]!.shadowRoot!.querySelector("[data-diffs-header]")!);
     await expectExpanded([false, true, true]);
   });
+});
+
+it("colours a .html.tspx diff as HTML, with TSP in its tags", async () => {
+  const added = '<ol class="board">${top.length}</ol>';
+  const parsed = getRenderablePatch(
+    [
+      "diff --git a/web/board.html.tspx b/web/board.html.tspx",
+      "--- a/web/board.html.tspx",
+      "+++ b/web/board.html.tspx",
+      "@@ -1,2 +1,2 @@",
+      " <? params top: list[Player] ?>",
+      "-<ol></ol>",
+      `+${added}`,
+      "",
+    ].join("\n"),
+  );
+  if (parsed?.kind !== "files") throw new Error("Expected file diffs");
+  const expected = await grammarTokens("tspx-html", `<? params top: list[Player] ?>\n${added}`);
+  await using _screen = await render(
+    <StyledDiffCodeView
+      className="h-[600px] w-[800px]"
+      items={buildFileDiffEntries(parsed.files).map(({ fileDiff, fileKey, fileVersion }) => ({
+        type: "diff",
+        id: fileKey,
+        fileDiff,
+        version: fileVersion,
+      }))}
+      options={{ theme: "pierre-dark", diffStyle: "unified" }}
+    />,
+    // This viewer fixture does not navigate or read router state.
+    { router: false },
+  );
+  const tokenColor = (content: string) => {
+    const root = document.querySelector("diffs-container")?.shadowRoot;
+    const spans = root?.querySelectorAll<HTMLElement>("[data-line] span") ?? [];
+    const span = [...spans].findLast((candidate) => candidate.textContent?.trim() === content);
+    return span ? getComputedStyle(span).color : undefined;
+  };
+  const words = ["params", "Player", "ol", "length"];
+  for (const word of words) {
+    await vi.waitFor(() =>
+      expect(cssColors(grammarToken(expected, word).colors)).toContain(tokenColor(word)),
+    );
+  }
+  expect(new Set(words.map(tokenColor)).size).toBeGreaterThan(2);
 });
 
 /** The text Chromium's accessibility tree gives a screen reader, in reading order. */

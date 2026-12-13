@@ -18,6 +18,8 @@ import type { MarkdownExtensions } from "../markdown/wordsHast";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
 import { HostImageUrlContext } from "./chat/hostImageUrl";
 import { getSyntaxHighlighterPromise } from "~/lib/syntaxHighlighting";
+import { cssColor, cssColors } from "../../test/cssColor";
+import { grammarToken, grammarTokens } from "../../test/grammarTokens";
 
 const { workspaceSearch, filesystemMetadata } = vi.hoisted(() => ({
   workspaceSearch: vi.fn(),
@@ -386,21 +388,25 @@ it("highlights a code block's own source when an earlier block of the same lengt
   await vi.waitFor(() => expect(highlightedText(screen.container)).toBe(second));
 });
 
-it("highlights a tsp code block with the TSP grammar", async () => {
+it.each([
+  ["tsp", "record Decision(side: Side);", ["record", "Decision", "side"]],
+  ["tspx", "Dear ${loan.borrower}", ["Dear", "${", "borrower"]],
+])("colours a %s code block by the TSP grammar", async (fence, source, words) => {
   setup();
-  const source = "record Decision(side: Side);";
-  await getSyntaxHighlighterPromise("tsp");
-  await using screen = await renderText(`\`\`\`tsp\n${source}\n\`\`\``);
+  const expected = await grammarTokens(fence, source);
+  await using screen = await renderText(`\`\`\`${fence}\n${source}\n\`\`\``);
   const tokenColor = (text: string) =>
     [...screen.container.querySelectorAll<HTMLElement>(".chat-markdown-shiki span")].find(
       (span) => span.textContent?.trim() === text,
     )?.style.color;
-  await vi.waitFor(() => {
-    expect(tokenColor("record")).toBeTruthy();
-    expect(tokenColor("Decision")).toBeTruthy();
-  });
-  expect(tokenColor("record")).not.toBe(tokenColor("Decision"));
-  expect(tokenColor("record")).not.toBe(tokenColor("side"));
+  for (const word of words) {
+    await vi.waitFor(() =>
+      expect(cssColors(grammarToken(expected, word).colors)).toContain(
+        cssColor(tokenColor(word) ?? ""),
+      ),
+    );
+  }
+  expect(new Set(words.map(tokenColor)).size).toBe(words.length);
 });
 
 describe("ChatMarkdown favicon privacy", () => {

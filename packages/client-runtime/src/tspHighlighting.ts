@@ -1,6 +1,7 @@
 import { registerCustomLanguage, resolveLanguage, type SupportedLanguages } from "@pierre/diffs";
 
-// The grammars are copied from agentic's skills/prototype-language/grammar; change them there first.
+// The grammars are vendored from TSP's own repository: tspGrammars/README.md names the commit.
+// Registering `tsp` claims the `.tsp` extension, which @pierre/diffs otherwise maps to TypeSpec.
 
 type BundledLanguage = Exclude<SupportedLanguages, "text" | "ansi">;
 type LanguageLoader = Parameters<typeof registerCustomLanguage>[1];

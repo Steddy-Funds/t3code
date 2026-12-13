@@ -1,8 +1,9 @@
-import { getFiletypeFromFileName, type ThemedToken } from "@pierre/diffs";
+import { getFiletypeFromFileName } from "@pierre/diffs";
 import { describe, expect, it } from "vite-plus/test";
 
 import { getSyntaxHighlighterPromise } from "./syntaxHighlighting";
 import { DIFF_THEME_NAMES } from "./diffRendering";
+import { grammarToken, grammarTokens } from "../../test/grammarTokens";
 
 describe("dialect file types", () => {
   it.each([
@@ -52,67 +53,77 @@ it.each(SAMPLES)("highlights $name in $hint", async ({ code, hint }) => {
   }
 });
 
-type ExplainedToken = ThemedToken & {
-  explanation?: ReadonlyArray<{ scopes: ReadonlyArray<{ scopeName: string }> }>;
-};
-
 describe("TSP", () => {
-  const scopesOf = async (path: string, code: string) => {
-    const language = getFiletypeFromFileName(path);
-    const highlighter = await getSyntaxHighlighterPromise(language);
-    // Shiki-backed languages also report the TextMate scopes behind each token.
-    const options = { lang: language, theme: DIFF_THEME_NAMES.dark, includeExplanation: true };
-    const tokens: ReadonlyArray<ReadonlyArray<ExplainedToken>> = highlighter.codeToTokens(
-      code,
-      options,
-    ).tokens;
-    expect(tokens.map((line) => line.map((token) => token.content).join("")).join("\n")).toBe(code);
-    return tokens.flat().map((token) => ({
-      content: token.content,
-      color: token.color,
-      scopes:
-        token.explanation?.flatMap((part) => part.scopes.map((scope) => scope.scopeName)) ?? [],
-    }));
-  };
-  const scopesAt = (tokens: Awaited<ReturnType<typeof scopesOf>>, content: string) =>
-    tokens.find((token) => token.content === content)?.scopes ?? [];
+  const tokensOf = (path: string, code: string) =>
+    grammarTokens(getFiletypeFromFileName(path), code);
 
   it("highlights a .tsp file, with its Python block in Python", async () => {
-    const tokens = await scopesOf(
-      "credits/label.tsp",
-      "record Decision(side: Side);\nfunction similar(c: Credit): float <?python\n    return 0.0\n?>",
-    );
-    expect(scopesAt(tokens, "record")).toContain("storage.type.record.tsp");
-    expect(scopesAt(tokens, "Decision")).toContain("entity.name.type.record.tsp");
-    expect(scopesAt(tokens, "similar")).toContain("entity.name.function.tsp");
-    expect(scopesAt(tokens, "return")).toContain("keyword.control.flow.python");
-    expect(new Set(tokens.map((token) => token.color)).size).toBeGreaterThan(3);
+    const code =
+      "record Decision(side: Side);\nfunction similar(c: Credit): float <?python\n    return 0.0\n?>";
+    const tokens = await tokensOf("credits/label.tsp", code);
+    expect(tokens.map((token) => token.content).join("")).toBe(code.replaceAll("\n", ""));
+    expect(grammarToken(tokens, "record").scopes).toContain("storage.type.record.tsp");
+    expect(grammarToken(tokens, "Decision").scopes).toContain("entity.name.type.record.tsp");
+    expect(grammarToken(tokens, "similar").scopes).toContain("entity.name.function.tsp");
+    expect(grammarToken(tokens, "return").scopes).toContain("keyword.control.flow.python");
+    expect(new Set(tokens.map((token) => token.colors[0])).size).toBeGreaterThan(3);
   });
 
   it("highlights a .md.tspx template as Markdown with TSP in its tags", async () => {
-    const tokens = await scopesOf(
+    const tokens = await tokensOf(
       "billing/invoice-email.md.tspx",
       "# Invoice\n<? params loan: Loan ?>\nDear ${loan.borrower}, **thanks**",
     );
-    expect(scopesAt(tokens, "#")).toContain("punctuation.definition.heading.markdown");
-    expect(scopesAt(tokens, "params")).toContain("storage.type.params.tspx");
-    expect(scopesAt(tokens, "Loan")).toContain("entity.name.type.tsp");
-    expect(scopesAt(tokens, "borrower")).toContain("variable.other.property.tsp");
-    expect(scopesAt(tokens, "thanks")).toContain("markup.bold.markdown");
+    expect(grammarToken(tokens, "#").scopes).toContain("punctuation.definition.heading.markdown");
+    expect(grammarToken(tokens, "params").scopes).toContain("storage.type.params.tspx");
+    expect(grammarToken(tokens, "Loan").scopes).toContain("entity.name.type.tsp");
+    expect(grammarToken(tokens, "borrower").scopes).toContain("variable.other.property.tsp");
+    expect(grammarToken(tokens, "thanks").scopes).toContain("markup.bold.markdown");
+  });
+
+  it("highlights a .html.tspx template as HTML with TSP in its tags", async () => {
+    const tokens = await tokensOf(
+      "web/board.html.tspx",
+      '<? params top: list[Player] ?>\n<ol class="board">${top.length}</ol>',
+    );
+    expect(grammarToken(tokens, "ol").scopes).toContain("entity.name.tag.html");
+    expect(grammarToken(tokens, "Player").scopes).toContain("entity.name.type.tsp");
+    expect(grammarToken(tokens, "length").scopes).toContain("variable.other.property.tsp");
   });
 
   it.each([
+    ["label.tsp", "tsp"],
+    ["src/specs/label.tsp", "tsp"],
     ["page.html.tspx", "tspx-html"],
+    ["page.htm.tspx", "tspx-html"],
+    ["reminder.md.tspx", "tspx-markdown"],
+    ["icon.svg.tspx", "tspx-xml"],
     ["notes.tspx", "tspx"],
     ["notes.txt.tspx", "tspx"],
   ])("%s highlights as %s", (path, language) => {
     expect(getFiletypeFromFileName(path)).toBe(language);
   });
 
+  it("is what .tsp means, never TypeSpec", async () => {
+    expect(getFiletypeFromFileName("main.tsp")).not.toBe("typespec");
+    // TypeSpec syntax under TSP's grammar gets TSP scopes, and no TypeSpec ones.
+    const tokens = await tokensOf("main.tsp", "model Pet { name: string; }");
+    const scopes = tokens.flatMap((token) => token.scopes);
+    expect(scopes).toContain("source.tsp");
+    expect(scopes.filter((scope) => scope.endsWith(".typespec"))).toEqual([]);
+  });
+
+  it("highlights tsp and tspx fences, as a chat code block names them", async () => {
+    const tsp = await grammarTokens("tsp", "record Decision(side: Side);");
+    expect(grammarToken(tsp, "record").scopes).toContain("storage.type.record.tsp");
+    const tspx = await grammarTokens("tspx", "Dear ${loan.borrower}");
+    expect(grammarToken(tspx, "borrower").scopes).toContain("variable.other.property.tsp");
+  });
+
   it("keeps an unknown <?lang block as one plain run inside the TSP", async () => {
-    const tokens = await scopesOf("x.tsp", 'let a = <?cobol\nDISPLAY "hi".\n?>;');
-    expect(scopesAt(tokens, "cobol")).toContain("entity.name.tag.language.tsp");
-    expect(scopesAt(tokens, 'DISPLAY "hi".')).toContain("source.tsp");
-    expect(scopesAt(tokens, ";")).toContain("punctuation.terminator.statement.tsp");
+    const tokens = await tokensOf("x.tsp", 'let a = <?cobol\nDISPLAY "hi".\n?>;');
+    expect(grammarToken(tokens, "cobol").scopes).toContain("entity.name.tag.language.tsp");
+    expect(grammarToken(tokens, 'DISPLAY "hi".').scopes).toContain("source.tsp");
+    expect(grammarToken(tokens, ";").scopes).toContain("punctuation.terminator.statement.tsp");
   });
 });

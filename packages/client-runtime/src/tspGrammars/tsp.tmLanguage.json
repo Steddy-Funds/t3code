@@ -42,6 +42,9 @@
           "include": "#numbers"
         },
         {
+          "include": "#contextual-names"
+        },
+        {
           "include": "#declarations"
         },
         {
@@ -58,6 +61,9 @@
         },
         {
           "include": "#function-calls"
+        },
+        {
+          "include": "#parent-namespace"
         },
         {
           "include": "#enum-shorthand"
@@ -1360,7 +1366,7 @@
     "declarations": {
       "patterns": [
         {
-          "match": "(?<![\\w$.])(record|struct|class|enum|trait|interface|module|template)\\s+([A-Za-z_$][\\w$]*)",
+          "match": "(?<![\\w$.])(record|struct|class|enum|trait|interface|module)\\s+([A-Za-z_$][\\w$]*)",
           "captures": {
             "1": {
               "name": "storage.type.$1.tsp"
@@ -1382,7 +1388,7 @@
           }
         },
         {
-          "match": "(?<![\\w$.])(function|flow|sequence)\\s+([A-Za-z_$][\\w$]*)",
+          "match": "(?<![\\w$.])(function|flow|sequence|template)\\s+([A-Za-z_$][\\w$]*)",
           "captures": {
             "1": {
               "name": "storage.type.function.tsp"
@@ -1430,7 +1436,7 @@
     "bindings": {
       "patterns": [
         {
-          "match": "(?<![\\w$.])(?:(context)\\s+)?(let|var|const)\\s+((?:\\*?[A-Za-z_$][\\w$]*\\s*,\\s*)*\\*?[A-Za-z_$][\\w$]*)",
+          "match": "(?<![\\w$.])(?:(context)\\s+)?(let|const)\\s+((?:\\*?[A-Za-z_$][\\w$]*\\s*,\\s*)*\\*?[A-Za-z_$][\\w$]*)",
           "captures": {
             "1": {
               "name": "storage.modifier.context.tsp"
@@ -1561,7 +1567,7 @@
           "name": "storage.type.function.tsp"
         },
         {
-          "match": "(?<![\\w$.])(?:record|struct|class|enum|trait|interface|type|alias|newtype|module|template|let|var|const)(?![\\w$])",
+          "match": "(?<![\\w$.])(?:record|struct|class|enum|trait|interface|type|alias|newtype|module|template|let|const)(?![\\w$])",
           "name": "storage.type.tsp"
         },
         {
@@ -1569,12 +1575,42 @@
           "name": "variable.language.static.tsp"
         },
         {
-          "match": "^\\s*(init)(?=\\s*\\{)",
+          "match": "^\\s*(after|constructor|settings)(?=\\s*\\{)",
           "captures": {
             "1": {
               "name": "storage.modifier.tsp"
             }
           }
+        },
+        {
+          "match": "(?<![\\w$.])group(?=\\s+[A-Za-z_$][\\w$]*\\s*=\\s*\\()",
+          "name": "storage.type.group.tsp"
+        },
+        {
+          "match": "^\\s*(none)(?=\\s+[A-Z])",
+          "captures": {
+            "1": {
+              "name": "storage.type.none.tsp"
+            }
+          }
+        },
+        {
+          "match": "^\\s*(namespace)(?=\\s+\\.{0,3}[A-Za-z_$])",
+          "captures": {
+            "1": {
+              "name": "storage.type.namespace.tsp"
+            }
+          }
+        },
+        {
+          "comment": "global.A.B: absolute from the root, as C#'s global::. A name anywhere else",
+          "match": "(?<![\\w$.@])global(?=\\s*\\.\\s*[A-Za-z_$])",
+          "name": "keyword.other.global.tsp"
+        },
+        {
+          "comment": "ref: by reference, on a parameter (ref p: Point) and at the call (move(ref a))",
+          "match": "(?<![\\w$.@])ref(?=\\s+(?!(?:as|in|is|instanceof|not|orelse|with|where|catch)\\b)[A-Za-z_$])",
+          "name": "storage.modifier.ref.tsp"
         },
         {
           "match": "(?<![\\w$.])lazy(?=\\s+[A-Za-z_$])",
@@ -1617,7 +1653,7 @@
           "name": "support.type.primitive.sized.tsp"
         },
         {
-          "match": "(?<![\\w$.])(?:int|uint|float|bool|str|bytes|decimal|instant|date|time|datetime|duration|uuid|json|list|dict|set|tuple|stream|many|vector|range|void|never|unknown|any|object|vec[234]|mat[234]|Promise|Option|Result|Iterator|Mutex|RwLock|Atomic|Channel|Task|registry)(?![\\w$])",
+          "match": "(?<![\\w$.])(?:int|uint|float|bool|str|bytes|decimal|instant|date|time|datetime|duration|uuid|json|list|dict|set|tuple|stream|many|vector|range|void|never|unknown|any|object|vec[234]|mat[234]|Promise|Option|Result|Iterator|Mutex|RwLock|Atomic|Channel|Task|registry|callable)(?![\\w$])",
           "name": "support.type.primitive.tsp"
         },
         {
@@ -1629,7 +1665,7 @@
     "function-calls": {
       "patterns": [
         {
-          "match": "(?<![\\w$.])(?:len|enumerate|zip|sorted|reversed|sum|min|max|any|all|abs|round|print|log|reflect|nameof|getattr|hasattr|setattr|partial|pack|unpack|map|filter|skip|take|batch|parallel|count|fold|merge|raw|now|isinstance)(?=\\s*(?:<(?:[^<>()]|<(?:[^<>()]|<[^<>()]*>)*>)*>)?\\s*\\()",
+          "match": "(?<![\\w$.])(?:len|enumerate|zip|sorted|reversed|sum|min|max|any|all|abs|round|print|log|reflect|nameof|getattr|hasattr|setattr|partial|pack|unpack|map|filter|skip|take|batch|parallel|count|fold|merge|raw|now|isinstance|copy|avg|clamp|mix)(?=\\s*(?:<(?:[^<>()]|<(?:[^<>()]|<[^<>()]*>)*>)*>)?\\s*\\()",
           "name": "support.function.builtin.tsp"
         },
         {
@@ -1666,6 +1702,17 @@
     },
     "member-access": {
       "patterns": [
+        {
+          "match": "(\\??\\.)\\s*(if|else|for|while|switch|return|break|continue|goto|yield|defer|errdefer|true|false|None)(?![\\w$])",
+          "captures": {
+            "1": {
+              "name": "punctuation.accessor.tsp"
+            },
+            "2": {
+              "name": "variable.other.property.tsp"
+            }
+          }
+        },
         {
           "match": "(\\??\\.)\\s*([A-Z][A-Z0-9_]+)(?![\\w$])",
           "captures": {
@@ -1738,10 +1785,6 @@
         {
           "match": "\\?\\.",
           "name": "punctuation.accessor.optional.tsp"
-        },
-        {
-          "match": "\\.\\.\\.",
-          "name": "keyword.operator.spread.tsp"
         },
         {
           "match": "\\.\\.=?",
@@ -2001,6 +2044,20 @@
           "include": "#expression"
         }
       ]
+    },
+    "contextual-names": {
+      "comment": "Only if, else, for, while, switch, return, break, continue, goto, yield, defer, errdefer, true, false and None are reserved: any other keyword is a name where a name fits, before `:` or `?:` (a field, a parameter, a key), `=` (an assignment) or `.` (a member)",
+      "match": "(?<![\\w$.@])(?:record|struct|class|enum|trait|interface|type|alias|newtype|module|template|let|const|function|flow|sequence|operator|from|import|export|as|default|in|is|not|with|new|keyof|typeof|methodof|fieldof|sizeof|insteadof|when|do|where|try|orelse|catch|panic|async|await|spawn|parallel|public|private|protected|abstract|override|readonly|declare|extends|implements|uses|mut|shared|comptime|context|lazy|after|constructor|settings|namespace|none|uniform|storage|workgroup|sampler|texture|matching|params|labelof)(?=\\??\\s*:(?!:)(?!\\s*\\{)|\\s*=(?![=>])|\\.(?![.\\d]))",
+      "name": "variable.other.readwrite.tsp"
+    },
+    "parent-namespace": {
+      "comment": "..Name: the parent namespace, ...Name: two up. After an operand, `..` is a range. TSP spreads with *, so `...` before a name is always a namespace",
+      "match": "(?<![\\w$)\\]}'\"`.])(\\.\\.\\.?)(?=[A-Za-z_$])",
+      "captures": {
+        "1": {
+          "name": "punctuation.accessor.parent.tsp"
+        }
+      }
     }
   }
 }

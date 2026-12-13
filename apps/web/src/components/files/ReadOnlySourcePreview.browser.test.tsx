@@ -1,3 +1,4 @@
+import { getFiletypeFromFileName } from "@pierre/diffs";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { cdp, userEvent } from "vite-plus/test/browser";
@@ -6,6 +7,8 @@ import "~/index.css";
 import { render } from "../../../test/render";
 
 import { getSyntaxHighlighterPromise } from "~/lib/syntaxHighlighting";
+import { cssColors } from "../../../test/cssColor";
+import { grammarToken, grammarTokens } from "../../../test/grammarTokens";
 
 // The pool starts its workers before showing any code, which can outlast a cold CI browser.
 vi.mock(import("~/components/DiffWorkerPoolProvider"), () => ({
@@ -61,9 +64,10 @@ describe("ReadOnlySourcePreview", () => {
   });
 
   it.each([
-    ["label.tsp", "record Decision(side: Side);\n", "record", "Decision"],
-    ["invoice.md.tspx", "# Invoice\n<? params loan: Loan ?>\n", "params", "Loan"],
-  ])("highlights %s with the TSP grammar", async (name, source, keyword, typeName) => {
+    ["label.tsp", "record Decision(side: Side);\n", ["record", "Decision", "side"]],
+    ["invoice.md.tspx", "# Invoice\n<? params loan: Loan ?>\n", ["Invoice", "params", "Loan"]],
+  ])("colours %s by the TSP grammar", async (name, source, words) => {
+    const expected = await grammarTokens(getFiletypeFromFileName(name), source);
     await using screen = await render(
       <div className="flex h-100 flex-col">
         <ReadOnlySourcePreview name={name} text={source} />
@@ -75,10 +79,12 @@ describe("ReadOnlySourcePreview", () => {
       const span = [...spans].find((candidate) => candidate.textContent?.trim() === content);
       return span ? getComputedStyle(span).color : undefined;
     };
-    await vi.waitFor(() => {
-      expect(tokenColor(keyword)).toBeTruthy();
-      expect(tokenColor(keyword)).not.toBe(tokenColor(typeName));
-    });
+    for (const word of words) {
+      await vi.waitFor(() =>
+        expect(cssColors(grammarToken(expected, word).colors)).toContain(tokenColor(word)),
+      );
+    }
+    expect(new Set(words.map(tokenColor)).size).toBe(words.length);
   });
 
   it("updates rendered text and search matches when text changes without remounting", async () => {

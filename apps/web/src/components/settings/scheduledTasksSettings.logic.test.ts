@@ -20,7 +20,7 @@ import { resolveSettingsScope, type SettingsScopeSearch } from "./settingsScope"
 
 import {
   DEFAULT_LOAD_SCHEDULE_DRAFT,
-  LOAD_SCHEDULE_DRAFT_ERROR,
+  loadScheduleDraftError,
 } from "@t3tools/client-runtime/scheduled-task-schedule";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import {
@@ -277,7 +277,7 @@ describe("load scheduled tasks", () => {
       load: { ...draft.load, condition: { ...draft.load.condition, threshold: "" } },
     };
     expect(scheduleFromDraft(broken)).toBeNull();
-    expect(scheduleDraftErrors(broken)).toEqual([LOAD_SCHEDULE_DRAFT_ERROR]);
+    expect(scheduleDraftErrors(broken)).toEqual([loadScheduleDraftError()]);
     expect(scheduleDraftErrors({ ...broken, scheduleMode: "interval" })).toEqual([]);
   });
 });

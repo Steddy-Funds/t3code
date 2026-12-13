@@ -25,7 +25,7 @@ import {
 } from "@t3tools/client-runtime/scheduled-task-webhook";
 import {
   DEFAULT_LOAD_SCHEDULE_DRAFT,
-  LOAD_SCHEDULE_DRAFT_ERROR,
+  loadScheduleDraftError,
   loadScheduleDraft,
   loadScheduleFromDraft,
   type LoadScheduleDraft,
@@ -66,7 +66,7 @@ export function scheduleLabel(
   locale: string = getActiveLocale(),
 ): string {
   if (schedule.type === "webhook") return resolve(msg("On webhook"));
-  if (schedule.type === "load") return scheduledTaskScheduleSummary(schedule);
+  if (schedule.type === "load") return scheduledTaskScheduleSummary(schedule, resolve);
   if (schedule.type === "once") {
     return resolve(
       msg`Once, ${{ time: formatDateTimeTimestamp(schedule.runAt, timestampFormat) }}`,
@@ -202,7 +202,7 @@ export function scheduleDraftErrors(draft: DraftState, resolve: MessageResolver 
     return [];
   }
   if (draft.scheduleMode === "load")
-    return loadScheduleFromDraft(draft.load) === null ? [LOAD_SCHEDULE_DRAFT_ERROR] : [];
+    return loadScheduleFromDraft(draft.load) === null ? [loadScheduleDraftError(resolve)] : [];
   if (draft.scheduleMode === "fixed" && !draft.timeOfDay)
     return invalidRunTime(resolve(msg("Pick a time.")));
   if (draft.scheduleMode !== "webhook") return [];

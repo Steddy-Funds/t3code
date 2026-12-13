@@ -213,7 +213,7 @@ export function DiffCommentAnnotation({
       />
       <div className="mt-1.5 flex flex-wrap items-center gap-1">
         <span className="mr-auto text-3xs text-muted-foreground/70">
-          {shortcutHint ?? <T>⌘/Ctrl Enter to send</T>}
+          {shortcutHint ?? gt`${{ shortcut }} to send`}
         </span>
         {/* One group, so a narrow panel wraps the buttons together and never one alone. */}
         <div className="ml-auto flex items-center gap-1">

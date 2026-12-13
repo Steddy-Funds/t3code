@@ -284,7 +284,10 @@ impl Collector {
                     name,
                     command,
                     ownership_command: (!details.cmd().is_empty()).then(|| {
-                        truncate_utf8(crate::host::command_line(details), MAX_PROCESS_COMMAND_BYTES)
+                        truncate_utf8(
+                            crate::host::command_line(details),
+                            MAX_PROCESS_COMMAND_BYTES,
+                        )
                     }),
                     electron_role,
                     status: truncate_utf8(
@@ -609,7 +612,12 @@ mod tests {
             .expect("selected process");
 
         assert!(!process.command.is_empty());
-        assert!(process.ownership_command.as_ref().is_some_and(|line| !line.is_empty()));
+        assert!(
+            process
+                .ownership_command
+                .as_ref()
+                .is_some_and(|line| !line.is_empty())
+        );
         assert!(process.resident_bytes > 0);
         assert!(process.cpu_percent.is_finite());
     }

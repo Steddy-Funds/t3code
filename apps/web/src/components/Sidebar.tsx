@@ -1962,22 +1962,37 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const snoozedKeys = snoozedThreadKeysRef.current;
     const anchorKey = routeThreadKey === threadKey ? routeRowThreadKey : null;
     const currentIndex = orderedKeys.indexOf(anchorKey ?? threadKey);
-    const nextCardKey =
+    const nextCardRefs =
       currentIndex === -1
-        ? null
-        : ([...orderedKeys.slice(currentIndex + 1), ...orderedKeys.slice(0, currentIndex)].find(
-            (key) =>
+        ? []
+        : [
+            ...orderedKeys.slice(currentIndex + 1),
+            ...(wrap ? orderedKeys.slice(0, currentIndex) : []),
+          ].flatMap((key) => {
+            const thread = threadByKeyRef.current.get(key);
+            return thread &&
               !settledKeys.has(key) &&
               !snoozedKeys.has(key) &&
               sectionByThreadKeyRef.current.get(key) !== "backgrounded" &&
-              !coParkingKeys?.has(key),
-          ) ?? null);
-    const nextThread = nextCardKey ? threadByKeyRef.current.get(nextCardKey) : null;
-    return nextThread
-      ? () => navigateToThread(scopeThreadRef(nextThread.environmentId, nextThread.id))
-      : shell
-        ? () => void handleNewThread(scopeProjectRef(shell.environmentId, shell.projectId))
-        : () => void router.navigate({ to: "/" });
+              !coParkingKeys?.has(key)
+              ? [scopeThreadRef(thread.environmentId, thread.id)]
+              : [];
+          });
+    return () => {
+      // Another client can delete, settle or snooze a candidate while the park is pending.
+      const now = new Date().toISOString();
+      const nextRef = nextCardRefs.find((ref) => {
+        const thread = readThreadShell(ref);
+        return (
+          thread !== null &&
+          thread.settledOverride !== "settled" &&
+          !effectiveSnoozed(thread, { now })
+        );
+      });
+      if (nextRef) navigateToThread(nextRef);
+      else if (shell) void handleNewThread(scopeProjectRef(shell.environmentId, shell.projectId));
+      else void router.navigate({ to: "/" });
+    };
   };
 
   const attemptSettle = (
@@ -4111,7 +4126,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 ? "card"
                                 : "slim";
                           return (
-                            <SortableThreadRow
+                            <MemoSortableThreadRow
                               key={threadKey}
                               sortableId={threadKey}
                               contextDrag={isContextDrag}
@@ -4221,7 +4236,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 EMPTY_PROVIDER_ENTRIES
                               }
                               timestampFormat={timestampFormat}
-                              onThreadClick={handleThreadClick}
+                              onThreadClick={handleThreadClickStable}
                               onThreadActivate={navigateToThread}
                               onStartRename={startThreadRename}
                               onRenameTitleChange={setRenamingTitle}
@@ -4365,6 +4380,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           }
                           if (projectFolders !== null && item.marker === "active-placeholder") {
                             for (const folder of projectFolders) {
+                              const folderRow = sidebarFolderRowId(folder.group.projectKey);
+                              const showMore = !folder.collapsed && folder.hiddenThreads.length > 0;
                               items.push(
                                 <SidebarProjectFolderHeader
                                   key={`project-folder:${folder.group.projectKey}`}
@@ -4377,12 +4394,38 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 />,
                               );
                               for (const thread of folder.threads) {
+                                items.push(renderThreadRow(thread, "active", folderRow));
+                              }
+                              if (showMore || folder.canShowLess) {
                                 items.push(
-                                  renderThreadRow(
-                                    thread,
-                                    "active",
-                                    sidebarFolderRowId(folder.group.projectKey),
-                                  ),
+                                  <li
+                                    key={`project-folder-more:${folder.group.projectKey}`}
+                                    className="list-none"
+                                  >
+                                    <button
+                                      type="button"
+                                      data-sidebar-row={`${folderRow}:more`}
+                                      data-sidebar-parent={folderRow}
+                                      onClick={() =>
+                                        toggleProjectFolderShowAll(folder.group.projectKey)
+                                      }
+                                      className={REVEAL_ROW_CLASS_NAME}
+                                    >
+                                      <ChevronDownIcon
+                                        aria-hidden
+                                        className={cn("size-4 shrink-0", !showMore && "rotate-180")}
+                                      />
+                                      {showMore
+                                        ? gt`${plural(
+                                            { count: folder.hiddenThreads.length },
+                                            {
+                                              one: part`Show ${{ count: folder.hiddenThreads.length }} more`,
+                                              other: part`Show ${{ count: folder.hiddenThreads.length }} more`,
+                                            },
+                                          )}`
+                                        : gt`Show less`}
+                                    </button>
+                                  </li>,
                                 );
                               }
                             }

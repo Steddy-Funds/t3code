@@ -1501,6 +1501,7 @@ function LoadConditionFields({
 }) {
   const gt = useGT();
 
+  const metricLabel = useMessages();
   const metric = LOAD_METRICS.find((entry) => entry.metric === condition.metric);
   const verdictState = loadVerdictState({
     op: condition.op,
@@ -1518,12 +1519,12 @@ function LoadConditionFields({
           }}
         >
           <SelectTrigger id={`${idPrefix}-metric`} size="sm" className="w-44">
-            <SelectValue>{metric?.label}</SelectValue>
+            <SelectValue>{metric && metricLabel(metric.label)}</SelectValue>
           </SelectTrigger>
           <SelectPopup>
             {LOAD_METRICS.map((entry) => (
               <SelectItem key={entry.metric} value={entry.metric}>
-                {entry.label}
+                {metricLabel(entry.label)}
               </SelectItem>
             ))}
           </SelectPopup>

@@ -21,7 +21,7 @@ const NO_FILES: ReadonlyArray<string> = [];
 
 function RecentFiles(props: {
   readonly target: ActiveProjectTarget;
-  readonly escapeLabel: "Back" | "Close";
+  readonly escapeLabel: string;
   readonly setOpen: (open: boolean) => void;
 }) {
   const gt = useGT();
@@ -106,7 +106,7 @@ function RecentFiles(props: {
 }
 
 export function RecentFilesPicker(props: {
-  readonly escapeLabel: "Back" | "Close";
+  readonly escapeLabel: string;
   readonly setOpen: (open: boolean) => void;
 }) {
   const gt = useGT();

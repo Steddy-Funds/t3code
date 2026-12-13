@@ -1233,6 +1233,41 @@ function itemsByThreadKey(items: ReadonlyArray<ThreadListV2ListItem>) {
   return byKey;
 }
 
+describe("buildThreadListV2ListItems row-state stamps", () => {
+  const readyThread = makeThread({
+    id: ThreadId.make("stamp-ready"),
+    title: "stamp ready",
+    latestUserMessageAt: isoAt(BASE_MS - 5 * MINUTE_MS),
+  });
+  const settledThread = makeThread({
+    id: ThreadId.make("stamp-settled"),
+    title: "stamp settled",
+    settledOverride: "settled",
+    settledAt: isoAt(BASE_MS - 3 * 24 * 60 * MINUTE_MS),
+  });
+  const allEnvironments = new Set<EnvironmentId>([environmentId]);
+
+  it("stamps queued outbox messages onto the matching row and notices removal", () => {
+    const queued = buildTickList([readyThread, settledThread], BASE_MS, [], {
+      queuedThreadKeys: new Set([`${environmentId}:stamp-ready`]),
+      snoozeEnvironmentIds: allEnvironments,
+    });
+    const plain = buildTickList([readyThread, settledThread], BASE_MS, [], {
+      queuedThreadKeys: new Set<string>(),
+      snoozeEnvironmentIds: allEnvironments,
+    });
+    const byKey = (items: ThreadListV2ListItem[]) => itemsByThreadKey(items);
+    const readyQueued = byKey(queued).get(`v2-thread:${environmentId}:stamp-ready`)!;
+    const readyPlain = byKey(plain).get(`v2-thread:${environmentId}:stamp-ready`)!;
+    const settledQueued = byKey(queued).get(`v2-thread:${environmentId}:stamp-settled`)!;
+    const settledPlain = byKey(plain).get(`v2-thread:${environmentId}:stamp-settled`)!;
+    expect(readyQueued.type === "v2-thread" && readyQueued.hasQueuedMessages).toBe(true);
+    expect(readyPlain.type === "v2-thread" && readyPlain.hasQueuedMessages).toBe(false);
+    expect(threadListV2ListItemsAreEqual(readyQueued, readyPlain)).toBe(false);
+    expect(threadListV2ListItemsAreEqual(settledQueued, settledPlain)).toBe(true);
+  });
+});
+
 describe("threadListV2ListItemsAreEqual", () => {
   const thread = makeThread({
     id: ThreadId.make("eq"),

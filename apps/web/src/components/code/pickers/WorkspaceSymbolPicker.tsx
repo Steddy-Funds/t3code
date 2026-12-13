@@ -78,7 +78,7 @@ function failureMessage(failure: unknown, error: string | null): string | null {
 function SymbolSearch(props: {
   readonly scope: WorkspaceSymbolScope;
   readonly target: ActiveProjectTarget;
-  readonly escapeLabel: "Back" | "Close";
+  readonly escapeLabel: string;
   readonly setOpen: (open: boolean) => void;
 }) {
   const gt = useGT();
@@ -190,7 +190,7 @@ function SymbolSearch(props: {
 
 export function WorkspaceSymbolPicker(props: {
   readonly scope: WorkspaceSymbolScope;
-  readonly escapeLabel: "Back" | "Close";
+  readonly escapeLabel: string;
   readonly setOpen: (open: boolean) => void;
 }) {
   const gt = useGT();

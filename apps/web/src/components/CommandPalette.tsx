@@ -441,7 +441,7 @@ function CommandPalettePopupMountMarker() {
 
 function CommandPaletteDialog(props: {
   readonly mode: SearchOverlayMode;
-  readonly escapeLabel: "Back" | "Close";
+  readonly escapeLabel: string;
   readonly session: number;
   readonly openIntent: CommandPaletteOpenIntent | null;
   readonly setOpen: (open: boolean) => void;
@@ -1494,6 +1494,11 @@ function OpenCommandPaletteDialog(props: {
         className={ITEM_ICON_CLASS}
       />
     ),
+    pin: {
+      name: option.label,
+      pinned: option.pinned === true,
+      toggle: () => setEnvironmentPinned(option.environmentId, !option.pinned),
+    },
     keepOpen: true,
     run: async () => {
       run(option.environmentId);

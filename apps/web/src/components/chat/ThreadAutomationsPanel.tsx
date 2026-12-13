@@ -54,7 +54,7 @@ function taskScheduleLine(
   return (
     <>
       {task.schedule.type === "load"
-        ? scheduledTaskScheduleSummary(task.schedule)
+        ? scheduledTaskScheduleSummary(task.schedule, resolve)
         : scheduleLabel(task.schedule, timestampFormat, timeZone, task.nextRunAt, resolve)}
       {task.blockedByPolicy !== undefined ? (
         ` · ${task.blockedByPolicy}`

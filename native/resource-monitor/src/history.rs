@@ -351,10 +351,12 @@ mod tests {
 
         let retained = history.read(10_000, 1_000);
         assert_eq!(retained.len(), 1);
-        assert!(retained[0]
-            .processes
-            .iter()
-            .all(|process| process.ownership_command.is_none()));
+        assert!(
+            retained[0]
+                .processes
+                .iter()
+                .all(|process| process.ownership_command.is_none())
+        );
         assert!(retained[0].claimed_processes.is_none());
         assert!(retained[0].claimed_pids.is_none());
         assert_eq!(

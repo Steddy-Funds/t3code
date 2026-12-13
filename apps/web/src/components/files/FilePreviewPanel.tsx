@@ -1008,8 +1008,6 @@ function EditableFileSurface({
 }: EditableFileSurfaceProps) {
   const diffThemeName = useDiffThemeName(resolvedTheme);
   const themeCss = useThemeEditorSurfaceCss();
-  const gt = useGT();
-  const messages = useMessages();
   const addReviewComment = useComposerDraftStore((store) => store.addReviewComment);
   const comments = useReviewCommentDrafts<FileCommentRange>({
     composerDraftTarget,

@@ -14,7 +14,6 @@ import {
   type ReviewThreadEntry,
 } from "@t3tools/shared/reviewNote";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type Ref } from "react";
-import { useGT } from "gt-react";
 
 import { type DraftId } from "~/composerDraftStore";
 import { fnv1a32, resolveFileDiffPath, resolveFileDiffPreviousPath } from "~/lib/diffRendering";
@@ -178,7 +177,6 @@ export function AnnotatableCodeView({
   imagePreviewPath,
   renderImagePreview,
 }: AnnotatableCodeViewProps) {
-  const gt = useGT();
   const [selectedLines, setSelectedLines] = useState<{
     id: string;
     range: SelectedLineRange;

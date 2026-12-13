@@ -124,6 +124,7 @@ import { threadCanArchive } from "../home/threadArchive";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import {
   THREAD_LIST_V2_SETTLED_PAGE_COUNT,
+  threadListV2ShowMoreAccessibilityLabel,
   resolveThreadListV2SnoozeGateExpiryMs,
   resolveThreadListV2SnoozeMenuSelection,
   resolveThreadListV2SnoozePresets,
@@ -1104,13 +1105,19 @@ export const ThreadListV2ShowMoreRow = memo(function ThreadListV2ShowMoreRow(pro
         ? gt`Could not load older threads. Retry`
         : props.older === true
           ? gt`Show older threads`
-          : gt`${plural({ count: props.hiddenCount }, { one: gtPart`Show more (${{ count: props.hiddenCount }} settled hidden)`, other: gtPart`Show more (${{ count: props.hiddenCount }} settled hidden)` })}`;
+          : gt`${plural(
+              { count: nextPageCount },
+              {
+                one: part`Show ${{ count: nextPageCount }} more`,
+                other: part`Show ${{ count: nextPageCount }} more`,
+              },
+            )}`;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={
         props.state === undefined && props.older !== true
-          ? gt`${plural({ count: Math.min(props.hiddenCount, THREAD_LIST_V2_SETTLED_PAGE_COUNT) }, { one: gtPart`Show ${{ count: Math.min(props.hiddenCount, THREAD_LIST_V2_SETTLED_PAGE_COUNT) }} more settled threads`, other: gtPart`Show ${{ count: Math.min(props.hiddenCount, THREAD_LIST_V2_SETTLED_PAGE_COUNT) }} more settled threads` })}`
+          ? threadListV2ShowMoreAccessibilityLabel(props.hiddenCount, messages)
           : label
       }
       disabled={props.state === "loading"}

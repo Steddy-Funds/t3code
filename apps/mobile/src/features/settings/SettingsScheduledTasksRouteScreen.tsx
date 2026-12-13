@@ -44,7 +44,7 @@ import {
 import {
   isGpuLoadMetric,
   LOAD_METRICS,
-  LOAD_SCHEDULE_DRAFT_ERROR,
+  loadScheduleDraftError,
   scheduledTaskScheduleSummary,
   withLoadMetric,
   withLoadVerdictState,
@@ -155,7 +155,7 @@ function describeSchedule(
   }
   if (task.schedule.type === "interval")
     return formatScheduledTaskInterval(task.schedule.everyMs, resolve);
-  if (task.schedule.type === "load") return scheduledTaskScheduleSummary(task.schedule);
+  if (task.schedule.type === "load") return scheduledTaskScheduleSummary(task.schedule, resolve);
   const days = task.schedule.weekdays?.length
     ? repeatLabel(task.schedule.weekdays, resolve, locale)
     : resolve(msg("Every day"));
@@ -867,7 +867,8 @@ function TaskForm({
       return;
     }
     if (draft.schedule.mode === "load" && schedule === null) {
-      Dialog.alert(LOAD_SCHEDULE_DRAFT_ERROR.title, LOAD_SCHEDULE_DRAFT_ERROR.description);
+      const error = loadScheduleDraftError(m);
+      Dialog.alert(error.title, error.description);
       return;
     }
     const parsedFilters = parseWebhookFilterDrafts(draft.schedule.filters, m);
@@ -1587,6 +1588,7 @@ function LoadConditionRows(props: {
   const gt = useGT();
 
   const { condition, onChange } = props;
+  const metricLabel = useMessages();
   const metric = LOAD_METRICS.find((entry) => entry.metric === condition.metric);
   const comparison =
     condition.metric === "verdict"
@@ -1602,11 +1604,11 @@ function LoadConditionRows(props: {
     <>
       <SelectRow
         label={props.label}
-        value={metric?.label ?? condition.metric}
+        value={metric ? metricLabel(metric.label) : condition.metric}
         borderTop
         actions={LOAD_METRICS.map((entry) => ({
           id: entry.metric,
-          title: entry.label,
+          title: metricLabel(entry.label),
           state: entry.metric === condition.metric ? ("on" as const) : undefined,
         }))}
         onSelect={(id) => {

@@ -1,4 +1,3 @@
-import { type RuntimeSubagent } from "@t3tools/client-runtime/state/subagentRuntime";
 import { isOrchestrationV2WorkActive } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
@@ -277,41 +276,6 @@ function LineageTooltipContent(props: { readonly title: string; readonly hint: s
       <span className="block text-muted-foreground">{props.hint}</span>
     </>
   );
-}
-
-function currentSubagent<Agent extends RuntimeSubagent>(
-  agent: Agent | undefined,
-  childThread: OrchestrationV2ThreadShell | null | undefined,
-): Agent | undefined {
-  if (!agent || !childThread || isOrchestrationV2WorkActive(agent.status)) return agent;
-  const liveStatus =
-    childThread.activityRunStatus ?? (childThread.status === "queued" ? "queued" : null);
-  // Its task is done, but the child still waits on its own subagents.
-  if (!liveStatus && threadAwaitsChildren(childThread)) {
-    return { ...agent, status: "waiting", completedAt: null };
-  }
-  const newerRun =
-    childThread.latestRunRequestedAt &&
-    DateTime.toEpochMillis(childThread.latestRunRequestedAt) >
-      Date.parse(agent.completedAt ?? agent.startedAt ?? agent.updatedAt);
-  if (!liveStatus && !newerRun) return agent;
-  const status = liveStatus ?? childThread.status;
-  const startedAt = liveStatus ? childThread.activityRunStartedAt : childThread.latestRunStartedAt;
-  const completedAt = liveStatus ? null : childThread.latestRunCompletedAt;
-  return {
-    ...agent,
-    status:
-      status === "preparing" || status === "starting" || status === "queued"
-        ? "pending"
-        : status === "rolled_back"
-          ? "interrupted"
-          : status,
-    startedAt: startedAt ? DateTime.formatIso(startedAt) : null,
-    completedAt: completedAt ? DateTime.formatIso(completedAt) : null,
-    progress: null,
-    result: null,
-    error: null,
-  };
 }
 
 /**
@@ -938,7 +902,14 @@ export function ThreadRelationshipsPanel(props: {
       projectedAgent === undefined ? undefined : workflowGroupsById.get(projectedAgent.id);
     const agent = workflowGroup
       ? projectedAgent
-      : (reconcileProjectedSubagent(projectedAgent, childThread) ?? undefined);
+      : projectedAgent &&
+          childThread &&
+          !isOrchestrationV2WorkActive(projectedAgent.status) &&
+          !childThread.activityRunStatus &&
+          childThread.status !== "queued" &&
+          threadAwaitsChildren(childThread)
+        ? { ...projectedAgent, status: "waiting" as const, completedAt: null }
+        : (reconcileProjectedSubagent(projectedAgent, childThread) ?? undefined);
     const failed = rowStatus === "failed" || rowStatus === "error";
     const awaitingChildren = rowStatus === AWAITING_CHILDREN_STATUS;
     const canStop =

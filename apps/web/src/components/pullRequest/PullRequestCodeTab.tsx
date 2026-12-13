@@ -1232,7 +1232,8 @@ function PullRequestCodeTab({
     context: { item: CodeViewItem<ReviewAnnotationGroup> },
     explainInvalidSelection = false,
   ) => {
-    if (range && context.item.type === "diff") beginCommentIn(context.item.id, range);
+    if (range && context.item.type === "diff")
+      beginCommentIn(context.item.id, range, explainInvalidSelection);
   };
 
   const beginCommentIn = (

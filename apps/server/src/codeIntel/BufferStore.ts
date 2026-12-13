@@ -120,6 +120,7 @@ export const connect: Effect.Effect<CodeIntelClient, never, Scope.Scope> = Effec
   const waiters = new Map<string, Array<Deferred.Deferred<void>>>();
   const lists = new Map<string, KeptList>();
   let nextListId = 0;
+  let closed = false;
 
   const wake = (id: string) =>
     Effect.suspend(() => {
@@ -133,6 +134,7 @@ export const connect: Effect.Effect<CodeIntelClient, never, Scope.Scope> = Effec
 
   yield* Effect.addFinalizer(() =>
     Effect.suspend(() => {
+      closed = true;
       const ids = [...waiters.keys()];
       entries.clear();
       lists.clear();
@@ -196,6 +198,7 @@ export const connect: Effect.Effect<CodeIntelClient, never, Scope.Scope> = Effec
       const id = keyOf(key);
       const deadline = (yield* Clock.currentTimeMillis) + Duration.toMillis(wait);
       for (;;) {
+        if (closed) return undefined;
         const entry = yield* live(id);
         if (entry?.buffer.revision === revision) return entry.buffer;
         const left = deadline - (yield* Clock.currentTimeMillis);

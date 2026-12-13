@@ -3,7 +3,11 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   nameRange,
   rankWorkspaceSymbols,
+  snippetToText,
   supportsRange,
+  toCompletion,
+  toCompletionDetails,
+  toDiagnostics,
   toDocumentSymbols,
   toHighlights,
   toHoverMarkdown,
@@ -11,8 +15,11 @@ import {
   toRange,
   toSemanticTokenData,
   toSemanticTokensLegend,
+  toSignatureHelp,
   toSymbolKind,
+  toTextEdits,
   toWorkspaceSymbols,
+  wordRangeBefore,
 } from "./lspResults.ts";
 
 const FILE = "file:///a.py";
@@ -415,6 +422,362 @@ describe("lspResults", () => {
       expect(supportsRange({ range: false })).toBe(false);
       expect(supportsRange({ full: true })).toBe(false);
       expect(supportsRange(undefined)).toBe(false);
+    });
+  });
+
+  describe("snippetToText", () => {
+    it.each([
+      ["placeholders at their defaults", "foo(${1:a}, ${2:b})$0", "foo(a, b)"],
+      ["a choice at its first entry", "${1|x,y|}", "x"],
+      ["an escaped dollar", "\\$1", "$1"],
+      ["a nested placeholder", "${1:a${2:b}}", "ab"],
+      ["a variable, which is nothing", "$TM_FILENAME", ""],
+      ["a braced variable with a default", "${name:fallback}", "fallback"],
+      ["a dollar with nothing after it", "cost $", "cost $"],
+    ])("reads %s", (_name, snippet, text) => {
+      expect(snippetToText(snippet)).toBe(text);
+    });
+  });
+
+  describe("wordRangeBefore", () => {
+    it.each([
+      ["the word before the caret", "  greet", 7, 2],
+      ["nothing after a dot", "a.", 2, 2],
+      ["letters, digits, underscores and dollars", "x$_9é", 5, 0],
+      ["a caret past the line's end", "ab", 9, 0],
+    ])("finds %s", (_name, line, character, start) => {
+      expect(wordRangeBefore(line, { line: 3, character })).toEqual({
+        start: { line: 3, character: start },
+        end: { line: 3, character },
+      });
+    });
+  });
+
+  describe("toTextEdits", () => {
+    it("maps TextEdits and drops ones that are not", () => {
+      expect(
+        toTextEdits([
+          { range: range(0, 1, 2), newText: "x" },
+          { range: range(0, 1, 2) },
+          { newText: "y" },
+          "no",
+        ]),
+      ).toEqual([{ range: range(0, 1, 2), text: "x" }]);
+      expect(toTextEdits(null)).toEqual([]);
+    });
+  });
+
+  describe("toCompletion", () => {
+    const word = range(4, 2, 3);
+
+    it("uses an item's own textEdit range and text", () => {
+      const answer = toCompletion(
+        [{ label: "greet", textEdit: { range: range(1, 0, 3), newText: "greeting" } }],
+        word,
+      );
+      expect(answer.items[0]?.edit).toEqual({ range: range(1, 0, 3), text: "greeting" });
+    });
+
+    it("uses the insert range of an InsertReplaceEdit", () => {
+      const answer = toCompletion(
+        [
+          {
+            label: "greet",
+            textEdit: { insert: range(1, 0, 2), replace: range(1, 0, 5), newText: "greet" },
+          },
+        ],
+        word,
+      );
+      expect(answer.items[0]?.edit.range).toEqual(range(1, 0, 2));
+    });
+
+    it("falls back to the word before the caret, and to the label for its text", () => {
+      const answer = toCompletion(
+        [{ label: "plain" }, { label: "shown", insertText: "inserted" }],
+        word,
+      );
+      expect(answer.items.map((item) => item.edit)).toEqual([
+        { range: word, text: "plain" },
+        { range: word, text: "inserted" },
+      ]);
+    });
+
+    it("applies the list's itemDefaults to the items without their own", () => {
+      const answer = toCompletion(
+        {
+          itemDefaults: { editRange: range(2, 0, 4), insertTextFormat: 2 },
+          items: [
+            { label: "a", insertText: "a(${1:x})" },
+            { label: "b", textEdit: { range: range(3, 0, 1), newText: "b" } },
+          ],
+        },
+        word,
+      );
+      expect(answer.items.map((item) => item.edit)).toEqual([
+        { range: range(2, 0, 4), text: "a(x)" },
+        { range: range(3, 0, 1), text: "b" },
+      ]);
+    });
+
+    it("turns a snippet into plain text", () => {
+      const answer = toCompletion(
+        [{ label: "f", insertText: "f(${1:a}, $2)$0", insertTextFormat: 2 }],
+        word,
+      );
+      expect(answer.items[0]?.edit.text).toBe("f(a, )");
+    });
+
+    it("takes the detail from the item, else from its label details, as one short line", () => {
+      const answer = toCompletion(
+        [
+          { label: "a", detail: "def a()\nmore" },
+          { label: "b", labelDetails: { detail: "(x)", description: "mod" } },
+          { label: "c", detail: "  ", labelDetails: { description: "only" } },
+          { label: "d", detail: "z".repeat(300) },
+          { label: "e" },
+        ],
+        word,
+      );
+      expect(answer.items.map((item) => item.detail)).toEqual([
+        "def a()",
+        "(x) mod",
+        "only",
+        "z".repeat(200),
+        undefined,
+      ]);
+    });
+
+    it("maps the kind number, and anything out of range to other", () => {
+      const answer = toCompletion(
+        [
+          { label: "a", kind: 14 },
+          { label: "b", kind: 3 },
+          { label: "c", kind: 99 },
+          { label: "d", kind: 0 },
+          { label: "e" },
+        ],
+        word,
+      );
+      expect(answer.items.map((item) => item.kind)).toEqual([
+        "keyword",
+        "function",
+        "other",
+        "other",
+        "other",
+      ]);
+    });
+
+    it("marks deprecated by the flag or by tag 1", () => {
+      const answer = toCompletion(
+        [
+          { label: "a", deprecated: true },
+          { label: "b", tags: [1] },
+          { label: "c", tags: [2] },
+        ],
+        word,
+      );
+      expect(answer.items.map((item) => item.deprecated)).toEqual([true, true, undefined]);
+    });
+
+    it("keeps the label's and the edit's own lengths in bounds, and skips items with no label", () => {
+      const answer = toCompletion(
+        [{ label: "l".repeat(300), insertText: "t".repeat(3000) }, { label: 1 }, null],
+        word,
+      );
+      expect(answer.items).toHaveLength(1);
+      expect(answer.items[0]?.label).toHaveLength(200);
+      expect(answer.items[0]?.edit.text).toHaveLength(2000);
+    });
+
+    it("keeps an item's additional edits, cut to 16", () => {
+      const edits = Array.from({ length: 20 }, (_, index) => ({
+        range: range(0, 0, 0),
+        newText: String(index),
+      }));
+      const answer = toCompletion([{ label: "a", additionalTextEdits: edits }], word);
+      expect(answer.items[0]?.additionalEdits).toHaveLength(16);
+    });
+
+    it("sorts by sortText, then by label, and keeps the server's own item for each", () => {
+      const answer = toCompletion(
+        [{ label: "b" }, { label: "c", sortText: "0" }, { label: "a" }, { label: "z", sortText: "a" }],
+        word,
+      );
+      // An item without sortText sorts by its label.
+      expect(answer.items.map((item) => item.label)).toEqual(["c", "a", "z", "b"]);
+      expect(answer.raw).toEqual([
+        { label: "c", sortText: "0" },
+        { label: "a" },
+        { label: "z", sortText: "a" },
+        { label: "b" },
+      ]);
+    });
+
+    it("keeps 200 of 250, in sort order, and says the list is incomplete", () => {
+      const items = Array.from({ length: 250 }, (_, index) => ({
+        label: `item${index}`,
+        sortText: String(250 - index).padStart(4, "0"),
+      }));
+      const answer = toCompletion(items, word);
+      expect(answer.items).toHaveLength(200);
+      expect(answer.raw).toHaveLength(200);
+      expect(answer.items[0]?.label).toBe("item249");
+      expect(answer.items[199]?.label).toBe("item50");
+      expect(answer.isIncomplete).toBe(true);
+    });
+
+    it("passes the server's own isIncomplete through, and is complete otherwise", () => {
+      expect(toCompletion({ isIncomplete: true, items: [{ label: "a" }] }, word).isIncomplete).toBe(
+        true,
+      );
+      expect(toCompletion({ isIncomplete: false, items: [{ label: "a" }] }, word).isIncomplete).toBe(
+        false,
+      );
+      expect(toCompletion(null, word)).toEqual({ items: [], raw: [], isIncomplete: false });
+    });
+  });
+
+  describe("toCompletionDetails", () => {
+    it("reads a resolved item's detail, documentation and additional edits", () => {
+      expect(
+        toCompletionDetails({
+          detail: "def greet()",
+          documentation: { kind: "markdown", value: "Greets." },
+          additionalTextEdits: [{ range: range(0, 0, 0), newText: "import greet\n" }],
+        }),
+      ).toEqual({
+        detail: "def greet()",
+        documentation: "Greets.",
+        additionalEdits: [{ range: range(0, 0, 0), text: "import greet\n" }],
+      });
+      expect(toCompletionDetails({ documentation: "plain" }).documentation).toBe("plain");
+      expect(toCompletionDetails({})).toEqual({
+        detail: undefined,
+        documentation: null,
+        additionalEdits: [],
+      });
+    });
+  });
+
+  describe("toSignatureHelp", () => {
+    it("maps string parameter labels to offsets, left to right", () => {
+      const help = toSignatureHelp({
+        signatures: [
+          { label: "f(a, b)", parameters: [{ label: "a" }, { label: "b" }] },
+          { label: "g(x, x)", parameters: [{ label: "x" }, { label: "x" }] },
+        ],
+      });
+      expect(help.signatures.map((signature) => signature.parameters)).toEqual([
+        [
+          { start: 2, end: 3 },
+          { start: 5, end: 6 },
+        ],
+        // The second `x` is the second occurrence, not the first again.
+        [
+          { start: 2, end: 3 },
+          { start: 5, end: 6 },
+        ],
+      ]);
+    });
+
+    it("passes [start, end] labels through and drops the ones out of range", () => {
+      const help = toSignatureHelp({
+        signatures: [
+          {
+            label: "f(a, b)",
+            parameters: [
+              { label: [2, 3] },
+              { label: [5, 40] },
+              { label: [4, 2] },
+              { label: [-1, 2] },
+              { label: "missing" },
+              { label: "" },
+              {},
+            ],
+          },
+        ],
+      });
+      expect(help.signatures[0]?.parameters).toEqual([{ start: 2, end: 3 }]);
+    });
+
+    it("keeps the active signature and parameters, and resets an active signature past the end", () => {
+      const signatures = [{ label: "f(a)", parameters: [{ label: "a" }], activeParameter: 1 }];
+      expect(toSignatureHelp({ signatures, activeSignature: 0, activeParameter: 2 })).toMatchObject({
+        activeSignature: 0,
+        activeParameter: 2,
+        signatures: [{ activeParameter: 1 }],
+      });
+      expect(toSignatureHelp({ signatures, activeSignature: 1 }).activeSignature).toBe(0);
+      expect(toSignatureHelp({ signatures }).activeParameter).toBeUndefined();
+    });
+
+    it("reads documentation as markdown, and nothing as no signatures", () => {
+      const help = toSignatureHelp({
+        signatures: [{ label: "f()", documentation: { kind: "markdown", value: "**Does it.**" } }],
+      });
+      expect(help.signatures[0]?.documentation).toBe("**Does it.**");
+      expect(toSignatureHelp(null)).toEqual({
+        signatures: [],
+        activeSignature: 0,
+        activeParameter: undefined,
+      });
+    });
+
+    it("keeps 10 signatures and cuts a label to 1000", () => {
+      const help = toSignatureHelp({
+        signatures: Array.from({ length: 12 }, () => ({ label: "s".repeat(1500) })),
+      });
+      expect(help.signatures).toHaveLength(10);
+      expect(help.signatures[0]?.label).toHaveLength(1000);
+    });
+  });
+
+  describe("toDiagnostics", () => {
+    it("maps severity, code and source, and an absent severity is an error", () => {
+      expect(
+        toDiagnostics([
+          { range: range(0, 0, 1), message: "a", severity: 2, code: 7, source: "tsp" },
+          { range: range(1, 0, 1), message: "b", code: "E1" },
+          { range: range(2, 0, 1), message: "c", severity: 3 },
+          { range: range(3, 0, 1), message: "d", severity: 4 },
+          { range: range(4, 0, 1), message: "e", severity: 1 },
+        ]),
+      ).toEqual({
+        diagnostics: [
+          { range: range(0, 0, 1), message: "a", severity: "warning", code: "7", source: "tsp" },
+          { range: range(1, 0, 1), message: "b", severity: "error", code: "E1" },
+          { range: range(2, 0, 1), message: "c", severity: "info" },
+          { range: range(3, 0, 1), message: "d", severity: "hint" },
+          { range: range(4, 0, 1), message: "e", severity: "error" },
+        ],
+        truncated: false,
+      });
+    });
+
+    it("drops entries with no message or range, and nothing is no diagnostics", () => {
+      expect(
+        toDiagnostics([{ range: range(0, 0, 1) }, { message: "x" }, { message: "y", range: 1 }])
+          .diagnostics,
+      ).toEqual([]);
+      expect(toDiagnostics(undefined)).toEqual({ diagnostics: [], truncated: false });
+    });
+
+    it("keeps 500 and says it left some out", () => {
+      const reported = Array.from({ length: 501 }, (_, index) => ({
+        range: range(index, 0, 1),
+        message: `m${index}`,
+      }));
+      const result = toDiagnostics(reported);
+      expect(result.diagnostics).toHaveLength(500);
+      expect(result.truncated).toBe(true);
+      expect(toDiagnostics(reported.slice(0, 500)).truncated).toBe(false);
+    });
+
+    it("cuts a message to 2000", () => {
+      expect(
+        toDiagnostics([{ range: range(0, 0, 1), message: "m".repeat(2500) }]).diagnostics[0]
+          ?.message,
+      ).toHaveLength(2000);
     });
   });
 });

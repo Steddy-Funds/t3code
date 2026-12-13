@@ -31,6 +31,7 @@ import {
   unchangedLineMap,
   WHOLE_DOCUMENT_MAX_LINES,
 } from "./semanticHighlighting";
+import type { CodeBuffer } from "./useCodeBuffer";
 import type { CodeIntelFile } from "./useCodeIntelFile";
 
 const EDIT_DEBOUNCE_MS = 250;
@@ -80,6 +81,8 @@ export interface SemanticHighlightingOptions {
   /** A raw text file is on screen. */
   readonly shown: boolean;
   readonly intel: CodeIntelFile;
+  /** The server's copy of unsaved text: with it, an edit is asked about before it is saved. */
+  readonly buffer?: CodeBuffer;
 }
 
 /**
@@ -103,9 +106,9 @@ export function useSemanticHighlighting(options: SemanticHighlightingOptions) {
     supportsSemanticHighlighting();
   const documentKey = active ? `${environmentId}\n${cwd}\n${path}` : null;
   const chunked = active && lineCount(text) > WHOLE_DOCUMENT_MAX_LINES;
-  // The server reads the file on disk, so an edit is asked about once it is saved.
+  // Without a buffer the server reads the file on disk, so an edit is asked about once saved.
   const optimistic = useAtomValue(optimisticFileAtom(environmentId, cwd, path ?? ""));
-  const unsaved = optimistic != null && !optimistic.saved;
+  const waitsForSave = optimistic != null && !optimistic.saved && options.buffer?.live() !== true;
 
   const [highlighter] = useState(() => new SemanticHighlighter());
   const containerRef = useRef<HTMLElement | null>(null);
@@ -222,7 +225,9 @@ export function useSemanticHighlighting(options: SemanticHighlightingOptions) {
       codeIntelEnvironment.semanticTokens({
         environmentId,
         input: {
-          document: { cwd, path: filePath, ifRevision: record.revision },
+          document: options.buffer?.live()
+            ? { cwd, path: filePath, buffer: record.revision }
+            : { cwd, path: filePath, ifRevision: record.revision },
           ...(chunk === null ? {} : { range: semanticChunkRange(chunk) }),
         },
       }),
@@ -254,7 +259,9 @@ export function useSemanticHighlighting(options: SemanticHighlightingOptions) {
 
   const askMissing = () => {
     if (documentKey === null || path === null || serverState === null) return;
-    if (getUnsavedProjectFileQueryData(environmentId, cwd, path) !== null) return;
+    if (options.buffer?.live() !== true && getUnsavedProjectFileQueryData(environmentId, cwd, path) !== null) {
+      return;
+    }
     const asked = currentText();
     const revision = fileContentRevision(asked);
     let chunks: ReadonlyArray<number | null> = [null];
@@ -304,13 +311,13 @@ export function useSemanticHighlighting(options: SemanticHighlightingOptions) {
     };
   }, [documentKey, highlighter]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the language server about the text on screen once it is on disk
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the language server about the text on screen once it holds it
   useEffect(() => {
-    if (documentKey === null || unsaved) return;
+    if (documentKey === null || waitsForSave) return;
     const timer = window.setTimeout(askSoon, answerRef.current === null ? 0 : EDIT_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- A saved edit or a new server state asks again.
-  }, [documentKey, text, unsaved, serverState]);
+  }, [documentKey, text, waitsForSave, serverState]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an edit or a theme switch repaints the rendered rows before the browser shows them
   useLayoutEffect(() => {

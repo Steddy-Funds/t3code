@@ -850,7 +850,14 @@ const make = Effect.gen(function* () {
     function* (input, client) {
       const deadline = yield* startDeadline(POSITION_DEADLINE);
       const document = yield* resolveDocument(input.document, client).pipe(within(deadline));
-      const found = yield* askDocument(document, deadline, (live, send, uri) => {
+      type Step =
+        | ReturnType<typeof LspResults.toDiagnostics>
+        | {
+            readonly push: LanguageServerPool.LiveServer;
+            readonly uri: string;
+            readonly synced: ReturnType<LanguageServerPool.LiveServer["session"]["synced"]>;
+          };
+      const found = yield* askDocument<Step>(document, deadline, (live, send, uri) => {
         switch (live.row.diagnostics) {
           case "off":
             return Effect.succeed(LspResults.toDiagnostics([]));
@@ -867,25 +874,31 @@ const make = Effect.gen(function* () {
                 )
               : Effect.succeed(LspResults.toDiagnostics([]));
           case "push":
-            return Effect.gen(function* () {
-              const synced = live.session.synced(uri);
-              if (synced === undefined) return LspResults.toDiagnostics([]);
-              // A versioned push names the text it describes; an unversioned one is taken when it
-              // came after the sync of this text.
-              const published = yield* live.server.awaitPublished(
-                uri,
-                (candidate) =>
-                  candidate.version === undefined
-                    ? candidate.sequence >= synced.publishedFrom
-                    : candidate.version === synced.version,
-                PUSHED_DIAGNOSTICS_WAIT,
-              );
-              if (published === undefined) return yield* timedOut();
-              return LspResults.toDiagnostics(published.diagnostics);
-            });
+            // Only the version the text went to the server under is read here; the wait for its
+            // push runs after, outside the document's lock.
+            return Effect.succeed({ push: live, uri, synced: live.session.synced(uri) });
         }
       });
-      return { ...found, revision: document.revision };
+      if (!("push" in found)) return { ...found, revision: document.revision };
+      if (found.synced === undefined) {
+        return { ...LspResults.toDiagnostics([]), revision: document.revision };
+      }
+      const synced = found.synced;
+      // A versioned push names the text it describes; an unversioned one is taken when it came
+      // after the sync of this text.
+      const published = yield* found.push.server
+        .awaitPublished(
+          found.uri,
+          (candidate) =>
+            candidate.version === undefined
+              ? candidate.sequence >= synced.publishedFrom
+              : candidate.version === synced.version,
+          PUSHED_DIAGNOSTICS_WAIT,
+        )
+        .pipe(within(deadline));
+      if (published === undefined) return yield* timedOut();
+      return { ...LspResults.toDiagnostics(published.diagnostics), revision: document.revision };
+
     },
   );
 

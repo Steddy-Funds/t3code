@@ -1,38 +1,60 @@
 # Code intelligence
 
-The server runs language servers beside a project's files and answers typed, read-only
-`codeIntel.*` RPCs for navigation, symbols, and semantic tokens. This page holds the constraints
+The server runs language servers beside a project's files and answers typed
+`codeIntel.*` RPCs for navigation, symbols, semantic tokens, and editing (completion, signature
+help, diagnostics, formatting). This page holds the constraints
 that are not visible from one file. The code is in
 [`apps/server/src/codeIntel`](../../apps/server/src/codeIntel).
 
-## Why filesystem read is the right scope
+## Who may make a language server see what
 
-Every `codeIntel` read requires only the scope `projects.readFile` requires. That is correct
-because of two rules, and stops being correct the moment either is relaxed:
+Every `codeIntel` read requires only the scope `projects.readFile` requires; `codeIntel.syncBuffer`
+requires what `projects.writeFile` requires. That split holds because of three rules, and stops
+holding the moment one is relaxed:
 
 - **Nothing that lives in a workspace is executed.** The Python environment is found by reading
   `pyvenv.cfg`, `pyrightconfig.json`, `pyproject.toml`, and the worktree's `.git` pointer; no
   interpreter and no `git` process runs. TypeScript is always the server's own `typescript`
   package, never a project's `node_modules/typescript`. Automatic type acquisition, which installs
-  packages from npm, is answered off. A language server that can only work by running a project's
-  interpreter does not fit here: starting one would need `terminal:operate`.
-- **Nothing a client sends reaches a language server.** A request names a file and a position. The
-  text the server analyses is read from disk through
-  [`WorkspaceFileSystem`](../../apps/server/src/workspace/WorkspaceFileSystem.ts), under the same
-  path rule as a file read, so a client that may read files learns nothing it could not read.
+  packages from npm, is answered off. `tsp lsp` is never started with `--allow-comptime`, so it
+  evaluates none of a project's comptime code. A language server that can only work by running a
+  project's code does not fit here: starting one would need `terminal:operate`.
+- **Nothing reaches a language server that the caller could not have saved.** A read names a file
+  and a position, and its text is read from disk through
+  [`WorkspaceFileSystem`](../../apps/server/src/workspace/WorkspaceFileSystem.ts) under the read
+  rule. Unsaved text arrives only through `syncBuffer`, from a connection with filesystem write, for
+  a path the write rule accepts. A read-only client that could send text could write an `import` of
+  a file it may not read and learn that file's symbols from completions.
+- **A buffer is its connection's alone.** Buffers are kept per RPC connection
+  ([`BufferStore`](../../apps/server/src/codeIntel/BufferStore.ts)) and dropped with it. A request
+  naming a buffer revision is answered from that connection's buffer or not at all.
 
-`codeIntel.installServer` downloads a binary, so it is client-guarded behind settings write. It is
-the only code path that reaches the network, and the release it fetches is pinned and checked
-against a sha256 in the server's own table.
+A binary is never looked up on `PATH`. `tsp` there may be TypeSpec's compiler or a task spooler, so
+TSP's server is found only at the path in settings or the one its installer recorded, with the
+recorded sha256 checked before it runs. `codeIntel.installServer` downloads a binary, so it is
+client-guarded behind settings write. It is the only code path that reaches the network, and the
+release it fetches is pinned and checked against a sha256 in the server's own table.
 
-## Revisions instead of shared buffers
+## Revisions, and whose text a request is about
 
-Two clients, or a client and an agent, must not give a server different contents for one file. So
-the file on disk is the only truth: each request reads it, syncs the server when its text changed,
-and answers with the `revision` it was computed against. A client applies an answer only to text
-of that revision, and may send `ifRevision` to have a changed file refused as `stale_document`
-before anything starts. An unsaved buffer or an old diff pane therefore gets no answer rather than
-a wrong one.
+Every answer carries the `revision` (`fileContentRevision`) of the text it was computed against,
+and a client applies it only to text of that revision. A request names its text one of two ways:
+
+- `ifRevision`: the file on disk, refused as `stale_document` when the disk holds another text.
+  Diff panes, agents and read-only clients ask this way.
+- `buffer`: this connection's unsaved text at that revision. The editor sends `syncBuffer` and the
+  request together without waiting, so the server waits briefly for the revision to arrive, then
+  answers `stale_document`. A sync is a list of changes against the last revision the server
+  confirmed. A base the server does not hold answers `stale_buffer`, and the client sends the whole
+  text once. A saved buffer and the file share a revision, so nothing is sent again after a save.
+
+Under its lock a request gives the language server exactly its own text. Two clients editing one
+file each get answers for their own text, at the cost of a re-parse when their texts alternate.
+
+Pushed diagnostics are kept per document version, and a diagnostics request waits for the push
+whose version is the one its text was synced under. A server that pushes without a version is
+matched by arrival: the first push after the sync. Versions are never reused within a session, so
+a push for a closed document's old text cannot pass for its new one.
 
 ## Traps
 

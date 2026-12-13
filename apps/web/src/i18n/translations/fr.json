@@ -888,6 +888,10 @@
   "9aba95a61cc1b6e3": "Commentaires envoyés à OpenAI.\n\nID du fil : `{feedbackId}`",
   "de62133b5898fab1": "Impossible d’envoyer les commentaires à OpenAI.\n\n{errorMessage}",
   "0bed322f6071f4da": "Une erreur s’est produite.",
+  "32509e2696105881": "Agents",
+  "a32e1be8db47ee19": "PR",
+  "affc8e3f430bb845": "{count, plural, one {{count} PR} other {{count} PRs}}",
+  "8e04eb6f248b3b3b": "Waiting",
   "78f82fef9e0c8661": "Dépôts",
   "2360ad0503c2a0a8": "Choisir les dépôts",
   "05b16c85cb1e18bd": "Aucun dépôt",
@@ -2647,6 +2651,7 @@
       "v": "v"
     }
   ],
+  "bbaafc90ca3831ba": "Why snooze?",
   "7f8ed52b364cd3bd": [
     {
       "i": 1,
@@ -3296,7 +3301,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "sur l’ordinateur qui a ouvert cette page"]
+      "c": [
+        " ",
+        "sur l’ordinateur qui a ouvert cette page"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3308,7 +3316,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· quiconque l’exécute obtient cet accès"]
+      "c": [
+        " ",
+        "· quiconque l’exécute obtient cet accès"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "N’approuvez qu’une connexion que vous venez de lancer.",
@@ -5426,6 +5437,29 @@
   "c752acb0b7088295": "Connecté",
   "a097631b7acab9d8": "En attente d’approbation…",
   "aabd9632196ee7e5": "Reconnexion…",
+  "426338d803786ded": "Suggestions",
+  "deed0ddcf46ac9b5": "Chemin vers {name}",
+  "b10ac2b02c7fa682": "Un chemin absolu sur ce serveur",
+  "bd6f6ad30343a414": "Application…",
+  "91ad768bf4bccd93": "Appliquer",
+  "4e2e6bd16091fbc8": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " sur ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    }
+  ],
+  "8da69ce59f1e4f99": "{errors} erreurs, {warnings} avertissements. Aller au problème suivant",
+  "540352a30c536adc": "En attente du démarrage de {name}…",
+  "d7cbd13bc4b1b2b9": "En attente de la fin de l’indexation par {name}…",
+  "e89ea6256160a35e": "{name} n’a pas répondu",
+  "953979a4737f48fa": "Aucune suggestion",
   "a80895f122d7020f": "Impossible d’ouvrir le lien",
   "2a1758375b2701f3": "Impossible d’ajouter le backend",
   "6730fa8ae68fad99": "Échec de l’ajout du backend.",
@@ -9000,6 +9034,9 @@
   "37b33ca1fc215548": "Code: Go to Implementation",
   "0324eed8544f901f": "Code: Highlight Usages in File",
   "fba1c38fc1d46874": "Code: Go to Line",
+  "99e567cfe767847f": "Code : Afficher les suggestions",
+  "6076619d7b3dcb19": "Code : Problème suivant",
+  "fd712702465f4d27": "Code : Mettre en forme le document",
   "40899adb02a8d44b": "Code: Go to Class",
   "450a19ed65bddeeb": "Code: Go to Symbol",
   "ea5ea11c90ead3ff": "Diff: Jump to Source",
@@ -12415,6 +12452,11 @@
   "8d7631ea8e21d4f8": "Appuyez sur le raccourci…",
   "d39dd343104c5458": "Changer le raccourci",
   "9c73aa0c2e2b4e7d": "Choisir un raccourci",
+  "f3836be4895181b2": "Active",
+  "83fed02a56c9fb1d": "Lineage",
+  "bfa7dcd1491c019e": "Starting agent",
+  "edc0f665e1ac919f": ", working",
+  "08a5437a96c4b3a7": ", idle",
   "8e57029a37d93c50": "Tokens per minute across every thread, last 5 minutes",
   "300a948f90c4d75c": "Revenir en arrière",
   "2a50e229df85d553": "Avancer",
@@ -12548,6 +12590,7 @@
   "3d9a2f6b9c114039": "Fournisseurs",
   "f4baf8deafbb227d": "Ignorés",
   "f938bb483eb3d189": "redémarre en dernier",
+  "0c0aadd69814fa4b": "Full agent lineage",
   "f13e08bd3614112e": "mettez à jour T3 Code sur cette machine",
   "9bca02be2b4d612a": "non connecté",
   "2dcc418b6a13b83c": "nécessite une mise à jour manuelle",

@@ -2,11 +2,16 @@ import {
   type EnvironmentId,
   type LinkedMachineInput,
   type MachineStatusSnapshot,
+  type WorkerNode,
+  type NodePowerStatus,
+  type NodePowerResult,
   type SubscribeMachineInput,
   type SubscribeMachineProcessesInput,
   type ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
+import { msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
@@ -111,5 +116,68 @@ export function createMachineResourcesAtoms<R, E>(
   const linkedMachine = (viaEnvironmentId: EnvironmentId, input: LinkedMachineInput) =>
     linked({ environmentId: viaEnvironmentId, input });
 
-  return { machine, machineProcesses, releaseClaim, threadResources, linkedMachine };
+  const nodePower = createEnvironmentRpcCommand(runtime, {
+    label: "machine:node-power",
+    tag: WS_METHODS.machineNodePower,
+  });
+
+  return { machine, machineProcesses, nodePower, releaseClaim, threadResources, linkedMachine };
+}
+
+export function nodePowerCopy(
+  status: Extract<NodePowerStatus, { nodes: unknown }>,
+  resolve: MFunctionType,
+) {
+  const usd = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" });
+  return {
+    title: resolve(msg("AWS workers")),
+    budget: resolve(
+      msg("{spent} of {cap} this month", {
+        spent: usd.format(status.spentUsd),
+        cap: usd.format(status.capUsd),
+      }),
+    ),
+    cap: resolve(msg("Monthly cap reached")),
+    hold: resolve(msg("Wake blocked by guard")),
+    states: {
+      asleep: resolve(msg("Asleep", { $context: "worker node" })),
+      awake: resolve(msg("Awake", { $context: "worker node" })),
+      waking: resolve(msg("Waking", { $context: "worker node" })),
+      draining: resolve(msg("Draining", { $context: "worker node stopping work before shutdown" })),
+    },
+    wake: resolve(msg("Wake", { $context: "start a worker node" })),
+    sleep: resolve(msg("Sleep", { $context: "stop a worker node" })),
+    cancel: resolve(msg("Cancel")),
+    warning: resolve(msg("Sleeping stops these threads.")),
+    unavailable: resolve(msg("Couldn’t list threads. Sleeping stops any running threads.")),
+    note: (note: string) => {
+      const hold = /^held \(by (.+), (.+)\)$/.exec(note);
+      if (hold)
+        return resolve(msg("Held by {actor} since {time}", { actor: hold[1]!, time: hold[2]! }));
+      if (note.startsWith("drain failed: "))
+        return resolve(
+          msg("Drain failed: {reason}", { reason: note.slice("drain failed: ".length) }),
+        );
+      if (note.startsWith("bringup failed: "))
+        return resolve(
+          msg("Wake failed: {reason}", { reason: note.slice("bringup failed: ".length) }),
+        );
+      return resolve(msg("Worker notice: {note}", { note }));
+    },
+    none: resolve(msg("No running threads")),
+    failure: resolve(msg("Could not contact the hub.")),
+    confirm: (slot: string) => resolve(msg("Sleep {slot}?", { slot })),
+  };
+}
+
+export function nodePowerAction(node: WorkerNode, capped: boolean) {
+  if (node.state === "awake" || node.state === "waking") return "preview";
+  if (node.state === "asleep" && !node.held && !capped) return "wake";
+  return null;
+}
+
+export function nodePowerPreview(reply: NodePowerResult | null) {
+  if (reply && "threads" in reply) return reply.threads;
+  if (reply && "threadsUnavailable" in reply) return "unavailable";
+  return null;
 }

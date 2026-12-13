@@ -40,6 +40,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverSignalProcess]: AuthEnvironmentMaintainScope,
   // Releasing a claim changes which thread a process counts toward, and what load pause may stop.
   [WS_METHODS.machineClaimsRelease]: AuthEnvironmentMaintainScope,
+  [WS_METHODS.machineNodePower]: AuthEnvironmentMaintainScope,
   // The check spends the stored API token.
   [WS_METHODS.serverCheckBrowserRun]: AuthSettingsWriteScope,
   // Downloads and installs a language server binary on the host, as a settings change can.
@@ -170,6 +171,9 @@ export function clientRpcRequiredScopes(
   if (method === WS_METHODS.peerLinksPairLink && input !== undefined) {
     const held = mcpClientScopes(decodeLinkPairing(input).access);
     return [AuthAccessWriteScope, ...held];
+  }
+  if (method === WS_METHODS.machineNodePower) {
+    return [AuthEnvironmentMaintainScope, AuthOrchestrationReadScope];
   }
   if (method === WS_METHODS.guestShareCreate) {
     return [AuthAccessWriteScope, AuthOrchestrationReadScope];

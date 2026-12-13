@@ -55,3 +55,40 @@ it("prefetches through three Tabs and keeps the same next edit while typing thro
   session.dispose();
   expect(signals.at(-1)?.aborted).toBe(true);
 });
+
+it("uses an answer that arrived between a matching keystroke and the next pause", async () => {
+  const pending = Promise.withResolvers<PredictOutcome>();
+  let regular = 0;
+  const session = new PredictionSession({
+    predict: async (input) => {
+      if (input.assume !== undefined || ++regular > 1) return { _tag: "interrupted" };
+      return pending.promise;
+    },
+    now: () => 0,
+    setTimer: () => undefined,
+    clearTimer: () => {},
+    onBroken: () => {},
+  });
+  const controller = new AbortController();
+  const original = session.predict(ask("r"), controller.signal);
+  const start = ask("r").caret;
+  const range = { start, end: start };
+  controller.abort();
+  session.orphan();
+  session.noteEdit({ changes: [{ range, text: "e" }] });
+  pending.resolve({
+    _tag: "ok",
+    result: {
+      id: "first",
+      revision: "r",
+      newCursor: ask("record").caret,
+      edits: [{ range, newText: "ecord" }],
+      timing: { contextMs: 0, totalMs: 0 },
+    },
+  });
+  expect(await original).toBeUndefined();
+  const next = await session.predict(ask("re"), new AbortController().signal);
+  expect(next?.edits[0]?.newText).toBe("cord");
+  expect(regular).toBe(1);
+  session.dispose();
+});

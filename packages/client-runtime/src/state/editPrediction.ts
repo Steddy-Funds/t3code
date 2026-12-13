@@ -293,8 +293,11 @@ export class PredictionSession {
       if (typed !== undefined && typed === running.typed && now - running.startedAt <= TYPE_THROUGH_MAX_MS) {
         running.orphaned = false;
         const outcome = await running.done;
+        if (signal.aborted || this.#disposed) return undefined;
+        if (this.#regular === running) this.#regular = undefined;
         if (outcome._tag !== "ok") return undefined;
-        return trimTyped(this.#toShown(outcome.result), running.ask.caret, typed);
+        const trimmed = trimTyped(this.#toShown(outcome.result), running.ask.caret, typed);
+        if (trimmed !== undefined) return trimmed;
       }
       this.#end(running);
     }
@@ -328,7 +331,9 @@ export class PredictionSession {
         return outcome;
       }),
     };
-    void upstream.done.finally(() => {
+    void upstream.done.then((outcome) => {
+      // A reply can arrive between the key that cancelled its owner and the next debounce.
+      if (upstream.orphaned && upstream.keptByEdit && outcome._tag === "ok") return;
       if (this.#regular === upstream) this.#regular = undefined;
     });
     return upstream;

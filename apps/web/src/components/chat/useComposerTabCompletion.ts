@@ -17,7 +17,12 @@ import type { Editor } from "@tiptap/react";
 import { part, plural, useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
-import { setComposerTspGhost, type TspGhostView } from "~/composer-tsp-ghost";
+import {
+  composerTspGhostOf,
+  sameGhost,
+  setComposerTspGhost,
+  type TspGhostView,
+} from "~/composer-tsp-ghost";
 import { blockLines, editTspBlock, tspLanguageOf } from "~/composer-tsp-intel";
 import { markAsOwnUndoStep } from "~/composer-undo-grouping";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -83,7 +88,6 @@ export function useComposerTabCompletion(
   const history = useRef<PredictionHistory>([]);
   const shown = useRef<Shown | null>(null);
   const pause = useRef<AbortController | null>(null);
-  const drawn = useRef<string | null>(null);
 
   const blockAtCaret = () => {
     if (
@@ -106,15 +110,14 @@ export function useComposerTabCompletion(
   };
 
   const draw = (next: Shown | null) => {
-    if (shown.current === next) return;
     shown.current = next;
     // Wait for the editor to finish reading the DOM. A newer transaction wins the same turn.
     queueMicrotask(() => {
       if (editor.isDestroyed || shown.current !== next) return;
       const view = next?.view ?? null;
-      const key = view === null ? null : JSON.stringify(view);
-      if (key === drawn.current) return;
-      drawn.current = key;
+      // The editor's state is the record: a restored state can bring back a ghost this never drew.
+      const held = composerTspGhostOf(editor.state);
+      if (held === view || (held !== null && view !== null && sameGhost(held, view))) return;
       editor.view.dispatch(setComposerTspGhost(editor.state, view));
     });
   };

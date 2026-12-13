@@ -1,6 +1,16 @@
+import { getSchema } from "@tiptap/core";
+import { EditorState } from "@tiptap/pm/state";
+import StarterKit from "@tiptap/starter-kit";
 import { describe, expect, it } from "vite-plus/test";
 
-import { ghostDecorationSpecs, type TspGhostView } from "./composer-tsp-ghost";
+import { ComposerCodeBlockExtension } from "./composer-rich-text-doc";
+import {
+  composerTspGhostOf,
+  composerTspGhostPlugin,
+  ghostDecorationSpecs,
+  setComposerTspGhost,
+  type TspGhostView,
+} from "./composer-tsp-ghost";
 
 const at = (line: number, character: number) => ({ line, character });
 const BLOCK = ["/* shop/pay.tsp */", "let hold: Ho", "let fee = 1;", "", "let total = 2;"].join(
@@ -110,5 +120,38 @@ describe("ghostDecorationSpecs", () => {
       }),
     );
     expect(up).toEqual([{ kind: "jump", from: BLOCK.length, to: BLOCK.length, lines: -3 }]);
+  });
+});
+
+describe("the ghost in the editor's state", () => {
+  const schema = getSchema([
+    StarterKit.configure({ codeBlock: false, trailingNode: false }),
+    ComposerCodeBlockExtension,
+  ]);
+  const withGhost = () => {
+    const doc = schema.nodes.doc!.create(null, [
+      schema.nodes.codeBlock!.create({ language: "tsp" }, schema.text(BLOCK)),
+    ]);
+    const state = EditorState.create({ doc, plugins: [composerTspGhostPlugin()] });
+    const ghost = view([{ range: { start: at(1, 12), end: at(1, 12) }, newText: "ld;" }]);
+    return { state: state.apply(setComposerTspGhost(state, ghost)), ghost };
+  };
+
+  it("survives a reconfigure, so a state set aside must drop it first", () => {
+    const { state, ghost } = withGhost();
+    expect(composerTspGhostOf(state.reconfigure({ plugins: state.plugins }))).toEqual(ghost);
+
+    const setAside = state.apply(setComposerTspGhost(state, null));
+    expect(composerTspGhostOf(setAside.reconfigure({ plugins: state.plugins }))).toBeNull();
+  });
+
+  it("moves with an edit before it and drops when its block goes", () => {
+    const { state } = withGhost();
+    const typed = state.apply(state.tr.insertText("x", 1));
+    expect(composerTspGhostOf(typed)?.caret).toEqual(at(1, 12));
+    expect(composerTspGhostOf(typed)?.edits[0]?.range.start).toEqual(at(1, 12));
+
+    const gone = state.apply(state.tr.delete(0, state.doc.content.size));
+    expect(composerTspGhostOf(gone)).toBeNull();
   });
 });

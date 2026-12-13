@@ -126,6 +126,14 @@ export function composerTspGhostPlugin() {
   });
 }
 
+/** The ghost the editor's state holds, mapped through every edit since it was set. */
+export function composerTspGhostOf(state: EditorState): TspGhostView | null {
+  return ghostKey.getState(state) ?? null;
+}
+
+export const sameGhost = (left: TspGhostView, right: TspGhostView) =>
+  JSON.stringify(left) === JSON.stringify(right);
+
 export function setComposerTspGhost(state: EditorState, view: TspGhostView | null) {
   return state.tr.setMeta(ghostKey, view).setMeta("addToHistory", false);
 }

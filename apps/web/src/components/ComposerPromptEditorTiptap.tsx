@@ -153,7 +153,7 @@ import {
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { ComposerCodeBlockNodeView } from "./chat/ComposerCodeBlockNodeView";
 import { ComposerTspIntel } from "./chat/ComposerTspIntel";
-import { ComposerTspGhostExtension } from "~/composer-tsp-ghost";
+import { ComposerTspGhostExtension, setComposerTspGhost } from "~/composer-tsp-ghost";
 import { ComposerTspIntelExtension, tspBlockAtCaret } from "~/composer-tsp-intel";
 import {
   findAssistantCitationOccurrence,
@@ -2100,7 +2100,11 @@ function ComposerPromptEditorTiptapInner(
       draftSetAsideRef.current = null;
       if (draftKey === questionAnswerKey(previousDraftKey)) {
         saveCitationDraft(editor, previousSnapshot.value, previousDraftKey, true);
-        draftSetAsideRef.current = { key: previousDraftKey, state: editor.state };
+        // A ghost belongs to the moment it was asked for, not to the draft that comes back.
+        draftSetAsideRef.current = {
+          key: previousDraftKey,
+          state: editor.state.apply(setComposerTspGhost(editor.state, null)),
+        };
       }
       citationRequestRef.current = null;
       saveCitationDraft(editor, previousSnapshot.value, previousDraftKey);

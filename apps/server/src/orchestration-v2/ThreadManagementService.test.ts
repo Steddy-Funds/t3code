@@ -525,6 +525,7 @@ it.effect("waitForThread follows a queued message into the run that delivered it
     const deliveringId = RunId.make("run:thread-management:wait-merged:delivering");
     const subscribed = yield* Deferred.make<void>();
     const events = yield* Queue.unbounded<OrchestrationV2StoredEvent>();
+    const delegatedChecks: Array<ThreadId> = [];
     let runs: Array<{
       id: RunId;
       status: OrchestrationV2Run["status"];
@@ -543,6 +544,11 @@ it.effect("waitForThread follows a queued message into the run that delivered it
         Layer.mock(Orchestrator.OrchestratorV2)({
           getThreadEventSequence: () => Effect.succeed(0),
           restartContinuationPending: () => Effect.succeed(false),
+          delegatedTaskResultPending: (id) =>
+            Effect.sync(() => {
+              delegatedChecks.push(id);
+              return false;
+            }),
           streamStoredEventsFrom: (input) =>
             input?.eventType === "run.updated"
               ? Stream.fromEffect(Deferred.succeed(subscribed, undefined)).pipe(
@@ -556,7 +562,13 @@ it.effect("waitForThread follows a queued message into the run that delivered it
                 ({
                   thread: { id: threadId, projectId, deletedAt: null },
                   runs,
-                  messages: [{ runId: deliveringId }],
+                  messages: [
+                    {
+                      runId: runs.some((run) => run.mergedIntoRunId === deliveringId)
+                        ? deliveringId
+                        : runId,
+                    },
+                  ],
                   subagents: [],
                   providerThreads: [],
                 }) as unknown as OrchestrationV2ThreadProjection,
@@ -603,6 +615,7 @@ it.effect("waitForThread follows a queued message into the run that delivered it
     expect(
       yield* service.waitForThread({ ...wait, untilDelegatedWorkSettled: true }),
     ).toMatchObject({ run: { id: restartedId }, timedOut: false });
+    expect(delegatedChecks).toContain(threadId);
   }),
 );
 

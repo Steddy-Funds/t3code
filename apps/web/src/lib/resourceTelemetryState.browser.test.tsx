@@ -61,6 +61,7 @@ vi.mock("../state/server", async () => {
   const cannotSignal = Atom.make(false);
   const noConfig = Atom.make(null);
   return {
+    themeServerEnvironmentThemesAtom: noConfig,
     serverEnvironment: {
       resourceTelemetry: monitor.telemetry,
       resourceTelemetryHistory: monitor.history,

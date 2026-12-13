@@ -661,11 +661,13 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
         };
       }),
   };
-  const layer = ProviderReplayHarness.layerWithRegistry(
-    { name },
-    ProviderAdapterRegistry.layerFromAdapters([adapter, ...extraAdapters]),
-    { runEffectWorker: false },
-  );
+  const makeLayer = (continuationRequests = ProviderContinuationRequests.layer) =>
+    ProviderReplayHarness.layerWithRegistry(
+      { name },
+      ProviderAdapterRegistry.layerFromAdapters([adapter, ...extraAdapters]),
+      { runEffectWorker: false, continuationRequests },
+    );
+  const layer = makeLayer();
   const startFirstTurn = Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
@@ -710,7 +712,17 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
     yield* (yield* ThreadCommandExecutor.ThreadCommandExecutor).withLock(threadId, Effect.void);
     return threadId;
   });
-  return { cwd, events, started, steered, steeredSelections, interrupted, layer, startFirstTurn };
+  return {
+    cwd,
+    events,
+    started,
+    steered,
+    steeredSelections,
+    interrupted,
+    layer,
+    makeLayer,
+    startFirstTurn,
+  };
 });
 
 it.effect.each([
@@ -2851,7 +2863,7 @@ it.effect(
           generation: 2,
           messageId: delivery!.messageId,
         });
-      }).pipe(Effect.provide(harness.layer.pipe(Layer.provide(requests))));
+      }).pipe(Effect.provide(harness.makeLayer(requests)));
     }),
 );
 
@@ -3074,7 +3086,7 @@ it.effect.each(["auto", "deferred", "promote-edited"] as const)(
           assert.instanceOf(error, Orchestrator.OrchestratorCommandRejectedError);
           assert.equal(
             userFacingDispatchErrorMessage(error),
-            "Message exceeds 120,000 characters after expanding quotes. Shorten it and try again.",
+            `Message exceeds 120,000 characters after expanding quotes (it has ${expandAssistantCitationsForProvider(text).length.toLocaleString("en-US")}). Shorten it and try again.`,
           );
           assert.deepEqual(yield* outbox.listByCommandId(commandId), []);
           assert.deepEqual(yield* sink.readByCommandId({ commandId }).pipe(Stream.runCollect), []);

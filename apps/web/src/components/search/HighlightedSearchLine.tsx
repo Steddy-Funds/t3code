@@ -145,7 +145,7 @@ function SyntaxHighlightedTokens(props: {
   readonly ranges: ReadonlyArray<Range>;
   readonly theme: "light" | "dark";
 }) {
-  const highlighter = use(getSyntaxHighlighterPromise(props.language));
+  const highlighter = use(getSyntaxHighlighterPromise(props.language, props.line));
   const tokens = firstLineTokens(highlighter, props.line, props.language, props.theme);
 
   return tokens ? (

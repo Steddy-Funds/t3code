@@ -1,4 +1,4 @@
-import { getFiletypeFromFileName } from "@pierre/diffs";
+import { getFiletypeFromFileName, resolveLanguage, withEmbeddedLanguages } from "@pierre/diffs";
 import { describe, expect, it } from "vite-plus/test";
 
 import { getSyntaxHighlighterPromise } from "./syntaxHighlighting";
@@ -100,6 +100,9 @@ describe("TSP", () => {
     ["icon.svg.tspx", "tspx-xml"],
     ["notes.tspx", "tspx"],
     ["notes.txt.tspx", "tspx"],
+    ["card.email.html.tspx", "tspx-html"],
+    [".card.html.tspx", "tspx-html"],
+    ["mail/v1.2/card.email.md.tspx", "tspx-markdown"],
   ])("%s highlights as %s", (path, language) => {
     expect(getFiletypeFromFileName(path)).toBe(language);
   });
@@ -118,6 +121,34 @@ describe("TSP", () => {
     expect(grammarToken(tsp, "record").scopes).toContain("storage.type.record.tsp");
     const tspx = await grammarTokens("tspx", "Dear ${loan.borrower}");
     expect(grammarToken(tspx, "borrower").scopes).toContain("variable.other.property.tsp");
+  });
+
+  it("loads only the grammars a file's blocks use", async () => {
+    const { data } = await resolveLanguage("tsp");
+    expect(data.map((grammar) => grammar.scopeName)).toEqual(["source.tsp"]);
+    expect(data[0]?.embeddedLangsLazy).toContain("python");
+    expect(withEmbeddedLanguages(["tsp"], "record Decision(side: Side);")).toEqual(["tsp"]);
+    expect(
+      withEmbeddedLanguages(["tsp"], "let a = <?py 1 ?>;\nlet q = sql`select 1`;\n<??c++ x ??>"),
+    ).toEqual(["tsp", "python", "sql", "cpp"]);
+    expect(withEmbeddedLanguages(["tsp"], "let r = <?cobol x ?>; go`x`")).toEqual(["tsp"]);
+  });
+
+  it("gives a template's ${} to JavaScript inside a <?javascript block, and to TSP around it", async () => {
+    const tokens = await tokensOf(
+      "web/greeting.html.tspx",
+      "<p>${person}</p>\n<?javascript\nconst s = `hello ${person}`;\n?>",
+    );
+    const [inHtml, inJavaScript] = tokens.filter((token) => token.content === "person");
+    expect(inHtml?.scopes).toContain("meta.template.expression.tspx");
+    expect(inJavaScript?.scopes).toContain("meta.template.expression.js");
+    expect(inJavaScript?.scopes).not.toContain("meta.template.expression.tspx");
+  });
+
+  it("keeps a template's ${} inside the output language's own blocks", async () => {
+    // A Markdown fence is a meta.embedded.block too, but the template still fills it in.
+    const tokens = await tokensOf("notes/report.md.tspx", "```python\nx = ${count}\n```");
+    expect(grammarToken(tokens, "count").scopes).toContain("meta.template.expression.tspx");
   });
 
   it("keeps an unknown <?lang block as one plain run inside the TSP", async () => {

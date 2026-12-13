@@ -35,7 +35,7 @@ export function HighlightedTokens({
   theme: "light" | "dark";
   wordClassName?: string;
 }) {
-  const highlighter = use(getSyntaxHighlighterPromise(language));
+  const highlighter = use(getSyntaxHighlighterPromise(language, code));
   for (const script of embedded) use(getSyntaxHighlighterPromise(script.language));
   const themeName = resolveDiffThemeName(theme);
   const tokenize = (text: string, lang: string) =>

@@ -92,7 +92,7 @@ async function mount(contents: string, provider: Provider, options: Partial<Edit
     /** Moves the caret, as a click does: the pause before the first guess starts here. */
     placeCaret: (position: Position) =>
       view.setSelections([{ start: position, end: position, direction: "none" }]),
-    caret: () => view.getViewState().selections[0]!.start as Position,
+    caret: () => view.getViewState()?.selections[0]?.start as Position,
     type: (text: string) => {
       for (const character of text) {
         content.dispatchEvent(

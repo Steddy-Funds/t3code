@@ -45,11 +45,12 @@ function checkMessage(result: BrowserRunCheckResult, gt: ReturnType<typeof useGT
 }
 
 export function BrowserRunSettings() {
+  const gt = useGT();
   const { environment, scope } = useSettingsScope();
   if (scope.kind !== "environment" || !environment) {
     return (
       <SettingsScopeNotice inline target="environment" targetId="browser-cloudflare">
-        Choose one environment to configure Cloudflare Browser Run.
+        {gt`Choose one environment to configure Cloudflare Browser Run.`}
       </SettingsScopeNotice>
     );
   }

@@ -1,7 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   type GpuDeviceSample,
-  type HostPowerSnapshot,
   ResourceMonitorCommand,
   type ResourceMonitorExternalProcess,
   type ResourceMonitorHostProcessStatic,
@@ -10,7 +9,6 @@ import {
 import { describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

@@ -1,17 +1,18 @@
 import { DEFAULT_PIN_TAGS } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import type { ContextMenuItem } from "@t3tools/contracts";
+
 import {
+  buildSidebarThreadMenuItems,
   buildThreadActionMenuItems,
-  pinAsTag,
-  threadActionRequiresOperate,
+pinAsTag, threadActionRequiresOperate,
   type ThreadActionMenuState,
 } from "./threadActionMenu.logic";
 
 const baseState: ThreadActionMenuState = {
   canOperate: true,
   branch: null,
-  projectFilter: null,
   isPinned: false,
   isSettled: false,
   autoSettleEnabled: true,
@@ -126,11 +127,12 @@ describe("buildThreadActionMenuItems", () => {
     }
   });
 
-  it("disables archive and turning into a project while the thread is running", () => {
+  it("disables archive, moving and turning into a project while the thread is running", () => {
     const items = buildThreadActionMenuItems({
       ...baseState,
       isRunning: true,
       canTurnIntoProject: true,
+      canContinueElsewhere: true,
     });
     expect(items.find((item) => item.id === "archive")?.disabled).toBe(true);
     expect(items.find((item) => item.id === "turn-into-project")?.disabled).toBe(true);

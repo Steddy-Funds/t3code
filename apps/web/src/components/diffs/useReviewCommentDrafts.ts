@@ -80,7 +80,7 @@ const QUOTED_SELECTION_MAX_CHARS = 400;
 
 let commentSequence = 0;
 
-function nextReviewCommentId(): string {
+export function nextReviewCommentId(): string {
   commentSequence += 1;
   return `review-comment-${Date.now()}-${commentSequence}`;
 }

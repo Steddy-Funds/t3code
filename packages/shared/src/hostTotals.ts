@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off - plain Node so the `t3 guard` CLI can share it.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- plain Node so the `t3 guard` CLI can share it.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 

@@ -253,15 +253,15 @@ describe("the painted theme, as applyThemePalette and applyThemeColorPreview pai
     paint("material-ocean", "dark");
     expect(getPaintedThemeEditorColors()).toBe(MATERIAL_DARK);
 
-    applyThemeColorPreview(getThemeColorsForMode(GROVE_THEME, "dark")!, "dark");
+    applyThemeColorPreview(getThemeColorsForMode(GROVE_THEME, "dark")!, "dark", undefined);
     expect(root.dataset.themeId).toBe(THEME_PREVIEW_ID);
     expectStock("dark", "preview dark");
 
-    applyThemeColorPreview(getThemeColorsForMode(GROVE_THEME, "light")!, "light");
+    applyThemeColorPreview(getThemeColorsForMode(GROVE_THEME, "light")!, "light", undefined);
     expectStock("light", "preview light");
 
     // A preview of Material Ocean's own colours is still a draft.
-    applyThemeColorPreview(MATERIAL_OCEAN_THEME.colors, "dark");
+    applyThemeColorPreview(MATERIAL_OCEAN_THEME.colors, "dark", undefined);
     expectStock("dark", "preview of material-ocean colours");
 
     paint("material-ocean", "dark");

@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Formats schedule labels in the viewer's locale for React, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-date -- Formats schedule labels in the viewer's locale for React, outside an Effect runtime.
 import {
   MAX_LOAD_SUSTAIN_SECONDS,
   type LoadCondition,

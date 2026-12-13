@@ -129,17 +129,17 @@ export function SnoozeReasonSheet({ route }: StaticScreenProps<SnoozeReasonRoute
             value={note}
             onChangeText={(nextNote) => updateDraft(other, nextNote)}
             maxLength={MAX_SNOOZE_REASON_NOTE_LENGTH}
-            placeholder={gt("Optional note")}
+            placeholder={gt`Optional note`}
             placeholderTextColorClassName="accent-foreground-muted"
             returnKeyType="done"
             onSubmitEditing={submitOther}
-            accessibilityLabel={gt("Snooze reason note")}
+            accessibilityLabel={gt`Snooze reason note`}
             className="rounded-xl border border-input-border bg-input px-3.5 py-3 text-base text-foreground"
           />
           <View className="flex-row gap-3">
             <View className="flex-1">
               <Button
-                label={gt("Back", { $context: "verb, return to snooze reasons list" })}
+                label={gt({context:"verb, return to snooze reasons list"})`Back`}
                 tone="secondary"
                 fullWidth
                 onPress={() => updateDraft(null, "")}
@@ -147,7 +147,7 @@ export function SnoozeReasonSheet({ route }: StaticScreenProps<SnoozeReasonRoute
             </View>
             <View className="flex-1">
               <Button
-                label={gt("Save", { $context: "verb, save snooze reason" })}
+                label={gt({context:"verb, save snooze reason"})`Save`}
                 tone="primary"
                 fullWidth
                 onPress={submitOther}

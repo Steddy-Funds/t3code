@@ -1,5 +1,6 @@
 import { useGT } from "gt-react";
 import { CalendarClockIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
+import {HistoryIcon} from "lucide-react";
 import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -13,6 +14,8 @@ import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuItemLabel, MenuSeparator } from "../ui/menu";
+import { useSearchQueryHistoryStore } from "../../searchQueryHistoryStore";
 
 export interface SidebarThreadHeaderProps {
   hasProjects: boolean;
@@ -62,12 +65,13 @@ export function SidebarThreadHeader({
   const gt = useGT();
   const [searchOpened, setSearchOpened] = useState(false);
   const fieldShown = searchBar || searchOpened || isSearching;
+  const history = useSearchQueryHistoryStore();
   const resultsVisible = isSearching && searchResultCount > 0;
   // Shrinking results can remove the active option; never leave aria-activedescendant pointing at it.
   const activeResultExists = resultsVisible && activeSearchResultIndex < searchResultCount;
   const newThreadLabel = newThreadShortcutLabel
-    ? gt("New thread ({shortcut})", { shortcut: newThreadShortcutLabel })
-    : gt("New thread");
+    ? gt`New thread (${{shortcut: newThreadShortcutLabel}})`
+    : gt`New thread`;
   const closeSearch = () => {
     onClearSearch();
     setSearchOpened(false);
@@ -96,8 +100,8 @@ export function SidebarThreadHeader({
         onBlur={(event) => {
           if (!searchBar && event.currentTarget.value === "") setSearchOpened(false);
         }}
-        placeholder={gt("Search", { $context: "search field placeholder" })}
-        aria-label={gt("Search threads")}
+        placeholder={gt({context:"search field placeholder"})`Search`}
+        aria-label={gt`Search threads`}
         role="combobox"
         aria-autocomplete="list"
         aria-expanded={resultsVisible}
@@ -113,7 +117,7 @@ export function SidebarThreadHeader({
           size="icon-micro"
           variant="ghost-muted"
           className="shrink-0"
-          aria-label={gt("Clear thread search")}
+          aria-label={gt`Clear thread search`}
           // Keeps the field from blurring closed before the click lands.
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => {
@@ -135,7 +139,7 @@ export function SidebarThreadHeader({
     <div className="flex shrink-0 items-center">
       {searchBar ? null : (
         <SidebarHeaderIconButton
-          label={gt("Search threads")}
+          label={gt`Search threads`}
           aria-expanded={fieldShown}
           isActive={fieldShown}
           onClick={() => {
@@ -147,8 +151,8 @@ export function SidebarThreadHeader({
         </SidebarHeaderIconButton>
       )}
       <SidebarHeaderIconButton
-        label={gt("Threads by date created")}
-        tooltip={createdView ? gt("Back to threads by status") : gt("Show threads by date created")}
+        label={gt`Threads by date created`}
+        tooltip={createdView ? gt`Back to threads by status` : gt`Show threads by date created`}
         aria-pressed={createdView}
         isActive={createdView}
         onClick={onToggleCreatedView}
@@ -157,17 +161,15 @@ export function SidebarThreadHeader({
       </SidebarHeaderIconButton>
       {hasProjects ? projectScope : null}
       <SidebarHeaderIconButton
-        label={gt("New thread")}
+        label={gt`New thread`}
         tooltip={
           showNewThreadInProjectHint ? (
             <span className="flex flex-col gap-0.5">
               <span>{newThreadLabel}</span>
               <span className="text-muted-foreground">
                 {newThreadInProjectShortcutLabel
-                  ? gt("New thread in current project: Shift+click ({shortcut})", {
-                      shortcut: newThreadInProjectShortcutLabel,
-                    })
-                  : gt("New thread in current project: Shift+click")}
+                  ? gt`New thread in current project: Shift+click (${{shortcut: newThreadInProjectShortcutLabel}})`
+                  : gt`New thread in current project: Shift+click`}
               </span>
             </span>
           ) : (
@@ -224,7 +226,7 @@ export function SidebarHeaderIconButton({
           type="button"
           aria-label={label}
           {...rest}
-          className={cn("relative size-7 shrink-0", className)}
+          className={cn("relative size-7 shrink-0 not-pointer-fine:overflow-visible", className)}
         />
       }
       label={tooltip}
@@ -232,7 +234,7 @@ export function SidebarHeaderIconButton({
       {children}
       <span
         aria-hidden
-        className="pointer-events-none absolute left-1/2 top-1/2 size-[max(100%,3rem)] -translate-1/2 pointer-fine:hidden"
+        className="absolute left-1/2 top-1/2 -z-10 size-[max(100%,3rem)] -translate-1/2 pointer-fine:hidden"
       />
     </SharedTooltipTrigger>
   );

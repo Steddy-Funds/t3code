@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- cgroup and /proc files are tiny and read in one pass.
+// oxlint-disable effecttsgo/node-builtin-import -- cgroup and /proc files are tiny and read in one pass.
 import * as NodeFS from "node:fs";
 
 import {

@@ -1,3 +1,4 @@
+import { plural,part as gtPart } from "gt-react";
 import type { CommentedImage } from "@t3tools/contracts";
 import { commentedImageKey, type ImageCommentThread } from "@t3tools/shared/reviewNote";
 import { T, useGT } from "gt-react";
@@ -143,7 +144,7 @@ function SentPinThread(props: {
         {conversation.map((entry) => (
           <li key={entry.id}>
             <span className="text-2xs text-muted-foreground">
-              {entry.kind === "reply" ? gt("Agent") : gt("You")}
+              {entry.kind === "reply" ? gt`Agent` : gt`You`}
             </span>
             <p className="whitespace-pre-wrap" dir={textDirection(entry.text)}>
               {entry.text}
@@ -157,8 +158,8 @@ function SentPinThread(props: {
           rangeLabel={`pin ${props.thread.anchor.pin}`}
           text={reply}
           onTextChange={setReply}
-          placeholder={gt("Reply…")}
-          submitLabel={gt("Reply")}
+          placeholder={gt`Reply…`}
+          submitLabel={gt`Reply`}
           pending={sending}
           focusOnMount={false}
           onCancel={props.onClose}
@@ -182,11 +183,11 @@ function PendingPinEditor(props: {
   return (
     <>
       <div className="flex items-center justify-between border-b px-3 py-1.5 text-2xs text-muted-foreground">
-        <span>{gt("Pending pin {number}", { number: props.number })}</span>
+        <span>{gt`Pending pin ${{number: props.number}}`}</span>
         <Button
           variant="ghost-muted"
           size="icon-xs"
-          aria-label={gt("Delete pin")}
+          aria-label={gt`Delete pin`}
           onClick={() => {
             comments.pending.remove([pin.id]);
             onClose();
@@ -200,7 +201,7 @@ function PendingPinEditor(props: {
         rangeLabel={`pin ${props.number}`}
         text={text}
         onTextChange={setText}
-        submitLabel={gt("Done")}
+        submitLabel={gt`Done`}
         shortcutHint={<T>⌘/Ctrl Enter to keep</T>}
         pending={comments.sending}
         onCancel={onClose}
@@ -209,7 +210,7 @@ function PendingPinEditor(props: {
           onClose();
         }}
         secondaryAction={{
-          label: gt("Send now"),
+          label: gt`Send now`,
           shiftEnter: true,
           onAction: (value) => {
             comments.pending.update(pin.id, { text: value });
@@ -248,14 +249,14 @@ function NewPinEditor(props: PinSurfaceProps & { readonly x: number; readonly y:
       rangeLabel={`pin ${number}`}
       text={draft}
       onTextChange={setDraft}
-      placeholder={gt("Comment on this spot…")}
-      submitLabel={gt("Add")}
+      placeholder={gt`Comment on this spot…`}
+      submitLabel={gt`Add`}
       shortcutHint={<T>⌘/Ctrl Enter to add</T>}
       pending={comments.sending}
       onCancel={() => props.onOpenChange(null)}
       onComment={(text) => void add(text)}
       secondaryAction={{
-        label: gt("Send now"),
+        label: gt`Send now`,
         shiftEnter: true,
         onAction: (text) => {
           const pin = add(text);
@@ -327,10 +328,7 @@ export function ImagePinLayer(props: PinSurfaceProps & { readonly card: "beside"
           state="sent"
           answered={comments.conversationOf(thread.id).some((entry) => entry.kind === "reply")}
           active={open?.kind === "sent" && open.id === thread.id}
-          label={gt("Pin {number}: {comment}", {
-            number: thread.anchor.pin,
-            comment: thread.comment,
-          })}
+          label={gt`Pin ${{number: thread.anchor.pin}}: ${{comment: thread.comment}}`}
           onOpen={() => onOpenChange({ kind: "sent", id: thread.id })}
         />
       ))}
@@ -343,10 +341,7 @@ export function ImagePinLayer(props: PinSurfaceProps & { readonly card: "beside"
               number={pendingPinNumber(group, pin.id)}
               state="pending"
               active={open?.kind === "pending" && open.id === pin.id}
-              label={gt("Pending pin {number}: {comment}", {
-                number: pendingPinNumber(group, pin.id),
-                comment: pin.text,
-              })}
+              label={gt`Pending pin ${{number: pendingPinNumber(group, pin.id)}}: ${{comment: pin.text}}`}
               onOpen={() => onOpenChange({ kind: "pending", id: pin.id })}
             />
           ))
@@ -358,7 +353,7 @@ export function ImagePinLayer(props: PinSurfaceProps & { readonly card: "beside"
           number={nextPinNumber(group)}
           state="new"
           active
-          label={gt("New pin {number}", { number: nextPinNumber(group) })}
+          label={gt`New pin ${{number: nextPinNumber(group)}}`}
         />
       ) : null}
       {point ? (
@@ -401,17 +396,15 @@ export function PendingPinsBar(props: {
     >
       <span>
         {images > 1
-          ? gt("{count} pending pins on {images} images", { count: pins.length, images })
-          : gt("{count, plural, one {# pending pin} other {# pending pins}}", {
-              count: pins.length,
-            })}
+          ? gt`${{count: pins.length}} pending pins on ${{images}} images`
+          : gt`${plural({count: pins.length},{"one": gtPart`${{count: pins.length}} pending pin`,"other": gtPart`${{count: pins.length}} pending pins`})}`}
       </span>
       <Button
         size="xs"
         disabled={props.comments.sending}
         onClick={() => void props.comments.sendPins(pins)}
       >
-        {gt("{count, plural, one {Send # pin} other {Send # pins}}", { count: pins.length })}
+        {gt`${plural({count: pins.length},{"one": gtPart`Send ${{count: pins.length}} pin`,"other": gtPart`Send ${{count: pins.length}} pins`})}`}
       </Button>
     </div>
   );

@@ -14,10 +14,22 @@ import {
   type ReviewThreadEntry,
 } from "@t3tools/shared/reviewNote";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type Ref } from "react";
+import { useGT } from "gt-react";
+import { QuoteIcon } from "lucide-react";
 
-import type { DraftId } from "~/composerDraftStore";
+
+import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { fnv1a32, resolveFileDiffPath, resolveFileDiffPreviousPath } from "~/lib/diffRendering";
-import { buildDiffReviewComment, restoreDiffReviewCommentRange } from "~/reviewCommentContext";
+import {
+  buildDiffReviewComment,
+  relocateDiffReviewComment,
+  restoreDiffReviewCommentRange,
+  type ReviewCommentContext,
+} from "~/reviewCommentContext";
+
+
+
+
 import { buildReviewItemReply } from "~/reviewNotes";
 
 import { ReviewCommentBox } from "./ReviewCommentBox";
@@ -56,6 +68,7 @@ const NO_REVIEW_NOTES: ReadonlyArray<PlacedReviewNote> = [];
 
 interface DiffCommentAnnotationGroup {
   entries: DiffCommentAnnotationEntry[];
+  imagePath?: string;
 }
 
 type DiffCommentLineAnnotation = DiffLineAnnotation<DiffCommentAnnotationGroup>;
@@ -141,6 +154,9 @@ interface AnnotatableCodeViewProps {
   ) => ReactNode;
   onFileCollapsedChange: (fileKey: string, collapsed: boolean) => void;
   onTokenActivate?: DiffCodeViewTokenActivate | undefined;
+  /** Git sends no patch for an image, so its row can show the file at this path instead. */
+  imagePreviewPath?: (fileDiff: FileDiffMetadata) => string | null;
+  renderImagePreview?: (path: string) => ReactNode;
 }
 
 interface DiffSelectionContext {
@@ -167,9 +183,11 @@ export function AnnotatableCodeView({
   renderHeaderMetadata,
   renderHeaderFilenameSuffix,
   renderHeaderPrefix,
-  onFileCollapsedChange,
-  onTokenActivate,
+  onFileCollapsedChange,onTokenActivate,
+  imagePreviewPath,
+  renderImagePreview,
 }: AnnotatableCodeViewProps) {
+  const gt = useGT();
   const [selectedLines, setSelectedLines] = useState<{
     id: string;
     range: SelectedLineRange;
@@ -291,6 +309,8 @@ export function AnnotatableCodeView({
           text: annotation.comment.text,
         });
       }
+      const imagePath=imagePreviewPath?.(fileDiff)??null;
+      if(imagePath!==null)annotations.push({side:"additions",lineNumber:0,metadata:{entries:[],imagePath}});
       return {
         id: fileKey,
         type: "diff",
@@ -298,7 +318,7 @@ export function AnnotatableCodeView({
         annotations,
         collapsed,
         version: fnv1a32(
-          `${fileVersion}:${collapsed ? "1" : "0"}:${annotations
+          `${fileVersion}:${collapsed ? "1" : "0"}:${imagePath ?? ""}:${annotations
             .flatMap((annotation) =>
               annotation.metadata.entries.map(
                 (entry) => `${entry.id}:${entry.rangeLabel}:${entry.text}`,
@@ -370,6 +390,7 @@ export function AnnotatableCodeView({
             : null
         }
         renderAnnotation={(...[annotation]) => {
+          if(annotation.metadata.imagePath!==undefined)return renderImagePreview?.(annotation.metadata.imagePath)??null;
           const hasDraft = annotation.metadata.entries.some((entry) => entry.kind === "draft");
           return (
             <div

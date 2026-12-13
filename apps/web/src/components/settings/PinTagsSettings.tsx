@@ -1,3 +1,4 @@
+import { plural,part as gtPart } from "gt-react";
 import {
   closestCenter,
   DndContext,
@@ -28,7 +29,7 @@ import {
   DEFAULT_PIN_TAGS,
   AuthSettingsWriteScope,
 } from "@t3tools/contracts";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { type Msg, msg, T, useGT, useMessages, Var } from "gt-react";
 import {
   ChevronDownIcon,
   ChevronUpIcon,
@@ -94,38 +95,38 @@ import { useSettingsScope } from "./SettingsScopeContext";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 
 const COUNT_MODE_LABELS = {
-  attention: msg("Waiting on me", { $context: "pin tag chip count mode" }),
-  working: msg("Working", { $context: "pin tag chip count mode" }),
-  total: msg("All", { $context: "pin tag chip count mode" }),
-} satisfies Record<PinTagCountMode, string>;
+  attention: msg({context:"pin tag chip count mode"})`Waiting on me`,
+  working: msg({context:"pin tag chip count mode"})`Working`,
+  total: msg({context:"pin tag chip count mode"})`All`,
+} satisfies Record<PinTagCountMode, string | Msg>;
 
 const ALERT_LABELS = {
-  quiet: msg("Quiet", { $context: "pin tag alert level" }),
-  normal: msg("Normal", { $context: "pin tag alert level" }),
-  urgent: msg("Urgent", { $context: "pin tag alert level" }),
-} satisfies Record<PinTagAlert, string>;
+  quiet: msg({context:"pin tag alert level"})`Quiet`,
+  normal: msg({context:"pin tag alert level"})`Normal`,
+  urgent: msg({context:"pin tag alert level"})`Urgent`,
+} satisfies Record<PinTagAlert, string | Msg>;
 
 const ANIMATION_LABELS = {
-  none: msg("None", { $context: "pin tag chip animation" }),
-  pop: msg("Pop", { $context: "pin tag chip animation" }),
-  ring: msg("Ring", { $context: "pin tag chip animation" }),
-} satisfies Record<PinTagAnimation, string>;
+  none: msg({context:"pin tag chip animation"})`None`,
+  pop: msg({context:"pin tag chip animation"})`Pop`,
+  ring: msg({context:"pin tag chip animation"})`Ring`,
+} satisfies Record<PinTagAnimation, string | Msg>;
 
 const SOUND_LABELS = {
-  default: msg("Default", { $context: "pin tag alert sound" }),
-  none: msg("None", { $context: "pin tag alert sound" }),
-  chime: msg("Chime", { $context: "pin tag alert sound" }),
-  bell: msg("Bell", { $context: "pin tag alert sound" }),
-  alarm: msg("Alarm", { $context: "pin tag alert sound" }),
-  knock: msg("Knock", { $context: "pin tag alert sound" }),
-} satisfies Record<PinTagSound, string>;
+  default: msg({context:"pin tag alert sound"})`Default`,
+  none: msg({context:"pin tag alert sound"})`None`,
+  chime: msg({context:"pin tag alert sound"})`Chime`,
+  bell: msg({context:"pin tag alert sound"})`Bell`,
+  alarm: msg({context:"pin tag alert sound"})`Alarm`,
+  knock: msg({context:"pin tag alert sound"})`Knock`,
+} satisfies Record<PinTagSound, string | Msg>;
 
 const REMIND_LABELS = {
-  off: msg("Off", { $context: "pin tag repeat alert" }),
-  "2m": msg("Every 2 min", { $context: "pin tag repeat alert" }),
-  "5m": msg("Every 5 min", { $context: "pin tag repeat alert" }),
-  "10m": msg("Every 10 min", { $context: "pin tag repeat alert" }),
-} satisfies Record<PinTagRemind, string>;
+  off: msg({context:"pin tag repeat alert"})`Off`,
+  "2m": msg({context:"pin tag repeat alert"})`Every 2 min`,
+  "5m": msg({context:"pin tag repeat alert"})`Every 5 min`,
+  "10m": msg({context:"pin tag repeat alert"})`Every 10 min`,
+} satisfies Record<PinTagRemind, string | Msg>;
 
 const PREVIEW_KEYFRAMES = {
   pop: [{ transform: "scale(1)" }, { transform: "scale(1.25)" }, { transform: "scale(1)" }],
@@ -245,7 +246,7 @@ function OptionSelect<Value extends string>({
   ariaLabel,
 }: {
   readonly value: Value;
-  readonly labels: Readonly<Record<Value, string>>;
+  readonly labels: Readonly<Record<Value, string | Msg>>;
   readonly onChange: (value: Value) => void;
   readonly disabled?: boolean;
   readonly ariaLabel: string;
@@ -280,7 +281,7 @@ function Segmented<Value extends string>({
   ariaLabel,
 }: {
   readonly value: Value;
-  readonly labels: Readonly<Record<Value, string>>;
+  readonly labels: Readonly<Record<Value, string | Msg>>;
   readonly onChange: (value: Value) => void;
   readonly ariaLabel: string;
 }) {
@@ -356,7 +357,7 @@ function IconPicker({
           <Button
             variant="outline"
             size="sm"
-            aria-label={gt("Icon and color for {label}", { label: definition.label })}
+            aria-label={gt`Icon and color for ${{label: definition.label}}`}
           />
         }
       >
@@ -410,7 +411,7 @@ function PinTagEditor({
       </div>
       <div className="grid gap-3 @min-[44rem]/pin-editor:grid-cols-2 @min-[44rem]/pin-editor:gap-x-10">
         <div className="flex flex-col gap-3">
-          <Field label={gt("Label")} htmlFor={`${idPrefix}-label`}>
+          <Field label={gt`Label`} htmlFor={`${idPrefix}-label`}>
             <CommitInput
               id={`${idPrefix}-label`}
               className="w-full max-w-48"
@@ -421,13 +422,11 @@ function PinTagEditor({
             />
           </Field>
           <Field
-            label={gt("Slug")}
-            info={gt(
-              "Fixed once the tag exists: threads, agents and rules name the tag by its slug.",
-            )}
+            label={gt`Slug`}
+            info={gt`Fixed once the tag exists: threads, agents and rules name the tag by its slug.`}
           >
             <span
-              aria-label={gt("Slug")}
+              aria-label={gt`Slug`}
               className="inline-flex h-8 max-w-40 min-w-0 items-center truncate rounded-md bg-muted px-2.5 font-mono text-sm text-muted-foreground sm:h-7"
             >
               {definition.slug}
@@ -435,26 +434,26 @@ function PinTagEditor({
             <Button
               variant="ghost-muted"
               size="icon-sm"
-              aria-label={gt("Copy slug")}
+              aria-label={gt`Copy slug`}
               onClick={() => void navigator.clipboard?.writeText(definition.slug)}
             >
               <CopyIcon />
             </Button>
           </Field>
-          <Field label={gt("Icon")}>
+          <Field label={gt`Icon`}>
             <IconPicker definition={definition} onChange={set} />
           </Field>
-          <Field label={gt("Chip counts")} stack>
+          <Field label={gt`Chip counts`} stack>
             <Segmented
-              ariaLabel={gt("Chip counts")}
+              ariaLabel={gt`Chip counts`}
               value={definition.countMode}
               labels={COUNT_MODE_LABELS}
               onChange={(countMode) => set({ countMode })}
             />
           </Field>
-          <Field label={gt("Animation")}>
+          <Field label={gt`Animation`}>
             <OptionSelect
-              ariaLabel={gt("Animation")}
+              ariaLabel={gt`Animation`}
               value={definition.animation}
               labels={ANIMATION_LABELS}
               onChange={(animation) => set({ animation })}
@@ -462,7 +461,7 @@ function PinTagEditor({
             <Button
               variant="ghost-muted"
               size="icon-sm"
-              aria-label={gt("Play animation")}
+              aria-label={gt`Play animation`}
               disabled={definition.animation === "none"}
               onClick={() => playPreviewAnimation(previewIcon.current, definition.animation)}
             >
@@ -472,12 +471,10 @@ function PinTagEditor({
         </div>
         <div className="flex flex-col gap-3">
           <Field
-            label={gt("Alert")}
+            label={gt`Alert`}
             stack
             wideLabel
-            info={gt(
-              "Quiet: no sound or notification. Normal: as every thread alerts. Urgent: the toast and notification stay until you open the thread or answer it.",
-            )}
+            info={gt`Quiet: no sound or notification. Normal: as every thread alerts. Urgent: the toast and notification stay until you open the thread or answer it.`}
             labelAside={
               notificationsOff && definition.alert !== "quiet" ? (
                 <SharedTooltipTrigger
@@ -487,12 +484,10 @@ function PinTagEditor({
                       className="inline-flex text-warning outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                     />
                   }
-                  label={gt(
-                    "Notifications are off on this device, so this tag is silent here. Change it in General.",
-                  )}
+                  label={gt`Notifications are off on this device, so this tag is silent here. Change it in General.`}
                 >
                   <TriangleAlertIcon
-                    aria-label={gt("Notifications are off on this device")}
+                    aria-label={gt`Notifications are off on this device`}
                     className="size-4"
                   />
                 </SharedTooltipTrigger>
@@ -500,15 +495,15 @@ function PinTagEditor({
             }
           >
             <Segmented
-              ariaLabel={gt("Alert")}
+              ariaLabel={gt`Alert`}
               value={definition.alert}
               labels={ALERT_LABELS}
               onChange={(alert) => set({ alert })}
             />
           </Field>
-          <Field label={gt("Sound")} wideLabel>
+          <Field label={gt`Sound`} wideLabel>
             <OptionSelect
-              ariaLabel={gt("Sound")}
+              ariaLabel={gt`Sound`}
               value={definition.sound}
               labels={SOUND_LABELS}
               onChange={(sound) => set({ sound })}
@@ -517,14 +512,14 @@ function PinTagEditor({
               render={<span className="inline-flex" />}
               label={
                 soundOff
-                  ? gt("Sound is off on this device. Change it in General.")
-                  : gt("Play sound")
+                  ? gt`Sound is off on this device. Change it in General.`
+                  : gt`Play sound`
               }
             >
               <Button
                 variant="ghost-muted"
                 size="icon-sm"
-                aria-label={gt("Play sound")}
+                aria-label={gt`Play sound`}
                 disabled={soundOff || definition.sound === "none"}
                 onClick={() => previewSound(definition.sound)}
               >
@@ -533,16 +528,16 @@ function PinTagEditor({
             </SharedTooltipTrigger>
           </Field>
           <Field
-            label={gt("Repeat alert")}
+            label={gt`Repeat alert`}
             wideLabel
             info={
               reminds
-                ? gt("Plays the sound again until no thread with this tag waits on you.")
-                : gt("Needs an alert that is not Quiet and a sound.")
+                ? gt`Plays the sound again until no thread with this tag waits on you.`
+                : gt`Needs an alert that is not Quiet and a sound.`
             }
           >
             <OptionSelect
-              ariaLabel={gt("Repeat alert")}
+              ariaLabel={gt`Repeat alert`}
               value={reminds ? definition.remind : "off"}
               labels={REMIND_LABELS}
               disabled={!reminds}
@@ -550,25 +545,23 @@ function PinTagEditor({
             />
           </Field>
           <Field
-            label={gt("Auto-add to filter")}
+            label={gt`Auto-add to filter`}
             wideLabel
-            info={gt(
-              "When a thread with this tag starts waiting on you, its chip joins the ones you picked in the sidebar.",
-            )}
+            info={gt`When a thread with this tag starts waiting on you, its chip joins the ones you picked in the sidebar.`}
           >
             <Switch
               checked={definition.autoAdd}
               onCheckedChange={(autoAdd) => set({ autoAdd: Boolean(autoAdd) })}
-              aria-label={gt("Auto-add to filter")}
+              aria-label={gt`Auto-add to filter`}
             />
           </Field>
         </div>
       </div>
       <Field
-        label={gt("Description")}
+        label={gt`Description`}
         stack
         htmlFor={`${idPrefix}-description`}
-        info={gt("The chip's tooltip, and what agents read to pick this tag for a thread.")}
+        info={gt`The chip's tooltip, and what agents read to pick this tag for a thread.`}
       >
         <CommitInput
           id={`${idPrefix}-description`}
@@ -630,7 +623,7 @@ function PinTagRow({
           ref={setActivatorNodeRef}
           type="button"
           className="flex size-6 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing"
-          aria-label={gt("Reorder {label}", { label: definition.label })}
+          aria-label={gt`Reorder ${{label: definition.label}}`}
           disabled={readOnly}
           {...attributes}
           {...listeners}
@@ -665,23 +658,23 @@ function PinTagRow({
           {definition.autoAdd ? (
             <SharedTooltipTrigger
               render={<span className="hidden size-6 items-center justify-center sm:inline-flex" />}
-              label={gt("Adds itself to the sidebar filter")}
+              label={gt`Adds itself to the sidebar filter`}
             >
-              <ZapIcon aria-label={gt("Auto-add to filter")} className="size-3.5" />
+              <ZapIcon aria-label={gt`Auto-add to filter`} className="size-3.5" />
             </SharedTooltipTrigger>
           ) : null}
           <SharedTooltipTrigger
             render={<span className="inline-flex" />}
             label={
               deletable
-                ? gt("Delete {label}", { label: definition.label })
-                : gt("Pin is where every pinned thread starts")
+                ? gt`Delete ${{label: definition.label}}`
+                : gt`Pin is where every pinned thread starts`
             }
           >
             <Button
               variant="ghost-muted"
               size="icon-sm"
-              aria-label={gt("Delete {label}", { label: definition.label })}
+              aria-label={gt`Delete ${{label: definition.label}}`}
               disabled={readOnly || !deletable}
               onClick={onDelete}
             >
@@ -694,8 +687,8 @@ function PinTagRow({
               size="icon-sm"
               aria-label={
                 open
-                  ? gt("Close {label}", { label: definition.label })
-                  : gt("Edit {label}", { label: definition.label })
+                  ? gt`Close ${{label: definition.label}}`
+                  : gt`Edit ${{label: definition.label}}`
               }
               aria-expanded={open}
               onClick={onToggle}
@@ -739,16 +732,16 @@ function NewPinTagRow({
   const effectiveSlug = slugEdited ? slug : slugFromLabel(label);
   const problem = pinTagSlugProblem(effectiveSlug, catalog);
   const trimmedLabel = label.trim();
-  const draft = newPinTagDefinition(trimmedLabel || gt("New tag"), effectiveSlug);
+  const draft = newPinTagDefinition(trimmedLabel || gt`New tag`, effectiveSlug);
   const submit = () => {
     if (problem !== null || trimmedLabel === "") return;
     onAdd(newPinTagDefinition(trimmedLabel, effectiveSlug));
   };
   const problemText =
     problem === "taken"
-      ? gt('"{slug}" is already a tag', { slug: effectiveSlug })
+      ? gt`"${{slug: effectiveSlug}}" is already a tag`
       : problem === "invalid"
-        ? gt("Use lowercase letters, numbers and single dashes")
+        ? gt`Use lowercase letters, numbers and single dashes`
         : null;
   return (
     <div className="border-t border-border bg-muted/40">
@@ -770,7 +763,7 @@ function NewPinTagRow({
           submit();
         }}
       >
-        <Field label={gt("Label")} htmlFor={`${idPrefix}-label`}>
+        <Field label={gt`Label`} htmlFor={`${idPrefix}-label`}>
           <Input
             id={`${idPrefix}-label`}
             size="sm"
@@ -785,9 +778,9 @@ function NewPinTagRow({
           />
         </Field>
         <Field
-          label={gt("Slug")}
+          label={gt`Slug`}
           htmlFor={`${idPrefix}-slug`}
-          info={gt("Follows the label until you add the tag, then it is fixed.")}
+          info={gt`Follows the label until you add the tag, then it is fixed.`}
         >
           <Input
             id={`${idPrefix}-slug`}
@@ -837,21 +830,18 @@ function describeDifferences(
     const { label } = difference;
     return [
       difference.onlyThere.length > 0
-        ? gt("Only on {label}: {slugs}.", { label, slugs: difference.onlyThere.join(", ") })
+        ? gt`Only on ${{label}}: ${{slugs: difference.onlyThere.join(", ")}}.`
         : null,
       difference.missingThere.length > 0
-        ? gt("Missing on {label}: {slugs}.", { label, slugs: difference.missingThere.join(", ") })
+        ? gt`Missing on ${{label}}: ${{slugs: difference.missingThere.join(", ")}}.`
         : null,
       difference.changed.length > 0
-        ? gt("Set differently on {label}: {slugs}.", {
-            label,
-            slugs: difference.changed.join(", "),
-          })
+        ? gt`Set differently on ${{label}}: ${{slugs: difference.changed.join(", ")}}.`
         : null,
-      difference.reordered ? gt("{label} has them in another order.", { label }) : null,
+      difference.reordered ? gt`${{label}} has them in another order.` : null,
     ].filter((line) => line !== null);
   });
-  return [...lines, gt("Use these everywhere replaces those lists with this one.")].join(" ");
+  return [...lines, gt`Use these everywhere replaces those lists with this one.`].join(" ");
 }
 
 interface PendingRemoval {
@@ -875,19 +865,13 @@ function PinTagRemovalDialog({
       <AlertDialogHeader>
         <AlertDialogTitle>
           {removal.kind === "reset"
-            ? gt("Reset pin tags to default?")
-            : gt("Delete {label}?", { label: labels })}
+            ? gt`Reset pin tags to default?`
+            : gt`Delete ${{label: labels}}?`}
         </AlertDialogTitle>
         <AlertDialogDescription>
           {removal.kind === "reset"
-            ? gt(
-                "{count, plural, one {{count} thread is pinned as {labels}, which the reset removes. It stays pinned, as plain Pin.} other {{count} threads are pinned as {labels}, which the reset removes. They stay pinned, as plain Pin.}}",
-                { count, labels },
-              )
-            : gt(
-                "{count, plural, one {{count} thread is pinned as {labels}. It stays pinned, as plain Pin.} other {{count} threads are pinned as {labels}. They stay pinned, as plain Pin.}}",
-                { count, labels },
-              )}
+            ? gt`${plural({count},{"one": gtPart`${{count}} thread is pinned as ${{labels}}, which the reset removes. It stays pinned, as plain Pin.`,"other": gtPart`${{count}} threads are pinned as ${{labels}}, which the reset removes. They stay pinned, as plain Pin.`})}`
+            : gt`${plural({count},{"one": gtPart`${{count}} thread is pinned as ${{labels}}. It stays pinned, as plain Pin.`,"other": gtPart`${{count}} threads are pinned as ${{labels}}. They stay pinned, as plain Pin.`})}`}
         </AlertDialogDescription>
       </AlertDialogHeader>
       <AlertDialogFooter>
@@ -895,7 +879,7 @@ function PinTagRemovalDialog({
           <T>Cancel</T>
         </AlertDialogClose>
         <Button variant="destructive" onClick={onConfirm}>
-          {removal.kind === "reset" ? gt("Reset to default") : gt("Delete tag")}
+          {removal.kind === "reset" ? gt`Reset to default` : gt`Delete tag`}
         </Button>
       </AlertDialogFooter>
     </AlertDialogPopup>
@@ -931,7 +915,7 @@ export function PinTagsSettingsPanel() {
       <SettingsPageContainer>
         <SettingsSection title={section.title} id={section.id}>
           <SettingsScopeNotice inline target="all">
-            {gt("Pin tags belong to an environment. Choose all environments or one to edit them.")}
+            {gt`Pin tags belong to an environment. Choose all environments or one to edit them.`}
           </SettingsScopeNotice>
         </SettingsSection>
       </SettingsPageContainer>
@@ -987,9 +971,7 @@ export function PinTagsSettingsPanel() {
         title={section.title}
         titleAction={
           <InfoTip
-            label={gt(
-              "Classes for pinned threads. The list's order is their priority: the top tag leads the sidebar's chips.",
-            )}
+            label={gt`Classes for pinned threads. The list's order is their priority: the top tag leads the sidebar's chips.`}
           />
         }
         headerAction={
@@ -997,18 +979,18 @@ export function PinTagsSettingsPanel() {
             <div className="flex items-center gap-1">
               {isDefaultPinTagCatalog(catalog) && differing.length === 0 ? null : (
                 <SettingResetButton
-                  ariaLabel={gt("Reset pin tags to default")}
+                  ariaLabel={gt`Reset pin tags to default`}
                   onClick={() => saveRemoving(DEFAULT_PIN_TAGS, "reset")}
                 />
               )}
               <SharedTooltipTrigger
                 render={<span className="inline-flex" />}
-                label={addable ? gt("Add a tag") : gt("12 tags is the limit")}
+                label={addable ? gt`Add a tag` : gt`12 tags is the limit`}
               >
                 <Button
                   variant="ghost-muted"
                   size="icon-sm"
-                  aria-label={gt("Add a tag")}
+                  aria-label={gt`Add a tag`}
                   disabled={!addable || adding}
                   onClick={() => {
                     setAdding(true);

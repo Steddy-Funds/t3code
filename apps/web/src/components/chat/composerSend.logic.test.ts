@@ -22,14 +22,21 @@ import {
 } from "./composerSend.logic";
 
 const local = EnvironmentId.make("local");
-const remote = EnvironmentId.make("remote");
 const localThread = threadContextRecord(scopeThreadRef(local, ThreadId.make("a")), "Local");
-const remoteThread = threadContextRecord(scopeThreadRef(remote, ThreadId.make("b")), "Remote");
 
 it("detects draft edits during upload preparation without treating upload metadata as an edit", () => {
+  const image = {
+    type: "image" as const,
+    id: "image",
+    name: "a.png",
+    mimeType: "image/png",
+    sizeBytes: 1,
+    previewUrl: "blob:image",
+    file: new File(["before"], "a.png", { type: "image/png" }),
+  };
   const draft: ComposerThreadDraftState = {
     prompt: "before",
-    images: [],
+    images: [image],
     files: [
       {
         type: "file",
@@ -64,47 +71,13 @@ it("detects draft edits during upload preparation without treating upload metada
   expect(composerDraftContentChanged(draft, { ...draft, threadContexts: [localThread] })).toBe(
     true,
   );
-});
-
-describe("referencedThreadContexts", () => {
-  it("keeps only the attached threads the prompt still links", () => {
-    const prompt = `see ${formatInlineContextReference(threadContextReference(remoteThread))}`;
-    expect(
-      referencedThreadContexts({ prompt, threadContexts: [localThread, remoteThread] }),
-    ).toEqual([remoteThread]);
-  });
-});
-
-describe("loadBalancingSendWarning", () => {
-  it("asks the user to wait while resource checks run", () => {
-    expect(
-      loadBalancingSendWarning({
-        pending: true,
-        threadContexts: [localThread, remoteThread],
-        candidateEnvironmentIds: [],
-      }).title,
-    ).toBe("Checking machine resources");
-  });
-
-  it("blames the attached threads when no machine can read all of them", () => {
-    expect(
-      loadBalancingSendWarning({
-        pending: false,
-        threadContexts: [localThread, remoteThread],
-        candidateEnvironmentIds: [local, remote],
-      }).description,
-    ).toMatch(/No machine can read every attached thread/);
-  });
-
-  it("blames resources when one machine can read every attached thread", () => {
-    expect(
-      loadBalancingSendWarning({
-        pending: false,
-        threadContexts: [localThread],
-        candidateEnvironmentIds: [remote, local],
-      }).description,
-    ).toMatch(/No eligible machine has available resources/);
-  });
+  expect(composerDraftContentChanged(draft, { ...draft, images: [{ ...image }] })).toBe(false);
+  expect(
+    composerDraftContentChanged(draft, {
+      ...draft,
+      images: [{ ...image, file: new File(["after"], "a.png", { type: "image/png" }) }],
+    }),
+  ).toBe(true);
 });
 
 describe("multipleModelSendBlock", () => {

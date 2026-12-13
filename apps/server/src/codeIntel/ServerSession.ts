@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a stat by path, for files an answer points at.
+// oxlint-disable effecttsgo/node-builtin-import -- a stat by path, for files an answer points at.
 import * as NodeFSP from "node:fs/promises";
 
 import * as Clock from "effect/Clock";
@@ -177,9 +177,7 @@ export const make = Effect.fn("ServerSession.make")(function* (
     }
   });
 
-  const notifyChanged = (
-    changes: ReadonlyArray<{ readonly uri: string; readonly type: number }>,
-  ) =>
+  const notifyChanged = (changes: ReadonlyArray<{ readonly uri: string; readonly type: number }>) =>
     changes.length === 0
       ? Effect.void
       : Effect.ignore(server.notify("workspace/didChangeWatchedFiles", { changes }));

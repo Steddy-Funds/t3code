@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off globalDate:off - The shared chip list is an atom read by web and native clients, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-timers, effecttsgo/global-date -- The shared chip list is an atom read by web and native clients, outside an Effect runtime.
 import {
   DEFAULT_PIN_TAG,
   effectivePinClass,

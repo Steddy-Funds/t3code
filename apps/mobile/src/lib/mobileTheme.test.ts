@@ -1,6 +1,7 @@
+import {BUILT_IN_THEME_IDS} from "@t3tools/shared/themePalettes";
+import {createMobileThemeSelectionPatch} from "./mobileTheme";
 import { describe, expect, it } from "vite-plus/test";
 import {
-  BUILT_IN_THEME_IDS,
   BUILT_IN_THEMES,
   MATERIAL_OCEAN_THEME,
   T3_CHAT_THEME,
@@ -16,7 +17,6 @@ import {
 import { getMobileThemeRuntimeVariables } from "./mobileThemeVariables";
 
 import {
-  createMobileThemeSelectionPatch,
   createMobileThemeVariables,
   DEFAULT_MOBILE_THEME_ID,
   flattenThemeColor,
@@ -44,19 +44,6 @@ function contrastRatio(first: string, second: string): number {
     (Math.max(firstLuminance, secondLuminance) + 0.05) /
     (Math.min(firstLuminance, secondLuminance) + 0.05)
   );
-}
-
-function compositeOver(overlay: string, background: string): string {
-  const overlayMatch = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/.exec(overlay)!;
-  const backgroundChannels = background
-    .slice(1)
-    .match(/.{2}/g)!
-    .map((channel) => Number.parseInt(channel, 16));
-  const alpha = Number(overlayMatch[4]);
-  const channels = [1, 2, 3].map((index) =>
-    Math.round(Number(overlayMatch[index]) * alpha + backgroundChannels[index - 1]! * (1 - alpha)),
-  );
-  return `#${channels.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
 }
 
 describe("mobile themes", () => {
@@ -414,3 +401,17 @@ describe("getMobileThemeAnsiColors", () => {
     }
   });
 });
+
+function compositeOver(overlay: string, background: string): string {
+  const overlayMatch = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/.exec(overlay)!;
+  const backgroundChannels = background
+    .slice(1)
+    .match(/.{2}/g)!
+    .map((channel) => Number.parseInt(channel, 16));
+  const alpha = Number(overlayMatch[4]);
+  const channels = [1, 2, 3].map((index) =>
+    Math.round(Number(overlayMatch[index]) * alpha + backgroundChannels[index - 1]! * (1 - alpha)),
+  );
+  return `#${channels.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+}
+

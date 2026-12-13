@@ -11,6 +11,7 @@ interface Capacity {
 export interface LoadBalanceCandidate {
   readonly environmentId: string;
   readonly weight: number;
+  readonly alwaysOn?: boolean | undefined;
   readonly resources?: HostResourcesSnapshot | null;
   /** Client receipt time avoids comparing clocks on different machines. */
   readonly receivedAt?: number;
@@ -74,6 +75,7 @@ export function chooseLoadBalancedEnvironment(
 ): string | null {
   let selected: string | null = null;
   let bestScore = 0;
+  let selectedStays = false;
   for (const candidate of candidates) {
     if (!Number.isFinite(candidate.weight) || candidate.weight <= 0) continue;
     const capacity = candidate.machine
@@ -85,9 +87,12 @@ export function chooseLoadBalancedEnvironment(
       capacity.cpuCount *
       (1 - capacity.cpuUtilization) *
       capacity.memoryAvailable;
-    if (score > bestScore) {
+    const stays = candidate.alwaysOn !== false;
+    if (stays === selectedStays ? score > bestScore : stays) {
+      selectedStays = stays;
       selected = candidate.environmentId;
       bestScore = score;
+      selectedStays = stays;
     }
   }
   return selected;

@@ -63,10 +63,10 @@ export function LineageAgentsView(props: {
           hasMultipleProjects && node !== null
             ? (shortProjectNamesByKey.get(`${node.environmentId}:${node.thread.projectId}`) ?? null)
             : null;
-        const title = node?.thread.title ?? gt("Starting agent");
+        const title = node?.thread.title ?? gt`Starting agent`;
         const statusLabel = row.working
-          ? gt("Working", { $context: "agent status" })
-          : gt("Idle", { $context: "agent status" });
+          ? gt({context:"agent status"})`Working`
+          : gt({context:"agent status"})`Idle`;
 
         return (
           <View key={row.key} className="border-b border-border">
@@ -79,18 +79,14 @@ export function LineageAgentsView(props: {
               title={node?.thread.title ?? null}
               onOpen={props.openAgent}
               depth={row.depth}
-              readOnlyHint={gt("Starting agent. Its thread is not ready yet.")}
+              readOnlyHint={gt`Starting agent. Its thread is not ready yet.`}
               body={
                 <View
                   className="min-w-0 flex-row items-center gap-2"
                   accessibilityLabel={
                     projectName
-                      ? gt("{title}, {project}, {status}", {
-                          title,
-                          project: projectName,
-                          status: statusLabel,
-                        })
-                      : gt("{title}, {status}", { title, status: statusLabel })
+                      ? gt`${{title}}, ${{project: projectName}}, ${{status: statusLabel}}`
+                      : gt`${{title}}, ${{status: statusLabel}}`
                   }
                 >
                   <View
@@ -121,7 +117,7 @@ export function LineageAgentsView(props: {
                 formattedRate ? (
                   <View
                     accessible
-                    accessibilityLabel={gt("{rate} tokens per minute", { rate: formattedRate })}
+                    accessibilityLabel={gt`${{rate: formattedRate}} tokens per minute`}
                     className="shrink-0 flex-row items-center gap-0.5"
                   >
                     <SymbolView
@@ -143,8 +139,8 @@ export function LineageAgentsView(props: {
       {rows.length === 1 ? (
         <Text className="pt-4 text-center text-xs text-foreground-muted">
           {props.scope === "active"
-            ? gt("No active agents below this thread.")
-            : gt("No child agents in this lineage.")}
+            ? gt`No active agents below this thread.`
+            : gt`No child agents in this lineage.`}
         </Text>
       ) : null}
     </View>

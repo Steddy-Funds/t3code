@@ -1,6 +1,8 @@
+import {textDirection} from "~/textDirection";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { reviewCommentRangeText } from "~/lib/composerContextRecords";
+import { isMacPlatform } from "~/lib/utils";
 import { MessageCircle, Trash2 } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
@@ -12,10 +14,11 @@ import {
 } from "~/components/pullRequest/PullRequestMarkdownTextarea";
 import {
   SpeechTextField,
+  TextFieldDictationCover,
   TextFieldSpeechControls,
   type TextFieldSpeech,
 } from "~/speech/useTextFieldSpeech";
-import { textDirection } from "~/textDirection";
+import { markdownProseDirection } from "~/textDirection";
 
 import { isCommentSubmitShortcut } from "./commentSubmitShortcut";
 
@@ -100,7 +103,7 @@ export function DiffCommentAnnotation({
         <MessageCircle className="size-3.5 h-5 shrink-0 text-primary/70" aria-hidden="true" />
         <p
           className="min-w-0 flex-1 whitespace-pre-wrap text-sm leading-5"
-          dir={textDirection(displayedText)}
+          dir={markdownProseDirection(displayedText)}
         >
           {displayedText}
         </p>
@@ -109,7 +112,7 @@ export function DiffCommentAnnotation({
             <Button
               variant="ghost-muted"
               size="icon-xs"
-              aria-label={gt("Delete comment")}
+              aria-label={gt`Delete comment`}
               onClick={onDelete}
             >
               <Trash2 className="size-3" />
@@ -144,6 +147,7 @@ export function DiffCommentAnnotation({
         if (secondaryAction) submit(speech, secondaryAction.onAction, secondaryAction.allowEmpty);
       },
     }) as const;
+  const shortcut = `${isMacPlatform(navigator.platform) ? "⌘" : "Ctrl"} + Enter`;
 
   // Pierre hides native carets and selection; textarea comments need their own visible feedback.
   const renderDraft = (speech?: TextFieldSpeech) => (
@@ -152,6 +156,20 @@ export function DiffCommentAnnotation({
       className="px-3 py-2 font-sans text-foreground caret-foreground selection:bg-primary selection:text-primary-foreground"
       contentEditable={false}
       onPointerDown={(event) => event.stopPropagation()}
+      onKeyDown={(event) => {
+        if (
+          event.key !== "Escape" ||
+          event.defaultPrevented ||
+          !(event.target instanceof Node) ||
+          !event.currentTarget.contains(event.target)
+        ) {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        if (speech && speech.state.phase !== "idle") speech.cancel();
+        else onCancel();
+      }}
     >
       {quote ? (
         <p className="mb-1.5 line-clamp-2 whitespace-pre-wrap border-s-2 border-border ps-2 font-mono text-2xs text-muted-foreground">
@@ -166,10 +184,8 @@ export function DiffCommentAnnotation({
         size="sm"
         value={displayedText}
         dir={textDirection(displayedText)}
-        placeholder={placeholder ?? gt("Add a comment…")}
-        aria-label={gt("Comment on lines {rangeLabel}", {
-          rangeLabel: reviewCommentRangeText(rangeLabel, messages),
-        })}
+        placeholder={placeholder ?? gt`Add a comment…`}
+        aria-label={gt`Comment on lines ${{rangeLabel: reviewCommentRangeText(rangeLabel, messages)}}`}
         onValueChange={onTextChange ?? setLocalDraftText}
         onFocus={(event) => {
           const end = event.currentTarget.value.length;
@@ -209,7 +225,7 @@ export function DiffCommentAnnotation({
           {secondaryAction?.shiftEnter ? (
             <SharedTooltipTrigger
               render={<Button {...secondaryButtonProps(speech)} />}
-              label={gt("⌘/Ctrl Shift Enter")}
+              label={gt`⌘/Ctrl Shift Enter`}
             >
               {secondaryAction.icon}
               {secondaryAction.label}
@@ -225,7 +241,7 @@ export function DiffCommentAnnotation({
             disabled={speech?.preparing || pending || (!speech?.blocksSubmission && !trimmedText)}
             onClick={() => submit(speech, onComment)}
           >
-            {submitLabel ?? gt("Comment", { $context: "verb, submit button" })}
+            {submitLabel ?? gt({context:"verb, submit button"})`Comment`}
           </Button>
         </div>
       </div>

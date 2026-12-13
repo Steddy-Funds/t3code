@@ -4,7 +4,8 @@ import type { AgentLineageNode, AgentTreeSummary } from "@t3tools/client-runtime
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { BotIcon } from "lucide-react";
-import { useAtomValue } from "@effect/atom-react";
+import { threadFamilies } from "../../state/threads";
+import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { useGT } from "gt-react";
 import { useState, type MouseEvent } from "react";
@@ -79,7 +80,7 @@ export function SidebarAgentBadge(props: {
         {/* The popup's viewport hugs its content, so the width lives here. */}
         <div className="w-64 max-w-[calc(100vw-3rem)]">
           <div className="flex items-center justify-between gap-2 pb-1.5">
-            <span className="font-medium text-foreground text-xs">{gt("Agents")}</span>
+            <span className="font-medium text-foreground text-xs">{gt`Agents`}</span>
             <ToggleGroup
               value={[props.fullLineage ? "lineage" : "active"]}
               onValueChange={(value) => {
@@ -88,10 +89,10 @@ export function SidebarAgentBadge(props: {
               }}
             >
               <ToggleGroupItem value="active">
-                {gt("Active", { $context: "agent lineage scope" })}
+                {gt({context:"agent lineage scope"})`Active`}
               </ToggleGroupItem>
               <ToggleGroupItem value="lineage">
-                {gt("Lineage", { $context: "agent lineage scope" })}
+                {gt({context:"agent lineage scope"})`Lineage`}
               </ToggleGroupItem>
             </ToggleGroup>
           </div>
@@ -114,6 +115,7 @@ function AgentLineageTree(props: {
   fullLineage: boolean;
   onOpenThread: (threadRef: ScopedThreadRef) => void;
 }) {
+  useAtomMount(threadFamilies.mountAtom(props.threadRef.environmentId, props.threadRef.threadId,"lineage"));
   const tree = useAgentTree(props.threadRef);
   const burnRates = useAtomValue(tokenBurnRates.treeRatesAtom);
   if (tree === null) return null;
@@ -166,12 +168,12 @@ function AgentLineageRows(props: {
           tree.working ? "text-foreground" : "text-muted-foreground",
         )}
       >
-        {node?.thread.title ?? gt("Starting agent")}
+        {node?.thread.title ?? gt`Starting agent`}
       </span>
       <span className="sr-only">
         {tree.working
-          ? gt(", working", { $context: "screen reader status suffix" })
-          : gt(", idle", { $context: "screen reader status suffix" })}
+          ? gt({context:"screen reader status suffix"})`, working`
+          : gt({context:"screen reader status suffix"})`, idle`}
       </span>
       {node === null ? null : (
         <LineageBurnRate threadRef={scopeThreadRef(node.environmentId, node.thread.id)} />

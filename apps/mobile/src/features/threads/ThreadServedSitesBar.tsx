@@ -74,7 +74,7 @@ export function ThreadServedSitesBar(props: {
   };
 
   const stop = (site: ServedSite, force: boolean) =>
-    run(site, gt("Could not stop site"), () =>
+    run(site, gt`Could not stop site`, () =>
       stopSite({
         environmentId: props.environmentId,
         input: force ? { siteId: site.id, force } : { siteId: site.id },
@@ -82,18 +82,18 @@ export function ThreadServedSitesBar(props: {
     );
 
   const dismiss = (site: ServedSite) =>
-    run(site, gt("Could not dismiss site"), () =>
+    run(site, gt`Could not dismiss site`, () =>
       dismissSite({ environmentId: props.environmentId, input: { siteId: site.id } }),
     );
 
   const confirmCustomStop = (site: ServedSite) => {
     if (site.stopCommand === null) return;
     Dialog.confirm({
-      title: gt("Run the agent's stop command?"),
-      message: gt("It runs on this machine outside the agent's sandbox:\n\n{command}", {
-        command: site.stopCommand,
-      }),
-      confirmText: gt("Run and stop"),
+      title: gt`Run the agent's stop command?`,
+      message: gt`It runs on this machine outside the agent's sandbox:
+
+${{command: site.stopCommand}}`,
+      confirmText: gt`Run and stop`,
       destructive: true,
       onConfirm: () => {
         void stop(site, false);
@@ -103,9 +103,9 @@ export function ThreadServedSitesBar(props: {
 
   const confirmTeardownDismiss = (site: ServedSite) => {
     Dialog.confirm({
-      title: gt("Dismiss site?"),
-      message: gt("Stop retrying; the public or tailnet route may stay up."),
-      confirmText: gt("Dismiss"),
+      title: gt`Dismiss site?`,
+      message: gt`Stop retrying; the public or tailnet route may stay up.`,
+      confirmText: gt`Dismiss`,
       destructive: true,
       onConfirm: () => {
         void dismiss(site);
@@ -145,10 +145,10 @@ export function ThreadServedSitesBar(props: {
               <Pressable
                 accessibilityRole={url ? "link" : "text"}
                 accessibilityLabel={
-                  host ? gt("{name}, {host}", { name: site.name, host }) : site.name
+                  host ? gt`${{name: site.name}}, ${{host}}` : site.name
                 }
                 accessibilityHint={
-                  url ? gt("Opens the site. Long-press to copy its URL.") : undefined
+                  url ? gt`Opens the site. Long-press to copy its URL.` : undefined
                 }
                 disabled={url === null}
                 onPress={() => {
@@ -167,7 +167,7 @@ export function ThreadServedSitesBar(props: {
                 {site.visibility === "public" && !ended ? (
                   <View className="rounded bg-primary/15 px-1.5 py-0.5">
                     <Text className="text-[10px] font-t3-medium text-primary">
-                      {gt("Public", { $context: "served site visibility badge" })}
+                      {gt({context:"served site visibility badge"})`Public`}
                     </Text>
                   </View>
                 ) : null}
@@ -186,14 +186,14 @@ export function ThreadServedSitesBar(props: {
               ) : null}
               {showForceStop ? (
                 <Button
-                  label={gt("Force stop")}
+                  label={gt`Force stop`}
                   tone="text"
                   disabled={busy}
                   onPress={() => void stop(site, true)}
                 />
               ) : showStop ? (
                 <Button
-                  label={gt("Stop", { $context: "verb, stop served site" })}
+                  label={gt({context:"verb, stop served site"})`Stop`}
                   tone="text"
                   disabled={busy}
                   onPress={() => {
@@ -206,7 +206,7 @@ export function ThreadServedSitesBar(props: {
                 />
               ) : showDismiss ? (
                 <Button
-                  label={gt("Dismiss")}
+                  label={gt`Dismiss`}
                   tone="text"
                   disabled={busy}
                   onPress={() => {

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the tests put executables and symlinks on a scratch disk and watch it.
+// oxlint-disable effecttsgo/node-builtin-import -- the tests put executables and symlinks on a scratch disk and watch it.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeProcess from "node:process";

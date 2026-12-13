@@ -51,16 +51,16 @@ function usePinChipTooltip() {
   return (chip: PinChip) => {
     const counts = [
       chip.attention.length > 0
-        ? gt("{count} waiting on you", { count: chip.attention.length })
+        ? gt`${{count: chip.attention.length}} waiting on you`
         : null,
-      chip.working.length > 0 ? gt("{count} working", { count: chip.working.length }) : null,
-      chip.snoozed.length > 0 ? gt("{count} snoozed", { count: chip.snoozed.length }) : null,
+      chip.working.length > 0 ? gt`${{count: chip.working.length}} working` : null,
+      chip.snoozed.length > 0 ? gt`${{count: chip.snoozed.length}} snoozed` : null,
     ].filter((part) => part !== null);
     return (
       <span className="flex max-w-60 flex-col gap-0.5">
         <span className="font-medium">
           {counts.length > 0
-            ? gt("{label}: {counts}", { label: chip.definition.label, counts: counts.join(", ") })
+            ? gt`${{label: chip.definition.label}}: ${{counts: counts.join(", ")}}`
             : chip.definition.label}
         </span>
         {chip.definition.description ? (
@@ -108,7 +108,7 @@ function PinChipButton({
           aria-label={
             countLabel === null
               ? definition.label
-              : gt("{label}, {count}", { label: definition.label, count: countLabel })
+              : gt`${{label: definition.label}}, ${{count: countLabel}}`
           }
           onClick={(event) => onClick(chip.slug, isMultiSelectClick(event))}
           style={{ width: pinChipWidth(chip.shown) }}
@@ -173,7 +173,7 @@ function PinChipFold({
               <button
                 type="button"
                 data-pin-chip-fold
-                aria-label={gt("More pin tags")}
+                aria-label={gt`More pin tags`}
                 style={{ width: PIN_CHIP_FOLD_WIDTH }}
                 className={cn(
                   "inline-flex h-6 shrink-0 cursor-pointer items-center justify-center rounded-md border border-sidebar-border outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
@@ -183,7 +183,7 @@ function PinChipFold({
             }
           />
         }
-        label={gt("More pin tags")}
+        label={gt`More pin tags`}
       >
         <span aria-hidden className="flex -space-x-1">
           {chips.slice(0, 3).map((chip) => (
@@ -257,7 +257,7 @@ export function SidebarPinChips({
     <div
       ref={slotRef}
       role="toolbar"
-      aria-label={gt("Pin tags")}
+      aria-label={gt`Pin tags`}
       data-testid="sidebar-pin-chips"
       className="flex h-8 min-w-0 flex-1 items-center gap-1 px-0.5"
     >

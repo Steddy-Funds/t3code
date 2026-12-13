@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- runGuard drives a real child process through a FIFO handshake.
+// oxlint-disable effecttsgo/node-builtin-import -- runGuard drives a real child process through a FIFO handshake.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -574,4 +574,21 @@ describe.skipIf(!NodeFS.existsSync("/proc/self/stat"))("runGuard", () => {
       },
     );
   });
+});
+
+it("trusts fresh server pressure over local load and never terminates on an expired reading", () => {
+  const sample = (
+    pressure: NonNullable<Parameters<typeof stepGuard>[1]["pressure"]>,
+    host: HostTotals,
+  ) =>
+    stepGuard(initialGuardState(0), {
+      totals: host,
+      thresholds: thresholds(),
+      holdMs: 0,
+      now: 100,
+      pressure,
+    }).action;
+  expect(sample({ cpu: "none", memory: "none" }, STRESSED)).toBe("none");
+  expect(sample({ cpu: "severe", memory: "none", until: 200 }, CALM)).toBe("terminate");
+  expect(sample({ cpu: "severe", memory: "none", until: 100 }, STRESSED)).toBe("none");
 });

@@ -60,6 +60,27 @@ describe("thread usage", () => {
     expect(turnUsageTotals(usage({ usageStatus: "unavailable" }))).toBeNull();
   });
 
+  it("prices each turn before summing model and lineage costs across a context tier", () => {
+    const threadIds = [ThreadId.make("parent"), ThreadId.make("child")];
+    const records = {
+      threadIds,
+      threadModels: new Map(),
+      toolCalls: new Map(),
+      providerTurns: threadIds.map((threadId) => ({
+        threadId,
+        startedAt: null,
+        completedAt: null,
+        usage: usage({ inputTokens: 60_000, models: ["tiered"] }),
+      })),
+    };
+    const result = summarizeThreadUsage(records, new Set(threadIds), {
+      price: (_, totals) =>
+        totals.uncachedInputTokens * (totals.uncachedInputTokens > 100_000 ? 2 : 1),
+    });
+    expect(result.costUsd).toBe(120_000);
+    expect(result.models[0]?.costUsd).toBe(120_000);
+  });
+
   it("scopes to the given threads and keeps unpriced and unmeasured turns out of the cost", () => {
     const thread = ThreadId.make("thread:a");
     const fork = ThreadId.make("thread:b");

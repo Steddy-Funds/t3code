@@ -23,7 +23,7 @@ export function EnvironmentContextChip(props: {
     <ContextChip
       kind="environment"
       tabIndex={0}
-      aria-label={gt("Machine, {label}", { label })}
+      aria-label={gt`Machine, ${{label}}`}
       data-markdown-copy={props.copyMarkdown}
     >
       <EnvironmentMachineIcon
@@ -34,7 +34,7 @@ export function EnvironmentContextChip(props: {
     </ContextChip>
   );
   if (!environment) {
-    return <SharedTooltipTrigger render={chip} label={gt("Machine not in this app")} />;
+    return <SharedTooltipTrigger render={chip} label={gt`Machine not in this app`} />;
   }
   // The chip sits in the composer and in sent messages; a click must not leave the draft.
   return (

@@ -75,7 +75,11 @@ function ImageDetail(props: {
   const gt = useGT();
   const { comments, group } = props;
   const url = useCommentedImageUrl(comments, group);
-  const [open, setOpenPin] = useState<OpenPin | null>(null);
+  const [opened, setOpenPin] = useState<OpenPin | null>(null);
+  const open =
+    opened?.kind === "pending" && !group.pending.some((pin) => pin.id === opened.id)
+      ? null
+      : opened;
   const setOpen = (pin: OpenPin | null) => {
     comments.onActivity();
     setOpenPin(pin);

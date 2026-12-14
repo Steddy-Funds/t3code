@@ -4949,6 +4949,7 @@ export default function ChatView(props: ChatViewProps) {
   // Older servers drop a pin's place on the image, so pins wait for one that keeps it.
   const imageCommentsBinding =
     canOperateThread &&
+    composerMounted &&
     isServerThread &&
     activeThreadRef !== null &&
     serverConfig?.environment.capabilities.imageComments === true

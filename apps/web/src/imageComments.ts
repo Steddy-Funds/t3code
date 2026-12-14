@@ -68,6 +68,14 @@ const NO_PENDING: PendingImageComments = [];
 const pendingKey = (ref: ScopedThreadRef | null) =>
   `t3code.pendingImagePins:${ref ? scopedThreadKey(ref) : ""}`;
 const readPending = (key: string) => readLocalStorageValue(key, NO_PENDING, PendingImageComments);
+const Deadline = Schema.NullOr(Schema.Number);
+const writeDeadline = (key: string, deadline: number | null) =>
+  writeLocalStorageValue(`${key}:deadline`, deadline, null, Deadline);
+const remainingIdleTime = (key: string) =>
+  Math.min(
+    IMAGE_COMMENTS_DEBOUNCE_MS,
+    (readLocalStorageValue(`${key}:deadline`, null, Deadline) ?? 0) - Date.now(),
+  );
 
 function usePendingImageComments(ref: ScopedThreadRef | null) {
   const key = pendingKey(ref);
@@ -89,7 +97,9 @@ function usePendingImageComments(ref: ScopedThreadRef | null) {
       change((current) => [...current, reply]);
     },
     update: (id: string, patch: Partial<Pick<PendingImagePin, "text" | "x" | "y">>) => {
-      change((current) => current.map((pin) => (pin.id === id ? { ...pin, ...patch } : pin)));
+      change((current) =>
+        current.map((pin) => ("image" in pin && pin.id === id ? { ...pin, ...patch } : pin)),
+      );
     },
     remove: (ids: ReadonlyArray<string>) => {
       change((current) => current.filter((pin) => !ids.includes(pin.id)));
@@ -480,7 +490,7 @@ async function flushImageComments(key: string, batch: ImageCommentBatch) {
     pins,
     replies,
     newId: randomUUID,
-    stillIdle: () => !batch.interrupted,
+    stillIdle: () => !batch.interrupted && remainingIdleTime(key) <= 0,
     send: async (comments, options) => {
       const ids = pins.map((pin) => pin.id);
       useSendingPins.setState((current) => new Set([...current, ...ids]), true);
@@ -507,17 +517,36 @@ async function flushImageComments(key: string, batch: ImageCommentBatch) {
 export function touchImageComments(key: string) {
   const batch = batches.get(key);
   if (!batch) return;
+  writeDeadline(key, Date.now() + IMAGE_COMMENTS_DEBOUNCE_MS);
   if (batch.sending) {
     // New activity while the marked copies are being drawn invalidates that snapshot.
     batch.interrupted = true;
     return;
   }
+  armImageCommentBatch(key, batch, IMAGE_COMMENTS_DEBOUNCE_MS);
+}
+
+function clearImageCommentBatch(key: string, batch: ImageCommentBatch) {
+  clearTimeout(batch.timer);
+  batches.delete(key);
+  writeDeadline(key, null);
+}
+
+function armImageCommentBatch(key: string, batch: ImageCommentBatch, delay: number) {
   clearTimeout(batch.timer);
   batch.timer = setTimeout(() => {
     batch.sending = true;
     batch.interrupted = false;
     const locks = typeof window !== "undefined" ? window.navigator.locks : undefined;
-    const flush = () => flushImageComments(key, batch);
+    // Other windows share the pins. Recheck their activity under the send lock, including
+    // when a background tab wakes with a timer set before the most recent edit.
+    // A losing window retries locally. Moving the shared deadline would cancel the
+    // winner's marked copy every time both timers fire together.
+    let remaining = IMAGE_COMMENTS_DEBOUNCE_MS;
+    const flush = async () => {
+      remaining = remainingIdleTime(key);
+      if (remaining <= 0) await flushImageComments(key, batch);
+    };
     const attempt = locks
       ? locks.request(key, { ifAvailable: true }, (lock) => (lock ? flush() : undefined))
       : flush();
@@ -525,10 +554,11 @@ export function touchImageComments(key: string) {
       .catch(() => null)
       .finally(() => {
         batch.sending = false;
-        if (hasFeedback(readPending(key))) touchImageComments(key);
-        else batches.delete(key);
+        if (!hasFeedback(readPending(key))) clearImageCommentBatch(key, batch);
+        else if (remaining > 0) armImageCommentBatch(key, batch, remaining);
+        else touchImageComments(key);
       });
-  }, IMAGE_COMMENTS_DEBOUNCE_MS);
+  }, delay);
 }
 
 /** Refresh the sender without treating unrelated thread renders as image activity. */
@@ -536,10 +566,7 @@ export function bindImageCommentBatch(binding: BatchBinding, items: PendingImage
   const key = pendingKey(binding.threadRef);
   const batch = batches.get(key);
   if (!hasFeedback(items)) {
-    if (batch && !batch.sending) {
-      clearTimeout(batch.timer);
-      batches.delete(key);
-    }
+    if (batch && !batch.sending) clearImageCommentBatch(key, batch);
     return;
   }
   if (batch) {

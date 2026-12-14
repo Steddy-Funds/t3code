@@ -58,15 +58,18 @@ function useImageCommentsValue(binding: ImageCommentsBinding | null) {
       return resolveAssetUrl(httpBaseUrl, result.value.relativeUrl);
     };
 
-    const detached = pending.items.length > 0 ? binding.captureSend?.() : null;
+    // The composer can disappear one render before the route changes. Keep the last
+    // valid binding then, so a retry never calls the stable sender for the next thread.
+    const detached =
+      pending.items.length > 0 && binding.captureSend ? binding.captureSend() : binding.send;
+    if (!detached) return;
     let mounted = true;
     bindImageCommentBatch(
       {
         threadRef: target,
         groupOf,
         freshSrc,
-        send: (comments, options) =>
-          (mounted || !detached ? binding.send : detached)(comments, options),
+        send: (comments, options) => (mounted ? binding.send : detached)(comments, options),
       },
       pending.items,
     );

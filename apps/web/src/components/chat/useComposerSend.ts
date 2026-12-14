@@ -14,6 +14,7 @@ import {
   deriveComposerSendState,
   boundAttachmentIds,
   formatOutgoingPrompt,
+  getAntigravitySendBlockReason,
   optimisticMessageAttachments,
   planComposerTurn,
   deriveComposerSendTitle,
@@ -22,7 +23,10 @@ import {
   makeThreadErrorSetter,
 } from "../ChatView.logic";
 import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
-import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
+import {
+  isSkillReloadCommand,
+  resolveProvidersForCwd,
+} from "@t3tools/client-runtime/providerSkills";
 import {
   AuthOrchestrationOperateScope,
   type ComposerContextRecord,
@@ -108,11 +112,17 @@ import {
 } from "../../lib/composerContextRecords";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { threadEnvironment } from "../../state/threads";
+import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
 import { vcsEnvironment } from "../../state/vcs";
 import { runMobileComposerTransition } from "./draftHeroTransition";
-import { useClientSettingsHydrated } from "../../hooks/useSettings";
+import {
+  getClientSettingsHydratedSnapshot,
+  useClientSettingsHydrated,
+} from "../../hooks/useSettings";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { readEnvironmentProviders } from "../../state/environments";
+import { readThreadShell } from "../../state/entities";
+import { derivePhase } from "../../session-logic";
 import { environmentPresentations } from "../../state/presentation";
 import {
   approvalRedirectNotice,
@@ -168,7 +178,7 @@ import type {
 } from "@t3tools/client-runtime/state/shell";
 import type { Dispatch } from "react";
 import type { ComposerThreadTarget } from "../../composerDraftStore";
-import type { ProviderInstanceEntry } from "../../providerInstances";
+import { providerInstanceEntriesFor, type ProviderInstanceEntry } from "../../providerInstances";
 import type { SessionPhase } from "../../types";
 import type { DraftSessionState } from "../../composerDraftStore";
 import { draftSendGroup } from "../../lib/draftThreadGroup";
@@ -353,7 +363,6 @@ export function useComposerSend(input: ComposerSendInput) {
     isLocalDraftThread,
     isGitRepo,
     knownIsGitRepo,
-    phase,
     runtimeMode,
     sendEnvMode,
     worktreeRepositories,
@@ -374,7 +383,6 @@ export function useComposerSend(input: ComposerSendInput) {
     threadDetailLoading,
     activeEnvironmentUnavailable,
     isSendBusy,
-    sendQueuesBehindSetup,
     isDraftHeroState,
     panelAnimationsActive,
     panelAnimationDurationMs,
@@ -448,6 +456,7 @@ export function useComposerSend(input: ComposerSendInput) {
   const { sendInFlight: sendInFlightRef } = draftSendState(routeThreadKey);
   const composerSendGenerationRef = useRef(0);
   const environmentUnavailableSendToastSlotRef = useRef(0);
+  const imageNoticeByThread = useRef(new Map<string, string>());
   // A send awaits uploads before it declines, so it reads the approvals pending by then.
   const pendingApprovalsRef = useRef(pendingApprovals);
   const respondingRequestIdsRef = useRef(respondingRequestIds);
@@ -461,11 +470,18 @@ export function useComposerSend(input: ComposerSendInput) {
   const notifyReviewCommentsKept = (
     reason: string,
     send: {
-      readonly comments: ReadonlyArray<unknown>;
+      readonly comments: ReadonlyArray<ReviewCommentContext>;
       readonly keepOutOfDraft?: boolean | undefined;
     },
     type: "warning" | "error" = "warning",
   ) => {
+    // A blocked automatic batch retries until the thread is ready. Repeating the same
+    // notice on every attempt would interrupt the user, even after switching threads.
+    if (send.keepOutOfDraft) {
+      const notice = JSON.stringify([reason, send.comments.map((comment) => comment.id)]);
+      if (imageNoticeByThread.current.get(routeThreadKey) === notice) return;
+      imageNoticeByThread.current.set(routeThreadKey, notice);
+    }
     const count = send.comments.length;
     toastManager.add(
       stackedThreadToast({
@@ -529,8 +545,24 @@ export function useComposerSend(input: ComposerSendInput) {
     // `/side` beats an open question and a plan follow-up, which would send the text to main.
     const sideChatCommand =
       sendCtx && !direct && !queuedRunEdit.isEditing ? parseSideChatCommand(promptAtSend) : null;
+    // The thread list stays live after navigation, even when the detail stream closes.
+    // A child missing from that list can still have a live detail projection.
+    const detachedRef =
+      detachedReview && activeThread ? scopeThreadRef(environmentId, activeThread.id) : null;
+    const thread = detachedRef ? readThreadShell(detachedRef) : null;
+    const detachedRequests =
+      detachedRef && !thread
+        ? appAtomRegistry.get(environmentThreadDetails.pendingRequestsAtom(detachedRef))
+        : null;
+    const phase = thread ? derivePhase(thread.runtime) : input.phase;
+    const sendQueuesBehindSetup = thread
+      ? thread.latestRun?.status === "preparing" || thread.latestRun?.status === "starting"
+      : input.sendQueuesBehindSetup;
     const answeringQuestion =
-      Boolean(activePendingUserInput) && sendCtx?.answeringPendingUserInput !== false;
+      thread?.hasPendingUserInput ??
+      (detachedRequests
+        ? detachedRequests.userInputs.length > 0
+        : Boolean(activePendingUserInput) && sendCtx?.answeringPendingUserInput !== false);
     const startsSideChat =
       onSideChat !== undefined && sideChatCommand !== null && sideChatDisabledReason === null;
     // An answer responds to the open request rather than starting a turn, so the new-message
@@ -554,16 +586,23 @@ export function useComposerSend(input: ComposerSendInput) {
         }),
       );
     };
+    const reverting = detachedReview
+      ? useComposerDraftStore.getState().rewindingThreadKeys.has(routeThreadKey)
+      : isRevertingCheckpoint;
     if (
       !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
       !activeThread ||
+      thread?.deletedAt != null ||
+      thread?.archivedAt != null ||
       // Saving a queued edit is fine; steering or restarting with it starts a turn.
       (input.workspaceMissing &&
-        (!queuedRunEdit.isEditing || dispatchMode === "steer" || dispatchMode === "restart")) ||
-      isRevertingCheckpoint ||
-      !clientSettingsHydrated ||
-      threadDetailLoading ||
-      (!detachedReview && readPendingEnvironmentChange() !== null) ||
+        (detachedReview ||
+          !queuedRunEdit.isEditing ||
+          dispatchMode === "steer" ||
+          dispatchMode === "restart")) ||
+      reverting ||
+      (!clientSettingsHydrated && (!detachedReview || !getClientSettingsHydratedSnapshot())) ||
+      (!detachedReview && (threadDetailLoading || readPendingEnvironmentChange() !== null)) ||
       feedbackUploadsInFlightRef.current.has(routeThreadKey)
     ) {
       notifyDirectAnnotationAttached();
@@ -597,7 +636,13 @@ export function useComposerSend(input: ComposerSendInput) {
       toastManager.add({ type: "warning", ...warning });
       return refuse(warning.title, true);
     }
-    if (activeEnvironmentUnavailable) {
+    const connection = detachedReview
+      ? readEnvironmentPresentation(environmentId)?.connection
+      : null;
+    if (
+      detachedReview ? connection && connection.phase !== "connected" : activeEnvironmentUnavailable
+    ) {
+      if (reviewSend?.keepOutOfDraft) return refuse(m(msg("The environment is not connected.")));
       const toastSlot = environmentUnavailableSendToastSlotRef.current;
       environmentUnavailableSendToastSlotRef.current =
         (toastSlot + 1) % ENVIRONMENT_UNAVAILABLE_SEND_TOAST_TRAIL_SIZE;
@@ -818,8 +863,12 @@ export function useComposerSend(input: ComposerSendInput) {
     // A composer send declines a waiting approval and redirects the agent, with the approval
     // in view. A comment box can be out of its sight, so a review send never does that.
     // A detached image batch still belongs to its original thread. The ref now follows the route.
-    const approvals = detachedReview ? pendingApprovals : pendingApprovalsRef.current;
-    if (reviewSend && approvals.length > 0) {
+    const approvals = detachedReview ? [] : pendingApprovalsRef.current;
+    const hasApprovals = detachedReview
+      ? (thread?.hasPendingApprovals ??
+        (detachedRequests?.approvals ?? pendingApprovals).length > 0)
+      : approvals.length > 0;
+    if (reviewSend && hasApprovals) {
       return refuse(m(msg("Answer the pending approval first.")));
     }
     if (!sendCtx?.providerAvailable) {
@@ -901,7 +950,7 @@ export function useComposerSend(input: ComposerSendInput) {
       : (useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.replyTo ?? null);
     const promptForSend = withReplyReference(draftPrompt, replyTo);
     if (warnStrandedThreadContext(promptForSend, composerThreadContexts)) return;
-    if (queuedRunEdit.isEditing) {
+    if (queuedRunEdit.isEditing && !detachedReview) {
       if (reviewSend) return refuse(m(msg("Finish editing the queued message first.")));
       // A queued message stays in its thread, so saving `/side` would send it to main.
       if (!directAnnotation && parseSideChatCommand(promptAtSend)) {
@@ -1034,7 +1083,10 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     // Read once: an arm made while this send is in flight belongs to the next message.
-    const freshArm = freshSessionAvailable ? readFreshSessionArm(routeThreadKey) : undefined;
+    const freshArm =
+      freshSessionAvailable && !reviewSend?.keepOutOfDraft
+        ? readFreshSessionArm(routeThreadKey)
+        : undefined;
     if (!hasSendableContent) {
       if (expiredTerminalContextCount > 0) {
         const toastCopy = buildExpiredTerminalContextToastCopy(
@@ -1052,6 +1104,8 @@ export function useComposerSend(input: ComposerSendInput) {
       return refuse(m(msg("There is nothing to send.")));
     }
     if (!activeProject) {
+      if (reviewSend?.keepOutOfDraft)
+        return refuse(m(msg("This thread's project is no longer available.")));
       toastManager.add(
         stackedThreadToast({
           type: "warning",
@@ -1258,6 +1312,7 @@ export function useComposerSend(input: ComposerSendInput) {
       .getState()
       .getComposerDraft(composerDraftTarget);
     const draftChangedDuringPreparation = () => {
+      if (reviewSend?.keepOutOfDraft) return false;
       if (isCurrentRouteThread() && composerRef.current?.hasPendingAttachments() === true)
         return true;
       const draft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
@@ -1768,7 +1823,7 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
-        if (reviewSend) {
+        if (reviewSend && !reviewSend.keepOutOfDraft) {
           const store = useComposerDraftStore.getState();
           for (const comment of reviewSend.comments) {
             store.removeReviewComment(composerDraftTarget, comment.id);
@@ -2120,6 +2175,9 @@ export function useComposerSend(input: ComposerSendInput) {
       };
       notifyReviewCommentsKept(outcome.reason, { comments, keepOutOfDraft });
     }
+    if (keepOutOfDraft && (outcome.status === "queued" || outcome.status === "dispatched")) {
+      imageNoticeByThread.current.delete(routeThreadKey);
+    }
     if (!keepOutOfDraft && (outcome.status === "refused" || outcome.status === "failed")) {
       // Never the draft of a queued message under edit: cancelling that edit would drop them.
       const store = useComposerDraftStore.getState();
@@ -2133,23 +2191,45 @@ export function useComposerSend(input: ComposerSendInput) {
   // The viewer can close and ChatView can switch threads before a batch finishes drawing.
   // Keep this thread's model and dispatch preference, never the next composer's draft.
   const captureImageCommentSend = () => {
-    const context = composerRef.current?.getSendContext();
-    if (!context) return null;
-    const sendContext = {
-      ...context,
-      prompt: "",
-      images: [],
-      files: [],
-      terminalContexts: [],
-      previewAnnotations: [],
-      reviewComments: [],
-      threadContexts: [],
-      environmentContexts: [],
-    };
+    // Capture this render's getter, not the mutable ref. Read it only when a detached
+    // batch actually runs, not on every streaming update while feedback waits.
+    const getSendContext = composerRef.current?.getSendContext;
+    if (!getSendContext) return null;
     return (
       comments: ReadonlyArray<ReviewCommentContext>,
       options?: Parameters<typeof sendReviewComments>[1],
-    ) => sendReviewComments(comments, options, { prompt: "", sendContext });
+    ) => {
+      const context = getSendContext();
+      const providers = readEnvironmentProviders(environmentId);
+      const settings = readEnvironmentPresentation(environmentId)?.serverConfig?.settings;
+      const cwd = activeThread?.worktreePath ?? activeProject?.workspaceRoot;
+      const provider =
+        providers && settings
+          ? providerInstanceEntriesFor(
+              resolveProvidersForCwd(providers, cwd),
+              settings,
+              activeProject?.id ?? null,
+            ).find((entry) => entry.instanceId === context.selectedModelSelection.instanceId)
+          : undefined;
+      const sendContext = {
+        ...context,
+        providerAvailable:
+          providers && settings
+            ? provider?.enabled === true &&
+              provider.isAvailable &&
+              getAntigravitySendBlockReason(provider.snapshot, context.selectedModel, m) === null
+            : context.providerAvailable,
+        prompt: "",
+        images: [],
+        files: [],
+        terminalContexts: [],
+        previewAnnotations: [],
+        reviewComments: [],
+        threadContexts: [],
+        environmentContexts: [],
+      };
+      return sendReviewComments(comments, options, { prompt: "", sendContext });
+    };
   };
 
   return {

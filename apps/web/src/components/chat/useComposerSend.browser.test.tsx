@@ -1,7 +1,14 @@
-import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import type { PendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
+import {
+  EnvironmentId,
+  ProjectId,
+  ProviderInstanceId,
+  RuntimeRequestId,
+  ThreadId,
+} from "@t3tools/contracts";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useImperativeHandle, type RefObject } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -15,9 +22,12 @@ import { formatInlineContextReference } from "../../lib/composerContextReference
 import { reviewCommentContextReference } from "../../lib/composerContextRecords";
 import { buildFileReviewComment } from "../../reviewCommentContext";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { environmentThreadDetails, environmentThreadShells } from "../../state/threads";
 import { IMAGE_COMMENTS_DEBOUNCE_MS } from "../../imageComments";
 import { ImageCommentsProvider } from "./imageComments/ImageCommentsContext";
 import { draftSendState } from "./chatViewSend";
+import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
 import type { ChatMessage } from "../../types";
 import { toastManager } from "../ui/toast";
 import { useComposerSend } from "./useComposerSend";
@@ -300,8 +310,12 @@ describe("review sends", () => {
 
     const next = { environmentId: ENV, threadId: ThreadId.make("thread-2") };
     const nextKey = `${ENV}:${next.threadId}`;
-    currentRouteThreadKeyRef.current = nextKey;
+    // A render with the composer already gone must not replace the last usable sender.
     input.composerRef.current = null;
+    await screen.rerender(
+      <ImageCommentHarness input={{ ...input, isSendBusy: true, anchorNewTurn }} />,
+    );
+    currentRouteThreadKeyRef.current = nextKey;
     await screen.rerender(
       <ImageCommentHarness
         input={{
@@ -467,6 +481,147 @@ describe("review sends", () => {
     const description = toast.mock.calls[0]![0].description;
     expect(description).toBe(reason);
     expect(String(description)).not.toContain("message draft");
+  });
+
+  it("does not freeze transient route guards or save an unrelated queued edit after leaving", async () => {
+    const { input, hook, currentRouteThreadKeyRef, saveQueuedEdit } = setup({
+      editingQueuedMessage: true,
+    });
+    await using screen = await render(
+      <Harness
+        input={{
+          ...input,
+          threadDetailLoading: true,
+          isRevertingCheckpoint: true,
+          activeEnvironmentUnavailable: true,
+        }}
+        hookRef={hook}
+      />,
+    );
+    const send = hook.current!.captureImageCommentSend()!;
+    currentRouteThreadKeyRef.current = "another-thread";
+    input.composerRef.current = null;
+    await screen.unmount();
+    await expect(
+      send([comment("pin")], { threadRef: THREAD, keepOutOfDraft: true }),
+    ).resolves.toMatchObject({ status: "dispatched" });
+    expect(saveQueuedEdit).not.toHaveBeenCalled();
+    expect(mocks.startTurn).toHaveBeenCalledOnce();
+  });
+
+  it("sends image feedback while an unrelated composer attachment is being pasted", async () => {
+    const { input, hook } = setup();
+    using _paste = vi
+      .spyOn(input.composerRef.current!, "hasPendingAttachments")
+      .mockReturnValue(true);
+    const before = draft();
+    await using _screen = await render(<Harness input={input} hookRef={hook} />);
+    await expect(
+      hook.current!.sendReviewComments([comment("pin")], {
+        threadRef: THREAD,
+        keepOutOfDraft: true,
+      }),
+    ).resolves.toMatchObject({ status: "dispatched" });
+    expect(draft()).toEqual(before);
+    expect(mocks.startTurn).toHaveBeenCalledOnce();
+  });
+
+  it("leaves a fresh session armed for the next composer message", async () => {
+    const { input, hook } = setup();
+    await using _screen = await render(
+      <Harness input={{ ...input, freshSessionAvailable: true }} hookRef={hook} />,
+    );
+    armFreshSession(ROUTE_KEY);
+    using _arm = { [Symbol.dispose]: () => disarmFreshSession(ROUTE_KEY) };
+    await expect(
+      hook.current!.sendReviewComments([comment("pin")], {
+        threadRef: THREAD,
+        keepOutOfDraft: true,
+      }),
+    ).resolves.toMatchObject({ status: "dispatched" });
+    expect(mocks.startTurn.mock.calls[0]![0].input).not.toHaveProperty("freshContext");
+    expect(readFreshSessionArm(ROUTE_KEY)).toBeDefined();
+  });
+
+  it("checks the original thread for approvals arriving and clearing after navigation", async () => {
+    const { input, hook, currentRouteThreadKeyRef, respondToApproval } = setup();
+    await using screen = await render(<Harness input={input} hookRef={hook} />);
+    const send = hook.current!.captureImageCommentSend()!;
+    currentRouteThreadKeyRef.current = "another-thread";
+    input.composerRef.current = null;
+    await screen.unmount();
+    const requests = Atom.make<PendingThreadRequests | null>({
+      approvals: [
+        {
+          requestId: RuntimeRequestId.make("new-approval"),
+          requestKind: "command",
+          createdAt: "2026-11-11T01:00:00.000Z",
+          responseCapability: "live",
+        },
+      ],
+      userInputs: [],
+    });
+    using _requests = vi
+      .spyOn(environmentThreadDetails, "pendingRequestsAtom")
+      .mockImplementation((ref) => {
+        expect(ref).toEqual(THREAD);
+        return requests;
+      });
+    const attempt = () => send([comment("pin")], { threadRef: THREAD, keepOutOfDraft: true });
+    await expect(attempt()).resolves.toMatchObject({ status: "refused" });
+    expect(respondToApproval).not.toHaveBeenCalled();
+    expect(mocks.startTurn).not.toHaveBeenCalled();
+    appAtomRegistry.set(requests, { approvals: [], userInputs: [] });
+    await expect(attempt()).resolves.toMatchObject({ status: "dispatched" });
+    expect(mocks.startTurn).toHaveBeenCalledOnce();
+  });
+
+  it("uses the thread list for new requests when the previous detail stream has closed", async () => {
+    const { input, hook, currentRouteThreadKeyRef, advanceQuestion } = setup();
+    await using screen = await render(<Harness input={input} hookRef={hook} />);
+    const send = hook.current!.captureImageCommentSend()!;
+    currentRouteThreadKeyRef.current = "another-thread";
+    input.composerRef.current = null;
+    await screen.unmount();
+    const shell = {
+      ...input.activeThread!,
+      hasPendingApprovals: false,
+      hasPendingUserInput: false,
+      latestRun: null,
+      runtime: null,
+    };
+    const row = Atom.make({ ...shell, hasPendingUserInput: true });
+    using _shell = vi
+      .spyOn(environmentThreadShells, "threadShellAtom")
+      .mockImplementation((ref) => {
+        expect(ref).toEqual(THREAD);
+        return row;
+      });
+    const attempt = () => send([comment("pin")], { threadRef: THREAD, keepOutOfDraft: true });
+    await expect(attempt()).resolves.toMatchObject({ status: "refused" });
+    expect(advanceQuestion).not.toHaveBeenCalled();
+    appAtomRegistry.set(row, { ...shell, hasPendingApprovals: true });
+    await expect(attempt()).resolves.toMatchObject({ status: "refused" });
+    expect(mocks.startTurn).not.toHaveBeenCalled();
+    appAtomRegistry.set(row, shell);
+    await expect(attempt()).resolves.toMatchObject({ status: "dispatched" });
+    expect(mocks.startTurn).toHaveBeenCalledOnce();
+  });
+
+  it("shows the reason for a blocked image batch once across idle retries", async () => {
+    const { input, hook, respondToApproval } = setup({ approvalWaiting: true });
+    using toast = vi.spyOn(toastManager, "add");
+    await using _screen = await render(<Harness input={input} hookRef={hook} />);
+    const attempt = (id: string) =>
+      hook.current!.sendReviewComments([comment(id)], { threadRef: THREAD, keepOutOfDraft: true });
+    await attempt("first");
+    await attempt("first");
+    expect(toast).toHaveBeenCalledOnce();
+    await attempt("second");
+    expect(toast).toHaveBeenCalledTimes(2);
+    expect(respondToApproval).not.toHaveBeenCalled();
+    expect(mocks.startTurn).not.toHaveBeenCalled();
+    expect(draft()?.reviewComments).toEqual([]);
   });
 
   it("tells a refused line comment it waits in the message draft", async () => {

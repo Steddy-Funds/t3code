@@ -47,6 +47,51 @@ function Subject({
 }
 
 describe("ZoomableImage pins", () => {
+  it("leaves the sending window's deadline alone and recovers if that window goes away", async () => {
+    const threadRef = {
+      environmentId: EnvironmentId.make("image-env"),
+      threadId: ThreadId.make("image-lock"),
+    };
+    const key = `t3code.pendingImagePins:${threadRef.environmentId}:${threadRef.threadId}`;
+    const send = vi.fn<SendReviewComments>().mockResolvedValue({ status: "dispatched" });
+    const pin = {
+      id: "a",
+      image: { source: "tool-output", itemId: "image-output", index: 0 },
+      name: "mock.png",
+      x: 0.8,
+      y: 0.5,
+      text: "Original note",
+    };
+    using _storage = {
+      [Symbol.dispose]: () => {
+        localStorage.removeItem(key);
+        localStorage.removeItem(`${key}:deadline`);
+      },
+    };
+    localStorage.setItem(key, JSON.stringify([pin]));
+    using _timers = fakeTimers();
+    await using _screen = await render(
+      <ImageCommentsProvider binding={{ threadRef, workspaceRoot: undefined, send }}>
+        {null}
+      </ImageCommentsProvider>,
+    );
+    const deadline = localStorage.getItem(`${key}:deadline`);
+    await navigator.locks.request(key, async () => {
+      await act(async () => {
+        vi.advanceTimersByTime(IMAGE_COMMENTS_DEBOUNCE_MS);
+        await navigator.locks.query();
+      });
+      expect(send).not.toHaveBeenCalled();
+      expect(localStorage.getItem(`${key}:deadline`)).toBe(deadline);
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(IMAGE_COMMENTS_DEBOUNCE_MS);
+      await navigator.locks.request(key, () => {});
+    });
+    expect(send).toHaveBeenCalledOnce();
+    expect(localStorage.getItem(key)).toBe("[]");
+  });
+
   it("posts edits and replies together only after the viewer and panel have gone quiet", async () => {
     const image = {
       source: "tool-output" as const,
@@ -105,13 +150,25 @@ describe("ZoomableImage pins", () => {
     await stillReviewing();
     await button("Zoom in").click();
     await stillReviewing();
+    photo.element().dispatchEvent(new PointerEvent("pointermove", { bubbles: true, buttons: 1 }));
+    await stillReviewing();
     photo.element().dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: 12 }));
     await stillReviewing();
     await button("Next media").click();
     await stillReviewing();
+    await page.getByRole("img", { name: "other.png" }).click({ position: { x: 48, y: 48 } });
+    await editor.fill("Remove this one");
+    await button("Post").click();
+    await stillReviewing();
+    await button("Pin 1: Remove this one").click();
+    await stillReviewing();
+    await button("Delete pin").click();
+    await stillReviewing();
     await button("Previous media").click();
     await button("Pin 2: New note").click();
     await stillReviewing();
+    await editor.fill("  ");
+    await expect.element(button("Done")).toBeDisabled();
     await editor.fill("Revised note");
     await stillReviewing();
     await button("Done").click();

@@ -289,9 +289,11 @@ describe("automatic image comments", () => {
     onTestFinished(() => {
       bindImageCommentBatch(binding, []);
       removeLocalStorageItem(key);
+      removeLocalStorageItem(`${key}:deadline`);
       vi.useRealTimers();
     });
     return {
+      key,
       threadRef,
       send,
       freshSrc,
@@ -303,6 +305,21 @@ describe("automatic image comments", () => {
       },
     };
   };
+
+  it("respects the last activity in another tab even if this tab's timer expires first", async () => {
+    vi.useFakeTimers({ now: 0 });
+    const batch = queue("second-tab");
+    batch.bind([pending("a")]);
+    expect(getLocalStorageItem(`${batch.key}:deadline`, Schema.Number)).toBe(idle);
+    await vi.advanceTimersByTimeAsync(idle - 1);
+    // A second window touched the same thread. The quiet tab has no local event to observe.
+    setLocalStorageItem(`${batch.key}:deadline`, 2 * idle - 1, Schema.Number);
+    await vi.advanceTimersByTimeAsync(idle - 1);
+    expect(batch.send).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(batch.send).toHaveBeenCalledOnce();
+    expect(getLocalStorageItem(`${batch.key}:deadline`, Schema.Number)).toBeNull();
+  });
 
   it("resumes stored pins and replies, with separate idle deadlines even for equal thread ids", async () => {
     vi.useFakeTimers();

@@ -433,6 +433,10 @@ it("wraps runs of two or more image-only paragraphs in one scrollable gallery", 
         "- ![h](h.png)",
         "",
         "  ![i](i.png)",
+        "",
+        "![j](j.mp3)",
+        "",
+        "![k](k.mp3)",
       ].join("\n"),
     ),
   ) as Node;
@@ -444,6 +448,8 @@ it("wraps runs of two or more image-only paragraphs in one scrollable gallery", 
     1,
     { gallery: [2] },
     { list: [[{ gallery: [1, 1] }]] },
+    1,
+    1,
   ]);
 });
 

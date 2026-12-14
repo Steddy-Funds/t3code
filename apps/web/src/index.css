@@ -2199,6 +2199,8 @@ code {
 .chat-markdown [data-image-gallery] {
   --chat-markdown-gallery-height: min(26rem, 70vh);
   container-type: inline-size;
+  /* A size container adds no intrinsic width, so a shrink-wrapped user bubble would collapse it. */
+  contain-intrinsic-inline-size: 30rem;
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -2233,11 +2235,17 @@ code {
   max-height: var(--chat-markdown-gallery-height) !important;
 }
 
-/* A loading or failed frame holds the gallery's height, so the row does not jump as images land. */
-.chat-markdown [data-image-gallery] > p > :is([role="status"], [role="alert"]) {
-  width: auto !important;
-  height: var(--chat-markdown-gallery-height) !important;
-  max-width: 80cqw !important;
+/* A loading or failed frame takes the size its image will: the gallery height at the image's
+   aspect ratio (16:9 until known), narrowed to the same width cap. */
+.chat-markdown [data-image-gallery] :is([role="status"], [role="alert"]) {
+  width: min(
+    80cqw,
+    calc(var(--chat-markdown-gallery-height) * var(--chat-markdown-media-aspect, 16 / 9))
+  ) !important;
+  height: auto !important;
+  max-width: none !important;
+  max-height: none !important;
+  aspect-ratio: var(--chat-markdown-media-aspect, 16 / 9);
 }
 
 .chat-markdown a {

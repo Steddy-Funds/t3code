@@ -8,6 +8,7 @@ import {
   normalizeMarkdownLinkDestination,
   parseMarkdownSandboxFileLink,
 } from "./markdownLinks.ts";
+import { mediaKindFromPath } from "./mediaPreview.ts";
 import { THREAD_LINK_PROTOCOL } from "./threadLinks.ts";
 
 type MarkdownImageHastNode = {
@@ -110,7 +111,10 @@ function imageOnlyParagraphCount(node: MarkdownImageHastNode): number {
   let images = 0;
   for (const child of meaningfulHastChildren(node)) {
     if (child.type === "element" && child.tagName === "br") continue;
-    if (!soleImageDescendant({ children: [child] })) return 0;
+    const image = soleImageDescendant({ children: [child] });
+    const src = image?.properties?.src;
+    // An audio player is a control row, not a picture to swipe past.
+    if (!image || (typeof src === "string" && mediaKindFromPath(src) === "audio")) return 0;
     images++;
   }
   return images;

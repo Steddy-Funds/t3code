@@ -172,7 +172,7 @@ function serializeListItem(
     prose.replace(/\n{3,}/g, "\n\n"),
   ).trim();
   if (!inTableCell) content = escapeBlockStarts(content);
-  if (!item.querySelector(":scope > p")) {
+  if (!item.querySelector(":scope > p, :scope > [data-image-gallery] > p")) {
     content = outsideCode(content, (prose) => prose.replace(/\n{2,}/g, "\n"));
   }
   // Continuations align after the bullet; task boxes belong to the item text.

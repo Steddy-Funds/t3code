@@ -111,7 +111,9 @@ export function authoredImageSizeStyle(
       height: "auto",
       aspectRatio: `${parsedWidth} / ${parsedHeight}`,
       maxWidth: `min(100%, 30rem, ${(maxHeightRem * parsedWidth) / parsedHeight}rem)`,
-    };
+      // A gallery sizes the loading frame from this, since CSS cannot read `aspect-ratio` back.
+      "--chat-markdown-media-aspect": parsedWidth / parsedHeight,
+    } as CSSProperties;
   }
   if (hasWidth) return { maxWidth: `min(100%, 30rem, ${parsedWidth}px)` };
   if (hasHeight) return { maxHeight: `min(30rem, ${parsedHeight}px)` };

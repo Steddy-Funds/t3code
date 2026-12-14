@@ -504,6 +504,9 @@ export function resolveTimelineMinimapHasPersistentGutter(sideGutter: number): b
 
 const TIMELINE_MINIMAP_HIT_STRIP_LEFT = 32;
 const TIMELINE_MINIMAP_HIT_STRIP_MAX_WIDTH = 40;
+/** The widest the minimap's hit strip reaches from the timeline's start edge. */
+export const TIMELINE_MINIMAP_HIT_STRIP_END =
+  TIMELINE_MINIMAP_HIT_STRIP_LEFT + TIMELINE_MINIMAP_HIT_STRIP_MAX_WIDTH;
 const TIMELINE_MINIMAP_NAVIGATION_REACH = 14;
 
 export function resolveTimelineMinimapHitStrip(measuredSideGutter: number) {

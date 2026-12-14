@@ -204,6 +204,8 @@ export function ChatCanvas({
             "--chat-lane-inset-end": `${layout.chat.insetEnd}px`,
             "--chat-composer-dock-size":
               composerDockWidth === null ? undefined : `${composerDockWidth}px`,
+            "--chat-overscan-start": `${layout.overscan.start}px`,
+            "--chat-overscan-end": `${layout.overscan.end}px`,
             ...htmlPreviewLane,
           } as CSSProperties
         }

@@ -2405,6 +2405,23 @@ code {
   scroll-snap-align: center;
 }
 
+/* An assistant reply's strip overscans: it runs past the column by the room ChatCanvas measures
+   on each side, unclipped, while its padding keeps the first and last image in line with the
+   text. The row frame takes over the clip, so other wide content still adds no scroll width. */
+.messages-timeline-row-frame:has(.chat-markdown-overscan > [data-image-gallery]) {
+  overflow-x: clip;
+}
+
+.chat-content-lane:has(.chat-markdown-overscan > [data-image-gallery]) {
+  overflow-x: visible;
+}
+
+.chat-markdown-overscan > [data-image-gallery] {
+  margin-inline: calc(-1 * var(--chat-overscan-start, 0px)) calc(-1 * var(--chat-overscan-end, 0px));
+  padding-inline: var(--chat-overscan-start, 0px) var(--chat-overscan-end, 0px);
+  scroll-padding-inline: var(--chat-overscan-start, 0px) var(--chat-overscan-end, 0px);
+}
+
 /* `!important` outranks the inline width and cap a known image size writes for the chat column. */
 .chat-markdown [data-image-gallery] img:not([role="status"] img) {
   width: auto !important;

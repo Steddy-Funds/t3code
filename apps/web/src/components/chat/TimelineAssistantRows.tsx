@@ -85,6 +85,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
               listRef={ctx.listRef}
             >
               <ChatMarkdown
+                className="chat-markdown-overscan"
                 text={messageText}
                 renderInsights
                 previewMarkdownFences
@@ -149,6 +150,7 @@ export function SentMessageTimelineRow({
           listRef={ctx.listRef}
         >
           <ChatMarkdown
+            className="chat-markdown-overscan"
             text={row.text}
             previewMarkdownFences
             cwd={ctx.markdownCwd}

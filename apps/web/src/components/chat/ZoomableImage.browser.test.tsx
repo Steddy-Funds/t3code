@@ -1,8 +1,21 @@
+import { RegistryProvider } from "@effect/atom-react";
+import { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts";
+import { reviewThreadSectionId } from "@t3tools/shared/reviewNote";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { render } from "../../../test/render";
+import { act, fakeTimers, render } from "../../../test/render";
+import {
+  IMAGE_COMMENTS_DEBOUNCE_MS,
+  pinReviewComment,
+  type SendReviewComments,
+} from "../../imageComments";
+import { reviewCommentContextRecord } from "../../lib/composerContextRecords";
+import { environmentThreadDetails } from "../../state/threads";
+import { ExpandedImageDialog } from "./ExpandedImageDialog";
+import { ImageCommentsProvider } from "./imageComments/ImageCommentsContext";
+import { ThreadImagesPanel } from "./imageComments/ThreadImagesPanel";
 import { ZoomableImage } from "./ZoomableImage";
 
 function pngDataUrl() {
@@ -34,6 +47,108 @@ function Subject({
 }
 
 describe("ZoomableImage pins", () => {
+  it("posts edits and replies together only after the viewer and panel have gone quiet", async () => {
+    const image = {
+      source: "tool-output" as const,
+      itemId: TurnItemId.make("image-output"),
+      index: 0,
+    };
+    const threadRef = {
+      environmentId: EnvironmentId.make("image-env"),
+      threadId: ThreadId.make("image-test"),
+    };
+    const key = `t3code.pendingImagePins:${threadRef.environmentId}:${threadRef.threadId}`;
+    const send = vi.fn<SendReviewComments>().mockResolvedValue({ status: "dispatched" });
+    const binding = { threadRef, workspaceRoot: undefined, send };
+    const pin = { id: "original", image, name: "mock.png", x: 0.8, y: 0.5, text: "Original note" };
+    const original = reviewCommentContextRecord(pinReviewComment({ pin, number: 1 }));
+    const rows = [{ item: { type: "user_message", context: { records: [original] } } }];
+    const surface = (children: React.ReactNode) => (
+      <RegistryProvider
+        initialValues={[[environmentThreadDetails.quietVisibleTurnItemsAtom(threadRef), rows]]}
+      >
+        <ImageCommentsProvider binding={binding}>{children}</ImageCommentsProvider>
+      </RegistryProvider>
+    );
+    const preview = {
+      index: 0,
+      images: [
+        { name: "mock.png", src: SRC, commentImage: image },
+        { name: "other.png", src: SRC, commentImage: { ...image, index: 1 } },
+      ],
+    };
+    using _storage = { [Symbol.dispose]: () => localStorage.removeItem(key) };
+    // The tab reloaded after the server recorded this pin, before the browser cleared it.
+    localStorage.setItem(key, JSON.stringify([pin]));
+    await using screen = await render(
+      surface(<ExpandedImageDialog preview={preview} onClose={vi.fn()} />),
+    );
+    using _timers = fakeTimers();
+    const advance = async (ms: number) => {
+      await act(async () => {
+        vi.advanceTimersByTime(ms);
+        await navigator.locks.request(key, () => {});
+      });
+    };
+    const stillReviewing = async () => {
+      await advance(30_000);
+      expect(send).not.toHaveBeenCalled();
+    };
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const editor = page.getByRole("textbox");
+    await expect.element(button("Pin 1: Original note")).toBeVisible();
+    expect(localStorage.getItem(key)).toBe("[]");
+    const photo = page.getByRole("img", { name: "mock.png" });
+    await photo.click({ position: { x: 24, y: 24 } });
+    await editor.fill("New note");
+    await button("Post").click();
+    await stillReviewing();
+    await button("Zoom in").click();
+    await stillReviewing();
+    photo.element().dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: 12 }));
+    await stillReviewing();
+    await button("Next media").click();
+    await stillReviewing();
+    await button("Previous media").click();
+    await button("Pin 2: New note").click();
+    await stillReviewing();
+    await editor.fill("Revised note");
+    await stillReviewing();
+    await button("Done").click();
+    await stillReviewing();
+    await screen.rerender(surface(<ThreadImagesPanel />));
+    await stillReviewing();
+    screen.getByText("mock.png").element().dispatchEvent(new Event("scroll"));
+    await stillReviewing();
+    await screen.getByText("mock.png").click();
+    await stillReviewing();
+    await button("Pin 1: Original note").click();
+    await stillReviewing();
+    await editor.fill("Follow-up");
+    await stillReviewing();
+    await button("Reply").click();
+    await expect.element(screen.getByText("Follow-up")).toBeVisible();
+    await stillReviewing();
+    await screen.rerender(surface(null));
+    await advance(IMAGE_COMMENTS_DEBOUNCE_MS - 1);
+    expect(send).not.toHaveBeenCalled();
+    await advance(1);
+    expect(send).toHaveBeenCalledOnce();
+    const [comments, options] = send.mock.calls[0]!;
+    expect(comments).toMatchObject([
+      { text: "Revised note", image: { pin: 2, markedContextId: expect.any(String) } },
+      {
+        text: "Follow-up",
+        sectionId: reviewThreadSectionId(original.contextId, "workspace"),
+        image: { pin: 1 },
+      },
+    ]);
+    expect(options?.images).toHaveLength(1);
+    expect(options?.images?.[0]?.file.name).toBe("mock-pins.png");
+    for (const attachment of options?.images ?? []) URL.revokeObjectURL(attachment.previewUrl);
+    expect(localStorage.getItem(key)).toBe("[]");
+  });
+
   it("drops a pin at fractions of the image on click, without zooming", async () => {
     const onPin = vi.fn();
     await using screen = await render(<Subject onPin={onPin} />, { router: false });

@@ -5,7 +5,7 @@ import { AsyncResult } from "effect/reactivity";
 import { useImperativeHandle, type RefObject } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { render } from "../../../test/render";
+import { act, fakeTimers, render } from "../../../test/render";
 import {
   type ComposerImageAttachment,
   DraftId,
@@ -14,6 +14,10 @@ import {
 import { formatInlineContextReference } from "../../lib/composerContextReferences";
 import { reviewCommentContextReference } from "../../lib/composerContextRecords";
 import { buildFileReviewComment } from "../../reviewCommentContext";
+import { useStableCallback } from "../../hooks/useStableCallback";
+import { IMAGE_COMMENTS_DEBOUNCE_MS } from "../../imageComments";
+import { ImageCommentsProvider } from "./imageComments/ImageCommentsContext";
+import { draftSendState } from "./chatViewSend";
 import type { ChatMessage } from "../../types";
 import { toastManager } from "../ui/toast";
 import { useComposerSend } from "./useComposerSend";
@@ -142,10 +146,11 @@ function setup(scenario: Scenario = {}) {
     resetCursorState: vi.fn(),
     hasPendingAttachments: () => false,
   };
+  const currentRouteThreadKeyRef = { current: ROUTE_KEY };
   const input = {
     environmentId: ENV,
     routeThreadKey: ROUTE_KEY,
-    currentRouteThreadKeyRef: { current: ROUTE_KEY },
+    currentRouteThreadKeyRef,
     draftId: null,
     draftThread: null,
     activeThread: {
@@ -225,6 +230,7 @@ function setup(scenario: Scenario = {}) {
   } as unknown as SendInput;
   return {
     input,
+    currentRouteThreadKeyRef,
     hook: { current: null as HookResult | null },
     optimistic,
     saveQueuedEdit,
@@ -239,6 +245,23 @@ function Harness(props: { input: SendInput; hookRef: RefObject<HookResult | null
   return null;
 }
 
+function ImageCommentHarness({ input }: { input: SendInput }) {
+  const { sendReviewComments, captureImageCommentSend } = useComposerSend(input);
+  const send = useStableCallback(sendReviewComments);
+  return (
+    <ImageCommentsProvider
+      binding={{
+        threadRef: { environmentId: input.environmentId, threadId: input.activeThread!.id },
+        workspaceRoot: undefined,
+        send,
+        captureSend: captureImageCommentSend,
+      }}
+    >
+      {null}
+    </ImageCommentsProvider>
+  );
+}
+
 function send(hook: { current: HookResult | null }, ids: ReadonlyArray<string>) {
   if (!hook.current) throw new Error("hook did not render");
   return hook.current.sendReviewComments(ids.map(comment));
@@ -249,6 +272,83 @@ const sentRecordIds = () => sentMessage()?.context?.records.map((record) => reco
 const recordIdOf = (id: string) => reviewCommentContextReference(comment(id)).contextId;
 
 describe("review sends", () => {
+  it("delivers a restored image pin through its original composer after switching threads", async () => {
+    const { input, currentRouteThreadKeyRef } = setup({ phase: "running", dispatchMode: "queue" });
+    const before = draft();
+    const key = `t3code.pendingImagePins:${ROUTE_KEY}`;
+    localStorage.setItem(
+      key,
+      JSON.stringify([
+        {
+          id: "restored",
+          name: "mock.png",
+          x: 0.2,
+          y: 0.5,
+          text: "Enlarge it",
+          image: { source: "tool-output", itemId: "output", index: 0 },
+        },
+      ]),
+    );
+    using _storage = { [Symbol.dispose]: () => localStorage.removeItem(key) };
+    using _timers = fakeTimers();
+    const anchorNewTurn = vi.fn();
+    await using screen = await render(
+      <ImageCommentHarness input={{ ...input, isSendBusy: true, anchorNewTurn }} />,
+    );
+    await act(() => vi.advanceTimersByTimeAsync(IMAGE_COMMENTS_DEBOUNCE_MS - 1));
+    expect(mocks.startTurn).not.toHaveBeenCalled();
+
+    const next = { environmentId: ENV, threadId: ThreadId.make("thread-2") };
+    const nextKey = `${ENV}:${next.threadId}`;
+    currentRouteThreadKeyRef.current = nextKey;
+    input.composerRef.current = null;
+    await screen.rerender(
+      <ImageCommentHarness
+        input={{
+          ...input,
+          routeThreadKey: nextKey,
+          activeThread: { ...input.activeThread!, id: next.threadId },
+          activeThreadKey: nextKey,
+          composerDraftTarget: next,
+          threadDraftTarget: next,
+        }}
+      />,
+    );
+    // The previous turn is still sending when we leave. A retry must see its live lock clear,
+    // even though the last render for the original thread still said it was busy.
+    const { sendInFlight } = draftSendState(ROUTE_KEY);
+    const advance = async (ms: number) => {
+      await act(async () => {
+        vi.advanceTimersByTime(ms);
+        await navigator.locks.request(key, () => {});
+      });
+    };
+    sendInFlight.current = true;
+    try {
+      await advance(1);
+      expect(mocks.startTurn).not.toHaveBeenCalled();
+      expect(localStorage.getItem(key)).toContain("restored");
+    } finally {
+      sendInFlight.current = false;
+    }
+    await advance(IMAGE_COMMENTS_DEBOUNCE_MS);
+    expect(mocks.startTurn).toHaveBeenCalledOnce();
+    expect(anchorNewTurn).not.toHaveBeenCalled();
+    expect(mocks.startTurn.mock.calls[0]![0]).toMatchObject({
+      environmentId: ENV,
+      input: {
+        threadId: THREAD.threadId,
+        dispatchMode: "queue",
+        message: {
+          context: { records: [{ kind: "review-comment", text: "Enlarge it", image: { pin: 1 } }] },
+        },
+      },
+    });
+    expect(localStorage.getItem(key)).toBe("[]");
+    expect(draft()).toEqual(before);
+    expect(useComposerDraftStore.getState().getComposerDraft(next)).toBeNull();
+  });
+
   it("sends one comment alone and leaves the rest of the draft where it is", async () => {
     const { input, hook, optimistic } = setup();
     const store = useComposerDraftStore.getState();

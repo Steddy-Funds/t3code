@@ -8,6 +8,7 @@ import {
   normalizeMarkdownLinkDestination,
   parseMarkdownSandboxFileLink,
 } from "./markdownLinks.ts";
+import { mediaKindFromPath } from "./mediaPreview.ts";
 import { THREAD_LINK_PROTOCOL } from "./threadLinks.ts";
 
 type MarkdownImageHastNode = {
@@ -105,6 +106,65 @@ function markStandaloneImages(node: MarkdownImageHastNode) {
   });
 }
 
+function imageOnlyParagraphCount(node: MarkdownImageHastNode): number {
+  if (node.type !== "element" || node.tagName !== "p") return 0;
+  let images = 0;
+  for (const child of meaningfulHastChildren(node)) {
+    if (child.type === "element" && child.tagName === "br") continue;
+    const image = soleImageDescendant({ children: [child] });
+    const src = image?.properties?.src;
+    // An audio player is a control row, not a picture to swipe past.
+    if (!image || (typeof src === "string" && mediaKindFromPath(src) === "audio")) return 0;
+    images++;
+  }
+  return images;
+}
+
+/**
+ * Wraps each run of image-only paragraphs holding two or more images in a gallery block, which
+ * clients lay out as one row that scrolls sideways instead of a tall stack.
+ */
+function wrapImageGalleries(node: MarkdownImageHastNode) {
+  const children = node.children;
+  if (!children) return;
+  const wrapped: MarkdownImageHastNode[] = [];
+  let run: MarkdownImageHastNode[] = [];
+  let runImages = 0;
+  let pending: MarkdownImageHastNode[] = [];
+  const flush = () => {
+    if (runImages >= 2) {
+      wrapped.push({
+        type: "element",
+        tagName: "div",
+        properties: { dataImageGallery: true },
+        children: run,
+      });
+    } else {
+      wrapped.push(...run);
+    }
+    wrapped.push(...pending);
+    run = [];
+    runImages = 0;
+    pending = [];
+  };
+  for (const child of children) {
+    const images = imageOnlyParagraphCount(child);
+    if (images > 0) {
+      run.push(...pending, child);
+      pending = [];
+      runImages += images;
+    } else if (run.length > 0 && child.type === "text" && !child.value?.trim()) {
+      pending.push(child);
+    } else {
+      flush();
+      if (child.type === "element") wrapImageGalleries(child);
+      wrapped.push(child);
+    }
+  }
+  flush();
+  node.children = wrapped;
+}
+
 const COLOR_SCHEME_MEDIA =
   /^[\t\n\f\r ]*\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)[\t\n\f\r ]*$/i;
 const FIRST_SRCSET_URL = /^[\t\n\f\r ]*([^\t\n\f\r ]+)/;
@@ -167,6 +227,7 @@ export function rehypePreserveImageSourceMeta() {
 
     visit(tree);
     markStandaloneImages(tree);
+    wrapImageGalleries(tree);
   };
 }
 
@@ -223,7 +284,11 @@ export const CHAT_MARKDOWN_SANITIZE_SCHEMA = {
     blockquote: [...(defaultSchema.attributes?.blockquote ?? []), "dataAlert"],
     // Spaces typed at the start of a user's line (keepLeadingWhitespace).
     span: [...(defaultSchema.attributes?.span ?? []), "dataLeadingWhitespace"],
-    div: [...(defaultSchema.attributes?.div ?? []), ...CODEX_ARTIFACT_TEMPLATE_HAST_PROPERTIES],
+    div: [
+      ...(defaultSchema.attributes?.div ?? []),
+      ...CODEX_ARTIFACT_TEMPLATE_HAST_PROPERTIES,
+      "dataImageGallery",
+    ],
     a: [...(defaultSchema.attributes?.a ?? []), "dataPullRequestAutolink"],
     img: [
       ...(defaultSchema.attributes?.img ?? []),

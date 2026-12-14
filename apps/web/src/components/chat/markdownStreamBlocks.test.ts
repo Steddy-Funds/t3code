@@ -41,6 +41,7 @@ describe("splitMarkdownBlocks", () => {
     "Hi <center>x\n\nb</center> c",
     "See \\\\`a` <details>x `b`\n\nbody</details>",
     "See \\``a` <details>x `b`\n\nbody</details>",
+    "Shots:\n\n![a](a.png)\n\n[![b](b.png)](b.png)\n\nafter",
   ])("renders each block as the whole text renders it, at every streamed prefix: %j", (text) => {
     for (let end = 0; end <= text.length; end++) {
       const source = text.slice(0, end);

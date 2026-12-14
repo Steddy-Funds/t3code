@@ -22,6 +22,8 @@ const ATX_HEADING_PATTERN =
 // Setext headings may span a paragraph and containers, so leave their parsing to the renderer.
 const SETEXT_UNDERLINE_PATTERN =
   /^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])))*[ \t]*(?:=+|-+)[ \t]*$/;
+// Image-only paragraphs in a row render as one gallery, so a blank line between them is no cut.
+const IMAGE_LINE_PATTERN = /^[ \t]*\[?!\[.*\)[ \t]*$/;
 
 // An odd run of backslashes escapes one backtick of an opening run; a closing run is never escaped.
 function stripCodeSpans(line: string): string {
@@ -82,6 +84,7 @@ export function splitMarkdownBlocks(text: string): string[] | null {
     needsWholeHeading(ATX_HEADING_PATTERN.exec(line)?.[1]);
   // Only a line right after paragraph text can underline it; elsewhere "---" is a thematic break.
   let afterContentLine = false;
+  let previousContentLine = "";
   for (const line of text.split("\n")) {
     const opener = FENCE_PATTERN.exec(line)?.[1];
     const mayUnderline = afterContentLine;
@@ -118,6 +121,7 @@ export function splitMarkdownBlocks(text: string): string[] | null {
         insightIndent === null &&
         lineStart > blockStart &&
         !CONTINUATION_PATTERN.test(line) &&
+        !(IMAGE_LINE_PATTERN.test(line) && IMAGE_LINE_PATTERN.test(previousContentLine)) &&
         // A block starting with a BOM would treat it as the document's leading one.
         !line.startsWith("\ufeff")
       ) {
@@ -125,6 +129,7 @@ export function splitMarkdownBlocks(text: string): string[] | null {
         blockStart = lineStart;
       }
       afterBlankLine = false;
+      previousContentLine = line;
       const insightOpener = INSIGHT_OPEN_PATTERN.exec(line)?.[1];
       if (insightIndent === null) insightIndent = insightOpener ?? null;
       // The renderer skips an opener that isn't a quote's first line and may open this one instead.

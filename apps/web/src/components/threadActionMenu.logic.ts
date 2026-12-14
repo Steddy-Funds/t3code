@@ -442,16 +442,31 @@ export function buildSidebarThreadMenuItems(
   state: SidebarThreadMenuState,
   resolve: MessageResolver = m,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
+  const unpin = {
+    id: "unpin" as const,
+    label: resolve(msg({ context: "verb, unpin the thread" })`Unpin`),
+  };
   const status: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
+    // On nodes with pin classes, Pin is "Pin as", which also changes a pinned thread's class.
     ...(state.supports.pinning
-      ? [
-          state.isPinned
-            ? {
-                id: "unpin" as const,
-                label: resolve(msg({ context: "verb, unpin the thread" })`Unpin`),
-              }
-            : { id: "pin" as const, label: resolve(msg({ context: "verb, pin the thread" })`Pin`) },
-        ]
+      ? state.pinTags
+        ? [
+            buildPinAsMenuItem<ThreadActionMenuId>(
+              state.pinTags,
+              resolve(msg({ context: "submenu: pin the thread with a tag" })`Pin as`),
+              (slug) => `${PIN_AS_PREFIX}${slug}` as const,
+              "pin-as",
+            ),
+            ...(state.isPinned ? [unpin] : []),
+          ]
+        : [
+            state.isPinned
+              ? unpin
+              : {
+                  id: "pin" as const,
+                  label: resolve(msg({ context: "verb, pin the thread" })`Pin`),
+                },
+          ]
       : []),
     ...(state.supports.snooze
       ? [
@@ -484,6 +499,23 @@ export function buildSidebarThreadMenuItems(
     ...(state.hasCompletedRun && !state.isRunning
       ? [{ id: "mark-unread" as const, label: resolve(msg("Mark unread")) }]
       : []),
+    // The backgrounded shelf and load pause keep their row actions.
+    ...(state.isBackgrounded === undefined
+      ? []
+      : [
+          state.isBackgrounded
+            ? { id: "unbackground" as const, label: resolve(msg("Bring to foreground")) }
+            : {
+                id: "background" as const,
+                label: resolve(msg({ context: "move the thread to the background" })`Background`),
+              },
+        ]),
+    ...(state.loadPaused
+      ? [{ id: "resume-load-pause" as const, label: resolve(msg("Resume now")) }]
+      : []),
+    ...(state.priority === undefined
+      ? []
+      : [withoutIcon(priorityMenuItem(state.priority, resolve))]),
   ];
   const organize: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     ...(state.grouped !== undefined
@@ -803,6 +835,11 @@ export function buildThreadActionMenuItems(
   ];
   const items = withShortcutDetails(menuItems, state.shortcutLabel);
   return state.canOperate ? items : lockForReadOnly(items, state.canTriage === true);
+}
+
+/** The sidebar row menu is text only. */
+function withoutIcon<T extends { readonly icon?: string }>({ icon: _icon, ...item }: T) {
+  return item;
 }
 
 function priorityMenuItem(

@@ -35,7 +35,7 @@ function recordEffect(action: string) {
   state.completed.resolve();
 }
 
-vi.mock("../components/customSnoozeDialogStore", () => ({
+vi.mock("../components/CustomSnoozeDialog", () => ({
   requestCustomSnooze: async () => ({ snoozedUntil: "2099-01-02T00:00:00Z" }),
 }));
 vi.mock("../components/ThreadGroupDialog", () => ({

@@ -234,4 +234,45 @@ describe("buildSidebarThreadMenuItems", () => {
       "delete",
     ]);
   });
+
+  it.each([
+    [false, null, ["pin-as"]],
+    [true, "focus", ["pin-as", "unpin"]],
+  ] as const)(
+    "changes a pin's class from the row menu where the node has pin classes (pinned: %s)",
+    (isPinned, current, pinIds) => {
+      const items = buildSidebarThreadMenuItems({
+        ...baseState,
+        isPinned,
+        confirmsDelete: false,
+        pinTags: { options: DEFAULT_PIN_TAGS, current },
+      });
+      const ids = items.map((item) => item.id);
+      expect(ids.filter((id) => id === "pin" || id.startsWith("pin-as") || id === "unpin")).toEqual(
+        pinIds,
+      );
+      const pinAs = items.find((item) => item.id === "pin-as");
+      expect(pinAs?.children?.map((child) => child.id)).toEqual(
+        DEFAULT_PIN_TAGS.map((tag) => `pin-as:${tag.slug}`),
+      );
+      expect(pinAs?.children?.filter((child) => child.checked).map((child) => child.id)).toEqual(
+        current === null ? [] : [`pin-as:${current}`],
+      );
+    },
+  );
+
+  it("keeps Background, Resume now and Priority in the row menu, without icons", () => {
+    const items = buildSidebarThreadMenuItems({
+      ...baseState,
+      confirmsDelete: false,
+      isBackgrounded: false,
+      loadPaused: true,
+      priority: { choice: "default", effective: "normal" },
+    });
+    const ids = items.map((item) => item.id);
+    expect(ids).toEqual(expect.arrayContaining(["background", "resume-load-pause", "priority"]));
+    const priority = items.find((item) => item.id === "priority");
+    expect(priority?.icon).toBeUndefined();
+    expect(priority?.children?.find((child) => child.checked)?.id).toBe("priority:default");
+  });
 });

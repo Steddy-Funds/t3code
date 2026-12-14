@@ -2,9 +2,9 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { resolveMediaSource } from "@t3tools/client-runtime/media-source";
 import {
   CommentedImage,
+  ImageCommentAnchor,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   type AssetResource,
-  type ImageCommentAnchor,
   type ScopedThreadRef,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -16,10 +16,16 @@ import {
   type ReviewThreadEntry,
 } from "@t3tools/shared/reviewNote";
 import * as Schema from "effect/Schema";
+import { create } from "zustand";
 
 import type { ReviewSendOutcome } from "./components/chat/composerSend.logic";
 import type { ComposerImageAttachment } from "./composerDraftStore";
-import { useLocalStorage } from "./hooks/useLocalStorage";
+import {
+  readLocalStorageValue,
+  useLocalStorage,
+  writeLocalStorageValue,
+} from "./hooks/useLocalStorage";
+import { randomUUID } from "./lib/utils";
 import type { ReviewCommentContext } from "./reviewCommentContext";
 import { useThreadReviewNotes } from "./reviewNotes";
 
@@ -28,6 +34,8 @@ import { useThreadReviewNotes } from "./reviewNotes";
  * that triages pins for the thread can take its place here.
  */
 export const imageCommentTarget = (ref: ScopedThreadRef): ScopedThreadRef => ref;
+
+export const IMAGE_COMMENTS_DEBOUNCE_MS = 45_000;
 
 const PendingImagePin = Schema.Struct({
   id: Schema.String,
@@ -41,27 +49,60 @@ const PendingImagePin = Schema.Struct({
 });
 export type PendingImagePin = typeof PendingImagePin.Type;
 
-const PendingImagePins = Schema.Array(PendingImagePin);
-const NO_PENDING_PINS: ReadonlyArray<PendingImagePin> = [];
+// Keep the original pin shape and storage key. A reply carries its anchor even if the
+// opening message is outside the loaded history after a reload.
+const PendingImageReply = Schema.Struct({
+  id: Schema.String,
+  text: Schema.String,
+  thread: Schema.Struct({
+    id: Schema.String,
+    sectionId: Schema.String,
+    anchor: ImageCommentAnchor,
+  }),
+});
+type PendingImageReply = typeof PendingImageReply.Type;
+const PendingImageComments = Schema.Array(Schema.Union([PendingImagePin, PendingImageReply]));
+type PendingImageComments = typeof PendingImageComments.Type;
+const NO_PENDING: PendingImageComments = [];
 
-/** Pins written and not sent yet: per thread, in this browser, kept across reloads. */
-function usePendingImagePins(ref: ScopedThreadRef | null) {
-  const [pins, setPins] = useLocalStorage(
-    `t3code.pendingImagePins:${ref ? scopedThreadKey(imageCommentTarget(ref)) : ""}`,
-    NO_PENDING_PINS,
-    PendingImagePins,
+const pendingKey = (ref: ScopedThreadRef | null) =>
+  `t3code.pendingImagePins:${ref ? scopedThreadKey(ref) : ""}`;
+const readPending = (key: string) => readLocalStorageValue(key, NO_PENDING, PendingImageComments);
+const Deadline = Schema.NullOr(Schema.Number);
+const writeDeadline = (key: string, deadline: number | null) =>
+  writeLocalStorageValue(`${key}:deadline`, deadline, null, Deadline);
+const remainingIdleTime = (key: string) =>
+  Math.min(
+    IMAGE_COMMENTS_DEBOUNCE_MS,
+    (readLocalStorageValue(`${key}:deadline`, null, Deadline) ?? 0) - Date.now(),
   );
+
+function usePendingImageComments(ref: ScopedThreadRef | null) {
+  const key = pendingKey(ref);
+  const [items, setItems] = useLocalStorage(key, NO_PENDING, PendingImageComments);
+  const change = (update: (current: PendingImageComments) => PendingImageComments) => {
+    if (!ref) return;
+    setItems(update);
+    touchImageComments(key);
+  };
   return {
-    pins,
+    key,
+    items,
     add: (pin: PendingImagePin) => {
-      if (ref) setPins((current) => [...current, pin]);
+      change((current) => [...current, pin]);
+    },
+    reply: ({ id, sectionId, anchor }: ImageCommentThread, text: string) => {
+      if (!text.trim()) return;
+      const reply = { id: randomUUID(), text: text.trim(), thread: { id, sectionId, anchor } };
+      change((current) => [...current, reply]);
     },
     update: (id: string, patch: Partial<Pick<PendingImagePin, "text" | "x" | "y">>) => {
-      if (ref)
-        setPins((current) => current.map((pin) => (pin.id === id ? { ...pin, ...patch } : pin)));
+      change((current) =>
+        current.map((pin) => ("image" in pin && pin.id === id ? { ...pin, ...patch } : pin)),
+      );
     },
     remove: (ids: ReadonlyArray<string>) => {
-      if (ref) setPins((current) => current.filter((pin) => !ids.includes(pin.id)));
+      change((current) => current.filter((pin) => !ids.includes(pin.id)));
     },
   };
 }
@@ -80,7 +121,9 @@ const NO_CONVERSATION: ReadonlyArray<ReviewThreadEntry> = [];
 export function useThreadImageComments(ref: ScopedThreadRef | null) {
   const target = ref ? imageCommentTarget(ref) : null;
   const { imageThreads, conversations } = useThreadReviewNotes(target);
-  const pending = usePendingImagePins(ref);
+  const pending = usePendingImageComments(target);
+  const acknowledged: string[] = [];
+  const replies = new Map<string, ReadonlyArray<ReviewThreadEntry>>();
   const groups = new Map<string, CommentedImageGroup>();
   const groupOf = (image: CommentedImage, name: string) => {
     const imageKey = commentedImageKey(image);
@@ -94,7 +137,22 @@ export function useThreadImageComments(ref: ScopedThreadRef | null) {
     const group = groupOf(thread.anchor.image, thread.anchor.name);
     groups.set(group.imageKey, { ...group, sent: [...group.sent, thread] });
   }
-  for (const pin of pending.pins) {
+  for (const pin of pending.items) {
+    // A reload can land between the server accepting a message and the browser clearing it.
+    const contextId = toKindScopedComposerContextId("review-comment", pin.id);
+    if (
+      imageThreads.some((thread) => thread.id === contextId) ||
+      ("thread" in pin && conversations.get(pin.thread.id)?.some((entry) => entry.id === contextId))
+    ) {
+      acknowledged.push(pin.id);
+      continue;
+    }
+    if ("thread" in pin) {
+      const threadId = pin.thread.id;
+      const conversation = replies.get(threadId) ?? conversations.get(threadId) ?? NO_CONVERSATION;
+      replies.set(threadId, [...conversation, { kind: "comment", id: pin.id, text: pin.text }]);
+      continue;
+    }
     const group = groupOf(pin.image, pin.name);
     groups.set(group.imageKey, { ...group, pending: [...group.pending, pin] });
   }
@@ -102,8 +160,11 @@ export function useThreadImageComments(ref: ScopedThreadRef | null) {
     groups: [...groups.values()],
     groupOf: (image: CommentedImage | undefined) =>
       image ? groups.get(commentedImageKey(image)) : undefined,
-    conversationOf: (threadId: string) => conversations.get(threadId) ?? NO_CONVERSATION,
+    conversationOf: (threadId: string) =>
+      replies.get(threadId) ?? conversations.get(threadId) ?? NO_CONVERSATION,
     pending,
+    acknowledged,
+    onActivity: () => touchImageComments(pending.key),
   };
 }
 
@@ -196,7 +257,7 @@ export function pinReviewComment(input: {
 /** A follow-up the user writes under a sent pin. */
 export function pinFollowUpComment(input: {
   readonly id: string;
-  readonly thread: ImageCommentThread;
+  readonly thread: Pick<ImageCommentThread, "sectionId" | "anchor">;
   readonly text: string;
 }): ReviewCommentContext {
   const { thread } = input;
@@ -335,6 +396,7 @@ const sent = (outcome: ReviewSendOutcome) =>
  */
 export async function sendPendingPins(input: {
   readonly pins: ReadonlyArray<PendingImagePin>;
+  readonly replies?: ReadonlyArray<PendingImageReply>;
   readonly groupOf: (image: CommentedImage) => CommentedImageGroup | undefined;
   readonly threadRef: ScopedThreadRef;
   readonly send: SendReviewComments;
@@ -342,9 +404,11 @@ export async function sendPendingPins(input: {
   readonly freshSrc: (group: CommentedImageGroup) => Promise<string | null>;
   readonly removePending: (ids: ReadonlyArray<string>) => void;
   readonly newId: () => string;
+  readonly stillIdle?: () => boolean;
 }): Promise<ReviewSendOutcome | null> {
   const plan = planPinSend(input.groupOf, input.pins);
-  if (plan.length === 0) return null;
+  const replies = input.replies?.filter((reply) => reply.text.trim()) ?? [];
+  if (plan.length === 0 && replies.length === 0) return null;
   const comments: ReviewCommentContext[] = [];
   const images: ComposerImageAttachment[] = [];
   for (const { group, numbered } of plan) {
@@ -373,15 +437,142 @@ export async function sendPendingPins(input: {
       );
     }
   }
-  const outcome = await input.send(comments, {
-    images,
-    keepOutOfDraft: true,
-    threadRef: input.threadRef,
-  });
-  if (sent(outcome)) {
-    input.removePending(plan.flatMap(({ numbered }) => numbered.map(({ pin }) => pin.id)));
-  } else {
-    for (const image of images) URL.revokeObjectURL(image.previewUrl);
+  comments.push(...replies.map(pinFollowUpComment));
+  let delivered = false;
+  try {
+    if (input.stillIdle && !input.stillIdle()) return null;
+    const outcome = await input.send(comments, {
+      images,
+      keepOutOfDraft: true,
+      threadRef: input.threadRef,
+    });
+    delivered = sent(outcome);
+    if (delivered) input.removePending(comments.map((comment) => comment.id));
+    return outcome;
+  } finally {
+    if (!delivered) for (const image of images) URL.revokeObjectURL(image.previewUrl);
   }
-  return outcome;
+}
+
+type BatchBinding = Pick<
+  Parameters<typeof sendPendingPins>[0],
+  "threadRef" | "groupOf" | "send" | "freshSrc"
+>;
+
+interface ImageCommentBatch {
+  binding: BatchBinding;
+  timer: ReturnType<typeof setTimeout> | undefined;
+  sending: boolean;
+  interrupted: boolean;
+}
+
+// ChatView is reused across thread switches. Only a nonempty queue or an in-flight send
+// keeps its binding alive, independently of which image surfaces are still mounted.
+const batches = new Map<string, ImageCommentBatch>();
+const useSendingPins = create<ReadonlySet<string>>(() => new Set());
+
+export function useImagePinSending(id: string) {
+  return useSendingPins((ids) => ids.has(id));
+}
+
+function hasFeedback(items: PendingImageComments) {
+  return items.some((item) => item.text.trim());
+}
+
+async function flushImageComments(key: string, batch: ImageCommentBatch) {
+  // A second tab may already have sent this batch. Read after acquiring the lock.
+  const items = readPending(key);
+  if (!hasFeedback(items) || batch.interrupted) return;
+  const pins = items.filter((item) => "image" in item);
+  const replies = items.filter((item) => "thread" in item);
+  await sendPendingPins({
+    ...batch.binding,
+    pins,
+    replies,
+    newId: randomUUID,
+    stillIdle: () => !batch.interrupted && remainingIdleTime(key) <= 0,
+    send: async (comments, options) => {
+      const ids = pins.map((pin) => pin.id);
+      useSendingPins.setState((current) => new Set([...current, ...ids]), true);
+      try {
+        return await batch.binding.send(comments, options);
+      } finally {
+        useSendingPins.setState(
+          (current) => new Set([...current].filter((id) => !ids.includes(id))),
+          true,
+        );
+      }
+    },
+    removePending: (ids) => {
+      writeLocalStorageValue(
+        key,
+        (current) => current.filter((item) => !ids.includes(item.id)),
+        NO_PENDING,
+        PendingImageComments,
+      );
+    },
+  });
+}
+
+export function touchImageComments(key: string) {
+  const batch = batches.get(key);
+  if (!batch) return;
+  writeDeadline(key, Date.now() + IMAGE_COMMENTS_DEBOUNCE_MS);
+  if (batch.sending) {
+    // New activity while the marked copies are being drawn invalidates that snapshot.
+    batch.interrupted = true;
+    return;
+  }
+  armImageCommentBatch(key, batch, IMAGE_COMMENTS_DEBOUNCE_MS);
+}
+
+function clearImageCommentBatch(key: string, batch: ImageCommentBatch) {
+  clearTimeout(batch.timer);
+  batches.delete(key);
+  writeDeadline(key, null);
+}
+
+function armImageCommentBatch(key: string, batch: ImageCommentBatch, delay: number) {
+  clearTimeout(batch.timer);
+  batch.timer = setTimeout(() => {
+    batch.sending = true;
+    batch.interrupted = false;
+    const locks = typeof window !== "undefined" ? window.navigator.locks : undefined;
+    // Other windows share the pins. Recheck their activity under the send lock, including
+    // when a background tab wakes with a timer set before the most recent edit.
+    // A losing window retries locally. Moving the shared deadline would cancel the
+    // winner's marked copy every time both timers fire together.
+    let remaining = IMAGE_COMMENTS_DEBOUNCE_MS;
+    const flush = async () => {
+      remaining = remainingIdleTime(key);
+      if (remaining <= 0) await flushImageComments(key, batch);
+    };
+    const attempt = locks
+      ? locks.request(key, { ifAvailable: true }, (lock) => (lock ? flush() : undefined))
+      : flush();
+    void attempt
+      .catch(() => null)
+      .finally(() => {
+        batch.sending = false;
+        if (!hasFeedback(readPending(key))) clearImageCommentBatch(key, batch);
+        else if (remaining > 0) armImageCommentBatch(key, batch, remaining);
+        else touchImageComments(key);
+      });
+  }, delay);
+}
+
+/** Refresh the sender without treating unrelated thread renders as image activity. */
+export function bindImageCommentBatch(binding: BatchBinding, items: PendingImageComments) {
+  const key = pendingKey(binding.threadRef);
+  const batch = batches.get(key);
+  if (!hasFeedback(items)) {
+    if (batch && !batch.sending) clearImageCommentBatch(key, batch);
+    return;
+  }
+  if (batch) {
+    batch.binding = binding;
+    return;
+  }
+  batches.set(key, { binding, timer: undefined, sending: false, interrupted: false });
+  touchImageComments(key);
 }

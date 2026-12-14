@@ -1,4 +1,10 @@
-import { type CommentedImage, ImageCommentAnchor } from "@t3tools/contracts";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import {
+  type CommentedImage,
+  EnvironmentId,
+  ImageCommentAnchor,
+  ThreadId,
+} from "@t3tools/contracts";
 import { toKindScopedComposerContextId } from "@t3tools/shared/composerContextReferences";
 import {
   commentedImageKey,
@@ -6,16 +12,24 @@ import {
   type ImageCommentThread,
 } from "@t3tools/shared/reviewNote";
 import * as Schema from "effect/Schema";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import {
+  getLocalStorageItem,
+  removeLocalStorageItem,
+  setLocalStorageItem,
+} from "./hooks/useLocalStorage";
+import {
+  bindImageCommentBatch,
   commentedImageSource,
+  IMAGE_COMMENTS_DEBOUNCE_MS,
   nextPinNumber,
   pendingPinNumber,
   pinFollowUpComment,
   pinReviewComment,
   planPinSend,
   sendPendingPins,
+  touchImageComments,
   type CommentedImageGroup,
   type PendingImagePin,
   type SendReviewComments,
@@ -257,6 +271,123 @@ describe("sendPendingPins", () => {
       ["old", 2],
       ["fresh", 3],
     ]);
+  });
+});
+
+describe("automatic image comments", () => {
+  const idle = IMAGE_COMMENTS_DEBOUNCE_MS;
+  const stored = Schema.Array(Schema.Unknown);
+  const queue = (environment: string) => {
+    const threadRef = {
+      environmentId: EnvironmentId.make(environment),
+      threadId: ThreadId.make("same-id"),
+    };
+    const key = `t3code.pendingImagePins:${scopedThreadKey(threadRef)}`;
+    const send = vi.fn<SendReviewComments>().mockResolvedValue({ status: "dispatched" });
+    const freshSrc = vi.fn<() => Promise<string | null>>().mockResolvedValue(null);
+    const binding = { threadRef, send, freshSrc, groupOf: () => undefined };
+    onTestFinished(() => {
+      bindImageCommentBatch(binding, []);
+      removeLocalStorageItem(key);
+      removeLocalStorageItem(`${key}:deadline`);
+      vi.useRealTimers();
+    });
+    return {
+      key,
+      threadRef,
+      send,
+      freshSrc,
+      read: () => getLocalStorageItem(key, stored),
+      touch: () => touchImageComments(key),
+      bind: (items: Parameters<typeof bindImageCommentBatch>[1]) => {
+        setLocalStorageItem(key, items, stored);
+        bindImageCommentBatch(binding, items);
+      },
+    };
+  };
+
+  it("respects the last activity in another tab even if this tab's timer expires first", async () => {
+    vi.useFakeTimers({ now: 0 });
+    const batch = queue("second-tab");
+    batch.bind([pending("a")]);
+    expect(getLocalStorageItem(`${batch.key}:deadline`, Schema.Number)).toBe(idle);
+    await vi.advanceTimersByTimeAsync(idle - 1);
+    // A second window touched the same thread. The quiet tab has no local event to observe.
+    setLocalStorageItem(`${batch.key}:deadline`, 2 * idle - 1, Schema.Number);
+    await vi.advanceTimersByTimeAsync(idle - 1);
+    expect(batch.send).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(batch.send).toHaveBeenCalledOnce();
+    expect(getLocalStorageItem(`${batch.key}:deadline`, Schema.Number)).toBeNull();
+  });
+
+  it("resumes stored pins and replies, with separate idle deadlines even for equal thread ids", async () => {
+    vi.useFakeTimers();
+    const first = queue("one");
+    const second = queue("two");
+    const reply = { id: "reply", text: "And the label.", thread: sentThread(3) };
+    first.bind([pending("a"), reply]);
+    second.bind([reply]);
+    await vi.advanceTimersByTimeAsync(idle - 1);
+    first.touch();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(first.send).not.toHaveBeenCalled();
+    expect(second.send).toHaveBeenCalledExactlyOnceWith([pinFollowUpComment(reply)], {
+      images: [],
+      keepOutOfDraft: true,
+      threadRef: second.threadRef,
+    });
+    expect(second.freshSrc).not.toHaveBeenCalled();
+    first.bind([pending("a"), reply]);
+    await vi.advanceTimersByTimeAsync(idle - 1);
+    expect(first.send).toHaveBeenCalledTimes(1);
+    expect(first.send.mock.calls[0]![0].map((comment) => comment.id)).toEqual(["a", "reply"]);
+    expect(first.send.mock.calls[0]![0][1]).toEqual(pinFollowUpComment(reply));
+    expect(first.read()).toEqual([]);
+  });
+
+  it("keeps refused or thrown sends and never sends an in-flight pin twice", async () => {
+    vi.useFakeTimers();
+    const batch = queue("retry");
+    const delivery = Promise.withResolvers<Awaited<ReturnType<SendReviewComments>>>();
+    batch.send
+      .mockResolvedValueOnce({ status: "refused", reason: "busy" })
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockReturnValueOnce(delivery.promise);
+    batch.bind([pending("a")]);
+    await vi.advanceTimersByTimeAsync(2 * idle);
+    expect(batch.send).toHaveBeenCalledTimes(2);
+    expect(batch.read()).toEqual([pending("a")]);
+    await vi.advanceTimersByTimeAsync(idle);
+    batch.bind([pending("a"), pending("b")]);
+    batch.touch();
+    await vi.advanceTimersByTimeAsync(2 * idle);
+    expect(batch.send).toHaveBeenCalledTimes(3);
+    delivery.resolve({ status: "queued" });
+    await vi.advanceTimersByTimeAsync(idle - 1);
+    expect(batch.read()).toEqual([pending("b")]);
+    expect(batch.send).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(batch.send.mock.calls[3]![0].map((comment) => comment.id)).toEqual(["b"]);
+    expect(batch.read()).toEqual([]);
+  });
+
+  it("discards a stale marked copy when the user edits or deletes a pin during preparation", async () => {
+    vi.useFakeTimers();
+    const batch = queue("drawing");
+    const drawing = Promise.withResolvers<string | null>();
+    batch.freshSrc.mockReturnValueOnce(drawing.promise);
+    batch.bind([pending("a"), pending("b")]);
+    await vi.advanceTimersByTimeAsync(idle);
+    expect(batch.freshSrc).toHaveBeenCalledOnce();
+    batch.bind([pending("a", { text: "Updated" })]);
+    batch.touch();
+    drawing.resolve(null);
+    await vi.advanceTimersByTimeAsync(idle - 1);
+    expect(batch.send).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(batch.send.mock.calls[0]![0]).toMatchObject([{ id: "a", text: "Updated" }]);
+    expect(batch.read()).toEqual([]);
   });
 });
 

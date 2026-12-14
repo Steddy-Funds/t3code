@@ -395,6 +395,58 @@ it("keeps uppercase HTTP(S) and mailto link and image URLs by lowercasing approv
   ]);
 });
 
+it("wraps runs of two or more image-only paragraphs in one scrollable gallery", () => {
+  const processor = unified()
+    .use(remarkParse)
+    .use(CHAT_MARKDOWN_REMARK_PLUGINS)
+    .use(remarkRehype, { allowDangerousHtml: true })
+    .use(CHAT_MARKDOWN_REHYPE_PLUGINS);
+  type Node = { tagName?: string; properties?: object; children?: Node[] };
+  const shape = (node: Node): unknown[] =>
+    (node.children ?? []).flatMap((child): unknown[] =>
+      child.tagName === "div"
+        ? [{ gallery: shape(child) }]
+        : child.tagName === "p"
+          ? [(child.children ?? []).filter((inner) => inner.tagName === "img").length]
+          : child.tagName === "ul"
+            ? [{ list: (child.children ?? []).filter((item) => item.tagName).map(shape) }]
+            : [],
+    );
+  const tree = processor.runSync(
+    processor.parse(
+      [
+        "Intro",
+        "",
+        "![a](a.png)",
+        "",
+        "![b](b.png) ![c](c.png)",
+        "",
+        "Between",
+        "",
+        "![d](d.png)",
+        "",
+        "Caption ![e](e.png)",
+        "",
+        "![f](f.png)",
+        "![g](g.png)",
+        "",
+        "- ![h](h.png)",
+        "",
+        "  ![i](i.png)",
+      ].join("\n"),
+    ),
+  ) as Node;
+  expect(shape(tree)).toEqual([
+    0,
+    { gallery: [1, 2] },
+    0,
+    1,
+    1,
+    { gallery: [2] },
+    { list: [[{ gallery: [1, 1] }]] },
+  ]);
+});
+
 it("keeps raw and percent-encoded Windows drive file links through the shared Markdown sanitizer", () => {
   const processor = unified()
     .use(remarkParse)

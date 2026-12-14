@@ -2227,6 +2227,19 @@ code {
   scroll-snap-align: center;
 }
 
+/* An assistant reply's strip overscans: it runs past the column to the row frame's edges
+   (--chat-lane-bleed, from the timeline), unclipped, while its padding keeps the first and last
+   image in line with the text. Layout and the timeline's scroll width stay the column's. */
+.chat-content-lane:has(.chat-markdown-overscan > [data-image-gallery]) {
+  overflow-x: visible;
+}
+
+.chat-markdown-overscan > [data-image-gallery] {
+  margin-inline: calc(-1 * var(--chat-lane-bleed, 0px));
+  padding-inline: var(--chat-lane-bleed, 0px);
+  scroll-padding-inline: var(--chat-lane-bleed, 0px);
+}
+
 /* `!important` outranks the inline width and cap a known image size writes for the chat column. */
 .chat-markdown [data-image-gallery] img:not([role="status"] img) {
   width: auto !important;

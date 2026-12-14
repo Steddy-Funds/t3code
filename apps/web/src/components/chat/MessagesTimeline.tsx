@@ -1304,7 +1304,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
       if (widths === measuredLaneWidthRef.current) return;
       measuredLaneWidthRef.current = widths;
       const viewportElement = lane.closest<HTMLElement>("[data-assistant-citation-viewport]");
-      if (viewportElement) measureTimelineGutter(viewportElement);
+      if (!viewportElement) return;
+      measureTimelineGutter(viewportElement);
+      // Image galleries overscan the lane out to the row frame; the minimap's gutter lies outside it.
+      viewportElement.style.setProperty(
+        "--chat-lane-bleed",
+        `${Math.max(0, (frame.clientWidth - lane.clientWidth) / 2)}px`,
+      );
     });
   };
   const attachTimelineViewportElement = (viewportElement: HTMLDivElement | null) => {

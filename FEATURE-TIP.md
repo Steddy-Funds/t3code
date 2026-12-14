@@ -107,6 +107,7 @@ process launcher.
 | Free-form scope comments in composer ```tsp blocks, placed by gpt-6.3-astra among TSP's candidates; chip states and picker (Labs; built on #138, #139)          | #140 | 0a75ec7 |
 | AWS workers on and off from the Machines view (hub only, through orch `_t3-power`; agentic #393): state, month spend vs cap, confirm before sleep | #135 | 720a3a2 |
 | Two or more images in a row of image-only paragraphs become one sideways-scrolling strip: trackpad swipe, height-sized, up to 80% of the column, snap to center | #141 | b71dd81 |
+| An assistant reply's image strip overscans past the column to the row's edges, clear of the minimap, details card and mini player (built on #141) | #143 | 9521e25 |
 
 Held: #38 (pods notes in the t3-orchestration skill). It edits
 `.agents/skills/t3-orchestration/`, which exists only on

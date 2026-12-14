@@ -495,6 +495,7 @@ export function useComposerSend(input: ComposerSendInput) {
     e?.preventDefault();
     const directAnnotation = direct?.kind === "preview-annotation" ? direct : undefined;
     const reviewSend = direct?.kind === "review-comments" ? direct : undefined;
+    const detachedReview = reviewSend !== undefined && detachedOverride !== undefined;
     const refuse = (reason: string, alreadyShown = false): ReviewSendOutcome => {
       if (reviewSend && !alreadyShown) notifyReviewCommentsKept(reason, reviewSend);
       return { status: "refused", reason };
@@ -562,13 +563,15 @@ export function useComposerSend(input: ComposerSendInput) {
       isRevertingCheckpoint ||
       !clientSettingsHydrated ||
       threadDetailLoading ||
-      readPendingEnvironmentChange() !== null ||
+      (!detachedReview && readPendingEnvironmentChange() !== null) ||
       feedbackUploadsInFlightRef.current.has(routeThreadKey)
     ) {
       notifyDirectAnnotationAttached();
       return refuse(m(msg("This thread can't take a message right now.")));
     }
-    if ((isSendBusy && !sendQueuesBehindSetup) || sendInFlightRef.current) {
+    // The route's busy indicator resets on navigation. The original thread's send lock
+    // stays live, including when a detached image batch retries after another send.
+    if ((!detachedReview && isSendBusy && !sendQueuesBehindSetup) || sendInFlightRef.current) {
       if (directAnnotation) {
         notifyDirectAnnotationAttached();
       } else if (!reviewSend) {
@@ -580,7 +583,7 @@ export function useComposerSend(input: ComposerSendInput) {
           }),
         );
       }
-      return refuse(m(msg("Another message is still being sent.")));
+      return refuse(m(msg("Another message is still being sent.")), reviewSend?.keepOutOfDraft);
     }
     if (needsLoadBalancing) {
       const draft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
@@ -814,7 +817,9 @@ export function useComposerSend(input: ComposerSendInput) {
     }
     // A composer send declines a waiting approval and redirects the agent, with the approval
     // in view. A comment box can be out of its sight, so a review send never does that.
-    if (reviewSend && pendingApprovalsRef.current.length > 0) {
+    // A detached image batch still belongs to its original thread. The ref now follows the route.
+    const approvals = detachedReview ? pendingApprovals : pendingApprovalsRef.current;
+    if (reviewSend && approvals.length > 0) {
       return refuse(m(msg("Answer the pending approval first.")));
     }
     if (!sendCtx?.providerAvailable) {
@@ -822,7 +827,7 @@ export function useComposerSend(input: ComposerSendInput) {
       return refuse(m(msg("The selected model can't take a message right now.")));
     }
     const multipleModelSelections = sendCtx.multipleModelSelections;
-    const approvalFeedbackTarget = pendingApprovalsRef.current.find(
+    const approvalFeedbackTarget = approvals.find(
       (approval) =>
         approval.supportsFeedback && approval.requestId === sendCtx.shownPendingApprovalIds[0],
     );
@@ -1535,7 +1540,7 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     const optimisticAttachments = optimisticMessageAttachments(composerAttachmentsSnapshot);
-    if (!shouldQueueBehindActiveRun) {
+    if (!shouldQueueBehindActiveRun && !detachedReview) {
       anchorNewTurn(
         scopedThreadKey(scopeThreadRef(activeThread.environmentId, threadIdForSend)),
         messageIdForSend,
@@ -2086,6 +2091,7 @@ export function useComposerSend(input: ComposerSendInput) {
       /** The thread the comments were written for; another thread showing now refuses them. */
       readonly threadRef?: ScopedThreadRef;
     },
+    detachedOverride?: Parameters<typeof onSend>[4],
   ): Promise<ReviewSendOutcome> => {
     const keepOutOfDraft = options?.keepOutOfDraft === true;
     const intended = options?.threadRef;
@@ -2100,9 +2106,12 @@ export function useComposerSend(input: ComposerSendInput) {
     }
     let outcome = await onSendWithRouting(
       undefined,
-      composerRef.current?.getSendContext().dispatchMode ?? "auto",
+      detachedOverride?.sendContext.dispatchMode ??
+        composerRef.current?.getSendContext().dispatchMode ??
+        "auto",
       "foreground",
       { kind: "review-comments", comments, images: options?.images, keepOutOfDraft },
+      detachedOverride,
     );
     if (!outcome) {
       outcome = {
@@ -2121,5 +2130,32 @@ export function useComposerSend(input: ComposerSendInput) {
     return outcome;
   };
 
-  return { onSend: onSendWithRouting, captureDetachedSend, sendReviewComments };
+  // The viewer can close and ChatView can switch threads before a batch finishes drawing.
+  // Keep this thread's model and dispatch preference, never the next composer's draft.
+  const captureImageCommentSend = () => {
+    const context = composerRef.current?.getSendContext();
+    if (!context) return null;
+    const sendContext = {
+      ...context,
+      prompt: "",
+      images: [],
+      files: [],
+      terminalContexts: [],
+      previewAnnotations: [],
+      reviewComments: [],
+      threadContexts: [],
+      environmentContexts: [],
+    };
+    return (
+      comments: ReadonlyArray<ReviewCommentContext>,
+      options?: Parameters<typeof sendReviewComments>[1],
+    ) => sendReviewComments(comments, options, { prompt: "", sendContext });
+  };
+
+  return {
+    onSend: onSendWithRouting,
+    captureDetachedSend,
+    sendReviewComments,
+    captureImageCommentSend,
+  };
 }

@@ -17,8 +17,8 @@ import {
   type ExpandedImageItem,
   type ExpandedImagePreview,
 } from "./ExpandedImagePreview";
-import { useImageComments } from "./imageComments/ImageCommentsContext";
-import { ImagePinLayer, PendingPinsBar, type OpenPin } from "./imageComments/ImagePinLayer";
+import { useImageCommentActivity, useImageComments } from "./imageComments/ImageCommentsContext";
+import { ImagePinLayer, type OpenPin } from "./imageComments/ImagePinLayer";
 import { resolveExternalWebLinkHost } from "./externalLinkContextMenu";
 import { useAssetUrlRefresh, useAssetUrlState } from "../../assets/assetUrls";
 import { OpenMediaLink } from "../media/OpenMediaLink";
@@ -172,6 +172,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
     imageCount > 0 ? (((preview.index + imageOffset) % imageCount) + imageCount) % imageCount : 0;
 
   const comments = useImageComments();
+  const activity = useImageCommentActivity(comments);
   const commentImage =
     preview.images[index] && comments ? commentedImageOf(preview.images[index]!) : undefined;
   const [openPinState, setOpenPinState] = useState<{
@@ -180,7 +181,10 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   }>({ index, pin: null });
   // An open pin belongs to the image it was opened on.
   const openPin = openPinState.index === index ? openPinState.pin : null;
-  const setOpenPin = (pin: OpenPin | null) => setOpenPinState({ index, pin });
+  const setOpenPin = (pin: OpenPin | null) => {
+    comments?.onActivity();
+    setOpenPinState({ index, pin });
+  };
   const previewItem = preview.images[index];
   const editedImage = editedImages[index];
   const item =
@@ -303,6 +307,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
     >
       <DialogPopup
         {...composerFloatingLayerProps}
+        {...activity}
         variant="media"
         mediaControlsPlacement="inside"
         showCloseButton={false}
@@ -488,7 +493,6 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                 </div>
               )}
             </div>
-            {comments ? <PendingPinsBar comments={comments} className="mt-2" /> : null}
           </div>
         </MediaActions>
         {preview.images.length > 1 && (

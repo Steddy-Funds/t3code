@@ -25869,39 +25869,16 @@
   "79183ccad52902e4": "Wejście terminala",
   "44d5235a44eca3e1": "Historia przewijania terminala",
   "c40cfafd34538c75": "Reply…",
-  "1546550f2a4d986e": ["Pending pin ", ["number"]],
+  "c7640e4a50d49ea3": ["Pinezka ", ["number"]],
   "f399c91dbd9f1739": "Delete pin",
-  "30acc752519ca54c": "Send now",
   "d334a053db470e0e": "Comment on this spot…",
-  "786846ae791ece17": ["Pin ", ["number"], ": ", ["comment"]],
-  "20ec6c6a16fb141d": ["Pending pin ", ["number"], ": ", ["comment"]],
+  "3a70f07f5378999a": "Opublikuj",
+  "786846ae791ece17": ["Pinezka ", ["number"], ": ", ["comment"]],
   "032930709b34ba5e": ["New pin ", ["number"]],
-  "71262343db6e6671": [["count"], " pending pins on ", ["images"], " images"],
-  "34e391e5c7f03c5b": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " pending pin"],
-        "other": [["count"], " pending pins"]
-      }
-    ]
-  ],
-  "4ffbcd642f578f9d": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Send ", ["count"], " pin"],
-        "other": ["Send ", ["count"], " pins"]
-      }
-    ]
-  ],
   "e2f5a3551c85ac34": "You",
   "ac05da75943b4ac2": "⌘/Ctrl Enter to keep",
-  "ddafbdc502f209e6": "⌘/Ctrl Enter to add",
+  "dc160cdd45d10038": "⌘/Ctrl Enter, aby opublikować",
   "44d17a99bf8f6ea9": "The agent answered",
-  "f93dda2b83b5abaf": [["sent"], " sent · ", ["pending"], " pending"],
   "26e97448a98da88d": [
     [
       "count",

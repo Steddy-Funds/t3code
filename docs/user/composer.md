@@ -268,11 +268,11 @@ File links point to the file on the environment's machine, so moving or deleting
 
 ### Comment on an image
 
-On web and desktop, click anywhere on an open image to pin a comment there. **Add**
-(`Cmd+Enter` or `Ctrl+Enter`) keeps the pin pending, so you can pin several spots,
-even on other images, and send them together with **Send N pins**. **Send now**
-(add **Shift**) sends one pin at once. Pending pins stay in this browser until you
-send or delete them.
+On web and desktop, click a spot on an open image, write your comment, and choose
+**Post** (`Cmd+Enter` or `Ctrl+Enter`). You can keep reviewing other images or close
+the viewer. After 45 seconds without image or comment activity, your pins and
+replies go to the thread together in one message. You can switch threads while
+you wait. To edit or delete a pin before it goes, click its number.
 
 The agent gets each pin's place and a copy of the image with numbered pins drawn on
 it. With **Agent review notes** on in Settings > Labs, it answers each pin, and the

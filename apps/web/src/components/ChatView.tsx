@@ -3665,7 +3665,8 @@ export default function ChatView(props: ChatViewProps) {
     persistThreadSettingsForNextTurn,
     linkCheckoutPullRequest,
   };
-  const { onSend, captureDetachedSend, sendReviewComments } = useComposerSend(composerSendInput);
+  const { onSend, captureDetachedSend, sendReviewComments, captureImageCommentSend } =
+    useComposerSend(composerSendInput);
   // Approvals, questions and queued edits stay with the docked composer.
   const { onSend: onQuickSend, captureDetachedSend: captureQuickDetachedSend } = useComposerSend({
     ...composerSendInput,
@@ -4955,6 +4956,7 @@ export default function ChatView(props: ChatViewProps) {
           threadRef: activeThreadRef,
           workspaceRoot: activeWorkspaceRoot,
           send: sendReviewCommentsStable,
+          captureSend: captureImageCommentSend,
         }
       : null;
   return (

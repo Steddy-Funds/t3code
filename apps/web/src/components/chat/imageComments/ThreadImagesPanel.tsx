@@ -5,16 +5,14 @@ import { useState } from "react";
 
 import { useAssetUrlState } from "~/assets/assetUrls";
 import { Button } from "~/components/ui/button";
-import type { CommentedImageGroup } from "~/imageComments";
+import { pendingPinNumber, type CommentedImageGroup } from "~/imageComments";
 
-import { useImageComments, type ImageComments } from "./ImageCommentsContext";
 import {
-  ImagePinLayer,
-  PendingPinsBar,
-  PinCardContent,
-  PinCardInFlow,
-  type OpenPin,
-} from "./ImagePinLayer";
+  useImageCommentActivity,
+  useImageComments,
+  type ImageComments,
+} from "./ImageCommentsContext";
+import { ImagePinLayer, PinCardContent, PinCardInFlow, type OpenPin } from "./ImagePinLayer";
 
 /** Where the panel can read a commented image: its own source, else where the viewer last read it. */
 function useCommentedImageUrl(comments: ImageComments, group: CommentedImageGroup) {
@@ -36,6 +34,7 @@ function ImageTile(props: {
   const gt = useGT();
   const { comments, group } = props;
   const url = useCommentedImageUrl(comments, group);
+  const count = group.sent.length + group.pending.length;
   const answered = group.sent.some((thread) =>
     comments.conversationOf(thread.id).some((entry) => entry.kind === "reply"),
   );
@@ -61,9 +60,7 @@ function ImageTile(props: {
       <div className="min-w-0 px-2 py-1.5">
         <p className="truncate text-xs">{group.name}</p>
         <p className="text-2xs text-muted-foreground">
-          {group.pending.length > 0
-            ? gt`${{ sent: group.sent.length }} sent · ${{ pending: group.pending.length }} pending`
-            : gt`${plural({ count: group.sent.length }, { one: gtPart`${{ count: group.sent.length }} pin`, other: gtPart`${{ count: group.sent.length }} pins` })}`}
+          {gt`${plural({ count }, { one: gtPart`${{ count }} pin`, other: gtPart`${{ count }} pins` })}`}
         </p>
       </div>
     </button>
@@ -78,7 +75,11 @@ function ImageDetail(props: {
   const gt = useGT();
   const { comments, group } = props;
   const url = useCommentedImageUrl(comments, group);
-  const [open, setOpen] = useState<OpenPin | null>(null);
+  const [open, setOpenPin] = useState<OpenPin | null>(null);
+  const setOpen = (pin: OpenPin | null) => {
+    comments.onActivity();
+    setOpenPin(pin);
+  };
   const surface = {
     comments,
     image: group.image,
@@ -151,12 +152,10 @@ function ImageDetail(props: {
           <li key={pin.id}>
             <button
               type="button"
-              className="w-full rounded-md px-2 py-1 text-start text-muted-foreground hover:bg-accent"
+              className="w-full rounded-md px-2 py-1 text-start hover:bg-accent"
               onClick={() => setOpen({ kind: "pending", id: pin.id })}
             >
-              <span className="me-1.5">
-                <T>Pending</T>
-              </span>
+              <span className="me-1.5 font-semibold">{pendingPinNumber(group, pin.id)}</span>
               {pin.text}
             </button>
           </li>
@@ -169,6 +168,7 @@ function ImageDetail(props: {
 /** The thread's commented images: a grid, and one image with its pins to answer in place. */
 export function ThreadImagesPanel() {
   const comments = useImageComments();
+  const activity = useImageCommentActivity(comments);
   const [openKey, setOpenKey] = useState<string | null>(null);
   if (comments === null) {
     return (
@@ -179,8 +179,7 @@ export function ThreadImagesPanel() {
   }
   const openGroup = comments.groups.find((group) => group.imageKey === openKey);
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto p-3">
-      <PendingPinsBar comments={comments} className="self-start" />
+    <div {...activity} className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto p-3">
       {openGroup ? (
         <ImageDetail comments={comments} group={openGroup} onBack={() => setOpenKey(null)} />
       ) : comments.groups.length === 0 ? (

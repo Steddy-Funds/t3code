@@ -38,7 +38,11 @@ export type SideChatMessage = Pick<
 > & { readonly titleSeed: string };
 
 /** What a new side chat starts with: a message it sends, or a prompt left unsent in its composer. */
-type SideChatStart = { readonly message?: SideChatMessage; readonly draft?: string };
+type SideChatStart = {
+  readonly message?: SideChatMessage | undefined;
+  readonly draft?: string;
+  readonly model?: ModelSelection | undefined;
+};
 
 /**
  * Starts side chats from `threadRef`, or offers none when it is null. `open` forks the thread,
@@ -77,7 +81,8 @@ export function useSideChat(input: {
     reuseUnconfirmed = true,
   ): Promise<boolean> => {
     const { message, draft } = content;
-    const { runtimeMode, modelSelection } = input.readSettings();
+    const { runtimeMode, modelSelection: currentModel } = input.readSettings();
+    const modelSelection = content.model ?? currentModel;
     const reused = reuseUnconfirmed
       ? unconfirmedForks.readReusable(threadRef, (targetThreadId) =>
           readThreadShell(scopeThreadRef(threadRef.environmentId, targetThreadId)),
@@ -165,7 +170,13 @@ export function useSideChat(input: {
       }
     } else {
       const drafts = useComposerDraftStore.getState();
-      if (modelSelection !== undefined) drafts.setModelSelection(targetRef, modelSelection);
+      if (modelSelection !== undefined) {
+        drafts.setModelSelection(
+          targetRef,
+          modelSelection,
+          content.model ? { explicit: true, replaceOptions: true } : undefined,
+        );
+      }
       if (draft !== undefined) drafts.setPrompt(targetRef, draft);
     }
     useRightPanelStore.getState().openThread(threadRef, targetThreadId);
@@ -181,7 +192,9 @@ export function useSideChat(input: {
   };
   return {
     available: input.threadRef !== null,
-    open: useStableCallback((message?: SideChatMessage) => begin(message ? { message } : {})),
+    open: useStableCallback((message?: SideChatMessage, model?: ModelSelection) =>
+      begin({ message, model }),
+    ),
     openDraft: useStableCallback((draft: string) => {
       if (!input.threadRef || pendingRef.current) return false;
       void begin({ draft });

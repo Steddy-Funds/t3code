@@ -12,8 +12,7 @@ import type {
 import {
   type ChatAttachment,
   CommandId,
-  isDelegatedAppThread,
-  isListedThreadLineage,
+  isListedAppThread,
   isOrchestrationV2WorkActive,
   MessageId,
   OrchestrationV2StopWorkflowError,
@@ -563,6 +562,14 @@ export interface ThreadManagementServiceShape {
     { readonly sequence: number } | { readonly settlesWhenTurnEnds: true },
     Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
   >;
+  readonly setThreadPromoted: (input: {
+    readonly threadId: ThreadId;
+    readonly commandId: CommandId;
+    readonly promoted: boolean;
+  }) => Effect.Effect<
+    { readonly sequence: number },
+    Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
+  >;
   /**
    * Pins at the top of the Pinned section. `tag` is a slug from this node's catalog;
    * omitted keeps the class a pinned thread has, and `"pin"` is a plain pin.
@@ -930,9 +937,7 @@ const make = Effect.gen(function* () {
       Effect.map((threads) =>
         threads
           .filter((thread) =>
-            input.includeSubagents
-              ? thread.lineage.sideChat !== true
-              : isListedThreadLineage(thread.lineage) && !isDelegatedAppThread(thread),
+            input.includeSubagents ? thread.lineage.sideChat !== true : isListedAppThread(thread),
           )
           .toSorted(
             (left, right) =>
@@ -1603,6 +1608,17 @@ const make = Effect.gen(function* () {
       });
     }
     return [known.slug];
+  });
+
+  const setThreadPromoted: ThreadManagementServiceShape["setThreadPromoted"] = Effect.fn(
+    "orchestrationV2.threadManagement.setThreadPromoted",
+  )(function* ({ threadId, commandId, promoted }) {
+    const { sequence } = yield* dispatch({
+      type: promoted ? "thread.promote" : "thread.demote",
+      threadId,
+      commandId,
+    });
+    return { sequence };
   });
 
   const pinThread: ThreadManagementServiceShape["pinThread"] = Effect.fn(
@@ -2305,6 +2321,7 @@ const make = Effect.gen(function* () {
     waitForThread,
     settleAfterRun,
     settleThread,
+    setThreadPromoted,
     pinThread,
     interruptThread,
     stopDelegatedTasks,

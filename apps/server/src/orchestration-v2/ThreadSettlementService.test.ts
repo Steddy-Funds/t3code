@@ -8,6 +8,7 @@ import {
   EventId,
   ProviderInstanceId,
   MessageId,
+  NodeId,
   RuntimeRequestId,
   RunId,
   type OrchestrationV2Run,
@@ -236,6 +237,23 @@ describe("isAutoSettlementCandidate", () => {
 });
 
 describe("resolveAutoSettlementAt", () => {
+  it("starts both the inactivity clock and PR comparison at promotion", () => {
+    const input = {
+      thread: shell({ latestUserMessageAt: at(-7 * DAY_MS), promotedAt: at(0) }),
+      pullRequest: { state: "merged" as const, mergedAt: DateTime.formatIso(at(-1)) },
+      nowMs: NOW_MS,
+      autoSettleAfterDays: 2,
+      autoSettleOnMerge: true,
+    };
+    expect(ThreadSettlementService.resolveAutoSettlementAt(input)).toBeNull();
+    expect(
+      ThreadSettlementService.resolveAutoSettlementAt({
+        ...input,
+        nowMs: NOW_MS + 3 * DAY_MS,
+      }),
+    ).toEqual(at(0));
+  });
+
   it("keeps threads with a PR from inactivity settlement only when asked", () => {
     const input = {
       thread: shell({
@@ -800,6 +818,28 @@ const appThread = (
     deletedAt: null,
   };
 };
+const subagentRun = (
+  parent: OrchestrationV2AppThread,
+  threadId: ThreadId,
+  status: "running" | "completed",
+): OrchestrationV2Run => ({
+  id: RunId.make(`run:${threadId}`),
+  threadId,
+  ordinal: 1,
+  providerInstanceId: parent.providerInstanceId,
+  modelSelection: parent.modelSelection,
+  providerThreadId: null,
+  userMessageId: MessageId.make(`message:${threadId}`),
+  rootNodeId: null,
+  activeAttemptId: null,
+  status,
+  requestedAt: DateTime.makeUnsafe(NOW),
+  startedAt: DateTime.makeUnsafe(NOW),
+  completedAt: status === "completed" ? DateTime.makeUnsafe(NOW) : null,
+  checkpointId: null,
+  contextHandoffId: null,
+});
+
 const settledEvent = (thread: OrchestrationV2AppThread): OrchestrationV2DomainEvent => ({
   type: "thread.settled",
   id: EventId.make(`event:settled:${thread.id}`),
@@ -994,24 +1034,10 @@ describe("ThreadSettlementServiceV2 worker", () => {
             payload: thread,
           });
         }
-        const run = (threadId: ThreadId, status: "running" | "completed"): OrchestrationV2Run => ({
-          id: RunId.make(`run:${threadId}`),
-          threadId,
-          ordinal: 1,
-          providerInstanceId: parent.providerInstanceId,
-          modelSelection: parent.modelSelection,
-          providerThreadId: null,
-          userMessageId: MessageId.make(`message:${threadId}`),
-          rootNodeId: null,
-          activeAttemptId: null,
-          status,
-          requestedAt: DateTime.makeUnsafe(NOW),
-          startedAt: DateTime.makeUnsafe(NOW),
-          completedAt: status === "completed" ? DateTime.makeUnsafe(NOW) : null,
-          checkpointId: null,
-          contextHandoffId: null,
-        });
-        for (const payload of [run(recent.id, "completed"), run(busy.id, "running")]) {
+        for (const payload of [
+          subagentRun(parent, recent.id, "completed"),
+          subagentRun(parent, busy.id, "running"),
+        ]) {
           yield* store.apply({
             type: "run.created",
             id: EventId.make(`created:${payload.id}`),
@@ -1055,7 +1081,7 @@ describe("ThreadSettlementServiceV2 worker", () => {
             id: EventId.make("busy:completed"),
             threadId: busy.id,
             occurredAt: DateTime.makeUnsafe(NOW),
-            payload: run(busy.id, "completed"),
+            payload: subagentRun(parent, busy.id, "completed"),
           };
           yield* store.apply(finished);
           yield* fixture.publishEvent(finished);
@@ -1074,7 +1100,62 @@ describe("ThreadSettlementServiceV2 worker", () => {
       }).pipe(Effect.provide(projectionStoreSql)),
   );
 
-  it.effect("settles a finished subagent whose pinned parent never settles", () =>
+  it.effect("keeps a promoted provider subagent active until its runless turn ends", () =>
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const parentId = ThreadId.make("provider-parent");
+      const thread = appThread("native-child", null);
+      const threadId = thread.id;
+      const now = thread.createdAt;
+      yield* store.apply({
+        type: "thread.created",
+        id: EventId.make("native-child:created"),
+        threadId,
+        occurredAt: now,
+        payload: {
+          ...thread,
+          creationSource: "provider",
+          lineage: {
+            rootThreadId: parentId,
+            parentThreadId: parentId,
+            relationshipToParent: "subagent",
+          },
+          promotedAt: now,
+        },
+      });
+      const nodeId = NodeId.make("native-root-turn");
+      for (const status of ["running", "completed"] as const) {
+        yield* store.apply({
+          type: "node.updated",
+          id: EventId.make(`native-child:${status}`),
+          threadId,
+          occurredAt: now,
+          payload: {
+            id: nodeId,
+            threadId,
+            runId: null,
+            parentNodeId: null,
+            rootNodeId: nodeId,
+            kind: "root_turn",
+            status,
+            countsForRun: false,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            runtimeRequestId: null,
+            checkpointScopeId: null,
+            startedAt: now,
+            completedAt: status === "completed" ? now : null,
+          },
+        });
+        expect(
+          (yield* store.getSettlementCandidates(threadId)).map((candidate) => candidate.id),
+        ).toEqual(status === "completed" ? [threadId] : []);
+      }
+    }).pipe(Effect.provide(projectionStoreSql)),
+  );
+
+  it.effect("demoting a child of a pinned parent restores child settlement", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse(NOW));
       const store = yield* ProjectionStore.ProjectionStoreV2;
@@ -1087,7 +1168,12 @@ describe("ThreadSettlementServiceV2 worker", () => {
           relationshipToParent: "subagent" as const,
         },
       };
-      for (const thread of [parent, child]) {
+      const promoted = {
+        ...child,
+        id: ThreadId.make("promoted-child"),
+        promotedAt: DateTime.makeUnsafe(NOW),
+      };
+      for (const thread of [parent, child, promoted]) {
         yield* store.apply({
           type: "thread.created",
           id: EventId.make(`created:${thread.id}`),
@@ -1096,31 +1182,22 @@ describe("ThreadSettlementServiceV2 worker", () => {
           payload: thread,
         });
       }
-      const run: OrchestrationV2Run = {
-        id: RunId.make(`run:${child.id}`),
-        threadId: child.id,
-        ordinal: 1,
-        providerInstanceId: parent.providerInstanceId,
-        modelSelection: parent.modelSelection,
-        providerThreadId: null,
-        userMessageId: MessageId.make(`message:${child.id}`),
-        rootNodeId: null,
-        activeAttemptId: null,
-        status: "completed",
-        requestedAt: DateTime.makeUnsafe(NOW),
-        startedAt: DateTime.makeUnsafe(NOW),
-        completedAt: DateTime.makeUnsafe(NOW),
-        checkpointId: null,
-        contextHandoffId: null,
-      };
-      yield* store.apply({
-        type: "run.created",
-        id: EventId.make(`created:${run.id}`),
-        threadId: child.id,
-        occurredAt: DateTime.makeUnsafe(NOW),
-        payload: run,
-      });
+      for (const thread of [child, promoted]) {
+        const run = subagentRun(parent, thread.id, "completed");
+        yield* store.apply({
+          type: "run.created",
+          id: EventId.make(`created:${run.id}`),
+          threadId: thread.id,
+          occurredAt: DateTime.makeUnsafe(NOW),
+          payload: run,
+        });
+      }
+      const demotedChildSettled = yield* Deferred.make<void>();
       const fixture = yield* makeHarness({
+        onDispatch: (command) =>
+          command.threadId === promoted.id
+            ? Deferred.succeed(demotedChildSettled, undefined)
+            : Effect.void,
         snapshot: makeSnapshot([]),
         projections: store,
         settings: { ...DEFAULT_SERVER_SETTINGS, sidebarAutoSettleAfterDays: 2 },
@@ -1132,6 +1209,20 @@ describe("ThreadSettlementServiceV2 worker", () => {
         expect(yield* Ref.get(fixture.commands)).toEqual([
           expect.objectContaining({ type: "thread.auto-settle", threadId: child.id }),
         ]);
+        const demoted: OrchestrationV2DomainEvent = {
+          type: "thread.demoted",
+          id: EventId.make("demote-child"),
+          threadId: promoted.id,
+          occurredAt: DateTime.makeUnsafe(NOW),
+          payload: { ...promoted, promotedAt: null },
+        };
+        yield* store.apply(demoted);
+        yield* fixture.publishEvent(demoted);
+        yield* Deferred.await(demotedChildSettled);
+        yield* service.drain;
+        const commands = yield* Ref.get(fixture.commands);
+        expect(commands.map((command) => command.threadId)).toEqual([child.id, promoted.id]);
+        expect(commands[1]?.settledAt).toBeUndefined();
       }).pipe(Effect.provide(fixture.layer));
     }).pipe(Effect.provide(projectionStoreSql)),
   );

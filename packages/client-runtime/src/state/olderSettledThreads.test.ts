@@ -19,6 +19,7 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as TestClock from "effect/testing/TestClock";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import {
@@ -378,6 +379,33 @@ const shellSnapshot = (input: {
   } as unknown as OrchestrationV2ShellSnapshot);
 
 describe("createOlderSettledThreadAtoms", () => {
+  it.effect("refreshes the count when another client demotes an unloaded older thread", () =>
+    Effect.gen(function* () {
+      const { replies, atoms, registry, setShell, until } = yield* makeAtoms();
+      const snapshot = shellSnapshot({ sequence: 3, asOfSequence: 3, count: 1 });
+      setShell({ snapshot, generation: 1, status: "live" });
+      const counts = atoms.olderSettledAtom(environmentId);
+      registry.mount(counts);
+      expect(registry.get(counts)?.counts.get(project)).toBe(1);
+
+      const original = Option.getOrThrow(snapshot);
+      const demoted = { ...row("child", { settledDay: 25, subagent: true }), promotedAt: null };
+      yield* Queue.offer(replies, Effect.succeed({ snapshotSequence: 4, threads: [], counts: [] }));
+      setShell({
+        snapshot: Option.some({
+          ...original,
+          snapshotSequence: 4,
+          threads: [...original.threads, demoted],
+        }),
+        generation: 1,
+        status: "live",
+      });
+      yield* TestClock.adjust("500 millis");
+      const refreshed = yield* until(counts, (value) => value?.counts.size === 0);
+      expect(refreshed?.counts.has(project)).toBe(false);
+    }),
+  );
+
   it.effect("reads pages in order until a short one, and retries a failed page", () =>
     Effect.gen(function* () {
       const { replies, requests, atoms, registry, setShell, until } = yield* makeAtoms();

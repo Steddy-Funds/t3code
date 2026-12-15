@@ -395,6 +395,25 @@ it.layer(layerTest)("ThreadSearch", (it) => {
           (yield* search.searchThreads({ query: "pelican" })).matches.map((m) => m.threadId),
           [listed],
         );
+        const child = yield* projections.getThread(delegate);
+        for (const type of ["thread.promoted", "thread.demoted"] as const) {
+          yield* projections.apply({
+            type,
+            id: EventId.make(type),
+            threadId: delegate,
+            occurredAt: at(1),
+            payload: { ...child, promotedAt: type === "thread.promoted" ? at(1) : null },
+          });
+          const expected = type === "thread.promoted" ? [listed, delegate] : [listed];
+          assert.sameMembers(
+            (yield* search.search({ query: "pelican" })).matches.map((m) => m.threadId),
+            expected,
+          );
+          assert.sameMembers(
+            (yield* search.searchThreads({ query: "pelican" })).matches.map((m) => m.threadId),
+            expected,
+          );
+        }
       }),
   );
 

@@ -71,6 +71,7 @@ export function LineageAgentsView(props: {
         return (
           <View key={row.key} className="border-b border-border">
             <AgentSheetRow
+              thread={node?.thread ?? null}
               target={
                 node === null
                   ? null

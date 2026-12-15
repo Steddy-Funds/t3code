@@ -1,3 +1,4 @@
+import { lineageParentRef, threadPromotionAction } from "@t3tools/client-runtime/state/threads";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
@@ -49,7 +50,7 @@ import { type EnvironmentId, type EnvironmentMachineKind } from "@t3tools/contra
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { findSearchTokenRanges, splitSearchText } from "@t3tools/shared/paletteSearch";
 import { msg, type Msg } from "gt-i18n";
-import { memo } from "react";
+import { memo, type ReactNode } from "react";
 import { useNavigation } from "nitro-ui-navigation";
 import type { StackNavigationProp } from "nitro-ui-navigation";
 import { Platform } from "nitro-ui-core";
@@ -65,7 +66,7 @@ import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import { environmentServerConfigsAtom, useNowAfter } from "../../state/threadList.ts";
-import { warmThread } from "../../state/threads.ts";
+import { environmentThreadShells, warmThread } from "../../state/threads.ts";
 import { type MenuEntry, ContextMenu } from "../../ui/ContextMenu.tsx";
 import { Icon, preloadIcons } from "../../ui/Icon.tsx";
 import { MenuOverlay } from "../../ui/MenuButton.tsx";
@@ -651,6 +652,7 @@ type ThreadPrBadge = NonNullable<ReturnType<typeof threadPrBadge>>;
 
 /** What a listed card reads and does beyond drawing its thread. */
 interface ThreadCardLive {
+  readonly parentLink: ReactNode;
   readonly hostPressure: ThreadHostPressureNote | null;
   readonly onOpenPullRequest: (pr: ThreadPrBadge) => void;
   readonly onOpenIssues: (() => void) | undefined;
@@ -846,8 +848,9 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
         ) : undefined
       }
       topTrailing={
-        props.hasQueuedMessages || props.pinned || hostPressure !== null ? (
+        props.hasQueuedMessages || props.pinned || hostPressure !== null || live?.parentLink ? (
           <>
+            {live?.parentLink}
             {props.hasQueuedMessages ? (
               <Icon name="tray.and.arrow.up" size={12} color={tone.muted} opacity={fadeOpacity} />
             ) : null}
@@ -990,6 +993,7 @@ function defaultThreadCard(
           {thread.title}
         </Text>
         <View layout={STATUS_CLUSTER_LAYOUT}>
+          {live.parentLink}
           {props.hasQueuedMessages ? (
             <Icon name="tray.and.arrow.up" size={12} color={tone.muted} opacity={fadeOpacity} />
           ) : null}
@@ -1218,6 +1222,13 @@ function ThreadListRowView(props: ThreadRowData) {
         return Actions.archiveThread(thread);
       case "delete":
         return Actions.confirmDeleteThread(thread);
+      case "promote":
+      case "demote":
+        void Actions.changeThreadPromotion(
+          { environmentId: thread.environmentId, threadId: thread.id },
+          id,
+        );
+        return;
       case "pin":
         void Actions.pinThread(thread);
         return;
@@ -1329,6 +1340,7 @@ function ThreadListRowView(props: ThreadRowData) {
       snoozeEntries,
       canMoveUp: item.canMoveUp,
       canMoveDown: item.canMoveDown,
+      promotionSupported: config?.environment.capabilities.threadPromotion === true,
       canShareWithGuest: canShareWithGuest(sharePermitted, config),
       canMoveWorkspace,
       canContinueElsewhere,
@@ -1417,7 +1429,23 @@ function ThreadListRowView(props: ThreadRowData) {
             title: firstIssue.title,
           });
         };
+  const parentRef = thread.promotedAt != null && !selectionMode ? lineageParentRef(thread) : null;
   const live: ThreadCardLive = {
+    parentLink: parentRef ? (
+      <Pressable
+        layout={{ width: 22, height: 22, alignItems: "center", justifyContent: "center" }}
+        onPress={() => {
+          const parent = appAtomRegistry.get(environmentThreadShells.threadShellAtom(parentRef));
+          selectSplitDetail<DetailRoutes, "Thread">(navigation, splitRole, "Thread", {
+            ...parentRef,
+            title: parent?.title ?? thread.delegatedFrom?.title ?? m(msg("Thread")),
+            subtitle: "",
+          });
+        }}
+      >
+        <Icon name="arrow.turn.left.up" size={14} color={theme.iconMuted} />
+      </Pressable>
+    ) : null,
     hostPressure,
     onOpenPullRequest: (pr) => {
       if (selectionMode) return;
@@ -1558,6 +1586,7 @@ function ThreadListRowView(props: ThreadRowData) {
             />
           )}
         </View>
+        {live.parentLink}
         {hostPressure === null ? null : (
           <ThreadHostPressureIcon
             note={hostPressure}
@@ -1720,6 +1749,7 @@ function threadRowMenu(input: {
   readonly snoozeEntries: ReadonlyArray<MenuEntry>;
   readonly canMoveUp: boolean;
   readonly canMoveDown: boolean;
+  readonly promotionSupported: boolean;
   readonly canShareWithGuest: boolean;
   readonly canMoveWorkspace: boolean;
   readonly canContinueElsewhere: boolean;
@@ -1816,7 +1846,17 @@ function threadRowMenu(input: {
         ]
       : []),
   ];
+  const promotion = threadPromotionAction(thread, input.promotionSupported, m);
   const organizeBase: RowMenuAction[] = [
+    ...(promotion
+      ? [
+          {
+            id: promotion.id,
+            title: promotion.label,
+            image: promotion.id === "promote" ? "arrow.up" : "arrow.down",
+          },
+        ]
+      : []),
     ...(input.canMoveWorkspace
       ? [
           {

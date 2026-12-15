@@ -13,6 +13,12 @@ T3 Code supports running parallel agents—either spawned natively by a provider
 
 ## Follow and manage subagents
 
+To follow a subagent or a task on a linked machine in your sidebar, open **Lineage** or **Agents** and choose **Show as top-level thread** on its row. It stays in its parent's agent list and still reports back. Use the arrow on its sidebar row to open the parent.
+
+Showing a settled child this way reopens it. It follows your usual automatic settlement rules while it has its own row. Choose **Show under parent** from its menu to return it to the child list only.
+
+Deleting a parent also deletes its local subagents, including any you show at the top level.
+
 - **Inspect**: Click a subagent card in the conversation or open **Agents** in the thread to view its timeline.
 - **Side panel vs. main view**: On web and desktop, subagents open as a tab in the right panel by default (`Cmd`/`Ctrl`-click or middle-click opens in the main view). Change the default in **Settings → Chat → Open subagents and side chats in**.
 - **Stopping & archiving**: Pressing **Stop** on a parent thread also stops its delegated subagents. Wait for or cancel active delegated tasks before archiving the parent thread.

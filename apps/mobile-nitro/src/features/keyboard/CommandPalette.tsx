@@ -1,3 +1,5 @@
+import { threadPromotionAction } from "@t3tools/client-runtime/state/threads";
+import { changeThreadPromotion } from "../home/threadListActions.ts";
 import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
@@ -14,6 +16,7 @@ import {
 import {
   type EnvironmentId,
   type ScopedThreadRef,
+  AuthOrchestrationOperateScope,
   THREAD_JUMP_KEYBINDING_COMMANDS,
 } from "@t3tools/contracts";
 import {
@@ -61,7 +64,7 @@ import {
 import { environmentPresentations } from "../../state/environments.ts";
 import { beginNewChat, newChatDraftAtom, selectNewChatProject } from "../../state/newChat.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { serverEnvironment } from "../../state/server.ts";
+import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
 import { useThreadSearch } from "../../state/threadList.ts";
 import {
   environmentProjects,
@@ -300,6 +303,10 @@ function CommandPaletteContent() {
   }, [isOpen]);
 
   const activeThreadRef: ScopedThreadRef | null = activeRoute.threadRef;
+  const canOperate = useEnvironmentScope(
+    activeThreadRef?.environmentId ?? null,
+    AuthOrchestrationOperateScope,
+  );
   const activeThread = useAtomValue(
     activeThreadRef ? environmentThreadShells.threadShellAtom(activeThreadRef) : NO_THREAD_SHELL,
   );
@@ -522,6 +529,23 @@ function CommandPaletteContent() {
           run: () => runCommand(command),
         })),
       );
+      const promotion =
+        activeThread && canOperate
+          ? threadPromotionAction(
+              activeThread,
+              activeServerConfig?.environment.capabilities.threadPromotion,
+              m,
+            )
+          : null;
+      if (promotion) {
+        actions.push({
+          key: promotion.id,
+          kind: "action",
+          title: promotion.label,
+          searchTerms: [promotion.id, "lineage", "parent"],
+          run: () => void changeThreadPromotion(activeThreadRef, promotion.id),
+        });
+      }
       if (shareWithGuestAllowed) {
         actions.push({
           key: "shareWithGuest",
@@ -606,6 +630,8 @@ function CommandPaletteContent() {
   }, [
     activeThread,
     activeThreadRef,
+    activeServerConfig,
+    canOperate,
     canMoveWorkspace,
     shareWithGuestAllowed,
     canTriage,

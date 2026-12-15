@@ -1,6 +1,6 @@
 import {
   EnvironmentId,
-  isListedThreadLineage,
+  isListedAppThread,
   OrchestrationSearchThreadsInput,
   ProjectId,
   type OrchestrationThreadSearchMatch,
@@ -97,12 +97,10 @@ export function threadTitleMatchesQuery(title: string, query: string): boolean {
 }
 
 /**
- * Filters a thread list to top-level searchable conversations: excludes archived
- * threads, subagents, remote delegates (`delegatedFrom`), side chats, workflow
- * steps, and departed handoff copies.
+ * Search active top-level conversations, including children with their own row.
  */
 export function filterSearchableThreads<
-  T extends Pick<EnvironmentThreadShell, "archivedAt" | "lineage"> & {
+  T extends Pick<EnvironmentThreadShell, "archivedAt" | "lineage" | "promotedAt"> & {
     readonly delegatedFrom?: EnvironmentThreadShell["delegatedFrom"] | undefined;
     readonly handoff?: EnvironmentThreadShell["handoff"] | undefined;
   },
@@ -111,8 +109,7 @@ export function filterSearchableThreads<
     (thread) =>
       thread.archivedAt === null &&
       thread.handoff?.state !== "departed" &&
-      thread.delegatedFrom == null &&
-      isListedThreadLineage(thread.lineage),
+      isListedAppThread(thread),
   );
 }
 

@@ -81,7 +81,11 @@ import {
   type ThreadGroup,
   type ThreadId,
 } from "@t3tools/contracts";
-import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
+import {
+  resolveListedAncestorThreadRef,
+  threadDeletionMessage,
+  threadPromotionAction,
+} from "@t3tools/client-runtime/state/threads";
 
 import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import {
@@ -163,6 +167,7 @@ import {
   useAllEnvironmentProjectSnapshotsReady,
   useDelegatedUnderParent,
   useProjects,
+  readThreadShells,
   useServerConfigs,
   useQuietThreadShells,
   readEnvironmentThreadGroupsEnabled,
@@ -262,6 +267,7 @@ import {
 } from "./Sidebar.snooze";
 import { deriveProviderEntriesByEnvironment } from "../providerInstances";
 import { useStableCallback } from "../hooks/useStableCallback";
+import { useThreadPromotion } from "../hooks/useThreadPromotion";
 import { threadLoadMenuState, useThreadLoadMenuActions } from "../hooks/useThreadLoadMenuActions";
 import {
   resolveSidebarRouteReveal,
@@ -1196,6 +1202,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     reorderActiveThread,
     markThreadUnread,
     archiveThread,
+    confirmAndDeleteThread,
     deleteThread,
   } = useThreadActions();
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
@@ -1205,6 +1212,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     reportFailure: false,
   });
   const runLoadMenuAction = useThreadLoadMenuActions();
+  const changePromotion = useThreadPromotion();
   const setThreadGroup = useOrchestrationCommand(threadEnvironment.setGroup, {
     reportFailure: false,
   });
@@ -3352,16 +3360,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       if (confirmThreadDelete) {
         const confirmed = await settlePromise(() =>
           api.dialogs.confirm(
-            [
-              gt`${plural(
-                { count },
-                {
-                  one: part`Delete ${{ count }} thread?`,
-                  other: part`Delete ${{ count }} threads?`,
-                },
-              )}`,
-              gt`This permanently clears conversation history for these threads.`,
-            ].join("\n"),
+            threadDeletionMessage(
+              [
+                gt`${plural(
+                  { count },
+                  {
+                    one: part`Delete ${{ count }} thread?`,
+                    other: part`Delete ${{ count }} threads?`,
+                  },
+                )}`,
+                gt`This permanently clears conversation history for these threads.`,
+              ].join("\n"),
+              selectedThreads,
+              readThreadShells(),
+              m,
+            ),
             { variant: "destructive" },
           ),
         );
@@ -3514,6 +3527,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 ? { grouped: !!thread.group }
                 : {}),
               branch: thread.branch ?? null,
+              promotion: threadPromotionAction(
+                thread,
+                serverConfigs.get(thread.environmentId)?.environment.capabilities.threadPromotion,
+                m,
+              ),
               isPinned,
               isSettled,
               isSnoozed,
@@ -3580,6 +3598,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           return;
         }
         switch (clicked.value) {
+          case "promote":
+          case "demote":
+            await changePromotion(threadRef, clicked.value);
+            return;
           case "group":
             openThreadGroupDialog({ kind: "add", threads: [thread] });
             return;
@@ -3710,19 +3732,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           }
           case "delete": {
-            if (confirmThreadDelete) {
-              const confirmed = await settlePromise(() =>
-                api.dialogs.confirm(
-                  [
-                    gt`Delete thread "${{ title: thread.title }}"?`,
-                    gt`This permanently clears conversation history for this thread.`,
-                  ].join("\n"),
-                  { variant: "destructive" },
-                ),
-              );
-              if (confirmed._tag === "Failure" || !confirmed.value) return;
-            }
-            const result = await deleteThread(threadRef);
+            const result = await confirmAndDeleteThread(threadRef, thread.title);
             if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
               const error = squashAtomCommandFailure(result);
               toastManager.add(

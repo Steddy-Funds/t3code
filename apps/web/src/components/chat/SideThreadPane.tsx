@@ -36,7 +36,12 @@ import {
   type ThreadSurface,
   useRightPanelStore,
 } from "../../rightPanelStore";
-import { useQuietThreadProjection, useQuietThreadShell } from "../../state/entities";
+import { threadDeletionMessage } from "@t3tools/client-runtime/state/threads";
+import {
+  readThreadShells,
+  useQuietThreadProjection,
+  useQuietThreadShell,
+} from "../../state/entities";
 import { useEnvironmentProviders } from "../../state/environments";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentScope } from "../../state/session";
@@ -225,10 +230,15 @@ export default function SideThreadPane(props: {
       if (!api) return;
       const confirmed = await settlePromise(() =>
         api.dialogs.confirm(
-          [
-            gt`Delete side chat "${{ title: shell.title }}"?`,
-            gt`This permanently clears its conversation history.`,
-          ].join("\n"),
+          threadDeletionMessage(
+            [
+              gt`Delete side chat "${{ title: shell.title }}"?`,
+              gt`This permanently clears its conversation history.`,
+            ].join("\n"),
+            [threadRef],
+            readThreadShells(),
+            m,
+          ),
           { variant: "destructive" },
         ),
       );

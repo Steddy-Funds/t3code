@@ -30,9 +30,11 @@ import {
   threadRuntimeHasInterruptibleRun,
 } from "@t3tools/client-runtime/state/thread-execution";
 import {
+  threadPromotionAction,
   EMPTY_ENVIRONMENT_THREAD_STATE,
   threadErrorText,
 } from "@t3tools/client-runtime/state/threads";
+import { changeThreadPromotion } from "../home/threadListActions.ts";
 import { workspacePreparationRetryRunIds } from "@t3tools/client-runtime/state/turn-item-presentation";
 import {
   buildThreadFeed,
@@ -704,8 +706,26 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     shell.handoff?.state !== "departed" &&
     shell.handoff?.state !== "departing";
 
-  // apps/mobile reaches these from its command palette and the thread row; Nitro has no palette.
+  const promotionThread = shell ?? projection?.thread;
+  const promotionSupported = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    (config) => config?.environment.capabilities.threadPromotion,
+  );
+  const promotion = promotionThread
+    ? threadPromotionAction(promotionThread, promotionSupported, m)
+    : null;
   const threadMenuItems = [
+    ...(promotion
+      ? [
+          {
+            id: promotion.id,
+            title: promotion.label,
+            icon: promotion.id === "promote" ? "arrow.up" : "arrow.down",
+            disabled: !canOperate,
+            onPress: () => void changeThreadPromotion(threadRef, promotion.id),
+          },
+        ]
+      : []),
     ...(hasDevin && editorCwd !== null
       ? [
           {

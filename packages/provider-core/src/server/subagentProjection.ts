@@ -101,6 +101,7 @@ export function makeSubagentChildThread(input: {
     snoozedUntil: null,
     snoozedAt: null,
     ...(inherited.tags === undefined ? {} : { tags: withPinTags(inherited.tags, []) }),
+    promotedAt: null,
     pinnedAt: null,
     pinOrderKey: null,
     autoSettleDisabledAt: null,

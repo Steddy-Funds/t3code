@@ -1,11 +1,14 @@
-import { isListedThreadLineage } from "@t3tools/contracts";
+import { isListedAppThread } from "@t3tools/contracts";
 
 import type { EnvironmentProject, EnvironmentThreadShell } from "./models.ts";
 import { mFallback, msg, plural, part } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 export function planProjectRemoval<
-  Thread extends Pick<EnvironmentThreadShell, "environmentId" | "projectId" | "lineage">,
+  Thread extends Pick<
+    EnvironmentThreadShell,
+    "environmentId" | "projectId" | "lineage" | "promotedAt"
+  >,
 >(
   options: {
     readonly members: ReadonlyArray<
@@ -27,9 +30,8 @@ export function planProjectRemoval<
   const projectThreads = threads.filter((thread) =>
     memberKeys.has(`${thread.environmentId}:${thread.projectId}`),
   );
-  // Side chats and subagents go with their parent but never show in thread lists.
   const threadCount =
-    projectThreads.filter((thread) => isListedThreadLineage(thread.lineage)).length +
+    projectThreads.filter((thread) => isListedAppThread(thread, false)).length +
     (options.unloadedThreadCount ?? 0);
   const isWholeGroup = members.length === groupMemberCount;
   const targetKind = hasOtherMembers || !isWholeGroup ? "checkout" : "project";

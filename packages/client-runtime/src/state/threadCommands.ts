@@ -9,6 +9,7 @@ import {
   type EnvironmentId,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadShell,
+  applyThreadPromotion,
   withPinTags,
 } from "@t3tools/contracts";
 
@@ -64,6 +65,7 @@ import {
   reorderActiveThread,
   setThreadAutoSettle,
   setThreadPriority,
+  setThreadPromoted,
   setThreadAutonomy,
   setThreadTag,
   settleThread,
@@ -340,6 +342,12 @@ export function createThreadEnvironmentAtoms<R, E>(
     unsnooze: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:unsnooze",
       execute: withShellReceipt(unsnoozeThread),
+      scheduler,
+      concurrency,
+    }),
+    setPromoted: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:set-promoted",
+      execute: withShellReceipt(setThreadPromoted),
       scheduler,
       concurrency,
     }),
@@ -743,6 +751,9 @@ export function createThreadEnvironmentAtoms<R, E>(
       ...thread,
       autoSettleDisabledAt: input.enabled ? null : (thread.autoSettleDisabledAt ?? now),
     })),
+    setPromoted: optimistic.wrap(commands.setPromoted, (thread, input, now) =>
+      applyThreadPromotion(thread, input.promoted ? now : null),
+    ),
     pin: optimistic.wrap(commands.pin, (thread, input, now) => {
       // Changing a pinned thread's class leaves its snooze and settle state, as the server does.
       if (thread.pinnedAt != null && input.pinTags !== undefined) {

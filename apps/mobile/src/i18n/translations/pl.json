@@ -810,6 +810,7 @@
   "ac0e7f48d9a9bd7e": "Uśpij",
   "b457763e63509c34": ["Wybierz, kiedy uśpić ", ["title"]],
   "ec4f6e28432c3506": "Uśpij do",
+  "cdb305d7c5065a39": "Wątek",
   "e881e0167d419c25": [["title"], " (zaznaczony)"],
   "d94129ffe0e9924e": [["title"], " (niezaznaczony)"],
   "d49a2e7210b8429e": "Zarchiwizuj",
@@ -919,6 +920,8 @@
   "621572aad5273a78": "Nie udało się przypiąć wątku.",
   "c677590697eb04bc": "Nie udało się odpiąć wątku",
   "3dbe265bc0385cb2": "Nie udało się odpiąć wątku.",
+  "8d959f277c62e47a": "Nie udało się zaktualizować wątku",
+  "4f6f8b15315d1da7": "Wystąpił błąd.",
   "0e92865e18bc4a40": "Nie udało się zaktualizować automatycznego dokańczania",
   "c773f8ffc9995bd7": "Serwer tego środowiska nie obsługuje jeszcze wyłączania automatycznego dokańczania dla pojedynczych wątków. Zaktualizuj serwer, aby z tego korzystać.",
   "3a0028d38a615336": "Nie udało się zmienić ustawienia automatycznego dokańczania.",
@@ -1351,7 +1354,6 @@
   "10f33cd033e597a3": [["environment"], " has no projects yet."],
   "a74eb96e6aa6c0f0": "Nad czym mamy pracować?",
   "c36c23be384f23a0": "Zapytaj o cokolwiek",
-  "4f6f8b15315d1da7": "Wystąpił błąd.",
   "60bbf444f2350154": "Nie udało się anulować klonowania",
   "2722434ea4c58f16": "Nie udało się ponowić klonowania",
   "ee5d3169444bf0f9": "Nie udało się usunąć projektu",
@@ -3070,7 +3072,6 @@
   "614cb7779d6932a5": "Brak dostępnych projektów",
   "77a5a402f217da4b": "Permissions",
   "77a5ed2fca169850": "Uruchomienia trafiają do",
-  "cdb305d7c5065a39": "Wątek",
   "9d1b5fc49478c312": "Rozpoczęty przez pierwsze uruchomienie",
   "d4b2f7ee5a355f8b": "Obszar roboczy",
   "a7b5526677a20ae6": "Uruchom w",
@@ -9551,6 +9552,9 @@
   "8d962e28492f3fd6": [["minutes"], " min"],
   "410d2dafa1c24692": [["hours"], " godz."],
   "82e06f1c9780e8ed": [["days"], " dni"],
+  "99a4ed0b4a7dbbc9": "Pokaż jako wątek najwyższego poziomu",
+  "02b4b6b4f315f759": "Pokaż pod wątkiem nadrzędnym",
+  "9beb28ae9fd20f30": "Wątki przeniesione na najwyższy poziom, które także zostaną usunięte",
   "758efd84eae21704": [
     [
       "kind",
@@ -15016,6 +15020,7 @@
       }
     ]
   ],
+  "06eaa31e4413f4f0": "Otwórz wątek nadrzędny",
   "6f85c9695b17c08a": "Open agents",
   "44cce1ae2a0c6181": "Uporządkuj wątki…",
   "b5afcade5e7883d8": "Pin as",

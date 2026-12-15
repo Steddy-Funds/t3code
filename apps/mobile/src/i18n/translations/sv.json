@@ -734,6 +734,7 @@
   "ac0e7f48d9a9bd7e": "Snooza",
   "b457763e63509c34": ["Välj när ", ["title"], " ska snoozas"],
   "ec4f6e28432c3506": "Snooza till",
+  "cdb305d7c5065a39": "Tråd",
   "e881e0167d419c25": [["title"], " (markerad)"],
   "d94129ffe0e9924e": [["title"], " (inte markerad)"],
   "d49a2e7210b8429e": "Arkivera",
@@ -835,6 +836,8 @@
   "621572aad5273a78": "Tråden kunde inte fästas.",
   "c677590697eb04bc": "Kunde inte lossa tråden",
   "3dbe265bc0385cb2": "Tråden kunde inte lossas.",
+  "8d959f277c62e47a": "Det gick inte att uppdatera tråden",
+  "4f6f8b15315d1da7": "Ett fel uppstod.",
   "0e92865e18bc4a40": "Kunde inte uppdatera automatisk markering som klar",
   "c773f8ffc9995bd7": "Den här miljöns server stöder inte att stänga av automatisk markering som klar per tråd än. Uppdatera servern för att använda det.",
   "3a0028d38a615336": "Inställningen för automatisk markering som klar kunde inte ändras.",
@@ -1225,7 +1228,6 @@
   "10f33cd033e597a3": [["environment"], " har inga projekt än."],
   "a74eb96e6aa6c0f0": "Vad ska vi jobba med?",
   "c36c23be384f23a0": "Fråga vad som helst",
-  "4f6f8b15315d1da7": "Ett fel uppstod.",
   "60bbf444f2350154": "Det gick inte att avbryta kloningen",
   "2722434ea4c58f16": "Det gick inte att försöka klona igen",
   "ee5d3169444bf0f9": "Det gick inte att ta bort projektet",
@@ -2900,7 +2902,6 @@
   "614cb7779d6932a5": "Inga projekt tillgängliga",
   "77a5a402f217da4b": "Permissions",
   "77a5ed2fca169850": "Körningar hamnar i",
-  "cdb305d7c5065a39": "Tråd",
   "9d1b5fc49478c312": "Startas av den första körningen",
   "d4b2f7ee5a355f8b": "Arbetsyta",
   "a7b5526677a20ae6": "Kör i",
@@ -8678,6 +8679,9 @@
   "8d962e28492f3fd6": [["minutes"], " min"],
   "410d2dafa1c24692": [["hours"], " h"],
   "82e06f1c9780e8ed": [["days"], " d"],
+  "99a4ed0b4a7dbbc9": "Visa som tråd på översta nivån",
+  "02b4b6b4f315f759": "Visa under överordnad tråd",
+  "9beb28ae9fd20f30": "Trådar som flyttats till översta nivån och som också kommer att raderas",
   "758efd84eae21704": [
     [
       "kind",
@@ -13800,6 +13804,7 @@
       }
     ]
   ],
+  "06eaa31e4413f4f0": "Öppna överordnad tråd",
   "6f85c9695b17c08a": "Open agents",
   "44cce1ae2a0c6181": "Ordna trådar…",
   "b5afcade5e7883d8": "Pin as",

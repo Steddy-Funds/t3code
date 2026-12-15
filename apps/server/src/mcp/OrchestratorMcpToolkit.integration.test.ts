@@ -12,6 +12,7 @@ import {
   OrchestratorMcpThreadInterruptResult,
   OrchestratorMcpThreadSendResult,
   OrchestratorMcpThreadReadResult,
+  OrchestratorMcpThreadListResult,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -34,6 +35,7 @@ import { CodexOrchestratorReplayHarness } from "../orchestration-v2/Adapters/Cod
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -59,7 +61,12 @@ import * as PeerLinkRequests from "../peer/PeerLinkRequests.ts";
 import * as ReviewNotes from "./ReviewNotes.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 
-const layerOrchestratorToolkit = McpHttpServer.layerOrchestratorToolkit.pipe(
+const layerOrchestratorToolkit = Layer.merge(
+  McpHttpServer.layerOrchestratorToolkit,
+  McpHttpServer.layerThreadToolkit.pipe(
+    Layer.provide(ThreadSearch.layer.pipe(Layer.provide(SqlitePersistence.layerMemory))),
+  ),
+).pipe(
   Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
   Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
 );
@@ -84,6 +91,7 @@ const cancellationPrompt = "Remain active until the parent cancels this delegate
 const queuedFollowupPrompt = "Complete the queued follow-up and return the final result.";
 const queuedFollowupResult = "Queued delegated follow-up completed.";
 const decodeThreadRead = Schema.decodeUnknownEffect(OrchestratorMcpThreadReadResult);
+const decodeThreadList = Schema.decodeUnknownEffect(OrchestratorMcpThreadListResult);
 const longFollowupResult = "Long delegated follow-up line. ".repeat(1_500);
 
 const decodeDelegateTaskResult = Schema.decodeUnknownEffect(OrchestratorMcpDelegateTaskResult);
@@ -437,6 +445,23 @@ describe("orchestrator MCP toolkit", () => {
         );
         expect(delegatedChild.thread.lineage.relationshipToParent).toBe("subagent");
         expect(isProviderNativeSubagentThread(delegatedChild.thread)).toBe(false);
+        // Listing a delegate on its own must not break follow-ups or delivery to the parent.
+        const childId = localChild(delegated.childThreadId);
+        const organize = (action: "promote" | "demote") =>
+          invoke("t3_thread_organize", { threadId: childId, action });
+        const listedChild = Effect.gen(function* () {
+          const list = yield* invoke("t3_thread_list", { includeSubagents: false });
+          const { threads } = yield* decodeThreadList(list.structuredContent);
+          return threads.find((thread) => thread.threadId === childId);
+        });
+        expect(yield* listedChild).toBeUndefined();
+        expect((yield* organize("promote")).isError).not.toBe(true);
+        const promoted = yield* listedChild;
+        expect(promoted).toMatchObject({
+          promotedAt: expect.any(String),
+          parentThreadId,
+          relationshipToParent: "subagent",
+        });
         const followupStartSequence = yield* orchestrator.getThreadEventSequence(
           localChild(delegated.childThreadId),
         );
@@ -758,6 +783,7 @@ describe("orchestrator MCP toolkit", () => {
         expect(read.isError).not.toBe(true);
         expect(transferReads.length).toBeGreaterThan(0);
         const firstPage = yield* decodeThreadRead(read.structuredContent);
+        expect(firstPage.thread.promotedAt).toBe(promoted?.promotedAt);
         const finalItem = firstPage.items.find((item) => item.text === result.slice(0, 500));
         expect(finalItem).toBeDefined();
         if (result.length > 500) {
@@ -833,6 +859,14 @@ describe("orchestrator MCP toolkit", () => {
             .filter(({ fields }) => fields.includes("runs") || fields.includes("contextTransfers"))
             .map(({ threadId }) => threadId),
         ).toEqual([delegated.childThreadId]);
+
+        expect((yield* organize("demote")).isError).not.toBe(true);
+        expect(yield* listedChild).toBeUndefined();
+        const demoted = yield* invoke("t3_thread_read", { threadId: childId });
+        expect(demoted.structuredContent).toMatchObject({
+          thread: { parentThreadId, relationshipToParent: "subagent" },
+        });
+        expect(demoted.structuredContent).not.toHaveProperty("thread.promotedAt");
       }).pipe(Effect.provide(layerTest));
     }),
   );

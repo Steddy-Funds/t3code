@@ -736,6 +736,7 @@
   "ac0e7f48d9a9bd7e": "Posponer",
   "b457763e63509c34": ["Elige hasta cuándo posponer ", ["title"]],
   "ec4f6e28432c3506": "Posponer hasta",
+  "cdb305d7c5065a39": "Hilo",
   "e881e0167d419c25": [["title"], " (seleccionado)"],
   "d94129ffe0e9924e": [["title"], " (no seleccionado)"],
   "d49a2e7210b8429e": "Archivar",
@@ -841,6 +842,8 @@
   "621572aad5273a78": "No se pudo fijar el hilo.",
   "c677590697eb04bc": "No se pudo desfijar el hilo",
   "3dbe265bc0385cb2": "No se pudo desfijar el hilo.",
+  "8d959f277c62e47a": "No se pudo actualizar el hilo",
+  "4f6f8b15315d1da7": "Se produjo un error.",
   "0e92865e18bc4a40": "No se pudo actualizar la resolución automática",
   "c773f8ffc9995bd7": "El servidor de este entorno aún no permite desactivar la resolución automática por hilo. Actualiza el servidor para usarlo.",
   "3a0028d38a615336": "No se pudo cambiar el ajuste de resolución automática.",
@@ -1239,7 +1242,6 @@
   "10f33cd033e597a3": [["environment"], " aún no tiene proyectos."],
   "a74eb96e6aa6c0f0": "¿En qué trabajamos?",
   "c36c23be384f23a0": "Pregunta lo que quieras",
-  "4f6f8b15315d1da7": "Se produjo un error.",
   "60bbf444f2350154": "No se pudo cancelar la clonación",
   "2722434ea4c58f16": "No se pudo reintentar la clonación",
   "ee5d3169444bf0f9": "No se pudo quitar el proyecto",
@@ -2930,7 +2932,6 @@
   "614cb7779d6932a5": "No hay proyectos disponibles",
   "77a5a402f217da4b": "Permissions",
   "77a5ed2fca169850": "Las ejecuciones van a",
-  "cdb305d7c5065a39": "Hilo",
   "9d1b5fc49478c312": "Lo inicia la primera ejecución",
   "d4b2f7ee5a355f8b": "Espacio de trabajo",
   "a7b5526677a20ae6": "Ejecutar en",
@@ -8768,6 +8769,9 @@
   "8d962e28492f3fd6": [["minutes"], " min"],
   "410d2dafa1c24692": [["hours"], " h"],
   "82e06f1c9780e8ed": [["days"], " d"],
+  "99a4ed0b4a7dbbc9": "Mostrar como hilo de nivel superior",
+  "02b4b6b4f315f759": "Mostrar bajo el hilo principal",
+  "9beb28ae9fd20f30": "Hilos elevados al nivel superior que también se eliminarán",
   "758efd84eae21704": [
     [
       "kind",
@@ -13937,6 +13941,7 @@
       }
     ]
   ],
+  "06eaa31e4413f4f0": "Abrir el hilo principal",
   "6f85c9695b17c08a": "Open agents",
   "44cce1ae2a0c6181": "Organizar hilos…",
   "b5afcade5e7883d8": "Pin as",

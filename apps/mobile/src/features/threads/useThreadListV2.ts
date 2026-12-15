@@ -14,7 +14,7 @@ import type {
   PullRequestShelfFilter,
   WorkingShelfSort,
 } from "@t3tools/client-runtime/state/thread-shelves";
-import { isListedThreadLineage, type EnvironmentId, type PinTagSlug } from "@t3tools/contracts";
+import { isListedAppThread, type EnvironmentId, type PinTagSlug } from "@t3tools/contracts";
 import {
   buildBoringProjectFolderScopes,
   resolveProjectFolderNewThreadProject,
@@ -390,7 +390,7 @@ export function useThreadListV2(input: {
       threads.flatMap((thread) =>
         thread.pinnedAt != null &&
         thread.archivedAt === null &&
-        isListedThreadLineage(thread.lineage) &&
+        isListedAppThread(thread, false) &&
         (input.environmentId === null || thread.environmentId === input.environmentId) &&
         (projectKeys === null || projectKeys.has(`${thread.environmentId}:${thread.projectId}`))
           ? [`${thread.environmentId}:${thread.id}`]

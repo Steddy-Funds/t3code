@@ -1,5 +1,5 @@
 import {
-  isListedThreadLineage,
+  isListedAppThread,
   type EnvironmentId,
   type EnvironmentMachineKind,
   type ScopedThreadRef,
@@ -48,7 +48,7 @@ export function matchComposerProjectItems(input: {
 }
 
 export type ComposerThreadCandidate = ThreadSearchShell &
-  Pick<EnvironmentThreadShell, "archivedAt" | "lineage"> &
+  Pick<EnvironmentThreadShell, "archivedAt" | "lineage" | "promotedAt"> &
   Partial<Pick<EnvironmentThreadShell, "delegatedFrom" | "handoff">>;
 
 export interface ComposerThreadItem {
@@ -93,8 +93,7 @@ export function matchComposerThreadItems(
       !(shell.environmentId === input.environmentId && shell.id === input.excludeThreadId) &&
       shell.archivedAt === null &&
       shell.handoff?.state !== "departed" &&
-      shell.delegatedFrom == null &&
-      (isListedThreadLineage(shell.lineage) || isOwnSideChat(shell)),
+      (isListedAppThread(shell) || isOwnSideChat(shell)),
   );
   return rankSearchItems(candidates, (shell, options) =>
     scoreThreadSearch(query, threadSearchSubject(shell, null), input.now, {

@@ -1,6 +1,7 @@
 import { setSidebarDetailsItem } from "@t3tools/client-runtime/state/thread-shelves";
 import { useState } from "react";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
+import { AgentPromotionMenu } from "./AgentSheetRow";
 import { LineageAgentsView } from "./LineageAgentsView";
 import { saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -485,7 +486,7 @@ function AgentRow(props: {
         : null;
   const presentation = resolveSubagentRowPresentation(displaySubagent, target !== null, messages);
 
-  return (
+  const content = (
     <TreeRow
       level={props.level}
       branch={props.branch}
@@ -542,6 +543,13 @@ function AgentRow(props: {
       }
       stop={stop}
     />
+  );
+  if (target === null || target.linked) return content;
+  return (
+    <View className="flex-row items-center">
+      <View className="min-w-0 flex-1">{content}</View>
+      <AgentPromotionMenu target={target} thread={row.childShell} />
+    </View>
   );
 }
 

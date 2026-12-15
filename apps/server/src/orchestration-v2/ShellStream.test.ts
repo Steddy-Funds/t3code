@@ -190,6 +190,7 @@ describe("omitIdleSubagentShells", () => {
     const threads = [
       row("root", null),
       row("idle", "root"),
+      row("promoted", "root", { promotedAt: DateTime.makeUnsafe(1) }),
       row("running", "root", { activityRunStatus: "running" }),
       row("queued", "root", { status: "queued" }),
       row("asking", "root", {
@@ -211,6 +212,7 @@ describe("omitIdleSubagentShells", () => {
     ];
     expect(omitIdleSubagentShells(threads).map((thread) => thread.id)).toEqual([
       "root",
+      "promoted",
       "running",
       "queued",
       "asking",
@@ -398,6 +400,23 @@ describe("omitOlderSettledShells", () => {
         { projectId: "project-b", count: 1 },
       ],
     });
+  });
+
+  it("counts a promoted child in both the newest 25 and the paged remainder", () => {
+    const lineage = {
+      parentThreadId: ThreadId.make("new-0"),
+      relationshipToParent: "subagent" as const,
+      rootThreadId: ThreadId.make("new-0"),
+    };
+    const result = omit([
+      ...newest,
+      row("promoted-new", 0, { lineage, promotedAt: now }),
+      row("promoted-old", 30, { lineage, promotedAt: now }),
+      row("hidden", 40, { lineage }),
+    ]);
+    expect(result.threads.slice(-2).map((thread) => thread.id)).toEqual(["promoted-new", "hidden"]);
+    expect(result.threads).not.toContain(newest[24]);
+    expect(result.olderSettled.counts).toEqual([{ projectId: "project-a", count: 2 }]);
   });
 
   it("keeps older rows that are snoozed, live, or above a kept subagent or side chat, and still counts them", () => {

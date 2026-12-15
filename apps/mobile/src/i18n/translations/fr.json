@@ -743,6 +743,7 @@
   "ac0e7f48d9a9bd7e": "Reporter",
   "b457763e63509c34": ["Choisir quand reporter ", ["title"]],
   "ec4f6e28432c3506": "Reporter jusqu’à",
+  "cdb305d7c5065a39": "Fil",
   "e881e0167d419c25": [["title"], " (sélectionné)"],
   "d94129ffe0e9924e": [["title"], " (non sélectionné)"],
   "d49a2e7210b8429e": "Archiver",
@@ -848,6 +849,8 @@
   "621572aad5273a78": "Le fil n’a pas pu être épinglé.",
   "c677590697eb04bc": "Impossible de désépingler le fil",
   "3dbe265bc0385cb2": "Le fil n’a pas pu être désépinglé.",
+  "8d959f277c62e47a": "Impossible de mettre à jour le fil",
+  "4f6f8b15315d1da7": "Une erreur s’est produite.",
   "0e92865e18bc4a40": "Impossible de mettre à jour la clôture automatique",
   "c773f8ffc9995bd7": "Le serveur de cet environnement ne permet pas encore de désactiver la clôture automatique par fil. Mettez à jour le serveur pour l’utiliser.",
   "3a0028d38a615336": "Le paramètre de clôture automatique n’a pas pu être modifié.",
@@ -1246,7 +1249,6 @@
   "10f33cd033e597a3": [["environment"], " n’a pas encore de projets."],
   "a74eb96e6aa6c0f0": "Sur quoi travaille-t-on ?",
   "c36c23be384f23a0": "Demandez ce que vous voulez",
-  "4f6f8b15315d1da7": "Une erreur s’est produite.",
   "60bbf444f2350154": "Échec de l’annulation du clonage",
   "2722434ea4c58f16": "Échec de la nouvelle tentative de clonage",
   "ee5d3169444bf0f9": "Échec du retrait du projet",
@@ -2947,7 +2949,6 @@
   "614cb7779d6932a5": "Aucun projet disponible",
   "77a5a402f217da4b": "Permissions",
   "77a5ed2fca169850": "Les exécutions vont dans",
-  "cdb305d7c5065a39": "Fil",
   "9d1b5fc49478c312": "Démarré par la première exécution",
   "d4b2f7ee5a355f8b": "Espace de travail",
   "a7b5526677a20ae6": "Exécuter dans",
@@ -8811,6 +8812,9 @@
   "8d962e28492f3fd6": [["minutes"], " min"],
   "410d2dafa1c24692": [["hours"], " h"],
   "82e06f1c9780e8ed": [["days"], " j"],
+  "99a4ed0b4a7dbbc9": "Afficher comme fil de premier niveau",
+  "02b4b6b4f315f759": "Afficher sous le fil parent",
+  "9beb28ae9fd20f30": "Fils promus au premier niveau qui seront aussi supprimés",
   "758efd84eae21704": [
     [
       "kind",
@@ -13983,6 +13987,7 @@
       }
     ]
   ],
+  "06eaa31e4413f4f0": "Ouvrir le fil parent",
   "6f85c9695b17c08a": "Open agents",
   "44cce1ae2a0c6181": "Organiser les fils…",
   "b5afcade5e7883d8": "Pin as",

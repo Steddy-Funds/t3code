@@ -71,6 +71,8 @@ import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { useCopyToClipboard } from "./useCopyToClipboard";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import { useClientSettings } from "./useSettings";
+import { threadPromotionAction } from "@t3tools/client-runtime/state/threads";
+import { useThreadPromotion } from "./useThreadPromotion";
 import { threadLoadMenuState, useThreadLoadMenuActions } from "./useThreadLoadMenuActions";
 import { canTurnThreadIntoProject, useThreadActions } from "./useThreadActions";
 
@@ -114,7 +116,7 @@ export function useThreadActionMenu(input: {
     setThreadAutoSettle,
     setThreadBackgrounded,
     archiveThread,
-    deleteThread,
+    confirmAndDeleteThread,
     markThreadUnread,
     turnThreadIntoProject,
   } = useThreadActions();
@@ -123,8 +125,8 @@ export function useThreadActionMenu(input: {
     reportFailure: false,
   });
   const runLoadMenuAction = useThreadLoadMenuActions();
+  const changePromotion = useThreadPromotion();
   const handleNewThread = useNewThreadHandler();
-  const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   const backgroundedShelfEnabled = useClientSettings((s) => s.sidebarBackgroundedShelfEnabled);
@@ -177,6 +179,11 @@ export function useThreadActionMenu(input: {
       canRename: onStartRename !== undefined,
       ...(groups ? { grouped: !!thread.group, groups } : {}),
       branch: thread.branch ?? null,
+      promotion: threadPromotionAction(
+        thread,
+        serverConfig?.environment.capabilities.threadPromotion,
+        m,
+      ),
       isPinned: thread.pinnedAt != null,
       isSettled: supports.settlement && thread.settledOverride === "settled",
       autoSettleEnabled: thread.autoSettleDisabledAt == null,
@@ -318,6 +325,10 @@ export function useThreadActionMenu(input: {
         case "unsnooze":
           await reportFailure(m(msg("Failed to wake thread")), () => unsnoozeThread(threadRef));
           return;
+        case "promote":
+        case "demote":
+          await changePromotion(threadRef, action);
+          return;
         case "pin":
           await reportFailure(m(msg("Failed to pin thread")), () => pinThread(threadRef));
           return;
@@ -439,19 +450,7 @@ export function useThreadActionMenu(input: {
           return;
         }
         case "delete": {
-          if (confirmThreadDelete) {
-            const confirmed = await settlePromise(() =>
-              api.dialogs.confirm(
-                [
-                  m(msg`Delete thread "${{ title: thread.title }}"?`),
-                  m(msg("This permanently clears conversation history for this thread.")),
-                ].join("\n"),
-                { variant: "destructive" },
-              ),
-            );
-            if (confirmed._tag === "Failure" || !confirmed.value) return;
-          }
-          const deleted = await deleteThread(threadRef);
+          const deleted = await confirmAndDeleteThread(threadRef, thread.title);
           if (
             deleted._tag === "Failure" &&
             !isAtomCommandInterrupted(deleted) &&

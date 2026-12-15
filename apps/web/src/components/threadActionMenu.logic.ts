@@ -4,6 +4,7 @@ import type {
   PinTagSlug,
   ThreadPriority,
 } from "@t3tools/contracts";
+import type { threadPromotionAction } from "@t3tools/client-runtime/state/threads";
 import type { ThreadPriorityChoice } from "@t3tools/client-runtime/state/loadPause";
 import type { KeybindingCommand, ThreadGroup } from "@t3tools/contracts";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
@@ -17,6 +18,8 @@ export type ThreadActionMenuId =
   | "new-thread-on-branch"
   | "turn-into-project"
   | "project-settings"
+  | "promote"
+  | "demote"
   | "pin"
   | "pin-as"
   | `pin-as:${string}`
@@ -131,6 +134,7 @@ export interface ThreadActionMenuState {
   /** The groups this thread can join. */
   readonly groups?: ReadonlyArray<ThreadGroup>;
   readonly branch: string | null;
+  readonly promotion?: ReturnType<typeof threadPromotionAction>;
   readonly isPinned: boolean;
   readonly isSettled: boolean;
   readonly autoSettleEnabled: boolean;
@@ -518,6 +522,7 @@ export function buildSidebarThreadMenuItems(
       : [withoutIcon(priorityMenuItem(state.priority, resolve))]),
   ];
   const organize: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
+    ...(state.promotion ? [state.promotion] : []),
     ...(state.grouped !== undefined
       ? [
           {
@@ -669,6 +674,7 @@ export function buildThreadActionMenuItems(
           },
         ]
       : []),
+    ...(state.promotion ? [{ ...state.promotion, icon: "list-tree" }] : []),
     ...(state.supports.pinning
       ? state.pinTags
         ? [

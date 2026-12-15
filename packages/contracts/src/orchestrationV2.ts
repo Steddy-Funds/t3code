@@ -256,11 +256,8 @@ export const OrchestrationV2AppThreadLineage = Schema.Struct({
 });
 export type OrchestrationV2AppThreadLineage = typeof OrchestrationV2AppThreadLineage.Type;
 
-/**
- * Subagents and side chats live inside their parent's view, and a workflow run's agent steps
- * inside the run's, never in thread lists.
- */
-export const isListedThreadLineage = (lineage: OrchestrationV2AppThreadLineage): boolean =>
+/** Default placement before a user promotes a child or the client locates a remote parent. */
+export const isListedThreadLineage = (lineage: ThreadWithLineage["lineage"]): boolean =>
   lineage.relationshipToParent !== "subagent" &&
   lineage.sideChat !== true &&
   lineage.workflowStep !== true;
@@ -662,6 +659,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   loadPause: Schema.optional(Schema.NullOr(OrchestrationV2LoadPause)),
   guestShare: Schema.optional(Schema.NullOr(ThreadGuestShare)),
+  promotedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   pinOrderKey: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
@@ -727,12 +725,49 @@ export function applyOrchestrationV2ThreadVisit<Thread extends OrchestrationV2Ap
   };
 }
 
+export function applyThreadPromotion<
+  Thread extends Pick<
+    OrchestrationV2AppThread,
+    "promotedAt" | "settledOverride" | "settledAt" | "updatedAt"
+  >,
+>(thread: Thread, promotedAt: OrchestrationV2AppThread["updatedAt"] | null): Thread {
+  if ((thread.promotedAt != null) === (promotedAt != null)) return thread;
+  if (promotedAt === null) return { ...thread, promotedAt };
+  return {
+    ...thread,
+    promotedAt,
+    settledOverride: thread.settledOverride === "settled" ? null : thread.settledOverride,
+    settledAt: null,
+    updatedAt: promotedAt,
+  };
+}
+
+export type ThreadWithLineage = {
+  readonly lineage: Pick<
+    OrchestrationV2AppThreadLineage,
+    "relationshipToParent" | "sideChat" | "workflowStep"
+  >;
+  readonly delegatedFrom?: OrchestrationV2AppThread["delegatedFrom"] | null;
+  readonly promotedAt?: OrchestrationV2AppThread["promotedAt"] | string;
+};
+
 /** A thread another agent drives: a local subagent or a task delegated from a linked environment. */
-export const isDelegatedAppThread = (
-  thread: Pick<OrchestrationV2AppThread, "lineage" | "delegatedFrom">,
-): boolean =>
+export const isDelegatedAppThread = (thread: ThreadWithLineage): boolean =>
   // MCP-launched threads store `delegatedFrom: null` at runtime, so check both absent shapes.
   thread.lineage.relationshipToParent === "subagent" || thread.delegatedFrom != null;
+
+export const isPromotableAppThread = (thread: ThreadWithLineage): boolean =>
+  thread.lineage.sideChat !== true &&
+  thread.lineage.workflowStep !== true &&
+  isDelegatedAppThread(thread);
+
+/** An unpromoted remote task keeps a row on a client that cannot list its parent. */
+export const isListedAppThread = (
+  thread: ThreadWithLineage,
+  delegatedUnderParent = thread.delegatedFrom != null,
+): boolean =>
+  (thread.promotedAt != null && isPromotableAppThread(thread)) ||
+  (isListedThreadLineage(thread.lineage) && !delegatedUnderParent);
 
 /** Provider-native children cannot receive messages; T3 delegate_task children can. */
 export function isProviderNativeSubagentThread(thread: {
@@ -2517,6 +2552,8 @@ export const OrchestrationV2DomainEvent = Schema.Union([
       "thread.unsettled",
       "thread.snoozed",
       "thread.unsnoozed",
+      "thread.promoted",
+      "thread.demoted",
       "thread.pinned",
       "thread.auto-settle-set",
       "thread.unpinned",
@@ -2796,6 +2833,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   loadPause: Schema.optional(Schema.NullOr(OrchestrationV2LoadPause)),
+  promotedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   pinOrderKey: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
@@ -2888,6 +2926,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   snoozedUntil: OrchestrationV2ThreadShell.fields.snoozedUntil,
   snoozedAt: OrchestrationV2ThreadShell.fields.snoozedAt,
   limitRecovery: OrchestrationV2ThreadShell.fields.limitRecovery,
+  promotedAt: OrchestrationV2ThreadShell.fields.promotedAt,
   pinnedAt: OrchestrationV2ThreadShell.fields.pinnedAt,
   autoSettleDisabledAt: OrchestrationV2ThreadShell.fields.autoSettleDisabledAt,
   pinOrderKey: OrchestrationV2ThreadShell.fields.pinOrderKey,
@@ -2933,19 +2972,18 @@ export function isLiveSubagentShell(
 
 /**
  * A settled top-level thread settled before `beforeMs`. Shells that omit older settled threads
- * count every such thread, so the server and clients share this one rule. A task delegated from a
- * linked environment never is: only the client knows whether it lists it under its parent.
+ * count every such thread. An unpromoted remote task stays loaded since only the client knows
+ * whether it lists the task under its parent.
  */
 export function isOlderSettledThreadShell(
   thread: Pick<
     OrchestrationV2ThreadShell,
-    "lineage" | "delegatedFrom" | "settledOverride" | "settledAt"
+    "lineage" | "delegatedFrom" | "promotedAt" | "settledOverride" | "settledAt"
   >,
   beforeMs: number,
 ): boolean {
   return (
-    isListedThreadLineage(thread.lineage) &&
-    thread.delegatedFrom == null &&
+    isListedAppThread(thread) &&
     thread.settledOverride === "settled" &&
     thread.settledAt !== null &&
     DateTime.toEpochMillis(thread.settledAt) < beforeMs
@@ -3116,6 +3154,7 @@ export const OrchestrationV2AppThreadJson = OrchestrationV2AppThread.mapFields((
   snoozedUntil: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
+  promotedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   activeOrderAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
@@ -3585,6 +3624,7 @@ export const OrchestrationV2ThreadShellJson = OrchestrationV2ThreadShell.mapFiel
   unsettledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   snoozedUntil: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
+  promotedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
   activeOrderAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
@@ -3639,6 +3679,8 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
       "thread.unsettled",
       "thread.snoozed",
       "thread.unsnoozed",
+      "thread.promoted",
+      "thread.demoted",
       "thread.pinned",
       "thread.auto-settle-set",
       "thread.unpinned",
@@ -3912,6 +3954,16 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     enabled: Schema.Boolean,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.promote"),
+    commandId: CommandId,
+    threadId: ThreadId,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.demote"),
+    commandId: CommandId,
+    threadId: ThreadId,
   }),
   Schema.Struct({
     type: Schema.Literal("thread.pin"),

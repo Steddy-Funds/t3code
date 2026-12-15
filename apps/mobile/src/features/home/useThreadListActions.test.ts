@@ -338,7 +338,22 @@ describe("thread list operation permissions", () => {
   it("rechecks permission after a retained delete confirmation, then clears the draft", async () => {
     const draft = { text: "unsent", attachments: [] };
     appAtomRegistry.set(composerDraftsAtom, { "primary:thread": draft, "primary:other": draft });
-    useThreadListActions().confirmDeleteThread(makeThread());
+    const parent = makeThread();
+    state.shells = [
+      parent,
+      makeThread({
+        id: ThreadId.make("promoted"),
+        title: "Check migration",
+        promotedAt: "2026-12-15T00:00:00Z",
+        lineage: {
+          rootThreadId: parent.id,
+          parentThreadId: parent.id,
+          relationshipToParent: "subagent",
+        },
+      }),
+    ];
+    useThreadListActions().confirmDeleteThread(parent);
+    expect(state.dialogs[0]).toMatchObject({ message: expect.stringContaining("Check migration") });
     const confirm = state.dialogs[0]?.onConfirm;
     expect(confirm).toBeTypeOf("function");
     state.scopes.get(primaryEnvironmentId)!.clear();

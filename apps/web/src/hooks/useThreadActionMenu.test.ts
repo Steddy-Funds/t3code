@@ -156,7 +156,7 @@ vi.mock("./useThreadActions", () => ({
         "pinThread",
         "confirmAndUnpinThread",
         "archiveThread",
-        "deleteThread",
+        "confirmAndDeleteThread",
       ].map((action) => [
         action,
         async () => {

@@ -1456,7 +1456,7 @@ export function resolveThreadStatusPill(input: {
 export function getFallbackThreadIdAfterDelete<
   T extends Pick<
     Thread,
-    "id" | "projectId" | "createdAt" | "updatedAt" | "settledOverride" | "lineage"
+    "id" | "projectId" | "createdAt" | "updatedAt" | "settledOverride" | "lineage" | "promotedAt"
   > &
     ThreadSortInput &
     ThreadSnoozeShell &
@@ -1487,7 +1487,7 @@ export function getFallbackThreadIdAfterDelete<
           !effectiveSnoozed(thread, { now }) &&
           !isShownUnderParent(
             { environmentId: thread.environmentId, threadId: thread.id },
-            thread.lineage,
+            thread,
             delegatedUnderParent,
           ),
       ),

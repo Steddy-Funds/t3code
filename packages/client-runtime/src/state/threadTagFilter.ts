@@ -1,6 +1,6 @@
 import {
   type EnvironmentId,
-  isListedThreadLineage,
+  isListedAppThread,
   type OrchestrationV2ThreadShell,
   type ScopedThreadRef,
   type ThreadId,
@@ -10,7 +10,7 @@ import { threadKey } from "./entities.ts";
 
 type FilterableThread = Pick<
   OrchestrationV2ThreadShell,
-  "id" | "lineage" | "tags" | "delegatedFrom"
+  "id" | "lineage" | "tags" | "delegatedFrom" | "promotedAt"
 >;
 
 export interface TagFilteredEnvironment {
@@ -25,13 +25,14 @@ export const NO_HIDDEN_THREADS: ReadonlySet<string> = new Set();
 /** The thread a subagent, side chat or delegated task takes its visibility from, if any. */
 export function visibilityParentKey(
   environmentId: EnvironmentId,
-  thread: Pick<FilterableThread, "lineage" | "delegatedFrom">,
+  thread: Pick<FilterableThread, "lineage" | "delegatedFrom" | "promotedAt">,
 ): string | null {
+  if (isListedAppThread(thread)) return null;
   const parentId = thread.lineage.parentThreadId;
-  if (!isListedThreadLineage(thread.lineage) && parentId !== null) {
+  if (parentId !== null) {
     return threadKey({ environmentId, threadId: parentId });
   }
-  return thread.delegatedFrom === undefined ? null : threadKey(thread.delegatedFrom);
+  return thread.delegatedFrom == null ? null : threadKey(thread.delegatedFrom);
 }
 
 /**
@@ -63,8 +64,8 @@ function hasHiddenTag(
 }
 
 /**
- * Keys of threads the tag filter hides. Children (subagents, side chats, delegated tasks) follow
- * their parent; while any environment hides tags, a child whose parent is not loaded stays hidden.
+ * Keys of threads the tag filter hides. Children without a row follow their parent. While any
+ * environment hides tags, a child that needs an unloaded parent stays hidden.
  * For a partial list such as an archive page, `alreadyHidden` and `loadedElsewhere` give the
  * hidden and loaded keys of live threads, and `hidingAnywhere` the global flag.
  */

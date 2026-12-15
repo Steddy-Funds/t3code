@@ -1,3 +1,4 @@
+import { threadDeletionMessage } from "@t3tools/client-runtime/state/threads";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -12,7 +13,7 @@ import {
 import { canSnooze, resolveCustomSnooze } from "@t3tools/client-runtime/state/thread-settled";
 import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { msg, part, plural } from "gt-i18n";
@@ -351,8 +352,13 @@ export async function confirmDeleteThread(thread: Thread) {
   if (!checkPermission(live, m(ACTION_FAILURE_TITLES.delete))) return false;
   const confirmed = await confirm({
     title: m(msg("Delete thread?")),
-    message: m(
-      msg`“${{ title: live.title }}” will be permanently deleted, including its terminal history.`,
+    message: threadDeletionMessage(
+      m(
+        msg`“${{ title: live.title }}” will be permanently deleted, including its terminal history.`,
+      ),
+      [live],
+      appAtomRegistry.get(environmentThreadShells.threadShellsAtom),
+      m,
     ),
     confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
     destructive: true,
@@ -606,6 +612,28 @@ export async function unpinThread(input: Thread) {
   }
   offerUndo(thread, "Unpinned", claim, plan, sequence);
   return true;
+}
+
+export async function changeThreadPromotion(
+  { environmentId, threadId }: ScopedThreadRef,
+  action: "promote" | "demote",
+) {
+  const title = m(msg("Failed to update thread"));
+  if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
+    alert(title, m(msg("This connection cannot change threads.")));
+    return;
+  }
+  if (action === "promote")
+    ThreadUndo.invalidate("settle", threadKey({ environmentId, id: threadId }));
+  impactHaptic();
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    threadEnvironment.setPromoted,
+    { environmentId, input: { threadId, promoted: action === "promote" } },
+    { reportFailure: false },
+  );
+  if (result._tag === "Failure")
+    alert(title, failureText(result.cause, m(msg("An error occurred."))));
 }
 
 export async function setThreadAutoSettle(input: Thread, enabled: boolean) {
@@ -1567,7 +1595,7 @@ export async function confirmDeleteThreads(
                 },
               )}`,
             ),
-      message:
+      message: threadDeletionMessage(
         only !== null
           ? m(
               msg`“${{ title: only.title }}” will be permanently deleted, including its terminal history.`,
@@ -1581,6 +1609,10 @@ export async function confirmDeleteThreads(
                 },
               )}`,
             ),
+        targets,
+        appAtomRegistry.get(environmentThreadShells.threadShellsAtom),
+        m,
+      ),
       confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
       destructive: true,
     });

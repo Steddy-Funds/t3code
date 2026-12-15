@@ -751,6 +751,7 @@
   "ac0e7f48d9a9bd7e": "Zurückstellen",
   "b457763e63509c34": ["Wählen, wann ", ["title"], " zurückgestellt wird"],
   "ec4f6e28432c3506": "Zurückstellen bis",
+  "cdb305d7c5065a39": "Thread",
   "e881e0167d419c25": [["title"], " (ausgewählt)"],
   "d94129ffe0e9924e": [["title"], " (nicht ausgewählt)"],
   "d49a2e7210b8429e": "Archivieren",
@@ -856,6 +857,8 @@
   "621572aad5273a78": "Der Thread konnte nicht angeheftet werden.",
   "c677590697eb04bc": "Thread konnte nicht losgelöst werden",
   "3dbe265bc0385cb2": "Der Thread konnte nicht losgelöst werden.",
+  "8d959f277c62e47a": "Thread konnte nicht aktualisiert werden",
+  "4f6f8b15315d1da7": "Ein Fehler ist aufgetreten.",
   "0e92865e18bc4a40": "Automatisches Erledigen konnte nicht aktualisiert werden",
   "c773f8ffc9995bd7": "Der Server dieser Umgebung unterstützt das Abschalten des automatischen Erledigens pro Thread noch nicht. Aktualisiere den Server, um es zu nutzen.",
   "3a0028d38a615336": "Die Einstellung für automatisches Erledigen konnte nicht geändert werden.",
@@ -1254,7 +1257,6 @@
   "10f33cd033e597a3": [["environment"], " hat noch keine Projekte."],
   "a74eb96e6aa6c0f0": "Woran sollen wir arbeiten?",
   "c36c23be384f23a0": "Frag irgendwas",
-  "4f6f8b15315d1da7": "Ein Fehler ist aufgetreten.",
   "60bbf444f2350154": "Klonen konnte nicht abgebrochen werden",
   "2722434ea4c58f16": "Klonen konnte nicht wiederholt werden",
   "ee5d3169444bf0f9": "Projekt konnte nicht entfernt werden",
@@ -2900,7 +2902,6 @@
   "614cb7779d6932a5": "Keine Projekte verfügbar",
   "77a5a402f217da4b": "Permissions",
   "77a5ed2fca169850": "Ausführungen gehen an",
-  "cdb305d7c5065a39": "Thread",
   "9d1b5fc49478c312": "Wird bei der ersten Ausführung gestartet",
   "d4b2f7ee5a355f8b": "Arbeitsbereich",
   "a7b5526677a20ae6": "Ausführen in",
@@ -8779,6 +8780,9 @@
   "8d962e28492f3fd6": [["minutes"], " Min."],
   "410d2dafa1c24692": [["hours"], " Std."],
   "82e06f1c9780e8ed": [["days"], " T."],
+  "99a4ed0b4a7dbbc9": "Als Thread auf oberster Ebene anzeigen",
+  "02b4b6b4f315f759": "Unter dem übergeordneten Thread anzeigen",
+  "9beb28ae9fd20f30": "Diese Threads auf oberster Ebene werden ebenfalls gelöscht",
   "758efd84eae21704": [
     [
       "kind",
@@ -13977,6 +13981,7 @@
       }
     ]
   ],
+  "06eaa31e4413f4f0": "Übergeordneten Thread öffnen",
   "6f85c9695b17c08a": "Open agents",
   "44cce1ae2a0c6181": "Threads anordnen…",
   "b5afcade5e7883d8": "Pin as",

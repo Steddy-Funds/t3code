@@ -10,7 +10,10 @@ import {
   type EnvironmentThreadSearchMatch,
   type ShownOrder,
 } from "@t3tools/client-runtime/state/thread-search";
-import { THREAD_JUMP_KEYBINDING_COMMANDS } from "@t3tools/contracts";
+import { threadPromotionAction } from "@t3tools/client-runtime/state/threads";
+import { useEnvironmentScope } from "../../state/session";
+import { changeThreadPromotion } from "../threads/threadPromotion";
+import { AuthOrchestrationOperateScope, THREAD_JUMP_KEYBINDING_COMMANDS } from "@t3tools/contracts";
 import {
   foldSearchQuery,
   PALETTE_MESSAGE_LIMIT,
@@ -248,6 +251,11 @@ export function CommandPalette(props: {
   const threads = useVisibleThreadShells();
   const activeThreadRef = parseActiveThreadPath(props.pathname);
   const activeThread = useThreadShell(activeThreadRef);
+  const canOperate = useEnvironmentScope(
+    activeThreadRef?.environmentId ?? null,
+    AuthOrchestrationOperateScope,
+  );
+  const messages = useMessages();
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
   const environments = useWorkspaceEnvironments();
   const { savedConnectionsById } = useSavedRemoteConnections();
@@ -452,6 +460,24 @@ export function CommandPalette(props: {
           run: () => runCommand(command),
         })),
       );
+      const promotion =
+        activeThread && canOperate
+          ? threadPromotionAction(
+              activeThread,
+              serverConfigs.get(activeThread.environmentId)?.environment.capabilities
+                .threadPromotion,
+              messages,
+            )
+          : null;
+      if (promotion) {
+        actions.push({
+          key: promotion.id,
+          kind: "action",
+          title: promotion.label,
+          searchTerms: [promotion.id, "lineage", "parent"],
+          run: () => void changeThreadPromotion(activeThreadRef, promotion.id),
+        });
+      }
       if (canShareWithGuest) {
         actions.push({
           key: "shareWithGuest",
@@ -554,6 +580,9 @@ export function CommandPalette(props: {
     selectTab,
     activeThread,
     activeThreadRef,
+    serverConfigs,
+    canOperate,
+    messages,
     environments.length,
     canTriage,
     canShareWithGuest,

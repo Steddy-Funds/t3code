@@ -33,7 +33,7 @@ import {
   TurnItemId,
   type ThreadPullRequestLink,
   isLiveSubagentShell,
-  isListedThreadLineage,
+  isListedAppThread,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -130,12 +130,12 @@ const assertShellIndexCoversShells = Effect.fnUntraced(function* () {
     });
   assert.deepEqual(
     activity.threads.map(awareness),
-    shells.filter((thread) => isListedThreadLineage(thread.lineage)).map(awareness),
+    shells.filter((thread) => isListedAppThread(thread, false)).map(awareness),
   );
   assert.deepEqual(
     activity.threads.map((thread) => [thread.id, thread.projectId, thread.latestRunCompletedAt]),
     shells
-      .filter((thread) => isListedThreadLineage(thread.lineage))
+      .filter((thread) => isListedAppThread(thread, false))
       .map((thread) => [thread.id, thread.projectId, thread.latestRunCompletedAt]),
   );
   assert.isFalse(statements.some((statement) => /COUNT\(\*\)|GROUP BY/i.test(statement)));
@@ -162,6 +162,7 @@ const assertShellIndexCoversShells = Effect.fnUntraced(function* () {
       | "lineage"
       | "settledOverride"
       | "settledAt"
+      | "promotedAt"
       | "pinnedAt"
       | "pinOrderKey"
       | "snoozedUntil"
@@ -172,6 +173,7 @@ const assertShellIndexCoversShells = Effect.fnUntraced(function* () {
     lineage: row.lineage,
     settledOverride: row.settledOverride,
     settledAt: iso(row.settledAt),
+    promotedAt: iso(row.promotedAt),
     pinnedAt: iso(row.pinnedAt),
     pinOrderKey: row.pinOrderKey ?? null,
     snoozedUntil: iso(row.snoozedUntil),
@@ -428,6 +430,39 @@ it.effect("routes full projection reads to readers and retains uncommitted write
       ),
     ),
   ),
+);
+
+it.effect("upgrades the old shell index and search triggers once when the store opens", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const openStore = Effect.provide(
+      ProjectionStore.ProjectionStoreV2,
+      ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+    );
+    const definitions = sql<{ readonly name: string; readonly sql: string }>`
+      SELECT name, sql FROM sqlite_master WHERE name IN (
+        'orchestration_v2_projection_threads_active_shell_idx',
+        'orchestration_v2_message_search_thread_include',
+        'orchestration_v2_message_search_thread_exclude'
+      ) ORDER BY name
+    `;
+    const before = yield* definitions;
+    assert.isFalse(
+      before.find((row) => row.name.endsWith("active_shell_idx"))!.sql.includes("$.promotedAt"),
+    );
+    if (before.some((row) => row.name.endsWith("thread_include"))) {
+      yield* sql`DROP TRIGGER orchestration_v2_message_search_thread_include`;
+      yield* sql`CREATE TRIGGER orchestration_v2_message_search_thread_include
+        AFTER UPDATE ON orchestration_v2_projection_threads WHEN 0 BEGIN SELECT 1; END`;
+    }
+    yield* openStore;
+    const upgraded = yield* definitions;
+    assert.equal(upgraded.length, before.length);
+    for (const row of upgraded) assert.include(row.sql, "$.promotedAt");
+    const version = yield* sql`PRAGMA schema_version`;
+    yield* openStore;
+    assert.deepEqual(yield* sql`PRAGMA schema_version`, version);
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
 it.effect("record reads restrict provider histories to delivery identities", () =>
@@ -3213,6 +3248,7 @@ it.effect("SQL list older settled threads below a cursor", () =>
       readonly settledDay: number | null;
       readonly project?: string;
       readonly subagent?: boolean;
+      readonly promoted?: boolean;
       readonly archived?: boolean;
       readonly snoozedUntilDay?: number;
     }) =>
@@ -3245,6 +3281,7 @@ it.effect("SQL list older settled threads below a cursor", () =>
           archivedAt: input.archived === true ? now : null,
           settledOverride: input.settledDay === null ? null : "settled",
           settledAt: input.settledDay === null ? null : at(input.settledDay),
+          ...(input.promoted ? { promotedAt: at(0) } : {}),
           snoozedUntil: input.snoozedUntilDay === undefined ? null : at(input.snoozedUntilDay),
           lastVisitedAt: null,
           deletedAt: null,
@@ -3258,6 +3295,7 @@ it.effect("SQL list older settled threads below a cursor", () =>
     yield* createThread({ name: "recent", settledDay: 20 });
     yield* createThread({ name: "unsettled", settledDay: null });
     yield* createThread({ name: "child", settledDay: 1, subagent: true });
+    yield* createThread({ name: "promoted", settledDay: 1, subagent: true, promoted: true });
     yield* createThread({ name: "archived", settledDay: 1, archived: true });
 
     const list = (
@@ -3271,7 +3309,7 @@ it.effect("SQL list older settled threads below a cursor", () =>
     assert.sameDeepMembers(
       [...(yield* list(before, 0)).counts],
       [
-        { projectId: ProjectId.make("project:a"), count: 4 },
+        { projectId: ProjectId.make("project:a"), count: 5 },
         { projectId: ProjectId.make("project:b"), count: 1 },
       ],
     );
@@ -3279,13 +3317,13 @@ it.effect("SQL list older settled threads below a cursor", () =>
     assert.sameDeepMembers(
       [...(yield* list({ settledAt: DateTime.formatIso(at(4)) }, 0)).counts],
       [
-        { projectId: ProjectId.make("project:a"), count: 1 },
+        { projectId: ProjectId.make("project:a"), count: 2 },
         { projectId: ProjectId.make("project:b"), count: 1 },
       ],
     );
     // The cursor is the last row: the tie on day 4 continues by id.
     const next = yield* list({ settledAt: DateTime.formatIso(at(4)), threadId: id("b") }, 10);
-    assert.deepEqual(next.threadIds, [id("c"), id("d"), id("snoozed")]);
+    assert.deepEqual(next.threadIds, [id("c"), id("d"), id("snoozed"), id("promoted")]);
     assert.deepEqual(yield* list(before, 25, []), { threadIds: [], counts: [] });
     yield* assertShellIndexCoversShells();
     const scoped = yield* list(before, 0, [ProjectId.make("project:b")]);

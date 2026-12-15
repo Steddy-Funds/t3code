@@ -563,6 +563,11 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
             tagged: input.action === "background",
           };
           break;
+        case "promote":
+        case "demote":
+          return yield* threads
+            .setThreadPromoted({ ...common, promoted: input.action === "promote" })
+            .pipe(Effect.mapError(dispatchFailure));
         case "pin":
           return yield* threads
             .pinThread({ ...common, tag: input.tag })

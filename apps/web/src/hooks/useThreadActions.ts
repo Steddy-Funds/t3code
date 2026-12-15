@@ -1,3 +1,8 @@
+import {
+  type ArchivedSnapshotEntry,
+  threadDeletionCascadeIds,
+  threadDeletionMessage,
+} from "@t3tools/client-runtime/state/threads";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   parseScopedThreadKey,
@@ -620,18 +625,10 @@ export function useThreadActions() {
         : null;
     const entries =
       family?._tag === "Success" ? [...knownThreads, ...family.value.threads] : knownThreads;
-    const removedIds = new Set<ThreadId>(deletedIds);
-    const visited = new Set<ThreadId>([threadRef.threadId, ...removedIds]);
-    // Mirror Orchestrator.liveDeletionCascadeIds: side chats and subagents cascade.
-    for (const parentId of visited) {
-      for (const { id, lineage } of entries) {
-        if (lineage.parentThreadId !== parentId) continue;
-        if (lineage.sideChat === true || lineage.relationshipToParent === "subagent") {
-          visited.add(id);
-          removedIds.add(id);
-        }
-      }
-    }
+    const removedIds = threadDeletionCascadeIds(
+      [threadRef.threadId, ...(deletedIds ?? [])],
+      entries,
+    );
     const survivingThreads = knownThreads.filter(
       (entry) => entry.id === threadRef.threadId || !removedIds.has(entry.id),
     );
@@ -1281,7 +1278,11 @@ export function useThreadActions() {
     );
   };
 
-  const confirmAndDeleteThread = async (target: ScopedThreadRef, knownTitle?: string) => {
+  const confirmAndDeleteThread = async (
+    target: ScopedThreadRef,
+    knownTitle?: string,
+    archives?: ReadonlyArray<ArchivedSnapshotEntry>,
+  ) => {
     const permissionFailure = threadOperationFailure(target);
     if (permissionFailure) return permissionFailure;
     const localApi = readLocalApi();
@@ -1292,12 +1293,18 @@ export function useThreadActions() {
         resolved?.thread.title ?? knownTitle ?? readArchivedThreadShell(target)?.title ?? null;
       const confirmationResult = await settlePromise(() =>
         localApi.dialogs.confirm(
-          [
-            title === null
-              ? m(msg('Delete thread "this thread"?'))
-              : m(msg`Delete thread "${{ title }}"?`),
-            m(msg("This permanently clears conversation history for this thread.")),
-          ].join("\n"),
+          threadDeletionMessage(
+            [
+              title === null
+                ? m(msg('Delete thread "this thread"?'))
+                : m(msg`Delete thread "${{ title }}"?`),
+              m(msg("This permanently clears conversation history for this thread.")),
+            ].join("\n"),
+            [target],
+            readThreadShells(),
+            m,
+            archives,
+          ),
           { variant: "destructive" },
         ),
       );

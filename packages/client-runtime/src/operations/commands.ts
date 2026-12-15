@@ -595,6 +595,8 @@ function simpleThreadCommand(
     | "thread.archive"
     | "thread.unarchive"
     | "thread.settle"
+    | "thread.promote"
+    | "thread.demote"
     | "thread.pin"
     | "thread.unpin"
     | "thread.guest-share.close",
@@ -796,6 +798,12 @@ export const reorderActiveThread = Effect.fn("EnvironmentCommands.reorderActiveT
     threadId: input.threadId,
     orderKey: input.orderKey,
   });
+});
+
+export const setThreadPromoted = Effect.fn("EnvironmentCommands.setThreadPromoted")(function* (
+  input: ThreadCommandInput & { readonly promoted: boolean },
+) {
+  return yield* simpleThreadCommand(input.promoted ? "thread.promote" : "thread.demote", input);
 });
 
 export const unpinThread = Effect.fn("EnvironmentCommands.unpinThread")(function* (

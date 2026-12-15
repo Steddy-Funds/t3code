@@ -1,3 +1,6 @@
+import { threadPromotionAction } from "@t3tools/client-runtime/state/threads";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { changeThreadPromotion } from "./threadPromotion";
 import { EnvironmentId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
@@ -27,6 +30,7 @@ import {
 } from "./ThreadGitControls";
 
 export function ThreadHeader(props: {
+  readonly thread?: EnvironmentThreadShell;
   readonly title: string;
   readonly subtitle: string;
   readonly subtitleAccent?: boolean;
@@ -62,6 +66,18 @@ export function ThreadHeader(props: {
       selected: agentsVisible,
       separateBackground: false,
       onPress: agentsVisible ? toggleAuxiliaryPane : props.onOpenAgentsInspector,
+    });
+  }
+  const thread = props.thread;
+  const promotion = thread ? threadPromotionAction(thread, m) : null;
+  if (thread && promotion) {
+    actions.push({
+      accessibilityLabel: promotion.label,
+      icon: promotion.id === "promote" ? "arrow.up" : "arrow.down",
+      overflowOnly: true,
+      disabled: !canOperate,
+      onPress: () =>
+        void changeThreadPromotion({ environmentId, threadId: thread.id }, promotion.id),
     });
   }
   if (props.hasThreadCwd) {

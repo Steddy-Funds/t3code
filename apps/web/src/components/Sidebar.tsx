@@ -81,7 +81,10 @@ import {
   type ThreadGroup,
   type ThreadId,
 } from "@t3tools/contracts";
-import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
+import {
+  resolveListedAncestorThreadRef,
+  threadPromotionAction,
+} from "@t3tools/client-runtime/state/threads";
 
 import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import {
@@ -262,6 +265,7 @@ import {
 } from "./Sidebar.snooze";
 import { deriveProviderEntriesByEnvironment } from "../providerInstances";
 import { useStableCallback } from "../hooks/useStableCallback";
+import { useThreadPromotion } from "../hooks/useThreadPromotion";
 import { threadLoadMenuState, useThreadLoadMenuActions } from "../hooks/useThreadLoadMenuActions";
 import {
   resolveSidebarRouteReveal,
@@ -1205,6 +1209,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     reportFailure: false,
   });
   const runLoadMenuAction = useThreadLoadMenuActions();
+  const changePromotion = useThreadPromotion();
   const setThreadGroup = useOrchestrationCommand(threadEnvironment.setGroup, {
     reportFailure: false,
   });
@@ -3514,6 +3519,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 ? { grouped: !!thread.group }
                 : {}),
               branch: thread.branch ?? null,
+              promotion: threadPromotionAction(thread, m),
               isPinned,
               isSettled,
               isSnoozed,
@@ -3580,6 +3586,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           return;
         }
         switch (clicked.value) {
+          case "promote":
+          case "demote":
+            await changePromotion(threadRef, clicked.value);
+            return;
           case "group":
             openThreadGroupDialog({ kind: "add", threads: [thread] });
             return;

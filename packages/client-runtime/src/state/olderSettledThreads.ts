@@ -1,6 +1,7 @@
 import {
-  isListedThreadLineage,
+  isListedAppThread,
   isOlderSettledThreadShell,
+  isPromotableAppThread,
   ORCHESTRATION_V2_WS_METHODS,
   type EnvironmentId,
   type OrchestrationV2OlderSettledCursor,
@@ -55,7 +56,7 @@ const NO_PAGES: OlderSettledPages = { reads: [], frontier: null, status: "ready"
 
 type OlderSettledRow = Pick<
   OrchestrationV2ThreadShell,
-  "id" | "projectId" | "lineage" | "delegatedFrom" | "settledOverride" | "settledAt"
+  "id" | "projectId" | "lineage" | "delegatedFrom" | "promotedAt" | "settledOverride" | "settledAt"
 >;
 
 export interface OlderSettledShelfEnvironment {
@@ -93,7 +94,8 @@ function olderSettledCountKey(
   for (const sequence of removedAt.values()) lastRemoval = Math.max(lastRemoval, sequence);
   const rows: string[] = [];
   for (const thread of threads) {
-    if (!isListedThreadLineage(thread.lineage)) continue;
+    // A demotion can be the first delta for an older row the snapshot counted but omitted.
+    if (!isListedAppThread(thread) && !isPromotableAppThread(thread)) continue;
     const older = isOlderSettledThreadShell(thread, beforeMs);
     if (older || DateTime.toEpochMillis(thread.createdAt) < beforeMs) {
       rows.push(`${thread.id}:${thread.projectId}:${older ? 1 : 0}`);

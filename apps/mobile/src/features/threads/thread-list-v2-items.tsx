@@ -46,7 +46,12 @@ import {
   resolveThreadWorkingStartedAt,
   workingDurationShownMs,
 } from "@t3tools/client-runtime/state/models";
-import type { AgentTreeSummary } from "@t3tools/client-runtime/state/threads";
+import {
+  lineageParentRef,
+  threadPromotionAction,
+  type AgentTreeSummary,
+} from "@t3tools/client-runtime/state/threads";
+import { changeThreadPromotion } from "./threadPromotion";
 import {
   DEFAULT_PIN_TAG,
   effectivePinClass,
@@ -1714,6 +1719,35 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   );
   const agents = useAtomValue(environmentThreadShells.agentTreeSummaryAtom(threadRef));
   const hasAgentBadge = showsAgentBadge(agents, details.agentLineage);
+  const parentRef =
+    thread.promotedAt != null && !props.preview && !selectionMode ? lineageParentRef(thread) : null;
+  const hasParentLink = parentRef !== null;
+  const openParent = () => {
+    if (parentRef === null) return;
+    const parent = appAtomRegistry.get(environmentThreadShells.threadShellAtom(parentRef));
+    if (parent) onSelectThread(parent);
+    else navigation.dispatch(StackActions.push("Thread", parentRef));
+  };
+  const parentLink = parentRef ? (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={gt`Open parent thread`}
+      onPress={openParent}
+      hitSlop={6}
+      className="items-center justify-center"
+    >
+      <SymbolView
+        name="arrow.turn.left.up"
+        size={14}
+        tintColorClassName={
+          selected
+            ? selectedThreadRowColors.mutedIconTintClassName
+            : rowAppearance.mutedIconTintClassName
+        }
+        type="monochrome"
+      />
+    </Pressable>
+  ) : null;
   const handleOpenAgents = useCallback(() => {
     navigation.navigate("ThreadAgents", {
       environmentId: thread.environmentId,
@@ -1724,11 +1758,12 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   // VoiceOver cannot focus buttons inside the accessible row.
   const rowAccessibilityActions = useMemo(
     () => [
+      ...(hasParentLink ? [{ name: "openParent", label: gt`Open parent thread` }] : []),
       ...(hasAgentBadge ? [{ name: "openAgents", label: gt`Open agents` }] : []),
       ...(prBadgeLabel ? [{ name: "openPullRequests", label: prBadgeLabel }] : []),
       ...(showsWoke ? [{ name: "dismissWoke", label: gt`Dismiss Woke notification` }] : []),
     ],
-    [gt, hasAgentBadge, prBadgeLabel, showsWoke],
+    [gt, hasAgentBadge, hasParentLink, prBadgeLabel, showsWoke],
   );
 
   const handleDelete = useCallback(() => onDeleteThread(thread), [onDeleteThread, thread]);
@@ -2049,7 +2084,17 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         image: "square.and.pencil",
       },
     ];
+    const promotion = threadPromotionAction(thread, m);
     const organizeBase: MenuAction[] = [
+      ...(promotion
+        ? [
+            {
+              id: promotion.id,
+              title: promotion.label,
+              image: promotion.id === "promote" ? "arrow.up" : "arrow.down",
+            },
+          ]
+        : []),
       ...(canMoveWorkspace
         ? [
             {
@@ -2201,7 +2246,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     canMoveWorkspace,
     canTurnIntoProject,
     onStartMultiSelect,
-    thread.runtime,
+    thread,
     canUnsettle,
     pinMenuItems,
     priorityMenuItems,
@@ -2213,7 +2258,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     gt,
     m,
     swipeActions.secondary,
-    thread.branch,
   ]);
   const handleMenuAction = useCallback(
     ({ nativeEvent }: { readonly nativeEvent: { readonly event: string } }) => {
@@ -2236,6 +2280,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       if (nativeEvent.event === "settle") handleSettle();
       if (nativeEvent.event === "unsettle") handleUnsettle();
       if (nativeEvent.event === "unsnooze") handleUnsnooze();
+      if (nativeEvent.event === "promote" || nativeEvent.event === "demote") {
+        void changeThreadPromotion(threadRef, nativeEvent.event);
+        return;
+      }
       if (nativeEvent.event === "pin") handlePin();
       if (nativeEvent.event.startsWith("pin-as:")) {
         handlePinAs(nativeEvent.event.slice("pin-as:".length));
@@ -2319,6 +2367,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       onNewThreadOnBranch,
       onStartMultiSelect,
       thread,
+      threadRef,
       navigation,
       handleArchive,
       handleDelete,
@@ -2537,8 +2586,9 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           : null
       }
       topTrailing={
-        props.hasQueuedMessages || pinnedRow || hostPressure ? (
+        props.hasQueuedMessages || pinnedRow || hostPressure || parentLink ? (
           <>
+            {parentLink}
             {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
             {pinnedRow ? (
               <SymbolView
@@ -2657,27 +2707,16 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
 
   const showsSlimIssues =
     Boolean(firstIssue) && !rowLayout.hidden.some((token) => token.id === "issues");
-  const slimAccessibilityActions = useMemo(
-    () => [
-      ...(showsSlimIssues && issueBadgeLabel && !props.preview
-        ? [{ name: "openIssues", label: issueBadgeLabel }]
-        : []),
-      ...(inFolder && showsWoke && !pendingSync && !props.preview
-        ? [{ name: "dismissWoke", label: gt`Dismiss Woke notification` }]
-        : []),
-      ...(hostPressure ? [{ name: "hostPressure", label: hostPressure.title }] : []),
-    ],
-    [
-      gt,
-      hostPressure,
-      inFolder,
-      issueBadgeLabel,
-      pendingSync,
-      props.preview,
-      showsSlimIssues,
-      showsWoke,
-    ],
-  );
+  const slimAccessibilityActions = [
+    ...(hasParentLink ? [{ name: "openParent", label: gt`Open parent thread` }] : []),
+    ...(showsSlimIssues && issueBadgeLabel && !props.preview
+      ? [{ name: "openIssues", label: issueBadgeLabel }]
+      : []),
+    ...(inFolder && showsWoke && !pendingSync && !props.preview
+      ? [{ name: "dismissWoke", label: gt`Dismiss Woke notification` }]
+      : []),
+    ...(hostPressure ? [{ name: "hostPressure", label: hostPressure.title }] : []),
+  ];
 
   const selectionHint = multiSelected ? gt`Deselects this thread.` : gt`Selects this thread.`;
   const rowBackgroundClassName = rowAppearance.className;
@@ -2705,6 +2744,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         accessibilityState={{ selected }}
         accessibilityActions={rowAccessibilityActions}
         onAccessibilityAction={(event) => {
+          if (event.nativeEvent.actionName === "openParent") openParent();
           if (event.nativeEvent.actionName === "openAgents") handleOpenAgents();
           if (event.nativeEvent.actionName === "openPullRequests") handleOpenPullRequests();
           if (event.nativeEvent.actionName === "dismissWoke") handleAcknowledgeWoke();
@@ -2743,6 +2783,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           selectionMode
             ? undefined
             : (event) => {
+                if (event.nativeEvent.actionName === "openParent") openParent();
                 if (event.nativeEvent.actionName === "openIssues") handleOpenIssues();
                 if (event.nativeEvent.actionName === "dismissWoke") handleAcknowledgeWoke();
                 if (event.nativeEvent.actionName === "hostPressure" && hostPressure) {
@@ -2829,6 +2870,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
               />
             ) : null}
           </View>
+          {parentLink}
           {pinnedRow ? (
             <SymbolView
               name="pin"

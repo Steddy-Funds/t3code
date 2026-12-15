@@ -67,6 +67,8 @@ const ICONS: Record<string, LucideIcon> = {
 const SKIPPED: ReadonlySet<ThreadActionMenuId> = new Set(["rename", "project-settings"]);
 
 const SEARCH_TERMS: Partial<Record<ThreadActionMenuId, ReadonlyArray<string>>> = {
+  promote: ["promote", "top-level", "lineage"],
+  demote: ["demote", "parent", "lineage"],
   popout: ["popout", "pop out", "detach", "window", "new window", "main window"],
 };
 

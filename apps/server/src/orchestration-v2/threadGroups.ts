@@ -2,7 +2,7 @@
 import * as NodeCrypto from "node:crypto";
 
 import {
-  isListedThreadLineage,
+  isListedAppThread,
   type OrchestrationV2ThreadShell,
   type ThreadGroup,
 } from "@t3tools/contracts";
@@ -36,10 +36,11 @@ const groupName = (title: string) => {
  * time, so a thread the user took out of a group never rejoins the threads it left there.
  */
 export const newGroupFor = (
-  thread: Pick<OrchestrationV2ThreadShell, "title" | "lineage" | "delegatedFrom" | "workflowRun">,
+  thread: Pick<
+    OrchestrationV2ThreadShell,
+    "title" | "lineage" | "delegatedFrom" | "promotedAt" | "workflowRun"
+  >,
 ): ThreadGroup | undefined =>
-  isListedThreadLineage(thread.lineage) &&
-  thread.delegatedFrom == null &&
-  thread.workflowRun == null
+  isListedAppThread(thread) && thread.workflowRun == null
     ? { id: NodeCrypto.randomUUID(), name: groupName(thread.title) }
     : undefined;

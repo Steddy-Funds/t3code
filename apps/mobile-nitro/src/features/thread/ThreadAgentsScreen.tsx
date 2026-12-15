@@ -1,4 +1,9 @@
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
+import { threadPromotionAction } from "@t3tools/client-runtime/state/threads";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
+import { useEnvironmentScope } from "../../state/server.ts";
+import { MenuOverlay } from "../../ui/MenuButton.tsx";
+import { changeThreadPromotion } from "../home/threadListActions.ts";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
@@ -303,7 +308,7 @@ function AgentRow(props: {
         : null;
   const presentation = resolveSubagentRowPresentation(displaySubagent, target !== null, m);
 
-  return (
+  const content = (
     <TreeRow
       level={props.level}
       branch={props.branch}
@@ -346,6 +351,46 @@ function AgentRow(props: {
       onPress={target === null ? undefined : () => props.tree.onOpen(target, presentation.title)}
       stop={stop}
     />
+  );
+  if (target === null || target.linked) return content;
+  return (
+    <View layout={{ flexDirection: "row", alignItems: "center" }}>
+      <View layout={{ flex: 1 }}>{content}</View>
+      <AgentPromotionMenu target={target} childShell={row.childShell} />
+    </View>
+  );
+}
+
+function AgentPromotionMenu({
+  target,
+  childShell,
+}: {
+  readonly target: ScopedThreadRef;
+  readonly childShell: OrchestrationV2ThreadShell | null;
+}) {
+  const m = useMessages();
+  const theme = useTheme();
+  const canOperate = useEnvironmentScope(target.environmentId, AuthOrchestrationOperateScope);
+  const shell = useAtomValue(environmentThreadShells.threadShellAtom(target)) ?? childShell;
+  const action = shell && canOperate ? threadPromotionAction(shell, m) : null;
+  if (!action) return null;
+  return (
+    <View layout={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}>
+      <Icon name="ellipsis" size={18} color={theme.iconMuted} />
+      <MenuOverlay
+        accessibilityTitle={action.label}
+        items={[
+          {
+            id: action.id,
+            title: action.label,
+            group: "",
+            on: false,
+            systemImage: action.id === "promote" ? "arrow.up" : "arrow.down",
+          },
+        ]}
+        onSelect={() => void changeThreadPromotion(target, action.id)}
+      />
+    </View>
   );
 }
 

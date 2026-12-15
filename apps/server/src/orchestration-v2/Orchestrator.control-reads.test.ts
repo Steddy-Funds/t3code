@@ -3,6 +3,7 @@ import * as NodeSqlite from "node:sqlite";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
+  EnvironmentId,
   MessageId,
   EventId,
   NodeId,
@@ -47,6 +48,7 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import { loadSubscriberShellSnapshot } from "./ShellStream.ts";
 import * as ThreadSnoozeLog from "./ThreadSnoozeLog.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
@@ -2221,6 +2223,154 @@ it.effect("replays a thread.create receipt without changing the thread", () =>
     assert.deepEqual(replayed, { ...original, replayed: true });
     assert.deepEqual(yield* projections.getThread(threadId), before);
     assert.equal(yield* orchestrator.getThreadEventSequence(threadId), original.sequence);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("promotes and demotes settled children without changing their lineage", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const events = yield* EventSink.EventSinkV2;
+    const sql = yield* SqlClient.SqlClient;
+    const parentId = ThreadId.make("parent");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-parent"),
+      threadId: parentId,
+      projectId: ProjectId.make("project:promotion"),
+      title: "Parent",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const parent = yield* projections.getThread(parentId);
+    const now = yield* DateTime.now;
+    const snapshot = loadSubscriberShellSnapshot({
+      sql,
+      listShellIndex: projections.listActiveShellIndex(),
+      readThreads: (threadIds) =>
+        projections.readShellSnapshot({ location: "active", ...(threadIds && { threadIds }) }),
+      listProjects: Effect.succeed([]),
+      latestSequence: Effect.succeed(1),
+      options: { omitIdleSubagents: true, omitOlderSettled: true },
+    });
+    for (const kind of ["subagent", "remote", "side-chat", "workflow", "root"] as const) {
+      const threadId = ThreadId.make(kind);
+      const lineage = {
+        parentThreadId: kind === "subagent" || kind === "side-chat" ? parentId : null,
+        relationshipToParent:
+          kind === "subagent" ? "subagent" : kind === "side-chat" ? "fork" : null,
+        rootThreadId: kind === "subagent" || kind === "side-chat" ? parentId : threadId,
+        ...(kind === "side-chat" ? { sideChat: true } : {}),
+        ...(kind === "workflow" ? { workflowStep: true } : {}),
+      } as const;
+      const delegatedFrom =
+        kind === "remote"
+          ? { environmentId: EnvironmentId.make("other"), threadId: parentId, title: parent.title }
+          : undefined;
+      yield* projections.apply({
+        type: "thread.created",
+        id: EventId.make(`create-${kind}`),
+        threadId,
+        occurredAt: now,
+        payload: {
+          ...parent,
+          id: threadId,
+          lineage,
+          delegatedFrom,
+          ...(kind === "remote"
+            ? { pinnedAt: now, snoozedUntil: DateTime.add(now, { hours: 1 }), snoozedAt: now }
+            : {}),
+          settledAt: now,
+          settledOverride: "settled",
+        },
+      });
+      const send = (type: "thread.promote" | "thread.demote", suffix = "") =>
+        orchestrator.dispatch({
+          type,
+          threadId,
+          commandId: CommandId.make(`${type}:${kind}${suffix}`),
+        });
+      if (kind !== "subagent" && kind !== "remote") {
+        const error = yield* Effect.flip(send("thread.promote"));
+        assert.include(
+          String(error.cause),
+          kind === "workflow"
+            ? "workflow step"
+            : kind === "side-chat"
+              ? "side chat"
+              : "Only a subagent",
+        );
+        continue;
+      }
+      assert.isNull((yield* projections.getThreadShell(threadId))?.promotedAt);
+      if (kind === "subagent") {
+        assert.isFalse((yield* snapshot).snapshot.threads.some((row) => row.id === threadId));
+      }
+      yield* TestClock.adjust("1 second");
+      const promotedAt = yield* DateTime.now;
+      const promotion = yield* send("thread.promote");
+      assert.deepEqual(
+        promotion.storedEvents.map(({ event }) => event.type),
+        ["thread.promoted"],
+      );
+      const expected = {
+        lineage,
+        promotedAt,
+        updatedAt: promotedAt,
+        settledOverride: null,
+        settledAt: null,
+      };
+      const promoted = yield* projections.getThread(threadId);
+      assert.deepInclude(promoted, expected);
+      assert.deepEqual(promoted.delegatedFrom, delegatedFrom);
+      if (kind === "remote") {
+        assert.deepInclude(promoted, {
+          pinnedAt: now,
+          snoozedUntil: DateTime.add(now, { hours: 1 }),
+          snoozedAt: now,
+        });
+      }
+      const stale = yield* Effect.flip(
+        orchestrator.dispatch({
+          type: "thread.auto-settle",
+          commandId: CommandId.make(`stale-sweep:${kind}`),
+          threadId,
+          snapshotAt: promotedAt,
+        }),
+      );
+      assert.include(String(stale.cause), "changed before automatic settlement");
+      const indexed = yield* snapshot;
+      assert.deepInclude(
+        indexed.snapshot.threads.find((row) => row.id === threadId),
+        expected,
+      );
+      assert.isFalse(indexed.subagentThreadIds.has(threadId));
+      assert.deepInclude(
+        (yield* projections.listActiveThreads()).find((row) => row.id === threadId),
+        expected,
+      );
+      yield* TestClock.adjust("1 second");
+      assert.isEmpty((yield* send("thread.promote", "-again")).storedEvents);
+      assert.deepEqual(yield* projections.getThread(threadId), promoted);
+      yield* send("thread.demote");
+      const committed = yield* events
+        .readByCommandId({ commandId: CommandId.make(`thread.demote:${kind}`) })
+        .pipe(Stream.runCollect);
+      assert.deepEqual(
+        committed.map(({ event }) => event.type),
+        ["thread.demoted"],
+      );
+      assert.deepEqual(yield* projections.getThread(threadId), { ...promoted, promotedAt: null });
+      assert.isEmpty((yield* send("thread.demote", "-again")).storedEvents);
+      if (kind === "subagent") {
+        assert.isFalse((yield* snapshot).snapshot.threads.some((row) => row.id === threadId));
+      }
+    }
   }).pipe(Effect.provide(layerTest)),
 );
 

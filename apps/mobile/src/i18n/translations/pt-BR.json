@@ -736,6 +736,7 @@
   "ac0e7f48d9a9bd7e": "Adiar",
   "b457763e63509c34": ["Escolha até quando adiar ", ["title"]],
   "ec4f6e28432c3506": "Adiar até",
+  "cdb305d7c5065a39": "Thread",
   "e881e0167d419c25": [["title"], " (selecionado)"],
   "d94129ffe0e9924e": [["title"], " (não selecionado)"],
   "d49a2e7210b8429e": "Arquivar",
@@ -841,6 +842,8 @@
   "621572aad5273a78": "Não foi possível fixar a thread.",
   "c677590697eb04bc": "Não foi possível desafixar a thread",
   "3dbe265bc0385cb2": "Não foi possível desafixar a thread.",
+  "8d959f277c62e47a": "Não foi possível atualizar a thread",
+  "4f6f8b15315d1da7": "Ocorreu um erro.",
   "0e92865e18bc4a40": "Não foi possível atualizar a conclusão automática",
   "c773f8ffc9995bd7": "O servidor deste ambiente ainda não permite desativar a conclusão automática por thread. Atualize o servidor para usar este recurso.",
   "3a0028d38a615336": "Não foi possível alterar a configuração de conclusão automática.",
@@ -1239,7 +1242,6 @@
   "10f33cd033e597a3": [["environment"], " ainda não tem projetos."],
   "a74eb96e6aa6c0f0": "No que vamos trabalhar?",
   "c36c23be384f23a0": "Pergunte qualquer coisa",
-  "4f6f8b15315d1da7": "Ocorreu um erro.",
   "60bbf444f2350154": "Falha ao cancelar o clone",
   "2722434ea4c58f16": "Falha ao tentar clonar novamente",
   "ee5d3169444bf0f9": "Falha ao remover o projeto",
@@ -2934,7 +2936,6 @@
   "614cb7779d6932a5": "Nenhum projeto disponível",
   "77a5a402f217da4b": "Permissions",
   "77a5ed2fca169850": "As execuções vão para",
-  "cdb305d7c5065a39": "Thread",
   "9d1b5fc49478c312": "Iniciada pela primeira execução",
   "d4b2f7ee5a355f8b": "Workspace",
   "a7b5526677a20ae6": "Executar em",
@@ -8756,6 +8757,8 @@
   "8d962e28492f3fd6": [["minutes"], " min"],
   "410d2dafa1c24692": [["hours"], "h"],
   "82e06f1c9780e8ed": [["days"], "d"],
+  "99a4ed0b4a7dbbc9": "Mostrar como thread de nível superior",
+  "02b4b6b4f315f759": "Mostrar sob a thread principal",
   "758efd84eae21704": [
     [
       "kind",
@@ -13918,6 +13921,7 @@
       }
     ]
   ],
+  "06eaa31e4413f4f0": "Abrir a thread principal",
   "6f85c9695b17c08a": "Open agents",
   "44cce1ae2a0c6181": "Organizar threads…",
   "b5afcade5e7883d8": "Pin as",

@@ -1,6 +1,7 @@
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
+import { lineageParentRef } from "@t3tools/client-runtime/state/threads";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
 import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
@@ -55,6 +56,7 @@ import {
   CircleDashedIcon,
   CircleDotDashedIcon,
   ClockIcon,
+  CornerLeftUpIcon,
   FolderGit2Icon,
   GitBranchIcon,
   MessageCircleQuestionIcon,
@@ -1472,6 +1474,24 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       />
     </>
   );
+  const parentRef = thread.promotedAt != null ? lineageParentRef(thread) : null;
+  const parentLink = parentRef ? (
+    <SharedTooltipTrigger
+      label={gt`Open parent thread`}
+      render={
+        <InlineButton
+          tone="muted"
+          aria-label={gt`Open parent thread`}
+          onClick={(event) => {
+            event.stopPropagation();
+            onThreadActivate(parentRef);
+          }}
+        />
+      }
+    >
+      <CornerLeftUpIcon aria-hidden className="size-3.5" />
+    </SharedTooltipTrigger>
+  ) : null;
   const draftIndicator = hasUnsentDraft ? (
     <SharedTooltipTrigger
       render={
@@ -2027,6 +2047,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               </span>
             )}
             {outline ? projectFavicon : null}
+            {parentLink}
             {draftIndicator}
             {title}
             {outline ? (
@@ -2404,6 +2425,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 LINE_BADGE_ROOM_CLASS_NAME,
               )}
             >
+              {parentLink}
               {draftIndicator}
               {renderLine("top", topTokens.slice(0, leadingTopTokens))}
               {/* Left of the status slot, the pin would slide when hover swaps the

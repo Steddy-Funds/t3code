@@ -140,6 +140,7 @@ it.effect(
       const sourceThread: OrchestrationV2AppThread = {
         ...makeSourceThread(),
         lastSnoozeWakeAt: snoozedAt,
+        promotedAt: snoozedAt,
         pinnedAt: snoozedAt,
         pinOrderKey: "a0",
         activeOrderKey: "a1",
@@ -169,6 +170,7 @@ it.effect(
       assert.isNull(result.targetThread.snoozedUntil);
       assert.isNull(result.targetThread.snoozedAt);
       assert.isNull(result.targetThread.lastSnoozeWakeAt);
+      assert.isNull(result.targetThread.promotedAt);
       assert.isNull(result.targetThread.pinnedAt);
       assert.isNull(result.targetThread.pinOrderKey);
       assert.isNull(result.targetThread.activeOrderKey);

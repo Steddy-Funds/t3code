@@ -28,7 +28,12 @@ import { canSnooze, effectiveSnoozed } from "./threadSettled.ts";
 import { isThreadWorking } from "./threadInbox.ts";
 import { filterVisibleThreadListThreads } from "./threadList.ts";
 import { resolveThreadListStatus } from "./threadStatus.ts";
-import { childThreadInputsTitle, createEnvironmentThreadShellAtoms } from "./threadShell.ts";
+import {
+  childThreadInputsTitle,
+  createEnvironmentThreadShellAtoms,
+  lineageParentRef,
+  resolveListedAncestorThreadRef,
+} from "./threadShell.ts";
 
 const environmentId = EnvironmentId.make("environment-v2");
 const remoteEnvironmentId = EnvironmentId.make("remote-environment-v2");
@@ -332,6 +337,66 @@ describe("v2 thread shell lists", () => {
     dispose();
     registry.dispose();
   });
+
+  it.each(["subagent", "delegated"] as const)(
+    "lists a promoted %s independently while keeping it in the parent's agent tree",
+    (kind) => {
+      const childEnvironmentId = kind === "subagent" ? environmentId : remoteEnvironmentId;
+      const { registry, threads, snapshotAtom } = makeHarness(
+        kind === "subagent" ? [environmentId] : [environmentId, remoteEnvironmentId],
+      );
+      const root = v2ThreadShell;
+      const parentRef = { environmentId, threadId: root.id };
+      const childRef = { environmentId: childEnvironmentId, threadId: ThreadId.make("child") };
+      const child = {
+        ...root,
+        id: childRef.threadId,
+        ...(kind === "subagent"
+          ? {
+              lineage: {
+                ...root.lineage,
+                parentThreadId: root.id,
+                relationshipToParent: "subagent" as const,
+              },
+            }
+          : { delegatedFrom: { ...parentRef, title: root.title } }),
+      };
+      registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [root] });
+      const tree = threads.agentTreeAtom(parentRef);
+      const unmount = registry.mount(tree);
+      const unmountNavigation = registry.mount(threads.navigationThreadShellsAtom);
+      for (const promotedAt of [undefined, v2Now, null]) {
+        const row = { ...child, promotedAt };
+        registry.set(snapshotAtom(childEnvironmentId), {
+          ...v2ShellSnapshot,
+          threads: kind === "subagent" ? [root, row] : [row],
+        });
+        const shells = registry.get(threads.threadShellsAtom);
+        const listed = filterVisibleThreadListThreads(shells, {
+          delegatedUnderParent: registry.get(threads.delegatedUnderParentAtom),
+        });
+        const expected = promotedAt == null ? [root.id] : [root.id, childRef.threadId];
+        expect(listed.map((thread) => thread.id)).toEqual(expected);
+        expect(registry.get(threads.navigationThreadShellsAtom).map((thread) => thread.id)).toEqual(
+          expected,
+        );
+        expect(resolveListedAncestorThreadRef(childRef, shells)).toEqual(
+          promotedAt == null ? parentRef : childRef,
+        );
+        expect(lineageParentRef(shells.find((thread) => thread.id === child.id)!)).toEqual(
+          parentRef,
+        );
+        expect(
+          flattenAgentTree(registry.get(tree)!, "lineage", new Map()).map(
+            (row) => row.node?.thread.id,
+          ),
+        ).toEqual([root.id, child.id]);
+      }
+      unmountNavigation();
+      unmount();
+      registry.dispose();
+    },
+  );
 
   it("keeps navigation stable on hidden subagent updates and retains user forks", () => {
     const { registry, threads, snapshotAtom } = makeHarness();

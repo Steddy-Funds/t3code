@@ -14,6 +14,7 @@ import { getClientSettings, updateClientSettings } from "../../hooks/useSettings
 import { cn } from "~/lib/utils";
 import { useAgentTree } from "../../state/entities";
 import { tokenBurnRates, useTreeBurnRate } from "../../state/tokenBurnRates";
+import { ThreadPromotionButton } from "../ThreadPromotionButton";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { BurnRateValue } from "./SidebarBurnRate";
@@ -184,17 +185,23 @@ function AgentLineageRows(props: {
   );
   return (
     <>
-      <li className="min-w-0" style={{ paddingInlineStart: `${props.depth * 0.875}rem` }}>
+      <li
+        className="flex min-w-0 items-center gap-1"
+        style={{ paddingInlineStart: `${props.depth * 0.875}rem` }}
+      >
         {node === null ? (
           <span className="flex min-w-0 items-center gap-1.5 px-1 py-0.5 text-xs">{content}</span>
         ) : (
-          <button
-            type="button"
-            onClick={() => props.onOpenThread(scopeThreadRef(node.environmentId, node.thread.id))}
-            className="flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-sm px-1 py-0.5 text-left text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-          >
-            {content}
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={() => props.onOpenThread(scopeThreadRef(node.environmentId, node.thread.id))}
+              className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-sm px-1 py-0.5 text-left text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            >
+              {content}
+            </button>
+            <ThreadPromotionButton environmentId={node.environmentId} thread={node.thread} />
+          </>
         )}
       </li>
       {children.map((child, index) => (

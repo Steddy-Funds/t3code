@@ -74,6 +74,7 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { useOpenThreadFamily } from "../ThreadRouteView";
+import { ThreadPromotionButton } from "../ThreadPromotionButton";
 import { Button } from "../ui/button";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { ScrollArea } from "../ui/scroll-area";
@@ -411,6 +412,14 @@ function RemoteSubagentRow(props: {
         }
         updatedAt={!row.active && row.updatedAt ? DateTime.formatIso(row.updatedAt) : null}
         triggerProps={opener ? trigger(opener.open, { panel: opener.mode === "linked" }) : null}
+        actions={
+          childShell ? (
+            <ThreadPromotionButton
+              environmentId={childRef.environmentId}
+              thread={childShell.source}
+            />
+          ) : null
+        }
         tooltip={
           <TooltipPopup side="left">
             <span className="block font-medium">{title}</span>
@@ -750,6 +759,12 @@ function SubagentRowItem(props: {
                     <SquareIcon aria-hidden className="size-3 fill-current text-destructive" />
                   )}
                 </RowActionButton>
+              ) : null}
+              {childShell !== null ? (
+                <ThreadPromotionButton
+                  environmentId={ctx.threadRef.environmentId}
+                  thread={childShell}
+                />
               ) : null}
               {childThreadId !== null ? (
                 <RowActionButton

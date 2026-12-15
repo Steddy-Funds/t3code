@@ -1,6 +1,6 @@
 import type { AgentAwarenessThread } from "../orchestration-v2/ProjectionStore.ts";
 import {
-  isListedThreadLineage,
+  isListedAppThread,
   type EnvironmentId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2TurnItem,
@@ -101,6 +101,8 @@ function shouldPublishAgentAwarenessEvent(
     case "thread.pull-request-synced":
     case "thread.issue-synced":
     case "thread.settled":
+    case "thread.promoted":
+    case "thread.demoted":
     case "thread.model-selection-updated":
     case "thread.provider-switched":
     case "run.created":
@@ -658,7 +660,7 @@ export const make = Effect.gen(function* () {
     yield* trackSubagentRequest(threadId, threadShell);
     if (
       threadShell !== null &&
-      !isListedThreadLineage(threadShell.lineage) &&
+      !isListedAppThread(threadShell, false) &&
       !hasLivePublishedState(yield* Ref.get(publishedStateByThreadRef), threadId)
     ) {
       // Subagents and side chats have no relay rows to clear; per-event tombstones would needlessly redeliver user aggregates.

@@ -147,6 +147,7 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         snoozedAt: null,
         lastSnoozeWakeAt: null,
         ...(inherited.tags === undefined ? {} : { tags: withPinTags(inherited.tags, []) }),
+        promotedAt: null,
         pinnedAt: null,
         pinOrderKey: null,
         activeOrderKey: null,

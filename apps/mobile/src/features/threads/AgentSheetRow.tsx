@@ -1,4 +1,11 @@
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
+import { AuthOrchestrationOperateScope, type OrchestrationV2ThreadShell } from "@t3tools/contracts";
+import { threadPromotionAction } from "@t3tools/client-runtime/state/threads";
+import { useEnvironmentScope } from "../../state/session";
+import { useQuietThreadShell } from "../../state/entities";
+import { Menu } from "../../components/ui/Menu";
+import { SymbolView } from "../../components/ui/AppSymbol";
+import { changeThreadPromotion } from "./threadPromotion";
 import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
 
@@ -14,6 +21,7 @@ export function AgentSheetRow(props: {
   readonly onOpen: OpenAgentThread;
   readonly depth?: number;
   readonly body: ReactNode;
+  readonly thread: OrchestrationV2ThreadShell | null;
   readonly trailing?: ReactNode;
   readonly readOnlyHint?: string;
 }) {
@@ -51,5 +59,42 @@ export function AgentSheetRow(props: {
       </Pressable>
     );
 
-  return <View className="flex-row items-center">{content}</View>;
+  return (
+    <View className="flex-row items-center">
+      {content}
+      {target ? <AgentPromotionMenu target={target} thread={props.thread} /> : null}
+    </View>
+  );
+}
+
+export function AgentPromotionMenu({
+  target,
+  thread,
+}: {
+  readonly target: SubagentThreadTarget;
+  readonly thread: OrchestrationV2ThreadShell | null;
+}) {
+  const m = useMessages();
+  const canOperate = useEnvironmentScope(target.environmentId, AuthOrchestrationOperateScope);
+  const remote = useQuietThreadShell(thread === null && !target.linked ? target : null);
+  const shell = thread ?? remote?.source;
+  const action = shell && canOperate && !target.linked ? threadPromotionAction(shell, m) : null;
+  if (!action) return null;
+  return (
+    <Menu
+      accessibilityLabel={action.label}
+      actions={[
+        {
+          id: action.id,
+          title: action.label,
+          image: action.id === "promote" ? "arrow.up" : "arrow.down",
+        },
+      ]}
+      onPressAction={() => void changeThreadPromotion(target, action.id)}
+    >
+      <View className="size-11 items-center justify-center">
+        <SymbolView name="ellipsis" size={18} tintColorClassName="accent-foreground-muted" />
+      </View>
+    </Menu>
+  );
 }

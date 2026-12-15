@@ -727,6 +727,7 @@
   "ac0e7f48d9a9bd7e": "Snooze",
   "b457763e63509c34": ["Choose when to snooze ", ["title"]],
   "ec4f6e28432c3506": "Snooze until",
+  "cdb305d7c5065a39": "Thread",
   "e881e0167d419c25": [["title"], " (selected)"],
   "d94129ffe0e9924e": [["title"], " (not selected)"],
   "d49a2e7210b8429e": "Archive",
@@ -832,6 +833,8 @@
   "621572aad5273a78": "The thread could not be pinned.",
   "c677590697eb04bc": "Could not unpin thread",
   "3dbe265bc0385cb2": "The thread could not be unpinned.",
+  "8d959f277c62e47a": "Failed to update thread",
+  "4f6f8b15315d1da7": "An error occurred.",
   "0e92865e18bc4a40": "Could not update auto-settle",
   "c773f8ffc9995bd7": "This environment's server does not support turning auto-settle off per thread yet. Update the server to use it.",
   "3a0028d38a615336": "The auto-settle setting could not be changed.",
@@ -1229,7 +1232,6 @@
   "10f33cd033e597a3": [["environment"], " has no projects yet."],
   "a74eb96e6aa6c0f0": "What should we work on?",
   "c36c23be384f23a0": "Ask anything",
-  "4f6f8b15315d1da7": "An error occurred.",
   "60bbf444f2350154": "Failed to cancel clone",
   "2722434ea4c58f16": "Failed to retry clone",
   "ee5d3169444bf0f9": "Failed to remove project",
@@ -2891,7 +2893,6 @@
   "614cb7779d6932a5": "No projects available",
   "77a5a402f217da4b": "Permissions",
   "77a5ed2fca169850": "Runs go to",
-  "cdb305d7c5065a39": "Thread",
   "9d1b5fc49478c312": "Started by the first run",
   "d4b2f7ee5a355f8b": "Workspace",
   "a7b5526677a20ae6": "Run in",
@@ -8611,6 +8612,8 @@
   "8d962e28492f3fd6": [["minutes"], "m"],
   "410d2dafa1c24692": [["hours"], "h"],
   "82e06f1c9780e8ed": [["days"], "d"],
+  "99a4ed0b4a7dbbc9": "Show as top-level thread",
+  "02b4b6b4f315f759": "Show under parent",
   "758efd84eae21704": [
     [
       "kind",
@@ -13719,6 +13722,7 @@
       }
     ]
   ],
+  "06eaa31e4413f4f0": "Open parent thread",
   "6f85c9695b17c08a": "Open agents",
   "44cce1ae2a0c6181": "Arrange threads…",
   "b5afcade5e7883d8": "Pin as",

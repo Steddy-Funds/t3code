@@ -12,7 +12,7 @@ import {
 import { canSnooze, resolveCustomSnooze } from "@t3tools/client-runtime/state/thread-settled";
 import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { msg, part, plural } from "gt-i18n";
@@ -606,6 +606,28 @@ export async function unpinThread(input: Thread) {
   }
   offerUndo(thread, "Unpinned", claim, plan, sequence);
   return true;
+}
+
+export async function changeThreadPromotion(
+  { environmentId, threadId }: ScopedThreadRef,
+  action: "promote" | "demote",
+) {
+  const title = m(msg("Failed to update thread"));
+  if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
+    alert(title, m(msg("This connection cannot change threads.")));
+    return;
+  }
+  if (action === "promote")
+    ThreadUndo.invalidate("settle", threadKey({ environmentId, id: threadId }));
+  impactHaptic();
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    threadEnvironment.setPromoted,
+    { environmentId, input: { threadId, promoted: action === "promote" } },
+    { reportFailure: false },
+  );
+  if (result._tag === "Failure")
+    alert(title, failureText(result.cause, m(msg("An error occurred."))));
 }
 
 export async function setThreadAutoSettle(input: Thread, enabled: boolean) {

@@ -529,7 +529,14 @@ function CommandPaletteContent() {
           run: () => runCommand(command),
         })),
       );
-      const promotion = activeThread && canOperate ? threadPromotionAction(activeThread, m) : null;
+      const promotion =
+        activeThread && canOperate
+          ? threadPromotionAction(
+              activeThread,
+              activeServerConfig?.environment.capabilities.threadPromotion,
+              m,
+            )
+          : null;
       if (promotion) {
         actions.push({
           key: promotion.id,
@@ -623,6 +630,7 @@ function CommandPaletteContent() {
   }, [
     activeThread,
     activeThreadRef,
+    activeServerConfig,
     canOperate,
     canMoveWorkspace,
     shareWithGuestAllowed,

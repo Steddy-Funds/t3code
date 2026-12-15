@@ -4051,6 +4051,7 @@
   "82e06f1c9780e8ed": [["days"], " d"],
   "99a4ed0b4a7dbbc9": "Mostrar como hilo de nivel superior",
   "02b4b6b4f315f759": "Mostrar bajo el hilo principal",
+  "9beb28ae9fd20f30": "Hilos elevados al nivel superior que también se eliminarán",
   "758efd84eae21704": [
     [
       "kind",
@@ -8300,8 +8301,6 @@
   "4bc62b1c19ddcfc8": ["¿Archivar el hilo \"", ["title"], "\"?"],
   "0b4cbe90b5ec4cd8": "Hilo archivado, pero falló la navegación",
   "bce781677dec6069": "No se pudo archivar el hilo",
-  "5e26a7ec14a66804": ["¿Eliminar el hilo \"", ["title"], "\"?"],
-  "58be89b53188dea6": "Esto borra de forma permanente el historial de conversación de este hilo.",
   "2713f967f437f01d": "No se pudo eliminar el hilo",
   "67869bdb794465ef": "Resultados de búsqueda de hilos",
   "234faf7d865dd9e7": "No se pudo buscar en los mensajes de los hilos",
@@ -9372,6 +9371,8 @@
   "d76787f796274a3c": ["¿Desfijar el hilo \"", ["title"], "\"?"],
   "6695b76e97426e7a": "Esto sacará el hilo de tu sección de fijados.",
   "d87195520fdeccd9": "¿Eliminar el hilo \"este hilo\"?",
+  "5e26a7ec14a66804": ["¿Eliminar el hilo \"", ["title"], "\"?"],
+  "58be89b53188dea6": "Esto borra de forma permanente el historial de conversación de este hilo.",
   "641d7ad5d4335ce7": "Failed to resume thread",
   "a7a91323b51df46a": "Failed to set priority",
   "73ea724d46b688d0": "Barra lateral visible",

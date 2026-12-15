@@ -116,7 +116,7 @@ export function useThreadActionMenu(input: {
     setThreadAutoSettle,
     setThreadBackgrounded,
     archiveThread,
-    deleteThread,
+    confirmAndDeleteThread,
     markThreadUnread,
     turnThreadIntoProject,
   } = useThreadActions();
@@ -127,7 +127,6 @@ export function useThreadActionMenu(input: {
   const runLoadMenuAction = useThreadLoadMenuActions();
   const changePromotion = useThreadPromotion();
   const handleNewThread = useNewThreadHandler();
-  const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   const backgroundedShelfEnabled = useClientSettings((s) => s.sidebarBackgroundedShelfEnabled);
@@ -180,7 +179,11 @@ export function useThreadActionMenu(input: {
       canRename: onStartRename !== undefined,
       ...(groups ? { grouped: !!thread.group, groups } : {}),
       branch: thread.branch ?? null,
-      promotion: threadPromotionAction(thread, m),
+      promotion: threadPromotionAction(
+        thread,
+        serverConfig?.environment.capabilities.threadPromotion,
+        m,
+      ),
       isPinned: thread.pinnedAt != null,
       isSettled: supports.settlement && thread.settledOverride === "settled",
       autoSettleEnabled: thread.autoSettleDisabledAt == null,
@@ -447,19 +450,7 @@ export function useThreadActionMenu(input: {
           return;
         }
         case "delete": {
-          if (confirmThreadDelete) {
-            const confirmed = await settlePromise(() =>
-              api.dialogs.confirm(
-                [
-                  m(msg`Delete thread "${{ title: thread.title }}"?`),
-                  m(msg("This permanently clears conversation history for this thread.")),
-                ].join("\n"),
-                { variant: "destructive" },
-              ),
-            );
-            if (confirmed._tag === "Failure" || !confirmed.value) return;
-          }
-          const deleted = await deleteThread(threadRef);
+          const deleted = await confirmAndDeleteThread(threadRef, thread.title);
           if (
             deleted._tag === "Failure" &&
             !isAtomCommandInterrupted(deleted) &&

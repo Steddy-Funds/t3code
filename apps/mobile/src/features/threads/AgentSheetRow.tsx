@@ -1,6 +1,8 @@
 import { useGT, useMessages } from "gt-react-native";
 import { AuthOrchestrationOperateScope, type OrchestrationV2ThreadShell } from "@t3tools/contracts";
 import { threadPromotionAction } from "@t3tools/client-runtime/state/threads";
+import { useAtomValue } from "@effect/atom-react";
+import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useQuietThreadShell } from "../../state/entities";
 import { Menu } from "../../components/ui/Menu";
@@ -78,7 +80,12 @@ export function AgentPromotionMenu({
   const canOperate = useEnvironmentScope(target.environmentId, AuthOrchestrationOperateScope);
   const remote = useQuietThreadShell(thread === null && !target.linked ? target : null);
   const shell = thread ?? remote?.source;
-  const action = shell && canOperate && !target.linked ? threadPromotionAction(shell, m) : null;
+  const supported = useAtomValue(
+    serverEnvironment.configValueAtom(target.environmentId),
+    (config) => config?.environment.capabilities.threadPromotion,
+  );
+  const action =
+    shell && canOperate && !target.linked ? threadPromotionAction(shell, supported, m) : null;
   if (!action) return null;
   return (
     <Menu

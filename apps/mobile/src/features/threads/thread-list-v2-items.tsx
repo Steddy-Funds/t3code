@@ -15,6 +15,7 @@ import {
 } from "./thread-list-v2-row-appearance";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
+import { serverEnvironment } from "../../state/server";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { threadArrangementOpenAtom } from "../../state/thread-order";
 import { threadEnvironment, environmentThreadShells } from "../../state/threads";
@@ -2063,6 +2064,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       isRegeneratingTitle,
     ],
   );
+  const promotionSupported = useAtomValue(
+    serverEnvironment.configValueAtom(thread.environmentId),
+    (config) => config?.environment.capabilities.threadPromotion,
+  );
   const menuActions = useMemo<MenuAction[]>(() => {
     const localized = (action: UnresolvedMenuAction): MenuAction => ({
       ...action,
@@ -2084,7 +2089,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         image: "square.and.pencil",
       },
     ];
-    const promotion = threadPromotionAction(thread, m);
+    const promotion = threadPromotionAction(thread, promotionSupported, m);
     const organizeBase: MenuAction[] = [
       ...(promotion
         ? [
@@ -2250,6 +2255,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     canUnsettle,
     pinMenuItems,
     priorityMenuItems,
+    promotionSupported,
     props.settlementSupported,
     reorderMenuItems,
     secondaryMetaItems,

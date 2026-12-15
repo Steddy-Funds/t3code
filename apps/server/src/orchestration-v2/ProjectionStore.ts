@@ -127,7 +127,7 @@ import {
   DEFERRED_COMMAND_MESSAGE_CONDITION,
   JAVASCRIPT_TRIM_WHITESPACE,
 } from "./deferredCommandMessage.ts";
-import { readableSearchText } from "./messageSearchIndex.ts";
+import { ensureMessageSearchTriggers, readableSearchText } from "./messageSearchIndex.ts";
 import {
   isFoldableTurnItemCandidate,
   isFoldableWorkItem,
@@ -2744,6 +2744,48 @@ const isInlineWorkOutput = (turnItemId: string, payloadJson: string) => {
   );
 };
 
+// The fork and upstream share a migration ledger. Extend the shell index only on databases
+// that still have the upstream shape, without rebuilding it on every connection.
+const ensureActiveShellIndex = Effect.fn("ProjectionStore.ensureActiveShellIndex")(function* (
+  sql: SqlClient.SqlClient,
+) {
+  const current = yield* sql`
+    SELECT 1 FROM sqlite_master
+    WHERE type = 'index' AND name = 'orchestration_v2_projection_threads_active_shell_idx'
+      AND instr(sql, '$.promotedAt') > 0
+  `;
+  if (current.length !== 0) return;
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      yield* sql`DROP INDEX IF EXISTS orchestration_v2_projection_threads_active_shell_idx`;
+      yield* sql`
+        CREATE INDEX IF NOT EXISTS orchestration_v2_projection_threads_active_shell_idx
+        ON orchestration_v2_projection_threads(
+          updated_at,
+          thread_id,
+          project_id,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.relationshipToParent') END,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.parentThreadId') END,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.rootThreadId') END,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.sideChat') END,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.workflowStep') END,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.promotedAt') END,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.delegatedFrom.environmentId') END,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.delegatedFrom.threadId') END,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.delegatedFrom.title') END,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.settledOverride') END,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.settledAt') END,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.pinnedAt') END,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.pinOrderKey') END,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.snoozedUntil') END,
+          CASE WHEN json_valid(payload_json) THEN json_type(payload_json, '$.pullRequests[0]') END
+        )
+        WHERE deleted_at IS NULL AND archived_at IS NULL
+      `;
+    }),
+  );
+});
+
 type ProjectionStoreServices = SqlClient.SqlClient | Digest.Digest;
 
 export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreServices> = Layer.effect(
@@ -2751,6 +2793,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const digests = yield* Digest.Digest;
+    yield* ensureActiveShellIndex(sql).pipe(Effect.orDie);
+    yield* ensureMessageSearchTriggers(sql).pipe(Effect.orDie);
 
     // SQLite uses the partial conversation index of migration 082 only for this exact predicate.
     const CONVERSATION_INDEX_EXCLUDED_TYPES = sql.literal(
@@ -11872,7 +11916,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return { snapshotSequence: sequenceRows[0]?.snapshot_sequence ?? 0, threads };
     }, Effect.mapError(shellSnapshotReadError));
 
-    // Migration 136 indexes these exact expressions, so the read takes them from the index instead
+    // ensureActiveShellIndex indexes these exact expressions, so the read takes them from the index instead
     // of parsing every active thread's payload. Changing one here needs a matching index change.
     const indexedField = (path: string, read: "json_extract" | "json_type" = "json_extract") =>
       sql.literal(

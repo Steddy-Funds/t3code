@@ -33,6 +33,8 @@ import {
   createEnvironmentThreadShellAtoms,
   lineageParentRef,
   resolveListedAncestorThreadRef,
+  threadDeletionMessage,
+  threadPromotionAction,
 } from "./threadShell.ts";
 
 const environmentId = EnvironmentId.make("environment-v2");
@@ -367,6 +369,11 @@ describe("v2 thread shell lists", () => {
       const unmountNavigation = registry.mount(threads.navigationThreadShellsAtom);
       for (const promotedAt of [undefined, v2Now, null]) {
         const row = { ...child, promotedAt };
+        expect(threadPromotionAction(row, undefined)).toBeNull();
+        expect(threadPromotionAction(row, false)).toBeNull();
+        expect(threadPromotionAction(row, true)?.id).toBe(
+          promotedAt == null ? "promote" : "demote",
+        );
         registry.set(snapshotAtom(childEnvironmentId), {
           ...v2ShellSnapshot,
           threads: kind === "subagent" ? [root, row] : [row],
@@ -397,6 +404,57 @@ describe("v2 thread shell lists", () => {
       registry.dispose();
     },
   );
+
+  it("names only additional promoted descendants in a deletion, even across hidden levels", () => {
+    const root = { ...v2ThreadShell, environmentId, title: "Project" };
+    const child = (id: string, parentThreadId: ThreadId) => ({
+      ...root,
+      id: ThreadId.make(id),
+      title: id,
+      lineage: { ...root.lineage, parentThreadId, relationshipToParent: "subagent" as const },
+      promotedAt: DateTime.formatIso(v2Now),
+    });
+    const nested = child("Nested", root.id);
+    const hidden = { ...child("Hidden", nested.id), promotedAt: null };
+    const watched = child("Watched", hidden.id);
+    const selected = child("Selected", root.id);
+    const fork = {
+      ...child("Fork", root.id),
+      promotedAt: null,
+      lineage: { ...nested.lineage, relationshipToParent: "fork" as const },
+    };
+    const side = {
+      ...fork,
+      id: ThreadId.make("side"),
+      lineage: { ...fork.lineage, sideChat: true },
+    };
+    expect(
+      threadDeletionMessage("Delete?", [root], [side, child("Inside side chat", side.id)]),
+    ).toContain("Inside side chat");
+    const archived = {
+      ...v2ThreadShell,
+      id: ThreadId.make("archived"),
+      lineage: nested.lineage,
+      title: "Archived child",
+      archivedAt: v2Now,
+      promotedAt: v2Now,
+    };
+    const snapshots = [{ environmentId, snapshot: { ...v2ShellSnapshot, threads: [archived] } }];
+    expect(threadDeletionMessage("Delete?", [root], [], undefined, snapshots)).toContain(
+      archived.title,
+    );
+    const other = { ...child("Remote", root.id), environmentId: remoteEnvironmentId };
+    const shells = [watched, hidden, nested, selected, fork, child("On fork", fork.id), other];
+    expect(threadDeletionMessage("Delete?", [root, selected], shells)).toBe(
+      "Delete?\nPromoted threads that will also be deleted\n• Watched\n• Nested",
+    );
+    expect(threadDeletionMessage("Delete?", [{ environmentId, threadId: nested.id }], shells)).toBe(
+      "Delete?\nPromoted threads that will also be deleted\n• Watched",
+    );
+    expect(threadDeletionMessage("Delete?", [root, selected, nested, watched], shells)).toBe(
+      "Delete?",
+    );
+  });
 
   it("keeps navigation stable on hidden subagent updates and retains user forks", () => {
     const { registry, threads, snapshotAtom } = makeHarness();
@@ -467,6 +525,19 @@ describe("v2 thread shell lists", () => {
       });
       return registry.get(parent)?.pendingSubagentRequest?.kind ?? null;
     };
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [
+        { ...root, activityRunStatus: null, status: "completed", latestRunRequestedAt: v2Now },
+        { ...child, promotedAt: v2Now },
+      ],
+    });
+    expect(registry.get(parent)?.pendingSubagentRequest).toBeNull();
+    expect(registry.get(inputs)).toEqual([]);
+    expect(
+      registry.get(threads.threadShellAtom({ environmentId, threadId: child.id }))
+        ?.hasPendingUserInput,
+    ).toBe(true);
     // An idle coordinator is woken for the question in a later commit.
     const before = DateTime.makeUnsafe("2026-06-19T23:00:00.000Z");
     expect(requestWith({ status: "completed", latestRunRequestedAt: before })).toBeNull();
@@ -803,6 +874,20 @@ describe("v2 thread shell lists", () => {
       id: approval.id,
       createdAt: DateTime.formatIso(approval.createdAt),
     });
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [
+        root,
+        { ...child, promotedAt: v2Now },
+        { ...grandchild, pendingRuntimeRequest: approval },
+      ],
+    });
+    expect(registry.get(parent)?.pendingSubagentRequest).toBeNull();
+    expect(registry.get(inputs)).toEqual([]);
+    expect(
+      registry.get(threads.threadShellAtom({ environmentId, threadId: child.id }))
+        ?.pendingSubagentRequest?.id,
+    ).toBe(approval.id);
     const earlier = {
       ...approval,
       id: RuntimeRequestId.make("earlier"),
@@ -1075,6 +1160,16 @@ describe("v2 thread shell lists", () => {
     expect(registry.get(threads.threadShellAtom(rootRef))?.pendingSubagentRequest?.kind).toBe(
       "approval",
     );
+
+    registry.set(snapshotAtom(remoteEnvironmentId), {
+      ...v2ShellSnapshot,
+      threads: [{ ...task, promotedAt: v2Now }],
+    });
+    expect(registry.get(threads.threadShellAtom(rootRef))?.pendingSubagentRequest).toBeNull();
+    expect(registry.get(threads.threadShellAtom(taskRef))?.pendingSubagentRequest?.id).toBe(
+      approval.id,
+    );
+    registry.set(snapshotAtom(remoteEnvironmentId), { ...v2ShellSnapshot, threads: [task] });
 
     // Once it is answered, neither stays flagged.
     registry.set(snapshotAtom(thirdEnvironmentId), {

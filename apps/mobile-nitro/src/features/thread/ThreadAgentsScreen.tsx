@@ -1,7 +1,7 @@
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { threadPromotionAction } from "@t3tools/client-runtime/state/threads";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
-import { useEnvironmentScope } from "../../state/server.ts";
+import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
 import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { changeThreadPromotion } from "../home/threadListActions.ts";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
@@ -372,7 +372,11 @@ function AgentPromotionMenu({
   const theme = useTheme();
   const canOperate = useEnvironmentScope(target.environmentId, AuthOrchestrationOperateScope);
   const shell = useAtomValue(environmentThreadShells.threadShellAtom(target)) ?? childShell;
-  const action = shell && canOperate ? threadPromotionAction(shell, m) : null;
+  const supported = useAtomValue(
+    serverEnvironment.configValueAtom(target.environmentId),
+    (config) => config?.environment.capabilities.threadPromotion,
+  );
+  const action = shell && canOperate ? threadPromotionAction(shell, supported, m) : null;
   if (!action) return null;
   return (
     <View layout={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}>

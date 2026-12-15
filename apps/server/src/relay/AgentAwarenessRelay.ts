@@ -347,7 +347,9 @@ interface SubagentAlert {
 }
 
 const waitingUser = (thread: AgentAwarenessThread | null) =>
-  thread !== null && thread.archivedAt === null ? subagentUserWait(thread) : null;
+  thread !== null && thread.archivedAt === null && thread.promotedAt == null
+    ? subagentUserWait(thread)
+    : null;
 
 function resolveAgentAwarenessRelayPublishSnapshot(input: {
   readonly environmentId: EnvironmentId;
@@ -843,8 +845,8 @@ export const make = Effect.gen(function* () {
     const seen = new Set<ThreadId>([child.id]);
     let current: AgentAwarenessThread | null = child;
     while (
-      current?.lineage.relationshipToParent === "subagent" ||
-      current?.lineage.sideChat === true
+      current?.promotedAt == null &&
+      (current?.lineage.relationshipToParent === "subagent" || current?.lineage.sideChat === true)
     ) {
       const parentId: ThreadId | null = current.lineage.parentThreadId;
       if (parentId === null || seen.has(parentId)) return null;

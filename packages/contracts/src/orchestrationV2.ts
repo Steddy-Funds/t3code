@@ -257,7 +257,7 @@ export const OrchestrationV2AppThreadLineage = Schema.Struct({
 export type OrchestrationV2AppThreadLineage = typeof OrchestrationV2AppThreadLineage.Type;
 
 /** Default placement before a user promotes a child or the client locates a remote parent. */
-export const isListedThreadLineage = (lineage: OrchestrationV2AppThreadLineage): boolean =>
+export const isListedThreadLineage = (lineage: ThreadWithLineage["lineage"]): boolean =>
   lineage.relationshipToParent !== "subagent" &&
   lineage.sideChat !== true &&
   lineage.workflowStep !== true;
@@ -743,7 +743,10 @@ export function applyThreadPromotion<
 }
 
 export type ThreadWithLineage = {
-  readonly lineage: OrchestrationV2AppThreadLineage;
+  readonly lineage: Pick<
+    OrchestrationV2AppThreadLineage,
+    "relationshipToParent" | "sideChat" | "workflowStep"
+  >;
   readonly delegatedFrom?: OrchestrationV2AppThread["delegatedFrom"] | null;
   readonly promotedAt?: OrchestrationV2AppThread["promotedAt"] | string;
 };

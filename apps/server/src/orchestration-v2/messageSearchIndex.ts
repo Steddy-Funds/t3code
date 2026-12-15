@@ -390,6 +390,21 @@ export const createMessageSearchTriggers = Effect.fn("MessageSearchIndex.createT
   },
 );
 
+/** Existing FTS databases can still have the triggers that excluded every subagent. */
+export const ensureMessageSearchTriggers = Effect.fn("MessageSearchIndex.ensureTriggers")(
+  function* (sql: SqlClient.SqlClient) {
+    const stale = yield* sql`
+      SELECT 1 FROM sqlite_master WHERE name = 'orchestration_v2_message_search'
+        AND NOT EXISTS (
+          SELECT 1 FROM sqlite_master
+          WHERE name = 'orchestration_v2_message_search_thread_include'
+            AND instr(sql, '$.promotedAt') > 0
+        )
+    `;
+    if (stale.length > 0) yield* sql.withTransaction(createMessageSearchTriggers(sql));
+  },
+);
+
 /** Replaces the search triggers with their current definition, where the index exists. */
 export const recreateMessageSearchTriggers = Effect.fn("MessageSearchIndex.recreateTriggers")(
   function* (sql: SqlClient.SqlClient) {

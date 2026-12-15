@@ -8814,6 +8814,7 @@
   "82e06f1c9780e8ed": [["days"], " j"],
   "99a4ed0b4a7dbbc9": "Afficher comme fil de premier niveau",
   "02b4b6b4f315f759": "Afficher sous le fil parent",
+  "9beb28ae9fd20f30": "Fils promus au premier niveau qui seront aussi supprimés",
   "758efd84eae21704": [
     [
       "kind",

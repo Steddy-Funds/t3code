@@ -1,3 +1,4 @@
+import { threadDeletionMessage } from "@t3tools/client-runtime/state/threads";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -351,8 +352,13 @@ export async function confirmDeleteThread(thread: Thread) {
   if (!checkPermission(live, m(ACTION_FAILURE_TITLES.delete))) return false;
   const confirmed = await confirm({
     title: m(msg("Delete thread?")),
-    message: m(
-      msg`“${{ title: live.title }}” will be permanently deleted, including its terminal history.`,
+    message: threadDeletionMessage(
+      m(
+        msg`“${{ title: live.title }}” will be permanently deleted, including its terminal history.`,
+      ),
+      [live],
+      appAtomRegistry.get(environmentThreadShells.threadShellsAtom),
+      m,
     ),
     confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
     destructive: true,
@@ -1589,7 +1595,7 @@ export async function confirmDeleteThreads(
                 },
               )}`,
             ),
-      message:
+      message: threadDeletionMessage(
         only !== null
           ? m(
               msg`“${{ title: only.title }}” will be permanently deleted, including its terminal history.`,
@@ -1603,6 +1609,10 @@ export async function confirmDeleteThreads(
                 },
               )}`,
             ),
+        targets,
+        appAtomRegistry.get(environmentThreadShells.threadShellsAtom),
+        m,
+      ),
       confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
       destructive: true,
     });

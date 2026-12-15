@@ -707,7 +707,13 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     shell.handoff?.state !== "departing";
 
   const promotionThread = shell ?? projection?.thread;
-  const promotion = promotionThread ? threadPromotionAction(promotionThread, m) : null;
+  const promotionSupported = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    (config) => config?.environment.capabilities.threadPromotion,
+  );
+  const promotion = promotionThread
+    ? threadPromotionAction(promotionThread, promotionSupported, m)
+    : null;
   const threadMenuItems = [
     ...(promotion
       ? [

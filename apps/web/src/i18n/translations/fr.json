@@ -4076,6 +4076,7 @@
   "82e06f1c9780e8ed": [["days"], " j"],
   "99a4ed0b4a7dbbc9": "Afficher comme fil de premier niveau",
   "02b4b6b4f315f759": "Afficher sous le fil parent",
+  "9beb28ae9fd20f30": "Fils promus au premier niveau qui seront aussi supprimés",
   "758efd84eae21704": [
     [
       "kind",
@@ -8343,8 +8344,6 @@
   "4bc62b1c19ddcfc8": ["Archiver le fil « ", ["title"], " » ?"],
   "0b4cbe90b5ec4cd8": "Fil archivé, mais la navigation a échoué",
   "bce781677dec6069": "Échec de l’archivage du fil",
-  "5e26a7ec14a66804": ["Supprimer le fil « ", ["title"], " » ?"],
-  "58be89b53188dea6": "Cela efface définitivement l’historique de conversation de ce fil.",
   "2713f967f437f01d": "Échec de la suppression du fil",
   "67869bdb794465ef": "Résultats de la recherche de fils",
   "234faf7d865dd9e7": "Impossible de rechercher dans les messages des fils",
@@ -9424,6 +9423,8 @@
   "d76787f796274a3c": ["Désépingler le fil « ", ["title"], " » ?"],
   "6695b76e97426e7a": "Le fil sera retiré de votre section des épinglés.",
   "d87195520fdeccd9": "Supprimer le fil « ce fil » ?",
+  "5e26a7ec14a66804": ["Supprimer le fil « ", ["title"], " » ?"],
+  "58be89b53188dea6": "Cela efface définitivement l’historique de conversation de ce fil.",
   "641d7ad5d4335ce7": "Failed to resume thread",
   "a7a91323b51df46a": "Failed to set priority",
   "73ea724d46b688d0": "Barre latérale affichée",

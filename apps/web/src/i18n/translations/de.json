@@ -4088,6 +4088,7 @@
   "82e06f1c9780e8ed": [["days"], " T."],
   "99a4ed0b4a7dbbc9": "Als Thread auf oberster Ebene anzeigen",
   "02b4b6b4f315f759": "Unter dem übergeordneten Thread anzeigen",
+  "9beb28ae9fd20f30": "Diese Threads auf oberster Ebene werden ebenfalls gelöscht",
   "758efd84eae21704": [
     [
       "kind",
@@ -8358,8 +8359,6 @@
   "4bc62b1c19ddcfc8": ["Thread „", ["title"], "“ archivieren?"],
   "0b4cbe90b5ec4cd8": "Thread archiviert, aber die Navigation ist fehlgeschlagen",
   "bce781677dec6069": "Thread konnte nicht archiviert werden",
-  "5e26a7ec14a66804": ["Thread „", ["title"], "“ löschen?"],
-  "58be89b53188dea6": "Dadurch wird der Gesprächsverlauf dieses Threads dauerhaft gelöscht.",
   "2713f967f437f01d": "Thread konnte nicht gelöscht werden",
   "67869bdb794465ef": "Suchergebnisse für Threads",
   "234faf7d865dd9e7": "Thread-Nachrichten konnten nicht durchsucht werden",
@@ -9456,6 +9455,8 @@
   "d76787f796274a3c": ["Thread „", ["title"], "“ loslösen?"],
   "6695b76e97426e7a": "Dadurch wird der Thread aus deinem Bereich „Angeheftet“ entfernt.",
   "d87195520fdeccd9": "Thread „dieser Thread“ löschen?",
+  "5e26a7ec14a66804": ["Thread „", ["title"], "“ löschen?"],
+  "58be89b53188dea6": "Dadurch wird der Gesprächsverlauf dieses Threads dauerhaft gelöscht.",
   "641d7ad5d4335ce7": "Failed to resume thread",
   "a7a91323b51df46a": "Failed to set priority",
   "73ea724d46b688d0": "Seitenleiste eingeblendet",

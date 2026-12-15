@@ -226,7 +226,7 @@ export function ArchivedThreadsPanel() {
     const result = await settlePromise(async () => {
       const result = await (action === "unarchive"
         ? unarchiveThread(target)
-        : confirmAndDeleteThread(target, thread.title));
+        : confirmAndDeleteThread(target, thread.title, archivedSnapshots));
       if (result._tag === "Success") refreshArchivedThreads();
       return result;
     }).finally(() => {

@@ -69,7 +69,9 @@ export function ThreadHeader(props: {
     });
   }
   const thread = props.thread;
-  const promotion = thread ? threadPromotionAction(thread, m) : null;
+  const promotion = thread
+    ? threadPromotionAction(thread, serverConfig?.environment.capabilities.threadPromotion, m)
+    : null;
   if (thread && promotion) {
     actions.push({
       accessibilityLabel: promotion.label,

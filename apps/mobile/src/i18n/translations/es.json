@@ -8771,6 +8771,7 @@
   "82e06f1c9780e8ed": [["days"], " d"],
   "99a4ed0b4a7dbbc9": "Mostrar como hilo de nivel superior",
   "02b4b6b4f315f759": "Mostrar bajo el hilo principal",
+  "9beb28ae9fd20f30": "Hilos elevados al nivel superior que también se eliminarán",
   "758efd84eae21704": [
     [
       "kind",

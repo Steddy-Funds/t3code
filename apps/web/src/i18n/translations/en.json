@@ -3962,6 +3962,7 @@
   "82e06f1c9780e8ed": [["days"], "d"],
   "99a4ed0b4a7dbbc9": "Show as top-level thread",
   "02b4b6b4f315f759": "Show under parent",
+  "9beb28ae9fd20f30": "Promoted threads that will also be deleted",
   "758efd84eae21704": [
     [
       "kind",
@@ -8153,8 +8154,6 @@
   "4bc62b1c19ddcfc8": ["Archive thread \"", ["title"], "\"?"],
   "0b4cbe90b5ec4cd8": "Thread archived, but navigation failed",
   "bce781677dec6069": "Failed to archive thread",
-  "5e26a7ec14a66804": ["Delete thread \"", ["title"], "\"?"],
-  "58be89b53188dea6": "This permanently clears conversation history for this thread.",
   "2713f967f437f01d": "Failed to delete thread",
   "67869bdb794465ef": "Thread search results",
   "234faf7d865dd9e7": "Couldn't search thread messages",
@@ -9218,6 +9217,8 @@
   "d76787f796274a3c": ["Unpin thread \"", ["title"], "\"?"],
   "6695b76e97426e7a": "This will move the thread out of your pinned section.",
   "d87195520fdeccd9": "Delete thread \"this thread\"?",
+  "5e26a7ec14a66804": ["Delete thread \"", ["title"], "\"?"],
+  "58be89b53188dea6": "This permanently clears conversation history for this thread.",
   "641d7ad5d4335ce7": "Failed to resume thread",
   "a7a91323b51df46a": "Failed to set priority",
   "73ea724d46b688d0": "Sidebar shown",

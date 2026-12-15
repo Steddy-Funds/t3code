@@ -4731,6 +4731,7 @@
   "82e06f1c9780e8ed": [["days"], "d"],
   "99a4ed0b4a7dbbc9": "Pokaż jako wątek najwyższego poziomu",
   "02b4b6b4f315f759": "Pokaż pod wątkiem nadrzędnym",
+  "9beb28ae9fd20f30": "Wątki przeniesione na najwyższy poziom, które także zostaną usunięte",
   "758efd84eae21704": [
     [
       "kind",
@@ -9064,8 +9065,6 @@
   "4bc62b1c19ddcfc8": ["Zarchiwizować wątek \\\"", ["title"], "\\\"?"],
   "0b4cbe90b5ec4cd8": "Wątek zarchiwizowany, ale nawigacja nie powiodła się",
   "bce781677dec6069": "Nie udało się zarchiwizować wątku",
-  "5e26a7ec14a66804": ["Usunąć wątek \\\"", ["title"], "\\\"?"],
-  "58be89b53188dea6": "To trwale czyści historię konwersacji tego wątku.",
   "2713f967f437f01d": "Nie udało się usunąć wątku",
   "67869bdb794465ef": "Wyniki wyszukiwania wątków",
   "234faf7d865dd9e7": "Nie udało się przeszukać wiadomości wątków",
@@ -10308,6 +10307,8 @@
   "d76787f796274a3c": ["Odepnąć wątek \\\"", ["title"], "\\\"?"],
   "6695b76e97426e7a": "To przeniesie wątek poza sekcję przypiętych.",
   "d87195520fdeccd9": "Usunąć wątek \\\"ten wątek\\\"?",
+  "5e26a7ec14a66804": ["Usunąć wątek \\\"", ["title"], "\\\"?"],
+  "58be89b53188dea6": "To trwale czyści historię konwersacji tego wątku.",
   "641d7ad5d4335ce7": "Failed to resume thread",
   "a7a91323b51df46a": "Failed to set priority",
   "73ea724d46b688d0": "Pasek boczny pokazany",

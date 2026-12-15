@@ -54,7 +54,7 @@ vi.mock("../auth/EnvironmentAuth.ts", async (importOriginal) => {
 const threadId = ThreadId.make("thread-1");
 const runId = RunId.make("run-1");
 
-it.effect("list includes delegated threads across pages and still leaves out subagents", () =>
+it.effect("list includes delegated tasks and promoted subagents across pages", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -96,6 +96,7 @@ it.effect("list includes delegated threads across pages and still leaves out sub
       delegatedFrom: { environmentId: "env-1", threadId: "remote", title: "Remote" },
     };
     const subagent = { ...item("child"), parentThreadId: "root", relationshipToParent: "subagent" };
+    const promoted = { ...subagent, threadId: "promoted", promotedAt: "2026-12-15T00:00:00.000Z" };
     using _session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
       Effect.succeed({
         call: (tool, args) => {
@@ -107,7 +108,7 @@ it.effect("list includes delegated threads across pages and still leaves out sub
               },
             });
           if (tool === "t3_thread_list") {
-            const all = args.includeSubagents ? [root, subagent, delegated] : [root];
+            const all = args.includeSubagents ? [root, subagent, delegated, promoted] : [root];
             const cursor = Number(args.cursor);
             return Effect.succeed({
               structuredContent: {
@@ -136,7 +137,7 @@ it.effect("list includes delegated threads across pages and still leaves out sub
     }>;
     assert.deepStrictEqual(
       listed.map((entry) => entry.threadId),
-      ["root", "delegated"],
+      ["root", "delegated", "promoted"],
     );
   }).pipe(
     Effect.scoped,

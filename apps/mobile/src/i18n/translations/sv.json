@@ -8681,6 +8681,7 @@
   "82e06f1c9780e8ed": [["days"], " d"],
   "99a4ed0b4a7dbbc9": "Visa som tråd på översta nivån",
   "02b4b6b4f315f759": "Visa under överordnad tråd",
+  "9beb28ae9fd20f30": "Trådar som flyttats till översta nivån och som också kommer att raderas",
   "758efd84eae21704": [
     [
       "kind",

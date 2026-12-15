@@ -1,3 +1,7 @@
+import {
+  type ArchivedSnapshotEntry,
+  threadDeletionMessage,
+} from "@t3tools/client-runtime/state/threads";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import type { ThreadMoveDestination } from "../threads/threadOrder";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -270,6 +274,7 @@ function useThreadActionExecutor(
 function confirmThreadDeletion(
   executeAction: (action: ThreadListAction, thread: EnvironmentThreadShell) => Promise<boolean>,
   thread: EnvironmentThreadShell,
+  archives?: ReadonlyArray<ArchivedSnapshotEntry>,
 ) {
   if (!checkThreadOperationPermission(thread, actionFailureTitle("delete"))) return;
   const title = m(msg("Delete thread?"));
@@ -278,7 +283,13 @@ function confirmThreadDeletion(
   );
   Dialog.confirm({
     title,
-    message,
+    message: threadDeletionMessage(
+      message,
+      [thread],
+      appAtomRegistry.get(environmentThreadShells.threadShellsAtom),
+      m,
+      archives,
+    ),
     confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
     destructive: true,
     onConfirm: () => {
@@ -1871,7 +1882,7 @@ export function useThreadListActions(): {
                 },
               )}`,
             ),
-      message:
+      message: threadDeletionMessage(
         only !== null
           ? m(
               msg`“${{ title: only.title }}” will be permanently deleted, including its terminal history.`,
@@ -1885,6 +1896,10 @@ export function useThreadListActions(): {
                 },
               )}`,
             ),
+        targets,
+        appAtomRegistry.get(environmentThreadShells.threadShellsAtom),
+        m,
+      ),
       confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
       destructive: true,
       onCancel: () => {
@@ -2024,6 +2039,7 @@ export function useThreadListActions(): {
 
 export function useArchivedThreadListActions(
   onCompleted: (thread: EnvironmentThreadShell) => void,
+  archives: ReadonlyArray<ArchivedSnapshotEntry>,
 ): {
   readonly unarchiveThread: (thread: EnvironmentThreadShell) => void;
   readonly confirmDeleteThread: (thread: EnvironmentThreadShell) => void;
@@ -2036,7 +2052,7 @@ export function useArchivedThreadListActions(
     void executeAction("unarchive", thread);
   };
   const confirmDeleteThread = (thread: EnvironmentThreadShell) =>
-    confirmThreadDeletion(executeAction, thread);
+    confirmThreadDeletion(executeAction, thread, archives);
 
   return { unarchiveThread, confirmDeleteThread };
 }

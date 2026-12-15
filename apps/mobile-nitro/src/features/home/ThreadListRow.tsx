@@ -1340,6 +1340,7 @@ function ThreadListRowView(props: ThreadRowData) {
       snoozeEntries,
       canMoveUp: item.canMoveUp,
       canMoveDown: item.canMoveDown,
+      promotionSupported: config?.environment.capabilities.threadPromotion === true,
       canShareWithGuest: canShareWithGuest(sharePermitted, config),
       canMoveWorkspace,
       canContinueElsewhere,
@@ -1748,6 +1749,7 @@ function threadRowMenu(input: {
   readonly snoozeEntries: ReadonlyArray<MenuEntry>;
   readonly canMoveUp: boolean;
   readonly canMoveDown: boolean;
+  readonly promotionSupported: boolean;
   readonly canShareWithGuest: boolean;
   readonly canMoveWorkspace: boolean;
   readonly canContinueElsewhere: boolean;
@@ -1844,7 +1846,7 @@ function threadRowMenu(input: {
         ]
       : []),
   ];
-  const promotion = threadPromotionAction(thread, m);
+  const promotion = threadPromotionAction(thread, input.promotionSupported, m);
   const organizeBase: RowMenuAction[] = [
     ...(promotion
       ? [

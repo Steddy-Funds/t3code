@@ -4018,6 +4018,7 @@
   "82e06f1c9780e8ed": [["days"], " d"],
   "99a4ed0b4a7dbbc9": "Visa som tråd på översta nivån",
   "02b4b6b4f315f759": "Visa under överordnad tråd",
+  "9beb28ae9fd20f30": "Trådar som flyttats till översta nivån och som också kommer att raderas",
   "758efd84eae21704": [
     [
       "kind",
@@ -8230,8 +8231,6 @@
   "4bc62b1c19ddcfc8": ["Arkivera tråden ”", ["title"], "”?"],
   "0b4cbe90b5ec4cd8": "Tråden arkiverades, men navigeringen misslyckades",
   "bce781677dec6069": "Det gick inte att arkivera tråden",
-  "5e26a7ec14a66804": ["Ta bort tråden ”", ["title"], "”?"],
-  "58be89b53188dea6": "Det här rensar konversationshistoriken för den här tråden permanent.",
   "2713f967f437f01d": "Det gick inte att ta bort tråden",
   "67869bdb794465ef": "Sökresultat för trådar",
   "234faf7d865dd9e7": "Kunde inte söka i trådmeddelanden",
@@ -9317,6 +9316,8 @@
   "d76787f796274a3c": ["Lossa tråden ”", ["title"], "”?"],
   "6695b76e97426e7a": "Det här flyttar tråden från dina fästa trådar.",
   "d87195520fdeccd9": "Ta bort tråden ”den här tråden”?",
+  "5e26a7ec14a66804": ["Ta bort tråden ”", ["title"], "”?"],
+  "58be89b53188dea6": "Det här rensar konversationshistoriken för den här tråden permanent.",
   "641d7ad5d4335ce7": "Failed to resume thread",
   "a7a91323b51df46a": "Failed to set priority",
   "73ea724d46b688d0": "Sidofältet visas",

@@ -432,6 +432,39 @@ it.effect("routes full projection reads to readers and retains uncommitted write
   ),
 );
 
+it.effect("upgrades the old shell index and search triggers once when the store opens", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const openStore = Effect.provide(
+      ProjectionStore.ProjectionStoreV2,
+      ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+    );
+    const definitions = sql<{ readonly name: string; readonly sql: string }>`
+      SELECT name, sql FROM sqlite_master WHERE name IN (
+        'orchestration_v2_projection_threads_active_shell_idx',
+        'orchestration_v2_message_search_thread_include',
+        'orchestration_v2_message_search_thread_exclude'
+      ) ORDER BY name
+    `;
+    const before = yield* definitions;
+    assert.isFalse(
+      before.find((row) => row.name.endsWith("active_shell_idx"))!.sql.includes("$.promotedAt"),
+    );
+    if (before.some((row) => row.name.endsWith("thread_include"))) {
+      yield* sql`DROP TRIGGER orchestration_v2_message_search_thread_include`;
+      yield* sql`CREATE TRIGGER orchestration_v2_message_search_thread_include
+        AFTER UPDATE ON orchestration_v2_projection_threads WHEN 0 BEGIN SELECT 1; END`;
+    }
+    yield* openStore;
+    const upgraded = yield* definitions;
+    assert.equal(upgraded.length, before.length);
+    for (const row of upgraded) assert.include(row.sql, "$.promotedAt");
+    const version = yield* sql`PRAGMA schema_version`;
+    yield* openStore;
+    assert.deepEqual(yield* sql`PRAGMA schema_version`, version);
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
 it.effect("record reads restrict provider histories to delivery identities", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;

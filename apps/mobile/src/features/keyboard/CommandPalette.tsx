@@ -461,7 +461,14 @@ export function CommandPalette(props: {
         })),
       );
       const promotion =
-        activeThread && canOperate ? threadPromotionAction(activeThread, messages) : null;
+        activeThread && canOperate
+          ? threadPromotionAction(
+              activeThread,
+              serverConfigs.get(activeThread.environmentId)?.environment.capabilities
+                .threadPromotion,
+              messages,
+            )
+          : null;
       if (promotion) {
         actions.push({
           key: promotion.id,
@@ -573,6 +580,7 @@ export function CommandPalette(props: {
     selectTab,
     activeThread,
     activeThreadRef,
+    serverConfigs,
     canOperate,
     messages,
     environments.length,

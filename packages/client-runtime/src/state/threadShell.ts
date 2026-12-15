@@ -19,6 +19,7 @@ import {
 import { backgroundWorkNeedsUserAction } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 import { AsyncResult, Atom } from "effect/reactivity";
+import type { ArchivedSnapshotEntry } from "./archivedThreads.ts";
 import { sameData } from "./sameData.ts";
 
 import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
@@ -135,12 +136,72 @@ export function threadPromotionAction(
   thread: ThreadWithLineage & {
     readonly archivedAt: OrchestrationV2ThreadShell["archivedAt"] | string;
   },
+  supported: boolean | undefined,
   resolve: M = mFallback,
 ) {
-  if (thread.archivedAt != null || !isPromotableAppThread(thread)) return null;
+  if (supported !== true || thread.archivedAt != null || !isPromotableAppThread(thread))
+    return null;
   return thread.promotedAt == null
     ? { id: "promote" as const, label: resolve(msg("Show as top-level thread")) }
     : { id: "demote" as const, label: resolve(msg("Show under parent")) };
+}
+
+/** Mirror the server's local cascade, including nested subagents and side chats but stopping at forks. */
+export function threadDeletionCascadeIds(
+  targets: Iterable<ThreadId>,
+  threads: ReadonlyArray<Pick<OrchestrationV2ThreadShell, "id" | "lineage">>,
+): ReadonlySet<ThreadId> {
+  const children = new Map<ThreadId, ThreadId[]>();
+  for (const { id, lineage } of threads) {
+    const parent = lineage.parentThreadId;
+    if (parent === null || (lineage.relationshipToParent !== "subagent" && !lineage.sideChat))
+      continue;
+    const siblings = children.get(parent);
+    if (siblings) siblings.push(id);
+    else children.set(parent, [id]);
+  }
+  const deleted = new Set(targets);
+  for (const parent of deleted) {
+    for (const child of children.get(parent) ?? []) deleted.add(child);
+  }
+  return deleted;
+}
+
+export function threadDeletionMessage(
+  message: string,
+  targets: ReadonlyArray<ScopedThreadRef | Pick<EnvironmentThreadShell, "environmentId" | "id">>,
+  threads: ReadonlyArray<
+    Pick<EnvironmentThreadShell, "environmentId" | "id" | "lineage" | "title" | "promotedAt">
+  >,
+  resolve: M = mFallback,
+  archives: ReadonlyArray<ArchivedSnapshotEntry> = [],
+): string {
+  const selections = new Map<EnvironmentId, Set<ThreadId>>();
+  for (const target of targets) {
+    const id = "threadId" in target ? target.threadId : target.id;
+    const selected = selections.get(target.environmentId);
+    if (selected) selected.add(id);
+    else selections.set(target.environmentId, new Set([id]));
+  }
+  const titles: string[] = [];
+  for (const [environmentId, selected] of selections) {
+    const archived = archives.find((entry) => entry.environmentId === environmentId);
+    const local = [
+      ...threads.filter((thread) => thread.environmentId === environmentId),
+      ...(archived?.snapshot.threads ?? []),
+    ];
+    const promoted = local.filter(
+      (thread) => thread.promotedAt != null && !selected.has(thread.id),
+    );
+    if (promoted.length === 0) continue;
+    const cascade = threadDeletionCascadeIds(selected, local);
+    for (const thread of promoted) {
+      if (cascade.has(thread.id)) titles.push(`• ${thread.title}`);
+    }
+  }
+  return titles.length === 0
+    ? message
+    : [message, resolve(msg("Promoted threads that will also be deleted")), ...titles].join("\n");
 }
 
 export function lineageParentRef(
@@ -295,7 +356,8 @@ export function pendingSubagentRequestsByThread(
       if (request.kind === "user_input" && (parent === undefined || isChildRunLive(parent))) return;
       requests.set(parentId, stronger(requests.get(parentId), request));
       parentId =
-        parent?.lineage.relationshipToParent === "subagent" || parent?.lineage.sideChat === true
+        parent?.promotedAt == null &&
+        (parent?.lineage.relationshipToParent === "subagent" || parent?.lineage.sideChat === true)
           ? parent.lineage.parentThreadId
           : null;
     }
@@ -309,7 +371,7 @@ export function pendingSubagentRequestsByThread(
       }
       continue;
     }
-    if (child.lineage.relationshipToParent !== "subagent") continue;
+    if (child.promotedAt != null || child.lineage.relationshipToParent !== "subagent") continue;
     const request = rolledUpRequest(child, subagentRequest(child));
     if (request === null) continue;
     const parent = parentId === null ? undefined : threadOf(parentId);
@@ -613,7 +675,7 @@ export function createEnvironmentThreadShellAtoms(input: {
     for (const runsIn of enabledEnvironmentIds(get(input.catalogValueAtom))) {
       for (const thread of get(environmentThreadsAtom(runsIn))) {
         const from = thread.delegatedFrom;
-        if (from === undefined || from.environmentId === runsIn) continue;
+        if (thread.promotedAt != null || from == null || from.environmentId === runsIn) continue;
         const task = { runsIn, thread, parentThreadId: from.threadId };
         const tasks = tasksByDelegator.get(from.environmentId);
         if (tasks === undefined) tasksByDelegator.set(from.environmentId, [task]);
@@ -823,7 +885,7 @@ export function createEnvironmentThreadShellAtoms(input: {
       for (const parent of pending) {
         for (const { environmentId, thread } of children.get(parent) ?? []) {
           const childKey = threadKey({ environmentId, threadId: thread.id });
-          if (seen.has(childKey)) continue;
+          if (thread.promotedAt != null || seen.has(childKey)) continue;
           seen.add(childKey);
           pending.push(childKey);
           if (asksParent(thread)) {

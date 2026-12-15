@@ -1,4 +1,5 @@
 import {
+  isListedAppThread,
   ModelSelection,
   NonNegativeInt,
   OrchestratorMcpFailure,
@@ -1003,7 +1004,9 @@ const threadListCommand = Command.make("list", {
             OrchestratorMcpThreadListResult,
           );
           threads.push(
-            ...page.threads.filter((thread) => thread.relationshipToParent !== "subagent"),
+            ...page.threads.filter((thread) =>
+              isListedAppThread({ lineage: thread, promotedAt: thread.promotedAt }),
+            ),
           );
           cursor = page.nextCursor;
         }

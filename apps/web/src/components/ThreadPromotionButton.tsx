@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { threadPromotionAction } from "@t3tools/client-runtime/state/threads";
 import {
   AuthOrchestrationOperateScope,
@@ -8,6 +9,7 @@ import { useMessages } from "gt-react";
 import { ArrowUpFromLineIcon, CornerDownRightIcon } from "lucide-react";
 
 import { useThreadPromotion } from "../hooks/useThreadPromotion";
+import { serverEnvironment } from "../state/server";
 import { useEnvironmentScope } from "../state/session";
 import { Button } from "./ui/button";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
@@ -22,7 +24,11 @@ export function ThreadPromotionButton({
   const m = useMessages();
   const changePromotion = useThreadPromotion();
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  const action = threadPromotionAction(thread, m);
+  const supported = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    (config) => config?.environment.capabilities.threadPromotion,
+  );
+  const action = threadPromotionAction(thread, supported, m);
   if (!action) return null;
   const Icon = action.id === "promote" ? ArrowUpFromLineIcon : CornerDownRightIcon;
   return (

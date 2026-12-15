@@ -4049,6 +4049,7 @@
   "82e06f1c9780e8ed": [["days"], "d"],
   "99a4ed0b4a7dbbc9": "Mostrar como thread de nível superior",
   "02b4b6b4f315f759": "Mostrar sob a thread principal",
+  "9beb28ae9fd20f30": "Threads promovidas ao nível superior que também serão excluídas",
   "758efd84eae21704": [
     [
       "kind",
@@ -8292,8 +8293,6 @@
   "4bc62b1c19ddcfc8": ["Arquivar a thread \"", ["title"], "\"?"],
   "0b4cbe90b5ec4cd8": "Thread arquivada, mas a navegação falhou",
   "bce781677dec6069": "Falha ao arquivar a thread",
-  "5e26a7ec14a66804": ["Excluir a thread \"", ["title"], "\"?"],
-  "58be89b53188dea6": "Isso apaga permanentemente o histórico de conversa desta thread.",
   "2713f967f437f01d": "Falha ao excluir a thread",
   "67869bdb794465ef": "Resultados da pesquisa de threads",
   "234faf7d865dd9e7": "Não foi possível pesquisar nas mensagens das threads",
@@ -9401,6 +9400,8 @@
   "d76787f796274a3c": ["Desafixar a thread \"", ["title"], "\"?"],
   "6695b76e97426e7a": "A thread sairá da seção de fixadas.",
   "d87195520fdeccd9": "Excluir a thread \"esta thread\"?",
+  "5e26a7ec14a66804": ["Excluir a thread \"", ["title"], "\"?"],
+  "58be89b53188dea6": "Isso apaga permanentemente o histórico de conversa desta thread.",
   "641d7ad5d4335ce7": "Failed to resume thread",
   "a7a91323b51df46a": "Failed to set priority",
   "73ea724d46b688d0": "Barra lateral exibida",

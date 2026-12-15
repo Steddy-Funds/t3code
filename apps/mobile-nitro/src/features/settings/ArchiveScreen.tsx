@@ -10,6 +10,7 @@ import {
 } from "@t3tools/client-runtime/state/shell";
 import {
   type ArchivedSnapshotEntry,
+  threadDeletionMessage,
   createArchivedThreadSnapshotsAtomFamily,
   makeArchivedThreadsEnvironmentKey,
 } from "@t3tools/client-runtime/state/threads";
@@ -163,11 +164,20 @@ async function runThreadAction(
   return false;
 }
 
-async function confirmDelete(thread: EnvironmentThreadShell): Promise<boolean> {
+async function confirmDelete(
+  thread: EnvironmentThreadShell,
+  archives: ReadonlyArray<ArchivedSnapshotEntry>,
+): Promise<boolean> {
   const confirmed = await confirmAlert({
     title: mNow(msg("Delete thread?")),
-    message: mNow(
-      msg`“${{ title: thread.title }}” will be permanently deleted, including its terminal history.`,
+    message: threadDeletionMessage(
+      mNow(
+        msg`“${{ title: thread.title }}” will be permanently deleted, including its terminal history.`,
+      ),
+      [thread],
+      appAtomRegistry.get(environmentThreadShells.threadShellsAtom),
+      mNow,
+      archives,
     ),
     confirmTitle: mNow(msg({ context: "verb, confirms deleting a thread" })`Delete`),
     destructive: true,
@@ -175,13 +185,16 @@ async function confirmDelete(thread: EnvironmentThreadShell): Promise<boolean> {
   return confirmed && (await runThreadAction("delete", thread));
 }
 
-async function openThreadActions(thread: EnvironmentThreadShell): Promise<void> {
+async function openThreadActions(
+  thread: EnvironmentThreadShell,
+  archives: ReadonlyArray<ArchivedSnapshotEntry>,
+): Promise<void> {
   const index = await chooseOption(thread.title, [
     { title: mNow(msg({ context: "verb, swipe action" })`Unarchive`), selected: false },
     { title: mNow(msg({ context: "verb, thread action" })`Delete`), selected: false },
   ]);
   if (index === 0) await runThreadAction("unarchive", thread);
-  else if (index === 1) await confirmDelete(thread);
+  else if (index === 1) await confirmDelete(thread, archives);
 }
 
 function swipeActions(
@@ -336,7 +349,7 @@ export function ArchiveScreen() {
                       title={thread.title}
                       {...(subtitle.length === 0 ? {} : { subtitle: subtitle.join(" · ") })}
                       detail={relativeTime(thread.archivedAt ?? thread.updatedAt, nowMs)}
-                      onPress={() => void openThreadActions(thread)}
+                      onPress={() => void openThreadActions(thread, archive.snapshots)}
                     />
                   );
                   if (!canOperate) return row;
@@ -348,7 +361,7 @@ export function ArchiveScreen() {
                       background={theme.groupedCard}
                       onAction={async (id) => {
                         if (id === "unarchive") return runThreadAction("unarchive", thread);
-                        return confirmDelete(thread);
+                        return confirmDelete(thread, archive.snapshots);
                       }}
                     >
                       {row}

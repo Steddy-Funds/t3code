@@ -399,6 +399,38 @@ describe("AgentAwarenessRelay", () => {
     }),
   );
 
+  it.effect("moves a pending approval between the parent and the promoted child", () =>
+    Effect.gen(function* () {
+      const parent = shell({ status: "running" });
+      const child = yield* Ref.make(waitingChild({ promotedAt: DateTime.makeUnsafe(NOW) }));
+      const { relay, publications } = yield* makeTestRelay({
+        readShell: (threadId) =>
+          threadId === CHILD_THREAD_ID ? Ref.get(child) : Effect.succeed(parent),
+      });
+      yield* relay.publishThread(CHILD_THREAD_ID);
+      yield* relay.drain;
+      assert.deepEqual(
+        publications.map(({ state }) => [state?.threadId, state?.phase]),
+        [[CHILD_THREAD_ID, "waiting_for_approval"]],
+      );
+      yield* Ref.set(child, waitingChild());
+      yield* relay.publishThread(CHILD_THREAD_ID);
+      yield* relay.drain;
+      assert.isTrue(
+        publications.some(
+          ({ state }) => state?.threadId === THREAD_ID && state.phase === "waiting_for_approval",
+        ),
+      );
+      yield* Ref.set(child, waitingChild({ promotedAt: DateTime.makeUnsafe(NOW) }));
+      yield* relay.publishThread(CHILD_THREAD_ID);
+      yield* relay.drain;
+      assert.equal(
+        publications.filter(({ state }) => state?.threadId === THREAD_ID).at(-1)?.state?.phase,
+        "running",
+      );
+    }),
+  );
+
   it.effect("alerts once while a finished subagent waits on the user to act", () =>
     Effect.gen(function* () {
       const login = { taskId: "login", kind: "command" as const, awaited: true as const };

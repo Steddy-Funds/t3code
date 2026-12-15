@@ -483,6 +483,7 @@ export const OrchestratorMcpThreadListItem = Schema.Struct({
   effectivePriority: Schema.optional(Schema.Literals(["low", "normal"])),
   /** Absent from linked environments that predate it. */
   pinned: Schema.optional(Schema.Boolean),
+  promotedAt: Schema.optional(IsoDateTime),
   /** First pin class; "pin" for a plain pin; absent when unpinned or from older servers. */
   pinTag: Schema.optional(PinTagSlug),
   group: Schema.optional(ThreadGroup),
@@ -575,6 +576,7 @@ export const OrchestratorMcpThreadDetail = Schema.Struct({
   effectivePriority: Schema.optional(Schema.Literals(["low", "normal"])),
   /** Absent from linked environments that predate it. */
   pinned: Schema.optional(Schema.Boolean),
+  promotedAt: Schema.optional(IsoDateTime),
   /** First pin class; "pin" for a plain pin; absent when unpinned or from older servers. */
   pinTag: Schema.optional(PinTagSlug),
   group: Schema.optional(ThreadGroup),

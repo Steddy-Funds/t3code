@@ -255,6 +255,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
     waitForThread: unused,
     settleAfterRun: unused,
     settleThread: unused,
+    setThreadPromoted: unused,
     pinThread: unused,
     interruptThread: unused,
     stopWorkflow: () => Effect.die("unused stopWorkflow"),
@@ -395,6 +396,38 @@ describe("AgentAwarenessRelay", () => {
       yield* relay.drain;
       assert.equal(publications.length, 4);
       assert.equal(publications[3]?.state?.phase, "completed");
+    }),
+  );
+
+  it.effect("moves a pending approval between the parent and the promoted child", () =>
+    Effect.gen(function* () {
+      const parent = shell({ status: "running" });
+      const child = yield* Ref.make(waitingChild({ promotedAt: DateTime.makeUnsafe(NOW) }));
+      const { relay, publications } = yield* makeTestRelay({
+        readShell: (threadId) =>
+          threadId === CHILD_THREAD_ID ? Ref.get(child) : Effect.succeed(parent),
+      });
+      yield* relay.publishThread(CHILD_THREAD_ID);
+      yield* relay.drain;
+      assert.deepEqual(
+        publications.map(({ state }) => [state?.threadId, state?.phase]),
+        [[CHILD_THREAD_ID, "waiting_for_approval"]],
+      );
+      yield* Ref.set(child, waitingChild());
+      yield* relay.publishThread(CHILD_THREAD_ID);
+      yield* relay.drain;
+      assert.isTrue(
+        publications.some(
+          ({ state }) => state?.threadId === THREAD_ID && state.phase === "waiting_for_approval",
+        ),
+      );
+      yield* Ref.set(child, waitingChild({ promotedAt: DateTime.makeUnsafe(NOW) }));
+      yield* relay.publishThread(CHILD_THREAD_ID);
+      yield* relay.drain;
+      assert.equal(
+        publications.filter(({ state }) => state?.threadId === THREAD_ID).at(-1)?.state?.phase,
+        "running",
+      );
     }),
   );
 

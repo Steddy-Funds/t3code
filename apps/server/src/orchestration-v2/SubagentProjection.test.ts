@@ -74,6 +74,7 @@ it.each(["provider", "mcp"] as const)(
   (creationSource) => {
     const parentThread = {
       ...makeParentThread(),
+      promotedAt: parentCreatedAt,
       pinnedAt: parentCreatedAt,
       pinOrderKey: "a0",
       autoSettleDisabledAt: parentCreatedAt,
@@ -94,6 +95,7 @@ it.each(["provider", "mcp"] as const)(
 
     assert.equal(parentThread.pinnedAt, parentCreatedAt);
     assert.equal(parentThread.pinOrderKey, "a0");
+    assert.isNull(childThread.promotedAt);
     assert.isNull(childThread.pinnedAt);
     assert.isNull(childThread.pinOrderKey);
     assert.deepEqual(childThread.tags, ["autonomy:on"]);

@@ -127,7 +127,7 @@ import {
   DEFERRED_COMMAND_MESSAGE_CONDITION,
   JAVASCRIPT_TRIM_WHITESPACE,
 } from "./deferredCommandMessage.ts";
-import { readableSearchText } from "./messageSearchIndex.ts";
+import { ensureMessageSearchTriggers, readableSearchText } from "./messageSearchIndex.ts";
 import {
   isFoldableTurnItemCandidate,
   isFoldableWorkItem,
@@ -264,6 +264,8 @@ export type ProjectionSettlementCandidate = Pick<
   | "updatedAt"
   | "archivedAt"
   | "settledOverride"
+  | "delegatedFrom"
+  | "promotedAt"
   | "pinnedAt"
   | "autoSettleDisabledAt"
   | "snoozedUntil"
@@ -683,6 +685,7 @@ export interface ActiveShellIndexEntry extends Pick<
   | "projectId"
   | "lineage"
   | "delegatedFrom"
+  | "promotedAt"
   | "settledOverride"
   | "settledAt"
   | "pinnedAt"
@@ -703,6 +706,7 @@ export type ActiveThreadListEntry = Pick<
   | "title"
   | "lineage"
   | "delegatedFrom"
+  | "promotedAt"
   | "settledOverride"
   | "settledAt"
   | "snoozedUntil"
@@ -1321,6 +1325,8 @@ export function applyToProjection(
     case "thread.snoozed":
     case "thread.unsnoozed":
     case "thread.auto-settle-set":
+    case "thread.promoted":
+    case "thread.demoted":
     case "thread.pinned":
     case "thread.unpinned":
     case "thread.pin-reordered":
@@ -1612,6 +1618,7 @@ const shellIndexLineage = (row: {
   readonly parent_thread_id: string | null;
   readonly root_thread_id: string;
   readonly side_chat: number | null;
+  readonly workflow_step: number | null;
 }): OrchestrationV2ThreadShell["lineage"] => ({
   parentThreadId: row.parent_thread_id === null ? null : ThreadId.make(row.parent_thread_id),
   relationshipToParent:
@@ -1620,6 +1627,7 @@ const shellIndexLineage = (row: {
       : null,
   rootThreadId: ThreadId.make(row.root_thread_id),
   ...(row.side_chat === null ? {} : { sideChat: row.side_chat === 1 }),
+  ...(row.workflow_step === 1 ? { workflowStep: true } : {}),
 });
 
 // Enough for a hover card's preview; the full prompt stays in the thread.
@@ -2365,8 +2373,8 @@ export function threadShellFromProjection(
     unsettledAt: projection.thread.unsettledAt ?? null,
     snoozedUntil: projection.thread.snoozedUntil ?? null,
     snoozedAt: projection.thread.snoozedAt ?? null,
+    promotedAt: projection.thread.promotedAt ?? null,
     pinnedAt: projection.thread.pinnedAt ?? null,
-
     autoSettleDisabledAt: projection.thread.autoSettleDisabledAt ?? null,
     pinOrderKey: projection.thread.pinOrderKey ?? null,
     ...(projection.thread.group ? { group: projection.thread.group } : {}),
@@ -2690,8 +2698,8 @@ function shellFromState(input: {
     unsettledAt: input.state.thread.unsettledAt ?? null,
     snoozedUntil: input.state.thread.snoozedUntil ?? null,
     snoozedAt: input.state.thread.snoozedAt ?? null,
+    promotedAt: input.state.thread.promotedAt ?? null,
     pinnedAt: input.state.thread.pinnedAt ?? null,
-
     autoSettleDisabledAt: input.state.thread.autoSettleDisabledAt ?? null,
     pinOrderKey: input.state.thread.pinOrderKey ?? null,
     ...(input.state.thread.group ? { group: input.state.thread.group } : {}),
@@ -2736,6 +2744,48 @@ const isInlineWorkOutput = (turnItemId: string, payloadJson: string) => {
   );
 };
 
+// The fork and upstream share a migration ledger. Extend the shell index only on databases
+// that still have the upstream shape, without rebuilding it on every connection.
+const ensureActiveShellIndex = Effect.fn("ProjectionStore.ensureActiveShellIndex")(function* (
+  sql: SqlClient.SqlClient,
+) {
+  const current = yield* sql`
+    SELECT 1 FROM sqlite_master
+    WHERE type = 'index' AND name = 'orchestration_v2_projection_threads_active_shell_idx'
+      AND instr(sql, '$.promotedAt') > 0
+  `;
+  if (current.length !== 0) return;
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      yield* sql`DROP INDEX IF EXISTS orchestration_v2_projection_threads_active_shell_idx`;
+      yield* sql`
+        CREATE INDEX IF NOT EXISTS orchestration_v2_projection_threads_active_shell_idx
+        ON orchestration_v2_projection_threads(
+          updated_at,
+          thread_id,
+          project_id,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.relationshipToParent') END,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.parentThreadId') END,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.rootThreadId') END,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.sideChat') END,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineage.workflowStep') END,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.promotedAt') END,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.delegatedFrom.environmentId') END,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.delegatedFrom.threadId') END,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.delegatedFrom.title') END,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.settledOverride') END,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.settledAt') END,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.pinnedAt') END,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.pinOrderKey') END,
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.snoozedUntil') END,
+          CASE WHEN json_valid(payload_json) THEN json_type(payload_json, '$.pullRequests[0]') END
+        )
+        WHERE deleted_at IS NULL AND archived_at IS NULL
+      `;
+    }),
+  );
+});
+
 type ProjectionStoreServices = SqlClient.SqlClient | Digest.Digest;
 
 export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreServices> = Layer.effect(
@@ -2743,6 +2793,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const digests = yield* Digest.Digest;
+    yield* ensureActiveShellIndex(sql).pipe(Effect.orDie);
+    yield* ensureMessageSearchTriggers(sql).pipe(Effect.orDie);
 
     // SQLite uses the partial conversation index of migration 082 only for this exact predicate.
     const CONVERSATION_INDEX_EXCLUDED_TYPES = sql.literal(
@@ -2982,6 +3034,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             case "thread.snoozed":
             case "thread.unsnoozed":
             case "thread.auto-settle-set":
+            case "thread.promoted":
+            case "thread.demoted":
             case "thread.pinned":
             case "thread.unpinned":
             case "thread.pin-reordered":
@@ -3878,6 +3932,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             event.type !== "thread.snoozed" &&
             event.type !== "thread.unsnoozed" &&
             event.type !== "thread.auto-settle-set" &&
+            event.type !== "thread.promoted" &&
+            event.type !== "thread.demoted" &&
             event.type !== "thread.pinned" &&
             event.type !== "thread.unpinned" &&
             event.type !== "thread.pin-reordered" &&
@@ -10865,8 +10921,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             ) AND blocked.status = 'failed'
             WHERE ${includeDeleted ? sql`1 = 1` : sql`t.deleted_at IS NULL`}${
               listedOnly
-                ? sql` AND json_extract(t.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
-                    AND json_extract(t.payload_json, '$.lineage.sideChat') IS NOT 1`
+                ? sql` AND (json_extract(t.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
+                      OR json_extract(t.payload_json, '$.promotedAt') IS NOT NULL)
+                    AND json_extract(t.payload_json, '$.lineage.sideChat') IS NOT 1
+                    AND json_extract(t.payload_json, '$.lineage.workflowStep') IS NOT 1`
                 : sql``
             }${threadId === undefined ? sql`` : sql` AND t.thread_id = ${threadId}`}${
               projectId === undefined ? sql`` : sql` AND t.project_id = ${projectId}`
@@ -11213,8 +11271,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               AND json_extract(t.payload_json, '$.settledOverride') IS NULL
               AND json_extract(t.payload_json, '$.pinnedAt') IS NULL
               AND json_extract(t.payload_json, '$.autoSettleDisabledAt') IS NULL
+              -- A promoted provider-native child has no run for the active-run check below.
+              AND (json_extract(t.payload_json, '$.promotedAt') IS NULL
+                OR ${runlessWorkShellColumn("status")} IS NULL)
               AND (
                 json_extract(t.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
+                OR json_extract(t.payload_json, '$.promotedAt') IS NOT NULL
                 OR NOT EXISTS (
                   SELECT 1 FROM orchestration_v2_projection_threads parent
                   WHERE parent.thread_id = json_extract(t.payload_json, '$.lineage.parentThreadId')
@@ -11854,7 +11916,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return { snapshotSequence: sequenceRows[0]?.snapshot_sequence ?? 0, threads };
     }, Effect.mapError(shellSnapshotReadError));
 
-    // Migration 98 indexes these exact expressions, so the read takes them from the index instead
+    // ensureActiveShellIndex indexes these exact expressions, so the read takes them from the index instead
     // of parsing every active thread's payload. Changing one here needs a matching index change.
     const indexedField = (path: string, read: "json_extract" | "json_type" = "json_extract") =>
       sql.literal(
@@ -11940,8 +12002,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 FROM orchestration_v2_projection_threads t
                 WHERE t.deleted_at IS NULL
                   AND t.archived_at IS NULL
-                  AND ${indexedField("$.lineage.relationshipToParent")} IS NOT 'subagent'
+                  AND (${indexedField("$.lineage.relationshipToParent")} IS NOT 'subagent'
+                    OR ${indexedField("$.promotedAt")} IS NOT NULL)
                   AND ${indexedField("$.lineage.sideChat")} IS NOT 1
+                  AND ${indexedField("$.lineage.workflowStep")} IS NOT 1
                   AND (
                     ${mayBeLiveSql}
                     OR EXISTS (
@@ -11962,6 +12026,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 WHERE t.deleted_at IS NULL
                   AND t.archived_at IS NULL
                   AND ${indexedField("$.lineage.relationshipToParent")} = 'subagent'
+                  AND ${indexedField("$.promotedAt")} IS NULL
                   AND (${mayBeLiveSql})
                 UNION ALL
                 -- A side chat reaches its parent only through a wait that needs the user.
@@ -12047,6 +12112,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               hasActionableProposedPlan: state.hasActionableProposedPlan,
               title: state.thread.title,
               lineage: state.thread.lineage,
+              promotedAt: state.thread.promotedAt,
               ...(state.thread.delegatedFrom == null
                 ? {}
                 : { delegatedFrom: state.thread.delegatedFrom }),
@@ -12081,6 +12147,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         WHERE deleted_at IS NULL
           AND archived_at IS NULL
           AND ${indexedField("$.lineage.relationshipToParent")} = 'subagent'
+          AND ${indexedField("$.promotedAt")} IS NULL
         -- This order lets SQLite read the relationship from the active shell index without parsing each payload.
         ORDER BY updated_at
       `;
@@ -12151,9 +12218,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         readonly parent_thread_id: string | null;
         readonly root_thread_id: string;
         readonly side_chat: number | null;
+        readonly workflow_step: number | null;
         readonly delegated_from_environment_id: string | null;
         readonly delegated_from_thread_id: string | null;
         readonly delegated_from_title: string | null;
+        readonly promoted_at: string | null;
         readonly settled_override: string | null;
         readonly settled_at: string | null;
         readonly pinned_at: string | null;
@@ -12169,6 +12238,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           ${indexedField("$.lineage.parentThreadId")} AS parent_thread_id,
           ${indexedField("$.lineage.rootThreadId")} AS root_thread_id,
           ${indexedField("$.lineage.sideChat")} AS side_chat,
+          ${indexedField("$.lineage.workflowStep")} AS workflow_step,
+          ${indexedField("$.promotedAt")} AS promoted_at,
           ${indexedField("$.delegatedFrom.environmentId")} AS delegated_from_environment_id,
           ${indexedField("$.delegatedFrom.threadId")} AS delegated_from_thread_id,
           ${indexedField("$.delegatedFrom.title")} AS delegated_from_title,
@@ -12198,6 +12269,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         id: ThreadId.make(row.thread_id),
         projectId: ProjectId.make(row.project_id),
         lineage: shellIndexLineage(row),
+        promotedAt: row.promoted_at === null ? null : DateTime.makeUnsafe(row.promoted_at),
         ...(row.delegated_from_environment_id === null || row.delegated_from_thread_id === null
           ? {}
           : {
@@ -12236,6 +12308,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         readonly delegated_from_environment_id: string | null;
         readonly delegated_from_thread_id: string | null;
         readonly delegated_from_title: string | null;
+        readonly promoted_at: string | null;
         readonly settled_override: string | null;
         readonly settled_at: string | null;
         readonly snoozed_until: string | null;
@@ -12250,6 +12323,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           json_extract(t.payload_json, '$.lineage.rootThreadId') AS root_thread_id,
           json_extract(t.payload_json, '$.lineage.sideChat') AS side_chat,
           json_extract(t.payload_json, '$.lineage.workflowStep') AS workflow_step,
+          json_extract(t.payload_json, '$.promotedAt') AS promoted_at,
           json_extract(t.payload_json, '$.delegatedFrom.environmentId') AS delegated_from_environment_id,
           json_extract(t.payload_json, '$.delegatedFrom.threadId') AS delegated_from_thread_id,
           json_extract(t.payload_json, '$.delegatedFrom.title') AS delegated_from_title,
@@ -12264,10 +12338,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         id: ThreadId.make(row.thread_id),
         projectId: ProjectId.make(row.project_id),
         title: row.title,
-        lineage: {
-          ...shellIndexLineage(row),
-          ...(row.workflow_step === 1 ? { workflowStep: true } : {}),
-        },
+        lineage: shellIndexLineage(row),
+        promotedAt: row.promoted_at === null ? null : DateTime.makeUnsafe(row.promoted_at),
         ...(row.delegated_from_environment_id === null || row.delegated_from_thread_id === null
           ? {}
           : {
@@ -12410,9 +12482,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         FROM orchestration_v2_projection_threads t
         WHERE t.deleted_at IS NULL
           AND t.archived_at IS NULL
-          AND json_extract(t.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
           AND json_extract(t.payload_json, '$.lineage.sideChat') IS NOT 1
-          AND json_type(t.payload_json, '$.delegatedFrom') IS NOT 'object'
+          AND json_extract(t.payload_json, '$.lineage.workflowStep') IS NOT 1
+          AND (
+            json_extract(t.payload_json, '$.promotedAt') IS NOT NULL
+            OR (
+              json_extract(t.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
+              AND json_type(t.payload_json, '$.delegatedFrom') IS NOT 'object'
+            )
+          )
           AND json_extract(t.payload_json, '$.settledOverride') = 'settled'
           AND json_extract(t.payload_json, '$.settledAt') IS NOT NULL${
             projectIds === undefined ? sql`` : sql` AND t.project_id IN ${sql.in(projectIds)}`

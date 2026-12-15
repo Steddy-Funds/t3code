@@ -13,7 +13,7 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import {
-  isListedThreadLineage,
+  isListedAppThread,
   isLiveSubagentShell,
   isOlderSettledThreadShell,
   OrchestrationProjectShell as ProjectShellSchema,
@@ -202,7 +202,7 @@ function buildActiveShellSnapshot(input: {
 
 type ShellTrimRow = Pick<
   OrchestrationV2ThreadShell,
-  "id" | "projectId" | "lineage" | "settledOverride" | "settledAt"
+  "id" | "projectId" | "lineage" | "delegatedFrom" | "promotedAt" | "settledOverride" | "settledAt"
 > & { readonly hasRemoteTasks?: boolean };
 
 /**
@@ -233,13 +233,10 @@ function shellTrimFacts(rows: ReadonlyArray<ShellTrimRow>): ShellTrimFacts {
   for (const row of rows) {
     if (row.hasRemoteTasks === true) remoteTaskParentIds.add(row.id);
     if (row.lineage.relationshipToParent === "subagent") {
-      subagentThreadIds.add(row.id);
+      if (row.promotedAt == null) subagentThreadIds.add(row.id);
       if (row.lineage.parentThreadId) subagentParentIds.add(row.lineage.parentThreadId);
-    } else if (
-      isListedThreadLineage(row.lineage) &&
-      row.settledOverride === "settled" &&
-      row.settledAt !== null
-    ) {
+    }
+    if (isListedAppThread(row) && row.settledOverride === "settled" && row.settledAt !== null) {
       settledTimes.push(DateTime.toEpochMillis(row.settledAt));
     }
   }
@@ -292,11 +289,11 @@ function subagentChainIds<Row extends Pick<OrchestrationV2ThreadShell, "id" | "l
 }
 
 function hiddenChildAncestorIds(
-  threads: ReadonlyArray<Pick<OrchestrationV2ThreadShell, "lineage">>,
+  threads: ReadonlyArray<Pick<OrchestrationV2ThreadShell, "lineage" | "promotedAt">>,
 ) {
   const ancestorIds = new Set<string>();
   for (const thread of threads) {
-    if (isListedThreadLineage(thread.lineage)) continue;
+    if (isListedAppThread(thread, false)) continue;
     if (thread.lineage.parentThreadId !== null) ancestorIds.add(thread.lineage.parentThreadId);
     ancestorIds.add(thread.lineage.rootThreadId);
   }
@@ -309,7 +306,10 @@ function omitIdleSubagentShellsWith(
 ): ReadonlyArray<OrchestrationV2ThreadShell> {
   const kept = subagentChainIds(
     threads,
-    (thread) => isLiveSubagentShell(thread) || facts.remoteTaskParentIds.has(thread.id),
+    (thread) =>
+      thread.promotedAt != null ||
+      isLiveSubagentShell(thread) ||
+      facts.remoteTaskParentIds.has(thread.id),
   );
   return threads.filter(
     (thread) => thread.lineage.relationshipToParent !== "subagent" || kept.has(thread.id),
@@ -357,8 +357,8 @@ function omitOlderSettledShellsWith(
 }
 
 /**
- * Idle subagents have no sidebar row; opted-in clients read them from their thread family. A child
- * stays while live or the parent of a linked environment's task, with every subagent above it, so
+ * Opted-in clients read idle children without their own row from the thread family. A child
+ * stays while promoted, live, or the parent of a remote task, with every subagent above it, so
  * walks over shell rows never meet a gap. `guardShellChains` covers a dormant chain that wakes.
  */
 export function omitIdleSubagentShells(
@@ -416,7 +416,11 @@ function shellSubscriberThreadIds(
   const facts = shellTrimFacts(index);
   const keptSubagentIds = subagentChainIds(
     index,
-    (entry) => !options.omitIdleSubagents || entry.mayBeLive || entry.hasRemoteTasks,
+    (entry) =>
+      !options.omitIdleSubagents ||
+      entry.promotedAt != null ||
+      entry.mayBeLive ||
+      entry.hasRemoteTasks,
   );
   const ancestorIds = hiddenChildAncestorIds(
     index.filter((entry) => keptSubagentIds.has(entry.id) || entry.lineage.sideChat === true),
@@ -576,6 +580,8 @@ const ACKNOWLEDGED_THREAD_EVENTS: ReadonlySet<string> = new Set<
   "thread.snoozed",
   "thread.unsnoozed",
   "thread.auto-settle-set",
+  "thread.promoted",
+  "thread.demoted",
   "thread.pinned",
   "thread.unpinned",
   "thread.pin-reordered",
@@ -603,6 +609,22 @@ export function isSubagentTranscriptEvent(event: OrchestrationV2StoredEvent["eve
   }
 }
 
+export function subagentTranscriptFilterChange(
+  event: OrchestrationV2StoredEvent["event"],
+): boolean | undefined {
+  switch (event.type) {
+    case "thread.created":
+    case "thread.promoted":
+    case "thread.demoted":
+      return (
+        event.payload.lineage.relationshipToParent === "subagent" &&
+        event.payload.promotedAt == null
+      );
+    default:
+      return undefined;
+  }
+}
+
 /** Focused subagents receive these updates through their thread subscription. */
 export function shouldPublishShellApplicationEvent(
   stored: ApplicationStoredEvent,
@@ -610,10 +632,10 @@ export function shouldPublishShellApplicationEvent(
 ): boolean {
   if ("aggregateKind" in stored) return true;
   const { event } = stored;
-  if (event.type === "thread.created") {
-    if (event.payload.lineage.relationshipToParent === "subagent") {
-      subagentThreadIds.add(event.threadId);
-    }
+  const hiddenSubagent = subagentTranscriptFilterChange(event);
+  if (hiddenSubagent !== undefined) {
+    if (hiddenSubagent) subagentThreadIds.add(event.threadId);
+    else subagentThreadIds.delete(event.threadId);
     return true;
   }
   if (event.type === "thread.deleted") {
@@ -1117,11 +1139,11 @@ export function shellStreamItemFromThreadShell(input: {
 
 /** Where a client's walk from a row goes next: its parent, or nowhere once the row is listed. */
 const nextInWalk = (thread: OrchestrationV2ThreadShell) =>
-  isListedThreadLineage(thread.lineage) ? null : thread.lineage.parentThreadId;
+  isListedAppThread(thread, false) ? null : thread.lineage.parentThreadId;
 
 /** A live child row's walk must reach its listed ancestor to show what it is doing there. */
 const needsChain = (thread: OrchestrationV2ThreadShell) =>
-  !isListedThreadLineage(thread.lineage) && isLiveSubagentShell(thread);
+  !isListedAppThread(thread, false) && isLiveSubagentShell(thread);
 
 function firstMissingAncestor(
   thread: OrchestrationV2ThreadShell,

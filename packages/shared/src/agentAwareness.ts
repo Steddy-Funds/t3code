@@ -1,5 +1,5 @@
 import {
-  isListedThreadLineage,
+  isListedAppThread,
   type EnvironmentId,
   isProviderNativeSubagentThread,
   type OrchestrationV2ThreadShell,
@@ -113,6 +113,7 @@ export interface ProjectThreadAwarenessV2Input {
     OrchestrationV2ThreadShell,
     | "activityRunStatus"
     | "delegatedFrom"
+    | "promotedAt"
     | "id"
     | "lineage"
     | "latestRunBackgroundWake"
@@ -133,7 +134,7 @@ export function projectThreadAwarenessV2(
   input: ProjectThreadAwarenessV2Input,
 ): AgentAwarenessState | null {
   const { environmentId, project, thread } = input;
-  if (!isListedThreadLineage(thread.lineage)) return null;
+  if (!isListedAppThread(thread, false)) return null;
   const subagentRequest = input.pendingSubagentRequest ?? null;
   const phase = resolveThreadAwarenessPhaseV2(thread, subagentRequest);
   if (phase === null) {
@@ -141,7 +142,11 @@ export function projectThreadAwarenessV2(
   }
   if (phase === "completed" && thread.latestRunStopRequested === true) return null;
   // Like a local subagent's, a linked environment's task outcome reaches the user through its parent.
-  if (thread.delegatedFrom != null && (phase === "completed" || phase === "failed")) {
+  if (
+    thread.promotedAt == null &&
+    thread.delegatedFrom != null &&
+    (phase === "completed" || phase === "failed")
+  ) {
     return null;
   }
   // Resolve the phase first so live or waiting work stays visible after settlement.

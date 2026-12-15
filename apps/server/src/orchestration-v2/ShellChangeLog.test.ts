@@ -72,6 +72,14 @@ describe("shellReplayFromChanges", () => {
       const [type, payload] = THREAD_UPDATES[next(THREAD_UPDATES.length)]!;
       events.push(threadEvent(sequence, threads[next(threads.length)]!, type, payload));
     }
+    const lineage = { relationshipToParent: "subagent" };
+    events.push(
+      threadEvent(3001, "child", "thread.promoted", { lineage, promotedAt: "2026-12-10" }),
+      threadEvent(3002, "child", "message.updated"),
+      threadEvent(3003, "late-child", "thread.promoted", { lineage, promotedAt: "2026-12-10" }),
+      threadEvent(3004, "late-child", "thread.demoted", { lineage, promotedAt: null }),
+      threadEvent(3005, "late-child", "message.updated"),
+    );
     const log = makeShellChangeLog();
     log.record(events);
 
@@ -89,7 +97,7 @@ describe("shellReplayFromChanges", () => {
         );
         const loggedIds = new Set(active);
         const changes = log.changesAfter(afterSequence);
-        expect(changes?.throughSequence).toBe(3_000);
+        expect(changes?.throughSequence).toBe(3_005);
         expect(shellReplayFromChanges(changes!.changes, afterSequence, loggedIds)).toEqual(
           expected,
         );

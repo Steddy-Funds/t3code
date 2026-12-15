@@ -25,22 +25,26 @@ const excludedThreadSql = (alias: string) => `
   OR (
     json_valid(${alias}.payload_json) IS 1
     AND (
-      json_extract(${alias}.payload_json, '$.lineage.relationshipToParent') IS 'subagent'
-      OR json_extract(${alias}.payload_json, '$.lineage.sideChat') IS 1
+      json_extract(${alias}.payload_json, '$.lineage.sideChat') IS 1
       OR json_extract(${alias}.payload_json, '$.lineage.workflowStep') IS 1
-      OR json_type(${alias}.payload_json, '$.delegatedFrom') IS 'object'
+      OR (
+        json_extract(${alias}.payload_json, '$.promotedAt') IS NULL AND (
+          json_extract(${alias}.payload_json, '$.lineage.relationshipToParent') IS 'subagent'
+          OR json_type(${alias}.payload_json, '$.delegatedFrom') IS 'object'
+        )
+      )
       OR json_extract(${alias}.payload_json, '$.handoff.state') IS 'departed'
     )
   )
 `;
 
-/** Threads eligible for thread search (not archived, deleted, delegated, subagent, side chat, workflow step, or departed). */
+/** Listed threads eligible for search, excluding departed copies. */
 export const searchableThreadCondition = (sql: SqlClient.SqlClient, alias = "threads") =>
   sql.literal(`NOT (${excludedThreadSql(alias)})`);
 
 /**
  * Exclude attachment placeholders, generated notices, and non-searchable threads
- * (subagents, remote delegates, side chats, workflow steps, departed moves, archived, deleted).
+ * (unpromoted children, side chats, workflow steps, departed moves, archived, deleted).
  * Migration triggers, backfill, rebuild and scans share this predicate; `row` may be `new`.
  */
 export const indexedMessageCondition = (sql: SqlClient.SqlClient, row = "messages") =>
@@ -383,6 +387,21 @@ export const createMessageSearchTriggers = Effect.fn("MessageSearchIndex.createT
           AND json_extract(messages.payload_json, '$.text') IS NOT NULL;
       END
     `;
+  },
+);
+
+/** Existing FTS databases can still have the triggers that excluded every subagent. */
+export const ensureMessageSearchTriggers = Effect.fn("MessageSearchIndex.ensureTriggers")(
+  function* (sql: SqlClient.SqlClient) {
+    const stale = yield* sql`
+      SELECT 1 FROM sqlite_master WHERE name = 'orchestration_v2_message_search'
+        AND NOT EXISTS (
+          SELECT 1 FROM sqlite_master
+          WHERE name = 'orchestration_v2_message_search_thread_include'
+            AND instr(sql, '$.promotedAt') > 0
+        )
+    `;
+    if (stale.length > 0) yield* sql.withTransaction(createMessageSearchTriggers(sql));
   },
 );
 

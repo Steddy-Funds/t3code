@@ -33,6 +33,8 @@ const COMMAND_FEATURES: {
   "provider.switch": () => ({ feature: "provider.switch" }),
   "thread.archive": () => ({ feature: "thread.archive" }),
   "thread.snooze": () => ({ feature: "thread.snooze" }),
+  "thread.promote": () => ({ feature: "thread.promote" }),
+  "thread.demote": () => ({ feature: "thread.demote" }),
   "thread.pin": () => ({ feature: "thread.pin" }),
   "thread.settle": () => ({ feature: "thread.settle" }),
   "thread.pull-request.link": () => ({ feature: "thread.pull_request.link" }),

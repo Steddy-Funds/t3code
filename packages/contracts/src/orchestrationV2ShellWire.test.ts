@@ -122,6 +122,7 @@ function makeFullThreadShell(
     snoozedUntil: null,
     snoozedAt: null,
     limitRecovery: null,
+    promotedAt: null,
     pinnedAt: null,
     autoSettleDisabledAt: null,
     pinOrderKey: null,
@@ -177,6 +178,7 @@ describe("compact shell wire codec", () => {
       itemCount: 12,
       visibleItemCount: 18,
       updatedAt: t1,
+      promotedAt: t1,
       pinnedAt: t1,
       lastVisitedAt: t1,
     });
@@ -294,6 +296,7 @@ describe("compact shell wire codec", () => {
       location: "active",
       threadId: thread.id,
       patch: {
+        promotedAt: null,
         itemCount: 5,
         visibleItemCount: 5,
         updatedAt: t1,
@@ -309,6 +312,7 @@ describe("compact shell wire codec", () => {
 
     const decodedDirectPatch = decodePatch({ title: "Renamed" });
     expect(decodedDirectPatch).toEqual({ title: "Renamed" });
+    expect("promotedAt" in decodedDirectPatch).toBe(false);
     expect("pendingBackgroundTasks" in decodedDirectPatch).toBe(false);
     expect("providerInstanceHistory" in decodedDirectPatch).toBe(false);
   });

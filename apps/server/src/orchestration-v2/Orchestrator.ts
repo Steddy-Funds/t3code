@@ -26,6 +26,7 @@ import {
 } from "../sourceControl/threadPullRequests.ts";
 import {
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
+  applyThreadPromotion,
   type ChatAttachment,
   CommandId,
   type GuestMessageId,
@@ -33,6 +34,7 @@ import {
   isDeliveredProviderTurn,
   isDelegatedAppThread,
   isOrchestrationV2WorkActive,
+  isPromotableAppThread,
   isProviderNativeSubagentThread,
   MessageId,
   type NodeId,
@@ -757,6 +759,8 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.snooze":
     case "thread.unsnooze":
     case "thread.auto-settle.set":
+    case "thread.promote":
+    case "thread.demote":
     case "thread.pin":
     case "thread.unpin":
     case "thread.pin.reorder":
@@ -4943,6 +4947,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           | "thread.snooze"
           | "thread.unsnooze"
           | "thread.auto-settle.set"
+          | "thread.promote"
+          | "thread.demote"
           | "thread.pin"
           | "thread.unpin"
           | "thread.pin.reorder"
@@ -5129,6 +5135,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         command.type === "thread.snooze" ||
         command.type === "thread.unsnooze" ||
         command.type === "thread.auto-settle.set" ||
+        command.type === "thread.promote" ||
+        command.type === "thread.demote" ||
         command.type === "thread.pin" ||
         command.type === "thread.unpin" ||
         command.type === "thread.pin.reorder" ||
@@ -5141,6 +5149,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandType: command.type,
         cause: `Thread ${command.threadId} is archived.`,
       });
+    }
+    if (command.type === "thread.promote" || command.type === "thread.demote") {
+      if (!isPromotableAppThread(thread)) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: thread.lineage.sideChat
+            ? "A side chat always stays under its parent."
+            : thread.lineage.workflowStep
+              ? "A workflow step always stays in its workflow run."
+              : "Only a subagent or a delegated task can be promoted or demoted.",
+        });
+      }
+      if ((thread.promotedAt != null) === (command.type === "thread.promote")) return;
     }
     // A pin class is written only with its pin, so it never outlives one.
     if (command.type === "thread.tag.set" && isPinTag(command.tag)) {
@@ -5736,6 +5758,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             updatedAt: unchanged ? thread.updatedAt : now,
           };
         }
+        case "thread.promote":
+        case "thread.demote":
+          return applyThreadPromotion(thread, command.type === "thread.promote" ? now : null);
         case "thread.pin": {
           const alreadyPinned = thread.pinnedAt != null;
           // A class change on a pinned thread is a relabel: no wake, no unsettle, key kept.
@@ -6331,6 +6356,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return "thread.unsnoozed" as const;
         case "thread.auto-settle.set":
           return "thread.auto-settle-set" as const;
+        case "thread.promote":
+          return "thread.promoted" as const;
+        case "thread.demote":
+          return "thread.demoted" as const;
         case "thread.pin":
           return "thread.pinned" as const;
         case "thread.unpin":
@@ -18333,6 +18362,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           );
         if (
           thread.settledOverride !== null ||
+          // The child sweep omits settledAt. A promotion may have committed at the same timestamp.
+          (thread.promotedAt != null && command.settledAt === undefined) ||
           DateTime.toEpochMillis(thread.updatedAt) > DateTime.toEpochMillis(command.snapshotAt)
         ) {
           return yield* new OrchestratorDispatchError({
@@ -18547,6 +18578,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.snooze":
       case "thread.unsnooze":
       case "thread.auto-settle.set":
+      case "thread.promote":
+      case "thread.demote":
       case "thread.pin":
       case "thread.unpin":
       case "thread.pin.reorder":
@@ -19069,6 +19102,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.type === "queued-run.reorder" ||
           // A group the thread already has changes nothing; a launch claims its command id this way.
           command.type === "thread.group.set" ||
+          command.type === "thread.promote" ||
+          command.type === "thread.demote" ||
           (command.type === "thread.delete" && command.onlyIfUnused === true),
         (_planned) =>
           new OrchestratorDispatchError({

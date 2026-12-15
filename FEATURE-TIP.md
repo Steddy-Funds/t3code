@@ -110,6 +110,7 @@ process launcher.
 | An assistant reply's image strip overscans past the column to the row's edges, clear of the minimap, details card and mini player (built on #141) | #143 | 9521e25 |
 | Image comments batch silently and send after 45 seconds of inactivity across viewer, panel and thread switches; no manual Pending bar (built on #129) | #142 | 4f040c4 |
 | `/btw` or `/side` with a leading `@model` chip runs the side chat on that model (web, desktop, both mobile apps) | #144 | 4082434 |
+| Promote a lineage child to its own top-level row and back, keeping its lineage (sidebar, lineage panel, header, palette, both mobile apps, `t3_thread_organize` promote/demote) | #145 | 1932249 |
 
 Held: #38 (pods notes in the t3-orchestration skill). It edits
 `.agents/skills/t3-orchestration/`, which exists only on
@@ -161,6 +162,7 @@ The Mac runs this tip, which already has them all.
 - #138 Composer code intel (`CodeDocument.scratch`, `codeIntel.scopes`, `scopePeek`): server half only (`c0d3ed6`, one commit), since the branch carries the tip
 - #139 Composer tab completion (the `editPrediction` section-context row from `tsp/fileContext` by position): server half only (`887371a`, one commit), since the branch carries the tip
 - #140 Free-form scope comments (`editPrediction.resolveScope`, `ScopeResolver`): server half only (`7c810fc`, one commit), since the branch carries the tip
+- #145 Thread promotion (`promotedAt`, `thread.promote`/`thread.demote`, the `threadPromotion` capability, `t3_thread_organize` promote/demote): server half only (`915ab7a`, one commit), since the branch carries the tip
 
 A feature that changes `apps/server`, or a contract the server reads, is
 merged there too: its branch head with `--no-ff`, never this tip.

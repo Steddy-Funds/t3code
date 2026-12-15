@@ -1,3 +1,6 @@
+import { type ModelSelection, ProviderInstanceId } from "@t3tools/contracts";
+import { pickModelSelection } from "@t3tools/shared/model";
+import * as Schema from "effect/Schema";
 import { rankModelPickerSearch, type ModelPickerSearchableModel } from "./modelSearch.ts";
 
 const COMPOSER_MODEL_MENTION_LIMIT = 8;
@@ -91,4 +94,20 @@ export function collectComposerModelMentions(
     occurrences.push({ instanceId, model, source: text.slice(start, end), start, end });
   }
   return occurrences;
+}
+
+const isProviderInstanceId = Schema.is(ProviderInstanceId);
+
+/** Only a leading model mention after `/side` or `/btw` selects the side chat's model. */
+export function parseSideChatPrompt(
+  prompt: string,
+  current?: ModelSelection | null,
+): { prompt: string; model?: ModelSelection } {
+  const text = prompt.trimStart();
+  const [mention] = collectComposerModelMentions(text);
+  if (mention?.start !== 0 || !isProviderInstanceId(mention.instanceId)) return { prompt };
+  return {
+    model: pickModelSelection(current, mention.instanceId, mention.model),
+    prompt: text.slice(mention.end).trim(),
+  };
 }

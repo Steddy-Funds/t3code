@@ -1,5 +1,6 @@
 import * as Equal from "effect/Equal";
 import { msg } from "gt-react";
+import { parseSideChatPrompt } from "@t3tools/client-runtime/composer-model-mentions";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import { isClearComposerCommand, parseSideChatCommand } from "@t3tools/shared/composerTrigger";
@@ -308,7 +309,9 @@ interface ComposerSendInput {
   readonly anchorNewTurn: TimelineFollow["anchorNewTurn"];
   readonly acknowledgeActiveThreadWoke: () => void;
   /** Resolves true once the side chat started and got the message. */
-  readonly onSideChat?: ((message: SideChatMessage | undefined) => Promise<boolean>) | undefined;
+  readonly onSideChat?:
+    | ((message: SideChatMessage | undefined, model?: ModelSelection) => Promise<boolean>)
+    | undefined;
   /** Refuses `/side` with this reason and keeps the draft. */
   readonly sideChatDisabledReason: string | null;
   readonly handleNewThreadInActiveProject: () => void;
@@ -652,7 +655,8 @@ export function useComposerSend(input: ComposerSendInput) {
     if (onSideChat && sendCtx && sideChatCommand && sideChatDisabledReason === null) {
       const replyTo =
         useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.replyTo ?? null;
-      const prompt = withReplyReference(sideChatCommand.prompt, replyTo);
+      const sideChat = parseSideChatPrompt(sideChatCommand.prompt, sendCtx.selectedModelSelection);
+      const prompt = withReplyReference(sideChat.prompt, replyTo);
       const { sendableTerminalContexts, hasSendableContent } = deriveComposerSendState({
         prompt,
         imageCount: sendCtx.images.length + sendCtx.files.length,
@@ -709,7 +713,7 @@ export function useComposerSend(input: ComposerSendInput) {
         }
       }
       const started = await settlePromise(async () => {
-        if (!hasSendableContent) return onSideChat(undefined);
+        if (!hasSendableContent) return onSideChat(undefined, sideChat.model);
         const attachments = await prepareTurnAttachments({
           environmentId,
           attachments: snapshot.attachments,
@@ -719,7 +723,7 @@ export function useComposerSend(input: ComposerSendInput) {
         // `onSideChat` forks the thread on screen, which may have changed during the upload.
         if (currentRouteThreadKeyRef.current !== routeThreadKey) return false;
         const attachmentIds = boundAttachmentIds(attachments, snapshot.attachments);
-        return onSideChat({
+        const message: SideChatMessage = {
           attachments,
           ...withMessageContext({
             text: snapshot.messageText || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
@@ -732,7 +736,8 @@ export function useComposerSend(input: ComposerSendInput) {
             }),
           }),
           titleSeed: deriveComposerSendTitle(snapshot),
-        });
+        };
+        return onSideChat(message, sideChat.model);
       }).finally(() => {
         sendInFlightRef.current = false;
       });

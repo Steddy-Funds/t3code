@@ -132,9 +132,10 @@ In the desktop app, enable **Settings → Labs → Thread pop-out windows**. The
 
 ## Side chats
 
-Ask a quick side question about a thread without polluting its history. A side chat starts with the parent thread's context, folder, model, and permissions while the parent keeps working.
+Ask a quick side question without adding it to the parent thread's history. A side chat starts with the parent thread's context, folder, and permissions. It uses the parent's model by default.
 
-- **Start** (web/desktop): Send `/side <question>` or `/btw <question>`, or choose **Side chat** from the right panel's **+** menu.
+- **Start** a side chat by sending `/side <question>` or `/btw <question>`. On web and desktop, you can also choose **Side chat** from the right panel's **+** menu.
+- **Choose a model** by typing `@` and part of its name right after `/btw` or `/side`. Pick a match, then enter your question. Later model mentions stay in the question. On web and desktop, send just the command and model to open an empty side chat with that model selected.
 - **Ask about a passage** (web/desktop): Select text in an assistant message and click **Ask in side chat**. A new side chat opens with the selection quoted in its composer. Nothing is sent until you send it, and the parent thread's draft stays as it is. The action shows once the thread's worktree is set up, and needs a server that supports side chats.
 - **Find later**: Listed under **Side chats** in thread details (web/desktop) or above the composer (mobile); hidden from the main sidebar.
 - **Bring results back**: Click **Add to chat** in the side chat, or `@`-mention its title in the parent composer (not readable by external OpenCode servers).

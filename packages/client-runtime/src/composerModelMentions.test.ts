@@ -1,8 +1,10 @@
+import { ProviderInstanceId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   collectComposerModelMentions,
   formatComposerModelMention,
+  parseSideChatPrompt,
   rankComposerModelMentions,
 } from "./composerModelMentions.ts";
 
@@ -95,5 +97,53 @@ describe("collectComposerModelMentions", () => {
     })();
     expect(mentions.map(({ instanceId, model }) => `${instanceId}/${model}`)).toEqual(expected);
     expect(rescans).toBeLessThanOrEqual(expected.length * 4);
+  });
+});
+
+describe("parseSideChatPrompt", () => {
+  const current = {
+    instanceId: ProviderInstanceId.make("claude"),
+    model: "claude-sonnet-5-5",
+    options: [{ id: "reasoningEffort", value: "high" }],
+  };
+
+  it("uses only the leading model mention to select the side chat's model", () => {
+    expect(
+      parseSideChatPrompt(
+        "model:opencode/anthropic/opus compare with model:claude/sonnet",
+        current,
+      ),
+    ).toEqual({
+      model: { instanceId: "opencode", model: "anthropic/opus" },
+      prompt: "compare with model:claude/sonnet",
+    });
+  });
+
+  it.each(["  why X?\n", "ask model:claude/sonnet why X?"])(
+    "leaves %j unchanged without a leading mention",
+    (prompt) => expect(parseSideChatPrompt(prompt, current)).toEqual({ prompt }),
+  );
+
+  it("leaves an empty prompt when the mention is the entire question", () => {
+    expect(parseSideChatPrompt("model:claude/opus", current)).toEqual({
+      model: { instanceId: "claude", model: "opus" },
+      prompt: "",
+    });
+  });
+
+  it("trims whitespace around a leading mention and keeps the current model's options", () => {
+    expect(
+      parseSideChatPrompt(" \n  model:claude/claude-sonnet-5-5 \n why X? \n", current),
+    ).toEqual({
+      model: current,
+      prompt: "why X?",
+    });
+  });
+
+  it("drops options when the same model is picked on another instance", () => {
+    expect(parseSideChatPrompt("model:work/claude-sonnet-5-5 why X?", current)).toEqual({
+      model: { instanceId: "work", model: "claude-sonnet-5-5" },
+      prompt: "why X?",
+    });
   });
 });

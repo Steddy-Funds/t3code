@@ -73,6 +73,17 @@ keep() {
 # ANTHROPIC_AUTH_TOKEN would point Claude Code's own login at the wrong key.
 unset ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY
 
+# A hub on the tailnet (*.ts.net) is reached through Tailscale; any other
+# (the public inference gateway) directly, with no tailnet needed.
+hub_url=${HUB_URL:-https://omarchy.tail43a582.ts.net:8317}
+hub_url=${hub_url%/}
+hub_host=${hub_url#*://}
+hub_host=${hub_host%%[:/]*}
+case "$hub_host" in
+  *.ts.net) hub_tailnet=1 ;;
+  *) hub_tailnet= ;;
+esac
+
 # Tailscale, so agents reach the CLIProxyAPI hub (README: Hub over Tailscale).
 # Userspace networking because Railway has no TUN device; the state on the
 # volume keeps the node's identity, so TS_AUTHKEY is only needed once.
@@ -103,20 +114,17 @@ if [ -n "${TS_AUTHKEY:-}" ] || [ -s "$home/.tailscale/tailscaled.state" ]; then
     --socket=/run/tailscale/tailscaled.sock \
     --outbound-http-proxy-listen=127.0.0.1:1055 --socks5-server=127.0.0.1:1056 \
     > "$home/.tailscale/tailscaled.log" 2>&1 &
-  keep hub-forward as_user node /usr/local/lib/hub-forward.mjs &
+  [ -z "$hub_tailnet" ] || keep hub-forward as_user node /usr/local/lib/hub-forward.mjs &
   # In the foreground (90 s at most) so the hub decision below sees the result.
   ts_join || true
 else
   echo "tailscale: off (no TS_AUTHKEY and no saved state)"
 fi
 
-if [ -z "${HUB_ACCESS_TOKEN:-}" ]; then
-  echo "hub: off (no HUB_ACCESS_TOKEN)"
-# Running only: Starting also exits 0 but means the control plane is unreachable.
-elif ! timeout 10 tailscale status --json 2>/dev/null | jq -e '.BackendState == "Running"' >/dev/null; then
-  echo "hub: off (tailscale is not up)"
-else
-  export ANTHROPIC_AUTH_TOKEN=$HUB_ACCESS_TOKEN ANTHROPIC_BASE_URL=http://127.0.0.1:8317 \
+# Claude Code goes to a public hub directly; 127.0.0.1:8317 forwards to it too,
+# for local clients (OpenAI format, scripts) that send their own key.
+hub_on() {
+  export ANTHROPIC_AUTH_TOKEN=$HUB_ACCESS_TOKEN ANTHROPIC_BASE_URL=$1 \
     CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1
   # Through the hub, Claude Code falls back to a 5 minute prompt cache; ask
   # for the subscription's 1 hour. Never overrides an explicit choice.
@@ -130,7 +138,19 @@ else
     fi
     chown "$user:$user" "$settings"
   } || echo "hub: settings.json not updated"
-  echo "hub: on (${HUB_URL:-https://omarchy.tail43a582.ts.net:8317})"
+  echo "hub: on ($hub_url)"
+}
+
+if [ -z "${HUB_ACCESS_TOKEN:-}" ]; then
+  echo "hub: off (no HUB_ACCESS_TOKEN)"
+elif [ -z "$hub_tailnet" ]; then
+  keep hub-forward as_user node /usr/local/lib/hub-forward.mjs &
+  hub_on "$hub_url"
+# Running only: Starting also exits 0 but means the control plane is unreachable.
+elif ! timeout 10 tailscale status --json 2>/dev/null | jq -e '.BackendState == "Running"' >/dev/null; then
+  echo "hub: off (tailscale is not up)"
+else
+  hub_on http://127.0.0.1:8317
 fi
 
 # steddy.dev tunnels (README): cloudflared sends t3-N.<zone> to the router,

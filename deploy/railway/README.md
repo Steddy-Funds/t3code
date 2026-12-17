@@ -191,7 +191,24 @@ What runs, as `t3`, once the node has joined the tailnet:
   else needs proxy settings. When the hub cannot be reached it answers 502 with
   the reason, after at most 15 seconds.
 
-Variables on `AI Agent Host`:
+### Public gateway (no tailnet)
+
+Since 2026-12-17 the hub is the public Railway inference gateway, because the
+tailnet has no path from this host and `omarchy` is no longer the hub. When
+`HUB_URL` is not a `*.ts.net` address, the entrypoint needs no Tailscale: it
+gives agents `ANTHROPIC_BASE_URL=$HUB_URL` (Claude Code goes there directly)
+and `ANTHROPIC_AUTH_TOKEN` (`HUB_ACCESS_TOKEN`, one of the gateway's client
+keys). `hub-forward.mjs` still listens on `127.0.0.1:8317`, now as a reverse
+proxy that sends each request with the gateway's own `Host` (Railway routes by
+it, so raw bytes would not arrive). Local clients there send their own key.
+The deploy log says `hub: on (https://...)`.
+
+| Variable           | Value                                                      |
+| ------------------ | ---------------------------------------------------------- |
+| `HUB_URL`          | `https://inference-gateway-qa-bot.up.railway.app`          |
+| `HUB_ACCESS_TOKEN` | A gateway client key, from its `CPA_CLIENT_KEYS` (sealed)  |
+
+Variables on `AI Agent Host` for a tailnet hub:
 
 | Variable           | Value                                                     |
 | ------------------ | --------------------------------------------------------- |

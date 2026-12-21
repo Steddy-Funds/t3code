@@ -115,7 +115,7 @@ export async function readFiles<Request extends FileRequest>(
   const output = new NodeStream.PassThrough();
   const consume = async () => {
     const source = output[Symbol.asyncIterator]();
-    let rest = Buffer.alloc(0);
+    let rest: Buffer = Buffer.alloc(0);
     const more = async () => {
       const next = await source.next();
       if (next.done) throw failure("unavailable", "workspace");

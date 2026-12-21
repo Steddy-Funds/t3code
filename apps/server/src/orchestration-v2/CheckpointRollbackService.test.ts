@@ -574,6 +574,7 @@ it.layer(
         const error = yield* history
           .rollback(2, restoreFiles)
           .pipe(Effect.provideService(ComputeStore.ComputeStore, compute), Effect.flip);
+        if (error._tag !== "CheckpointRollbackExecutionError") throw error;
         assert.equal(error.reason, "sandbox-workspace");
         assert.include(CheckpointRollbackService.rollbackFailureClientMessage(error), "sandbox");
       }

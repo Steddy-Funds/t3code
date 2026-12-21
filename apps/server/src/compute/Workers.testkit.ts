@@ -228,13 +228,15 @@ export const makeWorkers = Effect.gen(function* () {
     sessionId: AuthSessionId.make("client"),
     scopes: AuthAdministrativeClientScopes,
   };
-  const { revision } = yield* service.bind(client, {
-    threadId,
-    expectedRevision: 0,
-    clientRequestId: "bind",
-    target: ref(a.target),
-    source: { kind: "worker" },
-  });
+  const bind = (threadId: ThreadId) =>
+    service.bind(client, {
+      threadId,
+      expectedRevision: 0,
+      clientRequestId: `bind ${threadId}`,
+      target: ref(a.target),
+      source: { kind: "worker" },
+    });
+  const { revision } = yield* bind(threadId);
   const moveToSecond = Effect.gen(function* () {
     const bound = { threadId, bindingRevision: revision };
     const captured = yield* service.capture(client, { ...bound, clientRequestId: "capture" });
@@ -247,5 +249,5 @@ export const makeWorkers = Effect.gen(function* () {
       acceptRecoveryGap: true,
     });
   });
-  return { service, client, threadId, root, revision, state, commands, moveToSecond };
+  return { service, client, threadId, root, revision, state, commands, bind, moveToSecond };
 });

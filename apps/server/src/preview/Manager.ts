@@ -11,10 +11,11 @@ import {
   type PreviewAdjustInput,
   FILL_PREVIEW_VIEWPORT,
   type PreviewNavStatus,
+  PreviewSandboxedError,
   PreviewServiceError,
   PreviewSessionLookupError,
   type PreviewSessionSnapshot,
-  ThreadId,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { isLocalLoopbackHost, isWildcardHost } from "@t3tools/shared/hostClassification";
 import {
@@ -30,6 +31,7 @@ import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as Semaphore from "effect/Semaphore";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 import { PreviewControlRequiredError } from "@t3tools/contracts";
 
@@ -46,11 +48,6 @@ export class PreviewManager extends Context.Service<
         readonly beforePublish?: (snapshot: PreviewSessionSnapshot) => void;
       },
     ) => Effect.Effect<PreviewSessionSnapshot, PreviewError>;
-    /** Fails when `url` is a localhost page of the thread's sandbox, which this host can't load. */
-    readonly requireHostPage: (input: {
-      readonly threadId: string;
-      readonly url: string;
-    }) => Effect.Effect<void, PreviewServiceError>;
     readonly reportStatus: (
       input: PreviewReportStatusInput & { readonly serverControlled?: boolean },
     ) => Effect.Effect<void, PreviewError>;
@@ -146,18 +143,44 @@ const loopbackUrl = (rawUrl: string) => {
   return local ? url : null;
 };
 
+const SANDBOX_HOST = "sandbox.invalid";
+
 /** A client that knows no sandboxes would load its own localhost, so it gets a dead host. */
 const sandboxUrl = (rawUrl: string) => {
   const url = loopbackUrl(rawUrl);
   if (!url) return rawUrl;
-  url.hostname = "sandbox.invalid";
+  url.hostname = SANDBOX_HOST;
   return url.href;
 };
 
-const sandboxNavStatus = (status: PreviewNavStatus): PreviewNavStatus => {
-  if (status._tag === "Idle") return status;
-  return { ...status, url: sandboxUrl(status.url) };
+const hostUrl = (rawUrl: string) => {
+  const url = URL.canParse(rawUrl) ? new URL(rawUrl) : null;
+  if (url?.hostname !== SANDBOX_HOST) return rawUrl;
+  url.hostname = "localhost";
+  return url.href;
 };
+
+const withUrl = (status: PreviewNavStatus, map: (url: string) => string): PreviewNavStatus =>
+  status._tag === "Idle" ? status : { ...status, url: map(status.url) };
+
+/** The page's own error only says that a connection failed, so a refused localhost page says why. */
+const sandboxNavStatus = (
+  { service }: PreviewSessionSnapshot,
+  status: PreviewNavStatus,
+): PreviewNavStatus => {
+  const shown = withUrl(status, sandboxUrl);
+  const url = status._tag === "LoadFailed" && loopbackUrl(status.url);
+  if (shown._tag !== "LoadFailed" || !url || (service && urlPort(url) === service.port))
+    return shown;
+  return {
+    ...shown,
+    description: service
+      ? `This tab shows port ${service.port} of the thread's sandbox and no other localhost address.`
+      : "This thread runs in a sandbox, so its tabs can't open localhost on your machine or on the T3 Code server. Run the server in the sandbox as a service and open its port.",
+  };
+};
+
+const urlPort = (url: URL) => Number(url.port || (url.protocol === "https:" ? 443 : 80));
 
 const currentIsoTimestamp = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 
@@ -225,86 +248,86 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     );
   };
 
+  // Held while a tab opens, so a bind either sees the tab or the tab sees the bind.
+  const bindingLock = yield* Semaphore.make(1);
+
   /** The sandbox job behind a bound thread's localhost page; undefined for every other page. */
   const findService = Effect.fn("PreviewManager.findService")(function* (
-    rawThreadId: string,
+    threadId: ThreadId,
     rawUrl: string,
   ) {
     const url = loopbackUrl(rawUrl);
     if (!url) return undefined;
-    const threadId = ThreadId.make(rawThreadId);
-    const port = Number(url.port || (url.protocol === "https:" ? 443 : 80));
+    const port = urlPort(url);
     const service = yield* compute.service({ kind: "thread", threadId }, { threadId, port }).pipe(
       Effect.tapError(({ message }) => Effect.logInfo("sandbox preview refused", { message })),
-      Effect.mapError(() => new PreviewServiceError({ port, reason: "unavailable" })),
+      Effect.mapError(() => new PreviewServiceError({ port })),
     );
-    return service ?? undefined;
+    // The thread was unbound since: opening the page here now would be a silent fallback.
+    return service ?? (yield* new PreviewServiceError({ port }));
   });
 
-  const requireHostPage: PreviewManager["Service"]["requireHostPage"] = Effect.fn(
-    "PreviewManager.requireHostPage",
-  )(function* ({ threadId, url }) {
-    const service = yield* findService(threadId, url);
-    if (service)
-      return yield* new PreviewServiceError({ port: service.port, reason: "server-browser" });
-  });
-
-  const open: PreviewManager["Service"]["open"] = Effect.fn("PreviewManager.open")(
-    function* (input) {
-      const runtime = input.runtime;
-      const url = input.url ? yield* normalizeUrl(input.url) : undefined;
-      const service = url && (yield* findService(input.threadId, url));
-      if (service && runtime === "server")
-        return yield* new PreviewServiceError({ port: service.port, reason: "server-browser" });
-      // Persisted client surfaces must not bind to a different tab after a server restart.
-      const tabId = `${newPreviewTabId()}${runtime === "server" ? `_${serverEpoch}` : ""}`;
-      const updatedAt = yield* currentIsoTimestamp;
-      const snapshot: PreviewSessionSnapshot = {
-        threadId: input.threadId,
-        tabId,
-        navStatus: url
-          ? { _tag: "Loading", url: service ? sandboxUrl(url) : url, title: "" }
-          : { _tag: "Idle" },
-        canGoBack: false,
-        canGoForward: false,
-        viewport: input.viewport ?? FILL_PREVIEW_VIEWPORT,
-        ...(input.profileId === undefined ? {} : { profileId: input.profileId }),
-        ...(runtime === undefined ? {} : { runtime }),
-        ...(input.colorScheme === undefined ? {} : { colorScheme: input.colorScheme }),
-        ...(input.zoomFactor === undefined ? {} : { zoomFactor: input.zoomFactor }),
-        ...(runtime === "server" && input.automationOwner !== undefined
-          ? { automationOwner: input.automationOwner }
-          : {}),
-        ...(input.reveal === undefined ? {} : { reveal: input.reveal }),
-        ...(input.openerTabId === undefined ? {} : { openerTabId: input.openerTabId }),
-        ...(service ? { service } : {}),
-        updatedAt,
-      };
-      yield* SynchronizedRef.modifyEffect(stateRef, (state) =>
-        Effect.gen(function* () {
-          const revision = state.revision + 1;
-          const sessions = new Map(state.sessions);
-          sessions.set(compositeKey(input.threadId, tabId), {
-            threadId: input.threadId,
-            tabId,
-            snapshot,
-          });
-          input.beforePublish?.(snapshot);
-          yield* PubSub.publish(eventsPubSub, {
-            type: "opened",
-            threadId: input.threadId,
-            tabId,
-            createdAt: snapshot.updatedAt,
-            serverEpoch,
-            revision,
-            snapshot,
-          });
-          return [snapshot, { sessions, revision }] as const;
-        }),
-      );
-      return snapshot;
-    },
-  );
+  const open: PreviewManager["Service"]["open"] = Effect.fn("PreviewManager.open")(function* (
+    input,
+  ) {
+    const runtime = input.runtime;
+    const url = input.url ? yield* normalizeUrl(input.url) : undefined;
+    const sandboxed = yield* compute.bound(input.threadId).pipe(
+      Effect.tapError(({ message }) => Effect.logWarning("binding unreadable", { message })),
+      Effect.mapError(() => new PreviewSandboxedError({ reason: "unknown" })),
+    );
+    if (sandboxed && runtime === "server")
+      return yield* new PreviewSandboxedError({ reason: "bound" });
+    const service = sandboxed && url ? yield* findService(input.threadId, url) : undefined;
+    // Persisted client surfaces must not bind to a different tab after a server restart.
+    const tabId = `${newPreviewTabId()}${runtime === "server" ? `_${serverEpoch}` : ""}`;
+    const updatedAt = yield* currentIsoTimestamp;
+    const snapshot: PreviewSessionSnapshot = {
+      threadId: input.threadId,
+      tabId,
+      navStatus: url
+        ? { _tag: "Loading", url: sandboxed ? sandboxUrl(url) : url, title: "" }
+        : { _tag: "Idle" },
+      canGoBack: false,
+      canGoForward: false,
+      viewport: input.viewport ?? FILL_PREVIEW_VIEWPORT,
+      ...(input.profileId === undefined ? {} : { profileId: input.profileId }),
+      ...(runtime === undefined ? {} : { runtime }),
+      ...(input.colorScheme === undefined ? {} : { colorScheme: input.colorScheme }),
+      ...(input.zoomFactor === undefined ? {} : { zoomFactor: input.zoomFactor }),
+      ...(runtime === "server" && input.automationOwner !== undefined
+        ? { automationOwner: input.automationOwner }
+        : {}),
+      ...(input.reveal === undefined ? {} : { reveal: input.reveal }),
+      ...(input.openerTabId === undefined ? {} : { openerTabId: input.openerTabId }),
+      ...(service ? { service } : {}),
+      ...(sandboxed ? { sandboxed } : {}),
+      updatedAt,
+    };
+    yield* SynchronizedRef.modifyEffect(stateRef, (state) =>
+      Effect.gen(function* () {
+        const revision = state.revision + 1;
+        const sessions = new Map(state.sessions);
+        sessions.set(compositeKey(input.threadId, tabId), {
+          threadId: input.threadId,
+          tabId,
+          snapshot,
+        });
+        input.beforePublish?.(snapshot);
+        yield* PubSub.publish(eventsPubSub, {
+          type: "opened",
+          threadId: input.threadId,
+          tabId,
+          createdAt: snapshot.updatedAt,
+          serverEpoch,
+          revision,
+          snapshot,
+        });
+        return [snapshot, { sessions, revision }] as const;
+      }),
+    );
+    return snapshot;
+  }, bindingLock.withPermits(1));
 
   const reportStatus: PreviewManager["Service"]["reportStatus"] = Effect.fn(
     "PreviewManager.reportStatus",
@@ -316,9 +339,10 @@ export const make = Effect.gen(function* PreviewManagerMake() {
         if (session.snapshot.runtime === "server" && !input.serverControlled)
           return yield* new PreviewControlRequiredError({ tabId: input.tabId });
         const updatedAt = yield* currentIsoTimestamp;
-        const navStatus = session.snapshot.service
-          ? sandboxNavStatus(input.navStatus)
-          : input.navStatus;
+        const navStatus =
+          session.snapshot.service || session.snapshot.sandboxed
+            ? sandboxNavStatus(session.snapshot, input.navStatus)
+            : input.navStatus;
         const snapshot: PreviewSessionSnapshot = {
           ...session.snapshot,
           navStatus,
@@ -475,49 +499,102 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     },
   );
 
-  const close: PreviewManager["Service"]["close"] = Effect.fn("PreviewManager.close")(
-    function* (input) {
-      // Unload runs outside the state lock; tabs opened meanwhile belong to a later close.
-      const current = yield* SynchronizedRef.get(stateRef);
-      const targets = input.tabId
-        ? [current.sessions.get(compositeKey(input.threadId, input.tabId))].filter(
-            (entry): entry is PreviewSessionState => entry !== undefined,
-          )
-        : sessionsForThread(current, input.threadId);
-      yield* Effect.forEach(
-        [...beforeClose],
-        (handler) => handler(targets.map((target) => target.snapshot)),
-        { discard: true },
-      );
-      const createdAt = yield* currentIsoTimestamp;
-      yield* SynchronizedRef.modifyEffect(stateRef, (state) => {
-        const eventsToEmit: PreviewEvent[] = [];
-        const sessions = new Map(state.sessions);
-        let revision = state.revision;
-        for (const target of targets) {
-          if (!sessions.delete(compositeKey(target.threadId, target.tabId))) continue;
-          revision += 1;
-          eventsToEmit.push({
-            type: "closed",
-            threadId: target.threadId,
-            tabId: target.tabId,
-            createdAt,
-            serverEpoch,
-            revision,
-          });
-        }
-        if (eventsToEmit.length === 0) {
-          return Effect.succeed([undefined, state] as const);
-        }
-        return Effect.as(
-          Effect.forEach(eventsToEmit, (event) => PubSub.publish(eventsPubSub, event), {
-            discard: true,
-          }),
-          [undefined, { sessions, revision }] as const,
+  const closeTabs = Effect.fn("PreviewManager.closeTabs")(function* (input: {
+    threadId: string;
+    tabId?: string | undefined;
+    reason?: "sandboxed";
+  }) {
+    // Unload runs outside the state lock; tabs opened meanwhile belong to a later close.
+    const current = yield* SynchronizedRef.get(stateRef);
+    const targets = input.tabId
+      ? [current.sessions.get(compositeKey(input.threadId, input.tabId))].filter(
+          (entry): entry is PreviewSessionState => entry !== undefined,
+        )
+      : sessionsForThread(current, input.threadId).filter(
+          ({ snapshot }) => !input.reason || snapshot.runtime === "server",
         );
-      });
-    },
-  );
+    yield* Effect.forEach(
+      [...beforeClose],
+      (handler) => handler(targets.map((target) => target.snapshot)),
+      { discard: true },
+    );
+    const createdAt = yield* currentIsoTimestamp;
+    yield* SynchronizedRef.modifyEffect(stateRef, (state) => {
+      const eventsToEmit: PreviewEvent[] = [];
+      const sessions = new Map(state.sessions);
+      let revision = state.revision;
+      for (const target of targets) {
+        if (!sessions.delete(compositeKey(target.threadId, target.tabId))) continue;
+        revision += 1;
+        eventsToEmit.push({
+          type: "closed",
+          threadId: target.threadId,
+          tabId: target.tabId,
+          createdAt,
+          ...(input.reason ? { reason: input.reason } : {}),
+          serverEpoch,
+          revision,
+        });
+      }
+      if (eventsToEmit.length === 0) {
+        return Effect.succeed([undefined, state] as const);
+      }
+      return Effect.as(
+        Effect.forEach(eventsToEmit, (event) => PubSub.publish(eventsPubSub, event), {
+          discard: true,
+        }),
+        [undefined, { sessions, revision }] as const,
+      );
+    });
+  });
+
+  const close: PreviewManager["Service"]["close"] = ({ threadId, tabId }) =>
+    closeTabs({ threadId, tabId });
+
+  /** Keeps a thread's open tabs in line with its binding. Unreadable counts as bound. */
+  const followBinding = Effect.fn("PreviewManager.followBinding")(function* (threadId: ThreadId) {
+    const sandboxed = yield* Effect.gen(function* () {
+      const sandboxed = yield* compute.bound(threadId).pipe(Effect.orElseSucceed(() => true));
+      const { sessions } = yield* SynchronizedRef.get(stateRef);
+      for (const { tabId, snapshot } of sessions.values()) {
+        if (
+          snapshot.threadId !== threadId ||
+          snapshot.runtime === "server" ||
+          (snapshot.sandboxed ?? false) === sandboxed
+        )
+          continue;
+        yield* mutateExistingSession(
+          threadId,
+          tabId,
+          Effect.fn("PreviewManager.followSessionBinding")(function* (session) {
+            const next: PreviewSessionSnapshot = {
+              ...session.snapshot,
+              sandboxed,
+              navStatus: session.snapshot.service
+                ? session.snapshot.navStatus
+                : withUrl(session.snapshot.navStatus, sandboxed ? sandboxUrl : hostUrl),
+              updatedAt: yield* currentIsoTimestamp,
+            };
+            return {
+              next: { ...session, snapshot: next },
+              emit: {
+                type: "resized",
+                threadId,
+                tabId,
+                createdAt: next.updatedAt,
+                snapshot: next,
+              },
+              result: undefined,
+            };
+          }),
+        ).pipe(Effect.ignore);
+      }
+      return sandboxed;
+    }).pipe(bindingLock.withPermits(1));
+    // Outside the lock: a page that opens a popup while it unloads must not wait on its own close.
+    if (sandboxed) yield* closeTabs({ threadId, reason: "sandboxed" });
+  });
+  yield* compute.onBindingChange(followBinding);
 
   const list: PreviewManager["Service"]["list"] = Effect.fn("PreviewManager.list")(
     function* (input) {
@@ -566,7 +643,6 @@ export const make = Effect.gen(function* PreviewManagerMake() {
 
   return PreviewManager.of({
     open,
-    requireHostPage,
     requestReveal,
     reportStatus,
     markHeadless,

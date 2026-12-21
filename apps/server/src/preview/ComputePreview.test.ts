@@ -26,6 +26,7 @@ import { HttpRouter, HttpServer } from "effect/http";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
+import { failure } from "../compute/Core.ts";
 import { makeWorkers } from "../compute/Workers.testkit.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -122,6 +123,7 @@ const setup = Effect.gen(function* () {
   // Only now, since a worker refuses a service on a port that something already answers.
   const main = yield* listenOnMain(port);
 
+  const binding = { unreadable: false };
   const services = yield* Layer.build(
     HttpRouter.serve(PreviewTunnel.routeLayer, { disableListenLog: true }).pipe(
       Layer.provideMerge(NodeHttpServer.layerTest),
@@ -129,7 +131,13 @@ const setup = Effect.gen(function* () {
       Layer.provideMerge(PreviewManager.layer),
       Layer.provideMerge(EnvironmentAuth.layer),
       Layer.provide([
-        Layer.succeed(ComputeService, compute),
+        Layer.succeed(ComputeService, {
+          ...compute,
+          bound: (id) =>
+            binding.unreadable
+              ? Effect.fail(failure("unavailable", "workspace"))
+              : compute.bound(id),
+        }),
         ServerSettings.layerTest(),
         ManagedPolicy.layerTest(),
         SqlitePersistence.layerMemory,
@@ -195,6 +203,7 @@ const setup = Effect.gen(function* () {
   const manager = Context.get(services, PreviewManager.PreviewManager);
   return {
     ...workers,
+    binding,
     main,
     port,
     service,
@@ -253,7 +262,7 @@ it.layer(live, { excludeTestServices: true })("sandbox previews", (it) => {
       const error = yield* manager
         .open({ threadId, url: `http://localhost:${port}/` })
         .pipe(Effect.flip);
-      assert.deepInclude(error, { _tag: "PreviewServiceError", port, reason: "unavailable" });
+      assert.deepInclude(error, { _tag: "PreviewServiceError", port });
       assert.equal(main.connections(), 0);
     }),
   );
@@ -326,14 +335,78 @@ it.layer(live, { excludeTestServices: true })("sandbox previews", (it) => {
         const tab = yield* manager.open({ threadId, url: `http://${host}:${port}/` });
         assert.deepEqual(tab.service, service, host);
       }
-      const onServer = yield* manager.open({ threadId, url, runtime: "server" }).pipe(Effect.flip);
-      assert.deepInclude(onServer, { reason: "server-browser" });
-      assert.equal(
-        (yield* manager.requireHostPage({ threadId, url }).pipe(Effect.flip)).reason,
-        "server-browser",
-      );
       const site = yield* manager.open({ threadId, url: "https://example.com/" });
       assert.isUndefined(site.service);
+      assert.isTrue(site.sandboxed);
+      const failed = Effect.fnUntraced(function* (tabId: string) {
+        yield* manager.reportStatus({
+          threadId,
+          tabId,
+          navStatus: {
+            _tag: "LoadFailed",
+            url: `http://localhost:${port - 1}/`,
+            title: "",
+            code: -120,
+            description: "ERR_SOCKS_CONNECTION_FAILED",
+          },
+          canGoBack: false,
+          canGoForward: false,
+        });
+        const { sessions } = yield* manager.list({ threadId });
+        return sessions.find((session) => session.tabId === tabId)?.navStatus;
+      });
+      for (const [tabId, reason] of [
+        [site.tabId, "runs in a sandbox"],
+        [opened.tabId, `port ${port} of the thread's sandbox`],
+      ] as const) {
+        const navStatus = yield* failed(tabId);
+        assert(navStatus?._tag === "LoadFailed");
+        assert.equal(navStatus.url, `http://sandbox.invalid:${port - 1}/`);
+        assert.include(navStatus.description, reason);
+      }
+    }),
+  );
+
+  it.effect("gives a thread no tabs in the server's browser while it is bound", () =>
+    Effect.gen(function* () {
+      const { service: compute, client, bind, binding, manager } = yield* setup;
+      const threadId = ThreadId.make("bound later");
+      const other = ThreadId.make("never bound");
+      const url = "https://example.com/";
+      const openOnServer = (id: ThreadId, to?: string) =>
+        manager.open({ threadId: id, url: to, runtime: "server" });
+      const refusal = (to?: string) => openOnServer(threadId, to).pipe(Effect.flip);
+      const before = yield* openOnServer(threadId, "http://localhost:3000/");
+      const kept = yield* openOnServer(other, url);
+      const own = yield* manager.open({ threadId, url: "http://localhost:3000/" });
+      const events = yield* manager.subscribeEvents;
+
+      const { revision } = yield* bind(threadId);
+      const closed = (yield* PubSub.takeUpTo(events, 10)).filter(({ type }) => type === "closed");
+      assert.lengthOf(closed, 1);
+      assert.deepInclude(closed[0], { tabId: before.tabId, reason: "sandboxed" });
+      const { sessions } = yield* manager.list({ threadId });
+      assert.lengthOf(sessions, 1);
+      assert.deepInclude(sessions[0], { tabId: own.tabId, sandboxed: true });
+      assert.notInclude(JSON.stringify(sessions), "localhost");
+      assert.equal((yield* manager.list({ threadId: other })).sessions[0]?.tabId, kept.tabId);
+      for (const to of [url, "http://localhost:3000/", undefined])
+        assert.deepInclude(yield* refusal(to), { _tag: "PreviewSandboxedError", reason: "bound" });
+
+      yield* compute.unbind(client, {
+        threadId,
+        bindingRevision: revision,
+        clientRequestId: "unbind",
+      });
+      yield* openOnServer(threadId, url);
+      const [again] = (yield* manager.list({ threadId })).sessions;
+      assert.deepInclude(again, { tabId: own.tabId, sandboxed: false });
+      assert.deepInclude(again?.navStatus, { url: "http://localhost:3000/" });
+
+      binding.unreadable = true;
+      assert.deepInclude(yield* refusal(url), { reason: "unknown" });
+      const onClient = yield* manager.open({ threadId, url }).pipe(Effect.flip);
+      assert.deepInclude(onClient, { reason: "unknown" });
     }),
   );
 
@@ -342,10 +415,10 @@ it.layer(live, { excludeTestServices: true })("sandbox previews", (it) => {
       const { main, port, manager, commands } = yield* setup;
       const threadId = ThreadId.make("unbound");
       const url = `http://localhost:${port}/`;
-      const { navStatus, service } = yield* manager.open({ threadId, url });
+      const { navStatus, service, sandboxed } = yield* manager.open({ threadId, url });
       assert.deepInclude(navStatus, { url });
       assert.isUndefined(service);
-      yield* manager.requireHostPage({ threadId, url });
+      assert.isUndefined(sandboxed);
       assert.equal(main.connections(), 0);
       assert.isFalse(commands.some((command) => command.endsWith(" tunnel")));
     }),

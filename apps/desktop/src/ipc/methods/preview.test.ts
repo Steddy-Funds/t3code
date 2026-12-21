@@ -122,21 +122,28 @@ describe("preview IPC methods", () => {
     });
   });
 
-  it("gives each sandbox service storage of its own, apart from every profile's", () => {
+  it("gives sandboxed tabs and each sandbox service storage apart from every profile's", () => {
     const service = (job: string) => ({
-      threadId: ThreadId.make("bound"),
-      serviceJobId: ComputeJobId.make(job),
-      port: 5173,
+      service: {
+        threadId: ThreadId.make("bound"),
+        serviceJobId: ComputeJobId.make(job),
+        port: 5173,
+      },
     });
     const scopes = [
       PreviewIpc.resolvePartitionScope("env", undefined),
       PreviewIpc.resolvePartitionScope("env", "work"),
+      PreviewIpc.resolvePartitionScope("env", undefined, {}),
+      PreviewIpc.resolvePartitionScope("env", "work", {}),
       PreviewIpc.resolvePartitionScope("env", undefined, service("one")),
       PreviewIpc.resolvePartitionScope("env", undefined, service("two")),
       PreviewIpc.resolvePartitionScope("env", "work", service("one")),
       PreviewIpc.resolvePartitionScope("other", undefined, service("one")),
     ];
     expect(new Set(scopes.map(({ scope }) => scope)).size).toBe(scopes.length);
-    expect(scopes.slice(2).every(({ persistent }) => !persistent)).toBe(true);
+    expect(scopes.map(({ persistent }) => persistent)).toEqual([
+      ...[true, true, true, true],
+      ...[false, false, false, false],
+    ]);
   });
 });

@@ -1054,6 +1054,8 @@ export const DesktopPreviewConfigInputSchema = Schema.Struct({
   /** Carry the partition's loopback traffic to the environment instead of this machine. */
   tunnelLoopback: Schema.optional(Schema.Boolean),
   service: Schema.optional(PreviewService),
+  /** Refuse every localhost address but the one `service` names. */
+  sandboxed: Schema.optional(Schema.Boolean),
 });
 
 export interface DesktopPreviewTunnelAccessRequest {
@@ -1463,6 +1465,7 @@ export interface DesktopPreviewBridge {
     profileId?: string,
     tunnelLoopback?: boolean,
     service?: PreviewService,
+    sandboxed?: boolean,
   ) => Promise<DesktopPreviewWebviewConfig>;
   /** Main asks for an environment's tunnel URL once per connection a tunnelled page opens. */
   onTunnelAccessRequest: (

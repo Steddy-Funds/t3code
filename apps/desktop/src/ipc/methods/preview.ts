@@ -327,21 +327,22 @@ const clearCache = DesktopIpc.makeIpcMethod({
 export function resolvePartitionScope(
   environmentId: string,
   profileId: string | undefined,
-  service?: PreviewService,
+  sandbox?: { readonly service?: PreviewService | undefined },
 ): {
   readonly scope: string;
   readonly persistent: boolean;
   readonly namespace?: "profile";
 } {
-  if (service) {
-    // A job ends for good, so nothing its pages store is worth keeping on disk.
+  if (sandbox) {
+    // Apart from the profile's own partition, whose traffic isn't held to the sandbox.
     return {
       scope: JSON.stringify([
         environmentId,
         profileId ?? DEFAULT_BROWSER_PROFILE_ID,
-        service.serviceJobId,
+        sandbox.service?.serviceJobId ?? null,
       ]),
-      persistent: false,
+      // A job ends for good, so nothing its pages store is worth keeping on disk.
+      persistent: !sandbox.service && profileId !== INCOGNITO_BROWSER_PROFILE_ID,
       namespace: "profile",
     };
   }
@@ -356,17 +357,26 @@ export function resolvePartitionScope(
   };
 }
 
-/** Omitting a profile clears every partition; a named profile clears only its own partition. */
+/** Omitting a profile clears every partition; a named profile clears its own, sandboxed or not. */
 const resolveClearPartitions = Effect.fn("desktop.ipc.preview.resolveClearPartitions")(function* (
   manager: PreviewManager.PreviewManager["Service"],
   environmentId: string,
   profileId: string | undefined,
 ) {
   if (profileId === undefined) return undefined;
-  const { scope, persistent, namespace } = resolvePartitionScope(environmentId, profileId);
-  // getBrowserSession registers the partition; deriving its name alone leaves unopened profiles uncleared.
-  yield* manager.getBrowserSession(scope, persistent, namespace);
-  return [yield* manager.getBrowserPartition(scope, persistent, namespace)];
+  return yield* Effect.forEach(
+    [undefined, {}],
+    Effect.fnUntraced(function* (sandbox) {
+      const { scope, persistent, namespace } = resolvePartitionScope(
+        environmentId,
+        profileId,
+        sandbox,
+      );
+      // getBrowserSession registers the partition; deriving its name alone leaves unopened profiles uncleared.
+      yield* manager.getBrowserSession(scope, persistent, namespace);
+      return yield* manager.getBrowserPartition(scope, persistent, namespace);
+    }),
+  );
 });
 
 const getPreviewConfig = DesktopIpc.makeIpcMethod({
@@ -378,14 +388,16 @@ const getPreviewConfig = DesktopIpc.makeIpcMethod({
     profileId,
     tunnelLoopback,
     service,
+    sandboxed,
   }) {
     const manager = yield* PreviewManager.PreviewManager;
     const tunnel = yield* LoopbackTunnel.LoopbackTunnel;
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    const sandbox = service || sandboxed ? { service } : undefined;
     const { scope, persistent, namespace } = resolvePartitionScope(
       environmentId,
       profileId,
-      service,
+      sandbox,
     );
     // Session creation installs UA and permission handlers before a guest can attach.
     const session = yield* manager.getBrowserSession(scope, persistent, namespace);
@@ -393,9 +405,9 @@ const getPreviewConfig = DesktopIpc.makeIpcMethod({
     yield* tunnel.route({
       environmentId,
       session,
-      tunnelled: service !== undefined || tunnelLoopback === true,
-      sandbox: service && {
-        service,
+      tunnelled: sandbox !== undefined || tunnelLoopback === true,
+      sandbox: sandbox && {
+        ...sandbox,
         guests: () => webContents.getAllWebContents().filter((guest) => guest.session === session),
       },
     });

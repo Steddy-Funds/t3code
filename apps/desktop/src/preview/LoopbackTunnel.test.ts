@@ -13,6 +13,7 @@ import * as NetService from "@t3tools/shared/Net";
 import { expect, it } from "@effect/vitest";
 import * as NodeEvents from "node:events";
 import * as NodeNet from "node:net";
+import * as NodeOS from "node:os";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -156,6 +157,8 @@ const routeThroughTunnel = (
     const session = {
       setProxy: async (config: Electron.ProxyConfig) => {
         proxyRules = config.proxyRules ?? "";
+        // Anything Chromium dials itself could be a DNS name of this machine's loopback.
+        if (sandbox) expect(config.proxyBypassRules).toBe("<-loopback>");
       },
       closeAllConnections: async () => undefined,
       webRequest: { onBeforeRequest: () => undefined },
@@ -509,10 +512,41 @@ it.effect("never sends a sandbox's page to this machine or to another port", () 
     expect((yield* socksConnect(proxyPort, "localhost", port)).reply[1]).toBe(1);
     expect(asked).toHaveLength(1);
     expect((yield* socksConnect(proxyPort, "localhost", port - 1)).reply[1]).toBe(2);
-    expect((yield* socksConnect(proxyPort, "example.com", port)).reply[1]).toBe(2);
     expect(asked).toHaveLength(1);
     expect(decoy.connections()).toBe(0);
   }),
+);
+
+it.effect(
+  "keeps a bound thread's other pages off every localhost and lets them reach the rest",
+  () =>
+    Effect.gen(function* () {
+      const decoy = yield* listenDecoyOn("0.0.0.0");
+      const port = addressPort(decoy.server);
+      const asked: Array<DesktopPreviewTunnelAccessRequest> = [];
+      const { webContents } = makeGuest();
+      const proxyPort = yield* routeThroughTunnel(
+        "ws://127.0.0.1:1/api/preview/tunnel",
+        undefined,
+        { guests: () => [webContents] },
+        asked,
+      );
+      const reply = (host: string) =>
+        socksConnect(proxyPort, host, port).pipe(Effect.map(({ reply }) => reply[1]));
+      for (const host of ["localhost", "app.localhost", "127.0.0.1", "::1"])
+        expect(yield* reply(host), host).toBe(2);
+      for (const host of ["0.0.0.0", "::", "::ffff:127.0.0.1", "::ffff:0.0.0.0"])
+        expect(yield* reply(host), host).toBe(2);
+      // The resolver turns these into 127.0.0.1, as it would a DNS name that points there.
+      for (const host of ["127.1", "2130706433"]) expect(yield* reply(host), host).toBe(1);
+      expect(decoy.connections()).toBe(0);
+      expect(asked).toEqual([]);
+
+      const network = Object.values(NodeOS.networkInterfaces())
+        .flatMap((addresses) => addresses ?? [])
+        .find(({ family, internal }) => family === "IPv4" && !internal);
+      expect(yield* reply(network!.address)).toBe(0);
+    }),
 );
 
 /** Connects to a local port, sends `bytes`, and resolves with the first chunk back. */

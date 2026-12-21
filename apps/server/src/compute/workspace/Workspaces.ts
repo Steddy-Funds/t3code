@@ -238,11 +238,12 @@ export const make = Effect.gen(function* () {
       catch: (error) =>
         isFailure(error) || isRefused(error) ? error : failure("unavailable", "skill_bundle"),
     }).pipe(
-      Effect.catchTag("SkillBundleRefused", ({ detail }) =>
-        Effect.logWarning("Skill bundle refused", { detail }).pipe(
-          Effect.andThen(Effect.fail(failure("invalid_request", "skill_bundle"))),
-        ),
-      ),
+      Effect.catchTags({
+        SkillBundleRefused: ({ detail }) =>
+          Effect.logWarning("Skill bundle refused", { detail }).pipe(
+            Effect.andThen(Effect.fail(failure("invalid_request", "skill_bundle"))),
+          ),
+      }),
     );
     if (!(yield* storage(store.skillBundles.get(bundle.digest))))
       yield* storage(store.skillBundles.insert(bundle));

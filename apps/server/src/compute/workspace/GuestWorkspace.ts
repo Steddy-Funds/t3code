@@ -32,7 +32,7 @@ import {
   withheldFields,
   WorkspaceBase,
 } from "./Manifest.ts";
-import { clearStaging, occupied, publishRoot, stageRoot } from "./Restore.ts";
+import { checkReplaceable, clearStaging, occupied, stageRoot, type StagedRoot } from "./Restore.ts";
 import { readRoot, saveChanges, type LeafCache } from "./Tree.ts";
 
 type Command<K> = Extract<ComputeGuestWorkspaceRequest["command"], { kind: K }>;
@@ -232,6 +232,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
       pending.push({ root, at });
     }
     if (!pending.length) return { kind: "ack" };
+    await checkReplaceable(pending.map(({ root }) => root));
     const manifest = readManifest(await blobs.read(command.manifest));
     if (
       manifest.revision !== command.revision ||
@@ -245,8 +246,11 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
         return base;
       }),
     );
-    for (const { root } of pending) await clearStaging(root);
-    const staged: Array<{ root: string; tree: string; discard: () => Promise<void> }> = [];
+    const scratch = NodePath.join(stateDir, "restore");
+    await NodeFSP.rm(scratch, { recursive: true, force: true });
+    await NodeFSP.mkdir(scratch, { recursive: true, mode: 0o700 });
+    for (const { root } of pending) await clearStaging(root, await ownerOf(root));
+    const staged: Array<StagedRoot & { root: string }> = [];
     try {
       for (const { root, at } of pending) {
         const base = bases[at];
@@ -254,12 +258,12 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
         const entries = manifest.entries.filter((entry) => entry.root === at);
         staged.push({
           root,
-          ...(await stageRoot(root, base, entries, blobs, await ownerOf(root))),
+          ...(await stageRoot(scratch, root, base, entries, blobs, await ownerOf(root))),
         });
       }
-      for (const { root, tree } of staged) {
+      for (const { root, publish } of staged) {
         await writeRecord(claimPath(root), { ...claimed, published: false });
-        await publishRoot(root, tree);
+        await publish();
         await writeRecord(claimPath(root), { ...claimed, published: true });
       }
     } finally {

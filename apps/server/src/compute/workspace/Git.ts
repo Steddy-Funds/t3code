@@ -35,13 +35,41 @@ const environment = {
   GIT_TERMINAL_PROMPT: "0",
 };
 
-export async function gitTo(
+type RunOptions = Pick<GitOptions, "cwd" | "user" | "input" | "allow">;
+
+export async function runTo(
+  command: string,
+  args: readonly string[],
+  { cwd, user, input, allow = [] }: RunOptions,
+  output: NodeStream.Writable,
+): Promise<number> {
+  const child = NodeChildProcess.spawn(command, args, {
+    cwd,
+    env: environment,
+    stdio: ["pipe", "pipe", "ignore"],
+    timeout: 10 * 60_000,
+    ...(user ? { uid: user.uid, gid: user.gid } : {}),
+  });
+  const exit = new Promise<number>((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", (code) => resolve(code ?? -1));
+  });
+  const feed = NodeStreamPromises.pipeline(
+    input instanceof NodeStream.Readable ? input : NodeStream.Readable.from([input ?? ""]),
+    child.stdin,
+  ).catch(() => undefined);
+  const [code] = await Promise.all([exit, NodeStreamPromises.pipeline(child.stdout, output), feed]);
+  if (code !== 0 && !allow.includes(code)) throw failure("unavailable", "workspace");
+  return code;
+}
+
+export function gitTo(
   args: readonly string[],
   options: GitOptions,
   output: NodeStream.Writable,
 ): Promise<number> {
-  const { cwd, user, input, gitDir, allow = [] } = options;
-  const child = NodeChildProcess.spawn(
+  const { cwd, gitDir } = options;
+  return runTo(
     "git",
     [
       "-c",
@@ -55,25 +83,9 @@ export async function gitTo(
       ...(gitDir ? [`--git-dir=${gitDir}`, `--work-tree=${cwd}`] : []),
       ...args,
     ],
-    {
-      cwd,
-      env: environment,
-      stdio: ["pipe", "pipe", "ignore"],
-      timeout: 10 * 60_000,
-      ...(user ? { uid: user.uid, gid: user.gid } : {}),
-    },
+    options,
+    output,
   );
-  const exit = new Promise<number>((resolve, reject) => {
-    child.once("error", reject);
-    child.once("close", (code) => resolve(code ?? -1));
-  });
-  const feed = NodeStreamPromises.pipeline(
-    input instanceof NodeStream.Readable ? input : NodeStream.Readable.from([input ?? ""]),
-    child.stdin,
-  ).catch(() => undefined);
-  const [code] = await Promise.all([exit, NodeStreamPromises.pipeline(child.stdout, output), feed]);
-  if (code !== 0 && !allow.includes(code)) throw failure("unavailable", "workspace");
-  return code;
 }
 
 export async function git(args: readonly string[], options: GitOptions): Promise<Buffer | null> {

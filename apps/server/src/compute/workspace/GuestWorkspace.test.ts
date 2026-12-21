@@ -40,8 +40,18 @@ const write = (root: string, path: string, content: string | Uint8Array) => {
 const text = (root: string, path: string) => NodeFS.readFileSync(NodePath.join(root, path), "utf8");
 const exists = (root: string, path: string) => NodeFS.existsSync(NodePath.join(root, path));
 
-function worker(stateDir: string, roots: readonly string[], thread = "thread-a", id = "work-a") {
-  const guest = makeGuestWorkspace({ stateDir, skillsDir: NodePath.join(stateDir, "skills") });
+function worker(
+  stateDir: string,
+  roots: readonly string[],
+  thread = "thread-a",
+  id = "work-a",
+  user?: { uid: number; gid: number },
+) {
+  const guest = makeGuestWorkspace({
+    stateDir,
+    skillsDir: NodePath.join(stateDir, "skills"),
+    ...(user ? { user } : {}),
+  });
   const send = (command: ComputeWorkspaceCommand) =>
     guest.workspace({
       version: 1,
@@ -343,6 +353,55 @@ describe("GuestWorkspace", () => {
       );
       yield* Effect.flip(to.send({ kind: "restore", revision: 2, manifest: altered }));
       assert.isFalse(NodeFS.existsSync(root));
+    }).pipe(Effect.scoped),
+  );
+});
+
+// Needs root and a second account. Without them:
+// unshare --user --map-root-user --map-auto --mount --pid --fork --mount-proc vp test run <this file>
+describe.runIf(process.getuid?.() === 0)("GuestWorkspace as root", () => {
+  it.effect("gives restored files to the job user and keeps its own from them", () =>
+    Effect.gen(function* () {
+      const user = { uid: 1000, gid: 1000 };
+      const as = (command: string, cwd = "/") =>
+        NodeChildProcess.spawnSync("sh", ["-c", command], { cwd, encoding: "utf8", ...user });
+      const dir = yield* scratch;
+      NodeFS.chmodSync(dir, 0o755);
+      const home = NodePath.join(dir, "home");
+      NodeFS.mkdirSync(home);
+      const root = NodePath.join(home, "work");
+      repository(root);
+      write(root, "new.md", "new\n");
+      const stateDir = NodePath.join(dir, "state");
+      const from = worker(stateDir, [root], "thread-a", "work-a", user);
+      NodeChildProcess.execFileSync("chown", ["-R", "1000:1000", home]);
+
+      // Config in the job's repository runs as the job user or not at all.
+      const marker = NodePath.join(home, "ran-as");
+      as(`git config filter.x.clean 'id -u > ${marker}; cat'`, root);
+      as("echo '* filter=x' > .git/info/attributes", root);
+      const id = captured(yield* from.send({ kind: "capture", revision: 2 }));
+      if (NodeFS.existsSync(marker))
+        assert.strictEqual(NodeFS.readFileSync(marker, "utf8").trim(), "1000");
+      const { blobs } = yield* download(from, id);
+      NodeFS.renameSync(root, `${root}-old`);
+
+      const to = worker(stateDir, [root], "thread-a", "work-b", user);
+      yield* upload(to, blobs);
+      const restore = { kind: "restore", revision: 2, manifest: id } as const;
+      NodeFS.mkdirSync(root);
+      NodeChildProcess.execFileSync("mount", ["-t", "tmpfs", "tmpfs", root]);
+      const mounted = yield* Effect.flip(to.send(restore));
+      assert.strictEqual(mounted.code, "unsupported_surface");
+      NodeChildProcess.execFileSync("umount", [root]);
+      yield* to.send(restore);
+
+      const foreign = as(`find ${root} ! -uid 1000 -o ! -gid 1000`);
+      assert.deepStrictEqual([foreign.status, foreign.stdout], [0, ""]);
+      assert.strictEqual(as("git status --porcelain", root).stdout, "?? new.md\n");
+      assert.strictEqual(as("echo more >> new.md && git add new.md", root).status, 0);
+      assert.notStrictEqual(as(`ls ${stateDir}/workspaces`).status, 0);
+      assert.notStrictEqual(as(`touch ${stateDir}/roots/x`).status, 0);
     }).pipe(Effect.scoped),
   );
 });

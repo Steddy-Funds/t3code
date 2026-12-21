@@ -119,18 +119,18 @@ export const connectWorker = Effect.fn("ComputeWorker.connect")(function* (pipe:
     };
   });
 
-  const request: ComputeWorkerChannel["request"] = Effect.fn("ComputeWorker.call")(function* (
-    message,
-  ): Effect.fn.Return<ComputeWorkerResult, ComputeFailure, never> {
-    return yield* Effect.gen(function* () {
-      const { replies, finish } = yield* begin(message);
-      const frame = yield* Queue.take(replies);
-      yield* finish;
-      if (frame.kind === "failure") return yield* frame.failure;
-      if (frame.kind !== "result") return yield* failure("unavailable", "protocol");
-      return frame.result;
-    }).pipe(Effect.scoped);
-  });
+  const request: ComputeWorkerChannel["request"] = Effect.fn("ComputeWorker.call")(
+    function* (message): Effect.fn.Return<ComputeWorkerResult, ComputeFailure, never> {
+      return yield* Effect.gen(function* () {
+        const { replies, finish } = yield* begin(message);
+        const frame = yield* Queue.take(replies);
+        yield* finish;
+        if (frame.kind === "failure") return yield* frame.failure;
+        if (frame.kind !== "result") return yield* failure("unavailable", "protocol");
+        return frame.result;
+      }).pipe(Effect.scoped);
+    },
+  );
 
   /** Yields each streamed frame and acknowledges it once the consumer asks for the next. */
   const replies = (

@@ -16,7 +16,11 @@ import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 
 import { resolveAssetUrl } from "~/assets/assetUrls";
-import { isPreviewAvailableFor, previewRuntimeFor } from "~/browser/previewRuntime";
+import {
+  isPreviewAvailableFor,
+  previewRuntimeFor,
+  SANDBOX_BROWSER_HINT,
+} from "~/browser/previewRuntime";
 import {
   applyPreviewServerSnapshot,
   readThreadPreviewState,
@@ -33,6 +37,7 @@ import {
 import { resolveBrowserDefaults } from "./browserDefaults";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
+import { readThreadSandboxed } from "~/state/compute";
 
 export const isBrowserPreviewFile = (path: string): boolean => /\.(?:html?|pdf)$/i.test(path);
 
@@ -126,11 +131,15 @@ export async function openFileInPreview<AssetError, PreviewError>(input: {
     AssetError | PreviewError | BrowserPreviewUnavailableError | BrowserSettingsReadError
   >
 > {
-  if (!isPreviewAvailableFor(input.threadRef.environmentId)) {
+  if (!isPreviewAvailableFor(input.threadRef)) {
     return AsyncResult.failure(
       Cause.fail(
         new BrowserPreviewUnavailableError({
-          message: m(msg("The integrated browser is unavailable in this runtime.")),
+          message: m(
+            readThreadSandboxed(input.threadRef)
+              ? SANDBOX_BROWSER_HINT
+              : msg("The integrated browser is unavailable in this runtime."),
+          ),
         }),
       ),
     );

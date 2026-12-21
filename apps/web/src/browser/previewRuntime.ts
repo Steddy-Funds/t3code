@@ -7,12 +7,13 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
+import { msg } from "gt-react";
 
 import { environmentCatalog } from "~/connection/catalog";
 import { isElectron } from "~/env";
 import { isPreviewSupportedInRuntime } from "~/previewStateStore";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { readThreadSandboxed } from "~/state/compute";
+import { readThreadSandboxed, useThreadSandboxed } from "~/state/compute";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import {
   readEnvironmentSupportsServerBrowser,
@@ -66,13 +67,23 @@ export function useDesktopLoadsLoopback(environmentId: EnvironmentId): boolean {
   return useAtomValue(desktopLoadsLoopbackAtom(environmentId));
 }
 
-export function isPreviewAvailableFor(environmentId: EnvironmentId): boolean {
-  return isPreviewSupportedInRuntime() || readEnvironmentSupportsServerBrowser(environmentId);
+export const SANDBOX_BROWSER_HINT = msg(
+  "While this thread is in a sandbox, its browser works only in the desktop and mobile apps.",
+);
+
+/** The environment's own browser never opens a page for a thread in a sandbox. */
+export function isPreviewAvailableFor(threadRef: ScopedThreadRef): boolean {
+  return (
+    isPreviewSupportedInRuntime() ||
+    (readEnvironmentSupportsServerBrowser(threadRef.environmentId) &&
+      !readThreadSandboxed(threadRef))
+  );
 }
 
-export function usePreviewAvailable(environmentId: EnvironmentId | null): boolean {
-  const serverBrowser = useEnvironmentSupportsServerBrowser(environmentId);
-  return isPreviewSupportedInRuntime() || serverBrowser;
+export function usePreviewAvailable(threadRef: ScopedThreadRef | null): boolean {
+  const serverBrowser = useEnvironmentSupportsServerBrowser(threadRef?.environmentId ?? null);
+  const sandboxed = useThreadSandboxed(threadRef);
+  return isPreviewSupportedInRuntime() || (serverBrowser && !sandboxed);
 }
 
 export function rendersServerTabNatively(

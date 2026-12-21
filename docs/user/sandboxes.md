@@ -26,12 +26,13 @@ sbx settings set browser.enabled false
 
 A badge in the header shows that the thread is in a sandbox, and the thread details show its provider, machine, folders, and last snapshot. Select the badge to change anything. Phones and tablets show the sandbox above the composer, and you change it on the web or desktop.
 
-Pages the agent serves on `localhost` in the sandbox open in the [built-in browser](./browser.md) on every device.
+Pages the agent serves on `localhost` in the sandbox open in the [built-in browser](./browser.md) of the desktop and mobile apps. When the agent restarts its server, open the page in a new tab.
 
 ## What is different in a sandbox
 
 - **Your machine's copy stays as it was.** The Files and Changes panels still show that copy, and Git actions and **Open in** are hidden until the thread returns.
 - **No system packages.** Commands run without `sudo` or Docker, so install tools inside the project or your home folder there.
+- **No built-in browser on the web.** While a thread is in a sandbox, its browser works only in the desktop and mobile apps. Moving a thread into a sandbox closes the browser tabs it has open on the T3 Code server.
 - **No rewind.** A thread in a sandbox can't go back to an earlier message.
 
 ## Snapshots

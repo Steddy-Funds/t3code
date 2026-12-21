@@ -1575,7 +1575,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
                 }
               : undefined;
       const canOpenInPreview =
-        canOperatePreview && Boolean(threadRef && isPreviewAvailableFor(threadRef.environmentId));
+        canOperatePreview && Boolean(threadRef && isPreviewAvailableFor(threadRef));
       const linkChildren = <MarkdownLinkContext value>{children}</MarkdownLinkContext>;
       const link = (
         <a

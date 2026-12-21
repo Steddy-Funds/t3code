@@ -316,11 +316,11 @@ export function PreviewView({
       useRightPanelStore.getState().openBrowser(threadRef, result.value.tabId);
     } else if (!isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
-      if (isBrowserSettingsReadError(error)) {
+      if (isBrowserSettingsReadError(error) || readThreadSandboxed(threadRef)) {
         toastManager.add({
           type: "error",
           title: gt`Unable to open browser`,
-          description: error.message,
+          description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
         });
       }
     }

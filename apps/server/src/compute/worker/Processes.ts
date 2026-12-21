@@ -21,7 +21,7 @@ async function linuxProcesses(marker: string, leader: number) {
       if (stat === null) return null;
       const [state, , group, session] = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
       if (state === "Z" || state === "X") return null;
-      if (Number(group) !== leader && Number(session) !== leader) {
+      if (!leader || (Number(group) !== leader && Number(session) !== leader)) {
         const environ = await read(`/proc/${pid}/environ`);
         if (!environ?.split("\0").includes(`${JOB_MARKER}=${marker}`)) return null;
       }
@@ -33,6 +33,7 @@ async function linuxProcesses(marker: string, leader: number) {
 }
 
 async function posixProcesses(leader: number) {
+  if (!leader) return [];
   const { stdout } = await exec("ps", ["-axo", "pid=,pgid=,stat=,rss="], {
     maxBuffer: 16 * 1024 * 1024,
   });
@@ -44,7 +45,10 @@ async function posixProcesses(leader: number) {
   });
 }
 
-/** Every live process a job started. Rejects when the process table can't be read. */
+/**
+ * Every live process a job started. Rejects when the process table can't be read. `leader` is 0
+ * until the job has a process: group 0 holds the kernel's threads, never a job's.
+ */
 export const jobProcesses = (platform: NodeJS.Platform, marker: string, leader: number) =>
   platform === "linux" ? linuxProcesses(marker, leader) : posixProcesses(leader);
 

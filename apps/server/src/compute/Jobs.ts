@@ -8,6 +8,7 @@ import {
   type ComputeWorkerCommand,
   type ComputeWorkerJobStatus,
   type ComputeWorkerRequest,
+  type PreviewService,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -16,6 +17,7 @@ import * as Stream from "effect/Stream";
 
 import { finishAllocation } from "./Accounting.ts";
 import type { ComputeActor, ComputeWorkerChannel } from "./ComputePorts.ts";
+import type { ComputeStoreError } from "./ComputeStore.ts";
 import {
   failure,
   fingerprint,
@@ -247,8 +249,34 @@ export function jobs(ports: ControllerPorts) {
       }),
     );
 
+  const service = Effect.fn("ComputeService.service")(function* (
+    actor: ComputeActor,
+    { threadId, port }: { readonly threadId: ThreadId; readonly port: number },
+  ): Effect.fn.Return<PreviewService | null, ComputeFailure | ComputeStoreError> {
+    const { status } = yield* readBinding(store, threadId);
+    if (!status.binding) return null;
+    const running = yield* store.jobs.forThread(threadId);
+    for (const { value: job } of running.toSorted(
+      (left, right) => right.value.startedAtMs - left.value.startedAtMs,
+    )) {
+      if (
+        job.kind !== "service" ||
+        job.state !== "running" ||
+        job.bindingRevision !== status.revision ||
+        !sameTarget(job.target, status.binding.target) ||
+        (yield* store.operations.get(job.operationId))?.value.servicePort !== port
+      )
+        continue;
+      yield* access(actor, { threadId, jobId: job.jobId }, port);
+      return { threadId, serviceJobId: job.jobId, port };
+    }
+    // Never `null` here: that would send the page to this host's own port.
+    return yield* failure("unavailable", "job");
+  }, publicResult);
+
   return {
     access,
+    service,
     terminal,
     jobEvents,
     tunnel,

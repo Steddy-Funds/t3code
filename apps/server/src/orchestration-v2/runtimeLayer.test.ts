@@ -6,6 +6,7 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
+import { layerUnbound } from "../compute/ComputeService.testkit.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
@@ -437,7 +438,7 @@ const layerTerminalManagerTest = Layer.effect(
       ptyAdapter: { spawn: () => Effect.die("unused pty") },
     }),
   ),
-).pipe(Layer.provide(ProcessRunner.layer));
+).pipe(Layer.provide([ProcessRunner.layer, layerUnbound]));
 const bootedSimulatorReady: DeviceHost.DeviceHostAgentReady = {
   nodePath: process.execPath,
   hub: { origin: "http://device.test" },
@@ -535,7 +536,7 @@ const layerProjectDeletionTest = Layer.mergeAll(
     ResourceCleanupService.layer.pipe(
       Layer.provide(layerScheduledTasksForCleanup),
       Layer.provide(Layer.mock(LoadPauseDocker.LoadPauseDocker)({})),
-      Layer.provide(PreviewManager.layer),
+      Layer.provide(PreviewManager.layer.pipe(Layer.provide(layerUnbound))),
       Layer.provide(layerTerminalManagerTest),
     ),
   ),

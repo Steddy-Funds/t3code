@@ -1,8 +1,10 @@
 import { it as effectIt } from "@effect/vitest";
 import {
+  ComputeJobId,
   DEFAULT_BROWSER_PROFILE_ID,
   INCOGNITO_BROWSER_PROFILE_ID,
   PreviewCaptureFailure,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -118,5 +120,30 @@ describe("preview IPC methods", () => {
       persistent: false,
       namespace: "profile",
     });
+  });
+
+  it("gives sandboxed tabs and each sandbox service storage apart from every profile's", () => {
+    const service = (job: string) => ({
+      service: {
+        threadId: ThreadId.make("bound"),
+        serviceJobId: ComputeJobId.make(job),
+        port: 5173,
+      },
+    });
+    const scopes = [
+      PreviewIpc.resolvePartitionScope("env", undefined),
+      PreviewIpc.resolvePartitionScope("env", "work"),
+      PreviewIpc.resolvePartitionScope("env", undefined, {}),
+      PreviewIpc.resolvePartitionScope("env", "work", {}),
+      PreviewIpc.resolvePartitionScope("env", undefined, service("one")),
+      PreviewIpc.resolvePartitionScope("env", undefined, service("two")),
+      PreviewIpc.resolvePartitionScope("env", "work", service("one")),
+      PreviewIpc.resolvePartitionScope("other", undefined, service("one")),
+    ];
+    expect(new Set(scopes.map(({ scope }) => scope)).size).toBe(scopes.length);
+    expect(scopes.map(({ persistent }) => persistent)).toEqual([
+      ...[true, true, true, true],
+      ...[false, false, false, false],
+    ]);
   });
 });

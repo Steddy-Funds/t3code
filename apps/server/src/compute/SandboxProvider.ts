@@ -1,0 +1,58 @@
+// What the sbx and Boat drivers have in common. Nothing here can start a stopped sandbox: a
+// provider lists, creates and stops, and `shell` is used only while a create is under way.
+import type {
+  ComputeFailure,
+  ComputeProvision,
+  ComputeReuseCost,
+  ComputeSandboxTarget,
+} from "@t3tools/contracts";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+
+import type * as ProcessRunner from "../processRunner.ts";
+import { failure } from "./Core.ts";
+
+export interface SandboxRow {
+  readonly resourceId: string;
+  readonly name: string;
+  readonly status: ComputeSandboxTarget["status"];
+  /** Tells a reused resource ID from the sandbox this server created. */
+  readonly createdAt: string | null;
+  readonly product: string;
+}
+
+export interface SandboxProvider {
+  readonly label: string;
+  /** Read from the host alone, without contacting the provider. */
+  readonly supports: Effect.Effect<{ readonly inventory: boolean; readonly create: boolean }>;
+  /** The complete listing, or a failure. A partial one could pass for proof that a sandbox ended. */
+  readonly list: Effect.Effect<ReadonlyArray<SandboxRow>, ComputeFailure>;
+  /** Checks product, size and price before anything is sent. */
+  readonly quote: (
+    input: ComputeProvision,
+    expiresAtMs: number,
+  ) => Effect.Effect<ComputeReuseCost, ComputeFailure>;
+  readonly create: (
+    input: ComputeProvision,
+    ttlSeconds: number,
+  ) => Effect.Effect<SandboxRow, ComputeFailure>;
+  readonly stop: (resourceId: string) => Effect.Effect<void, ComputeFailure>;
+  readonly shell: (
+    resourceId: string,
+    script: string,
+  ) => { readonly command: string; readonly args: ReadonlyArray<string> };
+}
+
+/** Runs a provider CLI. Its output can hold credentials, so an error keeps only that it failed. */
+export const runCli = Effect.fn("SandboxProvider.runCli")(function* (
+  runner: ProcessRunner.ProcessRunner["Service"],
+  command: string,
+  args: ReadonlyArray<string>,
+  timeout: Duration.Input = "10 seconds",
+) {
+  const { code, stdout } = yield* runner
+    .run({ command, args, timeout })
+    .pipe(Effect.mapError(() => failure("unavailable", "provider")));
+  if (code !== 0) return yield* failure("unavailable", "provider");
+  return stdout;
+});

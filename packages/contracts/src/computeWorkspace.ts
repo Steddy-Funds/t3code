@@ -85,6 +85,11 @@ export const ComputeSnapshotManifest = Schema.Struct({
     }),
   ).check(Schema.isMinLength(1), Schema.isMaxLength(64)),
   entries: Schema.Array(ComputeSnapshotEntry),
+  /** Files a restore leaves out because of their names. The count is the total when the list is cut. */
+  withheld: Schema.Array(Schema.Struct({ root: NonNegativeInt, path: ComputePath })).check(
+    Schema.isMaxLength(4096),
+  ),
+  withheldCount: NonNegativeInt,
   verifiedAtMs: NonNegativeInt,
 });
 export type ComputeSnapshotManifest = typeof ComputeSnapshotManifest.Type;
@@ -95,6 +100,7 @@ export const ComputeSnapshotSummary = Schema.Struct({
   revision: PositiveInt,
   checkpointId: Schema.NullOr(CheckpointId),
   pathCount: NonNegativeInt,
+  withheldCount: NonNegativeInt,
   verifiedAtMs: NonNegativeInt,
 });
 export type ComputeSnapshotSummary = typeof ComputeSnapshotSummary.Type;

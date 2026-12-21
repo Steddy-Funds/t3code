@@ -245,6 +245,8 @@ const fixture = Effect.fn("compute.fixture")(function* (targets: ComputeSandboxT
               approval: "policy",
             },
           ],
+          withheld: [],
+          withheldCount: 0,
           verifiedAtMs: now,
         }),
       restore: (access, manifest) =>
@@ -702,7 +704,8 @@ it.effect("offloads a verified copy once and preserves the original workspace an
     assert.deepEqual(first.job.target, ref(boat));
     assert.deepEqual(yield* service.offload(owner, input), first);
     assert.lengthOf(requests, 1);
-    const current = (yield* service.binding(owner, { threadId })).binding;
+    const { binding: current, targetName } = yield* service.binding(owner, { threadId });
+    assert.equal(targetName, docker.name);
     assert.deepEqual(current?.target, initial.binding?.target);
     assert.equal(current?.workspaceId, initial.binding?.workspaceId);
   }).pipe(Effect.provide(layer)),

@@ -1231,6 +1231,7 @@ const SPLIT_WS_RPC_PREFIXES = [
   "issueTrackers",
   "provider",
   "orchestration",
+  "compute",
 ] as const;
 type SplitWsRpc = Extract<
   ServerWsRpc,

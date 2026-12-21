@@ -251,7 +251,8 @@ export async function stageRoot(
       runTo("tar", ["-cf", "-", "--", name], { cwd: built }, archive),
       runTo(
         "tar",
-        ["-xpf", "-"],
+        // Without the flag tar stops at the end marker and can close the pipe on the packing side.
+        ["--ignore-zeros", "-xpf", "-"],
         { cwd: staging, user, input: archive },
         new NodeStream.PassThrough().resume(),
       ),

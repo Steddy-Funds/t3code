@@ -138,7 +138,7 @@ import {
   ThreadId,
   type TerminalMetadataStreamEvent,
   type PullRequestRef,
-  COMPUTE_WS_METHODS,
+  ComputeFailure,
   WS_METHODS,
   WsRpcGroup,
 } from "@t3tools/contracts";
@@ -151,6 +151,7 @@ import {
 import { RpcGroup, RpcSerialization, RpcServer } from "effect/rpc";
 
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
+import { ComputeService } from "./compute/ComputeService.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
@@ -1216,9 +1217,7 @@ function projectFileFailureContext(
 const PROVIDER_STATUS_DEBOUNCE_MS = 200;
 
 // Middleware added later wraps middleware added earlier, so instrumentation wraps authorization.
-const ServerWsRpcGroup = WsRpcGroup.omit(...Object.values(COMPUTE_WS_METHODS)).middleware(
-  RpcInstrumentation,
-);
+const ServerWsRpcGroup = WsRpcGroup.middleware(RpcInstrumentation);
 
 // RpcGroup.toLayer derives each handler's requirements by scanning every RPC in
 // the group, so its type cost grows with handlers × RPCs. Near 200 methods that
@@ -2039,6 +2038,20 @@ export const layerWsRpc = (
   Layer.effectContext(
     Effect.gen(function* () {
       const currentSessionId = currentSession.sessionId;
+      const compute = yield* Effect.serviceOption(ComputeService);
+      const computeActor = {
+        kind: "client",
+        sessionId: currentSessionId,
+        scopes: currentSession.scopes,
+      } as const;
+      const unavailable = () =>
+        new ComputeFailure({ code: "unsupported_surface", reason: "policy" });
+      const runCompute = <A>(
+        operation: (service: ComputeService["Service"]) => Effect.Effect<A, ComputeFailure>,
+      ) => (Option.isSome(compute) ? operation(compute.value) : Effect.fail(unavailable()));
+      const streamCompute = <A>(
+        operation: (service: ComputeService["Service"]) => Stream.Stream<A, ComputeFailure>,
+      ) => (Option.isSome(compute) ? operation(compute.value) : Stream.fail(unavailable()));
       const sql = yield* SqlClient.SqlClient;
       const threadManagement = yield* ThreadManagementService.ThreadManagementService;
       const intakeContext = yield* Effect.context<
@@ -2711,6 +2724,58 @@ export const layerWsRpc = (
       );
 
       const handlers = ServerWsRpcGroup.of({
+        [WS_METHODS.computeBinding]: (input) =>
+          runCompute((service) => service.binding(computeActor, input)),
+        [WS_METHODS.computeList]: (input) =>
+          runCompute((service) => service.list(computeActor, input)),
+        [WS_METHODS.computePlace]: (input) =>
+          runCompute((service) => service.place(computeActor, input)),
+        [WS_METHODS.computeBind]: (input) =>
+          runCompute((service) => service.bind(computeActor, input)),
+        [WS_METHODS.computeUnbind]: (input) =>
+          runCompute((service) => service.unbind(computeActor, input)),
+        [WS_METHODS.computeGrant]: (input) =>
+          runCompute((service) => service.grant(computeActor, input)),
+        [WS_METHODS.computeGrants]: (input) =>
+          runCompute((service) => service.grants(computeActor, input)),
+        [WS_METHODS.computeRevoke]: (input) =>
+          runCompute((service) => service.revoke(computeActor, input)),
+        [WS_METHODS.computeSetBudget]: (input) =>
+          runCompute((service) => service.setBudget(computeActor, input)),
+        [WS_METHODS.computeConfigureAdapter]: (input) =>
+          runCompute((service) => service.configureAdapter(computeActor, input)),
+        [WS_METHODS.computeInventory]: () =>
+          runCompute((service) => service.inventory(computeActor)),
+        [WS_METHODS.computeSubscribeInventory]: () =>
+          streamCompute((service) => service.subscribeInventory(computeActor)),
+        [WS_METHODS.computeCreate]: (input) =>
+          runCompute((service) => service.create(computeActor, input)),
+        [WS_METHODS.computeLease]: (input) =>
+          runCompute((service) => service.lease(computeActor, input)),
+        [WS_METHODS.computeRelease]: (input) =>
+          runCompute((service) => service.release(computeActor, input)),
+        [WS_METHODS.computeStop]: (input) =>
+          runCompute((service) => service.stop(computeActor, input)),
+        [WS_METHODS.computeDispatch]: (input) =>
+          runCompute((service) => service.dispatch(computeActor, input)),
+        [WS_METHODS.computeJob]: (input) =>
+          runCompute((service) => service.job(computeActor, input)),
+        [WS_METHODS.computeCancel]: (input) =>
+          runCompute((service) => service.cancel(computeActor, input)),
+        [WS_METHODS.computeTerminal]: (input) =>
+          runCompute((service) => service.terminal(computeActor, input)),
+        [WS_METHODS.computeJobEvents]: (input) =>
+          streamCompute((service) => service.jobEvents(computeActor, input)),
+        [WS_METHODS.computeCapture]: (input) =>
+          runCompute((service) => service.capture(computeActor, input)),
+        [WS_METHODS.computeSnapshot]: (input) =>
+          runCompute((service) => service.snapshot(computeActor, input)),
+        [WS_METHODS.computeOffload]: (input) =>
+          runCompute((service) => service.offload(computeActor, input)),
+        [WS_METHODS.computeReplace]: (input) =>
+          runCompute((service) => service.replace(computeActor, input)),
+        [WS_METHODS.computeRunRecord]: (input) =>
+          runCompute((service) => service.runRecord(computeActor, input)),
         [WS_METHODS.issuesList]: (input) => issues.list(input),
         [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
         [WS_METHODS.issuesComments]: (input) => issues.comments(input),

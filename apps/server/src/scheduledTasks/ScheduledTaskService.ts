@@ -59,6 +59,8 @@ import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { ComputeService } from "../compute/ComputeService.ts";
+import { scheduledGate } from "../compute/ScheduledGate.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import {
   OrchestratorDispatchError,
@@ -608,6 +610,7 @@ export const layer = Layer.effect(
     const readWebhookOrigin = yield* ScheduledTaskWebhookOrigin;
     const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
     const processRunner = yield* Effect.serviceOption(ProcessRunner.ProcessRunner);
+    const compute = yield* Effect.serviceOption(ComputeService);
     // A folder that is not a Git repository, Scratch included, cannot hold a worktree.
     // Checked at fire time too: rows saved before this fallback, or whose folder has
     // since stopped being a repository, still carry a worktree strategy. Selected tracked
@@ -1237,6 +1240,10 @@ export const layer = Layer.effect(
       task: ScheduledTask,
       script: string,
     ) {
+      if (Option.isSome(compute) && task.threadId !== null) {
+        const verdict = yield* scheduledGate(compute.value, task, script);
+        if (verdict !== null) return verdict;
+      }
       if (Option.isNone(processRunner)) return "Gate scripts cannot run on this server.";
       // A bound run works in its thread's folder, whatever strategy the task saved.
       const thread =

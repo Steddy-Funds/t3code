@@ -39,6 +39,9 @@ import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventStore from "./EventStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
+import * as ComputeStore from "../compute/ComputeStore.ts";
+import { recordComputeChild } from "../compute/ChildGrants.ts";
+import { recordSettlement } from "../compute/Settlement.ts";
 import * as ThreadSnoozeLog from "./ThreadSnoozeLog.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 
@@ -303,6 +306,7 @@ const layerBase: Layer.Layer<
     const projectStore = yield* ProjectStore.ProjectStoreV2;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     yield* ThreadSnoozeLog.ensureThreadSnoozeLogTable.pipe(Effect.orDie);
+    const computeStore = yield* ComputeStore.make;
     const liveEvents = yield* PubSub.unbounded<OrchestrationV2StoredEvent>();
     const liveEventsByType = new Map<
       OrchestrationV2DomainEvent["type"],
@@ -520,6 +524,23 @@ const layerBase: Layer.Layer<
         yield* ThreadSnoozeLog.recordThreadSnoozeTransitions(storedEvents).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
         );
+        for (const stored of storedEvents) {
+          if (
+            stored.event.type === "thread.created" &&
+            (stored.event.payload.lineage.parentThreadId ||
+              stored.event.payload.forkedFrom?.type === "run")
+          )
+            yield* recordComputeChild(stored.event.payload).pipe(
+              Effect.provideService(ComputeStore.ComputeStore, computeStore),
+              Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore),
+            );
+          if (
+            stored.event.type === "thread.settled" ||
+            stored.event.type === "thread.unsettled" ||
+            stored.event.type === "thread.deleted"
+          )
+            yield* recordSettlement(computeStore, stored);
+        }
         const sequence = storedEvents.at(-1)?.sequence;
         if (sequence !== undefined) {
           const batch = yield* CurrentProviderBatch;

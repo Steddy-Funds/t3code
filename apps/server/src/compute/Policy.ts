@@ -1,0 +1,221 @@
+import {
+  AuthOrchestrationReadScope,
+  ComputeTargetId,
+  WS_METHODS,
+  clientRpcRequiredScopes,
+  computeRawPermission,
+  computeSandboxPermission,
+  type ComputeFailure,
+  type ComputeGrant,
+  type ComputeGrantInput,
+  type ComputeGrantScope,
+  type ComputeOperation,
+  type ComputeRawTarget,
+  type ComputeTargetRef,
+  type EnvironmentId,
+  type ThreadId,
+} from "@t3tools/contracts";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
+import { PeerLinks } from "../peer/PeerLinks.ts";
+import { AuthSessionRepository } from "../persistence/AuthSessions.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
+import { effectiveAuthority, readThread, trustedPrimary } from "./Authority.ts";
+import type { ComputeActor, ComputeAuthority, ComputePolicyPort } from "./ComputePorts.ts";
+import { ComputeStore } from "./ComputeStore.ts";
+import { admin, failure, fingerprint, publicResult, sameTarget } from "./Core.ts";
+import { getAdapter, getTarget } from "./Routing.ts";
+
+export class ComputePolicy extends Context.Service<ComputePolicy, ComputePolicyPort>()(
+  "t3/compute/Policy/ComputePolicy",
+) {}
+
+export const verifyClient = (sessions: AuthSessionRepository["Service"]) =>
+  Effect.fn("ComputePolicy.verifyClient")(function* (
+    actor: Extract<ComputeActor, { kind: "client" }>,
+  ) {
+    const found = yield* sessions
+      .getById({ sessionId: actor.sessionId })
+      .pipe(Effect.mapError(() => failure("unavailable", "storage")));
+    if (
+      Option.isNone(found) ||
+      found.value.revokedAt !== null ||
+      DateTime.toEpochMillis(found.value.expiresAt) <= (yield* Clock.currentTimeMillis) ||
+      !actor.scopes.every((scope) => found.value.scopes.includes(scope))
+    )
+      return yield* failure("denied", "permission");
+  });
+
+export function rawTarget(
+  environmentId: EnvironmentId,
+  linkId: string,
+  name: string,
+): ComputeRawTarget {
+  return {
+    kind: "raw",
+    environmentId,
+    linkId,
+    name,
+    targetId: ComputeTargetId.make(`raw:${fingerprint([environmentId, linkId])}`),
+    generation: 1,
+  };
+}
+
+const currentRaw = Effect.fn("ComputePolicy.currentRaw")(function* (
+  links: PeerLinks["Service"],
+  environmentId: EnvironmentId,
+) {
+  if (links.disabled !== undefined || !links.current) return null;
+  const current = yield* links
+    .current(environmentId)
+    .pipe(Effect.mapError(() => failure("unavailable", "link")));
+  if (
+    !current ||
+    current.link.access !== "full-access" ||
+    DateTime.toEpochMillis(current.link.expiresAt) <= (yield* Clock.currentTimeMillis)
+  )
+    return null;
+  return rawTarget(environmentId, current.incarnation, current.link.label);
+});
+
+export const authorizeOperation = Effect.fn("ComputePolicy.authorize")(function* (
+  authority: ComputeAuthority,
+  target: ComputeTargetRef,
+  operation: ComputeOperation,
+) {
+  const now = yield* Clock.currentTimeMillis;
+  const sandboxPermission = computeSandboxPermission(operation);
+  const rawPermission = computeRawPermission(operation);
+  for (const { scope, expiresAtMs, revokedAtMs } of authority.grants) {
+    if (
+      revokedAtMs !== null ||
+      expiresAtMs <= now ||
+      scope.kind === "create" ||
+      !sameTarget(scope.target, target)
+    )
+      continue;
+    if (scope.kind === "sandbox" && scope.operations.includes(sandboxPermission))
+      return { roots: scope.roots, raw: null };
+    if (
+      scope.kind === "raw" &&
+      authority.runtimeMode === "full-access" &&
+      authority.interactionMode === "default" &&
+      rawPermission &&
+      scope.operations.includes(rawPermission)
+    )
+      return { roots: scope.roots, raw: scope.target };
+  }
+  return yield* failure("denied", "grant");
+});
+
+export const validGrantRoot = (root: string) =>
+  root.startsWith("/") &&
+  !root.includes("\\") &&
+  !root.includes("\0") &&
+  root
+    .split("/")
+    .slice(1)
+    .every(
+      (part) =>
+        part !== "" &&
+        part !== "." &&
+        part !== ".." &&
+        ![".codex", ".claude", ".gemini", ".t3", ".ssh", ".aws", ".gnupg", ".git"].includes(
+          part.toLowerCase(),
+        ),
+    );
+
+const make = Effect.gen(function* () {
+  const store = yield* ComputeStore;
+  const threads = yield* ProjectionStoreV2;
+  const sql = yield* SqlClient.SqlClient;
+  const sessions = yield* AuthSessionRepository;
+  const links = yield* PeerLinks;
+  const { managedPolicy } = yield* ServerSettingsService;
+  const maxRuntime = managedPolicy?.limits?.maxRuntimeMode;
+  const checkSession = verifyClient(sessions);
+
+  const resolve = Effect.fn("ComputePolicy.resolve")(function* (
+    actor: ComputeActor,
+    threadId: ThreadId,
+  ) {
+    if (actor.kind === "client") {
+      yield* checkSession(actor);
+      if (!actor.scopes.includes(AuthOrchestrationReadScope))
+        return yield* failure("denied", "permission");
+    }
+    if (actor.kind === "scheduled") {
+      const owned = yield* sql`SELECT 1 FROM scheduled_tasks WHERE task_id = ${actor.taskId}
+        AND thread_id = ${threadId}`.pipe(
+        NodeSqliteClient.readOnly,
+        Effect.mapError(() => failure("unavailable", "storage")),
+      );
+      if (!owned.length) return yield* failure("denied", "permission");
+    }
+    const authority = yield* effectiveAuthority(store, threads, actor, threadId, maxRuntime);
+    const grants: ComputeGrant[] = [];
+    for (const grant of authority.grants) {
+      if (grant.scope.kind === "raw") {
+        const actual = yield* currentRaw(links, grant.scope.target.environmentId);
+        if (
+          !actual ||
+          !sameTarget(actual, grant.scope.target) ||
+          actual.linkId !== grant.scope.target.linkId
+        )
+          continue;
+      }
+      grants.push(grant);
+    }
+    return { ...authority, grants };
+  });
+
+  const grantScope = Effect.fn("ComputePolicy.grantScope")(function* (
+    actor: ComputeActor,
+    input: ComputeGrantInput,
+  ): Effect.fn.Return<ComputeGrantScope, ComputeFailure> {
+    const client = yield* admin(actor);
+    yield* checkSession(client);
+    if (
+      !clientRpcRequiredScopes(WS_METHODS.computeGrant, input).every((scope) =>
+        client.scopes.includes(scope),
+      )
+    )
+      return yield* failure("denied", "permission");
+    const thread = yield* readThread(threads, input.threadId);
+    const { scope } = input;
+    if (scope.kind === "create") {
+      yield* getAdapter(store, scope.adapterId, "create").pipe(publicResult);
+      return scope;
+    }
+    if (!scope.roots.every(validGrantRoot) || new Set(scope.roots).size !== scope.roots.length)
+      return yield* failure("denied", "roots");
+    if (scope.kind === "sandbox") {
+      const target = yield* getTarget(store, scope.target).pipe(publicResult);
+      if (!target.managed || target.status === "deleted")
+        return yield* failure("denied", "generation");
+      return scope;
+    }
+    if (
+      !trustedPrimary(thread) ||
+      thread.runtimeMode !== "full-access" ||
+      thread.interactionMode !== "default" ||
+      (maxRuntime && maxRuntime !== "full-access") ||
+      (yield* store.delegations.get(thread.id).pipe(publicResult))
+    )
+      return yield* failure("denied", "permission");
+    const target = yield* currentRaw(links, scope.environmentId);
+    if (!target) return yield* failure("denied", "link");
+    return { kind: "raw", target, roots: scope.roots, operations: scope.operations };
+  });
+  return ComputePolicy.of({ resolve, grantScope, authorize: authorizeOperation });
+});
+
+export const layer = Layer.effect(ComputePolicy, make);

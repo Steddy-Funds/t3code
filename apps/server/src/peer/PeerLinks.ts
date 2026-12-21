@@ -81,6 +81,7 @@ const certificateErrorCode = (error: unknown) => {
 /** A usable link: where to reach the peer and the token to send there. */
 export interface ResolvedPeerLink {
   readonly link: PeerLink;
+  readonly incarnation?: string;
   /** The first address that answered as this peer. */
   readonly url: string;
   readonly token: string;
@@ -117,6 +118,13 @@ export class PeerLinks extends Context.Service<
     readonly get: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<Option.Option<PeerLink>, PeerLinkError>;
+    /** A new pairing invalidates scoped grants even if the name, URL and environment are unchanged. */
+    readonly current?: (
+      environmentId: EnvironmentId,
+    ) => Effect.Effect<
+      { readonly link: PeerLink; readonly incarnation: string } | null,
+      PeerLinkError
+    >;
     /** Forgets the link here, then asks the peer to end the link's session. */
     readonly unlink: (
       environmentId: EnvironmentId,
@@ -346,6 +354,16 @@ const make = Effect.gen(function* () {
       Effect.catch(failStorage),
       Effect.map((rows) => Option.fromNullishOr(rows[0])),
     );
+
+  const incarnation = (row: PeerLinkRow) =>
+    digest
+      .digest(Digest.sha256, new TextEncoder().encode(row.secret_name))
+      .pipe(Effect.map(Hex.encode));
+  const current = Effect.fn("PeerLinks.current")(function* (environmentId: EnvironmentId) {
+    const row = yield* readRow(environmentId);
+    if (Option.isNone(row)) return null;
+    return { link: yield* toLink(row.value), incarnation: yield* incarnation(row.value) };
+  });
 
   /** Signs in to the peer's `/mcp` with a pairing code: register, decide, exchange. */
   const signIn = Effect.fn("PeerLinks.signIn")(
@@ -827,6 +845,7 @@ const make = Effect.gen(function* () {
       }
       return {
         link: yield* withLabel(link, peer.label),
+        incarnation: yield* incarnation(row.value),
         url,
         token: new TextDecoder().decode(stored.value),
         capabilities: peer.capabilities,
@@ -865,6 +884,7 @@ const make = Effect.gen(function* () {
     list,
     names,
     get,
+    current,
     unlink,
     resolve,
     recordOutcome,

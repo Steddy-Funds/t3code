@@ -3224,6 +3224,17 @@ const make = Effect.gen(function* () {
       };
     }),
     delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, input) {
+      if (
+        callerScope.compute &&
+        (input.isolation === "worktree" ||
+          (input.target?.environmentId !== undefined &&
+            input.target.environmentId !== callerScope.environmentId))
+      ) {
+        return yield* failure(
+          "invalid_request",
+          "Compute delegates must share the current workspace in this environment.",
+        );
+      }
       const title = firstLineTitle(input.title);
       const environmentId =
         input.target === undefined
@@ -3277,7 +3288,7 @@ const make = Effect.gen(function* () {
         parent,
         target: input.target,
         providers,
-        cwd: yield* parentWorkspaceCwd(parent),
+        cwd: callerScope.compute === "bound" ? undefined : yield* parentWorkspaceCwd(parent),
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
         skipAgentModeRefusal: isRetryOfAcceptedDelegation,
       });

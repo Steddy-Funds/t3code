@@ -1,0 +1,197 @@
+import {
+  type ComputeAdapter,
+  type ComputeAdapterId,
+  type ComputeFailure,
+  type ComputeOperationId,
+  type ComputeSandboxTarget,
+  type ComputeTargetRef,
+  type EnvironmentId,
+} from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+
+import type {
+  ComputeActor,
+  ComputeAuthority,
+  ComputePeerPort,
+  ComputePolicyPort,
+  ComputeRoute,
+  ComputeTransport,
+  ComputeWorkspacePort,
+} from "./ComputePorts.ts";
+import {
+  failure,
+  operationId,
+  publicResult,
+  required,
+  sameTarget,
+  written,
+  type Store,
+} from "./Core.ts";
+import { isFresh } from "./Placement.ts";
+
+export interface ControllerPorts {
+  readonly environmentId: EnvironmentId;
+  readonly store: Store;
+  readonly policy: ComputePolicyPort;
+  readonly peers: ComputePeerPort;
+  readonly drivers: ComputeTransport;
+  readonly workspaces: ComputeWorkspacePort;
+  readonly verifyClient: (
+    actor: Extract<ComputeActor, { kind: "client" }>,
+  ) => Effect.Effect<void, ComputeFailure>;
+}
+
+export function transport(ports: ControllerPorts, environmentId: EnvironmentId): ComputeTransport {
+  return environmentId === ports.environmentId ? ports.drivers : ports.peers;
+}
+
+export const route = (
+  adapter: ComputeAdapter,
+  {
+    namespace,
+    runtimeMode,
+    interactionMode,
+  }: Pick<ComputeAuthority, "namespace" | "runtimeMode" | "interactionMode">,
+  id: ComputeOperationId,
+): ComputeRoute => ({ adapter, namespace, runtimeMode, interactionMode, operationId: id });
+
+export const getAdapter = Effect.fn("ComputeController.getAdapter")(function* (
+  store: Store,
+  id: ComputeAdapterId,
+  capability: ComputeAdapter["capabilities"][number],
+) {
+  const { value } = yield* required(yield* store.adapters.get(id), "provider");
+  if (!value.enabled || !value.capabilities.includes(capability))
+    return yield* failure("unsupported_surface", "provider");
+  return value;
+});
+
+export const getTarget = Effect.fn("ComputeController.getTarget")(function* (
+  store: Store,
+  target: ComputeTargetRef,
+) {
+  const { value } = yield* required(yield* store.targets.get(target.targetId), "provider");
+  if (!sameTarget(value, target)) return yield* failure("stale_binding", "generation");
+  return value;
+});
+
+export const liveTarget = Effect.fn("ComputeController.liveTarget")(function* (
+  store: Store,
+  target: ComputeTargetRef,
+) {
+  const value = yield* getTarget(store, target);
+  const now = yield* Clock.currentTimeMillis;
+  if (
+    value.status !== "running" ||
+    !value.managed ||
+    !value.channelReady ||
+    (value.expiresAtMs !== null && value.expiresAtMs <= now)
+  )
+    return yield* failure("unavailable", "channel");
+  if (!isFresh(value, now)) return yield* failure("unavailable", "stale_sample");
+  const adapter = yield* getAdapter(store, value.adapterId, "channel");
+  if (adapter.environmentId !== value.environmentId || adapter.provider !== value.provider)
+    return yield* failure("unavailable", "generation");
+  return { value, adapter };
+});
+
+export const channel = Effect.fn("ComputeController.channel")(function* (
+  ports: ControllerPorts,
+  authority: ComputeAuthority,
+  target: ComputeTargetRef,
+  id: ComputeOperationId,
+) {
+  const { adapter } = yield* liveTarget(ports.store, target);
+  return yield* transport(ports, adapter.environmentId).channel(
+    route(adapter, authority, id),
+    target,
+  );
+}, publicResult);
+
+export const recordTarget = Effect.fn("ComputeController.recordTarget")(function* (
+  store: Store,
+  adapter: ComputeAdapter,
+  target: ComputeSandboxTarget,
+  receivedAtMs: number,
+) {
+  if (
+    target.environmentId !== adapter.environmentId ||
+    target.provider !== adapter.provider ||
+    target.adapterId !== adapter.adapterId
+  )
+    return yield* failure("unavailable", "protocol");
+  const existing = yield* store.targets.get(target.targetId);
+  if (
+    existing &&
+    (existing.value.adapterId !== target.adapterId ||
+      existing.value.resourceId !== target.resourceId)
+  )
+    return yield* failure("unavailable", "generation");
+  if (existing && existing.value.generation > target.generation) return;
+  const previous = existing && sameTarget(existing.value, target) ? existing.value : null;
+  const sample = target.sample && { ...target.sample, receivedAtMs };
+  const older = previous?.sample && sample && previous.sample.sampledAtMs > sample.sampledAtMs;
+  const next: ComputeSandboxTarget = {
+    ...target,
+    sample: older ? previous.sample : (sample ?? previous?.sample ?? null),
+    lastPingAtMs: older
+      ? previous.lastPingAtMs
+      : (target.lastPingAtMs ?? previous?.lastPingAtMs ?? null),
+    channelReady: target.channelReady && sample !== null && target.lastPingAtMs !== null && !older,
+  };
+  yield* written(
+    existing
+      ? yield* store.targets.replace(next, existing.version)
+      : yield* store.targets.insert(next),
+  );
+});
+
+const refreshAdapter = Effect.fn("ComputeController.refreshAdapter")(function* (
+  ports: ControllerPorts,
+  adapter: ComputeAdapter,
+  authority: Pick<ComputeAuthority, "namespace" | "runtimeMode" | "interactionMode">,
+) {
+  const { store } = ports;
+  const known = yield* store.targets.forAdapter(adapter.adapterId);
+  const incoming = yield* transport(ports, adapter.environmentId)
+    .inventory(route(adapter, authority, operationId()))
+    .pipe(
+      Effect.timeout("15 seconds"),
+      Effect.orElseSucceed(() => []),
+    );
+  const receivedAtMs = yield* Clock.currentTimeMillis;
+  yield* store.transaction(
+    Effect.gen(function* () {
+      const current = (yield* store.adapters.get(adapter.adapterId))?.value;
+      if (!current?.enabled || current.revision !== adapter.revision) return;
+      const found = new Set<string>();
+      for (const target of incoming) {
+        if (found.has(target.targetId)) return yield* failure("unavailable", "protocol");
+        found.add(target.targetId);
+        const before = known.find((row) => row.value.targetId === target.targetId);
+        const row = yield* store.targets.get(target.targetId);
+        if (row?.version !== before?.version) continue;
+        if (row?.value.status === "stopping" && target.status === "running") continue;
+        yield* recordTarget(store, adapter, target, receivedAtMs);
+      }
+      // A missing page or failed refresh removes eligibility. It never proves a job stopped.
+      for (const row of known) {
+        if (found.has(row.value.targetId) || !row.value.channelReady) continue;
+        yield* store.targets.replace({ ...row.value, channelReady: false }, row.version);
+      }
+    }),
+  );
+});
+
+export const refresh = Effect.fn("ComputeController.refresh")(function* (
+  ports: ControllerPorts,
+  authority: Pick<ComputeAuthority, "namespace" | "runtimeMode" | "interactionMode">,
+) {
+  const adapters = yield* ports.store.adapters.all();
+  yield* Effect.forEach(
+    adapters.filter((a) => a.value.enabled && a.value.capabilities.includes("inventory")),
+    ({ value }) => refreshAdapter(ports, value, authority),
+    { concurrency: 4, discard: true },
+  );
+}, publicResult);

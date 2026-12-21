@@ -54,9 +54,19 @@ const Managed = Schema.Struct({
   cost: ComputeReuseCost,
 });
 type Managed = typeof Managed.Type;
-const ManagedFile = Schema.fromJsonString(Schema.Array(Managed));
-const readManaged = Schema.decodeEffect(ManagedFile);
-const writeManaged = Schema.encodeEffect(ManagedFile);
+
+/** A name sent to a provider whose answer may be lost. It is only ever used to stop the sandbox. */
+const Claim = Schema.Struct({
+  adapterId: ComputeAdapterId,
+  name: Schema.String,
+  expiresAtMs: NonNegativeInt,
+});
+type Claim = typeof Claim.Type;
+const Saved = Schema.fromJsonString(
+  Schema.Struct({ sandboxes: Schema.Array(Managed), claims: Schema.Array(Claim) }),
+);
+const readSaved = Schema.decodeEffect(Saved);
+const writeSaved = Schema.encodeEffect(Saved);
 
 interface Session {
   channel: ComputeWorkerChannel | null;
@@ -90,22 +100,23 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
 
   const startedAt = yield* Clock.currentTimeMillis;
   const saved = (yield* fs.exists(filePath))
-    ? yield* readManaged(yield* fs.readFileString(filePath))
-    : [];
-  const managed = new Map(
-    saved
-      .filter((row) => row.expiresAtMs > startedAt - KEEP_ENDED_MS)
-      .map((row) => [row.targetId, row]),
-  );
-  const save = Effect.suspend(() => writeManaged([...managed.values()])).pipe(
+    ? yield* readSaved(yield* fs.readFileString(filePath))
+    : { sandboxes: [], claims: [] };
+  const kept = (row: { readonly expiresAtMs: number }) =>
+    row.expiresAtMs > startedAt - KEEP_ENDED_MS;
+  const managed = new Map(saved.sandboxes.filter(kept).map((row) => [row.targetId, row]));
+  const claims = new Map(saved.claims.filter(kept).map((claim) => [claim.name, claim]));
+  const save = Effect.suspend(() =>
+    writeSaved({ sandboxes: [...managed.values()], claims: [...claims.values()] }),
+  ).pipe(
     Effect.flatMap((contents) => writeFileStringAtomically({ filePath, contents })),
     Effect.provideContext(files),
     saving.withPermits(1),
     Effect.mapError(() => failure("outcome_unknown", "storage")),
   );
 
-  const providerOf = (sandbox: Managed) =>
-    providers[sandbox.adapterId.startsWith("sbx:") ? "sbx" : "boat"];
+  const providerOf = ({ adapterId }: Pick<Managed, "adapterId">) =>
+    providers[adapterId.startsWith("sbx:") ? "sbx" : "boat"];
   const find = (sandbox: Managed) =>
     providerOf(sandbox).list.pipe(
       Effect.map((rows) =>
@@ -123,16 +134,33 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     if (row && row.status !== "stopped") yield* providerOf(sandbox).stop(row);
   });
 
+  const haltClaimed = Effect.fn("ComputeDrivers.haltClaimed")(function* (claim: Claim) {
+    if (claims.get(claim.name) !== claim) return;
+    const row = (yield* providerOf(claim).list).find(({ name }) => name === claim.name);
+    // The provider may still be working on a create whose client gave up.
+    if (!row) return yield* failure("busy", "provider");
+    if (row.status !== "stopped") yield* providerOf(claim).stop(row);
+  });
+
   // Local sandboxes have no lifetime of their own, and Boat's is only a second line of defence.
-  const expire = Effect.fn("ComputeDrivers.expire")(function* (sandbox: Managed) {
-    yield* Effect.sleep(Math.max(0, sandbox.expiresAtMs - (yield* Clock.currentTimeMillis)));
-    yield* close(sandbox);
-    yield* halt(sandbox).pipe(
+  const atDeadline = Effect.fn("ComputeDrivers.atDeadline")(function* (
+    { expiresAtMs }: { readonly expiresAtMs: number },
+    stop: Effect.Effect<void, ComputeFailure>,
+  ) {
+    yield* Effect.sleep(Math.max(0, expiresAtMs - (yield* Clock.currentTimeMillis)));
+    yield* stop.pipe(
       Effect.retry({ times: 60, schedule: Schedule.spaced("1 minute") }),
       Effect.ignore,
     );
   });
-  for (const sandbox of managed.values()) yield* expire(sandbox).pipe(Effect.forkIn(scope));
+  const expire = (sandbox: Managed) =>
+    atDeadline(sandbox, close(sandbox).pipe(Effect.andThen(halt(sandbox)))).pipe(
+      Effect.forkIn(scope),
+    );
+  const expireClaim = (claim: Claim) =>
+    atDeadline(claim, haltClaimed(claim)).pipe(Effect.forkIn(scope));
+  yield* Effect.forEach(managed.values(), expire, { discard: true });
+  yield* Effect.forEach(claims.values(), expireClaim, { discard: true });
 
   /**
    * Runs a root script in a running sandbox. The provider's exec would start one that stopped after
@@ -346,7 +374,17 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       const ttlSeconds = Math.floor((expiresAtMs - now) / 1000);
       if (ttlSeconds < 1) return yield* failure("budget_exceeded", "expired");
       const cost = yield* provider.quote(input, expiresAtMs);
-      const row = yield* provider.create(input, ttlSeconds);
+      const row = yield* provider.create(input, ttlSeconds, (name) =>
+        Effect.gen(function* () {
+          const claim: Claim = { adapterId, name, expiresAtMs };
+          claims.set(name, claim);
+          yield* save.pipe(
+            Effect.tapError(() => Effect.sync(() => claims.delete(name))),
+            Effect.mapError(() => failure("unavailable", "storage")),
+          );
+          yield* expireClaim(claim);
+        }),
+      );
       const targetId = ComputeTargetId.make(fingerprint([adapterId, row.resourceId]));
       const sandbox: Managed = {
         adapterId,
@@ -359,7 +397,8 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
         cost,
       };
       managed.set(targetId, sandbox);
-      yield* expire(sandbox).pipe(Effect.forkIn(scope));
+      claims.delete(row.name);
+      yield* expire(sandbox);
       yield* save;
       yield* open(sandbox, options.worker);
       return {

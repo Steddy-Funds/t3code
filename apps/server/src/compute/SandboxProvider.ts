@@ -32,9 +32,14 @@ export interface SandboxProvider {
     input: ComputeProvision,
     expiresAtMs: number,
   ) => Effect.Effect<ComputeReuseCost, ComputeFailure>;
+  /**
+   * `claim` must succeed before a name is sent to a provider that has no deadline of its own, and
+   * only once nothing else has that name. A sandbox whose create gets no answer is stopped by it.
+   */
   readonly create: (
     input: ComputeProvision,
     ttlSeconds: number,
+    claim: (name: string) => Effect.Effect<void, ComputeFailure>,
   ) => Effect.Effect<SandboxRow, ComputeFailure>;
   readonly stop: (row: SandboxRow) => Effect.Effect<void, ComputeFailure>;
   /** Runs `script` as root. It may start a stopped sandbox: see `BOOT_GUARD`. */

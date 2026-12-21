@@ -78,7 +78,8 @@ const host = Effect.fn(function* (
       create)
         [ -e refuse ] && exit 1
         state=running; [ -e asleep ] && state=stopped
-        printf '[{"id":"sb-new","name":"%s","status":"%s","created_at":"2026-12-21T22:00:00Z"}]' "$5" $state > sbx.json ;;
+        printf '[{"id":"sb-new","name":"%s","status":"%s","created_at":"2026-12-21T22:00:00Z"}]' "$5" $state > sbx.json
+        [ ! -e lost ] ;;
       stop) sed -i 's/running/stopped/' sbx.json ;;
       settings) cat browser.json ;;
       exec)
@@ -325,6 +326,34 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       yield* called(`sbx --no-input stop ${first.name} --json`, before);
       const rest = (yield* calls).slice(before).filter((call) => !call.includes(" stop "));
       for (const call of rest) assert.match(call, READ_ONLY);
+    }),
+  );
+
+  it.effect("stops a sandbox whose create got no answer at its deadline, after a restart too", () =>
+    Effect.gen(function* () {
+      const { start, calls, called, write } = yield* host();
+      yield* write("lost", "");
+      const found = yield* Effect.gen(function* () {
+        const drivers = yield* start;
+        const route = yield* routeTo(drivers, "sbx");
+        const input = yield* provision("sbx", { ttlSeconds: 1 });
+        const lost = yield* failed(drivers.create(route, input));
+        assert.deepEqual(lost, { code: "outcome_unknown", reason: "provider" });
+        const [row] = yield* drivers.inventory(route);
+        assert.deepInclude(row, { managed: false, channelReady: false, cost: { kind: "unknown" } });
+        assert(row);
+        assert.equal((yield* failed(drivers.stop(route, row))).code, "denied");
+        yield* called(`sbx --no-input stop ${row.name} --json`);
+        return row;
+      }).pipe(Effect.scoped);
+      const { name, resourceId: id } = found;
+      const other = { id: "sb-other", name: `${name}0`, status: "running" };
+      yield* write("sbx.json", [other, { id, name, status: "running" }]);
+      const before = (yield* calls).length;
+      yield* start;
+      yield* called(`sbx --no-input stop ${name} --json`, before);
+      for (const call of (yield* calls).slice(before))
+        if (call !== `sbx --no-input stop ${name} --json`) assert.match(call, READ_ONLY);
     }),
   );
 

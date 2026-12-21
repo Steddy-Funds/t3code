@@ -8,6 +8,7 @@ import type {
   ComputeThreadInput,
   ComputeUnbindInput,
   ComputeWorkspace,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
@@ -46,6 +47,23 @@ type Preparing = {
 
 export function bindings(ports: ControllerPorts) {
   const { store, policy } = ports;
+  const listeners = new Set<(threadId: ThreadId) => Effect.Effect<void>>();
+  const onBindingChange = (listener: (threadId: ThreadId) => Effect.Effect<void>) =>
+    Effect.acquireRelease(
+      Effect.sync(() => listeners.add(listener)),
+      () => Effect.sync(() => listeners.delete(listener)),
+    ).pipe(Effect.asVoid);
+  // Also after a failed change: listeners read the state themselves, and missing one would leave
+  // a bound thread with pages of this host.
+  const announce = (threadId: ThreadId) =>
+    Effect.ensuring(
+      Effect.suspend(() =>
+        Effect.forEach([...listeners], (listener) => listener(threadId), { discard: true }),
+      ),
+    );
+  const bound = Effect.fn("ComputeService.bound")(function* (threadId: ThreadId) {
+    return (yield* readBinding(store, threadId)).status.binding !== null;
+  }, publicResult);
   const binding = Effect.fn("ComputeService.binding")(function* (
     actor: ComputeActor,
     { threadId }: ComputeThreadInput,
@@ -241,7 +259,9 @@ export function bindings(ports: ControllerPorts) {
       input,
     );
     if (!(yield* replay(store, receipt))) yield* refresh(ports, initial);
-    const result = yield* store.transaction(prepare(actor, input, receipt));
+    const result = yield* store
+      .transaction(prepare(actor, input, receipt))
+      .pipe(announce(input.threadId));
     if (result.replayed) return result.replayed;
     const state = result.preparing;
     const { authority, next, snapshot } = state;
@@ -274,37 +294,48 @@ export function bindings(ports: ControllerPorts) {
     const { threadId, bindingRevision } = input;
     const authority = yield* policy.resolve(actor, threadId);
     const receipt = yield* newReceipt(authority.namespace, "unbind", input);
-    return yield* store.transaction(
-      Effect.gen(function* () {
-        const old = yield* replay(store, receipt);
-        if (old?.binding) return old.binding;
-        const { row, status } = yield* readBinding(store, threadId, bindingRevision);
-        if (!row || !status.binding) return yield* failure("stale_binding", "workspace");
-        if (
-          (yield* store.jobs.forThread(threadId)).length ||
-          (yield* store.operations.pending()).some(
-            (op) =>
-              !op.value.peerSession &&
-              op.value.threadId === threadId &&
-              (op.value.verb === "dispatch" || op.value.verb === "offload"),
+    return yield* store
+      .transaction(
+        Effect.gen(function* () {
+          const old = yield* replay(store, receipt);
+          if (old?.binding) return old.binding;
+          const { row, status } = yield* readBinding(store, threadId, bindingRevision);
+          if (!row || !status.binding) return yield* failure("stale_binding", "workspace");
+          if (
+            (yield* store.jobs.forThread(threadId)).length ||
+            (yield* store.operations.pending()).some(
+              (op) =>
+                !op.value.peerSession &&
+                op.value.threadId === threadId &&
+                (op.value.verb === "dispatch" || op.value.verb === "offload"),
+            )
           )
-        )
-          return yield* failure("busy", "job");
-        for (const hold of yield* store.holds.forThread(threadId))
-          yield* releaseAllocation(store, hold);
-        const result: ComputeBindingStatus = {
-          threadId,
-          revision: bindingRevision + 1,
-          binding: null,
-        };
-        yield* written(yield* store.bindings.replace(result, row.version));
-        yield* written(
-          yield* store.operations.insert({ ...receipt, state: "succeeded", binding: result }),
-        );
-        return result;
-      }),
-    );
+            return yield* failure("busy", "job");
+          for (const hold of yield* store.holds.forThread(threadId))
+            yield* releaseAllocation(store, hold);
+          const result: ComputeBindingStatus = {
+            threadId,
+            revision: bindingRevision + 1,
+            binding: null,
+          };
+          yield* written(yield* store.bindings.replace(result, row.version));
+          yield* written(
+            yield* store.operations.insert({ ...receipt, state: "succeeded", binding: result }),
+          );
+          return result;
+        }),
+      )
+      .pipe(announce(threadId));
   }, publicResult);
 
-  return { binding, authorized, session, bind: bindOrReplace, replace: bindOrReplace, unbind };
+  return {
+    bound,
+    onBindingChange,
+    binding,
+    authorized,
+    session,
+    bind: bindOrReplace,
+    replace: bindOrReplace,
+    unbind,
+  };
 }

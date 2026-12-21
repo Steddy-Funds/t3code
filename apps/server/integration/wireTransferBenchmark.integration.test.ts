@@ -1037,7 +1037,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         processKillGraceMs: 1,
       }).pipe(
         Effect.provideService(SpawnExecutableResolution, (command) => command),
-        Effect.provide(ProcessRunner.layer),
+        Effect.provide([ProcessRunner.layer, layerUnbound]),
       );
 
       const telemetryNowMs = DateTime.toEpochMillis(FIXED_TIME);

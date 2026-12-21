@@ -9,6 +9,7 @@ import {
   type ComputeWorkerCommand,
   type ComputeWorkerJobStatus,
   type ComputeWorkerRequest,
+  type PreviewService,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -17,7 +18,8 @@ import * as Stream from "effect/Stream";
 
 import { finishAllocation } from "./Accounting.ts";
 import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
-import type { Stored } from "./ComputeStore.ts";
+import type { ComputeService } from "./ComputeService.ts";
+import type { ComputeStoreError, Stored } from "./ComputeStore.ts";
 import {
   failure,
   fingerprint,
@@ -313,8 +315,37 @@ export function jobs(ports: ControllerPorts) {
       }),
     );
 
+  const service = Effect.fn("ComputeService.service")(function* (
+    actor: ComputeActor,
+    { threadId, port, tabJobId }: Parameters<ComputeService["Service"]["service"]>[1],
+  ): Effect.fn.Return<PreviewService | null, ComputeFailure | ComputeStoreError> {
+    const { binding, revision } = (yield* readBinding(store, threadId)).status;
+    if (!binding) return null;
+    const running = (yield* store.jobs.forThread(threadId))
+      .map(({ value }) => value)
+      .filter(
+        (job) =>
+          job.kind === "service" &&
+          job.state === "running" &&
+          job.bindingRevision === revision &&
+          sameTarget(job.target, binding.target),
+      )
+      .toSorted((left, right) => right.startedAtMs - left.startedAtMs);
+    // A tab left from an earlier worker must not reach the services of the next one.
+    if (tabJobId && !running.some((job) => job.jobId === tabJobId))
+      return yield* failure("unavailable", "job");
+    for (const job of running) {
+      if ((yield* store.operations.get(job.operationId))?.value.servicePort !== port) continue;
+      yield* access(actor, { threadId, jobId: job.jobId }, port);
+      return { threadId, serviceJobId: job.jobId, port };
+    }
+    // Never `null` here: that would send the page to this host's own port.
+    return yield* failure("unavailable", "job");
+  }, publicResult);
+
   return {
     access,
+    service,
     settle,
     deliverCancel,
     terminal,

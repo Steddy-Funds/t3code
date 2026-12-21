@@ -14,7 +14,7 @@ import { refresh, type ControllerPorts } from "./Routing.ts";
 import { snapshots } from "./Snapshots.ts";
 
 export function makeController(ports: ControllerPorts) {
-  const { access, deliverCancel, job, cancel, terminal, jobEvents, tunnel } = jobs(ports);
+  const { access, deliverCancel, job, cancel, terminal, jobEvents, tunnel, service } = jobs(ports);
   return ComputeService.of({
     ...administration(ports, deliverCancel),
     ...capacity(ports),
@@ -25,6 +25,7 @@ export function makeController(ports: ControllerPorts) {
     terminal,
     jobEvents,
     tunnel,
+    service,
     ...dispatches(ports, access, deliverCancel),
   });
 }

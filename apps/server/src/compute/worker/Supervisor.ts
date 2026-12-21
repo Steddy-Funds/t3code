@@ -1,14 +1,14 @@
 // Runs inside the sandbox, and as the process adapter on a raw host. It owns every process it
 // starts, so an exit is reported only once nothing the job started is left.
 // oxlint-disable effecttsgo/node-builtin-import -- Jobs need their own process group, and exit proof needs the raw child events.
-import * as ChildProcess from "node:child_process";
-import * as Fs from "node:fs/promises";
-import * as Path from "node:path";
-import { StringDecoder } from "node:string_decoder";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import * as NodeStringDecoder from "node:string_decoder";
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import {
-  ComputeFailure,
   type ComputeExitProof,
+  type ComputeFailure,
   type ComputeJobEvent,
   type ComputeJobId,
   type ComputeProcessOperation,
@@ -31,7 +31,7 @@ import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
 import type { ComputeGuestWorkspace, ComputeWorkerChannel } from "../ComputePorts.ts";
-import { failure, fingerprint, sameTarget } from "../Core.ts";
+import { failure, fingerprint, isFailure, sameTarget } from "../Core.ts";
 import { files, rootDirectory } from "./Files.ts";
 import { JOB_MARKER, jobProcesses, limited, signalProcess, takeSample } from "./Processes.ts";
 
@@ -149,12 +149,19 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     Object.entries(options.environment).filter(([name]) => ENVIRONMENT.test(name)),
   );
 
-  const alive = (job: Job) => jobProcesses(platform, job.marker, job.pid);
+  const alive = (job: Job) =>
+    Effect.tryPromise({
+      try: () => jobProcesses(platform, job.marker, job.pid),
+      catch: () => failure("unavailable", "job"),
+    });
 
   const signalAll = (job: Job, signal: NodeJS.Signals) =>
-    Effect.tryPromise(async () => {
-      for (const { pid } of await alive(job)) signalProcess(pid, signal);
-    }).pipe(Effect.ignore);
+    alive(job).pipe(
+      Effect.map((live) => {
+        for (const { pid } of live) signalProcess(pid, signal);
+      }),
+      Effect.ignore,
+    );
 
   // Repeats until the exit is proven, so a process that forks during the scan is caught next time.
   const stopProcesses = Effect.fn("ComputeWorker.stopProcesses")(function* (job: Job) {
@@ -173,7 +180,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
   const settle = Effect.fn("ComputeWorker.settle")(function* (job: Job) {
     yield* waitFor(job, () => job.leader !== null);
     while (true) {
-      const live = yield* Effect.tryPromise(() => alive(job)).pipe(Effect.option);
+      const live = yield* alive(job).pipe(Effect.option);
       // An open output pipe means a descendant the scan can't see still holds it.
       if (job.closed && Option.isSome(live) && live.value.length === 0) break;
       yield* Effect.sleep("200 millis");
@@ -199,9 +206,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
       const left = expiresAtMs - (yield* Clock.currentTimeMillis);
       if (left <= 0) return yield* stop(job);
       if (resources) {
-        const live = yield* Effect.tryPromise(() => alive(job)).pipe(
-          Effect.orElseSucceed(() => []),
-        );
+        const live = yield* alive(job).pipe(Effect.orElseSucceed(() => []));
         if (live.reduce((sum, { rss }) => sum + rss, 0) > resources.memoryBytes) {
           push(
             job,
@@ -224,14 +229,13 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     ),
   );
 
-  const freePort = (port: number) =>
-    Effect.gen(function* () {
-      for (const job of jobs.values())
-        if (!job.exit && job.operation.kind === "service" && job.operation.port === port)
-          return false;
-      const used = yield* connect(port).pipe(Effect.scoped, Effect.option);
-      return Option.isNone(used);
-    });
+  const freePort = Effect.fn("ComputeWorker.freePort")(function* (port: number) {
+    for (const job of jobs.values())
+      if (!job.exit && job.operation.kind === "service" && job.operation.port === port)
+        return false;
+    const used = yield* connect(port).pipe(Effect.scoped, Effect.option);
+    return Option.isNone(used);
+  });
 
   const start = Effect.fn("ComputeWorker.start")(function* (
     job: Job,
@@ -242,16 +246,18 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
       try: async () => {
         // Raw exec is a shell as the host user, so its roots limit file operations only.
         if (resources) return await rootDirectory(roots, operation.cwd);
-        const absolute = Path.resolve(roots[0] ?? "/", operation.cwd);
-        if (!(await Fs.stat(absolute)).isDirectory()) throw failure("denied", "roots");
+        const absolute = NodePath.resolve(roots[0] ?? "/", operation.cwd);
+        if (!(await NodeFSP.stat(absolute)).isDirectory()) throw failure("denied", "roots");
         return absolute;
       },
-      catch: (error) =>
-        error instanceof ComputeFailure ? error : failure("not_found", "workspace"),
+      catch: (error) => (isFailure(error) ? error : failure("not_found", "workspace")),
     });
     if (operation.kind === "service" && !(yield* freePort(operation.port)))
       return yield* failure("busy", "job");
-    const shell = yield* Effect.tryPromise(() => Fs.access("/bin/bash")).pipe(
+    const shell = yield* Effect.tryPromise({
+      try: () => NodeFSP.access("/bin/bash"),
+      catch: () => failure("not_found"),
+    }).pipe(
       Effect.as("/bin/bash"),
       Effect.orElseSucceed(() => "/bin/sh"),
     );
@@ -296,14 +302,14 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     }
     const input = operation.kind === "exec" ? operation.stdin : undefined;
     yield* Effect.callback<void>((resume) => {
-      const child = ChildProcess.spawn(file, args, {
+      const child = NodeChildProcess.spawn(file, args, {
         cwd,
         env,
         detached: true,
         stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
       });
       for (const channel of ["stdout", "stderr"] as const) {
-        const decoder = new StringDecoder("utf8");
+        const decoder = new NodeStringDecoder.StringDecoder("utf8");
         child[channel]?.on("data", (data: Buffer) => push(job, channel, decoder.write(data)));
       }
       child.once("spawn", () => {
@@ -315,7 +321,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
       });
       child.once("error", () => {
         if (job.pid) return;
-        push(job, "stderr", `${Path.basename(file)}: command could not be started\n`);
+        push(job, "stderr", `${NodePath.basename(file)}: command could not be started\n`);
         job.leader = { exitCode: 127, signal: null };
         job.closed = true;
         resume(Effect.void);
@@ -373,7 +379,10 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     return job;
   }, Effect.uninterruptible);
 
-  const fence = ({ context, command }: ComputeWorkerRequest) => {
+  const fence = Effect.fn("ComputeWorker.fence")(function* ({
+    context,
+    command,
+  }: ComputeWorkerRequest) {
     const { threadId, bindingRevision: binding, policyRevision: policy } = context;
     const seen = fences.get(threadId) ?? { binding: 0, policy: 0 };
     fences.set(threadId, {
@@ -381,12 +390,11 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
       policy: Math.max(policy, seen.policy),
     });
     // Following or stopping a job that already runs stays possible after its thread moved on.
-    if (["sample", "inspect", "cancel", "events"].includes(command.kind)) return Effect.void;
-    if (command.kind === "terminal" && command.action.kind === "close") return Effect.void;
-    if (binding < seen.binding) return Effect.fail(failure("stale_binding", "workspace"));
-    if (policy < seen.policy) return Effect.fail(failure("denied", "policy"));
-    return Effect.void;
-  };
+    if (["sample", "inspect", "cancel", "events"].includes(command.kind)) return;
+    if (command.kind === "terminal" && command.action.kind === "close") return;
+    if (binding < seen.binding) return yield* failure("stale_binding", "workspace");
+    if (policy < seen.policy) return yield* failure("denied", "policy");
+  });
 
   const channel = (principal: string): ComputeWorkerChannel => {
     const keyOf = (jobId: ComputeJobId) => fingerprint([principal, jobId]);
@@ -436,10 +444,10 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
           const { operation } = command;
           if (operation.kind !== "skill") return yield* files(context.roots, operation);
           if (!options.skills) return yield* failure("unavailable", "skill_bundle");
-          if (operation.name.includes("/") || Path.isAbsolute(operation.path))
+          if (operation.name.includes("/") || NodePath.isAbsolute(operation.path))
             return yield* failure("denied", "roots");
           const bundle = yield* options.skills(context);
-          return yield* files([Path.join(bundle, operation.name)], {
+          return yield* files([NodePath.join(bundle, operation.name)], {
             kind: "read",
             path: operation.path,
           });

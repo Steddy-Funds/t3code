@@ -13,8 +13,8 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Queue from "effect/Queue";
 import * as Semaphore from "effect/Semaphore";
+import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import type * as Cause from "effect/Cause";
 
 import type { ComputeWorkerChannel } from "../ComputePorts.ts";
 import { failure, sameTarget } from "../Core.ts";
@@ -138,7 +138,7 @@ export const connectWorker = Effect.fn("ComputeWorker.connect")(function* (pipe:
     started: (
       call: Effect.Success<ReturnType<typeof begin>>,
       credit: Semaphore.Semaphore,
-    ) => Effect.Effect<unknown, never, import("effect/Scope").Scope>,
+    ) => Effect.Effect<unknown, never, Scope.Scope>,
   ) =>
     Stream.unwrap(
       Effect.gen(function* () {

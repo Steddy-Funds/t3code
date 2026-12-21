@@ -1,7 +1,8 @@
 // oxlint-disable effecttsgo/node-builtin-import -- These tests need real files, sockets and processes.
-import * as Fs from "node:fs/promises";
-import * as Os from "node:os";
-import * as Path from "node:path";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeNet from "node:net";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
@@ -49,9 +50,9 @@ const pipe = Effect.gen(function* () {
 const worker = Effect.gen(function* () {
   const root = yield* Effect.acquireRelease(
     Effect.promise(async () =>
-      Fs.realpath(await Fs.mkdtemp(Path.join(Os.tmpdir(), "t3-compute-worker-"))),
+      NodeFSP.realpath(await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-compute-worker-"))),
     ),
-    (path) => Effect.promise(() => Fs.rm(path, { recursive: true, force: true })),
+    (path) => Effect.promise(() => NodeFSP.rm(path, { recursive: true, force: true })),
   );
   const supervisor = yield* makeSupervisor({
     target,
@@ -118,6 +119,19 @@ const worker = Effect.gen(function* () {
 const text = (events: Iterable<ComputeJobEvent>) =>
   Array.from(events, (event) => (event.kind === "output" ? event.data : "")).join("");
 
+const processState = (pid: number) =>
+  Effect.promise(() => NodeFSP.readFile(`/proc/${pid}/stat`, "utf8").catch(() => "gone"));
+
+const freePort = Effect.promise(
+  () =>
+    new Promise<number>((resolve) => {
+      const server = NodeNet.createServer().listen(0, "127.0.0.1", () => {
+        const address = server.address();
+        server.close(() => resolve(address && typeof address === "object" ? address.port : 0));
+      });
+    }),
+);
+
 it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
   it.effect("runs file, Git and shell work in the workspace without host variables", () =>
     Effect.gen(function* () {
@@ -145,19 +159,30 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
 
   it.effect("keeps a job active until every descendant is gone", () =>
     Effect.gen(function* () {
-      const { channel, message, exec } = yield* worker;
+      const { channel, message, root, exec, events } = yield* worker;
+      const left = yield* exec(
+        "setsid sh -c 'exec >/dev/null 2>&1; sleep 0.7; echo late > late' & sleep 0.1; exit 0",
+      );
+      assert(left.status.state === "exited");
+      assert.equal(yield* Effect.promise(() => NodeFSP.readFile(`${root}/late`, "utf8")), "late\n");
       const { jobId } = yield* exec(
-        "setsid sh -c 'exec >/dev/null 2>&1; sleep 60' & sleep 0.1; echo leader done",
+        "setsid sh -c 'exec >/dev/null 2>&1; echo $$ > pid; sleep 60' & sleep 0.1; echo done",
         { detached: true },
       );
-      yield* Effect.sleep("1500 millis");
-      const inspect = message({ kind: "inspect", jobId });
-      const running = yield* channel.request(inspect);
-      assert(running.kind === "job" && running.status.state === "running");
+      yield* events(jobId).pipe(
+        Stream.takeUntil((event) => text([event]).includes("done")),
+        Stream.runDrain,
+      );
       const cancelled = yield* channel.request(message({ kind: "cancel", jobId }));
       assert(cancelled.kind === "job" && cancelled.status.state === "exited");
       assert.equal(cancelled.status.exit.kind, "terminated");
       assert.isNotNull(cancelled.status.exit.signal);
+      assert.match(
+        yield* processState(
+          Number(yield* Effect.promise(() => NodeFSP.readFile(`${root}/pid`, "utf8"))),
+        ),
+        /^gone$|\) Z /,
+      );
     }),
   );
 
@@ -194,7 +219,7 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       };
       yield* channel.request(message(command));
       yield* channel.request(message(command));
-      assert.equal(yield* Effect.promise(() => Fs.readFile(`${root}/count`, "utf8")), "run\n");
+      assert.equal(yield* Effect.promise(() => NodeFSP.readFile(`${root}/count`, "utf8")), "run\n");
       const all = yield* Stream.runCollect(events(jobId));
       assert.deepEqual(
         all.map((event) => event.sequence),
@@ -250,7 +275,7 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
   it.effect("tunnels only to the reserved port of the running service", () =>
     Effect.gen(function* () {
       const { channel, message, root, run } = yield* worker;
-      const port = 20_000 + (process.pid % 20_000);
+      const port = yield* freePort;
       const serve = `exec ${process.execPath} -e 'require("node:net").createServer((s)=>s.once("data",(d)=>s.end(Buffer.concat([d,Buffer.alloc(3000000,7)])))).listen(process.env.PORT,"127.0.0.1",()=>console.log("up"))'`;
       const { jobId } = yield* run({ kind: "service", command: serve, cwd: root, port });
       yield* channel.events(message({ kind: "events", jobId, after: 0 })).pipe(
@@ -283,10 +308,7 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
         assert(status.state === "running");
         return Number(status.handle.slice("pid:".length));
       }).pipe(Effect.scoped);
-      const state = yield* Effect.promise(() =>
-        Fs.readFile(`/proc/${pid}/stat`, "utf8").catch(() => "gone"),
-      );
-      assert.match(state, /^gone$|\) Z /);
+      assert.match(yield* processState(pid), /^gone$|\) Z /);
     }),
   );
 

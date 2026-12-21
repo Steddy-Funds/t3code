@@ -84,7 +84,7 @@ export const makeSbx = Effect.fn("SbxDriver.make")(function* (command: string) {
         quota: resources,
       };
     }),
-    create: Effect.fn("SbxDriver.create")(function* ({ operationId, resources }) {
+    create: Effect.fn("SbxDriver.create")(function* ({ operationId, resources }, _ttl, claim) {
       // Any process inside could open pages in the user's own browser. Only this host setting stops it.
       const browser = yield* sbx(["settings", "get", "browser.enabled", "--json"]);
       if ((yield* decode(readHostBrowser, browser)).value)
@@ -92,6 +92,7 @@ export const makeSbx = Effect.fn("SbxDriver.make")(function* (command: string) {
       const name = `t3-${fingerprint(operationId).slice(0, 32)}`;
       if ((yield* list).some((row) => row.name === name))
         return yield* failure("request_conflict", "idempotency");
+      yield* claim(name);
       // Without a path, sbx mounts no host folder. Its default MCP mode lets a process inside attach
       // any server registered on the host.
       const created = yield* sbx(

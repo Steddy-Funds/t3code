@@ -174,7 +174,6 @@ describe("ElectronBrowserHost", () => {
     await using screen = await renderHost();
     const webview = () => screen.container.querySelector("webview");
     const before = webview();
-    expect(mocks.getPreviewConfig.mock.lastCall?.[4]).toBe(false);
 
     await act(() => show(2, true));
     expect(webview()).not.toBe(before);

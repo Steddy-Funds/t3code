@@ -177,7 +177,7 @@ const sandboxNavStatus = (
   return {
     ...shown,
     description: service
-      ? `This tab shows port ${service.port} of the thread's sandbox and no other localhost address.`
+      ? `This thread's sandbox runs no service this tab may open on port ${urlPort(url)}.`
       : "This thread runs in a sandbox, so its tabs can't open localhost on your machine or on the T3 Code server. Run the server in the sandbox as a service and open its port.",
   };
 };

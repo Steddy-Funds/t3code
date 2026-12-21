@@ -488,16 +488,22 @@ it.effect("carries a sandbox's page to its service only while a webview shows it
     );
     expect(echoed).toEqual([0xee, 7]);
 
+    // The environment decides whether the sandbox runs a service there; the job stays the tab's.
+    yield* socksConnect(proxyPort, "localhost", 3000);
+    expect(new URL(requests[1]!, "ws://localhost").search).toBe(
+      new URL(requests[0]!, "ws://localhost").search.replace(`port=${port}`, "port=3000"),
+    );
+
     const closed = new Promise<void>((resolve) => socket.once("close", () => resolve()));
     guests = [];
     guest.destroy();
     yield* Effect.promise(() => closed);
     expect((yield* socksConnect(proxyPort, "localhost", port)).reply[1]).toBe(2);
-    expect(asked).toHaveLength(1);
+    expect(asked).toHaveLength(2);
   }),
 );
 
-it.effect("never sends a sandbox's page to this machine or to another port", () =>
+it.effect("fails a sandbox's page instead of dialling this machine", () =>
   Effect.gen(function* () {
     const decoy = yield* listenDecoy;
     const port = addressPort(decoy.server);
@@ -510,8 +516,7 @@ it.effect("never sends a sandbox's page to this machine or to another port", () 
       asked,
     );
     expect((yield* socksConnect(proxyPort, "localhost", port)).reply[1]).toBe(1);
-    expect(asked).toHaveLength(1);
-    expect((yield* socksConnect(proxyPort, "localhost", port - 1)).reply[1]).toBe(2);
+    expect((yield* socksConnect(proxyPort, "127.1", port)).reply[1]).toBe(1);
     expect(asked).toHaveLength(1);
     expect(decoy.connections()).toBe(0);
   }),

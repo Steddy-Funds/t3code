@@ -346,7 +346,7 @@ export class LoopbackTunnelSameMachineError extends Schema.TaggedError<LoopbackT
   }
 }
 
-/** A bound thread's session: the one localhost it may reach, and the webviews that use it now. */
+/** A bound thread's session: the service whose sandbox is its localhost, and its webviews now. */
 interface SandboxRoute {
   readonly service?: PreviewService | undefined;
   readonly guests: () => ReadonlyArray<Electron.WebContents>;
@@ -513,7 +513,7 @@ const make = Effect.gen(function* () {
         const guests = sandbox?.guests();
         const allowed = !sandbox
           ? local
-          : guests?.length !== 0 && (local ? port === sandbox.service?.port : !isOwnAddress(host));
+          : guests?.length !== 0 && (local ? sandbox.service !== undefined : !isOwnAddress(host));
         if (!allowed) return yield* writer.write(socksReply(REPLY_NOT_ALLOWED));
         const destination = yield* (
           local

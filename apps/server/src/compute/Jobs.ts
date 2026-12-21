@@ -18,6 +18,7 @@ import * as Stream from "effect/Stream";
 
 import { finishAllocation } from "./Accounting.ts";
 import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
+import type { ComputeService } from "./ComputeService.ts";
 import type { ComputeStoreError, Stored } from "./ComputeStore.ts";
 import {
   failure,
@@ -316,22 +317,25 @@ export function jobs(ports: ControllerPorts) {
 
   const service = Effect.fn("ComputeService.service")(function* (
     actor: ComputeActor,
-    { threadId, port }: { readonly threadId: ThreadId; readonly port: number },
+    { threadId, port, tabJobId }: Parameters<ComputeService["Service"]["service"]>[1],
   ): Effect.fn.Return<PreviewService | null, ComputeFailure | ComputeStoreError> {
-    const { status } = yield* readBinding(store, threadId);
-    if (!status.binding) return null;
-    const running = yield* store.jobs.forThread(threadId);
-    for (const { value: job } of running.toSorted(
-      (left, right) => right.value.startedAtMs - left.value.startedAtMs,
-    )) {
-      if (
-        job.kind !== "service" ||
-        job.state !== "running" ||
-        job.bindingRevision !== status.revision ||
-        !sameTarget(job.target, status.binding.target) ||
-        (yield* store.operations.get(job.operationId))?.value.servicePort !== port
+    const { binding, revision } = (yield* readBinding(store, threadId)).status;
+    if (!binding) return null;
+    const running = (yield* store.jobs.forThread(threadId))
+      .map(({ value }) => value)
+      .filter(
+        (job) =>
+          job.kind === "service" &&
+          job.state === "running" &&
+          job.bindingRevision === revision &&
+          sameTarget(job.target, binding.target),
       )
-        continue;
+      .toSorted((left, right) => right.startedAtMs - left.startedAtMs);
+    // A tab left from an earlier worker must not reach the services of the next one.
+    if (tabJobId && !running.some((job) => job.jobId === tabJobId))
+      return yield* failure("unavailable", "job");
+    for (const job of running) {
+      if ((yield* store.operations.get(job.operationId))?.value.servicePort !== port) continue;
       yield* access(actor, { threadId, jobId: job.jobId }, port);
       return { threadId, serviceJobId: job.jobId, port };
     }

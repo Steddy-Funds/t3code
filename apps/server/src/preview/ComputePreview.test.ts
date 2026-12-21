@@ -43,9 +43,10 @@ const live = NodePtyAdapter.layer.pipe(Layer.provideMerge(NodeServices.layer));
 const SERVICE = `
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
+const served = "worker " + process.argv[2];
 const frame = (text) => Buffer.concat([Buffer.from([0x81, text.length]), Buffer.from(text)]);
 createServer((request, response) => {
-  if (request.url !== "/stream") return response.end("worker " + request.headers.host);
+  if (request.url !== "/stream") return response.end(served + " as " + request.headers.host);
   response.write("first");
   response.on("close", () => console.log("stream closed"));
 }).on("upgrade", (request, socket) => {
@@ -59,7 +60,7 @@ createServer((request, response) => {
     received = Buffer.concat([received, data]);
     if (received.length < 6 || received.length < 6 + (received[1] & 0x7f)) return;
     const mask = received.subarray(2, 6);
-    socket.write(frame("worker " + received.subarray(6).map((byte, index) => byte ^ mask[index % 4])));
+    socket.write(frame(served + " " + received.subarray(6).map((byte, index) => byte ^ mask[index % 4])));
   });
 }).listen(Number(process.argv[2]), "127.0.0.1", () => console.log("up"));
 `;
@@ -99,29 +100,34 @@ type Query = Record<string, string | number>;
 const setup = Effect.gen(function* () {
   const workers = yield* makeWorkers;
   const { service: compute, client, threadId, root, revision: bindingRevision } = workers;
-  const { port } = yield* Effect.scoped(listenOnMain(0));
   yield* Effect.promise(() => NodeFSP.writeFile(`${root}/service.mjs`, SERVICE));
-  const started = yield* compute.dispatch(client, {
-    threadId,
-    bindingRevision,
-    clientRequestId: "service",
-    operation: {
-      kind: "service",
-      command: `exec '${process.execPath}' service.mjs ${port}`,
-      cwd: root,
-      port,
-    },
-  });
-  assert(started.kind === "job");
-  const service: PreviewService = { threadId, serviceJobId: started.job.jobId, port };
-  const logged = (text: string) =>
-    compute.jobEvents(client, { threadId, jobId: service.serviceJobId, after: 0 }).pipe(
+  const loggedBy = ({ threadId, serviceJobId }: PreviewService, text: string) =>
+    compute.jobEvents(client, { threadId, jobId: serviceJobId, after: 0 }).pipe(
       Stream.takeUntil((event) => event.kind === "output" && event.data.includes(text)),
       Stream.runDrain,
     );
-  yield* logged("up");
-  // Only now, since a worker refuses a service on a port that something already answers.
-  const main = yield* listenOnMain(port);
+  const startService = Effect.fnUntraced(function* (threadId: ThreadId, bindingRevision: number) {
+    const { port } = yield* Effect.scoped(listenOnMain(0));
+    const started = yield* compute.dispatch(client, {
+      threadId,
+      bindingRevision,
+      clientRequestId: `service ${port}`,
+      operation: {
+        kind: "service",
+        command: `exec '${process.execPath}' service.mjs ${port}`,
+        cwd: root,
+        port,
+      },
+    });
+    assert(started.kind === "job");
+    const service: PreviewService = { threadId, serviceJobId: started.job.jobId, port };
+    yield* loggedBy(service, "up");
+    // Only now, since a worker refuses a service on a port that something already answers.
+    return { service, main: yield* listenOnMain(port) };
+  });
+  const { service, main } = yield* startService(threadId, bindingRevision);
+  const { port } = service;
+  const logged = (text: string) => loggedBy(service, text);
 
   const binding = { unreadable: false };
   const services = yield* Layer.build(
@@ -173,11 +179,16 @@ const setup = Effect.gen(function* () {
       ),
       (connection) => Effect.sync(() => connection.destroy()),
     );
-  const get = Effect.fnUntraced(function* (path: string, query?: Query) {
+  const get = Effect.fnUntraced(function* (path: string, query: Query = service) {
     const connection = yield* connect(query);
     const closed = new Promise<void>((resolve) => connection.once("close", () => resolve()));
     const response = yield* Effect.callback<NodeHttp.IncomingMessage, "closed">((resume) => {
-      NodeHttp.get({ host: "localhost", port, path, createConnection: () => connection })
+      NodeHttp.get({
+        host: "localhost",
+        port: query.port,
+        path,
+        createConnection: () => connection,
+      })
         .on("response", (response) => resume(Effect.succeed(response)))
         .on("error", () => resume(Effect.fail("closed")));
     });
@@ -188,6 +199,22 @@ const setup = Effect.gen(function* () {
         ),
     );
     return { firstChunk, connection, closed: Effect.promise(() => closed) };
+  });
+  /** What the service on the other end answers to a WebSocket message, as an HMR client sends it. */
+  const hot = Effect.fnUntraced(function* (query: Query = service) {
+    const connection = yield* connect(query);
+    return yield* Effect.promise(
+      () =>
+        new Promise<string>((resolve, reject) => {
+          const socket = new NodeWS.WebSocket(`ws://localhost:${query.port}/hmr`, {
+            createConnection: () => connection as NodeNet.Socket,
+          });
+          socket
+            .on("open", () => socket.send("hot"))
+            .on("message", (data: Buffer) => resolve(data.toString()))
+            .on("error", reject);
+        }),
+    );
   });
   /** The status that turned the tunnel down before it opened. */
   const refused = (query: Query = service) =>
@@ -208,8 +235,9 @@ const setup = Effect.gen(function* () {
     main,
     port,
     service,
+    startService,
     logged,
-    connect,
+    hot,
     get,
     refused,
     manager,
@@ -221,23 +249,9 @@ const setup = Effect.gen(function* () {
 it.layer(live, { excludeTestServices: true })("sandbox previews", (it) => {
   it.effect("carries HTTP and WebSocket to the service, not to main's page on its port", () =>
     Effect.gen(function* () {
-      const { main, port, get, connect, commands, logged } = yield* setup;
-      assert.equal((yield* get("/")).firstChunk, `worker localhost:${port}`);
-
-      const connection = yield* connect();
-      const answer = yield* Effect.promise(
-        () =>
-          new Promise<string>((resolve, reject) => {
-            const socket = new NodeWS.WebSocket(`ws://localhost:${port}/hmr`, {
-              createConnection: () => connection as NodeNet.Socket,
-            });
-            socket
-              .on("open", () => socket.send("hot"))
-              .on("message", (data: Buffer) => resolve(data.toString()))
-              .on("error", reject);
-          }),
-      );
-      assert.equal(answer, "worker hot");
+      const { main, port, get, hot, commands, logged } = yield* setup;
+      assert.equal((yield* get("/")).firstChunk, `worker ${port} as localhost:${port}`);
+      assert.equal(yield* hot(), `worker ${port} hot`);
 
       const streaming = yield* get("/stream");
       streaming.connection.destroy();
@@ -289,6 +303,37 @@ it.layer(live, { excludeTestServices: true })("sandbox previews", (it) => {
       const error = yield* manager.open({ threadId, url: `localhost:${port}` }).pipe(Effect.flip);
       assert.equal(error._tag, "PreviewServiceError");
       assert.equal(main.connections(), 0);
+    }),
+  );
+
+  it.effect("lets a page reach its sandbox's other services and nothing else on localhost", () =>
+    Effect.gen(function* () {
+      const { service, threadId, revision, startService, bind, moveToSecond, ...rest } =
+        yield* setup;
+      const { get, hot, refused, commands, main } = rest;
+      const api = yield* startService(threadId, revision);
+      const onApi = { ...service, port: api.service.port };
+      const { port } = onApi;
+      assert.equal((yield* get("/", onApi)).firstChunk, `worker ${port} as localhost:${port}`);
+      assert.equal(yield* hot(onApi), `worker ${port} hot`);
+
+      const other = yield* bind(ThreadId.make("other"));
+      const foreign = yield* startService(other.threadId, other.revision);
+      const plain = yield* listenOnMain(0);
+      const tunnels = () => commands.filter((command) => command.endsWith(" tunnel")).length;
+      const before = tunnels();
+      assert.equal(yield* refused({ ...service, port: foreign.service.port }), 404);
+      assert.equal(yield* refused({ ...foreign.service, threadId }), 404);
+      assert.equal(yield* refused({ ...service, port: plain.port }), 404);
+
+      const moved = yield* moveToSecond;
+      const next = yield* startService(threadId, moved.revision);
+      assert.equal(yield* refused({ ...service, port: next.service.port }), 404);
+      assert.equal(yield* refused({ ...next.service, port }), 404);
+      assert.equal(tunnels(), before);
+      assert.equal(yield* hot(next.service), `worker ${next.service.port} hot`);
+      for (const decoy of [main, api.main, foreign.main, plain, next.main])
+        assert.equal(decoy.connections(), 0);
     }),
   );
 
@@ -358,7 +403,7 @@ it.layer(live, { excludeTestServices: true })("sandbox previews", (it) => {
       });
       for (const [tabId, reason] of [
         [site.tabId, "runs in a sandbox"],
-        [opened.tabId, `port ${port} of the thread's sandbox`],
+        [opened.tabId, `no service this tab may open on port ${port - 1}`],
       ] as const) {
         const navStatus = yield* failed(tabId);
         assert(navStatus?._tag === "LoadFailed");

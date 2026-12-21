@@ -1054,7 +1054,7 @@ export const DesktopPreviewConfigInputSchema = Schema.Struct({
   /** Carry the partition's loopback traffic to the environment instead of this machine. */
   tunnelLoopback: Schema.optional(Schema.Boolean),
   service: Schema.optional(PreviewService),
-  /** Refuse every localhost address but the one `service` names. */
+  /** Refuse localhost, or with `service` send it to that service's sandbox. */
   sandboxed: Schema.optional(Schema.Boolean),
 });
 

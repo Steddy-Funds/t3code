@@ -180,7 +180,7 @@ export const PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE = 4503;
 /** The server's browser cannot start (not installed, still installing, unsupported). Preceded by an `unavailable` message with its reason. */
 export const PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE = 4500;
 
-/** The sandbox service a tab shows. Its loopback traffic goes to that worker's port. */
+/** The service a tab shows. Its page's localhost is that service's sandbox. */
 export const PreviewService = Schema.Struct({
   threadId: ThreadId,
   serviceJobId: ComputeJobId,
@@ -208,7 +208,7 @@ export const PreviewSessionSnapshot = Schema.Struct({
   /** The tab whose page opened this one as a popup; clients return to it when the popup closes. */
   openerTabId: Schema.optional(PreviewTabId),
   service: Schema.optional(PreviewService),
-  /** Its thread is bound, so its page may reach no localhost but the one `service` names. */
+  /** Its thread is bound, so its page may reach no localhost but the sandbox of `service`. */
   sandboxed: Schema.optional(Schema.Boolean),
   updatedAt: Schema.String,
 });

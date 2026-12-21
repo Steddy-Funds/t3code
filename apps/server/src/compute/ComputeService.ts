@@ -88,9 +88,16 @@ export class ComputeService extends Context.Service<
       actor: ComputeActor,
       input: ComputeJobEventsInput,
     ) => Stream.Stream<ComputeJobEvent, ComputeFailure>;
-    /** The bound thread's running service on `port`, or `null` for a thread that is not bound. */
+    /**
+     * The bound thread's running service on `port`, or `null` for a thread that is not bound.
+     * With `tabJobId`, fails unless that service still runs on the same binding.
+     */
     readonly service: Call<
-      { readonly threadId: ThreadId; readonly port: number },
+      {
+        readonly threadId: ThreadId;
+        readonly port: number;
+        readonly tabJobId?: ComputeJobId;
+      },
       PreviewService | null
     >;
     readonly tunnel: (

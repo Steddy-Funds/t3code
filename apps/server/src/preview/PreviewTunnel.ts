@@ -73,7 +73,7 @@ export class PreviewTunnelServiceError extends Schema.TaggedError<PreviewTunnelS
   override get message(): string {
     return this.denied
       ? `You may not open port ${this.port} of this thread's sandbox.`
-      : `This thread's sandbox no longer runs that service on port ${this.port}.`;
+      : `This tab's sandbox runs no service on port ${this.port}.`;
   }
 }
 
@@ -89,10 +89,13 @@ export class PreviewTunnel extends Context.Service<
       PreviewTunnelDisabledError | PreviewTunnelPortRefusedError | PreviewTunnelConnectError,
       Scope.Scope
     >;
-    /** Checks that `actor` may reach the service now; the stream keeps checking while it is open. */
+    /**
+     * Connects a page of the service `serviceJobId` to `port`, which any service of its sandbox may
+     * hold. Checks that `actor` may reach that one now; the stream keeps checking while it is open.
+     */
     readonly connectService: (
       actor: ComputeActor,
-      service: PreviewService,
+      page: PreviewService,
     ) => Effect.Effect<
       (
         outgoing: Stream.Stream<Uint8Array, ComputeFailure>,
@@ -151,18 +154,16 @@ const make = Effect.gen(function* () {
 
   const connectService: PreviewTunnel["Service"]["connectService"] = Effect.fn(
     "PreviewTunnel.connectService",
-  )(function* (actor, service) {
-    const { threadId, serviceJobId, port } = service;
+  )(function* (actor, { threadId, serviceJobId, port }) {
     if (!(yield* enabled)) return yield* new PreviewTunnelDisabledError();
-    const running = yield* compute
-      .service(actor, { threadId, port })
+    const service = yield* compute
+      .service(actor, { threadId, port, tabJobId: serviceJobId })
       .pipe(
         Effect.mapError(
           ({ code }) => new PreviewTunnelServiceError({ port, denied: code === "denied" }),
         ),
       );
-    if (running?.serviceJobId !== serviceJobId)
-      return yield* new PreviewTunnelServiceError({ port, denied: false });
+    if (!service) return yield* new PreviewTunnelServiceError({ port, denied: false });
     return (outgoing) => compute.tunnel(actor, service, outgoing);
   });
 

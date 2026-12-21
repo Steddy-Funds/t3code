@@ -245,7 +245,7 @@ export const makeWorkers = Effect.gen(function* () {
     const bound = { threadId, bindingRevision: revision };
     const captured = yield* service.capture(client, { ...bound, clientRequestId: "capture" });
     if (captured.kind !== "captured") return yield* Effect.die("the capture needs an approval");
-    yield* service.replace(client, {
+    return yield* service.replace(client, {
       ...bound,
       clientRequestId: "replace",
       snapshotDigest: captured.snapshot.digest,

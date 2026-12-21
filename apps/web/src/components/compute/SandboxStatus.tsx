@@ -30,11 +30,7 @@ export function SandboxBadge({ threadRef }: { readonly threadRef: ScopedThreadRe
   ) : null;
 }
 
-function BoundBadge({
-  threadRef,
-  binding,
-  name,
-}: BoundProps) {
+function BoundBadge({ threadRef, binding, name }: BoundProps) {
   const gt = useGT();
   const m = useMessages();
   const host = useSandboxHostName(threadRef.environmentId)(binding.environmentId);
@@ -70,11 +66,7 @@ export function ThreadDetailsSandbox({ threadRef }: { readonly threadRef: Scoped
   ) : null;
 }
 
-function SandboxSection({
-  threadRef,
-  binding,
-  name,
-}: BoundProps) {
+function SandboxSection({ threadRef, binding, name }: BoundProps) {
   const gt = useGT();
   const m = useMessages();
   const host = useSandboxHostName(threadRef.environmentId)(binding.environmentId);

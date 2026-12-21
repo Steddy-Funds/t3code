@@ -96,7 +96,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       .filter((row) => row.expiresAtMs > startedAt - KEEP_ENDED_MS)
       .map((row) => [row.targetId, row]),
   );
-  const save = writeManaged([...managed.values()]).pipe(
+  const save = Effect.suspend(() => writeManaged([...managed.values()])).pipe(
     Effect.flatMap((contents) => writeFileStringAtomically({ filePath, contents })),
     Effect.provideContext(files),
     saving.withPermits(1),

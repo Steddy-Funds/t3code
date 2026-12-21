@@ -43,8 +43,10 @@ export const makeSbx = Effect.fn("SbxDriver.make")(function* (command: string) {
   const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
   const sbx = (args: ReadonlyArray<string>, timeout?: "2 minutes" | "15 minutes") =>
     runCli(runner, command, ["--no-input", ...args], timeout);
-  const decode = <A>(decoder: (text: string) => Effect.Effect<A, unknown>, text: string) =>
-    decoder(text).pipe(Effect.mapError(() => failure("unavailable", "protocol")));
+  const decode = <A>(
+    decoder: (text: string) => Effect.Effect<A, Schema.SchemaError>,
+    text: string,
+  ) => decoder(text).pipe(Effect.mapError(() => failure("unavailable", "protocol")));
 
   const list = Effect.gen(function* () {
     // Any other command may start the daemon. No daemon means no running sandbox.

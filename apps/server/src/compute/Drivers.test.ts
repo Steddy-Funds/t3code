@@ -147,7 +147,7 @@ const provision = Effect.fn(function* (
 const READ_ONLY =
   /^(?:sbx --no-input (?:daemon status|ls) --json|boat --no-update --json list --all)$/;
 const failed = <A, R>(effect: Effect.Effect<A, ComputeFailure, R>) =>
-  Effect.flip(effect).pipe(Effect.map(({ code, reason }) => ({ code, reason })));
+  Effect.flip(effect).pipe(Effect.map(({ code, reason }) => ({ code, reason: reason ?? null })));
 
 it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
   it.effect("lists four stopped Boats and never starts one, also after a restart", () =>
@@ -308,7 +308,7 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       const drivers = yield* start;
       const sbx = yield* routeTo(drivers, "sbx");
       const boat = yield* routeTo(drivers, "boat");
-      const refused = { code: "unavailable", reason: "protocol" };
+      const refused = { code: "unavailable", reason: "protocol" } as const;
       const row = { id: "sb-1", name: "a", status: "Running" };
       yield* write("sbx.json", [row, { ...row, id: "sb-2", status: "hibernating" }]);
       const statuses = (yield* drivers.inventory(sbx)).map((target) => target.status);

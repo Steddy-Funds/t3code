@@ -50,7 +50,6 @@ const binding = {
   snapshotDigest: "e".repeat(64),
 };
 const grant = { grantId: ComputeGrantId.make("grant"), revision: 3 } as ComputeGrant;
-const total = { cpuMillicores: 1, memoryBytes: 1, diskBytes: 1 };
 const metered: ComputeSandboxTarget = {
   ...target,
   kind: "sandbox",

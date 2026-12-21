@@ -3,7 +3,9 @@ import {
   ComputeOperationId,
   ComputeTargetId,
   ComputeWorkspaceId,
+  EnvironmentId,
   ThreadId,
+  type ComputeBinding,
   type ComputeWorkspaceCommand,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -18,7 +20,12 @@ export const scratch = Effect.acquireRelease(
   Effect.sync(() =>
     NodeFS.realpathSync(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "guest-"))),
   ),
-  (path) => Effect.sync(() => NodeFS.rmSync(path, { recursive: true, force: true })),
+  (path) =>
+    Effect.sync(() => {
+      // Installed skill folders are read-only, even to their owner.
+      NodeChildProcess.execFileSync("chmod", ["-R", "u+w", path]);
+      NodeFS.rmSync(path, { recursive: true, force: true });
+    }),
 );
 
 export const git = (cwd: string, ...args: string[]) =>
@@ -87,3 +94,27 @@ export function repository(root: string) {
 }
 
 export const status = (root: string) => git(root, "status", "--porcelain=v2", "--branch", "-z");
+
+export const bindingOf = (
+  threadId: ThreadId,
+  changes: Partial<ComputeBinding> = {},
+): ComputeBinding => ({
+  threadId,
+  workspaceId: ComputeWorkspaceId.make("work-a"),
+  target: { targetId: ComputeTargetId.make("target"), generation: 1 },
+  roots: ["/work"],
+  revision: 1,
+  state: "bound",
+  provider: "sbx",
+  environmentId: EnvironmentId.make("main"),
+  policyRevision: 1,
+  skillDigest: null,
+  snapshotDigest: null,
+  ...changes,
+});
+
+export const sandboxBinding = (threadId: ThreadId) => ({
+  threadId,
+  revision: 1,
+  binding: bindingOf(threadId),
+});

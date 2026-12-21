@@ -3,26 +3,29 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
   CheckpointId,
+  CheckpointRef,
+  CheckpointScopeId,
   ComputeTargetId,
   ComputeWorkspaceId,
-  EnvironmentId,
+  EventId,
+  NodeId,
+  ProjectId,
+  ProviderInstanceId,
   ThreadId,
-  type ComputeBinding,
   type ComputeSkillSource,
   type ComputeSnapshotManifest,
-  type OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import * as ServerConfig from "../../config.ts";
-import { ProjectionStoreV2 } from "../../orchestration-v2/ProjectionStore.ts";
-import { ProjectStoreV2, type ProjectRow } from "../../orchestration-v2/ProjectStore.ts";
+import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
+import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as Sqlite from "../../persistence/Sqlite.ts";
-import { RepositoryIdentityResolver } from "../../project/RepositoryIdentityResolver.ts";
+import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import type { ComputeWorkspaceAccess } from "../ComputePorts.ts";
 import * as ComputeStore from "../ComputeStore.ts";
@@ -30,6 +33,7 @@ import { failure } from "../Core.ts";
 import { files } from "../worker/Files.ts";
 import { ComputeWorkspaces, layer as layerWorkspaces } from "./Workspaces.ts";
 import {
+  bindingOf,
   exists,
   git,
   repository,
@@ -73,49 +77,131 @@ function sandbox(
   return { access, root, state, stateDir };
 }
 
-const thread = (worktreePath: string) =>
-  ({
-    id: threadId,
-    projectId: "project",
-    worktreePath,
-  }) as unknown as OrchestrationV2ThreadProjection["thread"];
-
-/** Main: a real store and content folder, with one project and one skills repository. */
-const layerMain = (dir: string, checkpointRef = "refs/none") => {
-  const project = NodePath.join(dir, "project");
-  const skills = NodePath.join(dir, "skills");
-  const rows = [project, skills].map((workspaceRoot) => ({ workspaceRoot }) as ProjectRow);
-  return layerWorkspaces.pipe(
+/** Main: real stores and content folder. */
+const layerMain = (dir: string) =>
+  layerWorkspaces.pipe(
     Layer.provideMerge(
       Layer.mergeAll(
-        ComputeStore.layer.pipe(Layer.provide(Sqlite.layerMemory)),
+        ComputeStore.layer,
+        ProjectionStore.layer,
+        ProjectStore.layer,
+        RepositoryIdentityResolver.layer,
         ServerSettingsService.layerTest(),
         ServerConfig.layerTest(dir, NodePath.join(dir, "main")),
-        Layer.mock(ProjectionStoreV2)({
-          getThread: () => Effect.succeed(thread(project)),
-          getThreadRecords: () =>
-            Effect.succeed({
-              checkpoints: [
-                { id: "checkpoint", scopeId: "scope", status: "ready", ref: checkpointRef },
-              ],
-              checkpointScopes: [{ id: "scope", cwd: project }],
-            } as never),
-        }),
-        Layer.mock(ProjectStoreV2)({
-          get: () => Effect.succeed(Option.fromUndefinedOr(rows[0])),
-          list: () => Effect.succeed(rows),
-        }),
-        Layer.mock(RepositoryIdentityResolver)({
-          resolve: (cwd) =>
-            Effect.succeed(
-              cwd === skills ? ({ canonicalKey: "example.test/approved/skills" } as never) : null,
-            ),
-        }),
-      ),
+      ).pipe(Layer.provideMerge(Sqlite.layerMemory)),
     ),
     Layer.provide(NodeServices.layer),
   );
-};
+
+const addProject = Effect.fn(function* (id: string, workspaceRoot: string) {
+  const projects = yield* ProjectStore.ProjectStoreV2;
+  const projectId = ProjectId.make(id);
+  const at = "2026-03-24T00:00:00.000Z";
+  yield* projects.apply({
+    sequence: 1,
+    eventId: EventId.make(`event-${id}`),
+    aggregateKind: "project",
+    aggregateId: projectId,
+    occurredAt: at,
+    commandId: null,
+    causationEventId: null,
+    correlationId: null,
+    metadata: {},
+    type: "project.created",
+    payload: {
+      projectId,
+      title: id,
+      workspaceRoot,
+      defaultModelSelection: null,
+      scripts: [],
+      createdAt: at,
+      updatedAt: at,
+    },
+  });
+});
+
+const addThread = Effect.fn(function* (project: string) {
+  yield* addProject("project", project);
+  const store = yield* ProjectionStore.ProjectionStoreV2;
+  const now = yield* DateTime.now;
+  const providerInstanceId = ProviderInstanceId.make("codex");
+  yield* store.apply({
+    id: EventId.make("event-thread"),
+    type: "thread.created",
+    threadId,
+    occurredAt: now,
+    payload: {
+      id: threadId,
+      createdBy: "user",
+      creationSource: "web",
+      projectId: ProjectId.make("project"),
+      title: "Thread",
+      providerInstanceId,
+      modelSelection: { instanceId: providerInstanceId, model: "test" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      activeProviderThreadId: null,
+      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+      forkedFrom: null,
+      createdAt: now,
+      updatedAt: now,
+      archivedAt: null,
+      settledOverride: null,
+      settledAt: null,
+      lastVisitedAt: null,
+      deletedAt: null,
+    },
+  });
+  return { store, now };
+});
+
+const addCheckpoint = Effect.fn(function* (cwd: string, ref: string) {
+  const { store, now } = yield* addThread(cwd);
+  const scopeId = CheckpointScopeId.make("scope");
+  const nodeId = NodeId.make("node");
+  const id = CheckpointId.make("checkpoint");
+  const event = { threadId, nodeId, occurredAt: now };
+  yield* store.apply({
+    ...event,
+    id: EventId.make("event-scope"),
+    type: "checkpoint-scope.created",
+    payload: {
+      id: scopeId,
+      threadId,
+      runId: null,
+      nodeId,
+      parentScopeId: null,
+      providerThreadId: null,
+      kind: "root_run",
+      ordinalWithinParent: 0,
+      advancesAppRunCount: true,
+      cwd,
+      createdAt: now,
+    },
+  });
+  yield* store.apply({
+    ...event,
+    id: EventId.make("event-checkpoint"),
+    type: "checkpoint.captured",
+    payload: {
+      id,
+      threadId,
+      scopeId,
+      runId: null,
+      nodeId,
+      parentCheckpointId: null,
+      ordinalWithinScope: 0,
+      appRunOrdinal: null,
+      ref: CheckpointRef.make(ref),
+      status: "ready",
+      files: [],
+      capturedAt: now,
+    },
+  });
+  return id;
+});
 
 const snapshotOf = (result: object) => {
   if (!("digest" in result) || "paths" in result) throw new Error("Expected a snapshot");
@@ -214,6 +300,7 @@ describe("ComputeWorkspaces", () => {
       yield* Effect.gen(function* () {
         const workspaces = yield* ComputeWorkspaces;
         const store = yield* ComputeStore.ComputeStore;
+        const checkpointId = yield* addCheckpoint(project, "refs/t3/checkpoint");
         const revision = sandbox(dir, "work-a", { root: NodePath.join(dir, "from-revision") });
         yield* workspaces.prepare(revision.access, { kind: "revision", commit });
         assert.strictEqual(git(revision.root, "rev-parse", "HEAD").trim(), commit);
@@ -222,7 +309,6 @@ describe("ComputeWorkspaces", () => {
         assert.isFalse(exists(revision.root, ".env"));
 
         const saved = sandbox(dir, "work-b", { root: NodePath.join(dir, "from-checkpoint") });
-        const checkpointId = CheckpointId.make("checkpoint");
         const workspace = yield* workspaces.prepare(saved.access, {
           kind: "checkpoint",
           checkpointId,
@@ -232,7 +318,7 @@ describe("ComputeWorkspaces", () => {
         assert.isFalse(exists(saved.root, "gone.txt"));
         const snapshot = yield* store.snapshots.get(workspace.snapshotDigest ?? "");
         assert.strictEqual(snapshot?.value.checkpointId, checkpointId);
-      }).pipe(Effect.provide(layerMain(dir, "refs/t3/checkpoint")));
+      }).pipe(Effect.provide(layerMain(dir)));
       assert.strictEqual(status(project), before);
       assert.strictEqual(text(project, "run.sh"), "echo host only\n");
     }).pipe(Effect.scoped),
@@ -267,6 +353,7 @@ function skillRepository(root: string) {
     );
   NodeFS.mkdirSync(root, { recursive: true });
   git(root, "init", "-q");
+  git(root, "remote", "add", "origin", remote);
   write(root, mappingPath, mapping);
   skill("build", "Read [the guide](references/guide.md#top) and [web](https://example.test).\n");
   write(root, "skills/build/references/guide.md", "approved guide\n");
@@ -279,19 +366,8 @@ function skillRepository(root: string) {
   return git(root, "rev-parse", "HEAD").trim();
 }
 
-const boundTo = (access: ComputeWorkspaceAccess, skillDigest: string | null): ComputeBinding => ({
-  threadId,
-  workspaceId: access.workspaceId,
-  target,
-  roots: access.roots,
-  revision: 1,
-  state: "bound",
-  provider: "sbx",
-  environmentId: EnvironmentId.make("main"),
-  policyRevision: 1,
-  skillDigest,
-  snapshotDigest: null,
-});
+const boundTo = ({ workspaceId, roots }: ComputeWorkspaceAccess, skillDigest: string | null) =>
+  bindingOf(threadId, { workspaceId, roots, skillDigest });
 
 describe("ComputeWorkspaces context", () => {
   it.effect("installs the approved commit's skills read-only and keeps them for the binding", () =>
@@ -313,6 +389,8 @@ describe("ComputeWorkspaces context", () => {
       yield* Effect.gen(function* () {
         const workspaces = yield* ComputeWorkspaces;
         const settings = yield* ServerSettingsService;
+        yield* addThread(NodePath.join(dir, "project"));
+        yield* addProject("skills", skills);
         yield* settings.updateSettings({ disabledSkills: ["off"] });
         const context = yield* workspaces.context(access, boundTo(access, null));
         assert.include(context.instructions, "Worker rules.");
@@ -340,13 +418,13 @@ describe("ComputeWorkspaces context", () => {
         assert.notInclude(compact, "- off");
         const read = yield* access.request({
           kind: "dispatch",
-          operation: { kind: "skill", name: "build", path: "references/guide.md", offset: 0 },
+          operation: { kind: "skill", name: "build", path: "references/guide.md" },
         });
         if (read.kind !== "content") throw new Error("Expected content");
         assert.strictEqual(read.content, "approved guide\n");
         const outside = access.request({
           kind: "dispatch",
-          operation: { kind: "skill", name: "build", path: "../../bundle.json", offset: 0 },
+          operation: { kind: "skill", name: "build", path: "../../bundle.json" },
         });
         yield* Effect.flip(outside);
 
@@ -393,6 +471,8 @@ describe("ComputeWorkspaces context", () => {
       ];
       yield* Effect.gen(function* () {
         const workspaces = yield* ComputeWorkspaces;
+        yield* addThread(NodePath.join(dir, "project"));
+        yield* addProject("skills", skills);
         for (const commit of commits) {
           const source = { repository: remote, commit, selection: ["build"] };
           const { access, root, state } = sandbox(dir, `work-${commit}`, { skills: source });

@@ -275,13 +275,9 @@ export async function stageRoot(
 /** Drops builds a crash left beside `root`. Call only while no other restore is running. */
 export async function clearStaging(root: string, user: JobUser | undefined) {
   const parent = NodePath.dirname(root);
-  const names = await NodeFSP.readdir(parent).catch((error: unknown) => {
-    if (isMissing(error)) return [];
-    throw error;
-  });
-  for (const name of names)
-    if (name.startsWith(stagingName))
-      await run(["rm", "-rf", "--", NodePath.join(parent, name)], "/", user);
+  if (!(await NodeFSP.stat(parent).catch(() => null))) return;
+  const left = ["-mindepth", "1", "-maxdepth", "1", "-name", `${stagingName}*`];
+  await run(["find", parent, ...left, "-exec", "rm", "-rf", "--", "{}", "+"], "/", user);
 }
 
 export async function occupied(root: string) {

@@ -6722,6 +6722,7 @@
   "42ca532c7d78db39": "Impossible de redimensionner la fenêtre d’affichage du navigateur",
   "1559aff73eae2b24": "Impossible de charger les paramètres du navigateur enregistrés.",
   "34c59c18996e6305": "Le navigateur intégré n’est pas disponible dans cet environnement d’exécution.",
+  "cf66581e95952b35": "Tant que ce fil est dans un sandbox, son navigateur ne fonctionne que dans les applications de bureau et mobile.",
   "1045cbe6ba1ca0f2": "L’ouverture de liens n’est pas disponible.",
   "6a779efbb1b26851": [
     "localhost:",
@@ -9798,6 +9799,7 @@
     },
     " pour modifier ses paramètres."
   ],
+  "52174c81d384c1b8": "Impossible d’ouvrir le navigateur",
   "886648d451e3a22e": "L’aperçu est réservé à l’app desktop",
   "5941315e5a7107f4": "Ouvrez T3 Code dans l’app desktop pour utiliser l’aperçu intégré.",
   "ea57f4b5a0a6b25f": [
@@ -12603,7 +12605,6 @@
   "486d0cee0fb48dda": "Le message est toujours en file d’attente.",
   "4b8bc85206949238": ["Un message peut contenir au plus ", ["max"], " pièces jointes."],
   "e52142cc42fac170": "La modification précédente a été enregistrée. Relisez vos changements plus récents et enregistrez à nouveau.",
-  "52174c81d384c1b8": "Impossible d’ouvrir le navigateur",
   "8431b608a2a2db79": "La discussion annexe a été créée, mais elle n’est pas parvenue à ce client.",
   "e83195b8efce45d6": "La discussion annexe n’est plus disponible.",
   "9f2c6d51d49ab51c": "Impossible de définir le mode d’autorisation de la discussion annexe.",

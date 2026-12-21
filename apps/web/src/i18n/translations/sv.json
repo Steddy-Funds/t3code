@@ -6625,6 +6625,7 @@
   "42ca532c7d78db39": "Det gick inte att ändra storlek på webbläsarens visningsyta",
   "1559aff73eae2b24": "Sparade webbläsarinställningar kunde inte läsas in.",
   "34c59c18996e6305": "Den integrerade webbläsaren är inte tillgänglig i den här körmiljön.",
+  "cf66581e95952b35": "Medan den här tråden är i en sandbox fungerar dess webbläsare bara i skrivbords- och mobilappen.",
   "1045cbe6ba1ca0f2": "Det går inte att öppna länkar.",
   "6a779efbb1b26851": [
     "localhost:",
@@ -9677,6 +9678,7 @@
     },
     " för att ändra dess inställningar."
   ],
+  "52174c81d384c1b8": "Det gick inte att öppna webbläsaren",
   "886648d451e3a22e": "Förhandsvisning finns bara i skrivbordsappen",
   "5941315e5a7107f4": "Öppna T3 Code i skrivbordsappen för att använda förhandsvisningen i appen.",
   "ea57f4b5a0a6b25f": [
@@ -12464,7 +12466,6 @@
   "486d0cee0fb48dda": "Meddelandet ligger fortfarande i kön.",
   "4b8bc85206949238": ["Ett meddelande kan ha högst ", ["max"], " bilagor."],
   "e52142cc42fac170": "Den tidigare ändringen sparades. Granska dina nyare ändringar och spara igen.",
-  "52174c81d384c1b8": "Det gick inte att öppna webbläsaren",
   "8431b608a2a2db79": "Sidochatten skapades, men den nådde inte den här klienten.",
   "e83195b8efce45d6": "Sidochatten är inte längre tillgänglig.",
   "9f2c6d51d49ab51c": "Kunde inte ange sidochattens behörighetsläge.",

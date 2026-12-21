@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { createComputeEnvironmentAtoms } from "@t3tools/client-runtime/state/compute";
+import { awaitBound, createComputeEnvironmentAtoms } from "@t3tools/client-runtime/state/compute";
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -87,6 +87,11 @@ const threadSandboxedAtom = Atom.family((threadKey: string) =>
 /** Whether the thread works in a sandbox, as far as this client has heard. */
 export const readThreadSandboxed = (threadRef: ScopedThreadRef) =>
   appAtomRegistry.get(threadSandboxedAtom(scopedThreadKey(threadRef)));
+
+/** `readThreadSandboxed`, after the server's first answer. Rejects when none comes. */
+export const confirmThreadSandboxed = async ({ environmentId, threadId }: ScopedThreadRef) =>
+  appAtomRegistry.get(computeSupportedAtom(environmentId)) &&
+  awaitBound(appAtomRegistry, computeEnvironment.binding({ environmentId, input: { threadId } }));
 
 /** `readThreadSandboxed`, kept current. False without a thread. */
 export const useThreadSandboxed = (threadRef: ScopedThreadRef | null) =>

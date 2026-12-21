@@ -5,7 +5,7 @@ import { msg } from "gt-react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
 import { m } from "../../i18n/messages";
-import { readThreadSandboxed } from "../../state/compute";
+import { confirmThreadSandboxed } from "../../state/compute";
 import { openSandboxService } from "../../state/preview";
 import { useOpenThreadInspector } from "../threads/thread-inspector-navigation";
 
@@ -20,13 +20,16 @@ export function useOpenLocalPreview() {
     const show = (service?: PreviewService) => {
       if (openInspector(source, { type: "localPreview", ...source, url, service })) return;
       navigation.navigate("ThreadLocalPreview", {
-        environmentId: source.environmentId,
+        ...source,
         url,
         service,
       });
     };
-    if (!readThreadSandboxed(source)) return show();
-    void openSandboxService(source, url).then(show, (error: unknown) =>
+    const openPage = async () =>
+      show(
+        (await confirmThreadSandboxed(source)) ? await openSandboxService(source, url) : undefined,
+      );
+    void openPage().catch((error: unknown) =>
       Dialog.alert(
         m(msg("Could not open this page from the sandbox")),
         errorDisplayMessage(error, m) ?? m(msg("Try again.")),

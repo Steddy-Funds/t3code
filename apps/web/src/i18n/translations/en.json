@@ -6552,6 +6552,7 @@
   "42ca532c7d78db39": "Unable to resize browser viewport",
   "1559aff73eae2b24": "Saved browser settings could not be loaded.",
   "34c59c18996e6305": "The integrated browser is unavailable in this runtime.",
+  "cf66581e95952b35": "While this thread is in a sandbox, its browser works only in the desktop and mobile apps.",
   "1045cbe6ba1ca0f2": "Link opening is unavailable.",
   "6a779efbb1b26851": [
     "localhost:",
@@ -9579,6 +9580,7 @@
     },
     " to change its settings."
   ],
+  "52174c81d384c1b8": "Unable to open browser",
   "886648d451e3a22e": "Preview is desktop-only",
   "5941315e5a7107f4": "Open T3 Code in the desktop app to use the in-app preview.",
   "ea57f4b5a0a6b25f": [
@@ -12327,7 +12329,6 @@
   "486d0cee0fb48dda": "The message is still queued.",
   "4b8bc85206949238": ["A message can have at most ", ["max"], " attachments."],
   "e52142cc42fac170": "The earlier edit was saved. Review your newer changes and save again.",
-  "52174c81d384c1b8": "Unable to open browser",
   "8431b608a2a2db79": "The side chat was created, but it did not reach this client.",
   "e83195b8efce45d6": "The side chat is no longer available.",
   "9f2c6d51d49ab51c": "Could not set the side chat's permission mode.",

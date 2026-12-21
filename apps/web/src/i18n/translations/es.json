@@ -6687,6 +6687,7 @@
   "42ca532c7d78db39": "No se puede cambiar el tamaño del viewport",
   "1559aff73eae2b24": "No se pudieron cargar los ajustes guardados del navegador.",
   "34c59c18996e6305": "El navegador integrado no está disponible en este entorno de ejecución.",
+  "cf66581e95952b35": "Mientras este hilo esté en un sandbox, su navegador solo funciona en las apps de escritorio y móvil.",
   "1045cbe6ba1ca0f2": "No se pueden abrir enlaces.",
   "6a779efbb1b26851": [
     "localhost:",
@@ -9736,6 +9737,7 @@
     },
     " para cambiar sus ajustes."
   ],
+  "52174c81d384c1b8": "No se puede abrir el navegador",
   "886648d451e3a22e": "La vista previa solo está en el escritorio",
   "5941315e5a7107f4": "Abre T3 Code en la app de escritorio para usar la vista previa integrada.",
   "ea57f4b5a0a6b25f": [
@@ -12519,7 +12521,6 @@
   "486d0cee0fb48dda": "El mensaje sigue en la cola.",
   "4b8bc85206949238": ["Un mensaje puede tener como máximo ", ["max"], " adjuntos."],
   "e52142cc42fac170": "Se guardó la edición anterior. Revisa tus cambios más recientes y vuelve a guardar.",
-  "52174c81d384c1b8": "No se puede abrir el navegador",
   "8431b608a2a2db79": "El chat lateral se creó, pero no llegó a este cliente.",
   "e83195b8efce45d6": "El chat lateral ya no está disponible.",
   "9f2c6d51d49ab51c": "No se pudo definir el modo de permisos del chat lateral.",

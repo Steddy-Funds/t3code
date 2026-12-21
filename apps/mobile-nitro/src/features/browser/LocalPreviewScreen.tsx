@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, PreviewService } from "@t3tools/contracts";
+import type { EnvironmentId, PreviewService, ThreadId } from "@t3tools/contracts";
 import { normalizePreviewUrl } from "@t3tools/shared/preview";
 import { msg } from "gt-i18n";
 import { useRef, useState } from "react";
@@ -8,6 +8,7 @@ import { Text, View } from "nitro-ui-renderer";
 
 import { m as resolveNow, useMessages } from "../../i18n/messages.ts";
 import type { DetailRoutes } from "../../routes.ts";
+import { useThreadSandboxed } from "../../state/compute.ts";
 import { useEnvironmentPreviewTunnelOff } from "../../state/preview.ts";
 import { Button } from "../../ui/Button.tsx";
 import { useTheme } from "../../ui/theme.ts";
@@ -23,6 +24,7 @@ import { localPreviewUrlForDevice } from "./browserTabs.ts";
 
 export interface LocalPreviewInspectorProps {
   readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
   readonly url: string;
   readonly service?: PreviewService | undefined;
   readonly onClose: () => void;
@@ -41,6 +43,9 @@ export function LocalPreviewScreen(props?: { readonly inspector?: LocalPreviewIn
   const url = inspector?.url ?? routeParams.url;
   // The sandbox job whose localhost it is, instead of the environment's.
   const service = inspector ? inspector.service : routeParams.service;
+  const threadId = inspector?.threadId ?? routeParams.threadId;
+  // The environment's localhost is another machine than the one the thread now works on.
+  const moved = useThreadSandboxed({ environmentId, threadId }) && service === undefined;
   const m = useMessages();
   const theme = useTheme();
   const initialUrl = forDevice(url);
@@ -81,45 +86,51 @@ export function LocalPreviewScreen(props?: { readonly inspector?: LocalPreviewIn
     setFailed(false);
     webView.current?.reload();
   };
-  const pageColor = failed || tunnelOff || unsupported !== null ? null : page?.pageColor || null;
+  const pageColor =
+    moved || failed || tunnelOff || unsupported !== null ? null : page?.pageColor || null;
 
-  const notice = tunnelOff
+  const notice = moved
     ? {
-        title: m(msg`${{ environment: environmentName }} doesn't share its localhost`),
-        detail: m(
-          msg(
-            "The preview tunnel is off there, so its local servers only open in the streamed browser.",
-          ),
-        ),
+        title: m(msg("This thread now works in a sandbox")),
+        detail: m(msg("Open the page again to load it from there.")),
       }
-    : unsupported !== null
+    : tunnelOff
       ? {
-          title: m(msg("This device can't open localhost pages")),
+          title: m(msg`${{ environment: environmentName }} doesn't share its localhost`),
           detail: m(
-            msg`${{ reason: unsupported }} You can still use the streamed browser for this tab.`,
+            msg(
+              "The preview tunnel is off there, so its local servers only open in the streamed browser.",
+            ),
           ),
         }
-      : failed
+      : unsupported !== null
         ? {
-            title: outdated
-              ? m(msg`Update T3 Code on ${{ environment: environmentName }}`)
-              : disconnected
-                ? m(msg`Not connected to ${{ environment: environmentLabel }}`)
-                : m(msg`Can't reach ${{ host: hostOf(current) }}`),
-            detail: outdated
-              ? m(
-                  msg`${{ environment: environmentName }} runs a version of T3 Code that can't open its localhost pages on this device. Update it there, then try again.`,
-                )
-              : disconnected
-                ? m(
-                    msg`Pages on ${{ environment: environmentLabel }}’s localhost load through its connection. Try again once it reconnects.`,
-                  )
-                : m(
-                    msg`Nothing is listening on port ${{ port: portOf(current) }} on ${{ environment: environmentLabel }}. Start the server there, then try again.`,
-                  ),
-            retry: true,
+            title: m(msg("This device can't open localhost pages")),
+            detail: m(
+              msg`${{ reason: unsupported }} You can still use the streamed browser for this tab.`,
+            ),
           }
-        : null;
+        : failed
+          ? {
+              title: outdated
+                ? m(msg`Update T3 Code on ${{ environment: environmentName }}`)
+                : disconnected
+                  ? m(msg`Not connected to ${{ environment: environmentLabel }}`)
+                  : m(msg`Can't reach ${{ host: hostOf(current) }}`),
+              detail: outdated
+                ? m(
+                    msg`${{ environment: environmentName }} runs a version of T3 Code that can't open its localhost pages on this device. Update it there, then try again.`,
+                  )
+                : disconnected
+                  ? m(
+                      msg`Pages on ${{ environment: environmentLabel }}’s localhost load through its connection. Try again once it reconnects.`,
+                    )
+                  : m(
+                      msg`Nothing is listening on port ${{ port: portOf(current) }} on ${{ environment: environmentLabel }}. Start the server there, then try again.`,
+                    ),
+              retry: true,
+            }
+          : null;
 
   const { ink, scheme } = browserInk(pageColor || theme.sheet);
 
@@ -148,29 +159,31 @@ export function LocalPreviewScreen(props?: { readonly inspector?: LocalPreviewIn
             }),
       }}
     >
-      <TunnelWebView
-        key={service?.serviceJobId ?? environmentId}
-        ref={webView}
-        layout={{ flex: 1 }}
-        environmentId={environmentId}
-        service={service}
-        url={initialUrl}
-        onNavigationChange={(next) => {
-          if (next.loading) setFailed(false);
-          setPage(next);
-        }}
-        onAccess={(available) => setDisconnected(!available)}
-        onLoadError={(failure) => {
-          if (failure.unsupported) return setUnsupported(failure.description);
-          // A link to another port fails with that port's address, not the one typed earlier.
-          if (failure.url) setRequested(failure.url);
-          setDebug(failure.debug);
-          // Without a cause, a refused tunnel request reported through onAccess stands in.
-          if (failure.cause) setDisconnected(failure.cause === "environment");
-          setOutdated(failure.cause === "outdated");
-          setFailed(true);
-        }}
-      />
+      {moved ? null : (
+        <TunnelWebView
+          key={service?.serviceJobId ?? environmentId}
+          ref={webView}
+          layout={{ flex: 1 }}
+          environmentId={environmentId}
+          service={service}
+          url={initialUrl}
+          onNavigationChange={(next) => {
+            if (next.loading) setFailed(false);
+            setPage(next);
+          }}
+          onAccess={(available) => setDisconnected(!available)}
+          onLoadError={(failure) => {
+            if (failure.unsupported) return setUnsupported(failure.description);
+            // A link to another port fails with that port's address, not the one typed earlier.
+            if (failure.url) setRequested(failure.url);
+            setDebug(failure.debug);
+            // Without a cause, a refused tunnel request reported through onAccess stands in.
+            if (failure.cause) setDisconnected(failure.cause === "environment");
+            setOutdated(failure.cause === "outdated");
+            setFailed(true);
+          }}
+        />
+      )}
       {notice === null ? null : (
         // Opaque, so the webview's own error page never shows through.
         <View

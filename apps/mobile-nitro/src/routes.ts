@@ -184,6 +184,7 @@ export type DetailRoutes = AddProjectRoutes & {
    */
   ThreadLocalPreview: {
     readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
     readonly url: string;
     readonly service?: PreviewService | undefined;
   };

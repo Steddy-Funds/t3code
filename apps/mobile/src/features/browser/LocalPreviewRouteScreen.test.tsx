@@ -3,9 +3,10 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
-const { Children, loaded } = vi.hoisted(() => ({
+const { Children, loaded, sandboxed } = vi.hoisted(() => ({
   Children: ({ children }: { children?: ReactNode }) => <>{children}</>,
   loaded: [] as string[],
+  sandboxed: { current: false },
 }));
 
 vi.mock("react-native", () => ({ View: Children }));
@@ -14,6 +15,7 @@ vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ goBack: vi.
 vi.mock("../../components/ui/AppText", () => ({ AppText: Children }));
 vi.mock("../../components/ui/Dialog", () => ({ alert: vi.fn() }));
 vi.mock("../../components/ui/EmptyState", () => ({ EmptyState: () => null }));
+vi.mock("../../state/compute", () => ({ useThreadSandboxed: () => sandboxed.current }));
 vi.mock("../../state/entities", () => ({ useEnvironmentPreviewTunnelOff: () => false }));
 vi.mock("../../state/environments", () => ({
   useEnvironments: () => ({ presentationById: new Map() }),
@@ -41,7 +43,11 @@ it("gives the webview only web addresses from the route, on open and on a later 
   const show = (url: string) => {
     loaded.length = 0;
     act(() =>
-      root.render(<LocalPreviewRouteScreen route={{ params: { environmentId: "env-1", url } }} />),
+      root.render(
+        <LocalPreviewRouteScreen
+          route={{ params: { environmentId: "env-1", threadId: "thread-1", url } }}
+        />,
+      ),
     );
     return loaded.at(-1);
   };
@@ -52,6 +58,8 @@ it("gives the webview only web addresses from the route, on open and on a later 
     expect(show("https://example.com/docs")).toBe("https://example.com/docs");
     expect(show("file:///data/local/tmp/a.html")).toBe("");
     expect(show("intent://example.com#Intent;scheme=http;end")).toBe("");
+    sandboxed.current = true;
+    expect(show("http://localhost:5173/app")).toBeUndefined();
   } finally {
     act(() => root.unmount());
   }

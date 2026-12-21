@@ -1,5 +1,6 @@
 import {
   type ComputeBinding,
+  type ComputeBindingStatus,
   ComputeFailure,
   ComputeFailureCode,
   ComputeFailureReason,
@@ -18,7 +19,7 @@ import * as Effect from "effect/Effect";
 import type * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import type { Atom, AtomRegistry } from "effect/reactivity";
+import { AsyncResult, type Atom, AtomRegistry } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { errorDisplayMessage } from "../errors/translatable.ts";
@@ -268,6 +269,22 @@ export function computeActions(binding: ComputeBinding): ReadonlySet<ComputeActi
     actions.add("replace");
   return actions;
 }
+
+/** Whether the thread is bound, once the server has said so. Rejects when it gives no answer. */
+export const awaitBound = <E>(
+  registry: AtomRegistry.AtomRegistry,
+  binding: Atom.Atom<AsyncResult.AsyncResult<ComputeBindingStatus, E>>,
+): Promise<boolean> =>
+  Option.match(AsyncResult.value(registry.get(binding)), {
+    onSome: (known) => Promise.resolve(known.binding !== null),
+    onNone: () =>
+      Effect.runPromise(
+        AtomRegistry.getResult(registry, binding, { suspendOnWaiting: true }).pipe(
+          Effect.map((status) => status.binding !== null),
+          Effect.timeout("10 seconds"),
+        ),
+      ),
+  });
 
 /** Sandboxes an administrator could still approve: running, managed and reporting. */
 export function grantableTargets(

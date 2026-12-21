@@ -21,6 +21,7 @@ export type ThreadInspectorPreviewTarget =
   | {
       readonly type: "localPreview";
       readonly environmentId: EnvironmentId;
+      readonly threadId: ThreadId;
       readonly url: string;
       readonly service?: PreviewService | undefined;
     };

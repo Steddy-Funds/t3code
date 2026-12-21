@@ -5,7 +5,7 @@ import type { StackNavigationProp } from "nitro-ui-navigation";
 
 import { m } from "../../i18n/messages.ts";
 import type { DetailRoutes } from "../../routes.ts";
-import { readThreadSandboxed } from "../../state/compute.ts";
+import { confirmThreadSandboxed } from "../../state/compute.ts";
 import { openSandboxService } from "../../state/preview.ts";
 import { alert } from "../../ui/uikit.ts";
 import type { ThreadInspectorPreviewTarget } from "../thread/threadInspectorContext.ts";
@@ -20,13 +20,15 @@ export function openLocalPreview(
   url: string,
   openInspector: ((target: ThreadInspectorPreviewTarget) => void) | null = null,
 ) {
-  const { environmentId } = source;
   const show = (service?: PreviewService) =>
     openInspector === null
-      ? navigation.push("ThreadLocalPreview", { environmentId, url, service })
-      : openInspector({ type: "localPreview", environmentId, url, service });
-  if (!readThreadSandboxed(source)) return show();
-  void openSandboxService(source, url).then(show, (error: unknown) =>
+      ? navigation.push("ThreadLocalPreview", { ...source, url, service })
+      : openInspector({ type: "localPreview", ...source, url, service });
+  const openPage = async () =>
+    show(
+      (await confirmThreadSandboxed(source)) ? await openSandboxService(source, url) : undefined,
+    );
+  void openPage().catch((error: unknown) =>
     alert(
       m(msg("Could not open this page from the sandbox")),
       errorDisplayMessage(error, m) ?? m(msg("Try again.")),

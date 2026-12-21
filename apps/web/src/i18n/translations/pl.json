@@ -7394,6 +7394,7 @@
   "42ca532c7d78db39": "Nie można zmienić rozmiaru viewportu przeglądarki",
   "1559aff73eae2b24": "Nie udało się wczytać zapisanych ustawień przeglądarki.",
   "34c59c18996e6305": "Zintegrowana przeglądarka jest niedostępna w tym środowisku uruchomieniowym.",
+  "cf66581e95952b35": "Dopóki ten wątek jest w piaskownicy, jego przeglądarka działa tylko w aplikacji desktopowej i mobilnej.",
   "1045cbe6ba1ca0f2": "Otwieranie linków jest niedostępne.",
   "6a779efbb1b26851": [
     "localhost:",
@@ -10676,6 +10677,7 @@
     },
     " aby zmienić jego ustawienia."
   ],
+  "52174c81d384c1b8": "Nie można otworzyć przeglądarki",
   "886648d451e3a22e": "Podgląd tylko na desktopie",
   "5941315e5a7107f4": "Otwórz T3 Code w aplikacji desktopowej, aby korzystać z podglądu w aplikacji.",
   "ea57f4b5a0a6b25f": [
@@ -13571,7 +13573,6 @@
   "486d0cee0fb48dda": "Wiadomość nadal jest w kolejce.",
   "4b8bc85206949238": ["Wiadomość może mieć co najwyżej ", ["max"], " załączników."],
   "e52142cc42fac170": "Wcześniejsza edycja została zapisana. Przejrzyj nowsze zmiany i zapisz ponownie.",
-  "52174c81d384c1b8": "Nie można otworzyć przeglądarki",
   "8431b608a2a2db79": "Czat boczny został utworzony, ale nie dotarł do tego klienta.",
   "e83195b8efce45d6": "Czat boczny nie jest już dostępny.",
   "9f2c6d51d49ab51c": "Nie udało się ustawić trybu uprawnień czatu bocznego.",

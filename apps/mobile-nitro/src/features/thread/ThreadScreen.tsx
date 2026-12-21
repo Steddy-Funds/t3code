@@ -974,12 +974,14 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                           key={`${previewTarget.environmentId}:${previewTarget.service?.serviceJobId ?? ""}:${previewTarget.url}`}
                           inspector={{
                             environmentId: previewTarget.environmentId,
+                            threadId: previewTarget.threadId,
                             url: previewTarget.url,
                             service: previewTarget.service,
                             onClose: () => split?.hideInspector(),
                             onMaximize: (url) => {
                               navigation.push("ThreadLocalPreview", {
                                 environmentId: previewTarget.environmentId,
+                                threadId: previewTarget.threadId,
                                 url,
                                 service: previewTarget.service,
                               });

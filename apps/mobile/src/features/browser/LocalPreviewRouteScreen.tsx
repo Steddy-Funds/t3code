@@ -1,5 +1,5 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { EnvironmentId, type PreviewService } from "@t3tools/contracts";
+import { EnvironmentId, type PreviewService, ThreadId } from "@t3tools/contracts";
 import { normalizePreviewUrl } from "@t3tools/shared/preview";
 import { msg, useGT } from "gt-react-native";
 import { useRef, useState } from "react";
@@ -10,6 +10,7 @@ import { AppText } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { m } from "../../i18n/messages";
+import { useThreadSandboxed } from "../../state/compute";
 import { useEnvironmentPreviewTunnelOff } from "../../state/entities";
 import { useEnvironments } from "../../state/environments";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
@@ -19,6 +20,7 @@ import { TunnelWebView, type TunnelNavigation, type TunnelWebViewRef } from "./T
 
 type LocalPreviewRouteScreenProps = StaticScreenProps<{
   readonly environmentId: string;
+  readonly threadId: string;
   readonly url: string;
   readonly service?: PreviewService | undefined;
 }>;
@@ -28,6 +30,7 @@ export function LocalPreviewRouteScreen({ route }: LocalPreviewRouteScreenProps)
   return (
     <LocalPreviewScreen
       environmentId={EnvironmentId.make(route.params.environmentId)}
+      threadId={ThreadId.make(route.params.threadId)}
       url={route.params.url}
       service={route.params.service}
       onClose={() => navigation.goBack()}
@@ -41,13 +44,16 @@ export function LocalPreviewRouteScreen({ route }: LocalPreviewRouteScreenProps)
  */
 export function LocalPreviewScreen(props: {
   readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
   readonly url: string;
   /** The sandbox job whose localhost it is, instead of the environment's. */
   readonly service?: PreviewService | undefined;
   readonly onClose: () => void;
   readonly onMaximize?: (url: string) => void;
 }) {
-  const { environmentId, onMaximize, service } = props;
+  const { environmentId, threadId, onMaximize, service } = props;
+  // The environment's localhost is another machine than the one the thread now works on.
+  const moved = useThreadSandboxed({ environmentId, threadId }) && service === undefined;
   const gt = useGT();
   const initialUrl = forDevice(props.url);
   const environmentName =
@@ -86,7 +92,8 @@ export function LocalPreviewScreen(props: {
   };
   const back = () => void webView.current?.goBack();
   const canGoBack = page?.canGoBack ?? false;
-  const pageColor = failed || tunnelOff || unsupported !== null ? null : page?.pageColor || null;
+  const pageColor =
+    moved || failed || tunnelOff || unsupported !== null ? null : page?.pageColor || null;
 
   return (
     // Full screen spans the Duo's rail, so it insets its own sides; the pane is inset already.
@@ -112,32 +119,47 @@ export function LocalPreviewScreen(props: {
       >
         {({ topInset, onScrollDirection }) => (
           <>
-            <TunnelWebView
-              key={service?.serviceJobId ?? environmentId}
-              ref={webView}
-              className="flex-1"
-              environmentId={environmentId}
-              service={service}
-              url={initialUrl}
-              topInset={topInset}
-              onNavigationChange={(next) => {
-                if (next.loading) setFailed(false);
-                setPage(next);
-              }}
-              onScrollDirection={onScrollDirection}
-              onAccess={(available) => setDisconnected(!available)}
-              onLoadError={(failure) => {
-                if (failure.unsupported) return setUnsupported(failure.description);
-                // A link to another port fails with that port's address, not the one typed earlier.
-                if (failure.url) setRequested(failure.url);
-                setDebug(failure.debug);
-                // Without a cause, a refused tunnel request reported through onAccess stands in.
-                if (failure.cause) setDisconnected(failure.cause === "environment");
-                setOutdated(failure.cause === "outdated");
-                setFailed(true);
-              }}
-            />
-            {tunnelOff ? (
+            {moved ? null : (
+              <TunnelWebView
+                key={service?.serviceJobId ?? environmentId}
+                ref={webView}
+                className="flex-1"
+                environmentId={environmentId}
+                service={service}
+                url={initialUrl}
+                topInset={topInset}
+                onNavigationChange={(next) => {
+                  if (next.loading) setFailed(false);
+                  setPage(next);
+                }}
+                onScrollDirection={onScrollDirection}
+                onAccess={(available) => setDisconnected(!available)}
+                onLoadError={(failure) => {
+                  if (failure.unsupported) return setUnsupported(failure.description);
+                  // A link to another port fails with that port's address, not the one typed earlier.
+                  if (failure.url) setRequested(failure.url);
+                  setDebug(failure.debug);
+                  // Without a cause, a refused tunnel request reported through onAccess stands in.
+                  if (failure.cause) setDisconnected(failure.cause === "environment");
+                  setOutdated(failure.cause === "outdated");
+                  setFailed(true);
+                }}
+              />
+            )}
+            {moved ? (
+              <View
+                className="absolute inset-0 items-center justify-center"
+                style={{ backgroundColor: themeVariables["--color-sheet-solid"] }}
+              >
+                <View className="w-full max-w-md">
+                  <EmptyState
+                    variant="plain"
+                    title={gt`This thread now works in a sandbox`}
+                    detail={gt`Open the page again to load it from there.`}
+                  />
+                </View>
+              </View>
+            ) : tunnelOff ? (
               <View
                 className="absolute inset-0 items-center justify-center"
                 style={{ backgroundColor: themeVariables["--color-sheet-solid"] }}

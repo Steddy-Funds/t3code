@@ -6746,6 +6746,7 @@
   "42ca532c7d78db39": "Größe des Browser-Viewports kann nicht geändert werden",
   "1559aff73eae2b24": "Gespeicherte Browsereinstellungen konnten nicht geladen werden.",
   "34c59c18996e6305": "Der integrierte Browser ist in dieser Laufzeitumgebung nicht verfügbar.",
+  "cf66581e95952b35": "Solange dieser Thread in einer Sandbox läuft, funktioniert sein Browser nur in der Desktop- und der Mobil-App.",
   "1045cbe6ba1ca0f2": "Links können nicht geöffnet werden.",
   "6a779efbb1b26851": [
     "localhost:",
@@ -9816,6 +9817,7 @@
     },
     " neu, um die Einstellungen zu ändern."
   ],
+  "52174c81d384c1b8": "Browser kann nicht geöffnet werden",
   "886648d451e3a22e": "Vorschau nur auf dem Desktop",
   "5941315e5a7107f4": "Öffne T3 Code in der Desktop-App, um die App-Vorschau zu nutzen.",
   "ea57f4b5a0a6b25f": [
@@ -12646,7 +12648,6 @@
   "486d0cee0fb48dda": "Die Nachricht ist weiterhin in der Warteschlange.",
   "4b8bc85206949238": ["Eine Nachricht kann höchstens ", ["max"], " Anhänge haben."],
   "e52142cc42fac170": "Die frühere Änderung wurde gespeichert. Prüfe deine neueren Änderungen und speichere erneut.",
-  "52174c81d384c1b8": "Browser kann nicht geöffnet werden",
   "8431b608a2a2db79": "Der Nebenchat wurde erstellt, hat diesen Client aber nicht erreicht.",
   "e83195b8efce45d6": "Der Nebenchat ist nicht mehr verfügbar.",
   "9f2c6d51d49ab51c": "Der Berechtigungsmodus des Nebenchats konnte nicht festgelegt werden.",

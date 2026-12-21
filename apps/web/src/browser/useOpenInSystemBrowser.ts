@@ -11,7 +11,7 @@ import { isElectron } from "~/env";
 import { m } from "~/i18n/messages";
 import { readLocalApi } from "~/localApi";
 import { isPreviewAvailableFor, SANDBOX_BROWSER_HINT } from "./previewRuntime";
-import { readThreadSandboxed } from "~/state/compute";
+import { confirmThreadSandboxed } from "~/state/compute";
 import { useEnvironment } from "~/state/environments";
 import {
   canForwardPorts,
@@ -61,7 +61,7 @@ export function useOpenInSystemBrowser(
       await api.shell.openExternal(url);
       return;
     }
-    if (threadRef && readThreadSandboxed(threadRef))
+    if (threadRef && (await confirmThreadSandboxed(threadRef)))
       throw new Error(
         m(
           isPreviewAvailableFor(threadRef)

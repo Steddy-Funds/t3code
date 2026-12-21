@@ -6678,6 +6678,7 @@
   "42ca532c7d78db39": "Não foi possível redimensionar a viewport do navegador",
   "1559aff73eae2b24": "Não foi possível carregar as configurações salvas do navegador.",
   "34c59c18996e6305": "O navegador integrado não está disponível neste runtime.",
+  "cf66581e95952b35": "Enquanto este thread estiver em um sandbox, o navegador dele só funciona nos apps para desktop e celular.",
   "1045cbe6ba1ca0f2": "Não é possível abrir links.",
   "6a779efbb1b26851": [
     "localhost:",
@@ -9767,6 +9768,7 @@
     },
     " para alterar as configurações."
   ],
+  "52174c81d384c1b8": "Não foi possível abrir o navegador",
   "886648d451e3a22e": "A pré-visualização é exclusiva do desktop",
   "5941315e5a7107f4": "Abra o T3 Code no app para desktop para usar a pré-visualização no app.",
   "ea57f4b5a0a6b25f": [
@@ -12554,7 +12556,6 @@
   "486d0cee0fb48dda": "A mensagem ainda está na fila.",
   "4b8bc85206949238": ["Uma mensagem pode ter no máximo ", ["max"], " anexos."],
   "e52142cc42fac170": "A edição anterior foi salva. Revise suas alterações mais recentes e salve novamente.",
-  "52174c81d384c1b8": "Não foi possível abrir o navegador",
   "8431b608a2a2db79": "O chat paralelo foi criado, mas não chegou a este cliente.",
   "e83195b8efce45d6": "O chat paralelo não está mais disponível.",
   "9f2c6d51d49ab51c": "Não foi possível definir o modo de permissão do chat paralelo.",

@@ -59,6 +59,7 @@ export function ThreadInspectorPreview(props: {
           <LocalPreviewScreen
             key={`${target.environmentId}:${target.service?.serviceJobId ?? ""}:${target.url}`}
             environmentId={EnvironmentId.make(target.environmentId)}
+            threadId={ThreadId.make(target.threadId)}
             url={target.url}
             service={target.service}
             onClose={props.onClose}
@@ -66,6 +67,7 @@ export function ThreadInspectorPreview(props: {
               props.onOpen({ ...target, url });
               navigation.navigate("ThreadLocalPreview", {
                 environmentId: target.environmentId,
+                threadId: target.threadId,
                 url,
                 service: target.service,
               });

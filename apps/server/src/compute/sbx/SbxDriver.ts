@@ -25,6 +25,9 @@ const Listing = Schema.fromJsonString(
   ),
 );
 
+const readDaemon = Schema.decodeEffect(Daemon);
+const readListing = Schema.decodeEffect(Listing);
+
 const STATUS: Record<string, ComputeSandboxTarget["status"]> = {
   creating: "starting",
   starting: "starting",
@@ -40,15 +43,15 @@ export const makeSbx = Effect.fn("SbxDriver.make")(function* (command: string) {
   const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
   const sbx = (args: ReadonlyArray<string>, timeout?: "2 minutes" | "15 minutes") =>
     runCli(runner, command, ["--no-input", ...args], timeout);
-  const decode = <A>(schema: Schema.ConstraintDecoder<A>, text: string) =>
-    Schema.decodeUnknownEffect(schema)(text).pipe(
+  const decode = <A>(decoder: (text: string) => Effect.Effect<A, unknown>, text: string) =>
+    decoder(text).pipe(
       Effect.mapError(() => failure("unavailable", "protocol")),
     );
 
   const list = Effect.gen(function* () {
     // Any other command may start the daemon. No daemon means no running sandbox.
-    yield* decode(Daemon, yield* sbx(["daemon", "status", "--json"]));
-    const rows = yield* decode(Listing, yield* sbx(["ls", "--json"]));
+    yield* decode(readDaemon, yield* sbx(["daemon", "status", "--json"]));
+    const rows = yield* decode(readListing, yield* sbx(["ls", "--json"]));
     return rows.map((row): SandboxRow => ({
       resourceId: row.id,
       name: row.name,

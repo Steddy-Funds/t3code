@@ -6,7 +6,6 @@ import {
   ComputeReuseCost,
   ComputeTargetId,
   type ComputeAdapter,
-  type ComputeFailure,
   type ComputeProvider,
   type ComputeSandboxTarget,
   type ComputeWorkerRequest,
@@ -55,6 +54,8 @@ const Managed = Schema.Struct({
 });
 type Managed = typeof Managed.Type;
 const ManagedFile = Schema.fromJsonString(Schema.Array(Managed));
+const readManaged = Schema.decodeEffect(ManagedFile);
+const writeManaged = Schema.encodeEffect(ManagedFile);
 
 interface Session {
   channel: ComputeWorkerChannel | null;
@@ -88,14 +89,14 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
 
   const startedAt = yield* Clock.currentTimeMillis;
   const saved = (yield* fs.exists(filePath))
-    ? yield* Schema.decodeUnknownEffect(ManagedFile)(yield* fs.readFileString(filePath))
+    ? yield* readManaged(yield* fs.readFileString(filePath))
     : [];
   const managed = new Map(
     saved
       .filter((row) => row.expiresAtMs > startedAt - KEEP_ENDED_MS)
       .map((row) => [row.targetId, row]),
   );
-  const save = Schema.encodeEffect(ManagedFile)([...managed.values()]).pipe(
+  const save = writeManaged([...managed.values()]).pipe(
     Effect.flatMap((contents) => writeFileStringAtomically({ filePath, contents })),
     Effect.provideContext(files),
     saving.withPermits(1),

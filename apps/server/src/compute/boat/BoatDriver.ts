@@ -43,6 +43,11 @@ const Listing = Schema.Struct({
 const Created = Schema.Struct({ type: Schema.Literal("sandbox.created"), sandbox: Sandbox });
 const ApiError = Schema.Struct({ code: Schema.String });
 
+const readListing = Schema.decodeUnknownEffect(Listing);
+const readCliListing = Schema.decodeEffect(Schema.fromJsonString(Listing));
+const readCreated = Schema.decodeUnknownEffect(Created);
+const readError = Schema.decodeUnknownEffect(ApiError);
+
 const STATUS: Record<string, ComputeSandboxTarget["status"]> = {
   init: "starting",
   provisioning: "starting",
@@ -90,7 +95,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
       const body = yield* response.json.pipe(Effect.option);
       const { status } = response;
       if (status >= 200 && status < 300) return Option.getOrElse(body, () => null);
-      const { code } = yield* Schema.decodeUnknownEffect(ApiError)(
+      const { code } = yield* readError(
         Option.getOrElse(body, () => null),
       ).pipe(Effect.orElseSucceed(() => ({ code: "" })));
       if (status === 409 && code === "idempotency_key_reused")
@@ -115,7 +120,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
         ),
         failure("unavailable", "provider"),
       );
-      const listing: typeof Listing.Type = yield* Schema.decodeUnknownEffect(Listing)(body).pipe(
+      const listing: typeof Listing.Type = yield* readListing(body).pipe(
         Effect.mapError(protocol),
       );
       rows.push(...listing.sandboxes.map(rowOf));
@@ -130,7 +135,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
 
   const listCli = Effect.gen(function* () {
     const text = yield* runCli(runner, command, ["--no-update", "--json", "list", "--all"]);
-    const listing = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Listing))(text).pipe(
+    const listing = yield* readCliListing(text).pipe(
       Effect.mapError(protocol),
     );
     if (listing.pageInfo?.hasMore) return yield* protocol();
@@ -172,7 +177,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
         Effect.mapError(() => failure("invalid_request", "provider")),
       );
       const body = yield* call(request, lost);
-      const created = yield* Schema.decodeUnknownEffect(Created)(body).pipe(
+      const created = yield* readCreated(body).pipe(
         Effect.mapError(() => lost),
       );
       const row = rowOf(created.sandbox);

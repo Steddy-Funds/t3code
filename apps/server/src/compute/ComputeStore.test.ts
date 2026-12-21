@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import {
+  CheckpointId,
   ComputeHoldId,
   ComputeJobId,
   ComputeOperationId,
@@ -197,6 +198,8 @@ layer("ComputeStore", (it) => {
             approval: "policy",
           },
         ],
+        withheld: [],
+        withheldCount: 0,
         verifiedAtMs: 100,
       };
       assert.isTrue(yield* store.snapshots.insert(snapshot));
@@ -224,7 +227,7 @@ layer("ComputeStore", (it) => {
     }),
   );
 
-  it.effect("run history appends in order and cannot be adopted by a different thread", () =>
+  it.effect("a run record takes progress but never a different admission", () =>
     Effect.gen(function* () {
       const store = yield* ComputeStore.ComputeStore;
       const record: ComputeRunRecord = {
@@ -259,16 +262,50 @@ layer("ComputeStore", (it) => {
         costMicros: null,
         outcome: "admitted",
       };
-      assert.isTrue(yield* store.runs.append(record, 0));
-      assert.isFalse(yield* store.runs.append(record, 0));
-      assert.isFalse(yield* store.runs.append({ ...record, threadId: ThreadId.make("other") }, 1));
-      const done = { ...record, endedAtMs: 10, outcome: "failed" as const };
-      assert.isTrue(yield* store.runs.append(done, 1));
-      assert.deepStrictEqual((yield* store.runs.get(record.attemptId))?.value, done);
-      assert.deepStrictEqual(
-        (yield* store.runs.history(record.attemptId)).map((r) => r.value),
-        [record, done],
+      assert.isTrue(yield* store.runs.insert(record));
+      assert.isFalse(yield* store.runs.insert({ ...record, threadId: ThreadId.make("other") }));
+      for (const changed of [
+        { threadId: ThreadId.make("other") },
+        { runId: RunId.make("other") },
+        { target: { ...target, generation: 2 } },
+        { policy: { ...record.policy, revision: 2 } },
+        { startedAtMs: 2 },
+      ])
+        assert.isFalse(yield* store.runs.replace({ ...record, ...changed }, 1));
+      const done: ComputeRunRecord = {
+        ...record,
+        jobs: [ComputeJobId.make("run-job")],
+        endedAtMs: 10,
+        costMicros: 5,
+        outcome: "failed",
+        failureCode: "outcome_unknown",
+        checkpointId: CheckpointId.make("checkpoint"),
+      };
+      assert.isTrue(yield* store.runs.replace(done, 1));
+      assert.isFalse(yield* store.runs.replace(done, 1));
+      assert.isFalse(yield* store.runs.replace({ ...done, checkpointId: null }, 2));
+      assert.isFalse(
+        yield* store.runs.replace({ ...done, checkpointId: CheckpointId.make("later") }, 2),
       );
+      assert.isTrue(yield* store.runs.replace({ ...done, costMicros: 6 }, 2));
+      assert.deepStrictEqual(yield* store.runs.get(record.attemptId), {
+        version: 3,
+        value: { ...done, costMicros: 6 },
+      });
+    }),
+  );
+
+  it.effect("opening the store again keeps its rows", () =>
+    Effect.gen(function* () {
+      const store = yield* ComputeStore.ComputeStore;
+      const kept = {
+        ...receipt,
+        clientRequestId: "kept",
+        operationId: ComputeOperationId.make("kept"),
+      };
+      assert.isTrue(yield* store.operations.insert(kept));
+      const reopened = yield* ComputeStore.make;
+      assert.deepStrictEqual((yield* reopened.operations.get(kept.operationId))?.value, kept);
     }),
   );
 });

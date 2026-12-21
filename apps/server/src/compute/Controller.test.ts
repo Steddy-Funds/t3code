@@ -245,6 +245,8 @@ const fixture = Effect.fn("compute.fixture")(function* (targets: ComputeSandboxT
               approval: "policy",
             },
           ],
+          withheld: Array.from({ length: 101 }, (_, i) => ({ root: 0, path: `.env.${i}` })),
+          withheldCount: 5000,
           verifiedAtMs: now,
         }),
       restore: (access, manifest) =>
@@ -554,11 +556,11 @@ it.effect("seals a failed prepare and publishes only an approved verified recove
     });
     if (result.kind !== "captured") return assert.fail("in-policy capture was not automatic");
     const digest = result.snapshot.digest;
-    assert.equal(
-      (yield* service.snapshot(owner, { threadId, digest, offset: 0, limit: 20 })).entries[0]?.value
-        .kind,
-      "deleted",
-    );
+    const page = yield* service.snapshot(owner, { threadId, digest, offset: 0, limit: 20 });
+    assert.equal(page.entries[0]?.value.kind, "deleted");
+    assert.equal(page.snapshot.withheldCount, 5000);
+    assert.lengthOf(page.withheld, 100);
+    assert.deepEqual(page.withheld[0], { root: 0, path: ".env.0" });
     const replace = {
       threadId,
       bindingRevision: status.revision,
@@ -702,7 +704,8 @@ it.effect("offloads a verified copy once and preserves the original workspace an
     assert.deepEqual(first.job.target, ref(boat));
     assert.deepEqual(yield* service.offload(owner, input), first);
     assert.lengthOf(requests, 1);
-    const current = (yield* service.binding(owner, { threadId })).binding;
+    const { binding: current, targetName } = yield* service.binding(owner, { threadId });
+    assert.equal(targetName, docker.name);
     assert.deepEqual(current?.target, initial.binding?.target);
     assert.equal(current?.workspaceId, initial.binding?.workspaceId);
   }).pipe(Effect.provide(layer)),

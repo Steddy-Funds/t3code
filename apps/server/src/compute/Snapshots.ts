@@ -30,12 +30,13 @@ import type { ControllerPorts } from "./Routing.ts";
 import { checkBound, matchesWorkspace, verifyAccess, workspaceAccess } from "./WorkspaceAccess.ts";
 
 function summary(manifest: ComputeSnapshotManifest): ComputeSnapshotSummary {
-  const { digest, workspaceId, revision, checkpointId, verifiedAtMs } = manifest;
+  const { digest, workspaceId, revision, checkpointId, withheldCount, verifiedAtMs } = manifest;
   return {
     digest,
     workspaceId,
     revision,
     checkpointId,
+    withheldCount,
     verifiedAtMs,
     pathCount: manifest.entries.length,
   };
@@ -181,6 +182,7 @@ export function snapshots(ports: ControllerPorts) {
     return {
       snapshot: summary(value),
       entries: value.entries.slice(input.offset, input.offset + input.limit),
+      withheld: value.withheld.slice(0, 100),
     };
   }, publicResult);
 

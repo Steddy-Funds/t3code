@@ -7,11 +7,9 @@ import {
   PositiveInt,
   RunAttemptId,
   ThreadId,
-  TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import {
   ComputeAdapter,
-  ComputeAdapterId,
   ComputeBindingStatus,
   ComputeBudget,
   ComputeBudgetPolicy,
@@ -22,15 +20,15 @@ import {
   ComputeGrant,
   ComputeGrantId,
   ComputeCreateGrant,
+  ComputeCreateRequest,
   ComputeSandboxGrant,
   ComputeHold,
   ComputeHoldId,
   ComputeInventory,
   ComputeJob,
   ComputeProvider,
-  ComputeRawPermission,
+  ComputeRawScope,
   ComputeResourceRequest,
-  ComputeRoots,
   ComputeSandboxTarget,
   ComputeTargetRef,
 } from "./compute.ts";
@@ -48,6 +46,7 @@ import {
   ComputeCaptureResult,
   ComputeSnapshotEntry,
   ComputeSnapshotSummary,
+  ComputeWithheldFile,
   ComputeWorkspaceSource,
 } from "./computeWorkspace.ts";
 import { EnvironmentAuthorizationError } from "./auth.ts";
@@ -90,11 +89,7 @@ export type ComputeUnbindInput = typeof ComputeUnbindInput.Type;
 
 export const ComputeCreateInput = Schema.Struct({
   ...Request,
-  adapterId: ComputeAdapterId,
-  product: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
-  resources: ComputeResourceRequest,
-  ttlSeconds: PositiveInt,
-  maxCostMicros: NonNegativeInt,
+  ...ComputeCreateRequest.fields,
 });
 export type ComputeCreateInput = typeof ComputeCreateInput.Type;
 
@@ -118,12 +113,7 @@ export const ComputeGrantInput = Schema.Struct({
   scope: Schema.Union([
     ComputeSandboxGrant,
     ComputeCreateGrant,
-    Schema.Struct({
-      kind: Schema.Literal("raw"),
-      environmentId: EnvironmentId,
-      roots: ComputeRoots,
-      operations: Schema.Array(ComputeRawPermission).check(Schema.isMinLength(1)),
-    }),
+    Schema.Struct({ ...ComputeRawScope.fields, environmentId: EnvironmentId }),
   ]),
 });
 export type ComputeGrantInput = typeof ComputeGrantInput.Type;
@@ -167,6 +157,8 @@ export type ComputeSnapshotInput = typeof ComputeSnapshotInput.Type;
 export const ComputeSnapshotPage = Schema.Struct({
   snapshot: ComputeSnapshotSummary,
   entries: Schema.Array(ComputeSnapshotEntry).check(Schema.isMaxLength(256)),
+  /** The first withheld files on every page; the summary counts them all. */
+  withheld: Schema.Array(ComputeWithheldFile).check(Schema.isMaxLength(100)),
 });
 export type ComputeSnapshotPage = typeof ComputeSnapshotPage.Type;
 

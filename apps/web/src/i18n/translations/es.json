@@ -12932,6 +12932,11 @@
   "d80f51442a078aa8": "Ejecuta comandos en toda la máquina",
   "43041d776fb50b9e": "Lee y cambia archivos, no ejecuta nada",
   "fb6e551e3e821845": "Lee archivos, no ejecuta nada",
+  "86790c44300086cf": [
+    "¿Revocar el acceso a ",
+    ["name"],
+    "?\nTodo lo que siga en ejecución con este acceso se detendrá, también en los hilos que este inició. La confirmación puede tardar un momento."
+  ],
   "f00dd79d7fb60d14": ["Hasta ", ["until"]],
   "fffd9d90c2229579": ["Skills de ", ["repository"], " en ", ["commit"], ": ", ["skills"]],
   "2dbf2703ed071cc2": ["Revocar el acceso a ", ["name"]],

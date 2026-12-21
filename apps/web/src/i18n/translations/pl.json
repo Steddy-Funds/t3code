@@ -13977,6 +13977,11 @@
   "d80f51442a078aa8": "Uruchamia polecenia na całym komputerze",
   "43041d776fb50b9e": "Odczytuje i zmienia pliki, niczego nie uruchamia",
   "fb6e551e3e821845": "Odczytuje pliki, niczego nie uruchamia",
+  "86790c44300086cf": [
+    "Cofnąć dostęp do ",
+    ["name"],
+    "?\nWszystko, co nadal działa z tym dostępem, zostanie zatrzymane, także w wątkach uruchomionych przez ten wątek. Potwierdzenie może chwilę potrwać."
+  ],
   "f00dd79d7fb60d14": ["Do ", ["until"]],
   "fffd9d90c2229579": ["Umiejętności z ", ["repository"], " w ", ["commit"], ": ", ["skills"]],
   "2dbf2703ed071cc2": ["Cofnij dostęp do ", ["name"]],

@@ -12728,6 +12728,11 @@
   "d80f51442a078aa8": "Runs commands on the whole machine",
   "43041d776fb50b9e": "Reads and changes files, runs nothing",
   "fb6e551e3e821845": "Reads files, runs nothing",
+  "86790c44300086cf": [
+    "Revoke access to ",
+    ["name"],
+    "?\nEverything still running with this access stops, including in threads this one started. It can take a moment until that is confirmed."
+  ],
   "f00dd79d7fb60d14": ["Until ", ["until"]],
   "fffd9d90c2229579": ["Skills from ", ["repository"], " at ", ["commit"], ": ", ["skills"]],
   "2dbf2703ed071cc2": ["Revoke access to ", ["name"]],

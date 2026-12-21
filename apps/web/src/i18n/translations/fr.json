@@ -13012,6 +13012,11 @@
   "d80f51442a078aa8": "Exécute des commandes sur toute la machine",
   "43041d776fb50b9e": "Lit et modifie des fichiers, n’exécute rien",
   "fb6e551e3e821845": "Lit des fichiers, n’exécute rien",
+  "86790c44300086cf": [
+    "Révoquer l’accès à ",
+    ["name"],
+    " ?\nTout ce qui s’exécute encore avec cet accès s’arrête, y compris dans les fils lancés par celui-ci. La confirmation peut prendre un moment."
+  ],
   "f00dd79d7fb60d14": ["Jusqu’au ", ["until"]],
   "fffd9d90c2229579": ["Skills de ", ["repository"], " au commit ", ["commit"], " : ", ["skills"]],
   "2dbf2703ed071cc2": ["Révoquer l’accès à ", ["name"]],

@@ -203,6 +203,7 @@ const setup = Effect.gen(function* () {
   const manager = Context.get(services, PreviewManager.PreviewManager);
   return {
     ...workers,
+    compute,
     binding,
     main,
     port,
@@ -369,7 +370,7 @@ it.layer(live, { excludeTestServices: true })("sandbox previews", (it) => {
 
   it.effect("gives a thread no tabs in the server's browser while it is bound", () =>
     Effect.gen(function* () {
-      const { service: compute, client, bind, binding, manager } = yield* setup;
+      const { compute, client, bind, binding, manager } = yield* setup;
       const threadId = ThreadId.make("bound later");
       const other = ThreadId.make("never bound");
       const url = "https://example.com/";

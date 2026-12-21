@@ -29,7 +29,7 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as Socket from "effect/socket/Socket";
-import * as NodeDNS from "node:dns";
+import * as NodeDns from "node:dns";
 import type * as NodeNet from "node:net";
 
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
@@ -78,7 +78,7 @@ const isOwnAddress = (address: string) =>
 
 /** Any DNS name can point at loopback, so the addresses are checked where they are dialled. */
 const lookupElsewhere: NodeNet.LookupFunction = (hostname, options, callback) =>
-  NodeDNS.lookup(hostname, { ...options, all: true }, (error, addresses) => {
+  NodeDns.lookup(hostname, { ...options, all: true }, (error, addresses) => {
     if (error) return callback(error, []);
     const [first, ...rest] = addresses.filter(({ address }) => !isOwnAddress(address));
     if (!first) return callback(new Error("The name leads to this machine."), []);
@@ -754,10 +754,9 @@ const make = Effect.gen(function* () {
             : {
                 mode: "fixed_servers",
                 proxyRules: `socks5://127.0.0.1:${port}`,
-                // Chromium never asks a PAC script about loopback hosts, so the split is done
-                // here: `*` sends everything direct, and the later `<-loopback>` takes loopback
-                // back out of that bypass, along with link-local, which the CIDRs return. The
-                // last matching rule wins. A fixed proxy has no direct retry.
+                // Chromium asks no PAC script about loopback, so the split is here, and the last
+                // matching rule wins: `*` is direct, `<-loopback>` takes loopback and link-local
+                // back out, and the CIDRs return link-local. A fixed proxy has no direct retry.
                 // A sandbox's session bypasses nothing: any DNS name can point at loopback.
                 proxyBypassRules: sandbox
                   ? "<-loopback>"

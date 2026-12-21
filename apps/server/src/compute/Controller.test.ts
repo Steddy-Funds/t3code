@@ -245,6 +245,8 @@ const fixture = Effect.fn("compute.fixture")(function* (targets: ComputeSandboxT
               approval: "policy",
             },
           ],
+          withheld: [],
+          withheldCount: 0,
           verifiedAtMs: now,
         }),
       restore: (access, manifest) =>

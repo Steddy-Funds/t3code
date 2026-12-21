@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- The controller and the standalone worker share synchronous envelope digests.
 import * as NodeCrypto from "node:crypto";
 
@@ -22,6 +23,8 @@ export type Store = ComputeStore["Service"];
 
 export const failure = (code: ComputeFailureCode, reason?: ComputeFailureReason) =>
   new ComputeFailure({ code, ...(reason === undefined ? {} : { reason }) });
+
+export const isFailure = Schema.is(ComputeFailure);
 
 export const publicResult = <A, R>(
   effect: Effect.Effect<A, ComputeStoreError | ComputeFailure, R>,

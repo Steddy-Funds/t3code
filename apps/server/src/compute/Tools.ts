@@ -70,6 +70,7 @@ const dispatchHelp: Record<ComputeOperation["kind"], string> = {
   skill: "Read a file from an installed skill by name and relative path.",
 };
 
+const decodeDispatch = Schema.decodeUnknownEffect(ComputeDispatchInput);
 const dispatchFields = Struct.omit(ComputeDispatchInput.fields, ["operation", "threadId"]);
 const ops = [
   ...ComputeFileOperation.members,
@@ -85,7 +86,7 @@ const dispatchTools = ops.map((schema) => {
       " Supply the current bindingRevision and a unique clientRequestId. An explicit target affects only this call.",
     Schema.Struct({ ...dispatchFields, ...fields }),
     (service, actor, { threadId, bindingRevision, clientRequestId, target, holdId, ...args }) =>
-      Schema.decodeUnknownEffect(ComputeDispatchInput)({
+      decodeDispatch({
         threadId,
         bindingRevision,
         clientRequestId,
@@ -99,12 +100,11 @@ const dispatchTools = ops.map((schema) => {
   );
 });
 
-const own = Struct.omit(["threadId"]);
 export const computeTools = [
   tool(
     "get_compute_binding",
     "Read this thread's binding, revision, roots and current permissions. Revision zero means never bound.",
-    ComputeThreadInput.mapFields(own),
+    ComputeThreadInput.mapFields(Struct.omit(["threadId"])),
     (service, actor, input) =>
       Effect.all({
         status: service.binding(actor, input),
@@ -114,61 +114,61 @@ export const computeTools = [
   tool(
     "list_compute",
     "List eligible running sandboxes, recent usage, reservations and costs. Never starts a worker.",
-    ComputeListInput.mapFields(own),
+    ComputeListInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.list(a, i),
   ),
   tool(
     "place_compute",
     "Reserve existing capacity. A retry must use the same clientRequestId. No capacity means no start.",
-    ComputePlaceInput.mapFields(own),
+    ComputePlaceInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.place(a, i),
   ),
   tool(
     "bind_compute",
     "Bind this thread to an authorized sandbox for its next turn. Stop work after success.",
-    ComputeBindInput.mapFields(own),
+    ComputeBindInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.bind(a, i),
   ),
   tool(
     "create_compute",
     "Explicitly create a new sandbox under an approved budget. This can incur charges. Reuse the request ID on retry.",
-    ComputeCreateInput.mapFields(own),
+    ComputeCreateInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.create(a, i),
   ),
   tool(
     "lease_compute",
     "Reserve a running sandbox exclusively within a cost ceiling in USD micros.",
-    ComputeLeaseInput.mapFields(own),
+    ComputeLeaseInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.lease(a, i),
   ),
   tool(
     "release_compute",
     "Release this thread's unused reservation.",
-    ComputeReleaseInput.mapFields(own),
+    ComputeReleaseInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.release(a, i),
   ),
   tool(
     "stop_compute",
     "Stop an owned sandbox after all jobs have exited.",
-    ComputeStopInput.mapFields(own),
+    ComputeStopInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.stop(a, i),
   ),
   tool(
     "compute_job",
     "Check a job on its original worker.",
-    ComputeJobInput.mapFields(own),
+    ComputeJobInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.job(a, i),
   ),
   tool(
     "compute_cancel",
     "Request cancellation and check for confirmed exit.",
-    ComputeJobInput.mapFields(own),
+    ComputeJobInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.cancel(a, i),
   ),
   tool(
     "compute_terminal_action",
     "Send input, resize, attach or close the original terminal job.",
-    ComputeTerminalInput.mapFields(own),
+    ComputeTerminalInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.terminal(a, i),
   ),
   tool(
@@ -180,13 +180,13 @@ export const computeTools = [
   tool(
     "read_compute_snapshot",
     "Read paths and digests of a verified workspace snapshot.",
-    ComputeSnapshotInput.mapFields(own),
+    ComputeSnapshotInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.snapshot(a, i),
   ),
   tool(
     "offload_compute",
     "Run a job on a separate writable copy of a verified snapshot.",
-    ComputeOffloadInput.mapFields(own),
+    ComputeOffloadInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.offload(a, i),
   ),
   tool(
@@ -198,7 +198,7 @@ export const computeTools = [
   tool(
     "read_compute_run",
     "Read the workspace, skills, policy and outcome recorded for this thread's run.",
-    ComputeRunInput.mapFields(own),
+    ComputeRunInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.runRecord(a, i),
   ),
   ...dispatchTools,

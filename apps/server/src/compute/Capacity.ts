@@ -1,5 +1,4 @@
 import {
-  ComputeFailure,
   type ComputeCreateInput,
   type ComputeHoldId,
   type ComputeLeaseInput,
@@ -15,6 +14,7 @@ import { charge, observe, reconcileHolds, releaseAllocation, reserve } from "./A
 import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
 import {
   failure,
+  isFailure,
   newReceipt,
   openThread,
   publicResult,
@@ -170,7 +170,7 @@ export function capacity(ports: ControllerPorts) {
         const adapter = yield* getAdapter(store, adapterId, "create");
         const budget = (yield* store.budget.get(1))?.value ?? null;
         const quote = budgetQuote(budget, input, receipt.createdAtMs);
-        if (quote instanceof ComputeFailure) return yield* quote;
+        if (isFailure(quote)) return yield* quote;
         if (quote.hourlyMicros === 0 && adapter.provider !== "sbx")
           return yield* failure("budget_exceeded", "rate");
         const outstanding = yield* store.operations.provisions(receipt.createdAtMs);

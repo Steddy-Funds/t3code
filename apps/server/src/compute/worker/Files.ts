@@ -1,18 +1,15 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The guest and raw link require descriptor checks, O_NOFOLLOW and O_NONBLOCK.
 import * as NodeFS from "node:fs";
-import * as Fs from "node:fs/promises";
-import * as Path from "node:path";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
 import { applyPatch, parsePatch } from "diff";
-import {
-  ComputeFailure,
-  type ComputeFileOperation,
-  type ComputeFileResult,
-} from "@t3tools/contracts";
+import { type ComputeFileOperation, type ComputeFileResult } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
-import { digest, failure, operationId } from "../Core.ts";
+import { digest, failure, isFailure, operationId } from "../Core.ts";
 
 const limit = 1024 * 1024;
+const descriptorPaths = NodeFS.existsSync("/proc/self/fd");
 const noFollow = NodeFS.constants.O_NOFOLLOW | NodeFS.constants.O_NONBLOCK;
 
 export const sensitiveName = (name: string) =>
@@ -21,7 +18,7 @@ export const sensitiveName = (name: string) =>
   );
 
 export const inside = (root: string, absolute: string) =>
-  absolute === root || absolute.startsWith(root + Path.sep);
+  absolute === root || absolute.startsWith(root + NodePath.sep);
 const denied = () => failure("denied", "roots");
 const missing = (error: unknown) =>
   error instanceof Error && "code" in error && error.code === "ENOENT";
@@ -29,16 +26,16 @@ const missing = (error: unknown) =>
 export function resolvePath(roots: readonly string[], path: string, cwd = roots[0]) {
   if (
     !cwd ||
-    !Path.isAbsolute(cwd) ||
+    !NodePath.isAbsolute(cwd) ||
     path.includes("\0") ||
     path.includes("\\") ||
     path.split("/").includes("..")
   )
     throw denied();
-  const absolute = Path.resolve(cwd, path);
+  const absolute = NodePath.resolve(cwd, path);
   if (
     !roots.some((root) => root !== "/" && inside(root, absolute)) ||
-    absolute.split(Path.sep).some(sensitiveName) ||
+    absolute.split(NodePath.sep).some(sensitiveName) ||
     /^\/(?:proc|dev|sys|run)(?:\/|$)/.test(absolute)
   )
     throw denied();
@@ -47,28 +44,35 @@ export function resolvePath(roots: readonly string[], path: string, cwd = roots[
 
 export async function rootDirectory(roots: readonly string[], path: string) {
   const absolute = resolvePath(roots, path);
-  if ((await Fs.realpath(absolute)) !== absolute || !(await Fs.lstat(absolute)).isDirectory())
+  if (
+    (await NodeFSP.realpath(absolute)) !== absolute ||
+    !(await NodeFSP.lstat(absolute)).isDirectory()
+  )
     throw denied();
   return absolute;
 }
 
 // Pin the directory before touching a leaf. A symlink swapped into an ancestor must not redirect a write.
 async function withLeaf<A>(absolute: string, fn: (leaf: string) => Promise<A>) {
-  const dir = Path.dirname(absolute);
-  const parent = await Fs.open(dir, NodeFS.constants.O_DIRECTORY | noFollow);
+  const dir = NodePath.dirname(absolute);
+  const parent = await NodeFSP.open(dir, NodeFS.constants.O_DIRECTORY | noFollow);
   try {
-    const path = process.platform === "linux" ? `/proc/self/fd/${parent.fd}` : dir;
-    const [expected, seen] = await Promise.all([parent.stat(), Fs.stat(dir)]);
-    if ((await Fs.realpath(path)) !== dir || expected.dev !== seen.dev || expected.ino !== seen.ino)
+    const path = descriptorPaths ? `/proc/self/fd/${parent.fd}` : dir;
+    const [expected, seen] = await Promise.all([parent.stat(), NodeFSP.stat(dir)]);
+    if (
+      (await NodeFSP.realpath(path)) !== dir ||
+      expected.dev !== seen.dev ||
+      expected.ino !== seen.ino
+    )
       throw denied();
-    return await fn(Path.join(path, Path.basename(absolute)));
+    return await fn(NodePath.join(path, NodePath.basename(absolute)));
   } finally {
     await parent.close();
   }
 }
 
 async function readLeaf(path: string, offset = 0, length = limit) {
-  const fd = await Fs.open(path, NodeFS.constants.O_RDONLY | noFollow);
+  const fd = await NodeFSP.open(path, NodeFS.constants.O_RDONLY | noFollow);
   try {
     const stats = await fd.stat();
     if (!stats.isFile() || stats.nlink !== 1) throw denied();
@@ -104,23 +108,23 @@ async function update(absolute: string, bytes: Buffer | null, expected?: string 
     const old = await previous(leaf);
     if (old?.truncated || (expected !== undefined && expected !== (old ? digest(old.bytes) : null)))
       throw failure("request_conflict", "digest");
-    if (bytes === null) return await Fs.unlink(leaf);
+    if (bytes === null) return await NodeFSP.unlink(leaf);
     if (bytes.length > limit) throw failure("invalid_request", "quota");
     const temporary = leaf + "." + operationId();
-    const fd = await Fs.open(temporary, "wx", old?.mode ?? 0o600);
+    const fd = await NodeFSP.open(temporary, "wx", old?.mode ?? 0o600);
     try {
       await fd.writeFile(bytes);
       if (!old) {
-        await Fs.link(temporary, leaf);
+        await NodeFSP.link(temporary, leaf);
       } else {
         const live = await readLeaf(leaf);
         if (live.truncated || digest(live.bytes) !== digest(old.bytes))
           throw failure("request_conflict", "digest");
-        await Fs.rename(temporary, leaf);
+        await NodeFSP.rename(temporary, leaf);
       }
     } finally {
       await fd.close();
-      await Fs.unlink(temporary).catch((error: unknown) => {
+      await NodeFSP.unlink(temporary).catch((error: unknown) => {
         if (!missing(error)) throw error;
       });
     }
@@ -140,7 +144,7 @@ async function patch(roots: readonly string[], cwd: string, source: string) {
     const path = oldPath ?? newPath;
     if (
       !path ||
-      Path.isAbsolute(path) ||
+      NodePath.isAbsolute(path) ||
       (oldPath && newPath && oldPath !== newPath) ||
       !entry.hunks.length
     )
@@ -186,8 +190,8 @@ async function search(
   while (stack.length) {
     const current = stack.pop();
     if (!current) break;
-    if ((await Fs.realpath(current)) !== current) throw denied();
-    const dir = await Fs.opendir(current);
+    if ((await NodeFSP.realpath(current)) !== current) throw denied();
+    const dir = await NodeFSP.opendir(current);
     for await (const entry of dir) {
       if (++count > 8192 || bytesRemaining <= 0 || matches.length >= 1024)
         return { kind: "matches", matches, truncated: true };
@@ -197,7 +201,10 @@ async function search(
         stack.push(file);
         continue;
       }
-      if (!entry.isFile() || (op.glob && !Path.matchesGlob(Path.relative(start, file), op.glob)))
+      if (
+        !entry.isFile() ||
+        (op.glob && !NodePath.matchesGlob(NodePath.relative(start, file), op.glob))
+      )
         continue;
       const blob = await withLeaf(file, (leaf) =>
         readLeaf(leaf, 0, Math.min(256 * 1024, bytesRemaining)),
@@ -249,12 +256,12 @@ async function run(roots: readonly string[], op: ComputeFileOperation): Promise<
     case "list": {
       const path = await rootDirectory(roots, op.path);
       const entries: Array<{ path: string; type: "file" | "directory" | "symlink" }> = [];
-      for await (const entry of await Fs.opendir(path)) {
+      for await (const entry of await NodeFSP.opendir(path)) {
         if (sensitiveName(entry.name)) continue;
         if (entries.length >= 4096) return { kind: "entries", entries, truncated: true };
         if (entry.isSymbolicLink() || entry.isFile() || entry.isDirectory())
           entries.push({
-            path: Path.join(path, entry.name),
+            path: NodePath.join(path, entry.name),
             type: entry.isDirectory() ? "directory" : entry.isFile() ? "file" : "symlink",
           });
       }
@@ -274,9 +281,5 @@ export const files = (roots: readonly string[], op: ComputeFileOperation) =>
   Effect.tryPromise({
     try: () => run(roots, op),
     catch: (error) =>
-      error instanceof ComputeFailure
-        ? error
-        : missing(error)
-          ? failure("not_found", "workspace")
-          : denied(),
+      isFailure(error) ? error : missing(error) ? failure("not_found", "workspace") : denied(),
   });

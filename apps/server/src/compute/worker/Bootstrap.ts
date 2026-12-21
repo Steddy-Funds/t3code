@@ -1,7 +1,8 @@
 // Shell run as root in a sandbox while its create is under way. Any failing line fails the create.
 import type { ComputeTargetRef } from "@t3tools/contracts";
 
-const NODE = "26.14.0";
+// Node 26 builds need libatomic, which the sbx image lacks.
+const NODE = "24.24.0";
 const ROOT = "/opt/t3-compute";
 
 /** Reports this boot, then waits: a script the host hasn't released must change nothing. */
@@ -22,8 +23,8 @@ mkdir -m 0700 /var/lib/t3-compute
 useradd --create-home --home-dir /home/t3-job --user-group --shell /bin/bash t3-job
 tar -xf - --no-same-owner -C ${ROOT}/worker/node_modules
 case "$(uname -m)" in
-  x86_64) arch=x64 sum=a7fa9204c3f21869de0e3e6658ad8fbd119ade99de373d5791c3b72a7f34341c ;;
-  aarch64) arch=arm64 sum=206121672327663b8b41d73a3a72bd412f4e5d336aad55cbdb3abe4af06787c7 ;;
+  x86_64) arch=x64 sum=dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937 ;;
+  aarch64) arch=arm64 sum=b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8 ;;
   *) exit 1 ;;
 esac
 curl -fsSL --retry 2 --max-time 300 -o ${ROOT}/node.tar.gz \\

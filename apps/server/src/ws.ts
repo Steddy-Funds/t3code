@@ -138,7 +138,6 @@ import {
   ThreadId,
   type TerminalMetadataStreamEvent,
   type PullRequestRef,
-  ComputeFailure,
   WS_METHODS,
   WsRpcGroup,
 } from "@t3tools/contracts";
@@ -2039,20 +2038,12 @@ export const layerWsRpc = (
   Layer.effectContext(
     Effect.gen(function* () {
       const currentSessionId = currentSession.sessionId;
-      const compute = yield* Effect.serviceOption(ComputeService);
+      const compute = yield* ComputeService;
       const computeActor = {
         kind: "client",
         sessionId: currentSessionId,
         scopes: currentSession.scopes,
       } as const;
-      const unavailable = () =>
-        new ComputeFailure({ code: "unsupported_surface", reason: "policy" });
-      const runCompute = <A>(
-        operation: (service: ComputeService["Service"]) => Effect.Effect<A, ComputeFailure>,
-      ) => (Option.isSome(compute) ? operation(compute.value) : Effect.fail(unavailable()));
-      const streamCompute = <A>(
-        operation: (service: ComputeService["Service"]) => Stream.Stream<A, ComputeFailure>,
-      ) => (Option.isSome(compute) ? operation(compute.value) : Stream.fail(unavailable()));
       const sql = yield* SqlClient.SqlClient;
       const threadManagement = yield* ThreadManagementService.ThreadManagementService;
       const intakeContext = yield* Effect.context<
@@ -2725,58 +2716,33 @@ export const layerWsRpc = (
       );
 
       const handlers = ServerWsRpcGroup.of({
-        [WS_METHODS.computeBinding]: (input) =>
-          runCompute((service) => service.binding(computeActor, input)),
-        [WS_METHODS.computeList]: (input) =>
-          runCompute((service) => service.list(computeActor, input)),
-        [WS_METHODS.computePlace]: (input) =>
-          runCompute((service) => service.place(computeActor, input)),
-        [WS_METHODS.computeBind]: (input) =>
-          runCompute((service) => service.bind(computeActor, input)),
-        [WS_METHODS.computeUnbind]: (input) =>
-          runCompute((service) => service.unbind(computeActor, input)),
-        [WS_METHODS.computeGrant]: (input) =>
-          runCompute((service) => service.grant(computeActor, input)),
-        [WS_METHODS.computeGrants]: (input) =>
-          runCompute((service) => service.grants(computeActor, input)),
-        [WS_METHODS.computeRevoke]: (input) =>
-          runCompute((service) => service.revoke(computeActor, input)),
-        [WS_METHODS.computeSetBudget]: (input) =>
-          runCompute((service) => service.setBudget(computeActor, input)),
+        [WS_METHODS.computeBinding]: (input) => compute.binding(computeActor, input),
+        [WS_METHODS.computeList]: (input) => compute.list(computeActor, input),
+        [WS_METHODS.computePlace]: (input) => compute.place(computeActor, input),
+        [WS_METHODS.computeBind]: (input) => compute.bind(computeActor, input),
+        [WS_METHODS.computeUnbind]: (input) => compute.unbind(computeActor, input),
+        [WS_METHODS.computeGrant]: (input) => compute.grant(computeActor, input),
+        [WS_METHODS.computeGrants]: (input) => compute.grants(computeActor, input),
+        [WS_METHODS.computeRevoke]: (input) => compute.revoke(computeActor, input),
+        [WS_METHODS.computeSetBudget]: (input) => compute.setBudget(computeActor, input),
         [WS_METHODS.computeConfigureAdapter]: (input) =>
-          runCompute((service) => service.configureAdapter(computeActor, input)),
-        [WS_METHODS.computeInventory]: () =>
-          runCompute((service) => service.inventory(computeActor)),
-        [WS_METHODS.computeSubscribeInventory]: () =>
-          streamCompute((service) => service.subscribeInventory(computeActor)),
-        [WS_METHODS.computeCreate]: (input) =>
-          runCompute((service) => service.create(computeActor, input)),
-        [WS_METHODS.computeLease]: (input) =>
-          runCompute((service) => service.lease(computeActor, input)),
-        [WS_METHODS.computeRelease]: (input) =>
-          runCompute((service) => service.release(computeActor, input)),
-        [WS_METHODS.computeStop]: (input) =>
-          runCompute((service) => service.stop(computeActor, input)),
-        [WS_METHODS.computeDispatch]: (input) =>
-          runCompute((service) => service.dispatch(computeActor, input)),
-        [WS_METHODS.computeJob]: (input) =>
-          runCompute((service) => service.job(computeActor, input)),
-        [WS_METHODS.computeCancel]: (input) =>
-          runCompute((service) => service.cancel(computeActor, input)),
-        [WS_METHODS.computeTerminal]: (input) =>
-          runCompute((service) => service.terminal(computeActor, input)),
-        [WS_METHODS.computeJobEvents]: (input) =>
-          streamCompute((service) => service.jobEvents(computeActor, input)),
-        [WS_METHODS.computeCapture]: (input) =>
-          runCompute((service) => service.capture(computeActor, input)),
-        [WS_METHODS.computeSnapshot]: (input) =>
-          runCompute((service) => service.snapshot(computeActor, input)),
-        [WS_METHODS.computeOffload]: (input) =>
-          runCompute((service) => service.offload(computeActor, input)),
-        [WS_METHODS.computeReplace]: (input) =>
-          runCompute((service) => service.replace(computeActor, input)),
-        [WS_METHODS.computeRunRecord]: (input) =>
-          runCompute((service) => service.runRecord(computeActor, input)),
+          compute.configureAdapter(computeActor, input),
+        [WS_METHODS.computeInventory]: () => compute.inventory(computeActor),
+        [WS_METHODS.computeSubscribeInventory]: () => compute.subscribeInventory(computeActor),
+        [WS_METHODS.computeCreate]: (input) => compute.create(computeActor, input),
+        [WS_METHODS.computeLease]: (input) => compute.lease(computeActor, input),
+        [WS_METHODS.computeRelease]: (input) => compute.release(computeActor, input),
+        [WS_METHODS.computeStop]: (input) => compute.stop(computeActor, input),
+        [WS_METHODS.computeDispatch]: (input) => compute.dispatch(computeActor, input),
+        [WS_METHODS.computeJob]: (input) => compute.job(computeActor, input),
+        [WS_METHODS.computeCancel]: (input) => compute.cancel(computeActor, input),
+        [WS_METHODS.computeTerminal]: (input) => compute.terminal(computeActor, input),
+        [WS_METHODS.computeJobEvents]: (input) => compute.jobEvents(computeActor, input),
+        [WS_METHODS.computeCapture]: (input) => compute.capture(computeActor, input),
+        [WS_METHODS.computeSnapshot]: (input) => compute.snapshot(computeActor, input),
+        [WS_METHODS.computeOffload]: (input) => compute.offload(computeActor, input),
+        [WS_METHODS.computeReplace]: (input) => compute.replace(computeActor, input),
+        [WS_METHODS.computeRunRecord]: (input) => compute.runRecord(computeActor, input),
         [WS_METHODS.issuesList]: (input) => issues.list(input),
         [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
         [WS_METHODS.issuesComments]: (input) => issues.comments(input),

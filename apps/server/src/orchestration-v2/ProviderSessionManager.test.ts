@@ -74,6 +74,7 @@ import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 const layerTestDatabase = SqlitePersistence.layerMemory;
+const layerCompute = ComputeStore.layer.pipe(Layer.provide(layerTestDatabase));
 const layerTestStores = Layer.merge(EventStore.layer, ProjectionStore.layer).pipe(
   Layer.provide(layerTestDatabase),
 );
@@ -782,6 +783,7 @@ function layerTest(input: {
           ...(input.serverSettingsLayer === undefined ? [] : [input.serverSettingsLayer]),
           layerTestProjectService,
           ...(input.portDiscoveryLayer === undefined ? [] : [input.portDiscoveryLayer]),
+          layerCompute,
         ),
       ),
     ),
@@ -1090,13 +1092,7 @@ it.effect("ProviderSessionManagerV2 never starts a provider that cannot run in a
           },
         })
         .pipe(Effect.flip);
-    }).pipe(
-      Effect.provide(
-        layerTest({ state }).pipe(
-          Layer.provideMerge(ComputeStore.layer.pipe(Layer.provide(layerTestDatabase))),
-        ),
-      ),
-    );
+    }).pipe(Effect.provide(layerTest({ state }).pipe(Layer.provideMerge(layerCompute))));
     assert.equal(
       refused.message,
       "This provider cannot run isolated sandbox tools. Choose Codex or Claude.",

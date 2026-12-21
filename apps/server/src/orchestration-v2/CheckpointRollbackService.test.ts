@@ -67,6 +67,7 @@ const makeRollbackHistory = (
   ) => ReadonlyArray<OrchestrationV2ProviderTurn>,
 ) =>
   Effect.gen(function* () {
+    const compute = yield* ComputeStore.make;
     const store = yield* ProjectionStore.ProjectionStoreV2;
     const now = yield* DateTime.now;
     const threadId = ThreadId.make("rollback-history");
@@ -332,6 +333,7 @@ const makeRollbackHistory = (
     const serviceLayer = layerCheckpointRollbackService.pipe(
       Layer.provide(
         Layer.mergeAll(
+          Layer.succeed(ComputeStore.ComputeStore, compute),
           ThreadCommandExecutor.layer,
           IdAllocator.layer,
           Layer.mock(CheckpointService.CheckpointServiceV2)({
@@ -401,6 +403,7 @@ const makeRollbackHistory = (
       }).pipe(Effect.provide(serviceLayer));
 
     return {
+      compute,
       store,
       now,
       threadId,
@@ -567,13 +570,10 @@ it.layer(
   it.effect("refuses to rewind a thread in a sandbox before anything changes", () =>
     Effect.gen(function* () {
       const history = yield* makeRollbackHistory();
-      const compute = yield* ComputeStore.make;
-      yield* compute.bindings.insert(sandboxBinding(history.threadId));
+      yield* history.compute.bindings.insert(sandboxBinding(history.threadId));
 
       for (const restoreFiles of [true, false]) {
-        const error = yield* history
-          .rollback(2, restoreFiles)
-          .pipe(Effect.provideService(ComputeStore.ComputeStore, compute), Effect.flip);
+        const error = yield* history.rollback(2, restoreFiles).pipe(Effect.flip);
         if (error._tag !== "CheckpointRollbackExecutionError") throw error;
         assert.equal(error.reason, "sandbox-workspace");
         assert.include(CheckpointRollbackService.rollbackFailureClientMessage(error), "sandbox");

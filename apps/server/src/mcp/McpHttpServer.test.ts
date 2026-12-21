@@ -1,3 +1,4 @@
+import { layerUnbound } from "../compute/ComputeService.testkit.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -692,6 +693,7 @@ it.effect(
             }),
           ),
         ).pipe(
+          Layer.provide(layerUnbound),
           Layer.provide(ServerSettings.layerTest()),
           Layer.provide(
             Layer.mock(McpSessionRegistry.McpSessionRegistry)({
@@ -810,6 +812,7 @@ it.effect("answers 2026-07-28 discovery and keeps 2025-06-18 as the initialize f
           }),
         ),
       ).pipe(
+        Layer.provide(layerUnbound),
         Layer.provide(ServerSettings.layerTest()),
         Layer.provide(
           Layer.mock(McpSessionRegistry.McpSessionRegistry)({
@@ -977,6 +980,7 @@ it.effect("admits provider and OAuth client credentials and points only clients 
           }),
         ),
       ).pipe(
+        Layer.provide(layerUnbound),
         Layer.provide(ServerSettings.layerTest()),
         Layer.provide(
           Layer.mock(McpSessionRegistry.McpSessionRegistry)({
@@ -1145,6 +1149,7 @@ it.effect("accepts case-insensitive MCP bearer schemes and diagnoses rejected cr
       });
       yield* HttpRouter.serve(
         McpHttpServer.layerMcpTransport(Layer.empty).pipe(
+          Layer.provide(layerUnbound),
           Layer.provide(McpOAuth.layerMcpClientAuthenticator),
           Layer.provide(ServerSettings.layerTest()),
         ),
@@ -1227,6 +1232,7 @@ it.effect("gives outside clients an upload URL on the origin their request reach
       const serverLayer = McpHttpServer.layerMcpTransport(
         McpHttpServer.layerAttachmentToolkit,
       ).pipe(
+        Layer.provide(layerUnbound),
         Layer.provide(ServerSettings.layerTest()),
         Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
         Layer.provide(
@@ -1362,6 +1368,7 @@ it.effect("hides review-note tools while off", () =>
           }),
         ),
       ).pipe(
+        Layer.provide(layerUnbound),
         Layer.provide(Layer.succeedContext(settingsContext)),
         Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
         Layer.provide(
@@ -1471,6 +1478,7 @@ it.effect("offers agent feedback tools only while the setting is on, to every cl
           McpHttpServer.layerToolSearch,
         ),
       ).pipe(
+        Layer.provide(layerUnbound),
         Layer.provide(Layer.succeedContext(settingsContext)),
         Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
         Layer.provide(Layer.mock(Feedback.FeedbackService)({})),
@@ -1597,6 +1605,7 @@ it.effect(
         const serverLayer = McpHttpServer.layerMcpTransport(
           McpHttpServer.layerPullRequestsToolkit,
         ).pipe(
+          Layer.provide(layerUnbound),
           Layer.provide(ServerSettings.layerTest()),
           Layer.provide(
             Layer.mock(McpSessionRegistry.McpSessionRegistry)({
@@ -1712,6 +1721,7 @@ it.effect("admits an MCP request while the thread's forge lookup has not answere
       const serverLayer = McpHttpServer.layerMcpTransport(
         McpHttpServer.layerPullRequestsToolkit,
       ).pipe(
+        Layer.provide(layerUnbound),
         Layer.provide(ServerSettings.layerTest()),
         Layer.provide(
           Layer.mock(McpSessionRegistry.McpSessionRegistry)({
@@ -1808,6 +1818,7 @@ it.effect(
             }),
           ),
         ).pipe(
+          Layer.provide(layerUnbound),
           Layer.provide(ServerSettings.layerTest()),
           Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
           Layer.provide(
@@ -1988,6 +1999,7 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
           McpHttpServer.layerToolSearch,
         ),
       ).pipe(
+        Layer.provide(layerUnbound),
         Layer.provide(ServerSettings.layerTest()),
         Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
         Layer.provide(

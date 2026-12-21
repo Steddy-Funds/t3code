@@ -59,6 +59,7 @@ export const layer: Layer.Layer<
   CheckpointCaptureServiceV2,
   never,
   | CheckpointService.CheckpointServiceV2
+  | ComputeStore
   | EventSink.EventSinkV2
   | IdAllocator.IdAllocatorV2
   | ProjectionStore.ProjectionStoreV2
@@ -72,7 +73,7 @@ export const layer: Layer.Layer<
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
     const currentBinding = yield* launchBinding;
-    const compute = Option.getOrUndefined(yield* Effect.serviceOption(ComputeStore));
+    const compute = yield* ComputeStore;
 
     const execute = Effect.fn("orchestrationV2.checkpointCapture.execute")(function* (input: {
       readonly threadId: ThreadId;
@@ -117,9 +118,7 @@ export const layer: Layer.Layer<
       }
 
       const computeRun =
-        compute && run.activeAttemptId !== null
-          ? yield* compute.runs.get(run.activeAttemptId)
-          : null;
+        run.activeAttemptId === null ? null : yield* compute.runs.get(run.activeAttemptId);
       // A sandbox run's files are on its worker. Its checkpoint keeps its place in the history, but
       // the host checkout under the same thread is not what the run changed.
       const withoutFiles =
@@ -301,7 +300,7 @@ export const layer: Layer.Layer<
           const { delegatedCompletion: _delegatedCompletion, ...runWithoutDelegatedCompletion } =
             currentRun;
           // Before the commit: a retry after it returns early and would never add this.
-          if (compute && computeRun)
+          if (computeRun)
             yield* setRunCheckpoint(compute, computeRun.value.attemptId, checkpoint.id);
           yield* eventSink.commitCommand({
             commandId,

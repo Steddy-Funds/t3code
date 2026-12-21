@@ -1,3 +1,4 @@
+import { layerUnbound } from "../compute/ComputeService.testkit.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
@@ -223,7 +224,14 @@ it.effect("keeps one queued occurrence of a recurring task while its bound threa
       yield* TestClock.adjust("61 seconds");
       yield* Effect.flatten(Ref.get(runDueWork));
       expect(yield* queuedOccurrencesOf(once.id)).toBe(2);
-    }).pipe(Effect.provide(ScheduledTaskService.layer.pipe(Layer.provide(layerDependencies))));
+    }).pipe(
+      Effect.provide(
+        ScheduledTaskService.layer.pipe(
+          Layer.provide(layerUnbound),
+          Layer.provide(layerDependencies),
+        ),
+      ),
+    );
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
@@ -285,7 +293,14 @@ it.effect(
         yield* TestClock.adjust("6 seconds");
         yield* TestClock.adjust("60 seconds");
         expect(yield* Deferred.await(launched)).toBe(created.task.title);
-      }).pipe(Effect.provide(ScheduledTaskService.layer.pipe(Layer.provide(layerDependencies))));
+      }).pipe(
+        Effect.provide(
+          ScheduledTaskService.layer.pipe(
+            Layer.provide(layerUnbound),
+            Layer.provide(layerDependencies),
+          ),
+        ),
+      );
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
@@ -317,7 +332,12 @@ it.effect("a fixed-time slot missed while the server was off shows on the task",
     );
     const withServer = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(
-        Effect.provide(ScheduledTaskService.layer.pipe(Layer.provide(layerDependencies))),
+        Effect.provide(
+          ScheduledTaskService.layer.pipe(
+            Layer.provide(layerUnbound),
+            Layer.provide(layerDependencies),
+          ),
+        ),
       );
 
     const taskId = yield* withServer(
@@ -488,7 +508,14 @@ it.effect(
         yield* Effect.flatten(Ref.get(runDueWork));
 
         expect(yield* Ref.get(sends)).toBe(0);
-      }).pipe(Effect.provide(ScheduledTaskService.layer.pipe(Layer.provide(layerDependencies))));
+      }).pipe(
+        Effect.provide(
+          ScheduledTaskService.layer.pipe(
+            Layer.provide(layerUnbound),
+            Layer.provide(layerDependencies),
+          ),
+        ),
+      );
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
@@ -538,6 +565,13 @@ it.effect("a dispatch that never returns does not stop other due tasks", () =>
       // Both are due within one tick; the first one's launch never returns.
       for (let minute = 0; minute < 5; minute++) yield* TestClock.adjust("61 seconds");
       expect(yield* Ref.get(launched)).toContain("Healthy");
-    }).pipe(Effect.provide(ScheduledTaskService.layer.pipe(Layer.provide(layerDependencies))));
+    }).pipe(
+      Effect.provide(
+        ScheduledTaskService.layer.pipe(
+          Layer.provide(layerUnbound),
+          Layer.provide(layerDependencies),
+        ),
+      ),
+    );
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );

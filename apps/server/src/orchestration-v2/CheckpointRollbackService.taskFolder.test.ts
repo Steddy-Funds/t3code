@@ -23,6 +23,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 
+import { layerEmptyStore } from "../compute/ComputeService.testkit.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
@@ -152,6 +153,7 @@ const layerFor = (state: State, options: Options) => {
     layerCheckpoints,
     IdAllocator.layer,
     CheckpointCaptureService.layer.pipe(
+      Layer.provide(layerEmptyStore),
       Layer.provide(
         Layer.mergeAll(
           layerCheckpoints,
@@ -163,6 +165,7 @@ const layerFor = (state: State, options: Options) => {
       ),
     ),
     CheckpointRollbackService.layer.pipe(
+      Layer.provide(layerEmptyStore),
       Layer.provide(
         Layer.mergeAll(
           layerCheckpoints,

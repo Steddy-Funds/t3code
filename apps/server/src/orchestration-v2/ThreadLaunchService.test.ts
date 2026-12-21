@@ -1,3 +1,4 @@
+import { layerUnbound } from "../compute/ComputeService.testkit.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
@@ -418,6 +419,7 @@ it.effect.each(
   ({ target, createdBy }) => {
     const harness = makeHarness();
     const layerScheduledTasks = ScheduledTasks.layer.pipe(
+      Layer.provide(layerUnbound),
       Layer.provide(
         Layer.mergeAll(
           harness.layer,
@@ -526,6 +528,7 @@ it.effect("leaves delegated tasks and workflow agent steps out of the top-level 
 it.effect("runs a thread-bound automation on the provider the thread uses now", () => {
   const harness = makeHarness({ adapters: [adapter, claudeAdapter] });
   const layerScheduledTasks = ScheduledTasks.layer.pipe(
+    Layer.provide(layerUnbound),
     Layer.provide(
       Layer.mergeAll(
         harness.layer,
@@ -1064,6 +1067,7 @@ function scratchHarness({ scratch = true }: { readonly scratch?: boolean } = {})
           } as never),
   });
   const layerScheduledTasks = ScheduledTasks.layer.pipe(
+    Layer.provide(layerUnbound),
     Layer.provide(
       Layer.mergeAll(
         harness.layer,

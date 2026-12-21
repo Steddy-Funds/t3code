@@ -134,6 +134,7 @@ export const layerEnforcingCeiling: Layer.Layer<
 export const layerFromProjectStore: Layer.Layer<
   RuntimePolicyV2,
   never,
+  | ComputeService
   | ProjectStore.ProjectStoreV2
   | ProviderInstanceRegistry.ProviderInstanceRegistry
   | ServerSettings.ServerSettingsService
@@ -142,7 +143,7 @@ export const layerFromProjectStore: Layer.Layer<
   RuntimePolicyV2,
   Effect.gen(function* () {
     const projects = yield* ProjectStore.ProjectStoreV2;
-    const compute = Option.getOrUndefined(yield* Effect.serviceOption(ComputeService));
+    const compute = yield* ComputeService;
     const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     // The same ceiling the orchestrator enforces, fixed for the server's life.
@@ -153,18 +154,16 @@ export const layerFromProjectStore: Layer.Layer<
         yield* refuseAboveCeiling(managedPolicy, input.thread);
         const instance = yield* providerInstances.getInstance(input.modelSelection.instanceId);
         const threadId = input.thread.id;
-        const bound = compute
-          ? yield* compute.session({ kind: "thread", threadId }, { threadId }).pipe(
-              Effect.mapError(
-                ({ code, reason }) =>
-                  new RuntimePolicyResolveError({
-                    projectId: input.thread.projectId,
-                    providerInstanceId: input.modelSelection.instanceId,
-                    computeFailure: `Sandbox unavailable (${code}${reason ? " / " + reason : ""}). Check this thread’s compute binding.`,
-                  }),
-              ),
-            )
-          : null;
+        const bound = yield* compute.session({ kind: "thread", threadId }, { threadId }).pipe(
+          Effect.mapError(
+            ({ code, reason }) =>
+              new RuntimePolicyResolveError({
+                projectId: input.thread.projectId,
+                providerInstanceId: input.modelSelection.instanceId,
+                computeFailure: `Sandbox unavailable (${code}${reason ? " / " + reason : ""}). Check this thread’s compute binding.`,
+              }),
+          ),
+        );
         if (bound && instance?.driverKind !== "codex" && instance?.driverKind !== "claudeAgent") {
           return yield* new RuntimePolicyResolveError({
             projectId: input.thread.projectId,

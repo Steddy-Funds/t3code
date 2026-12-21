@@ -25,6 +25,7 @@ import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { layerEmptyStore } from "../compute/ComputeService.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ComputeStore from "../compute/ComputeStore.ts";
 import { sandboxBinding } from "../compute/workspace/Workspaces.testkit.ts";
@@ -316,6 +317,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
 
         const committed = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
         const layerCapture = CheckpointCaptureService.layer.pipe(
+          Layer.provide(layerEmptyStore),
           Layer.provide(
             Layer.mergeAll(
               IdAllocator.layer,
@@ -628,6 +630,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
 
       const committed = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
       const layerCapture = CheckpointCaptureService.layer.pipe(
+        Layer.provide(layerEmptyStore),
         Layer.provide(
           Layer.mergeAll(
             IdAllocator.layer,
@@ -831,6 +834,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
 
         const committed = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
         const layerCapture = CheckpointCaptureService.layer.pipe(
+          Layer.provide(layerEmptyStore),
           Layer.provide(
             Layer.mergeAll(
               IdAllocator.layer,
@@ -1070,6 +1074,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         };
         const commits = yield* Ref.make(0);
         const layerCapture = CheckpointCaptureService.layer.pipe(
+          Layer.provide(layerEmptyStore),
           Layer.provide(
             Layer.mergeAll(
               IdAllocator.layer,
@@ -1440,6 +1445,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         layerVcsProcess,
         layerCheckpointService,
         CheckpointCaptureService.layer.pipe(
+          Layer.provide(layerEmptyStore),
           Layer.provide(
             Layer.mergeAll(
               IdAllocator.layer,
@@ -2076,6 +2082,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         capturedAt: now,
       });
       const layerCapture = CheckpointCaptureService.layer.pipe(
+        Layer.provide(layerEmptyStore),
         Layer.provide(
           Layer.mergeAll(
             IdAllocator.layer,

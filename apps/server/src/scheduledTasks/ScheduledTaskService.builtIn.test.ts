@@ -20,6 +20,7 @@ import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import { layerUnbound } from "../compute/ComputeService.testkit.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -78,7 +79,7 @@ const serviceLayer = (
     NodeCrypto.layer,
     Scheduler.layer,
   );
-  return ScheduledTaskService.layer.pipe(Layer.provide(dependencies));
+  return ScheduledTaskService.layer.pipe(Layer.provide(layerUnbound), Layer.provide(dependencies));
 };
 
 const withService = <A, E>(

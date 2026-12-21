@@ -1,7 +1,6 @@
 import type { ComputeFailure, ThreadId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { McpSchema } from "effect/ai";
 
@@ -43,14 +42,9 @@ export const boundary = Effect.fn("ComputeTools.boundary")(function* (
 }, publicResult);
 
 export const makeBoundary = Effect.gen(function* () {
-  const store = Option.getOrUndefined(yield* Effect.serviceOption(ComputeStore));
-  const service = Option.getOrUndefined(yield* Effect.serviceOption(ComputeService));
-  return (thread: Invocation.McpThreadCaller) =>
-    store && service
-      ? boundary(store, service, thread)
-      : thread.computeRevision !== undefined || store || service
-        ? Effect.fail(failure("unavailable", "policy"))
-        : Effect.undefined;
+  const store = yield* ComputeStore;
+  const service = yield* ComputeService;
+  return (thread: Invocation.McpThreadCaller) => boundary(store, service, thread);
 });
 
 export const permitted = (access: Access, method: string, name: string) => {
@@ -70,8 +64,7 @@ const content = (value: unknown) => [{ type: "text" as const, text: JSON.stringi
 
 // `permitted` replaces the McpToolAccess checks: only the binding and grants decide these tools.
 export const registrations = Effect.gen(function* () {
-  const service = Option.getOrUndefined(yield* Effect.serviceOption(ComputeService));
-  if (!service) return [];
+  const service = yield* ComputeService;
   return yield* Effect.forEach(computeTools, ({ name, description, inputSchema, invoke }) =>
     decodeTool({ name, description, inputSchema }).pipe(
       Effect.orDie,

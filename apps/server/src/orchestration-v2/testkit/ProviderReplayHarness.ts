@@ -22,6 +22,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
+import { layerUnbound } from "../../compute/ComputeService.testkit.ts";
 import * as CheckpointStore from "../../checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../../config.ts";
 import * as McpSessionRegistryTestkit from "../../mcp/McpSessionRegistry.testkit.ts";
@@ -373,7 +374,7 @@ export function layerWithRegistry<Error>(
     }),
   );
   const layerReplayRuntime = Layer.mergeAll(
-    RuntimeLayer.layerCore,
+    RuntimeLayer.layerCore.pipe(Layer.provide(layerUnbound)),
     RuntimeLayer.layerEventSink,
     EffectOutbox.layer,
     // The same memoized instances the orchestrator and run execution service use.

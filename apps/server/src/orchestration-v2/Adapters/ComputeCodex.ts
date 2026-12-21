@@ -12,7 +12,7 @@ import type { ComputeSessionContext } from "@t3tools/contracts";
 
 import { failure } from "../../compute/Core.ts";
 import { computeInstructions } from "../../compute/Launch.ts";
-import { isComputeTool } from "../../compute/Tools.ts";
+import { isBoundTool } from "../../compute/Tools.ts";
 
 const dynamicSupport = Schema.decodeUnknownEffect(
   Schema.fromJsonString(
@@ -55,8 +55,6 @@ export const preflight = Effect.fn("ComputeCodex.preflight")(
   Effect.mapError(() => failure("unsupported_surface", "native_tools")),
 );
 
-const trustedTool = (name: string) =>
-  isComputeTool(name) || ["delegate_task", "task_status", "task_cancel"].includes(name);
 const refused: CodexSchema.DynamicToolCallResponse = {
   success: false,
   contentItems: [
@@ -80,7 +78,7 @@ export const connect = Effect.fn("ComputeCodex.connect")(
       Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
       Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
     );
-    const tools = (yield* client.listTools()).filter((t) => trustedTool(t.name));
+    const tools = (yield* client.listTools()).filter((t) => isBoundTool(t.name));
     if (!tools.some((t) => t.name === "compute_read"))
       return yield* failure("unsupported_surface", "protocol");
     const calls = new Set<string>();

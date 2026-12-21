@@ -13,6 +13,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { afterEach, vi } from "vite-plus/test";
 
+import { layerUnbound } from "../compute/ComputeService.testkit.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -41,7 +42,10 @@ const dependencies = Layer.mergeAll(
   Layer.mock(ThreadManagementService.ThreadManagementService)({}),
   Layer.mock(SecretRequests.SecretRequests)({}),
 );
-const serviceLayer = ScheduledTaskService.layer.pipe(Layer.provide(dependencies));
+const serviceLayer = ScheduledTaskService.layer.pipe(
+  Layer.provide(layerUnbound),
+  Layer.provide(dependencies),
+);
 const decodeInput = Schema.decodeUnknownEffect(ScheduledTaskUpsertInput);
 const input = {
   commandId: "interval-duration",
@@ -124,6 +128,7 @@ it.effect.each([
 
 // Each launch takes two minutes, so a manual run can start before the run time and end after it.
 const slowLaunchLayer = ScheduledTaskService.layer.pipe(
+  Layer.provide(layerUnbound),
   Layer.provide(
     Layer.merge(
       dependencies,
@@ -179,6 +184,7 @@ it.effect("starts a timed run only after its gate script exits 0", () =>
     const gateCwds = yield* Queue.unbounded<string | undefined>();
     const launched = yield* Deferred.make<void>();
     const gatedLayer = ScheduledTaskService.layer.pipe(
+      Layer.provide(layerUnbound),
       Layer.provide(
         Layer.mergeAll(
           dependencies,
@@ -237,6 +243,7 @@ it.effect.each([
       yield* TestClock.setTime(Date.parse("2026-11-01T08:00:00.000Z"));
       const gateCwds = yield* Queue.unbounded<string | undefined>();
       const gatedLayer = ScheduledTaskService.layer.pipe(
+        Layer.provide(layerUnbound),
         Layer.provide(
           Layer.mergeAll(
             dependencies,

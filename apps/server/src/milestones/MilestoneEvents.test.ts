@@ -29,6 +29,7 @@ import {
   HttpServerResponse,
 } from "effect/http";
 
+import { layerUnbound } from "../compute/ComputeService.testkit.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
@@ -156,7 +157,12 @@ const serveWith = Effect.fnUntraced(function* (settings: { readonly workflowsEna
     }, Effect.orDie),
   );
   yield* HttpRouter.serve(
-    Layer.merge(McpHttpServer.layerMcpTransport(McpHttpServer.layerMilestoneEvents), receiver).pipe(
+    Layer.merge(
+      McpHttpServer.layerMcpTransport(McpHttpServer.layerMilestoneEvents).pipe(
+        Layer.provide(layerUnbound),
+      ),
+      receiver,
+    ).pipe(
       Layer.provide(
         ConfigProvider.layer(
           ConfigProvider.fromEnv({

@@ -1,3 +1,4 @@
+import { layerUnbound } from "../compute/ComputeService.testkit.ts";
 import * as LoadPauseDocker from "./LoadPauseDocker.ts";
 import { pinOrderKeyBetween } from "@t3tools/shared/pinOrderKey";
 import { FetchHttpClient } from "effect/http";
@@ -6,7 +7,6 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
-import { layerUnbound } from "../compute/ComputeService.testkit.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
@@ -397,7 +397,7 @@ const layerProjectionReplayTest = ProjectionReplay.layer.pipe(
 );
 
 const layerTest = Layer.mergeAll(
-  RuntimeLayer.layer,
+  RuntimeLayer.layer.pipe(Layer.provide(layerUnbound)),
   layerProjectionReplayTest,
   RuntimeLayer.layerEventSink,
   ProjectStore.layer,
@@ -417,7 +417,10 @@ const layerTest = Layer.mergeAll(
   Layer.provide(layerPlatformTest),
 );
 
-const layerLegacyImportTest = Layer.merge(RuntimeLayer.layer, layerProjectionReplayTest).pipe(
+const layerLegacyImportTest = Layer.merge(
+  RuntimeLayer.layer.pipe(Layer.provide(layerUnbound)),
+  layerProjectionReplayTest,
+).pipe(
   Layer.provide(layerGitWorkflowTest),
   Layer.provide(layerProjectServiceTest),
   Layer.provide(McpSessionRegistryTestkit.layer),
@@ -507,7 +510,7 @@ const layerThreadLaunchBase = ThreadLaunchService.layer.pipe(
 );
 
 const layerBaseRuntime = Layer.mergeAll(
-  RuntimeLayer.layer,
+  RuntimeLayer.layer.pipe(Layer.provide(layerUnbound)),
   RuntimeLayer.layerEventSink,
   RuntimeLayer.layerEventInfrastructure,
   EffectOutbox.layer,
@@ -516,6 +519,7 @@ const layerBaseRuntime = Layer.mergeAll(
 );
 
 const layerScheduledTasksForCleanup = RuntimeLayer.layerScheduledTask.pipe(
+  Layer.provide(layerUnbound),
   Layer.provide(
     Layer.mergeAll(
       ManagedPolicy.layerTest(),
@@ -5572,7 +5576,7 @@ const queueResumeDisabledInstanceProjectId = ProjectId.make(
 );
 
 const layerQueueResumeDisabledInstanceTest = Layer.mergeAll(
-  RuntimeLayer.layer,
+  RuntimeLayer.layer.pipe(Layer.provide(layerUnbound)),
   RuntimeLayer.layerEventSink,
   ProjectStore.layer,
   ProjectionStore.layer,

@@ -141,9 +141,6 @@ describe("preview IPC methods", () => {
       PreviewIpc.resolvePartitionScope("other", undefined, service("one")),
     ];
     expect(new Set(scopes.map(({ scope }) => scope)).size).toBe(scopes.length);
-    expect(scopes.map(({ persistent }) => persistent)).toEqual([
-      ...[true, true, true, true],
-      ...[false, false, false, false],
-    ]);
+    expect(scopes.map(({ persistent }) => persistent)).toEqual(scopes.map((_, index) => index < 4));
   });
 });

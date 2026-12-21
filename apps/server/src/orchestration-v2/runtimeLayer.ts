@@ -21,6 +21,7 @@ import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.t
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ThreadWorkspaceService from "../project/ThreadWorkspaceService.ts";
 import * as BackgroundCompactionService from "./BackgroundCompactionService.ts";
+import * as ComputeStore from "../compute/ComputeStore.ts";
 import * as CheckpointCaptureService from "./CheckpointCaptureService.ts";
 import * as CheckpointService from "./CheckpointService.ts";
 import * as CheckpointRollbackService from "./CheckpointRollbackService.ts";
@@ -146,6 +147,7 @@ const layerContextHandoffServiceProvided = ContextHandoffService.layer.pipe(
 const layerProviderSessionManagerProvided = ProviderSessionManager.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
+      ComputeStore.layer,
       layerEventSink,
       IdAllocator.layer,
       layerProviderEventIngestorProvided,
@@ -178,6 +180,7 @@ const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pip
   Layer.provide(
     Layer.mergeAll(
       BackgroundCompactionService.layer,
+      ComputeStore.layer,
       layerContextHandoffServiceProvided,
       layerEventSink,
       IdAllocator.layer,
@@ -200,6 +203,7 @@ const layerRuntimeRequestServiceProvided = RuntimeRequestService.layer.pipe(
 const layerCheckpointRollbackServiceProvided = CheckpointRollbackService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
+      ComputeStore.layer,
       ProjectStore.layer,
       layerCheckpointServiceProvided,
       layerEventSink,
@@ -212,6 +216,7 @@ const layerCheckpointRollbackServiceProvided = CheckpointRollbackService.layer.p
 const layerCheckpointCaptureServiceProvided = CheckpointCaptureService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
+      ComputeStore.layer,
       layerCheckpointServiceProvided,
       layerEventSink,
       IdAllocator.layer,

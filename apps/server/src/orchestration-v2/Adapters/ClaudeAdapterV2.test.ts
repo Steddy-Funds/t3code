@@ -11,6 +11,7 @@ import type {
   ElicitationRequest,
   ElicitationResult,
   Query as ClaudeQuery,
+  SDKControlGetContextUsageResponse,
   SDKMessage,
   SDKResultMessage,
   SDKUserMessage,
@@ -35,6 +36,9 @@ import {
   ChatImageAttachment,
   CheckpointId,
   ClaudeSettings,
+  type ComputeSessionContext,
+  ComputeTargetId,
+  ComputeWorkspaceId,
   EnvironmentId,
   MessageId,
   type ModelSelection,
@@ -1476,6 +1480,171 @@ describe("ClaudeAdapterV2 provider installation gate", () => {
         ["launch", "mcp", "launch", "running"],
       );
     }).pipe(Effect.provide(layerAdapterTest)),
+  );
+});
+
+describe("ClaudeAdapterV2 sandbox threads", () => {
+  const threadId = ThreadId.make("thread-claude-sandbox");
+  const compute: ComputeSessionContext = {
+    binding: {
+      threadId,
+      revision: 5,
+      state: "bound",
+      provider: "sbx",
+      environmentId: EnvironmentId.make("adapter-host"),
+      target: { targetId: ComputeTargetId.make("worker-only"), generation: 2 },
+      workspaceId: ComputeWorkspaceId.make("workspace"),
+      roots: ["/guest"],
+      policyRevision: 10,
+      snapshotDigest: null,
+      skillDigest: null,
+    },
+    authorized: [],
+    instructions: "guest instructions",
+    skillIndex: "guest skill index",
+  };
+  const sandboxServer = {
+    name: "t3-code",
+    status: "connected" as const,
+    tools: [{ name: "compute_read" }, { name: "delegate_task" }],
+  };
+  type Surface = Pick<ClaudeAdapterV2.ClaudeAgentSdkQuerySession, "mcpServerStatus"> & {
+    readonly context: string;
+  };
+
+  const startBound = Effect.fn(function* (surface: Surface) {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-main-" });
+    yield* fileSystem.writeFileString(
+      `${home}/.credentials.json`,
+      '{"claudeAiOauth":{"accessToken":"main-access","refreshToken":"main-refresh"}}',
+    );
+    const opened: Array<ClaudeAdapterV2.ClaudeAgentSdkQueryOptions> = [];
+    const offered: Array<SDKUserMessage> = [];
+    let closed = 0;
+    const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
+      instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
+      settings: {
+        ...DEFAULT_CLAUDE_SETTINGS,
+        homePath: home,
+        launchArgs: "--add-dir /host --permission-mode bypassPermissions",
+      },
+      environment: { UNRELATED_SECRET: "host-secret" },
+      attachmentsDir: home,
+      fileSystem,
+      path: yield* Path.Path,
+      random: yield* SecureRandom.SecureRandom,
+      idAllocator: yield* IdAllocator.IdAllocatorV2,
+      queryRunner: {
+        allocateSessionId: Effect.succeed("native-thread-claude-sandbox"),
+        open: (input) =>
+          Effect.sync(() => {
+            opened.push(input.options);
+            return {
+              messages: Stream.never,
+              offer: (message) => Effect.sync(() => void offered.push(message)),
+              setModel: () => Effect.void,
+              applyFlagSettings: () => Effect.void,
+              setPermissionMode: () => Effect.die("unexpected permission mode change"),
+              renameSession: () => Effect.void,
+              backgroundTasks: () => Effect.succeed(false),
+              mcpServerStatus: surface.mcpServerStatus,
+              contextUsage: Effect.succeed({
+                categories: [{ id: surface.context, kind: "used" }],
+              } as SDKControlGetContextUsageResponse),
+              readMcpResource: () => Effect.die("unexpected MCP resource read"),
+              callMcpTool: () => Effect.die("unexpected MCP tool call"),
+              mcpAuthenticate: () => Effect.die("unexpected MCP sign-in"),
+              mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
+              reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
+              listPermissionRules: Effect.die("unexpected permission rules read"),
+              stopTask: () => Effect.void,
+              interrupt: Effect.void,
+              close: Effect.sync(() => void closed++),
+            };
+          }),
+        forkSession: () => Effect.die("unused"),
+        subagentLaunchToolUseId: () => Effect.succeed(null),
+        subagentModel: () => Effect.succeed(null),
+        assertComplete: Effect.void,
+      },
+    });
+    const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      cwd: null,
+      compute,
+    });
+    const session = {
+      threadId,
+      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      runtimePolicy,
+    };
+    const runtime = yield* adapter.openSession({
+      ...session,
+      providerSessionId: ProviderSessionId.make("provider-session-claude-sandbox"),
+    });
+    const input = makeClaudeTestTurnInput({
+      threadId,
+      providerThread: yield* runtime.ensureThread(session),
+      now: yield* DateTime.now,
+      attemptId: RunAttemptId.make("attempt-claude-sandbox"),
+      text: "/init",
+      attachments: [],
+      runtimePolicy,
+    });
+    return { runtime, input, opened, offered, closed: () => closed };
+  });
+
+  it.effect("starts Claude with only the sandbox tools and none of this server's context", () =>
+    Effect.gen(function* () {
+      const { runtime, input, opened, offered } = yield* startBound({
+        mcpServerStatus: Effect.succeed([sandboxServer]),
+        context: "mcp_tools",
+      });
+      yield* runtime.startTurn(input);
+      const { env, systemPrompt, cwd, settings, ...options } = opened[0]!;
+      assert.deepInclude(options, {
+        tools: [],
+        allowedTools: ["mcp__t3-code__*"],
+        permissionMode: "dontAsk",
+        settingSources: [],
+        skills: [],
+        plugins: [],
+        strictMcpConfig: true,
+      });
+      for (const native of ["canUseTool", "hooks", "additionalDirectories", "extraArgs"])
+        assert.notProperty(options, native);
+      assert.deepInclude(settings, { disableAllHooks: true, autoMemoryEnabled: false });
+      assert.include(systemPrompt, "guest skill index");
+      assert.include(cwd, "t3-isolated-");
+      assert.include(env?.CLAUDE_CONFIG_DIR, "t3-isolated-");
+      // Neither the sign-in nor another host secret travels in the options.
+      assert.notMatch(JSON.stringify(opened), /main-access|main-refresh|host-secret/);
+
+      const sent = JSON.stringify(offered[0]?.message.content);
+      assert.match(sent, /<t3_compute>.*<\/t3_compute>.*\/init/);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("sends nothing to a Claude that loaded anything else", () =>
+    Effect.gen(function* () {
+      const extraTool = { ...sandboxServer, tools: [...sandboxServer.tools, { name: "shell" }] };
+      const surfaces: ReadonlyArray<Surface> = [
+        { mcpServerStatus: Effect.succeed([]), context: "mcp_tools" },
+        { mcpServerStatus: Effect.succeed([extraTool]), context: "mcp_tools" },
+        {
+          mcpServerStatus: Effect.succeed([sandboxServer, { name: "x", status: "failed" }]),
+          context: "mcp_tools",
+        },
+        { mcpServerStatus: Effect.succeed([sandboxServer]), context: "memory_files" },
+      ];
+      for (const surface of surfaces) {
+        const { runtime, input, offered, closed } = yield* startBound(surface);
+        yield* runtime.startTurn(input).pipe(Effect.flip);
+        assert.deepEqual([offered.length, closed()], [0, 1]);
+      }
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 });
 

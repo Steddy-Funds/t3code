@@ -3,6 +3,7 @@ import { assert, it } from "@effect/vitest";
 import { DEFAULT_TERMINAL_ID, type TerminalEvent, ThreadId } from "@t3tools/contracts";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 
@@ -129,13 +130,20 @@ it.layer(live, { excludeTestServices: true })("sandbox terminals", (it) => {
     }),
   );
 
-  it.effect("ends a terminal visibly when its grant is revoked and opens none after", () =>
+  it.effect("ends a terminal and its shell when its grant is revoked and opens none after", () =>
     Effect.gen(function* () {
-      const { manager, terminal, root, until, hostSpawns, state } = yield* setup;
+      const { manager, terminal, root, until, hostSpawns, revoke } = yield* setup;
       yield* manager.open({ ...terminal, cwd: root });
-      state.revoked = true;
+      yield* manager.write({ ...terminal, data: "echo $$ > shell; echo up-$((1 + 1))\n" });
+      yield* until("up-2");
+      const { readFileString } = yield* FileSystem.FileSystem;
+      const shell = Number(yield* readFileString(`${root}/shell`));
+      assert.isTrue(process.kill(shell, 0));
+      yield* revoke;
       const { event } = yield* until();
-      assert.equal(event.type, "error");
+      assert(event.type === "error");
+      assert.include(event.message, "The sandbox ended this terminal");
+      assert.throws(() => process.kill(shell, 0), /ESRCH/);
       const refused = yield* manager.open({ ...terminal, cwd: root }).pipe(Effect.flip);
       assert.equal(refused._tag, "TerminalComputeError");
       assert.deepEqual(hostSpawns, []);

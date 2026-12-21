@@ -14,14 +14,19 @@ import { refresh, type ControllerPorts } from "./Routing.ts";
 import { snapshots } from "./Snapshots.ts";
 
 export function makeController(ports: ControllerPorts) {
-  const { access, ...jobMethods } = jobs(ports);
+  const { access, deliverCancel, job, cancel, terminal, jobEvents, tunnel, service } = jobs(ports);
   return ComputeService.of({
-    ...administration(ports),
+    ...administration(ports, deliverCancel),
     ...capacity(ports),
     ...bindings(ports),
     ...snapshots(ports),
-    ...jobMethods,
-    ...dispatches(ports, access),
+    job,
+    cancel,
+    terminal,
+    jobEvents,
+    tunnel,
+    service,
+    ...dispatches(ports, access, deliverCancel),
   });
 }
 
@@ -70,9 +75,9 @@ export const recoverPreparations = Effect.fn("ComputeController.recoverPreparati
 
 export const reconcile = Effect.fn("ComputeController.reconcile")(function* (
   ports: ControllerPorts,
-  controller: ComputeService["Service"],
 ) {
   const { store } = ports;
+  const { settle } = jobs(ports);
   yield* store.transaction(reconcileHolds(store));
   const active = yield* store.jobs.active();
   if (!active.length && !(yield* store.bindings.active()).length) return;
@@ -83,10 +88,7 @@ export const reconcile = Effect.fn("ComputeController.reconcile")(function* (
   });
   yield* Effect.forEach(
     active,
-    ({ value: { threadId, jobId } }) =>
-      controller
-        .job({ kind: "thread", threadId }, { threadId, jobId })
-        .pipe(Effect.timeout("10 seconds"), Effect.ignore),
+    ({ value: { jobId } }) => settle(jobId).pipe(Effect.timeout("15 seconds"), Effect.ignore),
     { discard: true, concurrency: 4 },
   );
 }, publicResult);
@@ -98,7 +100,7 @@ export const layer = <E, R>(dependencies: Effect.Effect<ControllerPorts, E, R>) 
       const ports = yield* dependencies;
       yield* ports.store.transaction(recoverPreparations(ports.store)).pipe(publicResult);
       const controller = makeController(ports);
-      yield* reconcile(ports, controller).pipe(
+      yield* reconcile(ports).pipe(
         Effect.catch((error) =>
           Effect.logWarning("Compute reconciliation deferred", { code: error.code }),
         ),

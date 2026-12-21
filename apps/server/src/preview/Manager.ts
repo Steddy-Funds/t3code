@@ -139,7 +139,9 @@ const loopbackUrl = (rawUrl: string) => {
   const local =
     isLocalLoopbackHost(url.hostname) ||
     isWildcardHost(url.hostname) ||
-    /\.localhost\.?$/.test(url.hostname);
+    /\.localhost\.?$/.test(url.hostname) ||
+    // 127.0.0.0/8 and 0.0.0.0 mapped into IPv6, as a parsed URL spells them.
+    /^\[::ffff:(7f[\da-f]{2}:[\da-f]+|0:0)\]$/.test(url.hostname);
   return local ? url : null;
 };
 

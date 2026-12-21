@@ -8,7 +8,9 @@ import {
   EnvironmentId,
   ThreadId,
   type ComputeAdapter,
+  type ComputeFailure,
   type ComputeGrant,
+  type ComputeGrantScope,
   type ComputeProvider,
   type ComputeSandboxTarget,
   type ComputeWorkerRequest,
@@ -23,9 +25,10 @@ import * as TestClock from "effect/testing/TestClock";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import type { ComputeActor, ComputeTransport, ComputeWorkerChannel } from "./ComputePorts.ts";
 import * as ComputeStore from "./ComputeStore.ts";
-import { makeController } from "./Controller.ts";
-import { failure, fingerprint, ref, sameTarget } from "./Core.ts";
+import { makeController, reconcile } from "./Controller.ts";
+import { failure, fingerprint, ref } from "./Core.ts";
 import { recordStatus } from "./Jobs.ts";
+import { authorizeOperation, rawTarget } from "./Policy.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { applySettlement } from "./Settlement.ts";
 
@@ -97,13 +100,64 @@ const bind = {
   source: { kind: "worker" as const },
 };
 
+const terminated = {
+  kind: "terminated" as const,
+  confirmedAtMs: now + 61_000,
+  exitCode: null,
+  signal: "SIGTERM",
+};
+
 const fixture = Effect.fn("compute.fixture")(function* (targets: ComputeSandboxTarget[]) {
   yield* TestClock.setTime(now);
   const store = yield* ComputeStore.ComputeStore;
   for (const provider of ["sbx", "boat"] as const) yield* store.adapters.insert(adapter(provider));
   const calls: string[] = [];
   const requests: ComputeWorkerRequest[] = [];
-  const state = { unknown: false, revoked: false, fail: false, allowCreate: true, targets };
+  const state = {
+    unknown: false,
+    revoked: false,
+    fail: false,
+    allowCreate: true,
+    stops: false,
+    duringDispatch: null as Effect.Effect<ComputeGrant, ComputeFailure> | null,
+    targets,
+  };
+  const started = new Set<string>();
+  const namespaces = new Set<string>();
+  const worker: ComputeWorkerChannel = {
+    request: (request) =>
+      Effect.gen(function* (): Effect.fn.Return<ComputeWorkerResult, ReturnType<typeof failure>> {
+        requests.push(request);
+        if (state.unknown) return yield* failure("unavailable", "channel");
+        const { command } = request;
+        if (command.kind === "terminal") return { kind: "ack" };
+        if ("jobId" in command) {
+          const { jobId } = command;
+          if (command.kind === "dispatch") {
+            if (state.duringDispatch) yield* state.duringDispatch.pipe(Effect.orDie);
+            started.add(jobId);
+          }
+          if (!started.has(jobId)) return { kind: "job", jobId, status: { state: "unknown" } };
+          return {
+            kind: "job",
+            jobId,
+            status:
+              command.kind === "cancel" && state.stops
+                ? { state: "exited", exit: terminated }
+                : { state: "running", handle: "process" },
+          };
+        }
+        return {
+          kind: "content",
+          encoding: "utf8",
+          content: request.target.targetId,
+          digest: "a".repeat(64),
+          truncated: false,
+        };
+      }),
+    events: () => Stream.empty,
+    tunnel: (_, outgoing) => outgoing,
+  };
   const transport: ComputeTransport = {
     enrolled: (_, provider) => Effect.succeed(adapter(provider)),
     inventory: (route) =>
@@ -125,96 +179,77 @@ const fixture = Effect.fn("compute.fixture")(function* (targets: ComputeSandboxT
       Effect.gen(function* () {
         calls.push("channel");
         if (state.fail) return yield* failure("unavailable", "channel");
-        const worker: ComputeWorkerChannel = {
-          request: (request) =>
-            Effect.gen(function* (): Effect.fn.Return<
-              ComputeWorkerResult,
-              ReturnType<typeof failure>
-            > {
-              requests.push(request);
-              if (state.unknown) return yield* failure("unavailable", "channel");
-              const { command } = request;
-              if ("jobId" in command)
-                return {
-                  kind: "job",
-                  jobId: command.jobId,
-                  status: { state: "running", handle: "process" },
-                };
-              return {
-                kind: "content",
-                encoding: "utf8",
-                content: request.target.targetId,
-                digest: "a".repeat(64),
-                truncated: false,
-              };
-            }),
-          events: () => Stream.empty,
-          tunnel: (_, outgoing) => outgoing,
-        };
         return worker;
       }),
   };
+  const grant = (id: string, scope: ComputeGrantScope): ComputeGrant => ({
+    threadId,
+    issuer: fingerprint(["admin"]),
+    revision: 1,
+    expiresAtMs: now + 1_000_000,
+    revokedAtMs: null,
+    grantId: ComputeGrantId.make(id),
+    scope,
+  });
+  for (const t of targets)
+    yield* store.grants.insert(
+      grant(t.targetId, {
+        kind: "sandbox",
+        target: ref(t),
+        operations: [
+          "bind",
+          "read",
+          "exec",
+          "terminal",
+          "lease",
+          "stop",
+          "service",
+          "preview",
+          "capture",
+          "replace",
+          "offload",
+        ],
+        roots,
+      }),
+    );
+  yield* store.grants.insert(
+    grant("new", { kind: "create", adapterId: docker.adapterId, products: ["small"] }),
+  );
   const ports: ControllerPorts = {
     environmentId,
     store,
     drivers: transport,
-    peers: { ...transport, raw: () => Effect.fail(failure("denied", "link")) },
+    peers: {
+      ...transport,
+      raw: ({ namespace }) =>
+        Effect.sync(() => {
+          namespaces.add(namespace);
+          return worker;
+        }),
+    },
     verifyClient: () => Effect.void,
     policy: {
       resolve: (actor, id) =>
         Effect.gen(function* () {
           if (actor.kind !== "client" && actor.threadId !== id)
             return yield* failure("denied", "permission");
-          const base = {
-            threadId: id,
-            issuer: "admin",
-            revision: 1,
-            expiresAtMs: now + 1_000_000,
-            revokedAtMs: null,
-          };
-          const grants: ComputeGrant[] = targets.map((t) => ({
-            ...base,
-            grantId: ComputeGrantId.make(t.targetId),
-            scope: {
-              kind: "sandbox",
-              target: ref(t),
-              operations: [
-                "bind",
-                "read",
-                "exec",
-                "lease",
-                "stop",
-                "service",
-                "preview",
-                "capture",
-                "replace",
-                "offload",
-              ],
-              roots,
-            },
-          }));
-          if (state.allowCreate)
-            grants.push({
-              ...base,
-              grantId: ComputeGrantId.make("new"),
-              scope: { kind: "create", adapterId: docker.adapterId, products: ["small"] },
-            });
+          const live = (yield* store.grants
+            .forThread(threadId)
+            .pipe(Effect.mapError(() => failure("unavailable", "storage"))))
+            .map((row) => row.value)
+            .filter((g) => g.revokedAtMs === null)
+            .filter((g) => state.allowCreate || g.scope.kind !== "create");
           return {
             threadId: id,
             namespace: fingerprint([actor, id]),
             runtimeMode: "full-access" as const,
             interactionMode: "default" as const,
             policyRevision: state.revoked ? 2 : 1,
-            grants: state.revoked ? [] : grants,
+            grants: state.revoked ? [] : live,
           };
         }),
       grantScope: () => Effect.fail(failure("denied", "permission")),
-      authorize: (authority, target) =>
-        authority.grants.some(
-          (g) => g.scope.kind === "sandbox" && sameTarget(g.scope.target, target),
-        )
-          ? Effect.succeed({ raw: null, roots })
-          : Effect.fail(failure("denied", "grant")),
+      authorize: authorizeOperation,
     },
     workspaces: {
       prepare: (access) =>
@@ -259,7 +294,16 @@ const fixture = Effect.fn("compute.fixture")(function* (targets: ComputeSandboxT
         }),
     },
   };
-  return { store, service: makeController(ports), state, calls, requests };
+  return {
+    store,
+    ports,
+    service: makeController(ports),
+    state,
+    calls,
+    requests,
+    grant,
+    namespaces,
+  };
 });
 
 it.effect(
@@ -626,8 +670,12 @@ it.effect("keeps an occupied metered lease charged through cancel, release and e
       (yield* service.job(owner, { threadId, jobId }).pipe(Effect.flip)).reason,
       "grant",
     );
-    state.revoked = false;
     assert.equal((yield* service.cancel(owner, { threadId, jobId })).state, "cancel_requested");
+    assert.equal(
+      (yield* service.cancel(other, { threadId, jobId }).pipe(Effect.flip)).code,
+      "denied",
+    );
+    state.revoked = false;
     assert.equal(
       (yield* service.release(owner, {
         threadId,
@@ -638,15 +686,7 @@ it.effect("keeps an occupied metered lease charged through cancel, release and e
     );
     yield* TestClock.setTime(now + 61_000);
     assert.equal((yield* service.inventory(admin)).budget?.reservedMicros, 1);
-    const statusExited = {
-      state: "exited" as const,
-      exit: {
-        kind: "terminated" as const,
-        confirmedAtMs: now + 61_000,
-        exitCode: null,
-        signal: "SIGTERM",
-      },
-    };
+    const statusExited = { state: "exited" as const, exit: terminated };
     assert.equal((yield* recordStatus(store, jobId, statusExited)).state, "cancelled");
     yield* recordStatus(store, jobId, statusExited);
     assert.equal((yield* store.budget.get(1))?.value.committedMicros, 1);
@@ -708,5 +748,88 @@ it.effect("offloads a verified copy once and preserves the original workspace an
     assert.equal(targetName, docker.name);
     assert.deepEqual(current?.target, initial.binding?.target);
     assert.equal(current?.workspaceId, initial.binding?.workspaceId);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["sandbox", "raw"] as const)(
+  "revoking a %s grant stops its own and inherited jobs, even on a worker that is away",
+  (kind) =>
+    Effect.gen(function* () {
+      const { store, ports, service, state, requests, grant, namespaces } = yield* fixture([
+        docker,
+      ]);
+      const machine = rawTarget(environmentId, "link", "Machine");
+      yield* store.grants.insert(
+        grant("machine", { kind: "raw", target: machine, roots, operations: ["read", "exec"] }),
+      );
+      const grantId = ComputeGrantId.make(kind === "raw" ? "machine" : docker.targetId);
+      const start = Effect.fn("compute.startShell")(function* (actor: ComputeActor, id: ThreadId) {
+        const { revision } = yield* service.bind(actor, { ...bind, threadId: id });
+        const place =
+          kind === "raw"
+            ? { target: ref(machine) }
+            : { holdId: (yield* service.place(actor, { ...request, threadId: id })).holdId };
+        const result = yield* service.dispatch(actor, {
+          threadId: id,
+          bindingRevision: revision,
+          clientRequestId: "shell",
+          ...place,
+          operation: { kind: "terminal", cwd: "/src", columns: 80, rows: 24 },
+        });
+        if (result.kind !== "job") return yield* Effect.die("a shell must have a tracked job");
+        return result.job;
+      });
+      const shells = [yield* start(owner, threadId), yield* start(other, otherId)];
+      const states = Effect.forEach(shells, ({ jobId }) =>
+        store.jobs.get(jobId).pipe(Effect.map((row) => row?.value.state)),
+      );
+      const held = store.holds.active().pipe(Effect.map((rows) => rows.length));
+      const type = (action: { kind: "input"; data: string } | { kind: "close" }) =>
+        service.terminal(owner, { threadId, jobId: shells[0]!.jobId, action });
+      yield* type({ kind: "input", data: "ls" });
+      const before = requests.length;
+      state.unknown = true;
+      yield* service.revoke(admin, {
+        threadId,
+        grantId,
+        expectedRevision: 1,
+        clientRequestId: "revoke",
+      });
+      assert.deepEqual(yield* states, ["cancel_requested", "cancel_requested"]);
+      assert.equal(yield* held, kind === "raw" ? 0 : 2);
+      assert.equal((yield* type({ kind: "input", data: "ls" }).pipe(Effect.flip)).reason, "grant");
+      yield* type({ kind: "close" });
+      state.unknown = false;
+      state.stops = true;
+      yield* reconcile(ports);
+      assert.deepEqual(yield* states, ["cancelled", "cancelled"]);
+      assert.equal(yield* held, 0);
+      assert.deepEqual([...new Set(requests.slice(before).map((r) => r.command.kind))], ["cancel"]);
+      assert.equal(namespaces.size, kind === "raw" ? 2 : 0);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("stops a job whose grant is revoked while the worker is still starting it", () =>
+  Effect.gen(function* () {
+    const { service, state, requests } = yield* fixture([docker]);
+    const { revision: bindingRevision } = yield* service.bind(owner, bind);
+    state.stops = true;
+    state.duringDispatch = service.revoke(admin, {
+      threadId,
+      grantId: ComputeGrantId.make(docker.targetId),
+      expectedRevision: 1,
+      clientRequestId: "revoke",
+    });
+    const result = yield* service.dispatch(owner, {
+      threadId,
+      bindingRevision,
+      clientRequestId: "run",
+      operation: { kind: "exec", command: "sleep 60", cwd: "/src" },
+    });
+    assert.equal(result.kind === "job" ? result.job.state : null, "cancelled");
+    assert.deepEqual(
+      requests.map((r) => r.command.kind),
+      ["dispatch", "cancel", "cancel"],
+    );
   }).pipe(Effect.provide(layer)),
 );

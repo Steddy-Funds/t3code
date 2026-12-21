@@ -203,6 +203,7 @@ const setup = Effect.gen(function* () {
   const manager = Context.get(services, PreviewManager.PreviewManager);
   return {
     ...workers,
+    compute,
     binding,
     main,
     port,
@@ -331,7 +332,7 @@ it.layer(live, { excludeTestServices: true })("sandbox previews", (it) => {
       assert.include(sent, `http://sandbox.invalid:${port}/app`);
       assert.notInclude(sent, "localhost");
 
-      for (const host of ["127.0.0.1", "[::1]", "0.0.0.0", "app.localhost"]) {
+      for (const host of ["127.0.0.1", "[::1]", "0.0.0.0", "app.localhost", "[::ffff:127.0.0.1]"]) {
         const tab = yield* manager.open({ threadId, url: `http://${host}:${port}/` });
         assert.deepEqual(tab.service, service, host);
       }
@@ -369,7 +370,7 @@ it.layer(live, { excludeTestServices: true })("sandbox previews", (it) => {
 
   it.effect("gives a thread no tabs in the server's browser while it is bound", () =>
     Effect.gen(function* () {
-      const { service: compute, client, bind, binding, manager } = yield* setup;
+      const { compute, client, bind, binding, manager } = yield* setup;
       const threadId = ThreadId.make("bound later");
       const other = ThreadId.make("never bound");
       const url = "https://example.com/";

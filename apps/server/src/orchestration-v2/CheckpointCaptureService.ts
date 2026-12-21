@@ -17,6 +17,9 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { ComputeStore } from "../compute/ComputeStore.ts";
+import { launchBinding } from "../compute/Launch.ts";
+import { setRunCheckpoint } from "../compute/records/RunRecords.ts";
 import * as CheckpointService from "./CheckpointService.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -56,6 +59,7 @@ export const layer: Layer.Layer<
   CheckpointCaptureServiceV2,
   never,
   | CheckpointService.CheckpointServiceV2
+  | ComputeStore
   | EventSink.EventSinkV2
   | IdAllocator.IdAllocatorV2
   | ProjectionStore.ProjectionStoreV2
@@ -68,6 +72,8 @@ export const layer: Layer.Layer<
     const ids = yield* IdAllocator.IdAllocatorV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+    const currentBinding = yield* launchBinding;
+    const compute = yield* ComputeStore;
 
     const execute = Effect.fn("orchestrationV2.checkpointCapture.execute")(function* (input: {
       readonly threadId: ThreadId;
@@ -111,6 +117,13 @@ export const layer: Layer.Layer<
         });
       }
 
+      const computeRun =
+        run.activeAttemptId === null ? null : yield* compute.runs.get(run.activeAttemptId);
+      // A sandbox run's files are on its worker. Its checkpoint keeps its place in the history, but
+      // the host checkout under the same thread is not what the run changed.
+      const withoutFiles =
+        sideChat || computeRun !== null || (yield* currentBinding(input.threadId)) !== null;
+
       const capturedAt = yield* DateTime.now;
       const baselineOrdinalWithinScope = Math.max(0, run.ordinal - 1);
       const isPreserved = (ordinalWithinScope: number) =>
@@ -123,12 +136,12 @@ export const layer: Layer.Layer<
           ordinalWithinScope,
           nodeId: rootNode.id,
           capturedAt: run.requestedAt,
-          forceMissing: sideChat,
+          forceMissing: withoutFiles,
         });
       // The tracked Git folders the thread reaches now. One added since the turn began has no
       // baseline, so its first checkpoint lists no files; one removed is simply not captured.
       const repositoryScopes =
-        sideChat || context.thread === undefined
+        withoutFiles || context.thread === undefined
           ? []
           : yield* checkpoints.repositoryScopes({ rootScope: scope, ...context.thread });
       const nested =
@@ -155,7 +168,7 @@ export const layer: Layer.Layer<
           ordinalWithinScope: run.ordinal,
           appRunOrdinal: run.ordinal,
           capturedAt,
-          forceMissing: sideChat,
+          forceMissing: withoutFiles,
           capturesBeforeLock,
           ...excluded(scope),
         });
@@ -286,6 +299,9 @@ export const layer: Layer.Layer<
           // Omit delegatedCompletion to preserve cohort writes made after capture loaded the run.
           const { delegatedCompletion: _delegatedCompletion, ...runWithoutDelegatedCompletion } =
             currentRun;
+          // Before the commit: a retry after it returns early and would never add this.
+          if (computeRun)
+            yield* setRunCheckpoint(compute, computeRun.value.attemptId, checkpoint.id);
           yield* eventSink.commitCommand({
             commandId,
             threadId: input.threadId,

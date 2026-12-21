@@ -1,18 +1,15 @@
 import type { ComputeSessionContext, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import { ComputeStore } from "./ComputeStore.ts";
 import { failure, publicResult, sameTarget } from "./Core.ts";
 
 export const launchBinding = Effect.gen(function* () {
-  const store = Option.getOrUndefined(yield* Effect.serviceOption(ComputeStore));
+  const { bindings } = yield* ComputeStore;
   return (id: ThreadId) =>
-    store
-      ? store.bindings.get(id).pipe(
-          Effect.map((row) => row?.value.binding ?? null),
-          publicResult,
-        )
-      : Effect.succeed(null);
+    bindings.get(id).pipe(
+      Effect.map((row) => row?.value.binding ?? null),
+      publicResult,
+    );
 });
 
 export const verifyLaunch = Effect.fn("Compute.verifyLaunch")(function* (

@@ -1,74 +1,26 @@
 // oxlint-disable effecttsgo/node-builtin-import -- These cases need real Git repositories, modes and links.
 import { assert, describe, it } from "@effect/vitest";
-import {
-  ComputeOperationId,
-  ComputeTargetId,
-  ComputeWorkspaceId,
-  ThreadId,
-  type ComputeFailure,
-  type ComputeWorkerResult,
-  type ComputeWorkspaceCommand,
-} from "@t3tools/contracts";
+import type { ComputeFailure, ComputeWorkerResult } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { digest } from "../Core.ts";
-import { makeGuestWorkspace } from "./GuestWorkspace.ts";
+import { bundleBytes } from "../skills/Install.ts";
 import { baseBytes, manifestBytes, readBase, readManifest } from "./Manifest.ts";
-
-const scratch = Effect.acquireRelease(
-  Effect.sync(() =>
-    NodeFS.realpathSync(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "guest-"))),
-  ),
-  (path) => Effect.sync(() => NodeFS.rmSync(path, { recursive: true, force: true })),
-);
-
-const git = (cwd: string, ...args: string[]) =>
-  NodeChildProcess.execFileSync(
-    "git",
-    ["-c", "user.name=T", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", ...args],
-    { cwd, encoding: "utf8", env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null" } },
-  );
-
-const write = (root: string, path: string, content: string | Uint8Array) => {
-  NodeFS.mkdirSync(NodePath.dirname(NodePath.join(root, path)), { recursive: true });
-  NodeFS.writeFileSync(NodePath.join(root, path), content);
-};
-const text = (root: string, path: string) => NodeFS.readFileSync(NodePath.join(root, path), "utf8");
-const exists = (root: string, path: string) => NodeFS.existsSync(NodePath.join(root, path));
-
-function worker(
-  stateDir: string,
-  roots: readonly string[],
-  thread = "thread-a",
-  id = "work-a",
-  user?: { uid: number; gid: number },
-) {
-  const guest = makeGuestWorkspace({
-    stateDir,
-    skillsDir: NodePath.join(stateDir, "skills"),
-    ...(user ? { user } : {}),
-  });
-  const send = (command: ComputeWorkspaceCommand) =>
-    guest.workspace({
-      version: 1,
-      operationId: ComputeOperationId.make("operation"),
-      target: { targetId: ComputeTargetId.make("target"), generation: 1 },
-      context: {
-        threadId: ThreadId.make(thread),
-        bindingRevision: 1,
-        policyRevision: 1,
-        workspaceId: ComputeWorkspaceId.make(id),
-        roots: [...roots],
-      },
-      command,
-    });
-  return { send };
-}
-type Worker = ReturnType<typeof worker>;
+import {
+  exists,
+  git,
+  repository,
+  scratch,
+  status,
+  text,
+  worker,
+  write,
+  type Worker,
+} from "./Workspaces.testkit.ts";
 
 const captured = (result: ComputeWorkerResult) => {
   if (result.kind !== "manifest") throw new Error(`Expected a manifest, got ${result.kind}`);
@@ -126,26 +78,6 @@ const download = Effect.fn(function* (from: Worker, id: string) {
 const upload = Effect.fn(function* (to: Worker, blobs: ReadonlyMap<string, Uint8Array>) {
   for (const bytes of blobs.values()) yield* stageBlob(to, bytes);
 });
-
-function repository(root: string) {
-  NodeFS.mkdirSync(root, { recursive: true });
-  git(root, "init", "-q", "-b", "feature/work");
-  write(root, ".gitignore", "ignored/\nlocal.env.txt\n");
-  write(root, ".gitattributes", "*.txt text eol=crlf\n");
-  write(root, "both.txt", "one\r\n");
-  write(root, "gone.txt", "staged deletion\r\n");
-  write(root, "lost.txt", "unstaged deletion\r\n");
-  write(root, "run.sh", "echo hi\n");
-  write(root, "same.txt", "same\r\n");
-  write(root, "folder/only.md", "folder\n");
-  write(root, ".env", "TOKEN=committed-secret\n");
-  git(root, "add", "-Af", ".");
-  git(root, "commit", "-qm", "first");
-  write(root, "same.txt", "same again\r\n");
-  git(root, "commit", "-qam", "second");
-}
-
-const status = (root: string) => git(root, "status", "--porcelain=v2", "--branch", "-z");
 
 describe("GuestWorkspace", () => {
   it.effect("moves every in-policy change to another worker and leaves secrets behind", () =>
@@ -225,7 +157,8 @@ describe("GuestWorkspace", () => {
       write(root, ".env.example", "TOKEN=\n");
       write(root, "plain.md", "plain\n");
       NodeFS.linkSync(NodePath.join(root, "plain.md"), NodePath.join(dir, "outside.md"));
-      const { send } = worker(NodePath.join(dir, "state"), [root]);
+      const guest = worker(NodePath.join(dir, "state"), [root]);
+      const { send } = guest;
       const first = pendingApproval(yield* send({ kind: "capture", revision: 2 }));
       assert.deepStrictEqual(
         first.paths.map(({ path }) => path),
@@ -237,7 +170,7 @@ describe("GuestWorkspace", () => {
       );
       assert.notStrictEqual(second.digest, first.digest);
       const id = captured(yield* send({ kind: "capture", revision: 2, exceptions: second }));
-      const manifest = readManifest(yield* fetchBlob({ send }, id));
+      const manifest = readManifest(yield* fetchBlob(guest, id));
       assert.deepStrictEqual(
         manifest.entries.filter((e) => e.approval === "exception").map(({ path }) => path),
         [".env.example", "plain.md"],
@@ -250,9 +183,10 @@ describe("GuestWorkspace", () => {
       const dir = yield* scratch;
       const root = NodePath.join(dir, "work");
       write(root, "note.md", "note\n");
-      const { send } = worker(NodePath.join(dir, "state"), [root]);
+      const guest = worker(NodePath.join(dir, "state"), [root]);
+      const { send } = guest;
       const id = captured(yield* send({ kind: "capture", revision: 2 }));
-      const { manifest } = yield* download({ send }, id);
+      const { manifest } = yield* download(guest, id);
       const [entry] = manifest.entries;
       if (!entry) throw new Error("Expected an entry");
       const changes = [
@@ -367,6 +301,11 @@ describe.runIf(process.getuid?.() === 0)("GuestWorkspace as root", () => {
         NodeChildProcess.spawnSync("sh", ["-c", command], { cwd, encoding: "utf8", ...user });
       const dir = yield* scratch;
       NodeFS.chmodSync(dir, 0o755);
+      // The job user may not reach the developer's own Node.
+      const node = process.execPath;
+      yield* Effect.addFinalizer(() => Effect.sync(() => void (process.execPath = node)));
+      process.execPath = NodePath.join(dir, "node");
+      NodeFS.copyFileSync(node, process.execPath);
       const home = NodePath.join(dir, "home");
       NodeFS.mkdirSync(home);
       const root = NodePath.join(home, "work");
@@ -383,7 +322,28 @@ describe.runIf(process.getuid?.() === 0)("GuestWorkspace as root", () => {
       const id = captured(yield* from.send({ kind: "capture", revision: 2 }));
       if (NodeFS.existsSync(marker))
         assert.strictEqual(NodeFS.readFileSync(marker, "utf8").trim(), "1000");
-      const { blobs } = yield* download(from, id);
+      const { manifest, blobs } = yield* download(from, id);
+      const [base] = manifest.bases;
+      if (!base) throw new Error("Expected a base");
+
+      // Some sandboxes let a job link a file it cannot read into its own folder.
+      const secret = NodePath.join(dir, "root-only");
+      NodeFS.writeFileSync(secret, "root-secret", { mode: 0o600 });
+      for (const path of ["new.md", "same.txt", ".git/shallow", ".git/info/exclude"]) {
+        const linked = NodePath.join(root, path);
+        const aside = `${linked}-aside`;
+        const present = NodeFS.existsSync(linked);
+        if (present) NodeFS.renameSync(linked, aside);
+        NodeFS.linkSync(secret, linked);
+        const result = yield* Effect.exit(from.send({ kind: "capture", revision: 3 }));
+        if (!path.startsWith(".git")) assert.isTrue(Exit.isFailure(result), path);
+        assert.notInclude(JSON.stringify(result), "root-secret");
+        const kept = NodeChildProcess.spawnSync("grep", ["-r", "root-secret", stateDir]);
+        assert.strictEqual(kept.status, 1, path);
+        NodeFS.rmSync(linked);
+        if (present) NodeFS.renameSync(aside, linked);
+      }
+      assert.strictEqual(NodeFS.statSync(secret).uid, 0);
       NodeFS.renameSync(root, `${root}-old`);
 
       const to = worker(stateDir, [root], "thread-a", "work-b", user);
@@ -394,6 +354,38 @@ describe.runIf(process.getuid?.() === 0)("GuestWorkspace as root", () => {
       const mounted = yield* Effect.flip(to.send(restore));
       assert.strictEqual(mounted.code, "unsupported_surface");
       NodeChildProcess.execFileSync("umount", [root]);
+
+      // A job can swap the folder above its root for a link at any moment.
+      const outside = NodePath.join(dir, "outside");
+      NodeFS.mkdirSync(NodePath.join(outside, "work"), { recursive: true });
+      write(outside, "work/kept", "root's own\n");
+      write(outside, ".t3-restore-old/kept", "root's own\n");
+      const listing = () =>
+        NodeChildProcess.execFileSync("find", [outside, "-printf", "%p %U %m %T@\\n"], {
+          encoding: "utf8",
+        });
+      const untouched = listing();
+      const nested = NodePath.join(home, "nested");
+      const inner = worker(stateDir, [NodePath.join(nested, "work")], "thread-a", "work-c", user);
+      const moved = { ...manifest, bases: [{ ...base, root: NodePath.join(nested, "work") }] };
+      yield* upload(inner, blobs);
+      const swapped = yield* stageBlob(inner, manifestBytes(moved));
+      const swapping = { kind: "restore", revision: 2, manifest: swapped } as const;
+      as(`ln -s ${outside} ${nested}`);
+      yield* Effect.flip(inner.send(swapping));
+      as(`rm ${nested} && mkdir ${nested}`);
+      const swapper = NodeChildProcess.spawn(
+        "sh",
+        [
+          "-c",
+          `while :; do mv -T ${nested} ${nested}-real; ln -s ${outside} ${nested}; rm ${nested}; mv -T ${nested}-real ${nested}; done`,
+        ],
+        { ...user, stdio: "ignore" },
+      );
+      for (let tries = 0; tries < 5; tries++) yield* Effect.exit(inner.send(swapping));
+      swapper.kill("SIGKILL");
+      assert.strictEqual(listing(), untouched);
+
       yield* to.send(restore);
 
       const foreign = as(`find ${root} ! -uid 1000 -o ! -gid 1000`);
@@ -402,6 +394,43 @@ describe.runIf(process.getuid?.() === 0)("GuestWorkspace as root", () => {
       assert.strictEqual(as("echo more >> new.md && git add new.md", root).status, 0);
       assert.notStrictEqual(as(`ls ${stateDir}/workspaces`).status, 0);
       assert.notStrictEqual(as(`touch ${stateDir}/roots/x`).status, 0);
+
+      const script = Buffer.from("#!/bin/sh\necho approved\n");
+      const index = Buffer.from("index\n");
+      const bundle = bundleBytes({
+        repository: "https://example.test/approved/skills.git",
+        commit: "c".repeat(40),
+        selection: ["build"],
+        homes: {
+          codex: ".codex/skills",
+          claude: ".claude/skills",
+          antigravity: ".gemini/AGENTS.md",
+        },
+        files: [
+          { path: ".gemini/AGENTS.md", bytes: index, executable: false },
+          { path: "skills/build/go.sh", bytes: script, executable: true },
+        ].map(({ bytes, ...file }) => ({
+          ...file,
+          digest: digest(bytes),
+          sizeBytes: bytes.length,
+        })),
+      });
+      yield* stageBlob(to, script);
+      yield* stageBlob(to, index);
+      const installed = yield* stageBlob(to, bundle);
+      yield* to.send({ kind: "installSkills", manifest: installed });
+      NodeFS.chmodSync(stateDir, 0o711);
+      const folder = NodePath.join(stateDir, "skills", installed, "home/skills/build");
+      assert.strictEqual(as(`${folder}/go.sh`).stdout, "approved\n");
+      for (const command of [
+        `echo x >> ${folder}/go.sh`,
+        `chmod u+w ${folder}/go.sh`,
+        `rm -f ${folder}/go.sh`,
+        `touch ${folder}/x`,
+        `mv ${stateDir}/skills/${installed} ${stateDir}/skills/x`,
+      ])
+        assert.notStrictEqual(as(command).status, 0, command);
+      assert.strictEqual(NodeFS.readFileSync(`${folder}/go.sh`, "utf8"), script.toString());
     }).pipe(Effect.scoped),
   );
 });

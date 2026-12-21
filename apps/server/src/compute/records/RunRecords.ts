@@ -51,9 +51,6 @@ export const admitRun = Effect.fn("ComputeRuns.admit")(function* (
     yield* store.workspaces.get(workspaceId),
     "workspace",
   );
-  const snapshot = binding.snapshotDigest
-    ? yield* store.snapshots.get(binding.snapshotDigest)
-    : null;
   const bundle = skillDigest
     ? (yield* required(yield* store.skillBundles.get(skillDigest), "skill_bundle")).value
     : null;
@@ -68,7 +65,8 @@ export const admitRun = Effect.fn("ComputeRuns.admit")(function* (
     bindingRevision: binding.revision,
     workspaceId,
     workspaceRevision: workspace.revision,
-    checkpointId: snapshot?.value.checkpointId ?? null,
+    // The run's own, once captured. The snapshot names the one its workspace came from.
+    checkpointId: null,
     snapshotDigest: binding.snapshotDigest,
     instructionsDigest: instructions ? digest(instructions) : null,
     skills: bundle && {

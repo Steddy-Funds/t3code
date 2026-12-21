@@ -37,7 +37,7 @@ export interface SandboxProvider {
     ttlSeconds: number,
   ) => Effect.Effect<SandboxRow, ComputeFailure>;
   readonly stop: (row: SandboxRow) => Effect.Effect<void, ComputeFailure>;
-  /** Runs `script` as root. It may start a stopped sandbox: see `BootGuard`. */
+  /** Runs `script` as root. It may start a stopped sandbox: see `BOOT_GUARD`. */
   readonly shell: (
     row: SandboxRow,
     script: string,

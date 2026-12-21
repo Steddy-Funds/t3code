@@ -210,6 +210,16 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
     }),
   );
 
+  it.effect("ends a job whose command can't start", () =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => NodeFSP.realpath(NodeOS.tmpdir()));
+      const supervisor = yield* makeSupervisor({ target, environment: { PATH: "/nonexistent" } });
+      const { status } = yield* client(supervisor.channel("guest"), root).exec("true");
+      assert(status.state === "exited");
+      assert.equal(status.exit.exitCode, 127);
+    }),
+  );
+
   it.effect("keeps a job active until every descendant is gone", () =>
     Effect.gen(function* () {
       const { channel, message, root, exec, events } = yield* worker;

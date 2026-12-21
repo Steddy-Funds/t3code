@@ -366,8 +366,8 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
         cost,
       };
       managed.set(targetId, sandbox);
-      yield* save;
       yield* expire(sandbox).pipe(Effect.forkIn(scope));
+      yield* save;
       yield* open(sandbox, options.worker);
       return {
         kind: "sandbox",

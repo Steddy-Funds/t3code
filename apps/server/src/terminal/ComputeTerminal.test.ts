@@ -7,12 +7,12 @@ import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 
 import { ComputeService } from "../compute/ComputeService.ts";
-import { makeWorkers, storeLayer } from "../compute/Workers.testkit.ts";
+import { makeWorkers } from "../compute/Workers.testkit.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { makeWithOptions } from "./Manager.ts";
 import * as NodePtyAdapter from "./NodePtyAdapter.ts";
 
-const live = Layer.mergeAll(NodePtyAdapter.layer, ProcessRunner.layer, storeLayer).pipe(
+const live = Layer.mergeAll(NodePtyAdapter.layer, ProcessRunner.layer).pipe(
   Layer.provideMerge(NodeServices.layer),
 );
 const terminalId = DEFAULT_TERMINAL_ID;

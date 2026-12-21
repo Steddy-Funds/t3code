@@ -15,6 +15,7 @@ import {
   type ComputeWorkerFrame,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
@@ -31,7 +32,7 @@ import { serveWorker } from "./worker/Guest.ts";
 import { connectWorker } from "./worker/Host.ts";
 import { makeSupervisor } from "./worker/Supervisor.ts";
 
-export const storeLayer = ComputeStore.layer.pipe(Layer.provide(Sqlite.layerMemory));
+const layerStore = Layer.fresh(ComputeStore.layer.pipe(Layer.provide(Sqlite.layerMemory)));
 
 const environmentId = EnvironmentId.make("controller");
 const total = { cpuMillicores: 8000, memoryBytes: 8 * 1024 ** 3, diskBytes: 8 * 1024 ** 3 };
@@ -88,7 +89,7 @@ export const makeWorkers = Effect.gen(function* () {
     ),
     (path) => Effect.promise(() => NodeFSP.rm(path, { recursive: true, force: true })),
   );
-  const store = yield* ComputeStore.ComputeStore;
+  const store = Context.get(yield* Layer.build(layerStore), ComputeStore.ComputeStore);
   yield* store.adapters.insert(adapter);
   const [a, b] = yield* Effect.all([makeWorker("worker-a"), makeWorker("worker-b")]);
   const workers = [a, b];

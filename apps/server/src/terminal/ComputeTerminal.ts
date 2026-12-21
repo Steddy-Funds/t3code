@@ -1,4 +1,3 @@
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- Signal numbers for the worker's named signals.
 import * as NodeOS from "node:os";
 
 import {
@@ -115,6 +114,7 @@ export const openComputeTerminal = Effect.fn("terminal.openComputeTerminal")(fun
   const actions = yield* Queue.unbounded<ComputeTerminalAction>();
   const dataListeners = new Set<(data: string) => void>();
   const exitListeners = new Set<(event: PtyExitEvent) => void>();
+  const runFork = Effect.runForkWith(yield* Effect.context<never>());
   const subscribed = yield* Latch.make();
   const finished = yield* Deferred.make<void>();
   let queuedInput = 0;
@@ -211,7 +211,7 @@ export const openComputeTerminal = Effect.fn("terminal.openComputeTerminal")(fun
       Queue.offerUnsafe(actions, { kind: "resize", columns, rows: nextRows });
     },
     kill: () => {
-      Effect.runFork(stopJob);
+      runFork(stopJob);
     },
     close: stopJob,
     onData: (callback) => {

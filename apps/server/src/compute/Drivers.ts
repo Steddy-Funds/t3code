@@ -182,14 +182,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     sandbox: Managed,
     bundle: WorkerBundle,
   ) {
-    const archive = yield* spawner.spawn(
-      ChildProcess.make("tar", bundle.archive, {
-        env: { COPYFILE_DISABLE: "1" },
-        extendEnv: true,
-        stderr: "ignore",
-      }),
-    );
-    const { child, bootId } = yield* enter(sandbox, INSTALL, archive.stdout);
+    const { child, bootId } = yield* enter(sandbox, INSTALL, Stream.succeed(bundle));
     yield* Stream.runDrain(child.stdout);
     if ((yield* child.exitCode) !== 0) return yield* failure("unavailable", "channel");
     return bootId;

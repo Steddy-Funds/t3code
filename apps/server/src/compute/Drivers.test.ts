@@ -110,7 +110,7 @@ const host = Effect.fn(function* (
   const start = make({
     sbx: file("sbx"),
     boat: file("boat"),
-    worker: { archive: ["--version"] },
+    worker: new TextEncoder().encode("worker"),
   }).pipe(
     Effect.provideService(HttpClient.HttpClient, http),
     Effect.provide(ServerConfig.layerTest(folder, folder)),

@@ -53,10 +53,12 @@ createServer((request, response) => {
     .digest("base64");
   socket.write("HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: " + accept + "\\r\\n\\r\\n");
   socket.on("error", () => {});
+  let received = Buffer.alloc(0);
   socket.on("data", (data) => {
-    if (data[0] !== 0x81) return socket.end();
-    const mask = data.subarray(2, 6);
-    socket.write(frame("worker " + data.subarray(6).map((byte, index) => byte ^ mask[index % 4])));
+    received = Buffer.concat([received, data]);
+    if (received.length < 6 || received.length < 6 + (received[1] & 0x7f)) return;
+    const mask = received.subarray(2, 6);
+    socket.write(frame("worker " + received.subarray(6).map((byte, index) => byte ^ mask[index % 4])));
   });
 }).listen(Number(process.argv[2]), "127.0.0.1", () => console.log("up"));
 `;

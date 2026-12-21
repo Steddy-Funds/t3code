@@ -46,6 +46,7 @@ import {
   ComputeCaptureResult,
   ComputeSnapshotEntry,
   ComputeSnapshotSummary,
+  ComputeWithheldFile,
   ComputeWorkspaceSource,
 } from "./computeWorkspace.ts";
 import { EnvironmentAuthorizationError } from "./auth.ts";
@@ -156,6 +157,8 @@ export type ComputeSnapshotInput = typeof ComputeSnapshotInput.Type;
 export const ComputeSnapshotPage = Schema.Struct({
   snapshot: ComputeSnapshotSummary,
   entries: Schema.Array(ComputeSnapshotEntry).check(Schema.isMaxLength(256)),
+  /** The first withheld files on every page; the summary counts them all. */
+  withheld: Schema.Array(ComputeWithheldFile).check(Schema.isMaxLength(100)),
 });
 export type ComputeSnapshotPage = typeof ComputeSnapshotPage.Type;
 

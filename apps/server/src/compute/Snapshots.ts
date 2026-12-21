@@ -182,6 +182,7 @@ export function snapshots(ports: ControllerPorts) {
     return {
       snapshot: summary(value),
       entries: value.entries.slice(input.offset, input.offset + input.limit),
+      withheld: value.withheld.slice(0, 100),
     };
   }, publicResult);
 

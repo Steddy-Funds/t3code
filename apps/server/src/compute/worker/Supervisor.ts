@@ -229,9 +229,14 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     ),
   );
 
-  const freePort = Effect.fn("ComputeWorker.freePort")(function* (port: number) {
+  const freePort = Effect.fn("ComputeWorker.freePort")(function* (own: Job, port: number) {
     for (const job of jobs.values())
-      if (!job.exit && job.operation.kind === "service" && job.operation.port === port)
+      if (
+        job !== own &&
+        !job.exit &&
+        job.operation.kind === "service" &&
+        job.operation.port === port
+      )
         return false;
     const used = yield* connect(port).pipe(Effect.scoped, Effect.option);
     return Option.isNone(used);
@@ -252,7 +257,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
       },
       catch: (error) => (isFailure(error) ? error : failure("not_found", "workspace")),
     });
-    if (operation.kind === "service" && !(yield* freePort(operation.port)))
+    if (operation.kind === "service" && !(yield* freePort(job, operation.port)))
       return yield* failure("busy", "job");
     const shell = yield* Effect.tryPromise({
       try: () => NodeFSP.access("/bin/bash"),

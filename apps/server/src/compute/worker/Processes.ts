@@ -1,20 +1,20 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Exit proof reads the process table directly.
-import * as ChildProcess from "node:child_process";
-import * as Fs from "node:fs/promises";
-import * as Os from "node:os";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
 import { promisify } from "node:util";
 import type { ComputeSample } from "@t3tools/contracts";
 
 // Inherited by every descendant, so one that leaves the process group is still found.
 export const JOB_MARKER = "T3_COMPUTE_JOB";
 
-const exec = promisify(ChildProcess.execFile);
+const exec = promisify(NodeChildProcess.execFile);
 const lines = (text: string) => text.split("\n").filter((line) => line.trim() !== "");
 
-const read = (path: string) => Fs.readFile(path, "utf8").catch(() => null);
+const read = (path: string) => NodeFSP.readFile(path, "utf8").catch(() => null);
 
 async function linuxProcesses(marker: string, leader: number) {
-  const entries = (await Fs.readdir("/proc")).filter((name) => /^\d+$/.test(name));
+  const entries = (await NodeFSP.readdir("/proc")).filter((name) => /^\d+$/.test(name));
   const found = await Promise.all(
     entries.map(async (pid) => {
       const stat = await read(`/proc/${pid}/stat`);
@@ -64,7 +64,7 @@ export async function limited(
   { cpuMillicores, diskBytes }: { cpuMillicores: number; diskBytes: number },
 ): Promise<[string, ...string[]]> {
   const allowed = /^Cpus_allowed_list:\s*(\S+)/m.exec(
-    await Fs.readFile("/proc/self/status", "utf8"),
+    await NodeFSP.readFile("/proc/self/status", "utf8"),
   )?.[1];
   const cpus = (allowed ?? "0").split(",").flatMap((range) => {
     const [first = 0, last = first] = range.split("-").map(Number);
@@ -77,17 +77,17 @@ export async function limited(
 }
 
 export async function takeSample(path: string, now: number): Promise<ComputeSample> {
-  const disk = await Fs.statfs(path);
-  const cpu = Os.availableParallelism() * 1000;
-  const memory = Os.totalmem();
+  const disk = await NodeFSP.statfs(path);
+  const cpu = NodeOS.availableParallelism() * 1000;
+  const memory = NodeOS.totalmem();
   const diskBytes = disk.blocks * disk.bsize;
   return {
     sampledAtMs: now,
     receivedAtMs: now,
     total: { cpuMillicores: cpu, memoryBytes: memory, diskBytes },
     available: {
-      cpuMillicores: Math.max(0, Math.floor(cpu - (Os.loadavg()[0] ?? 0) * 1000)),
-      memoryBytes: Math.min(memory, Os.freemem()),
+      cpuMillicores: Math.max(0, Math.floor(cpu - (NodeOS.loadavg()[0] ?? 0) * 1000)),
+      memoryBytes: Math.min(memory, NodeOS.freemem()),
       diskBytes: Math.min(diskBytes, disk.bavail * disk.bsize),
     },
   };

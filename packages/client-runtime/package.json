@@ -825,6 +825,10 @@
       "types": "./src/scheduledTaskSchedule.ts",
       "default": "./src/scheduledTaskSchedule.ts"
     },
+    "./state/compute": {
+      "types": "./src/state/compute.ts",
+      "default": "./src/state/compute.ts"
+    },
     "./state/machineResources": {
       "types": "./src/state/machineResources.ts",
       "default": "./src/state/machineResources.ts"

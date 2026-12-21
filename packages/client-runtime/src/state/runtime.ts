@@ -1093,6 +1093,37 @@ export function createEnvironmentRpcQueryAtomFamily<
   });
 }
 
+/** A query whose method also needs client scopes: it asks for them as a command does, then reads. */
+export function createGuardedEnvironmentRpcQueryAtomFamily<
+  R,
+  ER,
+  TTag extends EnvironmentUnaryRpcTag & ClientGuardedRpcTag,
+>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
+  options: {
+    readonly label: string;
+    readonly tag: TTag;
+    readonly staleTimeMs?: number;
+    readonly idleTtlMs?: number;
+    readonly refreshIntervalMs?: number;
+  },
+) {
+  const { tag, ...query } = options;
+  const permissions = createCommandPermissions(runtime, tag);
+  return createEnvironmentQueryAtomFamily(runtime, {
+    ...query,
+    execute: (input: EnvironmentRpcInput<TTag>) =>
+      Effect.flatMap(AtomRegistry.AtomRegistry, (registry) =>
+        requestGuarded(tag, input).pipe(
+          Effect.provideService(RpcPermissionGuard, {
+            authorize: (environmentId, _method, payload) =>
+              permissions.authorize(registry, environmentId, payload),
+          }),
+        ),
+      ),
+  });
+}
+
 export function createEnvironmentRpcSubscriptionAtomFamily<
   R,
   ER,

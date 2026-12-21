@@ -107,7 +107,7 @@ function SandboxRow({
             <T context="a sandbox that stopped sending measurements">Not reporting</T>
           </Badge>
         ) : null}
-        {!stale && activeJobs === 0 && distinctThreads === 0 ? (
+        {target.status === "running" && !stale && activeJobs === 0 && distinctThreads === 0 ? (
           <Badge variant="secondary" size="sm">
             <T context="a sandbox nothing runs in">Idle</T>
           </Badge>

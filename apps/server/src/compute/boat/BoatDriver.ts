@@ -78,7 +78,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
   const http = yield* HttpClient.HttpClient;
   const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
   const key = Option.getOrUndefined(
-    yield* Config.option(Config.redacted("BOAT_API_KEY")).pipe(
+    yield* Config.option(Config.Redacted("BOAT_API_KEY")).pipe(
       Effect.orElseSucceed(() => Option.none()),
     ),
   );
@@ -95,9 +95,9 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
       const body = yield* response.json.pipe(Effect.option);
       const { status } = response;
       if (status >= 200 && status < 300) return Option.getOrElse(body, () => null);
-      const { code } = yield* readError(
-        Option.getOrElse(body, () => null),
-      ).pipe(Effect.orElseSucceed(() => ({ code: "" })));
+      const { code } = yield* readError(Option.getOrElse(body, () => null)).pipe(
+        Effect.orElseSucceed(() => ({ code: "" })),
+      );
       if (status === 409 && code === "idempotency_key_reused")
         return yield* failure("request_conflict", "idempotency");
       if (status === 429) return yield* failure("busy", "rate");
@@ -120,9 +120,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
         ),
         failure("unavailable", "provider"),
       );
-      const listing: typeof Listing.Type = yield* readListing(body).pipe(
-        Effect.mapError(protocol),
-      );
+      const listing: typeof Listing.Type = yield* readListing(body).pipe(Effect.mapError(protocol));
       rows.push(...listing.sandboxes.map(rowOf));
       if (!listing.pageInfo) return yield* protocol();
       cursor = listing.pageInfo.nextCursor;
@@ -135,9 +133,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
 
   const listCli = Effect.gen(function* () {
     const text = yield* runCli(runner, command, ["--no-update", "--json", "list", "--all"]);
-    const listing = yield* readCliListing(text).pipe(
-      Effect.mapError(protocol),
-    );
+    const listing = yield* readCliListing(text).pipe(Effect.mapError(protocol));
     if (listing.pageInfo?.hasMore) return yield* protocol();
     return listing.sandboxes.map(rowOf);
   });
@@ -177,9 +173,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
         Effect.mapError(() => failure("invalid_request", "provider")),
       );
       const body = yield* call(request, lost);
-      const created = yield* readCreated(body).pipe(
-        Effect.mapError(() => lost),
-      );
+      const created = yield* readCreated(body).pipe(Effect.mapError(() => lost));
       const row = rowOf(created.sandbox);
       return row.product === product ? row : yield* lost;
     }),

@@ -294,7 +294,9 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       const { channel, message, root, exec } = yield* worker;
       const { jobId } = yield* exec("sleep 60", { detached: true });
       const list = { kind: "dispatch", operation: { kind: "list", path: root } } as const;
-      yield* channel.request(message(list, { bindingRevision: 2 }));
+      yield* channel.request(message(list, { bindingRevision: 2, policyRevision: 9 }));
+      // A policy revision is a hash, so a newer one can be the lower number.
+      yield* channel.request(message(list, { bindingRevision: 2, policyRevision: 4 }));
       const old = yield* channel.request(message(list)).pipe(Effect.flip);
       assert.equal(old.code, "stale_binding");
       const other = yield* channel

@@ -160,7 +160,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
   const ptys = yield* PtyAdapter.PtyAdapter;
   const scope = yield* Effect.scope;
   const jobs = new Map<string, Job>();
-  const fences = new Map<ThreadId, { binding: number; policy: number }>();
+  const bindings = new Map<ThreadId, number>();
   const environment = Object.fromEntries(
     Object.entries(options.environment).filter(([name]) => ENVIRONMENT.test(name)),
   );
@@ -416,17 +416,13 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     context,
     command,
   }: ComputeWorkerRequest) {
-    const { threadId, bindingRevision: binding, policyRevision: policy } = context;
-    const seen = fences.get(threadId) ?? { binding: 0, policy: 0 };
-    fences.set(threadId, {
-      binding: Math.max(binding, seen.binding),
-      policy: Math.max(policy, seen.policy),
-    });
+    const { threadId, bindingRevision } = context;
+    const latest = Math.max(bindingRevision, bindings.get(threadId) ?? 0);
+    bindings.set(threadId, latest);
     // Following or stopping a job that already runs stays possible after its thread moved on.
     if (["sample", "inspect", "cancel", "events"].includes(command.kind)) return;
     if (command.kind === "terminal" && command.action.kind === "close") return;
-    if (binding < seen.binding) return yield* failure("stale_binding", "workspace");
-    if (policy < seen.policy) return yield* failure("denied", "policy");
+    if (bindingRevision < latest) return yield* failure("stale_binding", "workspace");
   });
 
   const channel = (principal: string): ComputeWorkerChannel => {

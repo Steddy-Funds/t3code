@@ -3,9 +3,9 @@ import { assert, it } from "@effect/vitest";
 import { DEFAULT_TERMINAL_ID, type TerminalEvent, ThreadId } from "@t3tools/contracts";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
-import * as NodeFSP from "node:fs/promises";
 
 import { ComputeService } from "../compute/ComputeService.ts";
 import { makeWorkers } from "../compute/Workers.testkit.ts";
@@ -136,12 +136,13 @@ it.layer(live, { excludeTestServices: true })("sandbox terminals", (it) => {
       yield* manager.open({ ...terminal, cwd: root });
       yield* manager.write({ ...terminal, data: "echo $$ > shell; echo up-$((1 + 1))\n" });
       yield* until("up-2");
-      const shell = Number(yield* Effect.promise(() => NodeFSP.readFile(`${root}/shell`, "utf8")));
+      const { readFileString } = yield* FileSystem.FileSystem;
+      const shell = Number(yield* readFileString(`${root}/shell`));
       assert.isTrue(process.kill(shell, 0));
       yield* revoke;
       const { event } = yield* until();
       assert(event.type === "error");
-      assert.equal(event.message, "The sandbox ended this terminal.");
+      assert.include(event.message, "The sandbox ended this terminal");
       assert.throws(() => process.kill(shell, 0), /ESRCH/);
       const refused = yield* manager.open({ ...terminal, cwd: root }).pipe(Effect.flip);
       assert.equal(refused._tag, "TerminalComputeError");

@@ -18,6 +18,8 @@ If Docker Sandboxes can open a browser on the host, T3 Code creates nothing. Run
 sbx settings set browser.enabled false
 ```
 
+What a sandbox may reach on your computer and local network is decided by your Docker Sandboxes network policy, not by T3 Code. T3 Code creates sandboxes without any MCP server. If you load one yourself with `sbx mcp load`, jobs in that sandbox can use its tools, and a local one runs on your computer, outside the sandbox.
+
 ## Move a thread into a sandbox
 
 1. Open **Sandbox…** from the thread's menu or the command palette.
@@ -52,7 +54,7 @@ Stop anything still running in the sandbox before you return.
 
 ## What a thread may do
 
-Under **Access** you choose what each thread may use and until when, and can revoke it at any time.
+Under **Access** you choose what each thread may use and until when, and can revoke it at any time. Revoking also stops everything still running with that access, including in threads this one started. A job counts as running until the sandbox confirms that it ended.
 
 A thread can also get access to a linked machine itself, without a sandbox. Reading and changing files there is limited to the folders you list and runs no commands. **Run commands** is different: commands run as the user T3 Code runs as and can reach everything that user can, whatever folders you list. Threads started by a thread with full access get the same access.
 

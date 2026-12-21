@@ -19,6 +19,7 @@ import { type ReactNode, useState } from "react";
 
 import { useClientSettings } from "~/hooks/useSettings";
 import { useNowMinute } from "~/hooks/useNowMinute";
+import { ensureLocalApi } from "~/localApi";
 import { computeEnvironment, useSandboxHostName } from "~/state/compute";
 import { useProjects, useQuietThreadShell } from "~/state/entities";
 import { useLinkedEnvironments } from "~/state/peerLinks";
@@ -135,6 +136,23 @@ function GrantRow({
         : scope.operations.includes("write")
           ? gt`Reads and changes files, runs nothing`
           : gt`Reads files, runs nothing`;
+  const confirmRevoke = async () => {
+    const confirmed = await ensureLocalApi().dialogs.confirm(
+      gt`Revoke access to ${{ name }}?\nEverything still running with this access stops, including in threads this one started. It can take a moment until that is confirmed.`,
+      { variant: "destructive" },
+    );
+    if (!confirmed) return;
+    await send(
+      revoke({
+        environmentId,
+        input: {
+          threadId: grant.threadId,
+          grantId: grant.grantId,
+          expectedRevision: grant.revision,
+        },
+      }),
+    );
+  };
   const until = formatDateTimeTimestamp(new Date(grant.expiresAtMs).toISOString(), format);
   return (
     <li className="flex items-start gap-3">
@@ -165,18 +183,7 @@ function GrantRow({
         size="xs"
         aria-label={gt`Revoke access to ${{ name }}`}
         disabled={pending}
-        onClick={() =>
-          void send(
-            revoke({
-              environmentId,
-              input: {
-                threadId: grant.threadId,
-                grantId: grant.grantId,
-                expectedRevision: grant.revision,
-              },
-            }),
-          )
-        }
+        onClick={() => void confirmRevoke()}
       >
         <T context="verb, end access">Revoke</T>
       </Button>

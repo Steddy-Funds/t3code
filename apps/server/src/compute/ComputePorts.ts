@@ -1,0 +1,169 @@
+import type {
+  AuthEnvironmentScope,
+  AuthSessionId,
+  ComputeAdapter,
+  ComputeBinding,
+  ComputeCaptureExceptions,
+  ComputeCaptureInput,
+  ComputeDigest,
+  ComputeFailure,
+  ComputeGrant,
+  ComputeGrantInput,
+  ComputeGrantScope,
+  ComputeInlineOperation,
+  ComputeJobEvent,
+  ComputeOperation,
+  ComputeOperationId,
+  ComputeProvider,
+  ComputeProvision,
+  ComputeRawTarget,
+  ComputeRoots,
+  ComputeSandboxTarget,
+  ComputeSkillSource,
+  ComputeSnapshotManifest,
+  ComputeTargetRef,
+  ComputeWorkerRequest,
+  ComputeWorkerResult,
+  ComputeWorkspace,
+  ComputeWorkspaceCommand,
+  ComputeWorkspaceId,
+  ComputeWorkspaceSource,
+  EnvironmentId,
+  ProviderInteractionMode,
+  RuntimeMode,
+  ScheduledTaskId,
+  ThreadId,
+} from "@t3tools/contracts";
+import type * as Effect from "effect/Effect";
+import type * as Stream from "effect/Stream";
+
+type Result<A> = Effect.Effect<A, ComputeFailure>;
+type Bytes = Stream.Stream<Uint8Array, ComputeFailure>;
+
+// Built by the authenticated entry point. Roles, effective grants and prices are never RPC input.
+export type ComputeActor =
+  | {
+      readonly kind: "client";
+      readonly sessionId: AuthSessionId;
+      readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
+    }
+  | {
+      readonly kind: "thread";
+      readonly threadId: ThreadId;
+      readonly modeLimit?: {
+        readonly runtimeMode: RuntimeMode;
+        readonly interactionMode: ProviderInteractionMode;
+      };
+    }
+  | {
+      readonly kind: "scheduled";
+      readonly threadId: ThreadId;
+      readonly taskId: ScheduledTaskId;
+    };
+
+export interface ComputeAuthority {
+  readonly threadId: ThreadId;
+  readonly namespace: ComputeDigest;
+  readonly runtimeMode: RuntimeMode;
+  readonly interactionMode: ProviderInteractionMode;
+  readonly policyRevision: number;
+  readonly grants: ReadonlyArray<ComputeGrant>;
+}
+
+export interface ComputePolicyPort {
+  readonly resolve: (actor: ComputeActor, threadId: ThreadId) => Result<ComputeAuthority>;
+  readonly grantScope: (actor: ComputeActor, input: ComputeGrantInput) => Result<ComputeGrantScope>;
+  readonly authorize: (
+    authority: ComputeAuthority,
+    target: ComputeTargetRef,
+    operation: ComputeOperation,
+  ) => Result<{
+    readonly roots: ComputeRoots;
+    readonly raw: ComputeRawTarget | null;
+  }>;
+}
+
+export interface ComputeRoute {
+  readonly adapter: ComputeAdapter;
+  readonly operationId: ComputeOperationId;
+  readonly namespace: ComputeDigest;
+  readonly runtimeMode: RuntimeMode;
+  readonly interactionMode: ProviderInteractionMode;
+}
+
+// Only an already established channel can implement these methods.
+export interface ComputeWorkerChannel {
+  readonly request: (request: ComputeWorkerRequest) => Result<ComputeWorkerResult>;
+  readonly events: (
+    request: ComputeWorkerRequest,
+  ) => Stream.Stream<ComputeJobEvent, ComputeFailure>;
+  readonly tunnel: (request: ComputeWorkerRequest, outgoing: Bytes) => Bytes;
+}
+
+export interface ComputeTransport {
+  readonly enrolled: (
+    environmentId: EnvironmentId,
+    provider: ComputeProvider,
+  ) => Result<ComputeAdapter>;
+  readonly inventory: (route: ComputeRoute) => Result<ReadonlyArray<ComputeSandboxTarget>>;
+  readonly create: (route: ComputeRoute, input: ComputeProvision) => Result<ComputeSandboxTarget>;
+  readonly stop: (route: ComputeRoute, target: ComputeTargetRef) => Result<void>;
+  readonly channel: (route: ComputeRoute, target: ComputeTargetRef) => Result<ComputeWorkerChannel>;
+}
+
+export interface ComputePeerPort extends ComputeTransport {
+  readonly raw: (
+    authority: ComputeAuthority,
+    target: ComputeRawTarget,
+  ) => Result<ComputeWorkerChannel>;
+}
+
+type ReadWorkspace = {
+  readonly kind: "dispatch";
+  readonly operation: Extract<
+    ComputeInlineOperation,
+    { kind: "read" | "list" | "search" | "skill" }
+  >;
+};
+
+export type ComputeGuestWorkspaceRequest = Omit<ComputeWorkerRequest, "command"> & {
+  readonly command: ComputeWorkspaceCommand;
+};
+export type ComputeGuestWorkspace = (
+  request: ComputeGuestWorkspaceRequest,
+) => Result<ComputeWorkerResult>;
+
+export interface ComputeWorkspaceAccess {
+  readonly threadId: ThreadId;
+  readonly workspaceId: ComputeWorkspaceId;
+  readonly target: ComputeTargetRef;
+  readonly roots: ComputeRoots;
+  readonly policyRevision: number;
+  readonly skills: ComputeSkillSource | null;
+  readonly request: (
+    command: ComputeWorkspaceCommand | ReadWorkspace,
+  ) => Result<ComputeWorkerResult>;
+}
+
+export interface ComputeWorkspacePort {
+  readonly prepare: (
+    access: ComputeWorkspaceAccess,
+    source: ComputeWorkspaceSource,
+  ) => Result<ComputeWorkspace>;
+  readonly capture: (
+    access: ComputeWorkspaceAccess,
+    input: ComputeCaptureInput,
+  ) => Result<ComputeSnapshotManifest | ComputeCaptureExceptions>;
+  readonly restore: (
+    access: ComputeWorkspaceAccess,
+    snapshot: ComputeSnapshotManifest,
+  ) => Result<ComputeWorkspace>;
+  readonly context: (
+    access: ComputeWorkspaceAccess,
+    binding: ComputeBinding,
+  ) => Result<{
+    readonly instructions: string;
+    readonly skillIndex: string;
+    readonly skillDigest: ComputeDigest | null;
+  }>;
+}

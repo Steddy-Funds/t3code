@@ -1,0 +1,168 @@
+import * as Schema from "effect/Schema";
+
+import {
+  CheckpointId,
+  NonNegativeInt,
+  PositiveInt,
+  RunAttemptId,
+  RunId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
+import {
+  ComputeCommit,
+  ComputeDigest,
+  ComputeFailureCode,
+  ComputeGrantId,
+  ComputeJobId,
+  ComputePath,
+  ComputeProvider,
+  ComputeRoots,
+  ComputeSkillSource,
+  ComputeTargetRef,
+  ComputeWorkspaceId,
+} from "./compute.ts";
+import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
+import { ProviderInteractionMode, RuntimeMode } from "./providerPolicy.ts";
+
+export const ComputeWorkspaceSource = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("worker") }),
+  Schema.Struct({ kind: Schema.Literal("revision"), commit: ComputeCommit }),
+  Schema.Struct({ kind: Schema.Literal("checkpoint"), checkpointId: CheckpointId }),
+]);
+export type ComputeWorkspaceSource = typeof ComputeWorkspaceSource.Type;
+
+export const ComputeWorkspace = Schema.Struct({
+  workspaceId: ComputeWorkspaceId,
+  target: ComputeTargetRef,
+  roots: ComputeRoots,
+  revision: PositiveInt,
+  snapshotDigest: Schema.NullOr(ComputeDigest),
+});
+export type ComputeWorkspace = typeof ComputeWorkspace.Type;
+
+export const ComputeCaptureExceptions = Schema.Struct({
+  digest: ComputeDigest,
+  paths: Schema.Array(Schema.Struct({ root: NonNegativeInt, path: ComputePath })).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(4096),
+  ),
+});
+export type ComputeCaptureExceptions = typeof ComputeCaptureExceptions.Type;
+
+export const ComputeSnapshotFile = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("file"),
+    digest: ComputeDigest,
+    sizeBytes: NonNegativeInt,
+    executable: Schema.Boolean,
+  }),
+  Schema.Struct({ kind: Schema.Literal("symlink"), destination: ComputePath }),
+  Schema.Struct({ kind: Schema.Literal("deleted") }),
+]);
+export type ComputeSnapshotFile = typeof ComputeSnapshotFile.Type;
+
+export const ComputeSnapshotEntry = Schema.Struct({
+  root: NonNegativeInt,
+  path: ComputePath,
+  layer: Schema.Literals(["index", "worktree"]),
+  value: ComputeSnapshotFile,
+  approval: Schema.Literals(["policy", "exception"]),
+});
+export type ComputeSnapshotEntry = typeof ComputeSnapshotEntry.Type;
+
+export const ComputeSnapshotManifest = Schema.Struct({
+  digest: ComputeDigest,
+  workspaceId: ComputeWorkspaceId,
+  revision: PositiveInt,
+  policyRevision: PositiveInt,
+  checkpointId: Schema.NullOr(CheckpointId),
+  bases: Schema.Array(
+    Schema.Struct({
+      root: ComputePath,
+      commit: Schema.NullOr(ComputeCommit),
+      treeDigest: ComputeDigest,
+    }),
+  ).check(Schema.isMinLength(1), Schema.isMaxLength(64)),
+  entries: Schema.Array(ComputeSnapshotEntry),
+  verifiedAtMs: NonNegativeInt,
+});
+export type ComputeSnapshotManifest = typeof ComputeSnapshotManifest.Type;
+
+export const ComputeSnapshotSummary = Schema.Struct({
+  digest: ComputeDigest,
+  workspaceId: ComputeWorkspaceId,
+  revision: PositiveInt,
+  checkpointId: Schema.NullOr(CheckpointId),
+  pathCount: NonNegativeInt,
+  verifiedAtMs: NonNegativeInt,
+});
+export type ComputeSnapshotSummary = typeof ComputeSnapshotSummary.Type;
+
+export const ComputeCaptureResult = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("captured"), snapshot: ComputeSnapshotSummary }),
+  Schema.Struct({ kind: Schema.Literal("approval"), exceptions: ComputeCaptureExceptions }),
+]);
+export type ComputeCaptureResult = typeof ComputeCaptureResult.Type;
+
+export const ComputeSkillBundle = Schema.Struct({
+  ...ComputeSkillSource.fields,
+  digest: ComputeDigest,
+  files: Schema.Array(
+    Schema.Struct({
+      path: ComputePath,
+      digest: ComputeDigest,
+      sizeBytes: NonNegativeInt,
+      executable: Schema.Boolean,
+    }),
+  ),
+  homes: Schema.Struct({
+    codex: ComputePath,
+    claude: ComputePath,
+    antigravity: ComputePath,
+  }),
+});
+export type ComputeSkillBundle = typeof ComputeSkillBundle.Type;
+
+export const ComputeRunRecord = Schema.Struct({
+  threadId: ThreadId,
+  runId: RunId,
+  attemptId: RunAttemptId,
+  target: ComputeTargetRef,
+  bindingRevision: PositiveInt,
+  workspaceId: ComputeWorkspaceId,
+  workspaceRevision: PositiveInt,
+  checkpointId: Schema.NullOr(CheckpointId),
+  snapshotDigest: Schema.NullOr(ComputeDigest),
+  instructionsDigest: Schema.NullOr(ComputeDigest),
+  skills: Schema.NullOr(Schema.Struct({ ...ComputeSkillSource.fields, digest: ComputeDigest })),
+  runtime: Schema.Struct({
+    provider: ComputeProvider,
+    adapterVersion: TrimmedNonEmptyString,
+    driver: ProviderDriverKind,
+    instanceId: ProviderInstanceId,
+    harnessVersion: TrimmedNonEmptyString,
+  }),
+  policy: Schema.Struct({
+    revision: PositiveInt,
+    runtimeMode: RuntimeMode,
+    interactionMode: ProviderInteractionMode,
+    grantRevisions: Schema.Array(Schema.Struct({ grantId: ComputeGrantId, revision: PositiveInt })),
+    digest: ComputeDigest,
+  }),
+  jobs: Schema.Array(ComputeJobId),
+  startedAtMs: NonNegativeInt,
+  endedAtMs: Schema.NullOr(NonNegativeInt),
+  costMicros: Schema.NullOr(NonNegativeInt),
+  outcome: Schema.Literals([
+    "admitted",
+    "running",
+    "denied",
+    "succeeded",
+    "failed",
+    "cancelled",
+    "unknown",
+  ]),
+  failureCode: Schema.optionalKey(ComputeFailureCode),
+});
+export type ComputeRunRecord = typeof ComputeRunRecord.Type;

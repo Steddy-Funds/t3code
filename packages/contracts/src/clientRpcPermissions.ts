@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 import { GitPreparePullRequestThreadInput, GitRunStackedActionInput } from "./git.ts";
 import {
   AuthAccessWriteScope,
+  AuthComputeAdminScope,
   AuthEnvironmentMaintainScope,
   AuthFilesystemReadScope,
   AuthFilesystemWriteScope,
@@ -12,6 +13,7 @@ import {
   AuthSettingsWriteScope,
   AuthSourceControlWriteScope,
   AuthTerminalOperateScope,
+  AuthTerminalReadScope,
   type AuthEnvironmentScope,
   mcpClientScopes,
 } from "./auth.ts";
@@ -21,11 +23,40 @@ import {
   EditPredictionStatusInput,
 } from "./editPrediction.ts";
 import { PeerLinkLinkPairingInput } from "./peerLink.ts";
+import { ComputeDispatchInput, computeSandboxPermission } from "./computeOperation.ts";
+import { ComputeGrantInput, ComputeCaptureInput, ComputeOffloadInput } from "./computeRpc.ts";
+import type { ComputeSandboxPermission } from "./compute.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS } from "./rpc.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
+  [WS_METHODS.computeBinding]: AuthOrchestrationReadScope,
+  [WS_METHODS.computeList]: AuthOrchestrationReadScope,
+  [WS_METHODS.computePlace]: AuthOrchestrationOperateScope,
+  [WS_METHODS.computeBind]: AuthOrchestrationOperateScope,
+  [WS_METHODS.computeUnbind]: AuthOrchestrationOperateScope,
+  [WS_METHODS.computeGrant]: AuthComputeAdminScope,
+  [WS_METHODS.computeGrants]: AuthComputeAdminScope,
+  [WS_METHODS.computeRevoke]: AuthComputeAdminScope,
+  [WS_METHODS.computeSetBudget]: AuthComputeAdminScope,
+  [WS_METHODS.computeConfigureAdapter]: AuthComputeAdminScope,
+  [WS_METHODS.computeInventory]: AuthComputeAdminScope,
+  [WS_METHODS.computeSubscribeInventory]: AuthComputeAdminScope,
+  [WS_METHODS.computeCreate]: AuthOrchestrationOperateScope,
+  [WS_METHODS.computeLease]: AuthOrchestrationOperateScope,
+  [WS_METHODS.computeRelease]: AuthOrchestrationOperateScope,
+  [WS_METHODS.computeStop]: AuthOrchestrationOperateScope,
+  [WS_METHODS.computeDispatch]: AuthOrchestrationReadScope,
+  [WS_METHODS.computeJob]: AuthOrchestrationReadScope,
+  [WS_METHODS.computeCancel]: AuthTerminalOperateScope,
+  [WS_METHODS.computeTerminal]: AuthTerminalOperateScope,
+  [WS_METHODS.computeJobEvents]: AuthTerminalReadScope,
+  [WS_METHODS.computeCapture]: AuthOrchestrationOperateScope,
+  [WS_METHODS.computeSnapshot]: AuthFilesystemReadScope,
+  [WS_METHODS.computeOffload]: AuthTerminalOperateScope,
+  [WS_METHODS.computeReplace]: AuthOrchestrationOperateScope,
+  [WS_METHODS.computeRunRecord]: AuthOrchestrationReadScope,
   [WS_METHODS.providerAuthRemoveMethod]: AuthProvidersManageScope,
   // An MCP sign-in stores a credential for the agent, as an account sign-in does.
   [WS_METHODS.providerMcpSignInStart]: AuthProvidersManageScope,
@@ -146,11 +177,83 @@ const decodeResolveScope = Schema.decodeUnknownSync(Schema.toType(EditPrediction
 const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThreadInput);
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
 const decodeLinkPairing = Schema.decodeUnknownSync(PeerLinkLinkPairingInput);
+const decodeComputeDispatch = Schema.decodeUnknownSync(Schema.toType(ComputeDispatchInput));
+const decodeComputeGrant = Schema.decodeUnknownSync(Schema.toType(ComputeGrantInput));
+const decodeComputeCapture = Schema.decodeUnknownSync(Schema.toType(ComputeCaptureInput));
+const decodeComputeOffload = Schema.decodeUnknownSync(Schema.toType(ComputeOffloadInput));
+
+const computeOperationScopes = {
+  read: [AuthFilesystemReadScope],
+  skills: [AuthFilesystemReadScope],
+  write: [AuthFilesystemWriteScope],
+  git: [AuthSourceControlWriteScope, AuthTerminalOperateScope],
+  exec: [AuthTerminalOperateScope],
+  terminal: [AuthTerminalOperateScope],
+  service: [AuthTerminalOperateScope],
+  preview: [AuthPreviewOperateScope],
+  bind: [AuthOrchestrationOperateScope, AuthFilesystemReadScope],
+  lease: [AuthOrchestrationOperateScope],
+  stop: [AuthOrchestrationOperateScope],
+  capture: [AuthOrchestrationOperateScope, AuthFilesystemReadScope],
+  offload: [AuthOrchestrationOperateScope, AuthTerminalOperateScope, AuthFilesystemReadScope],
+  replace: [AuthOrchestrationOperateScope, AuthFilesystemReadScope, AuthFilesystemWriteScope],
+} as const satisfies Record<ComputeSandboxPermission, readonly AuthEnvironmentScope[]>;
 
 export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
+  switch (method) {
+    case WS_METHODS.computeInventory:
+    case WS_METHODS.computeSubscribeInventory:
+    case WS_METHODS.computeGrants:
+      return [AuthComputeAdminScope, AuthOrchestrationReadScope];
+    case WS_METHODS.computeRevoke:
+      return [AuthComputeAdminScope, AuthAccessWriteScope];
+    case WS_METHODS.computeConfigureAdapter:
+    case WS_METHODS.computeSetBudget:
+      return [AuthComputeAdminScope, AuthSettingsWriteScope];
+    case WS_METHODS.computeGrant: {
+      const scopes = new Set<AuthEnvironmentScope>([AuthComputeAdminScope, AuthAccessWriteScope]);
+      if (input !== undefined) {
+        const { scope } = decodeComputeGrant(input);
+        if (scope.kind === "create") scopes.add(AuthOrchestrationOperateScope);
+        else
+          for (const op of scope.operations) {
+            for (const permission of computeOperationScopes[op]) scopes.add(permission);
+          }
+      }
+      return [...scopes];
+    }
+    case WS_METHODS.computeDispatch:
+      if (input !== undefined) {
+        const { operation } = decodeComputeDispatch(input);
+        return [
+          AuthOrchestrationReadScope,
+          ...computeOperationScopes[computeSandboxPermission(operation)],
+        ];
+      }
+      break;
+    case WS_METHODS.computeCapture:
+      return input !== undefined && decodeComputeCapture(input).exceptions !== undefined
+        ? [...computeOperationScopes.capture, AuthFilesystemWriteScope]
+        : computeOperationScopes.capture;
+    case WS_METHODS.computeBind:
+      return computeOperationScopes.bind;
+    case WS_METHODS.computeReplace:
+      return computeOperationScopes.replace;
+    case WS_METHODS.computeOffload:
+      return input !== undefined && decodeComputeOffload(input).operation.kind === "git"
+        ? [...computeOperationScopes.offload, AuthSourceControlWriteScope]
+        : computeOperationScopes.offload;
+    case WS_METHODS.computeSnapshot:
+      return [AuthOrchestrationReadScope, AuthFilesystemReadScope];
+    case WS_METHODS.computeJobEvents:
+      return [AuthOrchestrationReadScope, AuthTerminalReadScope];
+    case WS_METHODS.computeTerminal:
+    case WS_METHODS.computeCancel:
+      return [AuthOrchestrationReadScope, AuthTerminalOperateScope];
+  }
   // Whole files of a turn's diff: the thread's diff and file contents, so both grants.
   if (method === ORCHESTRATION_V2_WS_METHODS.getTurnDiffFileContents)
     return [AuthOrchestrationReadScope, AuthFilesystemReadScope];

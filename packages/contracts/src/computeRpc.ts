@@ -1,0 +1,299 @@
+import * as Schema from "effect/Schema";
+import * as Rpc from "effect/rpc/Rpc";
+
+import {
+  EnvironmentId,
+  NonNegativeInt,
+  PositiveInt,
+  RunAttemptId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
+import {
+  ComputeAdapter,
+  ComputeAdapterId,
+  ComputeBindingStatus,
+  ComputeBudget,
+  ComputeBudgetPolicy,
+  ComputeClientRequestId,
+  ComputeDigest,
+  ComputeEligibility,
+  ComputeFailure,
+  ComputeGrant,
+  ComputeGrantId,
+  ComputeCreateGrant,
+  ComputeSandboxGrant,
+  ComputeHold,
+  ComputeHoldId,
+  ComputeInventory,
+  ComputeJob,
+  ComputeProvider,
+  ComputeRawPermission,
+  ComputeResourceRequest,
+  ComputeRoots,
+  ComputeSandboxTarget,
+  ComputeTargetRef,
+} from "./compute.ts";
+import {
+  ComputeDispatchInput,
+  ComputeDispatchResult,
+  ComputeJobEvent,
+  ComputeJobInput,
+  ComputeProcessOperation,
+  ComputeTerminalInput,
+} from "./computeOperation.ts";
+import {
+  ComputeRunRecord,
+  ComputeCaptureExceptions,
+  ComputeCaptureResult,
+  ComputeSnapshotEntry,
+  ComputeSnapshotSummary,
+  ComputeWorkspaceSource,
+} from "./computeWorkspace.ts";
+import { EnvironmentAuthorizationError } from "./auth.ts";
+
+export const ComputeThreadInput = Schema.Struct({ threadId: ThreadId });
+export type ComputeThreadInput = typeof ComputeThreadInput.Type;
+
+const Request = {
+  threadId: ThreadId,
+  clientRequestId: ComputeClientRequestId,
+};
+const BoundRequest = { ...Request, bindingRevision: PositiveInt };
+
+export const ComputeListInput = Schema.Struct({
+  threadId: ThreadId,
+  resources: Schema.optionalKey(ComputeResourceRequest),
+  ttlSeconds: Schema.optionalKey(PositiveInt),
+});
+export type ComputeListInput = typeof ComputeListInput.Type;
+
+export const ComputePlaceInput = Schema.Struct({
+  ...Request,
+  resources: ComputeResourceRequest,
+  ttlSeconds: PositiveInt,
+  target: Schema.optionalKey(ComputeTargetRef),
+});
+export type ComputePlaceInput = typeof ComputePlaceInput.Type;
+
+export const ComputeBindInput = Schema.Struct({
+  ...Request,
+  expectedRevision: NonNegativeInt,
+  target: ComputeTargetRef,
+  source: ComputeWorkspaceSource,
+  holdId: Schema.optionalKey(ComputeHoldId),
+});
+export type ComputeBindInput = typeof ComputeBindInput.Type;
+
+export const ComputeUnbindInput = Schema.Struct(BoundRequest);
+export type ComputeUnbindInput = typeof ComputeUnbindInput.Type;
+
+export const ComputeCreateInput = Schema.Struct({
+  ...Request,
+  adapterId: ComputeAdapterId,
+  product: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+  resources: ComputeResourceRequest,
+  ttlSeconds: PositiveInt,
+  maxCostMicros: NonNegativeInt,
+});
+export type ComputeCreateInput = typeof ComputeCreateInput.Type;
+
+export const ComputeLeaseInput = Schema.Struct({
+  ...Request,
+  target: ComputeTargetRef,
+  ttlSeconds: PositiveInt,
+  maxCostMicros: NonNegativeInt,
+});
+export type ComputeLeaseInput = typeof ComputeLeaseInput.Type;
+
+export const ComputeReleaseInput = Schema.Struct({ ...Request, holdId: ComputeHoldId });
+export type ComputeReleaseInput = typeof ComputeReleaseInput.Type;
+export const ComputeStopInput = Schema.Struct({ ...Request, target: ComputeTargetRef });
+export type ComputeStopInput = typeof ComputeStopInput.Type;
+
+// Resolve the current link incarnation at issuance. A client cannot supply it.
+export const ComputeGrantInput = Schema.Struct({
+  ...Request,
+  expiresAtMs: PositiveInt,
+  scope: Schema.Union([
+    ComputeSandboxGrant,
+    ComputeCreateGrant,
+    Schema.Struct({
+      kind: Schema.Literal("raw"),
+      environmentId: EnvironmentId,
+      roots: ComputeRoots,
+      operations: Schema.Array(ComputeRawPermission).check(Schema.isMinLength(1)),
+    }),
+  ]),
+});
+export type ComputeGrantInput = typeof ComputeGrantInput.Type;
+
+export const ComputeRevokeInput = Schema.Struct({
+  ...Request,
+  grantId: ComputeGrantId,
+  expectedRevision: PositiveInt,
+});
+export type ComputeRevokeInput = typeof ComputeRevokeInput.Type;
+
+export const ComputeSetBudgetInput = Schema.Struct({
+  clientRequestId: ComputeClientRequestId,
+  expectedRevision: NonNegativeInt,
+  policy: ComputeBudgetPolicy,
+});
+export type ComputeSetBudgetInput = typeof ComputeSetBudgetInput.Type;
+
+export const ComputeConfigureAdapterInput = Schema.Struct({
+  clientRequestId: ComputeClientRequestId,
+  expectedRevision: NonNegativeInt,
+  environmentId: EnvironmentId,
+  provider: ComputeProvider,
+  enabled: Schema.Boolean,
+});
+export type ComputeConfigureAdapterInput = typeof ComputeConfigureAdapterInput.Type;
+
+export const ComputeCaptureInput = Schema.Struct({
+  ...BoundRequest,
+  exceptions: Schema.optionalKey(ComputeCaptureExceptions),
+});
+export type ComputeCaptureInput = typeof ComputeCaptureInput.Type;
+
+export const ComputeSnapshotInput = Schema.Struct({
+  threadId: ThreadId,
+  digest: ComputeDigest,
+  offset: NonNegativeInt,
+  limit: PositiveInt.check(Schema.isLessThanOrEqualTo(256)),
+});
+export type ComputeSnapshotInput = typeof ComputeSnapshotInput.Type;
+export const ComputeSnapshotPage = Schema.Struct({
+  snapshot: ComputeSnapshotSummary,
+  entries: Schema.Array(ComputeSnapshotEntry).check(Schema.isMaxLength(256)),
+});
+export type ComputeSnapshotPage = typeof ComputeSnapshotPage.Type;
+
+export const ComputeOffloadInput = Schema.Struct({
+  ...BoundRequest,
+  snapshotDigest: ComputeDigest,
+  target: ComputeTargetRef,
+  holdId: Schema.optionalKey(ComputeHoldId),
+  operation: ComputeProcessOperation,
+});
+export type ComputeOffloadInput = typeof ComputeOffloadInput.Type;
+
+export const ComputeReplaceInput = Schema.Struct({
+  ...BoundRequest,
+  snapshotDigest: ComputeDigest,
+  target: ComputeTargetRef,
+  acceptRecoveryGap: Schema.optionalKey(Schema.Boolean),
+});
+export type ComputeReplaceInput = typeof ComputeReplaceInput.Type;
+
+export const ComputeRunInput = Schema.Struct({ threadId: ThreadId, attemptId: RunAttemptId });
+export type ComputeRunInput = typeof ComputeRunInput.Type;
+export const ComputeJobEventsInput = Schema.Struct({
+  ...ComputeJobInput.fields,
+  after: NonNegativeInt,
+});
+export type ComputeJobEventsInput = typeof ComputeJobEventsInput.Type;
+
+export const COMPUTE_WS_METHODS = {
+  computeBinding: "compute.binding",
+  computeList: "compute.list",
+  computePlace: "compute.place",
+  computeBind: "compute.bind",
+  computeUnbind: "compute.unbind",
+  computeGrant: "compute.grant",
+  computeGrants: "compute.grants",
+  computeRevoke: "compute.revoke",
+  computeSetBudget: "compute.setBudget",
+  computeConfigureAdapter: "compute.configureAdapter",
+  computeInventory: "compute.inventory",
+  computeSubscribeInventory: "compute.subscribeInventory",
+  computeCreate: "compute.create",
+  computeLease: "compute.lease",
+  computeRelease: "compute.release",
+  computeStop: "compute.stop",
+  computeDispatch: "compute.dispatch",
+  computeJob: "compute.job",
+  computeCancel: "compute.cancel",
+  computeTerminal: "compute.terminal",
+  computeJobEvents: "compute.jobEvents",
+  computeCapture: "compute.capture",
+  computeSnapshot: "compute.snapshot",
+  computeOffload: "compute.offload",
+  computeReplace: "compute.replace",
+  computeRunRecord: "compute.runRecord",
+} as const;
+
+const M = COMPUTE_WS_METHODS;
+const error = Schema.Union([ComputeFailure, EnvironmentAuthorizationError]);
+const Empty = Schema.Struct({});
+export const WsComputeRpcs = [
+  Rpc.make(M.computeBinding, { payload: ComputeThreadInput, success: ComputeBindingStatus, error }),
+  Rpc.make(M.computeList, {
+    payload: ComputeListInput,
+    success: Schema.Array(ComputeEligibility),
+    error,
+  }),
+  Rpc.make(M.computePlace, { payload: ComputePlaceInput, success: ComputeHold, error }),
+  Rpc.make(M.computeBind, { payload: ComputeBindInput, success: ComputeBindingStatus, error }),
+  Rpc.make(M.computeUnbind, { payload: ComputeUnbindInput, success: ComputeBindingStatus, error }),
+  Rpc.make(M.computeGrant, { payload: ComputeGrantInput, success: ComputeGrant, error }),
+  Rpc.make(M.computeGrants, {
+    payload: ComputeThreadInput,
+    success: Schema.Array(ComputeGrant),
+    error,
+  }),
+  Rpc.make(M.computeRevoke, { payload: ComputeRevokeInput, success: ComputeGrant, error }),
+  Rpc.make(M.computeSetBudget, { payload: ComputeSetBudgetInput, success: ComputeBudget, error }),
+  Rpc.make(M.computeConfigureAdapter, {
+    payload: ComputeConfigureAdapterInput,
+    success: ComputeAdapter,
+    error,
+  }),
+  Rpc.make(M.computeInventory, { payload: Empty, success: ComputeInventory, error }),
+  Rpc.make(M.computeSubscribeInventory, {
+    payload: Empty,
+    success: ComputeInventory,
+    error,
+    stream: true,
+  }),
+  Rpc.make(M.computeCreate, { payload: ComputeCreateInput, success: ComputeSandboxTarget, error }),
+  Rpc.make(M.computeLease, { payload: ComputeLeaseInput, success: ComputeHold, error }),
+  Rpc.make(M.computeRelease, { payload: ComputeReleaseInput, success: ComputeHold, error }),
+  Rpc.make(M.computeStop, { payload: ComputeStopInput, success: Schema.Void, error }),
+  Rpc.make(M.computeDispatch, {
+    payload: ComputeDispatchInput,
+    success: ComputeDispatchResult,
+    error,
+  }),
+  Rpc.make(M.computeJob, { payload: ComputeJobInput, success: ComputeJob, error }),
+  Rpc.make(M.computeCancel, { payload: ComputeJobInput, success: ComputeJob, error }),
+  Rpc.make(M.computeTerminal, { payload: ComputeTerminalInput, success: Schema.Void, error }),
+  Rpc.make(M.computeJobEvents, {
+    payload: ComputeJobEventsInput,
+    success: ComputeJobEvent,
+    error,
+    stream: true,
+  }),
+  Rpc.make(M.computeCapture, {
+    payload: ComputeCaptureInput,
+    success: ComputeCaptureResult,
+    error,
+  }),
+  Rpc.make(M.computeSnapshot, {
+    payload: ComputeSnapshotInput,
+    success: ComputeSnapshotPage,
+    error,
+  }),
+  Rpc.make(M.computeOffload, {
+    payload: ComputeOffloadInput,
+    success: ComputeDispatchResult,
+    error,
+  }),
+  Rpc.make(M.computeReplace, {
+    payload: ComputeReplaceInput,
+    success: ComputeBindingStatus,
+    error,
+  }),
+  Rpc.make(M.computeRunRecord, { payload: ComputeRunInput, success: ComputeRunRecord, error }),
+] as const;

@@ -1,0 +1,304 @@
+import {
+  ComputeAdapter,
+  type ComputeAdapterId,
+  ComputeBindingStatus,
+  ComputeBudget,
+  ComputeDelegation,
+  type ComputeDigest,
+  ComputeGrant,
+  type ComputeGrantId,
+  ComputeHold,
+  type ComputeHoldId,
+  ComputeJob,
+  type ComputeJobId,
+  type ComputeOperationId,
+  ComputeRunRecord,
+  ComputeSandboxTarget,
+  ComputeSkillBundle,
+  ComputeSnapshotManifest,
+  type ComputeTargetId,
+  ComputeWorkspace,
+  type ComputeWorkspaceId,
+  type RunAttemptId,
+  type ThreadId,
+} from "@t3tools/contracts";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as SqlError from "effect/sql/SqlError";
+import type * as Statement from "effect/sql/Statement";
+
+import {
+  type PersistenceDecodeError,
+  type PersistenceSqlError,
+  toPersistenceDecodeError,
+  toPersistenceSqlError,
+} from "../persistence/Errors.ts";
+import { ComputeReceipt, type ComputeReceiptKey, ComputeSettlement } from "./ComputeReceipt.ts";
+
+export type ComputeStoreError = PersistenceDecodeError | PersistenceSqlError;
+
+export interface Stored<A> {
+  readonly version: number;
+  readonly value: A;
+}
+
+type Read<A> = Effect.Effect<Stored<A> | null, ComputeStoreError>;
+type Rows<A> = Effect.Effect<ReadonlyArray<Stored<A>>, ComputeStoreError>;
+type Written = Effect.Effect<boolean, ComputeStoreError>;
+
+interface Immutable<K, A> {
+  readonly get: (key: K) => Read<A>;
+  readonly insert: (value: A) => Written;
+}
+
+interface Mutable<K, A> extends Immutable<K, A> {
+  readonly replace: (value: A, expectedVersion: number) => Written;
+}
+
+interface Active<A> {
+  readonly active: () => Rows<A>;
+  readonly forThread: (threadId: ThreadId) => Rows<A>;
+  readonly forTarget: (targetId: ComputeTargetId) => Rows<A>;
+}
+
+export class ComputeStore extends Context.Service<
+  ComputeStore,
+  {
+    readonly transaction: <A, E, R>(
+      effect: Effect.Effect<A, E, R>,
+    ) => Effect.Effect<A, E | PersistenceSqlError, R>;
+    readonly adapters: Mutable<ComputeAdapterId, ComputeAdapter> & {
+      readonly all: () => Rows<ComputeAdapter>;
+    };
+    readonly targets: Mutable<ComputeTargetId, ComputeSandboxTarget> & {
+      readonly all: () => Rows<ComputeSandboxTarget>;
+      readonly forAdapter: (adapterId: ComputeAdapterId) => Rows<ComputeSandboxTarget>;
+    };
+    readonly bindings: Mutable<ThreadId, ComputeBindingStatus> & {
+      readonly active: () => Rows<ComputeBindingStatus>;
+      readonly forTarget: (targetId: ComputeTargetId) => Rows<ComputeBindingStatus>;
+    };
+    readonly delegations: Immutable<ThreadId, ComputeDelegation>;
+    readonly grants: Mutable<ComputeGrantId, ComputeGrant> & {
+      readonly forThread: (threadId: ThreadId) => Rows<ComputeGrant>;
+    };
+    readonly budget: Mutable<1, ComputeBudget>;
+    readonly operations: Mutable<ComputeOperationId, ComputeReceipt> & {
+      readonly byRequest: (key: ComputeReceiptKey) => Read<ComputeReceipt>;
+      readonly pending: () => Rows<ComputeReceipt>;
+    };
+    readonly holds: Mutable<ComputeHoldId, ComputeHold> &
+      Active<ComputeHold> & {
+        readonly expired: (nowMs: number) => Rows<ComputeHold>;
+      };
+    readonly jobs: Mutable<ComputeJobId, ComputeJob> &
+      Active<ComputeJob> & {
+        readonly forHold: (holdId: ComputeHoldId) => Rows<ComputeJob>;
+      };
+    readonly settlements: Mutable<ThreadId, ComputeSettlement> & {
+      readonly pending: () => Rows<ComputeSettlement>;
+    };
+    readonly workspaces: Mutable<ComputeWorkspaceId, ComputeWorkspace>;
+    readonly snapshots: Immutable<ComputeDigest, ComputeSnapshotManifest> & {
+      readonly latest: (workspaceId: ComputeWorkspaceId) => Read<ComputeSnapshotManifest>;
+    };
+    readonly skillBundles: Immutable<ComputeDigest, ComputeSkillBundle>;
+    readonly runs: {
+      readonly get: (attemptId: RunAttemptId) => Read<ComputeRunRecord>;
+      readonly append: (value: ComputeRunRecord, expectedVersion: number) => Written;
+      readonly history: (attemptId: RunAttemptId) => Rows<ComputeRunRecord>;
+    };
+  }
+>()("t3/compute/ComputeStore") {}
+
+const make = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  const table = <A, I, K extends string | number>(
+    name: string,
+    keyColumn: string,
+    schema: Schema.Codec<A, I>,
+    keyOf: (value: A) => K,
+  ) => {
+    const relation = sql(name);
+    const column = sql(keyColumn);
+    const record = Schema.fromJsonString(schema);
+    const decode = Schema.decodeUnknownEffect(record);
+    const encode = Schema.encodeEffect(record);
+    const decodeFailure = toPersistenceDecodeError(name);
+    const sqlFailure = toPersistenceSqlError(name);
+
+    const select = Effect.fn("ComputeStore.select")(function* (predicate: Statement.Fragment) {
+      const rows = yield* sql<{ readonly version: number; readonly record_json: string }>`
+        SELECT version, record_json FROM ${relation} WHERE ${predicate}
+      `.pipe(NodeSqliteClient.readOnly, Effect.mapError(sqlFailure));
+      return yield* Effect.forEach(rows, (row) =>
+        decode(row.record_json).pipe(
+          Effect.map((value) => ({ version: row.version, value })),
+          Effect.mapError(decodeFailure),
+        ),
+      );
+    });
+
+    const one = (predicate: Statement.Fragment) =>
+      select(predicate).pipe(Effect.map((rows) => rows[0] ?? null));
+
+    const get = (key: K) => one(sql`${column} = ${key}`);
+
+    const insert = Effect.fn("ComputeStore.insert")(function* (value: A) {
+      const json = yield* encode(value).pipe(Effect.mapError(decodeFailure));
+      const inserted = yield* sql`
+        INSERT INTO ${relation} (record_json) VALUES (${json})
+        ON CONFLICT DO NOTHING RETURNING version
+      `.pipe(Effect.mapError(sqlFailure));
+      return inserted.length === 1;
+    });
+
+    const replace = Effect.fn("ComputeStore.replace")(function* (
+      value: A,
+      expectedVersion: number,
+    ) {
+      const json = yield* encode(value).pipe(Effect.mapError(decodeFailure));
+      const updated = yield* sql`
+        UPDATE ${relation} SET record_json = ${json}, version = version + 1
+        WHERE ${column} = ${keyOf(value)} AND version = ${expectedVersion}
+        RETURNING version
+      `.pipe(Effect.mapError(sqlFailure));
+      return updated.length === 1;
+    });
+
+    const immutable = { get, insert };
+    return { select, one, immutable, mutable: { ...immutable, replace } };
+  };
+
+  const adapters = table("compute_adapters", "adapter_id", ComputeAdapter, (a) => a.adapterId);
+  const targets = table("compute_targets", "target_id", ComputeSandboxTarget, (t) => t.targetId);
+  const bindings = table("compute_bindings", "thread_id", ComputeBindingStatus, (b) => b.threadId);
+  const delegations = table(
+    "compute_delegations",
+    "thread_id",
+    ComputeDelegation,
+    (d) => d.threadId,
+  );
+  const grants = table("compute_grants", "grant_id", ComputeGrant, (g) => g.grantId);
+  const budget = table("compute_budgets", "budget_id", ComputeBudget, () => 1 as const);
+  const operations = table(
+    "compute_operations",
+    "operation_id",
+    ComputeReceipt,
+    (o) => o.operationId,
+  );
+  const holds = table("compute_holds", "hold_id", ComputeHold, (h) => h.holdId);
+  const jobs = table("compute_jobs", "job_id", ComputeJob, (j) => j.jobId);
+  const settlements = table(
+    "compute_settlements",
+    "thread_id",
+    ComputeSettlement,
+    (s) => s.threadId,
+  );
+  const workspaces = table(
+    "compute_workspaces",
+    "workspace_id",
+    ComputeWorkspace,
+    (w) => w.workspaceId,
+  );
+  const snapshots = table("compute_snapshots", "digest", ComputeSnapshotManifest, (s) => s.digest);
+  const skills = table("compute_skill_bundles", "digest", ComputeSkillBundle, (b) => b.digest);
+  const runs = table("compute_runs", "attempt_id", ComputeRunRecord, (r) => r.attemptId);
+  const encodeRun = Schema.encodeEffect(Schema.fromJsonString(ComputeRunRecord));
+
+  return ComputeStore.of({
+    transaction: Effect.fn("ComputeStore.transaction")(<A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      sql
+        .withTransaction(effect)
+        .pipe(
+          Effect.mapError((error) =>
+            SqlError.isSqlError(error)
+              ? toPersistenceSqlError("ComputeStore.transaction")(error)
+              : error,
+          ),
+        ),
+    ),
+    adapters: {
+      ...adapters.mutable,
+      all: () => adapters.select(sql`1 ORDER BY adapter_id`),
+    },
+    targets: {
+      ...targets.mutable,
+      all: () => targets.select(sql`status <> 'deleted' ORDER BY target_id`),
+      forAdapter: (id) => targets.select(sql`adapter_id = ${id} AND status <> 'deleted'`),
+    },
+    bindings: {
+      ...bindings.mutable,
+      active: () => bindings.select(sql`target_id IS NOT NULL`),
+      forTarget: (id) => bindings.select(sql`target_id = ${id}`),
+    },
+    delegations: delegations.immutable,
+    grants: {
+      ...grants.mutable,
+      forThread: (id) => grants.select(sql`thread_id = ${id}`),
+    },
+    budget: budget.mutable,
+    operations: {
+      ...operations.mutable,
+      byRequest: (key) =>
+        operations.one(sql`
+        namespace = ${key.namespace} AND thread_id = ${key.threadId ?? ""}
+        AND verb = ${key.verb} AND request_id = ${key.clientRequestId}
+      `),
+      pending: () => operations.select(sql`state IN ('reserved', 'dispatched', 'unknown')`),
+    },
+    holds: {
+      ...holds.mutable,
+      active: () => holds.select(sql`state <> 'released'`),
+      forThread: (id) => holds.select(sql`thread_id = ${id} AND state <> 'released'`),
+      forTarget: (id) => holds.select(sql`target_id = ${id} AND state <> 'released'`),
+      expired: (now) => holds.select(sql`state = 'held' AND expires_at_ms <= ${now}`),
+    },
+    jobs: {
+      ...jobs.mutable,
+      active: () => jobs.select(sql`active = 1`),
+      forThread: (id) => jobs.select(sql`thread_id = ${id} AND active = 1`),
+      forTarget: (id) => jobs.select(sql`target_id = ${id} AND active = 1`),
+      forHold: (id) => jobs.select(sql`hold_id = ${id} AND active = 1`),
+    },
+    settlements: {
+      ...settlements.mutable,
+      pending: () => settlements.select(sql`pending = 1 ORDER BY sequence`),
+    },
+    workspaces: workspaces.mutable,
+    snapshots: {
+      ...snapshots.immutable,
+      latest: (id) => snapshots.one(sql`workspace_id = ${id} ORDER BY revision DESC LIMIT 1`),
+    },
+    skillBundles: skills.immutable,
+    runs: {
+      get: (id) => runs.one(sql`attempt_id = ${id} ORDER BY version DESC LIMIT 1`),
+      history: (id) => runs.select(sql`attempt_id = ${id} ORDER BY version`),
+      append: Effect.fn("ComputeStore.appendRun")(function* (value, expectedVersion) {
+        const json = yield* encodeRun(value).pipe(
+          Effect.mapError(toPersistenceDecodeError("compute_runs")),
+        );
+        const inserted = yield* sql`
+          INSERT INTO compute_runs (record_json, version)
+          SELECT ${json}, ${expectedVersion + 1}
+          WHERE ${expectedVersion} = (
+            SELECT COALESCE(MAX(version), 0) FROM compute_runs WHERE attempt_id = ${value.attemptId}
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM compute_runs WHERE attempt_id = ${value.attemptId}
+              AND (thread_id <> ${value.threadId} OR run_id <> ${value.runId})
+          )
+          ON CONFLICT DO NOTHING RETURNING version
+        `.pipe(Effect.mapError(toPersistenceSqlError("compute_runs")));
+        return inserted.length === 1;
+      }),
+    },
+  });
+});
+
+export const layer = Layer.effect(ComputeStore, make);

@@ -1,0 +1,98 @@
+import type {
+  ComputeAdapter,
+  ComputeBindInput,
+  ComputeBindingStatus,
+  ComputeBudget,
+  ComputeCaptureInput,
+  ComputeCaptureResult,
+  ComputeConfigureAdapterInput,
+  ComputeCreateInput,
+  ComputeDispatchInput,
+  ComputeDispatchResult,
+  ComputeEligibility,
+  ComputeFailure,
+  ComputeGrant,
+  ComputeGrantInput,
+  ComputeGrantScope,
+  ComputeHold,
+  ComputeInventory,
+  ComputeJob,
+  ComputeJobId,
+  ComputeJobEvent,
+  ComputeJobEventsInput,
+  ComputeJobInput,
+  ComputeLeaseInput,
+  ComputeListInput,
+  ComputeOffloadInput,
+  ComputePlaceInput,
+  ComputeReleaseInput,
+  ComputeReplaceInput,
+  ComputeRevokeInput,
+  ComputeRunInput,
+  ComputeRunRecord,
+  ComputeSandboxTarget,
+  ComputeSessionContext,
+  ComputeSetBudgetInput,
+  ComputeSnapshotInput,
+  ComputeSnapshotPage,
+  ComputeStopInput,
+  ComputeTerminalInput,
+  ComputeThreadInput,
+  ComputeUnbindInput,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as Context from "effect/Context";
+import type * as Effect from "effect/Effect";
+import type * as Stream from "effect/Stream";
+
+import type { ComputeActor } from "./ComputePorts.ts";
+
+type Call<I, O> = (actor: ComputeActor, input: I) => Effect.Effect<O, ComputeFailure>;
+
+export class ComputeService extends Context.Service<
+  ComputeService,
+  {
+    readonly binding: Call<ComputeThreadInput, ComputeBindingStatus>;
+    readonly authorized: Call<ComputeThreadInput, ReadonlyArray<ComputeGrantScope>>;
+    readonly session: Call<ComputeThreadInput, ComputeSessionContext | null>;
+    readonly list: Call<ComputeListInput, ReadonlyArray<ComputeEligibility>>;
+    readonly place: Call<ComputePlaceInput, ComputeHold>;
+    readonly bind: Call<ComputeBindInput, ComputeBindingStatus>;
+    readonly unbind: Call<ComputeUnbindInput, ComputeBindingStatus>;
+    readonly grant: Call<ComputeGrantInput, ComputeGrant>;
+    readonly grants: Call<ComputeThreadInput, ReadonlyArray<ComputeGrant>>;
+    readonly revoke: Call<ComputeRevokeInput, ComputeGrant>;
+    readonly setBudget: Call<ComputeSetBudgetInput, ComputeBudget>;
+    readonly configureAdapter: Call<ComputeConfigureAdapterInput, ComputeAdapter>;
+    readonly inventory: (actor: ComputeActor) => Effect.Effect<ComputeInventory, ComputeFailure>;
+    readonly subscribeInventory: (
+      actor: ComputeActor,
+    ) => Stream.Stream<ComputeInventory, ComputeFailure>;
+    readonly create: Call<ComputeCreateInput, ComputeSandboxTarget>;
+    readonly lease: Call<ComputeLeaseInput, ComputeHold>;
+    readonly release: Call<ComputeReleaseInput, ComputeHold>;
+    readonly stop: Call<ComputeStopInput, void>;
+    readonly dispatch: Call<ComputeDispatchInput, ComputeDispatchResult>;
+    readonly job: Call<ComputeJobInput, ComputeJob>;
+    readonly cancel: Call<ComputeJobInput, ComputeJob>;
+    readonly terminal: Call<ComputeTerminalInput, void>;
+    readonly jobEvents: (
+      actor: ComputeActor,
+      input: ComputeJobEventsInput,
+    ) => Stream.Stream<ComputeJobEvent, ComputeFailure>;
+    readonly tunnel: (
+      actor: ComputeActor,
+      input: {
+        readonly threadId: ThreadId;
+        readonly serviceJobId: ComputeJobId;
+        readonly port: number;
+      },
+      outgoing: Stream.Stream<Uint8Array, ComputeFailure>,
+    ) => Stream.Stream<Uint8Array, ComputeFailure>;
+    readonly capture: Call<ComputeCaptureInput, ComputeCaptureResult>;
+    readonly snapshot: Call<ComputeSnapshotInput, ComputeSnapshotPage>;
+    readonly offload: Call<ComputeOffloadInput, ComputeDispatchResult>;
+    readonly replace: Call<ComputeReplaceInput, ComputeBindingStatus>;
+    readonly runRecord: Call<ComputeRunInput, ComputeRunRecord>;
+  }
+>()("t3/compute/ComputeService") {}

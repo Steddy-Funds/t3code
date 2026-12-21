@@ -433,10 +433,12 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
   it.effect("sends a Boat create once and treats every lost answer as unknown", () =>
     Effect.gen(function* () {
       let answer: Reply = [503, {}];
+      const created = boatRow("aaaaaaa2", "provisioning");
+      const listed: unknown[] = [];
       const { start, sent, calls } = yield* host({
         key: KEY,
         reply: ({ method, url }) => {
-          if (method === "GET") return [200, { sandboxes: [], pageInfo: lastPage }];
+          if (method === "GET") return [200, { sandboxes: listed, pageInfo: lastPage }];
           return url.endsWith("/stop") ? [202, { type: "sandbox.stopping" }] : answer;
         },
       });
@@ -456,7 +458,8 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         assert.equal((yield* failed(drivers.create(route, input))).code, code);
         assert.equal(posts().length, before + 1);
       }
-      answer = [201, { type: "sandbox.created", sandbox: boatRow("aaaaaaa2", "provisioning") }];
+      answer = [201, { type: "sandbox.created", sandbox: created }];
+      listed.push(created);
       const target = yield* drivers.create(route, input);
       assert.deepInclude(target, { status: "starting", managed: true, channelReady: false });
       assert.deepInclude(target.cost, { kind: "metered", rateRevision: 3, hourlyMicros: 36_000 });

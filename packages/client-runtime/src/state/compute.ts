@@ -10,7 +10,7 @@ import {
   type ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
-import { type M, mFallback, msg, part, plural } from "gt-i18n";
+import { type M, msg, part, plural } from "gt-i18n";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import type * as Exit from "effect/Exit";
@@ -231,23 +231,9 @@ export function computeStateLabel(state: ComputeBinding["state"], resolve: M): s
 }
 
 /** Files a snapshot leaves behind for their credential names. Git status does not miss them. */
-export function computeWithheldLabel(
-  count: number,
-  paths: readonly string[],
-  resolve: M = mFallback,
-): string {
+export function computeWithheldLabel(count: number, paths: readonly string[], resolve: M): string {
   const named = paths.join(", ");
   const rest = count - paths.length;
-  if (paths.length === 0)
-    return resolve(
-      msg`${plural(
-        { count },
-        {
-          one: part`${{ count }} file with credentials stays behind`,
-          other: part`${{ count }} files with credentials stay behind`,
-        },
-      )}`,
-    );
   if (rest > 0)
     return resolve(
       msg`${{ count }} files with credentials stay behind: ${{ named }} and ${{ rest }} more`,

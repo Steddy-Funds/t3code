@@ -606,7 +606,11 @@ function LastSnapshot({
       )}`}
       {withheldCount > 0 ? (
         <span className="block text-warning-foreground">
-          {computeWithheldLabel(withheldCount, [], m)}
+          {computeWithheldLabel(
+            withheldCount,
+            page.withheld.map(({ path }) => path),
+            m,
+          )}
         </span>
       ) : null}
     </>

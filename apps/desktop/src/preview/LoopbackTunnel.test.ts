@@ -2,10 +2,16 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeWS from "@effect/platform-node/NodeWS";
-import { EnvironmentId } from "@t3tools/contracts";
+import {
+  ComputeJobId,
+  type DesktopPreviewTunnelAccessRequest,
+  EnvironmentId,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import { expect, it } from "@effect/vitest";
+import * as NodeEvents from "node:events";
 import * as NodeNet from "node:net";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -95,14 +101,17 @@ const makeTunnel = (
   /** A function answers each access request with its current value. */
   tunnelUrl: string | null | (() => string | null),
   host?: HostLayer,
+  asked: Array<DesktopPreviewTunnelAccessRequest> = [],
 ) =>
   Effect.gen(function* () {
     const accessRequests = yield* Queue.unbounded<string>();
     const window = {
       isDestroyed: () => false,
       webContents: {
-        send: (_channel: string, request: { readonly requestId: string }) =>
-          Queue.offerUnsafe(accessRequests, request.requestId),
+        send: (_channel: string, request: DesktopPreviewTunnelAccessRequest) => {
+          asked.push(request);
+          Queue.offerUnsafe(accessRequests, request.requestId);
+        },
       },
     };
     const services = yield* Layer.build(
@@ -135,9 +144,14 @@ const makeTunnel = (
   });
 
 /** Routes a stand-in session through the tunnel and returns its SOCKS listener port. */
-const routeThroughTunnel = (tunnelUrl: string | null, host?: HostLayer) =>
+const routeThroughTunnel = (
+  tunnelUrl: string | null,
+  host?: HostLayer,
+  sandbox?: Parameters<LoopbackTunnel.LoopbackTunnel["Service"]["route"]>[0]["sandbox"],
+  asked?: Array<DesktopPreviewTunnelAccessRequest>,
+) =>
   Effect.gen(function* () {
-    const tunnel = yield* makeTunnel(tunnelUrl, host);
+    const tunnel = yield* makeTunnel(tunnelUrl, host, asked);
     let proxyRules = "";
     const session = {
       setProxy: async (config: Electron.ProxyConfig) => {
@@ -150,6 +164,7 @@ const routeThroughTunnel = (tunnelUrl: string | null, host?: HostLayer) =>
       environmentId: "remote",
       session: session as unknown as Electron.Session,
       tunnelled: true,
+      sandbox,
     });
     return Number(/socks5:\/\/127\.0\.0\.1:(\d+)/.exec(proxyRules)![1]);
   });
@@ -412,6 +427,91 @@ it.effect("connects straight to the environment's own forwarded origin port", ()
     );
     expect(echoed).toEqual([7, 8]);
     expect(received).toEqual([7, 8]);
+  }),
+);
+
+/** A webview that shows a sandbox's page, as far as the tunnel looks at it. */
+const makeGuest = () => {
+  const events = new NodeEvents.EventEmitter();
+  let destroyed = false;
+  return {
+    webContents: Object.assign(events, {
+      isDestroyed: () => destroyed,
+    }) as unknown as Electron.WebContents,
+    destroy: () => {
+      destroyed = true;
+      events.emit("destroyed");
+    },
+  };
+};
+
+const sandboxService = (port: number) => ({
+  threadId: ThreadId.make("thread:bound&x=1"),
+  serviceJobId: ComputeJobId.make("job"),
+  port,
+});
+
+it.effect("carries a sandbox's page to its service only while a webview shows it", () =>
+  Effect.gen(function* () {
+    const { server, requests } = yield* listenEndpoint;
+    // The service has the environment's own port number: the straight route must not be taken.
+    const port = addressPort(server);
+    const service = sandboxService(port);
+    const guest = makeGuest();
+    let guests = [guest.webContents];
+    const asked: Array<DesktopPreviewTunnelAccessRequest> = [];
+    const proxyPort = yield* routeThroughTunnel(
+      `ws://127.0.0.1:${port}/api/preview/tunnel?wsTicket=ticket&threadId=another`,
+      undefined,
+      { service, guests: () => guests },
+      asked,
+    );
+    const { socket, reply } = yield* socksConnect(proxyPort, "localhost", port);
+    expect(reply[1]).toBe(0);
+    expect(asked).toEqual([expect.objectContaining({ environmentId: "remote", service })]);
+    const url = new URL(requests[0]!, "ws://localhost");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      wsTicket: "ticket",
+      threadId: service.threadId,
+      serviceJobId: service.serviceJobId,
+      port: String(port),
+    });
+    const echoed = yield* Effect.promise(
+      () =>
+        new Promise<number[]>((resolve) => {
+          socket.once("data", (chunk) => resolve([...chunk]));
+          socket.write(Uint8Array.of(7));
+        }),
+    );
+    expect(echoed).toEqual([0xee, 7]);
+
+    const closed = new Promise<void>((resolve) => socket.once("close", () => resolve()));
+    guests = [];
+    guest.destroy();
+    yield* Effect.promise(() => closed);
+    expect((yield* socksConnect(proxyPort, "localhost", port)).reply[1]).toBe(2);
+    expect(asked).toHaveLength(1);
+  }),
+);
+
+it.effect("never sends a sandbox's page to this machine or to another port", () =>
+  Effect.gen(function* () {
+    const decoy = yield* listenDecoy;
+    const port = addressPort(decoy.server);
+    const asked: Array<DesktopPreviewTunnelAccessRequest> = [];
+    const { webContents } = makeGuest();
+    const proxyPort = yield* routeThroughTunnel(
+      null,
+      undefined,
+      { service: sandboxService(port), guests: () => [webContents] },
+      asked,
+    );
+    expect((yield* socksConnect(proxyPort, "localhost", port)).reply[1]).toBe(1);
+    expect(asked).toHaveLength(1);
+    expect((yield* socksConnect(proxyPort, "localhost", port - 1)).reply[1]).toBe(2);
+    expect((yield* socksConnect(proxyPort, "example.com", port)).reply[1]).toBe(2);
+    expect(asked).toHaveLength(1);
+    expect(decoy.connections()).toBe(0);
   }),
 );
 

@@ -33,12 +33,14 @@ import {
   DEFAULT_BROWSER_PROFILE_ID,
   INCOGNITO_BROWSER_PROFILE_ID,
   PreviewForwardedShortcut,
+  type PreviewService,
   MAX_KEYBINDINGS_COUNT,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 import * as NodeURL from "node:url";
+import { webContents } from "electron";
 
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
@@ -325,11 +327,24 @@ const clearCache = DesktopIpc.makeIpcMethod({
 export function resolvePartitionScope(
   environmentId: string,
   profileId: string | undefined,
+  service?: PreviewService,
 ): {
   readonly scope: string;
   readonly persistent: boolean;
   readonly namespace?: "profile";
 } {
+  if (service) {
+    // A job ends for good, so nothing its pages store is worth keeping on disk.
+    return {
+      scope: JSON.stringify([
+        environmentId,
+        profileId ?? DEFAULT_BROWSER_PROFILE_ID,
+        service.serviceJobId,
+      ]),
+      persistent: false,
+      namespace: "profile",
+    };
+  }
   if (profileId === undefined || profileId === DEFAULT_BROWSER_PROFILE_ID) {
     return { scope: environmentId, persistent: true };
   }
@@ -362,15 +377,28 @@ const getPreviewConfig = DesktopIpc.makeIpcMethod({
     environmentId,
     profileId,
     tunnelLoopback,
+    service,
   }) {
     const manager = yield* PreviewManager.PreviewManager;
     const tunnel = yield* LoopbackTunnel.LoopbackTunnel;
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
-    const { scope, persistent, namespace } = resolvePartitionScope(environmentId, profileId);
+    const { scope, persistent, namespace } = resolvePartitionScope(
+      environmentId,
+      profileId,
+      service,
+    );
     // Session creation installs UA and permission handlers before a guest can attach.
     const session = yield* manager.getBrowserSession(scope, persistent, namespace);
     // Routed before the renderer learns the partition, so no guest loads loopback directly.
-    yield* tunnel.route({ environmentId, session, tunnelled: tunnelLoopback === true });
+    yield* tunnel.route({
+      environmentId,
+      session,
+      tunnelled: service !== undefined || tunnelLoopback === true,
+      sandbox: service && {
+        service,
+        guests: () => webContents.getAllWebContents().filter((guest) => guest.session === session),
+      },
+    });
     return {
       partition: yield* manager.getBrowserPartition(scope, persistent, namespace),
       webPreferences: PREVIEW_WEBVIEW_PREFERENCES,

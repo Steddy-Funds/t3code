@@ -1,7 +1,8 @@
 // Renders another environment's localhost pages in a local webview: the partition's loopback
 // traffic goes to a SOCKS5 listener here, and each connection rides one WebSocket to the
 // environment's /api/preview/tunnel. The page keeps its localhost origin. Forwarded ports take
-// the same route from a plain listener, for any client on this machine.
+// the same route from a plain listener, for any client on this machine. A sandbox service has a
+// listener of its own, which reaches that service's port alone and only while a preview shows it.
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
 import * as NodeWS from "@effect/platform-node/NodeWS";
@@ -9,6 +10,7 @@ import type {
   DesktopPortForward,
   DesktopPreviewTunnelAccessRequest,
   EnvironmentId,
+  PreviewService,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
@@ -135,8 +137,31 @@ const tunnelEndpoint = (tunnelUrl: string) => {
 };
 
 const isTunnelEndpoint = (tunnelUrl: string, port: number) => {
+  // A sandbox's port is never the environment's own, even when the numbers match.
+  if (new URL(tunnelUrl).searchParams.has("serviceJobId")) return false;
   const endpoint = tunnelEndpoint(tunnelUrl);
   return isLoopbackName(endpoint.host) && endpoint.port === port;
+};
+
+/** Named here too, so no answer from the renderer can lead a sandbox's page to the environment. */
+const sandboxTunnelUrl = (tunnelUrl: string, { threadId, serviceJobId }: PreviewService) => {
+  const url = new URL(tunnelUrl);
+  url.searchParams.set("threadId", threadId);
+  url.searchParams.set("serviceJobId", serviceJobId);
+  return url.toString();
+};
+
+const destroyedGuests = new WeakMap<Electron.WebContents, Deferred.Deferred<void>>();
+
+/** Shared by a guest's connections, so a busy page adds one listener. */
+const guestDestroyed = (guest: Electron.WebContents) => {
+  const known = destroyedGuests.get(guest);
+  if (known) return Deferred.await(known);
+  const destroyed = Deferred.makeUnsafe<void>();
+  if (guest.isDestroyed()) return Effect.void;
+  guest.once("destroyed", () => Deferred.doneUnsafe(destroyed, Effect.void));
+  destroyedGuests.set(guest, destroyed);
+  return Deferred.await(destroyed);
 };
 
 /** Opens a connection to the destination; `ws` pauses its socket, so a slow page slows the tunnel. */
@@ -297,6 +322,12 @@ export class LoopbackTunnelSameMachineError extends Schema.TaggedError<LoopbackT
   }
 }
 
+/** A sandbox service, and the webviews that show it now. */
+interface SandboxRoute {
+  readonly service: PreviewService;
+  readonly guests: () => ReadonlyArray<Electron.WebContents>;
+}
+
 export class LoopbackTunnel extends Context.Service<
   LoopbackTunnel,
   {
@@ -305,6 +336,8 @@ export class LoopbackTunnel extends Context.Service<
       readonly environmentId: string;
       readonly session: Electron.Session;
       readonly tunnelled: boolean;
+      /** Routes to this sandbox service instead; the session must show nothing else. */
+      readonly sandbox?: SandboxRoute | undefined;
     }) => Effect.Effect<void, LoopbackTunnelRouteError>;
     readonly resolveAccess: (input: {
       readonly requestId: string;
@@ -360,6 +393,7 @@ const make = Effect.gen(function* () {
   // connection; it decides how long a ticket is reused.
   const requestAccess = Effect.fn("LoopbackTunnel.requestAccess")(function* (
     environmentId: string,
+    service?: PreviewService,
   ) {
     const window = yield* electronWindow.currentMainOrFirst;
     if (Option.isNone(window) || window.value.isDestroyed()) return null;
@@ -369,6 +403,7 @@ const make = Effect.gen(function* () {
     window.value.webContents.send(PREVIEW_TUNNEL_ACCESS_REQUEST_CHANNEL, {
       requestId,
       environmentId,
+      ...(service ? { service } : {}),
     } as DesktopPreviewTunnelAccessRequest);
     return yield* Deferred.await(answer).pipe(
       Effect.timeoutOption(ACCESS_TIMEOUT),
@@ -429,7 +464,7 @@ const make = Effect.gen(function* () {
   });
 
   /** Serves one SOCKS connection; never falls back to a direct local connection. */
-  const serve = (environmentId: string) =>
+  const serve = (environmentId: string, sandbox?: SandboxRoute) =>
     Effect.fn("LoopbackTunnel.serve")(
       function* (socket: Socket.Socket) {
         const pull = yield* Socket.readerBytes(socket);
@@ -439,15 +474,23 @@ const make = Effect.gen(function* () {
         const request = yield* readSocksRequest(pull, writer);
         if (request === undefined) return;
         if ("refusal" in request) return yield* writer.write(socksReply(request.refusal));
-        const tunnelUrl = yield* requestAccess(environmentId);
-        if (tunnelUrl === null) return yield* writer.write(socksReply(REPLY_FAILURE));
+        const guests = sandbox?.guests();
+        if (sandbox && (guests?.length === 0 || request.port !== sandbox.service.port))
+          return yield* writer.write(socksReply(REPLY_NOT_ALLOWED));
+        const access = yield* requestAccess(environmentId, sandbox?.service);
+        if (access === null) return yield* writer.write(socksReply(REPLY_FAILURE));
+        const tunnelUrl = sandbox ? sandboxTunnelUrl(access, sandbox.service) : access;
         const destination = yield* dialDestination(tunnelUrl, request.port).pipe(Effect.option);
         if (Option.isNone(destination)) return yield* writer.write(socksReply(REPLY_FAILURE));
         yield* writer.write(socksReply(REPLY_SUCCEEDED));
-        return yield* Effect.raceFirst(
+        const pumping = Effect.raceFirst(
           pump(pull, destination.value.writer.writeAll),
           pump(destination.value.pull, writer.writeAll),
         );
+        // Chromium keeps idle connections after a page closes, and a sandbox's end with it.
+        return yield* guests
+          ? Effect.raceFirst(pumping, Effect.forEach(guests, guestDestroyed))
+          : pumping;
       },
       Effect.scoped,
       (effect) => Effect.ignoreCause(effect),
@@ -638,17 +681,21 @@ const make = Effect.gen(function* () {
       () => Effect.sync(() => forwardListeners.delete(listener)),
     ).pipe(Effect.asVoid);
 
-  const listen = Effect.fn("LoopbackTunnel.listen")(function* (environmentId: string) {
-    const existing = listenerPorts.get(environmentId);
+  const listen = Effect.fn("LoopbackTunnel.listen")(function* (
+    environmentId: string,
+    sandbox?: SandboxRoute,
+  ) {
+    // A sandbox's session is routed once and shares its listener with no other.
+    const existing = sandbox ? undefined : listenerPorts.get(environmentId);
     if (existing !== undefined) return existing;
     // Listeners live as long as the app: a session can be routed back through at any time.
     const server = yield* NodeSocketServer.make({ port: 0, host: "127.0.0.1" }).pipe(
       Scope.provide(listenerScope),
       Effect.mapError((cause) => new LoopbackTunnelRouteError({ environmentId, cause })),
     );
-    yield* server.run(serve(environmentId)).pipe(Effect.forkIn(listenerScope));
+    yield* server.run(serve(environmentId, sandbox)).pipe(Effect.forkIn(listenerScope));
     const port = (server.address as NetAddress.InetAddress).port;
-    listenerPorts.set(environmentId, port);
+    if (!sandbox) listenerPorts.set(environmentId, port);
     return port;
   });
 
@@ -656,9 +703,10 @@ const make = Effect.gen(function* () {
     environmentId,
     session,
     tunnelled,
+    sandbox,
   }) {
     if (routed.has(session) === tunnelled) return;
-    const port = tunnelled ? yield* listen(environmentId) : null;
+    const port = tunnelled ? yield* listen(environmentId, sandbox) : null;
     yield* Effect.tryPromise({
       try: async () => {
         await session.setProxy(

@@ -1,7 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- This runs in the standalone guest beside the supervisor.
 import {
   ComputeDigest,
-  ComputeFailure,
   ComputeWorkspaceId,
   NonNegativeInt,
   ThreadId,
@@ -21,6 +20,7 @@ import { installSkills, skillFolder } from "../skills/Install.ts";
 import { files, inside, resolvePath, rootDirectory } from "../worker/Files.ts";
 import { exportBase } from "./Base.ts";
 import { isMissing, openBlobs, type Blobs } from "./Blobs.ts";
+import { attempt, isFailure } from "./Failure.ts";
 import type { JobUser } from "./Git.ts";
 import {
   baseBytes,
@@ -80,14 +80,7 @@ function checkRoots(roots: readonly string[]) {
       throw failure("denied", "roots");
 }
 
-const isFailure = Schema.is(ComputeFailure);
 const isBusy = (error: unknown) => isFailure(error) && error.code === "busy";
-
-const attempt = <A>(run: () => Promise<A>) =>
-  Effect.tryPromise({
-    try: run,
-    catch: (error) => (isFailure(error) ? error : failure("unavailable", "workspace")),
-  });
 
 export interface GuestWorkspaceOptions {
   /** Private to the supervisor. */
@@ -240,7 +233,6 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     const manifest = readManifest(await blobs.read(command.manifest));
     if (
       manifest.revision !== command.revision ||
-      manifest.policyRevision > context.policyRevision ||
       fingerprint(manifest.bases.map(({ root }) => root)) !== fingerprint(roots)
     )
       throw failure("snapshot_mismatch", "workspace");

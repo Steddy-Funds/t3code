@@ -14792,6 +14792,7 @@
   "02256f26e92f2669": "Le nom d’hôte du certificat ne correspond pas",
   "2e5bc6ed57b6d15a": "Le certificat a expiré ou n’est pas encore valide",
   "b876ee71d05a685c": "Trop de redirections",
+  "a9f909a90c4ce91e": "L’onglet du navigateur sur le serveur a été fermé",
   "cf62f1ed03c4c414": "Some library folders couldn't be listed. Click to retry.",
   "a30085a021460139": "External libraries",
   "e6610b4464b470d1": "External Libraries",

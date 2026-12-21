@@ -14114,6 +14114,7 @@
   "02256f26e92f2669": "証明書のホスト名が一致しません",
   "2e5bc6ed57b6d15a": "証明書の有効期限が切れているか、まだ有効ではありません",
   "b876ee71d05a685c": "リダイレクトが多すぎます",
+  "a9f909a90c4ce91e": "サーバー上のブラウザータブが閉じられました",
   "cf62f1ed03c4c414": "Some library folders couldn't be listed. Click to retry.",
   "a30085a021460139": "External libraries",
   "e6610b4464b470d1": "External Libraries",

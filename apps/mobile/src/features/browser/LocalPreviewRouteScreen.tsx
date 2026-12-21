@@ -1,5 +1,5 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, type PreviewService } from "@t3tools/contracts";
 import { normalizePreviewUrl } from "@t3tools/shared/preview";
 import { msg, useGT } from "gt-react-native";
 import { useRef, useState } from "react";
@@ -20,6 +20,7 @@ import { TunnelWebView, type TunnelNavigation, type TunnelWebViewRef } from "./T
 type LocalPreviewRouteScreenProps = StaticScreenProps<{
   readonly environmentId: string;
   readonly url: string;
+  readonly service?: PreviewService | undefined;
 }>;
 
 export function LocalPreviewRouteScreen({ route }: LocalPreviewRouteScreenProps) {
@@ -28,6 +29,7 @@ export function LocalPreviewRouteScreen({ route }: LocalPreviewRouteScreenProps)
     <LocalPreviewScreen
       environmentId={EnvironmentId.make(route.params.environmentId)}
       url={route.params.url}
+      service={route.params.service}
       onClose={() => navigation.goBack()}
     />
   );
@@ -40,15 +42,20 @@ export function LocalPreviewRouteScreen({ route }: LocalPreviewRouteScreenProps)
 export function LocalPreviewScreen(props: {
   readonly environmentId: EnvironmentId;
   readonly url: string;
+  /** The sandbox job whose localhost it is, instead of the environment's. */
+  readonly service?: PreviewService | undefined;
   readonly onClose: () => void;
   readonly onMaximize?: (url: string) => void;
 }) {
-  const { environmentId, onMaximize } = props;
+  const { environmentId, onMaximize, service } = props;
   const gt = useGT();
   const initialUrl = forDevice(props.url);
-  const environmentLabel =
+  const environmentName =
     useEnvironments().presentationById.get(environmentId)?.entry.target.label ??
     gt({ context: "stands in for an environment name in a sentence" })`the environment`;
+  const environmentLabel = service
+    ? gt({ context: "stands in for an environment name in a sentence" })`the sandbox`
+    : environmentName;
   const { themeVariables } = useAppearancePreferences();
   const tunnelOff = useEnvironmentPreviewTunnelOff(environmentId);
   const webView = useRef<TunnelWebViewRef>(null);
@@ -106,10 +113,11 @@ export function LocalPreviewScreen(props: {
         {({ topInset, onScrollDirection }) => (
           <>
             <TunnelWebView
-              key={environmentId}
+              key={service?.serviceJobId ?? environmentId}
               ref={webView}
               className="flex-1"
               environmentId={environmentId}
+              service={service}
               url={initialUrl}
               topInset={topInset}
               onNavigationChange={(next) => {
@@ -137,7 +145,7 @@ export function LocalPreviewScreen(props: {
                 <View className="w-full max-w-md">
                   <EmptyState
                     variant="plain"
-                    title={gt`${{ environment: environmentLabel }} doesn't share its localhost`}
+                    title={gt`${{ environment: environmentName }} doesn't share its localhost`}
                     detail={gt`The preview tunnel is off there, so its local servers only open in the streamed browser.`}
                   />
                 </View>
@@ -166,14 +174,14 @@ export function LocalPreviewScreen(props: {
                     variant="plain"
                     title={
                       outdated
-                        ? gt`Update T3 Code on ${{ environment: environmentLabel }}`
+                        ? gt`Update T3 Code on ${{ environment: environmentName }}`
                         : disconnected
                           ? gt`Not connected to ${{ environment: environmentLabel }}`
                           : gt`Can't reach ${{ host: hostOf(current) }}`
                     }
                     detail={
                       outdated
-                        ? gt`${{ environment: environmentLabel }} runs a version of T3 Code that can't open its localhost pages on this device. Update it there, then try again.`
+                        ? gt`${{ environment: environmentName }} runs a version of T3 Code that can't open its localhost pages on this device. Update it there, then try again.`
                         : disconnected
                           ? gt`Pages on ${{ environment: environmentLabel }}’s localhost load through its connection. Try again once it reconnects.`
                           : gt`Nothing is listening on port ${{ port: portOf(current) }} on ${{ environment: environmentLabel }}. Start the server there, then try again.`

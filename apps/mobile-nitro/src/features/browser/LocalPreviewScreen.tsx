@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId, PreviewService } from "@t3tools/contracts";
 import { normalizePreviewUrl } from "@t3tools/shared/preview";
 import { msg } from "gt-i18n";
 import { useRef, useState } from "react";
@@ -24,6 +24,7 @@ import { localPreviewUrlForDevice } from "./browserTabs.ts";
 export interface LocalPreviewInspectorProps {
   readonly environmentId: EnvironmentId;
   readonly url: string;
+  readonly service?: PreviewService | undefined;
   readonly onClose: () => void;
   readonly onMaximize: (url: string) => void;
 }
@@ -38,13 +39,18 @@ export function LocalPreviewScreen(props?: { readonly inspector?: LocalPreviewIn
   const inspector = props?.inspector;
   const environmentId = inspector?.environmentId ?? routeParams.environmentId;
   const url = inspector?.url ?? routeParams.url;
+  // The sandbox job whose localhost it is, instead of the environment's.
+  const service = inspector ? inspector.service : routeParams.service;
   const m = useMessages();
   const theme = useTheme();
   const initialUrl = forDevice(url);
-  const environmentLabel =
+  const environmentName =
     useAtomValue(settingsTargetsAtom).find((entry) => entry.environmentId === environmentId)
       ?.label ??
     m(msg({ context: "stands in for an environment name in a sentence" })`the environment`);
+  const environmentLabel = service
+    ? m(msg({ context: "stands in for an environment name in a sentence" })`the sandbox`)
+    : environmentName;
   const tunnelOff = useEnvironmentPreviewTunnelOff(environmentId);
   const webView = useRef<TunnelWebViewRef>(null);
   const [requested, setRequested] = useState(initialUrl);
@@ -79,7 +85,7 @@ export function LocalPreviewScreen(props?: { readonly inspector?: LocalPreviewIn
 
   const notice = tunnelOff
     ? {
-        title: m(msg`${{ environment: environmentLabel }} doesn't share its localhost`),
+        title: m(msg`${{ environment: environmentName }} doesn't share its localhost`),
         detail: m(
           msg(
             "The preview tunnel is off there, so its local servers only open in the streamed browser.",
@@ -96,13 +102,13 @@ export function LocalPreviewScreen(props?: { readonly inspector?: LocalPreviewIn
       : failed
         ? {
             title: outdated
-              ? m(msg`Update T3 Code on ${{ environment: environmentLabel }}`)
+              ? m(msg`Update T3 Code on ${{ environment: environmentName }}`)
               : disconnected
                 ? m(msg`Not connected to ${{ environment: environmentLabel }}`)
                 : m(msg`Can't reach ${{ host: hostOf(current) }}`),
             detail: outdated
               ? m(
-                  msg`${{ environment: environmentLabel }} runs a version of T3 Code that can't open its localhost pages on this device. Update it there, then try again.`,
+                  msg`${{ environment: environmentName }} runs a version of T3 Code that can't open its localhost pages on this device. Update it there, then try again.`,
                 )
               : disconnected
                 ? m(
@@ -143,10 +149,11 @@ export function LocalPreviewScreen(props?: { readonly inspector?: LocalPreviewIn
       }}
     >
       <TunnelWebView
-        key={environmentId}
+        key={service?.serviceJobId ?? environmentId}
         ref={webView}
         layout={{ flex: 1 }}
         environmentId={environmentId}
+        service={service}
         url={initialUrl}
         onNavigationChange={(next) => {
           if (next.loading) setFailed(false);

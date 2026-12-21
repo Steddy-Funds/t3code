@@ -3,14 +3,22 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { PREVIEW_STREAM_BASE_PATH } from "@t3tools/client-runtime/preview/server-browser-stream";
 import { createPreviewEnvironmentAtoms } from "@t3tools/client-runtime/state/preview";
-import { createPreviewTunnelUrlReader } from "@t3tools/client-runtime/state/previewTunnel";
+import {
+  createPreviewTunnelUrlReader,
+  localPreviewEvent,
+  localPreviewSnapshot,
+  sandboxServiceAt,
+} from "@t3tools/client-runtime/state/previewTunnel";
 import { resolveDeviceHubAccess } from "@t3tools/client-runtime/state/deviceHubAccess";
+import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   allowsPreviewTunnel,
   type EnvironmentId,
   type PreviewEvent,
   type PreviewListResult,
+  type PreviewService,
   type PreviewSessionSnapshot,
+  type ScopedThreadRef,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -102,7 +110,11 @@ const threadPreviewTabsAtom = Atom.family((threadKey: string) => {
       events = events.filter(
         (event) => event.serverEpoch === result.serverEpoch && event.revision > result.revision,
       );
-      return events.reduce<ThreadPreviewTabs>(applyEvent, { ...result, listed: true });
+      return events.reduce<ThreadPreviewTabs>(applyEvent, {
+        ...result,
+        sessions: result.sessions.map(localPreviewSnapshot),
+        listed: true,
+      });
     };
     get.addFinalizer(() => {
       disposed = true;
@@ -115,7 +127,7 @@ const threadPreviewTabsAtom = Atom.family((threadKey: string) => {
     });
     get.subscribe(eventsAtom, (result) => {
       if (!AsyncResult.isSuccess(result) || result.value.threadId !== ref.threadId) return;
-      const event = result.value;
+      const event = localPreviewEvent(result.value);
       if (list?.serverEpoch === event.serverEpoch && event.revision <= list.revision) return;
       events = [...events.slice(1 - MAX_REPLAY_EVENTS), event];
       // A restarted server resets revisions; only a fresh list is authoritative.
@@ -142,6 +154,28 @@ const threadPreviewTabsAtom = Atom.family((threadKey: string) => {
     Atom.withLabel(`nitro-preview-tabs:${threadKey}`),
   );
 });
+
+/**
+ * The sandbox job that serves `url` for a thread working in a sandbox, from a tab that already
+ * shows it or a new one. The environment's own localhost is never a stand-in for it.
+ */
+export async function openSandboxService(
+  ref: ScopedThreadRef,
+  url: string,
+): Promise<PreviewService> {
+  const { sessions } = appAtomRegistry.get(threadPreviewTabsAtom(scopedThreadKey(ref)));
+  const shown = sandboxServiceAt(sessions, url);
+  if (shown) return shown;
+  const opened = await runAtomCommand(
+    appAtomRegistry,
+    previewEnvironment.open,
+    { environmentId: ref.environmentId, input: { threadId: ref.threadId, url, reveal: false } },
+    { reportFailure: false },
+  );
+  if (opened._tag === "Failure") throw squashAtomCommandFailure(opened);
+  if (opened.value.service === undefined) throw new Error("The sandbox serves no page there.");
+  return opened.value.service;
+}
 
 interface ServerBrowserTabs {
   readonly tabs: ReadonlyArray<PreviewSessionSnapshot>;

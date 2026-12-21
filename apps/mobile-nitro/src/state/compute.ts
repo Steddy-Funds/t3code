@@ -1,0 +1,41 @@
+import { useAtomValue } from "@effect/atom-react";
+import { createComputeEnvironmentAtoms } from "@t3tools/client-runtime/state/compute";
+import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import { AsyncResult, Atom } from "effect/reactivity";
+
+import { connectionAtomRuntime } from "../connection/runtime.ts";
+import { randomUUID } from "../platform/native.ts";
+import { useOptionalAtomValue } from "./optionalAtom.ts";
+import { appAtomRegistry } from "./registry.ts";
+import { serverEnvironment } from "./server.ts";
+
+export const computeEnvironment = createComputeEnvironmentAtoms(connectionAtomRuntime, {
+  newId: randomUUID,
+});
+
+/** Whether `environmentId` runs threads in sandboxes. No server without it is ever asked. */
+const computeSupportedAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(
+    (get) =>
+      get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities.computeV1 ===
+      true,
+  ).pipe(Atom.withLabel(`nitro-compute:supported:${environmentId}`)),
+);
+
+/** Whether the thread works in a sandbox, as far as this app has heard. */
+export function readThreadSandboxed({ environmentId, threadId }: ScopedThreadRef): boolean {
+  if (!appAtomRegistry.get(computeSupportedAtom(environmentId))) return false;
+  const status = appAtomRegistry.get(
+    computeEnvironment.binding({ environmentId, input: { threadId } }),
+  );
+  return AsyncResult.isSuccess(status) && status.value.binding !== null;
+}
+
+/** The thread's sandbox status, or null where sandboxes are unsupported or it is still loading. */
+export function useThreadCompute({ environmentId, threadId }: ScopedThreadRef) {
+  const supported = useAtomValue(computeSupportedAtom(environmentId));
+  const status = useOptionalAtomValue(
+    supported ? computeEnvironment.binding({ environmentId, input: { threadId } }) : null,
+  );
+  return status === null ? null : AsyncResult.getOrElse(status, () => null);
+}

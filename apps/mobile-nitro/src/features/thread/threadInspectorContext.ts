@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, PreviewService, ThreadId } from "@t3tools/contracts";
 import { createContext, useContext } from "react";
 
 export type ThreadInspectorPreviewTarget =
@@ -22,6 +22,7 @@ export type ThreadInspectorPreviewTarget =
       readonly type: "localPreview";
       readonly environmentId: EnvironmentId;
       readonly url: string;
+      readonly service?: PreviewService | undefined;
     };
 
 /**

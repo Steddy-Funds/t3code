@@ -199,6 +199,9 @@ const WORK_OPERATIONS: readonly ComputeSandboxPermission[] = [
 ];
 type ExtraOperation = "offload" | "lease" | "stop" | "skills";
 
+/** Where a sandbox's jobs keep their files. It refuses folders outside. */
+const SANDBOX_HOME = "/home/t3-job";
+
 const createKey = (rate: ComputeBudget["policy"]["rates"][number]) =>
   `create:${rate.adapterId}:${rate.product}`;
 
@@ -227,7 +230,7 @@ export function GrantForm({
       ? createKey({ ...preset, hourlyMicros: 0 })
       : (preset.target?.targetId ?? null),
   );
-  const [folders, setFolders] = useState("");
+  const [typedFolders, setFolders] = useState<string | null>(null);
   const [extras, setExtras] = useState<ReadonlySet<ExtraOperation>>(new Set());
   const [skills, setSkills] = useState({ repository: "", commit: "", paths: "" });
   const [access, setAccess] = useState<RawAccess>("read");
@@ -287,6 +290,7 @@ export function GrantForm({
   const product = products.find((rate) => createKey(rate) === value);
   const machineId = value?.startsWith("raw:") ? EnvironmentId.make(value.slice(4)) : undefined;
   const machine = machineId === undefined ? "" : hostName(machineId);
+  const folders = typedFolders ?? (sandbox ? `${SANDBOX_HOME}/project` : "");
   const roots = parseLines(folders);
 
   const scope: ComputeGrantInput["scope"] | null = product
@@ -410,12 +414,13 @@ export function GrantForm({
       )}
       {product ? null : (
         <label className="flex flex-col gap-1.5">
-          <T>Folders, one a line</T>
+          {sandbox
+            ? gt`Folders below ${{ home: SANDBOX_HOME }}, one a line`
+            : gt`Folders, one a line`}
           <Textarea
             size="sm"
             rows={3}
             spellCheck={false}
-            placeholder="/work/project"
             value={folders}
             onChange={(event) => setFolders(event.currentTarget.value)}
           />

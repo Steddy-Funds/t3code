@@ -288,7 +288,11 @@ export function computeFailureCopy({ code, reason }: ComputeFailure, resolve: M)
         case "expired":
           return resolve(msg("The access expired. An admin can grant it again."));
         case "roots":
-          return resolve(msg("One of these folders can’t be shared with a sandbox."));
+          return resolve(
+            msg(
+              "One of these folders can’t be used. In a sandbox, pick folders below /home/t3-job.",
+            ),
+          );
         case "generation":
           return resolve(msg("That sandbox no longer exists."));
         case "lease":

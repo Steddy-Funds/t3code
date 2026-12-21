@@ -160,6 +160,7 @@ import {
   showThreadHostPressureNote,
   useThreadHostPressureNote,
 } from "./ThreadHostPressureIcon.tsx";
+import { ThreadSandboxBar } from "./ThreadSandboxBar.tsx";
 import { ThreadSideChatsRow } from "./ThreadSideChatsRow.tsx";
 import { MissingWorkspaceCard } from "./ThreadWorkspaceSheet.tsx";
 import { useCanMoveThreadWorkspace, useMissingWorkspace } from "./useThreadWorkspace.ts";
@@ -819,7 +820,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     previewTarget === null
       ? ""
       : previewTarget.type === "localPreview"
-        ? `local:${previewTarget.environmentId}:${previewTarget.url}`
+        ? `local:${previewTarget.environmentId}:${previewTarget.service?.serviceJobId ?? ""}:${previewTarget.url}`
         : previewTarget.type === "linkedThread"
           ? `linked:${previewTarget.viaEnvironmentId}:${previewTarget.environmentId}:${previewTarget.threadId}:${previewTarget.fromAgents ? "agents" : ""}`
           : `thread:${previewTarget.environmentId}:${previewTarget.threadId}:${previewTarget.fromAgents ? "agents" : ""}`;
@@ -969,15 +970,17 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                     if (previewTarget.type === "localPreview") {
                       return (
                         <LocalPreviewScreen
-                          key={`${previewTarget.environmentId}:${previewTarget.url}`}
+                          key={`${previewTarget.environmentId}:${previewTarget.service?.serviceJobId ?? ""}:${previewTarget.url}`}
                           inspector={{
                             environmentId: previewTarget.environmentId,
                             url: previewTarget.url,
+                            service: previewTarget.service,
                             onClose: () => split?.hideInspector(),
                             onMaximize: (url) => {
                               navigation.push("ThreadLocalPreview", {
                                 environmentId: previewTarget.environmentId,
                                 url,
+                                service: previewTarget.service,
                               });
                             },
                           }}
@@ -1693,6 +1696,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                     />
                   ) : null}
                   <ChildThreadApprovals threadRef={threadRef} />
+                  <ThreadSandboxBar threadRef={threadRef} />
                   <ThreadGuestShareBar threadRef={threadRef} canOperateThread={canOperate} />
                   <ThreadSideChatsRow environmentId={environmentId} threadId={threadId} />
                   <BackgroundWorkLine threadRef={threadRef} canOperate={canOperate} />

@@ -287,15 +287,7 @@ function openMessageLink(
       return;
     case "loopback":
       // Safari would open the phone's own localhost, so these open through the environment's tunnel.
-      if (openInspectorPreview !== null) {
-        openInspectorPreview({
-          type: "localPreview",
-          environmentId: threadRef.environmentId,
-          url: target.url,
-        });
-      } else {
-        openLocalPreview(navigation, threadRef, target.url);
-      }
+      openLocalPreview(navigation, threadRef, target.url, openInspectorPreview);
       return;
     case "web": {
       const projectId = appAtomRegistry.get(environmentThreadDetails.threadAtom(threadRef))

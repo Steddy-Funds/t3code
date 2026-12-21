@@ -45,6 +45,16 @@ export function localPreviewEvent(event: PreviewEvent): PreviewEvent {
   }
 }
 
+/** The sandbox job behind `url`'s port, where one of the thread's tabs already shows it. */
+export function sandboxServiceAt(
+  sessions: ReadonlyArray<PreviewSessionSnapshot>,
+  url: string,
+): PreviewService | undefined {
+  const { port, protocol } = new URL(url);
+  const wanted = Number(port || (protocol === "https:" ? 443 : 80));
+  return sessions.find(({ service }) => service?.port === wanted)?.service;
+}
+
 /**
  * Reads an environment's loopback tunnel URL (`/api/preview/tunnel` with a media ticket) for a
  * native webview proxy. Tickets are reused until shortly before they expire, and reading the

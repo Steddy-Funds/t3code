@@ -3770,10 +3770,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     // Safari would open the phone's own localhost, so these open on the device by default.
     const deviceUrl = deviceLoopbackUrl(href);
     if (deviceUrl) {
-      openLocalPreview(
-        { environmentId: String(props.environmentId), threadId: String(props.threadId) },
-        deviceUrl,
-      );
+      openLocalPreview({ environmentId: props.environmentId, threadId: props.threadId }, deviceUrl);
       return;
     }
     if (parseMessageThreadLink(href)) {
@@ -3943,7 +3940,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         if (actionId === "open-on-device") {
           markdownLinkRequest.current?.abort();
           openLocalPreview(
-            { environmentId: String(props.environmentId), threadId: String(props.threadId) },
+            { environmentId: props.environmentId, threadId: props.threadId },
             deviceUrl,
           );
         } else if (actionId === "copy-link") {

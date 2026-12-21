@@ -7,8 +7,8 @@ import { assert, it } from "@effect/vitest";
 import {
   AuthAdministrativeClientScopes,
   AuthOrchestrationReadScope,
-  AuthSessionId,
   ComputeJobId,
+  type AuthEnvironmentScope,
   type PreviewService,
   ThreadId,
 } from "@t3tools/contracts";
@@ -19,14 +19,18 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
+import * as Redacted from "effect/Redacted";
 import * as Stream from "effect/Stream";
 import { HttpRouter, HttpServer } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
-import * as SessionStore from "../auth/SessionStore.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
 import { makeWorkers } from "../compute/Workers.testkit.ts";
 import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as NodePtyAdapter from "../terminal/NodePtyAdapter.ts";
 import * as PreviewManager from "./Manager.ts";
@@ -57,40 +61,42 @@ createServer((request, response) => {
 }).listen(Number(process.argv[2]), "127.0.0.1", () => console.log("up"));
 `;
 
-/** The page main itself serves on the port, on ::1 so the worker's service can share the number. */
-const listenOnMain = Effect.acquireRelease(
-  Effect.promise(
-    () =>
-      new Promise<{ server: NodeHttp.Server; port: number; connections: () => number }>(
-        (resolve) => {
-          let connections = 0;
-          const server = NodeHttp.createServer((_, response) => response.end("main"))
-            .on("connection", () => connections++)
-            .listen(0, "::1", () =>
-              resolve({
-                server,
-                port: (server.address() as NodeNet.AddressInfo).port,
-                connections: () => connections,
-              }),
-            );
-        },
-      ),
-  ),
-  ({ server }) =>
+/** A page of main's own. On ::1 it can share the port number with the service on 127.0.0.1. */
+const listenOnMain = (port: number) =>
+  Effect.acquireRelease(
     Effect.promise(
       () =>
-        new Promise<void>((resolve) => {
-          server.closeAllConnections();
-          server.close(() => resolve());
-        }),
+        new Promise<{ server: NodeHttp.Server; port: number; connections: () => number }>(
+          (resolve) => {
+            let connections = 0;
+            const server = NodeHttp.createServer((_, response) => response.end("main"))
+              .on("connection", () => connections++)
+              .listen(port, "::1", () =>
+                resolve({
+                  server,
+                  port: (server.address() as NodeNet.AddressInfo).port,
+                  connections: () => connections,
+                }),
+              );
+          },
+        ),
     ),
-);
+    ({ server }) =>
+      Effect.promise(
+        () =>
+          new Promise<void>((resolve) => {
+            server.closeAllConnections();
+            server.close(() => resolve());
+          }),
+      ),
+  );
+
+type Query = Record<string, string | number>;
 
 const setup = Effect.gen(function* () {
   const workers = yield* makeWorkers;
   const { service: compute, client, threadId, root, revision: bindingRevision } = workers;
-  const main = yield* listenOnMain;
-  const { port } = main;
+  const { port } = yield* Effect.scoped(listenOnMain(0));
   yield* Effect.promise(() => NodeFSP.writeFile(`${root}/service.mjs`, SERVICE));
   const started = yield* compute.dispatch(client, {
     threadId,
@@ -111,62 +117,60 @@ const setup = Effect.gen(function* () {
       Stream.runDrain,
     );
   yield* logged("up");
+  // Only now, since a worker refuses a service on a port that something already answers.
+  const main = yield* listenOnMain(port);
 
   const services = yield* Layer.build(
     HttpRouter.serve(PreviewTunnel.routeLayer, { disableListenLog: true }).pipe(
       Layer.provideMerge(NodeHttpServer.layerTest),
       Layer.provide(PreviewTunnel.layer),
       Layer.provideMerge(PreviewManager.layer),
+      Layer.provideMerge(EnvironmentAuth.layer),
       Layer.provide([
         Layer.succeed(ComputeService, compute),
         ServerSettings.layerTest(),
-        ServerConfig.layerTest(root, { prefix: "t3-compute-preview-" }),
-        NodeCrypto.layer,
-        Layer.mock(SessionStore.SessionStore, {
-          cookieName: "t3_session",
-          legacyCookieName: undefined,
-          awaitInvalidation: () => Effect.never,
-        }),
-        Layer.mock(EnvironmentAuth.EnvironmentAuth, {
-          authenticateWebSocketUpgrade: (request) =>
-            Effect.succeed({
-              sessionId: AuthSessionId.make("client"),
-              subject: "client",
-              method: "bearer-access-token",
-              scopes: request.url.includes("wsTicket=reader")
-                ? [AuthOrchestrationReadScope]
-                : AuthAdministrativeClientScopes,
-            }),
-        }),
+        ManagedPolicy.layerTest(),
+        SqlitePersistence.layerMemory,
+        ServerSecretStore.layer,
+        ServerEnvironment.layerIdentity,
       ]),
+      Layer.provide(ServerConfig.layerTest(root, { prefix: "t3-compute-preview-" })),
+      Layer.provide(NodeCrypto.layer),
     ),
   );
   const { host } = new URL(
     HttpServer.formatAddress(Context.get(services, HttpServer.HttpServer).address),
   );
-  const tunnelUrl = (query: Record<string, string | number>) =>
-    `ws://${host}/api/preview/tunnel?${new URLSearchParams(
-      Object.entries(query).map(([name, value]) => [name, String(value)]),
-    )}`;
+  const auth = Context.get(services, EnvironmentAuth.EnvironmentAuth);
+  const signIn = Effect.fnUntraced(function* (scopes: ReadonlyArray<AuthEnvironmentScope>) {
+    const session = yield* auth.issueSession({ scopes });
+    const { ticket } = yield* auth.issueWebSocketTicket(session, { use: "media" });
+    return { sessionId: session.sessionId, wsTicket: Redacted.value(ticket) };
+  });
+  const operator = yield* signIn(AuthAdministrativeClientScopes);
+  const signOut = auth.revokeSession(operator.sessionId);
+  const tunnelUrl = (query: Query) => {
+    const url = new URL(`ws://${host}/api/preview/tunnel`);
+    for (const [name, value] of Object.entries({ wsTicket: operator.wsTicket, ...query }))
+      url.searchParams.set(name, String(value));
+    return url;
+  };
   /** One browser connection to the service, as the desktop's listener carries it. */
-  const connect = (query: Record<string, string | number> = service) =>
+  const connect = (query: Query = service) =>
     Effect.acquireRelease(
       Effect.sync(() =>
         NodeWS.createWebSocketStream(new NodeWS.WebSocket(tunnelUrl(query))).on("error", () => {}),
       ),
       (connection) => Effect.sync(() => connection.destroy()),
     );
-  const get = Effect.fnUntraced(function* (path: string, query?: Record<string, string | number>) {
+  const get = Effect.fnUntraced(function* (path: string, query?: Query) {
     const connection = yield* connect(query);
     const closed = new Promise<void>((resolve) => connection.once("close", () => resolve()));
-    const response = yield* Effect.tryPromise(
-      () =>
-        new Promise<NodeHttp.IncomingMessage>((resolve, reject) =>
-          NodeHttp.get({ host: "localhost", port, path, createConnection: () => connection })
-            .on("response", resolve)
-            .on("error", reject),
-        ),
-    );
+    const response = yield* Effect.callback<NodeHttp.IncomingMessage, "closed">((resume) => {
+      NodeHttp.get({ host: "localhost", port, path, createConnection: () => connection })
+        .on("response", (response) => resume(Effect.succeed(response)))
+        .on("error", () => resume(Effect.fail("closed")));
+    });
     const firstChunk = yield* Effect.promise(
       () =>
         new Promise<string>((resolve) =>
@@ -176,7 +180,7 @@ const setup = Effect.gen(function* () {
     return { firstChunk, connection, closed: Effect.promise(() => closed) };
   });
   /** The status that turned the tunnel down before it opened. */
-  const refused = (query: Record<string, string | number> = service) =>
+  const refused = (query: Query = service) =>
     Effect.promise(
       () =>
         new Promise<number | undefined>((resolve, reject) =>
@@ -187,7 +191,19 @@ const setup = Effect.gen(function* () {
         ),
     );
   const manager = Context.get(services, PreviewManager.PreviewManager);
-  return { ...workers, main, port, service, logged, connect, get, refused, manager };
+  return {
+    ...workers,
+    main,
+    port,
+    service,
+    logged,
+    connect,
+    get,
+    refused,
+    manager,
+    signIn,
+    signOut,
+  };
 });
 
 it.layer(live, { excludeTestServices: true })("sandbox previews", (it) => {
@@ -240,6 +256,17 @@ it.layer(live, { excludeTestServices: true })("sandbox previews", (it) => {
     }),
   );
 
+  it.effect("closes an open tunnel when its client's session ends", () =>
+    Effect.gen(function* () {
+      const { get, refused, signOut, logged } = yield* setup;
+      const streaming = yield* get("/stream");
+      yield* signOut;
+      yield* streaming.closed;
+      yield* logged("stream closed");
+      assert.equal(yield* refused(), 401);
+    }),
+  );
+
   it.effect("leaves the old service behind when its thread moves to another worker", () =>
     Effect.gen(function* () {
       const { main, get, refused, manager, threadId, port, moveToSecond } = yield* setup;
@@ -255,16 +282,17 @@ it.layer(live, { excludeTestServices: true })("sandbox previews", (it) => {
 
   it.effect("turns down every other thread, job, port and session", () =>
     Effect.gen(function* () {
-      const { main, state, service, port, threadId, refused, get, commands } = yield* setup;
+      const { main, state, service, port, threadId, refused, get, commands, signIn } = yield* setup;
       const { serviceJobId } = service;
       assert.equal(yield* refused({ ...service, port: port === 1 ? 2 : port - 1 }), 404);
       assert.equal(yield* refused({ ...service, serviceJobId: ComputeJobId.make("other") }), 404);
       assert.equal(yield* refused({ ...service, threadId: ThreadId.make("unbound") }), 404);
       assert.equal(yield* refused({ port, threadId }), 400);
       assert.equal(yield* refused({ port, serviceJobId }), 400);
-      assert.equal(yield* refused({ ...service, wsTicket: "reader" }), 403);
+      const { wsTicket } = yield* signIn([AuthOrchestrationReadScope]);
+      assert.equal(yield* refused({ ...service, wsTicket }), 403);
       state.down.add("worker-a");
-      yield* get("/").pipe(Effect.flip);
+      assert.equal(yield* get("/").pipe(Effect.flip), "closed");
       assert.equal(main.connections(), 0);
       assert.isFalse(commands.some((command) => command.endsWith(" tunnel")));
     }),

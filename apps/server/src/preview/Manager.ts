@@ -234,9 +234,10 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     if (!url) return undefined;
     const threadId = ThreadId.make(rawThreadId);
     const port = Number(url.port || (url.protocol === "https:" ? 443 : 80));
-    const service = yield* compute
-      .service({ kind: "thread", threadId }, { threadId, port })
-      .pipe(Effect.mapError(() => new PreviewServiceError({ port, reason: "unavailable" })));
+    const service = yield* compute.service({ kind: "thread", threadId }, { threadId, port }).pipe(
+      Effect.tapError(({ message }) => Effect.logInfo("sandbox preview refused", { message })),
+      Effect.mapError(() => new PreviewServiceError({ port, reason: "unavailable" })),
+    );
     return service ?? undefined;
   });
 

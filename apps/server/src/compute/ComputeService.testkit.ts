@@ -13,6 +13,9 @@ export const layerUnbound = Layer.merge(
     authorized: () => Effect.succeed([]),
     binding: (_, { threadId }) => Effect.succeed({ threadId, revision: 0, binding: null }),
     session: () => Effect.succeed(null),
+    service: () => Effect.succeed(null),
+    bound: () => Effect.succeed(false),
+    onBindingChange: () => Effect.void,
   }),
   layerEmptyStore,
 );

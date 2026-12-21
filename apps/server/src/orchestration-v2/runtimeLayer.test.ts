@@ -441,7 +441,7 @@ const layerTerminalManagerTest = Layer.effect(
       ptyAdapter: { spawn: () => Effect.die("unused pty") },
     }),
   ),
-).pipe(Layer.provide(ProcessRunner.layer));
+).pipe(Layer.provide([ProcessRunner.layer, layerUnbound]));
 const bootedSimulatorReady: DeviceHost.DeviceHostAgentReady = {
   nodePath: process.execPath,
   hub: { origin: "http://device.test" },
@@ -540,7 +540,7 @@ const layerProjectDeletionTest = Layer.mergeAll(
     ResourceCleanupService.layer.pipe(
       Layer.provide(layerScheduledTasksForCleanup),
       Layer.provide(Layer.mock(LoadPauseDocker.LoadPauseDocker)({})),
-      Layer.provide(PreviewManager.layer),
+      Layer.provide(PreviewManager.layer.pipe(Layer.provide(layerUnbound))),
       Layer.provide(layerTerminalManagerTest),
     ),
   ),

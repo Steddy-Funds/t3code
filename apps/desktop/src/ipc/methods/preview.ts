@@ -33,12 +33,14 @@ import {
   DEFAULT_BROWSER_PROFILE_ID,
   INCOGNITO_BROWSER_PROFILE_ID,
   PreviewForwardedShortcut,
+  type PreviewService,
   MAX_KEYBINDINGS_COUNT,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 import * as NodeURL from "node:url";
+import { webContents } from "electron";
 
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
@@ -325,11 +327,25 @@ const clearCache = DesktopIpc.makeIpcMethod({
 export function resolvePartitionScope(
   environmentId: string,
   profileId: string | undefined,
+  sandbox?: { readonly service?: PreviewService | undefined },
 ): {
   readonly scope: string;
   readonly persistent: boolean;
   readonly namespace?: "profile";
 } {
+  if (sandbox) {
+    // Apart from the profile's own partition, whose traffic isn't held to the sandbox.
+    return {
+      scope: JSON.stringify([
+        environmentId,
+        profileId ?? DEFAULT_BROWSER_PROFILE_ID,
+        sandbox.service?.serviceJobId ?? null,
+      ]),
+      // A job ends for good, so nothing its pages store is worth keeping on disk.
+      persistent: !sandbox.service && profileId !== INCOGNITO_BROWSER_PROFILE_ID,
+      namespace: "profile",
+    };
+  }
   if (profileId === undefined || profileId === DEFAULT_BROWSER_PROFILE_ID) {
     return { scope: environmentId, persistent: true };
   }
@@ -341,17 +357,26 @@ export function resolvePartitionScope(
   };
 }
 
-/** Omitting a profile clears every partition; a named profile clears only its own partition. */
+/** Omitting a profile clears every partition; a named profile clears its own, sandboxed or not. */
 const resolveClearPartitions = Effect.fn("desktop.ipc.preview.resolveClearPartitions")(function* (
   manager: PreviewManager.PreviewManager["Service"],
   environmentId: string,
   profileId: string | undefined,
 ) {
   if (profileId === undefined) return undefined;
-  const { scope, persistent, namespace } = resolvePartitionScope(environmentId, profileId);
-  // getBrowserSession registers the partition; deriving its name alone leaves unopened profiles uncleared.
-  yield* manager.getBrowserSession(scope, persistent, namespace);
-  return [yield* manager.getBrowserPartition(scope, persistent, namespace)];
+  return yield* Effect.forEach(
+    [undefined, {}],
+    Effect.fnUntraced(function* (sandbox) {
+      const { scope, persistent, namespace } = resolvePartitionScope(
+        environmentId,
+        profileId,
+        sandbox,
+      );
+      // getBrowserSession registers the partition; deriving its name alone leaves unopened profiles uncleared.
+      yield* manager.getBrowserSession(scope, persistent, namespace);
+      return yield* manager.getBrowserPartition(scope, persistent, namespace);
+    }),
+  );
 });
 
 const getPreviewConfig = DesktopIpc.makeIpcMethod({
@@ -362,15 +387,30 @@ const getPreviewConfig = DesktopIpc.makeIpcMethod({
     environmentId,
     profileId,
     tunnelLoopback,
+    service,
+    sandboxed,
   }) {
     const manager = yield* PreviewManager.PreviewManager;
     const tunnel = yield* LoopbackTunnel.LoopbackTunnel;
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
-    const { scope, persistent, namespace } = resolvePartitionScope(environmentId, profileId);
+    const sandbox = service || sandboxed ? { service } : undefined;
+    const { scope, persistent, namespace } = resolvePartitionScope(
+      environmentId,
+      profileId,
+      sandbox,
+    );
     // Session creation installs UA and permission handlers before a guest can attach.
     const session = yield* manager.getBrowserSession(scope, persistent, namespace);
     // Routed before the renderer learns the partition, so no guest loads loopback directly.
-    yield* tunnel.route({ environmentId, session, tunnelled: tunnelLoopback === true });
+    yield* tunnel.route({
+      environmentId,
+      session,
+      tunnelled: sandbox !== undefined || tunnelLoopback === true,
+      sandbox: sandbox && {
+        ...sandbox,
+        guests: () => webContents.getAllWebContents().filter((guest) => guest.session === session),
+      },
+    });
     return {
       partition: yield* manager.getBrowserPartition(scope, persistent, namespace),
       webPreferences: PREVIEW_WEBVIEW_PREFERENCES,

@@ -13,6 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
+import { layerUnbound } from "../../../compute/ComputeService.testkit.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as Preview from "../../../preview/Manager.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
@@ -52,11 +53,12 @@ it.effect.each([
     };
     const manager = yield* Preview.make.pipe(
       Effect.provide(
-        Layer.merge(
+        Layer.mergeAll(
           ServerConfig.layerTest(process.cwd(), { prefix: "t3-preview-controls-" }).pipe(
             Layer.provide(NodeServices.layer),
           ),
           NodeCrypto.layer,
+          layerUnbound,
         ),
       ),
     );

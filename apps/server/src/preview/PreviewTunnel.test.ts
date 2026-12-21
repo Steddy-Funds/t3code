@@ -21,6 +21,7 @@ import { HttpRouter, HttpServer } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
+import { layerUnbound } from "../compute/ComputeService.testkit.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import * as PreviewTunnel from "./PreviewTunnel.ts";
 
@@ -91,7 +92,7 @@ const serveTunnel = (
     const services = yield* Layer.build(
       HttpRouter.serve(PreviewTunnel.routeLayer, { disableListenLog: true }).pipe(
         Layer.provideMerge(NodeHttpServer.layerTest),
-        Layer.provide(PreviewTunnel.layer.pipe(Layer.provide(settingsLayer))),
+        Layer.provide(PreviewTunnel.layer.pipe(Layer.provide([settingsLayer, layerUnbound]))),
         Layer.provide(
           Layer.mock(SessionStore.SessionStore, {
             cookieName: "t3_session",

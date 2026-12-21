@@ -207,6 +207,27 @@ describe("compute worker protocol", () => {
     expect(() => decodeRawPeer({ ...permitted, expiresAtMs: 2999 })).toThrow();
   });
 
+  it("caps a product name at the peer boundary as it does for a client", () => {
+    const create = (product: string) => ({
+      ...peer,
+      command: {
+        kind: "create",
+        request: {
+          operationId: peer.operationId,
+          adapterId: peer.adapterId,
+          product,
+          resources,
+          ttlSeconds: 10,
+          maxCostMicros: 0,
+          validUntilMs: 2000,
+          policyRevision: 1,
+        },
+      },
+    });
+    expect(decodePeer(create("p".repeat(256))).command.kind).toBe("create");
+    expect(() => decodePeer(create("p".repeat(257)))).toThrow();
+  });
+
   it("requires a tracked job for every process and correlates the one-hop operation ID", () => {
     const request = {
       ...envelope,

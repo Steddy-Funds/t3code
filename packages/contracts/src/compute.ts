@@ -241,9 +241,6 @@ export const ComputeRawTarget = Schema.Struct({
 });
 export type ComputeRawTarget = typeof ComputeRawTarget.Type;
 
-export const ComputeTarget = Schema.Union([ComputeSandboxTarget, ComputeRawTarget]);
-export type ComputeTarget = typeof ComputeTarget.Type;
-
 export const ComputeRoots = Schema.Array(ComputePath).check(
   Schema.isMinLength(1),
   Schema.isMaxLength(64),
@@ -267,6 +264,14 @@ export const ComputeSandboxPermission = Schema.Literals([
   "skills",
 ]);
 export type ComputeSandboxPermission = typeof ComputeSandboxPermission.Type;
+
+export const ComputeCreateRequest = Schema.Struct({
+  adapterId: ComputeAdapterId,
+  product: Id,
+  resources: ComputeResourceRequest,
+  ttlSeconds: PositiveInt,
+  maxCostMicros: NonNegativeInt,
+});
 
 // A raw exec grant is a shell as the peer's OS user. Roots constrain only file operations.
 export const ComputeRawPermission = Schema.Literals(["read", "write", "exec"]);
@@ -301,11 +306,14 @@ export const ComputeCreateGrant = Schema.Struct({
   products: Schema.Array(Id).check(Schema.isMinLength(1), Schema.isMaxLength(256)),
 });
 
-export const ComputeRawGrant = Schema.Struct({
+export const ComputeRawScope = Schema.Struct({
   kind: Schema.Literal("raw"),
-  target: ComputeRawTarget,
   roots: ComputeRoots,
   operations: Schema.Array(ComputeRawPermission).check(Schema.isMinLength(1)),
+});
+export const ComputeRawGrant = Schema.Struct({
+  ...ComputeRawScope.fields,
+  target: ComputeRawTarget,
 });
 export type ComputeRawGrant = typeof ComputeRawGrant.Type;
 
@@ -366,8 +374,6 @@ export const ComputeBinding = Schema.Struct({
   revision: PositiveInt,
   state: Schema.Literals(["preparing", "bound", "blocked", "replacing", "draining"]),
   target: ComputeTargetRef,
-  /** Named at bind, so a client can still name a worker that no longer answers. */
-  targetName: Schema.optionalKey(Id),
   provider: ComputeProvider,
   environmentId: EnvironmentId,
   workspaceId: ComputeWorkspaceId,
@@ -398,7 +404,8 @@ export const ComputeBindingStatus = Schema.Struct({
   threadId: ThreadId,
   revision: NonNegativeInt,
   binding: Schema.NullOr(ComputeBinding),
-  /** This thread's open reservations. Only `compute.binding` returns them. */
+  /** Only `compute.binding` returns the target's name and this thread's open reservations. */
+  targetName: Schema.optionalKey(Id),
   holds: Schema.optionalKey(Schema.Array(ComputeHold)),
 }).check(
   Schema.makeFilter(

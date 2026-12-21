@@ -11,6 +11,7 @@ import {
 import {
   ComputeAdapter,
   ComputeAdapterId,
+  ComputeCreateRequest,
   ComputeDigest,
   ComputeExitProof,
   ComputeFailure,
@@ -168,12 +169,8 @@ export const ComputeWorkerFrame = Schema.Union([
 export type ComputeWorkerFrame = typeof ComputeWorkerFrame.Type;
 
 export const ComputeProvision = Schema.Struct({
+  ...ComputeCreateRequest.fields,
   operationId: ComputeOperationId,
-  adapterId: ComputeAdapterId,
-  product: TrimmedNonEmptyString,
-  resources: ComputeResourceRequest,
-  ttlSeconds: PositiveInt,
-  maxCostMicros: NonNegativeInt,
   validUntilMs: PositiveInt,
   policyRevision: PositiveInt,
 });

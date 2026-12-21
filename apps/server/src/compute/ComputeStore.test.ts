@@ -198,6 +198,8 @@ layer("ComputeStore", (it) => {
             approval: "policy",
           },
         ],
+        withheld: [],
+        withheldCount: 0,
         verifiedAtMs: 100,
       };
       assert.isTrue(yield* store.snapshots.insert(snapshot));

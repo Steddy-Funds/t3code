@@ -7,11 +7,9 @@ import {
   PositiveInt,
   RunAttemptId,
   ThreadId,
-  TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import {
   ComputeAdapter,
-  ComputeAdapterId,
   ComputeBindingStatus,
   ComputeBudget,
   ComputeBudgetPolicy,
@@ -22,15 +20,15 @@ import {
   ComputeGrant,
   ComputeGrantId,
   ComputeCreateGrant,
+  ComputeCreateRequest,
   ComputeSandboxGrant,
   ComputeHold,
   ComputeHoldId,
   ComputeInventory,
   ComputeJob,
   ComputeProvider,
-  ComputeRawPermission,
+  ComputeRawScope,
   ComputeResourceRequest,
-  ComputeRoots,
   ComputeSandboxTarget,
   ComputeTargetRef,
 } from "./compute.ts";
@@ -90,11 +88,7 @@ export type ComputeUnbindInput = typeof ComputeUnbindInput.Type;
 
 export const ComputeCreateInput = Schema.Struct({
   ...Request,
-  adapterId: ComputeAdapterId,
-  product: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
-  resources: ComputeResourceRequest,
-  ttlSeconds: PositiveInt,
-  maxCostMicros: NonNegativeInt,
+  ...ComputeCreateRequest.fields,
 });
 export type ComputeCreateInput = typeof ComputeCreateInput.Type;
 
@@ -118,12 +112,7 @@ export const ComputeGrantInput = Schema.Struct({
   scope: Schema.Union([
     ComputeSandboxGrant,
     ComputeCreateGrant,
-    Schema.Struct({
-      kind: Schema.Literal("raw"),
-      environmentId: EnvironmentId,
-      roots: ComputeRoots,
-      operations: Schema.Array(ComputeRawPermission).check(Schema.isMinLength(1)),
-    }),
+    Schema.Struct({ ...ComputeRawScope.fields, environmentId: EnvironmentId }),
   ]),
 });
 export type ComputeGrantInput = typeof ComputeGrantInput.Type;

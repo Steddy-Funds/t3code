@@ -108,6 +108,8 @@ const SANDBOX = `set -eu
 for at in mnt opt; do mount -t tmpfs t3 /$at; done
 cp -r /etc/. /mnt 2>/dev/null || true
 mount --bind /mnt /etc
+mount -t devpts -o newinstance,ptmxmode=0666,mode=0620 t3 /dev/pts
+mount --bind /dev/pts/ptmx /dev/ptmx
 echo t3-job:x:1001:1001::${ACCOUNT}:/bin/bash >> /etc/passwd
 echo t3-job:x:1001: >> /etc/group
 mkdir -p /opt/tree /opt/t3-compute/skills /opt/t3-compute/node

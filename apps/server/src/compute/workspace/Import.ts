@@ -30,6 +30,17 @@ export async function importRevision(cwd: string, revision: string, blobs: Blobs
   return { base, entries, withheld: withheldPaths((await headEntries(commit, options)).keys()) };
 }
 
+/** The name and email a commit in `cwd` would get, whichever config file sets them. */
+export async function readAuthor(cwd: string) {
+  const read = async (key: string) => {
+    const options: GitOptions = { cwd, env: process.env, allow: [1] };
+    const value = (await gitLine(["config", key], options))?.trim();
+    return value && value.length <= 256 ? value : null;
+  };
+  const [name, email] = await Promise.all([read("user.name"), read("user.email")]);
+  return { ...(name ? { name } : {}), ...(email ? { email } : {}) };
+}
+
 /** A checkpoint is a commit of the whole worktree whose first parent was `HEAD` at the time. */
 export async function importCheckpoint(cwd: string, ref: string, blobs: Blobs) {
   const options: GitOptions = { cwd };

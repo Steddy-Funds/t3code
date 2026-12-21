@@ -256,10 +256,9 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
         const base = bases[at];
         if (!base) throw failure("snapshot_mismatch", "workspace");
         const entries = manifest.entries.filter((entry) => entry.root === at);
-        staged.push({
-          root,
-          ...(await stageRoot(scratch, root, base, entries, blobs, await ownerOf(root))),
-        });
+        const user = await ownerOf(root);
+        const copy = await stageRoot(scratch, root, base, entries, blobs, user, command.author);
+        staged.push({ root, ...copy });
       }
       for (const { root, publish } of staged) {
         await writeRecord(claimPath(root), { ...claimed, published: false });

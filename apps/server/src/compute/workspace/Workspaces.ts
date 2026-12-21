@@ -31,7 +31,7 @@ import { failure, fingerprint, required, written } from "../Core.ts";
 import { buildSkillBundle, SkillBundleRefused, skillIndex } from "../skills/Bundle.ts";
 import { openBlobs } from "./Blobs.ts";
 import { attempt, isFailure } from "./Failure.ts";
-import { importCheckpoint, importRevision } from "./Import.ts";
+import { importCheckpoint, importRevision, readAuthor } from "./Import.ts";
 import { readInstructions } from "./Instructions.ts";
 import {
   baseBytes,
@@ -84,11 +84,21 @@ export const make = Effect.gen(function* () {
     access: ComputeWorkspaceAccess,
     snapshot: ComputeSnapshotManifest,
   ): Effect.fn.Return<ComputeWorkspace, ReturnType<typeof failure>> {
-    const { workspaceId, target, roots } = access;
+    const { threadId, workspaceId, target, roots } = access;
     const { digest: snapshotDigest, revision } = snapshot;
     yield* contents(snapshot, (ids) => upload(access, ids));
     yield* upload(access, [snapshotDigest]);
-    const result = yield* access.request({ kind: "restore", revision, manifest: snapshotDigest });
+    // Commits there need an author, but a project without one is no reason to refuse the files.
+    const author = yield* projectFolder(threadId).pipe(
+      Effect.flatMap((cwd) => attempt(() => readAuthor(cwd))),
+      Effect.orElseSucceed(() => ({})),
+    );
+    const result = yield* access.request({
+      kind: "restore",
+      revision,
+      manifest: snapshotDigest,
+      author,
+    });
     if (result.kind !== "ack") return yield* failure("snapshot_mismatch", "protocol");
     return { workspaceId, target, roots, revision, snapshotDigest };
   });

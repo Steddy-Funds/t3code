@@ -10,12 +10,13 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import { expect, vi } from "vite-plus/test";
 
+import { layerUnbound } from "../compute/ComputeService.testkit.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { makeWithOptions } from "./Manager.ts";
 
 const node = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
 
-it.layer(Layer.mergeAll(node, ProcessRunner.layer.pipe(Layer.provide(node))), {
+it.layer(Layer.mergeAll(node, layerUnbound, ProcessRunner.layer.pipe(Layer.provide(node))), {
   excludeTestServices: true,
 })("TerminalManager clear", (it) => {
   it.effect.each([

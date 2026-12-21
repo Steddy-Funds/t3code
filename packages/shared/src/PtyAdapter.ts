@@ -21,6 +21,8 @@ export class PtySpawnError extends Schema.TaggedError<PtySpawnError>()("PtySpawn
 export interface PtyExitEvent {
   exitCode: number;
   signal: number | null;
+  /** Set when the terminal was lost instead of its shell exiting. */
+  message?: string;
 }
 
 /** What a PTY receives for client terminal input, whose `binary` data is one byte per code unit. */

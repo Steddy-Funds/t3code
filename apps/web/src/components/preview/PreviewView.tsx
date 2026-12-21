@@ -92,6 +92,8 @@ import { PreviewFileNotShown, PreviewUnreachable } from "./PreviewUnreachable";
 import type { MessageResolver } from "~/i18n/messages";
 import { revealInFileExplorerLabel } from "./fileExplorerLabel";
 import { Badge } from "~/components/ui/badge";
+import { loopbackWebPort } from "~/browser/useOpenInSystemBrowser";
+import { readThreadSandboxed } from "~/state/compute";
 import { BrowserSurfaceSlot } from "~/browser/BrowserSurfaceSlot";
 import {
   alternatePreviewRuntime,
@@ -299,7 +301,11 @@ export function PreviewView({
       rememberPreviewUrl(threadRef, resolvedUrl);
       return activeProfileId;
     }
-    if (runtimeTabId && previewBridge) {
+    const port = loopbackWebPort(resolvedUrl);
+    // This tab reaches one sandbox job at most. The server finds the job behind another port.
+    const needsSandboxTab =
+      port !== null && port !== snapshot?.service?.port && readThreadSandboxed(threadRef);
+    if (runtimeTabId && previewBridge && !needsSandboxTab) {
       await previewBridge.navigate(runtimeTabId, resolvedUrl);
       rememberPreviewUrl(threadRef, resolvedUrl);
       focusPreviewPage(runtimeTabId);
@@ -1019,7 +1025,7 @@ export function PreviewView({
         onRefresh={handleRefresh}
         onStopLoading={handleStopLoading}
         onSubmit={(next) => void handleSubmitUrl(next)}
-        onOpenInBrowser={tabId ? handleOpenInBrowser : undefined}
+        onOpenInBrowser={tabId && !snapshot?.service ? handleOpenInBrowser : undefined}
         onCapture={previewBridge && tabId && !isServerTab ? handleCapture : undefined}
         captureDisabled={!desktopOverlay || isUnreachable}
         recording={recordingRuntimeTabId !== null}

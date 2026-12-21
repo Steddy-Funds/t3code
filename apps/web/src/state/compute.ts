@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { createComputeEnvironmentAtoms } from "@t3tools/client-runtime/state/compute";
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
 
 import { createThreadDialog } from "../components/chat/threadOverlayRetention";
@@ -65,6 +65,15 @@ export function useSandboxHostName(environmentId: EnvironmentId) {
     connected.find((machine) => machine.environmentId === host)?.label ??
     linked.get(host) ??
     gt`Another machine`;
+}
+
+/** Whether the thread works in a sandbox, as far as this client has heard. */
+export function readThreadSandboxed({ environmentId, threadId }: ScopedThreadRef): boolean {
+  if (!appAtomRegistry.get(computeSupportedAtom(environmentId))) return false;
+  const status = appAtomRegistry.get(
+    computeEnvironment.binding({ environmentId, input: { threadId } }),
+  );
+  return AsyncResult.isSuccess(status) && status.value.binding !== null;
 }
 
 /** The thread's sandbox status, or null where sandboxes are unsupported or it is still loading. */

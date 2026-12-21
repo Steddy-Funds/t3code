@@ -1,4 +1,8 @@
-import { AuthTerminalOperateScope, type EnvironmentId } from "@t3tools/contracts";
+import {
+  AuthTerminalOperateScope,
+  type EnvironmentId,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import { isWildcardHost } from "@t3tools/shared/hostClassification";
 import { isLoopbackHost } from "@t3tools/shared/preview";
 import { msg } from "gt-react";
@@ -6,6 +10,7 @@ import { msg } from "gt-react";
 import { isElectron } from "~/env";
 import { m } from "~/i18n/messages";
 import { readLocalApi } from "~/localApi";
+import { readThreadSandboxed } from "~/state/compute";
 import { useEnvironment } from "~/state/environments";
 import {
   canForwardPorts,
@@ -39,6 +44,7 @@ export function loopbackWebPort(url: string): number | null {
  */
 export function useOpenInSystemBrowser(
   environmentId: EnvironmentId | null,
+  threadRef?: ScopedThreadRef | undefined,
 ): (url: string) => Promise<void> {
   const environment = useEnvironment(environmentId);
   const forwardable =
@@ -54,6 +60,12 @@ export function useOpenInSystemBrowser(
       await api.shell.openExternal(url);
       return;
     }
+    if (threadRef && readThreadSandboxed(threadRef))
+      throw new Error(
+        m(
+          msg`localhost:${{ port }} runs in this thread’s sandbox. Open it in the T3 Code browser instead.`,
+        ),
+      );
     const unreachable = () =>
       new Error(
         m(

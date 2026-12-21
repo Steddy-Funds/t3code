@@ -4,6 +4,7 @@ import {
   type EnvironmentId,
   type PreviewRuntime,
   type PreviewSessionSnapshot,
+  type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 
@@ -11,6 +12,7 @@ import { environmentCatalog } from "~/connection/catalog";
 import { isElectron } from "~/env";
 import { isPreviewSupportedInRuntime } from "~/previewStateStore";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { readThreadSandboxed } from "~/state/compute";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import {
   readEnvironmentSupportsServerBrowser,
@@ -30,7 +32,10 @@ const desktopLoadsLoopbackAtom = Atom.family((environmentId: EnvironmentId) =>
   }).pipe(Atom.withLabel(`preview:desktop-loads-loopback:${environmentId}`)),
 );
 
-export function previewRuntimeFor(environmentId: EnvironmentId): PreviewRuntime | undefined {
+export function previewRuntimeFor(threadRef: ScopedThreadRef): PreviewRuntime | undefined {
+  const { environmentId } = threadRef;
+  // The environment's own browser can't reach into a sandbox. The desktop's tunnel can.
+  if (isPreviewSupportedInRuntime() && readThreadSandboxed(threadRef)) return undefined;
   if (!readEnvironmentSupportsServerBrowser(environmentId)) return undefined;
   // Without its tunnel, another environment's tabs stream from it, as on the web.
   if (
@@ -48,9 +53,10 @@ export function alternatePreviewRuntime(
   primaryEnvironmentId: EnvironmentId | null,
   serverBrowser: boolean,
   desktopLoadsLoopback: boolean,
-  snapshot: Pick<PreviewSessionSnapshot, "runtime"> | null | undefined,
+  snapshot: Pick<PreviewSessionSnapshot, "runtime" | "service"> | null | undefined,
 ): PreviewRuntime | null {
-  if (!snapshot || !serverBrowser || !isPreviewSupportedInRuntime()) return null;
+  if (!snapshot || snapshot.service || !serverBrowser || !isPreviewSupportedInRuntime())
+    return null;
   if (environmentId === primaryEnvironmentId) return null;
   if (snapshot.runtime === "server") return desktopLoadsLoopback ? "desktop" : null;
   return "server";

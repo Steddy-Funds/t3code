@@ -1,5 +1,6 @@
 import type {
   DesktopPreviewColorScheme,
+  PreviewService,
   PreviewViewportSetting,
   ScopedThreadRef,
 } from "@t3tools/contracts";
@@ -70,6 +71,8 @@ export function HostedBrowserWebview(props: {
   /** Fixed for the tab lifetime; Electron reads partition before guest attachment. */
   readonly profileId: string | undefined;
   readonly zoomFactor: number;
+  /** Fixed for the tab lifetime, like the profile. */
+  readonly service?: PreviewService | undefined;
   readonly serverDriven?: boolean;
   readonly serverRendering?: {
     readonly colorScheme: DesktopPreviewColorScheme;
@@ -85,11 +88,12 @@ export function HostedBrowserWebview(props: {
     pictureInPicture,
     zoomFactor,
     profileId,
+    service,
     serverDriven = false,
     serverRendering,
   } = props;
   const clientSettingsHydrated = useClientSettingsHydrated();
-  const config = usePreviewWebviewConfig(threadRef.environmentId, profileId);
+  const config = usePreviewWebviewConfig(threadRef.environmentId, profileId, service);
   const [initialSrc] = useState(() => initialUrl ?? "about:blank");
   const tabLeaseRef = useRef<AcquiredDesktopTab | null>(null);
   const wrapperRef = useRef<HTMLDivElement | null>(null);

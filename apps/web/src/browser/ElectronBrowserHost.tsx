@@ -120,8 +120,8 @@ export function startElectronBrowserHost(): () => void {
       useBrowserPointerStore.getState().apply(event);
     }),
     preview.onOpenLink(openLinkInPreview),
-    preview.onTunnelAccessRequest(({ requestId, environmentId }) => {
-      void readPreviewTunnelUrl(environmentId).then((url) =>
+    preview.onTunnelAccessRequest(({ requestId, environmentId, service }) => {
+      void readPreviewTunnelUrl(environmentId, service).then((url) =>
         preview.resolveTunnelAccess(requestId, url),
       );
     }),
@@ -144,7 +144,9 @@ export function ElectronBrowserHost() {
         const url = snapshot.navStatus._tag === "Idle" ? null : snapshot.navStatus.url;
         return (
           <AuthorizedBrowserWebview
-            key={runtimeTabId}
+            // Another sandbox job is another partition, which a mounted webview can't change to.
+            key={`${runtimeTabId}:${snapshot.service?.serviceJobId ?? ""}`}
+            service={snapshot.service}
             threadRef={threadRef}
             tabId={snapshot.tabId}
             runtimeTabId={runtimeTabId}

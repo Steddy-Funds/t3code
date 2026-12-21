@@ -134,7 +134,27 @@ const host = Effect.fn(function* (
       check();
       return Effect.sync(() => watcher.close());
     });
-  return { start, write, script, calls, called, sent };
+  const list = Effect.gen(function* () {
+    const { stateDir } = yield* ServerConfig.ServerConfig;
+    const path = NodePath.join(stateDir, "compute-sandboxes.json");
+    return {
+      read: Effect.promise(() => NodeFSP.readFile(path, "utf8")),
+      write: (contents: string) =>
+        Effect.promise(async () => {
+          await NodeFSP.mkdir(stateDir, { recursive: true });
+          await NodeFSP.writeFile(path, contents);
+        }),
+    };
+  });
+  return {
+    start,
+    write,
+    script,
+    calls,
+    called,
+    sent,
+    list: yield* list.pipe(Effect.provide(ServerConfig.layerTest(folder, folder))),
+  };
 });
 
 type Drivers = Effect.Success<ReturnType<typeof make>>;
@@ -354,6 +374,28 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       yield* called(`sbx --no-input stop ${name} --json`, before);
       for (const call of (yield* calls).slice(before))
         if (call !== `sbx --no-input stop ${name} --json`) assert.match(call, READ_ONLY);
+    }),
+  );
+
+  it.effect("starts without a readable list of sandboxes and leaves the file alone", () =>
+    Effect.gen(function* () {
+      for (const contents of ['{"sandboxes":[{"adap', "[]"]) {
+        const { start, calls, write, list } = yield* host();
+        yield* write("sbx.json", [{ id: "sb-old", name: "t3-old", status: "running" }]);
+        yield* list.write(contents);
+        const drivers = yield* start;
+        const route = yield* routeTo(drivers, "sbx");
+        const [found] = yield* drivers.inventory(route);
+        assert.deepInclude(found, { status: "running", managed: false, expiresAtMs: null });
+        assert(found);
+        const refused = { code: "unavailable", reason: "storage" } as const;
+        const input = yield* provision("sbx");
+        assert.deepEqual(yield* failed(drivers.create(route, input)), refused);
+        assert.deepEqual(yield* failed(drivers.stop(route, found)), refused);
+        assert.deepEqual(yield* failed(drivers.channel(route, found)), refused);
+        for (const call of yield* calls) assert.match(call, READ_ONLY);
+        assert.equal(yield* list.read, contents);
+      }
     }),
   );
 

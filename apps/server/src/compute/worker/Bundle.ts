@@ -17,5 +17,13 @@ export const workerBundle = Effect.gen(function* () {
     import.meta.url.endsWith(".ts") ? `../../../dist/${NAME}` : `./${NAME}`,
     import.meta.url,
   );
-  return yield* fs.readFile(yield* path.fromFileUrl(url));
-}).pipe(Effect.orElseSucceed((): WorkerBundle | null => null));
+  const file = yield* path.fromFileUrl(url);
+  return (yield* fs.exists(file)) ? yield* fs.readFile(file) : null;
+}).pipe(
+  // Reading a missing asset throws.
+  Effect.catchCause((cause) =>
+    Effect.logError("The sandbox worker can't be read, so T3 won't create sandboxes", cause).pipe(
+      Effect.as(null),
+    ),
+  ),
+);

@@ -23,6 +23,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
@@ -99,9 +100,22 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
   const saving = yield* Semaphore.make(1);
 
   const startedAt = yield* Clock.currentTimeMillis;
-  const saved = (yield* fs.exists(filePath))
-    ? yield* readSaved(yield* fs.readFileString(filePath))
-    : { sandboxes: [], claims: [] };
+  const empty: typeof Saved.Type = { sandboxes: [], claims: [] };
+  const read = yield* fs.exists(filePath).pipe(
+    Effect.flatMap((exists) =>
+      exists ? fs.readFileString(filePath).pipe(Effect.flatMap(readSaved)) : Effect.succeed(empty),
+    ),
+    Effect.tapError(() =>
+      Effect.logError(
+        "T3 can't read its list of sandboxes, so it won't create or stop any, not even at their deadlines. Repair the file, or remove it once none of them runs, then restart.",
+        { filePath },
+      ),
+    ),
+    Effect.option,
+  );
+  const saved = Option.getOrElse(read, () => empty);
+  // The unread file may hold deadlines of running sandboxes, so nothing may replace it.
+  const stored = Option.isSome(read) ? Effect.void : Effect.fail(failure("unavailable", "storage"));
   const kept = (row: { readonly expiresAtMs: number }) =>
     row.expiresAtMs > startedAt - KEEP_ENDED_MS;
   const managed = new Map(saved.sandboxes.filter(kept).map((row) => [row.targetId, row]));
@@ -366,6 +380,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
 
     create: Effect.fn("ComputeDrivers.create")(function* (route, input) {
       const { adapterId, environmentId, provider: kind } = route.adapter;
+      yield* stored;
       const provider = yield* supported(route, "create");
       if (!options.worker || input.adapterId !== adapterId)
         return yield* failure("unsupported_surface", "provider");
@@ -422,6 +437,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     }, Effect.uninterruptible),
 
     stop: Effect.fn("ComputeDrivers.stop")(function* (route, target) {
+      yield* stored;
       yield* supported(route, "create");
       const sandbox = yield* own(route, target);
       yield* close(sandbox);
@@ -429,6 +445,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     }),
 
     channel: Effect.fn("ComputeDrivers.channel")(function* (route, target) {
+      yield* stored;
       const sandbox = yield* own(route, target);
       const channel = sessions.get(sandbox.targetId)?.channel;
       if (!channel || sandbox.expiresAtMs <= (yield* Clock.currentTimeMillis))
@@ -438,9 +455,10 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
   });
 });
 
+// The server can't start without this layer, so nothing in it may fail.
 export const layer = Layer.effect(
   ComputeDrivers,
   Effect.gen(function* () {
     return yield* make({ sbx: "sbx", boat: "boat", worker: yield* workerBundle });
   }),
-);
+) satisfies Layer.Layer<ComputeDrivers, never, unknown>;

@@ -1,6 +1,8 @@
 import {
   type ComputeBinding,
   ComputeFailure,
+  ComputeFailureCode,
+  ComputeFailureReason,
   type ComputeInventory,
   type ComputeProvider,
   type ComputeResources,
@@ -35,6 +37,13 @@ import {
 } from "./runtime.ts";
 
 const isComputeFailure = Schema.is(ComputeFailure);
+const carriesComputeFailure = Schema.is(
+  Schema.Struct({
+    _tag: Schema.Literals(["ComputeFailure", "TerminalComputeError"]),
+    code: ComputeFailureCode,
+    reason: Schema.optionalKey(ComputeFailureReason),
+  }),
+);
 const requestKey = (...parts: readonly unknown[]) => JSON.stringify(parts);
 
 /** The first attempt may have been applied, so only the same request id is safe to send again. */
@@ -275,7 +284,10 @@ export function grantableTargets(
 }
 
 /** Why a sandbox request failed and what to do next, in the active language. */
-export function computeFailureCopy({ code, reason }: ComputeFailure, resolve: M): string {
+export function computeFailureCopy(
+  { code, reason }: Pick<ComputeFailure, "code" | "reason">,
+  resolve: M,
+): string {
   switch (code) {
     case "denied":
       switch (reason) {
@@ -372,8 +384,15 @@ export function computeFailureCopy({ code, reason }: ComputeFailure, resolve: M)
   }
 }
 
+/** The sandbox reason inside any error, or null when the error is about something else. */
+export function computeErrorCopy(error: unknown, resolve: M): string | null {
+  return carriesComputeFailure(error) ? computeFailureCopy(error, resolve) : null;
+}
+
 export function computeErrorMessage(error: unknown, resolve: M): string {
-  return isComputeFailure(error)
-    ? computeFailureCopy(error, resolve)
-    : (errorDisplayMessage(error, resolve) ?? resolve(msg("The request failed.")));
+  return (
+    computeErrorCopy(error, resolve) ??
+    errorDisplayMessage(error, resolve) ??
+    resolve(msg("The request failed."))
+  );
 }

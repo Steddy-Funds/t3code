@@ -1,3 +1,4 @@
+import { computeErrorCopy } from "@t3tools/client-runtime/state/compute";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -28,9 +29,12 @@ export function formatEnvironmentQueryError(
 ): string {
   if (Cause.hasInterruptsOnly(cause)) return resolve(ENVIRONMENT_REQUEST_INTERRUPTED);
   const error = Cause.squash(cause);
-  return error instanceof Error && error.message.trim().length > 0
-    ? error.message
-    : resolve(msg("The environment request failed."));
+  return (
+    computeErrorCopy(error, resolve) ??
+    (error instanceof Error && error.message.trim().length > 0
+      ? error.message
+      : resolve(msg("The environment request failed.")))
+  );
 }
 
 export function useEnvironmentQuery<A, E>(

@@ -1,4 +1,5 @@
 import { ComputeBinding, ComputeFailure } from "@t3tools/contracts";
+import { mFallback } from "gt-i18n";
 import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
@@ -7,6 +8,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   computeActions,
   computeCostMicros,
+  computeErrorCopy,
   createComputeRequestIds,
   formatMicros,
 } from "./compute.ts";
@@ -58,4 +60,21 @@ it("never shows a small price as free, and rounds a stay up as the server charge
   expect(formatMicros(400)).toContain("0.0004");
   expect(formatMicros(0)).toContain("0.00");
   expect(computeCostMicros(1_000_000, 1)).toBe(278);
+});
+
+it("explains a sandbox reason under a service's own error, and leaves other errors alone", () => {
+  class TerminalComputeError extends Schema.TaggedError<TerminalComputeError>()(
+    "TerminalComputeError",
+    { threadId: Schema.String, code: Schema.String, reason: Schema.optionalKey(Schema.String) },
+  ) {}
+  expect(
+    computeErrorCopy(
+      new TerminalComputeError({ threadId: "t", code: "denied", reason: "generation" }),
+      mFallback,
+    ),
+  ).toBe("That sandbox no longer exists.");
+  expect(computeErrorCopy(new ComputeFailure({ code: "not_found" }), mFallback)).toBe(
+    "That no longer exists.",
+  );
+  expect(computeErrorCopy({ _tag: "ProjectError", code: "not_found" }, mFallback)).toBeNull();
 });

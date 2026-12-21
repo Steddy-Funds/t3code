@@ -1,0 +1,118 @@
+// Docker Sandboxes on this host, through the documented `sbx` CLI (0.48 or later).
+import type { ComputeSandboxTarget } from "@t3tools/contracts";
+import { isCommandAvailable } from "@t3tools/shared/shell";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+
+import * as ProcessRunner from "../../processRunner.ts";
+import { failure, fingerprint } from "../Core.ts";
+import { runCli, type SandboxProvider, type SandboxRow } from "../SandboxProvider.ts";
+
+const MIB = 1024 * 1024;
+const PRODUCT = "shell";
+
+const Daemon = Schema.fromJsonString(Schema.Struct({ socket: Schema.NonEmptyString }));
+const Listing = Schema.fromJsonString(
+  Schema.Array(
+    Schema.Struct({
+      id: Schema.NonEmptyString,
+      name: Schema.String,
+      status: Schema.String,
+      created_at: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    }),
+  ),
+);
+
+const STATUS: Record<string, ComputeSandboxTarget["status"]> = {
+  creating: "starting",
+  starting: "starting",
+  running: "running",
+  stopping: "stopping",
+  deleting: "stopping",
+  stopped: "stopped",
+  failed: "failed",
+};
+
+export const makeSbx = Effect.fn("SbxDriver.make")(function* (command: string) {
+  const runner = yield* ProcessRunner.ProcessRunner;
+  const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
+  const sbx = (args: ReadonlyArray<string>, timeout?: "2 minutes" | "15 minutes") =>
+    runCli(runner, command, ["--no-input", ...args], timeout);
+  const decode = <A>(schema: Schema.ConstraintDecoder<A>, text: string) =>
+    Schema.decodeUnknownEffect(schema)(text).pipe(
+      Effect.mapError(() => failure("unavailable", "protocol")),
+    );
+
+  const list = Effect.gen(function* () {
+    // Any other command may start the daemon. No daemon means no running sandbox.
+    yield* decode(Daemon, yield* sbx(["daemon", "status", "--json"]));
+    const rows = yield* decode(Listing, yield* sbx(["ls", "--json"]));
+    return rows.map((row): SandboxRow => ({
+      resourceId: row.id,
+      name: row.name,
+      status: STATUS[row.status.toLowerCase()] ?? "unknown",
+      createdAt: row.created_at ?? null,
+      product: PRODUCT,
+    }));
+  });
+
+  const provider: SandboxProvider = {
+    label: "Docker Sandboxes",
+    supports: isCommandAvailable(command).pipe(
+      Effect.provideContext(services),
+      Effect.map((found) => ({ inventory: found, create: found })),
+    ),
+    list,
+    quote: Effect.fn("SbxDriver.quote")(function* (input, expiresAtMs) {
+      const { product, resources, policyRevision, ttlSeconds } = input;
+      if (product !== PRODUCT) return yield* failure("unsupported_surface", "provider");
+      if (resources.cpuMillicores < 1000 || resources.memoryBytes < 512 * MIB)
+        return yield* failure("invalid_request", "quota");
+      return {
+        kind: "included" as const,
+        policyRevision,
+        validUntilMs: expiresAtMs,
+        maxTtlSeconds: ttlSeconds,
+        quota: resources,
+      };
+    }),
+    create: Effect.fn("SbxDriver.create")(function* ({ operationId, resources }) {
+      const name = `t3-${fingerprint(operationId).slice(0, 32)}`;
+      if ((yield* list).some((row) => row.name === name))
+        return yield* failure("request_conflict", "idempotency");
+      // Without a path, sbx mounts no host folder.
+      const created = yield* sbx(
+        [
+          "create",
+          "--no-progress",
+          "--name",
+          name,
+          "--cpus",
+          String(Math.floor(resources.cpuMillicores / 1000)),
+          "--memory",
+          `${Math.floor(resources.memoryBytes / MIB)}m`,
+          "--skills",
+          "off",
+          PRODUCT,
+        ],
+        "15 minutes",
+      ).pipe(
+        Effect.andThen(list),
+        Effect.mapError(() => failure("outcome_unknown", "provider")),
+      );
+      const rows = created.filter((row) => row.name === name);
+      const [row] = rows;
+      if (!row || rows.length > 1) return yield* failure("outcome_unknown", "provider");
+      return row;
+    }),
+    stop: (resourceId) => sbx(["stop", resourceId, "--json"], "2 minutes").pipe(Effect.asVoid),
+    // `exec` starts a stopped sandbox, so the caller first sees this one running.
+    shell: (resourceId, script) => ({
+      command,
+      args: ["--no-input", "exec", "-i", "--no-progress", resourceId, "sh", "-c", script],
+    }),
+  };
+  return provider;
+});

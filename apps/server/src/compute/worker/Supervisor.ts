@@ -9,6 +9,7 @@ import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import {
   type ComputeExitProof,
   type ComputeFailure,
+  type ComputeInlineOperation,
   type ComputeJobEvent,
   type ComputeJobId,
   type ComputeProcessOperation,
@@ -129,8 +130,11 @@ export interface SupervisorOptions {
   readonly environment: NodeJS.ProcessEnv;
   /** Handles capture, restore, blobs and skill installation. */
   readonly workspace?: ComputeGuestWorkspace;
-  /** The verified bundle directory that serves this request's skill reads. */
-  readonly skills?: (context: ComputeWorkerContext) => Effect.Effect<string, ComputeFailure>;
+  /** Reads from the skill bundle installed for the request's workspace. */
+  readonly skill?: (
+    context: ComputeWorkerContext,
+    operation: Extract<ComputeInlineOperation, { kind: "skill" }>,
+  ) => Effect.Effect<ComputeWorkerResult, ComputeFailure>;
 }
 
 /**
@@ -448,14 +452,8 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
           }
           const { operation } = command;
           if (operation.kind !== "skill") return yield* files(context.roots, operation);
-          if (!options.skills) return yield* failure("unavailable", "skill_bundle");
-          if (operation.name.includes("/") || NodePath.isAbsolute(operation.path))
-            return yield* failure("denied", "roots");
-          const bundle = yield* options.skills(context);
-          return yield* files([NodePath.join(bundle, operation.name)], {
-            kind: "read",
-            path: operation.path,
-          });
+          if (!options.skill) return yield* failure("unavailable", "skill_bundle");
+          return yield* options.skill(context, operation);
         }
         case "inspect":
         case "cancel": {

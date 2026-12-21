@@ -7,7 +7,6 @@ import type {
   ComputeWorkerRequest,
   ComputeWorkerResult,
 } from "@t3tools/contracts";
-import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -38,8 +37,6 @@ export interface WorkerPipe {
 
 export interface ConnectedWorker {
   readonly channel: ComputeWorkerChannel;
-  /** When the guest last sent a valid frame, or null once the pipe is gone. */
-  readonly lastFrameAtMs: () => number | null;
   readonly closed: Effect.Effect<void>;
 }
 
@@ -49,12 +46,10 @@ export const connectWorker = Effect.fn("ComputeWorker.connect")(function* (pipe:
   const operations = new Map<string, Queue.Queue<Reply, ComputeFailure>>();
   const ready = yield* Deferred.make<void, ComputeFailure>();
   const closed = yield* Deferred.make<void>();
-  let lastFrameAtMs: number | null = null;
   let open = false;
 
   const route = Effect.fnUntraced(function* (frame: ComputeWorkerFrame) {
     if (!sameTarget(frame.target, target)) return yield* failure("unavailable", "generation");
-    lastFrameAtMs = yield* Clock.currentTimeMillis;
     if (frame.kind === "ready") {
       if (open) return yield* failure("unavailable", "protocol");
       open = true;
@@ -74,7 +69,6 @@ export const connectWorker = Effect.fn("ComputeWorker.connect")(function* (pipe:
     Effect.flatMap((exit) =>
       Effect.gen(function* () {
         open = false;
-        lastFrameAtMs = null;
         const error =
           Exit.isFailure(exit) && exit.cause.reasons.some((r) => r._tag === "Fail")
             ? failure("unavailable", "protocol")
@@ -199,7 +193,6 @@ export const connectWorker = Effect.fn("ComputeWorker.connect")(function* (pipe:
   );
   return {
     channel: { request, events, tunnel },
-    lastFrameAtMs: () => lastFrameAtMs,
     closed: Deferred.await(closed),
   } satisfies ConnectedWorker;
 });

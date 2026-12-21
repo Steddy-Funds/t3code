@@ -3697,6 +3697,14 @@ export const layerWithOptions = (
                       new ProviderSessionOpenError({
                         instanceId: input.modelSelection.instanceId,
                         providerSessionId: input.providerSessionId,
+                        ...(compute
+                          ? {
+                              computeFailure:
+                                typeof cause.cause === "string"
+                                  ? cause.cause
+                                  : "The sandbox session could not start.",
+                            }
+                          : {}),
                         cause,
                       }),
                   ),

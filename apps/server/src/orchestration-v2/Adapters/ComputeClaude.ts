@@ -1,0 +1,141 @@
+import type {
+  McpServerStatus,
+  Options,
+  SDKControlGetContextUsageResponse,
+  SDKMessage,
+} from "@anthropic-ai/claude-agent-sdk";
+import type { ComputeSessionContext } from "@t3tools/contracts";
+import * as Predicate from "effect/Predicate";
+
+import type { harnessProfile } from "../../compute/HarnessProfile.ts";
+import { HarnessRefused } from "../../compute/HarnessProfile.ts";
+import { computeInstructions } from "../../compute/Launch.ts";
+import { isBoundTool } from "../../compute/Tools.ts";
+import type { ClaudeAgentSdkQueryOptions } from "./ClaudeAdapterV2.ts";
+import type * as Effect from "effect/Effect";
+
+type Profile = Effect.Success<ReturnType<typeof harnessProfile>>;
+
+const SERVER = "t3-code";
+const TOOL_PREFIX = `mcp__${SERVER}__`;
+
+const lockedSettings = {
+  disableAllHooks: true,
+  autoMemoryEnabled: false,
+  disableBundledSkills: true,
+  disableWorkflows: true,
+  disableClaudeAiConnectors: true,
+} satisfies Exclude<Options["settings"], string | undefined>;
+
+export const withLockedSettings = <S extends object>(settings: S) => ({
+  ...settings,
+  ...lockedSettings,
+});
+
+const isOff = (value: unknown) => ["", "0", "false"].includes(String(value ?? "").toLowerCase());
+
+/** The instance's environment with the sign-in its Claude settings add; later settings win. */
+export function signInEnvironment(
+  environment: NodeJS.ProcessEnv,
+  ...settings: ReadonlyArray<Readonly<Record<string, unknown>> | undefined>
+): NodeJS.ProcessEnv | HarnessRefused {
+  const merged = { ...environment };
+  for (const { env } of settings.map((entry) => entry ?? {})) {
+    if (!Predicate.isObject(env)) continue;
+    for (const [name, value] of Object.entries(env))
+      if (typeof value === "string") merged[name] = value;
+  }
+  const elsewhere =
+    settings.some((entry) => Boolean(entry?.apiKeyHelper)) ||
+    Object.entries(merged).some(
+      ([name, value]) => name.startsWith("CLAUDE_CODE_USE_") && !isOff(value),
+    );
+  return elsewhere
+    ? new HarnessRefused({
+        requiresSignIn: true,
+        detail:
+          "This Claude provider signs in through a helper command or a cloud platform, which a sandbox thread can’t use. Choose a Claude provider with an account sign-in or an API key.",
+      })
+    : merged;
+}
+
+// Built up from nothing: an option added to unbound sessions later stays out of sandbox ones.
+export function isolatedOptions(
+  options: ClaudeAgentSdkQueryOptions,
+  { cwd }: Pick<Profile, "cwd">,
+  context: ComputeSessionContext,
+): ClaudeAgentSdkQueryOptions {
+  const { title, effort, thinking, resumeSessionAt, pathToClaudeCodeExecutable, onElicitation } =
+    options;
+  const server = options.mcpServers?.[SERVER];
+  return {
+    ...(options.resume === undefined
+      ? { sessionId: options.sessionId }
+      : { resume: options.resume }),
+    model: options.model,
+    ...(title === undefined ? {} : { title }),
+    ...(effort === undefined ? {} : { effort }),
+    ...(thinking === undefined ? {} : { thinking }),
+    ...(resumeSessionAt === undefined ? {} : { resumeSessionAt }),
+    ...(pathToClaudeCodeExecutable === undefined ? {} : { pathToClaudeCodeExecutable }),
+    ...(onElicitation === undefined ? {} : { onElicitation }),
+    includePartialMessages: true,
+    cwd,
+    // Tool search is a built-in tool, so the sandbox tools load in full instead.
+    env: { ...options.env, ENABLE_TOOL_SEARCH: "false" },
+    mcpServers: server === undefined ? {} : { [SERVER]: server },
+    strictMcpConfig: true,
+    tools: [],
+    allowedTools: [`${TOOL_PREFIX}*`],
+    permissionMode: "dontAsk",
+    settingSources: [],
+    skills: [],
+    plugins: [],
+    settings: withLockedSettings(typeof options.settings === "object" ? options.settings : {}),
+    systemPrompt: `You are a coding agent using the authenticated workspace tools provided by T3.\n\n${computeInstructions(context)}`,
+  };
+}
+
+const allowedContext: ReadonlySet<string | undefined> = new Set([
+  "system_prompt",
+  "mcp_tools",
+  "mcp_instructions",
+  "messages",
+]);
+
+/** What a started process holds beyond the sandbox tools, read before it gets any conversation. */
+export function unexpectedSurface(
+  servers: ReadonlyArray<McpServerStatus>,
+  usage: Pick<SDKControlGetContextUsageResponse, "categories"> | undefined,
+): string | undefined {
+  const [server, ...others] = servers;
+  const tools = server?.tools?.map(({ name }) => name) ?? [];
+  if (server?.name !== SERVER || server.status !== "connected" || !tools.includes("compute_read"))
+    return "Claude did not connect to the sandbox tools.";
+  if (others.length > 0 || !tools.every(isBoundTool))
+    return "Claude loaded tools from outside the sandbox.";
+  if (
+    !usage ||
+    usage.categories.some(
+      ({ id, kind }) => (kind === "used" || kind === "deferred") && !allowedContext.has(id),
+    )
+  )
+    return "Claude loaded context from outside the sandbox.";
+  return undefined;
+}
+
+export const reportsUnexpectedTools = (message: SDKMessage) =>
+  message.type === "system" &&
+  message.subtype === "init" &&
+  (message.tools.some((name) => !name.startsWith(TOOL_PREFIX)) ||
+    message.plugins.some(({ path }) => path !== "builtin"));
+
+/** Also keeps a message from starting with `/`, which Claude Code would run as a command. */
+export const turnPreamble = (opened: ComputeSessionContext) => (current: ComputeSessionContext) => {
+  const instructions = computeInstructions(current);
+  return `<t3_compute>\n${
+    instructions === computeInstructions(opened)
+      ? "The workspace and permissions in your instructions are current."
+      : `These replace the workspace and permissions in your instructions.\n\n${instructions}`
+  }\n</t3_compute>\n\n`;
+};

@@ -1591,7 +1591,9 @@ export const layer: Layer.Layer<
           error: failure,
           ...(workspaceMissing
             ? { code: WORKSPACE_MISSING_ERROR_CODE, message: failure.message }
-            : {}),
+            : "computeFailure" in failure
+              ? { message: failure.message }
+              : {}),
         });
         return;
       }

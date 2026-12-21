@@ -265,10 +265,12 @@ export function CreateSandboxForm({
 export function Amount({
   label,
   value,
+  allowZero = false,
   onChange,
 }: {
   readonly label: ReactNode;
   readonly value: string;
+  readonly allowZero?: boolean;
   readonly onChange: (value: string) => void;
 }) {
   return (
@@ -278,7 +280,7 @@ export function Amount({
         size="sm"
         inputMode="decimal"
         value={value}
-        aria-invalid={parseAmount(value, 1) === null || undefined}
+        aria-invalid={parseAmount(value, 1_000_000, allowZero ? 0 : 1) === null || undefined}
         onChange={(event) => onChange(event.currentTarget.value)}
       />
     </label>

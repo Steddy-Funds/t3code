@@ -1,7 +1,12 @@
-import type { ComputeGrant, ComputeRawPermission } from "@t3tools/contracts";
+import type {
+  ComputeAdapterId,
+  ComputeBudgetPolicy,
+  ComputeGrant,
+  ComputeRawPermission,
+} from "@t3tools/contracts";
 
-/** One folder a line, as typed. */
-export const parseFolders = (text: string): string[] => [
+/** One path a line, as typed. */
+export const parseLines = (text: string): string[] => [
   ...new Set(
     text
       .split("\n")
@@ -9,6 +14,9 @@ export const parseFolders = (text: string): string[] => [
       .filter((line) => line !== ""),
   ),
 ];
+
+/** Skills come from one fixed commit, so only its full hash will do. */
+export const isFullCommit = (text: string) => /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(text);
 
 const HOUR_SECONDS = 3600;
 export const SANDBOX_DURATIONS = [1, 4, 8, 24, 72, 168].map((hours) => hours * HOUR_SECONDS);
@@ -31,10 +39,95 @@ export const RAW_ACCESS_OPERATIONS: Record<RawAccess, readonly ComputeRawPermiss
 export const isActiveGrant = (grant: ComputeGrant, nowMs: number) =>
   grant.revokedAtMs === null && grant.expiresAtMs > nowMs;
 
-/** A positive number of `unit`s as typed, in the whole base units the server takes. */
-export function parseAmount(text: string, unit: number): number | null {
+/** An amount of `unit`s as typed, in the whole base units the server takes. Zero only if `min` is 0. */
+export function parseAmount(text: string, unit: number, min: 0 | 1 = 1): number | null {
   const value = Number(text.trim().replace(",", "."));
-  if (text.trim() === "" || !Number.isFinite(value) || value <= 0) return null;
+  if (text.trim() === "" || !Number.isFinite(value)) return null;
   const amount = Math.round(value * unit);
-  return Number.isSafeInteger(amount) && amount > 0 ? amount : null;
+  return Number.isSafeInteger(amount) && amount >= min ? amount : null;
+}
+
+const GIB = 1024 ** 3;
+const pad = (value: number) => String(value).padStart(2, "0");
+
+/** The spending limits as an administrator types them. */
+export interface BudgetDraft {
+  readonly cap: string;
+  /** The last day that counts, as a date input holds it. */
+  readonly lastDay: string;
+  readonly maxTtlSeconds: number;
+  readonly cpu: string;
+  readonly memory: string;
+  readonly disk: string;
+  readonly rates: ReadonlyArray<{
+    readonly key: string;
+    readonly adapterId: ComputeAdapterId;
+    readonly product: string;
+    readonly hourly: string;
+  }>;
+}
+
+export function budgetDraft(policy: ComputeBudgetPolicy | undefined): BudgetDraft {
+  const lastDay = policy ? new Date(policy.endsAtMs - 1) : null;
+  return {
+    cap: String((policy?.capMicros ?? 0) / 1_000_000),
+    lastDay: lastDay
+      ? `${lastDay.getFullYear()}-${pad(lastDay.getMonth() + 1)}-${pad(lastDay.getDate())}`
+      : "",
+    maxTtlSeconds: policy?.maxTtlSeconds ?? 8 * HOUR_SECONDS,
+    cpu: String((policy?.quota.cpuMillicores ?? 4000) / 1000),
+    memory: String((policy?.quota.memoryBytes ?? 8 * GIB) / GIB),
+    disk: String((policy?.quota.diskBytes ?? 40 * GIB) / GIB),
+    rates: (policy?.rates ?? []).map(({ adapterId, product, hourlyMicros }) => ({
+      key: `${adapterId}:${product}`,
+      adapterId,
+      product,
+      hourly: String(hourlyMicros / 1_000_000),
+    })),
+  };
+}
+
+/** The next version of the limits, or null while something typed is missing or not a number. */
+export function budgetPolicy(
+  draft: BudgetDraft,
+  current: ComputeBudgetPolicy | undefined,
+  nowMs: number,
+): ComputeBudgetPolicy | null {
+  const capMicros = parseAmount(draft.cap, 1_000_000, 0);
+  const cpuMillicores = parseAmount(draft.cpu, 1000);
+  const memoryBytes = parseAmount(draft.memory, GIB);
+  const diskBytes = parseAmount(draft.disk, GIB);
+  const [year, month, day] = draft.lastDay.split("-").map(Number);
+  const endsAtMs = year && month && day ? new Date(year, month - 1, day + 1).getTime() : 0;
+  const rates = draft.rates.flatMap(({ adapterId, product, hourly }) => {
+    const hourlyMicros = parseAmount(hourly, 1_000_000, 0);
+    return hourlyMicros === null || product.trim() === ""
+      ? []
+      : [{ adapterId, product: product.trim(), hourlyMicros }];
+  });
+  if (
+    capMicros === null ||
+    cpuMillicores === null ||
+    memoryBytes === null ||
+    diskBytes === null ||
+    endsAtMs <= nowMs ||
+    rates.length < draft.rates.length ||
+    new Set(rates.map((rate) => `${rate.adapterId}\n${rate.product}`)).size < rates.length
+  )
+    return null;
+  // A new period starts when the old one ended. On the hour, so a retry sends the same request.
+  const hourMs = HOUR_SECONDS * 1000;
+  const hour = Math.floor(nowMs / hourMs) * hourMs;
+  return {
+    revision: (current?.revision ?? 0) + 1,
+    capMicros,
+    startsAtMs:
+      current && nowMs < current.endsAtMs
+        ? current.startsAtMs
+        : Math.max(current?.endsAtMs ?? 0, hour),
+    endsAtMs,
+    maxTtlSeconds: draft.maxTtlSeconds,
+    quota: { cpuMillicores, memoryBytes, diskBytes },
+    rates,
+  };
 }

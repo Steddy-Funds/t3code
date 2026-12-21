@@ -20,7 +20,7 @@ import { type ReactNode, useState } from "react";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { computeEnvironment, useSandboxHostName } from "~/state/compute";
-import { useQuietThreadShell } from "~/state/entities";
+import { useProjects, useQuietThreadShell } from "~/state/entities";
 import { useLinkedEnvironments } from "~/state/peerLinks";
 import { useEnvironmentQuery, useEnvironmentQueryData } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -28,6 +28,7 @@ import { formatDateTimeTimestamp } from "~/timestampFormat";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
+import { Input } from "../ui/input";
 import { Radio, RadioGroup } from "../ui/radio-group";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Spinner } from "../ui/spinner";
@@ -35,7 +36,8 @@ import { Textarea } from "../ui/textarea";
 import {
   grantExpiresAtMs,
   isActiveGrant,
-  parseFolders,
+  isFullCommit,
+  parseLines,
   RAW_ACCESS_OPERATIONS,
   type RawAccess,
 } from "./sandbox.logic";
@@ -147,6 +149,11 @@ function GrantRow({
             {scope.roots.join(", ")}
           </span>
         )}
+        {scope.kind === "sandbox" && scope.skills ? (
+          <span className="text-xs wrap-anywhere">
+            {gt`Skills from ${{ repository: scope.skills.repository }} at ${{ commit: scope.skills.commit.slice(0, 10) }}: ${{ skills: scope.skills.selection.join(", ") }}`}
+          </span>
+        ) : null}
         {error ? (
           <span role="alert" className="text-destructive text-xs">
             {error}
@@ -190,7 +197,7 @@ const WORK_OPERATIONS: readonly ComputeSandboxPermission[] = [
   "capture",
   "replace",
 ];
-type ExtraOperation = "offload" | "lease" | "stop";
+type ExtraOperation = "offload" | "lease" | "stop" | "skills";
 
 const createKey = (rate: ComputeBudget["policy"]["rates"][number]) =>
   `create:${rate.adapterId}:${rate.product}`;
@@ -222,8 +229,29 @@ export function GrantForm({
   );
   const [folders, setFolders] = useState("");
   const [extras, setExtras] = useState<ReadonlySet<ExtraOperation>>(new Set());
+  const [skills, setSkills] = useState({ repository: "", commit: "", paths: "" });
   const [access, setAccess] = useState<RawAccess>("read");
   const [seconds, setSeconds] = useState(8 * 3600);
+
+  // The server reads skills only from a repository that is already a project on it.
+  const repositories = [
+    ...new Set(
+      useProjects().flatMap((project) =>
+        project.environmentId === environmentId && project.repositoryIdentity
+          ? [project.repositoryIdentity.canonicalKey]
+          : [],
+      ),
+    ),
+  ].sort();
+  const skillSource = {
+    repository: skills.repository || (repositories[0] ?? ""),
+    commit: skills.commit.trim().toLowerCase(),
+    selection: parseLines(skills.paths),
+  };
+  const skillsReady =
+    skillSource.repository !== "" &&
+    isFullCommit(skillSource.commit) &&
+    skillSource.selection.length > 0;
 
   const sandboxes = grantableTargets(inventory, []);
   const products = (inventory?.budget?.policy.rates ?? []).filter((rate) =>
@@ -259,11 +287,11 @@ export function GrantForm({
   const product = products.find((rate) => createKey(rate) === value);
   const machineId = value?.startsWith("raw:") ? EnvironmentId.make(value.slice(4)) : undefined;
   const machine = machineId === undefined ? "" : hostName(machineId);
-  const roots = parseFolders(folders);
+  const roots = parseLines(folders);
 
   const scope: ComputeGrantInput["scope"] | null = product
     ? { kind: "create", adapterId: product.adapterId, products: [product.product] }
-    : roots.length === 0
+    : roots.length === 0 || (sandbox && extras.has("skills") && !skillsReady)
       ? null
       : sandbox
         ? {
@@ -271,6 +299,7 @@ export function GrantForm({
             target: { targetId: sandbox.targetId, generation: sandbox.generation },
             roots,
             operations: [...WORK_OPERATIONS, ...extras],
+            ...(extras.has("skills") ? { skills: skillSource } : {}),
           }
         : machineId
           ? {
@@ -397,7 +426,58 @@ export function GrantForm({
           {extra("offload", <T>Send it test runs while working elsewhere</T>)}
           {extra("lease", <T>Reserve it, which can cost money</T>)}
           {extra("stop", <T>Stop it</T>)}
+          {extra("skills", <T>Use skills from a repository</T>)}
         </div>
+      ) : null}
+      {sandbox && extras.has("skills") ? (
+        <fieldset className="flex flex-col gap-3" aria-label={gt`Skills`}>
+          <Select
+            items={repositories.map((repository) => ({ value: repository, label: repository }))}
+            value={skillSource.repository || null}
+            onValueChange={(repository) => {
+              if (repository !== null) setSkills((current) => ({ ...current, repository }));
+            }}
+          >
+            <SelectTrigger size="sm" aria-label={gt`Repository with the skills`}>
+              <SelectValue placeholder={gt`No project here has a Git remote`} />
+            </SelectTrigger>
+            <SelectPopup alignItemWithTrigger={false}>
+              {repositories.map((repository) => (
+                <SelectItem key={repository} value={repository}>
+                  {repository}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+          <label className="flex flex-col gap-1.5">
+            <T>Commit, the full hash</T>
+            <Input
+              size="sm"
+              spellCheck={false}
+              value={skills.commit}
+              aria-invalid={
+                (skillSource.commit !== "" && !isFullCommit(skillSource.commit)) || undefined
+              }
+              onChange={(event) => {
+                const commit = event.currentTarget.value;
+                setSkills((current) => ({ ...current, commit }));
+              }}
+            />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <T>Skills and the files they need, one a line</T>
+            <Textarea
+              size="sm"
+              rows={3}
+              spellCheck={false}
+              value={skills.paths}
+              onChange={(event) => {
+                const paths = event.currentTarget.value;
+                setSkills((current) => ({ ...current, paths }));
+              }}
+            />
+          </label>
+        </fieldset>
       ) : null}
       <DurationField value={seconds} onChange={setSeconds} />
     </SandboxView>

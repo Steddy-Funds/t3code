@@ -293,6 +293,13 @@ export function computeFailureCopy({ code, reason }: ComputeFailure, resolve: M)
           return resolve(msg("That sandbox no longer exists."));
         case "lease":
           return resolve(msg("Another thread has reserved that sandbox."));
+        // A sandbox could open pages on that machine's desktop, so its server creates none.
+        case "provider":
+          return resolve(
+            msg(
+              "Docker Sandboxes can open a browser on that machine, so nothing was created. Run “sbx settings set browser.enabled false” there and try again.",
+            ),
+          );
         case "policy":
           return resolve(
             msg("The thread is settled or its permissions changed. Reopen it and try again."),

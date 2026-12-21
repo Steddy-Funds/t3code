@@ -10,6 +10,7 @@ import { randomUUID } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useEnvironmentIdentities } from "./environments";
 import { useLinkedEnvironments } from "./peerLinks";
+import { environmentSummaries } from "./presentation";
 import { useEnvironmentQueryData } from "./query";
 import { serverEnvironment } from "./server";
 
@@ -44,6 +45,16 @@ export const computeAdminAtom = Atom.family((environmentId: EnvironmentId) =>
       get(computeSupportedAtom(environmentId)) && get(computeEnvironment.adminAtom(environmentId)),
   ).pipe(Atom.withLabel(`compute:admin:${environmentId}`)),
 );
+
+/** The servers whose sandbox hosts and spending limits this connection may change. */
+export const sandboxSettingsEnvironmentIdsAtom = Atom.make((get) =>
+  get(environmentSummaries.identitiesAtom).flatMap(({ environmentId }) =>
+    get(computeAdminAtom(environmentId)) &&
+    get(computeEnvironment.setBudget.permissionAtom(environmentId))
+      ? [environmentId]
+      : [],
+  ),
+).pipe(Atom.withLabel("compute:settings-environments"));
 
 /** Names the machine a sandbox runs on, which this client need not be connected to. */
 export function useSandboxHostName(environmentId: EnvironmentId) {

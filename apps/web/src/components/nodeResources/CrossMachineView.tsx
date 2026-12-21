@@ -1,6 +1,7 @@
 import { useGT } from "gt-react";
 import { Link } from "@tanstack/react-router";
 
+import { SandboxInventory } from "~/components/compute/SandboxInventory";
 import { Button } from "~/components/ui/button";
 
 import { useCapableMachines } from "./capableMachines";
@@ -32,6 +33,9 @@ export function CrossMachineView() {
         <WorkerPower key={environmentId} environmentId={environmentId} />
       ))}
       <CrossMachineList />
+      {machines.map(({ environmentId }) => (
+        <SandboxInventory key={environmentId} environmentId={environmentId} />
+      ))}
     </>
   );
 }

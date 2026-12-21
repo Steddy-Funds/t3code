@@ -4,8 +4,8 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
 import { failure } from "../Core.ts";
-import { isMissing, type Blobs } from "./Blobs.ts";
-import { git, gitLine, gitText, gitTo, type GitOptions } from "./Git.ts";
+import type { Blobs } from "./Blobs.ts";
+import { git, gitText, gitTo, type GitOptions } from "./Git.ts";
 import type { WorkspaceBase } from "./Manifest.ts";
 import { namePolicy } from "./Policy.ts";
 import { headEntries } from "./Tree.ts";
@@ -13,16 +13,10 @@ import { headEntries } from "./Tree.ts";
 // Enough history for log, blame and local commits without shipping a whole repository.
 const historyLimit = 100;
 
-async function shallowCommits(options: GitOptions) {
-  const path = await gitLine(["rev-parse", "--git-path", "shallow"], options);
-  if (!path) return [];
-  const text = await NodeFSP.readFile(NodePath.resolve(options.cwd, path), "utf8").catch(
-    (error: unknown) => {
-      if (isMissing(error)) return "";
-      throw error;
-    },
-  );
-  return text.split("\n").filter(Boolean);
+/** Git hides the parents of a shallow commit. The commit object still names them. */
+async function isGrafted(id: string, options: GitOptions) {
+  const commit = await git(["cat-file", "commit", id], options);
+  return /^tree \w+\nparent /.test(commit?.toString("latin1") ?? "");
 }
 
 /**
@@ -48,10 +42,12 @@ export async function exportBase(
         return [id, rest] as const;
       }),
   );
-  const grafted = new Set(await shallowCommits(options));
-  const shallow = [...parents]
-    .filter(([id, before]) => grafted.has(id) || before.some((parent) => !parents.has(parent)))
-    .map(([id]) => id);
+  const shallow: string[] = [];
+  for (const [id, before] of parents)
+    if (
+      before.length ? before.some((parent) => !parents.has(parent)) : await isGrafted(id, options)
+    )
+      shallow.push(id);
   const required = new Set<string>();
   for (const [path, { mode, object }] of await headEntries(commit, options))
     if (mode !== "160000" && namePolicy(path) !== "withheld") required.add(object);

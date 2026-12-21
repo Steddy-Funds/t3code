@@ -103,7 +103,7 @@ import type {
 } from "@t3tools/contracts";
 import * as CodexClient from "effect-codex-app-server/client";
 import * as ComputeCodex from "./ComputeCodex.ts";
-import { harnessProfile } from "../../compute/HarnessProfile.ts";
+import { harnessOpenError, harnessProfile } from "../../compute/HarnessProfile.ts";
 import { isolatedRuntime } from "../../compute/IsolatedRuntime.ts";
 import * as CodexErrors from "effect-codex-app-server/errors";
 import * as CodexSchema from "effect-codex-app-server/schema";
@@ -2381,7 +2381,7 @@ export const createCodexAdapterV2 = Effect.fn("CodexAdapterV2.createCodexAdapter
   { instanceId, environment, enabled, config }: ProviderAdapterDriverCreateInput<CodexSettings>,
   hooks: Pick<
     CodexAdapterV2Options,
-    "onUsageLimits" | "resolveRuntime" | "compatibility" | "models"
+    "onUsageLimits" | "resolveRuntime" | "compatibility" | "models" | "renewLogin"
   > = {},
 ) {
   const clientFactory = yield* CodexAppServerClientFactory;
@@ -2440,6 +2440,8 @@ export interface CodexAdapterV2Options {
   readonly environment: NodeJS.ProcessEnv;
   readonly clientFactory: CodexAppServerClientFactoryShape;
   readonly onUsageLimits?: ManagedServerProvider["applyUsageLimits"];
+  /** Runs this provider's status check, which renews a login close to its end. */
+  readonly renewLogin?: Effect.Effect<unknown>;
   /** The provider's published models, read per turn for catalog defaults. */
   readonly models?: Effect.Effect<ReadonlyArray<ServerProviderModel>>;
   readonly resolveRuntime?: Effect.Effect<CodexEffectiveRuntime, ProviderSetupError, Scope.Scope>;
@@ -2517,16 +2519,15 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         const compute = input.runtimePolicy.compute;
         const sourceEnv = resolvedRuntime?.environment ?? adapterOptions.environment;
         const settings = resolvedRuntime?.config ?? adapterOptions.settings;
-        const openFailed = (cause: unknown) =>
-          new ProviderAdapter.ProviderAdapterOpenSessionError({
-            driver: CODEX_PROVIDER,
-            providerSessionId: input.providerSessionId,
-            cause,
-          });
+        const openFailed = (cause: unknown) => harnessOpenError(CODEX_PROVIDER, input, cause);
         const isolated = compute
-          ? yield* harnessProfile(fileSystem, "codex", sourceEnv, settings.homePath).pipe(
-              Effect.mapError(openFailed),
-            )
+          ? yield* harnessProfile(
+              fileSystem,
+              "codex",
+              sourceEnv,
+              settings.homePath,
+              adapterOptions.renewLogin,
+            ).pipe(Effect.mapError(openFailed))
           : undefined;
         const bridge = compute
           ? yield* ComputeCodex.connect(yield* mcpSessions.read(input.threadId)).pipe(
@@ -4677,14 +4678,6 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           model: string,
         ) {
           const inputItems: Array<CodexSchema.V2TurnStartParams__UserInput> = [];
-          if (
-            compute &&
-            message.attachments.some((attachment) => !isProviderNativeImageAttachment(attachment))
-          ) {
-            return yield* toProtocolError(
-              "A sandbox accepts image bytes only. Put other files in its workspace.",
-            );
-          }
           const text = compute
             ? message.text
             : yield* providerMessageTextWithAttachmentPaths({

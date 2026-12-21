@@ -5,6 +5,7 @@ import { EnvironmentId, ProjectId, ProviderInstanceId } from "@t3tools/contracts
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import { layerUnbound } from "../compute/ComputeService.testkit.ts";
 import * as ProviderAdapters from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as Launch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
@@ -68,7 +69,7 @@ const fixture = Effect.gen(function* () {
   return { schedules, id: task.id };
 });
 
-const layer = Schedules.layer.pipe(Layer.provideMerge(dependencies));
+const layer = Schedules.layer.pipe(Layer.provide(layerUnbound), Layer.provideMerge(dependencies));
 
 it.effect("an MCP edit cannot recreate a concurrently deleted schedule", () =>
   Effect.gen(function* () {

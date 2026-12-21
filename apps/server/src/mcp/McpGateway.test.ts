@@ -22,6 +22,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import { FetchHttpClient, HttpRouter } from "effect/http";
 
+import { layerUnbound } from "../compute/ComputeService.testkit.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
@@ -290,6 +291,7 @@ const handlerFor = (
     Effect.sync(() =>
       HttpRouter.toWebHandler(
         McpGatewayHttp.layer.pipe(
+          Layer.provide(layerUnbound),
           Layer.provide(Layer.succeedContext(services)),
           Layer.provide(registry),
           Layer.provide(projections),

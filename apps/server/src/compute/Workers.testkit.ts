@@ -98,6 +98,25 @@ export const makeWorkers = Effect.gen(function* () {
   const commands: string[] = [];
   const state = { revoked: false, down: new Set<string>() };
 
+  const grants = workers.map(({ target }) => ({
+    threadId,
+    issuer: "admin",
+    revision: 1,
+    expiresAtMs: startedAtMs + 3_600_000,
+    revokedAtMs: null,
+    grantId: ComputeGrantId.make(target.targetId),
+    scope: {
+      kind: "sandbox" as const,
+      target,
+      operations: [
+        ...(["bind", "read", "exec", "terminal"] as const),
+        ...(["service", "preview", "capture", "replace"] as const),
+      ],
+      roots: [root],
+    },
+  }));
+  for (const grant of grants) yield* store.grants.insert(grant);
+
   const inventory = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     return workers.map(({ target }): ComputeSandboxTarget => ({
@@ -169,31 +188,7 @@ export const makeWorkers = Effect.gen(function* () {
               runtimeMode: "full-access",
               interactionMode: "default",
               policyRevision: state.revoked ? 2 : 1,
-              grants: state.revoked
-                ? []
-                : workers.map(({ target }) => ({
-                    threadId: id,
-                    issuer: "admin",
-                    revision: 1,
-                    expiresAtMs: startedAtMs + 3_600_000,
-                    revokedAtMs: null,
-                    grantId: ComputeGrantId.make(target.targetId),
-                    scope: {
-                      kind: "sandbox",
-                      target,
-                      operations: [
-                        "bind",
-                        "read",
-                        "exec",
-                        "terminal",
-                        "service",
-                        "preview",
-                        "capture",
-                        "replace",
-                      ],
-                      roots: [root],
-                    },
-                  })),
+              grants: state.revoked ? [] : grants.map((grant) => ({ ...grant, threadId: id })),
             }),
       grantScope: denied,
       authorize: (authority) =>
@@ -237,6 +232,15 @@ export const makeWorkers = Effect.gen(function* () {
       source: { kind: "worker" },
     });
   const { revision } = yield* bind(threadId);
+  const revoke = Effect.gen(function* () {
+    state.revoked = true;
+    yield* service.revoke(client, {
+      threadId,
+      grantId: grants[0]!.grantId,
+      expectedRevision: 1,
+      clientRequestId: "revoke",
+    });
+  });
   const moveToSecond = Effect.gen(function* () {
     const bound = { threadId, bindingRevision: revision };
     const captured = yield* service.capture(client, { ...bound, clientRequestId: "capture" });
@@ -249,5 +253,5 @@ export const makeWorkers = Effect.gen(function* () {
       acceptRecoveryGap: true,
     });
   });
-  return { service, client, threadId, root, revision, state, commands, bind, moveToSecond };
+  return { service, client, threadId, root, revision, state, commands, bind, revoke, moveToSecond };
 });

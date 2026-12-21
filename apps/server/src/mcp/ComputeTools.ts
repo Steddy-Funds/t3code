@@ -1,14 +1,13 @@
 import type { ComputeFailure, ThreadId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { McpSchema } from "effect/ai";
 
 import { ComputeService } from "../compute/ComputeService.ts";
 import { ComputeStore, type ComputeStoreError } from "../compute/ComputeStore.ts";
 import { failure, publicResult } from "../compute/Core.ts";
-import { computeTools, isComputeTool } from "../compute/Tools.ts";
+import { computeTools, isBoundTool, isComputeTool } from "../compute/Tools.ts";
 import * as Invocation from "./McpInvocationContext.ts";
 
 type Access = Invocation.McpInvocationScope["compute"];
@@ -43,22 +42,16 @@ export const boundary = Effect.fn("ComputeTools.boundary")(function* (
 }, publicResult);
 
 export const makeBoundary = Effect.gen(function* () {
-  const store = Option.getOrUndefined(yield* Effect.serviceOption(ComputeStore));
-  const service = Option.getOrUndefined(yield* Effect.serviceOption(ComputeService));
-  return (thread: Invocation.McpThreadCaller) =>
-    store && service
-      ? boundary(store, service, thread)
-      : thread.computeRevision !== undefined || store || service
-        ? Effect.fail(failure("unavailable", "policy"))
-        : Effect.undefined;
+  const store = yield* ComputeStore;
+  const service = yield* ComputeService;
+  return (thread: Invocation.McpThreadCaller) => boundary(store, service, thread);
 });
 
-const localTools = new Set(["delegate_task", "task_status", "task_cancel"]);
 export const permitted = (access: Access, method: string, name: string) => {
   if (isComputeTool(name)) return access === "bound" || access === "granted";
   if (access === undefined) return true;
   if (method !== "tools/list" && method !== "tools/call") return false;
-  if (access === "bound" || access === "restricted") return localTools.has(name);
+  if (access === "bound" || access === "restricted") return isBoundTool(name);
   // Remote forwarding and indirect launches do not carry the compute delegation edge.
   return !/^(?:t3_thread_(?:send|launch|handoff|fork)|create_threads|t3_environment_link|schedule_task|workflow_|t3_workflow_|tool_call)/.test(
     name,
@@ -71,8 +64,7 @@ const content = (value: unknown) => [{ type: "text" as const, text: JSON.stringi
 
 // `permitted` replaces the McpToolAccess checks: only the binding and grants decide these tools.
 export const registrations = Effect.gen(function* () {
-  const service = Option.getOrUndefined(yield* Effect.serviceOption(ComputeService));
-  if (!service) return [];
+  const service = yield* ComputeService;
   return yield* Effect.forEach(computeTools, ({ name, description, inputSchema, invoke }) =>
     decodeTool({ name, description, inputSchema }).pipe(
       Effect.orDie,

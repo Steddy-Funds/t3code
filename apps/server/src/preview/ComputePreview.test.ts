@@ -332,7 +332,7 @@ it.layer(live, { excludeTestServices: true })("sandbox previews", (it) => {
       assert.include(sent, `http://sandbox.invalid:${port}/app`);
       assert.notInclude(sent, "localhost");
 
-      for (const host of ["127.0.0.1", "[::1]", "0.0.0.0", "app.localhost"]) {
+      for (const host of ["127.0.0.1", "[::1]", "0.0.0.0", "app.localhost", "[::ffff:127.0.0.1]"]) {
         const tab = yield* manager.open({ threadId, url: `http://${host}:${port}/` });
         assert.deepEqual(tab.service, service, host);
       }

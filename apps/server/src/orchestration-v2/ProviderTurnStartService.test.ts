@@ -1,3 +1,4 @@
+import { layerEmptyStore } from "../compute/ComputeService.testkit.ts";
 import * as BackgroundCompactionService from "./BackgroundCompactionService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, vi } from "vite-plus/test";
@@ -978,6 +979,7 @@ function makeLocalCommandHarness(input: {
     ),
   );
   const layer = ProviderTurnStart.layer.pipe(
+    Layer.provide(layerEmptyStore),
     Layer.provide(
       Layer.mergeAll(
         Layer.mock(ContextHandoffService.ContextHandoffServiceV2)({

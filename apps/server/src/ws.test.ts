@@ -1,3 +1,4 @@
+import { layerUnbound } from "./compute/ComputeService.testkit.ts";
 import * as MachineStatus from "./resourceTelemetry/MachineStatus.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
@@ -1693,6 +1694,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(NodePower.NodePower)({}),
   Layer.mock(ReviewService.ReviewService)({}),
   Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
+  layerUnbound,
   Workflows.layerDisabled,
   Layer.mock(WorkflowRuntime.WorkflowDefinitions)({}),
   Layer.mock(SecretRequests.SecretRequests)({}),

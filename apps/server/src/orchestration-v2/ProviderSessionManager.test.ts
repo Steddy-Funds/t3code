@@ -3,6 +3,8 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  ComputeTargetId,
+  ComputeWorkspaceId,
   EnvironmentId,
   EventId,
   type ModelSelection,
@@ -36,6 +38,7 @@ import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
 import { HttpServer } from "effect/http";
 
+import * as ComputeStore from "../compute/ComputeStore.ts";
 import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
@@ -71,6 +74,7 @@ import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 const layerTestDatabase = SqlitePersistence.layerMemory;
+const layerCompute = ComputeStore.layer.pipe(Layer.provide(layerTestDatabase));
 const layerTestStores = Layer.merge(EventStore.layer, ProjectionStore.layer).pipe(
   Layer.provide(layerTestDatabase),
 );
@@ -779,6 +783,7 @@ function layerTest(input: {
           ...(input.serverSettingsLayer === undefined ? [] : [input.serverSettingsLayer]),
           layerTestProjectService,
           ...(input.portDiscoveryLayer === undefined ? [] : [input.portDiscoveryLayer]),
+          layerCompute,
         ),
       ),
     ),
@@ -1047,6 +1052,52 @@ it.effect("ProviderSessionManagerV2 opens independent sessions concurrently", ()
         }),
       ),
     );
+  }),
+);
+
+it.effect("ProviderSessionManagerV2 never starts a provider that cannot run in a sandbox", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const threadId = ThreadId.make("thread-sandbox-unsupported");
+    const binding = {
+      threadId,
+      revision: 1,
+      state: "bound",
+      provider: "sbx",
+      environmentId: EnvironmentId.make("adapter-host"),
+      target: { targetId: ComputeTargetId.make("worker"), generation: 1 },
+      workspaceId: ComputeWorkspaceId.make("workspace"),
+      roots: ["/guest"],
+      policyRevision: 1,
+      snapshotDigest: null,
+      skillDigest: null,
+    } as const;
+    const refused = yield* Effect.gen(function* () {
+      const store = yield* ComputeStore.ComputeStore;
+      yield* store.bindings.insert({ threadId, revision: 1, binding });
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      return yield* manager
+        .open({
+          threadId,
+          providerSessionId: yield* idAllocator.allocate.providerSession({
+            providerInstanceId: modelSelection.instanceId,
+            threadId,
+          }),
+          modelSelection,
+          runtimePolicy: {
+            ...runtimePolicy,
+            cwd: null,
+            compute: { binding, authorized: [], instructions: "", skillIndex: "" },
+          },
+        })
+        .pipe(Effect.flip);
+    }).pipe(Effect.provide(layerTest({ state }).pipe(Layer.provideMerge(layerCompute))));
+    assert.equal(
+      refused.message,
+      "This provider cannot run isolated sandbox tools. Choose Codex or Claude.",
+    );
+    assert.equal((yield* Ref.get(state)).openCount, 0);
   }),
 );
 

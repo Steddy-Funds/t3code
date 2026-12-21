@@ -3,12 +3,13 @@ import type { ComputeSnapshotEntry } from "@t3tools/contracts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import * as NodeStream from "node:stream";
 
 import { failure } from "../Core.ts";
 import { resolvePath } from "../worker/Files.ts";
 import { importBase } from "./Base.ts";
 import { isMissing, type Blobs } from "./Blobs.ts";
-import { git, gitBlobs, type GitOptions, type JobUser } from "./Git.ts";
+import { git, gitBlobs, runTo, type GitOptions, type JobUser } from "./Git.ts";
 import { sortEntries, type WorkspaceBase } from "./Manifest.ts";
 import { namePolicy, safeLink } from "./Policy.ts";
 import { headEntries, indexEntries, readRoot } from "./Tree.ts";
@@ -149,7 +150,6 @@ async function build(tree: string, base: WorkspaceBase, entries: readonly Entry[
       ...options,
       input: rewritten.join("\0") + "\0",
     });
-  await git(["update-index", "-q", "--refresh"], { ...options, allow: [1] });
 }
 
 const comparable = (entries: readonly Pick<Entry, "path" | "layer" | "value">[]) =>
@@ -166,8 +166,13 @@ const comparable = (entries: readonly Pick<Entry, "path" | "layer" | "value">[])
     ]),
   );
 
-async function verify(tree: string, base: WorkspaceBase, entries: readonly Entry[]) {
-  const actual = await readRoot(tree, undefined);
+async function verify(
+  tree: string,
+  user: JobUser | undefined,
+  base: WorkspaceBase,
+  entries: readonly Entry[],
+) {
+  const actual = await readRoot(tree, user);
   if (
     actual.git !== base.git ||
     actual.branch !== (base.git ? base.branch : null) ||
@@ -176,7 +181,7 @@ async function verify(tree: string, base: WorkspaceBase, entries: readonly Entry
   )
     throw failure("snapshot_mismatch", "digest");
   if (!base.commit) return;
-  const options: GitOptions = { cwd: tree };
+  const options: GitOptions = { cwd: tree, user };
   const missing = await git(["cat-file", "--batch-check=%(objectname)"], {
     ...options,
     input:
@@ -188,50 +193,92 @@ async function verify(tree: string, base: WorkspaceBase, entries: readonly Entry
   if (missing?.includes(" missing")) throw failure("snapshot_mismatch", "digest");
 }
 
-async function own(path: string, user: JobUser) {
-  await NodeFSP.lchown(path, user.uid, user.gid);
-  if (!(await NodeFSP.lstat(path)).isDirectory()) return;
-  for (const name of await NodeFSP.readdir(path)) await own(NodePath.join(path, name), user);
+const run = (args: readonly [string, ...string[]], cwd: string, user: JobUser | undefined) =>
+  runTo(args[0], args.slice(1), { cwd, user }, new NodeStream.PassThrough().resume());
+
+async function mountPoints() {
+  const mounts = await NodeFSP.readFile("/proc/self/mountinfo", "utf8").catch(() => "");
+  const unescape = (path: string) =>
+    path.replace(/\\([0-7]{3})/g, (_match, code: string) => String.fromCharCode(parseInt(code, 8)));
+  return new Set(mounts.split("\n").map((line) => unescape(line.split(" ")[4] ?? "")));
 }
 
-/** Rebuilds one root next to its destination and proves it matches before anything is replaced. */
+/** Publishing renames the folder, which a mount point does not allow. */
+export async function checkReplaceable(roots: readonly string[]) {
+  const mounts = await mountPoints();
+  if (roots.some((root) => mounts.has(root))) throw failure("unsupported_surface", "roots");
+}
+
+/** Where a root's proven copy waits. `publish` swaps it in and keeps what it replaces. */
+export interface StagedRoot {
+  readonly publish: () => Promise<void>;
+  readonly discard: () => Promise<void>;
+}
+
+/**
+ * Rebuilds one root in `scratch`, which only the supervisor can touch, then copies it beside its
+ * destination and proves the copy. The job's user owns the folders there and can swap them at any
+ * time, so every write there runs as that user, never as a privileged supervisor.
+ */
 export async function stageRoot(
+  scratch: string,
   root: string,
   base: WorkspaceBase,
   entries: readonly Entry[],
   blobs: Blobs,
   user: JobUser | undefined,
-) {
+): Promise<StagedRoot> {
   const parent = NodePath.dirname(resolvePath([root], root));
-  await NodeFSP.mkdir(parent, { recursive: true });
-  if ((await NodeFSP.realpath(parent)) !== parent) throw failure("denied", "roots");
-  // Private until published, so nothing in the sandbox can alter it between proof and rename.
-  const staging = NodePath.join(parent, stagingName + NodeCrypto.randomUUID());
-  await NodeFSP.mkdir(staging, { mode: 0o700 });
-  const tree = NodePath.join(staging, NodePath.basename(root));
+  const name = NodePath.basename(root);
+  const id = NodeCrypto.randomUUID();
+  const built = NodePath.join(scratch, id);
+  const staging = NodePath.join(parent, stagingName + id);
+  const copy = NodePath.join(staging, name);
+  const discard = async () => {
+    await NodeFSP.rm(built, { recursive: true, force: true });
+    await run(["rm", "-rf", "--", staging], "/", user);
+  };
+  const sorted = sortEntries(entries);
   try {
-    await NodeFSP.mkdir(tree, { mode: 0o755 });
-    const sorted = sortEntries(entries);
+    const tree = NodePath.join(built, name);
+    await NodeFSP.mkdir(tree, { recursive: true, mode: 0o755 });
     await build(tree, base, sorted, blobs);
-    await verify(tree, base, sorted);
-    if (user) await own(tree, user);
-    return { tree, discard: () => NodeFSP.rm(staging, { recursive: true, force: true }) };
+    await run(["mkdir", "-p", "--", parent], "/", user);
+    if ((await NodeFSP.realpath(parent)) !== parent) throw failure("denied", "roots");
+    await run(["mkdir", "-m", "700", "--", staging], "/", user);
+    const archive = new NodeStream.PassThrough();
+    await Promise.all([
+      runTo("tar", ["-cf", "-", "--", name], { cwd: built }, archive),
+      runTo(
+        "tar",
+        // Without the flag tar stops at the end marker and can close the pipe on the packing side.
+        ["--ignore-zeros", "-xpf", "-"],
+        { cwd: staging, user, input: archive },
+        new NodeStream.PassThrough().resume(),
+      ),
+    ]);
+    if (base.git) await git(["update-index", "-q", "--refresh"], { cwd: copy, user, allow: [1] });
+    await verify(copy, user, base, sorted);
   } catch (error) {
-    await NodeFSP.rm(staging, { recursive: true, force: true });
+    await discard();
     throw error;
   }
+  return {
+    discard,
+    publish: async () => {
+      if (await occupied(root))
+        await run(["mv", "-T", "--", root, `${root}.t3-previous-${id.slice(0, 8)}`], "/", user);
+      await run(["mv", "-T", "--", copy, root], "/", user);
+    },
+  };
 }
 
 /** Drops builds a crash left beside `root`. Call only while no other restore is running. */
-export async function clearStaging(root: string) {
+export async function clearStaging(root: string, user: JobUser | undefined) {
   const parent = NodePath.dirname(root);
-  const names = await NodeFSP.readdir(parent).catch((error: unknown) => {
-    if (isMissing(error)) return [];
-    throw error;
-  });
-  for (const name of names)
-    if (name.startsWith(stagingName))
-      await NodeFSP.rm(NodePath.join(parent, name), { recursive: true, force: true });
+  if (!(await NodeFSP.stat(parent).catch(() => null))) return;
+  const left = ["-mindepth", "1", "-maxdepth", "1", "-name", `${stagingName}*`];
+  await run(["find", parent, ...left, "-exec", "rm", "-rf", "--", "{}", "+"], "/", user);
 }
 
 export async function occupied(root: string) {
@@ -241,11 +288,4 @@ export async function occupied(root: string) {
     if (isMissing(error)) return false;
     throw error;
   }
-}
-
-/** Swaps the build in. An earlier copy of this thread's workspace is kept beside it. */
-export async function publishRoot(root: string, tree: string) {
-  if (await occupied(root))
-    await NodeFSP.rename(root, `${root}.t3-previous-${NodeCrypto.randomUUID().slice(0, 8)}`);
-  await NodeFSP.rename(tree, root);
 }

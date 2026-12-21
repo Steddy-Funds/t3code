@@ -444,6 +444,7 @@ export const layer: Layer.Layer<
   ProviderTurnStartServiceV2,
   never,
   | BackgroundCompactionService.BackgroundCompactions
+  | ComputeStore
   | EventSink.EventSinkV2
   | ContextHandoffService.ContextHandoffServiceV2
   | IdAllocator.IdAllocatorV2
@@ -479,7 +480,7 @@ export const layer: Layer.Layer<
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
     const currentBinding = yield* launchBinding;
-    const computeStore = Option.getOrUndefined(yield* Effect.serviceOption(ComputeStore));
+    const computeStore = yield* ComputeStore;
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree;
     const worktreeRestore = yield* ThreadWorktreeRestore;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
@@ -1462,8 +1463,7 @@ export const layer: Layer.Layer<
           prior.startedAt !== null,
       )?.activeAttemptId;
       const freshComputeSession =
-        !!computeBinding ||
-        !!(computeStore && previousAttempt && (yield* computeStore.runs.get(previousAttempt)));
+        !!computeBinding || !!(previousAttempt && (yield* computeStore.runs.get(previousAttempt)));
       if (!(yield* isCurrentAttemptInStatus("starting"))) return;
       const existingSessionProjection = projection.providerSessions.find(
         (candidate) => candidate.id === providerSessionId,
@@ -1591,7 +1591,9 @@ export const layer: Layer.Layer<
           error: failure,
           ...(workspaceMissing
             ? { code: WORKSPACE_MISSING_ERROR_CODE, message: failure.message }
-            : {}),
+            : "computeFailure" in failure
+              ? { message: failure.message }
+              : {}),
         });
         return;
       }

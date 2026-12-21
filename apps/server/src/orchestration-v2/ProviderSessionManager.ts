@@ -73,6 +73,7 @@ import {
 import { readLoginShellVariables } from "../os-jank.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
+import type { ComputeStore } from "../compute/ComputeStore.ts";
 import { launchBinding, verifyLaunch } from "../compute/Launch.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
@@ -496,6 +497,7 @@ export const layerWithOptions = (
   ProviderSessionManagerV2,
   never,
   | CommandOutputHub.CommandOutputHub
+  | ComputeStore
   | EventSink.EventSinkV2
   | FileSystem.FileSystem
   | IdAllocator.IdAllocatorV2
@@ -3697,6 +3699,14 @@ export const layerWithOptions = (
                       new ProviderSessionOpenError({
                         instanceId: input.modelSelection.instanceId,
                         providerSessionId: input.providerSessionId,
+                        ...(compute
+                          ? {
+                              computeFailure:
+                                typeof cause.cause === "string"
+                                  ? cause.cause
+                                  : "The sandbox session could not start.",
+                            }
+                          : {}),
                         cause,
                       }),
                   ),

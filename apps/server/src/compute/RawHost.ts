@@ -18,14 +18,9 @@ export function rawHost(
   return Effect.fn("RawHost.open")(function* (session, message) {
     if (!enabled) return yield* failure("unsupported_surface", "policy");
     if (!raw(message)) return yield* failure("denied", "grant");
-    const { scope, grantId, grantRevision, request: original } = message;
-    const principal = fingerprint([
-      session,
-      grantId,
-      grantRevision,
-      message.namespace,
-      original.context.threadId,
-    ]);
+    const { scope, grantId, request: original } = message;
+    // No grant revision here: a revoke raises it, and the cancel it sends must still find the job.
+    const principal = fingerprint([session, grantId, message.namespace, original.context.threadId]);
     const exec = scope.operations.includes("exec") ? processes(principal) : null;
     const allows = (request: typeof original) =>
       sameTarget(original.target, request.target) &&

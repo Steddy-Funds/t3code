@@ -13,6 +13,9 @@ import { digest, failure } from "../Core.ts";
 import { hashFile, isMissing, type Blobs } from "../workspace/Blobs.ts";
 import { validPath } from "../workspace/Policy.ts";
 
+/** Where a worker keeps bundles. Main names this path so an agent can run a bundled script. */
+export const skillsDirectory = "/opt/t3-compute/skills";
+
 const { digest: _digest, ...content } = ComputeSkillBundle.fields;
 const BundleContent = Schema.fromJsonString(Schema.Struct(content));
 export type SkillBundleContent = Omit<ComputeSkillBundle, "digest">;

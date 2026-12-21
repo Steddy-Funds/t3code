@@ -1,10 +1,9 @@
 import type { ComputeFailure, ThreadId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { McpSchema, McpServer } from "effect/ai";
+import { McpSchema } from "effect/ai";
 
 import { ComputeService } from "../compute/ComputeService.ts";
 import { ComputeStore, type ComputeStoreError } from "../compute/ComputeStore.ts";
@@ -66,18 +65,22 @@ export const permitted = (access: Access, method: string, name: string) => {
   );
 };
 
-export const layer = Layer.effectDiscard(
-  Effect.gen(function* () {
-    const service = Option.getOrUndefined(yield* Effect.serviceOption(ComputeService));
-    if (!service) return;
-    const server = yield* McpServer.McpServer;
-    const annotations = Context.make(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients);
-    for (const { name, description, inputSchema, invoke } of computeTools) {
-      yield* server.addTool({
-        tool: Schema.decodeUnknownSync(McpSchema.Tool)({ name, description, inputSchema }),
+const decodeTool = Schema.decodeUnknownEffect(McpSchema.Tool);
+const annotations = Context.make(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients);
+const content = (value: unknown) => [{ type: "text" as const, text: JSON.stringify(value) }];
+
+// `permitted` replaces the McpToolAccess checks: only the binding and grants decide these tools.
+export const registrations = Effect.gen(function* () {
+  const service = Option.getOrUndefined(yield* Effect.serviceOption(ComputeService));
+  if (!service) return [];
+  return yield* Effect.forEach(computeTools, ({ name, description, inputSchema, invoke }) =>
+    decodeTool({ name, description, inputSchema }).pipe(
+      Effect.orDie,
+      Effect.map((tool) => ({
+        tool,
         annotations,
-        handle: (payload) =>
-          Effect.withFiber((fiber) => {
+        handle: (payload: unknown) =>
+          Effect.withFiber<McpSchema.CallToolResult, McpSchema.InvalidParams>((fiber) => {
             const current = Context.getOrUndefined(fiber.context, Invocation.McpInvocationContext);
             if (!current?.thread || !permitted(current.compute, "tools/call", name)) {
               return Effect.fail(
@@ -86,27 +89,20 @@ export const layer = Layer.effectDiscard(
                 }),
               );
             }
-            return invoke(
-              service,
-              { kind: "thread", threadId: current.thread.threadId },
-              payload,
-            ).pipe(
+            const { threadId } = current.thread;
+            return invoke(service, { kind: "thread", threadId }, payload).pipe(
               Effect.match({
                 onFailure: ({ code, reason, operationId }) =>
                   new McpSchema.CallToolResult({
                     isError: true,
-                    content: [
-                      { type: "text", text: JSON.stringify({ code, reason, operationId }) },
-                    ],
+                    content: content({ code, reason, operationId }),
                   }),
                 onSuccess: (result) =>
-                  new McpSchema.CallToolResult({
-                    content: [{ type: "text", text: JSON.stringify(result ?? { ok: true }) }],
-                  }),
+                  new McpSchema.CallToolResult({ content: content(result ?? { ok: true }) }),
               }),
             );
           }),
-      });
-    }
-  }),
-);
+      })),
+    ),
+  );
+});

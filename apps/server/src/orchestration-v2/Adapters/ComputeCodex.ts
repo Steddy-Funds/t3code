@@ -88,7 +88,7 @@ export const connect = Effect.fn("ComputeCodex.connect")(
       payload: CodexSchema.ServerRequest__DynamicToolCallParams,
     ): Effect.fn.Return<CodexSchema.DynamicToolCallResponse> {
       const tool = tools.find((t) => t.name === payload.tool);
-      const id = JSON.stringify([payload.threadId, payload.turnId, payload.callId]);
+      const id = [payload.threadId, payload.turnId, payload.callId].join("\0");
       const args = payload.arguments;
       if (
         !tool ||
@@ -149,12 +149,13 @@ const ack = Schema.decodeUnknownEffect(
     instructionSources: Schema.optionalKey(Schema.Array(Schema.String)),
   }),
 );
+const decodeStart = Schema.decodeUnknownEffect(CodexSchema.V2ThreadStartResponse);
 export const acceptStart = Effect.fn("ComputeCodex.acceptStart")(
   function* (raw: unknown) {
     const reply = yield* ack(raw);
     if (reply.instructionSources?.length)
       return yield* failure("unsupported_surface", "startup_reads");
-    const response = yield* Schema.decodeUnknownEffect(CodexSchema.V2ThreadStartResponse)(raw);
+    const response = yield* decodeStart(raw);
     if (
       !response.thread.ephemeral ||
       response.thread.path != null ||

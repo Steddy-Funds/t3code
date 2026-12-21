@@ -48,6 +48,8 @@ const decodeResponse = Schema.decodeUnknownEffect(ComputePeerResponse);
 const decodeFrame = Schema.decodeUnknownEffect(ComputeWorkerFrame);
 const decodeEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(ComputeWorkerFrame));
 
+const tunnelHeader = (message: Envelope) => Base64Url.encode(JSON.stringify(message));
+
 function envelope(route: ComputeRoute, command: ComputeAdapterCommand): ComputePeerRequest {
   const { adapter, operationId, namespace, interactionMode, runtimeMode } = route;
   return {
@@ -133,10 +135,7 @@ export function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClie
     ).pipe(HttpClientRequest.setHeader("authorization", `Bearer ${peer.token}`));
     const request = outgoing
       ? post.pipe(
-          HttpClientRequest.setHeader(
-            TUNNEL_HEADER,
-            Base64Url.encode(new TextEncoder().encode(JSON.stringify(message))),
-          ),
+          HttpClientRequest.setHeader(TUNNEL_HEADER, tunnelHeader(message)),
           HttpClientRequest.bodyStream(outgoing),
         )
       : HttpClientRequest.bodyJsonUnsafe(post, message);
@@ -189,7 +188,7 @@ export function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClie
         return response.stream.pipe(
           Stream.decodeText,
           Stream.splitLines,
-          Stream.mapEffect(decodeEvent),
+          Stream.mapEffect((line) => decodeEvent(line)),
           Stream.mapError(() => failure("unavailable", "protocol")),
           Stream.mapEffect((frame) =>
             Effect.gen(function* () {

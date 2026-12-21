@@ -172,7 +172,7 @@ const fixture = Effect.fn("compute.fixture")(function* (targets: ComputeSandboxT
             expiresAtMs: now + 1_000_000,
             revokedAtMs: null,
           };
-          const grants: ComputeGrant[] = state.targets.map((t) => ({
+          const grants: ComputeGrant[] = targets.map((t) => ({
             ...base,
             grantId: ComputeGrantId.make(t.targetId),
             scope: {
@@ -358,11 +358,12 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const { service, store } = yield* fixture([docker]);
-      const results = yield* Effect.all(
+      const results = yield* Effect.forEach(
         [
           service.place(owner, { ...request, resources: total }),
           service.place(other, { ...request, threadId: otherId, resources: total }),
-        ].map(Effect.result),
+        ],
+        Effect.result,
         { concurrency: 2 },
       );
       assert.lengthOf(results.filter(Result.isSuccess), 1);

@@ -158,7 +158,7 @@ const refreshAdapter = Effect.fn("ComputeController.refreshAdapter")(function* (
     .inventory(route(adapter, authority, operationId()))
     .pipe(
       Effect.timeout("15 seconds"),
-      Effect.catch(() => Effect.succeed([])),
+      Effect.orElseSucceed(() => []),
     );
   const receivedAtMs = yield* Clock.currentTimeMillis;
   yield* store.transaction(

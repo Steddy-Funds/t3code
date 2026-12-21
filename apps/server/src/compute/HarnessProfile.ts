@@ -1,7 +1,8 @@
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- The adapter factory accepts a file system without an Effect Path layer.
-import * as Path from "node:path";
+import * as NodePath from "node:path";
 import { failure } from "./Core.ts";
 
 export function harnessEnvironment(
@@ -12,7 +13,7 @@ export function harnessEnvironment(
   const env: NodeJS.ProcessEnv = {
     HOME: home,
     USERPROFILE: home,
-    XDG_CONFIG_HOME: Path.join(home, ".config"),
+    XDG_CONFIG_HOME: NodePath.join(home, ".config"),
   };
   const authentication =
     provider === "codex"
@@ -36,8 +37,8 @@ export function harnessEnvironment(
   ]) {
     if (source[variable]) env[variable] = source[variable];
   }
-  if (provider === "codex") env.CODEX_HOME = Path.join(home, ".codex");
-  else env.CLAUDE_CONFIG_DIR = Path.join(home, ".claude");
+  if (provider === "codex") env.CODEX_HOME = NodePath.join(home, ".codex");
+  else env.CLAUDE_CONFIG_DIR = NodePath.join(home, ".claude");
   return env;
 }
 
@@ -66,34 +67,35 @@ export const harnessProfile = Effect.fn("Compute.harnessProfile")(function* (
   source: NodeJS.ProcessEnv,
   configuredHome?: string,
 ) {
-  if (process.platform === "win32") return yield* failure("unsupported_surface", "startup_reads");
+  if ((yield* HostProcess.Platform) === "win32")
+    return yield* failure("unsupported_surface", "startup_reads");
   for (const file of managed[provider])
     if (yield* fs.exists(file)) return yield* failure("unsupported_surface", "startup_reads");
   const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-isolated-" });
-  const cwd = Path.join(home, "workspace");
+  const cwd = NodePath.join(home, "workspace");
   const env = harnessEnvironment(source, home, provider);
   const folder = provider === "codex" ? ".codex" : ".claude";
-  const profile = Path.join(home, folder);
+  const profile = NodePath.join(home, folder);
   const existing =
     configuredHome ||
     (provider === "codex" ? source.CODEX_HOME : source.CLAUDE_CONFIG_DIR) ||
-    (source.HOME ? Path.join(source.HOME, folder) : undefined);
+    (source.HOME ? NodePath.join(source.HOME, folder) : undefined);
   yield* fs.makeDirectory(cwd, { mode: 0o700 });
   yield* fs.makeDirectory(profile, { mode: 0o700 });
-  for (let parent = Path.dirname(home); ; parent = Path.dirname(parent)) {
+  for (let parent = NodePath.dirname(home); ; parent = NodePath.dirname(parent)) {
     for (const name of [folder, "AGENTS.md", "CLAUDE.md", ".mcp.json", ".git"]) {
-      if (yield* fs.exists(Path.join(parent, name)))
+      if (yield* fs.exists(NodePath.join(parent, name)))
         return yield* failure("unsupported_surface", "startup_reads");
     }
-    if (parent === Path.dirname(parent)) break;
+    if (parent === NodePath.dirname(parent)) break;
   }
   if (existing) {
     const name = provider === "codex" ? "auth.json" : ".credentials.json";
-    const file = Path.join(existing, name);
+    const file = NodePath.join(existing, name);
     if (yield* fs.exists(file)) {
       if ((yield* fs.lstat(file)).type !== "File")
         return yield* failure("unsupported_surface", "startup_reads");
-      yield* fs.symlink(file, Path.join(profile, name));
+      yield* fs.symlink(file, NodePath.join(profile, name));
     }
   }
   return { cwd, profile, env };

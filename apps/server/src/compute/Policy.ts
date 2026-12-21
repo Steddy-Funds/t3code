@@ -35,7 +35,7 @@ import { admin, failure, fingerprint, publicResult, sameTarget } from "./Core.ts
 import { getAdapter, getTarget } from "./Routing.ts";
 
 export class ComputePolicy extends Context.Service<ComputePolicy, ComputePolicyPort>()(
-  "t3/compute/ComputePolicy",
+  "t3/compute/Policy/ComputePolicy",
 ) {}
 
 export const verifyClient = (sessions: AuthSessionRepository["Service"]) =>

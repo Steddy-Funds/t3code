@@ -366,6 +366,8 @@ export const ComputeBinding = Schema.Struct({
   revision: PositiveInt,
   state: Schema.Literals(["preparing", "bound", "blocked", "replacing", "draining"]),
   target: ComputeTargetRef,
+  /** Named at bind, so a client can still name a worker that no longer answers. */
+  targetName: Schema.optionalKey(Id),
   provider: ComputeProvider,
   environmentId: EnvironmentId,
   workspaceId: ComputeWorkspaceId,
@@ -377,11 +379,27 @@ export const ComputeBinding = Schema.Struct({
 });
 export type ComputeBinding = typeof ComputeBinding.Type;
 
+export const ComputeHold = Schema.Struct({
+  holdId: ComputeHoldId,
+  threadId: ThreadId,
+  target: ComputeTargetRef,
+  kind: Schema.Literals(["shared", "exclusive"]),
+  state: Schema.Literals(["held", "consumed", "draining", "released"]),
+  resources: ComputeResourceRequest,
+  reservedMicros: NonNegativeInt,
+  operationId: ComputeOperationId,
+  createdAtMs: NonNegativeInt,
+  expiresAtMs: PositiveInt,
+});
+export type ComputeHold = typeof ComputeHold.Type;
+
 // Retaining the last revision after unbind fences retries from earlier sessions.
 export const ComputeBindingStatus = Schema.Struct({
   threadId: ThreadId,
   revision: NonNegativeInt,
   binding: Schema.NullOr(ComputeBinding),
+  /** This thread's open reservations. Only `compute.binding` returns them. */
+  holds: Schema.optionalKey(Schema.Array(ComputeHold)),
 }).check(
   Schema.makeFilter(
     ({ threadId, revision, binding }) =>
@@ -398,20 +416,6 @@ export const ComputeSessionContext = Schema.Struct({
   skillIndex: Schema.String.check(Schema.isMaxLength(262144)),
 });
 export type ComputeSessionContext = typeof ComputeSessionContext.Type;
-
-export const ComputeHold = Schema.Struct({
-  holdId: ComputeHoldId,
-  threadId: ThreadId,
-  target: ComputeTargetRef,
-  kind: Schema.Literals(["shared", "exclusive"]),
-  state: Schema.Literals(["held", "consumed", "draining", "released"]),
-  resources: ComputeResourceRequest,
-  reservedMicros: NonNegativeInt,
-  operationId: ComputeOperationId,
-  createdAtMs: NonNegativeInt,
-  expiresAtMs: PositiveInt,
-});
-export type ComputeHold = typeof ComputeHold.Type;
 
 export const ComputeExitProof = Schema.Struct({
   kind: Schema.Literals(["exited", "terminated"]),
@@ -489,6 +493,8 @@ export type ComputeEligibleTarget = typeof ComputeEligibleTarget.Type;
 
 export const ComputeEligibility = Schema.Struct({
   target: ComputeEligibleTarget,
+  /** The folders a binding to this target would get. */
+  roots: ComputeRoots,
   available: ComputeResources,
   reserved: ComputeResources,
   activeJobs: NonNegativeInt,

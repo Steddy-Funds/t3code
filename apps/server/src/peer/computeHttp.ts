@@ -64,7 +64,7 @@ function response(message: Message, result: Result.Result<ComputeAdapterResult, 
   return reply;
 }
 
-export function routes<R>(make: Effect.Effect<Receiver, never, R>) {
+const layerRoutes = (receiver: Receiver) => {
   const route = (raw: boolean) =>
     HttpRouter.add(
       "POST",
@@ -85,7 +85,6 @@ export function routes<R>(make: Effect.Effect<Receiver, never, R>) {
           .pipe(Effect.mapError(() => failure("denied", "link")));
         const caller = yield* verify;
         if (!caller.peerLink || caller.access !== "full-access") return refuse(403);
-        const receiver = yield* make;
         const tunnel = request.headers[TUNNEL_HEADER];
         if (tunnel !== undefined && raw) return refuse(403);
         const body = request.json.pipe(
@@ -158,4 +157,7 @@ export function routes<R>(make: Effect.Effect<Receiver, never, R>) {
       ),
     );
   return Layer.merge(route(false), route(true));
-}
+};
+
+export const routes = <E, R>(make: Effect.Effect<Receiver, E, R>) =>
+  Layer.unwrap(Effect.map(make, layerRoutes));

@@ -9636,42 +9636,37 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 ]),
               ),
               Effect.flatMap(([mcpSession, mcpServerNames, models, backgroundCompaction]) =>
-                bridge
-                  ? ComputeCodex.start(client, bridge, threadInput.modelSelection.model).pipe(
-                      Effect.tap((reply) =>
-                        Effect.sync(() => {
-                          isolatedThreadId = reply.thread.id;
-                        }),
-                      ),
+                Effect.gen(function* () {
+                  if (bridge) {
+                    const { model } = threadInput.modelSelection;
+                    const reply = yield* ComputeCodex.start(client, bridge, model).pipe(
                       Effect.mapError(() =>
                         toProtocolError(
                           "Codex did not confirm isolated tools. No prompt was sent.",
                         ),
                       ),
-                    )
-                  : client
-                      .request("thread/start", {
-                        ...codexThreadRuntimeParams({
-                          guardEnv: guardEnvironment.env(),
-                          backgroundCompaction,
-                          threadId: threadInput.threadId,
-                          mcpSession,
-                          mcpServerNames,
-                          modelSelection: threadInput.modelSelection,
-                          runtimePolicy: threadInput.runtimePolicy,
-                          reasoningEffort: codexReasoningEffort(models, threadInput.modelSelection),
-                        }),
-                        threadSource: IdAllocator.isDelegatedTaskThread(threadInput.threadId)
-                          ? "subagent"
-                          : "user",
-                      })
-                      .pipe(
-                        Effect.tap((response) =>
-                          Effect.sync(() => {
-                            recordLoad(response.thread.id, mcpServerNames, backgroundCompaction);
-                          }),
-                        ),
-                      ),
+                    );
+                    isolatedThreadId = reply.thread.id;
+                    return reply;
+                  }
+                  const response = yield* client.request("thread/start", {
+                    ...codexThreadRuntimeParams({
+                      guardEnv: guardEnvironment.env(),
+                      backgroundCompaction,
+                      threadId: threadInput.threadId,
+                      mcpSession,
+                      mcpServerNames,
+                      modelSelection: threadInput.modelSelection,
+                      runtimePolicy: threadInput.runtimePolicy,
+                      reasoningEffort: codexReasoningEffort(models, threadInput.modelSelection),
+                    }),
+                    threadSource: IdAllocator.isDelegatedTaskThread(threadInput.threadId)
+                      ? "subagent"
+                      : "user",
+                  });
+                  recordLoad(response.thread.id, mcpServerNames, backgroundCompaction);
+                  return response;
+                }),
               ),
               Effect.tap((response) => {
                 appThreadByNativeThread.set(response.thread.id, threadInput.threadId);

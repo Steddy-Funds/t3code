@@ -53,7 +53,11 @@ const inlineReply = (
   (operation.kind === "search" && result.kind === "matches") ||
   ((operation.kind === "write" || operation.kind === "patch") && result.kind === "changed");
 
-export function dispatches(ports: ControllerPorts, jobAccess: ReturnType<typeof jobs>["access"]) {
+export function dispatches(
+  ports: ControllerPorts,
+  jobAccess: ReturnType<typeof jobs>["access"],
+  deliverCancel: ReturnType<typeof jobs>["deliverCancel"],
+) {
   const { store, policy } = ports;
   const authorize = Effect.fn("ComputeController.authorize")(function* (
     actor: ComputeActor,
@@ -319,7 +323,10 @@ export function dispatches(ports: ControllerPorts, jobAccess: ReturnType<typeof 
         yield* recordStatus(store, command.jobId, { state: "unknown" });
         return yield* new ComputeFailure({ code: "outcome_unknown", operationId });
       }
-      const job = yield* recordStatus(store, result.jobId, result.status);
+      const recorded = yield* recordStatus(store, result.jobId, result.status);
+      // A revoke during the dispatch can reach the worker before the job it stops.
+      const job =
+        recorded.state === "cancel_requested" ? yield* deliverCancel(recorded.jobId) : recorded;
       if (result.status.state === "unknown")
         return yield* new ComputeFailure({ code: "outcome_unknown", operationId });
       return {

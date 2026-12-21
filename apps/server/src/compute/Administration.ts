@@ -27,10 +27,14 @@ import {
   required,
   written,
 } from "./Core.ts";
+import { requestCancel, type jobs } from "./Jobs.ts";
 import { inventoryView } from "./Placement.ts";
 import { refresh, transport, type ControllerPorts } from "./Routing.ts";
 
-export function administration(ports: ControllerPorts) {
+export function administration(
+  ports: ControllerPorts,
+  deliverCancel: ReturnType<typeof jobs>["deliverCancel"],
+) {
   const { store, policy } = ports;
   const authenticate = Effect.fn("ComputeController.administrator")(function* (
     actor: ComputeActor,
@@ -212,11 +216,11 @@ export function administration(ports: ControllerPorts) {
   ) {
     const issuer = yield* authenticate(actor);
     const receipt = yield* newReceipt(issuer, "revoke", input);
-    return yield* store.transaction(
+    const { value, cancelled } = yield* store.transaction(
       Effect.gen(function* () {
         const row = yield* required(yield* store.grants.get(input.grantId), "grant");
         if (row.value.threadId !== input.threadId) return yield* failure("denied", "grant");
-        if (yield* replay(store, receipt)) return row.value;
+        if (yield* replay(store, receipt)) return { value: row.value, cancelled: [] };
         if (row.value.revision !== input.expectedRevision)
           return yield* failure("request_conflict", "grant");
         const value: ComputeGrant = {
@@ -232,9 +236,13 @@ export function administration(ports: ControllerPorts) {
             grantId: value.grantId,
           }),
         );
-        return value;
+        const active = yield* store.jobs.forGrant(value.grantId);
+        for (const job of active) yield* requestCancel(store, job);
+        return { value, cancelled: active.map((job) => job.value.jobId) };
       }),
     );
+    yield* Effect.forEach(cancelled, deliverCancel, { concurrency: 16, discard: true });
+    return value;
   }, publicResult);
   return { inventory, subscribeInventory, configureAdapter, setBudget, grants, grant, revoke };
 }

@@ -100,6 +100,7 @@ export class ComputeStore extends Context.Service<
     readonly jobs: Mutable<ComputeJobId, ComputeJob> &
       Active<ComputeJob> & {
         readonly forHold: (holdId: ComputeHoldId) => Rows<ComputeJob>;
+        readonly forGrant: (grantId: ComputeGrantId) => Rows<ComputeJob>;
       };
     readonly settlements: Mutable<ThreadId, ComputeSettlement> & {
       readonly pending: () => Rows<ComputeSettlement>;
@@ -281,6 +282,10 @@ export const make = Effect.gen(function* () {
       forThread: (id) => jobs.select(sql`thread_id = ${id} AND active = 1`),
       forTarget: (id) => jobs.select(sql`target_id = ${id} AND active = 1`),
       forHold: (id) => jobs.select(sql`hold_id = ${id} AND active = 1`),
+      forGrant: (id) =>
+        jobs.select(sql`active = 1 AND operation_id IN (
+          SELECT operation_id FROM compute_operations
+          WHERE json_extract(record_json, '$.grantId') = ${id})`),
     },
     settlements: {
       ...settlements.mutable,

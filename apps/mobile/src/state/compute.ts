@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { createComputeEnvironmentAtoms } from "@t3tools/client-runtime/state/compute";
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
@@ -33,7 +34,8 @@ const threadSandboxedAtom = Atom.family((threadKey: string) =>
         input: { threadId: ref.threadId },
       }),
     );
-    return AsyncResult.isSuccess(status) && status.value.binding !== null;
+    // A failed reread keeps the last answer: a dropped connection never puts the thread back here.
+    return Option.exists(AsyncResult.value(status), ({ binding }) => binding !== null);
   }).pipe(Atom.withLabel(`mobile-compute:sandboxed:${threadKey}`)),
 );
 

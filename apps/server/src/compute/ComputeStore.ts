@@ -90,6 +90,7 @@ export class ComputeStore extends Context.Service<
     readonly operations: Mutable<ComputeOperationId, ComputeReceipt> & {
       readonly byRequest: (key: ComputeReceiptKey) => Read<ComputeReceipt>;
       readonly pending: () => Rows<ComputeReceipt>;
+      readonly provisions: (nowMs: number) => Rows<ComputeReceipt>;
     };
     readonly holds: Mutable<ComputeHoldId, ComputeHold> &
       Active<ComputeHold> & {
@@ -115,7 +116,7 @@ export class ComputeStore extends Context.Service<
   }
 >()("t3/compute/ComputeStore") {}
 
-const make = Effect.gen(function* () {
+export const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   const table = <A, I, K extends string | number>(
@@ -251,6 +252,11 @@ const make = Effect.gen(function* () {
         AND verb = ${key.verb} AND request_id = ${key.clientRequestId}
       `),
       pending: () => operations.select(sql`state IN ('reserved', 'dispatched', 'unknown')`),
+      provisions: (now) =>
+        operations.select(sql`
+        verb = 'create' AND json_extract(record_json, '$.peerSession') IS NULL
+        AND (state IN ('reserved', 'dispatched', 'unknown')
+        OR (state = 'succeeded' AND json_extract(record_json, '$.quote.validUntilMs') > ${now}))`),
     },
     holds: {
       ...holds.mutable,

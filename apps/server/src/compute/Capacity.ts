@@ -1,0 +1,276 @@
+import {
+  ComputeFailure,
+  type ComputeCreateInput,
+  type ComputeHoldId,
+  type ComputeLeaseInput,
+  type ComputeListInput,
+  type ComputePlaceInput,
+  type ComputeReleaseInput,
+  type ComputeStopInput,
+} from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+
+import { charge, observe, reconcileHolds, releaseAllocation, reserve } from "./Accounting.ts";
+import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
+import {
+  failure,
+  newReceipt,
+  openThread,
+  publicResult,
+  readBinding,
+  ref,
+  replay,
+  required,
+  sandboxScope,
+  unknownOutcome,
+  updateReceipt,
+  written,
+} from "./Core.ts";
+import { budgetQuote, placements } from "./Placement.ts";
+import {
+  getAdapter,
+  getTarget,
+  recordTarget,
+  refresh,
+  route,
+  transport,
+  type ControllerPorts,
+} from "./Routing.ts";
+
+export function capacity(ports: ControllerPorts) {
+  const { store, policy } = ports;
+  const readHold = Effect.fn("ComputeController.readHold")(function* (
+    authority: ComputeAuthority,
+    holdId: ComputeHoldId,
+  ) {
+    const hold = yield* required(yield* store.holds.get(holdId), "lease");
+    if (hold.value.threadId !== authority.threadId) return yield* failure("denied", "lease");
+    return hold;
+  });
+
+  const list = Effect.fn("ComputeService.list")(function* (
+    actor: ComputeActor,
+    input: ComputeListInput,
+  ) {
+    const { threadId } = input;
+    yield* refresh(ports, yield* policy.resolve(actor, threadId));
+    return yield* store.transaction(
+      Effect.gen(function* () {
+        const authority = yield* policy.resolve(actor, threadId);
+        yield* reconcileHolds(store);
+        const current = (yield* readBinding(store, threadId)).status.binding?.target ?? null;
+        return placements(yield* observe(store), {
+          authority,
+          current,
+          exclusive: false,
+          ttlSeconds: input.ttlSeconds ?? 1,
+          ...(input.resources ? { resources: input.resources } : {}),
+        }).candidates.map((c) => c.eligibility);
+      }),
+    );
+  }, publicResult);
+
+  const allocate = Effect.fn("ComputeController.allocate")(function* (
+    actor: ComputeActor,
+    input: ComputePlaceInput | ComputeLeaseInput,
+  ) {
+    const { threadId, ttlSeconds, target } = input;
+    const initial = yield* policy.resolve(actor, threadId);
+    const exclusive = "maxCostMicros" in input;
+    const receipt = yield* newReceipt(initial.namespace, exclusive ? "lease" : "place", input);
+    if (!(yield* replay(store, receipt))) yield* refresh(ports, initial);
+    return yield* store.transaction(
+      Effect.gen(function* () {
+        const authority = yield* policy.resolve(actor, threadId);
+        const old = yield* replay(store, receipt);
+        if (old?.holdId) {
+          const { value } = yield* readHold(authority, old.holdId);
+          if (
+            !authority.grants.some(
+              ({ scope }) =>
+                scope.kind === "sandbox" &&
+                scope.target.targetId === value.target.targetId &&
+                scope.target.generation === value.target.generation &&
+                (!exclusive || scope.operations.includes("lease")),
+            )
+          )
+            return yield* failure("denied", "grant");
+          return value;
+        }
+        const current = (yield* readBinding(store, threadId)).status.binding?.target ?? null;
+        const { hold, quote } = yield* reserve(
+          store,
+          {
+            authority,
+            current,
+            ttlSeconds,
+            exclusive,
+            ...(target ? { requested: target } : {}),
+            ...(exclusive
+              ? { maxCostMicros: input.maxCostMicros }
+              : { resources: input.resources }),
+          },
+          receipt,
+        );
+        yield* written(
+          yield* store.operations.insert({
+            ...receipt,
+            state: "succeeded",
+            holdId: hold.holdId,
+            target: hold.target,
+            quote,
+          }),
+        );
+        return hold;
+      }),
+    );
+  }, publicResult);
+
+  const release = Effect.fn("ComputeService.release")(function* (
+    actor: ComputeActor,
+    input: ComputeReleaseInput,
+  ) {
+    const authority = yield* policy.resolve(actor, input.threadId);
+    const receipt = yield* newReceipt(authority.namespace, "release", input);
+    return yield* store.transaction(
+      Effect.gen(function* () {
+        const row = yield* readHold(authority, input.holdId);
+        if (yield* replay(store, receipt)) return row.value;
+        const hold = yield* releaseAllocation(store, row);
+        yield* written(
+          yield* store.operations.insert({ ...receipt, state: "succeeded", holdId: input.holdId }),
+        );
+        return hold;
+      }),
+    );
+  }, publicResult);
+
+  const create = Effect.fn("ComputeService.create")(function* (
+    actor: ComputeActor,
+    input: ComputeCreateInput,
+  ) {
+    const { threadId, adapterId, product, ttlSeconds, resources } = input;
+    const state = yield* store.transaction(
+      Effect.gen(function* () {
+        const authority = yield* policy.resolve(actor, threadId);
+        if (
+          !authority.grants.some(
+            ({ scope }) =>
+              scope.kind === "create" &&
+              scope.adapterId === adapterId &&
+              scope.products.includes(product),
+          )
+        )
+          return yield* failure("denied", "grant");
+        const receipt = yield* newReceipt(authority.namespace, "create", input);
+        const old = yield* replay(store, receipt);
+        if (old?.target) return { existing: yield* getTarget(store, old.target) } as const;
+        yield* openThread(store, threadId);
+        const adapter = yield* getAdapter(store, adapterId, "create");
+        const budget = (yield* store.budget.get(1))?.value ?? null;
+        const quote = budgetQuote(budget, input, receipt.createdAtMs);
+        if (quote instanceof ComputeFailure) return yield* quote;
+        if (quote.hourlyMicros === 0 && adapter.provider !== "sbx")
+          return yield* failure("budget_exceeded", "rate");
+        const outstanding = yield* store.operations.provisions(receipt.createdAtMs);
+        for (const key of ["cpuMillicores", "memoryBytes", "diskBytes"] as const) {
+          const needed = outstanding.reduce(
+            (sum, row) => sum + (row.value.quote?.resources[key] ?? Number.POSITIVE_INFINITY),
+            resources[key],
+          );
+          if (!budget || !Number.isSafeInteger(needed) || needed > budget.policy.quota[key])
+            return yield* failure("budget_exceeded", "quota");
+        }
+        yield* charge(store, quote.reservedMicros, "reserve");
+        yield* written(
+          yield* store.operations.insert({ ...receipt, state: "dispatched", adapterId, quote }),
+        );
+        return { receipt, quote, adapter, authority } as const;
+      }),
+    );
+    if (state.existing) return state.existing;
+    const {
+      receipt: { operationId },
+      quote,
+      adapter,
+      authority,
+    } = state;
+    const target = yield* transport(ports, adapter.environmentId)
+      .create(route(adapter, authority, operationId), {
+        operationId,
+        adapterId,
+        product,
+        resources,
+        ttlSeconds,
+        maxCostMicros: quote.reservedMicros,
+        validUntilMs: quote.validUntilMs,
+        policyRevision: quote.policyRevision,
+      })
+      .pipe(Effect.catch(() => unknownOutcome(store, operationId)));
+    if (
+      target.product !== product ||
+      target.adapterId !== adapterId ||
+      !target.managed ||
+      target.expiresAtMs === null ||
+      target.expiresAtMs > quote.validUntilMs
+    )
+      return yield* unknownOutcome(store, operationId);
+    yield* store
+      .transaction(
+        Effect.gen(function* () {
+          if (yield* store.targets.get(target.targetId))
+            return yield* failure("request_conflict", "generation");
+          yield* recordTarget(store, adapter, target, yield* Clock.currentTimeMillis);
+          yield* charge(store, quote.reservedMicros, "commit");
+          yield* updateReceipt(store, operationId, { state: "succeeded", target: ref(target) });
+        }),
+      )
+      .pipe(Effect.catch(() => unknownOutcome(store, operationId)));
+    return target;
+  }, publicResult);
+
+  const stop = Effect.fn("ComputeService.stop")(function* (
+    actor: ComputeActor,
+    input: ComputeStopInput,
+  ) {
+    const { threadId, target } = input;
+    const state = yield* store.transaction(
+      Effect.gen(function* () {
+        const authority = yield* policy.resolve(actor, threadId);
+        if (!sandboxScope(authority, target, "stop")) return yield* failure("denied", "grant");
+        const receipt = yield* newReceipt(authority.namespace, "stop", input);
+        if (yield* replay(store, receipt)) return null;
+        const { value, version } = yield* required(
+          yield* store.targets.get(target.targetId),
+          "provider",
+        );
+        if (value.generation !== target.generation || !value.managed || value.status !== "running")
+          return yield* failure("unavailable", "generation");
+        const adapter = yield* getAdapter(store, value.adapterId, "stop");
+        if (
+          (yield* store.holds.forTarget(target.targetId)).length ||
+          (yield* store.jobs.forTarget(target.targetId)).length ||
+          (yield* store.bindings.forTarget(target.targetId)).length
+        )
+          return yield* failure("busy", "lease");
+        yield* written(
+          yield* store.targets.replace(
+            { ...value, status: "stopping", channelReady: false },
+            version,
+          ),
+        );
+        yield* written(yield* store.operations.insert({ ...receipt, state: "dispatched", target }));
+        return { adapter, authority, operationId: receipt.operationId };
+      }),
+    );
+    if (!state) return;
+    const { adapter, authority, operationId } = state;
+    yield* transport(ports, adapter.environmentId)
+      .stop(route(adapter, authority, operationId), target)
+      .pipe(Effect.catch(() => unknownOutcome(store, operationId)));
+    yield* updateReceipt(store, operationId, { state: "succeeded" });
+  }, publicResult);
+
+  return { list, place: allocate, lease: allocate, release, create, stop };
+}

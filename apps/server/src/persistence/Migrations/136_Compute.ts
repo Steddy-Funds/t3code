@@ -88,6 +88,8 @@ export default Effect.gen(function* () {
   `;
   yield* sql`CREATE INDEX compute_operations_reconcile ON compute_operations (state, operation_id)
     WHERE state IN ('reserved', 'dispatched', 'unknown')`;
+  yield* sql`CREATE INDEX compute_operations_provisions ON compute_operations (state)
+    WHERE verb = 'create'`;
   yield* sql`
     CREATE TABLE compute_holds (
       version INTEGER NOT NULL DEFAULT 1,

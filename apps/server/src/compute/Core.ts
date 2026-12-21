@@ -1,0 +1,159 @@
+import {
+  ComputeFailure,
+  ComputeOperationId,
+  type ComputeBindingStatus,
+  type ComputeFailureCode,
+  type ComputeFailureReason,
+  type ComputeGrantScope,
+  type ComputeSandboxPermission,
+  type ComputeTargetRef,
+  type ThreadId,
+} from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The controller and the standalone worker share synchronous envelope digests.
+import * as NodeCrypto from "node:crypto";
+
+import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
+import type { ComputeReceipt, ComputeReceiptKey } from "./ComputeReceipt.ts";
+import type { ComputeStore, ComputeStoreError, Stored } from "./ComputeStore.ts";
+
+export type Store = ComputeStore["Service"];
+
+export const failure = (code: ComputeFailureCode, reason?: ComputeFailureReason) =>
+  new ComputeFailure({ code, ...(reason === undefined ? {} : { reason }) });
+
+export const publicResult = <A, R>(
+  effect: Effect.Effect<A, ComputeStoreError | ComputeFailure, R>,
+) =>
+  effect.pipe(
+    Effect.mapError((error) =>
+      error._tag === "ComputeFailure" ? error : failure("unavailable", "storage"),
+    ),
+  );
+
+export const written = (result: boolean) =>
+  result ? Effect.void : Effect.fail(failure("busy", "storage"));
+
+export const required = <A>(row: Stored<A> | null, reason?: ComputeFailureReason) =>
+  row === null ? Effect.fail(failure("not_found", reason)) : Effect.succeed(row);
+
+export const admin = (actor: ComputeActor) =>
+  actor.kind === "client" && actor.scopes.includes("compute:admin")
+    ? Effect.succeed(actor)
+    : Effect.fail(failure("denied", "permission"));
+
+export const sameTarget = (a: ComputeTargetRef, b: ComputeTargetRef) =>
+  a.targetId === b.targetId && a.generation === b.generation;
+
+export const ref = ({ targetId, generation }: ComputeTargetRef): ComputeTargetRef => ({
+  targetId,
+  generation,
+});
+
+export const digest = (data: Uint8Array | string) =>
+  NodeCrypto.createHash("sha256").update(data).digest("hex");
+
+export const fingerprint = (value: unknown) =>
+  digest(
+    JSON.stringify(value, (_key: string, item: unknown): unknown =>
+      item !== null && typeof item === "object" && !Array.isArray(item)
+        ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+        : item,
+    ),
+  );
+
+export const operationId = () => ComputeOperationId.make(NodeCrypto.randomUUID());
+
+export const sandboxScope = (
+  authority: ComputeAuthority,
+  target: ComputeTargetRef,
+  permission: ComputeSandboxPermission,
+) =>
+  authority.grants
+    .map((g) => g.scope)
+    .find(
+      (scope): scope is Extract<ComputeGrantScope, { kind: "sandbox" }> =>
+        scope.kind === "sandbox" &&
+        sameTarget(scope.target, target) &&
+        scope.operations.includes(permission),
+    );
+
+export const readBinding = Effect.fn("ComputeController.readBinding")(function* (
+  store: Store,
+  threadId: ThreadId,
+  revision?: number,
+) {
+  const row = yield* store.bindings.get(threadId);
+  const status: ComputeBindingStatus = row?.value ?? { threadId, revision: 0, binding: null };
+  if (revision !== undefined && revision !== status.revision)
+    return yield* failure("stale_binding");
+  return { status, row };
+});
+
+export const openThread = Effect.fn("ComputeController.openThread")(function* (
+  store: Store,
+  threadId: ThreadId,
+) {
+  const settlement = yield* store.settlements.get(threadId);
+  if (settlement && settlement.value.settledAtMs !== null)
+    return yield* failure("denied", "policy");
+});
+
+export const newReceipt = Effect.fn("ComputeController.newReceipt")(function* (
+  namespace: string,
+  verb: ComputeReceiptKey["verb"],
+  input: { readonly clientRequestId: string; readonly threadId?: ThreadId },
+) {
+  const now = yield* Clock.currentTimeMillis;
+  const receipt: ComputeReceipt = {
+    threadId: input.threadId ?? null,
+    namespace,
+    verb,
+    clientRequestId: input.clientRequestId,
+    operationId: operationId(),
+    requestDigest: fingerprint(input),
+    state: "reserved",
+    createdAtMs: now,
+    updatedAtMs: now,
+  };
+  return receipt;
+});
+
+export const replay = Effect.fn("ComputeController.replay")(function* (
+  store: Store,
+  receipt: ComputeReceipt,
+) {
+  const previous = (yield* store.operations.byRequest(receipt))?.value;
+  if (previous === undefined) return null;
+  if (previous.requestDigest !== receipt.requestDigest)
+    return yield* failure("request_conflict", "idempotency");
+  if (previous.state === "succeeded") return previous;
+  if (previous.state === "failed" && previous.failure) return yield* previous.failure;
+  return yield* new ComputeFailure({
+    code: previous.state === "reserved" ? "busy" : "outcome_unknown",
+    reason: "idempotency",
+    operationId: previous.operationId,
+  });
+});
+
+export const updateReceipt = Effect.fn("ComputeController.updateReceipt")(function* (
+  store: Store,
+  id: ComputeOperationId,
+  patch: Partial<ComputeReceipt> & Pick<ComputeReceipt, "state">,
+) {
+  const current = yield* required(yield* store.operations.get(id), "idempotency");
+  const next = { ...current.value, ...patch, updatedAtMs: yield* Clock.currentTimeMillis };
+  yield* written(yield* store.operations.replace(next, current.version));
+  return next;
+});
+
+export const unknownOutcome = (store: Store, id: ComputeOperationId) => {
+  const error = new ComputeFailure({ code: "outcome_unknown", operationId: id });
+  return updateReceipt(store, id, { state: "unknown", failure: error }).pipe(
+    Effect.matchEffect({
+      onFailure: () => Effect.fail(error),
+      onSuccess: () => Effect.fail(error),
+    }),
+  );
+};

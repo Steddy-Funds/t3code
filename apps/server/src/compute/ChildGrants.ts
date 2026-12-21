@@ -1,0 +1,62 @@
+import type { ComputeBindingStatus, OrchestrationV2AppThread } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+
+import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
+import { delegation, effectiveAuthority, localParent } from "./Authority.ts";
+import { ComputeStore } from "./ComputeStore.ts";
+import { failure, publicResult, sandboxScope, written } from "./Core.ts";
+
+// Commit the ceiling with thread.created. A child cannot gain a later grant by changing modes.
+export const recordComputeChild = Effect.fn("ComputePolicy.recordChild")(function* (
+  child: OrchestrationV2AppThread,
+) {
+  const parentId = localParent(child);
+  if (!parentId) return;
+  const store = yield* ComputeStore;
+  const threads = yield* ProjectionStoreV2;
+  const existing = yield* store.delegations.get(child.id);
+  if (existing) {
+    if (existing.value.parentThreadId !== parentId) return yield* failure("denied", "policy");
+    return;
+  }
+  const parent = yield* threads
+    .findThread(parentId)
+    .pipe(Effect.mapError(() => failure("unavailable", "storage")));
+  const current = (yield* store.bindings.get(parentId))?.value.binding;
+  if (!parent || parent.deletedAt) {
+    if (current) return yield* failure("denied", "policy");
+    return;
+  }
+  const authority = yield* effectiveAuthority(
+    store,
+    threads,
+    { kind: "thread", threadId: parentId },
+    parentId,
+  );
+  const edge = delegation(authority, child, yield* Clock.currentTimeMillis);
+  yield* written(yield* store.delegations.insert(edge));
+  if (!current) return;
+  const safe =
+    current.state === "bound" &&
+    child.projectId === parent.projectId &&
+    child.worktreePath === parent.worktreePath &&
+    child.branch === parent.branch &&
+    child.lineage.relationshipToParent === "subagent" &&
+    !child.linkOrigin &&
+    !child.delegatedFrom &&
+    sandboxScope(authority, current.target, "bind") !== undefined;
+  const status: ComputeBindingStatus = {
+    threadId: child.id,
+    revision: 1,
+    binding: {
+      ...current,
+      threadId: child.id,
+      revision: 1,
+      ...(safe
+        ? { state: "bound" as const }
+        : { state: "blocked" as const, failure: failure("unsupported_surface", "workspace") }),
+    },
+  };
+  yield* written(yield* store.bindings.insert(status));
+}, publicResult);

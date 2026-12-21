@@ -1,0 +1,167 @@
+import {
+  computeInheritedGrantIds,
+  isRuntimeModeAbove,
+  type ComputeDelegation,
+  type ComputeGrant,
+  type ComputeSandboxPermission,
+  type OrchestrationV2AppThread,
+  type ProviderInteractionMode,
+  type RuntimeMode,
+  type ThreadId,
+} from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+
+import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
+import { failure, fingerprint, publicResult, type Store } from "./Core.ts";
+import type { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
+
+export type ReadThreads = Pick<ProjectionStoreV2["Service"], "findThread">;
+
+export const readThread = Effect.fn("ComputePolicy.readThread")(function* (
+  threads: ReadThreads,
+  threadId: ThreadId,
+) {
+  const thread = yield* threads
+    .findThread(threadId)
+    .pipe(Effect.mapError(() => failure("unavailable", "storage")));
+  if (!thread || thread.deletedAt !== null) return yield* failure("not_found", "permission");
+  return thread;
+});
+
+export function trustedPrimary(thread: OrchestrationV2AppThread) {
+  return (
+    thread.createdBy === "user" &&
+    thread.lineage.parentThreadId === null &&
+    thread.lineage.rootThreadId === thread.id &&
+    !thread.linkOrigin &&
+    !thread.delegatedFrom &&
+    !thread.workflowRun &&
+    !thread.guestShare &&
+    !thread.forkedFrom &&
+    (thread.creationSource === "web" || thread.creationSource === "mobile")
+  );
+}
+
+const narrower = (current: RuntimeMode, ceiling: RuntimeMode | undefined): RuntimeMode =>
+  ceiling && isRuntimeModeAbove(current, ceiling) ? ceiling : current;
+
+function scopeGrants(
+  grants: readonly ComputeGrant[],
+  mode: RuntimeMode,
+  interaction: ProviderInteractionMode,
+): ComputeGrant[] {
+  const full = mode === "full-access" && interaction === "default";
+  if (full) return [...grants];
+  const allowed = new Set<ComputeSandboxPermission>(["bind", "read", "skills"]);
+  if (interaction !== "plan" && mode !== "approval-required") {
+    allowed.add("write");
+    allowed.add("capture");
+  }
+  return grants.flatMap((grant): ComputeGrant[] => {
+    if (grant.scope.kind !== "sandbox") return [];
+    const operations = grant.scope.operations.filter((op) => allowed.has(op));
+    return operations.length ? [{ ...grant, scope: { ...grant.scope, operations } }] : [];
+  });
+}
+
+export function localParent(thread: OrchestrationV2AppThread) {
+  return (
+    thread.lineage.parentThreadId ??
+    (thread.forkedFrom?.type === "run" ? thread.forkedFrom.threadId : null)
+  );
+}
+
+export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(function* (
+  store: Store,
+  threads: ReadThreads,
+  actor: ComputeActor,
+  threadId: ThreadId,
+  runtimeCeiling?: RuntimeMode,
+) {
+  if (actor.kind !== "client" && actor.threadId !== threadId)
+    return yield* failure("denied", "permission");
+  const now = yield* Clock.currentTimeMillis;
+  const chain: Array<{ thread: OrchestrationV2AppThread; edge: ComputeDelegation | null }> = [];
+  const seen = new Set<ThreadId>();
+  let id: ThreadId | null = threadId;
+  while (id !== null) {
+    if (seen.has(id)) return yield* failure("denied", "policy");
+    seen.add(id);
+    const thread: OrchestrationV2AppThread = yield* readThread(threads, id);
+    const edge: ComputeDelegation | null = (yield* store.delegations.get(id))?.value ?? null;
+    if (edge && localParent(thread) !== edge.parentThreadId)
+      return yield* failure("denied", "policy");
+    chain.push({ thread, edge });
+    id = edge?.parentThreadId ?? null;
+  }
+  let runtimeMode: RuntimeMode = runtimeCeiling ?? "full-access";
+  let interactionMode: ProviderInteractionMode = "default";
+  let grants: ComputeGrant[] = [];
+  for (const { thread, edge } of chain.reverse()) {
+    if (edge) {
+      const inherited = new Set(edge.inheritedGrantIds);
+      grants = grants.filter((g) => inherited.has(g.grantId));
+      runtimeMode = narrower(runtimeMode, edge.runtimeMode);
+      if (edge.interactionMode === "plan") interactionMode = "plan";
+    }
+    runtimeMode = narrower(runtimeMode, thread.runtimeMode);
+    if (thread.interactionMode === "plan") interactionMode = "plan";
+    const direct = yield* store.grants.forThread(thread.id);
+    for (const { value: grant } of direct) {
+      if (grant.revokedAtMs !== null || grant.expiresAtMs <= now) continue;
+      if (grant.scope.kind === "raw" && (!trustedPrimary(thread) || edge)) continue;
+      grants.push(grant);
+    }
+    grants = scopeGrants(grants, runtimeMode, interactionMode);
+  }
+  if (actor.kind === "thread" && actor.modeLimit) {
+    runtimeMode = narrower(runtimeMode, actor.modeLimit.runtimeMode);
+    if (actor.modeLimit.interactionMode === "plan") interactionMode = "plan";
+  }
+  grants = scopeGrants(grants, runtimeMode, interactionMode);
+  const namespace = fingerprint(
+    actor.kind === "client"
+      ? ["client", actor.sessionId]
+      : actor.kind === "scheduled"
+        ? ["schedule", threadId, actor.taskId]
+        : ["thread", threadId],
+  );
+  const revision = fingerprint([
+    runtimeMode,
+    interactionMode,
+    grants.map((g) => [g.grantId, g.revision]).sort(),
+  ]);
+  return {
+    threadId,
+    namespace,
+    runtimeMode,
+    interactionMode,
+    grants,
+    policyRevision: Number.parseInt(revision.slice(0, 12), 16) + 1,
+  } satisfies ComputeAuthority;
+}, publicResult);
+
+export function delegation(
+  parent: ComputeAuthority,
+  child: OrchestrationV2AppThread,
+  nowMs: number,
+): ComputeDelegation {
+  const runtimeMode = narrower(child.runtimeMode, parent.runtimeMode);
+  const interactionMode = parent.interactionMode === "plan" ? "plan" : child.interactionMode;
+  return {
+    threadId: child.id,
+    parentThreadId: parent.threadId,
+    runtimeMode,
+    interactionMode,
+    inheritedGrantIds: computeInheritedGrantIds({
+      effectiveGrants: parent.grants,
+      parentMode: parent.runtimeMode,
+      childMode: runtimeMode,
+      parentInteraction: parent.interactionMode,
+      childInteraction: interactionMode,
+      nowMs,
+    }),
+    createdAtMs: nowMs,
+  };
+}

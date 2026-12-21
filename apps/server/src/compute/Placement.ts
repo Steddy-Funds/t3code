@@ -1,0 +1,322 @@
+import {
+  ComputeFailure,
+  computeReuseIsIncluded,
+  type ComputeAdapter,
+  type ComputeBindingStatus,
+  type ComputeBudget,
+  type ComputeCreateInput,
+  type ComputeEligibility,
+  type ComputeEligibleTarget,
+  type ComputeHold,
+  type ComputeInventory,
+  type ComputeInventoryItem,
+  type ComputeJob,
+  type ComputeResourceRequest,
+  type ComputeResources,
+  type ComputeSandboxTarget,
+  type ComputeTargetRef,
+  type ThreadId,
+} from "@t3tools/contracts";
+
+import type { ComputeAuthority } from "./ComputePorts.ts";
+import type { ComputeQuote } from "./ComputeReceipt.ts";
+import { failure, sameTarget } from "./Core.ts";
+
+const maxAgeMs = 90_000;
+const dimensions = ["cpuMillicores", "memoryBytes", "diskBytes"] as const;
+
+function mapResources(select: (key: keyof ComputeResources) => number): ComputeResources {
+  return {
+    cpuMillicores: select("cpuMillicores"),
+    memoryBytes: select("memoryBytes"),
+    diskBytes: select("diskBytes"),
+  };
+}
+
+function sumHolds(holds: readonly ComputeHold[]) {
+  return mapResources((k) => holds.reduce((sum, h) => sum + h.resources[k], 0));
+}
+
+export function fits(request: ComputeResources, capacity: ComputeResources) {
+  return dimensions.every(
+    (k) => Number.isSafeInteger(request[k]) && request[k] > 0 && request[k] <= capacity[k],
+  );
+}
+
+export function isFresh(
+  target: ComputeSandboxTarget,
+  now: number,
+): target is ComputeSandboxTarget & {
+  sample: NonNullable<ComputeSandboxTarget["sample"]>;
+  lastPingAtMs: number;
+} {
+  const { lastPingAtMs, sample } = target;
+  return (
+    lastPingAtMs !== null &&
+    sample !== null &&
+    [lastPingAtMs, sample.sampledAtMs, sample.receivedAtMs].every(
+      (time) => Number.isSafeInteger(time) && time <= now && now - time <= maxAgeMs,
+    ) &&
+    dimensions.every(
+      (k) =>
+        Number.isSafeInteger(sample.total[k]) &&
+        Number.isSafeInteger(sample.available[k]) &&
+        sample.available[k] >= 0 &&
+        sample.available[k] <= sample.total[k],
+    )
+  );
+}
+
+export interface Observation {
+  readonly now: number;
+  readonly adapters: readonly ComputeAdapter[];
+  readonly targets: readonly ComputeSandboxTarget[];
+  readonly bindings: readonly ComputeBindingStatus[];
+  readonly jobs: readonly ComputeJob[];
+  readonly holds: readonly ComputeHold[];
+  readonly budget: ComputeBudget | null;
+}
+
+function occupancy(observation: Observation, target: ComputeSandboxTarget) {
+  const matches = (row: { target: ComputeTargetRef }) => sameTarget(row.target, target);
+  const jobs = observation.jobs.filter(matches);
+  const holds = observation.holds.filter(matches);
+  const owners = new Set<ThreadId>();
+  for (const { binding } of observation.bindings)
+    if (binding && matches(binding)) owners.add(binding.threadId);
+  for (const row of [...jobs, ...holds]) owners.add(row.threadId);
+  const item: ComputeInventoryItem = {
+    target,
+    stale:
+      !isFresh(target, observation.now) ||
+      !target.channelReady ||
+      !observation.adapters.some((a) => a.adapterId === target.adapterId && a.enabled),
+    activeJobs: jobs.length,
+    distinctThreads: owners.size,
+    holds,
+    reserved: sumHolds(holds),
+  };
+  return { item, owners };
+}
+
+export function inventoryView(observation: Observation): ComputeInventory {
+  return {
+    observedAtMs: observation.now,
+    items: observation.targets.filter((t) => t.managed).map((t) => occupancy(observation, t).item),
+    adapters: observation.adapters,
+    budget: observation.budget,
+  };
+}
+
+function availableResources(target: ComputeEligibleTarget, holds: readonly ComputeHold[]) {
+  const reserved = sumHolds(holds);
+  const waiting = sumHolds(holds.filter((h) => h.state === "held"));
+  const { total, available } = target.sample;
+  // A consumed allocation may already be in measured usage. Enforce both ceilings independently.
+  return mapResources((k) =>
+    Math.max(0, Math.min(total[k] - reserved[k], available[k] - waiting[k])),
+  );
+}
+
+export function budgetQuote(
+  budget: ComputeBudget | null,
+  request: Pick<
+    ComputeCreateInput,
+    "adapterId" | "product" | "resources" | "ttlSeconds" | "maxCostMicros"
+  >,
+  now: number,
+  metered?: Extract<ComputeSandboxTarget["cost"], { kind: "metered" }>,
+): ComputeQuote | ComputeFailure {
+  if (!budget) return failure("budget_exceeded", "rate");
+  const { policy } = budget;
+  const rates = policy.rates.filter(
+    (r) => r.adapterId === request.adapterId && r.product === request.product,
+  );
+  const rate = rates[0];
+  if (
+    rates.length !== 1 ||
+    !rate ||
+    !Number.isSafeInteger(rate.hourlyMicros) ||
+    (metered &&
+      (metered.rateRevision !== policy.revision || metered.hourlyMicros !== rate.hourlyMicros))
+  )
+    return failure("budget_exceeded", "rate");
+  const validUntilMs = now + request.ttlSeconds * 1000;
+  if (
+    now < policy.startsAtMs ||
+    !Number.isSafeInteger(validUntilMs) ||
+    !Number.isSafeInteger(request.ttlSeconds) ||
+    request.ttlSeconds <= 0 ||
+    request.ttlSeconds > policy.maxTtlSeconds ||
+    validUntilMs > policy.endsAtMs ||
+    (metered && validUntilMs > metered.validUntilMs)
+  )
+    return failure("budget_exceeded", "ttl");
+  if (!fits(request.resources, policy.quota)) return failure("budget_exceeded", "quota");
+  const reservedMicros = Number(
+    (BigInt(rate.hourlyMicros) * BigInt(request.ttlSeconds) + 3599n) / 3600n,
+  );
+  const total = budget.reservedMicros + budget.committedMicros + reservedMicros;
+  if (
+    !Number.isSafeInteger(total) ||
+    total > policy.capMicros ||
+    reservedMicros > request.maxCostMicros
+  )
+    return failure("budget_exceeded", "cap");
+  return {
+    source: "budget",
+    policyRevision: policy.revision,
+    resources: request.resources,
+    ttlSeconds: request.ttlSeconds,
+    hourlyMicros: rate.hourlyMicros,
+    reservedMicros,
+    validUntilMs,
+  };
+}
+
+export interface Placement {
+  readonly authority: ComputeAuthority;
+  readonly current: ComputeTargetRef | null;
+  readonly requested?: ComputeTargetRef;
+  readonly resources?: ComputeResourceRequest;
+  readonly ttlSeconds: number;
+  readonly exclusive: boolean;
+  readonly maxCostMicros?: number;
+}
+
+export interface Candidate {
+  readonly eligibility: ComputeEligibility;
+  readonly quote: ComputeQuote;
+}
+
+function candidate(
+  observation: Observation,
+  request: Placement,
+  target: ComputeSandboxTarget,
+): Candidate | ComputeFailure {
+  const { now, budget } = observation;
+  const { authority, ttlSeconds, exclusive } = request;
+  const operations = [
+    ...new Set(
+      authority.grants.flatMap(({ scope }) =>
+        scope.kind === "sandbox" && sameTarget(scope.target, target) ? scope.operations : [],
+      ),
+    ),
+  ];
+  if (!operations.length || (exclusive && !operations.includes("lease")))
+    return failure("denied", "grant");
+  if (
+    target.status !== "running" ||
+    !target.managed ||
+    !target.channelReady ||
+    !isFresh(target, now) ||
+    !observation.adapters.some(
+      (a) =>
+        a.enabled &&
+        a.adapterId === target.adapterId &&
+        a.provider === target.provider &&
+        a.environmentId === target.environmentId &&
+        a.capabilities.includes("channel"),
+    )
+  )
+    return failure("no_capacity", "stale_sample");
+  const { cost } = target;
+  if (cost.kind === "unknown") return failure("no_capacity", "unknown_cost");
+  const eligible: ComputeEligibleTarget = {
+    ...target,
+    status: "running",
+    managed: true,
+    channelReady: true,
+    cost,
+  };
+  const { item, owners } = occupancy(observation, target);
+  if (
+    item.holds.some(
+      (h) =>
+        h.kind === "exclusive" &&
+        (exclusive || h.threadId !== authority.threadId || h.state === "draining"),
+    ) ||
+    (exclusive && [...owners].some((owner) => owner !== authority.threadId))
+  )
+    return failure("no_capacity", "lease");
+  const available = availableResources(eligible, item.holds);
+  const quota = cost.kind === "included" ? cost.quota : budget?.policy.quota;
+  const used = cost.kind === "included" ? item.reserved : sumHolds(observation.holds);
+  const headroom = quota
+    ? mapResources((k) => Math.min(available[k], Math.max(0, quota[k] - used[k])))
+    : available;
+  const resources =
+    request.resources ??
+    (exclusive ? headroom : { cpuMillicores: 1, memoryBytes: 1, diskBytes: 1 });
+  if (!fits(resources, headroom)) return failure("no_capacity", "quota");
+  const validUntilMs = now + ttlSeconds * 1000;
+  if (target.expiresAtMs !== null && validUntilMs > target.expiresAtMs)
+    return failure("no_capacity", "ttl");
+  let quote: ComputeQuote;
+  if (cost.kind === "included") {
+    if (!computeReuseIsIncluded(target, resources, ttlSeconds, now))
+      return failure("no_capacity", "ttl");
+    quote = {
+      source: "included",
+      policyRevision: cost.policyRevision,
+      resources,
+      ttlSeconds,
+      hourlyMicros: 0,
+      reservedMicros: 0,
+      validUntilMs,
+    };
+  } else {
+    const priced = budgetQuote(
+      budget,
+      {
+        adapterId: target.adapterId,
+        product: target.product,
+        resources,
+        ttlSeconds,
+        maxCostMicros: request.maxCostMicros ?? Number.MAX_SAFE_INTEGER,
+      },
+      now,
+      cost,
+    );
+    if (priced instanceof ComputeFailure) return priced;
+    quote = priced;
+  }
+  const { reserved, activeJobs, distinctThreads } = item;
+  return {
+    eligibility: {
+      target: eligible,
+      available: headroom,
+      reserved,
+      activeJobs,
+      distinctThreads,
+      operations,
+    },
+    quote,
+  };
+}
+
+export function placements(observation: Observation, request: Placement) {
+  const candidates: Candidate[] = [];
+  let rejection = failure("no_capacity");
+  for (const target of observation.targets) {
+    if (request.requested && !sameTarget(target, request.requested)) continue;
+    const result = candidate(observation, request, target);
+    if (result instanceof ComputeFailure) {
+      if (request.requested) rejection = result;
+    } else candidates.push(result);
+  }
+  const rank = ({ eligibility: { target } }: Candidate) =>
+    request.current && sameTarget(request.current, target) ? 0 : target.provider === "sbx" ? 1 : 2;
+  const headroom = ({ eligibility: { available, target }, quote }: Candidate) =>
+    Math.min(
+      ...dimensions.map((k) => (available[k] - quote.resources[k]) / target.sample.total[k]),
+    );
+  candidates.sort(
+    (a, b) =>
+      rank(a) - rank(b) ||
+      headroom(b) - headroom(a) ||
+      a.quote.reservedMicros - b.quote.reservedMicros ||
+      a.eligibility.target.targetId.localeCompare(b.eligibility.target.targetId),
+  );
+  return { candidates, rejection };
+}

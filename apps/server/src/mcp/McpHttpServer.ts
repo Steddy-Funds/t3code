@@ -33,6 +33,8 @@ import {
 } from "@t3tools/contracts";
 
 import packageJson from "../../package.json" with { type: "json" };
+import * as ComputeTools from "./ComputeTools.ts";
+import { isComputeTool } from "../compute/Tools.ts";
 import * as PendingUploadOwners from "../assets/PendingUploadOwners.ts";
 import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
@@ -322,6 +324,7 @@ const withLinkLabel = (
 const FORGE_LOOKUP_WAIT = Duration.seconds(1);
 
 const makeMcpAuthMiddleware = Effect.gen(function* () {
+  const computeBoundary = yield* ComputeTools.makeBoundary;
   const registry = yield* McpSessionRegistry.McpSessionRegistry;
   const clients = yield* Effect.serviceOption(McpClientAuthenticator);
   const serverSettings = yield* ServerSettings.ServerSettingsService;
@@ -422,6 +425,14 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     );
     if (asked === undefined) return invalidModeLimit;
     const limited = McpInvocationContext.withRuntimeModeCeiling(asked, runtimeModeCeiling);
+    const compute = limited.thread
+      ? yield* computeBoundary(limited.thread).pipe(Effect.orElseSucceed(() => "denied" as const))
+      : undefined;
+    if (compute === "denied")
+      return HttpServerResponse.jsonUnsafe(
+        { error: "compute_session_expired", message: "Compute access changed. Start a new turn." },
+        { status: 403, headers: { "cache-control": "no-store" } },
+      );
     const { reviewNotes, agentFeedback, workflows, threadGroups } = yield* settingsFlags;
     if (limited.client?.linked === true && linksDisabled !== undefined) {
       return linkedEnvironmentsOff;
@@ -430,7 +441,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     // A hung forge CLI must not hold the request past the client's connect timeout, and an
     // abandoned wait must not interrupt the lookup, or every retry starts it over.
     const forge =
-      limited.thread === undefined
+      limited.thread === undefined || compute === "bound"
         ? undefined
         : yield* Cache.get(forgeOfThread, limited.thread.threadId).pipe(
             Effect.forkIn(lookupScope),
@@ -441,6 +452,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const toolExposure = parseMcpToolExposureMode(request.headers[MCP_TOOL_EXPOSURE_HEADER]);
     return {
       ...limited,
+      ...(compute === undefined ? {} : { compute }),
       linkedEnvironments: linksDisabled === undefined,
       reviewNotes,
       agentFeedback,
@@ -1861,15 +1873,17 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
 /**
  * A provider session sending `MCP_TOOL_EXPOSURE_HEADER` (`deferred` or `deferred-proxy`)
  * lists only its core set (plus any tools dynamically loaded in `deferred` mode).
- * Calls are never gated, and every other client lists everything except `tool_search`/`tool_call`.
+ * Compute isolation also applies to direct calls and recursively dispatched tools.
  */
 const layerDeferredListing = McpServer.visibility(
   Effect.gen(function* () {
     const exposure = yield* McpToolExposure.McpToolExposure;
     // Untraced: it runs once per tool on every list request.
     return Effect.fnUntraced(function* ({ method, target, headers }: McpServer.MiddlewareOptions) {
-      if (method !== "tools/list") return true;
       const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
+      const access = Option.getOrUndefined(scope)?.compute;
+      if (!ComputeTools.permitted(access, method, target)) return false;
+      if (method !== "tools/list" || isComputeTool(target) || access === "bound") return true;
       const providerSessionId = Option.getOrUndefined(scope)?.thread?.providerSessionId;
       if (
         providerSessionId !== undefined &&
@@ -1957,7 +1971,7 @@ export const layerMilestoneEvents = Layer.effectDiscard(
 );
 
 export const layer = layerMcpTransport(
-  Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents).pipe(
+  Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents, ComputeTools.layer).pipe(
     Layer.provide(ToolFailures.layer),
   ),
 );

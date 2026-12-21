@@ -1,0 +1,708 @@
+import { assert, it } from "@effect/vitest";
+import {
+  AuthAdministrativeClientScopes,
+  AuthSessionId,
+  ComputeAdapterId,
+  ComputeGrantId,
+  ComputeTargetId,
+  EnvironmentId,
+  ThreadId,
+  type ComputeAdapter,
+  type ComputeGrant,
+  type ComputeProvider,
+  type ComputeSandboxTarget,
+  type ComputeWorkerRequest,
+  type ComputeWorkerResult,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Result from "effect/Result";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
+
+import * as Sqlite from "../persistence/Sqlite.ts";
+import type { ComputeActor, ComputeTransport, ComputeWorkerChannel } from "./ComputePorts.ts";
+import * as ComputeStore from "./ComputeStore.ts";
+import { makeController } from "./Controller.ts";
+import { failure, fingerprint, ref, sameTarget } from "./Core.ts";
+import { recordStatus } from "./Jobs.ts";
+import type { ControllerPorts } from "./Routing.ts";
+import { applySettlement } from "./Settlement.ts";
+
+const layer = ComputeStore.layer.pipe(Layer.provide(Sqlite.layerMemory));
+const now = 1_000_000;
+const threadId = ThreadId.make("owner");
+const otherId = ThreadId.make("other");
+const owner: ComputeActor = { kind: "thread", threadId };
+const other: ComputeActor = { kind: "thread", threadId: otherId };
+const admin: ComputeActor = {
+  kind: "client",
+  sessionId: AuthSessionId.make("admin"),
+  scopes: AuthAdministrativeClientScopes,
+};
+const environmentId = EnvironmentId.make("controller");
+const resources = { cpuMillicores: 500, memoryBytes: 1024, diskBytes: 4096 };
+const total = { cpuMillicores: 2000, memoryBytes: 4096, diskBytes: 16384 };
+const roots = ["/src"];
+const sample = { sampledAtMs: now, receivedAtMs: now, total, available: total };
+const request = { threadId, clientRequestId: "place", ttlSeconds: 60, resources };
+
+function adapter(provider: ComputeProvider): ComputeAdapter {
+  return {
+    adapterId: ComputeAdapterId.make(`${provider}:${environmentId}`),
+    provider,
+    name: provider,
+    revision: 1,
+    enabled: true,
+    environmentId,
+    linkId: null,
+    capabilities: ["inventory", "channel", "create", "stop"],
+  };
+}
+
+function target(id: string, provider: ComputeProvider = "sbx"): ComputeSandboxTarget {
+  return {
+    kind: "sandbox",
+    targetId: ComputeTargetId.make(id),
+    generation: 1,
+    adapterId: adapter(provider).adapterId,
+    environmentId,
+    provider,
+    resourceId: id,
+    name: id,
+    product: "small",
+    status: "running",
+    managed: true,
+    channelReady: true,
+    lastPingAtMs: now,
+    expiresAtMs: null,
+    sample,
+    cost: {
+      kind: "included",
+      policyRevision: 1,
+      quota: total,
+      maxTtlSeconds: 600,
+      validUntilMs: now + 600_000,
+    },
+  };
+}
+
+const docker = target("a");
+const boat = target("b", "boat");
+const bind = {
+  threadId,
+  expectedRevision: 0,
+  clientRequestId: "bind",
+  target: ref(docker),
+  source: { kind: "worker" as const },
+};
+
+const fixture = Effect.fn("compute.fixture")(function* (targets: ComputeSandboxTarget[]) {
+  yield* TestClock.setTime(now);
+  const store = yield* ComputeStore.ComputeStore;
+  for (const provider of ["sbx", "boat"] as const) yield* store.adapters.insert(adapter(provider));
+  const calls: string[] = [];
+  const requests: ComputeWorkerRequest[] = [];
+  const state = { unknown: false, revoked: false, fail: false, allowCreate: true, targets };
+  const transport: ComputeTransport = {
+    enrolled: (_, provider) => Effect.succeed(adapter(provider)),
+    inventory: (route) =>
+      Effect.sync(() => {
+        calls.push("inventory");
+        return state.targets.filter((t) => t.adapterId === route.adapter.adapterId);
+      }),
+    create: (_, input) =>
+      Effect.gen(function* () {
+        calls.push("create");
+        if (state.unknown) return yield* failure("unavailable", "provider");
+        return { ...target("created"), expiresAtMs: input.validUntilMs };
+      }),
+    stop: () =>
+      Effect.sync(() => {
+        calls.push("stop");
+      }),
+    channel: () =>
+      Effect.gen(function* () {
+        calls.push("channel");
+        if (state.fail) return yield* failure("unavailable", "channel");
+        const worker: ComputeWorkerChannel = {
+          request: (request) =>
+            Effect.gen(function* (): Effect.fn.Return<
+              ComputeWorkerResult,
+              ReturnType<typeof failure>
+            > {
+              requests.push(request);
+              if (state.unknown) return yield* failure("unavailable", "channel");
+              const { command } = request;
+              if ("jobId" in command)
+                return {
+                  kind: "job",
+                  jobId: command.jobId,
+                  status: { state: "running", handle: "process" },
+                };
+              return {
+                kind: "content",
+                encoding: "utf8",
+                content: request.target.targetId,
+                digest: "a".repeat(64),
+                truncated: false,
+              };
+            }),
+          events: () => Stream.empty,
+          tunnel: (_, outgoing) => outgoing,
+        };
+        return worker;
+      }),
+  };
+  const ports: ControllerPorts = {
+    environmentId,
+    store,
+    drivers: transport,
+    peers: { ...transport, raw: () => Effect.fail(failure("denied", "link")) },
+    verifyClient: () => Effect.void,
+    policy: {
+      resolve: (actor, id) =>
+        Effect.gen(function* () {
+          if (actor.kind !== "client" && actor.threadId !== id)
+            return yield* failure("denied", "permission");
+          const base = {
+            threadId: id,
+            issuer: "admin",
+            revision: 1,
+            expiresAtMs: now + 1_000_000,
+            revokedAtMs: null,
+          };
+          const grants: ComputeGrant[] = state.targets.map((t) => ({
+            ...base,
+            grantId: ComputeGrantId.make(t.targetId),
+            scope: {
+              kind: "sandbox",
+              target: ref(t),
+              operations: [
+                "bind",
+                "read",
+                "exec",
+                "lease",
+                "stop",
+                "service",
+                "preview",
+                "capture",
+                "replace",
+                "offload",
+              ],
+              roots,
+            },
+          }));
+          if (state.allowCreate)
+            grants.push({
+              ...base,
+              grantId: ComputeGrantId.make("new"),
+              scope: { kind: "create", adapterId: docker.adapterId, products: ["small"] },
+            });
+          return {
+            threadId: id,
+            namespace: fingerprint([actor, id]),
+            runtimeMode: "full-access" as const,
+            interactionMode: "default" as const,
+            policyRevision: state.revoked ? 2 : 1,
+            grants: state.revoked ? [] : grants,
+          };
+        }),
+      grantScope: () => Effect.fail(failure("denied", "permission")),
+      authorize: (authority, target) =>
+        authority.grants.some(
+          (g) => g.scope.kind === "sandbox" && sameTarget(g.scope.target, target),
+        )
+          ? Effect.succeed({ raw: null, roots })
+          : Effect.fail(failure("denied", "grant")),
+    },
+    workspaces: {
+      prepare: (access) =>
+        state.fail
+          ? Effect.fail(failure("unavailable", "workspace"))
+          : Effect.succeed({
+              workspaceId: access.workspaceId,
+              target: access.target,
+              roots,
+              revision: 1,
+              snapshotDigest: null,
+            }),
+      context: () => Effect.succeed({ instructions: "", skillIndex: "", skillDigest: null }),
+      capture: (access) =>
+        Effect.succeed({
+          digest: "d".repeat(64),
+          workspaceId: access.workspaceId,
+          revision: 2,
+          policyRevision: 1,
+          checkpointId: null,
+          bases: [{ root: roots[0]!, commit: null, treeDigest: "e".repeat(64) }],
+          entries: [
+            {
+              root: 0,
+              path: "removed",
+              layer: "worktree",
+              value: { kind: "deleted" },
+              approval: "policy",
+            },
+          ],
+          verifiedAtMs: now,
+        }),
+      restore: (access, manifest) =>
+        Effect.succeed({
+          workspaceId: access.workspaceId,
+          target: access.target,
+          roots,
+          revision: manifest.revision,
+          snapshotDigest: manifest.digest,
+        }),
+    },
+  };
+  return { store, service: makeController(ports), state, calls, requests };
+});
+
+it.effect(
+  "prefers the current worker over sbx, then Boat, and never creates on retry or loss",
+  () =>
+    Effect.gen(function* () {
+      const { service, state, calls } = yield* fixture([boat, docker]);
+      const choices = () =>
+        service
+          .list(owner, { threadId })
+          .pipe(Effect.map((items) => items.map((item) => item.target.name)));
+      assert.deepEqual(yield* choices(), ["a", "b"]);
+      yield* service.bind(owner, { ...bind, target: ref(boat) });
+      assert.deepEqual(yield* choices(), ["b", "a"]);
+      const held = yield* service.place(owner, request);
+      assert.equal(held.target.targetId, boat.targetId);
+      assert.deepEqual(yield* service.place(owner, request), held);
+      assert.equal(
+        (yield* service.place(owner, { ...request, ttlSeconds: 2 }).pipe(Effect.flip)).code,
+        "request_conflict",
+      );
+      state.targets = [docker, { ...boat, status: "stopped" }];
+      assert.deepEqual(yield* choices(), ["a"]);
+      state.targets = [];
+      assert.deepEqual(yield* choices(), []);
+      assert.equal(
+        (yield* service.session(owner, { threadId }).pipe(Effect.flip)).reason,
+        "channel",
+      );
+      assert.deepEqual([...new Set(calls)], ["inventory"]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "admits both forms of included reuse at the unconfigured zero cap and excludes stale or unknown workers",
+  () =>
+    Effect.gen(function* () {
+      const { service, state, calls } = yield* fixture([
+        docker,
+        { ...boat, cost: { kind: "unknown" } },
+      ]);
+      const hold = yield* service.place(owner, request);
+      assert.equal(hold.reservedMicros, 0);
+      yield* service.release(owner, { threadId, holdId: hold.holdId, clientRequestId: "release" });
+      const input = {
+        threadId,
+        clientRequestId: "lease",
+        ttlSeconds: 60,
+        maxCostMicros: 0,
+        target: ref(docker),
+      };
+      const lease = yield* service.lease(owner, input);
+      assert.equal(lease.kind, "exclusive");
+      assert.deepEqual(yield* service.lease(owner, input), lease);
+      assert.equal(
+        (yield* service.place(other, { ...request, threadId: otherId }).pipe(Effect.flip)).code,
+        "no_capacity",
+      );
+      assert.equal(
+        (yield* service
+          .lease(owner, { ...input, target: ref(boat), clientRequestId: "unknown" })
+          .pipe(Effect.flip)).reason,
+        "unknown_cost",
+      );
+      assert.isNull((yield* service.inventory(admin)).budget);
+      state.targets = [docker];
+      yield* TestClock.setTime(now + 91_000);
+      assert.deepEqual(yield* service.list(owner, { threadId }), []);
+      assert.isTrue((yield* service.inventory(admin)).items.every((item) => item.stale));
+      assert.deepEqual([...new Set(calls)], ["inventory"]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "replays the sanitized Mac inventory counts, four stopped and zero running, at cap zero",
+  () =>
+    Effect.gen(function* () {
+      const { service, calls } = yield* fixture(
+        Array.from({ length: 4 }, (_, index) => ({
+          ...target(String(index), "boat"),
+          status: "stopped",
+          channelReady: false,
+          lastPingAtMs: null,
+          sample: null,
+          cost: { kind: "unknown" },
+        })),
+      );
+      assert.lengthOf((yield* service.inventory(admin)).items, 4);
+      assert.deepEqual(yield* service.list(owner, { threadId }), []);
+      for (let i = 0; i < 2; i++)
+        assert.equal((yield* service.place(owner, request).pipe(Effect.flip)).code, "no_capacity");
+      assert.deepEqual([...new Set(calls)], ["inventory"]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "serializes competing last-slot claims and prevents a lease on a foreign idle binding",
+  () =>
+    Effect.gen(function* () {
+      const { service, store } = yield* fixture([docker]);
+      const results = yield* Effect.all(
+        [
+          service.place(owner, { ...request, resources: total }),
+          service.place(other, { ...request, threadId: otherId, resources: total }),
+        ].map(Effect.result),
+        { concurrency: 2 },
+      );
+      assert.lengthOf(results.filter(Result.isSuccess), 1);
+      const row = (yield* store.holds.active())[0]!;
+      const { holdId, threadId: winningThread } = row.value;
+      yield* service.release(
+        { kind: "thread", threadId: winningThread },
+        { threadId: winningThread, holdId, clientRequestId: "release" },
+      );
+      yield* service.bind(owner, bind);
+      assert.equal(
+        (yield* service
+          .lease(other, {
+            threadId: otherId,
+            target: ref(docker),
+            clientRequestId: "take",
+            ttlSeconds: 5,
+            maxCostMicros: 0,
+          })
+          .pipe(Effect.flip)).reason,
+        "lease",
+      );
+      assert.equal((yield* service.inventory(admin)).items[0]?.distinctThreads, 1);
+      assert.equal((yield* service.inventory(owner).pipe(Effect.flip)).code, "denied");
+    }).pipe(Effect.provide(layer)),
+);
+
+const create = {
+  ...request,
+  adapterId: docker.adapterId,
+  product: docker.product,
+  maxCostMicros: 1,
+};
+const budget = {
+  clientRequestId: "budget",
+  expectedRevision: 0,
+  policy: {
+    revision: 1,
+    capMicros: 1,
+    startsAtMs: now,
+    endsAtMs: now + 60_000,
+    maxTtlSeconds: 60,
+    quota: total,
+    rates: [{ adapterId: docker.adapterId, product: "small", hourlyMicros: 1 }],
+  },
+};
+
+it.effect("requires a grant and priced budget, rounds up, and replays one explicit creation", () =>
+  Effect.gen(function* () {
+    const { service, calls, state, store } = yield* fixture([]);
+    assert.equal((yield* service.create(owner, create).pipe(Effect.flip)).code, "budget_exceeded");
+    yield* service.setBudget(admin, budget);
+    state.allowCreate = false;
+    assert.equal((yield* service.create(owner, create).pipe(Effect.flip)).code, "denied");
+    state.allowCreate = true;
+    const first = yield* service.create(owner, create);
+    assert.deepEqual(yield* service.create(owner, create), first);
+    assert.equal(
+      (yield* service.create(owner, { ...create, clientRequestId: "another" }).pipe(Effect.flip))
+        .reason,
+      "cap",
+    );
+    assert.equal((yield* store.budget.get(1))?.value.committedMicros, 1);
+    assert.deepEqual(calls, ["create"]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("retains ambiguous create exposure across retries without a second provider call", () =>
+  Effect.gen(function* () {
+    const { service, calls, state, store } = yield* fixture([]);
+    yield* service.setBudget(admin, budget);
+    state.unknown = true;
+    for (let i = 0; i < 2; i++)
+      assert.equal(
+        (yield* service.create(owner, create).pipe(Effect.flip)).code,
+        "outcome_unknown",
+      );
+    assert.equal((yield* store.budget.get(1))?.value.reservedMicros, 1);
+    assert.equal((yield* store.operations.pending())[0]?.value.state, "unknown");
+    assert.deepEqual(calls, ["create"]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("pins an override, preserves the default and rejects stale dispatch after unbind", () =>
+  Effect.gen(function* () {
+    const { service, requests } = yield* fixture([docker, boat]);
+    assert.isNull(yield* service.session(owner, { threadId }));
+    const { revision: bindingRevision } = yield* service.bind(owner, bind);
+    const input = {
+      threadId,
+      bindingRevision,
+      clientRequestId: "read",
+      operation: { kind: "read" as const, path: "marker" },
+    };
+    yield* service.dispatch(owner, { ...input, target: ref(boat) });
+    yield* service.dispatch(owner, { ...input, clientRequestId: "second" });
+    assert.deepEqual(
+      requests.map((r) => r.target.targetId),
+      [boat.targetId, docker.targetId],
+    );
+    assert.equal(
+      (yield* service.session(owner, { threadId }))?.binding.target.targetId,
+      docker.targetId,
+    );
+    yield* service.unbind(admin, { threadId, bindingRevision, clientRequestId: "leave" });
+    assert.equal((yield* service.dispatch(owner, input).pipe(Effect.flip)).code, "stale_binding");
+    assert.lengthOf(requests, 2);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "settles only unused owner holds, drains lost jobs until exit proof and fences late cleanup",
+  () =>
+    Effect.gen(function* () {
+      const { service, store, state, requests } = yield* fixture([docker]);
+      const { revision: bindingRevision } = yield* service.bind(owner, bind);
+      const active = yield* service.place(owner, request);
+      const unused = yield* service.place(owner, { ...request, clientRequestId: "unused" });
+      const theirs = yield* service.place(other, { ...request, threadId: otherId });
+      state.unknown = true;
+      const command = {
+        threadId,
+        bindingRevision,
+        clientRequestId: "run",
+        holdId: active.holdId,
+        operation: { kind: "exec" as const, command: "sensitive-argument", cwd: "/src" },
+      };
+      assert.equal(
+        (yield* service.dispatch(owner, command).pipe(Effect.flip)).code,
+        "outcome_unknown",
+      );
+      assert.equal(
+        (yield* service.dispatch(owner, command).pipe(Effect.flip)).code,
+        "outcome_unknown",
+      );
+      assert.lengthOf(requests, 1);
+      const job = (yield* store.jobs.active())[0]!.value;
+      assert.equal(job.state, "unknown");
+      assert.notInclude(
+        JSON.stringify((yield* store.operations.get(job.operationId))?.value),
+        "sensitive-argument",
+      );
+      const settle = (sequence: number, settledAtMs: number | null) =>
+        store.transaction(applySettlement(store, { threadId, sequence, settledAtMs }));
+      yield* settle(4, now);
+      yield* settle(4, now);
+      assert.equal((yield* store.holds.get(active.holdId))?.value.state, "draining");
+      assert.equal((yield* store.holds.get(unused.holdId))?.value.state, "released");
+      assert.equal((yield* store.holds.get(theirs.holdId))?.value.state, "held");
+      assert.equal((yield* service.inventory(admin)).items[0]?.distinctThreads, 2);
+      yield* settle(5, null);
+      const fresh = yield* service.place(owner, { ...request, clientRequestId: "new" });
+      yield* settle(4, now);
+      assert.equal((yield* store.holds.get(fresh.holdId))?.value.state, "held");
+      const exit = {
+        kind: "exited" as const,
+        confirmedAtMs: now + 2000,
+        exitCode: 0,
+        signal: null,
+      };
+      yield* recordStatus(store, job.jobId, { state: "exited", exit });
+      yield* recordStatus(store, job.jobId, { state: "unknown" });
+      assert.equal((yield* store.holds.get(active.holdId))?.value.state, "released");
+      assert.lengthOf(yield* store.jobs.active(), 0);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("seals a failed prepare and publishes only an approved verified recovery", () =>
+  Effect.gen(function* () {
+    const { service, state } = yield* fixture([docker, boat]);
+    state.fail = true;
+    assert.equal((yield* service.bind(owner, bind).pipe(Effect.flip)).reason, "workspace");
+    assert.equal((yield* service.binding(owner, { threadId })).binding?.state, "blocked");
+    assert.equal(
+      (yield* service.session(owner, { threadId }).pipe(Effect.flip)).code,
+      "stale_binding",
+    );
+    state.fail = false;
+    const status = yield* service.bind(owner, {
+      ...bind,
+      expectedRevision: 1,
+      clientRequestId: "retry",
+    });
+    const result = yield* service.capture(owner, {
+      threadId,
+      bindingRevision: status.revision,
+      clientRequestId: "save",
+    });
+    if (result.kind !== "captured") return assert.fail("in-policy capture was not automatic");
+    const digest = result.snapshot.digest;
+    assert.equal(
+      (yield* service.snapshot(owner, { threadId, digest, offset: 0, limit: 20 })).entries[0]?.value
+        .kind,
+      "deleted",
+    );
+    const replace = {
+      threadId,
+      bindingRevision: status.revision,
+      target: ref(boat),
+      snapshotDigest: digest,
+      clientRequestId: "move",
+    };
+    assert.equal(
+      (yield* service.replace(owner, replace).pipe(Effect.flip)).code,
+      "approval_required",
+    );
+    const restored = yield* service.replace(admin, { ...replace, acceptRecoveryGap: true });
+    assert.equal(restored.binding?.target.targetId, boat.targetId);
+    assert.notEqual(restored.binding?.workspaceId, status.binding?.workspaceId);
+    assert.equal(restored.binding?.snapshotDigest, digest);
+    assert.equal(
+      (yield* service
+        .capture(owner, { threadId, bindingRevision: status.revision, clientRequestId: "late" })
+        .pipe(Effect.flip)).code,
+      "stale_binding",
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("keeps an occupied metered lease charged through cancel, release and expiry", () =>
+  Effect.gen(function* () {
+    const { store, service, state } = yield* fixture([
+      {
+        ...docker,
+        cost: { kind: "metered", rateRevision: 1, hourlyMicros: 1, validUntilMs: now + 60_000 },
+      },
+    ]);
+    const input = {
+      threadId,
+      target: ref(docker),
+      clientRequestId: "dedicated",
+      ttlSeconds: 60,
+      maxCostMicros: 1,
+    };
+    assert.equal((yield* service.lease(owner, input).pipe(Effect.flip)).reason, "rate");
+    yield* service.setBudget(admin, budget);
+    const lease = yield* service.lease(owner, input);
+    assert.equal(lease.reservedMicros, 1);
+    const status = yield* service.bind(owner, { ...bind, holdId: lease.holdId });
+    const result = yield* service.dispatch(owner, {
+      threadId,
+      bindingRevision: status.revision,
+      clientRequestId: "start",
+      holdId: lease.holdId,
+      operation: { kind: "service", cwd: "/src", command: "serve", port: 9000 },
+    });
+    if (result.kind !== "job") return assert.fail("service must have a tracked job");
+    const { jobId } = result.job;
+    const preview = {
+      threadId,
+      bindingRevision: status.revision,
+      clientRequestId: "preview",
+      operation: { kind: "preview" as const, serviceJobId: jobId, port: 9001 },
+    };
+    assert.equal((yield* service.dispatch(owner, preview).pipe(Effect.flip)).reason, "job");
+    state.revoked = true;
+    assert.equal(
+      (yield* service.job(owner, { threadId, jobId }).pipe(Effect.flip)).reason,
+      "grant",
+    );
+    state.revoked = false;
+    assert.equal((yield* service.cancel(owner, { threadId, jobId })).state, "cancel_requested");
+    assert.equal(
+      (yield* service.release(owner, {
+        threadId,
+        holdId: lease.holdId,
+        clientRequestId: "release",
+      })).state,
+      "draining",
+    );
+    yield* TestClock.setTime(now + 61_000);
+    assert.equal((yield* service.inventory(admin)).budget?.reservedMicros, 1);
+    const statusExited = {
+      state: "exited" as const,
+      exit: {
+        kind: "terminated" as const,
+        confirmedAtMs: now + 61_000,
+        exitCode: null,
+        signal: "SIGTERM",
+      },
+    };
+    assert.equal((yield* recordStatus(store, jobId, statusExited)).state, "cancelled");
+    yield* recordStatus(store, jobId, statusExited);
+    assert.equal((yield* store.budget.get(1))?.value.committedMicros, 1);
+    assert.equal((yield* store.budget.get(1))?.value.reservedMicros, 0);
+    assert.equal((yield* store.holds.get(lease.holdId))?.value.state, "released");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("counts pending zero-priced sbx creation against the admin resource quota", () =>
+  Effect.gen(function* () {
+    const { service, state, calls } = yield* fixture([]);
+    yield* service.setBudget(admin, {
+      ...budget,
+      policy: {
+        ...budget.policy,
+        capMicros: 0,
+        quota: resources,
+        rates: [{ adapterId: docker.adapterId, product: "small", hourlyMicros: 0 }],
+      },
+    });
+    state.unknown = true;
+    assert.equal((yield* service.create(owner, create).pipe(Effect.flip)).code, "outcome_unknown");
+    assert.equal(
+      (yield* service.create(owner, { ...create, clientRequestId: "second" }).pipe(Effect.flip))
+        .reason,
+      "quota",
+    );
+    assert.deepEqual(calls, ["create"]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("offloads a verified copy once and preserves the original workspace and default", () =>
+  Effect.gen(function* () {
+    const { service, requests } = yield* fixture([docker, boat]);
+    const initial = yield* service.bind(owner, bind);
+    const bindingRevision = initial.revision;
+    const result = yield* service.capture(owner, {
+      threadId,
+      bindingRevision,
+      clientRequestId: "capture",
+    });
+    if (result.kind !== "captured") return assert.fail("expected verified snapshot");
+    const input = {
+      threadId,
+      bindingRevision,
+      target: ref(boat),
+      snapshotDigest: result.snapshot.digest,
+      clientRequestId: "offload",
+      operation: { kind: "test" as const, cwd: "/src", command: "test worker-only" },
+    };
+    const first = yield* service.offload(owner, input);
+    if (first.kind !== "job") return assert.fail("offload needs a tracked job");
+    assert.equal(first.job.sourceSnapshotDigest, result.snapshot.digest);
+    assert.notEqual(first.job.workspaceId, initial.binding?.workspaceId);
+    assert.deepEqual(first.job.target, ref(boat));
+    assert.deepEqual(yield* service.offload(owner, input), first);
+    assert.lengthOf(requests, 1);
+    const current = (yield* service.binding(owner, { threadId })).binding;
+    assert.deepEqual(current?.target, initial.binding?.target);
+    assert.equal(current?.workspaceId, initial.binding?.workspaceId);
+  }).pipe(Effect.provide(layer)),
+);

@@ -15,6 +15,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import { ComputeService } from "../compute/ComputeService.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
@@ -25,10 +26,12 @@ export class RuntimePolicyResolveError extends Schema.TaggedError<RuntimePolicyR
   {
     projectId: ProjectId,
     providerInstanceId: ProviderInstanceId,
+    computeFailure: Schema.optionalKey(Schema.String),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
   override get message(): string {
+    if (this.computeFailure) return this.computeFailure;
     return `Failed to resolve runtime policy for provider instance ${this.providerInstanceId} in project ${this.projectId}.`;
   }
 }
@@ -139,6 +142,7 @@ export const layerFromProjectStore: Layer.Layer<
   RuntimePolicyV2,
   Effect.gen(function* () {
     const projects = yield* ProjectStore.ProjectStoreV2;
+    const compute = Option.getOrUndefined(yield* Effect.serviceOption(ComputeService));
     const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     // The same ceiling the orchestrator enforces, fixed for the server's life.
@@ -148,10 +152,39 @@ export const layerFromProjectStore: Layer.Layer<
       resolve: Effect.fn("RuntimePolicyV2.resolve")(function* (input) {
         yield* refuseAboveCeiling(managedPolicy, input.thread);
         const instance = yield* providerInstances.getInstance(input.modelSelection.instanceId);
+        const threadId = input.thread.id;
+        const bound = compute
+          ? yield* compute.session({ kind: "thread", threadId }, { threadId }).pipe(
+              Effect.mapError(
+                ({ code, reason }) =>
+                  new RuntimePolicyResolveError({
+                    projectId: input.thread.projectId,
+                    providerInstanceId: input.modelSelection.instanceId,
+                    computeFailure: `Sandbox unavailable (${code}${reason ? " / " + reason : ""}). Check this thread’s compute binding.`,
+                  }),
+              ),
+            )
+          : null;
+        if (bound && instance?.driverKind !== "codex" && instance?.driverKind !== "claudeAgent") {
+          return yield* new RuntimePolicyResolveError({
+            projectId: input.thread.projectId,
+            providerInstanceId: input.modelSelection.instanceId,
+            computeFailure:
+              "This provider cannot isolate native tools for a sandbox. Choose Codex or Claude.",
+          });
+        }
         const supportedRuntimeModes =
           instance === undefined
             ? undefined
             : (yield* instance.snapshot.getSnapshot).supportedRuntimeModes;
+        if (bound)
+          return ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+            compute: bound,
+            cwd: null,
+            runtimeMode: providerRuntimeMode(input.thread.runtimeMode, supportedRuntimeModes),
+            interactionMode: input.thread.interactionMode,
+            ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
+          });
         const cwd =
           input.thread.worktreePath ??
           (yield* projects.get(input.thread.projectId).pipe(
@@ -215,7 +248,7 @@ export function layerWithOverride(
             Effect.map((policy) =>
               ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
                 ...policy,
-                ...(override.cwd === undefined ? {} : { cwd: override.cwd }),
+                ...(override.cwd === undefined || policy.compute ? {} : { cwd: override.cwd }),
                 ...(override.approvalPolicy === undefined
                   ? {}
                   : { approvalPolicy: override.approvalPolicy }),

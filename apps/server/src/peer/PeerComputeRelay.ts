@@ -1,0 +1,311 @@
+import {
+  ComputeAdapterId,
+  ComputePeerResponse,
+  ComputeWorkerFrame,
+  computeRawPermission,
+  type ComputeAdapterCommand,
+  type ComputeFailure,
+  type ComputePeerRequest,
+  type ComputeRawPeerRequest,
+  type ComputeRawTarget,
+  type ComputeWorkerRequest,
+  type EnvironmentId,
+} from "@t3tools/contracts";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Base64Url from "effect/encoding/Base64Url";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+
+import type {
+  ComputeAuthority,
+  ComputePeerPort,
+  ComputeRoute,
+  ComputeWorkerChannel,
+} from "../compute/ComputePorts.ts";
+import { failure, fingerprint, operationId, sameTarget } from "../compute/Core.ts";
+import { LINK_EXPIRES_AT_HEADER } from "../mcp/McpInvocationContext.ts";
+import { PeerLinks } from "./PeerLinks.ts";
+
+export const PEER_COMPUTE_PATH = "/api/peer/compute";
+export const RAW_COMPUTE_PATH = "/api/peer/compute-raw";
+export const TUNNEL_HEADER = "t3-compute-tunnel";
+export const CORRELATION_HEADER = "t3-compute-request";
+export class PeerComputeRelay extends Context.Service<PeerComputeRelay, ComputePeerPort>()(
+  "t3/peer/PeerComputeRelay",
+) {}
+
+type Envelope = ComputePeerRequest | ComputeRawPeerRequest;
+type Bytes = Stream.Stream<Uint8Array, ComputeFailure>;
+
+const decodeResponse = Schema.decodeUnknownEffect(ComputePeerResponse);
+const decodeFrame = Schema.decodeUnknownEffect(ComputeWorkerFrame);
+const decodeEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(ComputeWorkerFrame));
+
+function envelope(route: ComputeRoute, command: ComputeAdapterCommand): ComputePeerRequest {
+  const { adapter, operationId, namespace, interactionMode, runtimeMode } = route;
+  return {
+    version: 1,
+    operationId,
+    environmentId: adapter.environmentId,
+    adapterId: adapter.adapterId,
+    namespace,
+    interactionMode,
+    runtimeMode,
+    command,
+  };
+}
+
+const rawEnvelope = Effect.fn("PeerComputeRelay.rawEnvelope")(function* (
+  authority: ComputeAuthority,
+  target: ComputeRawTarget,
+  request: ComputeWorkerRequest,
+) {
+  const { command } = request;
+  const required = command.kind === "dispatch" ? computeRawPermission(command.operation) : "exec";
+  const grant = authority.grants.find(
+    (g) =>
+      g.scope.kind === "raw" &&
+      sameTarget(g.scope.target, target) &&
+      g.scope.target.linkId === target.linkId &&
+      required &&
+      g.scope.operations.includes(required) &&
+      request.context.roots.every((root) => g.scope.kind === "raw" && g.scope.roots.includes(root)),
+  );
+  if (
+    authority.runtimeMode !== "full-access" ||
+    authority.interactionMode !== "default" ||
+    !grant ||
+    grant.scope.kind !== "raw" ||
+    request.context.threadId !== authority.threadId
+  )
+    return yield* failure("denied", "grant");
+  return {
+    namespace: authority.namespace,
+    grantId: grant.grantId,
+    grantRevision: grant.revision,
+    expiresAtMs: grant.expiresAtMs,
+    scope: grant.scope,
+    request,
+  } satisfies ComputeRawPeerRequest;
+});
+
+const matches = (frame: ComputeWorkerFrame, request: ComputeWorkerRequest) =>
+  "operationId" in frame &&
+  request.operationId === frame.operationId &&
+  sameTarget(frame.target, request.target);
+
+export function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
+  const resolve = Effect.fn("PeerComputeRelay.resolve")(function* (
+    environmentId: EnvironmentId,
+    linkId?: string | null,
+  ) {
+    const peer = yield* links
+      .resolve(environmentId)
+      .pipe(Effect.mapError(() => failure("unavailable", "link")));
+    if (
+      peer.link.environmentId !== environmentId ||
+      peer.link.access !== "full-access" ||
+      !peer.incarnation ||
+      (linkId !== undefined && peer.incarnation !== linkId)
+    )
+      return yield* failure("denied", "link");
+    if (!peer.capabilities.computeAdapterV1)
+      return yield* failure("unsupported_surface", "protocol");
+    return { ...peer, incarnation: peer.incarnation };
+  });
+  const open = Effect.fn("PeerComputeRelay.open")(function* (
+    message: Envelope,
+    linkId: string | null,
+    outgoing?: Bytes,
+  ) {
+    const raw = "scope" in message;
+    const environmentId = raw ? message.scope.target.environmentId : message.environmentId;
+    const peer = yield* resolve(environmentId, linkId);
+    const post = HttpClientRequest.post(
+      peer.url + (raw ? RAW_COMPUTE_PATH : PEER_COMPUTE_PATH),
+    ).pipe(HttpClientRequest.setHeader("authorization", `Bearer ${peer.token}`));
+    const request = outgoing
+      ? post.pipe(
+          HttpClientRequest.setHeader(
+            TUNNEL_HEADER,
+            Base64Url.encode(new TextEncoder().encode(JSON.stringify(message))),
+          ),
+          HttpClientRequest.bodyStream(outgoing),
+        )
+      : HttpClientRequest.bodyJsonUnsafe(post, message);
+    const response = yield* HttpClient.withScope(http)
+      .execute(request)
+      .pipe(
+        Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
+        Effect.timeout("30 seconds"),
+        Effect.mapError(() => failure("unavailable", "link")),
+      );
+    if (response.status === 401 || response.status === 403) return yield* failure("denied", "link");
+    if (response.status !== 200 || response.headers[CORRELATION_HEADER] !== fingerprint(message))
+      return yield* failure("unavailable", "protocol");
+    const expiry = Option.flatMap(
+      Option.fromNullishOr(response.headers[LINK_EXPIRES_AT_HEADER]),
+      DateTime.make,
+    );
+    if (Option.isSome(expiry)) yield* links.recordExpiry(environmentId, expiry.value);
+    return response;
+  });
+
+  const call = Effect.fn("PeerComputeRelay.call")(function* (
+    message: ComputePeerRequest,
+    linkId: string | null,
+  ) {
+    const response = yield* open(message, linkId);
+    const reply = yield* response.json.pipe(
+      Effect.flatMap(decodeResponse),
+      Effect.timeout("15 minutes"),
+      Effect.mapError(() => failure("unavailable", "protocol")),
+    );
+    if (
+      reply.environmentId !== message.environmentId ||
+      reply.operationId !== message.operationId ||
+      reply.adapterId !== message.adapterId
+    )
+      return yield* failure("unavailable", "protocol");
+    if (reply.kind === "failure") return yield* reply.failure;
+    return reply.result;
+  }, Effect.scoped);
+
+  const events = (
+    request: ComputeWorkerRequest,
+    makeMessage: Effect.Effect<Envelope, ComputeFailure>,
+    linkId: string | null,
+  ) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const response = yield* open(yield* makeMessage, linkId);
+        return response.stream.pipe(
+          Stream.decodeText,
+          Stream.splitLines,
+          Stream.mapEffect(decodeEvent),
+          Stream.mapError(() => failure("unavailable", "protocol")),
+          Stream.mapEffect((frame) =>
+            Effect.gen(function* () {
+              if (!matches(frame, request)) return yield* failure("unavailable", "protocol");
+              if (frame.kind === "failure") return yield* frame.failure;
+              if (frame.kind !== "event") return yield* failure("unavailable", "protocol");
+              return frame.event;
+            }),
+          ),
+        );
+      }),
+    );
+
+  const port: ComputePeerPort = {
+    enrolled: Effect.fn("PeerComputeRelay.enrolled")(function* (environmentId, provider) {
+      const peer = yield* resolve(environmentId);
+      const adapterId = ComputeAdapterId.make(`${provider}:${environmentId}`);
+      const result = yield* call(
+        {
+          version: 1,
+          operationId: operationId(),
+          namespace: fingerprint(["enroll", peer.incarnation]),
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          environmentId,
+          adapterId,
+          command: { kind: "enrollment", provider },
+        },
+        peer.incarnation,
+      );
+      if (
+        result.kind !== "enrollment" ||
+        result.adapter.adapterId !== adapterId ||
+        result.adapter.environmentId !== environmentId ||
+        result.adapter.provider !== provider ||
+        result.adapter.linkId !== null
+      )
+        return yield* failure("unavailable", "protocol");
+      return { ...result.adapter, linkId: peer.incarnation };
+    }),
+    inventory: Effect.fn("PeerComputeRelay.inventory")(function* (route) {
+      const result = yield* call(envelope(route, { kind: "inventory" }), route.adapter.linkId);
+      if (result.kind !== "inventory") return yield* failure("unavailable", "protocol");
+      return result.targets;
+    }),
+    create: Effect.fn("PeerComputeRelay.create")(function* (route, request) {
+      const result = yield* call(
+        envelope(route, { kind: "create", request }),
+        route.adapter.linkId,
+      );
+      if (result.kind !== "created") return yield* failure("unavailable", "protocol");
+      return result.target;
+    }),
+    stop: Effect.fn("PeerComputeRelay.stop")(function* (route, target) {
+      const result = yield* call(envelope(route, { kind: "stop", target }), route.adapter.linkId);
+      if (result.kind !== "stopping") return yield* failure("unavailable", "protocol");
+    }),
+    channel: Effect.fn("PeerComputeRelay.channel")(function* (route, target) {
+      const { linkId } = route.adapter;
+      yield* resolve(route.adapter.environmentId, linkId);
+      const message = (request: ComputeWorkerRequest) =>
+        envelope({ ...route, operationId: request.operationId }, { kind: "worker", request });
+      const channel: ComputeWorkerChannel = {
+        request: Effect.fn("PeerComputeRelay.worker")(function* (request) {
+          if (!sameTarget(request.target, target)) return yield* failure("denied", "generation");
+          const result = yield* call(message(request), linkId);
+          if (result.kind !== "worker") return yield* failure("unavailable", "protocol");
+          return result.result;
+        }),
+        events: (request) =>
+          sameTarget(request.target, target)
+            ? events(request, Effect.succeed(message(request)), linkId)
+            : Stream.fail(failure("denied", "generation")),
+        tunnel: (request, outgoing) =>
+          Stream.unwrap(
+            Effect.gen(function* () {
+              if (!sameTarget(request.target, target))
+                return yield* failure("denied", "generation");
+              const response = yield* open(message(request), linkId, outgoing);
+              return response.stream.pipe(Stream.mapError(() => failure("unavailable", "channel")));
+            }),
+          ),
+      };
+      return channel;
+    }),
+    raw: Effect.fn("PeerComputeRelay.raw")(function* (authority, target) {
+      yield* resolve(target.environmentId, target.linkId);
+      const channel: ComputeWorkerChannel = {
+        request: Effect.fn("PeerComputeRelay.rawWorker")(function* (request) {
+          const response = yield* open(
+            yield* rawEnvelope(authority, target, request),
+            target.linkId,
+          );
+          const frame = yield* response.json.pipe(
+            Effect.flatMap(decodeFrame),
+            Effect.timeout("15 minutes"),
+            Effect.mapError(() => failure("unavailable", "protocol")),
+          );
+          if (!matches(frame, request)) return yield* failure("unavailable", "protocol");
+          if (frame.kind === "failure") return yield* frame.failure;
+          if (frame.kind !== "result") return yield* failure("unavailable", "protocol");
+          return frame.result;
+        }, Effect.scoped),
+        events: (request) =>
+          events(request, rawEnvelope(authority, target, request), target.linkId),
+        tunnel: () => Stream.fail(failure("denied", "permission")),
+      };
+      return channel;
+    }),
+  };
+  return port;
+}
+
+export const layer = Layer.effect(
+  PeerComputeRelay,
+  Effect.gen(function* () {
+    return makeRelay(yield* PeerLinks, yield* HttpClient.HttpClient);
+  }),
+);

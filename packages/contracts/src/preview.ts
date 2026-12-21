@@ -446,7 +446,20 @@ export class PreviewClearProfileError extends Schema.TaggedError<PreviewClearPro
   }
 }
 
+/** A bound thread's localhost is its sandbox's, and nothing else may stand in for it. */
+export class PreviewServiceError extends Schema.TaggedError<PreviewServiceError>()(
+  "PreviewServiceError",
+  { port: PortSchema, reason: Schema.Literals(["unavailable", "server-browser"]) },
+) {
+  override get message() {
+    return this.reason === "unavailable"
+      ? `This thread's sandbox runs no service it may show on port ${this.port}.`
+      : `The browser on the T3 Code server can't open port ${this.port} of this thread's sandbox. Use the desktop or mobile app.`;
+  }
+}
+
 export const PreviewError = Schema.Union([
+  PreviewServiceError,
   PreviewSessionLookupError,
   PreviewInvalidUrlError,
   PreviewControlRequiredError,

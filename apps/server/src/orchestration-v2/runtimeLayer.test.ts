@@ -536,7 +536,7 @@ const layerProjectDeletionTest = Layer.mergeAll(
     ResourceCleanupService.layer.pipe(
       Layer.provide(layerScheduledTasksForCleanup),
       Layer.provide(Layer.mock(LoadPauseDocker.LoadPauseDocker)({})),
-      Layer.provide(PreviewManager.layer),
+      Layer.provide(PreviewManager.layer.pipe(Layer.provide(layerUnbound))),
       Layer.provide(layerTerminalManagerTest),
     ),
   ),

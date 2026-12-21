@@ -10,9 +10,13 @@ import {
   type PreviewResizeInput,
   type PreviewAdjustInput,
   FILL_PREVIEW_VIEWPORT,
+  type PreviewNavStatus,
+  PreviewServiceError,
   PreviewSessionLookupError,
   type PreviewSessionSnapshot,
+  ThreadId,
 } from "@t3tools/contracts";
+import { isLocalLoopbackHost, isWildcardHost } from "@t3tools/shared/hostClassification";
 import {
   isPreviewUrlNormalizationError,
   newPreviewTabId,
@@ -29,6 +33,8 @@ import * as Stream from "effect/Stream";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 import { PreviewControlRequiredError } from "@t3tools/contracts";
 
+import { ComputeService } from "../compute/ComputeService.ts";
+
 export class PreviewManager extends Context.Service<
   PreviewManager,
   {
@@ -40,6 +46,11 @@ export class PreviewManager extends Context.Service<
         readonly beforePublish?: (snapshot: PreviewSessionSnapshot) => void;
       },
     ) => Effect.Effect<PreviewSessionSnapshot, PreviewError>;
+    /** Fails when `url` is a localhost page of the thread's sandbox, which this host can't load. */
+    readonly requireHostPage: (input: {
+      readonly threadId: string;
+      readonly url: string;
+    }) => Effect.Effect<void, PreviewServiceError>;
     readonly reportStatus: (
       input: PreviewReportStatusInput & { readonly serverControlled?: boolean },
     ) => Effect.Effect<void, PreviewError>;
@@ -124,11 +135,36 @@ const normalizeUrl = (rawUrl: string): Effect.Effect<string, PreviewInvalidUrlEr
     },
   });
 
+const loopbackUrl = (rawUrl: string) => {
+  const url = URL.canParse(rawUrl) ? new URL(rawUrl) : null;
+  if (!url || !/^https?:$/.test(url.protocol)) return null;
+  // Browsers send every name under `localhost` to loopback.
+  const local =
+    isLocalLoopbackHost(url.hostname) ||
+    isWildcardHost(url.hostname) ||
+    /\.localhost\.?$/.test(url.hostname);
+  return local ? url : null;
+};
+
+/** A client that knows no sandboxes would load its own localhost, so it gets a dead host. */
+const sandboxUrl = (rawUrl: string) => {
+  const url = loopbackUrl(rawUrl);
+  if (!url) return rawUrl;
+  url.hostname = "sandbox.invalid";
+  return url.href;
+};
+
+const sandboxNavStatus = (status: PreviewNavStatus): PreviewNavStatus => {
+  if (status._tag === "Idle") return status;
+  return { ...status, url: sandboxUrl(status.url) };
+};
+
 const currentIsoTimestamp = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 
 /** @public */
 export const make = Effect.gen(function* PreviewManagerMake() {
   const random = yield* SecureRandom.SecureRandom;
+  const compute = yield* ComputeService;
   const serverEpoch = yield* random.uuidV4();
   const stateRef = yield* SynchronizedRef.make<ManagerState>(initialState);
   const eventsPubSub = yield* PubSub.unbounded<PreviewEvent>();
@@ -189,17 +225,44 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     );
   };
 
+  /** The sandbox job behind a bound thread's localhost page; undefined for every other page. */
+  const findService = Effect.fn("PreviewManager.findService")(function* (
+    rawThreadId: string,
+    rawUrl: string,
+  ) {
+    const url = loopbackUrl(rawUrl);
+    if (!url) return undefined;
+    const threadId = ThreadId.make(rawThreadId);
+    const port = Number(url.port || (url.protocol === "https:" ? 443 : 80));
+    const service = yield* compute
+      .service({ kind: "thread", threadId }, { threadId, port })
+      .pipe(Effect.mapError(() => new PreviewServiceError({ port, reason: "unavailable" })));
+    return service ?? undefined;
+  });
+
+  const requireHostPage: PreviewManager["Service"]["requireHostPage"] = Effect.fn(
+    "PreviewManager.requireHostPage",
+  )(function* ({ threadId, url }) {
+    const service = yield* findService(threadId, url);
+    if (service)
+      return yield* new PreviewServiceError({ port: service.port, reason: "server-browser" });
+  });
+
   const open: PreviewManager["Service"]["open"] = Effect.fn("PreviewManager.open")(
     function* (input) {
       const runtime = input.runtime;
+      const url = input.url ? yield* normalizeUrl(input.url) : undefined;
+      const service = url && (yield* findService(input.threadId, url));
+      if (service && runtime === "server")
+        return yield* new PreviewServiceError({ port: service.port, reason: "server-browser" });
       // Persisted client surfaces must not bind to a different tab after a server restart.
       const tabId = `${newPreviewTabId()}${runtime === "server" ? `_${serverEpoch}` : ""}`;
       const updatedAt = yield* currentIsoTimestamp;
       const snapshot: PreviewSessionSnapshot = {
         threadId: input.threadId,
         tabId,
-        navStatus: input.url
-          ? { _tag: "Loading", url: yield* normalizeUrl(input.url), title: "" }
+        navStatus: url
+          ? { _tag: "Loading", url: service ? sandboxUrl(url) : url, title: "" }
           : { _tag: "Idle" },
         canGoBack: false,
         canGoForward: false,
@@ -213,6 +276,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
           : {}),
         ...(input.reveal === undefined ? {} : { reveal: input.reveal }),
         ...(input.openerTabId === undefined ? {} : { openerTabId: input.openerTabId }),
+        ...(service ? { service } : {}),
         updatedAt,
       };
       yield* SynchronizedRef.modifyEffect(stateRef, (state) =>
@@ -251,28 +315,29 @@ export const make = Effect.gen(function* PreviewManagerMake() {
         if (session.snapshot.runtime === "server" && !input.serverControlled)
           return yield* new PreviewControlRequiredError({ tabId: input.tabId });
         const updatedAt = yield* currentIsoTimestamp;
+        const navStatus = session.snapshot.service
+          ? sandboxNavStatus(input.navStatus)
+          : input.navStatus;
         const snapshot: PreviewSessionSnapshot = {
           ...session.snapshot,
-          navStatus: input.navStatus,
+          navStatus,
           canGoBack: input.canGoBack,
           canGoForward: input.canGoForward,
           viewport: session.snapshot.viewport ?? FILL_PREVIEW_VIEWPORT,
           updatedAt,
         };
         const emit: PreviewEventDraft =
-          input.navStatus._tag === "LoadFailed"
+          navStatus._tag === "LoadFailed"
             ? {
                 type: "failed",
                 threadId: session.threadId,
                 tabId: session.tabId,
                 createdAt: snapshot.updatedAt,
-                url: input.navStatus.url,
-                title: input.navStatus.title,
-                code: input.navStatus.code,
-                description: input.navStatus.description,
-                ...(input.navStatus.download === undefined
-                  ? {}
-                  : { download: input.navStatus.download }),
+                url: navStatus.url,
+                title: navStatus.title,
+                code: navStatus.code,
+                description: navStatus.description,
+                ...(navStatus.download === undefined ? {} : { download: navStatus.download }),
                 canGoBack: input.canGoBack,
                 canGoForward: input.canGoForward,
               }
@@ -500,6 +565,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
 
   return PreviewManager.of({
     open,
+    requireHostPage,
     requestReveal,
     reportStatus,
     markHeadless,

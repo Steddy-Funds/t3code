@@ -870,6 +870,14 @@ const make = Effect.gen(function* () {
       ? `This tab runs on Cloudflare Browser Run, which cannot reach ${url}. Pages on this machine and its private networks load in the local browser: open it with preview_open and reuseExistingTab=false.`
       : null;
 
+  const unreachableFrom = async (tab: ServerTab, url: string) =>
+    (await runPromise(
+      manager.requireHostPage({ threadId: tab.threadId, url }).pipe(
+        Effect.as(null),
+        Effect.catch((error) => Effect.succeed(error.message)),
+      ),
+    )) ?? (await unreachableOnBrowserRun(tab, url));
+
   /** Whether a new agent tab for `url` goes to Browser Run. The desktop app shows its own tabs. */
   const opensOnBrowserRun = async (url: string | undefined) =>
     url !== undefined && !desktopChannel.available && (await contexts.remoteTakes(url));
@@ -2582,7 +2590,7 @@ const make = Effect.gen(function* () {
     tab.pendingInitialRequestUrl = null;
     const startedAt = performance.now();
     const remaining = () => Math.max(1, timeout - (performance.now() - startedAt));
-    const unreachable = await unreachableOnBrowserRun(tab, url);
+    const unreachable = await unreachableFrom(tab, url);
     if (unreachable) {
       throw new ServerBrowserPage.ServerBrowserOperationError({
         tag: "PreviewAutomationExecutionError",
@@ -3748,7 +3756,7 @@ const make = Effect.gen(function* () {
         if (typeof message.url === "string") {
           const url = normalizePreviewUrl(message.url);
           tab.pendingInitialRequestUrl = null;
-          const unreachable = await unreachableOnBrowserRun(tab, url);
+          const unreachable = await unreachableFrom(tab, url);
           if (unreachable) {
             report(tab, {
               _tag: "LoadFailed",

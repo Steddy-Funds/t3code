@@ -1,0 +1,134 @@
+// oxlint-disable effecttsgo/node-builtin-import -- The standalone guest and the controller share one content store.
+import type { ComputeDigest } from "@t3tools/contracts";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as Fs from "node:fs/promises";
+import * as Path from "node:path";
+
+import { digest, failure } from "../Core.ts";
+
+const sizeLimit = 2 * 1024 ** 3;
+/** Raw bytes per frame: base64 of this stays within COMPUTE_CHUNK_MAX_BASE64. */
+export const chunkBytes = 192 * 1024;
+
+export interface Blobs {
+  readonly path: (id: ComputeDigest) => string;
+  readonly size: (id: ComputeDigest) => Promise<number | null>;
+  readonly put: (bytes: Uint8Array) => Promise<ComputeDigest>;
+  /** Publishes what `write` produced. A different expected digest is a changed source. */
+  readonly create: (
+    write: (path: string) => Promise<void>,
+    expected?: ComputeDigest,
+  ) => Promise<{ digest: ComputeDigest; sizeBytes: number }>;
+  /** Reads and verifies the whole blob. */
+  readonly read: (id: ComputeDigest) => Promise<Buffer>;
+  readonly verify: (id: ComputeDigest) => Promise<void>;
+  readonly chunk: (id: ComputeDigest, offset: number) => Promise<{ bytes: Buffer; final: boolean }>;
+  readonly stage: (
+    id: ComputeDigest,
+    offset: number,
+    bytes: Uint8Array,
+    final: boolean,
+  ) => Promise<void>;
+  readonly retain: (ids: ReadonlySet<ComputeDigest>) => Promise<void>;
+}
+
+export const isMissing = (error: unknown) =>
+  error instanceof Error && "code" in error && error.code === "ENOENT";
+
+export async function hashFile(path: string): Promise<ComputeDigest> {
+  const hash = NodeCrypto.createHash("sha256");
+  for await (const chunk of NodeFS.createReadStream(path)) hash.update(chunk as Buffer);
+  return hash.digest("hex");
+}
+
+/** Content-addressed files, visible only once complete and verified. */
+export async function openBlobs(directory: string): Promise<Blobs> {
+  await Fs.mkdir(directory, { recursive: true, mode: 0o700 });
+  const path = (id: ComputeDigest) => Path.join(directory, id);
+  const publish = async (temporary: string, id: ComputeDigest) => {
+    const file = await Fs.open(temporary, "r");
+    try {
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+    await Fs.rename(temporary, path(id));
+  };
+  const size = async (id: ComputeDigest) => {
+    try {
+      return (await Fs.stat(path(id))).size;
+    } catch (error) {
+      if (isMissing(error)) return null;
+      throw error;
+    }
+  };
+  const verify = async (id: ComputeDigest) => {
+    if ((await size(id)) === null || (await hashFile(path(id))) !== id)
+      throw failure("snapshot_mismatch", "digest");
+  };
+  const create: Blobs["create"] = async (write, expected) => {
+    const temporary = Path.join(directory, `${NodeCrypto.randomUUID()}.part`);
+    try {
+      await write(temporary);
+      const id = await hashFile(temporary);
+      if (expected !== undefined && id !== expected) throw failure("busy", "workspace");
+      const { size: sizeBytes } = await Fs.stat(temporary);
+      await publish(temporary, id);
+      return { digest: id, sizeBytes };
+    } finally {
+      await Fs.rm(temporary, { force: true });
+    }
+  };
+  return {
+    path,
+    size,
+    verify,
+    create,
+    put: async (bytes) => {
+      const id = digest(bytes);
+      if ((await size(id)) === null)
+        await create((temporary) => Fs.writeFile(temporary, bytes, { mode: 0o600 }), id);
+      return id;
+    },
+    read: async (id) => {
+      const bytes = (await size(id)) === null ? null : await Fs.readFile(path(id));
+      if (!bytes || digest(bytes) !== id) throw failure("snapshot_mismatch", "digest");
+      return bytes;
+    },
+    chunk: async (id, offset) => {
+      const total = await size(id);
+      if (total === null || offset > total) throw failure("not_found", "digest");
+      const bytes = Buffer.alloc(Math.min(chunkBytes, total - offset));
+      const file = await Fs.open(path(id), "r");
+      try {
+        const { bytesRead } = await file.read(bytes, 0, bytes.length, offset);
+        if (bytesRead !== bytes.length) throw failure("snapshot_mismatch", "digest");
+      } finally {
+        await file.close();
+      }
+      return { bytes, final: offset + bytes.length === total };
+    },
+    stage: async (id, offset, bytes, final) => {
+      if ((await size(id)) !== null) return;
+      const partial = `${path(id)}.part`;
+      if (offset === 0) await Fs.writeFile(partial, "", { mode: 0o600 });
+      const { size: staged } = await Fs.stat(partial).catch((error: unknown) => {
+        throw isMissing(error) ? failure("snapshot_mismatch", "protocol") : error;
+      });
+      if (staged !== offset) throw failure("snapshot_mismatch", "protocol");
+      if (offset + bytes.length > sizeLimit) throw failure("invalid_request", "quota");
+      await Fs.appendFile(partial, bytes);
+      if (!final) return;
+      if ((await hashFile(partial)) !== id) {
+        await Fs.rm(partial, { force: true });
+        throw failure("snapshot_mismatch", "digest");
+      }
+      await publish(partial, id);
+    },
+    retain: async (ids) => {
+      for (const name of await Fs.readdir(directory))
+        if (!ids.has(name)) await Fs.rm(Path.join(directory, name), { force: true });
+    },
+  };
+}

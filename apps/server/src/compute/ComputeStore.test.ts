@@ -1,0 +1,274 @@
+import { assert, it } from "@effect/vitest";
+import {
+  ComputeHoldId,
+  ComputeJobId,
+  ComputeOperationId,
+  ComputeTargetId,
+  ComputeWorkspaceId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  RunAttemptId,
+  RunId,
+  ThreadId,
+  type ComputeBudget,
+  type ComputeHold,
+  type ComputeJob,
+  type ComputeRunRecord,
+  type ComputeSnapshotManifest,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import type { ComputeReceipt } from "./ComputeReceipt.ts";
+import * as ComputeStore from "./ComputeStore.ts";
+
+const threadId = ThreadId.make("thread:a");
+const target = { targetId: ComputeTargetId.make("worker"), generation: 1 };
+const resources = { cpuMillicores: 500, memoryBytes: 1024, diskBytes: 2048 };
+const receipt: ComputeReceipt = {
+  operationId: ComputeOperationId.make("a"),
+  namespace: "a".repeat(64),
+  threadId,
+  verb: "lease",
+  clientRequestId: "request",
+  requestDigest: "b".repeat(64),
+  state: "dispatched",
+  createdAtMs: 1,
+  updatedAtMs: 1,
+};
+
+const layer = it.layer(ComputeStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)));
+
+layer("ComputeStore", (it) => {
+  it.effect("keeps ambiguous dispatches idempotent across request and caller namespaces", () =>
+    Effect.gen(function* () {
+      const store = yield* ComputeStore.ComputeStore;
+      const original = { ...receipt, state: "unknown" as const };
+      const otherId = ComputeOperationId.make("second");
+      assert.isTrue(yield* store.operations.insert(original));
+      assert.isFalse(yield* store.operations.insert({ ...receipt, operationId: otherId }));
+      const other = { ...receipt, namespace: "c".repeat(64), operationId: otherId };
+      assert.isTrue(yield* store.operations.insert(other));
+      assert.deepStrictEqual((yield* store.operations.byRequest(receipt))?.value, original);
+      assert.deepStrictEqual((yield* store.operations.byRequest(other))?.value, other);
+      assert.isTrue(yield* store.operations.replace({ ...other, state: "succeeded" }, 1));
+      assert.isFalse(yield* store.operations.replace(other, 1));
+      assert.deepStrictEqual(
+        (yield* store.operations.pending()).map((r) => r.value),
+        [original],
+      );
+    }),
+  );
+
+  it.effect("a failed reservation unwinds the receipt and budget together", () =>
+    Effect.gen(function* () {
+      const store = yield* ComputeStore.ComputeStore;
+      const budget: ComputeBudget = {
+        policy: {
+          revision: 1,
+          capMicros: 10,
+          startsAtMs: 1,
+          endsAtMs: 5000,
+          maxTtlSeconds: 3,
+          quota: resources,
+          rates: [],
+        },
+        reservedMicros: 0,
+        committedMicros: 4,
+      };
+      const reserve = {
+        ...receipt,
+        clientRequestId: "reserve",
+        operationId: ComputeOperationId.make("reserve"),
+      };
+      assert.isTrue(yield* store.budget.insert(budget));
+      const failed = yield* store
+        .transaction(
+          Effect.gen(function* () {
+            assert.isTrue(yield* store.operations.insert(reserve));
+            assert.isNotNull(yield* store.operations.byRequest(reserve));
+            yield* store.budget.replace({ ...budget, reservedMicros: 7 }, 1);
+          }),
+        )
+        .pipe(Effect.flip);
+      assert.equal(failed._tag, "PersistenceSqlError");
+      assert.isNull(yield* store.operations.byRequest(reserve));
+      assert.deepStrictEqual(yield* store.budget.get(1), { value: budget, version: 1 });
+    }),
+  );
+
+  it.effect("one exclusive owner wins and a draining lease still blocks a second owner", () =>
+    Effect.gen(function* () {
+      const store = yield* ComputeStore.ComputeStore;
+      const first: ComputeHold = {
+        holdId: ComputeHoldId.make("first"),
+        threadId,
+        target,
+        resources,
+        kind: "exclusive",
+        state: "held",
+        reservedMicros: 0,
+        operationId: receipt.operationId,
+        createdAtMs: 0,
+        expiresAtMs: 100,
+      };
+      const second = {
+        ...first,
+        holdId: ComputeHoldId.make("second"),
+        threadId: ThreadId.make("thread:b"),
+        operationId: ComputeOperationId.make("other"),
+      };
+      const results = yield* Effect.all([store.holds.insert(first), store.holds.insert(second)], {
+        concurrency: "unbounded",
+      });
+      assert.equal(results.filter(Boolean).length, 1);
+      const [owner, waiting] = results[0] ? [first, second] : [second, first];
+      assert.isTrue(yield* store.holds.replace({ ...owner, state: "draining" }, 1));
+      assert.isFalse(yield* store.holds.insert(waiting));
+      assert.deepStrictEqual(yield* store.holds.expired(101), []);
+      assert.isTrue(yield* store.holds.replace({ ...owner, state: "released" }, 2));
+      assert.isTrue(yield* store.holds.insert(waiting));
+      assert.deepStrictEqual(yield* store.holds.forThread(owner.threadId), []);
+      assert.deepStrictEqual(
+        (yield* store.holds.forTarget(target.targetId)).map((r) => r.value),
+        [waiting],
+      );
+    }),
+  );
+
+  it.effect("keeps unknown jobs active until confirmed exit and fences stale callbacks", () =>
+    Effect.gen(function* () {
+      const store = yield* ComputeStore.ComputeStore;
+      const holdId = ComputeHoldId.make("job-hold");
+      const job: ComputeJob = {
+        jobId: ComputeJobId.make("job"),
+        threadId,
+        target,
+        bindingRevision: 1,
+        workspaceId: ComputeWorkspaceId.make("workspace"),
+        holdId,
+        operationId: ComputeOperationId.make("job-start"),
+        kind: "terminal",
+        state: "unknown",
+        handle: "process",
+        startedAtMs: 100,
+        expiresAtMs: 200,
+        exit: null,
+      };
+      assert.isTrue(yield* store.jobs.insert(job));
+      assert.equal((yield* store.jobs.forThread(threadId)).length, 1);
+      const rejected = yield* store.jobs.replace({ ...job, state: "failed" }, 1).pipe(Effect.flip);
+      assert.equal(rejected._tag, "PersistenceDecodeError");
+      assert.equal((yield* store.jobs.forHold(holdId)).length, 1);
+      assert.isTrue(
+        yield* store.jobs.replace(
+          {
+            ...job,
+            state: "succeeded",
+            exit: { kind: "exited", confirmedAtMs: 150, exitCode: 0, signal: null },
+          },
+          1,
+        ),
+      );
+      assert.isFalse(yield* store.jobs.replace(job, 1));
+      assert.deepStrictEqual(yield* store.jobs.forTarget(target.targetId), []);
+      assert.equal((yield* store.jobs.get(job.jobId))?.value.exit?.confirmedAtMs, 150);
+    }),
+  );
+
+  it.effect("publishes a single verified snapshot per workspace revision", () =>
+    Effect.gen(function* () {
+      const store = yield* ComputeStore.ComputeStore;
+      const snapshot: ComputeSnapshotManifest = {
+        digest: "1".repeat(64),
+        workspaceId: ComputeWorkspaceId.make("capture"),
+        revision: 2,
+        policyRevision: 1,
+        checkpointId: null,
+        bases: [{ root: "/work", commit: null, treeDigest: "a".repeat(64) }],
+        entries: [
+          {
+            root: 0,
+            path: "old",
+            layer: "worktree",
+            value: { kind: "deleted" },
+            approval: "policy",
+          },
+        ],
+        verifiedAtMs: 100,
+      };
+      assert.isTrue(yield* store.snapshots.insert(snapshot));
+      assert.isFalse(yield* store.snapshots.insert({ ...snapshot, digest: "2".repeat(64) }));
+      assert.deepStrictEqual(
+        (yield* store.snapshots.latest(snapshot.workspaceId))?.value,
+        snapshot,
+      );
+    }),
+  );
+
+  it.effect("never interprets a corrupt binding as an unbound thread", () =>
+    Effect.gen(function* () {
+      const store = yield* ComputeStore.ComputeStore;
+      const sql = yield* SqlClient.SqlClient;
+      const corrupt = ThreadId.make("corrupt");
+      assert.isNull(yield* store.bindings.get(corrupt));
+      yield* sql`INSERT INTO compute_bindings (record_json) VALUES (${JSON.stringify({
+        threadId: corrupt,
+        revision: 3,
+        binding: { threadId: corrupt, revision: 3, target: { targetId: target.targetId } },
+      })})`;
+      const failure = yield* store.bindings.get(corrupt).pipe(Effect.flip);
+      assert.equal(failure._tag, "PersistenceDecodeError");
+    }),
+  );
+
+  it.effect("run history appends in order and cannot be adopted by a different thread", () =>
+    Effect.gen(function* () {
+      const store = yield* ComputeStore.ComputeStore;
+      const record: ComputeRunRecord = {
+        threadId,
+        runId: RunId.make("run"),
+        attemptId: RunAttemptId.make("attempt"),
+        target,
+        bindingRevision: 1,
+        workspaceId: ComputeWorkspaceId.make("workspace"),
+        workspaceRevision: 3,
+        checkpointId: null,
+        snapshotDigest: null,
+        instructionsDigest: null,
+        skills: null,
+        runtime: {
+          provider: "sbx",
+          adapterVersion: "1",
+          driver: ProviderDriverKind.make("fixture"),
+          instanceId: ProviderInstanceId.make("fixture"),
+          harnessVersion: "1",
+        },
+        policy: {
+          revision: 1,
+          runtimeMode: "auto",
+          interactionMode: "default",
+          grantRevisions: [],
+          digest: "a".repeat(64),
+        },
+        jobs: [],
+        startedAtMs: 1,
+        endedAtMs: null,
+        costMicros: null,
+        outcome: "admitted",
+      };
+      assert.isTrue(yield* store.runs.append(record, 0));
+      assert.isFalse(yield* store.runs.append(record, 0));
+      assert.isFalse(yield* store.runs.append({ ...record, threadId: ThreadId.make("other") }, 1));
+      const done = { ...record, endedAtMs: 10, outcome: "failed" as const };
+      assert.isTrue(yield* store.runs.append(done, 1));
+      assert.deepStrictEqual((yield* store.runs.get(record.attemptId))?.value, done);
+      assert.deepStrictEqual(
+        (yield* store.runs.history(record.attemptId)).map((r) => r.value),
+        [record, done],
+      );
+    }),
+  );
+});

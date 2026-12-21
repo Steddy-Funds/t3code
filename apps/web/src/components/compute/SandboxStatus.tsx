@@ -7,8 +7,14 @@ import type { ComputeBinding, ComputeBindingStatus, ScopedThreadRef } from "@t3t
 import { T, useGT, useMessages } from "gt-react";
 import { BoxIcon } from "lucide-react";
 
-import { openSandboxDialog, useSandboxHostName, useThreadCompute } from "~/state/compute";
+import {
+  openSandboxDialog,
+  useSandboxHostName,
+  useThreadCompute,
+  useThreadSandboxed,
+} from "~/state/compute";
 import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
+import { Alert, AlertDescription } from "../ui/alert";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -56,6 +62,20 @@ function BoundBadge({ threadRef, binding, name }: BoundProps) {
       {attention ? <span>· {state}</span> : null}
     </SharedTooltipTrigger>
   );
+}
+
+/** Above the files and changes of a sandboxed thread, which are read from its own machine. */
+export function SandboxCopyNote({ threadRef }: { readonly threadRef: ScopedThreadRef | null }) {
+  return useThreadSandboxed(threadRef) ? (
+    <div className="shrink-0 p-2">
+      <Alert size="compact" variant="info">
+        <BoxIcon aria-hidden />
+        <AlertDescription>
+          <T>This is the main machine’s copy. The thread’s changes are in its sandbox.</T>
+        </AlertDescription>
+      </Alert>
+    </div>
+  ) : null;
 }
 
 /** Thread details: where the thread runs. Absent while it runs on its own machine. */

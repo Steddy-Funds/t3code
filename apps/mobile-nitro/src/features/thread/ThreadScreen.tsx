@@ -160,6 +160,7 @@ import {
   showThreadHostPressureNote,
   useThreadHostPressureNote,
 } from "./ThreadHostPressureIcon.tsx";
+import { useThreadSandboxed } from "../../state/compute.ts";
 import { ThreadSandboxBar } from "./ThreadSandboxBar.tsx";
 import { ThreadSideChatsRow } from "./ThreadSideChatsRow.tsx";
 import { MissingWorkspaceCard } from "./ThreadWorkspaceSheet.tsx";
@@ -1046,6 +1047,8 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       };
 
   // apps/mobile shows these beside its floating working control; here they are header buttons.
+  // Files and Git act on the server's own checkout, not on the thread's sandbox.
+  const sandboxed = useThreadSandboxed(threadRef);
   const headerActions = [
     ...(inspectorPreview?.onBackToAgents === undefined
       ? []
@@ -1108,14 +1111,18 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     ...(cwd === null || inspectorPreview !== undefined
       ? []
       : [
-          { id: "files", title: m(msg("Files")), systemImage: "folder" },
+          ...(sandboxed ? [] : [{ id: "files", title: m(msg("Files")), systemImage: "folder" }]),
           ...(Platform.OS === "android"
             ? [
-                {
-                  id: "git",
-                  title: m(msg({ context: "screen title" })`Git`),
-                  systemImage: "arrow.triangle.branch",
-                },
+                ...(sandboxed
+                  ? []
+                  : [
+                      {
+                        id: "git",
+                        title: m(msg({ context: "screen title" })`Git`),
+                        systemImage: "arrow.triangle.branch",
+                      },
+                    ]),
                 {
                   id: "terminal",
                   title: m(msg({ context: "screen title" })`Terminal`),
@@ -1550,7 +1557,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                       id: "git",
                       title: gitMenu.title,
                       icon: "point.topleft.down.curvedto.point.bottomright.up",
-                      items: [...gitMenu.items, ...threadMenuItems],
+                      items: [...(sandboxed ? [] : gitMenu.items), ...threadMenuItems],
                     },
                     ...(terminalMenuItems.length === 0
                       ? []

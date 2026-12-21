@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { createComputeEnvironmentAtoms } from "@t3tools/client-runtime/state/compute";
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -22,14 +23,27 @@ const computeSupportedAtom = Atom.family((environmentId: EnvironmentId) =>
   ).pipe(Atom.withLabel(`nitro-compute:supported:${environmentId}`)),
 );
 
+const threadSandboxedAtom = Atom.family((threadKey: string) =>
+  Atom.make((get) => {
+    const ref = parseScopedThreadKey(threadKey);
+    if (ref === null || !get(computeSupportedAtom(ref.environmentId))) return false;
+    const status = get(
+      computeEnvironment.binding({
+        environmentId: ref.environmentId,
+        input: { threadId: ref.threadId },
+      }),
+    );
+    return AsyncResult.isSuccess(status) && status.value.binding !== null;
+  }).pipe(Atom.withLabel(`nitro-compute:sandboxed:${threadKey}`)),
+);
+
 /** Whether the thread works in a sandbox, as far as this app has heard. */
-export function readThreadSandboxed({ environmentId, threadId }: ScopedThreadRef): boolean {
-  if (!appAtomRegistry.get(computeSupportedAtom(environmentId))) return false;
-  const status = appAtomRegistry.get(
-    computeEnvironment.binding({ environmentId, input: { threadId } }),
-  );
-  return AsyncResult.isSuccess(status) && status.value.binding !== null;
-}
+export const readThreadSandboxed = (threadRef: ScopedThreadRef) =>
+  appAtomRegistry.get(threadSandboxedAtom(scopedThreadKey(threadRef)));
+
+/** `readThreadSandboxed`, kept current. False without a thread. */
+export const useThreadSandboxed = (threadRef: ScopedThreadRef | null) =>
+  useAtomValue(threadSandboxedAtom(threadRef === null ? "" : scopedThreadKey(threadRef)));
 
 /** The thread's sandbox status, or null where sandboxes are unsupported or it is still loading. */
 export function useThreadCompute({ environmentId, threadId }: ScopedThreadRef) {

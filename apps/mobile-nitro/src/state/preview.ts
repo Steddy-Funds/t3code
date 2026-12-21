@@ -21,13 +21,14 @@ import {
   type ScopedThreadRef,
   type ThreadId,
 } from "@t3tools/contracts";
+import { msg } from "gt-i18n";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime.ts";
-import { useMessages } from "../i18n/messages.ts";
+import { m as mNow, useMessages } from "../i18n/messages.ts";
 import { appAtomRegistry } from "./registry.ts";
 import { environmentSession, serverEnvironment } from "./server.ts";
 
@@ -173,7 +174,8 @@ export async function openSandboxService(
     { reportFailure: false },
   );
   if (opened._tag === "Failure") throw squashAtomCommandFailure(opened);
-  if (opened.value.service === undefined) throw new Error("The sandbox serves no page there.");
+  if (opened.value.service === undefined)
+    throw new Error(mNow(msg("The sandbox serves no page there.")));
   return opened.value.service;
 }
 

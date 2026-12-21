@@ -20,6 +20,7 @@ import {
   ProviderThreadId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -27,6 +28,7 @@ import * as Option from "effect/Option";
 import * as Layer from "effect/Layer";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { layerEmptyStore } from "../compute/ComputeService.testkit.ts";
 import * as ComputeStore from "../compute/ComputeStore.ts";
 import { sandboxBinding } from "../compute/workspace/Workspaces.testkit.ts";
 import * as ServerConfig from "../config.ts";
@@ -67,7 +69,10 @@ const makeRollbackHistory = (
   ) => ReadonlyArray<OrchestrationV2ProviderTurn>,
 ) =>
   Effect.gen(function* () {
-    const compute = yield* ComputeStore.make;
+    const compute = Context.get(
+      yield* Layer.build(Layer.fresh(layerEmptyStore)),
+      ComputeStore.ComputeStore,
+    );
     const store = yield* ProjectionStore.ProjectionStoreV2;
     const now = yield* DateTime.now;
     const threadId = ThreadId.make("rollback-history");

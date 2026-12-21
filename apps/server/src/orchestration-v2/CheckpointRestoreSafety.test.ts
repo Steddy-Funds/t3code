@@ -10,6 +10,7 @@ import {
   ProviderThreadId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -177,8 +178,9 @@ it.effect.each([
         ),
       ),
     );
-    const service = yield* CheckpointRollbackService.CheckpointRollbackServiceV2.pipe(
-      Effect.provide(layerTest),
+    const service = Context.get(
+      yield* Layer.build(layerTest),
+      CheckpointRollbackService.CheckpointRollbackServiceV2,
     );
     const restoreFiles = owner !== "conversation";
     const rejected = !["sibling", "shared-provider", "conversation"].includes(owner);
@@ -606,8 +608,9 @@ it.effect(
           ),
         ),
       );
-      const service = yield* CheckpointRollbackService.CheckpointRollbackServiceV2.pipe(
-        Effect.provide(layerTest),
+      const service = Context.get(
+        yield* Layer.build(layerTest),
+        CheckpointRollbackService.CheckpointRollbackServiceV2,
       );
       yield* service.execute({
         threadId,

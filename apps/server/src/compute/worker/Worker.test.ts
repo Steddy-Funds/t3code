@@ -102,7 +102,7 @@ const ACCOUNT = "/home/t3-job";
 const NAMESPACE =
   "--user --map-root-user --map-auto --mount --pid --fork --kill-child --mount-proc".split(" ");
 const canBeRoot =
-  NodeChildProcess.spawnSync("unshare", [...NAMESPACE, "setpriv", "--reuid=1001", "true"])
+  NodeChildProcess.spawnSync("unshare", [...NAMESPACE, "setpriv", "--reuid=4321", "true"])
     .status === 0;
 const SANDBOX = `set -eu
 for at in mnt opt; do mount -t tmpfs t3 /$at; done
@@ -110,8 +110,8 @@ cp -r /etc/. /mnt 2>/dev/null || true
 mount --bind /mnt /etc
 mount -t devpts -o newinstance,ptmxmode=0666,mode=0620 t3 /dev/pts
 mount --bind /dev/pts/ptmx /dev/ptmx
-echo t3-job:x:1001:1001::${ACCOUNT}:/bin/bash >> /etc/passwd
-echo t3-job:x:1001: >> /etc/group
+echo t3-job:x:4321:4321::${ACCOUNT}:/bin/bash >> /etc/passwd
+echo t3-job:x:4321: >> /etc/group
 mkdir -p /opt/tree /opt/t3-compute/skills /opt/t3-compute/node
 mount --rbind "$1" /opt/tree
 mount --bind "$2" /opt/t3-compute/node
@@ -120,7 +120,7 @@ mkdir -m 0700 /var/lib/t3-compute
 echo secret > /var/lib/t3-compute/secret
 printf '#!/bin/sh\necho skill ran as $(id -u)\n' > /opt/t3-compute/skills/run.sh
 chmod 755 /opt/t3-compute/skills/run.sh
-install -d -o 1001 -g 1001 ${ACCOUNT} ${ACCOUNT}/work
+install -d -o 4321 -g 4321 ${ACCOUNT} ${ACCOUNT}/work
 cd /
 exec /opt/t3-compute/node/node /opt/tree/apps/server/src/compute/worker/main.ts supervise target-a 1
 `;
@@ -400,10 +400,10 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       yield* write(`${root}/made.txt`);
       assert.equal(
         yield* output("stat -c %u:%g made.txt; id -u; id -G; echo $HOME"),
-        `1001:1001\n1001\n1001\n${ACCOUNT}\n`,
+        `4321:4321\n4321\n4321\n${ACCOUNT}\n`,
       );
       assert.notMatch(yield* output("env"), /GH_TOKEN|BASH_ENV|host-only/);
-      assert.equal(yield* output("/opt/t3-compute/skills/run.sh"), "skill ran as 1001\n");
+      assert.equal(yield* output("/opt/t3-compute/skills/run.sh"), "skill ran as 4321\n");
 
       const main = "/opt/tree/apps/server/src/compute/worker/main.ts";
       for (const command of [
@@ -429,7 +429,7 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
         );
 
       // A job shares the file helper's account, so it can kill it. The next operation gets a new one.
-      yield* output("pkill -9 -u 1001 -f 'main.ts files'");
+      yield* output("pkill -9 -u 4321 -f 'main.ts files'");
       yield* write(`${root}/after.txt`).pipe(
         Effect.catchIf(
           (error) => error.code === "outcome_unknown",
@@ -457,7 +457,7 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
         }),
       );
       const shown = text(yield* Stream.runCollect(events(terminal.jobId)));
-      assert.include(shown, "[t3-job]", shown);
+      assert.include(shown, "[t3-job]");
     }),
   );
 });

@@ -74,8 +74,9 @@ const main = Effect.gen(function* () {
     try: () => jobAccount(name),
     catch: () => failure("denied", "permission"),
   });
+  const inherited = process.env;
   const environment = {
-    ...process.env,
+    ...inherited,
     HOME: account.home,
     USER: name,
     LOGNAME: name,
@@ -90,7 +91,7 @@ const main = Effect.gen(function* () {
       files: yield* makeFileHelper({
         target,
         // Jobs can read this process's environment.
-        environment: { PATH: process.env.PATH ?? "", HOME: account.home },
+        environment: { PATH: inherited.PATH ?? "", HOME: account.home },
         command: asAccount(account, [
           process.execPath,
           process.argv[1] ?? "",

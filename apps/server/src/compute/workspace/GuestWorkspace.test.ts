@@ -101,23 +101,42 @@ describe("GuestWorkspace", () => {
       write(root, "config/.env.local", "TOKEN=loose-secret\n");
       write(root, ".env", "TOKEN=edited-secret\n");
 
-      const from = worker(NodePath.join(dir, "state-a"), [root]);
+      const notes = NodePath.join(dir, "notes");
+      write(notes, "plan.md", "no repository here\n");
+      write(notes, ".env", "TOKEN=plain-secret\n");
+      const roots = [root, notes];
+
+      const from = worker(NodePath.join(dir, "state-a"), roots);
+      const writer = NodeChildProcess.spawn(
+        "sh",
+        ["-c", `while :; do echo more >> ${notes}/plan.md; done`],
+        { stdio: "ignore" },
+      );
+      const changing = yield* Effect.flip(from.send({ kind: "capture", revision: 2 }));
+      writer.kill("SIGKILL");
+      assert.strictEqual(changing.code, "busy");
+      write(notes, "plan.md", "no repository here\n");
+
       const id = captured(yield* from.send({ kind: "capture", revision: 2 }));
       const { manifest, blobs } = yield* download(from, id);
       assert.isFalse(
         manifest.entries.some(({ path }) => path.includes("env") || path.startsWith("ignored")),
       );
       assert.deepStrictEqual(
-        manifest.withheld.map(({ path }) => path),
-        [".env", "config/.env.local"],
+        manifest.withheld.map(({ root: at, path }) => [at, path]),
+        [
+          [0, ".env"],
+          [0, "config/.env.local"],
+          [1, ".env"],
+        ],
       );
-      assert.strictEqual(manifest.withheldCount, 2);
+      assert.strictEqual(manifest.withheldCount, 3);
       for (const bytes of blobs.values()) assert.isFalse(bytes.includes("-secret"));
       const before = status(root);
       const stagedDiff = git(root, "diff", "--cached", "--raw", "--no-abbrev");
-      NodeFS.renameSync(root, `${root}-old`);
+      for (const path of roots) NodeFS.renameSync(path, `${path}-old`);
 
-      const to = worker(NodePath.join(dir, "state-b"), [root], "thread-a", "work-b");
+      const to = worker(NodePath.join(dir, "state-b"), roots, "thread-a", "work-b");
       yield* upload(to, blobs);
       const restored = yield* to.send({ kind: "restore", revision: 2, manifest: id });
       assert.strictEqual(restored.kind, "ack");
@@ -128,6 +147,8 @@ describe("GuestWorkspace", () => {
           .filter((line) => !line.includes(".env") && line !== "? config/")
           .join("\n");
       assert.strictEqual(clean(status(root)), clean(before));
+      assert.deepStrictEqual(NodeFS.readdirSync(notes), ["plan.md"]);
+      assert.strictEqual(text(notes, "plan.md"), "no repository here\n");
       assert.strictEqual(git(root, "diff", "--cached", "--raw", "--no-abbrev"), stagedDiff);
       assert.strictEqual(git(root, "log", "--format=%s"), "second\nfirst\n");
       assert.strictEqual(text(root, "both.txt"), "staged then edited\r\n");

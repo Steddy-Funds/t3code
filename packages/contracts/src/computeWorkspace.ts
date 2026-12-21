@@ -71,6 +71,8 @@ export const ComputeSnapshotEntry = Schema.Struct({
 });
 export type ComputeSnapshotEntry = typeof ComputeSnapshotEntry.Type;
 
+export const ComputeWithheldFile = Schema.Struct({ root: NonNegativeInt, path: ComputePath });
+
 export const ComputeSnapshotManifest = Schema.Struct({
   digest: ComputeDigest,
   workspaceId: ComputeWorkspaceId,
@@ -86,9 +88,7 @@ export const ComputeSnapshotManifest = Schema.Struct({
   ).check(Schema.isMinLength(1), Schema.isMaxLength(64)),
   entries: Schema.Array(ComputeSnapshotEntry),
   /** Files a restore leaves out because of their names. The count is the total when the list is cut. */
-  withheld: Schema.Array(Schema.Struct({ root: NonNegativeInt, path: ComputePath })).check(
-    Schema.isMaxLength(4096),
-  ),
+  withheld: Schema.Array(ComputeWithheldFile).check(Schema.isMaxLength(4096)),
   withheldCount: NonNegativeInt,
   verifiedAtMs: NonNegativeInt,
 });

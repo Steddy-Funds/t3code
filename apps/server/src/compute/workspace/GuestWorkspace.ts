@@ -16,7 +16,7 @@ import * as NodePath from "node:path";
 
 import type { ComputeGuestWorkspace, ComputeGuestWorkspaceRequest } from "../ComputePorts.ts";
 import { digest, failure, fingerprint } from "../Core.ts";
-import { installSkills, skillFolder } from "../skills/Install.ts";
+import { installSkills, skillFolder, skillsDirectory } from "../skills/Install.ts";
 import { files, inside, resolvePath, rootDirectory } from "../worker/Files.ts";
 import { exportBase } from "./Base.ts";
 import { isMissing, openBlobs, type Blobs } from "./Blobs.ts";
@@ -29,6 +29,7 @@ import {
   manifestBytes,
   readBase,
   readManifest,
+  withheldFields,
   WorkspaceBase,
 } from "./Manifest.ts";
 import { clearStaging, occupied, publishRoot, stageRoot } from "./Restore.ts";
@@ -179,6 +180,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
           treeDigest: treeDigests[at] ?? "",
         })),
         entries,
+        ...withheldFields(before.map((read) => read.state.withheld)),
       }),
     );
     await writeRecord(statePath(context), { ...state, revision: command.revision, bases });
@@ -326,7 +328,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
 
 const guest = makeGuestWorkspace({
   stateDir: "/var/lib/t3-compute",
-  skillsDir: "/opt/t3-compute/skills",
+  skillsDir: skillsDirectory,
 });
 export const dispatchWorkspace = guest.workspace;
 export const dispatchSkill = guest.skill;

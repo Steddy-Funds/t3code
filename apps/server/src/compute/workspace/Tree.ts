@@ -26,6 +26,8 @@ export interface RootState {
   readonly branch: string | null;
   readonly commit: string | null;
   readonly changes: readonly Change[];
+  /** Files that stay behind because of their names. Ignored files are not listed. */
+  readonly withheld: readonly string[];
 }
 
 interface Leaf {
@@ -186,6 +188,15 @@ async function repository(root: string, user: JobUser | undefined) {
   return dotGit !== null;
 }
 
+export function withheldPaths(paths: Iterable<string>) {
+  // Git lists a nested repository as a folder.
+  const found = [...new Set(paths)]
+    .map((path) => path.replace(/\/$/, ""))
+    .filter((path) => namePolicy(path) === "withheld");
+  if (!found.every(validPath)) throw unsupportedRoot();
+  return found.sort();
+}
+
 async function empty(path: string) {
   return (await NodeFSP.readdir(path).catch(() => [])).length === 0;
 }
@@ -248,6 +259,7 @@ async function compare(
   const parents = new Map<string, boolean>();
   const others = await gitRecords(["ls-files", "-z", "--others", "--exclude-standard"], options);
   const paths = [...index.keys(), ...others];
+  const withheld = withheldPaths([...head.keys(), ...paths]);
   let next = 0;
   const work = async () => {
     for (let path = paths[next++]; path !== undefined; path = paths[next++]) {
@@ -284,7 +296,7 @@ async function compare(
   changes.sort((a, b) =>
     a.path === b.path ? (a.layer < b.layer ? -1 : 1) : a.path < b.path ? -1 : 1,
   );
-  return { git: tracked, branch, commit, changes };
+  return { git: tracked, branch, commit, changes, withheld };
 }
 
 /** What differs from the base commit, split between the index and the worktree. */

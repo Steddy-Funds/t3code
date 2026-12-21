@@ -165,6 +165,12 @@ describe("GuestWorkspace", () => {
       assert.isFalse(
         manifest.entries.some(({ path }) => path.includes("env") || path.startsWith("ignored")),
       );
+      assert.deepStrictEqual(
+        manifest.withheld.map(({ path }) => path),
+        [".env", "config/.env.local"],
+      );
+      assert.strictEqual(manifest.withheldCount, 2);
+      for (const bytes of blobs.values()) assert.isFalse(bytes.includes("-secret"));
       const before = status(root);
       const stagedDiff = git(root, "diff", "--cached", "--raw", "--no-abbrev");
       NodeFS.renameSync(root, `${root}-old`);

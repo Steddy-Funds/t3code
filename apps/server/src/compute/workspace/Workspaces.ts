@@ -18,6 +18,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 
 import { ServerConfig } from "../../config.ts";
 import { ProjectionStoreV2 } from "../../orchestration-v2/ProjectionStore.ts";
@@ -38,9 +39,12 @@ import {
   manifestBytes,
   readBase,
   readManifest,
+  withheldFields,
   type ManifestContent,
 } from "./Manifest.ts";
 import { makeTransfer } from "./Transfer.ts";
+
+const isRefused = Schema.is(SkillBundleRefused);
 
 export class ComputeWorkspaces extends Context.Service<ComputeWorkspaces, ComputeWorkspacePort>()(
   "t3/compute/workspace/Workspaces/ComputeWorkspaces",
@@ -133,17 +137,12 @@ export const make = Effect.gen(function* () {
     const imported =
       source.kind === "revision"
         ? yield* projectFolder(threadId).pipe(
-            Effect.flatMap((cwd) =>
-              attempt(async () => ({
-                base: await importRevision(cwd, source.commit, blobs),
-                entries: [],
-              })),
-            ),
+            Effect.flatMap((cwd) => attempt(() => importRevision(cwd, source.commit, blobs))),
           )
         : yield* checkpointSource(threadId, source).pipe(
             Effect.flatMap(({ cwd, ref }) => attempt(() => importCheckpoint(cwd, ref, blobs))),
           );
-    const { base, entries } = imported;
+    const { base, entries, withheld } = imported;
     const treeDigest = yield* attempt(() => blobs.put(baseBytes(base)));
     const content: ManifestContent = {
       workspaceId,
@@ -152,6 +151,7 @@ export const make = Effect.gen(function* () {
       checkpointId: source.kind === "checkpoint" ? source.checkpointId : null,
       bases: [{ root, commit: base.commit, treeDigest }],
       entries,
+      ...withheldFields([withheld]),
     };
     const snapshot: ComputeSnapshotManifest = {
       ...content,
@@ -235,14 +235,13 @@ export const make = Effect.gen(function* () {
     const cwd = yield* skillRepository(source);
     const bundle = yield* Effect.tryPromise({
       try: () => buildSkillBundle(cwd, source, disabled, blobs),
-      catch: (error) => error,
+      catch: (error) =>
+        isFailure(error) || isRefused(error) ? error : failure("unavailable", "skill_bundle"),
     }).pipe(
-      Effect.catch((error) =>
-        error instanceof SkillBundleRefused
-          ? Effect.logWarning("Skill bundle refused", { reason: error.message }).pipe(
-              Effect.andThen(Effect.fail(failure("invalid_request", "skill_bundle"))),
-            )
-          : Effect.fail(isFailure(error) ? error : failure("unavailable", "skill_bundle")),
+      Effect.catchTag("SkillBundleRefused", ({ detail }) =>
+        Effect.logWarning("Skill bundle refused", { detail }).pipe(
+          Effect.andThen(Effect.fail(failure("invalid_request", "skill_bundle"))),
+        ),
       ),
     );
     if (!(yield* storage(store.skillBundles.get(bundle.digest))))

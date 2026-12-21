@@ -6,7 +6,7 @@ import type { Blobs } from "./Blobs.ts";
 import { gitBlobs, gitLine, type GitOptions } from "./Git.ts";
 import type { WorkspaceBase } from "./Manifest.ts";
 import { contentPolicy, namePolicy, safeLink, validPath } from "./Policy.ts";
-import { headEntries, unsupportedRoot } from "./Tree.ts";
+import { headEntries, unsupportedRoot, withheldPaths } from "./Tree.ts";
 
 const commitOf = async (options: GitOptions, name: string) => {
   const commit = await gitLine(["rev-parse", "-q", "--verify", `${name}^{commit}`], {
@@ -17,11 +17,7 @@ const commitOf = async (options: GitOptions, name: string) => {
 };
 
 /** Reads Git objects only. The checkout, its index and its config stay out of it. */
-export async function importRevision(
-  cwd: string,
-  revision: string,
-  blobs: Blobs,
-): Promise<WorkspaceBase> {
+export async function importRevision(cwd: string, revision: string, blobs: Blobs) {
   const options: GitOptions = { cwd };
   const commit = await commitOf(options, revision);
   if (!commit) throw failure("not_found", "workspace");
@@ -29,7 +25,9 @@ export async function importRevision(
     commit === (await commitOf(options, "HEAD"))
       ? await gitLine(["symbolic-ref", "-q", "--short", "HEAD"], { ...options, allow: [1] })
       : null;
-  return exportBase(options, commit, branch, blobs);
+  const base = await exportBase(options, commit, branch, blobs);
+  const entries: ComputeSnapshotEntry[] = [];
+  return { base, entries, withheld: withheldPaths((await headEntries(commit, options)).keys()) };
 }
 
 /** A checkpoint is a commit of the whole worktree whose first parent was `HEAD` at the time. */
@@ -39,7 +37,7 @@ export async function importCheckpoint(cwd: string, ref: string, blobs: Blobs) {
   if (!checkpoint) throw failure("not_found", "workspace");
   const parent = await commitOf(options, `${checkpoint}^1`);
   const base: WorkspaceBase = parent
-    ? await importRevision(cwd, parent, blobs)
+    ? (await importRevision(cwd, parent, blobs)).base
     : { git: true, branch: null, commit: null, shallow: [], pack: null };
   const before = parent ? await headEntries(parent, options) : new Map<string, never>();
   const after = await headEntries(checkpoint, options);
@@ -79,5 +77,5 @@ export async function importCheckpoint(cwd: string, ref: string, blobs: Blobs) {
       await blobs.put(bytes);
     }
   });
-  return { base, entries };
+  return { base, entries, withheld: withheldPaths([...before.keys(), ...after.keys()]) };
 }

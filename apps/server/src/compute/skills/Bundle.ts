@@ -1,5 +1,6 @@
 import type { ComputeSkillBundle, ComputeSkillSource } from "@t3tools/contracts";
 import { isSkillDisabled } from "@t3tools/shared/agentTools";
+import * as Schema from "effect/Schema";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Bundle paths are POSIX on every host.
 import * as NodePath from "node:path";
 import { parse as parseYaml } from "yaml";
@@ -10,7 +11,7 @@ import type { Blobs } from "../workspace/Blobs.ts";
 import { gitBlobs, gitText, type GitOptions } from "../workspace/Git.ts";
 import { namePolicy, validPath } from "../workspace/Policy.ts";
 import { headEntries } from "../workspace/Tree.ts";
-import { bundleBytes } from "./Install.ts";
+import { bundleBytes, skillsDirectory } from "./Install.ts";
 
 type Homes = ComputeSkillBundle["homes"];
 
@@ -18,8 +19,11 @@ const mappingPath = "orch/scripts/orch_links.py";
 const indexLimit = 22_000;
 
 /** Carries why a bundle was refused to the server log. Clients only see `skill_bundle`. */
-export class SkillBundleRefused extends Error {}
-const refuse = (detail: string) => new SkillBundleRefused(detail);
+export class SkillBundleRefused extends Schema.TaggedError<SkillBundleRefused>()(
+  "SkillBundleRefused",
+  { detail: Schema.String },
+) {}
+const refuse = (detail: string) => new SkillBundleRefused({ detail });
 
 /** Reads the vendor mapping as data. An unfamiliar shape is refused, never guessed at. */
 export function readSkillHomes(source: string): Homes {
@@ -208,6 +212,7 @@ export async function skillIndex(
   if (!lines.length) return "";
   const text = [
     "When a skill below applies, read its SKILL.md with read_compute_skill before proceeding.",
+    `Each skill is installed read-only at ${skillsDirectory}/${bundle.digest}/home/skills/<name>. Run its scripts from there with compute_exec.`,
     ...lines,
   ].join("\n");
   if (text.length > 262_144) throw failure("invalid_request", "quota");

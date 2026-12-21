@@ -45,6 +45,7 @@ import { m } from "../i18n/messages";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { openThreadWorkspaceDialog, readCanMoveThreadWorkspace } from "../state/threadWorkspace";
+import { openSandboxDialog, readCanUseSandbox } from "../state/compute";
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
 import { threadEnvironment } from "../state/threads";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
@@ -203,6 +204,7 @@ export function useThreadActionMenu(input: {
         readCanMoveThreadWorkspace(threadRef.environmentId),
       canContinueElsewhere:
         threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
+      canUseSandbox: readCanUseSandbox(threadRef.environmentId),
       canTurnIntoProject: canTurnThreadIntoProject(threadRef),
       ...threadLoadMenuState(serverConfig, thread),
       ...(shortcutLabel ? { shortcutLabel } : {}),
@@ -378,6 +380,9 @@ export function useThreadActionMenu(input: {
           return;
         case "continue-elsewhere":
           openThreadHandoffDialog(threadRef);
+          return;
+        case "sandbox":
+          openSandboxDialog(threadRef);
           return;
         case "share-guest":
           openGuestShareDialog(threadRef);

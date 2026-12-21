@@ -16,7 +16,7 @@ import * as Effect from "effect/Effect";
 import type * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import type { Atom } from "effect/reactivity";
+import type { Atom, AtomRegistry } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { errorDisplayMessage } from "../errors/translatable.ts";
@@ -28,7 +28,6 @@ import {
 import { createCommandPermissions } from "./commandPermissions.ts";
 import { formatGiB } from "./machineFormat.ts";
 import {
-  type AtomCommand,
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
   createEnvironmentRpcSubscriptionAtomFamily,
@@ -137,10 +136,7 @@ export function createComputeEnvironmentAtoms<R, E>(
         }),
     });
     type Request = Target<WithoutRequestId<Input>>;
-    const run: AtomCommand<Request, Effect.Success<ReturnType<typeof base.run>>, unknown>["run"] = (
-      registry,
-      { environmentId, input },
-    ) =>
+    const run = (registry: AtomRegistry.AtomRegistry, { environmentId, input }: Request) =>
       Effect.suspend(() => {
         const key = requestKey(tag, environmentId, input);
         return base
@@ -283,7 +279,7 @@ export function computeFailureCopy({ code, reason }: ComputeFailure, resolve: M)
             msg("The thread is settled or its permissions changed. Reopen it and try again."),
           );
         default:
-          return resolve(msg("This connection isn’t allowed to do that."));
+          return resolve(msg("This connection or this thread isn’t allowed to do that."));
       }
     case "no_capacity":
       switch (reason) {

@@ -1,0 +1,112 @@
+import { T, useGT } from "gt-react";
+import type { ReactNode } from "react";
+
+import { useFormattingLocale } from "~/i18n/I18nProvider";
+import { Button } from "../ui/button";
+import {
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogTitle,
+} from "../ui/dialog";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { SANDBOX_DURATIONS } from "./sandbox.logic";
+
+const focus = (node: HTMLElement | null) => node?.focus();
+
+/** One step of the sandbox dialog. A step opened from another takes the focus its button lost. */
+export function SandboxView({
+  title,
+  description,
+  error,
+  onBack,
+  footer,
+  children,
+}: {
+  readonly title: string;
+  readonly description?: ReactNode;
+  readonly error: string | null;
+  readonly onBack?: (() => void) | undefined;
+  readonly footer: ReactNode;
+  readonly children: ReactNode;
+}) {
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle {...(onBack ? { tabIndex: -1, ref: focus } : {})}>{title}</DialogTitle>
+        {description ? <DialogDescription>{description}</DialogDescription> : null}
+      </DialogHeader>
+      <DialogPanel>
+        <div className="flex flex-col gap-4 text-sm">
+          {children}
+          {error ? (
+            <p role="alert" className="text-destructive">
+              {error}
+            </p>
+          ) : null}
+        </div>
+      </DialogPanel>
+      <DialogFooter>
+        {onBack ? (
+          <Button variant="outline" size="sm" onClick={onBack}>
+            <T context="button, to the previous step">Back</T>
+          </Button>
+        ) : null}
+        {footer}
+      </DialogFooter>
+    </>
+  );
+}
+
+/** Labels that need no translation of their own: the browser names hours and days. */
+export function useDurationLabel() {
+  const locale = useFormattingLocale();
+  return (seconds: number) => {
+    const days = seconds / 86_400;
+    const [value, unit] = Number.isInteger(days) ? [days, "day"] : [seconds / 3600, "hour"];
+    return new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "long" }).format(
+      value,
+    );
+  };
+}
+
+export function DurationField({
+  value,
+  onChange,
+  maxSeconds = Number.POSITIVE_INFINITY,
+}: {
+  readonly value: number;
+  readonly onChange: (seconds: number) => void;
+  readonly maxSeconds?: number;
+}) {
+  const gt = useGT();
+  const label = useDurationLabel();
+  const items = SANDBOX_DURATIONS.filter((seconds) => seconds <= maxSeconds).map((seconds) => ({
+    value: seconds,
+    label: label(seconds),
+  }));
+  return (
+    <label className="flex items-center justify-between gap-3">
+      <T context="how long something is allowed or reserved">For</T>
+      <Select
+        items={items}
+        value={value}
+        onValueChange={(next) => {
+          if (next !== null) onChange(next);
+        }}
+      >
+        <SelectTrigger size="sm" className="w-40" aria-label={gt`How long`}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectPopup align="end" alignItemWithTrigger={false}>
+          {items.map((item) => (
+            <SelectItem key={item.value} value={item.value}>
+              {item.label}
+            </SelectItem>
+          ))}
+        </SelectPopup>
+      </Select>
+    </label>
+  );
+}

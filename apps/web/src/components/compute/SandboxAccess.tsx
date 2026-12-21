@@ -1,0 +1,405 @@
+import {
+  computeProviderName,
+  grantableTargets,
+  sameComputeTarget,
+} from "@t3tools/client-runtime/state/compute";
+import {
+  type ComputeAdapterId,
+  type ComputeBudget,
+  type ComputeGrant,
+  type ComputeGrantInput,
+  type ComputeInventory,
+  type ComputeSandboxPermission,
+  type ComputeSandboxTarget,
+  EnvironmentId,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
+import { T, useGT, useMessages, Var } from "gt-react";
+import { type ReactNode, useState } from "react";
+
+import { useClientSettings } from "~/hooks/useSettings";
+import { useNowMinute } from "~/hooks/useNowMinute";
+import { computeEnvironment, useSandboxHostName } from "~/state/compute";
+import { useQuietThreadShell } from "~/state/entities";
+import { useLinkedEnvironments } from "~/state/peerLinks";
+import { useEnvironmentQuery, useEnvironmentQueryData } from "~/state/query";
+import { useAtomCommand } from "~/state/use-atom-command";
+import { formatDateTimeTimestamp } from "~/timestampFormat";
+import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
+import { Radio, RadioGroup } from "../ui/radio-group";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Spinner } from "../ui/spinner";
+import { Textarea } from "../ui/textarea";
+import {
+  grantExpiresAtMs,
+  isActiveGrant,
+  parseFolders,
+  RAW_ACCESS_OPERATIONS,
+  type RawAccess,
+} from "./sandbox.logic";
+import { DurationField, SandboxView } from "./SandboxView";
+import { useSandboxRequest } from "./useSandboxRequest";
+
+export type GrantPreset =
+  | { readonly kind: "sandbox"; readonly target?: ComputeSandboxTarget }
+  | {
+      readonly kind: "create";
+      readonly adapterId: ComputeAdapterId;
+      readonly product: string;
+    };
+
+/** Everything the thread was allowed to use, for an administrator to end or add to. */
+export function SandboxAccess({
+  threadRef,
+  onBack,
+  onGrant,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly onBack: () => void;
+  readonly onGrant: () => void;
+}) {
+  const { environmentId, threadId } = threadRef;
+  const gt = useGT();
+  const now = Date.parse(useNowMinute());
+  const grants = useEnvironmentQuery(
+    computeEnvironment.grants({ environmentId, input: { threadId } }),
+  );
+  const inventory = useEnvironmentQueryData(computeEnvironment.inventory(environmentId));
+  const active = (grants.data ?? []).filter((grant) => isActiveGrant(grant, now));
+  return (
+    <SandboxView
+      title={gt`What this thread may use`}
+      error={grants.error}
+      onBack={onBack}
+      footer={
+        <Button size="sm" onClick={onGrant}>
+          <T>Give access…</T>
+        </Button>
+      }
+    >
+      {grants.data === null && grants.error === null ? <Spinner size="sm" /> : null}
+      {grants.data !== null && active.length === 0 ? (
+        <p>
+          <T>No sandboxes and no other machines.</T>
+        </p>
+      ) : null}
+      {active.length > 0 ? (
+        <ul className="flex flex-col gap-3">
+          {active.map((grant) => (
+            <GrantRow
+              key={grant.grantId}
+              grant={grant}
+              inventory={inventory}
+              environmentId={environmentId}
+            />
+          ))}
+        </ul>
+      ) : null}
+    </SandboxView>
+  );
+}
+
+function GrantRow({
+  grant,
+  inventory,
+  environmentId,
+}: {
+  readonly grant: ComputeGrant;
+  readonly inventory: ComputeInventory | null;
+  readonly environmentId: EnvironmentId;
+}) {
+  const gt = useGT();
+  const format = useClientSettings((settings) => settings.timestampFormat);
+  const revoke = useAtomCommand(computeEnvironment.revoke, { reportFailure: false });
+  const { pending, error, send } = useSandboxRequest();
+  const { scope } = grant;
+  const target =
+    scope.kind === "sandbox"
+      ? inventory?.items.find((item) => sameComputeTarget(item.target, scope.target))?.target
+      : undefined;
+  const name =
+    scope.kind === "raw"
+      ? scope.target.name
+      : scope.kind === "sandbox"
+        ? (target?.name ?? gt`Sandbox`)
+        : gt`New sandboxes: ${{ products: scope.products.join(", ") }}`;
+  const level =
+    scope.kind !== "raw"
+      ? null
+      : scope.operations.includes("exec")
+        ? gt`Runs commands on the whole machine`
+        : scope.operations.includes("write")
+          ? gt`Reads and changes files, runs nothing`
+          : gt`Reads files, runs nothing`;
+  const until = formatDateTimeTimestamp(new Date(grant.expiresAtMs).toISOString(), format);
+  return (
+    <li className="flex items-start gap-3">
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="truncate font-medium">
+          <Var>{name}</Var>
+        </span>
+        {level === null ? null : <span className="text-xs">{level}</span>}
+        <span className="text-muted-foreground text-xs">{gt`Until ${{ until }}`}</span>
+        {scope.kind === "create" ? null : (
+          <span className="font-mono text-muted-foreground text-xs wrap-anywhere">
+            {scope.roots.join(", ")}
+          </span>
+        )}
+        {error ? (
+          <span role="alert" className="text-destructive text-xs">
+            {error}
+          </span>
+        ) : null}
+      </span>
+      <Button
+        variant="destructive-outline"
+        size="xs"
+        aria-label={gt`Revoke access to ${{ name }}`}
+        disabled={pending}
+        onClick={() =>
+          void send(
+            revoke({
+              environmentId,
+              input: {
+                threadId: grant.threadId,
+                grantId: grant.grantId,
+                expectedRevision: grant.revision,
+              },
+            }),
+          )
+        }
+      >
+        <T context="verb, end access">Revoke</T>
+      </Button>
+    </li>
+  );
+}
+
+// Everything a thread needs to work inside the sandbox. The rest reaches past it, so it is asked.
+const WORK_OPERATIONS: readonly ComputeSandboxPermission[] = [
+  "bind",
+  "read",
+  "write",
+  "git",
+  "exec",
+  "terminal",
+  "service",
+  "preview",
+  "capture",
+  "replace",
+];
+type ExtraOperation = "offload" | "lease" | "stop";
+
+const createKey = (rate: ComputeBudget["policy"]["rates"][number]) =>
+  `create:${rate.adapterId}:${rate.product}`;
+
+/** Gives the thread one more sandbox, linked machine or kind of new sandbox, for a limited time. */
+export function GrantForm({
+  threadRef,
+  preset,
+  onBack,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly preset: GrantPreset;
+  readonly onBack: () => void;
+}) {
+  const { environmentId, threadId } = threadRef;
+  const gt = useGT();
+  const m = useMessages();
+  const hostName = useSandboxHostName(environmentId);
+  const linked = useLinkedEnvironments(environmentId);
+  const shell = useQuietThreadShell(threadRef);
+  const inventory = useEnvironmentQueryData(computeEnvironment.inventory(environmentId));
+  const grant = useAtomCommand(computeEnvironment.grant, { reportFailure: false });
+  const { pending, error, send } = useSandboxRequest();
+
+  const [picked, setPicked] = useState<string | null>(
+    preset.kind === "create"
+      ? createKey({ ...preset, hourlyMicros: 0 })
+      : (preset.target?.targetId ?? null),
+  );
+  const [folders, setFolders] = useState("");
+  const [extras, setExtras] = useState<ReadonlySet<ExtraOperation>>(new Set());
+  const [access, setAccess] = useState<RawAccess>("read");
+  const [seconds, setSeconds] = useState(8 * 3600);
+
+  const sandboxes = grantableTargets(inventory, []);
+  const products = (inventory?.budget?.policy.rates ?? []).filter((rate) =>
+    inventory?.adapters.some(
+      ({ adapterId, enabled, capabilities }) =>
+        adapterId === rate.adapterId && enabled && capabilities.includes("create"),
+    ),
+  );
+  // The server gives a whole machine only to a thread a person started with full access.
+  const mayReachMachines =
+    shell !== null &&
+    shell.runtimeMode === "full-access" &&
+    shell.interactionMode === "default" &&
+    shell.lineage.parentThreadId === null;
+  const items = [
+    ...sandboxes.map(({ target }) => ({
+      value: target.targetId as string,
+      label: `${target.name} · ${computeProviderName(target.provider, m)} · ${hostName(target.environmentId)}`,
+    })),
+    ...products.map((rate) => ({
+      value: createKey(rate),
+      label: gt`New sandboxes: ${{ products: rate.product }}`,
+    })),
+    ...(mayReachMachines
+      ? [...linked].map(([id, label]) => ({
+          value: `raw:${id}`,
+          label: gt`${{ machine: label }}, the machine itself`,
+        }))
+      : []),
+  ];
+  const value = picked ?? items[0]?.value ?? null;
+  const sandbox = sandboxes.find(({ target }) => target.targetId === value)?.target;
+  const product = products.find((rate) => createKey(rate) === value);
+  const machineId = value?.startsWith("raw:") ? EnvironmentId.make(value.slice(4)) : undefined;
+  const machine = machineId === undefined ? "" : hostName(machineId);
+  const roots = parseFolders(folders);
+
+  const scope: ComputeGrantInput["scope"] | null = product
+    ? { kind: "create", adapterId: product.adapterId, products: [product.product] }
+    : roots.length === 0
+      ? null
+      : sandbox
+        ? {
+            kind: "sandbox",
+            target: { targetId: sandbox.targetId, generation: sandbox.generation },
+            roots,
+            operations: [...WORK_OPERATIONS, ...extras],
+          }
+        : machineId
+          ? {
+              kind: "raw",
+              environmentId: machineId,
+              roots,
+              operations: RAW_ACCESS_OPERATIONS[access],
+            }
+          : null;
+
+  const extra = (operation: ExtraOperation, label: ReactNode) => (
+    <label className="flex items-center gap-2.5">
+      <Checkbox
+        checked={extras.has(operation)}
+        onCheckedChange={(checked) => {
+          const next = new Set(extras);
+          if (checked === true) next.add(operation);
+          else next.delete(operation);
+          setExtras(next);
+        }}
+      />
+      {label}
+    </label>
+  );
+
+  return (
+    <SandboxView
+      title={gt`Give this thread access`}
+      error={error}
+      onBack={onBack}
+      footer={
+        <Button
+          size="sm"
+          variant={machineId !== undefined && access === "exec" ? "destructive" : "default"}
+          disabled={scope === null || pending}
+          onClick={() => {
+            if (scope === null) return;
+            void send(
+              grant({
+                environmentId,
+                input: { threadId, expiresAtMs: grantExpiresAtMs(seconds), scope },
+              }),
+              onBack,
+            );
+          }}
+        >
+          {machineId !== undefined && access === "exec"
+            ? gt`Allow commands on ${{ machine }}`
+            : gt`Give access`}
+        </Button>
+      }
+    >
+      {inventory === null ? (
+        <Spinner size="sm" />
+      ) : (
+        <Select
+          items={items}
+          value={value}
+          onValueChange={(next) => {
+            if (next !== null) setPicked(next);
+          }}
+        >
+          <SelectTrigger size="sm" aria-label={gt`Access to`}>
+            <SelectValue placeholder={gt`No running sandbox or linked machine`} />
+          </SelectTrigger>
+          <SelectPopup alignItemWithTrigger={false}>
+            {items.map((item) => (
+              <SelectItem key={item.value} value={item.value}>
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      )}
+      {machineId === undefined ? null : (
+        <>
+          <RadioGroup
+            aria-label={gt`What the thread may do there`}
+            value={access}
+            onValueChange={(next) => setAccess(next as RawAccess)}
+          >
+            <label className="flex items-center gap-2.5">
+              <Radio value="read" />
+              <T>Read files</T>
+            </label>
+            <label className="flex items-center gap-2.5">
+              <Radio value="write" />
+              <T>Read and change files</T>
+            </label>
+            <label className="flex items-center gap-2.5">
+              <Radio value="exec" />
+              <T>Run commands</T>
+              <Badge variant="error" size="sm">
+                <T>Whole machine</T>
+              </Badge>
+            </label>
+          </RadioGroup>
+          {access === "exec" ? (
+            <p role="status" className="text-destructive">
+              {gt`Commands run as the user T3 Code runs as on ${{ machine }} and can read, change or delete anything that user can. The folders below do not limit them. Threads this one starts with full access get the same.`}
+            </p>
+          ) : (
+            <p role="status" className="text-muted-foreground">
+              <T>This cannot run any command.</T>
+            </p>
+          )}
+        </>
+      )}
+      {product ? null : (
+        <label className="flex flex-col gap-1.5">
+          <T>Folders, one a line</T>
+          <Textarea
+            size="sm"
+            rows={3}
+            spellCheck={false}
+            placeholder="/work/project"
+            value={folders}
+            onChange={(event) => setFolders(event.currentTarget.value)}
+          />
+        </label>
+      )}
+      {sandbox ? (
+        <div className="flex flex-col gap-2">
+          {extra("offload", <T>Send it test runs while working elsewhere</T>)}
+          {extra("lease", <T>Reserve it, which can cost money</T>)}
+          {extra("stop", <T>Stop it</T>)}
+        </div>
+      ) : null}
+      <DurationField value={seconds} onChange={setSeconds} />
+    </SandboxView>
+  );
+}

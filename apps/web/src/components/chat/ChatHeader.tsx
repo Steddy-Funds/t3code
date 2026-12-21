@@ -55,6 +55,7 @@ import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { MachineHoverTarget } from "../nodeResources/MachineHoverTarget";
+import { SandboxBadge } from "../compute/SandboxStatus";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { LOAD_PAUSE_TITLE, useLoadPauseActions } from "./LoadPauseBanner";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
@@ -472,6 +473,9 @@ export const ChatHeader = memo(function ChatHeader({
               threadId={activeThreadId}
               offerNormal={loadPauseOfferNormal}
             />
+          ) : null}
+          {renamingTitle === null && isServerThread ? (
+            <SandboxBadge threadRef={activeThreadRef} />
           ) : null}
           {renamingTitle === null && activeThreadLinkOrigin ? (
             <SharedTooltipTrigger

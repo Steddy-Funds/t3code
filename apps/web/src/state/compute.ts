@@ -1,14 +1,17 @@
+import { useAtomValue } from "@effect/atom-react";
 import { createComputeEnvironmentAtoms } from "@t3tools/client-runtime/state/compute";
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
+import { useGT } from "gt-react";
 
 import { createThreadDialog } from "../components/chat/threadOverlayRetention";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { randomUUID } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { serverEnvironment } from "./server";
+import { useEnvironmentIdentities } from "./environments";
+import { useLinkedEnvironments } from "./peerLinks";
 import { useEnvironmentQueryData } from "./query";
-import { useAtomValue } from "@effect/atom-react";
+import { serverEnvironment } from "./server";
 
 export const computeEnvironment = createComputeEnvironmentAtoms(connectionAtomRuntime, {
   newId: randomUUID,
@@ -41,6 +44,17 @@ export const computeAdminAtom = Atom.family((environmentId: EnvironmentId) =>
       get(computeSupportedAtom(environmentId)) && get(computeEnvironment.adminAtom(environmentId)),
   ).pipe(Atom.withLabel(`compute:admin:${environmentId}`)),
 );
+
+/** Names the machine a sandbox runs on, which this client need not be connected to. */
+export function useSandboxHostName(environmentId: EnvironmentId) {
+  const gt = useGT();
+  const linked = useLinkedEnvironments(environmentId);
+  const connected = useEnvironmentIdentities();
+  return (host: EnvironmentId) =>
+    connected.find((machine) => machine.environmentId === host)?.label ??
+    linked.get(host) ??
+    gt`Another machine`;
+}
 
 /** The thread's sandbox status, or null where sandboxes are unsupported or it is still loading. */
 export function useThreadCompute({ environmentId, threadId }: ScopedThreadRef) {

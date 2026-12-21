@@ -31,6 +31,7 @@ import { ThreadRepositorySections } from "./ThreadRepositorySections";
 import { ThreadServersPanel } from "./ThreadServersPanel";
 import { ThreadSitesPanel } from "./ThreadSitesPanel";
 import { ThreadDetailsResources } from "./ThreadDetailsResources";
+import { ThreadDetailsSandbox } from "../compute/SandboxStatus";
 import {
   ThreadDetailsContext,
   ThreadDetailsCost,
@@ -359,6 +360,11 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             <div className="group/details-items">
               <ThreadDetailsBlocks order={order} blocks={blocks} density={density} />
 
+              {density === "full" && !props.draftId ? (
+                <ThreadDetailsSandbox
+                  threadRef={{ environmentId: props.environmentId, threadId: props.threadId }}
+                />
+              ) : null}
               {density === "full" && !props.draftId ? <ThreadDetailsImages /> : null}
               {density === "full" && !props.draftId && visible.sites ? (
                 <ThreadSitesPanel environmentId={props.environmentId} threadId={props.threadId} />

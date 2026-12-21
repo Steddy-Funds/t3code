@@ -44,8 +44,14 @@ export async function gitTo(
   const child = NodeChildProcess.spawn(
     "git",
     [
-      ...["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"],
-      ...["-c", "protocol.allow=never", "-c", `safe.directory=${cwd}`],
+      "-c",
+      "core.fsmonitor=false",
+      "-c",
+      "core.hooksPath=/dev/null",
+      "-c",
+      "protocol.allow=never",
+      "-c",
+      `safe.directory=${cwd}`,
       ...(gitDir ? [`--git-dir=${gitDir}`, `--work-tree=${cwd}`] : []),
       ...args,
     ],

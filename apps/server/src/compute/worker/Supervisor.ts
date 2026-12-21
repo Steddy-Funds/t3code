@@ -33,8 +33,16 @@ import * as Stream from "effect/Stream";
 
 import type { ComputeGuestWorkspace, ComputeWorkerChannel } from "../ComputePorts.ts";
 import { failure, fingerprint, isFailure, sameTarget } from "../Core.ts";
-import { files, rootDirectory } from "./Files.ts";
-import { JOB_MARKER, jobProcesses, limited, signalProcess, takeSample } from "./Processes.ts";
+import { files, inside, rootDirectory } from "./Files.ts";
+import {
+  asAccount,
+  JOB_MARKER,
+  jobProcesses,
+  limited,
+  signalProcess,
+  takeSample,
+  type JobAccount,
+} from "./Processes.ts";
 
 const RETAINED_BYTES = 4 * 1024 * 1024;
 const EVENT_CHARS = 64 * 1024;
@@ -47,7 +55,7 @@ const FOREGROUND = "2 minutes";
 // Only what a shell needs to find its tools and reach the network. T3, provider and login
 // variables of the hosting process never reach a job.
 const ENVIRONMENT =
-  /^(?:PATH|HOME|USER|LOGNAME|SHELL|LANG|LC_[A-Z]+|TZ|TMPDIR|(?:https?|no|all)_proxy|(?:HTTPS?|NO|ALL)_PROXY|SSL_CERT_(?:FILE|DIR)|NODE_EXTRA_CA_CERTS)$/;
+  /^(?:PATH|HOME|USER|LOGNAME|SHELL|LANG|LC_[A-Z]+|TZ|TMPDIR|(?:https?|no|all)_proxy|(?:HTTPS?|NO|ALL)_PROXY|SSL_CERT_(?:FILE|DIR)|NODE_EXTRA_CA_CERTS|NODE_USE_ENV_PROXY|REQUESTS_CA_BUNDLE|CURL_CA_BUNDLE)$/;
 
 type ProcessCommand = Extract<ComputeWorkerCommand, { jobId: ComputeJobId; expiresAtMs: number }>;
 
@@ -128,6 +136,10 @@ const status = (job: Job): ComputeWorkerJobStatus =>
 export interface SupervisorOptions {
   readonly target: ComputeTargetRef | null;
   readonly environment: NodeJS.ProcessEnv;
+  /** Runs every job as this account, and allows only roots below its home. */
+  readonly account?: JobAccount;
+  /** Serves file operations instead of this process, which may hold more rights than a job. */
+  readonly files?: ComputeWorkerChannel["request"];
   /** Handles capture, restore, blobs and skill installation. */
   readonly workspace?: ComputeGuestWorkspace;
   /** Reads from the skill bundle installed for the request's workspace. */
@@ -148,7 +160,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
   const ptys = yield* PtyAdapter.PtyAdapter;
   const scope = yield* Effect.scope;
   const jobs = new Map<string, Job>();
-  const fences = new Map<ThreadId, { binding: number; policy: number }>();
+  const bindings = new Map<ThreadId, number>();
   const environment = Object.fromEntries(
     Object.entries(options.environment).filter(([name]) => ENVIRONMENT.test(name)),
   );
@@ -171,6 +183,8 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
   const stopProcesses = Effect.fn("ComputeWorker.stopProcesses")(function* (job: Job) {
     if (job.stopping) return;
     job.stopping = true;
+    // Interactive shells ignore SIGTERM. A closing terminal sends them SIGHUP.
+    if (job.operation.kind === "terminal") yield* signalAll(job, "SIGHUP");
     yield* signalAll(job, "SIGTERM");
     yield* Effect.sleep("2 seconds");
     while (!job.exit) {
@@ -270,12 +284,22 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
       Effect.as("/bin/bash"),
       Effect.orElseSucceed(() => "/bin/sh"),
     );
-    const plain: [string, ...string[]] =
+    const wanted: [string, ...string[]] =
       operation.kind === "git"
         ? ["git", ...operation.args]
         : operation.kind === "terminal"
           ? [shell, "-l"]
           : [shell, "-c", operation.command];
+    let plain = options.account ? asAccount(options.account, wanted) : wanted;
+    // The terminal device belongs to whoever opened it, and programs like tmux open it by name.
+    if (options.account && operation.kind === "terminal")
+      plain = [
+        "sh",
+        "-c",
+        'chown "$0" "$(tty)" && exec "$@"',
+        String(options.account.uid),
+        ...plain,
+      ];
     const [file, ...args] = resources
       ? yield* Effect.tryPromise({
           try: () => limited(plain, resources),
@@ -392,17 +416,13 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     context,
     command,
   }: ComputeWorkerRequest) {
-    const { threadId, bindingRevision: binding, policyRevision: policy } = context;
-    const seen = fences.get(threadId) ?? { binding: 0, policy: 0 };
-    fences.set(threadId, {
-      binding: Math.max(binding, seen.binding),
-      policy: Math.max(policy, seen.policy),
-    });
+    const { threadId, bindingRevision } = context;
+    const latest = Math.max(bindingRevision, bindings.get(threadId) ?? 0);
+    bindings.set(threadId, latest);
     // Following or stopping a job that already runs stays possible after its thread moved on.
     if (["sample", "inspect", "cancel", "events"].includes(command.kind)) return;
     if (command.kind === "terminal" && command.action.kind === "close") return;
-    if (binding < seen.binding) return yield* failure("stale_binding", "workspace");
-    if (policy < seen.policy) return yield* failure("denied", "policy");
+    if (bindingRevision < latest) return yield* failure("stale_binding", "workspace");
   });
 
   const channel = (principal: string): ComputeWorkerChannel => {
@@ -417,10 +437,18 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
         ? Effect.succeed(job)
         : Effect.fail(failure("denied", "job"));
     };
-    const admit = (request: ComputeWorkerRequest) =>
-      options.target && !sameTarget(options.target, request.target)
-        ? Effect.fail(failure("denied", "generation"))
-        : fence(request);
+    const admit = (request: ComputeWorkerRequest) => {
+      const { account, target } = options;
+      if (target && !sameTarget(target, request.target))
+        return Effect.fail(failure("denied", "generation"));
+      if (
+        account &&
+        request.command.kind !== "sample" &&
+        !request.context.roots.every((root) => root !== account.home && inside(account.home, root))
+      )
+        return Effect.fail(failure("denied", "roots"));
+      return fence(request);
+    };
 
     const request = Effect.fn("ComputeWorker.request")(function* (
       message: ComputeWorkerRequest,
@@ -451,7 +479,8 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
             return { kind: "job", jobId: command.jobId, status: status(job) };
           }
           const { operation } = command;
-          if (operation.kind !== "skill") return yield* files(context.roots, operation);
+          if (operation.kind !== "skill")
+            return yield* options.files?.(message) ?? files(context.roots, operation);
           if (!options.skill) return yield* failure("unavailable", "skill_bundle");
           return yield* options.skill(context, operation);
         }

@@ -6,6 +6,7 @@ import {
   ComputeReuseCost,
   ComputeTargetId,
   type ComputeAdapter,
+  type ComputeFailure,
   type ComputeProvider,
   type ComputeSandboxTarget,
   type ComputeWorkerRequest,
@@ -17,12 +18,13 @@ import {
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Queue from "effect/Queue";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -35,9 +37,9 @@ import type { ComputeRoute, ComputeTransport, ComputeWorkerChannel } from "./Com
 import { failure, fingerprint, operationId, sameTarget } from "./Core.ts";
 import type { SandboxProvider } from "./SandboxProvider.ts";
 import { makeSbx } from "./sbx/SbxDriver.ts";
+import { BOOT_GUARD, INSTALL, launch } from "./worker/Bootstrap.ts";
 import { workerBundle, type WorkerBundle } from "./worker/Bundle.ts";
-import { encodeFrame } from "./worker/Frames.ts";
-import { connectWorker } from "./worker/Host.ts";
+import { connectWorker, frameStream } from "./worker/Host.ts";
 
 const KEEP_ENDED_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -53,9 +55,19 @@ const Managed = Schema.Struct({
   cost: ComputeReuseCost,
 });
 type Managed = typeof Managed.Type;
-const ManagedFile = Schema.fromJsonString(Schema.Array(Managed));
-const readManaged = Schema.decodeEffect(ManagedFile);
-const writeManaged = Schema.encodeEffect(ManagedFile);
+
+/** A name sent to a provider whose answer may be lost. It is only ever used to stop the sandbox. */
+const Claim = Schema.Struct({
+  adapterId: ComputeAdapterId,
+  name: Schema.String,
+  expiresAtMs: NonNegativeInt,
+});
+type Claim = typeof Claim.Type;
+const Saved = Schema.fromJsonString(
+  Schema.Struct({ sandboxes: Schema.Array(Managed), claims: Schema.Array(Claim) }),
+);
+const readSaved = Schema.decodeEffect(Saved);
+const writeSaved = Schema.encodeEffect(Saved);
 
 interface Session {
   channel: ComputeWorkerChannel | null;
@@ -88,23 +100,37 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
   const saving = yield* Semaphore.make(1);
 
   const startedAt = yield* Clock.currentTimeMillis;
-  const saved = (yield* fs.exists(filePath))
-    ? yield* readManaged(yield* fs.readFileString(filePath))
-    : [];
-  const managed = new Map(
-    saved
-      .filter((row) => row.expiresAtMs > startedAt - KEEP_ENDED_MS)
-      .map((row) => [row.targetId, row]),
+  const empty: typeof Saved.Type = { sandboxes: [], claims: [] };
+  const read = yield* fs.exists(filePath).pipe(
+    Effect.flatMap((exists) =>
+      exists ? fs.readFileString(filePath).pipe(Effect.flatMap(readSaved)) : Effect.succeed(empty),
+    ),
+    Effect.tapError(() =>
+      Effect.logError(
+        "T3 can't read its list of sandboxes, so it won't create or stop any, not even at their deadlines. Repair the file, or remove it once none of them runs, then restart.",
+        { filePath },
+      ),
+    ),
+    Effect.option,
   );
-  const save = Effect.suspend(() => writeManaged([...managed.values()])).pipe(
+  const saved = Option.getOrElse(read, () => empty);
+  // The unread file may hold deadlines of running sandboxes, so nothing may replace it.
+  const stored = Option.isSome(read) ? Effect.void : Effect.fail(failure("unavailable", "storage"));
+  const kept = (row: { readonly expiresAtMs: number }) =>
+    row.expiresAtMs > startedAt - KEEP_ENDED_MS;
+  const managed = new Map(saved.sandboxes.filter(kept).map((row) => [row.targetId, row]));
+  const claims = new Map(saved.claims.filter(kept).map((claim) => [claim.name, claim]));
+  const save = Effect.suspend(() =>
+    writeSaved({ sandboxes: [...managed.values()], claims: [...claims.values()] }),
+  ).pipe(
     Effect.flatMap((contents) => writeFileStringAtomically({ filePath, contents })),
     Effect.provideContext(files),
     saving.withPermits(1),
     Effect.mapError(() => failure("outcome_unknown", "storage")),
   );
 
-  const providerOf = (sandbox: Managed) =>
-    providers[sandbox.adapterId.startsWith("sbx:") ? "sbx" : "boat"];
+  const providerOf = ({ adapterId }: Pick<Managed, "adapterId">) =>
+    providers[adapterId.startsWith("sbx:") ? "sbx" : "boat"];
   const find = (sandbox: Managed) =>
     providerOf(sandbox).list.pipe(
       Effect.map((rows) =>
@@ -117,43 +143,91 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     const session = sessions.get(sandbox.targetId);
     if (session) yield* Fiber.interrupt(session.fiber);
   });
+  const halt = Effect.fn("ComputeDrivers.halt")(function* (sandbox: Managed) {
+    const row = yield* find(sandbox);
+    if (row && row.status !== "stopped") yield* providerOf(sandbox).stop(row);
+  });
+
+  const haltClaimed = Effect.fn("ComputeDrivers.haltClaimed")(function* (claim: Claim) {
+    if (claims.get(claim.name) !== claim) return;
+    const row = (yield* providerOf(claim).list).find(({ name }) => name === claim.name);
+    // The provider may still be working on a create whose client gave up.
+    if (!row) return yield* failure("busy", "provider");
+    if (row.status !== "stopped") yield* providerOf(claim).stop(row);
+  });
 
   // Local sandboxes have no lifetime of their own, and Boat's is only a second line of defence.
-  const expire = Effect.fn("ComputeDrivers.expire")(function* (sandbox: Managed) {
-    yield* Effect.sleep(Math.max(0, sandbox.expiresAtMs - (yield* Clock.currentTimeMillis)));
-    yield* close(sandbox);
-    yield* Effect.gen(function* () {
-      const row = yield* find(sandbox);
-      if (row && row.status !== "stopped") yield* providerOf(sandbox).stop(row.resourceId);
-    }).pipe(Effect.retry({ times: 60, schedule: Schedule.spaced("1 minute") }), Effect.ignore);
+  const atDeadline = Effect.fn("ComputeDrivers.atDeadline")(function* (
+    { expiresAtMs }: { readonly expiresAtMs: number },
+    stop: Effect.Effect<void, ComputeFailure>,
+  ) {
+    yield* Effect.sleep(Math.max(0, expiresAtMs - (yield* Clock.currentTimeMillis)));
+    yield* stop.pipe(
+      Effect.retry({ times: 60, schedule: Schedule.spaced("1 minute") }),
+      Effect.ignore,
+    );
   });
-  for (const sandbox of managed.values()) yield* expire(sandbox).pipe(Effect.forkIn(scope));
+  const expire = (sandbox: Managed) =>
+    atDeadline(sandbox, close(sandbox).pipe(Effect.andThen(halt(sandbox)))).pipe(
+      Effect.forkIn(scope),
+    );
+  const expireClaim = (claim: Claim) =>
+    atDeadline(claim, haltClaimed(claim)).pipe(Effect.forkIn(scope));
+  yield* Effect.forEach(managed.values(), expire, { discard: true });
+  yield* Effect.forEach(claims.values(), expireClaim, { discard: true });
 
-  const shell = (sandbox: Managed, script: string) => {
-    const { command, args } = providerOf(sandbox).shell(sandbox.resourceId, script);
-    return spawner.spawn(ChildProcess.make(command, args, { forceKillAfter: "2 seconds" }));
-  };
+  /**
+   * Runs a root script in a running sandbox. The provider's exec would start one that stopped after
+   * the listing, so the script waits until its boot proves to be older than that listing.
+   */
+  const enter = Effect.fn("ComputeDrivers.enter")(function* <E>(
+    sandbox: Managed,
+    script: string,
+    input: Stream.Stream<Uint8Array, E>,
+    bootId?: string,
+  ) {
+    const askedAt = yield* Clock.currentTimeNanos;
+    const row = yield* find(sandbox);
+    if (row?.status !== "running") return yield* failure("unavailable", "provider");
+    const { command, args } = providerOf(sandbox).shell(row, BOOT_GUARD + script);
+    const child = yield* spawner.spawn(
+      ChildProcess.make(command, args, { forceKillAfter: "2 seconds" }),
+    );
+    const booted = yield* Deferred.make<{ id: string; uptime: number }, ComputeFailure>();
+    const released = yield* Deferred.make<Uint8Array>();
+    yield* child.stderr.pipe(
+      Stream.decodeText(),
+      Stream.splitLines,
+      Stream.runForEach((line) => {
+        const [, id, uptime] = /^t3-boot ([0-9a-f-]{36}) (\d+\.\d+)$/.exec(line) ?? [];
+        return id ? Deferred.succeed(booted, { id, uptime: Number(uptime) }) : Effect.void;
+      }),
+      Effect.ignore,
+      Effect.andThen(Deferred.fail(booted, failure("unavailable", "channel"))),
+      Effect.forkScoped,
+    );
+    yield* Stream.fromEffect(Deferred.await(released)).pipe(
+      Stream.concat(input),
+      Stream.run(child.stdin),
+      Effect.ignore,
+      Effect.forkScoped,
+    );
+    const boot = yield* Deferred.await(booted).pipe(Effect.timeout("1 minute"));
+    const sinceAsked = Number((yield* Clock.currentTimeNanos) - askedAt) / 1e9;
+    if (boot.uptime <= sinceAsked || (bootId && boot.id !== bootId))
+      return yield* failure("unavailable", "generation");
+    yield* Deferred.succeed(released, new TextEncoder().encode("go\n"));
+    return { child, bootId: boot.id };
+  });
 
-  const stage = Effect.fn("ComputeDrivers.stage")(function* (
+  const install = Effect.fn("ComputeDrivers.install")(function* (
     sandbox: Managed,
     bundle: WorkerBundle,
   ) {
-    const folder = '"$HOME/t3-compute/worker/node_modules"';
-    const archive = yield* spawner.spawn(
-      ChildProcess.make("tar", bundle.archive, { env: { COPYFILE_DISABLE: "1" }, extendEnv: true }),
-    );
-    const unpack = yield* shell(sandbox, `mkdir -p ${folder} && tar -xf - -C ${folder}`);
-    yield* Effect.all(
-      [
-        Stream.run(archive.stdout, unpack.stdin),
-        Stream.runDrain(archive.stderr),
-        Stream.runDrain(unpack.stdout),
-        Stream.runDrain(unpack.stderr),
-      ],
-      { concurrency: "unbounded", discard: true },
-    );
-    if ((yield* archive.exitCode) !== 0 || (yield* unpack.exitCode) !== 0)
-      return yield* failure("unavailable", "channel");
+    const { child, bootId } = yield* enter(sandbox, INSTALL, Stream.succeed(bundle));
+    yield* Stream.runDrain(child.stdout);
+    if ((yield* child.exitCode) !== 0) return yield* failure("unavailable", "channel");
+    return bootId;
   }, Effect.scoped);
 
   /** Installs the worker in a sandbox that was just created, then holds its pipe open. */
@@ -162,11 +236,10 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     bundle: WorkerBundle,
   ) {
     const { targetId, generation } = sandbox;
+    const target = { targetId, generation };
     yield* find(sandbox).pipe(
       Effect.flatMap((row) =>
-        row?.status === "running"
-          ? Effect.void
-          : Effect.fail(failure(row?.status === "starting" ? "busy" : "unavailable", "provider")),
+        row?.status === "starting" ? Effect.fail(failure("busy", "provider")) : Effect.void,
       ),
       Effect.retry({
         while: (error) => error.code === "busy",
@@ -174,27 +247,10 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
         schedule: Schedule.spaced("2 seconds"),
       }),
     );
-    yield* stage(sandbox, bundle);
-    const child = yield* shell(
-      sandbox,
-      `exec node "$HOME/t3-compute/worker/node_modules/compute-worker.mjs" ${targetId} ${generation}`,
-    );
-    const outgoing = yield* Queue.bounded<Uint8Array>(16);
-    yield* Stream.fromQueue(outgoing).pipe(
-      Stream.run(child.stdin),
-      Effect.ignore,
-      Effect.ensuring(Queue.shutdown(outgoing)),
-      Effect.forkScoped,
-    );
-    yield* Stream.runDrain(child.stderr).pipe(Effect.ignore, Effect.forkScoped);
-    const { channel, closed } = yield* connectWorker({
-      incoming: child.stdout,
-      target: { targetId, generation },
-      send: Effect.fnUntraced(function* (frame) {
-        if (!(yield* Queue.offer(outgoing, yield* encodeFrame(frame))))
-          return yield* failure("unavailable", "channel");
-      }),
-    });
+    const bootId = yield* install(sandbox, bundle);
+    const { bytes, send } = yield* frameStream;
+    const { child } = yield* enter(sandbox, launch(target), bytes, bootId);
+    const { channel, closed } = yield* connectWorker({ incoming: child.stdout, target, send });
     const session = sessions.get(targetId);
     if (session) session.channel = channel;
     yield* closed;
@@ -207,7 +263,11 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
         Effect.logWarning("A new sandbox's worker did not start", {
           targetId,
           code: error._tag === "ComputeFailure" ? error.code : error._tag,
-        }).pipe(Effect.andThen(providerOf(sandbox).stop(sandbox.resourceId)), Effect.ignore),
+        }).pipe(
+          Effect.andThen(halt(sandbox)),
+          Effect.retry({ times: 5, schedule: Schedule.spaced("10 seconds") }),
+          Effect.ignore,
+        ),
       ),
       Effect.ensuring(Effect.sync(() => sessions.delete(targetId))),
       Effect.forkIn(scope, { startImmediately: false }),
@@ -320,15 +380,26 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
 
     create: Effect.fn("ComputeDrivers.create")(function* (route, input) {
       const { adapterId, environmentId, provider: kind } = route.adapter;
+      yield* stored;
       const provider = yield* supported(route, "create");
       if (!options.worker || input.adapterId !== adapterId)
-        return yield* failure("denied", "provider");
+        return yield* failure("unsupported_surface", "provider");
       const now = yield* Clock.currentTimeMillis;
       const expiresAtMs = Math.min(input.validUntilMs, now + input.ttlSeconds * 1000);
       const ttlSeconds = Math.floor((expiresAtMs - now) / 1000);
       if (ttlSeconds < 1) return yield* failure("budget_exceeded", "expired");
       const cost = yield* provider.quote(input, expiresAtMs);
-      const row = yield* provider.create(input, ttlSeconds);
+      const row = yield* provider.create(input, ttlSeconds, (name) =>
+        Effect.gen(function* () {
+          const claim: Claim = { adapterId, name, expiresAtMs };
+          claims.set(name, claim);
+          yield* save.pipe(
+            Effect.tapError(() => Effect.sync(() => claims.delete(name))),
+            Effect.mapError(() => failure("unavailable", "storage")),
+          );
+          yield* expireClaim(claim);
+        }),
+      );
       const targetId = ComputeTargetId.make(fingerprint([adapterId, row.resourceId]));
       const sandbox: Managed = {
         adapterId,
@@ -341,8 +412,9 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
         cost,
       };
       managed.set(targetId, sandbox);
+      claims.delete(row.name);
+      yield* expire(sandbox);
       yield* save;
-      yield* expire(sandbox).pipe(Effect.forkIn(scope));
       yield* open(sandbox, options.worker);
       return {
         kind: "sandbox",
@@ -365,13 +437,15 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     }, Effect.uninterruptible),
 
     stop: Effect.fn("ComputeDrivers.stop")(function* (route, target) {
-      const provider = yield* supported(route, "create");
+      yield* stored;
+      yield* supported(route, "create");
       const sandbox = yield* own(route, target);
       yield* close(sandbox);
-      yield* provider.stop(sandbox.resourceId);
+      yield* halt(sandbox);
     }),
 
     channel: Effect.fn("ComputeDrivers.channel")(function* (route, target) {
+      yield* stored;
       const sandbox = yield* own(route, target);
       const channel = sessions.get(sandbox.targetId)?.channel;
       if (!channel || sandbox.expiresAtMs <= (yield* Clock.currentTimeMillis))
@@ -381,9 +455,10 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
   });
 });
 
+// The server can't start without this layer, so nothing in it may fail.
 export const layer = Layer.effect(
   ComputeDrivers,
   Effect.gen(function* () {
     return yield* make({ sbx: "sbx", boat: "boat", worker: yield* workerBundle });
   }),
-);
+) satisfies Layer.Layer<ComputeDrivers, never, unknown>;

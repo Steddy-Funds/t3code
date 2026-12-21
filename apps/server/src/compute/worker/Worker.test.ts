@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- These tests need real files, sockets and processes.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
@@ -11,6 +12,7 @@ import {
   ComputeTargetId,
   ComputeWorkspaceId,
   ThreadId,
+  type ComputeFileOperation,
   type ComputeJobEvent,
   type ComputeProcessOperation,
   type ComputeWorkerCommand,
@@ -23,11 +25,13 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as NodePtyAdapter from "../../terminal/NodePtyAdapter.ts";
+import type { ComputeWorkerChannel } from "../ComputePorts.ts";
 import { encodeFrame } from "./Frames.ts";
 import { serveWorker } from "./Guest.ts";
-import { connectWorker } from "./Host.ts";
+import { connectWorker, frameStream } from "./Host.ts";
 import { makeSupervisor } from "./Supervisor.ts";
 
 const target = { targetId: ComputeTargetId.make("target-a"), generation: 1 };
@@ -46,31 +50,7 @@ const pipe = Effect.gen(function* () {
   };
 });
 
-/** A supervisor with its real pipe protocol, and a private workspace directory. */
-const worker = Effect.gen(function* () {
-  const root = yield* Effect.acquireRelease(
-    Effect.promise(async () =>
-      NodeFSP.realpath(await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-compute-worker-"))),
-    ),
-    (path) => Effect.promise(() => NodeFSP.rm(path, { recursive: true, force: true })),
-  );
-  const supervisor = yield* makeSupervisor({
-    target,
-    environment: { ...process.env, T3_SECRET: "host-only", OPENAI_API_KEY: "host-only" },
-  });
-  const toGuest = yield* pipe;
-  const toHost = yield* pipe;
-  yield* serveWorker({
-    incoming: toGuest.incoming,
-    send: toHost.send,
-    target,
-    channel: supervisor.channel("guest"),
-  }).pipe(Effect.forkScoped);
-  const { channel } = yield* connectWorker({
-    incoming: toHost.incoming,
-    send: toGuest.send,
-    target,
-  });
+const client = (channel: ComputeWorkerChannel, root: string) => {
   const message = (
     command: ComputeWorkerCommand,
     context: Partial<ComputeWorkerRequest["context"]> = {},
@@ -114,6 +94,79 @@ const worker = Effect.gen(function* () {
   const events = (jobId: ComputeJobId, after = 0) =>
     channel.events(message({ kind: "events", jobId, after }));
   return { channel, root, message, run, exec, events };
+};
+
+const TREE = NodePath.resolve(import.meta.dirname, "../../../../..");
+const ACCOUNT = "/home/t3-job";
+// The namespace maps this user to root and its sub-IDs to the accounts below it.
+const NAMESPACE =
+  "--user --map-root-user --map-auto --mount --pid --fork --kill-child --mount-proc".split(" ");
+const canBeRoot =
+  NodeChildProcess.spawnSync("unshare", [...NAMESPACE, "setpriv", "--reuid=4321", "true"])
+    .status === 0;
+const SANDBOX = `set -eu
+for at in mnt opt; do mount -t tmpfs t3 /$at; done
+cp -r /etc/. /mnt 2>/dev/null || true
+mount --bind /mnt /etc
+mount -t devpts -o newinstance,ptmxmode=0666,mode=0620 t3 /dev/pts
+mount --bind /dev/pts/ptmx /dev/ptmx
+echo t3-job:x:4321:4321::${ACCOUNT}:/bin/bash >> /etc/passwd
+echo t3-job:x:4321: >> /etc/group
+mkdir -p /opt/tree /opt/t3-compute/skills /opt/t3-compute/node
+mount --rbind "$1" /opt/tree
+mount --bind "$2" /opt/t3-compute/node
+for at in home var/lib; do mount -t tmpfs t3 /$at; done
+mkdir -m 0700 /var/lib/t3-compute
+echo secret > /var/lib/t3-compute/secret
+printf '#!/bin/sh\necho skill ran as $(id -u)\n' > /opt/t3-compute/skills/run.sh
+chmod 755 /opt/t3-compute/skills/run.sh
+install -d -o 4321 -g 4321 ${ACCOUNT} ${ACCOUNT}/work
+cd /
+exec /opt/t3-compute/node/node /opt/tree/apps/server/src/compute/worker/main.ts supervise target-a 1
+`;
+
+/** The sandbox entry point as root of its own namespaces, with a separate job account. */
+const rootWorker = Effect.gen(function* () {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const child = yield* spawner.spawn(
+    ChildProcess.make(
+      "unshare",
+      [...NAMESPACE, "sh", "-c", SANDBOX, "sh", TREE, NodePath.dirname(process.execPath)],
+      { env: { GH_TOKEN: "host-only", BASH_ENV: "/tmp/none" }, extendEnv: true, stderr: "inherit" },
+    ),
+  );
+  const { bytes, send } = yield* frameStream;
+  yield* bytes.pipe(Stream.run(child.stdin), Effect.ignore, Effect.forkScoped);
+  const { channel } = yield* connectWorker({ incoming: child.stdout, send, target });
+  return client(channel, `${ACCOUNT}/work`);
+});
+
+/** A supervisor with its real pipe protocol, and a private workspace directory. */
+const worker = Effect.gen(function* () {
+  const root = yield* Effect.acquireRelease(
+    Effect.promise(async () =>
+      NodeFSP.realpath(await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-compute-worker-"))),
+    ),
+    (path) => Effect.promise(() => NodeFSP.rm(path, { recursive: true, force: true })),
+  );
+  const supervisor = yield* makeSupervisor({
+    target,
+    environment: { ...process.env, T3_SECRET: "host-only", OPENAI_API_KEY: "host-only" },
+  });
+  const toGuest = yield* pipe;
+  const toHost = yield* pipe;
+  yield* serveWorker({
+    incoming: toGuest.incoming,
+    send: toHost.send,
+    target,
+    channel: supervisor.channel("guest"),
+  }).pipe(Effect.forkScoped);
+  const { channel } = yield* connectWorker({
+    incoming: toHost.incoming,
+    send: toGuest.send,
+    target,
+  });
+  return client(channel, root);
 });
 
 const text = (events: Iterable<ComputeJobEvent>) =>
@@ -154,6 +207,16 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       assert.notInclude(output?.stdout ?? "", "host-only");
       const outside = yield* run({ kind: "exec", command: "pwd", cwd: "/" }).pipe(Effect.flip);
       assert.deepInclude(outside, { code: "denied", reason: "roots" });
+    }),
+  );
+
+  it.effect("ends a job whose command can't start", () =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => NodeFSP.realpath(NodeOS.tmpdir()));
+      const supervisor = yield* makeSupervisor({ target, environment: { PATH: "/nonexistent" } });
+      const { status } = yield* client(supervisor.channel("guest"), root).exec("true");
+      assert(status.state === "exited");
+      assert.equal(status.exit.exitCode, 127);
     }),
   );
 
@@ -241,7 +304,9 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       const { channel, message, root, exec } = yield* worker;
       const { jobId } = yield* exec("sleep 60", { detached: true });
       const list = { kind: "dispatch", operation: { kind: "list", path: root } } as const;
-      yield* channel.request(message(list, { bindingRevision: 2 }));
+      yield* channel.request(message(list, { bindingRevision: 2, policyRevision: 9 }));
+      // A policy revision is a hash, so a newer one can be the lower number.
+      yield* channel.request(message(list, { bindingRevision: 2, policyRevision: 4 }));
       const old = yield* channel.request(message(list)).pipe(Effect.flip);
       assert.equal(old.code, "stale_binding");
       const other = yield* channel
@@ -269,6 +334,24 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       assert(last?.kind === "exit");
       assert.equal(last.exit.exitCode, 4);
       assert.equal((yield* act({ kind: "input", data: "x" }).pipe(Effect.flip)).reason, "job");
+
+      const closing = yield* run({ kind: "terminal", cwd: root, columns: 80, rows: 24 });
+      const jobEvents = events(closing.jobId);
+      const typed = "trap 'echo hung-up; exit' HUP; echo rea''dy\n";
+      yield* channel.request(
+        message({
+          kind: "terminal",
+          jobId: closing.jobId,
+          action: { kind: "input", data: typed },
+        }),
+      );
+      let shown = "";
+      yield* jobEvents.pipe(
+        Stream.takeUntil((event) => (shown += text([event])).includes("ready")),
+        Stream.runDrain,
+      );
+      yield* channel.request(message({ kind: "cancel", jobId: closing.jobId }));
+      assert.match(text(yield* Stream.runCollect(jobEvents)), /\nhung-up/);
     }),
   );
 
@@ -328,6 +411,83 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       assert.deepInclude(yield* bad([wrong]), { code: "unavailable", reason: "protocol" });
       const garbage = new TextEncoder().encode("Welcome to the sandbox\n");
       assert.deepInclude(yield* bad([garbage]), { code: "unavailable", reason: "protocol" });
+    }),
+  );
+
+  it.effect.skipIf(!canBeRoot)("as root, keeps jobs out of everything but their own files", () =>
+    Effect.gen(function* () {
+      const { channel, root, message, run, exec, events } = yield* rootWorker;
+      const output = Effect.fn(function* (command: string) {
+        const { status } = yield* exec(`{ ${command}; } 2>&1`);
+        assert(status.state === "exited");
+        return status.output?.stdout ?? "";
+      });
+      const file = (operation: ComputeFileOperation, roots = [root]) =>
+        channel.request(message({ kind: "dispatch", operation }, { roots }));
+      const write = (path: string) => file({ kind: "write", path, content: "x", encoding: "utf8" });
+      const read = (path: string) => file({ kind: "read", path, offset: 0 });
+
+      yield* write(`${root}/made.txt`);
+      assert.equal(
+        yield* output("stat -c %u:%g made.txt; id -u; id -G; echo $HOME"),
+        `4321:4321\n4321\n4321\n${ACCOUNT}\n`,
+      );
+      assert.notMatch(yield* output("env"), /GH_TOKEN|BASH_ENV|host-only/);
+      assert.equal(yield* output("/opt/t3-compute/skills/run.sh"), "skill ran as 4321\n");
+
+      const main = "/opt/tree/apps/server/src/compute/worker/main.ts";
+      for (const command of [
+        "touch /opt/t3-compute/skills/x",
+        "touch /opt/t3-compute/skills/run.sh",
+        `touch ${main}`,
+        "ls /var/lib/t3-compute",
+        "touch /var/lib/t3-compute/x",
+        "ln /var/lib/t3-compute/secret stolen",
+        "kill -9 $PPID",
+        "cat /proc/$PPID/environ",
+        "setpriv --reuid=0 true",
+      ])
+        assert.match(yield* output(`${command} && echo ALLOWED`), /denied|not permitted/i, command);
+
+      yield* output("ln -s /var/lib/t3-compute/secret link; ln -s /var/lib/t3-compute out");
+      for (const path of ["link", "out/secret"])
+        assert.equal((yield* Effect.flip(read(`${root}/${path}`))).code, "denied");
+      for (const roots of [[ACCOUNT], ["/var/lib/t3-compute"], [root, "/opt"]])
+        assert.equal(
+          (yield* Effect.flip(file({ kind: "list", path: root }, roots))).reason,
+          "roots",
+        );
+
+      // A job shares the file helper's account, so it can kill it. The next operation gets a new one.
+      yield* output("pkill -9 -u 4321 -f 'main.ts files'");
+      yield* write(`${root}/after.txt`).pipe(
+        Effect.catchIf(
+          (error) => error.code === "outcome_unknown",
+          () => write(`${root}/again.txt`),
+        ),
+      );
+      assert.equal((yield* exec("true")).status.state, "exited");
+
+      const left = yield* exec("setsid sleep 300 & echo $! > left.pid; exit 0", { detached: true });
+      yield* events(left.jobId).pipe(Stream.runDrain, Effect.timeoutOption("1 second"));
+      const inspect = message({ kind: "inspect", jobId: left.jobId });
+      assert.nestedPropertyVal(yield* channel.request(inspect), "status.state", "running");
+      const cancel = message({ kind: "cancel", jobId: left.jobId });
+      assert.nestedPropertyVal(yield* channel.request(cancel), "status.state", "exited");
+      // Nothing reaps orphans in this namespace, so the killed one stays as a zombie.
+      assert.match(yield* output("cut -d' ' -f3 /proc/$(cat left.pid)/stat"), /^Z|No such file/);
+
+      const terminal = yield* run({ kind: "terminal", cwd: root, columns: 80, rows: 24 });
+      const typed = 'echo "[$(whoami)]" > "$(tty)"; exit\n';
+      yield* channel.request(
+        message({
+          kind: "terminal",
+          jobId: terminal.jobId,
+          action: { kind: "input", data: typed },
+        }),
+      );
+      const shown = text(yield* Stream.runCollect(events(terminal.jobId)));
+      assert.include(shown, "[t3-job]");
     }),
   );
 });

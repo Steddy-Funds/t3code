@@ -21,7 +21,7 @@ async function linuxProcesses(marker: string, leader: number) {
       if (stat === null) return null;
       const [state, , group, session] = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
       if (state === "Z" || state === "X") return null;
-      if (Number(group) !== leader && Number(session) !== leader) {
+      if (!leader || (Number(group) !== leader && Number(session) !== leader)) {
         const environ = await read(`/proc/${pid}/environ`);
         if (!environ?.split("\0").includes(`${JOB_MARKER}=${marker}`)) return null;
       }
@@ -33,6 +33,7 @@ async function linuxProcesses(marker: string, leader: number) {
 }
 
 async function posixProcesses(leader: number) {
+  if (!leader) return [];
   const { stdout } = await exec("ps", ["-axo", "pid=,pgid=,stat=,rss="], {
     maxBuffer: 16 * 1024 * 1024,
   });
@@ -44,7 +45,10 @@ async function posixProcesses(leader: number) {
   });
 }
 
-/** Every live process a job started. Rejects when the process table can't be read. */
+/**
+ * Every live process a job started. Rejects when the process table can't be read. `leader` is 0
+ * until the job has a process: group 0 holds the kernel's threads, never a job's.
+ */
 export const jobProcesses = (platform: NodeJS.Platform, marker: string, leader: number) =>
   platform === "linux" ? linuxProcesses(marker, leader) : posixProcesses(leader);
 
@@ -56,13 +60,33 @@ export function signalProcess(pid: number, signal: NodeJS.Signals) {
   }
 }
 
+/** The account a sandbox runs jobs as, apart from the supervisor that watches them. */
+export interface JobAccount {
+  readonly uid: number;
+  readonly gid: number;
+  readonly home: string;
+}
+
+type Command = [string, ...string[]];
+
+/** Starts a command as the job account, for good: no groups, and no way to gain privileges. */
+export const asAccount = ({ uid, gid }: JobAccount, command: Command): Command => [
+  "setpriv",
+  `--reuid=${uid}`,
+  `--regid=${gid}`,
+  "--clear-groups",
+  "--no-new-privs",
+  "--",
+  ...command,
+];
+
 let nextCpu = 0;
 
 /** Wraps a command so the kernel holds it to its reserved cores and file size. */
 export async function limited(
-  command: readonly [string, ...string[]],
+  command: Command,
   { cpuMillicores, diskBytes }: { cpuMillicores: number; diskBytes: number },
-): Promise<[string, ...string[]]> {
+): Promise<Command> {
   const allowed = /^Cpus_allowed_list:\s*(\S+)/m.exec(
     await NodeFSP.readFile("/proc/self/status", "utf8"),
   )?.[1];

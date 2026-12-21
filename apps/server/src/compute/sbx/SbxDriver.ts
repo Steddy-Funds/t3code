@@ -25,8 +25,11 @@ const Listing = Schema.fromJsonString(
   ),
 );
 
+const HostBrowser = Schema.fromJsonString(Schema.Struct({ value: Schema.Boolean }));
+
 const readDaemon = Schema.decodeEffect(Daemon);
 const readListing = Schema.decodeEffect(Listing);
+const readHostBrowser = Schema.decodeEffect(HostBrowser);
 
 const STATUS: Record<string, ComputeSandboxTarget["status"]> = {
   creating: "starting",
@@ -81,11 +84,17 @@ export const makeSbx = Effect.fn("SbxDriver.make")(function* (command: string) {
         quota: resources,
       };
     }),
-    create: Effect.fn("SbxDriver.create")(function* ({ operationId, resources }) {
+    create: Effect.fn("SbxDriver.create")(function* ({ operationId, resources }, _ttl, claim) {
+      // Any process inside could open pages in the user's own browser. Only this host setting stops it.
+      const browser = yield* sbx(["settings", "get", "browser.enabled", "--json"]);
+      if ((yield* decode(readHostBrowser, browser)).value)
+        return yield* failure("denied", "provider");
       const name = `t3-${fingerprint(operationId).slice(0, 32)}`;
       if ((yield* list).some((row) => row.name === name))
         return yield* failure("request_conflict", "idempotency");
-      // Without a path, sbx mounts no host folder.
+      yield* claim(name);
+      // Without a path, sbx mounts no host folder. Its default MCP mode lets a process inside attach
+      // any server registered on the host.
       const created = yield* sbx(
         [
           "create",
@@ -98,6 +107,8 @@ export const makeSbx = Effect.fn("SbxDriver.make")(function* (command: string) {
           `${Math.floor(resources.memoryBytes / MIB)}m`,
           "--skills",
           "off",
+          "--static-mcp",
+          "none",
           PRODUCT,
         ],
         "15 minutes",
@@ -110,11 +121,11 @@ export const makeSbx = Effect.fn("SbxDriver.make")(function* (command: string) {
       if (!row || rows.length > 1) return yield* failure("outcome_unknown", "provider");
       return row;
     }),
-    stop: (resourceId) => sbx(["stop", resourceId, "--json"], "2 minutes").pipe(Effect.asVoid),
-    // `exec` starts a stopped sandbox, so the caller first sees this one running.
-    shell: (resourceId, script) => ({
+    // `stop` and `exec` know a sandbox only by name.
+    stop: ({ name }) => sbx(["stop", name, "--json"], "2 minutes").pipe(Effect.asVoid),
+    shell: ({ name }, script) => ({
       command,
-      args: ["--no-input", "exec", "-i", "--no-progress", resourceId, "sh", "-c", script],
+      args: ["--no-input", "exec", "-i", "-u", "root", "--no-progress", name, "sh", "-c", script],
     }),
   };
   return provider;

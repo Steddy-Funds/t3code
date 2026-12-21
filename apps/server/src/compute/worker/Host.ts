@@ -22,6 +22,7 @@ import {
   dataFrames,
   decodeData,
   decodeFrames,
+  encodeFrame,
   WINDOW,
   type Bytes,
   type FrameSink,
@@ -39,6 +40,17 @@ export interface ConnectedWorker {
   readonly channel: ComputeWorkerChannel;
   readonly closed: Effect.Effect<void>;
 }
+
+/** A sink for frames and the bytes it yields, for a guest reached through a process's stdin. */
+export const frameStream = Effect.gen(function* () {
+  const queue = yield* Queue.bounded<Uint8Array>(16);
+  const send: FrameSink = Effect.fnUntraced(function* (frame) {
+    if (!(yield* Queue.offer(queue, yield* encodeFrame(frame))))
+      return yield* failure("unavailable", "channel");
+  });
+  // Once nothing reads the bytes, a waiting sender must fail instead of hanging.
+  return { bytes: Stream.fromQueue(queue).pipe(Stream.ensuring(Queue.shutdown(queue))), send };
+});
 
 /** Waits for the guest's handshake, then multiplexes calls. The pipe lives as long as the scope. */
 export const connectWorker = Effect.fn("ComputeWorker.connect")(function* (pipe: WorkerPipe) {

@@ -1,20 +1,30 @@
 import type { ComputeSessionContext } from "@t3tools/contracts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { isProviderNativeImageAttachment } from "@t3tools/provider-core/server/attachmentPrompt";
 import * as Effect from "effect/Effect";
 import { sameTarget } from "./Core.ts";
 
 type Runtime = ProviderAdapter.ProviderAdapterV2SessionRuntime;
 
 // An isolated session cannot opt back into a native surface through another server caller.
-export function isolatedRuntime(runtime: Runtime, context: ComputeSessionContext): Runtime {
+export function isolatedRuntime(
+  runtime: Runtime,
+  context: ComputeSessionContext,
+  /** Text put before each message, for a harness with no separate channel for turn context. */
+  preamble?: (current: ComputeSessionContext) => string,
+): Runtime {
   const { binding } = context;
-  const unsupported = () =>
+  const refuse = (detail: string) =>
     Effect.fail(
-      new ProviderAdapter.ProviderAdapterProtocolError({
-        driver: runtime.driver,
-        detail: "Native provider actions are unavailable for a sandbox. Resume with T3 context.",
-      }),
+      new ProviderAdapter.ProviderAdapterProtocolError({ driver: runtime.driver, detail }),
     );
+  const unsupported = () =>
+    refuse("Native provider actions are unavailable for a sandbox. Resume with T3 context.");
+  const imagesOnly = ({ message }: Pick<ProviderAdapter.ProviderAdapterV2TurnInput, "message">) =>
+    message.attachments.every(isProviderNativeImageAttachment)
+      ? Effect.void
+      : refuse("A sandbox accepts image bytes only. Put other files in its workspace.");
+  let latest = context;
   const valid = (
     input: Pick<ProviderAdapter.ProviderAdapterV2TurnInput, "threadId" | "runtimePolicy">,
   ) => {
@@ -30,8 +40,21 @@ export function isolatedRuntime(runtime: Runtime, context: ComputeSessionContext
       !input.runtimePolicy.workspace
     );
   };
-  const startTurn: Runtime["startTurn"] = (input) =>
-    valid(input) ? runtime.startTurn(input) : unsupported();
+  const startTurn: Runtime["startTurn"] = (input) => {
+    if (!valid(input)) return unsupported();
+    latest = input.runtimePolicy.compute ?? latest;
+    const before = preamble?.(latest) ?? "";
+    return Effect.andThen(
+      imagesOnly(input),
+      runtime.startTurn({
+        ...input,
+        message: { ...input.message, text: before + input.message.text },
+        ...(input.inlineContextLength === undefined
+          ? {}
+          : { inlineContextLength: before.length + input.inlineContextLength }),
+      }),
+    );
+  };
   return {
     instanceId: runtime.instanceId,
     driver: runtime.driver,
@@ -84,7 +107,14 @@ export function isolatedRuntime(runtime: Runtime, context: ComputeSessionContext
       });
     },
     interruptTurn: runtime.interruptTurn,
-    steerTurn: runtime.steerTurn,
+    steerTurn: (input) =>
+      Effect.andThen(
+        imagesOnly(input),
+        runtime.steerTurn({
+          ...input,
+          message: { ...input.message, text: (preamble?.(latest) ?? "") + input.message.text },
+        }),
+      ),
     respondToRuntimeRequest: runtime.respondToRuntimeRequest,
     resumeThread: unsupported,
     readThreadSnapshot: unsupported,

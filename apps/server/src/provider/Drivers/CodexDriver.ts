@@ -280,6 +280,7 @@ export const CodexDriver: ProviderDriver<
           Effect.map((value) => value.models),
         ),
         compatibility: installation.compatibility,
+        renewLogin: Effect.suspend(() => checkUsageLimits).pipe(Effect.ignore),
       },
     ).pipe(
       Effect.mapError(

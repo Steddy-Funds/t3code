@@ -210,6 +210,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         onSessionInit: (cwd) => Queue.offer(workspaceRescans, cwd).pipe(Effect.asVoid),
         modelCatalog,
         routeModelCatalog: modelRoutes.route,
+        renewLogin: Effect.suspend(() => checkUsageLimits).pipe(Effect.ignore),
       },
     ).pipe(
       Effect.mapError(

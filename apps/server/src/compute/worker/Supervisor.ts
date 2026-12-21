@@ -1,0 +1,558 @@
+// Runs inside the sandbox, and as the process adapter on a raw host. It owns every process it
+// starts, so an exit is reported only once nothing the job started is left.
+// oxlint-disable effecttsgo/node-builtin-import -- Jobs need their own process group, and exit proof needs the raw child events.
+import * as ChildProcess from "node:child_process";
+import * as Fs from "node:fs/promises";
+import * as Path from "node:path";
+import { StringDecoder } from "node:string_decoder";
+import * as NodeSocket from "@effect/platform-node/NodeSocket";
+import {
+  ComputeFailure,
+  type ComputeExitProof,
+  type ComputeJobEvent,
+  type ComputeJobId,
+  type ComputeProcessOperation,
+  type ComputeResourceRequest,
+  type ComputeTargetRef,
+  type ComputeWorkerCommand,
+  type ComputeWorkerContext,
+  type ComputeWorkerJobStatus,
+  type ComputeWorkerRequest,
+  type ComputeWorkerResult,
+  type ThreadId,
+} from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
+import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schedule from "effect/Schedule";
+import * as Stream from "effect/Stream";
+
+import type { ComputeGuestWorkspace, ComputeWorkerChannel } from "../ComputePorts.ts";
+import { failure, fingerprint, sameTarget } from "../Core.ts";
+import { files, rootDirectory } from "./Files.ts";
+import { JOB_MARKER, jobProcesses, limited, signalProcess, takeSample } from "./Processes.ts";
+
+const RETAINED_BYTES = 4 * 1024 * 1024;
+const EVENT_CHARS = 64 * 1024;
+const OUTPUT_CHARS = 256 * 1024;
+const MAX_JOBS = 64;
+const MAX_FINISHED = 256;
+// A longer command is still running, not failed: the caller gets its handle and follows it.
+const FOREGROUND = "2 minutes";
+
+// Only what a shell needs to find its tools and reach the network. T3, provider and login
+// variables of the hosting process never reach a job.
+const ENVIRONMENT =
+  /^(?:PATH|HOME|USER|LOGNAME|SHELL|LANG|LC_[A-Z]+|TZ|TMPDIR|(?:https?|no|all)_proxy|(?:HTTPS?|NO|ALL)_PROXY|SSL_CERT_(?:FILE|DIR)|NODE_EXTRA_CA_CERTS)$/;
+
+type ProcessCommand = Extract<ComputeWorkerCommand, { jobId: ComputeJobId; expiresAtMs: number }>;
+
+interface Job {
+  readonly marker: string;
+  readonly context: ComputeWorkerContext;
+  readonly requestDigest: string;
+  readonly operation: ComputeProcessOperation;
+  readonly events: ComputeJobEvent[];
+  readonly waiting: Set<() => void>;
+  readonly finished: Deferred.Deferred<void>;
+  retained: number;
+  dropped: boolean;
+  sequence: number;
+  pid: number;
+  leader: { readonly exitCode: number | null; readonly signal: string | null } | null;
+  closed: boolean;
+  stopping: boolean;
+  pty: PtyAdapter.PtyProcess | null;
+  exit: ComputeExitProof | null;
+}
+
+function push(job: Job, channel: "stdout" | "stderr" | "pty", text: string) {
+  for (let at = 0; at < text.length; at += EVENT_CHARS) {
+    const data = text.slice(at, at + EVENT_CHARS);
+    job.events.push({ kind: "output", sequence: ++job.sequence, channel, data });
+    job.retained += data.length;
+  }
+  while (job.retained > RETAINED_BYTES) {
+    const [oldest] = job.events.splice(0, 1);
+    if (oldest?.kind === "output") job.retained -= oldest.data.length;
+    job.dropped = true;
+  }
+  wake(job);
+}
+
+function wake(job: Job) {
+  const checks = [...job.waiting];
+  job.waiting.clear();
+  for (const check of checks) check();
+}
+
+const waitFor = (job: Job, ready: () => boolean) =>
+  Effect.callback<void>((resume) => {
+    const check = () => {
+      if (ready()) resume(Effect.void);
+      else job.waiting.add(check);
+    };
+    check();
+    return Effect.sync(() => job.waiting.delete(check));
+  });
+
+function commandOutput(job: Job) {
+  const collect = (wanted: "stdout" | "stderr") => {
+    const text = job.events
+      .map((event) => (event.kind === "output" && event.channel === wanted ? event.data : ""))
+      .join("");
+    return { text: text.slice(-OUTPUT_CHARS), cut: text.length > OUTPUT_CHARS };
+  };
+  const stdout = collect("stdout");
+  const stderr = collect("stderr");
+  return {
+    stdout: stdout.text,
+    stderr: stderr.text,
+    truncated: job.dropped || stdout.cut || stderr.cut,
+  };
+}
+
+const status = (job: Job): ComputeWorkerJobStatus =>
+  job.exit
+    ? {
+        state: "exited",
+        exit: job.exit,
+        ...(job.operation.kind === "terminal" ? {} : { output: commandOutput(job) }),
+      }
+    : { state: "running", handle: `pid:${job.pid}` };
+
+export interface SupervisorOptions {
+  readonly target: ComputeTargetRef | null;
+  readonly environment: NodeJS.ProcessEnv;
+  /** Handles capture, restore, blobs and skill installation. */
+  readonly workspace?: ComputeGuestWorkspace;
+  /** The verified bundle directory that serves this request's skill reads. */
+  readonly skills?: (context: ComputeWorkerContext) => Effect.Effect<string, ComputeFailure>;
+}
+
+/**
+ * Starts the job supervisor. Closing the scope kills every job it started. `principal` separates
+ * callers that share one supervisor: none can see or stop another's jobs.
+ */
+export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
+  options: SupervisorOptions,
+) {
+  const platform = yield* HostProcess.Platform;
+  const ptys = yield* PtyAdapter.PtyAdapter;
+  const scope = yield* Effect.scope;
+  const jobs = new Map<string, Job>();
+  const fences = new Map<ThreadId, { binding: number; policy: number }>();
+  const environment = Object.fromEntries(
+    Object.entries(options.environment).filter(([name]) => ENVIRONMENT.test(name)),
+  );
+
+  const alive = (job: Job) => jobProcesses(platform, job.marker, job.pid);
+
+  const signalAll = (job: Job, signal: NodeJS.Signals) =>
+    Effect.tryPromise(async () => {
+      for (const { pid } of await alive(job)) signalProcess(pid, signal);
+    }).pipe(Effect.ignore);
+
+  // Repeats until the exit is proven, so a process that forks during the scan is caught next time.
+  const stopProcesses = Effect.fn("ComputeWorker.stopProcesses")(function* (job: Job) {
+    if (job.stopping) return;
+    job.stopping = true;
+    yield* signalAll(job, "SIGTERM");
+    yield* Effect.sleep("2 seconds");
+    while (!job.exit) {
+      yield* signalAll(job, "SIGKILL");
+      yield* Effect.sleep("250 millis");
+    }
+  });
+  const stop = (job: Job) =>
+    job.exit ? Effect.void : stopProcesses(job).pipe(Effect.forkIn(scope), Effect.asVoid);
+
+  const settle = Effect.fn("ComputeWorker.settle")(function* (job: Job) {
+    yield* waitFor(job, () => job.leader !== null);
+    while (true) {
+      const live = yield* Effect.tryPromise(() => alive(job)).pipe(Effect.option);
+      // An open output pipe means a descendant the scan can't see still holds it.
+      if (job.closed && Option.isSome(live) && live.value.length === 0) break;
+      yield* Effect.sleep("200 millis");
+    }
+    const { exitCode, signal } = job.leader ?? { exitCode: null, signal: null };
+    job.exit = {
+      kind: job.stopping ? "terminated" : "exited",
+      confirmedAtMs: yield* Clock.currentTimeMillis,
+      exitCode: job.stopping ? null : exitCode,
+      signal: job.stopping ? (signal ?? "SIGTERM") : signal,
+    };
+    job.events.push({ kind: "exit", sequence: ++job.sequence, exit: job.exit });
+    wake(job);
+    yield* Deferred.succeed(job.finished, undefined);
+  });
+
+  const enforce = Effect.fn("ComputeWorker.enforce")(function* (
+    job: Job,
+    expiresAtMs: number,
+    resources: ComputeResourceRequest | null,
+  ) {
+    while (!job.exit) {
+      const left = expiresAtMs - (yield* Clock.currentTimeMillis);
+      if (left <= 0) return yield* stop(job);
+      if (resources) {
+        const live = yield* Effect.tryPromise(() => alive(job)).pipe(
+          Effect.orElseSucceed(() => []),
+        );
+        if (live.reduce((sum, { rss }) => sum + rss, 0) > resources.memoryBytes) {
+          push(
+            job,
+            job.operation.kind === "terminal" ? "pty" : "stderr",
+            "\nStopped: this job used more memory than it reserved.\n",
+          );
+          return yield* stop(job);
+        }
+      }
+      yield* Effect.sleep(Math.min(left, resources ? 1000 : 60_000));
+    }
+  });
+
+  yield* Effect.addFinalizer(() =>
+    Effect.forEach(
+      [...jobs.values()].filter((job) => !job.exit),
+      (job) =>
+        signalAll(job, "SIGKILL").pipe(Effect.repeat({ times: 3, schedule: Schedule.spaced(50) })),
+      { concurrency: "unbounded", discard: true },
+    ),
+  );
+
+  const freePort = (port: number) =>
+    Effect.gen(function* () {
+      for (const job of jobs.values())
+        if (!job.exit && job.operation.kind === "service" && job.operation.port === port)
+          return false;
+      const used = yield* connect(port).pipe(Effect.scoped, Effect.option);
+      return Option.isNone(used);
+    });
+
+  const start = Effect.fn("ComputeWorker.start")(function* (
+    job: Job,
+    { operation, resources }: ProcessCommand,
+  ) {
+    const { roots } = job.context;
+    const cwd = yield* Effect.tryPromise({
+      try: async () => {
+        // Raw exec is a shell as the host user, so its roots limit file operations only.
+        if (resources) return await rootDirectory(roots, operation.cwd);
+        const absolute = Path.resolve(roots[0] ?? "/", operation.cwd);
+        if (!(await Fs.stat(absolute)).isDirectory()) throw failure("denied", "roots");
+        return absolute;
+      },
+      catch: (error) =>
+        error instanceof ComputeFailure ? error : failure("not_found", "workspace"),
+    });
+    if (operation.kind === "service" && !(yield* freePort(operation.port)))
+      return yield* failure("busy", "job");
+    const shell = yield* Effect.tryPromise(() => Fs.access("/bin/bash")).pipe(
+      Effect.as("/bin/bash"),
+      Effect.orElseSucceed(() => "/bin/sh"),
+    );
+    const plain: [string, ...string[]] =
+      operation.kind === "git"
+        ? ["git", ...operation.args]
+        : operation.kind === "terminal"
+          ? [shell, "-l"]
+          : [shell, "-c", operation.command];
+    const [file, ...args] = resources
+      ? yield* Effect.tryPromise({
+          try: () => limited(plain, resources),
+          catch: () => failure("unavailable", "quota"),
+        })
+      : plain;
+    const env = {
+      ...environment,
+      [JOB_MARKER]: job.marker,
+      ...(operation.kind === "git" ? { GIT_TERMINAL_PROMPT: "0" } : {}),
+      ...(operation.kind === "service" ? { PORT: String(operation.port) } : {}),
+    };
+    if (operation.kind === "terminal") {
+      const pty = yield* ptys
+        .spawn({
+          shell: file,
+          args,
+          cwd,
+          cols: operation.columns,
+          rows: operation.rows,
+          env: { ...env, TERM: "xterm-256color", COLORTERM: "truecolor" },
+        })
+        .pipe(Effect.mapError(() => failure("unavailable", "job")));
+      job.pid = pty.pid;
+      job.pty = pty;
+      pty.onData((data) => push(job, "pty", data));
+      pty.onExit(({ exitCode, signal }) => {
+        job.leader = { exitCode, signal: signal ? String(signal) : null };
+        job.closed = true;
+        wake(job);
+      });
+      return;
+    }
+    const input = operation.kind === "exec" ? operation.stdin : undefined;
+    yield* Effect.callback<void>((resume) => {
+      const child = ChildProcess.spawn(file, args, {
+        cwd,
+        env,
+        detached: true,
+        stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+      });
+      for (const channel of ["stdout", "stderr"] as const) {
+        const decoder = new StringDecoder("utf8");
+        child[channel]?.on("data", (data: Buffer) => push(job, channel, decoder.write(data)));
+      }
+      child.once("spawn", () => {
+        job.pid = child.pid ?? 0;
+        // A command may exit without reading its input.
+        child.stdin?.on("error", () => undefined);
+        child.stdin?.end(input);
+        resume(Effect.void);
+      });
+      child.once("error", () => {
+        if (job.pid) return;
+        push(job, "stderr", `${Path.basename(file)}: command could not be started\n`);
+        job.leader = { exitCode: 127, signal: null };
+        job.closed = true;
+        resume(Effect.void);
+      });
+      child.once("exit", (exitCode, signal) => {
+        job.leader = { exitCode, signal };
+        wake(job);
+      });
+      child.once("close", () => {
+        job.closed = true;
+      });
+    });
+  });
+
+  const launch = Effect.fn("ComputeWorker.launch")(function* (
+    key: string,
+    request: ComputeWorkerRequest,
+    command: ProcessCommand,
+  ) {
+    const { operation, jobId, resources, expiresAtMs } = command;
+    const requestDigest = fingerprint([request.context, command]);
+    const existing = jobs.get(key);
+    if (existing) {
+      if (existing.requestDigest !== requestDigest)
+        return yield* failure("request_conflict", "idempotency");
+      return existing;
+    }
+    if (platform === "win32") return yield* failure("unsupported_surface", "job");
+    if (expiresAtMs <= (yield* Clock.currentTimeMillis)) return yield* failure("denied", "expired");
+    const finished = [...jobs].filter(([, job]) => job.exit);
+    if (jobs.size - finished.length >= MAX_JOBS) return yield* failure("busy", "quota");
+    for (const [old] of finished.slice(0, finished.length - MAX_FINISHED)) jobs.delete(old);
+    const job: Job = {
+      marker: fingerprint([key, jobId, requestDigest]),
+      context: request.context,
+      requestDigest,
+      operation,
+      events: [],
+      waiting: new Set(),
+      finished: yield* Deferred.make<void>(),
+      retained: 0,
+      dropped: false,
+      sequence: 0,
+      pid: 0,
+      leader: null,
+      closed: false,
+      stopping: false,
+      pty: null,
+      exit: null,
+    };
+    jobs.set(key, job);
+    yield* start(job, command).pipe(Effect.tapError(() => Effect.sync(() => jobs.delete(key))));
+    yield* settle(job).pipe(Effect.forkIn(scope));
+    yield* enforce(job, expiresAtMs, resources).pipe(Effect.forkIn(scope));
+    return job;
+  }, Effect.uninterruptible);
+
+  const fence = ({ context, command }: ComputeWorkerRequest) => {
+    const { threadId, bindingRevision: binding, policyRevision: policy } = context;
+    const seen = fences.get(threadId) ?? { binding: 0, policy: 0 };
+    fences.set(threadId, {
+      binding: Math.max(binding, seen.binding),
+      policy: Math.max(policy, seen.policy),
+    });
+    // Following or stopping a job that already runs stays possible after its thread moved on.
+    if (["sample", "inspect", "cancel", "events"].includes(command.kind)) return Effect.void;
+    if (command.kind === "terminal" && command.action.kind === "close") return Effect.void;
+    if (binding < seen.binding) return Effect.fail(failure("stale_binding", "workspace"));
+    if (policy < seen.policy) return Effect.fail(failure("denied", "policy"));
+    return Effect.void;
+  };
+
+  const channel = (principal: string): ComputeWorkerChannel => {
+    const keyOf = (jobId: ComputeJobId) => fingerprint([principal, jobId]);
+    const own = ({ context }: ComputeWorkerRequest, jobId: ComputeJobId) => {
+      const job = jobs.get(keyOf(jobId));
+      if (!job) return Effect.succeed(null);
+      const { threadId, workspaceId, bindingRevision } = job.context;
+      return threadId === context.threadId &&
+        workspaceId === context.workspaceId &&
+        bindingRevision === context.bindingRevision
+        ? Effect.succeed(job)
+        : Effect.fail(failure("denied", "job"));
+    };
+    const admit = (request: ComputeWorkerRequest) =>
+      options.target && !sameTarget(options.target, request.target)
+        ? Effect.fail(failure("denied", "generation"))
+        : fence(request);
+
+    const request = Effect.fn("ComputeWorker.request")(function* (
+      message: ComputeWorkerRequest,
+    ): Effect.fn.Return<ComputeWorkerResult, ComputeFailure> {
+      yield* admit(message);
+      const { command, context } = message;
+      switch (command.kind) {
+        case "sample": {
+          const now = yield* Clock.currentTimeMillis;
+          return {
+            kind: "sample",
+            sample: yield* Effect.tryPromise({
+              try: () => takeSample(environment.HOME ?? "/", now),
+              catch: () => failure("unavailable", "stale_sample"),
+            }),
+          };
+        }
+        case "dispatch": {
+          if ("jobId" in command) {
+            const job = yield* launch(keyOf(command.jobId), message, command);
+            const { operation } = command;
+            const background =
+              operation.kind === "terminal" ||
+              operation.kind === "service" ||
+              (operation.kind === "exec" && operation.detached);
+            if (!background)
+              yield* Deferred.await(job.finished).pipe(Effect.timeoutOption(FOREGROUND));
+            return { kind: "job", jobId: command.jobId, status: status(job) };
+          }
+          const { operation } = command;
+          if (operation.kind !== "skill") return yield* files(context.roots, operation);
+          if (!options.skills) return yield* failure("unavailable", "skill_bundle");
+          if (operation.name.includes("/") || Path.isAbsolute(operation.path))
+            return yield* failure("denied", "roots");
+          const bundle = yield* options.skills(context);
+          return yield* files([Path.join(bundle, operation.name)], {
+            kind: "read",
+            path: operation.path,
+          });
+        }
+        case "inspect":
+        case "cancel": {
+          const { jobId } = command;
+          const job = yield* own(message, jobId);
+          if (!job) return { kind: "job", jobId, status: { state: "unknown" } };
+          if (command.kind === "cancel") {
+            yield* stop(job);
+            yield* Deferred.await(job.finished).pipe(Effect.timeoutOption("10 seconds"));
+          }
+          return { kind: "job", jobId, status: status(job) };
+        }
+        case "terminal": {
+          const job = yield* own(message, command.jobId);
+          if (!job?.pty || job.exit || job.leader) return yield* failure("unavailable", "job");
+          const { action } = command;
+          const { pty } = job;
+          if (action.kind === "close") yield* stop(job);
+          else if (action.kind !== "attach")
+            yield* Effect.try({
+              try: () =>
+                action.kind === "input"
+                  ? pty.write(action.data)
+                  : pty.resize(action.columns, action.rows),
+              catch: () => failure("unavailable", "job"),
+            });
+          return { kind: "ack" };
+        }
+        case "events":
+        case "tunnel":
+          return yield* failure("invalid_request", "protocol");
+        default:
+          if (!options.workspace) return yield* failure("unsupported_surface", "workspace");
+          return yield* options.workspace({ ...message, command });
+      }
+    });
+
+    const events = (message: ComputeWorkerRequest) =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          yield* admit(message);
+          const { command } = message;
+          if (command.kind !== "events") return yield* failure("invalid_request", "protocol");
+          const job = yield* own(message, command.jobId);
+          if (!job) return yield* failure("not_found", "job");
+          return Stream.paginate(command.after, (after) =>
+            Effect.gen(function* () {
+              yield* waitFor(job, () => job.exit !== null || job.sequence > after);
+              const next = job.events.filter((event) => event.sequence > after);
+              const last = next.at(-1);
+              return [
+                next,
+                last && last.kind !== "exit" ? Option.some(last.sequence) : Option.none<number>(),
+              ] as const;
+            }),
+          );
+        }),
+      );
+
+    const tunnel: ComputeWorkerChannel["tunnel"] = (message, outgoing) =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          yield* admit(message);
+          const { command } = message;
+          if (command.kind !== "tunnel") return yield* failure("invalid_request", "protocol");
+          const job = yield* own(message, command.serviceJobId);
+          if (
+            !job ||
+            job.exit ||
+            job.operation.kind !== "service" ||
+            job.operation.port !== command.port
+          )
+            return yield* failure("denied", "job");
+          const socket = yield* connect(command.port);
+          yield* outgoing.pipe(
+            Stream.runForEach((chunk) => socket.writer.write(chunk)),
+            Effect.ignore,
+            Effect.forkScoped,
+          );
+          return Stream.paginate(undefined, () =>
+            socket.reader.pull.pipe(
+              Effect.map(
+                (chunks) =>
+                  [
+                    chunks.map((chunk) =>
+                      typeof chunk === "string" ? new TextEncoder().encode(chunk) : chunk,
+                    ),
+                    Option.some(undefined),
+                  ] as const,
+              ),
+              // The service closing its connection ends the stream; it isn't a transport failure.
+              Effect.orElseSucceed(() => [[], Option.none<undefined>()] as const),
+            ),
+          );
+        }),
+      );
+
+    return { request, events, tunnel };
+  };
+
+  return { channel };
+});
+
+const connect = Effect.fn("ComputeWorker.connect")(
+  function* (port: number) {
+    const dial = Effect.fnUntraced(function* (host: string) {
+      const socket = yield* NodeSocket.makeNet({ host, port, openTimeout: "5 seconds" });
+      return { reader: yield* socket.reader, writer: yield* socket.writer };
+    });
+    return yield* dial("127.0.0.1").pipe(Effect.catch(() => dial("::1")));
+  },
+  Effect.mapError(() => failure("unavailable", "job")),
+);

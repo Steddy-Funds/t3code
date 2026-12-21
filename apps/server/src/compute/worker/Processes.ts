@@ -1,0 +1,94 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Exit proof reads the process table directly.
+import * as ChildProcess from "node:child_process";
+import * as Fs from "node:fs/promises";
+import * as Os from "node:os";
+import { promisify } from "node:util";
+import type { ComputeSample } from "@t3tools/contracts";
+
+// Inherited by every descendant, so one that leaves the process group is still found.
+export const JOB_MARKER = "T3_COMPUTE_JOB";
+
+const exec = promisify(ChildProcess.execFile);
+const lines = (text: string) => text.split("\n").filter((line) => line.trim() !== "");
+
+const read = (path: string) => Fs.readFile(path, "utf8").catch(() => null);
+
+async function linuxProcesses(marker: string, leader: number) {
+  const entries = (await Fs.readdir("/proc")).filter((name) => /^\d+$/.test(name));
+  const found = await Promise.all(
+    entries.map(async (pid) => {
+      const stat = await read(`/proc/${pid}/stat`);
+      if (stat === null) return null;
+      const [state, , group, session] = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+      if (state === "Z" || state === "X") return null;
+      if (Number(group) !== leader && Number(session) !== leader) {
+        const environ = await read(`/proc/${pid}/environ`);
+        if (!environ?.split("\0").includes(`${JOB_MARKER}=${marker}`)) return null;
+      }
+      const status = (await read(`/proc/${pid}/status`)) ?? "";
+      return { pid: Number(pid), rss: Number(/^VmRSS:\s+(\d+)/m.exec(status)?.[1] ?? 0) * 1024 };
+    }),
+  );
+  return found.filter((entry) => entry !== null);
+}
+
+async function posixProcesses(leader: number) {
+  const { stdout } = await exec("ps", ["-axo", "pid=,pgid=,stat=,rss="], {
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  return lines(stdout).flatMap((line) => {
+    const [pid, group, state, rss] = line.trim().split(/\s+/);
+    return Number(group) === leader && !state?.startsWith("Z")
+      ? [{ pid: Number(pid), rss: Number(rss) * 1024 }]
+      : [];
+  });
+}
+
+/** Every live process a job started. Rejects when the process table can't be read. */
+export const jobProcesses = (platform: NodeJS.Platform, marker: string, leader: number) =>
+  platform === "linux" ? linuxProcesses(marker, leader) : posixProcesses(leader);
+
+export function signalProcess(pid: number, signal: NodeJS.Signals) {
+  try {
+    process.kill(pid, signal);
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
+  }
+}
+
+let nextCpu = 0;
+
+/** Wraps a command so the kernel holds it to its reserved cores and file size. */
+export async function limited(
+  command: readonly [string, ...string[]],
+  { cpuMillicores, diskBytes }: { cpuMillicores: number; diskBytes: number },
+): Promise<[string, ...string[]]> {
+  const allowed = /^Cpus_allowed_list:\s*(\S+)/m.exec(
+    await Fs.readFile("/proc/self/status", "utf8"),
+  )?.[1];
+  const cpus = (allowed ?? "0").split(",").flatMap((range) => {
+    const [first = 0, last = first] = range.split("-").map(Number);
+    return Array.from({ length: last - first + 1 }, (_, index) => first + index);
+  });
+  const count = Math.min(cpus.length, Math.ceil(cpuMillicores / 1000));
+  const picked = Array.from({ length: count }, (_, index) => cpus[(nextCpu + index) % cpus.length]);
+  nextCpu = (nextCpu + count) % cpus.length;
+  return ["taskset", "-c", picked.join(","), "prlimit", `--fsize=${diskBytes}`, "--", ...command];
+}
+
+export async function takeSample(path: string, now: number): Promise<ComputeSample> {
+  const disk = await Fs.statfs(path);
+  const cpu = Os.availableParallelism() * 1000;
+  const memory = Os.totalmem();
+  const diskBytes = disk.blocks * disk.bsize;
+  return {
+    sampledAtMs: now,
+    receivedAtMs: now,
+    total: { cpuMillicores: cpu, memoryBytes: memory, diskBytes },
+    available: {
+      cpuMillicores: Math.max(0, Math.floor(cpu - (Os.loadavg()[0] ?? 0) * 1000)),
+      memoryBytes: Math.min(memory, Os.freemem()),
+      diskBytes: Math.min(diskBytes, disk.bavail * disk.bsize),
+    },
+  };
+}

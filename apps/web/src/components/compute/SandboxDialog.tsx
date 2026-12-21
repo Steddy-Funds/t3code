@@ -38,6 +38,7 @@ import { Dialog, DialogPopup } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Radio, RadioGroup } from "../ui/radio-group";
 import { Spinner } from "../ui/spinner";
+import { isFullCommit } from "./sandbox.logic";
 import { GrantForm, type GrantPreset, SandboxAccess } from "./SandboxAccess";
 import { CreateSandboxForm, ReserveSandboxForm } from "./SandboxSpend";
 import { SandboxTargets } from "./SandboxTargets";
@@ -209,7 +210,7 @@ function ChooseSandbox({ threadRef, status, go, onClose }: StepProps) {
   const source: ComputeWorkspaceSource | null =
     from === "worker"
       ? { kind: "worker" }
-      : /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(revision)
+      : isFullCommit(revision)
         ? { kind: "revision", commit: revision }
         : null;
 

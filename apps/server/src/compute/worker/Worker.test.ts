@@ -322,6 +322,24 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       assert(last?.kind === "exit");
       assert.equal(last.exit.exitCode, 4);
       assert.equal((yield* act({ kind: "input", data: "x" }).pipe(Effect.flip)).reason, "job");
+
+      const closing = yield* run({ kind: "terminal", cwd: root, columns: 80, rows: 24 });
+      const jobEvents = events(closing.jobId);
+      const typed = "trap 'echo hung-up; exit' HUP; echo rea''dy\n";
+      yield* channel.request(
+        message({
+          kind: "terminal",
+          jobId: closing.jobId,
+          action: { kind: "input", data: typed },
+        }),
+      );
+      let shown = "";
+      yield* jobEvents.pipe(
+        Stream.takeUntil((event) => (shown += text([event])).includes("ready")),
+        Stream.runDrain,
+      );
+      yield* channel.request(message({ kind: "cancel", jobId: closing.jobId }));
+      assert.match(text(yield* Stream.runCollect(jobEvents)), /\nhung-up/);
     }),
   );
 

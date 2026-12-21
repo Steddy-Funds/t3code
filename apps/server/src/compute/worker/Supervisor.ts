@@ -183,6 +183,8 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
   const stopProcesses = Effect.fn("ComputeWorker.stopProcesses")(function* (job: Job) {
     if (job.stopping) return;
     job.stopping = true;
+    // Interactive shells ignore SIGTERM. A closing terminal sends them SIGHUP.
+    if (job.operation.kind === "terminal") yield* signalAll(job, "SIGHUP");
     yield* signalAll(job, "SIGTERM");
     yield* Effect.sleep("2 seconds");
     while (!job.exit) {

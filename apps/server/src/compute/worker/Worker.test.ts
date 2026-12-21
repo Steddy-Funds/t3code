@@ -456,7 +456,8 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
           action: { kind: "input", data: typed },
         }),
       );
-      assert.include(text(yield* Stream.runCollect(events(terminal.jobId))), "[t3-job]");
+      const shown = text(yield* Stream.runCollect(events(terminal.jobId)));
+      assert.include(shown, "[t3-job]", shown);
     }),
   );
 });

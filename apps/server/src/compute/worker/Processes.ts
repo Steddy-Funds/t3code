@@ -2,13 +2,13 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
-import { promisify } from "node:util";
+import * as NodeUtil from "node:util";
 import type { ComputeSample } from "@t3tools/contracts";
 
 // Inherited by every descendant, so one that leaves the process group is still found.
 export const JOB_MARKER = "T3_COMPUTE_JOB";
 
-const exec = promisify(NodeChildProcess.execFile);
+const exec = NodeUtil.promisify(NodeChildProcess.execFile);
 const lines = (text: string) => text.split("\n").filter((line) => line.trim() !== "");
 
 const read = (path: string) => NodeFSP.readFile(path, "utf8").catch(() => null);

@@ -12,8 +12,8 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import * as Fs from "node:fs/promises";
-import * as Path from "node:path";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
 
 import type { ComputeGuestWorkspace, ComputeGuestWorkspaceRequest } from "../ComputePorts.ts";
 import { digest, failure, fingerprint } from "../Core.ts";
@@ -58,7 +58,7 @@ const readClaim = Schema.decodeUnknownSync(Schema.fromJsonString(RootClaim));
 
 async function readRecord<A>(path: string, decode: (text: string) => A): Promise<A | null> {
   try {
-    return decode(await Fs.readFile(path, "utf8"));
+    return decode(await NodeFSP.readFile(path, "utf8"));
   } catch (error) {
     if (isMissing(error)) return null;
     throw error;
@@ -66,9 +66,9 @@ async function readRecord<A>(path: string, decode: (text: string) => A): Promise
 }
 
 async function writeRecord(path: string, value: WorkspaceState | RootClaim) {
-  await Fs.mkdir(Path.dirname(path), { recursive: true, mode: 0o700 });
-  await Fs.writeFile(`${path}.part`, JSON.stringify(value), { mode: 0o600 });
-  await Fs.rename(`${path}.part`, path);
+  await NodeFSP.mkdir(NodePath.dirname(path), { recursive: true, mode: 0o700 });
+  await NodeFSP.writeFile(`${path}.part`, JSON.stringify(value), { mode: 0o600 });
+  await NodeFSP.rename(`${path}.part`, path);
 }
 
 function checkRoots(roots: readonly string[]) {
@@ -80,13 +80,13 @@ function checkRoots(roots: readonly string[]) {
       throw failure("denied", "roots");
 }
 
-const isBusy = (error: unknown) => error instanceof ComputeFailure && error.code === "busy";
+const isFailure = Schema.is(ComputeFailure);
+const isBusy = (error: unknown) => isFailure(error) && error.code === "busy";
 
 const attempt = <A>(run: () => Promise<A>) =>
   Effect.tryPromise({
     try: run,
-    catch: (error) =>
-      error instanceof ComputeFailure ? error : failure("unavailable", "workspace"),
+    catch: (error) => (isFailure(error) ? error : failure("unavailable", "workspace")),
   });
 
 export interface GuestWorkspaceOptions {
@@ -107,15 +107,15 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     return next;
   };
   const folder = (context: ComputeWorkerContext) =>
-    Path.join(stateDir, "workspaces", digest(context.workspaceId));
-  const statePath = (context: ComputeWorkerContext) => Path.join(folder(context), "state.json");
-  const claimPath = (root: string) => Path.join(stateDir, "roots", `${digest(root)}.json`);
+    NodePath.join(stateDir, "workspaces", digest(context.workspaceId));
+  const statePath = (context: ComputeWorkerContext) => NodePath.join(folder(context), "state.json");
+  const claimPath = (root: string) => NodePath.join(stateDir, "roots", `${digest(root)}.json`);
 
   // Without a configured user, a privileged supervisor still never runs Git as itself.
   const ownerOf = async (root: string): Promise<JobUser | undefined> => {
     if (options.user || process.getuid?.() !== 0) return options.user;
-    for (let path = root; ; path = Path.dirname(path)) {
-      const stats = await Fs.lstat(path).catch(() => null);
+    for (let path = root; ; path = NodePath.dirname(path)) {
+      const stats = await NodeFSP.lstat(path).catch(() => null);
       if (stats) return stats.uid === 0 ? undefined : { uid: stats.uid, gid: stats.gid };
     }
   };
@@ -203,7 +203,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
   const capture = async (context: ComputeWorkerContext, command: Command<"capture">) => {
     const state = await loadState(context);
     if (command.revision < state.revision) throw failure("stale_binding", "workspace");
-    const blobs = await openBlobs(Path.join(folder(context), "blobs"));
+    const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
     for (let tries = 1; ; tries++) {
       try {
         return await captureOnce(context, command, state, blobs);
@@ -220,7 +220,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
   ): Promise<ComputeWorkerResult> => {
     const { roots, threadId, workspaceId } = context;
     const state = await loadState(context);
-    const blobs = await openBlobs(Path.join(folder(context), "blobs"));
+    const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
     const claimed = { threadId, workspaceId, manifest: command.manifest };
     const pending: Array<{ root: string; at: number }> = [];
     for (const [at, root] of roots.entries()) {
@@ -291,21 +291,21 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
       case "installSkills":
         return exclusive(async () => {
           const state = await loadState(context);
-          const blobs = await openBlobs(Path.join(folder(context), "blobs"));
+          const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
           await installSkills(skillsDir, command.manifest, blobs);
           await writeRecord(statePath(context), { ...state, skills: command.manifest });
           return { kind: "ack" };
         });
       case "fetchBlob": {
         await loadState(context);
-        const blobs = await openBlobs(Path.join(folder(context), "blobs"));
+        const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
         const { digest: id, offset } = command;
         const { bytes, final } = await blobs.chunk(id, offset);
         return { kind: "blob", digest: id, offset, base64: bytes.toString("base64"), final };
       }
       case "stageBlob": {
         await loadState(context);
-        const blobs = await openBlobs(Path.join(folder(context), "blobs"));
+        const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
         const { digest: id, offset, base64, final } = command;
         await blobs.stage(id, offset, Buffer.from(base64, "base64"), final);
         return { kind: "ack" };

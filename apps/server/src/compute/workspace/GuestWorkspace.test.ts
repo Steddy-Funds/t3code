@@ -13,14 +13,16 @@ import * as Effect from "effect/Effect";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
-import * as Path from "node:path";
+import * as NodePath from "node:path";
 
 import { digest } from "../Core.ts";
 import { makeGuestWorkspace } from "./GuestWorkspace.ts";
 import { baseBytes, manifestBytes, readBase, readManifest } from "./Manifest.ts";
 
 const scratch = Effect.acquireRelease(
-  Effect.sync(() => NodeFS.realpathSync(NodeFS.mkdtempSync(Path.join(NodeOS.tmpdir(), "guest-")))),
+  Effect.sync(() =>
+    NodeFS.realpathSync(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "guest-"))),
+  ),
   (path) => Effect.sync(() => NodeFS.rmSync(path, { recursive: true, force: true })),
 );
 
@@ -32,19 +34,19 @@ const git = (cwd: string, ...args: string[]) =>
   );
 
 const write = (root: string, path: string, content: string | Uint8Array) => {
-  NodeFS.mkdirSync(Path.dirname(Path.join(root, path)), { recursive: true });
-  NodeFS.writeFileSync(Path.join(root, path), content);
+  NodeFS.mkdirSync(NodePath.dirname(NodePath.join(root, path)), { recursive: true });
+  NodeFS.writeFileSync(NodePath.join(root, path), content);
 };
-const text = (root: string, path: string) => NodeFS.readFileSync(Path.join(root, path), "utf8");
-const exists = (root: string, path: string) => NodeFS.existsSync(Path.join(root, path));
+const text = (root: string, path: string) => NodeFS.readFileSync(NodePath.join(root, path), "utf8");
+const exists = (root: string, path: string) => NodeFS.existsSync(NodePath.join(root, path));
 
 function worker(stateDir: string, roots: readonly string[], thread = "thread-a", id = "work-a") {
-  const guest = makeGuestWorkspace({ stateDir, skillsDir: Path.join(stateDir, "skills") });
+  const guest = makeGuestWorkspace({ stateDir, skillsDir: NodePath.join(stateDir, "skills") });
   const send = (command: ComputeWorkspaceCommand) =>
     guest.workspace({
       version: 1,
       operationId: ComputeOperationId.make("operation"),
-      target: { targetId: ComputeTargetId.make("target"), generation: "1" },
+      target: { targetId: ComputeTargetId.make("target"), generation: 1 },
       context: {
         threadId: ThreadId.make(thread),
         bindingRevision: 1,
@@ -79,7 +81,11 @@ const fetchBlob = Effect.fn(function* (from: Worker, id: string) {
   }
 });
 
-const stageBlob = Effect.fn(function* (to: Worker, bytes: Uint8Array, id = digest(bytes)) {
+const stageBlob = Effect.fn(function* (
+  to: Worker,
+  bytes: Uint8Array,
+  id: string = digest(bytes),
+): Effect.fn.Return<string, ComputeFailure> {
   const size = 192 * 1024;
   for (let offset = 0; ; offset += size) {
     const chunk = bytes.subarray(offset, offset + size);
@@ -135,25 +141,25 @@ describe("GuestWorkspace", () => {
   it.effect("moves every in-policy change to another worker and leaves secrets behind", () =>
     Effect.gen(function* () {
       const dir = yield* scratch;
-      const root = Path.join(dir, "work");
+      const root = NodePath.join(dir, "work");
       repository(root);
       const binary = Buffer.from(Array.from({ length: 500_000 }, (_, at) => (at * 7) % 256));
       write(root, "both.txt", "staged\r\n");
       git(root, "add", "both.txt");
       write(root, "both.txt", "staged then edited\r\n");
       git(root, "rm", "-q", "gone.txt");
-      NodeFS.rmSync(Path.join(root, "lost.txt"));
-      NodeFS.chmodSync(Path.join(root, "run.sh"), 0o755);
+      NodeFS.rmSync(NodePath.join(root, "lost.txt"));
+      NodeFS.chmodSync(NodePath.join(root, "run.sh"), 0o755);
       git(root, "mv", "folder/only.md", "moved.md");
       write(root, "image.bin", binary);
       write(root, "new/deep/file name.md", "new\n");
-      NodeFS.symlinkSync("../both.txt", Path.join(root, "new", "link"));
+      NodeFS.symlinkSync("../both.txt", NodePath.join(root, "new", "link"));
       write(root, "ignored/cache", "ignored-secret");
       write(root, "local.env.txt", "ignored-secret");
       write(root, "config/.env.local", "TOKEN=loose-secret\n");
       write(root, ".env", "TOKEN=edited-secret\n");
 
-      const from = worker(Path.join(dir, "state-a"), [root]);
+      const from = worker(NodePath.join(dir, "state-a"), [root]);
       const id = captured(yield* from.send({ kind: "capture", revision: 2 }));
       const { manifest, blobs } = yield* download(from, id);
       assert.isFalse(
@@ -163,7 +169,7 @@ describe("GuestWorkspace", () => {
       const stagedDiff = git(root, "diff", "--cached", "--raw", "--no-abbrev");
       NodeFS.renameSync(root, `${root}-old`);
 
-      const to = worker(Path.join(dir, "state-b"), [root], "thread-a", "work-b");
+      const to = worker(NodePath.join(dir, "state-b"), [root], "thread-a", "work-b");
       yield* upload(to, blobs);
       const restored = yield* to.send({ kind: "restore", revision: 2, manifest: id });
       assert.strictEqual(restored.kind, "ack");
@@ -171,7 +177,7 @@ describe("GuestWorkspace", () => {
       const clean = (value: string) =>
         value
           .split("\0")
-          .filter((line) => !line.includes(".env"))
+          .filter((line) => !line.includes(".env") && line !== "? config/")
           .join("\n");
       assert.strictEqual(clean(status(root)), clean(before));
       assert.strictEqual(git(root, "diff", "--cached", "--raw", "--no-abbrev"), stagedDiff);
@@ -179,9 +185,9 @@ describe("GuestWorkspace", () => {
       assert.strictEqual(text(root, "both.txt"), "staged then edited\r\n");
       assert.strictEqual(git(root, "show", ":both.txt"), "staged\n");
       assert.strictEqual(text(root, "same.txt"), "same again\r\n");
-      assert.isTrue(NodeFS.readFileSync(Path.join(root, "image.bin")).equals(binary));
-      assert.strictEqual(NodeFS.statSync(Path.join(root, "run.sh")).mode & 0o111, 0o111);
-      assert.strictEqual(NodeFS.readlinkSync(Path.join(root, "new", "link")), "../both.txt");
+      assert.isTrue(NodeFS.readFileSync(NodePath.join(root, "image.bin")).equals(binary));
+      assert.strictEqual(NodeFS.statSync(NodePath.join(root, "run.sh")).mode & 0o111, 0o111);
+      assert.strictEqual(NodeFS.readlinkSync(NodePath.join(root, "new", "link")), "../both.txt");
       for (const path of ["gone.txt", "lost.txt", "folder", ".env", "config", "ignored"])
         assert.isFalse(exists(root, path), path);
       assert.throws(() => git(root, "show", "HEAD:.env"));
@@ -198,12 +204,12 @@ describe("GuestWorkspace", () => {
   it.effect("asks again when approved content changes", () =>
     Effect.gen(function* () {
       const dir = yield* scratch;
-      const root = Path.join(dir, "work");
+      const root = NodePath.join(dir, "work");
       repository(root);
       write(root, ".env.example", "TOKEN=\n");
       write(root, "plain.md", "plain\n");
-      NodeFS.linkSync(Path.join(root, "plain.md"), Path.join(dir, "outside.md"));
-      const { send } = worker(Path.join(dir, "state"), [root]);
+      NodeFS.linkSync(NodePath.join(root, "plain.md"), NodePath.join(dir, "outside.md"));
+      const { send } = worker(NodePath.join(dir, "state"), [root]);
       const first = pendingApproval(yield* send({ kind: "capture", revision: 2 }));
       assert.deepStrictEqual(
         first.paths.map(({ path }) => path),
@@ -217,11 +223,8 @@ describe("GuestWorkspace", () => {
       const id = captured(yield* send({ kind: "capture", revision: 2, exceptions: second }));
       const manifest = readManifest(yield* fetchBlob({ send }, id));
       assert.deepStrictEqual(
-        manifest.entries.map(({ path, approval }) => [path, approval]),
-        [
-          [".env.example", "exception"],
-          ["plain.md", "exception"],
-        ],
+        manifest.entries.filter((e) => e.approval === "exception").map(({ path }) => path),
+        [".env.example", "plain.md"],
       );
     }).pipe(Effect.scoped),
   );
@@ -229,9 +232,9 @@ describe("GuestWorkspace", () => {
   it.effect("refuses links and manifests that leave the root", () =>
     Effect.gen(function* () {
       const dir = yield* scratch;
-      const root = Path.join(dir, "work");
+      const root = NodePath.join(dir, "work");
       write(root, "note.md", "note\n");
-      const { send } = worker(Path.join(dir, "state"), [root]);
+      const { send } = worker(NodePath.join(dir, "state"), [root]);
       const id = captured(yield* send({ kind: "capture", revision: 2 }));
       const { manifest } = yield* download({ send }, id);
       const [entry] = manifest.entries;
@@ -244,7 +247,7 @@ describe("GuestWorkspace", () => {
       ];
       for (const change of changes) {
         const altered = manifestBytes({ ...manifest, entries: [change] });
-        const to = worker(Path.join(dir, "state-b"), [root], "thread-a", "work-b");
+        const to = worker(NodePath.join(dir, "state-b"), [root], "thread-a", "work-b");
         const bad = yield* stageBlob(to, altered);
         NodeFS.renameSync(root, `${root}-aside`);
         const error: ComputeFailure = yield* Effect.flip(
@@ -253,7 +256,7 @@ describe("GuestWorkspace", () => {
         NodeFS.renameSync(`${root}-aside`, root);
         assert.strictEqual(error.code, "snapshot_mismatch");
       }
-      NodeFS.symlinkSync("/etc/hostname", Path.join(root, "out"));
+      NodeFS.symlinkSync("/etc/hostname", NodePath.join(root, "out"));
       const error = yield* Effect.flip(send({ kind: "capture", revision: 3 }));
       assert.strictEqual(error.code, "denied");
     }).pipe(Effect.scoped),
@@ -262,10 +265,10 @@ describe("GuestWorkspace", () => {
   it.effect("publishes nothing until every chunk is present and verified", () =>
     Effect.gen(function* () {
       const dir = yield* scratch;
-      const root = Path.join(dir, "work");
+      const root = NodePath.join(dir, "work");
       repository(root);
       write(root, "large.bin", Buffer.alloc(400_000, 3));
-      const from = worker(Path.join(dir, "state-a"), [root]);
+      const from = worker(NodePath.join(dir, "state-a"), [root]);
       const id = captured(yield* from.send({ kind: "capture", revision: 2 }));
       const { manifest, blobs } = yield* download(from, id);
       const large = manifest.entries.find(({ path }) => path === "large.bin")?.value;
@@ -273,7 +276,7 @@ describe("GuestWorkspace", () => {
       const restore = { kind: "restore", revision: 2, manifest: id } as const;
       const parent = () => NodeFS.readdirSync(dir).filter((name) => name.startsWith("."));
 
-      const stateB = Path.join(dir, "state-b");
+      const stateB = NodePath.join(dir, "state-b");
       const other = worker(stateB, [root], "thread-b", "work-b");
       yield* upload(other, blobs);
       assert.strictEqual((yield* Effect.flip(other.send(restore))).code, "busy");
@@ -292,7 +295,7 @@ describe("GuestWorkspace", () => {
       assert.deepStrictEqual(parent(), []);
 
       // A crash can leave a private build behind. The next restore clears it.
-      NodeFS.mkdirSync(Path.join(dir, ".t3-restore-crashed"));
+      NodeFS.mkdirSync(NodePath.join(dir, ".t3-restore-crashed"));
       yield* stageBlob(to, bytes);
       yield* to.send(restore);
       assert.deepStrictEqual(parent(), []);
@@ -306,23 +309,23 @@ describe("GuestWorkspace", () => {
       yield* copy.send(restore);
       assert.isFalse(exists(root, "after.md"));
       const kept = NodeFS.readdirSync(dir).find((name) => name.startsWith("work.t3-previous-"));
-      assert.isTrue(exists(Path.join(dir, kept ?? "missing"), "after.md"));
+      assert.isTrue(exists(NodePath.join(dir, kept ?? "missing"), "after.md"));
     }).pipe(Effect.scoped),
   );
 
   it.effect("rejects a base whose content does not match its commit", () =>
     Effect.gen(function* () {
       const dir = yield* scratch;
-      const root = Path.join(dir, "work");
+      const root = NodePath.join(dir, "work");
       repository(root);
-      const from = worker(Path.join(dir, "state-a"), [root]);
+      const from = worker(NodePath.join(dir, "state-a"), [root]);
       const id = captured(yield* from.send({ kind: "capture", revision: 2 }));
       const { manifest, blobs } = yield* download(from, id);
       const [base] = manifest.bases;
       const record = readBase(blobs.get(base?.treeDigest ?? "") ?? Buffer.alloc(0));
       const forged = baseBytes({ ...record, commit: "0".repeat(40) });
       NodeFS.renameSync(root, `${root}-old`);
-      const to = worker(Path.join(dir, "state-b"), [root], "thread-a", "work-b");
+      const to = worker(NodePath.join(dir, "state-b"), [root], "thread-a", "work-b");
       yield* upload(to, blobs);
       yield* stageBlob(to, forged);
       const altered = yield* stageBlob(

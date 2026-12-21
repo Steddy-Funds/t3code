@@ -2,9 +2,9 @@
 import type { ComputeDigest, ComputeSnapshotEntry } from "@t3tools/contracts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
-import * as Fs from "node:fs/promises";
-import * as Os from "node:os";
-import * as Path from "node:path";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 
 import { digest, failure } from "../Core.ts";
 import { rootDirectory } from "../worker/Files.ts";
@@ -59,17 +59,17 @@ async function readLeaf(
   cache: LeafCache,
   save?: (bytes: AsyncIterable<Buffer>) => Promise<void>,
 ): Promise<Leaf | null> {
-  const absolute = Path.join(root, path);
-  const parent = Path.dirname(absolute);
+  const absolute = NodePath.join(root, path);
+  const parent = NodePath.dirname(absolute);
   let real = parents.get(parent);
   if (real === undefined) {
-    real = (await Fs.realpath(parent).catch(() => null)) === parent;
+    real = (await NodeFSP.realpath(parent).catch(() => null)) === parent;
     parents.set(parent, real);
   }
   if (!real) return null;
   let stats: NodeFS.BigIntStats;
   try {
-    stats = await Fs.lstat(absolute, { bigint: true });
+    stats = await NodeFSP.lstat(absolute, { bigint: true });
   } catch (error) {
     if (isMissing(error)) return null;
     throw error;
@@ -81,6 +81,7 @@ async function readLeaf(
   const known = cache.get(absolute);
   if (!save && known?.signature === signature && known.changedAtMs < known.readAtMs - 100)
     return known;
+  // oxlint-disable-next-line effecttsgo/global-date -- Compared with file times, which follow the wall clock.
   const readAtMs = Date.now();
   const base = {
     signature,
@@ -91,7 +92,7 @@ async function readLeaf(
   const object = (size: number) => NodeCrypto.createHash(algorithm).update(`blob ${size}\0`);
   let leaf: Leaf;
   if (stats.isSymbolicLink()) {
-    const destination = await Fs.readlink(absolute);
+    const destination = await NodeFSP.readlink(absolute);
     leaf = {
       ...base,
       hardLinked: false,
@@ -100,7 +101,7 @@ async function readLeaf(
     };
   } else {
     if (!stats.isFile()) throw unsupportedRoot();
-    const file = await Fs.open(
+    const file = await NodeFSP.open(
       absolute,
       NodeFS.constants.O_RDONLY | NodeFS.constants.O_NOFOLLOW | NodeFS.constants.O_NONBLOCK,
     );
@@ -108,8 +109,8 @@ async function readLeaf(
       // The descriptor must be the file that was checked, not one swapped in under the same name.
       if (
         signatureOf(await file.stat({ bigint: true })) !== signature ||
-        (process.platform === "linux" &&
-          (await Fs.readlink(`/proc/self/fd/${file.fd}`)) !== absolute)
+        (NodeFS.existsSync("/proc/self/fd") &&
+          (await NodeFSP.readlink(`/proc/self/fd/${file.fd}`)) !== absolute)
       )
         throw failure("busy", "workspace");
       const content = NodeCrypto.createHash("sha256");
@@ -175,7 +176,7 @@ export async function indexEntries(options: GitOptions) {
 
 async function repository(root: string, user: JobUser | undefined) {
   const options: GitOptions = { cwd: root, user };
-  const dotGit = await Fs.lstat(Path.join(root, ".git")).catch((error: unknown) => {
+  const dotGit = await NodeFSP.lstat(NodePath.join(root, ".git")).catch((error: unknown) => {
     if (isMissing(error)) return null;
     throw error;
   });
@@ -186,7 +187,7 @@ async function repository(root: string, user: JobUser | undefined) {
 }
 
 async function empty(path: string) {
-  return (await Fs.readdir(path).catch(() => [])).length === 0;
+  return (await NodeFSP.readdir(path).catch(() => [])).length === 0;
 }
 
 async function compare(
@@ -252,7 +253,7 @@ async function compare(
     for (let path = paths[next++]; path !== undefined; path = paths[next++]) {
       const entry = index.get(path);
       if (entry?.mode === gitlink) {
-        if (!(await empty(Path.join(root, path)))) throw unsupportedRoot();
+        if (!(await empty(NodePath.join(root, path)))) throw unsupportedRoot();
         continue;
       }
       // A nested repository is listed as a folder and would lose its own history.
@@ -295,13 +296,13 @@ export async function readRoot(
   await rootDirectory([root], root);
   if (await repository(root, user)) return compare(root, { cwd: root, user }, true, cache);
   // Git still applies ignore files to a plain folder, given an empty repository to hold no state.
-  const scratch = await Fs.mkdtemp(Path.join(Os.tmpdir(), "t3-workspace-"));
+  const scratch = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-workspace-"));
   try {
     await git(["init", "-q", "--bare", "--template=", scratch], { cwd: scratch });
-    await Fs.chmod(scratch, 0o755);
+    await NodeFSP.chmod(scratch, 0o755);
     return await compare(root, { cwd: root, user, gitDir: scratch }, false, cache);
   } finally {
-    await Fs.rm(scratch, { recursive: true, force: true });
+    await NodeFSP.rm(scratch, { recursive: true, force: true });
   }
 }
 
@@ -320,7 +321,7 @@ export async function saveChanges(
     if (layer === "worktree") {
       await blobs.create(async (temporary) => {
         const saved = await readLeaf(root, path, "sha1", new Map(), new Map(), async (chunks) => {
-          await Fs.writeFile(temporary, chunks, { mode: 0o600 });
+          await NodeFSP.writeFile(temporary, chunks, { mode: 0o600 });
         });
         if (!saved) throw failure("busy", "workspace");
       }, value.digest);

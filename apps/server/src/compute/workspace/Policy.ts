@@ -1,4 +1,5 @@
-import * as Path from "node:path";
+// oxlint-disable effecttsgo/node-builtin-import -- The standalone guest and the controller share synchronous path rules.
+import * as NodePath from "node:path";
 
 import { sensitiveName } from "../worker/Files.ts";
 
@@ -38,7 +39,7 @@ export function contentPolicy(
  * further than its own depth, and never reaches a withheld name.
  */
 export function safeLink(path: string, destination: string) {
-  if (Path.posix.isAbsolute(destination) || destination.includes("\0")) return false;
+  if (NodePath.posix.isAbsolute(destination) || destination.includes("\0")) return false;
   const parts = destination.split("/").filter((part) => part !== "" && part !== ".");
   const climbs = parts.findIndex((part) => part !== "..");
   const up = climbs === -1 ? parts.length : climbs;

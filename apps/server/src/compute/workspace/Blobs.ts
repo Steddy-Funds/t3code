@@ -2,8 +2,8 @@
 import type { ComputeDigest } from "@t3tools/contracts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
-import * as Fs from "node:fs/promises";
-import * as Path from "node:path";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
 
 import { digest, failure } from "../Core.ts";
 
@@ -44,20 +44,20 @@ export async function hashFile(path: string): Promise<ComputeDigest> {
 
 /** Content-addressed files, visible only once complete and verified. */
 export async function openBlobs(directory: string): Promise<Blobs> {
-  await Fs.mkdir(directory, { recursive: true, mode: 0o700 });
-  const path = (id: ComputeDigest) => Path.join(directory, id);
+  await NodeFSP.mkdir(directory, { recursive: true, mode: 0o700 });
+  const path = (id: ComputeDigest) => NodePath.join(directory, id);
   const publish = async (temporary: string, id: ComputeDigest) => {
-    const file = await Fs.open(temporary, "r");
+    const file = await NodeFSP.open(temporary, "r");
     try {
       await file.sync();
     } finally {
       await file.close();
     }
-    await Fs.rename(temporary, path(id));
+    await NodeFSP.rename(temporary, path(id));
   };
   const size = async (id: ComputeDigest) => {
     try {
-      return (await Fs.stat(path(id))).size;
+      return (await NodeFSP.stat(path(id))).size;
     } catch (error) {
       if (isMissing(error)) return null;
       throw error;
@@ -68,16 +68,16 @@ export async function openBlobs(directory: string): Promise<Blobs> {
       throw failure("snapshot_mismatch", "digest");
   };
   const create: Blobs["create"] = async (write, expected) => {
-    const temporary = Path.join(directory, `${NodeCrypto.randomUUID()}.part`);
+    const temporary = NodePath.join(directory, `${NodeCrypto.randomUUID()}.part`);
     try {
       await write(temporary);
       const id = await hashFile(temporary);
       if (expected !== undefined && id !== expected) throw failure("busy", "workspace");
-      const { size: sizeBytes } = await Fs.stat(temporary);
+      const { size: sizeBytes } = await NodeFSP.stat(temporary);
       await publish(temporary, id);
       return { digest: id, sizeBytes };
     } finally {
-      await Fs.rm(temporary, { force: true });
+      await NodeFSP.rm(temporary, { force: true });
     }
   };
   return {
@@ -88,11 +88,11 @@ export async function openBlobs(directory: string): Promise<Blobs> {
     put: async (bytes) => {
       const id = digest(bytes);
       if ((await size(id)) === null)
-        await create((temporary) => Fs.writeFile(temporary, bytes, { mode: 0o600 }), id);
+        await create((temporary) => NodeFSP.writeFile(temporary, bytes, { mode: 0o600 }), id);
       return id;
     },
     read: async (id) => {
-      const bytes = (await size(id)) === null ? null : await Fs.readFile(path(id));
+      const bytes = (await size(id)) === null ? null : await NodeFSP.readFile(path(id));
       if (!bytes || digest(bytes) !== id) throw failure("snapshot_mismatch", "digest");
       return bytes;
     },
@@ -100,7 +100,7 @@ export async function openBlobs(directory: string): Promise<Blobs> {
       const total = await size(id);
       if (total === null || offset > total) throw failure("not_found", "digest");
       const bytes = Buffer.alloc(Math.min(chunkBytes, total - offset));
-      const file = await Fs.open(path(id), "r");
+      const file = await NodeFSP.open(path(id), "r");
       try {
         const { bytesRead } = await file.read(bytes, 0, bytes.length, offset);
         if (bytesRead !== bytes.length) throw failure("snapshot_mismatch", "digest");
@@ -112,23 +112,23 @@ export async function openBlobs(directory: string): Promise<Blobs> {
     stage: async (id, offset, bytes, final) => {
       if ((await size(id)) !== null) return;
       const partial = `${path(id)}.part`;
-      if (offset === 0) await Fs.writeFile(partial, "", { mode: 0o600 });
-      const { size: staged } = await Fs.stat(partial).catch((error: unknown) => {
+      if (offset === 0) await NodeFSP.writeFile(partial, "", { mode: 0o600 });
+      const { size: staged } = await NodeFSP.stat(partial).catch((error: unknown) => {
         throw isMissing(error) ? failure("snapshot_mismatch", "protocol") : error;
       });
       if (staged !== offset) throw failure("snapshot_mismatch", "protocol");
       if (offset + bytes.length > sizeLimit) throw failure("invalid_request", "quota");
-      await Fs.appendFile(partial, bytes);
+      await NodeFSP.appendFile(partial, bytes);
       if (!final) return;
       if ((await hashFile(partial)) !== id) {
-        await Fs.rm(partial, { force: true });
+        await NodeFSP.rm(partial, { force: true });
         throw failure("snapshot_mismatch", "digest");
       }
       await publish(partial, id);
     },
     retain: async (ids) => {
-      for (const name of await Fs.readdir(directory))
-        if (!ids.has(name)) await Fs.rm(Path.join(directory, name), { force: true });
+      for (const name of await NodeFSP.readdir(directory))
+        if (!ids.has(name)) await NodeFSP.rm(NodePath.join(directory, name), { force: true });
     },
   };
 }

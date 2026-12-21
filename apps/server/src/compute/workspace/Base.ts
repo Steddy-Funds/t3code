@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Packs are streamed between Git and the content store.
 import * as NodeFS from "node:fs";
-import * as Fs from "node:fs/promises";
-import * as Path from "node:path";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
 
 import { failure } from "../Core.ts";
 import { isMissing, type Blobs } from "./Blobs.ts";
@@ -16,7 +16,7 @@ const historyLimit = 100;
 async function shallowCommits(options: GitOptions) {
   const path = await gitLine(["rev-parse", "--git-path", "shallow"], options);
   if (!path) return [];
-  const text = await Fs.readFile(Path.resolve(options.cwd, path), "utf8").catch(
+  const text = await NodeFSP.readFile(NodePath.resolve(options.cwd, path), "utf8").catch(
     (error: unknown) => {
       if (isMissing(error)) return "";
       throw error;
@@ -95,7 +95,7 @@ export async function importBase(directory: string, base: WorkspaceBase, blobs: 
     input: NodeFS.createReadStream(blobs.path(pack.digest)),
   });
   if (shallow.length)
-    await Fs.writeFile(Path.join(directory, ".git", "shallow"), shallow.join("\n") + "\n");
+    await NodeFSP.writeFile(NodePath.join(directory, ".git", "shallow"), shallow.join("\n") + "\n");
   await git(
     ["update-ref", "--no-deref", ...(branch ? [`refs/heads/${branch}`] : ["HEAD"]), commit],
     options,

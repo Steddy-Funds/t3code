@@ -7,4 +7,6 @@ import { ComputeService } from "./ComputeService.ts";
 export const layerUnbound = Layer.mock(ComputeService)({
   session: () => Effect.succeed(null),
   service: () => Effect.succeed(null),
+  bound: () => Effect.succeed(false),
+  onBindingChange: () => Effect.void,
 });

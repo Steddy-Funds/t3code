@@ -44,6 +44,7 @@ import type {
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
+import type * as Scope from "effect/Scope";
 import type * as Stream from "effect/Stream";
 
 import type { ComputeActor } from "./ComputePorts.ts";
@@ -54,6 +55,12 @@ export class ComputeService extends Context.Service<
   ComputeService,
   {
     readonly binding: Call<ComputeThreadInput, ComputeBindingStatus>;
+    /** Whether the thread has a binding in any state. For this server's own checks: no grants. */
+    readonly bound: (threadId: ThreadId) => Effect.Effect<boolean, ComputeFailure>;
+    /** Runs after a bind, replace or unbind is saved; that call waits for the listener. */
+    readonly onBindingChange: (
+      listener: (threadId: ThreadId) => Effect.Effect<void>,
+    ) => Effect.Effect<void, never, Scope.Scope>;
     readonly authorized: Call<ComputeThreadInput, ReadonlyArray<ComputeGrantScope>>;
     readonly session: Call<ComputeThreadInput, ComputeSessionContext | null>;
     readonly list: Call<ComputeListInput, ReadonlyArray<ComputeEligibility>>;

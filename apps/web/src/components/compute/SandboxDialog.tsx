@@ -4,6 +4,7 @@ import {
   computeFailureCopy,
   computeProviderName,
   computeStateLabel,
+  computeWithheldLabel,
   formatMicros,
   grantableTargets,
   sameComputeTarget,
@@ -477,7 +478,7 @@ function CurrentSandbox({ threadRef, status, binding, go, onClose }: BoundProps)
   const ready = binding.state === "bound" && binding.failure === undefined;
   return (
     <SandboxView
-      title={binding.targetName ?? gt`Sandbox`}
+      title={status.targetName ?? gt`Sandbox`}
       error={capture.error ?? again.error}
       footer={
         <>
@@ -558,7 +559,6 @@ function CurrentSandbox({ threadRef, status, binding, go, onClose }: BoundProps)
             variant="outline"
             size="sm"
             disabled={!actions.has("replace")}
-            title={binding.snapshotDigest === null ? gt`Take a snapshot first` : undefined}
             onClick={() => go({ kind: "move" })}
           >
             <T>Move to another sandbox…</T>
@@ -580,6 +580,7 @@ function LastSnapshot({
   readonly digest: ComputeBinding["snapshotDigest"];
 }) {
   const gt = useGT();
+  const m = useMessages();
   const format = useClientSettings((settings) => settings.timestampFormat);
   const page = useEnvironmentQueryData(
     digest === null
@@ -589,17 +590,27 @@ function LastSnapshot({
           input: { threadId, digest, offset: 0, limit: 1 },
         }),
   );
-  if (digest === null) return gt({ context: "no snapshot was taken yet" })`None yet`;
+  if (digest === null)
+    return gt({ context: "no snapshot was taken yet" })`None yet. A move needs one.`;
   if (page === null) return digest.slice(0, 12);
-  const { verifiedAtMs, pathCount } = page.snapshot;
+  const { verifiedAtMs, pathCount, withheldCount } = page.snapshot;
   const at = formatDateTimeTimestamp(new Date(verifiedAtMs).toISOString(), format);
-  return gt`${plural(
-    { count: pathCount },
-    {
-      one: part`${{ at }}, ${{ count: pathCount }} changed file`,
-      other: part`${{ at }}, ${{ count: pathCount }} changed files`,
-    },
-  )}`;
+  return (
+    <>
+      {gt`${plural(
+        { count: pathCount },
+        {
+          one: part`${{ at }}, ${{ count: pathCount }} changed file`,
+          other: part`${{ at }}, ${{ count: pathCount }} changed files`,
+        },
+      )}`}
+      {withheldCount > 0 ? (
+        <span className="block text-warning-foreground">
+          {computeWithheldLabel(withheldCount, [], m)}
+        </span>
+      ) : null}
+    </>
+  );
 }
 
 function StopSandbox({

@@ -49,6 +49,7 @@ export const sortEntries = (entries: readonly ComputeSnapshotEntry[]) =>
 
 export const manifestBytes = (manifest: ManifestContent) => {
   const { workspaceId, revision, policyRevision, checkpointId, bases, entries } = manifest;
+  const { withheld, withheldCount } = manifest;
   return bytes(
     encodeManifest({
       workspaceId,
@@ -57,9 +58,16 @@ export const manifestBytes = (manifest: ManifestContent) => {
       checkpointId,
       bases,
       entries: sortEntries(entries),
+      withheld,
+      withheldCount,
     }),
   );
 };
+/** Lists what each root leaves behind, by root index. */
+export function withheldFields(roots: readonly (readonly string[])[]) {
+  const all = roots.flatMap((paths, root) => paths.map((path) => ({ root, path })));
+  return { withheld: all.slice(0, 4096), withheldCount: all.length };
+}
 export const baseBytes = (base: WorkspaceBase) => bytes(encodeBase(base));
 export const readBase = (source: Uint8Array) =>
   decoded(() => decodeBase(Buffer.from(source).toString("utf8")));
@@ -82,6 +90,14 @@ export function readManifest(source: Uint8Array): ManifestContent {
       throw failure("snapshot_mismatch", "policy");
     seen.add(key);
   }
+  if (
+    manifest.withheldCount < manifest.withheld.length ||
+    manifest.withheld.some(
+      ({ root, path }) =>
+        root >= manifest.bases.length || !validPath(path) || namePolicy(path) !== "withheld",
+    )
+  )
+    throw failure("snapshot_mismatch", "policy");
   return manifest;
 }
 

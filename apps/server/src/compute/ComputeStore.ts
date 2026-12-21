@@ -38,6 +38,7 @@ import {
   toPersistenceSqlError,
 } from "../persistence/Errors.ts";
 import { ComputeReceipt, type ComputeReceiptKey, ComputeSettlement } from "./ComputeReceipt.ts";
+import { ensureComputeTables } from "./ComputeTables.ts";
 
 export type ComputeStoreError = PersistenceDecodeError | PersistenceSqlError;
 
@@ -108,22 +109,20 @@ export class ComputeStore extends Context.Service<
       readonly latest: (workspaceId: ComputeWorkspaceId) => Read<ComputeSnapshotManifest>;
     };
     readonly skillBundles: Immutable<ComputeDigest, ComputeSkillBundle>;
-    readonly runs: {
-      readonly get: (attemptId: RunAttemptId) => Read<ComputeRunRecord>;
-      readonly append: (value: ComputeRunRecord, expectedVersion: number) => Written;
-      readonly history: (attemptId: RunAttemptId) => Rows<ComputeRunRecord>;
-    };
+    readonly runs: Mutable<RunAttemptId, ComputeRunRecord>;
   }
 >()("t3/compute/ComputeStore") {}
 
 export const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  yield* ensureComputeTables.pipe(sql.withTransaction, Effect.orDie);
 
   const table = <A, I, K extends string | number>(
     name: string,
     keyColumn: string,
     schema: Schema.Codec<A, I>,
     keyOf: (value: A) => K,
+    canReplace: (json: string) => Statement.Fragment = () => sql`1`,
   ) => {
     const relation = sql(name);
     const column = sql(keyColumn);
@@ -167,6 +166,7 @@ export const make = Effect.gen(function* () {
       const updated = yield* sql`
         UPDATE ${relation} SET record_json = ${json}, version = version + 1
         WHERE ${column} = ${keyOf(value)} AND version = ${expectedVersion}
+          AND ${canReplace(json)}
         RETURNING version
       `.pipe(Effect.mapError(sqlFailure));
       return updated.length === 1;
@@ -209,8 +209,18 @@ export const make = Effect.gen(function* () {
   );
   const snapshots = table("compute_snapshots", "digest", ComputeSnapshotManifest, (s) => s.digest);
   const skills = table("compute_skill_bundles", "digest", ComputeSkillBundle, (b) => b.digest);
-  const runs = table("compute_runs", "attempt_id", ComputeRunRecord, (r) => r.attemptId);
-  const encodeRun = Schema.encodeEffect(Schema.fromJsonString(ComputeRunRecord));
+  // What an attempt was admitted with is fixed; only its progress may change.
+  const admitted = (json: string | Statement.Fragment) => sql`json_remove(${json},
+    '$.jobs', '$.endedAtMs', '$.costMicros', '$.outcome', '$.failureCode', '$.checkpointId')`;
+  const runs = table(
+    "compute_runs",
+    "attempt_id",
+    ComputeRunRecord,
+    (r) => r.attemptId,
+    (json) => sql`${admitted(sql`record_json`)} = ${admitted(json)}
+      AND coalesce(json_extract(record_json, '$.checkpointId') = json_extract(${json}, '$.checkpointId'),
+        json_extract(record_json, '$.checkpointId') IS NULL)`,
+  );
 
   return ComputeStore.of({
     transaction: Effect.fn("ComputeStore.transaction")(<A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -282,28 +292,7 @@ export const make = Effect.gen(function* () {
       latest: (id) => snapshots.one(sql`workspace_id = ${id} ORDER BY revision DESC LIMIT 1`),
     },
     skillBundles: skills.immutable,
-    runs: {
-      get: (id) => runs.one(sql`attempt_id = ${id} ORDER BY version DESC LIMIT 1`),
-      history: (id) => runs.select(sql`attempt_id = ${id} ORDER BY version`),
-      append: Effect.fn("ComputeStore.appendRun")(function* (value, expectedVersion) {
-        const json = yield* encodeRun(value).pipe(
-          Effect.mapError(toPersistenceDecodeError("compute_runs")),
-        );
-        const inserted = yield* sql`
-          INSERT INTO compute_runs (record_json, version)
-          SELECT ${json}, ${expectedVersion + 1}
-          WHERE ${expectedVersion} = (
-            SELECT COALESCE(MAX(version), 0) FROM compute_runs WHERE attempt_id = ${value.attemptId}
-          )
-          AND NOT EXISTS (
-            SELECT 1 FROM compute_runs WHERE attempt_id = ${value.attemptId}
-              AND (thread_id <> ${value.threadId} OR run_id <> ${value.runId})
-          )
-          ON CONFLICT DO NOTHING RETURNING version
-        `.pipe(Effect.mapError(toPersistenceSqlError("compute_runs")));
-        return inserted.length === 1;
-      }),
-    },
+    runs: runs.mutable,
   });
 });
 

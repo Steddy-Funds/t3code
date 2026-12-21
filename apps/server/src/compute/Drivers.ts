@@ -103,9 +103,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
   const empty: typeof Saved.Type = { sandboxes: [], claims: [] };
   const read = yield* fs.exists(filePath).pipe(
     Effect.flatMap((exists) =>
-      exists
-        ? fs.readFileString(filePath).pipe(Effect.flatMap(readSaved))
-        : Effect.succeed(empty),
+      exists ? fs.readFileString(filePath).pipe(Effect.flatMap(readSaved)) : Effect.succeed(empty),
     ),
     Effect.tapError(() =>
       Effect.logError(

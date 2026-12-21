@@ -442,7 +442,8 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       assert.nestedPropertyVal(yield* channel.request(inspect), "status.state", "running");
       const cancel = message({ kind: "cancel", jobId: left.jobId });
       assert.nestedPropertyVal(yield* channel.request(cancel), "status.state", "exited");
-      assert.match(yield* output("kill -0 $(cat left.pid)"), /No such process/);
+      // Nothing reaps orphans in this namespace, so the killed one stays as a zombie.
+      assert.match(yield* output("cut -d' ' -f3 /proc/$(cat left.pid)/stat"), /^Z|No such file/);
 
       const terminal = yield* run({ kind: "terminal", cwd: root, columns: 80, rows: 24 });
       const typed = 'echo "[$(whoami)]" > "$(tty)"; exit\n';

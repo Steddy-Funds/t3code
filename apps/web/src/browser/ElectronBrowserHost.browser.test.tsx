@@ -161,4 +161,23 @@ describe("ElectronBrowserHost", () => {
     expect(after).toHaveLength(2);
     expect(after.every((node, index) => node.isSameNode(before[index]!))).toBe(true);
   });
+
+  it("mounts a new webview in the sandbox's partition when a tab's thread moves into one", async () => {
+    using _state = setup();
+    const show = (revision: number, sandboxed?: true) =>
+      reconcilePreviewServerSessions(threadRef, {
+        sessions: [{ ...snapshot("tab_9", "2026-01-01T00:00:01.000Z"), sandboxed }],
+        serverEpoch: "server-a",
+        revision,
+      });
+    show(1);
+    await using screen = await renderHost();
+    const webview = () => screen.container.querySelector("webview");
+    const before = webview();
+    expect(mocks.getPreviewConfig.mock.lastCall?.[4]).toBe(false);
+
+    await act(() => show(2, true));
+    expect(webview()).not.toBe(before);
+    expect(mocks.getPreviewConfig.mock.lastCall?.[4]).toBe(true);
+  });
 });

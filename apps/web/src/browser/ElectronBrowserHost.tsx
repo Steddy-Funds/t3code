@@ -144,9 +144,10 @@ export function ElectronBrowserHost() {
         const url = snapshot.navStatus._tag === "Idle" ? null : snapshot.navStatus.url;
         return (
           <AuthorizedBrowserWebview
-            // Another sandbox job is another partition, which a mounted webview can't change to.
-            key={`${runtimeTabId}:${snapshot.service?.serviceJobId ?? ""}`}
+            // Each is another partition, which a mounted webview can't change to.
+            key={`${runtimeTabId}:${snapshot.sandboxed ?? false}:${snapshot.service?.serviceJobId ?? ""}`}
             service={snapshot.service}
+            sandboxed={snapshot.sandboxed}
             threadRef={threadRef}
             tabId={snapshot.tabId}
             runtimeTabId={runtimeTabId}

@@ -54,9 +54,9 @@ export function alternatePreviewRuntime(
   primaryEnvironmentId: EnvironmentId | null,
   serverBrowser: boolean,
   desktopLoadsLoopback: boolean,
-  snapshot: Pick<PreviewSessionSnapshot, "runtime" | "service"> | null | undefined,
+  snapshot: Pick<PreviewSessionSnapshot, "runtime" | "sandboxed"> | null | undefined,
 ): PreviewRuntime | null {
-  if (!snapshot || snapshot.service || !serverBrowser || !isPreviewSupportedInRuntime())
+  if (!snapshot || snapshot.sandboxed || !serverBrowser || !isPreviewSupportedInRuntime())
     return null;
   if (environmentId === primaryEnvironmentId) return null;
   if (snapshot.runtime === "server") return desktopLoadsLoopback ? "desktop" : null;

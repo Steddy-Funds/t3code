@@ -51,6 +51,7 @@ const loadPreviewWebviewConfig = (
   profileId: string | undefined,
   tunnelLoopback: boolean,
   service: PreviewService | undefined,
+  sandboxed: boolean,
   bridge: PreviewConfigBridge | null = previewBridge,
 ): Effect.Effect<DesktopPreviewWebviewConfig, PreviewWebviewConfigError> => {
   if (bridge === null) {
@@ -58,7 +59,8 @@ const loadPreviewWebviewConfig = (
   }
 
   return Effect.tryPromise({
-    try: () => bridge.getPreviewConfig(environmentId, profileId, tunnelLoopback, service),
+    try: () =>
+      bridge.getPreviewConfig(environmentId, profileId, tunnelLoopback, service, sandboxed),
     catch: (cause) => new PreviewWebviewConfigLoadError({ environmentId, cause }),
   });
 };
@@ -68,10 +70,11 @@ type ConfigKey = readonly [
   environmentId: EnvironmentId,
   profileId: string | null,
   service: PreviewService | null,
+  sandboxed: boolean,
 ];
 
 const previewWebviewConfigAtom = Atom.family((key: string) => {
-  const [environmentId, profileId, service] = JSON.parse(key) as ConfigKey;
+  const [environmentId, profileId, service, sandboxed] = JSON.parse(key) as ConfigKey;
   // The catalog knows the target before the environment connects, and a change re-routes the partition.
   return Atom.make((get) =>
     loadPreviewWebviewConfig(
@@ -83,6 +86,7 @@ const previewWebviewConfigAtom = Atom.family((key: string) => {
           get(environmentCatalog.catalogValueAtom).entries.get(environmentId)?.target,
         ),
       service ?? undefined,
+      sandboxed,
     ),
   ).pipe(
     Atom.swr({
@@ -98,8 +102,9 @@ export function usePreviewWebviewConfig(
   environmentId: EnvironmentId,
   profileId?: string,
   service?: PreviewService,
+  sandboxed = false,
 ): DesktopPreviewWebviewConfig | null {
-  const key: ConfigKey = [environmentId, profileId ?? null, service ?? null];
+  const key: ConfigKey = [environmentId, profileId ?? null, service ?? null, sandboxed];
   const result = useAtomValue(previewWebviewConfigAtom(JSON.stringify(key)));
   return AsyncResult.getOrElse(result, () => null);
 }

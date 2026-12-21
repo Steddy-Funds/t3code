@@ -73,6 +73,7 @@ export function HostedBrowserWebview(props: {
   readonly zoomFactor: number;
   /** Fixed for the tab lifetime, like the profile. */
   readonly service?: PreviewService | undefined;
+  readonly sandboxed?: boolean | undefined;
   readonly serverDriven?: boolean;
   readonly serverRendering?: {
     readonly colorScheme: DesktopPreviewColorScheme;
@@ -89,11 +90,12 @@ export function HostedBrowserWebview(props: {
     zoomFactor,
     profileId,
     service,
+    sandboxed,
     serverDriven = false,
     serverRendering,
   } = props;
   const clientSettingsHydrated = useClientSettingsHydrated();
-  const config = usePreviewWebviewConfig(threadRef.environmentId, profileId, service);
+  const config = usePreviewWebviewConfig(threadRef.environmentId, profileId, service, sandboxed);
   const [initialSrc] = useState(() => initialUrl ?? "about:blank");
   const tabLeaseRef = useRef<AcquiredDesktopTab | null>(null);
   const wrapperRef = useRef<HTMLDivElement | null>(null);

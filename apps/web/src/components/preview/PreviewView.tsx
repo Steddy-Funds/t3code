@@ -1025,7 +1025,12 @@ export function PreviewView({
         onRefresh={handleRefresh}
         onStopLoading={handleStopLoading}
         onSubmit={(next) => void handleSubmitUrl(next)}
-        onOpenInBrowser={tabId && !snapshot?.service ? handleOpenInBrowser : undefined}
+        onOpenInBrowser={
+          // Outside this tab, a sandbox's localhost is another machine's.
+          tabId && !(snapshot?.sandboxed && url && loopbackWebPort(url) !== null)
+            ? handleOpenInBrowser
+            : undefined
+        }
         onCapture={previewBridge && tabId && !isServerTab ? handleCapture : undefined}
         captureDisabled={!desktopOverlay || isUnreachable}
         recording={recordingRuntimeTabId !== null}

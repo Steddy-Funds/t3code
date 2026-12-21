@@ -2,6 +2,7 @@
 // stand-in CLIs and HTTP. The Boat CLI's list envelope is assumed to match its API. Nothing here
 // contacts a provider, so none of it is evidence about a live one.
 // oxlint-disable effecttsgo/node-builtin-import -- The stand-ins are real executables, so every spawned command is recorded.
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -19,7 +20,6 @@ import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Schedule from "effect/Schedule";
 import { HttpClient, HttpClientResponse, type HttpClientRequest } from "effect/http";
 
 import * as ServerConfig from "../config.ts";
@@ -59,7 +59,9 @@ const host = Effect.fn(function* (
   );
   const file = (name: string) => NodePath.join(folder, name);
   const write = (name: string, value: unknown) =>
-    Effect.promise(() => NodeFSP.writeFile(file(name), JSON.stringify(value)));
+    Effect.promise(() =>
+      NodeFSP.writeFile(file(name), typeof value === "string" ? value : JSON.stringify(value)),
+    );
   const script = (name: string, body: string) =>
     Effect.promise(() =>
       NodeFSP.writeFile(
@@ -75,13 +77,20 @@ const host = Effect.fn(function* (
       ls) cat sbx.json ;;
       create)
         [ -e refuse ] && exit 1
-        printf '[{"id":"sb-new","name":"%s","status":"running","created_at":"2026-12-21T22:00:00Z"}]' "$5" > sbx.json ;;
+        state=running; [ -e asleep ] && state=stopped
+        printf '[{"id":"sb-new","name":"%s","status":"%s","created_at":"2026-12-21T22:00:00Z"}]' "$5" $state > sbx.json ;;
       stop) sed -i 's/running/stopped/' sbx.json ;;
-      exec) exit 125 ;;
+      settings) cat browser.json ;;
+      exec)
+        [ -e boot ] || exit 125
+        cat boot >&2
+        read -r line && echo "released $line" >> calls
+        exit 1 ;;
     esac`,
   );
   yield* script("boat", 'case "$3" in list) cat boat.json ;; *) exit 1 ;; esac');
   yield* write("daemon.json", { status: "running", socket: "/run/sandboxd.sock" });
+  yield* write("browser.json", { key: "browser.enabled", value: false });
   yield* write("sbx.json", []);
   yield* write("boat.json", { ok: true, type: "sandbox.list", sandboxes: [], pageInfo: lastPage });
   yield* Effect.promise(() => NodeFSP.writeFile(file("calls"), ""));
@@ -113,7 +122,18 @@ const host = Effect.fn(function* (
   const calls = Effect.promise(async () =>
     (await NodeFSP.readFile(file("calls"), "utf8")).split("\n").filter((line) => line !== ""),
   );
-  return { start, write, script, calls, sent, file };
+  /** Resolves once `line` is logged after the first `skip` calls. */
+  const called = (line: string, skip = 0) =>
+    Effect.callback<void>((resume) => {
+      const check = () => {
+        const all = NodeFS.readFileSync(file("calls"), "utf8").split("\n");
+        if (all.slice(skip).includes(line)) resume(Effect.sync(() => watcher.close()));
+      };
+      const watcher = NodeFS.watch(file("calls"), check);
+      check();
+      return Effect.sync(() => watcher.close());
+    });
+  return { start, write, script, calls, called, sent };
 });
 
 type Drivers = Effect.Success<ReturnType<typeof make>>;
@@ -193,7 +213,7 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
     "creates one sbx sandbox without a host folder and stops it when its worker fails",
     () =>
       Effect.gen(function* () {
-        const { start, calls } = yield* host();
+        const { start, calls, called } = yield* host();
         const drivers = yield* start;
         const route = yield* routeTo(drivers, "sbx");
         const input = yield* provision("sbx");
@@ -211,15 +231,9 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         assert.equal(create.length, 1);
         assert.match(
           create[0] ?? "",
-          /^sbx --no-input create --no-progress --name t3-[0-9a-f]{32} --cpus 2 --memory 2048m --skills off shell$/,
+          /^sbx --no-input create --no-progress --name t3-[0-9a-f]{32} --cpus 2 --memory 2048m --skills off --static-mcp none shell$/,
         );
-        yield* calls.pipe(
-          Effect.repeat({
-            until: (all) => all.includes("sbx --no-input stop sb-new --json"),
-            schedule: Schedule.spaced("50 millis"),
-          }),
-          Effect.timeout("10 seconds"),
-        );
+        yield* called(`sbx --no-input stop ${target.name} --json`);
         const before = (yield* calls).length;
         const [stopped] = yield* drivers.inventory(route);
         assert.deepInclude(stopped, { status: "stopped", managed: true, channelReady: false });
@@ -231,6 +245,50 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         assert.equal((yield* failed(restarted.channel(route, target))).reason, "channel");
         for (const call of (yield* calls).slice(before)) assert.match(call, READ_ONLY);
       }),
+  );
+
+  it.effect("runs nothing in a sandbox that stopped or restarted during its create", () =>
+    Effect.gen(function* () {
+      const boot = (uptime: number) =>
+        `t3-boot 7d0f081b-6b5f-4811-ad95-e963dae24b7a ${uptime.toFixed(2)}\n`;
+      const attempt = Effect.fn(function* (files: Record<string, string>) {
+        const { start, write, calls, called } = yield* host();
+        for (const [name, value] of Object.entries(files)) yield* write(name, value);
+        const drivers = yield* start;
+        const route = yield* routeTo(drivers, "sbx");
+        const { name } = yield* drivers.create(route, yield* provision("sbx"));
+        const stop = `sbx --no-input stop ${name} --json`;
+        return { calls, stopped: called(stop) };
+      });
+      const older = yield* attempt({ boot: boot(9999) });
+      yield* older.stopped;
+      assert.include(yield* older.calls, "released go");
+
+      // Its exec started it: the guest booted after the listing that called it running.
+      const woken = yield* attempt({ boot: boot(0) });
+      yield* woken.stopped;
+      const seen = yield* woken.calls;
+      assert.equal(seen.filter((call) => call.includes(" exec ")).length, 1);
+      assert.isFalse(seen.some((call) => call.startsWith("released")));
+
+      const asleep = yield* attempt({ boot: boot(9999), asleep: "" });
+      yield* asleep.stopped.pipe(Effect.timeoutOption("1 second"));
+      assert.isFalse((yield* asleep.calls).some((call) => call.includes(" exec ")));
+    }),
+  );
+
+  it.effect("creates no sbx sandbox while the host opens pages for sandboxes", () =>
+    Effect.gen(function* () {
+      const { start, write, calls } = yield* host();
+      yield* write("browser.json", { key: "browser.enabled", value: true });
+      const drivers = yield* start;
+      const route = yield* routeTo(drivers, "sbx");
+      assert.deepEqual(yield* failed(drivers.create(route, yield* provision("sbx"))), {
+        code: "denied",
+        reason: "provider",
+      });
+      assert.deepEqual(yield* calls, ["sbx --no-input settings get browser.enabled --json"]);
+    }),
   );
 
   it.effect("does not adopt a name collision or an ID that came back", () =>
@@ -252,7 +310,7 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
 
   it.effect("stops an sbx sandbox at its deadline, after a restart too", () =>
     Effect.gen(function* () {
-      const { start, calls, write } = yield* host();
+      const { start, calls, called, write } = yield* host();
       const first = yield* Effect.gen(function* () {
         const drivers = yield* start;
         const route = yield* routeTo(drivers, "sbx");
@@ -264,13 +322,7 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       ]);
       const before = (yield* calls).length;
       yield* start;
-      yield* calls.pipe(
-        Effect.repeat({
-          until: (all) => all.slice(before).includes("sbx --no-input stop sb-new --json"),
-          schedule: Schedule.spaced("50 millis"),
-        }),
-        Effect.timeout("10 seconds"),
-      );
+      yield* called(`sbx --no-input stop ${first.name} --json`, before);
       const rest = (yield* calls).slice(before).filter((call) => !call.includes(" stop "));
       for (const call of rest) assert.match(call, READ_ONLY);
     }),

@@ -177,15 +177,20 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
       const row = rowOf(created.sandbox);
       return row.product === product ? row : yield* lost;
     }),
-    stop: (resourceId) =>
+    stop: ({ resourceId }) =>
       call(
         HttpClientRequest.post(`${API}/sandboxes/${resourceId}/stop`),
         failure("outcome_unknown", "provider"),
       ).pipe(Effect.asVoid),
     // One string: the CLI hands it to the sandbox's shell, as `boat ssh ID "cd repo && npm test"`.
-    shell: (resourceId, script) => ({
+    shell: ({ resourceId }, script) => ({
       command,
-      args: ["--no-update", "ssh", resourceId, script],
+      args: [
+        "--no-update",
+        "ssh",
+        resourceId,
+        `sudo -n sh -c '${script.replaceAll("'", `'\\''`)}'`,
+      ],
     }),
   };
   return provider;

@@ -1970,8 +1970,16 @@ export const layerMilestoneEvents = Layer.effectDiscard(
   Layer.provide(layerWebhookTransport),
 );
 
+const layerComputeTools = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    for (const registration of yield* ComputeTools.registrations)
+      yield* server.addTool(registration);
+  }),
+);
+
 export const layer = layerMcpTransport(
-  Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents, ComputeTools.layer).pipe(
+  Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents, layerComputeTools).pipe(
     Layer.provide(ToolFailures.layer),
   ),
 );

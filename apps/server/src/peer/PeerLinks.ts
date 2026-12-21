@@ -358,7 +358,7 @@ const make = Effect.gen(function* () {
   const incarnation = (row: PeerLinkRow) =>
     digest
       .digest(Digest.sha256, new TextEncoder().encode(row.secret_name))
-      .pipe(Effect.map(Hex.encode), Effect.catch(failStorage));
+      .pipe(Effect.map(Hex.encode));
   const current = Effect.fn("PeerLinks.current")(function* (environmentId: EnvironmentId) {
     const row = yield* readRow(environmentId);
     if (Option.isNone(row)) return null;

@@ -18,9 +18,11 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
-import * as Fs from "node:fs/promises";
-import * as Os from "node:os";
-import * as Path from "node:path";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The scratch folder lives outside the test layers.
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The scratch folder lives outside the test layers.
+import * as NodePath from "node:path";
 
 import { permitted } from "../mcp/ComputeTools.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
@@ -233,17 +235,17 @@ it.effect(
     Effect.gen(function* () {
       const root = yield* Effect.acquireRelease(
         Effect.promise(async () =>
-          Fs.realpath(await Fs.mkdtemp(Path.join(Os.tmpdir(), "compute-raw-"))),
+          NodeFSP.realpath(await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "compute-raw-"))),
         ),
-        (path) => Effect.promise(() => Fs.rm(path, { recursive: true, force: true })),
+        (path) => Effect.promise(() => NodeFSP.rm(path, { recursive: true, force: true })),
       );
-      const work = Path.join(root, "work");
+      const work = NodePath.join(root, "work");
       yield* Effect.promise(async () => {
-        await Fs.mkdir(work);
-        await Fs.writeFile(Path.join(work, "marker"), "worker\n");
-        await Fs.writeFile(Path.join(work, "auth.json"), "private");
-        await Fs.writeFile(Path.join(root, "decoy"), "decoy");
-        await Fs.symlink(root, Path.join(work, "escape"));
+        await NodeFSP.mkdir(work);
+        await NodeFSP.writeFile(NodePath.join(work, "marker"), "worker\n");
+        await NodeFSP.writeFile(NodePath.join(work, "auth.json"), "private");
+        await NodeFSP.writeFile(NodePath.join(root, "decoy"), "decoy");
+        await NodeFSP.symlink(root, NodePath.join(work, "escape"));
       });
       const open = rawHost(true, () => {
         throw new Error("file-only grant reached a command runner");
@@ -288,7 +290,7 @@ it.effect(
         },
       });
       assert.equal(
-        yield* Effect.promise(() => Fs.readFile(Path.join(work, "marker"), "utf8")),
+        yield* Effect.promise(() => NodeFSP.readFile(NodePath.join(work, "marker"), "utf8")),
         "patched\n",
       );
       for (const path of ["../decoy", "escape/decoy", "auth.json", ".ssh/key", "/etc/passwd"]) {

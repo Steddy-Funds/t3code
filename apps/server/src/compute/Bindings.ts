@@ -51,7 +51,9 @@ export function bindings(ports: ControllerPorts) {
     { threadId }: ComputeThreadInput,
   ) {
     yield* policy.resolve(actor, threadId);
-    return (yield* readBinding(store, threadId)).status;
+    const { status } = yield* readBinding(store, threadId);
+    const holds = (yield* store.holds.forThread(threadId)).map((row) => row.value);
+    return holds.length ? { ...status, holds } : status;
   }, publicResult);
 
   const authorized = Effect.fn("ComputeService.authorized")(function* (
@@ -148,6 +150,7 @@ export function bindings(ports: ControllerPorts) {
       revision,
       state: "preparing",
       target,
+      targetName: checked.target.name,
       provider: checked.target.provider,
       environmentId: checked.target.environmentId,
       workspaceId: workspaceId(),

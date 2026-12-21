@@ -1,5 +1,5 @@
 import {
-  ComputeFailure,
+  type ComputeFailure,
   computeReuseIsIncluded,
   type ComputeAdapter,
   type ComputeBindingStatus,
@@ -20,7 +20,7 @@ import {
 
 import type { ComputeAuthority } from "./ComputePorts.ts";
 import type { ComputeQuote } from "./ComputeReceipt.ts";
-import { failure, sameTarget } from "./Core.ts";
+import { failure, isFailure, sameTarget } from "./Core.ts";
 
 const maxAgeMs = 90_000;
 const dimensions = ["cpuMillicores", "memoryBytes", "diskBytes"] as const;
@@ -196,15 +196,12 @@ function candidate(
 ): Candidate | ComputeFailure {
   const { now, budget } = observation;
   const { authority, ttlSeconds, exclusive } = request;
-  const operations = [
-    ...new Set(
-      authority.grants.flatMap(({ scope }) =>
-        scope.kind === "sandbox" && sameTarget(scope.target, target) ? scope.operations : [],
-      ),
-    ),
-  ];
-  if (!operations.length || (exclusive && !operations.includes("lease")))
-    return failure("denied", "grant");
+  const scopes = authority.grants.flatMap(({ scope }) =>
+    scope.kind === "sandbox" && sameTarget(scope.target, target) ? [scope] : [],
+  );
+  const operations = [...new Set(scopes.flatMap((scope) => scope.operations))];
+  const scope = scopes.find((s) => s.operations.includes("bind")) ?? scopes[0];
+  if (!scope || (exclusive && !operations.includes("lease"))) return failure("denied", "grant");
   if (
     target.status !== "running" ||
     !target.managed ||
@@ -278,13 +275,14 @@ function candidate(
       now,
       cost,
     );
-    if (priced instanceof ComputeFailure) return priced;
+    if (isFailure(priced)) return priced;
     quote = priced;
   }
   const { reserved, activeJobs, distinctThreads } = item;
   return {
     eligibility: {
       target: eligible,
+      roots: scope.roots,
       available: headroom,
       reserved,
       activeJobs,
@@ -301,7 +299,7 @@ export function placements(observation: Observation, request: Placement) {
   for (const target of observation.targets) {
     if (request.requested && !sameTarget(target, request.requested)) continue;
     const result = candidate(observation, request, target);
-    if (result instanceof ComputeFailure) {
+    if (isFailure(result)) {
       if (request.requested) rejection = result;
     } else candidates.push(result);
   }

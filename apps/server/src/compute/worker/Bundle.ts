@@ -39,4 +39,11 @@ export const workerBundle = Effect.gen(function* () {
       ...parts.map((part) => path.join(path.basename(pty), part)),
     ],
   } satisfies WorkerBundle;
-}).pipe(Effect.orElseSucceed(() => null));
+}).pipe(
+  // Resolving a missing package throws.
+  Effect.catchCause((cause) =>
+    Effect.logError("The sandbox worker can't be packed, so T3 won't create sandboxes", cause).pipe(
+      Effect.as(null),
+    ),
+  ),
+);

@@ -27,6 +27,8 @@ import * as Option from "effect/Option";
 import * as Layer from "effect/Layer";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ComputeStore from "../compute/ComputeStore.ts";
+import { sandboxBinding } from "../compute/workspace/Workspaces.testkit.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
@@ -555,6 +557,27 @@ it.layer(
       });
 
       yield* history.rollback(2);
+
+      assert.deepEqual(history.rollbackCounts, []);
+      assert.deepEqual(history.restored, []);
+      assert.deepEqual(history.committed, []);
+    }),
+  );
+
+  it.effect("refuses to rewind a thread in a sandbox before anything changes", () =>
+    Effect.gen(function* () {
+      const history = yield* makeRollbackHistory();
+      const compute = yield* ComputeStore.make;
+      yield* compute.bindings.insert(sandboxBinding(history.threadId));
+
+      for (const restoreFiles of [true, false]) {
+        const error = yield* history
+          .rollback(2, restoreFiles)
+          .pipe(Effect.provideService(ComputeStore.ComputeStore, compute), Effect.flip);
+        if (error._tag !== "CheckpointRollbackExecutionError") throw error;
+        assert.equal(error.reason, "sandbox-workspace");
+        assert.include(CheckpointRollbackService.rollbackFailureClientMessage(error), "sandbox");
+      }
 
       assert.deepEqual(history.rollbackCounts, []);
       assert.deepEqual(history.restored, []);

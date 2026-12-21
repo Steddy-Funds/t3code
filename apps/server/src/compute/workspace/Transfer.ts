@@ -1,0 +1,76 @@
+import type { ComputeDigest } from "@t3tools/contracts";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import * as Effect from "effect/Effect";
+
+import type { ComputeWorkspaceAccess } from "../ComputePorts.ts";
+import { failure } from "../Core.ts";
+import { chunkBytes, type Blobs } from "./Blobs.ts";
+import { attempt } from "./Failure.ts";
+
+const concurrency = 4;
+
+/** Moves content between main's store and a worker's. Both sides verify every digest. */
+export const makeTransfer = Effect.fn("ComputeTransfer.make")(function* (blobs: Blobs) {
+  // Two captures can need the same content, and a partial download has one writer.
+  const lock = yield* KeyedLock.make<ComputeDigest>();
+
+  const download = Effect.fn("ComputeTransfer.download")(function* (
+    access: ComputeWorkspaceAccess,
+    ids: Iterable<ComputeDigest>,
+  ) {
+    yield* Effect.forEach(
+      new Set(ids),
+      (digest) =>
+        lock.withLock(
+          digest,
+          Effect.gen(function* () {
+            if ((yield* attempt(() => blobs.size(digest))) !== null) return;
+            for (let offset = 0; ;) {
+              const chunk = yield* access.request({ kind: "fetchBlob", digest, offset });
+              if (chunk.kind !== "blob" || chunk.digest !== digest || chunk.offset !== offset)
+                return yield* failure("snapshot_mismatch", "protocol");
+              const bytes = Buffer.from(chunk.base64, "base64");
+              if (!bytes.length && !chunk.final)
+                return yield* failure("snapshot_mismatch", "protocol");
+              yield* attempt(() => blobs.stage(digest, offset, bytes, chunk.final));
+              offset += bytes.length;
+              if (chunk.final) return;
+            }
+          }),
+        ),
+      { concurrency, discard: true },
+    );
+  });
+
+  const upload = Effect.fn("ComputeTransfer.upload")(function* (
+    access: ComputeWorkspaceAccess,
+    ids: Iterable<ComputeDigest>,
+  ) {
+    yield* Effect.forEach(
+      new Set(ids),
+      Effect.fnUntraced(function* (digest) {
+        yield* attempt(() => blobs.verify(digest));
+        const size = yield* attempt(() => blobs.size(digest));
+        // Reading at the very end succeeds only when the worker already has the whole blob.
+        const present = yield* access
+          .request({ kind: "fetchBlob", digest, offset: size ?? 0 })
+          .pipe(
+            Effect.as(true),
+            Effect.catchIf(
+              (error) => error.code === "not_found",
+              () => Effect.succeed(false),
+            ),
+          );
+        if (present) return;
+        for (let offset = 0; ; offset += chunkBytes) {
+          const { bytes, final } = yield* attempt(() => blobs.chunk(digest, offset));
+          const base64 = bytes.toString("base64");
+          yield* access.request({ kind: "stageBlob", digest, offset, base64, final });
+          if (final) return;
+        }
+      }),
+      { concurrency, discard: true },
+    );
+  });
+  return { download, upload };
+});

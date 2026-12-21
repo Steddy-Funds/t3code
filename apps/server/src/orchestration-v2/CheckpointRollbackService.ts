@@ -523,14 +523,6 @@ export const layer: Layer.Layer<
           // First, so a client that sees the runs rolled back already knows what was left.
           if (input.requestId !== undefined && unrestorable.length > 0) {
             const thread = yield* projections.getThread(input.threadId);
-            // Isolated sessions cannot roll a conversation back, so stop before the checkout changes.
-            if (thread.deletedAt === null && (yield* currentBinding(input.threadId)) !== null)
-              return yield* new CheckpointRollbackExecutionError({
-                reason: "sandbox-workspace",
-                threadId: input.threadId,
-                providerThreadId: input.providerThreadId,
-                checkpointId: input.checkpointId,
-              });
             events.push(
               yield* makeEvent({
                 type: "thread.metadata-updated",
@@ -692,6 +684,14 @@ export const layer: Layer.Layer<
         function* (input) {
           // Storage cleanup removes worktrees under the same lease.
           const thread = yield* projections.getThread(input.threadId);
+          // Isolated sessions cannot roll a conversation back, so stop before the checkout changes.
+          if (thread.deletedAt === null && (yield* currentBinding(input.threadId)) !== null)
+            return yield* new CheckpointRollbackExecutionError({
+              reason: "sandbox-workspace",
+              threadId: input.threadId,
+              providerThreadId: input.providerThreadId,
+              checkpointId: input.checkpointId,
+            });
           if (thread.worktreePath === null) return yield* execute(input);
           const worktreePath = path.resolve(thread.worktreePath);
           const rollback = withWorkspaceLease(worktreePath, execute(input));

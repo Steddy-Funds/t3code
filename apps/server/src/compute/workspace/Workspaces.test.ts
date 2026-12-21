@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- These cases need real Git repositories, modes and links.
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
@@ -88,7 +89,7 @@ const layerMain = (dir: string) =>
         RepositoryIdentityResolver.layer,
         ServerSettingsService.layerTest(),
         ServerConfig.layerTest(dir, NodePath.join(dir, "main")),
-      ).pipe(Layer.provideMerge(Sqlite.layerMemory)),
+      ).pipe(Layer.provideMerge(Sqlite.layerMemory), Layer.provide(NodeCrypto.layerDigest)),
     ),
     Layer.provide(NodeServices.layer),
   );

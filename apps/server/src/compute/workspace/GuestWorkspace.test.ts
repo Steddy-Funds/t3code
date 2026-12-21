@@ -301,6 +301,11 @@ describe.runIf(process.getuid?.() === 0)("GuestWorkspace as root", () => {
         NodeChildProcess.spawnSync("sh", ["-c", command], { cwd, encoding: "utf8", ...user });
       const dir = yield* scratch;
       NodeFS.chmodSync(dir, 0o755);
+      // The job user may not reach the developer's own Node.
+      const node = process.execPath;
+      yield* Effect.addFinalizer(() => Effect.sync(() => void (process.execPath = node)));
+      process.execPath = NodePath.join(dir, "node");
+      NodeFS.copyFileSync(node, process.execPath);
       const home = NodePath.join(dir, "home");
       NodeFS.mkdirSync(home);
       const root = NodePath.join(home, "work");

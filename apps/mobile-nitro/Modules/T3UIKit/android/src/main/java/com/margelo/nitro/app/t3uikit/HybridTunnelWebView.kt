@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
@@ -23,6 +24,7 @@ import com.margelo.nitro.renderer.AndroidHost
 import com.margelo.nitro.renderer.NativeView
 import com.margelo.nitro.renderer.ViewOperations
 import com.margelo.nitro.renderer.ViewState
+import java.io.ByteArrayInputStream
 import kotlin.math.abs
 
 class HybridTunnelWebView
@@ -140,6 +142,14 @@ private class TunnelWebViewHost(context: Context) : FrameLayout(context) {
     wv.settings.javaScriptEnabled = true
     wv.settings.domStorageEnabled = true
     wv.webViewClient = object : WebViewClient() {
+      // The proxy takes loopback only, and these addresses name this device too.
+      override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) =
+        if (request.url.host in UNSPECIFIED_HOSTS) {
+          WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+        } else {
+          null
+        }
+
       override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
         lastFailedUrl = null
         report(true)
@@ -348,6 +358,7 @@ private class TunnelWebViewHost(context: Context) : FrameLayout(context) {
 
   companion object {
     private const val SCROLL_STEP_DP = 24f
+    private val UNSPECIFIED_HOSTS = setOf("0.0.0.0", "[::]", "::")
     private val RGB_RE = Regex("^rgba?\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)(?:\\s*,\\s*([\\d.]+))?\\s*\\)$")
   }
 }

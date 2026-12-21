@@ -39,6 +39,7 @@ import type {
   ComputeTerminalInput,
   ComputeThreadInput,
   ComputeUnbindInput,
+  PreviewService,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -80,6 +81,11 @@ export class ComputeService extends Context.Service<
       actor: ComputeActor,
       input: ComputeJobEventsInput,
     ) => Stream.Stream<ComputeJobEvent, ComputeFailure>;
+    /** The bound thread's running service on `port`, or `null` for a thread that is not bound. */
+    readonly service: Call<
+      { readonly threadId: ThreadId; readonly port: number },
+      PreviewService | null
+    >;
     readonly tunnel: (
       actor: ComputeActor,
       input: {

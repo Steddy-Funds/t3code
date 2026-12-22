@@ -336,7 +336,12 @@ export function snapshots(ports: ControllerPorts) {
     const {
       status: { binding },
     } = yield* readBinding(store, input.threadId);
-    if (!binding || !sandboxScope(authority, binding.target, "capture"))
+    // The right to the sandbox ends with it. What the thread itself goes on with stays readable.
+    if (
+      !binding ||
+      (input.digest !== binding.snapshotDigest &&
+        !sandboxScope(authority, binding.target, "capture"))
+    )
       return yield* failure("denied", "grant");
     const { value } = yield* required(yield* store.snapshots.get(input.digest), "digest");
     if (value.workspaceId !== binding.workspaceId && input.digest !== binding.snapshotDigest)

@@ -63,6 +63,7 @@ import type {
   ComputeUnbindInput,
   PreviewService,
   EnvironmentId,
+  SandboxSize,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -268,7 +269,10 @@ export class ComputeService extends Context.Service<
     /** What this machine is called. */
     readonly thisMachine: Effect.Effect<string>;
     /** Where new threads start. Null where no sandbox can be made without asking. */
-    readonly startPlace: () => Effect.Effect<ComputeThreadStart | null, ComputeFailure>;
+    /** With the prices of a sandbox of that size. */
+    readonly startPlace: (
+      size?: SandboxSize,
+    ) => Effect.Effect<ComputeThreadStart | null, ComputeFailure>;
     /**
      * Saves what a sandboxed thread's task starts from: that thread's files as they are now. Null
      * where the task starts from a commit or has files already.

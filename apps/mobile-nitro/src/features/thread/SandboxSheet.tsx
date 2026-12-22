@@ -284,7 +284,7 @@ function Return({
   );
 }
 
-/** Takes the cheapest sandbox that may be made without asking, as the web's dialog does first. */
+/** Makes one at the thread's own provider, else the cheapest that may be made without asking. */
 function NewSandbox({ threadRef, status, binding, request, onClose }: StepProps) {
   const { environmentId, threadId } = threadRef;
   const theme = useTheme();
@@ -312,11 +312,13 @@ function NewSandbox({ threadRef, status, binding, request, onClose }: StepProps)
     useAtomValue(environmentPresentations.presentationAtom(environmentId))?.serverConfig?.settings,
     useAtomValue(environmentThreadShells.threadShellAtom(threadRef)),
   );
-  const [cheapest] = inventory ? newSandboxes(inventory, wanted) : [];
+  const offers = inventory ? newSandboxes(inventory, wanted) : [];
+  const next =
+    offers.find(({ adapter }) => adapter.adapterId === status.pickedAdapterId) ?? offers[0];
   const cancel = (
     <Button label={m(msg("Cancel"))} fullWidth disabled={request.pending} onPress={onClose} />
   );
-  if (inventory !== null && cheapest === undefined)
+  if (inventory !== null && next === undefined)
     return (
       <>
         <Line>
@@ -372,13 +374,13 @@ function NewSandbox({ threadRef, status, binding, request, onClose }: StepProps)
           )}
         </Line>
       ) : null}
-      {cheapest ? (
+      {next ? (
         <Line color={theme.muted}>
           {[
-            computeProviderName(cheapest.adapter.provider, m, cheapest.adapter.name),
-            ...(cheapest.size ? [computeSizeLabel({ size: cheapest.size }, m)] : []),
-            ...(cheapest.hourlyMicros > 0
-              ? [computeCostLabel({ kind: "metered", hourlyMicros: cheapest.hourlyMicros }, m)]
+            computeProviderName(next.adapter.provider, m, next.adapter.name),
+            ...(next.size ? [computeSizeLabel({ size: next.size }, m)] : []),
+            ...(next.hourlyMicros > 0
+              ? [computeCostLabel({ kind: "metered", hourlyMicros: next.hourlyMicros }, m)]
               : []),
           ].join(" · ")}
         </Line>
@@ -390,9 +392,9 @@ function NewSandbox({ threadRef, status, binding, request, onClose }: StepProps)
             label={m(msg("Start new sandbox"))}
             tone="primary"
             fullWidth
-            disabled={request.pending || cheapest === undefined || computeMoving(status)}
+            disabled={request.pending || next === undefined || computeMoving(status)}
             onPress={() => {
-              if (cheapest === undefined) return;
+              if (next === undefined) return;
               void request.send(
                 runAtomCommand(
                   appAtomRegistry,
@@ -402,7 +404,7 @@ function NewSandbox({ threadRef, status, binding, request, onClose }: StepProps)
                     input: {
                       threadId,
                       bindingRevision: binding.revision,
-                      to: { kind: "new", adapterId: cheapest.adapter.adapterId },
+                      to: { kind: "new", adapterId: next.adapter.adapterId },
                       ...(leftOut ? { withoutFiles: leftOut } : {}),
                     },
                   },

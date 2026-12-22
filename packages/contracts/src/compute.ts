@@ -225,6 +225,8 @@ export const ComputeStartProblem = Schema.Struct({
     "needs_setting",
     "host_version",
     "copy",
+    "provider_off",
+    "provider_asks",
     "other",
     // A stored thread must stay readable to an app that doesn't know a later reason.
   ]).pipe(Schema.catchDecoding(() => Effect.succeedSome("other" as const))),
@@ -242,8 +244,25 @@ export const ComputeStartProblem = Schema.Struct({
   startsAgainAtMs: Schema.optionalKey(NonNegativeInt),
   /** `needs_setting`: what to run on the machine. */
   command: Schema.optionalKey(Id),
+  /**
+   * The provider picked for the thread. `provider_off`: it was switched off or removed.
+   * `provider_asks`: it is on, but no longer makes sandboxes without someone being asked.
+   */
+  adapterName: Schema.optionalKey(Id),
 });
 export type ComputeStartProblem = typeof ComputeStartProblem.Type;
+
+/** A provider a new sandbox can be made at without asking, and the most one costs there. */
+export const ComputeStartChoice = Schema.Struct({
+  adapterId: ComputeAdapterId,
+  provider: ComputeProvider,
+  name: Id,
+  maxCostMicros: NonNegativeInt,
+  ttlSeconds: PositiveInt,
+  /** What it gets, as far as limits leave room. */
+  size: Schema.optionalKey(Schema.Struct({ cpuMillicores: PositiveInt, memoryBytes: PositiveInt })),
+});
+export type ComputeStartChoice = typeof ComputeStartChoice.Type;
 
 /** What is known so far of the sandbox a new thread starts in. */
 export const ComputeSandboxStart = Schema.Struct({
@@ -258,6 +277,8 @@ export const ComputeSandboxStart = Schema.Struct({
   /** Nothing was saved, so it got the thread's own branch, or what the thread started from. */
   startedFrom: Schema.optionalKey(Schema.Literals(["branch", "start"])),
   problem: Schema.optionalKey(ComputeStartProblem),
+  /** Where else it could start now. A person has to choose one, since it may cost money. */
+  otherChoices: Schema.optionalKey(Schema.Array(ComputeStartChoice)),
 });
 export type ComputeSandboxStart = typeof ComputeSandboxStart.Type;
 
@@ -705,6 +726,8 @@ export type ComputeMoveTo = typeof ComputeMoveTo.Type;
 export const ComputeMove = Schema.Struct({
   clientRequestId: Id,
   to: ComputeMoveTo,
+  /** To a `new` one: the thread's pick until then, which it gets back if the move is taken back. */
+  pickedBefore: Schema.optionalKey(ComputeAdapterId),
   requestedAtMs: NonNegativeInt,
   /** What the person who asked for the move was shown and gives up. */
   withoutFiles: Schema.optionalKey(ComputeLeftOut),
@@ -812,6 +835,11 @@ export const ComputeBindingStatus = Schema.Struct({
   takenBack: Schema.optionalKey(ComputeTakenBack),
   /** Set while a thread that switched works on the machine. */
   onMachine: Schema.optionalKey(ComputeOnMachine),
+  /**
+   * The provider a person picked for the thread. T3 makes none of its sandboxes anywhere else. A
+   * fork or child starts with its parent's.
+   */
+  pickedAdapterId: Schema.optionalKey(ComputeAdapterId),
   /** Only `compute.binding` returns what the sandbox is doing. `stopped` also covers one that is gone. */
   connection: Schema.optionalKey(
     Schema.Literals(["ready", "connecting", "stopped", "unreachable"]),
@@ -819,6 +847,8 @@ export const ComputeBindingStatus = Schema.Struct({
   /** Only `compute.binding` returns the fields below. */
   targetName: Schema.optionalKey(Id),
   adapterName: Schema.optionalKey(Id),
+  /** What the sandbox costs an hour, 0 where it adds nothing. Absent when nobody knows. */
+  hourlyMicros: Schema.optionalKey(NonNegativeInt),
   /** What the last save had to leave out. It is still in the sandbox, unless that has ended. */
   leftOut: Schema.optionalKey(ComputeLeftOut),
   /** When the provider ends the sandbox. Absent for one that isn't made for a time. */
@@ -833,8 +863,12 @@ export const ComputeBindingStatus = Schema.Struct({
   ),
   /** The sandbox ended, and the thread's next message makes a new one by itself. */
   continues: Schema.optionalKey(Schema.Boolean),
+  /** Where that one is made. */
+  next: Schema.optionalKey(ComputeStartChoice),
   /** It would, but for this. A message sent now gives the failed start. */
   cannotContinue: Schema.optionalKey(ComputeStartProblem),
+  /** Beside `next` or `cannotContinue`: where else it could go on, once a person chooses it. */
+  otherChoices: Schema.optionalKey(Schema.Array(ComputeStartChoice)),
   /**
    * Not everything is saved: files may have changed after `savedAtMs`, or since the start where
    * nothing was, or the snapshot had no room for some branches or stashes, or has `leftOut`.

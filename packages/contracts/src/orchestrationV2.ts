@@ -54,6 +54,7 @@ import { AuthMcpClientAccess } from "./auth.ts";
 import { AssetImageDimensions } from "./assets.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
 import {
+  ComputeAdapterId,
   ComputeGrantId,
   ComputeMachineRequest,
   ComputeMachineRequestStatus,
@@ -977,6 +978,9 @@ export const OrchestrationV2RunBackgroundWorkCancelled = Schema.Struct({
 export type OrchestrationV2RunBackgroundWorkCancelled =
   typeof OrchestrationV2RunBackgroundWorkCancelled.Type;
 
+/** Only for a sandbox: it is made at this provider and at no other. */
+const sandboxAdapterId = Schema.optional(ComputeAdapterId);
+
 const WorktreeLaunchStrategy = Schema.Struct({
   type: Schema.Literal("worktree"),
   baseRef: GitRefName,
@@ -993,6 +997,7 @@ const WorktreeLaunchStrategy = Schema.Struct({
   discoveredOptional: Schema.optional(Schema.Boolean),
   /** The branch its pull request goes to, where `baseRef` names a commit. */
   mergesInto: Schema.optional(GitRefName),
+  sandboxAdapterId,
 });
 
 const ExistingWorkspaceLaunchStrategies = [
@@ -1001,6 +1006,7 @@ const ExistingWorkspaceLaunchStrategies = [
     branch: Schema.optional(GitRefName),
     /** Only for a sandbox: it gets the files and skills this run of the same project started with. */
     fromRun: Schema.optional(Schema.Struct({ threadId: ThreadId, runId: RunId })),
+    sandboxAdapterId,
   }),
   Schema.Struct({
     type: Schema.Literal("existing_worktree"),

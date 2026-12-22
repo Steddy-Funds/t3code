@@ -158,6 +158,12 @@ export const makeInstances = Effect.fn("ComputeInstances.make")(function* (
       Effect.orElseSucceed(() => 0),
     ),
 
+    closeBrowser: Effect.fn("ComputeInstances.closeBrowser")(function* (provider: ComputeProvider) {
+      const { driver } = yield* machineOf(provider);
+      if (!driver.closeBrowser || !(yield* driver.available)) return yield* unsupported();
+      yield* driver.closeBrowser;
+    }),
+
     /** Tries an account before it is saved. */
     test: Effect.fn("ComputeInstances.test")(function* (
       provider: ComputeProvider,

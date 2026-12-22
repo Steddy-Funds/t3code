@@ -4,6 +4,7 @@ import {
   COMPUTE_MICROS,
   type ComputeSignIn,
   computeCapNote,
+  computeClosesBrowser,
   computeFirstLimits,
   computeFirstSizes,
   computeNewProvider,
@@ -292,6 +293,11 @@ export function AddComputeProviderDialog({
                     </>
                   }
                 />
+              ) : null}
+              {kind.provider === "sbx" ? (
+                <p className="px-4 py-2 text-muted-foreground text-xs">
+                  {computeClosesBrowser(machine, m)}
+                </p>
               ) : null}
               {kind.accounts ? null : <ComputeError>{error}</ComputeError>}
             </SettingsGroup>

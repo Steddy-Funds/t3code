@@ -1285,9 +1285,9 @@ export function computeFailureCopy(
                     "A job of this thread left files in that sandbox, and they couldn’t be saved. Pick another sandbox.",
                   ),
                 )
-            : reason === "rate"
-              ? computeNoStartsLabel(null, startsAgainAtMs, resolve)
-              : resolve(msg("Another sandbox change is in progress. Try again in a moment."));
+              : reason === "rate"
+                ? computeNoStartsLabel(null, startsAgainAtMs, resolve)
+                : resolve(msg("Another sandbox change is in progress. Try again in a moment."));
     case "not_found":
       return reason === "expired"
         ? resolve(

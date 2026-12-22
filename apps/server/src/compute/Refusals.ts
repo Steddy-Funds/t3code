@@ -161,9 +161,9 @@ function explain(failure: Refused) {
               ? forAgent(
                   "That folder holds another thread's files, and T3 does not replace them. To work on those files, bind with source kind `worker`. For files of its own, this thread needs another sandbox: see list_compute.",
                 )
-            : reason === "rate"
-              ? forUser(noStartsText(failure.startsAgainAtMs))
-              : forAgent("Another change to the sandbox is under way. Try again in a moment.");
+              : reason === "rate"
+                ? forUser(noStartsText(failure.startsAgainAtMs))
+                : forAgent("Another change to the sandbox is under way. Try again in a moment.");
     case "not_found":
       if (reason === "link")
         return forAgent(

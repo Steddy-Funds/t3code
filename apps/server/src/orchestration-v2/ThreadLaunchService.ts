@@ -309,7 +309,7 @@ export class ThreadLaunchService extends Context.Service<
     readonly retryPreparation: (
       input: ThreadLaunchPreparationInput & {
         readonly place?: ComputeStartPlace | undefined;
-        readonly heldForPerson?: true | undefined;
+        readonly forSandbox?: true | undefined;
       },
     ) => Effect.Effect<
       Orchestrator.OrchestratorV2DispatchResult,
@@ -1940,7 +1940,7 @@ const make = Effect.gen(function* () {
           threadId: input.threadId,
           runId: input.runId,
           ...(input.place && { place: input.place }),
-          ...(input.heldForPerson && { heldForPerson: true }),
+          ...(input.forSandbox && { forSandbox: true }),
         })
         .pipe(Effect.provideService(WorktreeSetupTracker.WorkspaceRetryStopped, retry.isStopped));
       // Bound to a sandbox, the thread would still run there.
@@ -1968,21 +1968,12 @@ const make = Effect.gen(function* () {
       return;
     // A person took the thread back to this machine since.
     const left = run.continuesSandbox === true && !(yield* sandboxStart.bound(threadId));
-    if (!left) {
-      yield* retryPreparation({ commandId, threadId, runId: run.id });
-      return;
-    }
-    const { messages } = yield* threads.getThreadRecords(threadId, ["messages"], {
-      messageIds: [run.userMessageId],
-    });
-    const fromOther = messages.some((message) => Orchestrator.sentByOtherAgent(threadId, message));
     yield* retryPreparation({
       commandId,
       threadId,
       runId: run.id,
-      place: "machine",
-      // Written for the sandbox, so its start gives up here and lets the queue go on.
-      ...(fromOther && { heldForPerson: true }),
+      // Its start ends one that was written for the sandbox, and lets the queue go on.
+      ...(left && { place: "machine", forSandbox: run.forSandbox }),
     });
   });
 

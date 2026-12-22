@@ -317,7 +317,8 @@ it.live(
   "runs commands on this machine for an agent's own thread once an administrator allows it",
   () =>
     Effect.gen(function* () {
-      const { answer, ask, cards, home, live, service, told, waitsOn } = yield* setup;
+      const { answer, ask, cards, home, live, projections, service, threads, told, waitsOn } =
+        yield* setup;
       assert.equal((yield* service.machines(agent, { threadId }))[0]?.access, null);
       assert.equal((yield* ask("one", { minutes: 90 })).status, "pending");
       assert.equal((yield* ask("one", { minutes: 90 })).status, "pending");
@@ -330,11 +331,25 @@ it.live(
 
       assert.equal((yield* answer(member, card.id, "allow").pipe(Effect.flip)).code, "denied");
       assert.deepEqual(yield* live, []);
+      yield* threads.dispatch({
+        type: "thread.snooze",
+        commandId: CommandId.make("snooze"),
+        threadId,
+        snoozedUntil: "2099-01-01T00:00:00.000Z",
+      });
       yield* answer(administrator, card.id, "allow");
+      assert.isNull((yield* projections.getThread(threadId)).snoozedUntil);
       const [grant] = yield* live;
       assert.isDefined(grant);
       assert.equal(grant.scope.kind, "raw");
-      assert.include((yield* cards)[0], { machineStatus: "allowed", grantId: grant.grantId });
+      const { nodeId, ordinal, startedAt } = card;
+      assert.deepInclude((yield* cards)[0], {
+        machineStatus: "allowed",
+        grantId: grant.grantId,
+        nodeId,
+        ordinal,
+        startedAt,
+      });
       assert.equal(yield* waitsOn, null);
       assert.equal(
         (yield* answer(administrator, card.id, "allow").pipe(Effect.flip)).code,

@@ -205,6 +205,7 @@ describe("queued agent messages that start in one turn", () => {
     ["stops at an explicitly queued message", [agent, { run: { explicitQueue: true } }, agent], []],
     ["keeps an explicitly queued head separate", [{ run: { explicitQueue: true } }, agent], []],
     ["stops at a held message", [agent, { run: { queueHeld: true } }, agent], []],
+    ["stops at one for the sandbox", [agent, { run: { forSandbox: true } }, agent], []],
     ["stops at a fresh session", [agent, { run: { freshContext: true } }, agent], []],
     [
       "stops at a delegated task's follow-up",

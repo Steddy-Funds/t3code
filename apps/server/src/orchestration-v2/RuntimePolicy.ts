@@ -1,6 +1,5 @@
 import {
   type ComputeBindingStatus,
-  type ComputeSessionContext,
   type ComputeFailure,
   ComputeFailureCode,
   isRuntimeModeAbove,
@@ -186,49 +185,44 @@ export const layerFromProjectStore: Layer.Layer<
         yield* refuseAboveCeiling(managedPolicy, input.thread);
         const instance = yield* providerInstances.getInstance(input.modelSelection.instanceId);
         const threadId = input.thread.id;
-        const open: Effect.Effect<ComputeSessionContext | boolean | null, ComputeFailure> =
-          Effect.gen(function* () {
-            const inSandbox = yield* compute.bound(threadId);
-            if (!inSandbox || !input.openSandbox) return inSandbox;
-            const userInstructions = yield* (
-              instance?.orchestrationAdapter.computeInstructions ?? Effect.succeed("")
-            );
-            return yield* compute.session(
-              { kind: "thread", threadId },
-              { threadId, userInstructions },
-            );
-          });
-        const bound = yield* open.pipe(
-          Effect.catch((error) =>
-            Effect.gen(function* () {
-              const status = yield* compute
-                .binding({ kind: "thread", threadId }, { threadId })
-                .pipe(Effect.orElseSucceed(() => ({ binding: null })));
-              return yield* new RuntimePolicyResolveError({
-                projectId: input.thread.projectId,
-                providerInstanceId: input.modelSelection.instanceId,
-                computeCode: error.code,
-                computeFailure: sandboxMessage(error, status),
-              });
-            }),
-          ),
-        );
-        if (bound && instance?.driverKind !== "codex" && instance?.driverKind !== "claudeAgent") {
-          return yield* new RuntimePolicyResolveError({
+        const refuse = (computeCode: ComputeFailure["code"], computeFailure: string) =>
+          new RuntimePolicyResolveError({
             projectId: input.thread.projectId,
             providerInstanceId: input.modelSelection.instanceId,
-            computeCode: "unsupported_surface",
-            computeFailure:
-              "This provider cannot isolate native tools for a sandbox. Choose Codex or Claude.",
+            computeCode,
+            computeFailure,
           });
-        }
+        const explained = Effect.catch((error: ComputeFailure) =>
+          Effect.gen(function* () {
+            const status = yield* compute
+              .binding({ kind: "thread", threadId }, { threadId })
+              .pipe(Effect.orElseSucceed(() => ({ binding: null })));
+            return yield* refuse(error.code, sandboxMessage(error, status));
+          }),
+        );
+        const adapter = instance?.orchestrationAdapter;
+        const inSandbox = yield* compute.bound(threadId).pipe(explained);
+        if (inSandbox && !adapter?.computeV1)
+          return yield* refuse(
+            "unsupported_surface",
+            "This provider cannot isolate native tools for a sandbox. Choose Codex or Claude.",
+          );
+        const session =
+          inSandbox && input.openSandbox
+            ? yield* (adapter?.computeInstructions ?? Effect.succeed("")).pipe(
+                Effect.flatMap((userInstructions) =>
+                  compute.session({ kind: "thread", threadId }, { threadId, userInstructions }),
+                ),
+                explained,
+              )
+            : undefined;
         const supportedRuntimeModes =
           instance === undefined
             ? undefined
             : (yield* instance.snapshot.getSnapshot).supportedRuntimeModes;
-        if (bound)
+        if (inSandbox)
           return ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
-            ...(bound === true ? {} : { compute: bound }),
+            ...(session && { compute: session }),
             cwd: null,
             runtimeMode: providerRuntimeMode(input.thread.runtimeMode, supportedRuntimeModes),
             interactionMode: input.thread.interactionMode,

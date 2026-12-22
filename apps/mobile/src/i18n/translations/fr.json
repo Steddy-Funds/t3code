@@ -15475,7 +15475,7 @@
   "575aecafdb7dbe30": "Auto",
   "146383b2e0d8d552": "Codex et Claude uniquement",
   "b819cb41cf8e4dc8": "Nécessite un Codex plus récent",
-  "d0affc656f713e9d": ["Nécessite Codex ", ["version"], " ou ultérieur"],
+  "b1f45641f8b84dda": ["Nécessite ", ["agent"], " ", ["version"], " ou ultérieur"],
   "a399d366309d62aa": "Nécessite une clé API ou un jeton",
   "bb5974dfb898bb6e": ["Pas en mode ", ["mode"]],
   "1c77d7322f52f372": "Pas en mode Plan",

@@ -211,6 +211,8 @@ export const ComputeStartProblem = Schema.Struct({
   ]).pipe(Schema.catchDecoding(() => Effect.succeedSome("other" as const))),
   /** `agent_version`: the first version that works. */
   minimumVersion: Schema.optionalKey(Id),
+  /** `agent_version`: whose version it is. Codex where a server doesn't say. */
+  agentName: Schema.optionalKey(Id),
   /** `no_room` */
   quota: Schema.optionalKey(ComputeQuotaUse),
   /** `spending_cap` */

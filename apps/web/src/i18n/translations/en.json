@@ -25202,7 +25202,7 @@
   "ae2f6df44eb584eb": "New sandbox",
   "146383b2e0d8d552": "Only Codex and Claude",
   "b819cb41cf8e4dc8": "Needs a newer Codex",
-  "d0affc656f713e9d": ["Needs Codex ", ["version"], " or later"],
+  "b1f45641f8b84dda": ["Needs ", ["agent"], " ", ["version"], " or later"],
   "a399d366309d62aa": "Needs an API key or a token",
   "bb5974dfb898bb6e": ["Not in ", ["mode"]],
   "1c77d7322f52f372": "Not in Plan mode",

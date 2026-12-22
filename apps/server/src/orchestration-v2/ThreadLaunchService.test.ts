@@ -1353,7 +1353,7 @@ const makeSwitchedFixture = (
       }),
   });
   const { layer } = makeSandboxFixture({
-    adapters: [{ ...codexAdapter, computeV1: true, openSession: () => Effect.never }],
+    adapters: [{ ...codexAdapter, computeV1: true }],
     compute,
     startsTurns: true,
     serverSettings: { defaultThreadEnvMode: "worktree" },
@@ -1383,12 +1383,9 @@ const makeSwitchedFixture = (
     return Effect.fnUntraced(function* (status: string) {
       const event = yield* threads.streamStoredEventsFrom({ threadId }).pipe(
         Stream.map(({ event }) => (event.type === "run.updated" ? event.payload : null)),
-        Stream.filter(
-          (run) =>
-            run?.id === id &&
-            run.status === status &&
-            (status !== "starting" || run.workspacePreparation !== undefined),
-        ),
+        Stream.filter((run) => run?.id === id),
+        Stream.dropWhile((run) => run?.status !== "preparing"),
+        Stream.filter((run) => run?.status === status),
         Stream.runHead,
       );
       return Option.getOrThrow(event)!;

@@ -138,8 +138,8 @@ export function ComputeProviderRow({
   const name = computeProviderTitle(entry, m);
   const title =
     own || entry.provider === COMPUTE_MACHINE
-    ? name
-    : gt`${{ provider: name }} on ${{ machine: hostName(entry.environmentId) }}`;
+      ? name
+      : gt`${{ provider: name }} on ${{ machine: hostName(entry.environmentId) }}`;
   const trouble = computeProviderTrouble(entry, m);
   const facts = (
     <>

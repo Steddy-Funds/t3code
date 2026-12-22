@@ -378,8 +378,7 @@ function lentFailureCopy(
           ),
         )
       : resolve(msg("Nothing changed: the spending limits on that machine have ended."));
-  if (code === "unsupported_surface")
-    return resolve(msg("Update T3 Code on that machine first."));
+  if (code === "unsupported_surface") return resolve(msg("Update T3 Code on that machine first."));
   if (code === "unavailable")
     return resolve(msg("Nothing changed: that machine didn’t answer. Try again."));
   return null;
@@ -440,9 +439,4 @@ export const COMPUTE_STRATEGY_LABELS = {
 } satisfies Record<ComputeStrategy, string>;
 
 /** Those a person can choose. */
-export const COMPUTE_STRATEGIES: readonly ComputeStrategy[] = [
-  "order",
-  "cheapest",
-  "room",
-  "idle",
-];
+export const COMPUTE_STRATEGIES: readonly ComputeStrategy[] = ["order", "cheapest", "room", "idle"];

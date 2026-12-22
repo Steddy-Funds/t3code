@@ -93,6 +93,8 @@ export function AddComputeProviderDialog({
   const [choice, setChoice] = useState<string | undefined>(
     () => kinds.find(({ problem }) => problem === undefined)?.provider,
   );
+  const kind = kinds.find((candidate) => candidate.provider === choice);
+  const lender = machines.find((candidate) => candidate.environmentId === choice);
   const [signIn, setSignIn] = useState<ComputeSignIn>(emptyKey);
   const { pending, error, send, clear } = useSandboxRequest((failure) =>
     computeProviderFailureCopy(
@@ -103,8 +105,6 @@ export function AddComputeProviderDialog({
       m,
     ),
   );
-  const kind = kinds.find((candidate) => candidate.provider === choice);
-  const lender = machines.find((candidate) => candidate.environmentId === choice);
   const paid = kind?.sizes.some(({ hourlyMicros }) => hourlyMicros !== 0) ?? false;
   const missing = kinds.filter(({ problem }) => problem === "not_installed");
   const [askedAtMs, setAskedAtMs] = useState<number | null>(null);
@@ -155,8 +155,7 @@ export function AddComputeProviderDialog({
         ),
         (saved) => {
           const entry = saved.providers.find(
-            (one) =>
-              one.provider === COMPUTE_MACHINE && one.environmentId === lender.environmentId,
+            (one) => one.provider === COMPUTE_MACHINE && one.environmentId === lender.environmentId,
           );
           if (entry?.state === "not_allowed") setAdded(entry);
           else onClose();

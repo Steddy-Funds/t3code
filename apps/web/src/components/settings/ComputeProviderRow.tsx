@@ -654,7 +654,7 @@ function ExtraStartsRow({
       }
     >
       {limits ? (
-        <div className="flex flex-wrap gap-x-6 gap-y-2 pt-1 pb-2 text-sm">
+        <div className="flex flex-wrap gap-x-6 gap-y-2 pt-2 pb-2 text-sm">
           {amount(gt`Most for one start`, limits.maxMicros, 1, (maxMicros) =>
             onSave({ ...limits, maxMicros }),
           )}

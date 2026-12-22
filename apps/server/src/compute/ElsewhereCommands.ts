@@ -124,12 +124,12 @@ const make = Effect.gen(function* () {
       }),
       Effect.ignore,
     );
-    // Out of reach is not over. Its worker or its sandbox's end says that, or the right to it ends.
     const ended = Effect.gen(function* () {
       yield* read;
       const current = yield* compute.job(actor, job);
       return complete(current) ? current : yield* failure("busy", "job");
     }).pipe(
+      // oxlint-disable-next-line t3code/no-unbounded-retry -- out of reach is not over: the job's end, its sandbox's or the right to it ends this wait
       Effect.retry({
         while: ({ code }) => code !== "denied" && code !== "not_found",
         schedule: Schedule.spaced("5 seconds"),

@@ -163,6 +163,18 @@ export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
   return first && { problem: first };
 });
 
+/** Where T3 would make one for a thread that still works in another. Null where it may not. */
+export const newPlace = Effect.fn("ComputeAllowance.newPlace")(function* (
+  ports: Pick<ControllerPorts, "store" | "policy">,
+  threadId: ThreadId,
+) {
+  const next = yield* goesOn(ports, threadId);
+  if (!next) return null;
+  // With what is in the way, the start of that one fails and says so. Room can still be made.
+  const first = "adapter" in next ? next : (yield* readChoices(ports.store))?.choices[0];
+  return first ? { kind: "new" as const, adapterId: first.adapter.adapterId } : null;
+});
+
 /** Where a thread whose sandbox ends goes on by itself, or why it can't. Null if nobody planned it. */
 export const goesOn = Effect.fn("ComputeAllowance.goesOn")(function* (
   { store, policy }: Pick<ControllerPorts, "store" | "policy">,

@@ -249,6 +249,8 @@ export const ComputeMoveInput = Schema.Struct({
   ...BoundRequest,
   /** Null takes a move back, until its files are being copied. */
   to: Schema.NullOr(ComputeMoveTo),
+  /** With null: whether the thread stays in this sandbox until that ends. */
+  stays: Schema.optionalKey(Schema.Boolean),
   /** The `leftOut` a person was shown and gives up. The move fails if a save leaves out more. */
   withoutFiles: Schema.optionalKey(ComputeLeftOut),
 });

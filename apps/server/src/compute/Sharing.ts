@@ -226,11 +226,12 @@ export function sharing({ store, policy, workspaces }: ControllerPorts, arrivals
   /**
    * Where the thread goes, or null when it has to make a sandbox. Threads that start together wait
    * for the one that makes theirs. Call `arrived` in the end, whatever became of it. `failed` are
-   * those it could not start in.
+   * those it could not start in. With `onlyRunning` it neither waits nor makes one.
    */
   const choose = Effect.fn("ComputeSharing.choose")(function* (
     threadId: ThreadId,
     failed: ReadonlyArray<ComputeTargetRef> = [],
+    onlyRunning = false,
   ) {
     const looks = failed.length < MOST_FAILED;
     const project = yield* policy.projectOf(threadId);
@@ -243,6 +244,7 @@ export function sharing({ store, policy, workspaces }: ControllerPorts, arrivals
             arrivals.set(threadId, target);
             return { target };
           }
+          if (onlyRunning) return { target };
           const other = [...opening.values()].find(
             (one) =>
               looks && project !== null && one.project === project && one.expected + 1 <= one.room,

@@ -9,7 +9,6 @@ const situation: Situation = {
   madeByT3: true,
   mayMove: true,
   inParentsFiles: false,
-  heldByWork: false,
   endsAtMs: now + minutes(25),
   getsMoreTime: false,
   emptying: false,
@@ -38,8 +37,6 @@ describe("relocation", () => {
     ["told to stay", { mayMove: false }, null],
     ["told to stay, emptied", { mayMove: false, emptying: true }, null],
     ["a task in its parent's files", { inParentsFiles: true }, null],
-    ["work in its files", { heldByWork: true }, null],
-    ["work in its files, emptied", { heldByWork: true, emptying: true }, null],
     ["failed 9 minutes ago", { failedAtMs: now - minutes(9) }, null],
     ["failed 10 minutes ago", { failedAtMs: now - minutes(10) }, anywhere],
   ];

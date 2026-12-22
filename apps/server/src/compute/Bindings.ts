@@ -43,6 +43,7 @@ import type { jobs } from "./Jobs.ts";
 import { readEnded } from "./Ended.ts";
 import { connectionOf } from "./Placement.ts";
 import { isQuiet } from "./Reclaim.ts";
+import { movesByItself } from "./Relocate.ts";
 import { awaitConnection, refresh, type ControllerPorts } from "./Routing.ts";
 import {
   checkBound,
@@ -61,6 +62,8 @@ type StartFromParent = Omit<ComputeBindInput, "source"> & {
 /** The step of a planned move that changes sandboxes. Its snapshot was begun at `quietSinceMs`. */
 type PlannedMove = Omit<ComputeReplaceInput, "acceptRecoveryGap"> & {
   readonly quietSinceMs: number;
+  /** A turn of the thread waits for it and has not run. */
+  readonly turnWaits?: boolean;
 };
 type AnyBind = ComputeBindInput | ComputeReplaceInput | StartFromParent | PlannedMove;
 
@@ -243,7 +246,9 @@ export function bindings(
     const adapter = target && (yield* store.adapters.get(target.adapterId))?.value;
     const cannotExtend =
       target && connection !== "stopped" ? refusals.get(refusalKey(target)) : undefined;
-    const { continued: _, saveProblem, ...current } = status;
+    const { continued: _, saveProblem, stays = false, ...current } = status;
+    const mayMove =
+      status.binding && connection !== "stopped" && (yield* movesByItself(store, status.binding));
     const lasts =
       saveProblem &&
       (saveProblem.reason !== "other" ||
@@ -262,6 +267,7 @@ export function bindings(
       ...(adapter && { adapterName: adapter.name }),
       ...(target?.expiresAtMs && { expiresAtMs: target.expiresAtMs }),
       ...(cannotExtend && { cannotExtend }),
+      ...(mayMove && { stays }),
       ...(holds.length && { holds }),
     };
   }, publicResult);
@@ -402,7 +408,7 @@ export function bindings(
         // Taken back, or ended, which leaves nothing to plan.
         if (over || !status.move || status.move.problem)
           return yield* failure("stale_binding", "workspace");
-        if (!(yield* isQuiet(ports, prior, input.quietSinceMs)))
+        if (!(yield* isQuiet(ports, prior, input.quietSinceMs, input.turnWaits ? threadId : undefined)))
           return yield* failure("busy", "workspace");
       } else if (!over) {
         if (!input.acceptRecoveryGap || actor.kind !== "client")
@@ -504,6 +510,8 @@ export function bindings(
       ...(snapshot?.withheldCount && { withheldCount: snapshot.withheldCount }),
       ...(refsLeft && { refsLeft }),
       ...(snapshot?.leftOut && { leftOut: snapshot.leftOut }),
+      ...(planned && status.move?.why && { why: status.move.why }),
+      ...(planned && snapshot?.behind?.ignored.count && { ignored: snapshot.behind.ignored }),
     };
     const result: ComputeBindingStatus = {
       ...(snapshot && status.work ? { work: status.work } : carried(status)),

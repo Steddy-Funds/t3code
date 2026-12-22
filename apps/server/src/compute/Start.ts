@@ -159,7 +159,7 @@ export interface ComputeStartInput {
  */
 const STUCK_AFTER_MS = 5 * 60_000;
 
-const whileMoving = Effect.fn("ComputeStart.whileMoving")(function* <A, E, R>(
+export const whileMoving = Effect.fn("ComputeStart.whileMoving")(function* <A, E, R>(
   effect: Effect.Effect<A, E, R>,
 ) {
   let movedAtMs = yield* Clock.currentTimeMillis;

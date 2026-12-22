@@ -78,6 +78,19 @@ const settledAt = Effect.fn("ComputeReclaim.settledAt")(function* (
   return (yield* store.settlements.get(threadId))?.value.settledAtMs ?? null;
 });
 
+/** Whether T3 made a sandbox by itself, and then for which thread. */
+export const startOf = (store: Store, { targetId }: ComputeTargetRef) =>
+  store.operations
+    .ofTarget(targetId)
+    .pipe(
+      Effect.map(
+        (operations) =>
+          operations.find(
+            ({ value }) => value.verb === "create" && value.clientRequestId.startsWith(START),
+          )?.value,
+      ),
+    );
+
 const inUse = Effect.fn("ComputeReclaim.inUse")(function* (store: Store, target: ComputeTargetRef) {
   const { targetId } = target;
   for (const { value: job } of yield* store.jobs.forTarget(targetId)) {
@@ -89,9 +102,7 @@ const inUse = Effect.fn("ComputeReclaim.inUse")(function* (store: Store, target:
     if (value.binding?.state === "preparing" || value.binding?.state === "replacing") return true;
     if (yield* store.runs.active(value.threadId)) return true;
   }
-  const create = (yield* store.operations.ofTarget(targetId)).find(
-    ({ value }) => value.verb === "create" && value.clientRequestId.startsWith(START),
-  )?.value;
+  const create = yield* startOf(store, target);
   // A move that waits for a turn needs the sandbox it leaves and the one it goes to.
   for (const { value } of yield* store.bindings.active()) {
     const { threadId, binding, move } = value;
@@ -131,19 +142,22 @@ export const ownJobs = Effect.fn("ComputeReclaim.ownJobs")(function* (
 
 /**
  * Whether nobody works in a thread's workspace. With `sinceMs`, that also nobody has since then: a
- * snapshot begun at that time has everything that the thread did.
+ * snapshot begun at that time has everything that the thread did. The turn of `waiting` has not run
+ * yet and waits for the answer.
  */
 export const isQuiet = Effect.fn("ComputeReclaim.isQuiet")(function* (
   { store, policy }: Pick<ControllerPorts, "store" | "policy">,
   binding: ComputeBinding,
   sinceMs?: number,
+  waiting?: ThreadId,
 ) {
   const { target, workspaceId } = binding;
   // A subagent can work in the same files.
   for (const { value } of yield* store.bindings.forTarget(target.targetId)) {
     if (value.binding?.workspaceId !== workspaceId) continue;
     const { threadId } = value;
-    if ((yield* store.runs.active(threadId)) || (yield* policy.inTurn(threadId))) return false;
+    if (yield* store.runs.active(threadId)) return false;
+    if (threadId !== waiting && (yield* policy.inTurn(threadId))) return false;
     if (sinceMs === undefined) continue;
     if ((yield* store.operations.sentSince(threadId, sinceMs)).length > 0) return false;
   }

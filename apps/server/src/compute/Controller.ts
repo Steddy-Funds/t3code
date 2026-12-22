@@ -53,7 +53,7 @@ function makeAll(
     shared,
   );
   const { startPlace, startSandbox, dropSandbox } = started;
-  const { move, settled, resume } = moves(
+  const { resume, ...moving } = moves(
     ports,
     started,
     { moveTo },
@@ -61,6 +61,8 @@ function makeAll(
     running,
     saved.capture,
     emptyLater,
+    shared,
+    refusals,
   );
   const controller = ComputeService.of({
     ...administration(ports, deliverCancel, saved.capture),
@@ -70,8 +72,7 @@ function makeAll(
     startPlace,
     startSandbox,
     dropSandbox,
-    move,
-    settled,
+    ...moving,
     turnStopped,
     ...saved,
     ...runs(ports),

@@ -307,6 +307,8 @@ export const ComputeBudgetPolicy = Schema.Struct({
   ),
   /** Whether new threads start in a sandbox while `createWithoutAsking` allows one. Absent: yes. */
   startInSandbox: Schema.optionalKey(Schema.Boolean),
+  /** Whether T3 moves a thread whose sandbox ends soon or is given up. Absent: yes. */
+  moveByItself: Schema.optionalKey(Schema.Boolean),
 });
 export type ComputeBudgetPolicy = typeof ComputeBudgetPolicy.Type;
 
@@ -583,6 +585,9 @@ export const ComputeWork = Schema.Struct({
 });
 export type ComputeWork = typeof ComputeWork.Type;
 
+/** Why T3 moves a thread by itself: its sandbox ends soon, or its provider is being emptied. */
+const ComputeMoveReason = Schema.Literals(["ends", "emptying"]);
+
 const ComputeContinued = Schema.Struct({
   atMs: NonNegativeInt,
   /** T3 moved it while the old sandbox still ran, so only files a snapshot leaves out are missing. */
@@ -596,6 +601,12 @@ const ComputeContinued = Schema.Struct({
   /** Other branches and stashes that did not fit in it or did not come back. */
   refsLeft: Schema.optionalKey(NonNegativeInt),
   leftOut: Schema.optionalKey(ComputeLeftOut),
+  /** Set where T3 moved it by itself. */
+  why: Schema.optionalKey(ComputeMoveReason),
+  /** What Git ignores at the top of the project, which stayed behind. */
+  ignored: Schema.optionalKey(
+    Schema.Struct({ count: NonNegativeInt, names: Schema.Array(Schema.String) }),
+  ),
 });
 
 /** A running sandbox the thread may use, or a new one that T3 makes there within the limits. */
@@ -621,6 +632,10 @@ export const ComputeMove = Schema.Struct({
    * branches or stashes that a snapshot has no room for.
    */
   unsaved: Schema.optionalKey(Schema.Literals(["approval", "refs"])),
+  /** T3 asked for it as a turn started, which waits for it. Taking it back keeps the thread here. */
+  why: Schema.optionalKey(ComputeMoveReason),
+  /** With the problem `copy`: files that no save takes because of their names. */
+  withheld: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type ComputeMove = typeof ComputeMove.Type;
 
@@ -637,6 +652,11 @@ export const ComputeBindingStatus = Schema.Struct({
   /** The thread went on here after its last sandbox ended. Its agent is told once. */
   continued: Schema.optionalKey(ComputeContinued),
   move: Schema.optionalKey(ComputeMove),
+  /**
+   * Whether a person keeps the thread in this sandbox until that ends. `compute.binding` returns it
+   * only where T3 would move the thread by itself.
+   */
+  stays: Schema.optionalKey(Schema.Boolean),
   /** Only `compute.binding` returns what the sandbox is doing. `stopped` also covers one that is gone. */
   connection: Schema.optionalKey(
     Schema.Literals(["ready", "connecting", "stopped", "unreachable"]),

@@ -48,10 +48,11 @@ import {
 
 function summary(manifest: ComputeSnapshotManifest): ComputeSnapshotSummary {
   const { digest, workspaceId, revision, withheldCount, verifiedAtMs } = manifest;
-  const { refsLeft, leftOut } = manifest;
+  const { refsLeft, leftOut, behind } = manifest;
   return {
     ...(refsLeft && { refsLeft }),
     ...(leftOut && { leftOut }),
+    ...(behind && { behind }),
     digest,
     workspaceId,
     revision,

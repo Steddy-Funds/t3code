@@ -26,6 +26,7 @@ import {
   required,
   sameTarget,
   START,
+  type Store,
   written,
 } from "./Core.ts";
 import { LEFT_IN_USE, LONGEST, retryAfter, SILENT_FOR, STEP } from "./Limits.ts";
@@ -52,21 +53,61 @@ export const latestEnd = (
     : null;
 };
 
+const holdOf = (store: Store, { operationId }: ComputeReceipt) =>
+  Effect.map(store.holds.get(ComputeHoldId.make(operationId)), (row) =>
+    row && row.value.state !== "released" ? row : null,
+  );
+
 const quoteUntil = (quote: ComputeQuote, createdAtMs: number, validUntilMs: number) => {
   const ttlSeconds = Math.ceil((validUntilMs - createdAtMs) / 1000);
   const reservedMicros = costMicros(quote.hourlyMicros, ttlSeconds);
   return { ...quote, ttlSeconds, reservedMicros, validUntilMs };
 };
 
+/** The next time it would get, or what is in the way. Null for one whose end somebody chose. */
+const moreTime = Effect.fn("ComputeExtension.moreTime")(function* (
+  store: Store,
+  { expiresAtMs }: ComputeSandboxTarget,
+  receipt: ComputeReceipt,
+) {
+  const { value: budget } = yield* required(yield* store.budget.get(1), "policy");
+  const right = yield* store.grants.get(ComputeGrantId.make(receipt.operationId));
+  const { quote, createdAtMs } = receipt;
+  const latest = latestEnd(budget, receipt);
+  if (!quote || !latest || !expiresAtMs || !right || right.value.revokedAtMs !== null) return null;
+  const grant = right.value;
+  const rightEndsAtMs = grant.issuer === "setting" ? Infinity : grant.expiresAtMs;
+  const hold = yield* holdOf(store, receipt);
+  const endsAtMs = Math.min(expiresAtMs, hold?.value.expiresAtMs ?? Infinity);
+  const untilMs = Math.min(endsAtMs + STEP, latest, rightEndsAtMs);
+  if (untilMs - endsAtMs < WORTHWHILE) {
+    if (latest === budget.policy.endsAtMs)
+      return { problem: { reason: "limits_ended", limitsEndAtMs: latest } as const };
+    const canBeRaised = budget.policy.maxTtlSeconds * 1000 < LONGEST && latest <= rightEndsAtMs;
+    return { problem: { reason: canBeRaised ? "time_limit" : "other" } as const };
+  }
+  if (untilMs <= quote.validUntilMs) return { untilMs, before: quote, next: null };
+  const next = quoteUntil(quote, createdAtMs, untilMs);
+  const problem = capProblem(budget, next.reservedMicros - quote.reservedMicros);
+  return problem ? { problem } : { untilMs, before: quote, next };
+});
+
+/** Whether a sandbox that is in use runs on past its end. Its provider may still refuse. */
+export const getsMoreTime = Effect.fn("ComputeExtension.getsMoreTime")(function* (
+  store: Store,
+  refusals: Refusals,
+  target: ComputeSandboxTarget,
+  receipt: ComputeReceipt,
+) {
+  if (refusals.has(refusalKey(target))) return false;
+  const more = yield* moreTime(store, target, receipt);
+  return more !== null && "untilMs" in more;
+});
+
 export function extension(ports: ControllerPorts, refusals: Refusals) {
   const { store } = ports;
   const asking = new Set<string>();
   const retryAt = new Map<string, number>();
-
-  const holdOf = ({ operationId }: ComputeReceipt) =>
-    Effect.map(store.holds.get(ComputeHoldId.make(operationId)), (row) =>
-      row && row.value.state !== "released" ? row : null,
-    );
 
   /**
    * A right the setting gave follows the limits, which may have been raised since. It does so before
@@ -88,39 +129,22 @@ export function extension(ports: ControllerPorts, refusals: Refusals) {
     { operationId }: ComputeReceipt,
   ) {
     const { value: receipt, version } = yield* required(yield* store.operations.get(operationId));
-    const { value: budget } = yield* required(yield* store.budget.get(1), "policy");
-    const right = yield* store.grants.get(ComputeGrantId.make(operationId));
-    const { quote, createdAtMs, namespace } = receipt;
-    const latest = latestEnd(budget, receipt);
-    if (!quote || !latest || !target.expiresAtMs || !right || right.value.revokedAtMs !== null)
-      return null;
-    const grant = right.value;
-    const rightEndsAtMs = grant.issuer === "setting" ? Infinity : grant.expiresAtMs;
-    const hold = yield* holdOf(receipt);
-    const endsAtMs = Math.min(target.expiresAtMs, hold?.value.expiresAtMs ?? Infinity);
-    const untilMs = Math.min(endsAtMs + STEP, latest, rightEndsAtMs);
-    if (untilMs - endsAtMs < WORTHWHILE) {
-      if (latest === budget.policy.endsAtMs)
-        return { problem: { reason: "limits_ended", limitsEndAtMs: latest } as const };
-      const canBeRaised = budget.policy.maxTtlSeconds * 1000 < LONGEST && latest <= rightEndsAtMs;
-      return { problem: { reason: canBeRaised ? "time_limit" : "other" } as const };
-    }
-    if (untilMs > quote.validUntilMs) {
-      const next = quoteUntil(quote, createdAtMs, untilMs);
-      const added = next.reservedMicros - quote.reservedMicros;
-      const problem = capProblem(budget, added);
-      if (problem) return { problem };
+    const more = yield* moreTime(store, target, receipt);
+    if (!more || "problem" in more) return more;
+    const { untilMs, before, next } = more;
+    if (next) {
+      const added = next.reservedMicros - before.reservedMicros;
       yield* charge(store, added, "reserve");
       yield* charge(store, added, "commit");
       yield* written(yield* store.operations.replace({ ...receipt, quote: next }, version));
     }
     const adapter = yield* getAdapter(store, target.adapterId, "create");
     const rights = {
-      namespace,
+      namespace: receipt.namespace,
       runtimeMode: "full-access",
       interactionMode: "default",
     } as const;
-    return { untilMs, before: quote, route: route(adapter, rights, operationId) };
+    return { untilMs, before, route: route(adapter, rights, operationId) };
   });
 
   /** Only what this try paid. An earlier one may have worked, though its answer was lost. */
@@ -143,7 +167,7 @@ export function extension(ports: ControllerPorts, refusals: Refusals) {
     const row = yield* required(yield* store.targets.get(target.targetId), "provider");
     if (sameTarget(row.value, target) && (row.value.expiresAtMs ?? untilMs) < untilMs)
       yield* written(yield* store.targets.replace(endingAt(row.value, untilMs), row.version));
-    const hold = yield* holdOf(receipt);
+    const hold = yield* holdOf(store, receipt);
     if (hold && hold.value.expiresAtMs < untilMs)
       yield* written(
         yield* store.holds.replace({ ...hold.value, expiresAtMs: untilMs }, hold.version),

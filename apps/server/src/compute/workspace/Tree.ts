@@ -44,6 +44,10 @@ export interface RootState {
   readonly changes: readonly Change[];
   /** Files that stay behind because of their names. Ignored files are not listed. */
   readonly withheld: readonly string[];
+  /** Those of them that are new here. */
+  readonly newWithheld: readonly string[];
+  /** What Git ignores, only at the top. A folder ends with a slash. */
+  readonly ignored: readonly string[];
   /** What the caller lets the read leave out. */
   readonly leftOut: readonly LeftFile[];
 }
@@ -224,6 +228,13 @@ async function compare(
   const others = await gitRecords(["ls-files", "-z", "--others", "--exclude-standard"], options);
   const paths = [...index.keys(), ...others];
   const withheld = withheldPaths([...head.keys(), ...paths]);
+  const newWithheld = withheldPaths(paths.filter((path) => !head.has(path)));
+  const ignored = (
+    await gitRecords(
+      ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"],
+      options,
+    )
+  ).filter((path) => !path.slice(0, -1).includes("/") && validPath(path.replace(/\/$/, "")));
   const requests = paths.flatMap((path) => {
     if (namePolicy(path.replace(/\/$/, "")) === "withheld") return [];
     // A nested repository is listed as a folder and would lose its own history.
@@ -274,7 +285,7 @@ async function compare(
     a.path === b.path ? (a.layer < b.layer ? -1 : 1) : a.path < b.path ? -1 : 1,
   );
   const leftOut = [...left.values()];
-  return { git: tracked, branch, commit, changes, withheld, leftOut };
+  return { git: tracked, branch, commit, changes, withheld, newWithheld, ignored, leftOut };
 }
 
 /** What differs from the base commit, split between the index and the worktree. */

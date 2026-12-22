@@ -33,6 +33,7 @@ import {
   checkSize,
   contentDigest,
   entryBlobs,
+  behindFields,
   leftOutFields,
   manifestBytes,
   packsOf,
@@ -288,6 +289,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
       ),
       refsLeft: bases.reduce((total, { beside }) => total + (beside?.left ?? 0), 0),
       ...leftOutFields([...left.values()]),
+      ...behindFields(before.map(({ state }) => state)),
     };
     const manifest = await blobs.put(manifestBytes(content));
     const saved = { content: contentDigest(content), seen, start };

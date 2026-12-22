@@ -2773,6 +2773,24 @@ export const layerWithOptions = (
               modelFamily: normalizeModelMetricLabel(model),
             },
           });
+        const verifyTurn = (
+          input: Pick<
+            ProviderAdapter.ProviderAdapterV2TurnInput,
+            "threadId" | "providerThread" | "runId"
+          >,
+        ) =>
+          verifyLaunch(binding, input.threadId, compute).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapter.ProviderAdapterTurnStartError({
+                  driver: runtime.driver,
+                  threadId: input.threadId,
+                  providerThreadId: input.providerThread.id,
+                  runId: input.runId,
+                  cause,
+                }),
+            ),
+          );
         // A start, continuation or compaction keeps the session busy until its turn.terminal.
         const busyTurn = <E>(
           input: Pick<
@@ -2790,20 +2808,7 @@ export const layerWithOptions = (
             }),
           ).pipe(
             // Failed or stopped starts may omit turn.terminal; clear their turns so sessions can idle.
-            Effect.andThen(
-              verifyLaunch(binding, input.threadId, compute).pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new ProviderAdapter.ProviderAdapterTurnStartError({
-                      driver: runtime.driver,
-                      threadId: input.threadId,
-                      providerThreadId: input.providerThread.id,
-                      runId: input.runId,
-                      cause,
-                    }),
-                ),
-              ),
-            ),
+            Effect.andThen(verifyTurn(input)),
             Effect.andThen(
               holdThreadLoaded({
                 providerSessionId,
@@ -3002,20 +3007,7 @@ export const layerWithOptions = (
               }),
           steerTurn: (input) =>
             observeActivity(providerSessionId, touchActivity(providerSessionId)).pipe(
-              Effect.andThen(
-                verifyLaunch(binding, input.threadId, compute).pipe(
-                  Effect.mapError(
-                    (cause) =>
-                      new ProviderAdapter.ProviderAdapterTurnStartError({
-                        driver: runtime.driver,
-                        threadId: input.threadId,
-                        providerThreadId: input.providerThread.id,
-                        runId: input.runId,
-                        cause,
-                      }),
-                  ),
-                ),
-              ),
+              Effect.andThen(verifyTurn(input)),
               Effect.andThen(runtime.steerTurn(input).pipe(turnMetrics("steer"))),
             ),
           // A provider starved of memory can stop answering, so no caller may wait on it unbounded.
@@ -3671,13 +3663,13 @@ export const layerWithOptions = (
                     backgroundCompaction: compute
                       ? Effect.succeed(false)
                       : backgroundCompactionEnabled,
-                    ...(compute || input.resumeFromSession === undefined
+                    ...(input.resumeFromSession === undefined
                       ? {}
                       : { resumeFromSession: input.resumeFromSession }),
-                    ...(compute || input.initialNativeThreadId === undefined
+                    ...(input.initialNativeThreadId === undefined
                       ? {}
                       : { initialNativeThreadId: input.initialNativeThreadId }),
-                    ...(compute || input.initialProviderItemIdentityVersion === undefined
+                    ...(input.initialProviderItemIdentityVersion === undefined
                       ? {}
                       : {
                           initialProviderItemIdentityVersion:

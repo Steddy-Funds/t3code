@@ -1345,7 +1345,14 @@ effectIt.effect.each([{ to: "a sandbox" }, { to: "this machine" }])(
         providerThreads: projection.providerThreads.map((thread) => ({
           ...thread,
           providerSessionId: from,
+          nativeThreadRef: {
+            driver: thread.driver,
+            nativeId: "native",
+            strength: "strong" as const,
+          },
+          nativeMetadata: { itemIdentityVersion: 2 as const },
         })),
+        providerSessions: [{ id: into } as (typeof projection.providerSessions)[number]],
       });
       if (to === "a sandbox") {
         const binding = sandboxBinding(threadId);
@@ -1363,6 +1370,13 @@ effectIt.effect.each([{ to: "a sandbox" }, { to: "this machine" }])(
 
       expect(harness.detach.mock.calls.map(([call]) => call.providerSessionId)).toEqual([from]);
       expect(harness.open.mock.calls).toMatchObject([[{ providerSessionId: into }]]);
+      // A sandbox session starts with an empty profile, so it has nothing to resume.
+      const [asked] = harness.open.mock.lastCall as unknown as [object];
+      expect(Object.keys(asked).filter((key) => /^(resume|initial)/.test(key))).toEqual(
+        to === "a sandbox"
+          ? []
+          : ["resumeFromSession", "initialNativeThreadId", "initialProviderItemIdentityVersion"],
+      );
       const [stored] = harness.projection().providerThreads;
       expect(stored?.providerSessionId).toBe(into);
     }).pipe(Effect.provide(layerEmptyStore)),

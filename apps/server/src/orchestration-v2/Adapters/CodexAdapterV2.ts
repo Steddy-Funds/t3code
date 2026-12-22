@@ -2575,9 +2575,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           ...(isolated ? { isolation: { cwd: isolated.cwd, fileSystem } } : {}),
           threads: () => [...servedThreads],
         });
-        const backgroundCompactionEnabled = compute
-          ? Effect.succeed(false)
-          : (input.backgroundCompaction ?? Effect.succeed(false));
+        const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);
         const codexZone = codexTimeZone(resolvedRuntime?.environment ?? adapterOptions.environment);
         const additionalContextByThread = yield* Ref.make(
           new Map<string, NonNullable<CodexTurnStartParams["additionalContext"]>>(),

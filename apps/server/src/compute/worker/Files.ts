@@ -71,11 +71,11 @@ async function withLeaf<A>(absolute: string, fn: (leaf: string) => Promise<A>) {
   }
 }
 
-async function readLeaf(path: string, offset = 0, length = limit) {
+async function readLeaf(path: string, links: boolean, offset = 0, length = limit) {
   const fd = await NodeFSP.open(path, NodeFS.constants.O_RDONLY | noFollow);
   try {
     const stats = await fd.stat();
-    if (!stats.isFile() || stats.nlink !== 1) throw denied();
+    if (!stats.isFile() || (!links && stats.nlink !== 1)) throw denied();
     const size = Math.min(length, Math.max(0, stats.size - offset));
     const bytes = Buffer.alloc(size);
     let used = 0;
@@ -94,18 +94,23 @@ async function readLeaf(path: string, offset = 0, length = limit) {
   }
 }
 
-async function previous(path: string) {
+async function previous(path: string, links: boolean) {
   try {
-    return await readLeaf(path);
+    return await readLeaf(path, links);
   } catch (error) {
     if (missing(error)) return null;
     throw error;
   }
 }
 
-async function update(absolute: string, bytes: Buffer | null, expected?: string | null) {
+async function update(
+  absolute: string,
+  bytes: Buffer | null,
+  links: boolean,
+  expected?: string | null,
+) {
   return withLeaf(absolute, async (leaf) => {
-    const old = await previous(leaf);
+    const old = await previous(leaf, links);
     if (old?.truncated || (expected !== undefined && expected !== (old ? digest(old.bytes) : null)))
       throw failure("request_conflict", "digest");
     if (bytes === null) return await NodeFSP.unlink(leaf);
@@ -117,7 +122,7 @@ async function update(absolute: string, bytes: Buffer | null, expected?: string 
       if (!old) {
         await NodeFSP.link(temporary, leaf);
       } else {
-        const live = await readLeaf(leaf);
+        const live = await readLeaf(leaf, links);
         if (live.truncated || digest(live.bytes) !== digest(old.bytes))
           throw failure("request_conflict", "digest");
         await NodeFSP.rename(temporary, leaf);
@@ -131,7 +136,7 @@ async function update(absolute: string, bytes: Buffer | null, expected?: string 
   });
 }
 
-async function patch(roots: readonly string[], cwd: string, source: string) {
+async function patch(roots: readonly string[], cwd: string, source: string, links: boolean) {
   const patches = parsePatch(source);
   if (!patches.length || patches.length > 256) throw failure("invalid_request", "protocol");
   const edits = [];
@@ -152,7 +157,7 @@ async function patch(roots: readonly string[], cwd: string, source: string) {
     const absolute = resolvePath(roots, path, cwd);
     if (seen.has(absolute)) throw failure("invalid_request", "protocol");
     seen.add(absolute);
-    const old = await withLeaf(absolute, previous);
+    const old = await withLeaf(absolute, (leaf) => previous(leaf, links));
     if (old?.truncated || !!old !== !!oldPath) throw failure("request_conflict", "digest");
     const contents = applyPatch(old?.bytes.toString("utf8") ?? "", entry);
     if (contents === false || (!newPath && contents !== ""))
@@ -166,7 +171,7 @@ async function patch(roots: readonly string[], cwd: string, source: string) {
   const paths: string[] = [];
   for (const edit of edits) {
     try {
-      await update(edit.absolute, edit.bytes, edit.expected);
+      await update(edit.absolute, edit.bytes, links, edit.expected);
     } catch (error) {
       if (paths.length) throw failure("outcome_unknown", "workspace");
       throw error;
@@ -176,9 +181,12 @@ async function patch(roots: readonly string[], cwd: string, source: string) {
   return paths;
 }
 
+const readable = <A>(read: () => Promise<A>) => read().catch(() => null);
+
 async function search(
   roots: readonly string[],
   op: Extract<ComputeFileOperation, { kind: "search" }>,
+  links: boolean,
 ): Promise<ComputeFileResult> {
   if (op.regex) throw failure("unsupported_surface", "protocol");
   const start = await rootDirectory(roots, op.path);
@@ -190,13 +198,20 @@ async function search(
   while (stack.length) {
     const current = stack.pop();
     if (!current) break;
-    if ((await NodeFSP.realpath(current)) !== current) throw denied();
-    const dir = await NodeFSP.opendir(current);
-    for await (const entry of dir) {
+    // Files come and go while other jobs work, so one that can't be read is left out.
+    const entries = await readable(async () => {
+      if ((await NodeFSP.realpath(current)) !== current) throw denied();
+      return NodeFSP.opendir(current);
+    });
+    if (!entries) {
+      truncated = true;
+      continue;
+    }
+    for await (const entry of entries) {
       if (++count > 8192 || bytesRemaining <= 0 || matches.length >= 1024)
         return { kind: "matches", matches, truncated: true };
       if (sensitiveName(entry.name) || entry.isSymbolicLink()) continue;
-      const file = resolvePath(roots, entry.name, current);
+      const file = NodePath.join(current, entry.name);
       if (entry.isDirectory()) {
         stack.push(file);
         continue;
@@ -206,10 +221,12 @@ async function search(
         (op.glob && !NodePath.matchesGlob(NodePath.relative(start, file), op.glob))
       )
         continue;
-      const blob = await withLeaf(file, (leaf) =>
-        readLeaf(leaf, 0, Math.min(256 * 1024, bytesRemaining)),
+      const length = Math.min(256 * 1024, bytesRemaining);
+      const blob = await readable(async () =>
+        withLeaf(resolvePath(roots, file), (leaf) => readLeaf(leaf, links, 0, length)),
       );
-      truncated ||= blob.truncated;
+      truncated ||= blob?.truncated ?? true;
+      if (!blob) continue;
       bytesRemaining -= blob.bytes.length;
       if (blob.bytes.includes(0)) continue;
       const lines = blob.bytes.toString("utf8").split("\n");
@@ -228,14 +245,18 @@ async function search(
   return { kind: "matches", matches, truncated };
 }
 
-async function run(roots: readonly string[], op: ComputeFileOperation): Promise<ComputeFileResult> {
+async function run(
+  roots: readonly string[],
+  op: ComputeFileOperation,
+  links: boolean,
+): Promise<ComputeFileResult> {
   switch (op.kind) {
     case "read": {
       // A link is read as the file it names, which has to pass the same rules.
       const absolute = resolvePath(roots, await NodeFSP.realpath(resolvePath(roots, op.path)));
       const encoding = op.encoding ?? "utf8";
       const size = Math.min(op.length ?? limit, encoding === "base64" ? (limit * 3) / 4 : limit);
-      const result = await withLeaf(absolute, (leaf) => readLeaf(leaf, op.offset, size));
+      const result = await withLeaf(absolute, (leaf) => readLeaf(leaf, links, op.offset, size));
       return {
         kind: "content",
         content: result.bytes.toString(encoding),
@@ -251,7 +272,7 @@ async function run(roots: readonly string[], op: ComputeFileOperation): Promise<
       )
         throw failure("invalid_request", "protocol");
       const absolute = resolvePath(roots, op.path);
-      await update(absolute, Buffer.from(op.content, op.encoding), op.expectedDigest);
+      await update(absolute, Buffer.from(op.content, op.encoding), links, op.expectedDigest);
       return { kind: "changed", paths: [absolute] };
     }
     case "list": {
@@ -269,18 +290,26 @@ async function run(roots: readonly string[], op: ComputeFileOperation): Promise<
       return { kind: "entries", entries, truncated: false };
     }
     case "search":
-      return search(roots, op);
+      return search(roots, op, links);
     case "patch":
       return {
         kind: "changed",
-        paths: await patch(roots, await rootDirectory(roots, op.cwd), op.patch),
+        paths: await patch(roots, await rootDirectory(roots, op.cwd), op.patch, links),
       };
   }
 }
 
-export const files = (roots: readonly string[], op: ComputeFileOperation) =>
+/**
+ * A hard link can give a file outside the roots a name inside them, so it is refused unless the
+ * caller has no more rights than whoever could have made the link.
+ */
+export const files = (
+  roots: readonly string[],
+  op: ComputeFileOperation,
+  { hardLinks = false }: { readonly hardLinks?: boolean } = {},
+) =>
   Effect.tryPromise({
-    try: () => run(roots, op),
+    try: () => run(roots, op, hardLinks),
     catch: (error) =>
       isFailure(error) ? error : missing(error) ? failure("not_found", "workspace") : denied(),
   });

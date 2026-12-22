@@ -3,7 +3,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Jobs need their own process group, and exit proof needs the raw child events.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeStringDecoder from "node:string_decoder";
 import * as NodeUtil from "node:util";
@@ -15,7 +14,6 @@ import {
   type ComputeJobEvent,
   type ComputeJobId,
   type ComputeProcessOperation,
-  type ComputeResourceRequest,
   type ComputeTargetRef,
   type ComputeWorkerCommand,
   type ComputeWorkerContext,
@@ -41,13 +39,16 @@ import {
   JOB_MARKER,
   jobProcesses,
   limited,
+  makeJobGroup,
   signalProcess,
   takeSample,
-  usedMemory,
   type JobAccount,
+  type JobGroup,
 } from "./Processes.ts";
 
-const RETAINED_BYTES = 4 * 1024 * 1024;
+// Output kept for replay, per job and over all jobs together.
+const JOB_BYTES = 8 * 1024 * 1024;
+const TOTAL_BYTES = 64 * 1024 * 1024;
 const EVENT_CHARS = 64 * 1024;
 const OUTPUT_CHARS = 256 * 1024;
 const MAX_JOBS = 64;
@@ -85,7 +86,8 @@ interface Job {
   readonly marker: string;
   readonly context: ComputeWorkerContext;
   readonly requestDigest: string;
-  readonly operation: ComputeProcessOperation;
+  readonly kind: ComputeProcessOperation["kind"];
+  readonly port: number | null;
   readonly events: ComputeJobEvent[];
   readonly waiting: Set<() => void>;
   readonly finished: Deferred.Deferred<void>;
@@ -93,6 +95,7 @@ interface Job {
   dropped: boolean;
   sequence: number;
   pid: number;
+  group: JobGroup | null;
   leader: { readonly exitCode: number | null; readonly signal: string | null } | null;
   closed: boolean;
   stopping: boolean;
@@ -100,18 +103,21 @@ interface Job {
   exit: ComputeExitProof | null;
 }
 
-function push(job: Job, channel: "stdout" | "stderr" | "pty", text: string) {
-  for (let at = 0; at < text.length; at += EVENT_CHARS) {
-    const data = text.slice(at, at + EVENT_CHARS);
-    job.events.push({ kind: "output", sequence: ++job.sequence, channel, data });
-    job.retained += data.length;
+// What an event takes in memory: two bytes a character at most, and the objects around them.
+const eventBytes = (event: ComputeJobEvent) =>
+  event.kind === "output" ? 2 * event.data.length + 256 : 0;
+
+/** Drops a job's oldest output until at most `bytes` are kept. Its exit always stays. */
+function trim(job: Job, bytes: number) {
+  let count = 0;
+  while (job.retained > bytes) {
+    const oldest = job.events[count++];
+    if (!oldest) break;
+    job.retained -= eventBytes(oldest);
   }
-  while (job.retained > RETAINED_BYTES) {
-    const [oldest] = job.events.splice(0, 1);
-    if (oldest?.kind === "output") job.retained -= oldest.data.length;
-    job.dropped = true;
-  }
-  wake(job);
+  if (!count) return;
+  job.events.splice(0, count);
+  job.dropped = true;
 }
 
 function wake(job: Job) {
@@ -151,7 +157,7 @@ const status = (job: Job): ComputeWorkerJobStatus =>
     ? {
         state: "exited",
         exit: job.exit,
-        ...(job.operation.kind === "terminal" ? {} : { output: commandOutput(job) }),
+        ...(job.kind === "terminal" ? {} : { output: commandOutput(job) }),
       }
     : { state: "running", handle: `pid:${job.pid}` };
 
@@ -183,55 +189,85 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
   const scope = yield* Effect.scope;
   const jobs = new Map<string, Job>();
   const bindings = new Map<ThreadId, number>();
-  // A job may be allowed the whole sandbox, but what already runs here needs its share.
-  const margin = NodeOS.totalmem() / 10;
-  const spareMemory = options.account ? NodeOS.freemem() - margin : Infinity;
   const environment = Object.fromEntries(
     Object.entries(options.environment).filter(([name]) => ENVIRONMENT.test(name)),
   );
 
+  const push = (job: Job, channel: "stdout" | "stderr" | "pty", text: string) => {
+    for (let at = 0; at < text.length; at += EVENT_CHARS) {
+      const data = text.slice(at, at + EVENT_CHARS);
+      const event = { kind: "output", sequence: ++job.sequence, channel, data } as const;
+      job.events.push(event);
+      job.retained += eventBytes(event);
+    }
+    trim(job, JOB_BYTES);
+    const all = [...jobs.values()];
+    let excess = all.reduce((sum, { retained }) => sum + retained, 0) - TOTAL_BYTES;
+    while (excess > 0) {
+      // Finished jobs are in the order they ended.
+      const from =
+        all.find((candidate) => candidate.exit && candidate.retained > 0) ??
+        all.reduce((most, candidate) => (candidate.retained > most.retained ? candidate : most));
+      const before = from.retained;
+      trim(from, Math.max(0, before - excess));
+      excess -= before - from.retained;
+    }
+    wake(job);
+  };
+
   const alive = (job: Job) =>
     Effect.tryPromise({
-      try: () => jobProcesses(platform, job.marker, job.pid),
+      try: () => job.group?.processes() ?? jobProcesses(platform, job.marker, job.pid),
       catch: () => failure("unavailable", "job"),
     });
 
-  const signalAll = (job: Job, signal: NodeJS.Signals) =>
-    alive(job).pipe(
+  const signalAll = (job: Job, signal: NodeJS.Signals) => {
+    const { group } = job;
+    if (group && signal === "SIGKILL")
+      return Effect.promise(() => group.kill().catch(() => undefined));
+    return alive(job).pipe(
       Effect.map((live) => {
         for (const pid of live) signalProcess(pid, signal);
       }),
       Effect.ignore,
     );
+  };
 
   // Repeats until the exit is proven, so a process that forks during the scan is caught next time.
-  const stopProcesses = Effect.fn("ComputeWorker.stopProcesses")(function* (
-    job: Job,
-    graceful: boolean,
-  ) {
+  const stopProcesses = Effect.fn("ComputeWorker.stopProcesses")(function* (job: Job) {
     if (job.stopping) return;
     job.stopping = true;
-    if (graceful) {
-      // Interactive shells ignore SIGTERM. A closing terminal sends them SIGHUP.
-      if (job.operation.kind === "terminal") yield* signalAll(job, "SIGHUP");
-      yield* signalAll(job, "SIGTERM");
-      yield* Effect.sleep("2 seconds");
-    }
+    // Interactive shells ignore SIGTERM. A closing terminal sends them SIGHUP.
+    if (job.kind === "terminal") yield* signalAll(job, "SIGHUP");
+    yield* signalAll(job, "SIGTERM");
+    yield* Effect.sleep("2 seconds");
     while (!job.exit) {
       yield* signalAll(job, "SIGKILL");
       yield* Effect.sleep("250 millis");
     }
   });
-  const stop = (job: Job, graceful = true) =>
-    job.exit ? Effect.void : stopProcesses(job, graceful).pipe(Effect.forkIn(scope), Effect.asVoid);
+  const stop = (job: Job) =>
+    job.exit ? Effect.void : stopProcesses(job).pipe(Effect.forkIn(scope), Effect.asVoid);
 
-  const settle = Effect.fn("ComputeWorker.settle")(function* (job: Job) {
+  const settle = Effect.fn("ComputeWorker.settle")(function* (key: string, job: Job) {
     yield* waitFor(job, () => job.leader !== null);
     while (true) {
       const live = yield* alive(job).pipe(Effect.option);
       // An open output pipe means a descendant the scan can't see still holds it.
       if (job.closed && Option.isSome(live) && live.value.length === 0) break;
       yield* Effect.sleep("200 millis");
+    }
+    const { group } = job;
+    if (group) {
+      if (yield* Effect.promise(() => group.ranOutOfMemory().catch(() => false))) {
+        job.stopping = true;
+        push(
+          job,
+          job.kind === "terminal" ? "pty" : "stderr",
+          "\nStopped: this job used more memory than it is allowed.\n",
+        );
+      }
+      yield* Effect.promise(() => group.remove().catch(() => undefined));
     }
     const { exitCode, signal } = job.leader ?? { exitCode: null, signal: null };
     job.exit = {
@@ -241,36 +277,17 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
       signal: job.stopping ? (signal ?? "SIGTERM") : signal,
     };
     job.events.push({ kind: "exit", sequence: ++job.sequence, exit: job.exit });
+    // Keeps finished jobs in the order they ended.
+    if (jobs.delete(key)) jobs.set(key, job);
     wake(job);
     yield* Deferred.succeed(job.finished, undefined);
   });
 
-  const enforce = Effect.fn("ComputeWorker.enforce")(function* (
-    job: Job,
-    expiresAtMs: number,
-    resources: ComputeResourceRequest | null,
-  ) {
-    let measureAt = 0;
+  const enforce = Effect.fn("ComputeWorker.enforce")(function* (job: Job, expiresAtMs: number) {
     while (!job.exit) {
-      const now = yield* Clock.currentTimeMillis;
-      const left = expiresAtMs - now;
+      const left = expiresAtMs - (yield* Clock.currentTimeMillis);
       if (left <= 0) return yield* stop(job);
-      // A job can fill what is left within a second, so look more often once it gets tight.
-      if (resources && (now >= measureAt || NodeOS.freemem() < 2 * margin)) {
-        measureAt = now + 1000;
-        const live = yield* alive(job).pipe(Effect.orElseSucceed(() => []));
-        const used = yield* Effect.promise(() => usedMemory(live));
-        if (used > Math.min(resources.memoryBytes, spareMemory)) {
-          push(
-            job,
-            job.operation.kind === "terminal" ? "pty" : "stderr",
-            "\nStopped: this job used more memory than it is allowed.\n",
-          );
-          // One that ignores SIGTERM would go on filling the sandbox.
-          return yield* stop(job, false);
-        }
-      }
-      yield* Effect.sleep(Math.min(left, resources ? 100 : 60_000));
+      yield* Effect.sleep(Math.min(left, 60_000));
     }
   });
 
@@ -285,13 +302,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
 
   const freePort = Effect.fn("ComputeWorker.freePort")(function* (own: Job, port: number) {
     for (const job of jobs.values())
-      if (
-        job !== own &&
-        !job.exit &&
-        job.operation.kind === "service" &&
-        job.operation.port === port
-      )
-        return false;
+      if (job !== own && !job.exit && job.port === port) return false;
     const used = yield* connect(port).pipe(Effect.scoped, Effect.option);
     return Option.isNone(used);
   });
@@ -301,6 +312,8 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     { operation, resources }: ProcessCommand,
   ) {
     const { roots } = job.context;
+    // Without limits there is no control group to hold it.
+    if (options.account && !resources) return yield* failure("invalid_request", "quota");
     if (options.account) yield* makeRoot(options.account, roots, operation.cwd);
     const cwd = yield* Effect.tryPromise({
       try: async () => {
@@ -337,12 +350,17 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
         String(options.account.uid),
         ...plain,
       ];
-    const [file, ...args] = resources
-      ? yield* Effect.tryPromise({
-          try: () => limited(plain, resources),
-          catch: () => failure("unavailable", "quota"),
-        })
-      : plain;
+    if (resources)
+      plain = yield* Effect.tryPromise({
+        try: async () => {
+          const held = await limited(plain, resources);
+          if (!options.account) return held;
+          job.group = await makeJobGroup(job.marker, resources.memoryBytes);
+          return job.group.enter(held);
+        },
+        catch: () => failure("unavailable", "quota"),
+      });
+    const [file, ...args] = plain;
     const env = {
       ...environment,
       [JOB_MARKER]: job.marker,
@@ -376,8 +394,12 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
         cwd,
         env,
         detached: true,
-        stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+        // Descendants inherit the last pipe. `close` waits for it, so without a control group one
+        // that hides from the process scan is still noticed, unless it closes the pipe itself.
+        stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe", "pipe"],
       });
+      const held = child.stdio[3];
+      if (held && "resume" in held) held.on("error", () => undefined).resume();
       for (const channel of ["stdout", "stderr"] as const) {
         const decoder = new NodeStringDecoder.StringDecoder("utf8");
         child[channel]?.on("data", (data: Buffer) => push(job, channel, decoder.write(data)));
@@ -411,7 +433,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     request: ComputeWorkerRequest,
     command: ProcessCommand,
   ) {
-    const { operation, jobId, resources, expiresAtMs } = command;
+    const { operation, jobId, expiresAtMs } = command;
     const requestDigest = fingerprint([request.context, command]);
     const existing = jobs.get(key);
     if (existing) {
@@ -423,12 +445,14 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     if (expiresAtMs <= (yield* Clock.currentTimeMillis)) return yield* failure("denied", "expired");
     const finished = [...jobs].filter(([, job]) => job.exit);
     if (jobs.size - finished.length >= MAX_JOBS) return yield* failure("busy", "quota");
-    for (const [old] of finished.slice(0, finished.length - MAX_FINISHED)) jobs.delete(old);
+    for (const [old] of finished.slice(0, Math.max(0, finished.length - MAX_FINISHED)))
+      jobs.delete(old);
     const job: Job = {
       marker: fingerprint([key, jobId, requestDigest]),
       context: request.context,
       requestDigest,
-      operation,
+      kind: operation.kind,
+      port: operation.kind === "service" ? operation.port : null,
       events: [],
       waiting: new Set(),
       finished: yield* Deferred.make<void>(),
@@ -436,6 +460,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
       dropped: false,
       sequence: 0,
       pid: 0,
+      group: null,
       leader: null,
       closed: false,
       stopping: false,
@@ -443,9 +468,16 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
       exit: null,
     };
     jobs.set(key, job);
-    yield* start(job, command).pipe(Effect.tapError(() => Effect.sync(() => jobs.delete(key))));
-    yield* settle(job).pipe(Effect.forkIn(scope));
-    yield* enforce(job, expiresAtMs, resources).pipe(Effect.forkIn(scope));
+    yield* start(job, command).pipe(
+      Effect.tapError(() =>
+        Effect.promise(async () => {
+          jobs.delete(key);
+          await job.group?.remove().catch(() => undefined);
+        }),
+      ),
+    );
+    yield* settle(key, job).pipe(Effect.forkIn(scope));
+    yield* enforce(job, expiresAtMs).pipe(Effect.forkIn(scope));
     return job;
   }, Effect.uninterruptible);
 
@@ -523,7 +555,10 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
               operation.kind === "write" ? operation.path : operation.cwd,
             );
           if (operation.kind !== "skill")
-            return yield* options.files?.(message) ?? files(context.roots, operation);
+            // Served here only by the file helper, which has just a job's rights.
+            return yield* (
+              options.files?.(message) ?? files(context.roots, operation, { hardLinks: true })
+            );
           if (!options.skill) return yield* failure("unavailable", "skill_bundle");
           return yield* options.skill(context, operation);
         }
@@ -592,13 +627,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
           const { command } = message;
           if (command.kind !== "tunnel") return yield* failure("invalid_request", "protocol");
           const job = yield* own(message, command.serviceJobId);
-          if (
-            !job ||
-            job.exit ||
-            job.operation.kind !== "service" ||
-            job.operation.port !== command.port
-          )
-            return yield* failure("denied", "job");
+          if (!job || job.exit || job.port !== command.port) return yield* failure("denied", "job");
           const socket = yield* connect(command.port);
           yield* outgoing.pipe(
             Stream.runForEach((chunk) => socket.writer.write(chunk)),

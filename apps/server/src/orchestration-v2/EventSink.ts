@@ -537,7 +537,16 @@ const layerBase: Layer.Layer<
             (stored.event.payload.lineage.parentThreadId ||
               stored.event.payload.forkedFrom?.type === "run")
           )
-            yield* recordComputeChild(stored.event.payload).pipe(
+            yield* recordComputeChild(
+              stored.event.payload,
+              stored.event.payload.lineage.relationshipToParent === "subagent" &&
+                storedEvents.some(
+                  ({ event }) =>
+                    event.type === "run.created" &&
+                    event.threadId === stored.event.threadId &&
+                    event.payload.workspacePreparation !== undefined,
+                ),
+            ).pipe(
               Effect.provideService(ComputeStore.ComputeStore, computeStore),
               Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore),
             );

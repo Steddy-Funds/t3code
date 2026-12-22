@@ -34,7 +34,16 @@ export const verifyLaunch = Effect.fn("Compute.verifyLaunch")(function* (
 });
 
 export function computeInstructions(context: ComputeSessionContext) {
-  const { binding, grants, instructions, skillIndex, sandboxName, hostName, machines } = context;
+  const {
+    parentChanges,
+    binding,
+    grants,
+    instructions,
+    skillIndex,
+    sandboxName,
+    hostName,
+    machines,
+  } = context;
   const location = {
     provider: binding.provider,
     sandbox: sandboxName,
@@ -56,6 +65,9 @@ export function computeInstructions(context: ComputeSessionContext) {
     "Work leaves the sandbox in three steps: commit, call push_compute_commits, then open the pull request with pull_request_create. `git push`, `gh` and any other login do not work here.",
     machines?.length
       ? "`machines` below are the user's own, outside this sandbox. One with `access` is yours to use until it expires: pass its target to a compute tool. For another, call request_machine_access when the work needs what only that machine has, such as a login, `gh`, `orch` or Docker, and go on with the rest until the answer comes."
+      : "",
+    parentChanges
+      ? "This sandbox started with all files of the thread that gave you the task, its uncommitted changes included, so `git status` lists those too. They are not yours: add only your own changes to a commit, by name."
       : "",
     JSON.stringify(location),
     instructions ? "Workspace instructions\n" + instructions : "",

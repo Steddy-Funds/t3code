@@ -136,8 +136,11 @@ const make = Effect.gen(function* () {
     });
     if (result.kind !== "ack") return yield* failure("snapshot_mismatch", "protocol");
     const source = (yield* storage(store.workspaces.get(snapshot.workspaceId)))?.value;
-    const { startCommit } = source ?? {};
-    const origin = startCommit ? { startCommit } : {};
+    const { startCommit, parentSnapshot } = source ?? {};
+    const origin = {
+      ...(startCommit && { startCommit }),
+      ...(parentSnapshot && { parentSnapshot }),
+    };
     return { workspaceId, target, roots, revision, snapshotDigest, ...origin };
   });
 
@@ -262,10 +265,13 @@ const make = Effect.gen(function* () {
     if (!start) return yield* failure("unsupported_surface", "workspace");
     const cwd = yield* projectFolder(threadId);
     const tip = yield* attempt(() => branchTip({ cwd }, branch));
+    const inherited = workspace.parentSnapshot
+      ? yield* storage(store.snapshots.get(workspace.parentSnapshot))
+      : null;
     const result =
       "request" in from
         ? { ...(yield* from.request({ kind: "commits", start, tip })), changes: [] }
-        : yield* attempt(() => savedCommits(from, blobs));
+        : yield* attempt(() => savedCommits(from, blobs, inherited?.value.entries));
     if (result.kind !== "commits") return yield* failure("snapshot_mismatch", "protocol");
     const { head, pack } = result;
     if (!head) return yield* failure("not_found", "workspace");

@@ -1,6 +1,7 @@
 import { McpAttachmentInput } from "../attachment/input.ts";
 import {
   clampedPositiveInt,
+  ComputeCommit,
   type ComputeStartPlace,
   GitRefName,
   NonNegativeInt,
@@ -177,6 +178,8 @@ const ThreadLaunchWorkspaceStrategy = Schema.Union([
   }),
 ]);
 
+const isCommitId = Schema.is(ComputeCommit);
+
 /** What a launched thread's files are, in words an agent can pass on. */
 export const launchStartedFrom = (
   strategy: OrchestrationV2ThreadLaunchWorkspaceStrategy,
@@ -184,7 +187,7 @@ export const launchStartedFrom = (
 ): string => {
   switch (strategy.type) {
     case "worktree":
-      return `${strategy.baseRef}${strategy.startFromOrigin ? " as on its remote" : ""}, without uncommitted changes`;
+      return `${strategy.baseRef}${strategy.startFromOrigin && !isCommitId(strategy.baseRef) ? ", as on its remote if it is there" : ""}, without uncommitted changes`;
     case "existing_worktree":
       return place === "sandbox"
         ? `the commit checked out in ${strategy.worktreePath}, without uncommitted changes`
@@ -193,7 +196,7 @@ export const launchStartedFrom = (
       if (strategy.fromRun)
         return `the files and skills that run ${strategy.fromRun.runId} of thread ${strategy.fromRun.threadId} started with`;
       return place === "sandbox"
-        ? "the project's current commit, without uncommitted changes"
+        ? `the project's ${strategy.branch ? `commit on the branch ${strategy.branch}` : "current commit"}, without uncommitted changes`
         : "the project's own folder";
   }
 };

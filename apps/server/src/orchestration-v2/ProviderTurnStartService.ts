@@ -2119,12 +2119,16 @@ export const layer: Layer.Layer<
         session,
       }).pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore));
       // Part of the user text, so every way a turn starts carries it, after the user's own words.
+      const namesRun = (item: OrchestrationV2TurnItem) =>
+        item.type === "user_message" && item.fromRun !== undefined;
+      // A turn stopped before the agent got its message told it nothing, so the next one does.
       const startsFromRun =
         computeBinding &&
-        projection.turnItems.some(
-          (item) =>
-            item.type === "user_message" && item.messageId === providerMessage.id && item.fromRun,
-        );
+        (projection.turnItems.some((item) => item.runId === run.id && namesRun(item)) ||
+          (deliveredRunIds().size === 0 &&
+            (yield* projectionStore.getThreadRecords(threadId, ["turnItems"], {
+              turnItemTypes: ["user_message"],
+            })).turnItems.some(namesRun)));
       const userText =
         goalCommand || isProviderCommand(providerMessage)
           ? promptText

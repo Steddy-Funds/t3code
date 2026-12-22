@@ -42,9 +42,10 @@ import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import { delegation, effectiveAuthority } from "./Authority.ts";
+import { ComputeService } from "./ComputeService.ts";
 import { layerStub } from "./ComputeService.testkit.ts";
 import * as ComputeStore from "./ComputeStore.ts";
-import { fingerprint, operationId, ref, sandboxScope } from "./Core.ts";
+import { failure, fingerprint, operationId, ref, sandboxScope } from "./Core.ts";
 import { authorizeOperation, rawTarget } from "./Policy.ts";
 import { rawHost } from "./RawHost.ts";
 import { refusal } from "./Refusals.ts";
@@ -759,6 +760,38 @@ it.effect(
       assert.isTrue(permitted("bound", "tools/call", "delegate_task"));
       assert.isFalse(names.has("compute_grant"));
     }),
+);
+
+it.effect.each([{ connection: "stopped" }, { connection: "ready" }] as const)(
+  "says why a run's log can't be opened when the reader's sandbox is $connection",
+  Effect.fnUntraced(
+    function* ({ connection }) {
+      const read = computeTools.find(({ name }) => name === "read_compute_run")!;
+      const found = yield* read.invoke(
+        yield* ComputeService,
+        { kind: "thread", threadId: owner },
+        { runId: "run", open: ["log"] },
+        { next: () => Effect.succeed(false), ask: () => Effect.void },
+      );
+      const { opened, attempts } = found as {
+        readonly opened: ReadonlyArray<{ readonly problem: string }>;
+        readonly attempts: ReadonlyArray<unknown>;
+      };
+      assert.lengthOf(attempts, 1);
+      assert.equal(opened[0]?.problem.includes("sandbox has stopped"), connection === "stopped");
+    },
+    (effect, { connection }) =>
+      Effect.provide(
+        effect,
+        layerStub({
+          run: () => Effect.succeed({ attempts: [{ attemptId: RunAttemptId.make("a") }] } as never),
+          openRunFile: () => Effect.fail(failure("unavailable", "channel")),
+          binding: (_, { threadId }) =>
+            Effect.succeed({ threadId, revision: 1, binding: null, connection }),
+          runRequest: () => Effect.fail(failure("not_found")),
+        }),
+      ),
+  ),
 );
 
 it("tells an agent to stop where only the user can help, and what still fits where not", () => {

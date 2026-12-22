@@ -69,6 +69,7 @@ const clientLaunchHarness = (input: {
   /** A thread making the call, instead of a client. */
   readonly callerThread?: OrchestrationV2ThreadShell;
   readonly isScratchProject?: (projectId: ProjectId) => boolean;
+  readonly isNonGitProject?: boolean;
   readonly onDeleteProject?: (projectId: ProjectId) => void;
   readonly importThread?: ThreadImportService.ThreadImportService["Service"]["importThread"];
 }) => {
@@ -167,6 +168,7 @@ const clientLaunchHarness = (input: {
       ThreadLaunch.ThreadLaunchService.of({
         ...real,
         checkWorktreeBase: input.checkWorktreeBase ?? (() => Effect.void),
+        isNonGitProject: () => Effect.succeed(input.isNonGitProject ?? false),
         ...(input.runs && {
           checkRun: input.runs.checkRun,
           placeOf: ({ place = "machine" }) => Effect.succeed({ place }),
@@ -609,6 +611,7 @@ it.effect("a thread starts another from a run it may read, with that run's messa
           readonly modelSelection?: ModelSelection;
           readonly place?: "machine";
           readonly environmentId?: EnvironmentId;
+          readonly clientRequestId?: string;
         } = {},
       ) =>
         Effect.map(
@@ -684,6 +687,60 @@ it.effect("a thread starts another from a run it may read, with that run's messa
         },
       ]);
       expect(launched).toHaveLength(4);
+
+      // The key's first launch asked for no run, and its thread is what comes back.
+      kept = true;
+      const clientRequestId = "again";
+      yield* launch(run("run:1"), { workspaceStrategy: { type: "root" }, clientRequestId });
+      expect(yield* launch(run("run:1"), { clientRequestId })).toMatchObject({
+        startedFrom: expect.stringMatching(/^not the files of run run:1/),
+      });
+    }),
+  ),
+);
+
+it.effect("a launch says what its files are only as far as it knows", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const startedFrom = Effect.fn("test.startedFrom")(function* (
+        input: Schema.JsonObject,
+        project: "git" | "scratch" | "folder" = "git",
+      ) {
+        const { projectId, call } = yield* clientLaunchHarness({
+          runtimeModeCeiling: "full-access",
+          launched: [],
+          isScratchProject: () => project === "scratch",
+          isNonGitProject: project === "folder",
+          runs: { runRequest: () => Effect.die("unexpected"), checkRun: () => Effect.void },
+        });
+        const results = yield* call("t3_thread_launch", {
+          projectId,
+          title: "Parser",
+          message: "Fix the parser",
+          ...input,
+        });
+        const result = results.at(-1)?.result;
+        expect(result).toHaveProperty("threadId");
+        return (result as { readonly startedFrom?: string }).startedFrom;
+      });
+      const commit = "c".repeat(40);
+      // A commit is the same on the remote, which the default setting asks for.
+      expect(yield* startedFrom({ workspaceStrategy: { type: "worktree", baseRef: commit } })).toBe(
+        `${commit}, without uncommitted changes`,
+      );
+      expect(yield* startedFrom({ workspaceStrategy: { type: "worktree", baseRef: "main" } })).toBe(
+        "main, as on its remote if it is there, without uncommitted changes",
+      );
+      expect(
+        yield* startedFrom({
+          workspaceStrategy: { type: "root", branch: "t3/parser" },
+          place: "sandbox",
+        }),
+      ).toBe("the project's commit on the branch t3/parser, without uncommitted changes");
+      expect(yield* startedFrom({}, "scratch")).toBe("a new Scratch folder of its own");
+      // Each repository in a plain folder starts from a branch of its own.
+      const worktree = { type: "worktree", baseRef: "main" };
+      expect(yield* startedFrom({ workspaceStrategy: worktree }, "folder")).toBeUndefined();
     }),
   ),
 );

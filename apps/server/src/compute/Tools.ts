@@ -114,12 +114,14 @@ const NOT_OPENED: Record<Extract<ComputeRunOpened, { problem: string }>["problem
     "Another thread works in this sandbox and could read it too, and it may hold a key. The user can save it from the run in its thread, or ask a thread with a sandbox of its own.",
 };
 /** The run's other details are still worth having. */
-const notOpened = ({ code }: ComputeFailure) =>
-  code === "no_capacity"
-    ? "This sandbox has no room for it. Make room there, or ask the user to save it from the run in its thread."
-    : code === "not_found"
-      ? NOT_OPENED.removed
-      : "It could not be put where this thread can read it. Trying once more is fine.";
+const notOpened = ({ code }: ComputeFailure, stopped: boolean) =>
+  stopped
+    ? "This thread's sandbox has stopped, so there is nowhere to put it. Trying again won't help. The user can save it from the run in its thread."
+    : code === "no_capacity"
+      ? "This sandbox has no room for it. Make room there, or ask the user to save it from the run in its thread."
+      : code === "not_found"
+        ? NOT_OPENED.removed
+        : "It could not be put where this thread can read it. Trying once more is fine.";
 const isNotFound = ({ code }: ComputeFailure) => code === "not_found";
 
 const listedRun = ({ runtime, ...run }: ComputeRunRecord) => ({
@@ -299,7 +301,15 @@ export const computeTools = [
             file,
             ...("problem" in found ? { problem: NOT_OPENED[found.problem] } : found),
           })),
-          Effect.catch((error) => Effect.succeed({ file, problem: notOpened(error) })),
+          Effect.catch((error) =>
+            (error.code === "unavailable" || error.code === "outcome_unknown"
+              ? s.binding(a, { threadId: a.threadId }).pipe(
+                  Effect.map(({ connection }) => connection === "stopped"),
+                  Effect.orElseSucceed(() => false),
+                )
+              : Effect.succeed(false)
+            ).pipe(Effect.map((stopped) => ({ file, problem: notOpened(error, stopped) }))),
+          ),
         ),
       );
       const request = yield* s

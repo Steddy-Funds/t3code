@@ -5,10 +5,12 @@ import {
   linkOriginIsFenced,
   MessageId,
   type ComputeRunInput,
+  type ComputeStartPlace,
   type ModelSelection,
   ThreadId,
   OrchestratorMcpFailure,
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
+  type OrchestrationV2TurnItem,
   ProjectId,
   type TaskFolderError,
   type Project as ProjectRecord,
@@ -378,6 +380,35 @@ const runStrategy = Effect.fn("mcp.runStrategy")(function* (
     });
   return { type: "root" as const, fromRun };
 });
+
+/** What a new thread's files are, or nothing when only its preparation will tell. */
+const newThreadFiles = Effect.fn("mcp.newThreadFiles")(function* (
+  projectId: ProjectId,
+  strategy: Parameters<typeof launchStartedFrom>[0],
+  place: ComputeStartPlace | undefined,
+) {
+  const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+  if (strategy.type !== "existing_worktree" && (yield* folders.isScratchProject(projectId)))
+    return "a new Scratch folder of its own";
+  // Each repository in a plain folder starts from a branch of its own.
+  const launches = yield* ThreadLaunch.ThreadLaunchService;
+  if (strategy.type === "worktree" && (yield* launches.isNonGitProject(projectId)))
+    return undefined;
+  return launchStartedFrom(strategy, place);
+});
+
+/** A replay may ask for other files than the first launch did. Its messages know the run. */
+const replayedFiles = (
+  items: ReadonlyArray<OrchestrationV2TurnItem>,
+  asked: ComputeRunInput | undefined,
+) => {
+  for (const item of items)
+    if (item.type === "user_message" && item.fromRun)
+      return launchStartedFrom({ type: "root", fromRun: item.fromRun }, "sandbox");
+  return asked
+    ? `not the files of run ${asked.runId}: this clientRequestId was used before, and its thread doesn't have them`
+    : undefined;
+};
 
 const launchesThread = McpToolAccess.startsThreads(
   (input: LaunchParameters) => input,
@@ -849,16 +880,10 @@ const launchesThread = McpToolAccess.startsThreads(
           link,
         });
       const place = (replaying ? run?.place : undefined) ?? started.place;
-      // A replay may name other files than the first launch did; its message knows the run.
-      const firstRun = result.projection.turnItems.find(
-        (item) => item.type === "user_message" && item.messageId === messageId,
-      );
-      const startedStrategy =
+      const startedFrom =
         !replaying && !result.resumed
-          ? (strategy ?? { type: "root" as const })
-          : firstRun?.type === "user_message" && firstRun.fromRun
-            ? { type: "root" as const, fromRun: firstRun.fromRun }
-            : undefined;
+          ? yield* newThreadFiles(projectId, strategy ?? { type: "root" }, place)
+          : replayedFiles(result.projection.turnItems, fromRun);
       return {
         threadId: thread.id,
         link,
@@ -868,7 +893,7 @@ const launchesThread = McpToolAccess.startsThreads(
         status: run?.status ?? null,
         ...started,
         place,
-        ...(startedStrategy && { startedFrom: launchStartedFrom(startedStrategy, place) }),
+        ...(startedFrom && { startedFrom }),
         ...(repeats && earlier.attachments > 0 && { attachmentsLeft: earlier.attachments }),
       };
     }),

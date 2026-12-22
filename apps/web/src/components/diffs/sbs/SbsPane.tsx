@@ -1,5 +1,6 @@
-import { m as resolveMessage } from "~/i18n/messages";
-import { msg } from "gt-react";
+import { msg, useMessages } from "gt-react";
+
+import type { MessageResolver } from "~/i18n/messages";
 import type { LineDiffRangeCache } from "@pierre/diffs";
 import type { CSSProperties, ReactNode } from "react";
 
@@ -192,7 +193,7 @@ type RowContext = Pick<
   | "moves"
   | "selectedStart"
   | "selectedEnd"
->;
+> & { readonly resolve: MessageResolver };
 
 const ROW_CONTEXT_KEYS = [
   "side",
@@ -208,6 +209,7 @@ const ROW_CONTEXT_KEYS = [
   "moves",
   "selectedStart",
   "selectedEnd",
+  "resolve",
 ] as const satisfies ReadonlyArray<keyof RowContext>;
 
 const rowContexts = new WeakMap<SbsLayout, Partial<Record<SbsSide, RowContext>>>();
@@ -270,10 +272,10 @@ function renderRow(context: RowContext, row: number): ReactNode {
         data-annotated={annotated ? "" : undefined}
         aria-label={
           annotated
-            ? resolveMessage(
+            ? context.resolve(
                 msg`Show ${{ value: end - start }} unchanged lines, with a note among them`,
               )
-            : resolveMessage(msg`Show ${{ value: end - start }} unchanged lines`)
+            : context.resolve(msg`Show ${{ value: end - start }} unchanged lines`)
         }
       />
     );
@@ -283,8 +285,8 @@ function renderRow(context: RowContext, row: number): ReactNode {
       <div key={`omitted:${target.segment}`} className="sbs-row sbs-omitted">
         <span className="sbs-omitted-label">
           {segment.lines === 1
-            ? resolveMessage(msg("1 line not in the patch"))
-            : resolveMessage(msg`${{ lines: segment.lines }} lines not in the patch`)}
+            ? context.resolve(msg("1 line not in the patch"))
+            : context.resolve(msg`${{ lines: segment.lines }} lines not in the patch`)}
         </span>
       </div>
     );
@@ -336,7 +338,7 @@ function renderRow(context: RowContext, row: number): ReactNode {
             type="button"
             className="sbs-annotation-marker"
             data-sbs-annotation={annotation.id}
-            aria-label={resolveMessage(msg("Open the note on these lines"))}
+            aria-label={context.resolve(msg("Open the note on these lines"))}
           />
         ) : null}
         {sbsLineNumber(document, side, line)}
@@ -384,6 +386,7 @@ export function SbsPane({
   scrollerRef,
   onScroll,
 }: SbsPaneProps) {
+  const resolve = useMessages();
   const rowCount = layout.rows[side].at(-1) ?? 0;
   const rows = windowRows(
     rowContextOf({
@@ -400,6 +403,7 @@ export function SbsPane({
       moves,
       selectedStart,
       selectedEnd,
+      resolve,
     }),
     firstRow,
     lastRow,

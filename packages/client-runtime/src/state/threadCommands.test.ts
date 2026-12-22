@@ -40,7 +40,10 @@ import {
 } from "../platform/threadTriageOutboxStore.ts";
 import type { EnvironmentShellState, EnvironmentShellStatus } from "./shell.ts";
 import { createThreadEnvironmentAtoms } from "./threadCommands.ts";
-import * as ThreadHistoryController from "./threadHistoryController.ts";
+import * as ThreadCommandQueue from "./threadCommandQueue.ts";
+import * as EnvironmentShells from "./environmentShells.ts";
+import * as EnvironmentThreads from "./environmentThreads.ts";
+import type * as ThreadHistoryController from "./threadHistoryController.ts";
 
 const ENVIRONMENT_ID = EnvironmentId.make("remote");
 const THREAD_ID = ThreadId.make("thread");
@@ -144,46 +147,73 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
       }),
     options?.changes,
   );
-  const runtime = Atom.runtime(
-    Layer.mergeAll(
-      Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, {
-        run: (_environmentId, effect) =>
-          Effect.provideService(effect, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
-        followStream: (_environmentId, stream) =>
-          Stream.provideService(
-            stream,
-            EnvironmentSupervisor.EnvironmentSupervisor,
-            supervisor,
-          ).pipe(Stream.onStart(Deferred.succeed(connectionFollowed, undefined))),
-      } as EnvironmentRegistry.EnvironmentRegistry["Service"]),
-      Layer.succeed(
-        SecureRandom.SecureRandom,
-        // Distinct per call, so a resend under a fresh command id would show.
-        SecureRandom.make((size) => new Uint8Array(size).fill(++randomCalls % 256)),
-      ),
-      Layer.succeed(ThreadTriageOutboxStore, store),
-      Layer.succeed(
-        ThreadHistoryController.ThreadHistoryController,
-        ThreadHistoryController.ThreadHistoryController.of({
-          register: () => Effect.die("unused"),
-          unregister: () => Effect.void,
-          loadEarlier: () => options?.loadEarlier?.() ?? Effect.die("unused"),
-          reconcilePendingWork: (_environmentId, threadId) =>
-            options?.reconcilePendingWork?.(threadId) ?? Queue.offer(reconciled, threadId),
-        }),
-      ),
-    ),
-  );
   const snapshotAtom = Atom.family((_environmentId: EnvironmentId) =>
     Atom.make<OrchestrationV2ShellSnapshot | null>(SNAPSHOT),
   );
   const statusAtom = Atom.family((_environmentId: EnvironmentId) =>
     Atom.make<EnvironmentShellStatus>(options?.connected === false ? "cached" : "live"),
   );
-  const history = Atom.family(() => Atom.make<EnvironmentShellState["commandHistory"]>(undefined));
-  const commands = createThreadEnvironmentAtoms(runtime, snapshotAtom, statusAtom, history);
+  const history = Atom.family((_environmentId: EnvironmentId) =>
+    Atom.make<EnvironmentShellState["commandHistory"]>(undefined),
+  );
   const registry = AtomRegistry.make();
   yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+  // The environment's shell as the tests set it through the atoms above.
+  const shellChanges = (environmentId: EnvironmentId) =>
+    AtomRegistry.toStream(
+      registry,
+      Atom.make((get) => ({
+        ...EnvironmentShells.EMPTY_SHELL_STATE,
+        snapshot: Option.fromNullishOr(get(snapshotAtom(environmentId))),
+        status: get(statusAtom(environmentId)),
+        ...Option.match(Option.fromUndefinedOr(get(history(environmentId))), {
+          onNone: () => ({}),
+          onSome: (commandHistory) => ({ commandHistory }),
+        }),
+      })),
+    );
+  const shells = EnvironmentShells.EnvironmentShells.of({
+    changes: shellChanges,
+  });
+  const runtime = Atom.runtime(
+    ThreadCommandQueue.layer.pipe(
+      Layer.provide(Layer.succeed(EnvironmentShells.EnvironmentShells, shells)),
+      Layer.provideMerge(
+        Layer.mergeAll(
+          Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, {
+            run: (_environmentId, effect) =>
+              Effect.provideService(
+                effect,
+                EnvironmentSupervisor.EnvironmentSupervisor,
+                supervisor,
+              ),
+            followStream: (_environmentId, stream) =>
+              Stream.provideService(
+                stream,
+                EnvironmentSupervisor.EnvironmentSupervisor,
+                supervisor,
+              ).pipe(Stream.onStart(Deferred.succeed(connectionFollowed, undefined))),
+          } as EnvironmentRegistry.EnvironmentRegistry["Service"]),
+          Layer.succeed(
+            SecureRandom.SecureRandom,
+            // Distinct per call, so a resend under a fresh command id would show.
+            SecureRandom.make((size) => new Uint8Array(size).fill(++randomCalls % 256)),
+          ),
+          Layer.succeed(ThreadTriageOutboxStore, store),
+          Layer.succeed(
+            EnvironmentThreads.EnvironmentThreads,
+            EnvironmentThreads.EnvironmentThreads.of({
+              changes: () => Stream.die("unused"),
+              loadEarlier: () => options?.loadEarlier?.() ?? Effect.die("unused"),
+              reconcilePendingWork: ({ threadId }) =>
+                options?.reconcilePendingWork?.(threadId) ?? Queue.offer(reconciled, threadId),
+            }),
+          ),
+        ),
+      ),
+    ),
+  );
+  const commands = createThreadEnvironmentAtoms(runtime, snapshotAtom, history);
   const visibleAtom = commands.snapshotAtom(ENVIRONMENT_ID);
   registry.mount(visibleAtom);
   const pendingSyncAtom = commands.pendingSyncAtom(ENVIRONMENT_ID);
@@ -437,6 +467,35 @@ describe("remote thread lifecycle commands", () => {
   );
 
   it.effect.each([
+    ["promotes", true, "thread.promote"],
+    ["demotes", false, "thread.demote"],
+  ] as const)("%s a subagent thread at once and undoes it when refused", ([, promoted, type]) =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+        ...SNAPSHOT,
+        threads: [{ ...SNAPSHOT.threads[0]!, promotedAt: promoted ? null : NOW }],
+      });
+      const isPromoted = () => h.registry.get(h.visibleAtom)?.threads[0]?.promotedAt != null;
+      const result = yield* Effect.forkChild(
+        Effect.exit(
+          h.commands.setPromoted.run(h.registry, {
+            environmentId: ENVIRONMENT_ID,
+            input: { threadId: THREAD_ID, promoted },
+          }),
+        ),
+        { startImmediately: true },
+      );
+      expect(isPromoted()).toBe(promoted);
+      const request = yield* Queue.take(h.requests);
+      expect(request.command).toMatchObject({ type, threadId: THREAD_ID });
+      yield* Deferred.fail(request.reply, new Error("Remote rejected the action"));
+      yield* Fiber.join(result);
+      expect(isPromoted()).toBe(!promoted);
+    }),
+  );
+
+  it.effect.each([
     [
       "keeps",
       "changes its class",
@@ -524,7 +583,12 @@ describe("remote thread lifecycle commands", () => {
         else h.registry.set(h.history(ENVIRONMENT_ID), { synchronizedSession: {} as RpcSession });
         h.registry.set(h.statusAtom(ENVIRONMENT_ID), "live");
 
-        expect(h.registry.get(h.visibleAtom)?.threads[0]?.settledOverride).toBeNull();
+        // The queue drops the rewound update once it reads the shell change.
+        yield* waitFor(
+          h.registry,
+          h.visibleAtom,
+          (visible) => visible?.threads[0]?.settledOverride === null,
+        );
       }),
     ),
   );

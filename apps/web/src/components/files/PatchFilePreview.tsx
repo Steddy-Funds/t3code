@@ -16,8 +16,8 @@ import { useRenderedAppearance } from "~/hooks/useTheme";
 import {
   buildFileDiffRenderKey,
   getRenderablePatch,
-  resolveDiffThemeName,
   resolveFileDiffPath,
+  useDiffThemeName,
 } from "~/lib/diffRendering";
 import { observeResize } from "~/lib/observeResize";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
@@ -40,6 +40,7 @@ export function PatchFilePreview(props: {
   const gt = useGT();
   const reveal = useCodeViewFileReveal();
   const resolvedTheme = useRenderedAppearance();
+  const diffThemeName = useDiffThemeName(resolvedTheme);
   const diffLayout = useClientSettings((settings) => settings.diffLayout);
   const diffSideBySide = useClientSettings((settings) => settings.diffSideBySide);
   const [narrow, setNarrow] = useState(false);
@@ -128,7 +129,7 @@ export function PatchFilePreview(props: {
               diffStyle: diffLayout === "split" ? "split" : "unified",
               lineDiffType: "none",
               overflow: props.wordWrap ? "wrap" : "scroll",
-              theme: resolveDiffThemeName(resolvedTheme),
+              theme: diffThemeName,
               themeType: resolvedTheme,
               preferredHighlighter: PREFERRED_HIGHLIGHTER,
               stickyHeaders: true,

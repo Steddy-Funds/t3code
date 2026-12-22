@@ -1,4 +1,3 @@
-import { useDiffThemeName } from "../../hooks/useDiffThemeName";
 import type { ServerProviderSkill } from "@t3tools/contracts";
 import { preloadPatchFile } from "@pierre/diffs/ssr";
 import { useAtomValue } from "@effect/atom-react";
@@ -14,10 +13,11 @@ import { EMPTY_COMPOSER_CONTEXT_RECORDS } from "../composerContextPresentation";
 import { terminalThemeFromApp } from "../ThreadTerminalDrawer";
 import { useRenderedAppearance } from "../../hooks/useTheme";
 import { DEFAULT_COMPOSER_PLACEHOLDER } from "../../composerPlaceholder";
-import type { DiffThemeName } from "../../lib/diffRendering";
+import { useDiffThemeName, type DiffThemeName } from "../../lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "../../lib/syntaxHighlighting";
 import { hasCommandForKeyDown } from "~/shortcuts/dispatcher";
-import { GhosttyTerminalSurface } from "~/terminal/ghostty/surface";
+import { GhosttyTerminalSurface } from "@t3tools/terminal-ghostty/surface";
+import { webGhosttyHost } from "~/terminal/ghostty/host";
 import { Skeleton } from "../ui/skeleton";
 
 const PREVIEW_SKILLS: ReadonlyArray<ServerProviderSkill> = [
@@ -118,9 +118,8 @@ const diffPreviewHtmlAtom = Atom.family((theme: DiffThemeName) =>
 
 export function CodeFontPreview() {
   const resolvedTheme = useRenderedAppearance();
-  const diffThemeName = useDiffThemeName(resolvedTheme);
   const loadedHtml = AsyncResult.getOrElse(
-    useAtomValue(diffPreviewHtmlAtom(diffThemeName)),
+    useAtomValue(diffPreviewHtmlAtom(useDiffThemeName(resolvedTheme))),
     () => null,
   );
   // An appearance switch keeps the previous theme's preview up while the new one renders.
@@ -219,6 +218,7 @@ export function TerminalFontPreview({ family, size }: { family: string; size: nu
     };
 
     void GhosttyTerminalSurface.create(mount, {
+      host: webGhosttyHost,
       theme: terminalThemeFromApp(mount),
       font: initialFont,
       onData: echo,

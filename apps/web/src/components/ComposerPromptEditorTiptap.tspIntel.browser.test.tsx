@@ -1,17 +1,22 @@
-import type { CodeServerStatus, EnvironmentId } from "@t3tools/contracts";
+import {
+  type CodeBufferSync,
+  type CodeDocument,
+  type CodeIntelCompletionInput,
+  type CodeIntelScopesInput,
+  type CodeIntelSyncBufferInput,
+  type CodeServerStatus,
+  WS_METHODS,
+} from "@t3tools/contracts";
 import type { Editor } from "@tiptap/core";
+import * as Effect from "effect/Effect";
 import { createRef, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { FakeEnvironmentConnection } from "../../test/FakeEnvironmentConnection";
+import { answerRpc, ENVIRONMENT_ID, installFakeEnvironment } from "../../test/fakeEnvironment";
 import { act, fakeTimers, render } from "../../test/render";
-
-const mocks = vi.hoisted(() => ({
-  /** The server's copy of the block, as the syncs it was sent leave it. */
-  server: "",
-  asked: [] as Array<{ command: string; input: Record<string, any> }>,
-}));
 
 const TSP_SERVER: CodeServerStatus = {
   languageId: "tsp",
@@ -27,116 +32,87 @@ const TSP_SERVER: CodeServerStatus = {
   },
 };
 
-vi.mock(import("./code/useCodeIntelFile"), () => ({
-  useCodeIntelFile: (() => ({
-    supported: true,
-    servers: [TSP_SERVER],
-    turnedOff: false,
-    server: TSP_SERVER,
-    libraryRoot: null,
-    libraryCode: false,
-    refreshStatus: () => {},
-  })) as never,
-}));
-
-vi.mock(import("~/state/codeIntel"), () => ({
-  codeIntelEnvironment: {
-    syncBuffer: { name: "syncBuffer" },
-    scopes: { name: "scopes" },
-    completion: { name: "completion" },
-    completionItem: { name: "completionItem" },
-    signatureHelp: { name: "signatureHelp" },
-    diagnostics: { name: "diagnostics" },
-    hover: () => ({ name: "hover" }),
-    scopePeek: () => null,
-  } as never,
-}));
+const applySync = (text: string, sync: CodeBufferSync) => {
+  if (sync._tag === "open") return sync.text;
+  return sync.changes.reduce((current, change) => {
+    const offset = (position: { readonly line: number; readonly character: number }) =>
+      current.split("\n").slice(0, position.line).join("\n").length +
+      (position.line > 0 ? 1 : 0) +
+      position.character;
+    return (
+      current.slice(0, offset(change.range.start)) +
+      change.text +
+      current.slice(offset(change.range.end))
+    );
+  }, text);
+};
 
 /** A tsp server that places every named path in `shop.payments` and knows one record there. */
-vi.mock(import("@t3tools/client-runtime/state/runtime"), async (original) => ({
-  ...(await original()),
-  runAtomCommand: (async (_registry: unknown, command: { name: string }, request: never) => {
-    const input = (request as { input: Record<string, any> }).input;
-    mocks.asked.push({ command: command.name, input });
-    const revision = input.document?.buffer;
-    switch (command.name) {
-      case "syncBuffer":
-        if (input.sync._tag === "open") mocks.server = input.sync.text;
-        else {
-          for (const change of input.sync.changes) {
-            const offset = (position: { line: number; character: number }) =>
-              mocks.server.split("\n").slice(0, position.line).join("\n").length +
-              (position.line > 0 ? 1 : 0) +
-              position.character;
-            mocks.server =
-              mocks.server.slice(0, offset(change.range.start)) +
-              change.text +
-              mocks.server.slice(offset(change.range.end));
-          }
-        }
-        return { _tag: "Success", value: { revision: input.revision } };
-      case "scopes":
-        return {
-          _tag: "Success",
-          value: {
-            anchors: input.paths.map((path: string) => ({
-              path,
-              exists: true,
-              namespace: "shop.payments",
-              line: 3,
-            })),
-            sections: [],
-            revision,
-          },
-        };
-      case "completion": {
-        // The word after `let hold: ` starts at character 10 of the block's second line.
-        const { line } = input.position;
-        return {
-          _tag: "Success",
-          value: {
-            listId: "1",
-            items: [
-              {
-                label: "Hold",
-                kind: "struct",
-                detail: "record Hold(id: int)",
-                edit: {
-                  range: { start: { line, character: 10 }, end: input.position },
-                  text: "Hold",
-                },
-              },
-            ],
-            isIncomplete: false,
-            revision,
-          },
-        };
-      }
-      case "completionItem":
-        return { _tag: "Success", value: { documentation: null } };
-      case "diagnostics":
-        return {
-          _tag: "Success",
-          value: {
-            diagnostics: [
-              {
-                range: { start: { line: 1, character: 4 }, end: { line: 1, character: 8 } },
-                severity: "error",
-                message: "unused hold",
-                source: "tsp",
-              },
-            ],
-            truncated: false,
-            revision,
-          },
-        };
-      default:
-        return { _tag: "Success", value: { signatures: [], activeSignature: 0, revision } };
-    }
-  }) as never,
-}));
+function tspServer() {
+  const server = {
+    /** The server's copy of the block, as the syncs it was sent leave it. */
+    text: "",
+    documents: [] as Array<CodeDocument>,
+  };
+  const stack = new DisposableStack();
+  const answer = <Input,>(method: string, reply: (input: Input) => unknown) =>
+    stack.use(
+      answerRpc(method, (input: never) => {
+        const { document } = input as { readonly document?: CodeDocument };
+        if (document !== undefined) server.documents.push(document);
+        return Effect.sync(() => reply(input));
+      }),
+    );
+  const revisionOf = (document: CodeDocument) => document.buffer ?? "";
+  answer(WS_METHODS.codeIntelStatus, () => ({ enabled: true, servers: [TSP_SERVER] }));
+  answer(WS_METHODS.codeIntelSyncBuffer, (input: CodeIntelSyncBufferInput) => {
+    server.text = applySync(server.text, input.sync);
+    return { revision: input.revision };
+  });
+  answer(WS_METHODS.codeIntelScopes, (input: CodeIntelScopesInput) => ({
+    anchors: input.paths.map((path) => ({
+      path,
+      exists: true,
+      namespace: "shop.payments",
+      line: 3,
+    })),
+    sections: [],
+    revision: revisionOf(input.document),
+  }));
+  // The word after `let hold: ` starts at character 10 of the block's second line.
+  answer(WS_METHODS.codeIntelCompletion, ({ document, position }: CodeIntelCompletionInput) => ({
+    listId: "1",
+    items: [
+      {
+        label: "Hold",
+        kind: "struct",
+        detail: "record Hold(id: int)",
+        edit: {
+          range: { start: { line: position.line, character: 10 }, end: position },
+          text: "Hold",
+        },
+      },
+    ],
+    isIncomplete: false,
+    revision: revisionOf(document),
+  }));
+  answer(WS_METHODS.codeIntelCompletionItem, () => ({ documentation: null }));
+  answer(WS_METHODS.codeIntelDiagnostics, ({ document }: { readonly document: CodeDocument }) => ({
+    diagnostics: [
+      {
+        range: { start: { line: 1, character: 4 }, end: { line: 1, character: 8 } },
+        severity: "error",
+        message: "unused hold",
+        source: "tsp",
+      },
+    ],
+    truncated: false,
+    revision: revisionOf(document),
+  }));
+  return { server, [Symbol.dispose]: () => stack.dispose() };
+}
 
-import { serializeEditorDoc } from "~/composer-rich-text-doc";
+import { serializeEditorDoc } from "@t3tools/client-runtime/composer-editor/rich-text-doc";
 import { loadComposerTspTyping } from "~/composer-tsp-typing";
 import { ComposerContextActionsContext } from "./composerContextActions";
 import {
@@ -146,7 +122,7 @@ import {
 } from "./ComposerPromptEditorTiptap";
 
 const ACTIONS = {
-  environmentId: "env-1" as EnvironmentId,
+  environmentId: ENVIRONMENT_ID,
   cwd: "/repo",
   expandImage: () => {},
   expandVideo: () => {},
@@ -184,7 +160,13 @@ it("completes and checks a ```tsp block at the place its path comment names", as
   const onCommandKeyDown = vi.fn<NonNullable<ComposerPromptEditorProps["onCommandKeyDown"]>>(
     () => false,
   );
-  await using screen = await render(<Composer onCommandKeyDown={onCommandKeyDown} />);
+  using _environment = installFakeEnvironment([]);
+  using tsp = tspServer();
+  await using screen = await render(
+    <FakeEnvironmentConnection>
+      <Composer onCommandKeyDown={onCommandKeyDown} />
+    </FakeEnvironmentConnection>,
+  );
   const editor = screen.container.querySelector<HTMLElement & { editor: Editor }>(
     ".tiptap",
   )!.editor;
@@ -201,12 +183,21 @@ it("completes and checks a ```tsp block at the place its path comment names", as
   await userEvent.keyboard("```tsp{Enter}");
   await vi.waitFor(() => expect(editor.state.doc.firstChild?.type.name).toBe("codeBlock"));
   await loadComposerTspTyping();
-  await userEvent.keyboard("// shop/payments/pay.tsp{Enter}let hold: Ho");
+  // A pause here gets an answer about the comment alone. The next one names the same line and
+  // characters for the longer text, and has to move the mark.
+  await userEvent.keyboard("// shop/payments/pay.tsp");
+  await vi.waitFor(() => {
+    expect(editor.view.dom.querySelector(".decoration-wavy")).not.toBeNull();
+    expect(editor.view.dom.querySelector("[data-tsp-scope-chip]")?.textContent).toBe(
+      "pay.tsp:3 · end of file",
+    );
+  });
+  await userEvent.keyboard("{Enter}let hold: Ho");
 
   // The comment's place reaches the server as TSP's marker on the same line; the user's text keeps
   // their words.
   await vi.waitFor(() =>
-    expect(mocks.server).toBe(
+    expect(tsp.server.text).toBe(
       "/* shop/payments/pay.tsp: namespace shop.payments; shop/payments/pay.tsp */\nlet hold: Ho",
     ),
   );
@@ -243,9 +234,6 @@ it("completes and checks a ```tsp block at the place its path comment names", as
   });
   expect(mark.className).toContain("decoration-destructive");
   // Every request named the block as a scratch document, never a file.
-  expect(
-    mocks.asked
-      .filter((call) => call.input.document !== undefined)
-      .every((call) => call.input.document.scratch === true),
-  ).toBe(true);
+  expect(tsp.server.documents.length).toBeGreaterThan(0);
+  expect(tsp.server.documents.every((document) => document.scratch === true)).toBe(true);
 });

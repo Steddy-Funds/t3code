@@ -1,13 +1,12 @@
-import { m as resolveMessage } from "~/i18n/messages";
-import { msg, useGT } from "gt-react";
+import { type Msg, msg, useGT, useMessages } from "gt-react";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 
 export type ProcessViewMode = "raw" | "tree" | "grouped";
 
-const MODES: ReadonlyArray<{ readonly value: ProcessViewMode; readonly label: string }> = [
-  { value: "raw", label: resolveMessage(msg("Raw")) },
-  { value: "tree", label: resolveMessage(msg("Tree")) },
-  { value: "grouped", label: resolveMessage(msg("Grouped")) },
+const MODES: ReadonlyArray<{ readonly value: ProcessViewMode; readonly label: string | Msg }> = [
+  { value: "raw", label: msg("Flat") },
+  { value: "tree", label: msg("Tree") },
+  { value: "grouped", label: msg("Grouped") },
 ];
 
 function isProcessViewMode(value: unknown): value is ProcessViewMode {
@@ -23,6 +22,7 @@ export function ProcessViewToggle({
   readonly onValueChange: (mode: ProcessViewMode) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
 
   return (
     <ToggleGroup
@@ -36,7 +36,7 @@ export function ProcessViewToggle({
     >
       {MODES.map((mode) => (
         <ToggleGroupItem key={mode.value} value={mode.value}>
-          {mode.label}
+          {m(mode.label)}
         </ToggleGroupItem>
       ))}
     </ToggleGroup>

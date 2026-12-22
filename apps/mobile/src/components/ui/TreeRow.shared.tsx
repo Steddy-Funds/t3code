@@ -136,6 +136,14 @@ export function TreeRowBody(
         paddingLeft: indentOf(level),
       }}
     >
+      {props.trunkLines?.map((line) => (
+        <View
+          key={line.level}
+          pointerEvents="none"
+          className={cn("absolute top-0 bottom-0", lineFill(line.active))}
+          style={{ left: indentOf(line.level - 1) + MARK_CENTER, width: 1 }}
+        />
+      ))}
       <TreeRowLeading
         leading={props.leading}
         step={indentOf(level) - indentOf(level - 1)}
@@ -159,6 +167,7 @@ export function TreeRowBody(
               </View>
             ) : null}
           </View>
+          {props.trailing}
           {props.controls}
         </View>
         {props.footer ? <View className="mt-1">{props.footer}</View> : null}

@@ -10,7 +10,7 @@ import {
 } from "@t3tools/client-runtime/source-control-clients";
 import { DEFAULT_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import * as Schema from "effect/Schema";
-import { mFallback, msg, useMessages, type Msg } from "gt-react";
+import { mSource, msg, useMessages, type Msg } from "gt-react";
 import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import type { MessageResolver } from "../../i18n/messages";
@@ -58,6 +58,7 @@ export interface SettingsSearchItem {
   readonly title: string | Msg;
   readonly to: SettingsPath;
   readonly targetId?: string;
+  readonly keybindingCommand?: KeybindingCommand;
   readonly searchTerms?: ReadonlyArray<string | Msg>;
   /** Of `searchTerms`, the keys bound only in a scope: an exact match there ranks below others. */
   readonly scopedSearchTerms?: ReadonlyArray<string>;
@@ -67,7 +68,7 @@ export interface SettingsSearchItem {
   readonly windowsOnly?: boolean;
   readonly releaseChannelOnly?: boolean;
   readonly secretProvidersOnly?: boolean;
-  /** Shown only where the Labs MCP gateway is on. */
+  /** Shown when Tools is available on a connected environment. */
   readonly mcpGatewayOnly?: boolean;
   readonly cloudOnly?: boolean;
   readonly environmentOnly?: boolean;
@@ -191,7 +192,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
 
 /**
  * Sidebar groups. Secrets shows only when some environment's server enables secret providers, and
- * Tools only when some environment has the Labs MCP gateway on.
+ * Tools when an environment has MCP servers to manage or the Labs gateway on.
  */
 export function settingsNavGroups(
   hasSecretProvidersEnvironment: boolean,
@@ -233,10 +234,10 @@ const KEYBINDING_SEARCH_ITEMS = STATIC_KEYBINDING_COMMANDS.toSorted((left, right
     id: keybindingSearchAnchorId(command),
     title: commandLabel(command, untranslated),
     to: "/settings/keybindings" as const,
+    keybindingCommand: command,
     searchTerms: [command, ...defaultKeys],
     scopedSearchTerms: defaults.flatMap(({ key, when }) => (when === undefined ? [] : [key])),
     secondary: true,
-    ...(defaultKeys.length === 0 ? { targetId: "keybindings" } : {}),
   };
 });
 
@@ -263,7 +264,7 @@ function sourceControlHostSearchItems(
         to: "/settings/source-control" as const,
         searchTerms: [
           credentials
-            ? `${names} ${credentials.cliName} account login user host switch multiple accounts disable sign in token personal access token pat api key credential`
+            ? `${names} ${credentials.cliName} account login user host switch multiple accounts disable sign in token personal access token pat api key credential${credentials.accountRules ? " owner organization org work company per repository" : ""}`
             : `${names} ${Object.keys(definition.settings.fields).join(" ")} token credentials sign in`,
         ],
         environmentOnly: true,
@@ -440,11 +441,9 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "sidebar-details-items",
-    title: msg("Sidebar details"),
+    title: msg("Full agent lineage"),
     to: "/settings/appearance",
-    searchTerms: [
-      "customize show hide sidebar thread card branch model provider two rows compact agents subagents lineage tree machine environment remote",
-    ],
+    searchTerms: ["sidebar thread card idle agents subagents lineage tree badge count"],
   },
   {
     id: "sidebar-row-layout",
@@ -526,6 +525,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "composer-context",
     title: msg("Composer context"),
     to: "/settings/appearance",
+  },
+  {
+    id: "shared-panel-width",
+    title: msg("Shared panel width"),
+    to: "/settings/appearance",
+    searchTerms: [msg("right side panel diff changes browser resize size every all threads")],
   },
   {
     id: "project-grouping",
@@ -648,7 +653,17 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Thread groups"),
     to: "/settings/labs",
     scope: "environment-defaults",
-    searchTerms: [msg("beta group related threads sidebar machines")],
+    searchTerms: [
+      msg(
+        "beta group related threads sidebar machines add to group move to group organize by topic projects forks subagents",
+      ),
+    ],
+  },
+  {
+    id: "thread-group-tint",
+    title: msg("Group color background"),
+    to: "/settings/labs",
+    searchTerms: [msg("beta thread group tint colour background highlight sidebar")],
   },
   {
     id: "boring-sidebar-multiline",
@@ -657,6 +672,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     // Shown inside the boring sidebar row only while it is on, so search lands on the parent.
     targetId: "boring-sidebar",
     searchTerms: [msg("beta boring sidebar folder rows multiline branch pull request details")],
+  },
+  {
+    id: "broadcast-mode",
+    title: msg("Broadcast mode"),
+    to: "/settings/labs",
+    searchTerms: [msg("streaming screen sharing privacy secrets")],
   },
   {
     id: "thread-popout-windows",
@@ -671,6 +692,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Gamba mode"),
     to: "/settings/labs",
     searchTerms: ["beta coin sound volume turn finished subagents swarm audio casino"],
+  },
+  {
+    id: "open-threads-at-last-user-message",
+    title: msg("Open threads at your last message"),
+    to: "/settings/chat",
+    searchTerms: [msg("scroll position anchor jump bottom end last message reply start reading")],
   },
   {
     id: "tool-call-visibility",
@@ -855,6 +882,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "voice-raw-audio",
+    title: msg("Raw audio"),
+    to: "/settings/voice",
+    searchTerms: [
+      msg("Attach a recording instead of transcribing it when the model supports audio."),
+    ],
+  },
+  {
     id: "speech-models",
     title: msg("Transcription models"),
     to: "/settings/voice",
@@ -1029,6 +1064,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Swipe to reply"),
     to: "/settings/chat",
     searchTerms: ["trackpad two finger gesture reply quote cite section whole message command"],
+  },
+  {
+    id: "resize-image-attachments",
+    title: msg("Resize image attachments"),
+    to: "/settings/chat",
+    searchTerms: [
+      msg("downscale scale 2000px original full resolution photo screenshot upload composer"),
+    ],
   },
   {
     id: "follow-up-behavior",
@@ -1362,6 +1405,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
     providerSettingsOnly: true,
     textGeneratorsOnly: true,
+  },
+  {
+    id: "provider-auto-update",
+    title: msg("Automatically update provider CLIs"),
+    to: "/settings/providers",
+    providerSettingsOnly: true,
   },
   {
     id: "provider-health-check-interval",
@@ -2064,7 +2113,7 @@ function titleMatchRank(title: string, query: string, queryTokens: ReadonlyArray
 export function searchSettings(
   query: string,
   items: ReadonlyArray<SettingsSearchItem> = SETTINGS_SEARCH_ITEMS,
-  translate: (message: string | Msg) => string = mFallback,
+  translate: (message: string | Msg) => string = mSource,
 ): ReadonlyArray<SettingsSearchItem> {
   const normalizedQuery = normalizeSearchText(query);
   if (normalizedQuery.length === 0) return [];
@@ -2072,7 +2121,7 @@ export function searchSettings(
 
   return settingsForThisPlatform(items)
     .flatMap((item, index) => {
-      const title = normalizeSearchText(mFallback(item.title));
+      const title = normalizeSearchText(mSource(item.title));
       // The title as displayed, so search also works in the active language.
       const displayedTitle = normalizeSearchText(translate(item.title));
       const navLabel = SETTINGS_NAV_LABELS[item.to];
@@ -2083,7 +2132,7 @@ export function searchSettings(
         displayedTitle,
         normalizeSearchText(translate(SETTINGS_SECTION_LABELS[item.to])),
         normalizeSearchText(displayedNavLabel),
-        ...(item.searchTerms ?? []).map((term) => normalizeSearchText(mFallback(term))),
+        ...(item.searchTerms ?? []).map((term) => normalizeSearchText(mSource(term))),
         ...(item.searchTerms ?? []).map((term) => normalizeSearchText(translate(term))),
       ];
       if (!queryTokens.every((token) => fields.some((field) => field.includes(token)))) return [];

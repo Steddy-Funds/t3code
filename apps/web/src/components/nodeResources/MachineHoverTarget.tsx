@@ -85,7 +85,7 @@ export function MachineHoverTarget({
         side={side ?? "top"}
         className="max-w-[calc(100vw-2rem)] overflow-hidden"
       >
-        <MachineHoverCard environmentId={environmentId} />
+        <MachineHoverCard environmentId={environmentId} onOpenTaskManager={() => setOpen(false)} />
       </PreviewCardPopup>
     </PreviewCard>
   );

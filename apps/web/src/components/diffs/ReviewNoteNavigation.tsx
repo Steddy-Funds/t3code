@@ -7,7 +7,7 @@ import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, EyeOffIcon } from "
 import { type ReactNode, useEffect, useState } from "react";
 
 import { diffPathForWorkspaceFile } from "~/diffFileActions";
-import { useReviewNoteRevealStore, useThreadReviewNotes } from "~/reviewNotes";
+import { type ThreadReviewNotes, useReviewNoteRevealStore } from "~/reviewNotes";
 
 import { ReviewNoteExcerpt } from "../chat/ReviewNoteCard";
 import { Button } from "../ui/button";
@@ -94,6 +94,7 @@ interface ShownFile {
  */
 export function useDiffReviewNotes({
   threadRef,
+  thread,
   files,
   unfoldFile,
   requestFile,
@@ -103,6 +104,8 @@ export function useDiffReviewNotes({
   onShowNote,
 }: {
   threadRef: ScopedThreadRef | null;
+  /** The thread's notes, from the caller so that a hidden panel can stop following them. */
+  thread: ThreadReviewNotes;
   files: ReadonlyArray<ShownFile>;
   unfoldFile: (fileKey: string) => void;
   /** Loads a lazily loaded file's patch. */
@@ -118,8 +121,8 @@ export function useDiffReviewNotes({
    */
   onShowNote?: ((placed: PlacedReviewNote) => boolean) | undefined;
 }) {
-  const { notes, threads, answeredIds, conversations, sentComments } =
-    useThreadReviewNotes(threadRef);
+  const threadKey = threadRef ? scopedThreadKey(threadRef) : null;
+  const { notes, threads, answeredIds, conversations, sentComments } = thread;
   const { dismissedIds, dismiss, restore } = useReviewNoteDismissals(threadRef);
   const [listOpen, setListOpen] = useState(false);
   const [currentNoteId, setCurrentNoteId] = useState<string | null>(null);
@@ -160,7 +163,6 @@ export function useDiffReviewNotes({
     reveal.request(fileKey, note, reviewItemDiffPath(note, { workspaceRoot, repositoryRoot }));
   };
 
-  const threadKey = threadRef ? scopedThreadKey(threadRef) : null;
   const revealRequest = useReviewNoteRevealStore((state) =>
     threadKey === null ? undefined : state.byThreadKey[threadKey],
   );

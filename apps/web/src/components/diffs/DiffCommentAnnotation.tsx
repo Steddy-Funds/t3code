@@ -1,4 +1,3 @@
-import { textDirection } from "~/textDirection";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { reviewCommentRangeText } from "~/lib/composerContextRecords";
@@ -184,7 +183,7 @@ export function DiffCommentAnnotation({
           autoFocus={focusOnMount}
           size="sm"
           value={displayedText}
-          dir={textDirection(displayedText)}
+          dir={markdownProseDirection(displayedText)}
           placeholder={placeholder ?? gt`Add a comment…`}
           aria-label={gt`Comment on lines ${{ rangeLabel: reviewCommentRangeText(rangeLabel, messages) }}`}
           onValueChange={onTextChange ?? setLocalDraftText}
@@ -197,11 +196,6 @@ export function DiffCommentAnnotation({
             if (event.nativeEvent.isComposing || event.keyCode === 229) {
               event.stopPropagation();
               return;
-            }
-            if (event.key === "Escape") {
-              event.preventDefault();
-              if (speech && speech.state.phase !== "idle") speech.cancel();
-              else onCancel();
             }
             if (isCommentSubmitShortcut(event, trimmedText, pending, speech?.blocksSubmission)) {
               event.preventDefault();

@@ -28,8 +28,9 @@ type ViewerProps = Omit<ComponentProps<typeof StyledDiffCodeView<unknown>>, "opt
 
 // Replace only the virtualized viewer; comment editing and submission use the real components.
 vi.mock("./StyledDiffCodeView", () => ({
-  StyledDiffCodeView: (props: ViewerProps) =>
-    props.items
+  StyledDiffCodeView: (props: ViewerProps) => {
+    viewerRenders += 1;
+    return props.items
       ?.filter((item) => item.type === "diff")
       .map((item) => (
         <section key={item.id}>
@@ -41,6 +42,9 @@ vi.mock("./StyledDiffCodeView", () => ({
             }}
           >
             Comment on {item.fileDiff.name}
+          </button>
+          <button onClick={() => props.onSelectedLinesChange?.({ id: item.id, range })}>
+            Select in {item.fileDiff.name}
           </button>
           <code>{item.fileDiff.additionLines.join("")}</code>
           {props.selectedLines?.id === item.id ? (
@@ -55,7 +59,8 @@ vi.mock("./StyledDiffCodeView", () => ({
             </div>
           ))}
         </section>
-      )),
+      ));
+  },
 }));
 
 import { AnnotatableCodeView, type DiffReviewNotes } from "./AnnotatableCodeView";
@@ -65,6 +70,7 @@ import type { SendReviewComments } from "./useReviewCommentDrafts";
 const target = DraftId.make("diff-draft-test");
 const defaultRange: SelectedLineRange = { start: 1, end: 1, side: "additions" };
 let range: SelectedLineRange = defaultRange;
+let viewerRenders = 0;
 let container: HTMLDivElement;
 
 function file(
@@ -95,6 +101,7 @@ function view(
   pendingFiles: FileDiffMetadata[] = [],
   onSendComments?: SendReviewComments,
   reviewNotes?: DiffReviewNotes,
+  options: ComponentProps<typeof AnnotatableCodeView>["options"] = {},
 ) {
   return (
     <StrictMode>
@@ -107,7 +114,7 @@ function view(
         composerDraftTarget={target}
         onSendComments={onSendComments}
         reviewNotes={reviewNotes}
-        options={{}}
+        options={options}
         renderHeaderFilenameSuffix={() => null}
         renderHeaderPrefix={() => null}
         onFileCollapsedChange={() => {}}
@@ -215,6 +222,42 @@ describe("diff comment drafts", () => {
         ?.reviewComments.map((comment) => comment.text),
     ).toEqual(["For the message"]);
     expect(container.querySelector("textarea")).toBeNull();
+  });
+
+  it("leaves the diff alone while a comment is typed", async () => {
+    using _drafts = setup();
+    await using _screen = await render(view([file("shared.ts")]), { container });
+    await click("Comment on shared.ts");
+    const renders = viewerRenders;
+    await typeComment("Every");
+    await typeComment("Every key");
+    expect(viewerRenders).toBe(renders);
+    expect(editor().value).toBe("Every key");
+  });
+
+  it("drops an old-side context selection when the view turns stacked, unless its box is open", async () => {
+    using _drafts = setup({ start: 1, end: 1, side: "deletions" });
+    const shared = file(
+      "shared.ts",
+      1,
+      "change",
+      undefined,
+      "@@ -1,2 +1,2 @@\n same\n-old\n+new\n",
+    );
+    const shown = (diffStyle: "split" | "unified") =>
+      view([shared], "initial", [], undefined, undefined, { diffStyle });
+    await using screen = await render(shown("split"), { container });
+    await click("Select in shared.ts");
+    expect(container.querySelector("mark")).not.toBeNull();
+    await screen.rerender(shown("unified"));
+    expect(container.querySelector("mark")).toBeNull();
+
+    await screen.rerender(shown("split"));
+    await click("Comment on shared.ts");
+    await typeComment("Keep me on this line");
+    await screen.rerender(shown("unified"));
+    expect(container.querySelector("mark")).not.toBeNull();
+    expect(editor().value).toBe("Keep me on this line");
   });
 
   it("quotes the words selected in the commented line at the top of the comment", async () => {

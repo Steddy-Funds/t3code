@@ -18,6 +18,8 @@ export interface TreeRowProps {
   readonly meta?: ReactNode;
   /** Below the title and meta lines, outside the band the controls center on. */
   readonly footer?: ReactNode;
+  /** Beside the title and meta lines, before the controls: figures that stay at the row's end. */
+  readonly trailing?: ReactNode;
   /** Joins the parent row's connector. `last` is the parent's last child. */
   readonly branch?: { readonly last: boolean; readonly active: boolean } | null;
   /** The row has children: a stem runs from its leading mark to its bottom edge. */
@@ -30,6 +32,8 @@ export interface TreeRowProps {
   readonly accessibilityHint?: string;
   readonly accessibilityState?: { readonly expanded?: boolean };
   readonly stop?: TreeRowStop | null;
+  /** Precomputed ancestor vertical trunk lines for flattened virtualized rows. */
+  readonly trunkLines?: ReadonlyArray<{ readonly level: number; readonly active: boolean }>;
 }
 
 export interface TreeBranchProps {

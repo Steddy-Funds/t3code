@@ -1,9 +1,9 @@
-import { m as resolveMessage } from "~/i18n/messages";
-import { msg, useGT } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import { useEffect, useState } from "react";
 
 import type { CodeServerStatus } from "@t3tools/contracts";
 
+import type { MessageResolver } from "~/i18n/messages";
 import { codeIntelEnvironment } from "~/state/codeIntel";
 import { useEnvironmentQuery } from "~/state/query";
 
@@ -34,26 +34,28 @@ function emptyMessage(
   answer: DocumentSymbolsAnswer | null,
   query: string,
   server: CodeServerStatus | null,
+  resolve: MessageResolver,
 ): string {
   if (answer === null)
     return isServerBusy(server)
-      ? waitingMessage(server)
-      : resolveMessage(msg("Loading structure…"));
+      ? waitingMessage(server, resolve)
+      : resolve(msg("Loading structure…"));
   switch (answer._tag) {
     case "none":
-      return resolveMessage(msg("Open a file to see its structure."));
+      return resolve(msg("Open a file to see its structure."));
     case "message":
       return answer.message;
     case "symbols":
       return query.trim() === ""
-        ? resolveMessage(msg("No symbols in this file"))
-        : resolveMessage(msg("No symbols match"));
+        ? resolve(msg("No symbols in this file"))
+        : resolve(msg("No symbols match"));
   }
 }
 
 /** The outline of the file the focused viewer shows: type to filter, Enter jumps. */
 export function FileStructurePicker(props: { readonly setOpen: (open: boolean) => void }) {
   const gt = useGT();
+  const messages = useMessages();
 
   const [target] = useState(fileStructureTarget);
   const viewer = target?.viewer ?? null;
@@ -77,11 +79,11 @@ export function FileStructurePicker(props: { readonly setOpen: (open: boolean) =
   useEffect(() => {
     if (viewer === null) return;
     const controller = new AbortController();
-    void documentSymbolsFor(viewer, controller.signal).then((next) => {
+    void documentSymbolsFor(viewer, messages, controller.signal).then((next) => {
       if (!controller.signal.aborted) setAnswer(next);
     });
     return () => controller.abort();
-  }, [viewer]);
+  }, [viewer, messages]);
 
   const symbols = answer?._tag === "symbols" ? answer.symbols : [];
   const document = answer?._tag === "symbols" ? answer.document : null;
@@ -137,7 +139,7 @@ export function FileStructurePicker(props: { readonly setOpen: (open: boolean) =
       highlightedValue={highlightedValue}
       initialValue={caretRow === null ? null : rowValue(caretRow)}
       onHighlight={setHighlightedValue}
-      emptyStateMessage={emptyMessage(answer, query, server)}
+      emptyStateMessage={emptyMessage(answer, query, server, messages)}
       onExecute={(item) => {
         props.setOpen(false);
         void item.run();

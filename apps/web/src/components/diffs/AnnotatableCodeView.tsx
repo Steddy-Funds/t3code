@@ -13,13 +13,16 @@ import {
   reviewItemSectionId,
   type ReviewThreadEntry,
 } from "@t3tools/shared/reviewNote";
+import { useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type Ref } from "react";
 
 import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { fnv1a32, resolveFileDiffPath, resolveFileDiffPreviousPath } from "~/lib/diffRendering";
 import {
   buildDiffReviewComment,
+  diffSelectionBottom,
   relocateDiffReviewComment,
+  resolveDiffReviewPosition,
   type ReviewCommentContext,
   restoreDiffReviewCommentRange,
 } from "~/reviewCommentContext";
@@ -69,6 +72,7 @@ type DiffCommentLineAnnotation = DiffLineAnnotation<DiffCommentAnnotationGroup>;
 export type AnnotatableCodeViewHandle = CodeViewHandle<DiffCommentAnnotationGroup, undefined>;
 
 const EMPTY_REVIEW_COMMENTS: ReadonlyArray<ReviewCommentContext> = [];
+const EMPTY_ANNOTATIONS: DiffCommentLineAnnotation[] = [];
 
 /** Lines of one file of the view. The paths keep a draft through a lazily loaded patch. */
 interface DiffCommentRange {
@@ -88,34 +92,25 @@ function composedContains(root: Node, node: Node | null): boolean {
   return false;
 }
 
-function appendAnnotationEntry(
-  annotations: ReadonlyArray<DiffCommentLineAnnotation>,
+function pushAnnotationEntry(
+  annotations: DiffCommentLineAnnotation[],
   range: SelectedLineRange,
   entry: DiffCommentAnnotationEntry,
-): DiffCommentLineAnnotation[] {
+): void {
   const side: AnnotationSide =
     (range.endSide ?? range.side) === "deletions" ? "deletions" : "additions";
-  const annotationIndex = annotations.findIndex(
+  const existing = annotations.find(
     (annotation) => annotation.side === side && annotation.lineNumber === range.end,
   );
-  if (annotationIndex < 0) {
-    return [
-      ...annotations,
-      {
-        side,
-        lineNumber: range.end,
-        metadata: { entries: [entry] },
-      },
-    ];
+  if (existing) {
+    existing.metadata.entries.push(entry);
+    return;
   }
-  return annotations.map((annotation, index) =>
-    index === annotationIndex
-      ? {
-          ...annotation,
-          metadata: { entries: [...annotation.metadata.entries, entry] },
-        }
-      : annotation,
-  );
+  annotations.push({
+    side,
+    lineNumber: range.end,
+    metadata: { entries: [entry] },
+  });
 }
 
 interface AnnotatableCodeViewProps {
@@ -185,6 +180,7 @@ export function AnnotatableCodeView({
   imagePreviewPath,
   renderImagePreview,
 }: AnnotatableCodeViewProps) {
+  const messages = useMessages();
   const [selectedLines, setSelectedLines] = useState<{
     id: string;
     range: SelectedLineRange;
@@ -248,16 +244,26 @@ export function AnnotatableCodeView({
   }
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- queued comments live in the composer draft store; a refreshed diff moves the lines they quote, so their label and excerpt follow
   useEffect(() => {
+    if (reviewComments.length === 0) return;
+    let hasSectionDiffComment = false;
+    for (const comment of reviewComments) {
+      if (comment.sectionId === sectionId && (comment.fenceLanguage ?? "diff") === "diff") {
+        hasSectionDiffComment = true;
+        break;
+      }
+    }
+    if (!hasSectionDiffComment) return;
+    const filesByPath = new Map<string, (typeof files)[number]>();
+    for (const candidate of files) {
+      if (!filesByPath.has(candidate.filePath)) filesByPath.set(candidate.filePath, candidate);
+    }
     let moved = false;
     const next = reviewComments.map((comment) => {
-      const file = files.find((candidate) => candidate.filePath === comment.filePath);
-      if (
-        !file ||
-        comment.sectionId !== sectionId ||
-        (comment.fenceLanguage ?? "diff") !== "diff"
-      ) {
+      if (comment.sectionId !== sectionId || (comment.fenceLanguage ?? "diff") !== "diff") {
         return comment;
       }
+      const file = filesByPath.get(comment.filePath);
+      if (!file) return comment;
       const relocated = relocateDiffReviewComment(file.fileDiff, comment);
       if (!relocated || relocated.diff === comment.diff) return comment;
       moved = true;
@@ -274,7 +280,7 @@ export function AnnotatableCodeView({
     composerDraftTarget,
     onSend: onSendComments,
     buildComment: ({ id, range, text, selectedText }) =>
-      withQuotedSelection(buildReviewItemReply({ id, item: range, text }), selectedText),
+      withQuotedSelection(buildReviewItemReply({ id, item: range, text }, messages), selectedText),
     ownsComment: (comment) => notesBySection.has(comment.sectionId),
   });
   const repliesTo = (noteId: string) =>
@@ -292,80 +298,118 @@ export function AnnotatableCodeView({
     noteDraft && (draftAnchor === undefined || draftAnchor === "unattached") ? noteDraft : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a reply whose note left its lines (the file changed under it) keeps its words in the composer's draft store
   useEffect(() => {
-    if (orphanedReply) keepDraftWords(noteReplies, orphanedReply.text);
+    if (orphanedReply) keepDraftWords(noteReplies);
   }, [orphanedReply, noteReplies]);
   const keepOpenBoxWords = useEffectEvent(() => {
-    if (draft && !draft.sending) keepDraftWords(comments, draft.text);
-    if (noteDraft && !noteDraft.sending) keepDraftWords(noteReplies, noteDraft.text);
+    if (draft && !draft.sending) keepDraftWords(comments);
+    if (noteDraft && !noteDraft.sending) keepDraftWords(noteReplies);
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the view goes with a box open (another layout, the panel closed, another turn shown); its words go to the composer's draft store
   useEffect(() => () => keepOpenBoxWords(), []);
   // One box at a time: a comment or a reply stays open until it is sent, saved or cancelled.
   const boxOpen = draft !== undefined || noteDraft !== undefined;
 
+  const selectedFileDiff = selectedLines ? filesByKey.get(selectedLines.id)?.fileDiff : undefined;
+  if (selectedLines && selectedFileDiff && !boxOpen && options.diffStyle === "unified") {
+    // Pierre pins the + to the lower endpoint. Stacked context rows have no left-side gutter.
+    const bottom = diffSelectionBottom(selectedFileDiff, selectedLines.range);
+    if (
+      bottom.side === "deletions" &&
+      resolveDiffReviewPosition(selectedFileDiff, bottom.lineNumber, bottom.side)?.kind !==
+        "deleted"
+    ) {
+      setSelectedLines(null);
+    }
+  }
+
+  const notesByFileKey = new Map<string, (typeof attachedNotes)[number][]>();
+  for (const placed of attachedNotes) {
+    const existing = notesByFileKey.get(placed.fileKey);
+    if (existing) existing.push(placed);
+    else notesByFileKey.set(placed.fileKey, [placed]);
+  }
+  const commentsByFilePath = new Map<string, ReviewCommentContext[]>();
+  for (const annotation of comments.annotations) {
+    if (annotation.kind !== "comment" || annotation.comment.text.trim() === "") continue;
+    const existing = commentsByFilePath.get(annotation.comment.filePath);
+    if (existing) existing.push(annotation.comment);
+    else commentsByFilePath.set(annotation.comment.filePath, [annotation.comment]);
+  }
   const items: CodeViewDiffItem<DiffCommentAnnotationGroup>[] = files.map(
     ({ fileDiff, filePath, fileKey, fileVersion, collapsed }) => {
-      let annotations: DiffCommentLineAnnotation[] = [];
-      for (const { note, fileKey: noteFileKey, anchor } of attachedNotes) {
-        if (noteFileKey !== fileKey) continue;
-        annotations = appendAnnotationEntry(
-          annotations,
-          { start: anchor.startLine, side: "additions", end: anchor.endLine, endSide: "additions" },
-          {
-            id: note.id,
-            kind: "note",
-            rangeLabel: `${anchor.kind}:${anchor.startLine}:${anchor.endLine}`,
-            text: JSON.stringify([
-              reviewNotes?.answeredIds.has(note.id) ?? false,
-              repliesTo(note.id).map((reply) => reply.id),
-              (reviewNotes?.conversations.get(note.id) ?? NO_CONVERSATION).map((said) => said.id),
-            ]),
-          },
-        );
-      }
-      for (const annotation of comments.annotations) {
-        if (annotation.kind === "draft") {
-          if (annotation.range.fileKey !== fileKey) continue;
-          annotations = appendAnnotationEntry(annotations, annotation.range.lines, {
-            id: annotation.id,
+      const fileNotes = notesByFileKey.get(fileKey);
+      const fileComments = commentsByFilePath.get(filePath);
+      const fileDraft = draft?.range.fileKey === fileKey ? draft : undefined;
+      const imagePath = imagePreviewPath?.(fileDiff) ?? null;
+      let annotations: DiffCommentLineAnnotation[];
+      if (!fileNotes && !fileComments && !fileDraft && imagePath === null) {
+        annotations = EMPTY_ANNOTATIONS;
+      } else {
+        annotations = [];
+        for (const { note, anchor } of fileNotes ?? []) {
+          pushAnnotationEntry(
+            annotations,
+            {
+              start: anchor.startLine,
+              side: "additions",
+              end: anchor.endLine,
+              endSide: "additions",
+            },
+            {
+              id: note.id,
+              kind: "note",
+              rangeLabel: `${anchor.kind}:${anchor.startLine}:${anchor.endLine}`,
+              text: JSON.stringify([
+                reviewNotes?.answeredIds.has(note.id) ?? false,
+                repliesTo(note.id).map((reply) => reply.id),
+                (reviewNotes?.conversations.get(note.id) ?? NO_CONVERSATION).map((said) => said.id),
+              ]),
+            },
+          );
+        }
+        for (const comment of fileComments ?? []) {
+          const range = restoreDiffReviewCommentRange(fileDiff, comment);
+          if (!range) continue;
+          pushAnnotationEntry(annotations, range, {
+            id: comment.id,
+            kind: "comment",
+            rangeLabel: comment.rangeLabel,
+            text: comment.text,
+          });
+        }
+        if (fileDraft) {
+          pushAnnotationEntry(annotations, fileDraft.range.lines, {
+            id: fileDraft.id,
             kind: "draft",
-            rangeLabel: annotation.rangeLabel,
+            rangeLabel: fileDraft.rangeLabel,
             text: "",
           });
-          continue;
         }
-        if (annotation.comment.filePath !== filePath) continue;
-        const range = restoreDiffReviewCommentRange(fileDiff, annotation.comment);
-        if (!range) continue;
-        annotations = appendAnnotationEntry(annotations, range, {
-          id: annotation.id,
-          kind: "comment",
-          rangeLabel: annotation.comment.rangeLabel,
-          text: annotation.comment.text,
-        });
+        if (imagePath !== null) {
+          annotations.push({
+            side: "additions",
+            lineNumber: 0,
+            metadata: { entries: [], imagePath },
+          });
+        }
       }
-      const imagePath = imagePreviewPath?.(fileDiff) ?? null;
-      if (imagePath !== null)
-        annotations.push({
-          side: "additions",
-          lineNumber: 0,
-          metadata: { entries: [], imagePath },
-        });
+      let versionInput = `${fileVersion}:${collapsed ? "1" : "0"}:${imagePath ?? ""}:`;
+      if (annotations.length > 0) {
+        let firstEntry = true;
+        for (const annotation of annotations) {
+          for (const entry of annotation.metadata.entries) {
+            versionInput += `${firstEntry ? "" : ":"}${entry.id}:${entry.rangeLabel}:${entry.text}`;
+            firstEntry = false;
+          }
+        }
+      }
       return {
         id: fileKey,
         type: "diff",
         fileDiff,
         annotations,
         collapsed,
-        version: fnv1a32(
-          `${fileVersion}:${collapsed ? "1" : "0"}:${imagePath ?? ""}:${annotations
-            .flatMap((annotation) =>
-              annotation.metadata.entries.map(
-                (entry) => `${entry.id}:${entry.rangeLabel}:${entry.text}`,
-              ),
-            )
-            .join(":")}`,
-        ),
+        version: fnv1a32(versionInput),
       };
     },
   );

@@ -1,4 +1,5 @@
-import type { EnvironmentId, PinTagSoundId, ThreadId } from "@t3tools/contracts";
+import type { NotificationSoundId } from "@t3tools/client-runtime/state/thread-notifications";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import { msg, type Msg } from "gt-react";
 
@@ -167,9 +168,6 @@ export function unlockAudio(urls: ReadonlyArray<string>) {
 export function runningAudioContext(): AudioContext | null {
   return audioContext?.state === "running" ? audioContext : null;
 }
-
-/** The built-in completion and input sounds, or one of the pin tag sounds bundled beside them. */
-export type NotificationSoundId = "completion" | "input" | PinTagSoundId;
 
 const SOUND_URLS = {
   completion: completionUrl,

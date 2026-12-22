@@ -63,6 +63,10 @@ const state = vi.hoisted(() => ({
   heldActions: new Map<string, Promise<void>>(),
 }));
 
+vi.mock("gt-react-native", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react-native")>();
+  return { ...gt, useMessages: () => gt.mSource };
+});
 vi.mock("react", () => ({
   useCallback: (callback: unknown) => callback,
   useRef: (current: unknown) => ({ current }),
@@ -593,6 +597,7 @@ describe("thread management actions and snooze reasons", () => {
           environmentId: primaryEnvironmentId,
           threadId: thread.id,
           snoozeId: "uuid-1",
+          snoozedUntil: "2099-01-01T09:00:00.000Z",
           picker: "preset",
           presetLabel: "In 1 hour",
         },

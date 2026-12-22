@@ -6,7 +6,6 @@ import {
 } from "@t3tools/shared/themePalettes";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { getDiffThemeName } from "../hooks/useDiffThemeName";
 import {
   CUSTOM_THEMES_STORAGE_KEY,
   THEME_FILE_VERSION,
@@ -21,7 +20,7 @@ import {
   getPaintedThemeEditorColors,
   usePaintedThemeEditorColors,
 } from "./paintedThemeEditorColors";
-import { themeEditorSurfaceCss } from "./diffRendering";
+import { resolveDiffThemeName, themeEditorSurfaceCss } from "./diffRendering";
 
 // Outside React the hook has no renderer: capture the store's subscribe function and read the
 // snapshot straight away.
@@ -97,7 +96,7 @@ function mountRoot(storedThemes: unknown = [CUSTOM]): FakeRoot {
 
 function expectStock(appearance: "light" | "dark", label: string) {
   expect(getPaintedThemeEditorColors(), label).toBeNull();
-  expect(getDiffThemeName(appearance), label).toBe(
+  expect(resolveDiffThemeName(appearance), label).toBe(
     appearance === "dark" ? "pierre-dark" : "t3-light",
   );
   expect(themeEditorSurfaceCss(getPaintedThemeEditorColors()), label).toBe("");
@@ -158,7 +157,7 @@ describe("the painted theme, as applyThemePalette and applyThemeColorPreview pai
     paint("material-ocean", "dark");
     expect(root.isDark()).toBe(true);
     expect(getPaintedThemeEditorColors()).toBe(MATERIAL_DARK);
-    expect(getDiffThemeName("dark")).toBe("material-deep-ocean");
+    expect(resolveDiffThemeName("dark")).toBe("material-deep-ocean");
     const css = themeEditorSurfaceCss(getPaintedThemeEditorColors());
     expect(css).toContain(MATERIAL_DARK!.lineNumber);
     expect(css).toContain(MATERIAL_DARK!.caretRow);
@@ -168,7 +167,7 @@ describe("the painted theme, as applyThemePalette and applyThemeColorPreview pai
   it("falls back to the stock pair for an appearance the theme has no block for", () => {
     using _root = mountRoot();
     paint("material-ocean", "dark");
-    expect(getDiffThemeName("light")).toBe("t3-light");
+    expect(resolveDiffThemeName("light")).toBe("t3-light");
   });
 
   it("is stock under the stock light and dark themes, in both appearances", () => {
@@ -198,7 +197,7 @@ describe("the painted theme, as applyThemePalette and applyThemeColorPreview pai
     paint("midnight", "dark");
     expect(root.dataset.themeId).toBe("midnight");
     expectStock("dark", "midnight dark");
-    expect(getDiffThemeName("light")).toBe("t3-light");
+    expect(resolveDiffThemeName("light")).toBe("t3-light");
   });
 
   it("is stock under a custom theme that carries an editor block in its file", () => {
@@ -230,7 +229,7 @@ describe("the painted theme, as applyThemePalette and applyThemeColorPreview pai
     paint("grove", "dark");
     expectStock("dark", "grove");
     paint("material-ocean", "dark");
-    expect(getDiffThemeName("dark")).toBe("material-deep-ocean");
+    expect(resolveDiffThemeName("dark")).toBe("material-deep-ocean");
     paint("midnight", "dark");
     expectStock("dark", "midnight");
     paint("material-ocean", "dark");
@@ -245,7 +244,7 @@ describe("the painted theme, as applyThemePalette and applyThemeColorPreview pai
     expect(getPaintedThemeEditorColors()).toBe(MATERIAL_DARK);
     paint("material-ocean", "light");
     expect(getPaintedThemeEditorColors()).toBeNull();
-    expect(getDiffThemeName("dark")).toBe("pierre-dark");
+    expect(resolveDiffThemeName("dark")).toBe("pierre-dark");
   });
 
   it("is stock while a theme editor preview is open, even over a painted Material Ocean", () => {
@@ -266,7 +265,7 @@ describe("the painted theme, as applyThemePalette and applyThemeColorPreview pai
 
     paint("material-ocean", "dark");
     expect(getPaintedThemeEditorColors()).toBe(MATERIAL_DARK);
-    expect(getDiffThemeName("dark")).toBe("material-deep-ocean");
+    expect(resolveDiffThemeName("dark")).toBe("material-deep-ocean");
   });
 });
 

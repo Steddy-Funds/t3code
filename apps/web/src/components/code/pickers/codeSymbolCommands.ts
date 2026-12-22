@@ -1,4 +1,5 @@
 import { isCodeIntelUnsupportedError } from "@t3tools/client-runtime/state/code-intel";
+import { getMessages } from "gt-react";
 import { useEffect } from "react";
 
 import {
@@ -67,7 +68,7 @@ export function useCodeSymbolsAvailable(target: ActiveProjectTarget | null): boo
 }
 
 async function jumpToMethod(viewer: CodeViewer, direction: "next" | "previous"): Promise<void> {
-  const answer = await documentSymbolsFor(viewer);
+  const answer = await documentSymbolsFor(viewer, await getMessages());
   if (answer._tag === "message") {
     toastManager.add({ id: "code-method-jump", title: answer.message, timeout: 2500 });
     return;

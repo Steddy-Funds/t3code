@@ -53,7 +53,7 @@ const PENDING: MachineIndicator = {
   reason: null,
 };
 
-export function isMachineStatusFresh(receivedAt: number, now: number): boolean {
+function isMachineStatusFresh(receivedAt: number, now: number): boolean {
   return now - receivedAt < MACHINE_STATUS_STALE_MS;
 }
 

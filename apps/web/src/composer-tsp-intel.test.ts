@@ -4,8 +4,15 @@ import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import { describe, expect, it } from "vite-plus/test";
 
-import { ComposerCodeBlockExtension } from "./composer-rich-text-doc";
-import { blockLines, loweredEdit, tspBlockAtCaret } from "./composer-tsp-intel";
+import { ComposerCodeBlockExtension } from "@t3tools/client-runtime/composer-editor/rich-text-doc";
+import {
+  blockLines,
+  ComposerTspIntelExtension,
+  loweredEdit,
+  setComposerTspIntel,
+  tspBlockAtCaret,
+  tspMarksAt,
+} from "./composer-tsp-intel";
 
 const schema = getSchema([
   StarterKit.configure({ codeBlock: false, trailingNode: false }),
@@ -122,5 +129,43 @@ describe("loweredEdit", () => {
 
     expect(edit.forServer.changes).toHaveLength(1);
     expect(edit.forServer.changes[0]!.text).toBe(lowered(RAW));
+  });
+});
+
+describe("problem marks", () => {
+  it("move with the text through a redraw, until another answer places them again", () => {
+    const { state: plain, blockPos } = draft("let hold: Hold", 0);
+    const [plugin] = ComposerTspIntelExtension.config.addProseMirrorPlugins!.call(
+      undefined as never,
+    );
+    const drawn = (answer: number, start: number) => ({
+      pos: blockPos,
+      chips: [],
+      marks: [
+        {
+          start: { line: 0, character: start },
+          end: { line: 0, character: start + 4 },
+          severity: "error" as const,
+          message: "unused hold",
+        },
+      ],
+      answer,
+      header: null,
+    });
+    const word = (state: EditorState) => {
+      const text = state.doc.nodeAt(blockPos)!.textContent;
+      return [...text].filter((_, at) => tspMarksAt(state, blockPos + 1 + at).length > 0).join("");
+    };
+    let state = plain.reconfigure({ plugins: [plugin!] });
+    state = state.apply(setComposerTspIntel(state, drawn(1, 4)));
+    expect(word(state)).toBe("hold:");
+
+    // A line above: a chip redraws before the server has answered about the longer text.
+    state = state.apply(state.tr.insertText("let a = 1\n", blockPos + 1));
+    state = state.apply(setComposerTspIntel(state, drawn(1, 4)));
+    expect(word(state)).toBe("hold:");
+
+    state = state.apply(setComposerTspIntel(state, drawn(2, 0)));
+    expect(word(state)).toBe("let a");
   });
 });

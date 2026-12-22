@@ -177,7 +177,9 @@ vi.mock(import("@t3tools/client-runtime/state/runtime"), async (original) => ({
   }) as never,
 }));
 
-import { serializeEditorDoc } from "~/composer-rich-text-doc";
+import { draftHistoryByKey } from "@t3tools/client-runtime/composer-editor/draft-history-cache";
+import { serializeEditorDoc } from "@t3tools/client-runtime/composer-editor/rich-text-doc";
+import { composerTspGhostOf } from "~/composer-tsp-ghost";
 import { loadComposerTspTyping } from "~/composer-tsp-typing";
 import { ComposerContextActionsContext } from "./composerContextActions";
 import {
@@ -195,13 +197,15 @@ const ACTIONS = {
   openPullRequest: () => {},
 };
 
-function Composer() {
-  const [prompt, setPrompt] = useState({ value: "", cursor: 0 });
+function Composer({ draftKey = "" }: { draftKey?: string }) {
+  const [prompts, setPrompts] = useState<Record<string, { value: string; cursor: number }>>({});
+  const prompt = prompts[draftKey] ?? { value: "", cursor: 0 };
   return (
     <ComposerContextActionsContext value={ACTIONS}>
       <div style={{ height: "70vh" }} />
       <ComposerPromptEditor
         editorRef={createRef<ComposerPromptEditorHandle>()}
+        draftKey={draftKey}
         value={prompt.value}
         cursor={prompt.cursor}
         richTextEnabled
@@ -209,7 +213,9 @@ function Composer() {
         skills={[]}
         disabled={false}
         placeholder=""
-        onChange={(value, cursor) => setPrompt({ value, cursor })}
+        onChange={(value, cursor) =>
+          setPrompts((current) => ({ ...current, [draftKey]: { value, cursor } }))
+        }
         onPaste={() => {}}
         onCommandKeyDown={() => false}
       />
@@ -277,4 +283,29 @@ it("shows a guess as ghost text in a ```tsp block, types through it, and Tab, Ta
   );
   // The server held the lowered text the whole time; the user's comment kept their words.
   await vi.waitFor(() => expect(mocks.server).toBe(`${LOWERED_AFTER_TAB}\nlet paid = true;`));
+});
+
+it("keeps a draft without the ghost it was left with", async () => {
+  await using screen = await render(<Composer draftKey="thread-a" />);
+  const editor = () =>
+    screen.container.querySelector<HTMLElement & { editor: Editor }>(".tiptap")!.editor;
+  {
+    using _timers = fakeTimers();
+    await act(async () => {
+      editor().commands.focus("end");
+    });
+    vi.runOnlyPendingTimers();
+  }
+  await userEvent.keyboard("```tsp{Enter}");
+  await loadComposerTspTyping();
+  await userEvent.keyboard("// shop/payments/pay.tsp{Enter}");
+  await userEvent.keyboard("let total = ");
+  await vi.waitFor(() => expect(composerTspGhostOf(editor().state)).not.toBeNull());
+
+  await screen.rerender(<Composer draftKey="thread-b" />);
+
+  // Read from the cache: a live session clears a restored ghost too, but only after a flash.
+  const kept = draftHistoryByKey.get("thread-a")!.editorState!;
+  expect(serializeEditorDoc(kept.doc).value).toContain("let total = ");
+  expect(composerTspGhostOf(kept)).toBeNull();
 });

@@ -1,11 +1,10 @@
-import { useGT } from "gt-react";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
+import { composerRequiresModifier } from "@t3tools/client-runtime/composer-shortcut-context";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useRouter, type AnyRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import { isCommandPaletteOpen } from "../commandPaletteBus";
-import { composerRequiresModifier } from "../composer-logic";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { getClientSettings, useClientSettings } from "../hooks/useSettings";
 import type { ShortcutMatchContext } from "../keybindings";
@@ -151,7 +150,6 @@ function Entry({ entry }: { readonly entry: QuickReferenceEntry }) {
 
 function QuickReferenceOverlay() {
   const gt = useGT();
-
   const m = useMessages();
   const router = useRouter();
   const modifiers = useShortcutModifierState();
@@ -192,7 +190,7 @@ function QuickReferenceOverlay() {
 
   if (!armed || snapshot === null || snapshot.groups.length === 0) return null;
   const view = fitQuickReference(
-    quickReferenceGroupsForModifiers(snapshot.groups, modifiers, navigator.platform),
+    quickReferenceGroupsForModifiers(snapshot.groups, modifiers, navigator.platform, m),
     snapshot.area,
   );
 

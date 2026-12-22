@@ -91,7 +91,7 @@ vi.mock(import("../../state/session"), async (original) => ({
     )) as never,
 }));
 vi.mock(import("../../state/entities"), () => ({
-  useThreadShells: (() => state.threadShells) as never,
+  useQuietThreadShells: (() => state.threadShells) as never,
 }));
 vi.mock(import("./useScopedSettings"), async (original) => ({
   ...(await original()),
@@ -155,7 +155,7 @@ const catalogOf = (size: number): ReadonlyArray<PinTagDefinition> => [
 ];
 
 const PINNED_AT = "2026-12-01T00:00:00.000Z";
-/** A thread shell as `useThreadShells` yields it: pinned (unless `pinnedAt` is null) with classes. */
+/** A thread shell as `useQuietThreadShells` yields it: pinned (unless `pinnedAt` is null) with classes. */
 const pinnedShell = (
   environmentId: string,
   id: string,

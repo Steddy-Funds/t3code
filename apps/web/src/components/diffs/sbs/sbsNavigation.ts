@@ -1,5 +1,7 @@
-import { m as resolveMessage } from "~/i18n/messages";
 import { msg } from "gt-react";
+
+import type { MessageResolver } from "~/i18n/messages";
+
 import type { SbsLineRange } from "./sbsModel";
 
 export type SbsNavigationDirection = "next" | "previous";
@@ -47,8 +49,12 @@ export function sbsCurrentGroup(input: SbsNavigationInput): number | null {
 }
 
 /** "3 of 12" while on a difference, else "12 differences", as JetBrains words its status. */
-export function sbsDifferenceLabel(current: number | null, count: number): string {
-  if (count === 0) return resolveMessage(msg("No differences"));
+export function sbsDifferenceLabel(
+  current: number | null,
+  count: number,
+  resolve: MessageResolver,
+): string {
+  if (count === 0) return resolve(msg("No differences"));
   if (current !== null) return `${current + 1} of ${count}`;
   return count === 1 ? "1 difference" : `${count} differences`;
 }

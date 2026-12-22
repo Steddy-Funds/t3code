@@ -2,10 +2,14 @@ import { RegistryContext } from "@effect/atom-react";
 import type { MachineIndicator } from "@t3tools/client-runtime/state/machineIndicator";
 import type { MachineProcessTable } from "@t3tools/client-runtime/state/machineProcessFrames";
 import {
+  type Claim,
+  ClaimId,
   EnvironmentId,
   type GpuDeviceSample,
   type MachineStatusSnapshot,
+  ThreadId,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import { type Atom, AtomRegistry } from "effect/reactivity";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -17,6 +21,10 @@ const harness = vi.hoisted(() => ({
   processes: null as unknown as MachineProcessTable,
   snapshot: null as unknown as MachineStatusSnapshot,
   canReadDiagnostics: true,
+  config: null as unknown,
+  threads: [] as unknown[],
+  dispatch: vi.fn(),
+  release: vi.fn(),
   /** Live atoms currently mounted, by "machine:<intervalMs|verdict>" or "processes:<intervalMs>:<top>". */
   mounted: new Set<string>(),
   /** Every subscription key ever requested, mounted or not. */
@@ -30,7 +38,7 @@ vi.mock("react-native", () => {
     ScrollView: Box,
     Platform: { OS: "ios" },
     Pressable: (props: {
-      accessibilityLabel: string;
+      accessibilityLabel?: string;
       onPress: () => void;
       children?: ReactNode;
     }) => (
@@ -40,12 +48,23 @@ vi.mock("react-native", () => {
     ),
   };
 });
+vi.mock("react-native-svg", () => ({
+  default: ({ children }: { children?: ReactNode }) => <svg>{children}</svg>,
+  Path: (props: { d: string }) => <path d={props.d} />,
+}));
+vi.mock("uniwind", () => ({ withUniwind: (component: unknown) => component }));
 vi.mock("../ui/Sheet", () => ({
-  Sheet: (props: { title: string; onClose: () => void; children?: ReactNode }) => (
+  Sheet: (props: {
+    title: string;
+    subtitle?: string;
+    onClose: () => void;
+    children?: ReactNode;
+  }) => (
     <section aria-label={props.title}>
       <button type="button" onClick={props.onClose}>
         Close
       </button>
+      <small>{props.subtitle}</small>
       {props.children}
     </section>
   ),
@@ -53,13 +72,27 @@ vi.mock("../ui/Sheet", () => ({
 vi.mock("../ui/AppText", () => ({
   AppText: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
 }));
+vi.mock("../ui/SegmentedControl", () => ({
+  SegmentedControl: (props: {
+    options: ReadonlyArray<{ value: string; label: string }>;
+    onSelect: (value: string) => void;
+  }) =>
+    props.options.map((option) => (
+      <button key={option.value} type="button" onClick={() => props.onSelect(option.value)}>
+        {option.label}
+      </button>
+    )),
+}));
 vi.mock("../ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../ui/AppActivityIndicator", () => ({ AppActivityIndicator: () => null }));
 vi.mock(import("../EnvironmentMachineSymbol"), async (original) => ({
   ...(await original()),
   EnvironmentMachineSymbol: () => <i data-symbol="machine" />,
 }));
-vi.mock("@react-navigation/native", () => ({ useIsFocused: () => true }));
+vi.mock("@react-navigation/native", () => ({
+  useIsFocused: () => true,
+  useNavigation: () => ({ dispatch: harness.dispatch }),
+}));
 vi.mock("../../lib/appState", () => ({
   useAppActive: () => true,
   useReduceMotionEnabled: () => false,
@@ -68,20 +101,35 @@ vi.mock("./stressColor", () => ({ useMachineStressColor: () => "#f00" }));
 vi.mock("../../state/presentation", async () => {
   const { Atom } = await import("effect/reactivity");
   const presentation = Atom.make({ entry: { target: { label: "Studio" } } });
-  return { environmentPresentations: { presentationAtom: () => presentation } };
+  return {
+    environmentPresentations: { presentationAtom: () => presentation },
+    environmentIdentitiesAtom: Atom.make([
+      { environmentId: "machine-a", label: "Studio" },
+      { environmentId: "machine-b", label: "Builder" },
+    ]),
+  };
 });
 vi.mock("../../state/server", async () => {
   const { Atom } = await import("effect/reactivity");
-  const config = Atom.make(null);
+  const config = Atom.make(() => harness.config);
   return { serverEnvironment: { configValueAtom: () => config } };
 });
 vi.mock("../../state/session", () => ({
   useEnvironmentScope: (_id: string, scope: string) =>
     scope === "diagnostics:read" && harness.canReadDiagnostics,
 }));
+vi.mock("../../state/threads", async () => {
+  const { Atom } = await import("effect/reactivity");
+  const threads = Atom.make(() => harness.threads);
+  return { environmentThreadShells: { environmentThreadsAtom: () => threads } };
+});
+vi.mock("../../state/entities", () => ({ useQuietThreadShellSelector: () => null }));
+vi.mock("../../state/tokenBurnRates", () => ({ useEnvironmentBurnRate: () => 0 }));
+vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => harness.release }));
 vi.mock("../../state/machineResources", async () => {
   const { Atom, AsyncResult } = await import("effect/reactivity");
   const indicator = Atom.make(() => harness.indicator);
+  const permitted = Atom.make(true);
   const atoms = new Map<string, Atom.Atom<unknown>>();
   const tracked = (key: string, value: () => unknown) => {
     harness.requested.add(key);
@@ -97,16 +145,23 @@ vi.mock("../../state/machineResources", async () => {
     return atom;
   };
   return {
-    machineIndicator: { machineIndicatorAtom: () => indicator },
+    machineIndicator: {
+      machineIndicatorAtom: () => indicator,
+      machineCapableAtom: () => permitted,
+    },
     machineResources: {
       machine: (_id: string, input?: { intervalMs: number }) =>
         tracked(`machine:${input?.intervalMs ?? "verdict"}`, () => harness.snapshot),
       machineProcesses: (_id: string, input: { intervalMs: number; top?: number }) =>
         tracked(`processes:${input.intervalMs}:${input.top}`, () => harness.processes),
+      releaseClaim: { permissionAtom: () => permitted },
+      nodePower: { permissionAtom: () => permitted },
     },
   };
 });
 
+import { selectWorkspaceDetail } from "../../features/layout/workspace/workspace-detail-selection";
+import { makeRawThreadShell } from "../../test-fixtures";
 import { MachineSymbolButton } from "./MachineSymbolButton";
 import { useMachineHeaderAction } from "./useMachineHeaderAction";
 
@@ -179,8 +234,12 @@ function setup(
     ...indicator,
   };
   harness.processes = processes;
+  harness.config = null;
+  harness.threads = [];
   harness.mounted.clear();
   harness.requested.clear();
+  harness.dispatch.mockClear();
+  harness.release.mockClear();
 }
 
 function HeaderHarness() {
@@ -359,5 +418,150 @@ describe("the machine sheet GPU section", () => {
     await screen.tap(OPEN);
 
     expect(screen.sheet()?.textContent).not.toMatch(/GPU|RTX/);
+  });
+});
+
+describe("the machine sheet's switcher", () => {
+  it("swaps one machine's streams for the list's, and back through a machine's card", async () => {
+    setup({ verdict: "stressed" }, T3_SERVER, { snapshot: { ...SNAPSHOT, totals: TOTALS } });
+    await using screen = await renderSurface("the machine symbol button");
+    await screen.tap(OPEN);
+
+    await screen.tap("All machines");
+    const list = screen.container.querySelector('section[aria-label="Machines"]');
+    expect(list?.textContent).toContain("2 stressed");
+    expect(list?.textContent).toContain("Stressed · 2");
+    await vi.waitFor(() =>
+      expect(liveKeys()).toEqual(["machine:5000", "machine:verdict", "processes:5000:10"]),
+    );
+
+    const card = [...screen.container.querySelectorAll("button")].find((element) =>
+      element.textContent?.startsWith("Builder"),
+    );
+    await act(async () => card?.click());
+    expect(screen.container.querySelector('section[aria-label="Builder"]')).not.toBeNull();
+    await vi.waitFor(() => expect(liveKeys()).toEqual(LIVE_KEYS));
+  });
+});
+
+describe("all machines", () => {
+  const openAll = async () => {
+    const screen = await renderSurface("the machine symbol button");
+    await screen.tap(OPEN);
+    await screen.tap("All machines");
+    const button = (text: string) =>
+      [...screen.container.querySelectorAll("button")].find((element) =>
+        (element.getAttribute("aria-label") ?? element.textContent)?.includes(text),
+      ) ?? null;
+    return { ...screen, press: (text: string) => act(async () => button(text)!.click()), button };
+  };
+
+  it("adds the machines up, with the cores of those it read", async () => {
+    setup({}, T3_SERVER, {
+      snapshot: { ...SNAPSHOT, totals: TOTALS, sample: { perCore: [10, 20, 30] } },
+    });
+    await using screen = await openAll();
+
+    const text = screen.container.textContent;
+    expect(text).toContain("2 of 2 reporting");
+    expect(text).toContain("3.2 / 16 cores");
+    expect(text).toContain("16.0 / 32.0 GiB");
+    // No sandbox: neither its divider nor the note about one.
+    expect(text).not.toMatch(/Sandboxes|Docker/);
+  });
+
+  it("counts a hub with two servers once, and lists the threads again under a kept confirm", async () => {
+    const nodePower = {
+      nodes: [
+        { slot: "worker-1", state: "awake", held: false },
+        { slot: "worker-2", state: "draining", held: false, note: "drain failed: no answer" },
+      ],
+      capUsd: 250,
+      spentUsd: 84,
+      capped: false,
+    } as const;
+    setup({}, T3_SERVER, { snapshot: { ...SNAPSHOT, nodePower } });
+    harness.release.mockResolvedValue({
+      _tag: "Success",
+      value: { threads: ["Rebuild index"] },
+    });
+    await using screen = await openAll();
+    const workers = () => screen.container.querySelector('section[aria-label="AWS workers"]');
+    expect(workers()).toBeNull();
+
+    // Both machines are servers of one hub, so both report its workers and its budget.
+    await screen.press("AWS · 1 awake · 1 failed · $84.00");
+    expect(workers()?.textContent).toContain("$84.00 of $250.00 this month");
+    await screen.press("Sleep");
+    expect(workers()?.textContent).toContain("Rebuild index");
+    const close = () => act(async () => workers()!.querySelector("button")!.click());
+    await close();
+    expect(workers()).toBeNull();
+    harness.release.mockResolvedValue({ _tag: "Success", value: { threads: ["Nightly sync"] } });
+    await screen.press("AWS · 1 awake · 1 failed · $84.00");
+    expect(workers()?.textContent).toContain("Nightly sync");
+    expect(workers()?.textContent).not.toContain("Rebuild index");
+  });
+});
+
+describe("the machine sheet's threads, buckets and claims", () => {
+  const shell = makeRawThreadShell({
+    id: ThreadId.make("thread-build"),
+    title: "Rebuild index",
+    status: "running",
+  });
+  const claim: Claim = {
+    id: ClaimId.make("claim-1"),
+    threadId: shell.id,
+    target: { type: "process", pid: 48210, startTimeMs: 0 },
+    createdAt: DateTime.makeUnsafe(0),
+    createdBy: { type: "user" },
+  };
+
+  it("opens a running thread and closes the sheet", async () => {
+    setup();
+    harness.threads = [shell];
+    await using screen = await renderSurface("the machine symbol button");
+    await screen.tap(OPEN);
+
+    await screen.tap("Rebuild indexWorking");
+
+    expect(screen.sheet()).toBeNull();
+    expect(harness.dispatch).toHaveBeenCalledWith(
+      selectWorkspaceDetail({
+        name: "Thread",
+        params: { environmentId, threadId: shell.id },
+      }),
+    );
+  });
+
+  it("measures claims from the whole table and releases one", async () => {
+    setup(
+      {},
+      {
+        ...table([
+          {
+            ...T3_SERVER.rows[0]!,
+            owner: { type: "claimed", claimId: claim.id, threadId: shell.id },
+          },
+        ]),
+        source: "host",
+        claims: [claim, { ...claim, id: ClaimId.make("claim-2"), measurable: false }],
+      },
+    );
+    harness.threads = [shell];
+    harness.config = {
+      settings: { machineResources: { buckets: {} } },
+      environment: { capabilities: { machineOwnership: true } },
+    };
+    await using screen = await renderSurface("the machine symbol button");
+    await screen.tap(OPEN);
+
+    expect(liveKeys()).toEqual([...LIVE_KEYS, "processes:5000:undefined"].toSorted());
+    expect(screen.sheet()?.textContent).toContain("CPU 12% · Mem 1.0 G");
+    expect(screen.sheet()?.textContent).toContain("CPU - · Mem -");
+
+    await screen.tap("Remove claim PID 48210 + descendants");
+    expect(harness.release).toHaveBeenCalledWith({ environmentId, input: { claimId: claim.id } });
   });
 });

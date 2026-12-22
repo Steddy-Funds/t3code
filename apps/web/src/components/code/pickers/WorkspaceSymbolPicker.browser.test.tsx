@@ -137,9 +137,11 @@ describe("Go to class", () => {
         </CommandDialogPopup>
       </CommandDialog>,
     );
+    await expect.element(page.getByPlaceholder("Search classes…")).toHaveFocus();
     using _timers = fakeTimers();
 
-    await userEvent.type(page.getByPlaceholder("Search classes…"), "Invoice");
+    // Not `type`: Vitest moves fake timers while it is pending, so slow keys end the debounce.
+    await userEvent.keyboard("Invoice");
     expect(mocks.searches).toEqual([]);
     await act(() => vi.advanceTimersByTimeAsync(150));
 

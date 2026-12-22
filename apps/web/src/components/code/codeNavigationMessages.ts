@@ -1,6 +1,7 @@
-import { m as resolveMessage } from "~/i18n/messages";
 import { msg } from "gt-react";
 import type { CodeIntelErrorReason, CodeServerStatus } from "@t3tools/contracts";
+
+import type { MessageResolver } from "~/i18n/messages";
 
 export type CodeNavigationAction =
   | "declaration"
@@ -28,43 +29,44 @@ export function noResultMessage(action: CodeNavigationAction): string {
   return NO_RESULT[action];
 }
 
-export function waitingMessage(server: CodeServerStatus | null): string {
+export function waitingMessage(server: CodeServerStatus | null, resolve: MessageResolver): string {
   const name = server?.name ?? "the language server";
   if (server?.state === "indexing")
-    return resolveMessage(msg`Waiting for ${{ name }} to finish indexing…`);
+    return resolve(msg`Waiting for ${{ name }} to finish indexing…`);
   if (server?.state === "starting" || server?.state === "stopped") {
-    return resolveMessage(msg`Waiting for ${{ name }} to start…`);
+    return resolve(msg`Waiting for ${{ name }} to start…`);
   }
-  return resolveMessage(msg`Waiting for ${{ name }}…`);
+  return resolve(msg`Waiting for ${{ name }}…`);
 }
 
 export function codeIntelFailureMessage(
   reason: CodeIntelErrorReason,
   message: string,
   context: { readonly extension: string; readonly server: CodeServerStatus | null },
+  resolve: MessageResolver,
 ): string {
   const name = context.server?.name ?? "The language server";
   switch (reason) {
     case "unsupported_language":
       return context.extension === ""
-        ? resolveMessage(msg("No language server for this file"))
-        : resolveMessage(msg`No language server for .${{ extension: context.extension }}`);
+        ? resolve(msg("No language server for this file"))
+        : resolve(msg`No language server for .${{ extension: context.extension }}`);
     case "server_unavailable":
       return message || `${name} is not installed`;
     case "server_failed":
       return message || `${name} stopped working`;
     case "timeout":
       return context.server?.state === "indexing"
-        ? resolveMessage(msg`${{ name }} is still indexing. Try again in a moment.`)
+        ? resolve(msg`${{ name }} is still indexing. Try again in a moment.`)
         : `${name} did not answer in time`;
     case "stale_document":
       return CHANGED_ON_DISK;
     case "file_too_large":
-      return resolveMessage(msg("This file is too large for the language server"));
+      return resolve(msg("This file is too large for the language server"));
     case "not_found":
-      return resolveMessage(msg("This file no longer exists"));
+      return resolve(msg("This file no longer exists"));
     case "path_not_allowed":
-      return resolveMessage(msg("This connection cannot read that file"));
+      return resolve(msg("This connection cannot read that file"));
     case "stale_buffer":
       return CHANGED_ON_DISK;
   }

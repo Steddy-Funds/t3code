@@ -1,5 +1,5 @@
-import { m as resolveMessage } from "~/i18n/messages";
-import { msg, useGT } from "gt-react";
+import type { MessageResolver } from "~/i18n/messages";
+import { msg, useGT, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   type AtomCommandResult,
@@ -57,38 +57,38 @@ interface SiteStatus {
 }
 
 /** Null for a healthy live site; otherwise one short word, with the sentence for the tooltip. */
-function siteStatus(site: ServedSite): SiteStatus | null {
+function siteStatus(site: ServedSite, m: MessageResolver): SiteStatus | null {
   if (isServedSiteTearingDown(site)) {
     return {
-      label: resolveMessage(msg("Taking down")),
-      detail: resolveMessage(msg("Retrying until its routes come down.")),
+      label: m(msg("Taking down")),
+      detail: m(msg("Retrying until its routes come down.")),
     };
   }
   switch (site.status) {
     case "publishing":
-      return { label: resolveMessage(msg("Publishing")), detail: null };
+      return { label: m(msg("Publishing")), detail: null };
     case "stopping":
       return site.awaitingExit === true
         ? {
-            label: resolveMessage(msg("Waiting")),
-            detail: resolveMessage(msg("The stop command ran; waiting for the server to exit.")),
+            label: m(msg("Waiting")),
+            detail: m(msg("The stop command ran; waiting for the server to exit.")),
           }
-        : { label: resolveMessage(msg("Stopping")), detail: null };
+        : { label: m(msg("Stopping")), detail: null };
     case "live":
       return null;
     case "failed":
-      return { label: resolveMessage(msg("Failed")), detail: null };
+      return { label: m(msg("Failed")), detail: null };
     case "removed":
       switch (site.removedReason) {
         case "pids-exited":
-          return { label: resolveMessage(msg("Exited")), detail: `${pidLabel(site)} exited.` };
+          return { label: m(msg("Exited")), detail: `${pidLabel(site)} exited.` };
         case "stop-command":
           return {
-            label: resolveMessage(msg("Stopped")),
-            detail: resolveMessage(msg("Stopped by its stop command.")),
+            label: m(msg("Stopped")),
+            detail: m(msg("Stopped by its stop command.")),
           };
         default:
-          return { label: resolveMessage(msg("Stopped")), detail: null };
+          return { label: m(msg("Stopped")), detail: null };
       }
   }
 }
@@ -192,6 +192,7 @@ interface SiteRowProps {
 // the widest fixed set (public, tearing down: badge, "Taking down", Dismiss) is ~14rem.
 function SiteRow(props: SiteRowProps) {
   const gt = useGT();
+  const m = useMessages();
 
   const { site } = props;
   const ended = isEnded(site);
@@ -202,7 +203,7 @@ function SiteRow(props: SiteRowProps) {
   // pending teardown is still retrying.
   const error =
     site.status === "live" || site.status === "failed" || tearingDown ? site.lastError : null;
-  const status = siteStatus(site);
+  const status = siteStatus(site, m);
   const showForceStop =
     props.canStop &&
     site.status === "live" &&

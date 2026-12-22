@@ -2,6 +2,7 @@ import type { MachineIndicator } from "@t3tools/client-runtime/state/machineIndi
 import { EnvironmentId, type MachineVerdictReason } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import { Atom } from "effect/reactivity";
+import { mSource } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 
 import { stubGlobal } from "../../test/render";
@@ -128,7 +129,7 @@ function setup() {
   return {
     start: () => {
       const router = { navigate: state.navigate } as unknown as AnyRouter;
-      stack.defer(startMachineStressNotifications(router));
+      stack.defer(startMachineStressNotifications(router, mSource));
     },
     show: (...steps: ReadonlyArray<MachineIndicator>) => {
       for (const step of steps) appAtomRegistry.set(indicatorAtom(ONE), step);

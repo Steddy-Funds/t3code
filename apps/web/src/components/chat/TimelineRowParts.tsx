@@ -1,7 +1,7 @@
 import { type MessageId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { ReplyIcon } from "lucide-react";
-import { type ReactNode, use } from "react";
+import { createContext, type ReactNode, use } from "react";
 import { Button } from "../ui/button";
 import { TimelineRowCtx } from "./timelineRowContext";
 import { cn } from "~/lib/utils";
@@ -10,6 +10,9 @@ import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../times
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export const MESSAGE_HEADING_LEVEL = 3;
+
+/** How headings name the thread owner's messages. Unset, the reader is the owner: "You". */
+export const OwnerMessageAuthorContext = createContext<string | undefined>(undefined);
 
 export function MessageAuthorHeading({ children }: { children: string }) {
   return <h3 className="sr-only select-none">{children}</h3>;

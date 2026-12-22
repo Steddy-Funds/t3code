@@ -12,7 +12,7 @@ import {
   type ServedSiteId,
   type ThreadId,
 } from "@t3tools/contracts";
-import { msg, useGT, useMessages } from "gt-react-native";
+import { type M, msg, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
@@ -20,7 +20,6 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
-import { m } from "../../i18n/messages";
 import { cn } from "../../lib/cn";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
@@ -32,7 +31,7 @@ import {
 import { useAtomCommand } from "../../state/use-atom-command";
 import { isEndedServedSite, servedSiteHostLabel, servedSiteStatusLabel } from "./threadServedSites";
 
-function alertOnFailure(title: string, result: AtomCommandResult<unknown, unknown>) {
+function alertOnFailure(m: M, title: string, result: AtomCommandResult<unknown, unknown>) {
   if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
     const error = squashAtomCommandFailure(result);
     Dialog.alert(title, errorDisplayMessage(error, m) ?? m(msg("Try again.")));
@@ -70,7 +69,7 @@ export function ThreadServedSitesBar(props: {
       next.delete(site.id);
       return next;
     });
-    alertOnFailure(failureTitle, result);
+    alertOnFailure(messages, failureTitle, result);
   };
 
   const stop = (site: ServedSite, force: boolean) =>

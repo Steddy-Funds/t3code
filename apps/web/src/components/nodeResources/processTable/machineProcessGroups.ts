@@ -1,11 +1,9 @@
-import { m as resolveMessage } from "~/i18n/messages";
-import { msg } from "gt-react";
+import type { MessageResolver } from "~/i18n/messages";
+import { mSource, msg } from "gt-react";
 import type { MachineProcessRow } from "@t3tools/client-runtime/state/machineProcessFrames";
 import { processProviderGroup } from "@t3tools/shared/processProviderGroup";
 
 import type { ProcessGroup } from "./processRows";
-
-const OTHER: ProcessGroup = { id: "other", label: resolveMessage(msg("Other")) };
 
 /**
  * Groups a frame's rows by provider, then container, then "Other". A process inherits the group of
@@ -13,7 +11,9 @@ const OTHER: ProcessGroup = { id: "other", label: resolveMessage(msg("Other")) }
  */
 export function machineProcessGroupOf(
   rows: ReadonlyArray<MachineProcessRow>,
+  resolve: MessageResolver = mSource,
 ): (row: MachineProcessRow) => ProcessGroup {
+  const other: ProcessGroup = { id: "other", label: resolve(msg("Other")) };
   const byPid = new Map(rows.map((row) => [row.pid, row]));
   const groups = new Map<number, ProcessGroup>();
 
@@ -37,7 +37,7 @@ export function machineProcessGroupOf(
     const chain: Array<MachineProcessRow> = [];
     const seen = new Set<number>();
     let current: MachineProcessRow | undefined = row;
-    let group: ProcessGroup = OTHER;
+    let group: ProcessGroup = other;
     while (current !== undefined && !seen.has(current.pid)) {
       const known = groups.get(current.pid);
       if (known) {

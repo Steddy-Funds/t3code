@@ -1,4 +1,5 @@
-import { useDiffThemeName, useThemeEditorSurfaceCss } from "~/hooks/useDiffThemeName";
+import { useThemeEditorSurfaceCss } from "~/hooks/useDiffThemeName";
+import { useMessages } from "gt-react";
 import {
   cloneFileDiffMetadata,
   type DiffLineAnnotation,
@@ -10,6 +11,7 @@ import { FileDiff } from "@pierre/diffs/react";
 import { useState } from "react";
 
 import { useRenderedAppearance } from "~/hooks/useTheme";
+import { useDiffThemeName } from "~/lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 
 import { DIFF_VIEW_UNSAFE_CSS } from "../../diffs/StyledDiffCodeView";
@@ -43,6 +45,7 @@ export function GuideFileDiff({
   commenting: ExcerptCommenting | null;
   loadDiffFiles: FileDiffContentsLoader;
 }) {
+  const m = useMessages();
   const resolvedTheme = useRenderedAppearance();
   const diffThemeName = useDiffThemeName(resolvedTheme);
   const themeCss = useThemeEditorSurfaceCss();
@@ -84,7 +87,7 @@ export function GuideFileDiff({
   const beginComment = (range: SelectedLineRange | null, explainInvalidSelection = false) => {
     const next = commentDraftFor(file, range, commenting);
     if (next !== null) setDraft(next);
-    else if (explainInvalidSelection && range !== null) explainUnanchoredReviewSelection();
+    else if (explainInvalidSelection && range !== null) explainUnanchoredReviewSelection(m);
   };
   const interactive = commenting !== null && draft === null;
 

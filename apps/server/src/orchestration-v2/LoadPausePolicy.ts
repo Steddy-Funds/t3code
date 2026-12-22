@@ -10,6 +10,7 @@ import {
   type OrchestrationV2LoadPause,
   type OrchestrationV2LoadPausedContainer,
   type OrchestrationV2ThreadShell,
+  type OrchestrationV2TurnItem,
   type RunId,
   type ThreadId,
   type ThreadResourceTotals,
@@ -25,6 +26,16 @@ export const LOAD_PAUSE_FOCUS_WINDOW_MS = 15 * 60_000;
 export const LOAD_PAUSE_REPAUSE_COOLDOWN_MS = 15 * 60_000;
 /** Resumes go out one at a time, so the resumed work does not bring the load straight back. */
 export const LOAD_RESUME_GAP_MS = 30_000;
+
+/**
+ * The message of the interrupt request a load pause writes, and all that tells it from a Stop.
+ * Stored rows carry it, so rewording it turns older load pauses into Stops.
+ */
+export const LOAD_PAUSE_INTERRUPT_REASON = "Paused: this machine is under load";
+export const isLoadPauseInterrupt = (item: OrchestrationV2TurnItem) =>
+  item.type === "run_interrupt_request" && item.message === LOAD_PAUSE_INTERRUPT_REASON;
+
+export const LOAD_PAUSE_CONTINUATION_ID_PREFIX = "load-pause-continue:";
 
 export type LoadPauseSetCommand = Extract<
   OrchestrationV2InternalCommand,

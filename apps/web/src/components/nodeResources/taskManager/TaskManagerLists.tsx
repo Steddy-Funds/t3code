@@ -1,10 +1,13 @@
-import { m as resolveMessage } from "~/i18n/messages";
-import { msg, useGT } from "gt-react";
+import { type Msg, msg, useGT, useMessages } from "gt-react";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import type { Atom } from "effect/reactivity";
+import { useAtomValue } from "@effect/atom-react";
+import * as Option from "effect/Option";
+import { AsyncResult, type Atom } from "effect/reactivity";
 
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
+import { serverEnvironment } from "~/state/server";
 
+import { MachineListCard } from "../primitives/MachineListCard";
 import type { ProcessViewMode } from "../primitives/ProcessViewToggle";
 import {
   MachineProcessList,
@@ -12,14 +15,15 @@ import {
   type ProcessesResult,
   type TaskManagerTab,
 } from "../processTable/MachineProcessList";
+import { runningThreadCountAtom } from "../runningThreads";
 import { TaskManagerBuckets } from "./TaskManagerBuckets";
 import { TaskManagerThreads } from "./TaskManagerThreads";
 
 const LISTS = [
-  { value: "processes", label: resolveMessage(msg("Processes")) },
-  { value: "threads", label: resolveMessage(msg("Threads")) },
-  { value: "buckets", label: resolveMessage(msg("Buckets & claims")) },
-] as const satisfies ReadonlyArray<{ value: TaskManagerTab; label: string }>;
+  { value: "processes", label: msg("Processes") },
+  { value: "threads", label: msg("Threads") },
+  { value: "buckets", label: msg("Buckets & claims") },
+] as const satisfies ReadonlyArray<{ value: TaskManagerTab; label: string | Msg }>;
 
 function isTaskManagerTab(value: unknown): value is TaskManagerTab {
   return LISTS.some((list) => list.value === value);
@@ -51,41 +55,81 @@ export function TaskManagerLists({
   readonly onViewModeChange: (mode: ProcessViewMode) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
 
   const list = processListState.tab;
+  const tabs = (
+    <ToggleGroup
+      aria-label={gt`List`}
+      variant="segmented"
+      value={[list]}
+      onValueChange={(next) => {
+        const value = next[0];
+        if (isTaskManagerTab(value)) processListState.setTab(value);
+      }}
+    >
+      {LISTS.map((option) => (
+        <ToggleGroupItem key={option.value} value={option.value}>
+          {m(option.label)}
+          <TabCount tab={option.value} environmentId={environmentId} processes={processes} />
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
+  );
+  if (list === "processes") {
+    return (
+      <MachineProcessList
+        tabs={tabs}
+        environmentId={environmentId}
+        focus={focus}
+        processes={processes}
+        hasGpu={hasGpu}
+        unavailable={processesUnavailable}
+        state={processListState}
+        viewMode={viewMode}
+        onViewModeChange={onViewModeChange}
+      />
+    );
+  }
   return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <ToggleGroup
-        aria-label={gt`List`}
-        variant="segmented"
-        value={[list]}
-        onValueChange={(next) => {
-          const value = next[0];
-          if (isTaskManagerTab(value)) processListState.setTab(value);
-        }}
-      >
-        {LISTS.map((option) => (
-          <ToggleGroupItem key={option.value} value={option.value}>
-            {option.label}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
-      {list === "processes" ? (
-        <MachineProcessList
-          environmentId={environmentId}
-          focus={focus}
-          processes={processes}
-          hasGpu={hasGpu}
-          unavailable={processesUnavailable}
-          state={processListState}
-          viewMode={viewMode}
-          onViewModeChange={onViewModeChange}
-        />
-      ) : list === "threads" ? (
+    <MachineListCard tabs={tabs}>
+      {list === "threads" ? (
         <TaskManagerThreads environmentId={environmentId} focus={focus} />
       ) : (
         <TaskManagerBuckets environmentId={environmentId} processes={processes} />
       )}
-    </div>
+    </MachineListCard>
   );
 }
+
+/** How many entries a tab holds; nothing while none, or while its stream is closed. */
+function TabCount({
+  tab,
+  environmentId,
+  processes,
+}: {
+  readonly tab: TaskManagerTab;
+  readonly environmentId: EnvironmentId;
+  readonly processes: Atom.Atom<ProcessesResult>;
+}) {
+  const processCount = useAtomValue(processes, selectProcessCount);
+  const claimCount = useAtomValue(processes, selectClaimCount);
+  const threadCount = useAtomValue(runningThreadCountAtom(environmentId));
+  const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const bucketCount = Object.keys(config?.settings.machineResources.buckets ?? {}).length;
+  const count = {
+    processes: processCount,
+    threads: threadCount,
+    buckets: bucketCount + claimCount,
+  }[tab];
+  return count === 0 ? null : (
+    <span className="text-muted-foreground tabular-nums max-sm:hidden">{count}</span>
+  );
+}
+
+const selectProcessCount = (result: ProcessesResult) => {
+  const table = Option.getOrNull(AsyncResult.value(result));
+  return table === null ? 0 : table.rows.length + table.truncated;
+};
+const selectClaimCount = (result: ProcessesResult) =>
+  Option.getOrNull(AsyncResult.value(result))?.claims?.length ?? 0;

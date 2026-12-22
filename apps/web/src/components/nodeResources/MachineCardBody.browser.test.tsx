@@ -189,7 +189,7 @@ describe("MachineCardBody", () => {
     };
     /** The GPU each red value belongs to. */
     const tripped = (screen: { readonly container: HTMLElement }) =>
-      [...screen.container.querySelectorAll("span.text-error-foreground")].flatMap((el) => {
+      [...screen.container.querySelectorAll(".text-error-foreground")].flatMap((el) => {
         const name = el.parentElement?.firstElementChild?.textContent ?? "";
         return name.startsWith("RTX") ? [`${name}: ${el.textContent}`] : [];
       });

@@ -153,13 +153,15 @@ describe("stock task decode", () => {
   };
 
   it("decodes a task from before load schedules unchanged, and one with them", () => {
-    expect(decodeTask(task)).toEqual(task);
-    expect(decodeTask(loadTask)).toEqual(loadTask);
+    expect(decodeTask(task)).toEqual({ ...task, sendMode: "queue" });
+    expect(decodeTask(loadTask)).toEqual({ ...loadTask, sendMode: "queue" });
     expect(() => decodeTask({ ...loadTask, builtIn: "something-else" })).toThrow();
   });
 
   it("keeps a list holding a load task, and drops only a task it cannot read", () => {
     const later = { ...task, id: "scheduled-task:later", schedule: { type: "on_commit" } };
-    expect(decodeTaskList({ tasks: [task, loadTask, later] })).toEqual({ tasks: [task, loadTask] });
+    expect(decodeTaskList({ tasks: [task, loadTask, later] })).toEqual({
+      tasks: [task, loadTask].map((kept) => ({ ...kept, sendMode: "queue" })),
+    });
   });
 });

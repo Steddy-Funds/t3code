@@ -59,6 +59,7 @@ vi.mock(import("~/state/machineResources"), async () => {
   return {
     machineIndicator: { machineIndicatorAtom: indicators } as never,
     machineResources: {
+      nodePower: { permissionAtom: () => Atom.make(false) },
       machine: (id: string, input: { intervalMs: number; historyMs: number }) =>
         tracked(`machine:${id}:${input.intervalMs}:${input.historyMs}`, () => ({
           ...SNAPSHOT,
@@ -94,7 +95,9 @@ vi.mock(import("~/state/threads"), async () => {
   return { environmentThreadShells: { environmentThreadsAtom: () => none } as never } as never;
 });
 
-import { CrossMachineList } from "./CrossMachineList";
+import { WorkersButton } from "../WorkersButton";
+import { ClusterTotal } from "./ClusterTotal";
+import { CrossMachineCounts, CrossMachineList } from "./CrossMachineList";
 
 const SNAPSHOT: MachineStatusSnapshot = {
   sequence: 1,
@@ -213,11 +216,18 @@ function link(id: string, frame: LinkedMachineFrame) {
 async function renderList() {
   const screen = await render(
     <RegistryContext value={AtomRegistry.make()}>
+      <header>
+        <CrossMachineCounts />
+        <WorkersButton />
+      </header>
+      <ClusterTotal />
       <CrossMachineList />
     </RegistryContext>,
   );
   const row = (id: string) => {
-    const link = screen.container.querySelector<HTMLAnchorElement>(`a[href="/machines/${id}"]`);
+    const link = screen.container.querySelector<HTMLAnchorElement>(
+      `li > a[href="/machines/${id}"]`,
+    );
     if (!link) throw new Error(`no row for ${id}`);
     return link;
   };
@@ -228,7 +238,7 @@ async function renderList() {
     verdict: (id: string) => row(id).children[2]?.textContent,
     header: () => screen.container.querySelector("header")?.textContent ?? "",
     rowIds: () =>
-      [...screen.container.querySelectorAll("a")].map((link) =>
+      [...screen.container.querySelectorAll("li > a")].map((link) =>
         link.getAttribute("href")?.replace("/machines/", ""),
       ),
     groupHeaders: () =>
@@ -265,9 +275,9 @@ describe("CrossMachineList", () => {
       expect(list.rowIds()).toEqual(["bravo", "charlie", "alpha", "delta", "echo"]),
     );
     expect(list.groupHeaders()).toEqual([
-      "Stressed · 1",
+      "Needs attention · 1",
       "Unreachable · last seen stressed · 1",
-      "By load · 1",
+      "Active by load · 1",
       "Unknown · 2",
     ]);
     expect(list.row("alpha").getAttribute("href")).toBe("/machines/alpha");
@@ -298,31 +308,14 @@ describe("CrossMachineList", () => {
     expect(list.header()).not.toMatch(/stressed|unreachable|unknown/);
   });
 
-  it("streams at a 5 s tick with 5 min of history, and re-keys on the toggle", async () => {
+  it("streams every 5 s with 5 min of history", async () => {
     setup([OK, STRESSED]);
-    await using list = await renderList();
+    await using _list = await renderList();
 
     await vi.waitFor(() =>
       expect(live("machine:")).toEqual(["machine:alpha:5000:300000", "machine:bravo:5000:300000"]),
     );
     expect(live("processes:")).toEqual(["processes:alpha:5000:10", "processes:bravo:5000:10"]);
-
-    for (const [label, tick] of [
-      ["2 s", 2_000],
-      ["10 s", 10_000],
-    ] as const) {
-      await userEvent.click(list.screen.getByRole("button", { name: label }));
-      await vi.waitFor(() =>
-        expect(live("machine:")).toEqual([
-          `machine:alpha:${tick}:300000`,
-          `machine:bravo:${tick}:300000`,
-        ]),
-      );
-      expect(live("processes:")).toEqual([
-        `processes:alpha:${tick}:10`,
-        `processes:bravo:${tick}:10`,
-      ]);
-    }
   });
 
   it("closes every machine and process stream while the tab is hidden, and reopens them", async () => {
@@ -385,7 +378,7 @@ describe("CrossMachineList", () => {
     ];
     await using list = await renderList();
     const toggle = list.screen.getByRole("group", { name: "Top consumer by" });
-    const cell = () => list.row("alpha").children[6]?.textContent;
+    const cell = () => list.row("alpha").children[5]?.textContent;
 
     // Threads this client hasn't loaded show a short id.
     await vi.waitFor(() => expect(cell()).toBe("thread thread-a≥60%"));
@@ -405,7 +398,7 @@ describe("CrossMachineList", () => {
       await userEvent.click(toggle.getByRole("button", { name: label }));
 
       await vi.waitFor(() =>
-        expect(list.row("alpha").children[6]?.textContent).toBe("t3-server12%"),
+        expect(list.row("alpha").children[5]?.textContent).toBe("t3-server12%"),
       );
     },
   );
@@ -434,9 +427,7 @@ describe("CrossMachineList", () => {
     // Its task manager is the other machine's to open, so the row links nowhere.
     expect(linkedRow()?.querySelector("a")).toBeNull();
     expect(list.header()).toContain("1 stressed");
-    // A linked read runs a tool there, so it never goes faster than every 5 s.
-    await userEvent.click(list.screen.getByRole("button", { name: "2 s" }));
-    await vi.waitFor(() => expect(live("linked:")).toEqual(["linked:alpha:w1:5000"]));
+    expect(live("linked:")).toEqual(["linked:alpha:w1:5000"]);
   });
 
   it("shows a linked machine that did not answer as unreachable", async () => {

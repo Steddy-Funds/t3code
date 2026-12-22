@@ -1,5 +1,4 @@
-import { m as resolveMessage } from "~/i18n/messages";
-import { msg, useGT } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import type { FileDiffMetadata } from "@pierre/diffs";
 import type { EnvironmentId, ProjectId, ScopedThreadRef } from "@t3tools/contracts";
 import {
@@ -21,6 +20,7 @@ import {
 
 import type { DraftId } from "~/composerDraftStore";
 import { buildDiffReviewComment, type ReviewCommentContext } from "~/reviewCommentContext";
+import type { MessageResolver } from "~/i18n/messages";
 import { buildReviewItemReply } from "~/reviewNotes";
 
 import { Button } from "../../../ui/button";
@@ -90,10 +90,10 @@ const SELECTION_ID = "sbs-review:selection";
 
 const stopPropagation = (event: SyntheticEvent) => event.stopPropagation();
 
-function pickLabel({ side, startLine, endLine }: SbsReviewLines): string {
+function pickLabel({ side, startLine, endLine }: SbsReviewLines, resolve: MessageResolver): string {
   const lines = startLine === endLine ? `line ${startLine}` : `lines ${startLine} to ${endLine}`;
   return side === "deletions"
-    ? resolveMessage(msg`Old ${{ lines }}`)
+    ? resolve(msg`Old ${{ lines }}`)
     : `${lines[0]!.toUpperCase()}${lines.slice(1)}`;
 }
 
@@ -116,6 +116,7 @@ export function SbsReviewPanel({
   ...panelProps
 }: SbsReviewPanelProps) {
   const gt = useGT();
+  const messages = useMessages();
 
   const shownFileKey =
     (
@@ -160,7 +161,7 @@ export function SbsReviewPanel({
     composerDraftTarget,
     onSend: onSendComments,
     buildComment: ({ id, range, text, selectedText }) =>
-      withQuotedSelection(buildReviewItemReply({ id, item: range, text }), selectedText),
+      withQuotedSelection(buildReviewItemReply({ id, item: range, text }, messages), selectedText),
     ownsComment: (comment) => notesBySection.has(comment.sectionId),
   });
 
@@ -196,12 +197,12 @@ export function SbsReviewPanel({
       : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a box whose file was left, or a reply whose note lost its lines, keeps its words in the composer's draft store
   useEffect(() => {
-    if (strandedDraft) keepDraftWords(comments, strandedDraft.text);
-    if (strandedReply) keepDraftWords(noteReplies, strandedReply.text);
+    if (strandedDraft) keepDraftWords(comments);
+    if (strandedReply) keepDraftWords(noteReplies);
   }, [strandedDraft, strandedReply, comments, noteReplies]);
   const keepOpenBoxWords = useEffectEvent(() => {
-    if (draft && !draft.sending) keepDraftWords(comments, draft.text);
-    if (replyDraft && !replyDraft.sending) keepDraftWords(noteReplies, replyDraft.text);
+    if (draft && !draft.sending) keepDraftWords(comments);
+    if (replyDraft && !replyDraft.sending) keepDraftWords(noteReplies);
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the view goes with a box open (side by side turned off, the panel narrowed, another section shown); its words go to the composer's draft store
   useEffect(() => () => keepOpenBoxWords(), []);
@@ -259,7 +260,9 @@ export function SbsReviewPanel({
             <MessageSquarePlusIcon />
             {gt`Comment`}
           </Button>
-          <span className="truncate text-2xs text-muted-foreground">{pickLabel(entry)}</span>
+          <span className="truncate text-2xs text-muted-foreground">
+            {pickLabel(entry, messages)}
+          </span>
         </div>
       );
     }
@@ -369,7 +372,7 @@ export function SbsReviewPanel({
         }}
         onRevealUnplaced={onNoteUnplaced}
         onDraftLinesGone={() => {
-          if (draft && !draft.sending) keepDraftWords(comments, draft.text);
+          if (draft && !draft.sending) keepDraftWords(comments);
         }}
         renderCard={renderCard}
       />

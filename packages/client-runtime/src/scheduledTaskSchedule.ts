@@ -1,4 +1,4 @@
-import { msg, mFallback, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 // oxlint-disable effecttsgo/global-date -- Formats schedule labels in the viewer's locale for React, outside an Effect runtime.
 import {
   MAX_LOAD_SUSTAIN_SECONDS,
@@ -133,7 +133,7 @@ function loadConditionSummary(condition: LoadCondition): string {
 
 export function scheduledTaskScheduleSummary(
   schedule: ScheduledTaskSchedule,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   switch (schedule.type) {
     case "webhook":
@@ -257,7 +257,7 @@ export function loadScheduleFromDraft(draft: LoadScheduleDraft): ScheduledTaskLo
   return clear === null ? null : { type: "load", condition, clear };
 }
 
-export function loadScheduleDraftError(resolve: M = mFallback) {
+export function loadScheduleDraftError(resolve: M = mSource) {
   return {
     title: resolve(msg("Invalid load condition")),
     description: resolve(

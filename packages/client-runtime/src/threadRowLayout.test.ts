@@ -4,12 +4,14 @@ import {
   insertSidebarRowSpacer,
   MOBILE_DEFAULT_STORED_LAYOUT,
   moveSidebarRowToken,
+  newestAgentSidebarRowLayout,
   resolveSidebarRowLayout,
   setSidebarRowLineKept,
   setSidebarRowTokenForm,
   SIDEBAR_ROW_ITEMS,
   storedSidebarRowLayout,
   withoutSidebarRowItem,
+  withSwitchedOffItemsHidden,
   type SidebarRowLayout,
 } from "./threadRowLayout.ts";
 
@@ -112,4 +114,33 @@ describe("fork default sidebar row layout", () => {
     expect(layout.bottom).toEqual([]);
     expect(ids(layout.hidden)).toEqual(["branch"]);
   });
+});
+
+it("takes the newest agent set across servers, and none older than a local edit", () => {
+  const config = (setAt: string) => ({
+    settings: { defaultSidebarRowLayout: { top: [setAt] }, defaultSidebarRowLayoutSetAt: setAt },
+  });
+  const configs = ["2026-11-27", "2026-11-29", "2026-11-28"].map(config);
+  expect(newestAgentSidebarRowLayout(configs, "")).toEqual({
+    layout: { top: ["2026-11-29"] },
+    setAt: "2026-11-29",
+  });
+  expect(newestAgentSidebarRowLayout(configs, "2026-11-29")).toBeNull();
+  expect(newestAgentSidebarRowLayout([config("")], "")).toBeNull();
+});
+
+it("hides what the old card switches turned off, and forgets the switches", () => {
+  const switched = withSwitchedOffItemsHidden({
+    sidebarRowLayout: {},
+    sidebarDetailsItems: { model: false, machine: true, agentLineage: true },
+  });
+  expect(switched.sidebarDetailsItems).toEqual({ agentLineage: true });
+  const layout = resolveSidebarRowLayout(switched.sidebarRowLayout);
+  expect(ids(layout.hidden)).toEqual(["branch", "agents"]);
+  expect(ids(layout.top)).toContain("environment");
+  expect(withSwitchedOffItemsHidden(switched)).toBe(switched);
+  // The branch is hidden by default, so the layout stays the default.
+  expect(
+    withSwitchedOffItemsHidden({ sidebarRowLayout: {}, sidebarDetailsItems: { branch: false } }),
+  ).toEqual({ sidebarRowLayout: {}, sidebarDetailsItems: {} });
 });

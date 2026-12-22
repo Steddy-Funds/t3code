@@ -4,9 +4,9 @@ import {
   monitorHoldsWakeCompletion,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 
-import { m, type MessageResolver } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 import type { SidebarThreadSummary } from "../types";
 import {
   runOutcomeText,
@@ -27,37 +27,23 @@ export interface BackgroundThreadSnapshot {
   readonly snoozed: boolean;
 }
 
-/** The request and its id come from the same source, so a subagent's request never takes the parent's id. */
-export function resolveBackgroundThreadRequest(
-  thread: Pick<
-    SidebarThreadSummary,
-    "hasPendingApprovals" | "hasPendingUserInput" | "pendingSubagentRequest"
-  > & {
-    readonly source: Pick<SidebarThreadSummary["source"], "pendingRuntimeRequest">;
-  },
-): Pick<BackgroundThreadSnapshot, "request" | "requestId"> {
-  const ownRequestId = thread.source.pendingRuntimeRequest?.id ?? null;
-  const child = thread.pendingSubagentRequest ?? null;
-  if (thread.hasPendingApprovals) return { request: "approval", requestId: ownRequestId };
-  if (child?.kind === "approval") return { request: "approval", requestId: child.id };
-  if (thread.hasPendingUserInput) return { request: "input", requestId: ownRequestId };
-  if (child?.kind === "user_input") return { request: "input", requestId: child.id };
-  return { request: null, requestId: null };
-}
-
-/** Suppresses Done announcements for stopped runs, awaited background work, and monitor wakes. */
+/** Suppresses Done announcements for stopped or quiet runs, awaited background work, and monitor wakes. */
 export function resolveBackgroundThreadRunStatus(thread: {
   readonly latestRun: { readonly status: OrchestrationV2RunStatus } | null;
   readonly pendingBackgroundTasks: SidebarThreadSummary["pendingBackgroundTasks"];
   readonly source: Pick<
     SidebarThreadSummary["source"],
-    "latestRunBackgroundWake" | "latestRunStopRequested" | "pendingBackgroundTasks"
+    | "latestRunBackgroundWake"
+    | "latestRunQuiet"
+    | "latestRunStopRequested"
+    | "pendingBackgroundTasks"
   >;
 }): OrchestrationV2RunStatus | null {
   const status = thread.latestRun?.status ?? null;
   if (
     status === "completed" &&
     (thread.source.latestRunStopRequested === true ||
+      thread.source.latestRunQuiet === true ||
       backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks) ||
       monitorHoldsWakeCompletion(thread.source))
   ) {
@@ -83,7 +69,7 @@ export function nextBackgroundThreadAnnouncement(
   previous: BackgroundThreadMemory,
   threads: ReadonlyArray<BackgroundThreadSnapshot>,
   openThreadKey: string | null,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): { readonly memory: BackgroundThreadMemory; readonly announcement: string | null } {
   const memory = new Map<string, BackgroundThreadMemoryEntry>();
   const announcements: string[] = [];

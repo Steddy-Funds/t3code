@@ -49,13 +49,15 @@ export function machineNamed(machines: readonly ComputeMachine[], name: string) 
   return named.length === 1 ? named[0] : undefined;
 }
 
-export function machineAccess({ environmentId, policy, store, workspaces }: ControllerPorts) {
+export function machineAccess(ports: ControllerPorts) {
+  const { environmentId, peers, policy, store, workspaces } = ports;
+
   const machines = Effect.fn("ComputeService.machines")(function* (
     actor: ComputeActor,
     { threadId }: ComputeThreadInput,
   ) {
     const found = yield* policy.machines(yield* policy.resolve(actor, threadId));
-    return found.mayAsk ? found.machines : found.machines.filter(({ access }) => access);
+    return found.mayAskToDeploy ? found.machines : found.machines.filter(({ access }) => access);
   }, publicResult);
 
   /** The project's folder, or the user's home where access can't be given to that one. */
@@ -68,17 +70,28 @@ export function machineAccess({ environmentId, policy, store, workspaces }: Cont
     actor: ComputeActor,
     input: ComputeAskMachineInput,
   ) {
+    const { deploy } = input;
     const found = yield* policy.machines(yield* policy.resolve(actor, input.threadId));
-    if (!found.mayAsk) return yield* failure("denied", "policy");
+    if (!(deploy ? found.mayAskToDeploy : found.mayAsk)) return yield* failure("denied", "policy");
+    // It may put files there without asking, so a card would only cost the user a click.
+    if (deploy && deploy.command === undefined && found.mayAsk)
+      return yield* failure("invalid_request", "grant");
     const machine = machineNamed(found.machines, input.machine ?? environmentId);
     if (!machine) return yield* failure("not_found", "link");
     const folders =
       input.folders ??
-      (input.access === "run" && machine.environmentId === environmentId
+      (input.access === "run" && !deploy && machine.environmentId === environmentId
         ? [yield* startFolder(input.threadId)]
         : []);
     if (!folders.length || !folders.every(validGrantRoot))
       return yield* failure("invalid_request", "roots");
+    if (deploy) {
+      if (folders.length !== 1 || input.access !== "run")
+        return yield* failure("invalid_request", "roots");
+      const target = yield* policy.machineTarget(machine.environmentId);
+      if (!target) return yield* failure("not_found", "link");
+      if (target.environmentId !== environmentId) yield* peers.takesDeployGrant(target);
+    }
     const budget = (yield* store.budget.get(1))?.value.policy;
     const longest = budget ? budget.maxTtlSeconds * 1000 : 24 * 60 * MINUTE;
     return {
@@ -88,6 +101,7 @@ export function machineAccess({ environmentId, policy, store, workspaces }: Cont
       access: input.access,
       folders: [...new Set(folders)],
       durationMs: Math.min((input.minutes ?? 60) * MINUTE, longest),
+      ...(deploy && { deploy }),
     } satisfies ComputeMachineRequest;
   }, publicResult);
   return { machines, machineRequest };
@@ -149,6 +163,15 @@ function allowedText({ request }: Card, { scope, expiresAtMs }: ComputeGrant) {
   if (scope.kind !== "raw") return "";
   const { targetId, generation } = scope.target;
   const until = DateTime.formatIso(DateTime.makeUnsafe(expiresAtMs));
+  const { deploy, folders, machineName } = request;
+  if (deploy)
+    return [
+      `The user lets you put files in ${folders[0]} on ${machineName} until ${until}, as often as you need. Call compute_deploy with that machine and folder.`,
+      deploy.command === undefined
+        ? "It starts nothing there."
+        : `Each time, this command then runs in that folder, and you get its output: ${deploy.command}`,
+      "You can do nothing else on that machine. For another folder or command, ask again.",
+    ].join(" ");
   const what =
     request.access === "run"
       ? `run commands on ${request.machineName} until ${until}. They run as the user, with the user's own tools and logins, and start in ${request.folders[0]} unless you give another cwd`
@@ -206,7 +229,9 @@ export const answerMachine = Effect.fn("MachineAccess.answer")(function* (
       kind: "raw",
       environmentId: request.environmentId,
       roots: request.folders,
-      operations: OPERATIONS[request.access],
+      // Beside `deploy`, this is only what a T3 from before it understands.
+      operations: OPERATIONS[request.deploy ? "read" : request.access],
+      ...(request.deploy && { deploy: request.deploy }),
     },
   });
   yield* record(grant).pipe(

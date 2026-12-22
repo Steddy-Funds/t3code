@@ -29,6 +29,7 @@ import {
   ComputeHold,
   ComputeHoldId,
   ComputeInventory,
+  type ComputeJob,
   ComputeLeftOut,
   ComputeMachineRequest,
   ComputeMoveTo,
@@ -43,8 +44,10 @@ import {
   ComputeStartPlace,
   ComputeStartProblem,
   ComputeTargetRef,
+  computeDeployStandsAlone,
 } from "./compute.ts";
 import {
+  type ComputeCommandOutput,
   ComputeDispatchInput,
   ComputeDispatchResult,
   ComputeJobInput,
@@ -138,7 +141,9 @@ export const ComputeGrantInput = Schema.Struct({
   scope: Schema.Union([
     ComputeSandboxGrant,
     ComputeCreateGrant,
-    Schema.Struct({ ...ComputeRawScope.fields, environmentId: EnvironmentId }),
+    Schema.Struct({ ...ComputeRawScope.fields, environmentId: EnvironmentId }).check(
+      computeDeployStandsAlone,
+    ),
   ]),
 });
 export type ComputeGrantInput = typeof ComputeGrantInput.Type;
@@ -159,12 +164,13 @@ export const ComputeAskMachineInput = Schema.Struct({
   access: ComputeMachineRequest.fields.access,
   folders: Schema.optionalKey(ComputeRoots),
   minutes: Schema.optionalKey(PositiveInt),
+  deploy: ComputeMachineRequest.fields.deploy,
 });
 export type ComputeAskMachineInput = typeof ComputeAskMachineInput.Type;
 
 /** Puts what a sandbox built on a machine. */
 export const ComputeDeployInput = Schema.Struct({
-  threadId: ThreadId,
+  ...Request,
   bindingRevision: PositiveInt,
   /** Its name or environment ID. */
   machine: TrimmedNonEmptyString,
@@ -178,10 +184,16 @@ export type ComputeDeployInput = typeof ComputeDeployInput.Type;
 export interface ComputeDeployment {
   readonly machine: string;
   readonly folder: string;
-  readonly files: number;
-  readonly sizeBytes: number;
+  /** Absent when the call repeats one that had already started the command. */
+  readonly files?: number;
+  readonly sizeBytes?: number;
   /** What was in the folder before, if anything of it had changed since the last time. */
   readonly kept?: string;
+  /** The command that was approved with the folder. */
+  readonly job?: ComputeJob;
+  readonly output?: ComputeCommandOutput;
+  /** The files are there, but the command did not run. */
+  readonly notStarted?: Pick<ComputeFailure, "code" | "reason">;
 }
 
 /** Answers a `machine_request` card. `allow` makes the grant and needs an administrator. */

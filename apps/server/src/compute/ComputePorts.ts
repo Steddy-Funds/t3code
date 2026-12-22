@@ -90,9 +90,12 @@ export interface ComputePolicyPort {
   /** Whether a turn is under way. In a store transaction no other can begin until that is over. */
   readonly inTurn: (threadId: ThreadId) => Result<boolean>;
   /** This machine first, then the linked ones. `mayAsk` says whether a person can give them. */
-  readonly machines: (
-    authority: ComputeAuthority,
-  ) => Result<{ readonly mayAsk: boolean; readonly machines: ReadonlyArray<ComputeMachine> }>;
+  readonly machines: (authority: ComputeAuthority) => Result<{
+    readonly mayAsk: boolean;
+    /** The same for the right to fill one folder there, which holds in more modes. */
+    readonly mayAskToDeploy: boolean;
+    readonly machines: ReadonlyArray<ComputeMachine>;
+  }>;
   /** The machine itself, as a grant names it. Null when it is not linked with full access now. */
   readonly machineTarget: (environmentId: EnvironmentId) => Result<ComputeRawTarget | null>;
 }
@@ -131,6 +134,8 @@ export interface ComputeTransport {
 }
 
 export interface ComputePeerPort extends ComputeTransport {
+  /** Fails if T3 on that machine is too old for a grant that only deploys. */
+  readonly takesDeployGrant: (target: ComputeRawTarget) => Result<void>;
   readonly raw: (
     authority: ComputeAuthority,
     target: ComputeRawTarget,

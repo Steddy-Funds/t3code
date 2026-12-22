@@ -293,13 +293,14 @@ export function bindings(
     const workspace = (yield* store.workspaces.get(current.workspaceId))?.value;
     const inherited =
       workspace?.parentSnapshot && (yield* store.snapshots.get(workspace.parentSnapshot))?.value;
-    const { mayAsk, machines } = yield* policy.machines(live);
+    const { mayAsk, mayAskToDeploy, machines } = yield* policy.machines(live);
     const sandbox = (yield* store.targets.get(current.target.targetId))?.value;
     const host = machines.find(({ environmentId }) => environmentId === current.environmentId);
     return {
       ...(sandbox && { sandboxName: sandbox.name }),
       ...(host && { hostName: host.name }),
-      machines: mayAsk ? machines : machines.filter(({ access }) => access),
+      machines: mayAskToDeploy ? machines : machines.filter(({ access }) => access),
+      ...(mayAskToDeploy && !mayAsk && { machinesForDeploy: true }),
       ...(inherited &&
         inherited.entries.length && {
           startChanges: (yield* taskParent(store, threadId))

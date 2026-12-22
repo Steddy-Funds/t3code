@@ -4,6 +4,7 @@ import {
   WS_METHODS,
   clientRpcRequiredScopes,
   computeRawPermission,
+  computeRawPermissions,
   computeSandboxPermission,
   type ComputeFailure,
   type ComputeGrant,
@@ -31,7 +32,7 @@ import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import { PeerLinks } from "../peer/PeerLinks.ts";
 import { AuthSessionRepository } from "../persistence/AuthSessions.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
-import { effectiveAuthority, ownPrimary, readThread } from "./Authority.ts";
+import { effectiveAuthority, mayEdit, ownPrimary, readThread } from "./Authority.ts";
 import type { ComputeActor, ComputeAuthority, ComputePolicyPort } from "./ComputePorts.ts";
 import { ComputeStore } from "./ComputeStore.ts";
 import { admin, failure, fingerprint, publicResult, sameTarget } from "./Core.ts";
@@ -117,7 +118,7 @@ export const authorizeOperation = Effect.fn("ComputePolicy.authorize")(function*
       authority.runtimeMode === "full-access" &&
       authority.interactionMode === "default" &&
       rawPermission &&
-      scope.operations.includes(rawPermission)
+      computeRawPermissions(scope).includes(rawPermission)
     )
       return { grant, roots: scope.roots, raw: scope.target };
   }
@@ -198,11 +199,13 @@ const make = Effect.gen(function* () {
 
   const mayHoldRaw = Effect.fn("ComputePolicy.mayHoldRaw")(function* (
     thread: OrchestrationV2AppThread,
+    deploy = false,
   ) {
+    const { runtimeMode, interactionMode } = thread;
     return (
       ownPrimary(thread) &&
-      thread.runtimeMode === "full-access" &&
-      thread.interactionMode === "default" &&
+      mayEdit(runtimeMode, interactionMode) &&
+      (deploy || runtimeMode === "full-access") &&
       (!maxRuntime || maxRuntime === "full-access") &&
       !(yield* store.delegations.get(thread.id))
     );
@@ -224,7 +227,14 @@ const make = Effect.gen(function* () {
       const access = authority.grants
         .flatMap(({ scope, expiresAtMs }) =>
           scope.kind === "raw" && sameTarget(scope.target, target)
-            ? [{ operations: scope.operations, folders: scope.roots, expiresAtMs }]
+            ? [
+                {
+                  operations: scope.operations,
+                  folders: scope.roots,
+                  expiresAtMs,
+                  ...(scope.deploy && { deploy: scope.deploy }),
+                },
+              ]
             : [],
         )
         .toSorted(
@@ -239,7 +249,11 @@ const make = Effect.gen(function* () {
         access: access ? { target: { targetId, generation }, ...access } : null,
       });
     }
-    return { mayAsk: yield* mayHoldRaw(thread), machines: found };
+    return {
+      mayAsk: yield* mayHoldRaw(thread),
+      mayAskToDeploy: yield* mayHoldRaw(thread, true),
+      machines: found,
+    };
   });
 
   const grantScope = Effect.fn("ComputePolicy.grantScope")(function* (
@@ -267,10 +281,11 @@ const make = Effect.gen(function* () {
       if (target.status === "deleted") return yield* failure("denied", "generation");
       return scope;
     }
-    if (!(yield* mayHoldRaw(thread))) return yield* failure("denied", "permission");
+    const { deploy, roots, operations } = scope;
+    if (!(yield* mayHoldRaw(thread, deploy !== undefined))) return yield* failure("denied", "permission");
     const target = yield* currentRaw(own, links, scope.environmentId);
     if (!target) return yield* failure("denied", "link");
-    return { kind: "raw", target, roots: scope.roots, operations: scope.operations };
+    return { kind: "raw", target, roots, operations, ...(deploy && { deploy }) };
   });
   const machineTarget = (environmentId: EnvironmentId) => currentRaw(own, links, environmentId);
   const thisMachine = Effect.map(own.getDescriptor, ({ label }) => label);

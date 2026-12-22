@@ -253,6 +253,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   computeAdapterV1: Schema.optionalKey(Schema.Boolean),
   /** Packs what a sandbox built, and takes such files for this machine. */
   computeDeployV1: Schema.optionalKey(Schema.Boolean),
+  /** Takes files, and starts a command, for a grant that allows only that. */
+  computeDeployGrantV1: Schema.optionalKey(Schema.Boolean),
   /** Serves `compute.subscribeSandboxes`; on older servers only administrators see all sandboxes. */
   computeSandboxRows: Schema.optionalKey(Schema.Boolean),
   /** Relays its linked machines' status to its clients (`peerLinks.subscribeMachine`). */

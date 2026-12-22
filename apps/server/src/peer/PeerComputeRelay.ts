@@ -2,6 +2,7 @@ import {
   ComputePeerResponse,
   ComputeWorkerFrame,
   computeRawPermission,
+  computeRawPermissions,
   type ComputeAdapterCommand,
   type ComputeFailure,
   type ComputePeerMessage,
@@ -10,6 +11,7 @@ import {
   type ComputeRawTarget,
   type ComputeWorkerRequest,
   type EnvironmentId,
+  type ExecutionEnvironmentCapabilities,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -68,17 +70,20 @@ export const rawEnvelope = Effect.fn("PeerComputeRelay.rawEnvelope")(function* (
 ) {
   const { command } = request;
   const required = command.kind === "dispatch" ? computeRawPermission(command.operation) : "exec";
+  const full = authority.runtimeMode === "full-access";
   const grant = authority.grants.find(
-    (g) =>
-      g.scope.kind === "raw" &&
-      sameTarget(g.scope.target, target) &&
-      g.scope.target.linkId === target.linkId &&
+    ({ scope }) =>
+      scope.kind === "raw" &&
+      sameTarget(scope.target, target) &&
+      scope.target.linkId === target.linkId &&
       required &&
-      g.scope.operations.includes(required) &&
-      request.context.roots.every((root) => g.scope.kind === "raw" && g.scope.roots.includes(root)),
+      (scope.deploy
+        ? command.kind !== "dispatch"
+        : full && computeRawPermissions(scope).includes(required)) &&
+      request.context.roots.every((root) => scope.roots.includes(root)),
   );
   if (
-    authority.runtimeMode !== "full-access" ||
+    authority.runtimeMode === "approval-required" ||
     authority.interactionMode !== "default" ||
     !grant ||
     grant.scope.kind !== "raw" ||
@@ -95,11 +100,14 @@ export const rawEnvelope = Effect.fn("PeerComputeRelay.rawEnvelope")(function* (
   } satisfies ComputeRawPeerRequest;
 });
 
-/** What a server from before deliveries does not know. */
-const isDelivery = (message: ComputePeerMessage) => {
-  if ("scope" in message)
-    return ["fetchBlob", "stageBlob", "deliver"].includes(message.request.command.kind);
-  return message.command.kind === "worker" && message.command.request.command.kind === "pack";
+/** Whether a server is from before what a message asks for. */
+const isTooOld = (capabilities: ExecutionEnvironmentCapabilities, message: ComputePeerMessage) => {
+  if ("scope" in message && message.scope.deploy) return !capabilities.computeDeployGrantV1;
+  const delivery =
+    "scope" in message
+      ? ["fetchBlob", "stageBlob", "deliver"].includes(message.request.command.kind)
+      : message.command.kind === "worker" && message.command.request.command.kind === "pack";
+  return delivery && !capabilities.computeDeployV1;
 };
 
 const matches = (frame: ComputeWorkerFrame, request: ComputeWorkerRequest) =>
@@ -133,7 +141,7 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
   ) {
     const { environmentId } = "scope" in message ? message.scope.target : message;
     const peer = yield* resolve(environmentId, linkId);
-    if (isDelivery(message) && !peer.capabilities.computeDeployV1)
+    if (isTooOld(peer.capabilities, message))
       return yield* failure("unsupported_surface", "protocol");
     const post = HttpClientRequest.post(peer.url + PEER_COMPUTE_PATH).pipe(
       HttpClientRequest.setHeader("authorization", `Bearer ${peer.token}`),
@@ -284,6 +292,11 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
           ),
       };
       return channel;
+    }),
+    takesDeployGrant: Effect.fn("PeerComputeRelay.takesDeployGrant")(function* (target) {
+      const { capabilities } = yield* resolve(target.environmentId, target.linkId);
+      if (!capabilities.computeDeployGrantV1)
+        return yield* failure("unsupported_surface", "protocol");
     }),
     raw: Effect.fn("PeerComputeRelay.raw")(function* (authority, target) {
       yield* resolve(target.environmentId, target.linkId);

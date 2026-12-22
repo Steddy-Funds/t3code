@@ -162,11 +162,14 @@ export const receive = Effect.fn("ComputeReceiver.receive")(function* (
     "scope" in message ? { kind: "worker" as const, request: message.request } : message.command;
   const request = command.kind === "worker" ? command.request : null;
   const operation = request?.command;
+  const jobId =
+    operation?.kind === "start" || (operation?.kind === "dispatch" && "jobId" in operation)
+      ? operation.jobId
+      : undefined;
   const mutation =
-    operation?.kind === "dispatch" &&
-    ("jobId" in operation ||
-      operation.operation.kind === "write" ||
-      operation.operation.kind === "patch");
+    jobId !== undefined ||
+    (operation?.kind === "dispatch" &&
+      (operation.operation.kind === "write" || operation.operation.kind === "patch"));
   if (!mutation && command.kind !== "create" && command.kind !== "stop")
     return yield* dispatch(receiver, session, message);
   const id = "scope" in message ? message.request.operationId : message.operationId;
@@ -184,7 +187,7 @@ export const receive = Effect.fn("ComputeReceiver.receive")(function* (
     createdAtMs: now,
     updatedAtMs: now,
     ...(request ? { target: request.target } : {}),
-    ...(operation?.kind === "dispatch" && "jobId" in operation ? { jobId: operation.jobId } : {}),
+    ...(jobId !== undefined && { jobId }),
   };
   const previous = yield* store.transaction(
     Effect.gen(function* () {

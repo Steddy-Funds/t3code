@@ -6,19 +6,21 @@ import {
   type ComputeDispatchInput,
   type ComputeDispatchResult,
   type ComputeFileResult,
+  type ComputeGrantId,
   type ComputeJob,
   type ComputeOffloadInput,
   type ComputeOperation,
   type ComputeWorkerCommand,
   type ComputeWorkerRequest,
   type ComputeWorkerResult,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { reconcileHolds } from "./Accounting.ts";
-import type { ComputeActor } from "./ComputePorts.ts";
+import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
 import {
@@ -58,6 +60,21 @@ const waitedFor = (operation: ComputeProcessOperation) =>
     ? !operation.detached
     : operation.kind === "test" || operation.kind === "git";
 
+/** Starts the command a person approved with a deploy. The machine takes it from the grant. */
+export interface ApprovedStart extends ComputeDispatchInput {
+  readonly approved: { readonly grantId: ComputeGrantId; readonly path: string };
+}
+
+const authorizeStart = Effect.fn("ComputeController.authorizeStart")(function* (
+  { grants }: ComputeAuthority,
+  { approved: { grantId } }: ApprovedStart,
+) {
+  const grant = grants.find((candidate) => candidate.grantId === grantId);
+  if (grant?.scope.kind !== "raw" || grant.scope.deploy?.command === undefined)
+    return yield* failure("denied", "grant");
+  return { grant, roots: grant.scope.roots, raw: grant.scope.target };
+});
+
 export function dispatches(
   ports: ControllerPorts,
   jobAccess: ReturnType<typeof jobs>["access"],
@@ -66,7 +83,7 @@ export function dispatches(
   const { store, policy } = ports;
   const authorize = Effect.fn("ComputeController.authorize")(function* (
     actor: ComputeActor,
-    input: ComputeDispatchInput,
+    input: ComputeDispatchInput | ApprovedStart,
   ) {
     const { threadId, bindingRevision, operation } = input;
     const authority = yield* policy.resolve(actor, threadId);
@@ -77,7 +94,10 @@ export function dispatches(
     const target = input.target ?? binding?.target;
     if (!target) return yield* failure("denied", "grant");
     if (binding) yield* checkBound(ports, authority, bindingRevision);
-    const { grant, raw, roots } = yield* authorizeOperation(authority, target, operation);
+    const { grant, raw, roots } =
+      "approved" in input
+        ? yield* authorizeStart(authority, input)
+        : yield* authorizeOperation(authority, target, operation);
     if (raw ? !input.target || input.holdId || !sameTarget(raw, target) : !binding)
       return yield* failure("denied", "grant");
     const selected =
@@ -127,9 +147,29 @@ export function dispatches(
     return { resources, expiresAtMs, holdId, quote };
   });
 
+  /** What the first call with this request id did, if there was one. */
+  const repeated = Effect.fn("ComputeController.repeated")(function* (
+    actor: ComputeActor,
+    { threadId, receipt }: { readonly threadId: ThreadId; readonly receipt: ComputeReceipt },
+  ) {
+    const old = yield* replay(store, receipt);
+    if (!old?.jobId) return { old, job: null };
+    return { old, job: (yield* jobAccess(actor, { threadId, jobId: old.jobId })).job };
+  });
+  /** The job of an earlier call with the same request id. */
+  const started = Effect.fn("ComputeController.started")(function* (
+    actor: ComputeActor,
+    input: ApprovedStart,
+  ) {
+    const { threadId } = input;
+    const { namespace } = yield* policy.resolve(actor, threadId);
+    const receipt = yield* newReceipt(namespace, "dispatch", input);
+    return (yield* repeated(actor, { threadId, receipt })).job;
+  }, publicResult);
+
   const dispatch = Effect.fn("ComputeService.dispatch")(function* (
     actor: ComputeActor,
-    input: ComputeDispatchInput | ComputeOffloadInput,
+    input: ComputeDispatchInput | ComputeOffloadInput | ApprovedStart,
   ): Effect.fn.Return<ComputeDispatchResult, ComputeFailure | ComputeStoreError> {
     const initial = yield* authorize(actor, input);
     const { authority, raw, target, grant, roots } = initial;
@@ -143,16 +183,15 @@ export function dispatches(
       (yield* ports.workspaces.skillDisabled(threadId, operation.name))
     )
       return yield* failure("denied", "skill_bundle");
-    const old = yield* replay(store, receipt);
-    if (old?.jobId)
-      return { kind: "job", job: (yield* jobAccess(actor, { threadId, jobId: old.jobId })).job };
+    const { old, job: earlier } = yield* repeated(actor, { threadId, receipt });
+    if (earlier) return { kind: "job", job: earlier };
     if (old?.changedPaths) return { kind: "changed", paths: old.changedPaths };
     const mutation =
       processOperation(operation) || operation.kind === "write" || operation.kind === "patch";
     const selected = offload ? workspaceId() : initial.selected;
     if (!raw) yield* awaitConnection(ports, authority, target);
     const worker = raw
-      ? yield* rawChannel(ports, authority, raw)
+      ? yield* rawChannel(ports, { ...authority, grants: [grant] }, raw)
       : yield* channel(ports, authority, target, operationId);
     const abortPreparation = (error: ComputeFailure) =>
       offload
@@ -237,6 +276,7 @@ export function dispatches(
               ? yield* store.operations.replace(dispatched, 1)
               : yield* store.operations.insert(dispatched),
           );
+          if ("approved" in input) return { kind: "start", jobId, expiresAtMs };
           return {
             kind: "dispatch",
             operation,
@@ -313,5 +353,5 @@ export function dispatches(
     return result;
   }, publicResult);
 
-  return { dispatch, offload: dispatch };
+  return { dispatch, offload: dispatch, started };
 }

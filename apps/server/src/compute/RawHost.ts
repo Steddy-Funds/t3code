@@ -1,4 +1,8 @@
-import { ComputeRawPeerRequest, type ComputeWorkerRequest } from "@t3tools/contracts";
+import {
+  ComputeRawPeerRequest,
+  computeRawPermissions,
+  type ComputeWorkerRequest,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -42,7 +46,11 @@ export function rawHost(
     const { scope, grantId, request: original } = message;
     // No grant revision here: a revoke raises it, and the cancel it sends must still find the job.
     const principal = fingerprint([session, grantId, message.namespace, original.context.threadId]);
-    const exec = scope.operations.includes("exec") ? processes(principal) : null;
+    const approved = scope.deploy?.command;
+    const exec =
+      approved !== undefined || computeRawPermissions(scope).includes("exec")
+        ? processes(principal)
+        : null;
     const allows = (request: typeof original) =>
       sameTarget(original.target, request.target) &&
       fingerprint(original.context) === fingerprint(request.context) &&
@@ -66,7 +74,21 @@ export function rawHost(
             deploy?.(principal, folder, command) ??
             Effect.fail(failure("unsupported_surface", "workspace"))
           );
-        return exec?.request(request) ?? Effect.fail(failure("denied", "grant"));
+        if (command.kind !== "start")
+          return exec?.request(request) ?? Effect.fail(failure("denied", "grant"));
+        if (!exec || approved === undefined || folder === undefined)
+          return Effect.fail(failure("denied", "grant"));
+        const { jobId, expiresAtMs } = command;
+        return exec.request({
+          ...request,
+          command: {
+            kind: "dispatch",
+            operation: { kind: "exec", cwd: folder, command: approved },
+            jobId,
+            expiresAtMs,
+            resources: null,
+          },
+        });
       }),
       events: (request) =>
         allows(request) && exec && request.command.kind === "events"

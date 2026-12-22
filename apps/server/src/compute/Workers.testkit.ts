@@ -189,7 +189,7 @@ export const makeWorkers = Effect.gen(function* () {
     environmentId,
     store,
     drivers: transport,
-    peers: { ...transport, raw: denied },
+    peers: { ...transport, raw: denied, takesDeployGrant: denied },
     machine: denied,
     verifyClient: () => Effect.void,
     policy: {

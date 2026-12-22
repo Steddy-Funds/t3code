@@ -630,6 +630,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
           return { kind: "ack" };
         }
         case "deliver":
+        case "start":
           return yield* failure("unsupported_surface", "workspace");
         case "events":
         case "tunnel":

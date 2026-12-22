@@ -27,6 +27,7 @@ import {
   ComputeSandboxTarget,
   ComputeTargetRef,
   ComputeWorkspaceId,
+  computeRawPermissions,
 } from "./compute.ts";
 import {
   ComputeCommandOutput,
@@ -135,6 +136,12 @@ export const ComputeWorkerCommand = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("tunnel"), serviceJobId: ComputeJobId, port: PortSchema }),
   /** Only for a machine itself: puts a staged archive there as the whole content of `folder`. */
   Schema.Struct({ kind: Schema.Literal("deliver"), digest: ComputeDigest, folder: ComputePath }),
+  /** Only for a machine itself: runs the grant's own command, which this does not name. */
+  Schema.Struct({
+    kind: Schema.Literal("start"),
+    jobId: ComputeJobId,
+    expiresAtMs: PositiveInt,
+  }),
   ComputeWorkspaceCommand,
 ]);
 export type ComputeWorkerCommand = typeof ComputeWorkerCommand.Type;
@@ -321,6 +328,10 @@ export const ComputeRawPeerRequest = Schema.Struct({
   Schema.makeFilter(
     ({ scope, request, expiresAtMs }) => {
       const { command, target, context } = request;
+      const allowed = computeRawPermissions(scope);
+      const exec = allowed.includes("exec");
+      const starts = scope.deploy?.command !== undefined;
+      const fills = (exec || scope.deploy !== undefined) && context.roots.length === 1;
       if (
         scope.target.targetId !== target.targetId ||
         scope.target.generation !== target.generation ||
@@ -332,26 +343,25 @@ export const ComputeRawPeerRequest = Schema.Struct({
           const permission = computeRawPermission(command.operation);
           return (
             permission !== null &&
-            scope.operations.includes(permission) &&
+            allowed.includes(permission) &&
             (!("jobId" in command) ||
               (command.resources === null && command.expiresAtMs <= expiresAtMs))
           );
         }
-        case "events":
         case "terminal":
+          return exec;
+        case "events":
         case "cancel":
         case "inspect":
-          return scope.operations.includes("exec");
+          return exec || starts;
+        case "start":
+          return starts && context.roots.length === 1 && command.expiresAtMs <= expiresAtMs;
         // Files go to one folder, named from the first piece on.
         case "fetchBlob":
         case "stageBlob":
-          return scope.operations.includes("exec") && context.roots.length === 1;
+          return fills;
         case "deliver":
-          return (
-            scope.operations.includes("exec") &&
-            context.roots.length === 1 &&
-            context.roots[0] === command.folder
-          );
+          return fills && context.roots[0] === command.folder;
         default:
           return false;
       }

@@ -33,7 +33,7 @@ import {
   taskParent,
   written,
 } from "./Core.ts";
-import { deployments } from "./Deploy.ts";
+import { deployments, type Starts } from "./Deploy.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
 import { parentUnsaved } from "./Start.ts";
 import type { ControllerPorts } from "./Routing.ts";
@@ -122,7 +122,7 @@ const within = <A, E, R>(durationMs: number, effect: Effect.Effect<A, E, R>) =>
     }),
   );
 
-export function snapshots(ports: ControllerPorts) {
+export function snapshots(ports: ControllerPorts, starts: Starts) {
   const { store, policy } = ports;
   // The worker keeps only a workspace's last captured content, so a second capture, also one of a
   // subagent there, waits for the first download.
@@ -341,6 +341,6 @@ export function snapshots(ports: ControllerPorts) {
     );
   });
   const bringChildWork = childWork(ports, { lockOf, capture, bringCommits, readCommits });
-  const { deploy } = deployments(ports, lockOf);
+  const { deploy } = deployments(ports, lockOf, starts);
   return { deploy, parentFiles, capture, commits, bringCommits, bringChildWork, snapshot };
 }

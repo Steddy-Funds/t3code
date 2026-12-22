@@ -107,6 +107,10 @@ const sharedGrants = Effect.fn("ComputePolicy.sharedGrants")(function* (
 const narrower = (current: RuntimeMode, ceiling: RuntimeMode | undefined): RuntimeMode =>
   ceiling && isRuntimeModeAbove(current, ceiling) ? ceiling : current;
 
+/** Modes in which an agent changes files by itself. A person can let it deploy in them too. */
+export const mayEdit = (mode: RuntimeMode, interaction: ProviderInteractionMode) =>
+  interaction === "default" && mode !== "approval-required";
+
 function scopeGrants(
   grants: readonly ComputeGrant[],
   mode: RuntimeMode,
@@ -115,11 +119,13 @@ function scopeGrants(
   const full = mode === "full-access" && interaction === "default";
   if (full) return [...grants];
   const allowed = new Set<ComputeSandboxPermission>(["bind", "read", "skills"]);
-  if (interaction !== "plan" && mode !== "approval-required") {
+  const edits = mayEdit(mode, interaction);
+  if (edits) {
     allowed.add("write");
     allowed.add("capture");
   }
   return grants.flatMap((grant): ComputeGrant[] => {
+    if (grant.scope.kind === "raw") return grant.scope.deploy && edits ? [grant] : [];
     if (grant.scope.kind !== "sandbox" || isShared(grant)) return [];
     const operations = grant.scope.operations.filter((op) => allowed.has(op));
     return operations.length ? [{ ...grant, scope: { ...grant.scope, operations } }] : [];
@@ -166,6 +172,8 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
   let runtimeMode: RuntimeMode = runtimeCeiling ?? "full-access";
   let interactionMode: ProviderInteractionMode = "default";
   let grants: ComputeGrant[] = [];
+  // Machine rights need a server on which full access is allowed, whatever the thread's mode is.
+  const capped = runtimeCeiling !== undefined && runtimeCeiling !== "full-access";
   const inMode = (all: readonly ComputeGrant[]) =>
     actor.kind === "t3" ? [...all] : scopeGrants(all, runtimeMode, interactionMode);
   // Whether the thread above is one of the user's own. A fork of such a thread is one too.
@@ -173,7 +181,11 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
   for (const { thread, edge } of chain.reverse()) {
     if (edge) {
       const inherited = new Set(edge.inheritedGrantIds);
-      grants = grants.filter((g) => inherited.has(g.grantId));
+      // `runtimeMode` is still that of the threads above. Below full access, only they deploy.
+      const all = runtimeMode === "full-access";
+      grants = grants.filter(
+        ({ grantId, scope }) => inherited.has(grantId) && (all || scope.kind !== "raw"),
+      );
       runtimeMode = narrower(runtimeMode, edge.runtimeMode);
       if (edge.interactionMode === "plan") interactionMode = "plan";
     }
@@ -182,7 +194,7 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
     const direct = (yield* store.grants.forThread(thread.id)).flatMap(({ value: grant }) =>
       grant.revokedAtMs !== null ||
       grant.expiresAtMs <= now ||
-      (grant.scope.kind === "raw" && (!ownPrimary(thread) || edge))
+      (grant.scope.kind === "raw" && (capped || !ownPrimary(thread) || edge))
         ? []
         : [grant],
     );

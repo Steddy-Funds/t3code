@@ -387,7 +387,11 @@ const fixture = Effect.fn("compute.fixture")(function* (
     environmentId,
     store,
     drivers: transport,
-    peers: { ...transport, raw: () => Effect.die("no machine is linked") },
+    peers: {
+      ...transport,
+      raw: () => Effect.die("no machine is linked"),
+      takesDeployGrant: () => Effect.die("no machine is linked"),
+    },
     machine: (authority, target) => {
       namespaces.add(authority.namespace);
       return machine

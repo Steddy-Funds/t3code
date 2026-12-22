@@ -34,6 +34,7 @@ import * as Stream from "effect/Stream";
 
 import type { ComputeGuestWorkspace, ComputeWorkerChannel } from "../ComputePorts.ts";
 import { failure, fingerprint, isFailure, sameTarget } from "../Core.ts";
+import { attachmentsDirectory } from "../workspace/Attach.ts";
 import { files, inside, resolvePath, rootDirectory } from "./Files.ts";
 import {
   asAccount,
@@ -581,7 +582,11 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
           if (operation.kind !== "skill")
             // Served here only by the file helper, which has just a job's rights.
             return yield* (
-              options.files?.(message) ?? files(context.roots, operation, { hardLinks: true })
+              options.files?.(message) ??
+              files(context.roots, operation, {
+                hardLinks: true,
+                attachments: attachmentsDirectory,
+              })
             );
           if (!options.skill) return yield* failure("unavailable", "skill_bundle");
           return yield* options.skill(context, operation);

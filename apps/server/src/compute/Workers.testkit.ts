@@ -215,6 +215,7 @@ export const makeWorkers = Effect.gen(function* () {
       skillDisabled: () => Effect.succeed(false),
       prepare: ({ workspaceId, target }) =>
         Effect.succeed({ workspaceId, target, roots: [root], revision: 1, snapshotDigest: null }),
+      attach: () => Effect.void,
       context: () => Effect.succeed({ instructions: "", skillIndex: "", skillDigest: null }),
       capture: ({ workspaceId, policyRevision }) =>
         Effect.succeed({

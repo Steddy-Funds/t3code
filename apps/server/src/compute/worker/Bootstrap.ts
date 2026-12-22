@@ -4,28 +4,42 @@ import type { ComputeTargetRef } from "@t3tools/contracts";
 import { JOB_GROUPS } from "./Processes.ts";
 
 // Node 26 builds need libatomic, which the sbx image lacks.
-const NODE = "24.24.0";
+export const NODE = "24.24.0";
+/** Its builds by the guest's machine name, with their SHA-256. */
+export const NODE_BUILDS = {
+  x86_64: ["x64", "dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937"],
+  aarch64: ["arm64", "b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8"],
+} as const;
+export type NodeBuild = (typeof NODE_BUILDS)[keyof typeof NODE_BUILDS];
+export const nodeUrl = (arch: string) =>
+  `https://nodejs.org/dist/v${NODE}/node-v${NODE}-linux-${arch}.tar.gz`;
 const ROOT = "/opt/t3-compute";
 const NODE_BIN = `${ROOT}/node/bin`;
 const STATE = "/var/lib/t3-compute";
 const WORKER_GROUP = `${JOB_GROUPS}-worker`;
 
-/** Reports this boot, then waits: a script the host hasn't released must change nothing. */
+/** Reports this guest, then waits: a script the host hasn't released must change nothing. */
 export const BOOT_GUARD = `set -eu
 image_path=$PATH
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-echo "t3-boot $(cat /proc/sys/kernel/random/boot_id) $(cut -d' ' -f1 /proc/uptime)" >&2
-read -r go
+echo "t3-boot $(cat /proc/sys/kernel/random/boot_id) $(cut -d' ' -f1 /proc/uptime)" \\
+  "$(uname -m) $(${NODE_BIN}/node --version 2> /dev/null || echo none)" >&2
+read -r go worker_bytes node_bytes
 [ "$go" = go ]
 cd /
 `;
 
+/** What `BOOT_GUARD` waits for. The worker and Node follow it, each an uncompressed archive. */
+export const go = (workerBytes = 0, nodeBytes = 0) =>
+  new TextEncoder().encode(`go ${workerBytes} ${nodeBytes}\n`);
+
 /**
- * Ends whatever an earlier worker left running, then brings the worker up to date from the archive
- * on stdin. It can run again at any point: files, workspace records and skills stay. The image may
- * have no Node, so it gets the pinned one.
+ * Ends whatever an earlier worker left running, brings the worker up to date and starts it. It can
+ * run again at any point: files, workspace records and skills stay. It joins the worker's group
+ * before it looks at the owner, so a late one is either killed or refused, also halfway. The image
+ * may have no Node, so it gets the pinned one, which it downloads if the host sends none.
  */
-export const install = (owner: string) => `umask 022
+export const start = ({ targetId, generation }: ComputeTargetRef, owner: string) => `umask 022
 mkdir -p -m 0700 ${STATE}
 echo ${owner} > ${STATE}/owner
 for group in ${WORKER_GROUP} ${JOB_GROUPS}; do
@@ -35,36 +49,47 @@ for group in ${WORKER_GROUP} ${JOB_GROUPS}; do
   for job in $group/*/; do [ ! -d $job ] || rmdir $job; done
   rmdir $group
 done
+mkdir -p ${WORKER_GROUP}
+echo $$ > ${WORKER_GROUP}/cgroup.procs
+[ "$(cat ${STATE}/owner)" = ${owner} ]
 echo 1 > /proc/sys/fs/protected_hardlinks
 echo 1 > /proc/sys/fs/protected_symlinks
 id t3-job > /dev/null 2>&1 ||
   useradd --create-home --home-dir /home/t3-job --user-group --shell /bin/bash t3-job
-rm -rf ${ROOT}/worker
-mkdir -p ${ROOT}/skills ${ROOT}/worker/node_modules
-tar -xf - --no-same-owner -C ${ROOT}/worker/node_modules
-if [ "$(${NODE_BIN}/node --version 2> /dev/null)" != v${NODE} ]; then
+rm -rf ${ROOT}/worker ${ROOT}/node.part
+mkdir -p ${ROOT}/skills ${ROOT}/worker/node_modules ${ROOT}/node.part
+# Its headers are a third of the files' size, and node-gyp downloads its own.
+unpack_node() {
+  tar "$@" --no-same-owner --strip-components=1 --exclude="node-v${NODE}-*/include" -C ${ROOT}/node.part
+}
+download_node() {
   case "$(uname -m)" in
-    x86_64) arch=x64 sum=dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937 ;;
-    aarch64) arch=arm64 sum=b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8 ;;
+${Object.entries(NODE_BUILDS)
+  .map(([machine, [arch, sum]]) => `    ${machine}) url=${nodeUrl(arch)} sum=${sum} ;;`)
+  .join("\n")}
     *) exit 1 ;;
   esac
-  curl -fsSL --retry 2 --max-time 300 -o ${ROOT}/node.tar.gz \\
-    "https://nodejs.org/dist/v${NODE}/node-v${NODE}-linux-$arch.tar.gz"
+  curl -fsSL --retry 2 --max-time 300 -o ${ROOT}/node.tar.gz $url
   echo "$sum  ${ROOT}/node.tar.gz" | sha256sum -c --status
-  rm -rf ${ROOT}/node ${ROOT}/node.part
-  mkdir ${ROOT}/node.part
-  tar -xzf ${ROOT}/node.tar.gz --no-same-owner --strip-components=1 -C ${ROOT}/node.part
-  mv ${ROOT}/node.part ${ROOT}/node
+  unpack_node -xzf ${ROOT}/node.tar.gz
   rm ${ROOT}/node.tar.gz
+}
+download=
+if [ "$(${NODE_BIN}/node --version 2> /dev/null)" = v${NODE} ]; then
+  rmdir ${ROOT}/node.part
+elif [ $node_bytes = 0 ]; then
+  download_node &
+  download=$!
+fi
+# tar would read on past the end of its archive.
+head -c $worker_bytes | tar -xf - --no-same-owner -C ${ROOT}/worker/node_modules
+[ $node_bytes = 0 ] || head -c $node_bytes | unpack_node -xf -
+[ -z "$download" ] || wait $download
+if [ -d ${ROOT}/node.part ]; then
+  rm -rf ${ROOT}/node
+  mv ${ROOT}/node.part ${ROOT}/node
 fi
 # A login shell may start from its own PATH.
 echo 'case ":$PATH:" in *:${NODE_BIN}:*) ;; *) PATH="$PATH:${NODE_BIN}" ;; esac' \\
   > /etc/profile.d/t3-compute.sh
-`;
-
-/** Joins its group before it looks at the owner, so a late one is either killed or refused. */
-export const launch = ({ targetId, generation }: ComputeTargetRef, owner: string) =>
-  `mkdir -p ${WORKER_GROUP}
-echo $$ > ${WORKER_GROUP}/cgroup.procs
-[ "$(cat ${STATE}/owner)" = ${owner} ]
 exec ${NODE_BIN}/node ${ROOT}/worker/node_modules/compute-worker.mjs supervise ${targetId} ${generation} "$image_path:${NODE_BIN}"`;

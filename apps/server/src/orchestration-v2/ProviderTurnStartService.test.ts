@@ -1,5 +1,7 @@
-import { layerEmptyStore } from "../compute/ComputeService.testkit.ts";
+import { layerEmptyStore, layerStub } from "../compute/ComputeService.testkit.ts";
+import type { ComputeService } from "../compute/ComputeService.ts";
 import { ComputeStore } from "../compute/ComputeStore.ts";
+import { failure } from "../compute/Core.ts";
 import * as BackgroundCompactionService from "./BackgroundCompactionService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, vi } from "vite-plus/test";
@@ -26,7 +28,9 @@ import {
   ScheduledTaskId,
   ThreadId,
   ProjectId,
+  type ChatAttachment,
   type OrchestrationV2ThreadProjection,
+  type OrchestrationV2TurnItem,
   OrchestrationV2DomainEvent,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -68,7 +72,10 @@ const layerWorktreeLocation = (
 ) =>
   Layer.mergeAll(
     Path.layer,
-    Layer.mock(ServerConfig.ServerConfig)({ worktreesDir } as ServerConfig.ServerConfig["Service"]),
+    Layer.mock(ServerConfig.ServerConfig)({
+      worktreesDir,
+      attachmentsDir: "/attachments",
+    } as ServerConfig.ServerConfig["Service"]),
     ServerSettings.layerTest(settings),
   );
 
@@ -77,6 +84,9 @@ function makeLocalCommandHarness(input: {
   readonly context?: OrchestrationV2ThreadProjection["messages"][number]["context"];
   readonly agentReviewNotesEnabled?: boolean;
   readonly computeStore?: Layer.Layer<ComputeStore>;
+  readonly attach?: ComputeService["Service"]["attach"];
+  readonly attachments?: ReadonlyArray<ChatAttachment>;
+  readonly history?: ReadonlyArray<OrchestrationV2TurnItem>;
   readonly manualContinuation?: boolean;
   readonly nativeResumeUnsupported?: boolean;
   readonly steeringRestart?: boolean;
@@ -200,7 +210,7 @@ function makeLocalCommandHarness(input: {
     role: "user",
     text: input.text,
     ...(input.context === undefined ? {} : { context: input.context }),
-    attachments: [],
+    attachments: input.attachments ?? [],
     streaming: false,
     createdBy: input.createdBy ?? "user",
     creationSource: input.createdBy === undefined ? "web" : "mcp",
@@ -998,6 +1008,7 @@ function makeLocalCommandHarness(input: {
   );
   const layer = ProviderTurnStart.layer.pipe(
     Layer.provide(input.computeStore ?? layerEmptyStore),
+    Layer.provide(layerStub(input.attach ? { attach: input.attach } : {})),
     Layer.provide(
       Layer.mergeAll(
         Layer.mock(ContextHandoffService.ContextHandoffServiceV2)({
@@ -1057,7 +1068,7 @@ function makeLocalCommandHarness(input: {
             input.sideChat !== undefined ||
             input.previousTurn !== undefined ||
             input.promptedTurn === true
-              ? Effect.succeed([])
+              ? Effect.succeed(input.history ?? [])
               : Effect.fail(
                   new ProjectionStore.ProjectionStoreReadError({
                     threadId,
@@ -1310,6 +1321,69 @@ effectIt.effect.each([
 
     expect(harness.prepareProviderHandoff).toHaveBeenCalledTimes(handoffs);
     expect(harness.startRootRun).toHaveBeenCalledTimes(1 - handoffs);
+  }).pipe(Effect.provide(layerEmptyStore)),
+);
+
+const reportFile = (id: string): ChatAttachment => ({
+  type: "file",
+  id,
+  name: `${id}.csv`,
+  mimeType: "text/csv",
+  sizeBytes: 3,
+});
+
+const sandboxHarness = Effect.fn(function* (
+  input: Pick<Parameters<typeof makeLocalCommandHarness>[0], "attach" | "attachments" | "history">,
+) {
+  const store = yield* ComputeStore;
+  const harness = makeLocalCommandHarness({
+    text: "Look",
+    promptedTurn: true,
+    computeStore: Layer.succeed(ComputeStore, store),
+    ...input,
+  });
+  const binding = sandboxBinding(harness.projection().thread.id);
+  const { workspaceId, target, roots, threadId } = binding;
+  const workspace = { workspaceId, target, roots, revision: 1, snapshotDigest: null };
+  yield* store.workspaces.insert(workspace);
+  yield* store.bindings.insert({ threadId, revision: 1, binding });
+  const compute = { binding, grants: [], instructions: "", skillIndex: "" };
+  harness.resolveRuntimePolicy.mockReturnValue(
+    Effect.succeed({ cwd: null, runtimeMode: "full-access", compute } as never),
+  );
+  return harness;
+});
+
+effectIt.effect("fails a message whose file can't be put in the sandbox, and says why", () =>
+  Effect.gen(function* () {
+    const harness = yield* sandboxHarness({
+      attachments: [reportFile("small"), reportFile("large")],
+      attach: (_, { attachment }) =>
+        attachment.id === "large" ? Effect.fail(failure("no_capacity", "quota")) : Effect.void,
+    });
+
+    yield* harness.start;
+
+    expect(harness.open).not.toHaveBeenCalled();
+    const item = harness.projection().turnItems.at(-1);
+    expect(item?.type === "error" && item.failure.message).toContain("no room for “large.csv”");
+  }).pipe(Effect.provide(layerEmptyStore)),
+);
+
+effectIt.effect("puts the thread's earlier files in a new sandbox and names those it has", () =>
+  Effect.gen(function* () {
+    const earlier = [reportFile("kept"), reportFile("lost")];
+    const harness = yield* sandboxHarness({
+      history: [{ type: "user_message", runId: null, attachments: earlier } as never],
+      attach: (_, { attachment }) =>
+        attachment.id === "lost" ? Effect.fail(failure("not_found", "digest")) : Effect.void,
+    });
+
+    yield* harness.start;
+
+    const prompt = harness.startTurn.mock.calls[0]?.[0].message.text ?? "";
+    expect(prompt).toContain('"kept.csv" is saved at: /opt/t3-compute/attachments/kept.csv');
+    expect(prompt).not.toContain("lost.csv");
   }).pipe(Effect.provide(layerEmptyStore)),
 );
 

@@ -77,6 +77,8 @@ export const ComputeFailureReason = Schema.Literals([
   "job",
   "idempotency",
   "digest",
+  /** The provider's own client on this machine isn't signed in. */
+  "signed_out",
 ]);
 export type ComputeFailureReason = typeof ComputeFailureReason.Type;
 

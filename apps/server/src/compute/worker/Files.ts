@@ -249,11 +249,13 @@ async function run(
   roots: readonly string[],
   op: ComputeFileOperation,
   links: boolean,
+  attachments?: string,
 ): Promise<ComputeFileResult> {
   switch (op.kind) {
     case "read": {
       // A link is read as the file it names, which has to pass the same rules.
-      const absolute = resolvePath(roots, await NodeFSP.realpath(resolvePath(roots, op.path)));
+      const folders = attachments ? [...roots, attachments] : roots;
+      const absolute = resolvePath(folders, await NodeFSP.realpath(resolvePath(folders, op.path)));
       const encoding = op.encoding ?? "utf8";
       const size = Math.min(op.length ?? limit, encoding === "base64" ? (limit * 3) / 4 : limit);
       const result = await withLeaf(absolute, (leaf) => readLeaf(leaf, links, op.offset, size));
@@ -306,10 +308,17 @@ async function run(
 export const files = (
   roots: readonly string[],
   op: ComputeFileOperation,
-  { hardLinks = false }: { readonly hardLinks?: boolean } = {},
+  {
+    hardLinks = false,
+    attachments,
+  }: {
+    readonly hardLinks?: boolean;
+    /** A folder beside the roots whose files can be read by name. */
+    readonly attachments?: string;
+  } = {},
 ) =>
   Effect.tryPromise({
-    try: () => run(roots, op, hardLinks),
+    try: () => run(roots, op, hardLinks, attachments),
     catch: (error) =>
       isFailure(error) ? error : missing(error) ? failure("not_found", "workspace") : denied(),
   });

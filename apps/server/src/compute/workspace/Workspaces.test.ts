@@ -852,6 +852,59 @@ describe("ComputeWorkspaces context", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("puts an attached file and its text beside the workspace, once per sandbox", () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch;
+      const { access, root, state, stateDir } = sandbox(dir, "work-a");
+      repository(root);
+      const before = status(root);
+      yield* Effect.gen(function* () {
+        const workspaces = yield* ComputeWorkspaces;
+        const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+        const attachment = {
+          type: "file" as const,
+          id: "thread-a-report",
+          name: "Report.docx",
+          mimeType: "application/octet-stream",
+          sizeBytes: 900_000,
+        };
+        const file = "thread-a-report.docx";
+        const content = Buffer.alloc(attachment.sizeBytes, "report");
+        write(attachmentsDir, file, content);
+        write(attachmentsDir, `${file}.txt`, "the text");
+
+        // The first upload is lost half way, as when a capture clears what is being sent.
+        let lost = false;
+        state.fail = (command) => {
+          if (command.kind !== "stageBlob" || !command.offset || lost) return false;
+          lost = true;
+          const sent = NodeFS.readdirSync(stateDir, { recursive: true, encoding: "utf8" });
+          for (const name of sent.filter((name) => name.endsWith(".part")))
+            NodeFS.rmSync(NodePath.join(stateDir, name));
+          return false;
+        };
+        yield* workspaces.attach(access, attachment);
+        const placed = NodePath.join(stateDir, "attachments", file);
+        assert.isTrue(content.equals(NodeFS.readFileSync(placed)));
+        assert.strictEqual(text(stateDir, `attachments/${file}.txt`), "the text");
+        assert.strictEqual(NodeFS.statSync(placed).mode & 0o777, 0o444);
+        assert.strictEqual(status(root), before);
+
+        state.sent.length = 0;
+        yield* workspaces.attach(access, attachment);
+        assert.lengthOf(state.sent, 0);
+        const next = sandbox(dir, "work-b");
+        const moved = { ...next.access, target: { ...target, generation: 2 } };
+        yield* workspaces.attach(moved, attachment);
+        assert.isTrue(exists(next.stateDir, `attachments/${file}`));
+
+        const gone = { ...attachment, id: "thread-a-gone" };
+        const refused = yield* Effect.flip(workspaces.attach(access, gone));
+        assert.strictEqual(refused.code, "not_found");
+      }).pipe(Effect.provide(layerMain(dir)));
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("gives a thread's own sandbox the merged skills its agent loads here", () =>
     Effect.gen(function* () {
       const dir = yield* scratch;

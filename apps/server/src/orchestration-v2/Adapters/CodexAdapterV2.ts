@@ -106,6 +106,7 @@ import * as ComputeCodex from "./ComputeCodex.ts";
 import { codexRoute } from "../../compute/CodexRoute.ts";
 import { harnessOpenError, harnessProfile } from "../../compute/HarnessProfile.ts";
 import { isolatedRuntime } from "../../compute/IsolatedRuntime.ts";
+import { sandboxAttachmentPath } from "../../compute/workspace/Attach.ts";
 import * as CodexErrors from "effect-codex-app-server/errors";
 import * as CodexSchema from "effect-codex-app-server/schema";
 import * as Cause from "effect/Cause";
@@ -4673,21 +4674,20 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           model: string,
         ) {
           const inputItems: Array<CodexSchema.V2TurnStartParams__UserInput> = [];
-          const text = compute
-            ? message.text
-            : yield* providerMessageTextWithAttachmentPaths({
-                text: codexSkillMentionText(message.text),
-                attachments: message.attachments,
-                resolveExtractedTextPath: (path) =>
-                  DocumentText.resolveExtractedTextPath(path).pipe(
-                    Effect.provideService(FileSystem.FileSystem, fileSystem),
-                  ),
-                resolveAttachmentPath: (attachment) =>
-                  resolveAttachmentPath({
-                    attachmentsDir: serverConfig.attachmentsDir,
-                    attachment,
-                  }),
-              });
+          const text = yield* providerMessageTextWithAttachmentPaths({
+            text: compute ? message.text : codexSkillMentionText(message.text),
+            attachments: message.attachments,
+            agentPath: compute ? sandboxAttachmentPath : undefined,
+            resolveExtractedTextPath: (path) =>
+              DocumentText.resolveExtractedTextPath(path).pipe(
+                Effect.provideService(FileSystem.FileSystem, fileSystem),
+              ),
+            resolveAttachmentPath: (attachment) =>
+              resolveAttachmentPath({
+                attachmentsDir: serverConfig.attachmentsDir,
+                attachment,
+              }),
+          });
           if (text.length > 0) {
             inputItems.push({
               type: "text",

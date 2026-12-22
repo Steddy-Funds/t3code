@@ -166,7 +166,10 @@ export const providerMessageTextWithAttachmentPaths = Effect.fn(
   readonly resolveExtractedTextPath?:
     | ((path: string) => Effect.Effect<string | undefined>)
     | undefined;
+  /** Where the agent finds a saved file, when it works in a sandbox. */
+  readonly agentPath?: ((path: string) => string) | undefined;
 }) {
+  const agentPath = input.agentPath ?? ((path: string) => path);
   let text = input.text;
   // The text-input budget must never hide the existence of an attachment.
   for (const attachment of input.attachments) {
@@ -178,7 +181,7 @@ export const providerMessageTextWithAttachmentPaths = Effect.fn(
     const context =
       path === null
         ? `[Attached ${attachment.type} "${attachment.name}" is unavailable: could not resolve a saved path for attachment '${attachment.id}'.]`
-        : `[Attached ${attachment.type} "${attachment.name}" is saved at: ${path}${extracted ? ` (text extracted to: ${extracted})` : ""}]`;
+        : `[Attached ${attachment.type} "${attachment.name}" is saved at: ${agentPath(path)}${extracted ? ` (text extracted to: ${agentPath(extracted)})` : ""}]`;
     text = text ? `${text}\n\n${context}` : context;
   }
 

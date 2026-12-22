@@ -5,6 +5,7 @@ import { projectComposerContextForProvider } from "@t3tools/shared/composerConte
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import {
   CommandId,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   findProviderHandoffAtRewindBoundary,
   latestProviderTurnForAttempt,
@@ -27,8 +28,11 @@ import {
   NodeId,
   threadAutonomy,
   ThreadId,
+  type ChatAttachment,
+  type ComputeFailure,
   type ComputeFailureCode,
 } from "@t3tools/contracts";
+import { providerMessageTextWithAttachmentPaths } from "@t3tools/provider-core/server/attachmentPrompt";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -52,6 +56,8 @@ import { withTurnStartReservation, withWorkspaceLease } from "../workspace/works
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import { resolveAttachmentPath } from "../attachmentStore.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
 import packageJson from "../../package.json" with { type: "json" };
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
@@ -104,7 +110,9 @@ import {
 import * as RunExecutionService from "./RunExecutionService.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import { launchBinding } from "../compute/Launch.ts";
+import { ComputeService } from "../compute/ComputeService.ts";
 import { ComputeStore } from "../compute/ComputeStore.ts";
+import { sandboxAttachmentPath } from "../compute/workspace/Attach.ts";
 import { admitRun, type RunAdmission } from "../compute/records/RunRecords.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import {
@@ -425,6 +433,14 @@ const startFailureMessage = (error: Error): string => {
   );
 };
 
+const sandboxAttachmentMessage = (name: string, { code, reason }: ComputeFailure) => {
+  if (code === "not_found")
+    return `“${name}” is no longer on this server, so your message was not run. Attach the file again.`;
+  if (code === "no_capacity" && reason === "quota")
+    return `This thread’s sandbox has no room for “${name}”, so your message was not run. Make room there, or send the message without the file.`;
+  return `“${name}” could not be put in this thread’s sandbox, so your message was not run. Send it again in a moment.`;
+};
+
 export interface ProviderTurnStartServiceV2Shape {
   readonly start: (input: {
     readonly threadId: ThreadId;
@@ -449,6 +465,7 @@ export const layer: Layer.Layer<
   ProviderTurnStartServiceV2,
   never,
   | BackgroundCompactionService.BackgroundCompactions
+  | ComputeService
   | ComputeStore
   | EventSink.EventSinkV2
   | ContextHandoffService.ContextHandoffServiceV2
@@ -477,6 +494,7 @@ export const layer: Layer.Layer<
     const contextHandoffService = yield* ContextHandoffService.ContextHandoffServiceV2;
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const fileSystem = yield* FileSystem.FileSystem;
+    const { attachmentsDir } = yield* ServerConfig.ServerConfig;
     const path = yield* Path.Path;
     const projects = yield* ProjectService.ProjectService;
     const setupScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
@@ -486,6 +504,7 @@ export const layer: Layer.Layer<
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
     const currentBinding = yield* launchBinding;
+    const compute = yield* ComputeService;
     const computeStore = yield* ComputeStore;
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree;
@@ -1501,6 +1520,42 @@ export const layer: Layer.Layer<
         );
         return;
       }
+      const attachToSandbox = (attachment: ChatAttachment) =>
+        compute.attach({ kind: "thread", threadId }, { threadId, attachment });
+      /** Those that are in the sandbox now. The person was told of any other with its own message. */
+      const inSandbox = (attachments: ReadonlyArray<ChatAttachment>) =>
+        Effect.filter(
+          attachments,
+          (attachment) =>
+            attachToSandbox(attachment).pipe(
+              Effect.as(true),
+              Effect.catch((error) =>
+                Effect.logWarning("An earlier attachment is not in the sandbox", { error }).pipe(
+                  Effect.as(false),
+                ),
+              ),
+            ),
+          { concurrency: 4 },
+        );
+      if (computeBinding) {
+        const refused = yield* Effect.forEach(
+          providerMessage.attachments,
+          (attachment) =>
+            attachToSandbox(attachment).pipe(
+              Effect.mapError((error) => ({ error, name: attachment.name })),
+            ),
+          { concurrency: 4, discard: true },
+        ).pipe(Effect.flip, Effect.option);
+        if (Option.isSome(refused)) {
+          const { error, name } = refused.value;
+          yield* blockSandboxStart(
+            "compute-attachment-failure",
+            error.code,
+            new Error(sandboxAttachmentMessage(name, error)),
+          );
+          return;
+        }
+      }
       const previousAttempt = projection.runs.findLast(
         (prior) =>
           prior.providerThreadId === providerThread.id &&
@@ -1936,7 +1991,44 @@ export const layer: Layer.Layer<
                 { subagentRunIds: stoppedRunIds },
               )).subagents,
             });
+      // A new session knows nothing of files the thread got before, and a new sandbox lacks them.
+      const earlierAttachments =
+        computeBinding && freshComputeSession
+          ? yield* projectionStore.getTurnStartHistory(threadId).pipe(
+              Effect.map((history) =>
+                history.flatMap((item) =>
+                  item.type === "user_message" &&
+                  item.runId !== run.id &&
+                  projection.runs.find(({ id }) => id === item.runId)?.status !== "rolled_back"
+                    ? item.attachments
+                    : [],
+                ),
+              ),
+              Effect.flatMap((attachments) =>
+                inSandbox([...new Map(attachments.map((file) => [file.id, file])).values()]),
+              ),
+            )
+          : [];
+      const earlierAttachmentsNote =
+        earlierAttachments.length === 0
+          ? ""
+          : yield* providerMessageTextWithAttachmentPaths({
+              text: "Files attached to earlier messages in this thread:",
+              attachments: earlierAttachments
+                .slice(-PROVIDER_SEND_TURN_MAX_ATTACHMENTS)
+                .map((attachment) =>
+                  attachment.type === "image" ? { ...attachment, source: undefined } : attachment,
+                ),
+              agentPath: sandboxAttachmentPath,
+              resolveAttachmentPath: (attachment) =>
+                resolveAttachmentPath({ attachmentsDir, attachment }),
+              resolveExtractedTextPath: (file) =>
+                DocumentText.resolveExtractedTextPath(file).pipe(
+                  Effect.provideService(FileSystem.FileSystem, fileSystem),
+                ),
+            });
       const restartNote = [
+        earlierAttachmentsNote,
         !compactionMessageIds().has(run.userMessageId) &&
         previousTurnInterruptedOnFailure({ run, runs: projection.runs, providerTurns })
           ? SERVER_FAILURE_INTERRUPT_NOTE
@@ -3218,13 +3310,14 @@ export const layer: Layer.Layer<
           const startInput = noteContinuation ? promptedInput : turnInput;
           const { resume: _resume, ...contextInput } = startInput;
           const { message: resumeMessage, resume: _resumeIntent, ...resumeInput } = startInput;
-          const missedAttachments =
+          const missed =
             compact || slashCommand
               ? []
               : retryHandoff.attachments.filter(
                   (missed) =>
                     !turnInput.message.attachments.some((current) => current.id === missed.id),
                 );
+          const missedAttachments = computeBinding ? yield* inSandbox(missed) : missed;
           // Like pending history, pending images need a prompt; native resume carries none.
           const prompted = context !== "" || missedAttachments.length > 0;
           // A resume that must be prompted still needs a request, or the agent has nothing to do.

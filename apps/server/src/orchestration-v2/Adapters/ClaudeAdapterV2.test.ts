@@ -1591,7 +1591,15 @@ describe("ClaudeAdapterV2 sandbox threads", () => {
       now: yield* DateTime.now,
       attemptId: RunAttemptId.make("attempt-claude-sandbox"),
       text: "/init",
-      attachments: [],
+      attachments: [
+        {
+          type: "file",
+          id: "thread-claude-sandbox-data",
+          name: "data.csv",
+          mimeType: "text/csv",
+          sizeBytes: 3,
+        },
+      ],
       runtimePolicy,
     });
     return { runtime, input, session, opened, offered, closed: () => closed };
@@ -1627,6 +1635,7 @@ describe("ClaudeAdapterV2 sandbox threads", () => {
 
       const sent = JSON.stringify(offered[0]?.message.content);
       assert.match(sent, /<t3_compute>.*<\/t3_compute>.*\/init/);
+      assert.include(sent, "saved at: /opt/t3-compute/attachments/thread-claude-sandbox-data.csv]");
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 

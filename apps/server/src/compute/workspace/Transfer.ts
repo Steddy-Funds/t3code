@@ -4,10 +4,44 @@ import * as Effect from "effect/Effect";
 
 import type { ComputeWorkspaceAccess } from "../ComputePorts.ts";
 import { failure } from "../Core.ts";
-import { chunkBytes, type Blobs } from "./Blobs.ts";
+import { chunkBytes, readChunk, type Blobs } from "./Blobs.ts";
 import { attempt } from "./Failure.ts";
 
 const concurrency = 4;
+
+/** Sends the file at `path` to the worker's store, unless that has it. */
+export const send = Effect.fn("ComputeTransfer.send")(function* (
+  access: ComputeWorkspaceAccess,
+  digest: ComputeDigest,
+  path: string,
+  size: number,
+) {
+  // Reading at the very end succeeds only when the worker already has the whole blob.
+  const present = yield* access.request({ kind: "fetchBlob", digest, offset: size }).pipe(
+    Effect.as(true),
+    Effect.catchIf(
+      (error) => error.code === "not_found",
+      () => Effect.succeed(false),
+    ),
+  );
+  if (present) return;
+  const stage = Effect.fnUntraced(function* (offset: number) {
+    const { bytes, final } = yield* attempt(() => readChunk(path, size, offset));
+    const base64 = bytes.toString("base64");
+    yield* access.request({ kind: "stageBlob", digest, offset, base64, final });
+  });
+  const last = Math.max(0, Math.ceil(size / chunkBytes) - 1);
+  // One at a time, a distant sandbox gets about 1 MB a second whatever its bandwidth.
+  yield* Effect.forEach(
+    Array.from({ length: last }, (_, index) => index * chunkBytes),
+    stage,
+    {
+      concurrency: 8,
+      discard: true,
+    },
+  );
+  yield* stage(last * chunkBytes);
+});
 
 /** Moves content between main's store and a worker's. Both sides verify every digest. */
 export const makeTransfer = Effect.fn("ComputeTransfer.make")(function* (blobs: Blobs) {
@@ -51,23 +85,7 @@ export const makeTransfer = Effect.fn("ComputeTransfer.make")(function* (blobs: 
       Effect.fnUntraced(function* (digest) {
         yield* attempt(() => blobs.verify(digest));
         const size = yield* attempt(() => blobs.size(digest));
-        // Reading at the very end succeeds only when the worker already has the whole blob.
-        const present = yield* access
-          .request({ kind: "fetchBlob", digest, offset: size ?? 0 })
-          .pipe(
-            Effect.as(true),
-            Effect.catchIf(
-              (error) => error.code === "not_found",
-              () => Effect.succeed(false),
-            ),
-          );
-        if (present) return;
-        for (let offset = 0; ; offset += chunkBytes) {
-          const { bytes, final } = yield* attempt(() => blobs.chunk(digest, offset));
-          const base64 = bytes.toString("base64");
-          yield* access.request({ kind: "stageBlob", digest, offset, base64, final });
-          if (final) return;
-        }
+        yield* send(access, digest, blobs.path(digest), size ?? 0);
       }),
       { concurrency, discard: true },
     );

@@ -19,6 +19,7 @@ const untouched: ComputeService["Service"] = {
   authority: unexpected,
   authorized: unexpected,
   session: unexpected,
+  attach: unexpected,
   list: unexpected,
   place: unexpected,
   bind: unexpected,

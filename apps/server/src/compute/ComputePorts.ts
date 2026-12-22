@@ -1,4 +1,5 @@
 import type {
+  ChatAttachment,
   AuthEnvironmentScope,
   AuthSessionId,
   ComputeAdapter,
@@ -175,6 +176,8 @@ export interface ComputeWorkspacePort {
     access: ComputeWorkspaceAccess,
     snapshot: ComputeSnapshotManifest,
   ) => Result<ComputeWorkspace>;
+  /** Puts a file attached to a message where jobs can read it, under `sandboxAttachmentPath`. */
+  readonly attach: (access: ComputeWorkspaceAccess, attachment: ChatAttachment) => Result<void>;
   readonly context: (
     access: ComputeWorkspaceAccess,
     binding: ComputeBinding,

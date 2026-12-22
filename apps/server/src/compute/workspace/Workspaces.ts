@@ -1,4 +1,5 @@
 import type {
+  ChatAttachment,
   ComputeBinding,
   ComputeCaptureInput,
   ComputeCommitProblem,
@@ -24,10 +25,12 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 
+import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import { ServerConfig } from "../../config.ts";
 import { ProjectionStoreV2 } from "../../orchestration-v2/ProjectionStore.ts";
 import { ProjectStoreV2 } from "../../orchestration-v2/ProjectStore.ts";
 import { RepositoryIdentityResolver } from "../../project/RepositoryIdentityResolver.ts";
+import { resolveExtractedTextPath } from "../../provider/DocumentText.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import type {
@@ -43,7 +46,7 @@ import {
   isRefused,
   skillIndex,
 } from "../skills/Bundle.ts";
-import { openBlobs } from "./Blobs.ts";
+import { hashFile, openBlobs } from "./Blobs.ts";
 import { branchTip, importCommits, savedCommits } from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
 import { importCheckpoint, importRevision, readAuthor } from "./Import.ts";
@@ -59,7 +62,7 @@ import {
   type ManifestContent,
 } from "./Manifest.ts";
 import { removeUnused } from "./Retention.ts";
-import { makeTransfer } from "./Transfer.ts";
+import { makeTransfer, send } from "./Transfer.ts";
 
 const isTaken = (rule: ComputeCommitProblem["rule"]) =>
   rule === "diverged" || rule === "checked_out";
@@ -70,9 +73,9 @@ export class ComputeWorkspaces extends Context.Service<ComputeWorkspaces, Comput
 
 const make = Effect.gen(function* () {
   const store = yield* ComputeStore;
-  const { stateDir } = yield* ServerConfig;
-  const fs = yield* FileSystem.FileSystem;
+  const { stateDir, attachmentsDir } = yield* ServerConfig;
   const path = yield* Path.Path;
+  const fileSystem = yield* FileSystem.FileSystem;
   const projections = yield* ProjectionStoreV2;
   const projects = yield* ProjectStoreV2;
   const identities = yield* RepositoryIdentityResolver;
@@ -268,7 +271,7 @@ const make = Effect.gen(function* () {
     if (pack && "request" in from) yield* download(from, [pack]);
     const received = { ...result, head };
     const found = yield* Effect.scoped(
-      fs.makeTempDirectoryScoped({ directory: path.join(stateDir, "compute") }).pipe(
+      fileSystem.makeTempDirectoryScoped({ directory: path.join(stateDir, "compute") }).pipe(
         storage,
         Effect.flatMap((scratch) =>
           attempt(() =>
@@ -305,7 +308,7 @@ const make = Effect.gen(function* () {
     const checkouts = new Map<string, Set<string>>();
     for (const skill of skills) {
       if (!skill.enabled) continue;
-      const file = yield* fs.realPath(skill.path).pipe(Effect.orElseSucceed(() => ""));
+      const file = yield* fileSystem.realPath(skill.path).pipe(Effect.orElseSucceed(() => ""));
       const [, checkout, name] = /^(.+)\/skills\/([^/]+)\/SKILL\.md$/.exec(file) ?? [];
       if (!checkout || !name) continue;
       checkouts.set(checkout, (checkouts.get(checkout) ?? new Set()).add(name));
@@ -436,6 +439,46 @@ const make = Effect.gen(function* () {
     if (result.kind !== "ack") return yield* failure("snapshot_mismatch", "skill_bundle");
   });
 
+  // Files stay for the life of a sandbox, so each is asked about once.
+  const attached = new Set<string>();
+
+  const attachFile = Effect.fn("ComputeWorkspaces.attachFile")(function* (
+    access: ComputeWorkspaceAccess,
+    file: string,
+  ) {
+    const name = path.basename(file);
+    const key = [access.target.targetId, access.target.generation, name].join("/");
+    if (attached.has(key)) return;
+    const { size } = yield* fileSystem
+      .stat(file)
+      .pipe(Effect.mapError(() => failure("not_found", "digest")));
+    const sizeBytes = Number(size);
+    const digest = yield* attempt(() => hashFile(file));
+    const place = access.request({ kind: "attach", name, digest, sizeBytes });
+    const isMissing = (error: { readonly code: string }) => error.code === "snapshot_mismatch";
+    yield* place.pipe(
+      Effect.catchIf(isMissing, () =>
+        send(access, digest, file, sizeBytes).pipe(Effect.andThen(place)),
+      ),
+      // A capture at the same time clears what is only half sent.
+      Effect.retry({ times: 2, while: isMissing }),
+    );
+    attached.add(key);
+  });
+
+  const attach = Effect.fn("ComputeWorkspaces.attach")(function* (
+    access: ComputeWorkspaceAccess,
+    attachment: ChatAttachment,
+  ) {
+    const file = resolveAttachmentPath({ attachmentsDir, attachment });
+    if (!file) return yield* failure("not_found", "digest");
+    yield* attachFile(access, file);
+    const extracted = yield* resolveExtractedTextPath(file).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+    );
+    if (extracted) yield* attachFile(access, extracted);
+  });
+
   const context = Effect.fn("ComputeWorkspaces.context")(function* (
     access: ComputeWorkspaceAccess,
     binding: ComputeBinding,
@@ -456,6 +499,7 @@ const make = Effect.gen(function* () {
     capture,
     commits,
     restore,
+    attach,
     context,
     approvedSkills,
     skillDisabled,

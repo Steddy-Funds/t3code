@@ -27,6 +27,7 @@ export interface Blobs {
   readonly read: (id: ComputeDigest) => Promise<Buffer>;
   readonly verify: (id: ComputeDigest) => Promise<void>;
   readonly chunk: (id: ComputeDigest, offset: number) => Promise<{ bytes: Buffer; final: boolean }>;
+  /** Chunks may come in any order, but the final one last: it checks the whole. */
   readonly stage: (
     id: ComputeDigest,
     offset: number,
@@ -44,6 +45,18 @@ export async function hashFile(path: string): Promise<ComputeDigest> {
   const hash = NodeCrypto.createHash("sha256");
   for await (const chunk of NodeFS.createReadStream(path)) hash.update(chunk as Buffer);
   return hash.digest("hex");
+}
+
+export async function readChunk(path: string, total: number, offset: number) {
+  const bytes = Buffer.alloc(Math.min(chunkBytes, total - offset));
+  const file = await NodeFSP.open(path, "r");
+  try {
+    const { bytesRead } = await file.read(bytes, 0, bytes.length, offset);
+    if (bytesRead !== bytes.length) throw failure("snapshot_mismatch", "digest");
+  } finally {
+    await file.close();
+  }
+  return { bytes, final: offset + bytes.length === total };
 }
 
 /** A caller that gave up leaves its write running, so a retry waits for it here. */
@@ -99,14 +112,18 @@ export async function openBlobs(directory: string): Promise<Blobs> {
   };
   const stage: Blobs["stage"] = async (id, offset, bytes, final) => {
     if ((await size(id)) !== null) return;
+    const end = offset + bytes.length;
+    if (end > sizeLimit) throw failure("invalid_request", "quota");
     const partial = `${path(id)}.part`;
-    if (offset === 0) await NodeFSP.writeFile(partial, "", { mode: 0o600 });
-    const { size: staged } = await NodeFSP.stat(partial).catch((error: unknown) => {
-      throw isMissing(error) ? failure("snapshot_mismatch", "protocol") : error;
-    });
-    if (staged !== offset) throw failure("snapshot_mismatch", "protocol");
-    if (offset + bytes.length > sizeLimit) throw failure("invalid_request", "quota");
-    await NodeFSP.appendFile(partial, bytes);
+    const { O_CREAT, O_WRONLY } = NodeFS.constants;
+    const file = await NodeFSP.open(partial, O_CREAT | O_WRONLY, 0o600);
+    try {
+      for (let at = 0; at < bytes.length;)
+        at += (await file.write(bytes, at, bytes.length - at, offset + at)).bytesWritten;
+      if (final) await file.truncate(end);
+    } finally {
+      await file.close();
+    }
     if (!final) return;
     if ((await hashFile(partial)) !== id) {
       await NodeFSP.rm(partial, { force: true });
@@ -134,15 +151,7 @@ export async function openBlobs(directory: string): Promise<Blobs> {
     chunk: async (id, offset) => {
       const total = await size(id);
       if (total === null || offset > total) throw failure("not_found", "digest");
-      const bytes = Buffer.alloc(Math.min(chunkBytes, total - offset));
-      const file = await NodeFSP.open(path(id), "r");
-      try {
-        const { bytesRead } = await file.read(bytes, 0, bytes.length, offset);
-        if (bytesRead !== bytes.length) throw failure("snapshot_mismatch", "digest");
-      } finally {
-        await file.close();
-      }
-      return { bytes, final: offset + bytes.length === total };
+      return readChunk(path(id), total, offset);
     },
     stage: (id, ...chunk) => {
       const key = path(id);

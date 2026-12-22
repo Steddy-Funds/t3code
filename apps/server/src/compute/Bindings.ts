@@ -1,4 +1,5 @@
 import type {
+  ChatAttachment,
   ComputeBinding,
   ComputeBindingStatus,
   ComputeBindInput,
@@ -173,6 +174,17 @@ export function bindings(
       instructions: context.instructions,
       skillIndex: context.skillIndex,
     };
+  }, publicResult);
+
+  const attach = Effect.fn("ComputeService.attach")(function* (
+    actor: ComputeActor,
+    { threadId, attachment }: ComputeThreadInput & { readonly attachment: ChatAttachment },
+  ) {
+    const { status } = yield* readBinding(store, threadId);
+    const authority = yield* policy.resolve(actor, threadId);
+    const current = yield* checkBound(ports, authority, status.revision);
+    const access = workspaceAccess(ports, actor, authority, current, "bind");
+    yield* ports.workspaces.attach(access, attachment);
   }, publicResult);
 
   const prepare = Effect.fn("ComputeController.prepare")(function* (
@@ -419,6 +431,7 @@ export function bindings(
     authority,
     authorized,
     session,
+    attach,
     bind: bindOrReplace,
     replace: bindOrReplace,
     continueIn,

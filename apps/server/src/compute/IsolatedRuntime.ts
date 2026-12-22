@@ -1,6 +1,5 @@
 import type { ComputeSessionContext, OrchestrationV2ProviderThread } from "@t3tools/contracts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import { isProviderNativeImageAttachment } from "@t3tools/provider-core/server/attachmentPrompt";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import { sameTarget } from "./Core.ts";
@@ -23,16 +22,13 @@ export function isolatedRuntime(
   preamble?: (current: ComputeSessionContext) => string,
 ): Runtime {
   const { binding } = context;
-  const refuse = (detail: string) =>
-    Effect.fail(
-      new ProviderAdapter.ProviderAdapterProtocolError({ driver: runtime.driver, detail }),
-    );
   const unsupported = () =>
-    refuse("Native provider actions are unavailable for a sandbox. Resume with T3 context.");
-  const imagesOnly = ({ message }: Pick<ProviderAdapter.ProviderAdapterV2TurnInput, "message">) =>
-    message.attachments.every(isProviderNativeImageAttachment)
-      ? Effect.void
-      : refuse("A sandbox accepts image bytes only. Put other files in its workspace.");
+    Effect.fail(
+      new ProviderAdapter.ProviderAdapterProtocolError({
+        driver: runtime.driver,
+        detail: "Native provider actions are unavailable for a sandbox. Resume with T3 context.",
+      }),
+    );
   let latest = context;
   /** The conversation this session started and can go on with. */
   let held: string | undefined;
@@ -54,16 +50,15 @@ export function isolatedRuntime(
     if (!valid(input)) return unsupported();
     latest = input.runtimePolicy.compute ?? latest;
     const before = preamble?.(latest) ?? "";
-    return Effect.andThen(
-      imagesOnly(input),
-      runtime.startTurn({
+    return runtime
+      .startTurn({
         ...input,
         message: { ...input.message, text: before + input.message.text },
         ...(input.inlineContextLength === undefined
           ? {}
           : { inlineContextLength: before.length + input.inlineContextLength }),
-      }),
-    ).pipe(Effect.onError(() => Effect.sync(() => (held = undefined))));
+      })
+      .pipe(Effect.onError(() => Effect.sync(() => (held = undefined))));
   };
   return {
     instanceId: runtime.instanceId,
@@ -133,13 +128,10 @@ export function isolatedRuntime(
     },
     interruptTurn: runtime.interruptTurn,
     steerTurn: (input) =>
-      Effect.andThen(
-        imagesOnly(input),
-        runtime.steerTurn({
-          ...input,
-          message: { ...input.message, text: (preamble?.(latest) ?? "") + input.message.text },
-        }),
-      ),
+      runtime.steerTurn({
+        ...input,
+        message: { ...input.message, text: (preamble?.(latest) ?? "") + input.message.text },
+      }),
     respondToRuntimeRequest: runtime.respondToRuntimeRequest,
     resumeThread: (input) =>
       held !== undefined && held === nativeId(input.providerThread) && valid(input)

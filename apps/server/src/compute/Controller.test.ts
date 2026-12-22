@@ -2593,7 +2593,11 @@ it.effect.each(["a date", "every month"] as const)(
       yield* reconcile(ports);
       yield* TestClock.setTime(end - 1_800_000);
       state.createdName = "second";
-      const second = yield* service.create(owner, { ...anHour, ttlSeconds: 1800 });
+      const second = yield* service.create(owner, {
+        ...anHour,
+        clientRequestId: "second",
+        ttlSeconds: 1800,
+      });
       assert.deepEqual(yield* spending(store), [18_000, 10_000, 28_000]);
       // It runs past the end, of which T3 still hears.
       yield* TestClock.setTime(end + 600_000);

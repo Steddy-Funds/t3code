@@ -1,5 +1,6 @@
 import type {
   ComputeBinding,
+  ComputeCommitProblem,
   ComputeFailure,
   ComputeJob,
   ComputeJobInput,
@@ -32,6 +33,16 @@ const isMerge = ({ code, reason }: ComputeFailure) =>
   code === "unsupported_surface" && reason === "merge";
 const isTooLarge = ({ code, reason }: ComputeFailure) =>
   code === "invalid_request" && reason === "quota";
+
+/** The job can't change these commits, so what `problemText` says to do would not help. */
+const refusedText = ({ path, count }: ComputeCommitProblem) => {
+  const why = path
+    ? `one of them has \`${path}\``
+    : count
+      ? `with the job's they are ${count}, and at most 100 go at once`
+      : "Git's own check refuses them";
+  return `The job's files can't come as a branch. This sandbox no longer has the commit the job started from, and T3 can't send your own commits up to it: ${why}.`;
+};
 
 interface JobSave {
   readonly snapshot: ComputeSnapshotManifest;
@@ -237,33 +248,6 @@ export const offloadWork = (
       });
     // The thread's own commits before that are not the job's.
     const found = yield* read(source.bases[0]?.commit);
-    const [problem] = found.problems;
-    const left = snapshot.leftOut?.files.map(({ path }) => path) ?? [];
-    const notes = [
-      ...(unmerged && !problem
-        ? [
-            "The job stopped in the middle of a merge. Its files are as it left them: look for conflict marks (`<<<<<<<`) before you merge this branch.",
-          ]
-        : []),
-      ...(found.undone ? [undoneText(found.undone)] : []),
-      ...(before && found.pack
-        ? ["T3 had already brought this job's files once. These are the ones it saved last."]
-        : []),
-    ];
-    const wrong = problem
-      ? `The job's files can't come: ${problemText(problem, found)}`
-      : left.length > 0
-        ? `T3 could not take these files along: ${left.join(", ")}. Print or shrink them in the job's folder, using compute_exec with the job's \`target\`.`
-        : null;
-    const work: ComputeOffloadWork = {
-      ...(wrong && {
-        problem: `${wrong} ${
-          replaced
-            ? "But a later job has that folder now, so for these files you have to run the job again."
-            : "Then call bring_offload_work again."
-        }`,
-      }),
-    };
     const give = Effect.fnUntraced(function* ({ head, pack }: typeof found) {
       if (!pack) return null;
       const access = workspaceAccess(ports, actor, authority, binding, "bind");
@@ -272,18 +256,53 @@ export const offloadWork = (
         workspaces.receive(access, { branch: own, head, pack }),
       );
     });
-    const branch = yield* give(found).pipe(
+    const { branch, refused } = yield* give(found).pipe(
+      Effect.map((branch) => ({ branch, refused: undefined })),
       // The thread's sandbox no longer has the commit the job started from.
       Effect.catchIf(
         ({ code, reason }) => code === "not_found" && reason === "expired",
-        () => Effect.flatMap(read(null), give),
+        Effect.fnUntraced(function* () {
+          const all = yield* read(null);
+          return { branch: yield* give(all), refused: all.problems[0] };
+        }),
       ),
     );
+    const [problem] = found.problems;
+    const left = snapshot.leftOut?.files.map(({ path }) => path) ?? [];
+    const notes = [
+      ...(unmerged && !problem && !refused
+        ? [
+            "The job stopped in the middle of a merge. Its files are as it left them: look for conflict marks (`<<<<<<<`) before you merge this branch.",
+          ]
+        : []),
+      ...(found.undone ? [undoneText(found.undone)] : []),
+      ...(before && found.pack && !refused
+        ? ["T3 had already brought this job's files once. These are the ones it saved last."]
+        : []),
+    ];
+    const wrong = refused
+      ? refusedText(refused)
+      : problem
+        ? `The job's files can't come: ${problemText(problem, found)}`
+        : left.length > 0
+          ? `T3 could not take these files along: ${left.join(", ")}. Print or shrink them in the job's folder, using compute_exec with the job's \`target\`.`
+          : null;
+    const work: ComputeOffloadWork = {
+      ...(wrong && {
+        problem: `${wrong} ${
+          replaced
+            ? "But a later job has that folder now, so for these files you have to run the job again."
+            : refused
+              ? "The files are still in the job's folder. Read them there, using compute_exec with the job's `target`, and make the same changes here."
+              : "Then call bring_offload_work again."
+        }`,
+      }),
+    };
     yield* files.asked(job.workspaceId, {
       ...(branch && { brought: branch }),
       ...(!found.pack && !wrong && !found.undone && { unchanged: true }),
     });
-    if (found.pack && !branch)
+    if (found.pack && !branch && !refused)
       notes.push("The branch you have checked out already has what this job left.");
     return {
       ...work,

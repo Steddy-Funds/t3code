@@ -24,6 +24,7 @@ import {
   RunId,
   ThreadId,
   type ComputeAdapter,
+  type ComputeCommits,
   ComputeFailure,
   type ComputeGrant,
   type ComputeGrantScope,
@@ -237,6 +238,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
     revision: 1,
     refsLost: 0,
     received: [] as string[],
+    whileReceiving: Effect.void as Effect.Effect<void, ComputeFailure>,
+    problems: [] as ComputeCommits["problems"],
     unlisted: false,
     recovers: null as ComputeFailure | null,
     revoked: false,
@@ -523,10 +526,13 @@ const fixture = Effect.fn("compute.fixture")(function* (
           return { pushed: true };
         }),
       receive: (access, { branch }) =>
-        Effect.sync(() => {
-          state.received.push(`${access.threadId}: ${branch}`);
-          return branch;
-        }),
+        Effect.map(
+          Effect.suspend(() => state.whileReceiving),
+          () => {
+            state.received.push(`${access.threadId}: ${branch}`);
+            return branch;
+          },
+        ),
       commits: (from, { apply, packed, own, branch = own }) =>
         Effect.gen(function* () {
           if ("request" in from)
@@ -534,7 +540,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
           if (apply) state.brought.push(branch);
           return {
             ...("request" in from ? {} : { savedAtMs: from.verifiedAtMs }),
-            ...(packed && !state.unchanged && { pack: "c".repeat(64) }),
+            ...(packed && !state.unchanged && !state.problems.length && { pack: "c".repeat(64) }),
             branch,
             base: "a".repeat(40),
             head: "b".repeat(40),
@@ -542,7 +548,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
             commits: [],
             ciFiles: [],
             uncommitted: 0,
-            problems: [],
+            problems: state.problems,
           };
         }),
       restore: (access, manifest) =>
@@ -3737,6 +3743,14 @@ it.effect("offloads a verified copy once and preserves the original workspace an
     assert.equal(twice.branch, "t3-offload/thread");
     assert.include(twice.note, "already");
     assert.lengthOf(state.received, 2);
+    // A new sandbox lacks the commit the job began at, and the thread's own can't be sent there.
+    state.whileReceiving = Effect.suspend(() => {
+      state.problems = [{ rule: "withheld_file", commit: "a".repeat(40), path: ".env.test" }];
+      return Effect.fail(failure("not_found", "expired"));
+    });
+    const refusal = yield* work;
+    assert.hasAllKeys(refusal, ["problem"]);
+    assert.include(refusal.problem, "`.env.test`");
     const theirs = service.bringOffloadWork(other, { threadId: otherId, jobId });
     assert.equal((yield* theirs.pipe(Effect.flip)).code, "denied");
   }).pipe(Effect.provide(layer)),
@@ -3810,8 +3824,17 @@ it.effect("saves an offloaded job's files again and again, and keeps those of th
     const empty = yield* offload("empty");
     state.unchanged = true;
     assert.deepEqual(yield* bring(empty), {});
+    const kept = Effect.gen(function* () {
+      const { workspaceId } = (yield* store.jobs.get(empty))!.value;
+      yield* store.snapshots.removeUnused(Infinity);
+      const { snapshotDigest } = (yield* store.workspaces.get(workspaceId))!.value;
+      return (yield* store.snapshots.get(snapshotDigest!)) !== null;
+    });
+    assert.isTrue(yield* kept);
+    for (let at = 0; at < ComputeStore.OFFLOADS_KEPT; at++)
+      yield* bring(yield* offload(`also-empty-${at}`));
+    assert.isFalse(yield* kept);
     state.unchanged = false;
-    yield* store.snapshots.removeUnused(Infinity);
     state.whileSaving = Effect.fail(failure("not_found", "roots"));
     assert.deepEqual(yield* bring(last), { branch: "t3-offload/thread" });
     state.whileSaving = Effect.void;

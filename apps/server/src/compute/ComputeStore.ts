@@ -158,7 +158,10 @@ export class ComputeStore extends Context.Service<
   }
 >()("t3/compute/ComputeStore") {}
 
-/** Of how many offloaded jobs that may have changed files a thread's last saves are kept. */
+/**
+ * Of how many offloaded jobs that may have changed files a thread's last saves are kept. Those of a
+ * job that left nothing stay only while it is one of the last so many jobs of any kind.
+ */
 export const OFFLOADS_KEPT = 10;
 
 export const make = Effect.gen(function* () {
@@ -256,6 +259,8 @@ export const make = Effect.gen(function* () {
     (w) => w.workspaceId,
   );
   const snapshots = table("compute_snapshots", "digest", ComputeSnapshotManifest, (s) => s.digest);
+  const leftNothing = sql`(json_extract(job.record_json, '$.exit') IS NULL
+    OR json_extract(workspace.record_json, '$.unchanged') IS NOT NULL)`;
   const boundSnapshots = sql`SELECT json_extract(record_json, '$.binding.snapshotDigest')
     FROM compute_bindings
     WHERE json_extract(record_json, '$.binding.snapshotDigest') IS NOT NULL
@@ -267,11 +272,9 @@ export const make = Effect.gen(function* () {
     FROM (
       SELECT job.active, json_array(json_extract(job.record_json, '$.sourceSnapshotDigest'),
           json_extract(workspace.record_json, '$.snapshotDigest')) AS digests,
-        -- A job that never started or changed nothing takes no place.
-        count(*) FILTER (WHERE json_extract(job.record_json, '$.exit') IS NOT NULL
-            AND json_extract(workspace.record_json, '$.unchanged') IS NULL)
-          OVER (PARTITION BY job.thread_id
-            ORDER BY json_extract(job.record_json, '$.startedAtMs') DESC, job.rowid DESC) AS place
+        -- A job that never started or changed nothing takes no place from the others.
+        iif(${leftNothing}, row_number() OVER newest,
+          count(*) FILTER (WHERE NOT ${leftNothing}) OVER newest) AS place
       FROM compute_jobs AS job JOIN compute_targets AS target ON target.target_id = job.target_id
         LEFT JOIN compute_workspaces AS workspace
           ON workspace.workspace_id = json_extract(job.record_json, '$.workspaceId')
@@ -281,6 +284,8 @@ export const make = Effect.gen(function* () {
           = json_extract(job.record_json, '$.target.generation')
         AND job.thread_id NOT IN (
           SELECT thread_id FROM orchestration_v2_projection_threads WHERE deleted_at IS NOT NULL)
+      WINDOW newest AS (PARTITION BY job.thread_id
+        ORDER BY json_extract(job.record_json, '$.startedAtMs') DESC, job.rowid DESC)
     ) AS left_behind JOIN json_each(left_behind.digests) AS named
     WHERE named.value IS NOT NULL AND (place <= ${OFFLOADS_KEPT} OR active = 1)`;
   const runSnapshots = sql`SELECT named.value

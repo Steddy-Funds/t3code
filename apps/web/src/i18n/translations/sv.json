@@ -42839,6 +42839,16 @@
     ],
     " till"
   ],
+  "231a30e8aafc719b": [
+    "Arbetar också i en andra sandbox: ",
+    [
+      "name"
+    ],
+    " · ",
+    [
+      "cost"
+    ]
+  ],
   "e953b05bfec4827f": "Inga skills i den här sandlådan",
   "94eb25cf803e7007": "Inte från en sandlåda",
   "14c421ee1606635d": "Då används filerna på trådens dator, inte de i dess sandlåda. Återför tråden dit först för att fortsätta. Filer som ändrats i sandlådan stannar i sandlådan.",

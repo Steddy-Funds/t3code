@@ -312,8 +312,10 @@ export type ComputeSnapshotPage = typeof ComputeSnapshotPage.Type;
 
 export const ComputeOffloadInput = Schema.Struct({
   ...BoundRequest,
-  snapshotDigest: ComputeDigest,
-  target: ComputeTargetRef,
+  /** Without it, T3 saves the thread's files as they are now. */
+  snapshotDigest: Schema.optionalKey(ComputeDigest),
+  /** Without it, T3 takes the thread's second sandbox, or else finds or makes one. */
+  target: Schema.optionalKey(ComputeTargetRef),
   holdId: Schema.optionalKey(ComputeHoldId),
   operation: ComputeProcessOperation,
 });

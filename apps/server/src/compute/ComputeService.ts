@@ -77,7 +77,9 @@ import type {
   ComputeBringRequest,
   ComputeChildWork,
   ComputeChildWorkInput,
+  ComputeOffloadResult,
   ComputeOffloadWork,
+  ComputeReturned,
 } from "./ComputePorts.ts";
 import type { ComputeAdvice } from "./Advice.ts";
 import type { ComputeRunFileInput, ComputeRunsInput, ComputeRunSource } from "./Runs.ts";
@@ -111,10 +113,8 @@ export class ComputeService extends Context.Service<
       },
       ComputeSessionContext | null
     >;
-    /** For a thread that left its sandbox: this machine, and the branch its commits were brought to. */
-    readonly returned: (
-      threadId: ThreadId,
-    ) => Effect.Effect<{ readonly machine: string; readonly branch?: string }, ComputeFailure>;
+    /** For a thread that left its sandbox. */
+    readonly returned: (threadId: ThreadId) => Effect.Effect<ComputeReturned, ComputeFailure>;
     /** Puts a file attached to a message into the bound thread's sandbox, unless it is there. */
     readonly attach: Call<ComputeThreadInput & { readonly attachment: ChatAttachment }, void>;
     readonly list: Call<ComputeListInput, ReadonlyArray<ComputeEligibility>>;
@@ -199,7 +199,8 @@ export class ComputeService extends Context.Service<
     readonly file: Call<ComputeFilesInput, ComputeFile>;
     readonly changes: Call<ComputeChangesRequest, ComputeChanges>;
     readonly snapshot: Call<ComputeSnapshotInput, ComputeSnapshotPage>;
-    readonly offload: Call<ComputeOffloadInput, ComputeDispatchResult>;
+    /** Runs a job in a second sandbox of the thread, which T3 chooses or makes if none is named. */
+    readonly offload: Call<ComputeOffloadInput, ComputeOffloadResult>;
     readonly replace: Call<ComputeReplaceInput, ComputeBindingStatus>;
     /** Asks for a move, which goes on by itself, also after a restart, or takes one back. */
     readonly move: Call<ComputeMoveInput, ComputeBindingStatus>;

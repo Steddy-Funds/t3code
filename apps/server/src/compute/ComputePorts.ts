@@ -11,6 +11,7 @@ import type {
   ComputeCommits,
   ComputeCommitsInput,
   ComputeDigest,
+  ComputeDispatchResult,
   ComputeFailure,
   ComputeFile,
   ComputeFiles,
@@ -20,14 +21,17 @@ import type {
   ComputeInlineOperation,
   ComputeJobEvent,
   ComputeMachine,
+  ComputeOffloadInput,
   ComputeOperationId,
   ComputeProvision,
   ComputeRawTarget,
   ComputeRoots,
   ComputeRunRecord,
   ComputeSandboxTarget,
+  ComputeSessionContext,
   ComputeSkillSource,
   ComputeSnapshotManifest,
+  ComputeSnapshotSummary,
   ComputeTargetRef,
   ComputeWorkerRequest,
   ComputeWorkerResult,
@@ -232,6 +236,21 @@ export interface ComputeChildWork {
    */
   readonly note?: string;
 }
+
+/** This machine, the branch its commits were brought to, and what it never asked for. */
+export type ComputeReturned = Pick<ComputeSessionContext, "leftJobs"> & {
+  readonly machine: string;
+  readonly branch?: string;
+};
+
+/** An offload with its files saved and its place chosen. */
+export type ComputePlacedOffload = ComputeOffloadInput &
+  Required<Pick<ComputeOffloadInput, "snapshotDigest" | "target">>;
+
+/** With what T3 saved of the thread's files for it, if it did, and what stayed behind. */
+export type ComputeOffloadResult = ComputeDispatchResult & {
+  readonly snapshot?: ComputeSnapshotSummary;
+};
 
 /** What an offloaded job changed. Without a branch it changed nothing. */
 export type ComputeOffloadWork = Pick<ComputeChildWork, "branch" | "problem" | "note">;

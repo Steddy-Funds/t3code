@@ -79,6 +79,14 @@ Put code you don't trust in a sandbox without other threads: ask the agent for a
 
 Sandboxes made before this version, and folders you give access to yourself, work as before: commands there can read and change the files of every thread in them.
 
+## A second sandbox for heavy work
+
+When a job needs more CPU or memory than is free in a thread's sandbox, such as a full test suite or a large build, its agent can run it in a second one and go on working in the first. You can also ask for that. T3 Code sends the job to the running sandbox with the most room. If none has room and **Create without asking** is on, it starts a new one within your limits. The line above the message box then names the second sandbox and what it costs an hour. If no sandbox can take the job, the agent runs it where it is or tells you what is in the way.
+
+Later jobs go to the same sandbox, so only files that changed are sent. Files that Git ignores, such as `node_modules`, don't go along, and each job installs what it needs. Subagents work there too when the first sandbox is full. The second one [ends like any other](#when-a-sandbox-ends).
+
+T3 Code saves the files a job changed within a minute of its end, and the agent brings them back as a branch. If the thread moves, returns to your machine, or loses a sandbox before that, the agent is told which jobs still have files to bring and which files are gone. T3 Code keeps those of the last few jobs for up to 7 days. An agent can bring them only while its thread is in a sandbox.
+
 ## When a sandbox ends
 
 A sandbox has a time limit. One that T3 Code started gets more time while it is in use, an hour at a time, until 7 days after its start or the longest time you allow in **Settings → Compute**. Each hour counts toward your spending cap before it is added. A sandbox is in use while an agent works, a command or terminal runs, or someone has a page from it open. A dev server alone doesn't count.

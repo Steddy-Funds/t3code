@@ -289,6 +289,9 @@ export async function stageRoot(
     refsLost,
     discard,
     publish: async () => {
+      // Only the last one is kept, or each job sent here would leave a whole copy.
+      const earlier = `${name.replace(/[\\*?[]/g, "\\$&")}.t3-previous-*`;
+      await removeBeside(root, earlier, user);
       if (await occupied(root))
         await run(["mv", "-T", "--", root, `${root}.t3-previous-${id.slice(0, 8)}`], "/", user);
       await run(["mv", "-T", "--", copy, root], "/", user);
@@ -296,13 +299,16 @@ export async function stageRoot(
   };
 }
 
-/** Drops builds a crash left beside `root`. Call only while no other restore is running. */
-export async function clearStaging(root: string, user: JobUser | undefined) {
+async function removeBeside(root: string, named: string, user: JobUser | undefined) {
   const parent = NodePath.dirname(root);
   if (!(await NodeFSP.stat(parent).catch(() => null))) return;
-  const left = ["-mindepth", "1", "-maxdepth", "1", "-name", `${stagingName}*`];
+  const left = ["-mindepth", "1", "-maxdepth", "1", "-name", named];
   await run(["find", parent, ...left, "-exec", "rm", "-rf", "--", "{}", "+"], "/", user);
 }
+
+/** Drops builds a crash left beside `root`. Call only while no other restore is running. */
+export const clearStaging = (root: string, user: JobUser | undefined) =>
+  removeBeside(root, `${stagingName}*`, user);
 
 export async function occupied(root: string) {
   try {

@@ -32,7 +32,7 @@ import { doneIdleAfter, drainIdleAfter, idleAfter, retryAfter, settledAfter } fr
 import type { jobFiles } from "./OffloadWork.ts";
 import { dimensions } from "./Placement.ts";
 import { getAdapter, route, type ControllerPorts } from "./Routing.ts";
-import { isExpecting, type Arrivals } from "./Sharing.ts";
+import { isExpecting, secondFor, type Arrivals } from "./Sharing.ts";
 import { saveAll } from "./workspace/AutoCapture.ts";
 
 const monitor = {
@@ -169,6 +169,7 @@ const settledSince = Effect.fn("ComputeReclaim.settledSince")(function* (
   const users = [creator];
   for (const { value } of yield* store.bindings.forTarget(target.targetId))
     if (value.binding && value.binding.state !== "blocked") users.push(value.threadId);
+  users.push(...(yield* secondFor(store, target)));
   let since = 0;
   for (const user of users) {
     // A subagent is done when the thread it works for is.
@@ -393,6 +394,7 @@ export function reclaim(
           !receipt.clientRequestId.startsWith(START) ||
           stopping.has(fingerprint(ref(target))) ||
           users.includes(threadId) ||
+          (yield* secondFor(store, target)).includes(threadId) ||
           !(yield* allGoOn(receipt, users))
         )
           continue;

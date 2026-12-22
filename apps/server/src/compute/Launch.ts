@@ -4,6 +4,7 @@ import { formatBytes } from "@t3tools/shared/formatBytes";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import type { ComputeReturned } from "./ComputePorts.ts";
 import { ComputeStore } from "./ComputeStore.ts";
 import { failure, publicResult, sameTarget } from "./Core.ts";
 import { hasEnded } from "./Placement.ts";
@@ -92,6 +93,9 @@ export function computeInstructions(context: ComputeSessionContext) {
   return [
     "This thread works in a T3 sandbox. There is no sudo, apt or Docker in it: install packages with npm, pip and the like, into the project or the home folder. A move to another sandbox leaves behind what Git ignores, such as node_modules.",
     "Use T3 compute tools for every workspace operation. A target override applies to one call. Keep the same clientRequestId on retry.",
+    grants.some(({ scope }) => scope.kind === "sandbox" && scope.operations.includes("offload"))
+      ? "A job that needs more CPU or memory than this sandbox has free can run in a second one: call offload_compute, and T3 finds or makes it."
+      : "",
     "If the worker is unavailable, report the failure and stop. An authorized raw exec runs with the host user’s full shell privileges. File roots constrain file tools only.",
     "Other threads can work in this sandbox too. Keep to your own `roots`, and stop only processes you started. All share its ports: when one is taken, use another.",
     "A restart of T3 or of the sandbox ends every running job and service. Files and commits stay.",
@@ -111,7 +115,13 @@ export function computeInstructions(context: ComputeSessionContext) {
 
 /** What changed under the agent since its last turn, said once. */
 export const newsText = (context: ComputeSessionContext) =>
-  [continuedText(context), leftOutText(context), saveProblemText(context), endedJobsText(context)]
+  [
+    continuedText(context),
+    leftJobsText(context, "Call it with the jobId for those you need."),
+    leftOutText(context),
+    saveProblemText(context),
+    endedJobsText(context),
+  ]
     .filter(Boolean)
     .join("\n\n");
 
@@ -211,16 +221,28 @@ function continuedText({ continued, binding, sandboxName, hostName }: ComputeSes
     .join(" ");
 }
 
+function leftJobsText({ leftJobs }: Pick<ComputeSessionContext, "leftJobs">, next: string) {
+  if (!leftJobs?.length) return "";
+  const jobs = leftJobs.map(
+    ({ jobId, saved }) => `- ${jobId}: ${saved ? "T3 has them" : "gone with that sandbox"}`,
+  );
+  const come = leftJobs.some(({ saved }) => saved) ? ` ${next}` : "";
+  return `These jobs of offload_compute left files that bring_offload_work never brought here.${come}\n${jobs.join("\n")}`;
+}
+
 /** Said once, on the first turn on this machine after one in a sandbox, which may be gone. */
-export const returnedText = (
-  { machine, branch }: { readonly machine: string; readonly branch?: string },
-  cwd: string | null,
-) =>
+export const returnedText = ({ machine, branch, ...rest }: ComputeReturned, cwd: string | null) =>
   [
     `This thread no longer works in a sandbox. It works on the user's machine ${machine} now, in ${cwd ?? "the project's folder"}.`,
     `Files, commits, branches and stashes changed in the sandbox stayed there${branch ? `, except the commits that were already brought to the branch ${branch} of this repository` : ""}.`,
     "Its paths, commands and services are not here either. Before you go on, compare `git status` and `git log` with what you remember.",
-  ].join(" ");
+    leftJobsText(
+      rest,
+      "It works once this thread is in a sandbox again. If you need them now, tell the user.",
+    ),
+  ]
+    .filter(Boolean)
+    .join(" ");
 
 /** Said once, on the first turn after they ended. The agent may still count on them. */
 function endedJobsText({ endedJobs }: ComputeSessionContext) {

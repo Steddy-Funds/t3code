@@ -720,6 +720,16 @@ export const ComputeBindingStatus = Schema.Struct({
   changedSinceSave: Schema.optionalKey(Schema.Literal(true)),
   /** The other threads in the same sandbox. */
   sharedWith: Schema.optionalKey(Schema.Array(ThreadId)),
+  /** The sandbox beside it where the thread's offloaded jobs go, while that runs. */
+  second: Schema.optionalKey(
+    Schema.Struct({
+      name: Id,
+      cost: Schema.Union([
+        Schema.Struct({ kind: Schema.Literals(["included", "unknown"]) }),
+        Schema.Struct({ kind: Schema.Literal("metered"), hourlyMicros: NonNegativeInt }),
+      ]),
+    }),
+  ),
 }).check(
   Schema.makeFilter(
     ({ threadId, revision, binding }) =>
@@ -761,6 +771,10 @@ export const ComputeSessionContext = Schema.Struct({
         endedAtMs: NonNegativeInt,
       }),
     ),
+  ),
+  /** With `continued`: jobs whose files were never brought, and whether they still can be. */
+  leftJobs: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ jobId: ComputeJobId, saved: Schema.Boolean })),
   ),
   /** Those the thread's last run had not heard of. */
   leftOut: Schema.optionalKey(ComputeLeftOut),

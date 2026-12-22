@@ -27118,6 +27118,16 @@
     ],
     " more"
   ],
+  "231a30e8aafc719b": [
+    "Also works in a second sandbox: ",
+    [
+      "name"
+    ],
+    " · ",
+    [
+      "cost"
+    ]
+  ],
   "e953b05bfec4827f": "No skills in this sandbox",
   "94eb25cf803e7007": "Not from a sandbox",
   "14c421ee1606635d": "This would use the files on the thread’s machine, not the ones in its sandbox. To go ahead, return the thread there first. Files changed in the sandbox stay in the sandbox.",

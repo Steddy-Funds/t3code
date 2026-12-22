@@ -2,7 +2,6 @@ import type {
   ComputeCaptureInput,
   ComputeCaptureResult,
   ComputeFailure,
-  ComputeOffloadInput,
   ComputeSaveProblem,
   ComputeSnapshotInput,
   ComputeSnapshotManifest,
@@ -18,7 +17,7 @@ import * as Semaphore from "effect/Semaphore";
 import type { ThreadId } from "@t3tools/contracts";
 import { childWork } from "./ChildWork.ts";
 import { commitsOut } from "./Commits.ts";
-import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
+import type { ComputeActor, ComputeAuthority, ComputePlacedOffload } from "./ComputePorts.ts";
 import {
   failure,
   fingerprint,
@@ -75,7 +74,7 @@ export const restoreOffload = Effect.fn("ComputeController.restoreOffload")(func
   ports: ControllerPorts,
   actor: ComputeActor,
   authority: ComputeAuthority,
-  input: ComputeOffloadInput,
+  input: ComputePlacedOffload,
   workspaceId: ComputeWorkspaceId,
   keep: ReturnType<typeof jobFiles>["keep"],
 ) {
@@ -92,7 +91,10 @@ export const restoreOffload = Effect.fn("ComputeController.restoreOffload")(func
     yield* ports.store.snapshots.get(snapshotDigest),
     "digest",
   );
-  if (binding.snapshotDigest !== snapshotDigest || manifest.bases.length !== scope.roots.length)
+  // T3 may have saved the thread again since, for its own reasons.
+  const isOwn =
+    binding.snapshotDigest === snapshotDigest || manifest.workspaceId === binding.workspaceId;
+  if (!isOwn || manifest.bases.length !== scope.roots.length)
     return yield* failure("snapshot_mismatch", "workspace");
   const checked = yield* verifyAccess(ports, authority, target, input.holdId);
   const copy = {

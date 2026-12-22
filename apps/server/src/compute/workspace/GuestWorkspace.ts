@@ -196,6 +196,27 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     }
   };
 
+  /**
+   * Takes content over from the thread's last workspace in these folders, so that a job that comes
+   * after another one waits only for what is new.
+   */
+  const takeOver = async (context: ComputeWorkerContext, blobs: Blobs, id: ComputeDigest) => {
+    if ((await blobs.size(id)) !== null) return;
+    for (const root of context.roots) {
+      const claim = await readRecord(claimPath(root), readClaim);
+      if (claim?.threadId !== context.threadId) continue;
+      const from = NodePath.join(stateDir, workspaceFolder(claim.workspaceId), "blobs", id);
+      // Without it, or if another request was faster, the sender finds out what is here.
+      if (
+        await NodeFSP.link(from, blobs.path(id)).then(
+          () => true,
+          () => false,
+        )
+      )
+        return;
+    }
+  };
+
   const captureOnce = async (
     context: ComputeWorkerContext,
     command: Command<"capture">,
@@ -541,6 +562,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
         await loadState(context);
         const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
         const { digest: id, offset } = command;
+        await takeOver(context, blobs, id);
         const { bytes, ...rest } = await blobs.chunk(id, offset);
         return { kind: "blob", digest: id, offset, base64: bytes.toString("base64"), ...rest };
       }

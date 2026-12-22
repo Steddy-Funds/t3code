@@ -786,6 +786,15 @@ export function computeSharedLabel(others: number, title: string | undefined, re
     : resolve(msg`Shared with ${{ title }} and ${{ more: others - 1 }} more`);
 }
 
+/** Why two run for one thread. */
+export const computeSecondLabel = (
+  { name, cost }: NonNullable<ComputeBindingStatus["second"]>,
+  resolve: M,
+): string =>
+  resolve(
+    msg`Also works in a second sandbox: ${{ name }} · ${{ cost: computeCostLabel(cost, resolve) }}`,
+  );
+
 /** For a thread whose sandbox got none of the machine's skills. */
 export const NO_SANDBOX_SKILLS = msg("No skills in this sandbox");
 

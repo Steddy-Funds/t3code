@@ -18,7 +18,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { reconcileHolds } from "./Accounting.ts";
-import type { ComputeActor } from "./ComputePorts.ts";
+import type { ComputeActor, ComputePlacedOffload } from "./ComputePorts.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
 import {
@@ -59,6 +59,16 @@ const waitedFor = (operation: ComputeProcessOperation) =>
   operation.kind === "exec"
     ? !operation.detached
     : operation.kind === "test" || operation.kind === "git";
+
+/** An offload that was refused over something that ends, before anything was sent. */
+export const canRetryOffload = (
+  { state, failure, jobId, requestDigest }: ComputeReceipt,
+  again: Pick<ComputeReceipt, "requestDigest">,
+) =>
+  state === "failed" &&
+  ["busy", "unavailable", "no_capacity"].includes(failure?.code ?? "") &&
+  jobId === undefined &&
+  requestDigest === again.requestDigest;
 
 export function dispatches(
   ports: ControllerPorts,
@@ -137,24 +147,19 @@ export function dispatches(
     return { resources, expiresAtMs: endsAtMs, holdId, quote };
   });
 
+  /** `asked` is what the caller sent, where T3 chose the rest. A retry has to match that. */
   const dispatch = Effect.fn("ComputeService.dispatch")(function* (
     actor: ComputeActor,
-    input: ComputeDispatchInput | ComputeOffloadInput,
+    input: ComputeDispatchInput | ComputePlacedOffload,
+    asked: ComputeOffloadInput | ComputeDispatchInput = input,
   ): Effect.fn.Return<ComputeDispatchResult, ComputeFailure | ComputeStoreError> {
     const initial = yield* authorize(actor, input);
     const { authority, raw, target, grant, roots } = initial;
     const { operation, threadId, bindingRevision } = input;
     const offload = "snapshotDigest" in input;
-    const made = yield* newReceipt(authority.namespace, offload ? "offload" : "dispatch", input);
+    const made = yield* newReceipt(authority.namespace, offload ? "offload" : "dispatch", asked);
     const before = offload ? yield* store.operations.byRequest(made) : null;
-    // It was refused over something that ends, and nothing was sent.
-    const retried =
-      before?.value.state === "failed" &&
-      ["busy", "unavailable", "no_capacity"].includes(before.value.failure?.code ?? "") &&
-      before.value.jobId === undefined &&
-      before.value.requestDigest === made.requestDigest
-        ? before
-        : null;
+    const retried = before && canRetryOffload(before.value, made) ? before : null;
     const receipt = retried ? { ...made, operationId: retried.value.operationId } : made;
     const { operationId } = receipt;
     // Threads in one sandbox share the installed skills, also those one of them has turned off.
@@ -349,5 +354,5 @@ export function dispatches(
     return result;
   }, publicResult);
 
-  return { dispatch, offload: dispatch };
+  return { dispatch };
 }

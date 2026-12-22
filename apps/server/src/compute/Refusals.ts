@@ -202,6 +202,12 @@ function narrowed({ runtimeMode, interactionMode, own }: Mode) {
   return `This thread is ${now}. ${own ? `The user can ${change} beside the message box.` : "It has that mode from the thread that started it."}`;
 }
 
+/** Whether only a second sandbox is out of reach. The thread's own may still do for the job. */
+const noSecond = ({ code, reason }: Refused, stop: boolean) =>
+  code === "budget_exceeded" ||
+  (stop &&
+    (code === "no_capacity" || code === "unavailable" || code === "busy" || reason === "provider"));
+
 function message(tool: string, failure: Refused, mode?: Mode) {
   const byMode =
     mode && failure.code === "denied" && failure.reason === "grant" ? narrowed(mode) : null;
@@ -209,6 +215,8 @@ function message(tool: string, failure: Refused, mode?: Mode) {
   // An offload can go again under its request id. Other commands only get the old refusal back.
   if (tool === "offload_compute" && failure.code === "busy" && failure.reason === "job")
     return `${what} Then call again with the same clientRequestId and the same input.`;
+  if (tool === "offload_compute" && noSecond(failure, stop))
+    return `${what} If the job can run in this thread's own sandbox, run it there with compute_exec. If not, stop here and tell the user.`;
   if (!stop) return what;
   if (outside.has(tool))
     return `${what} Stop here and tell the user. Do not do the work on this machine instead, unless they say so: ${NOT_A_SANDBOX}.`;

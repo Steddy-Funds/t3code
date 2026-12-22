@@ -42719,6 +42719,16 @@
     ],
     " de plus"
   ],
+  "231a30e8aafc719b": [
+    "Travaille aussi dans une deuxième sandbox : ",
+    [
+      "name"
+    ],
+    " · ",
+    [
+      "cost"
+    ]
+  ],
   "e953b05bfec4827f": "Aucun skill dans ce bac à sable",
   "94eb25cf803e7007": "Pas depuis un bac à sable",
   "14c421ee1606635d": "Cela utiliserait les fichiers de la machine du fil, pas ceux de son bac à sable. Pour continuer, ramenez d’abord le fil sur cette machine. Les fichiers modifiés dans le bac à sable y restent.",

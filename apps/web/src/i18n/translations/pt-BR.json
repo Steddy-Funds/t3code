@@ -42877,6 +42877,16 @@
       "more"
     ]
   ],
+  "231a30e8aafc719b": [
+    "Também trabalha em um segundo sandbox: ",
+    [
+      "name"
+    ],
+    " · ",
+    [
+      "cost"
+    ]
+  ],
   "e953b05bfec4827f": "Nenhuma skill neste sandbox",
   "94eb25cf803e7007": "Não a partir de um sandbox",
   "14c421ee1606635d": "Isso usaria os arquivos da máquina da thread, não os do sandbox dela. Para continuar, primeiro devolva a thread a essa máquina. Os arquivos alterados no sandbox ficam no sandbox.",

@@ -12,7 +12,7 @@ type Capture = ComputeService["Service"]["capture"];
 
 /** No save may take longer, unless a person asked for it. */
 export const longestSave = 10 * 60_000;
-const lastMinutes = 5 * 60_000;
+export const lastMinutes = 5 * 60_000;
 
 /**
  * A snapshot nobody asked for. Whatever goes wrong, the thread keeps its last good one. `partly`

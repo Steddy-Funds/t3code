@@ -17,6 +17,7 @@ import {
   computeProviderName,
   computeSavedFiles,
   computeSaveProblemLabel,
+  computeSecondLabel,
   computeSharedLabel,
   computeShortName,
   computeStateLabel,
@@ -358,6 +359,7 @@ function SandboxDetails({
     saveProblem,
     savedAtMs,
     sharedWith = [],
+    second,
   } = status;
   const reason = ended ? computeEndReason(ended, savedAtLabel, m) : null;
   const [other] = sharedWith;
@@ -410,6 +412,7 @@ function SandboxDetails({
           {computeSharedLabel(sharedWith.length, sharer?.title, m)}
         </Detail>
       ) : null}
+      {second ? <Detail color={theme.muted}>{computeSecondLabel(second, m)}</Detail> : null}
       {reason ? <Detail color={theme.muted}>{reason}</Detail> : null}
       {binding.state === "bound" && binding.skillDigest === null ? (
         <Detail color={theme.muted}>{m(NO_SANDBOX_SKILLS)}</Detail>

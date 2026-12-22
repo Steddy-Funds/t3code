@@ -15,6 +15,7 @@ import type { Refusals } from "./Extension.ts";
 import { closeEnded, jobs, recordStatus } from "./Jobs.ts";
 import { machineAccess } from "./MachineAccess.ts";
 import { moves } from "./Moves.ts";
+import { offloads } from "./Offload.ts";
 import { jobFiles } from "./OffloadWork.ts";
 import { connectionOf } from "./Placement.ts";
 import { providers } from "./Providers.ts";
@@ -81,6 +82,7 @@ function makeAll(
     emptyLater,
   );
   const administered = administration(ports, deliverCancel, saved.capture, files.keepAll);
+  const sent = dispatches(ports, access, deliverCancel, files);
   const controller = ComputeService.of({
     ...administered,
     ...providers(ports, administered.stopSandbox, saved.capture, files.keepAll),
@@ -108,9 +110,11 @@ function makeAll(
       ),
     service,
     ...machineAccess(ports),
-    ...dispatches(ports, access, deliverCancel, files),
+    ...sent,
+    ...offloads(ports, sent, saved, started, shared, arrivals),
   });
-  return { controller, resumeMoves: resume, stopUnused, emptyUnused };
+  const { keepEnded } = files;
+  return { controller, resumeMoves: resume, stopUnused, emptyUnused, keepEnded };
 }
 
 export const makeController = (ports: ControllerPorts, previews?: Previews, refusals?: Refusals) =>
@@ -211,7 +215,7 @@ export const layer = <E, R>(dependencies: Effect.Effect<ControllerPorts, E, R>) 
           }),
         ),
       );
-      const { controller, resumeMoves, stopUnused, emptyUnused } = makeAll(ports);
+      const { controller, resumeMoves, stopUnused, emptyUnused, keepEnded } = makeAll(ports);
       yield* resumeMoves.pipe(
         Effect.catch((error) =>
           Effect.logWarning("Moves to other sandboxes not resumed", { code: error.code }),
@@ -234,6 +238,7 @@ export const layer = <E, R>(dependencies: Effect.Effect<ControllerPorts, E, R>) 
         Effect.forkScoped,
       );
       yield* captureUnattended(ports.store, controller.capture).pipe(Effect.forkScoped);
+      yield* keepEnded.pipe(Effect.forkScoped);
       yield* stopUnused.pipe(Effect.forkScoped);
       yield* emptyUnused.pipe(Effect.forkScoped);
       return controller;

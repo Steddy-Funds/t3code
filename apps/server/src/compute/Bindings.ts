@@ -41,10 +41,11 @@ import {
 import { refusalKey, type Refusals } from "./Extension.ts";
 import type { jobs } from "./Jobs.ts";
 import { readEnded } from "./Ended.ts";
-import type { jobFiles } from "./OffloadWork.ts";
+import { leftJobs, type jobFiles } from "./OffloadWork.ts";
 import { connectionOf } from "./Placement.ts";
 import { isQuiet } from "./Reclaim.ts";
 import { awaitConnection, refresh, type ControllerPorts } from "./Routing.ts";
+import { secondOf } from "./Sharing.ts";
 import {
   checkBound,
   isGone,
@@ -242,6 +243,7 @@ export function bindings(
       ({ value }) =>
         value.threadId !== threadId && value.binding?.state === "bound" ? [value.threadId] : [],
     );
+    const second = yield* secondOf(store, threadId);
     const adapter = target && (yield* store.adapters.get(target.adapterId))?.value;
     const cannotExtend =
       target && connection !== "stopped" ? refusals.get(refusalKey(target)) : undefined;
@@ -260,6 +262,7 @@ export function bindings(
       ...(saved?.leftOut && { leftOut: saved.leftOut }),
       ...(changedSinceSave && { changedSinceSave }),
       ...(sharedWith.length && { sharedWith }),
+      ...(second && { second: { name: second.name, cost: second.cost } }),
       ...(target && { targetName: target.name }),
       ...(adapter && { adapterName: adapter.name }),
       ...(target?.expiresAtMs && { expiresAtMs: target.expiresAtMs }),
@@ -310,6 +313,7 @@ export function bindings(
     const { mayAsk, machines } = yield* policy.machines(live);
     const sandbox = (yield* store.targets.get(current.target.targetId))?.value;
     const host = machines.find(({ environmentId }) => environmentId === current.environmentId);
+    const news = yield* continuedNews(store, status);
     return {
       ...(sandbox && { sandboxName: sandbox.name }),
       ...(host && { hostName: host.name }),
@@ -321,7 +325,8 @@ export function bindings(
             : ("run" as const),
         }),
       ...(endedJobs.length && { endedJobs }),
-      ...(yield* continuedNews(store, status)),
+      ...news,
+      ...("continued" in news && (yield* leftJobs(store, status))),
       ...(yield* saveNews(store, status)),
       binding: { ...current, policyRevision: live.policyRevision },
       grants: ownGrants(live.grants, current.target).map(({ grantId, revision, scope }) => ({
@@ -335,8 +340,10 @@ export function bindings(
   }, publicResult);
 
   const returned = Effect.fn("ComputeService.returned")(function* (threadId: ThreadId) {
-    const { work } = (yield* readBinding(store, threadId)).status;
+    const { status } = yield* readBinding(store, threadId);
+    const { work } = status;
     return {
+      ...(yield* leftJobs(store, status)),
       machine: yield* policy.thisMachine,
       ...(work && work.branchState !== "none" && { branch: work.branch }),
     };

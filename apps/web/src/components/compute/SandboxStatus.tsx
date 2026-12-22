@@ -11,6 +11,7 @@ import {
   computeNeedsAttention,
   computeProviderName,
   computeSaveProblemLabel,
+  computeSecondLabel,
   computeSharedLabel,
   computeStateLabel,
   computeTimeLeft,
@@ -338,7 +339,7 @@ export function ThreadDetailsSandbox({ threadRef }: { readonly threadRef: Scoped
 }
 
 function SandboxSection({ threadRef, status, binding }: BoundProps) {
-  const { targetName: name, connection, savedAtMs, leftOut, sharedWith = [] } = status;
+  const { targetName: name, connection, savedAtMs, leftOut, sharedWith = [], second } = status;
   const gt = useGT();
   const m = useMessages();
   const formatTime = useSandboxTime();
@@ -402,6 +403,11 @@ function SandboxSection({ threadRef, status, binding }: BoundProps) {
         {other ? (
           <span className="text-muted-foreground wrap-anywhere">
             {computeSharedLabel(sharedWith.length, sharer?.title, m)}
+          </span>
+        ) : null}
+        {second ? (
+          <span className="text-muted-foreground wrap-anywhere">
+            {computeSecondLabel(second, m)}
           </span>
         ) : null}
         <SandboxNote status={status} binding={binding} />

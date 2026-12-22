@@ -560,11 +560,23 @@ describe("GuestWorkspace", () => {
 
       // Another copy for the same thread keeps the replaced files.
       const copy = worker(stateB, [root], "thread-a", "work-d");
-      yield* upload(copy, blobs);
+      // What the last one came with is there already, for this thread only.
+      const end = { kind: "fetchBlob" as const, digest: large.digest, offset: bytes.length };
+      const stranger = worker(stateB, [root], "thread-b", "work-e");
+      assert.strictEqual((yield* Effect.flip(stranger.send(end))).code, "not_found");
+      yield* copy.send(end);
+      yield* upload(copy, new Map([...blobs].filter(([key]) => key !== large.digest)));
       yield* copy.send(restore);
       assert.isFalse(exists(root, "after.md"));
-      const kept = NodeFS.readdirSync(dir).find((name) => name.startsWith("work.t3-previous-"));
-      assert.isTrue(exists(NodePath.join(dir, kept ?? "missing"), "after.md"));
+      const kept = () =>
+        NodeFS.readdirSync(dir).filter((name) => name.startsWith("work.t3-previous-"));
+      assert.isTrue(exists(NodePath.join(dir, kept()[0] ?? "missing"), "after.md"));
+      write(root, "later.md", "later\n");
+      const next = worker(stateB, [root], "thread-a", "work-f");
+      yield* upload(next, blobs);
+      yield* next.send(restore);
+      assert.lengthOf(kept(), 1);
+      assert.isTrue(exists(NodePath.join(dir, kept()[0] ?? "missing"), "later.md"));
     }).pipe(Effect.scoped),
   );
 

@@ -42909,6 +42909,16 @@
     ],
     " weiteren"
   ],
+  "231a30e8aafc719b": [
+    "Arbeitet auch in einer zweiten Sandbox: ",
+    [
+      "name"
+    ],
+    " · ",
+    [
+      "cost"
+    ]
+  ],
   "e953b05bfec4827f": "Keine Skills in dieser Sandbox",
   "94eb25cf803e7007": "Nicht aus einer Sandbox",
   "14c421ee1606635d": "Dabei würden die Dateien auf dem Rechner des Threads verwendet, nicht die in seiner Sandbox. Hol den Thread zuerst dorthin zurück, um fortzufahren. In der Sandbox geänderte Dateien bleiben in der Sandbox.",

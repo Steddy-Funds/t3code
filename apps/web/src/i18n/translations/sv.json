@@ -25345,16 +25345,48 @@
   "83e401c9b32fed14": [["provider"], " är avstängd eller borttagen"],
   "ae1a5cc22a134689": "Trådens sandlådor skapas där tills du väljer en annan.",
   "887d50da43cfadef": "Om installationen av paketet docker-sbx avbröts slutför T3 Code den.",
-  "db9e6bdf8cb878e3": ["T3 Code uppdaterar paketlistorna på ", ["machine"], " och installerar paketet docker-sbx. Om Dockers paketkälla saknas där lägger ett skript från get.docker.com till den först, med paketen ca-certificates och curl."],
-  "cb669bcf6c9f7208": ["Om din användare på ", ["machine"], " inte kan köra virtuella maskiner än lägger T3 Code till den i gruppen kvm och ger den åtkomst till /dev/kvm."],
+  "db9e6bdf8cb878e3": [
+    "T3 Code uppdaterar paketlistorna på ",
+    ["machine"],
+    " och installerar paketet docker-sbx. Om Dockers paketkälla saknas där lägger ett skript från get.docker.com till den först, med paketen ca-certificates och curl."
+  ],
+  "cb669bcf6c9f7208": [
+    "Om din användare på ",
+    ["machine"],
+    " inte kan köra virtuella maskiner än lägger T3 Code till den i gruppen kvm och ger den åtkomst till /dev/kvm."
+  ],
   "79c6022045a13418": "Det här körs med administratörsrättigheter. Om din användare har dem där utan lösenord frågar T3 Code inte efter något. Annars visar det kommandot du ska köra.",
-  "357d5a56272a8a42": ["Dockers sida ska visa koden ", ["code"], ". Den kan också öppnas på ", ["machine"], ". Det fortsätter här av sig självt när du har loggat in."],
-  "66cc9e516594368a": ["Dockers sida kan också öppnas på ", ["machine"], ". Det fortsätter här av sig självt när du har loggat in."],
-  "72e71b960dcd00ba": ["Kör det här i en terminal på ", ["machine"], " och välj sedan Kontrollera igen. Om docker-sbx inte hittas rättar du Dockers paketkälla i ", ["file"], " och kör det igen."],
+  "357d5a56272a8a42": [
+    "Dockers sida ska visa koden ",
+    ["code"],
+    ". Den kan också öppnas på ",
+    ["machine"],
+    ". Det fortsätter här av sig självt när du har loggat in."
+  ],
+  "66cc9e516594368a": [
+    "Dockers sida kan också öppnas på ",
+    ["machine"],
+    ". Det fortsätter här av sig självt när du har loggat in."
+  ],
+  "72e71b960dcd00ba": [
+    "Kör det här i en terminal på ",
+    ["machine"],
+    " och välj sedan Kontrollera igen. Om docker-sbx inte hittas rättar du Dockers paketkälla i ",
+    ["file"],
+    " och kör det igen."
+  ],
   "14a3fffb94e8fe4b": ["En annan installation på ", ["machine"], " är inte klar"],
-  "3e04185750b41bb9": ["Den måste slutföras först, och det gör T3 Code inte av sig självt. Kör det här i en terminal på ", ["machine"], " och välj sedan Kontrollera igen."],
+  "3e04185750b41bb9": [
+    "Den måste slutföras först, och det gör T3 Code inte av sig självt. Kör det här i en terminal på ",
+    ["machine"],
+    " och välj sedan Kontrollera igen."
+  ],
   "bccb553506585bfc": ["Dockers paketkälla på ", ["machine"], " har inte docker-sbx"],
-  "aed814ee5f167656": ["Den finns i ", ["file"], ". Rätta den, eller ta bort den så att T3 Code lägger till Dockers egen, och välj sedan Kontrollera igen."],
+  "aed814ee5f167656": [
+    "Den finns i ",
+    ["file"],
+    ". Rätta den, eller ta bort den så att T3 Code lägger till Dockers egen, och välj sedan Kontrollera igen."
+  ],
   "6bc04c43ab6319af": "Varje sandlåda är en sådan. Om den här Macen själv är en virtuell maskin måste dess värd tillåta nästlad virtualisering. Välj sedan Kontrollera igen.",
   "1571cdbd139708bd": "Sandlådan har avslutats · utgiftsgränsen är nådd",
   "b1f02b4075307538": "Sandlådan har avslutats · dess leverantör tar inte emot nya",
@@ -25660,8 +25692,16 @@
   "74e10e966c378336": "Sandlåda",
   "bf683986bcd46221": "Ny sandlåda · leverantören är inte tillgänglig",
   "e04aca799b09967b": ["T3 Code installerar docker/tap/sbx på ", ["machine"], " med Homebrew."],
-  "8a4219ff3a957f97": ["T3 Code installerar Docker.sbx på ", ["machine"], " med winget, för din användare där."],
-  "e4c89b63d3849a57": ["Du loggar in med ett Docker-konto, om ", ["machine"], " inte redan är inloggad."],
+  "8a4219ff3a957f97": [
+    "T3 Code installerar Docker.sbx på ",
+    ["machine"],
+    " med winget, för din användare där."
+  ],
+  "e4c89b63d3849a57": [
+    "Du loggar in med ett Docker-konto, om ",
+    ["machine"],
+    " inte redan är inloggad."
+  ],
   "99d043827d20b07e": "Sandlådor får Dockers nätverksregler ”balanced”, om du inte har angett andra.",
   "3cfb5b36f2689637": "Konfigurera igen",
   "25de99c50ccb5035": "Stoppas när det här steget är klart…",
@@ -25673,7 +25713,11 @@
   "92762617287a3454": "Ber Docker om en inloggning…",
   "6a1e0626288ad42a": ["Docker stöder inte ", ["machine"]],
   "5c16bada1a878f72": "Ett steg kräver en administratörs lösenord",
-  "48828e3aa6bf3cd8": ["Kör det här i en terminal på ", ["machine"], " och välj sedan Kontrollera igen. T3 Code gör resten."],
+  "48828e3aa6bf3cd8": [
+    "Kör det här i en terminal på ",
+    ["machine"],
+    " och välj sedan Kontrollera igen. T3 Code gör resten."
+  ],
   "96c0ac9e641f4b5d": ["Installera Homebrew på ", ["machine"]],
   "7753bd675a06cc54": "Docker Sandboxes installeras där via Homebrew. Installera det och välj sedan Kontrollera igen.",
   "8cad6910b441d4bd": ["Installera winget på ", ["machine"]],
@@ -25681,9 +25725,17 @@
   "85ab5191b606f32d": [["machine"], " kan inte köra virtuella maskiner"],
   "329d99000b354c2a": "Varje sandlåda är en sådan. Slå på virtualisering i BIOS- eller UEFI-inställningarna. Om det här själv är en virtuell maskin måste dess värd tillåta nästlad virtualisering. Välj sedan Kontrollera igen.",
   "3256b428196e9fcf": "Slå på Windows Hypervisor-plattformen",
-  "5dc61146180cd4bc": ["Kör det här i PowerShell som administratör på ", ["machine"], ". Starta om Windows om du ombeds göra det och välj sedan Kontrollera igen."],
+  "5dc61146180cd4bc": [
+    "Kör det här i PowerShell som administratör på ",
+    ["machine"],
+    ". Starta om Windows om du ombeds göra det och välj sedan Kontrollera igen."
+  ],
   "1d72663ef3ced636": ["Logga in igen på ", ["machine"]],
-  "d5ab6585cc8328d6": ["Din användare får köra virtuella maskiner från och med nästa inloggning. Starta om ", ["machine"], ", eller logga ut och in där och starta T3 Code igen. Välj sedan Kontrollera igen."],
+  "d5ab6585cc8328d6": [
+    "Din användare får köra virtuella maskiner från och med nästa inloggning. Starta om ",
+    ["machine"],
+    ", eller logga ut och in där och starta T3 Code igen. Välj sedan Kontrollera igen."
+  ],
   "f15996e8f1e2979c": "Du är inte inloggad på Docker än",
   "2262cbb5d6274c3d": "Inloggningen gick ut eller nekades. Välj Kontrollera igen för en ny.",
   "de4e59219fb53bef": ["Docker Sandboxes fungerar inte på ", ["machine"], " än"],

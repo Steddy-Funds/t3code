@@ -25649,16 +25649,52 @@
   "83e401c9b32fed14": [["provider"], " est désactivé ou supprimé"],
   "ae1a5cc22a134689": "Les bacs à sable de ce fil y sont créés jusqu’à ce que vous en choisissiez un autre.",
   "887d50da43cfadef": "Si l’installation du paquet docker-sbx a été interrompue, T3 Code la termine.",
-  "db9e6bdf8cb878e3": ["T3 Code actualise les listes de paquets de ", ["machine"], " et installe le paquet docker-sbx. Si la source de paquets de Docker y manque, un script de get.docker.com l’ajoute d’abord, avec les paquets ca-certificates et curl."],
-  "cb669bcf6c9f7208": ["Si votre utilisateur sur ", ["machine"], " ne peut pas encore exécuter de machines virtuelles, T3 Code l’ajoute au groupe kvm et lui donne accès à /dev/kvm."],
+  "db9e6bdf8cb878e3": [
+    "T3 Code actualise les listes de paquets de ",
+    ["machine"],
+    " et installe le paquet docker-sbx. Si la source de paquets de Docker y manque, un script de get.docker.com l’ajoute d’abord, avec les paquets ca-certificates et curl."
+  ],
+  "cb669bcf6c9f7208": [
+    "Si votre utilisateur sur ",
+    ["machine"],
+    " ne peut pas encore exécuter de machines virtuelles, T3 Code l’ajoute au groupe kvm et lui donne accès à /dev/kvm."
+  ],
   "79c6022045a13418": "Cela s’exécute avec les droits d’administrateur. Si votre utilisateur les a sans mot de passe, T3 Code n’en demande pas. Sinon, il vous montre la commande à exécuter.",
-  "357d5a56272a8a42": ["La page de Docker doit afficher le code ", ["code"], ". Elle peut aussi s’ouvrir sur ", ["machine"], ". La suite se fait ici toute seule une fois que vous êtes connecté."],
-  "66cc9e516594368a": ["La page de Docker peut aussi s’ouvrir sur ", ["machine"], ". La suite se fait ici toute seule une fois que vous êtes connecté."],
-  "72e71b960dcd00ba": ["Exécutez ceci dans un terminal sur ", ["machine"], ", puis choisissez Vérifier à nouveau. Si docker-sbx est introuvable, corrigez la source de paquets de Docker dans ", ["file"], " et réessayez."],
+  "357d5a56272a8a42": [
+    "La page de Docker doit afficher le code ",
+    ["code"],
+    ". Elle peut aussi s’ouvrir sur ",
+    ["machine"],
+    ". La suite se fait ici toute seule une fois que vous êtes connecté."
+  ],
+  "66cc9e516594368a": [
+    "La page de Docker peut aussi s’ouvrir sur ",
+    ["machine"],
+    ". La suite se fait ici toute seule une fois que vous êtes connecté."
+  ],
+  "72e71b960dcd00ba": [
+    "Exécutez ceci dans un terminal sur ",
+    ["machine"],
+    ", puis choisissez Vérifier à nouveau. Si docker-sbx est introuvable, corrigez la source de paquets de Docker dans ",
+    ["file"],
+    " et réessayez."
+  ],
   "14a3fffb94e8fe4b": ["Une autre installation sur ", ["machine"], " n’est pas terminée"],
-  "3e04185750b41bb9": ["Elle doit d’abord se terminer, et T3 Code ne le fait pas de lui-même. Exécutez ceci dans un terminal sur ", ["machine"], ", puis choisissez Vérifier à nouveau."],
-  "bccb553506585bfc": ["La source de paquets de Docker sur ", ["machine"], " ne propose pas docker-sbx"],
-  "aed814ee5f167656": ["Elle se trouve dans ", ["file"], ". Corrigez-la, ou supprimez-la pour que T3 Code ajoute celle de Docker, puis choisissez Vérifier à nouveau."],
+  "3e04185750b41bb9": [
+    "Elle doit d’abord se terminer, et T3 Code ne le fait pas de lui-même. Exécutez ceci dans un terminal sur ",
+    ["machine"],
+    ", puis choisissez Vérifier à nouveau."
+  ],
+  "bccb553506585bfc": [
+    "La source de paquets de Docker sur ",
+    ["machine"],
+    " ne propose pas docker-sbx"
+  ],
+  "aed814ee5f167656": [
+    "Elle se trouve dans ",
+    ["file"],
+    ". Corrigez-la, ou supprimez-la pour que T3 Code ajoute celle de Docker, puis choisissez Vérifier à nouveau."
+  ],
   "6bc04c43ab6319af": "Chaque bac à sable en est une. Si ce Mac est déjà une machine virtuelle, son hôte doit autoriser la virtualisation imbriquée. Choisissez ensuite Vérifier à nouveau.",
   "1571cdbd139708bd": "Bac à sable terminé · limite de dépenses atteinte",
   "b1f02b4075307538": "Bac à sable terminé · son fournisseur n’en accepte pas de nouveaux",
@@ -25964,8 +26000,16 @@
   "74e10e966c378336": "Bac à sable",
   "bf683986bcd46221": "Nouveau bac à sable · fournisseur indisponible",
   "e04aca799b09967b": ["T3 Code installe docker/tap/sbx sur ", ["machine"], " avec Homebrew."],
-  "8a4219ff3a957f97": ["T3 Code installe Docker.sbx sur ", ["machine"], " avec winget, pour votre utilisateur."],
-  "e4c89b63d3849a57": ["Vous vous connectez avec un compte Docker, sauf si ", ["machine"], " l’est déjà."],
+  "8a4219ff3a957f97": [
+    "T3 Code installe Docker.sbx sur ",
+    ["machine"],
+    " avec winget, pour votre utilisateur."
+  ],
+  "e4c89b63d3849a57": [
+    "Vous vous connectez avec un compte Docker, sauf si ",
+    ["machine"],
+    " l’est déjà."
+  ],
   "99d043827d20b07e": "Les bacs à sable reçoivent les règles réseau « balanced » de Docker, sauf si vous en avez défini d’autres.",
   "3cfb5b36f2689637": "Configurer à nouveau",
   "25de99c50ccb5035": "Arrêt dès que cette étape est terminée…",
@@ -25977,7 +26021,11 @@
   "92762617287a3454": "Demande de connexion à Docker…",
   "6a1e0626288ad42a": ["Docker ne prend pas en charge ", ["machine"]],
   "5c16bada1a878f72": "Une étape nécessite le mot de passe d’un administrateur",
-  "48828e3aa6bf3cd8": ["Exécutez ceci dans un terminal sur ", ["machine"], ", puis choisissez Vérifier à nouveau. T3 Code fait le reste."],
+  "48828e3aa6bf3cd8": [
+    "Exécutez ceci dans un terminal sur ",
+    ["machine"],
+    ", puis choisissez Vérifier à nouveau. T3 Code fait le reste."
+  ],
   "96c0ac9e641f4b5d": ["Installez Homebrew sur ", ["machine"]],
   "7753bd675a06cc54": "Docker Sandboxes s’y installe avec Homebrew. Installez-le, puis choisissez Vérifier à nouveau.",
   "8cad6910b441d4bd": ["Installez winget sur ", ["machine"]],
@@ -25985,9 +26033,17 @@
   "85ab5191b606f32d": [["machine"], " ne peut pas exécuter de machines virtuelles"],
   "329d99000b354c2a": "Chaque bac à sable en est une. Activez la virtualisation dans les réglages du BIOS ou de l’UEFI. S’il s’agit déjà d’une machine virtuelle, son hôte doit autoriser la virtualisation imbriquée. Choisissez ensuite Vérifier à nouveau.",
   "3256b428196e9fcf": "Activez la plateforme de l’hyperviseur Windows",
-  "5dc61146180cd4bc": ["Exécutez ceci dans PowerShell en tant qu’administrateur sur ", ["machine"], ". Redémarrez Windows s’il vous le demande, puis choisissez Vérifier à nouveau."],
+  "5dc61146180cd4bc": [
+    "Exécutez ceci dans PowerShell en tant qu’administrateur sur ",
+    ["machine"],
+    ". Redémarrez Windows s’il vous le demande, puis choisissez Vérifier à nouveau."
+  ],
   "1d72663ef3ced636": ["Reconnectez-vous sur ", ["machine"]],
-  "d5ab6585cc8328d6": ["Votre utilisateur pourra exécuter des machines virtuelles dès sa prochaine ouverture de session. Redémarrez ", ["machine"], ", ou fermez puis rouvrez la session et relancez T3 Code. Choisissez ensuite Vérifier à nouveau."],
+  "d5ab6585cc8328d6": [
+    "Votre utilisateur pourra exécuter des machines virtuelles dès sa prochaine ouverture de session. Redémarrez ",
+    ["machine"],
+    ", ou fermez puis rouvrez la session et relancez T3 Code. Choisissez ensuite Vérifier à nouveau."
+  ],
   "f15996e8f1e2979c": "Vous n’êtes pas encore connecté à Docker",
   "2262cbb5d6274c3d": "La connexion a expiré ou a été refusée. Choisissez Vérifier à nouveau pour en obtenir une nouvelle.",
   "de4e59219fb53bef": ["Docker Sandboxes ne fonctionne pas encore sur ", ["machine"]],

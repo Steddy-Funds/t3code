@@ -25532,16 +25532,48 @@
   "83e401c9b32fed14": [["provider"], " está desactivado o se ha quitado"],
   "ae1a5cc22a134689": "Los sandboxes de este hilo se crean allí hasta que elijas otro.",
   "887d50da43cfadef": "Si la instalación del paquete docker-sbx quedó a medias, T3 Code la termina.",
-  "db9e6bdf8cb878e3": ["T3 Code actualiza las listas de paquetes de ", ["machine"], " e instala el paquete docker-sbx. Si allí falta el origen de paquetes de Docker, un script de get.docker.com lo añade antes, junto con los paquetes ca-certificates y curl."],
-  "cb669bcf6c9f7208": ["Si tu usuario en ", ["machine"], " aún no puede ejecutar máquinas virtuales, T3 Code lo añade al grupo kvm y le da acceso a /dev/kvm."],
+  "db9e6bdf8cb878e3": [
+    "T3 Code actualiza las listas de paquetes de ",
+    ["machine"],
+    " e instala el paquete docker-sbx. Si allí falta el origen de paquetes de Docker, un script de get.docker.com lo añade antes, junto con los paquetes ca-certificates y curl."
+  ],
+  "cb669bcf6c9f7208": [
+    "Si tu usuario en ",
+    ["machine"],
+    " aún no puede ejecutar máquinas virtuales, T3 Code lo añade al grupo kvm y le da acceso a /dev/kvm."
+  ],
   "79c6022045a13418": "Esto se ejecuta con permisos de administrador. Si tu usuario los tiene allí sin contraseña, T3 Code no la pide. Si no, te muestra el comando que debes ejecutar.",
-  "357d5a56272a8a42": ["La página de Docker debe mostrar el código ", ["code"], ". También puede abrirse en ", ["machine"], ". Aquí continúa por sí solo cuando hayas iniciado sesión."],
-  "66cc9e516594368a": ["La página de Docker también puede abrirse en ", ["machine"], ". Aquí continúa por sí solo cuando hayas iniciado sesión."],
-  "72e71b960dcd00ba": ["Ejecuta esto en un terminal en ", ["machine"], " y elige Volver a comprobar. Si no encuentra docker-sbx, corrige el origen de paquetes de Docker en ", ["file"], " y ejecútalo de nuevo."],
+  "357d5a56272a8a42": [
+    "La página de Docker debe mostrar el código ",
+    ["code"],
+    ". También puede abrirse en ",
+    ["machine"],
+    ". Aquí continúa por sí solo cuando hayas iniciado sesión."
+  ],
+  "66cc9e516594368a": [
+    "La página de Docker también puede abrirse en ",
+    ["machine"],
+    ". Aquí continúa por sí solo cuando hayas iniciado sesión."
+  ],
+  "72e71b960dcd00ba": [
+    "Ejecuta esto en un terminal en ",
+    ["machine"],
+    " y elige Volver a comprobar. Si no encuentra docker-sbx, corrige el origen de paquetes de Docker en ",
+    ["file"],
+    " y ejecútalo de nuevo."
+  ],
   "14a3fffb94e8fe4b": ["Otra instalación en ", ["machine"], " no ha terminado"],
-  "3e04185750b41bb9": ["Tiene que terminar antes, y T3 Code no lo hace por su cuenta. Ejecuta esto en un terminal en ", ["machine"], " y elige Volver a comprobar."],
+  "3e04185750b41bb9": [
+    "Tiene que terminar antes, y T3 Code no lo hace por su cuenta. Ejecuta esto en un terminal en ",
+    ["machine"],
+    " y elige Volver a comprobar."
+  ],
   "bccb553506585bfc": ["El origen de paquetes de Docker en ", ["machine"], " no ofrece docker-sbx"],
-  "aed814ee5f167656": ["Está en ", ["file"], ". Corrígelo, o quítalo para que T3 Code añada el de Docker, y elige Volver a comprobar."],
+  "aed814ee5f167656": [
+    "Está en ",
+    ["file"],
+    ". Corrígelo, o quítalo para que T3 Code añada el de Docker, y elige Volver a comprobar."
+  ],
   "6bc04c43ab6319af": "Cada sandbox es una. Si este Mac ya es una máquina virtual, su anfitrión debe permitir la virtualización anidada. Después elige Volver a comprobar.",
   "1571cdbd139708bd": "El sandbox ha finalizado · se alcanzó el límite de gasto",
   "b1f02b4075307538": "El sandbox ha finalizado · su proveedor no acepta nuevos",
@@ -25847,8 +25879,16 @@
   "74e10e966c378336": "Sandbox",
   "bf683986bcd46221": "Nuevo sandbox · proveedor no disponible",
   "e04aca799b09967b": ["T3 Code instala docker/tap/sbx en ", ["machine"], " con Homebrew."],
-  "8a4219ff3a957f97": ["T3 Code instala Docker.sbx en ", ["machine"], " con winget, para tu usuario."],
-  "e4c89b63d3849a57": ["Inicias sesión con una cuenta de Docker, salvo que ", ["machine"], " ya la tenga iniciada."],
+  "8a4219ff3a957f97": [
+    "T3 Code instala Docker.sbx en ",
+    ["machine"],
+    " con winget, para tu usuario."
+  ],
+  "e4c89b63d3849a57": [
+    "Inicias sesión con una cuenta de Docker, salvo que ",
+    ["machine"],
+    " ya la tenga iniciada."
+  ],
   "99d043827d20b07e": "Los sandboxes reciben las reglas de red «balanced» de Docker, salvo que hayas definido otras.",
   "3cfb5b36f2689637": "Volver a configurar",
   "25de99c50ccb5035": "Se detendrá cuando termine este paso…",
@@ -25860,7 +25900,11 @@
   "92762617287a3454": "Pidiendo a Docker un inicio de sesión…",
   "6a1e0626288ad42a": ["Docker no es compatible con ", ["machine"]],
   "5c16bada1a878f72": "Un paso necesita la contraseña de un administrador",
-  "48828e3aa6bf3cd8": ["Ejecuta esto en un terminal en ", ["machine"], " y elige Volver a comprobar. T3 Code hace el resto."],
+  "48828e3aa6bf3cd8": [
+    "Ejecuta esto en un terminal en ",
+    ["machine"],
+    " y elige Volver a comprobar. T3 Code hace el resto."
+  ],
   "96c0ac9e641f4b5d": ["Instala Homebrew en ", ["machine"]],
   "7753bd675a06cc54": "Allí, Docker Sandboxes se instala con Homebrew. Instálalo y elige Volver a comprobar.",
   "8cad6910b441d4bd": ["Instala winget en ", ["machine"]],
@@ -25868,9 +25912,17 @@
   "85ab5191b606f32d": [["machine"], " no puede ejecutar máquinas virtuales"],
   "329d99000b354c2a": "Cada sandbox es una. Activa la virtualización en los ajustes de BIOS o UEFI. Si esto ya es una máquina virtual, su anfitrión debe permitir la virtualización anidada. Después elige Volver a comprobar.",
   "3256b428196e9fcf": "Activa la Plataforma del hipervisor de Windows",
-  "5dc61146180cd4bc": ["Ejecuta esto en PowerShell como administrador en ", ["machine"], ". Reinicia Windows si te lo pide y elige Volver a comprobar."],
+  "5dc61146180cd4bc": [
+    "Ejecuta esto en PowerShell como administrador en ",
+    ["machine"],
+    ". Reinicia Windows si te lo pide y elige Volver a comprobar."
+  ],
   "1d72663ef3ced636": ["Vuelve a iniciar sesión en ", ["machine"]],
-  "d5ab6585cc8328d6": ["Tu usuario podrá ejecutar máquinas virtuales a partir del próximo inicio de sesión. Reinicia ", ["machine"], ", o cierra y vuelve a iniciar sesión allí e inicia T3 Code de nuevo. Después elige Volver a comprobar."],
+  "d5ab6585cc8328d6": [
+    "Tu usuario podrá ejecutar máquinas virtuales a partir del próximo inicio de sesión. Reinicia ",
+    ["machine"],
+    ", o cierra y vuelve a iniciar sesión allí e inicia T3 Code de nuevo. Después elige Volver a comprobar."
+  ],
   "f15996e8f1e2979c": "Aún no has iniciado sesión en Docker",
   "2262cbb5d6274c3d": "El inicio de sesión caducó o se rechazó. Elige Volver a comprobar para obtener uno nuevo.",
   "de4e59219fb53bef": ["Docker Sandboxes aún no funciona en ", ["machine"]],

@@ -3835,11 +3835,17 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         branch: null,
         worktreePath: process.cwd(),
       });
-      const send = (key: string, createdBy: "user" | "agent", start: boolean) =>
+      const send = (
+        key: string,
+        createdBy: "user" | "agent",
+        start: boolean,
+        from: { readonly senderThreadId?: ThreadId; readonly steerFollowUpOfRunId?: RunId } = {},
+      ) =>
         orchestrator.dispatch({
           type: "message.dispatch",
           createdBy,
-          creationSource: createdBy === "user" ? "web" : "server",
+          creationSource: createdBy === "user" ? "web" : from.senderThreadId ? "mcp" : "server",
+          ...from,
           commandId: CommandId.make(`${threadId}:message:${key}`),
           threadId,
           messageId: MessageId.make(`${threadId}:message:${key}`),
@@ -4009,6 +4015,81 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         .pipe(Effect.flip);
       assert.include(String(resume.cause), "Retry worktree setup");
       assert.isTrue((yield* dispatcher.runFor("issue")).queueHeld);
+    }),
+  );
+
+  it.effect("holds what other agents wrote when a thread leaves its sandbox", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threadId = ThreadId.make("runtime-layer-leave-sandbox");
+      const senderThreadId = ThreadId.make("runtime-layer-leave-sandbox-sender");
+      const { send, runFor, end, startedRunIds } = yield* queueTestThread(threadId);
+      const witness = yield* queueTestThread(ThreadId.make("runtime-layer-leave-sandbox-witness"));
+      const holdOf = Effect.fnUntraced(function* (key: string) {
+        const { status, queueHeld, heldForPerson } = yield* runFor(key);
+        return [status, queueHeld === true, heldForPerson === true];
+      });
+      const held = ["queued", true, true];
+      yield* send("active", "user", true);
+      yield* send("agent", "agent", false, { senderThreadId });
+      yield* send("user", "user", false);
+      // What T3 says once a task of this thread is done.
+      yield* send("wake", "agent", false);
+
+      yield* orchestrator.leaveSandbox(threadId, Effect.fail("busy")).pipe(Effect.flip);
+      assert.deepEqual(yield* holdOf("agent"), ["queued", false, false]);
+
+      const active = yield* runFor("active");
+      yield* orchestrator.leaveSandbox(
+        threadId,
+        Effect.gen(function* () {
+          assert.deepEqual(yield* holdOf("agent"), held);
+          yield* end("active", "completed");
+        }),
+      );
+      assert.equal(yield* Queue.take(startedRunIds), (yield* runFor("user")).id);
+      yield* send("later wake", "agent", false);
+      assert.deepEqual(yield* holdOf("later wake"), ["queued", false, false]);
+
+      // Its turn ended before the agent read this one.
+      const { messages } = yield* orchestrator.getThreadProjection(threadId);
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`${threadId}:steer`),
+            type: "message.updated",
+            threadId,
+            runId: active.id,
+            occurredAt: yield* DateTime.now,
+            payload: {
+              ...messages.find((message) => message.runId === active.id)!,
+              id: MessageId.make(`${threadId}:message:steer`),
+              createdBy: "agent",
+              senderThreadId,
+            },
+          },
+        ],
+      });
+      yield* send("steer", "agent", false, { senderThreadId, steerFollowUpOfRunId: active.id });
+
+      yield* end("user", "completed");
+      assert.equal(yield* Queue.take(startedRunIds), (yield* runFor("wake")).id);
+      yield* end("wake", "completed");
+      assert.equal(yield* Queue.take(startedRunIds), (yield* runFor("later wake")).id);
+      yield* witness.send("active", "agent", true);
+      yield* witness.send("queued", "agent", false);
+      yield* end("later wake", "completed");
+      yield* witness.end("active", "completed");
+      yield* Queue.take(witness.startedRunIds);
+      assert.deepEqual(yield* holdOf("agent"), held);
+      assert.deepEqual(yield* holdOf("steer"), held);
+
+      yield* send("next", "user", true);
+      assert.deepEqual(yield* holdOf("agent"), ["queued", false, false]);
+      yield* send("late", "agent", false, { senderThreadId });
+      yield* orchestrator.leaveSandbox(threadId, Effect.void);
+      assert.isTrue((yield* runFor("late")).heldForPerson);
     }),
   );
 

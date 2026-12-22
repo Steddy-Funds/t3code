@@ -79,6 +79,8 @@ export const ComputeFailureReason = Schema.Literals([
   "digest",
   /** The provider's own client on this machine isn't signed in. */
   "signed_out",
+  /** T3 keeps a file of this name back, whatever it holds. */
+  "withheld",
 ]);
 export type ComputeFailureReason = typeof ComputeFailureReason.Type;
 

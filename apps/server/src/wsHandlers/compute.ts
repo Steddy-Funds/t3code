@@ -1,7 +1,13 @@
-import { WS_METHODS, type ComputeAnswerMachineInput } from "@t3tools/contracts";
+import {
+  WS_METHODS,
+  type ComputeAnswerMachineInput,
+  type ComputeUnbindInput,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
 
 import type { ComputeActor } from "../compute/ComputePorts.ts";
 import type { ComputeService } from "../compute/ComputeService.ts";
+import { failure } from "../compute/Core.ts";
 import { answerMachine } from "../compute/MachineAccess.ts";
 import type { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 
@@ -19,7 +25,14 @@ export function computeHandlers(
     [WS_METHODS.computeList]: handle(compute.list),
     [WS_METHODS.computePlace]: handle(compute.place),
     [WS_METHODS.computeBind]: handle(compute.bind),
-    [WS_METHODS.computeUnbind]: handle(compute.unbind),
+    [WS_METHODS.computeUnbind]: (input: ComputeUnbindInput) =>
+      threads
+        .leaveSandbox(input.threadId, compute.unbind(actor, input))
+        .pipe(
+          Effect.mapError((error) =>
+            error._tag === "ComputeFailure" ? error : failure("unavailable", "storage"),
+          ),
+        ),
     [WS_METHODS.computeGrant]: handle(compute.grant),
     [WS_METHODS.computeGrants]: handle(compute.grants),
     [WS_METHODS.computeRevoke]: handle(compute.revoke),

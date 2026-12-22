@@ -89,6 +89,15 @@ export class ComputeStartFailure extends Schema.TaggedError<ComputeStartFailure>
 export const cannotStart = (problem: ComputeStartProblem, start: ComputeSandboxStart = {}) =>
   new ComputeStartFailure({ start: { ...start, problem } });
 
+/** For a task that found no room, what the thread that gave it can do instead. */
+export const withShared = (error: ComputeStartFailure) =>
+  error.start.problem?.reason === "no_room"
+    ? new ComputeStartFailure({
+        start: error.start,
+        detail: `${error.message} Isolation "shared" runs this task in the sandbox of the thread that gave it.`,
+      })
+    : error;
+
 /** Why a task can't start from the files of the thread that gave it, for that thread's agent. */
 export function parentUnsaved({ code, reason }: ComputeFailure, approve: readonly string[] = []) {
   const more = approve.length - 5;

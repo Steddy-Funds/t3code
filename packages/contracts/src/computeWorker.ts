@@ -197,6 +197,7 @@ export const ComputeWorkerResult = Schema.Union([
     kind: Schema.Literal("commits"),
     head: Schema.NullOr(ComputeCommit),
     uncommitted: NonNegativeInt,
+    uncommittedFiles: Schema.optionalKey(Schema.Array(Schema.String)),
     /** How many commits come after `start` and `tip`. Null when `head` does not build on `start`. */
     ahead: Schema.NullOr(NonNegativeInt),
     pack: Schema.NullOr(ComputeDigest),

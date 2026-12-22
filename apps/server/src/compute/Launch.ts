@@ -75,13 +75,19 @@ const startChangesText = {
   parent:
     "This sandbox started with all files of the thread that gave you the task, its uncommitted changes included, so `git status` lists those too. They are not yours: add only your own changes to a commit, by name.",
   machine:
-    "This sandbox started with the uncommitted changes the user had on their machine, so `git status` lists those too. They are the user's. If your work needs them, commit them first, as a commit of their own, and say so in your reply. If not, leave them out of your commits. New files over 32 MB and files named like ones with logins stayed on their machine.",
+    "This sandbox started with the uncommitted changes the user had on their machine, so `git status` lists those too. They are the user's. If your work needs them, commit them first, as a commit of their own, and say so in your reply. If not, leave them out of your commits.",
   run: "This sandbox started with the files an earlier run started with, uncommitted changes included, so `git status` lists those too. If your work needs them, commit them first, as a commit of their own, and say so in your reply. If not, leave them out of your commits.",
 };
+
+const stayedText = (stayed: ComputeLeftOut | undefined) =>
+  stayed
+    ? `These uncommitted files of the user stayed on their machine, so this sandbox doesn't have them as they are there. If your work needs one, say so in your reply:\n${leftList(stayed, [])}`
+    : "";
 
 export function computeInstructions(context: ComputeSessionContext) {
   const {
     startChanges,
+    stayed,
     binding,
     grants,
     instructions,
@@ -116,6 +122,7 @@ export function computeInstructions(context: ComputeSessionContext) {
         ? "`machines` below are the user's own, outside this sandbox, and this thread may use them until its access expires: pass one's target to a compute tool."
         : "",
     startChanges ? startChangesText[startChanges] : "",
+    stayedText(stayed),
     JSON.stringify(location),
     instructions,
     skillIndex ? "Available skills\n" + skillIndex : "",

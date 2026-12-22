@@ -86,6 +86,8 @@ export const ComputeFailureReason = Schema.Literals([
   /** Git still lists conflicts there, of a merge, rebase, cherry-pick or stash. */
   "merge",
   "submodule",
+  /** Git or a file stopped it in the thread's own folder on the machine. Only a return says so. */
+  "folder",
 ]);
 export type ComputeFailureReason = typeof ComputeFailureReason.Type;
 
@@ -719,6 +721,8 @@ export const ComputeBindingStatus = Schema.Struct({
       commits: Schema.Boolean,
       /** Files that had uncommitted changes and have them here now. */
       uncommitted: NonNegativeInt,
+      /** The save that came along. */
+      snapshotDigest: Schema.optionalKey(ComputeDigest),
     }),
   ),
   /** The thread came back from the machine. Its agent is told once. */
@@ -737,6 +741,8 @@ export const ComputeBindingStatus = Schema.Struct({
   adapterName: Schema.optionalKey(Id),
   /** What the last save had to leave out. It is still in the sandbox, unless that has ended. */
   leftOut: Schema.optionalKey(ComputeLeftOut),
+  /** Uncommitted changes that stayed on the machine when it took the others along. */
+  stayed: Schema.optionalKey(ComputeLeftOut),
   /** When the provider ends the sandbox. Absent for one that isn't made for a time. */
   expiresAtMs: Schema.optionalKey(PositiveInt),
   holds: Schema.optionalKey(Schema.Array(ComputeHold)),
@@ -785,6 +791,8 @@ export const ComputeSessionContext = Schema.Struct({
   skillIndex: Schema.String.check(Schema.isMaxLength(262144)),
   /** Whose uncommitted changes the sandbox started with, if any. */
   startChanges: Schema.optionalKey(Schema.Literals(["parent", "run", "machine"])),
+  /** Those of the machine that stayed there. */
+  stayed: Schema.optionalKey(ComputeLeftOut),
   /** What the user calls the sandbox and the machine that runs it. */
   sandboxName: Schema.optionalKey(Id),
   hostName: Schema.optionalKey(Id),

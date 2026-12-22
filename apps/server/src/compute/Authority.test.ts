@@ -39,7 +39,7 @@ import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
-import { childrenAtWork, delegation, effectiveAuthority } from "./Authority.ts";
+import { atWorkIn, childrenAtWork, delegation, effectiveAuthority } from "./Authority.ts";
 import { layerStub } from "./ComputeService.testkit.ts";
 import { ComputeService } from "./ComputeService.ts";
 import * as ComputeStore from "./ComputeStore.ts";
@@ -365,6 +365,12 @@ it.effect(
       yield* start("in a worktree", owner, { worktreePath: "/worktree" });
       assert.isNull(yield* store.bindings.get(onMachine));
       assert.deepEqual(yield* atWork, ["on the machine"]);
+      // One it started counts as its own, and the thread itself never as another.
+      const at = (threadId: ThreadId) => atWorkIn(store, threads, threadId, "/worktree");
+      const inWorktree = { threadId: ThreadId.make("in a worktree"), title: "in a worktree" };
+      assert.deepEqual(yield* at(owner), { ...inWorktree, own: true });
+      assert.deepEqual(yield* at(onMachine), { ...inWorktree, own: false });
+      assert.isNull(yield* at(inWorktree.threadId));
     }).pipe(Effect.provide(layer)),
 );
 

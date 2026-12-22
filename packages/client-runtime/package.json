@@ -964,6 +964,10 @@
       "types": "./src/state/computeStart.ts",
       "default": "./src/state/computeStart.ts"
     },
+    "./state/compute-work": {
+      "types": "./src/state/computeWork.ts",
+      "default": "./src/state/computeWork.ts"
+    },
     "./state/machineResources": {
       "types": "./src/state/machineResources.ts",
       "default": "./src/state/machineResources.ts"

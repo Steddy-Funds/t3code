@@ -7777,6 +7777,7 @@
   "7d88f241238273b2": "Ce bac à sable n’a plus assez de CPU, de mémoire ou de disque libres.",
   "8eb23ae337df4f44": "Ce bac à sable s’arrête avant. Choisissez une durée plus courte.",
   "e9126b5898ae73a6": "Aucun bac à sable actif n’a de place.",
+  "6589c488037af854": "Git n’a pas pu modifier le worktree du fil. Une partie du travail s’y trouve peut-être déjà.",
   "14ed568fe04bc717": "Le bac à sable est injoignable.",
   "4ebc9c1e94089f19": "Cet agent ne peut pas tourner dans un bac à sable. Passez le fil à Codex ou Claude.",
   "98fb5afec156ce31": "Cela ne fonctionne pas dans un bac à sable.",
@@ -15432,7 +15433,7 @@
     ]
   ],
   "6c9406b241807a97": ["et ", ["rest"], " de plus"],
-  "b14fb1a63ab7cb81": "Les nouveaux fichiers de plus de 32 Mo et ceux dont le nom évoque des identifiants restent ici.",
+  "9874524ff8e97104": "Restent ici : les nouveaux fichiers de plus de 32 Mo, ceux dont le nom évoque des identifiants, les liens physiques, les liens qui sortent du projet et les dépôts Git qu’il contient.",
   "7b3629da2f6dd16d": "Commitez-les pour les emporter.",
   "12a2866108b77a09": "Terminé",
   "929a1ae45397cfb5": "Connexion",
@@ -15634,6 +15635,175 @@
   ],
   "a1d53aa8aae62cfd": "Une partie de son travail n’est dans aucun commit, et il ne pourrait pas revenir la chercher tant que « Créer sans demander » est désactivé.",
   "479225b77a549a30": "Il continue dans son bac à sable.",
+  "0b9ef2fedfa06934": ["Pousser ", ["branch"], "…"],
+  "01d6f43b17c2aeac": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Récupérer ", ["count"], " commit…"],
+        "other": ["Récupérer ", ["count"], " commits…"]
+      }
+    ]
+  ],
+  "b3e5255081c0d998": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Pousser ", ["count"], " commit…"],
+        "other": ["Pousser ", ["count"], " commits…"]
+      }
+    ]
+  ],
+  "2367d8339a984e15": "Si vous revenez sans le travail du bac à sable, il est perdu",
+  "e6b7152efc124781": "On ne sait pas combien cela représente.",
+  "ff839a68d278b15b": "Le bac à sable n’a ni commits ni fichiers modifiés à perdre",
+  "482710c129d4d1c9": "Si vous revenez sans eux, ceci est perdu quand le bac à sable s’arrête",
+  "2c316ae29d4972f5": "Ses commits. On ne sait pas combien.",
+  "c7a5ce82a5328a00": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit"],
+        "other": [["count"], " commits"]
+      }
+    ]
+  ],
+  "f90ab3275e5ea0c5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fichier non commité"],
+        "other": [["count"], " fichiers non commités"]
+      }
+    ]
+  ],
+  "71f59fa4b99e3b03": ["« ", ["title"], " » travaille dans le worktree du fil"],
+  "1df3b42363f35c4f": ["git ", ["command"], " n’est pas terminé dans le worktree du fil"],
+  "c448ad1f7e2b56a0": [
+    "Le worktree du fil n’est plus sur aucune branche. Il était sur ",
+    ["before"],
+    "."
+  ],
+  "2fdb706bc4adc1f5": [
+    "Le worktree du fil est maintenant sur ",
+    ["now"],
+    ". Il n’était sur aucune branche."
+  ],
+  "cbfadc34725ac43a": [
+    "Le worktree du fil est maintenant sur ",
+    ["now"],
+    ". Il était sur ",
+    ["before"],
+    "."
+  ],
+  "794ff79e07ca8623": "Le worktree du fil a des commits que le bac à sable n’a pas",
+  "e32c5b223f8a5e0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fichier du worktree du fil fait obstacle"],
+        "other": [["count"], " fichiers du worktree du fil font obstacle"]
+      }
+    ]
+  ],
+  "b61300825efa284a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit suit dans le worktree du fil."],
+        "other": [["count"], " commits suivent dans le worktree du fil."]
+      }
+    ]
+  ],
+  "5c4d5600895a5981": ["Le fil continue dans son worktree sur ", ["machine"], "."],
+  "e9d0c825a94b4afb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fichier non commité y est remplacé par la version du fil."],
+        "other": [["count"], " fichiers non commités y sont remplacés par la version du fil."]
+      }
+    ]
+  ],
+  "0460e34f4daff626": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit suit sur ", ["branch"], ", dans un nouveau worktree."],
+        "other": [["count"], " commits suivent sur ", ["branch"], ", dans un nouveau worktree."]
+      }
+    ]
+  ],
+  "b2bdf64645894fa4": ["Le fil continue sur ", ["branch"], ", dans un nouveau worktree."],
+  "96fba5956b3c8f0a": ["Le fil continue sur ", ["machine"], "."],
+  "ed358f58864443b7": ["Le fil continue avec ses fichiers sur ", ["machine"], "."],
+  "04606c2db807e1d1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fichier est resté dans le bac à sable"],
+        "other": [["count"], " fichiers sont restés dans le bac à sable"]
+      }
+    ]
+  ],
+  "60bf9f175ada8d1f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fichier contenant des identifiants"],
+        "other": [["count"], " fichiers contenant des identifiants"]
+      }
+    ]
+  ],
+  "d5628089e372e490": [["git"], " a refusé le push"],
+  "67033087f8728b3e": [["machine"], " ne peut pas se connecter à ", ["git"]],
+  "0341be39c8ae60a0": [["machine"], " n’arrive pas à joindre ", ["git"]],
+  "0bfb7a6de9751845": ["La branche est sur ", ["machine"], "."],
+  "b74b9d4e24645978": "Ces commits remplacent des commits déjà récupérés",
+  "deca23a29e5f35ef": "La branche du fil est extraite dans un dossier",
+  "fc54f84ccdcf7155": [
+    "La branche précédente reste telle quelle. Ces commits vont dans ",
+    ["branch"],
+    "."
+  ],
+  "b43d810c3c1e3461": "Un fichier",
+  "0b16064d86bd94d8": [["branch"], " contient d’autres commits"],
+  "f81f53bc93592045": "Choisissez un autre nom.",
+  "38bb5aaf837a0719": [["branch"], " est extraite dans un dossier"],
+  "3fcd0106ae7013c0": "Plus de 100 commits",
+  "832bb49782821898": [["count"], " commits"],
+  "e78f15ca1f099ae8": "100 au maximum à la fois.",
+  "ae35d955f05b7424": "Demander à l’agent de les regrouper",
+  "421195a8ef8c5cf3": "Les changements de sous-modules ne peuvent pas être récupérés",
+  "009ec8347c5e1e51": "Demander à l’agent de l’annuler",
+  "e12208045c0e9010": "Les nouveaux fichiers LFS ne peuvent pas être récupérés",
+  "43930697f52876b0": "Ces commits ne peuvent pas être récupérés",
+  "4c93797b1f24ef99": "Ils ne s’appuient plus sur le commit de départ du bac à sable.",
+  "f6627b01b1ddb97f": "La vérification de Git les refuse.",
+  "4528bd231a5c0cee": "Demander à l’agent de les refaire",
+  "1d942e60f0d7ba72": [["file"], " ne peut pas quitter le bac à sable"],
+  "4f6a209486e62341": ["Il se trouve dans le commit ", ["commit"], "."],
+  "8c7776a79b30ed03": "Demander à l’agent de le retirer",
+  "e6fe3975ce75accd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Et ", ["count"], " autre du même genre."],
+        "other": ["Et ", ["count"], " autres du même genre."]
+      }
+    ]
+  ],
   "6c0f803ddd9a0880": "Pour continuer, déplacez ou ramenez le fil dans T3 Code sur le Web ou l’ordinateur.",
   "478c57c99bcac1a1": "Préparation du bac à sable",
   "19df0160cfbbce63": "Démarrage",
@@ -15813,6 +15983,7 @@
   "2ae0552a98ff6f63": [["path"], " (dépôt Git)"],
   "e529ba0c9beace3e": [["named"], " et ", ["rest"], " autres"],
   "8399de6a2107ddae": ["Non enregistré : ", ["files"]],
+  "286ab4766c2af1ea": ["Resté sur ", ["machine"], " : ", ["files"]],
   "28f8d4235d16305e": "Un fichier volumineux est aussi enregistré lorsqu’il change plus tard. Tout autre fichier n’est enregistré que tel qu’il est maintenant.",
   "58f04cd10c2f65f4": "Non enregistré",
   "fa7a39a18dfb8a18": "Rien n’est encore enregistré.",

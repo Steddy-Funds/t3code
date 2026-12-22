@@ -105,7 +105,9 @@ export function commitsOut(
     const { status } = yield* readBinding(store, input.threadId, input.bindingRevision);
     const own = yield* ownBranch(input.threadId, status.work);
     const typed = branch === undefined || branch === own ? {} : { branch };
-    const found = yield* read(actor, { ...input, ...typed, own, apply: false });
+    const replacesWith = status.binding?.snapshotDigest;
+    const asked = { ...input, ...typed, own, ...(replacesWith && { replacesWith }) };
+    const found = yield* read(actor, { ...asked, apply: false });
     if (!found.applied) return found;
     const { branchState } = yield* workspaces.branch(input.threadId, found.branch);
     return { ...found, pushed: branchState === "pushed" };
@@ -127,6 +129,9 @@ export function commitsOut(
     }: ComputeBringRequest,
   ) {
     const bound = { threadId, bindingRevision };
+    // It would take what the agent has half done, and move `HEAD` under it.
+    if (message !== undefined && (yield* policy.inTurn(threadId)))
+      return yield* failure("busy", "job");
     const { status } = yield* readBinding(store, threadId, bindingRevision);
     const own = yield* ownBranch(threadId, status.work, name);
     const typed = branch === undefined || branch === own ? undefined : branch;

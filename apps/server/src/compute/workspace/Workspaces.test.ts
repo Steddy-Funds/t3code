@@ -1188,6 +1188,10 @@ it.effect("takes uncommitted changes to a sandbox and back, and writes over noth
       const source = { kind: "revision", commit: start } as const;
       const workspace = yield* workspaces.prepare(access, source, true);
       yield* store.workspaces.insert(workspace);
+      assert.deepEqual(workspace.stayed, {
+        count: 1,
+        files: [{ root: 0, path: ".env.local", reason: "name" }],
+      });
       assert.strictEqual(everything(project), before);
       assert.strictEqual(
         git(root, "status", "--porcelain"),
@@ -1225,6 +1229,16 @@ it.effect("takes uncommitted changes to a sandbox and back, and writes over noth
 
       git(project, "checkout", "-q", "--", "same.txt");
       NodeFS.rmSync(NodePath.join(project, "new.md"));
+      const nothing = { kind: "clash" as const, files: [], diverged: false };
+      git(project, "switch", "-q", "-c", "release");
+      const branch = { now: "release", before: "feature/work" };
+      assert.deepEqual(yield* back, { ...nothing, branch });
+      git(project, "switch", "-q", "feature/work");
+      git(project, "bisect", "start");
+      assert.deepEqual(yield* back, { ...nothing, unfinished: "bisect" });
+      git(project, "bisect", "reset");
+      assert.strictEqual(git(project, "rev-parse", "HEAD").trim(), start);
+
       assert.deepInclude(yield* back, { kind: "arrived", branch: "feature/work", commits: true });
       assert.strictEqual(git(project, "rev-parse", "HEAD").trim(), head);
       assert.strictEqual(
@@ -1235,9 +1249,155 @@ it.effect("takes uncommitted changes to a sandbox and back, and writes over noth
       assert.strictEqual(text(project, ".env.local"), "TOKEN=stays\n");
       // Asked again after an answer that got lost.
       assert.strictEqual((yield* back).kind, "arrived");
+
+      write(root, "Case.md", "one\n");
+      write(root, "case.md", "two\n");
+      const two = workspaces.arrive(project, yield* saved, { changes: true });
+      git(project, "config", "core.ignorecase", "true");
+      assert.deepEqual(yield* two, { ...nothing, files: ["case.md"] });
+      git(project, "config", "core.ignorecase", "false");
+      NodeFS.mkdirSync(NodePath.join(project, "Case.md/empty"), { recursive: true });
+      assert.strictEqual((yield* two).kind, "arrived");
+      assert.strictEqual(text(project, "Case.md"), "one\n");
+
+      let tip = head;
+      for (let i = 0; i <= 100; i++)
+        tip = git(root, "commit-tree", `${head}^{tree}`, "-p", tip, "-m", `${i}`).trim();
+      git(root, "reset", "-q", "--soft", tip);
+      const many = yield* saved;
+      assert.strictEqual(
+        (yield* workspaces.arrive(project, many, { changes: true })).kind,
+        "problems",
+      );
+      git(project, "fetch", "-q", root, "HEAD:refs/heads/t3/thread");
+      const brought = { changes: true, brought: "t3/thread" };
+      assert.strictEqual((yield* workspaces.arrive(project, many, brought)).kind, "arrived");
     }).pipe(Effect.provide(layerMain(dir)));
   }).pipe(Effect.scoped),
 );
+
+describe("a return over files that came along", () => {
+  /** Uncommitted files of the thread's own worktree went along, and the agent committed them. */
+  const takenAlong = Effect.fn(function* (dir: string) {
+    const own = NodePath.join(dir, "project");
+    repository(own);
+    yield* addThread(own, threadId, "project", own);
+    const workspaces = yield* ComputeWorkspaces;
+    const store = yield* ComputeStore.ComputeStore;
+    const start = git(own, "rev-parse", "HEAD").trim();
+    write(own, "run.sh", "echo from here\n");
+    write(own, "both.txt", "staged\r\n");
+    git(own, "add", "both.txt");
+    write(own, "both.txt", "and changed\r\n");
+    write(own, "loose.md", "loose\n");
+    write(own, "left.md", "left\n");
+    NodeFS.rmSync(NodePath.join(own, "gone.txt"));
+    const { access, root } = sandbox(dir, "work-a");
+    const source = { kind: "revision", commit: start } as const;
+    const workspace = yield* workspaces.prepare(access, source, "own");
+    yield* store.workspaces.insert(workspace);
+    write(root, "run.sh", "echo from there\n");
+    write(root, "both.txt", "from there\r\n");
+    write(root, "loose.md", "loose there\n");
+    git(root, "add", "-A", "--", "run.sh", "both.txt", "loose.md", "gone.txt");
+    git(root, "commit", "-qm", "one");
+    write(root, "run.sh", "echo from there, again\n");
+    write(root, "left.md", "left there\n");
+    const snapshot = snapshotOf(yield* workspaces.capture(access, {}));
+    yield* store.snapshots.insert(snapshot);
+    const arrive = workspaces.arrive(own, snapshot, { changes: true });
+    const replaces = Effect.map(
+      workspaces.commits(access, {
+        threadId,
+        bindingRevision: 1,
+        own: "t3/thread",
+        apply: false,
+        replacesWith: snapshot.digest,
+      }),
+      (commits) => commits.replaces,
+    );
+    const arrived = () => {
+      assert.strictEqual(git(own, "rev-parse", "HEAD"), git(root, "rev-parse", "HEAD"));
+      assert.strictEqual(git(own, "status", "--porcelain"), " M run.sh\n?? left.md\n");
+      assert.strictEqual(text(own, "run.sh"), "echo from there, again\n");
+      assert.strictEqual(text(own, "both.txt"), "from there\r\n");
+      assert.strictEqual(text(own, "loose.md"), "loose there\n");
+      assert.strictEqual(text(own, "left.md"), "left there\n");
+      assert.isFalse(exists(own, "gone.txt"));
+    };
+    const state = () =>
+      [status(own), ...["run.sh", "both.txt", "loose.md"].map((file) => text(own, file))].join(
+        "\n",
+      );
+    return { own, state, store, workspace, arrive, replaces, arrived };
+  });
+  const over = <E>(
+    name: string,
+    test: (
+      taken: Effect.Success<ReturnType<typeof takenAlong>>,
+    ) => Effect.Effect<void, E, ComputeStore.ComputeStore>,
+  ) =>
+    it.effect(name, () =>
+      Effect.gen(function* () {
+        const dir = yield* scratch;
+        yield* Effect.flatMap(takenAlong(dir), test).pipe(Effect.provide(layerMain(dir)));
+      }).pipe(Effect.scoped),
+    );
+
+  over("brings the later version of files nobody changed since", ({ own, ...taken }) =>
+    Effect.gen(function* () {
+      // Neither a new time nor the same content staged is a change.
+      write(own, "run.sh", "echo from here\n");
+      git(own, "add", "loose.md");
+      assert.deepEqual(yield* taken.replaces, { committed: 4, either: 5 });
+      assert.strictEqual((yield* taken.arrive).kind, "arrived");
+      taken.arrived();
+      assert.strictEqual((yield* taken.arrive).kind, "arrived");
+      taken.arrived();
+    }),
+  );
+
+  over("writes over nothing that a person changed or staged since", ({ own, ...taken }) =>
+    Effect.gen(function* () {
+      write(own, "loose.md", "mine\n");
+      write(own, "both.txt", "mine\r\n");
+      git(own, "add", "both.txt");
+      write(own, "both.txt", "and changed\r\n");
+      write(own, "gone.txt", "back\r\n");
+      const before = taken.state();
+      const files = ["both.txt", "gone.txt", "loose.md"];
+      assert.deepEqual(yield* taken.arrive, { kind: "clash", files, diverged: false });
+      assert.strictEqual(taken.state(), before);
+    }),
+  );
+
+  over("replaces nothing without a record of what came along", ({ store, ...taken }) =>
+    Effect.gen(function* () {
+      const { parentSnapshot: _, ...workspace } = taken.workspace;
+      yield* store.workspaces.replace(workspace, 1);
+      const before = taken.state();
+      assert.isUndefined(yield* taken.replaces);
+      const files = ["both.txt", "gone.txt", "left.md", "loose.md", "run.sh"];
+      assert.deepEqual(yield* taken.arrive, { kind: "clash", files, diverged: false });
+      assert.strictEqual(taken.state(), before);
+    }),
+  );
+
+  over("goes on where it was cut off", ({ own, ...taken }) =>
+    Effect.gen(function* () {
+      // Git has the files and the index by then, and can't move `HEAD`.
+      const lock = NodePath.join(own, ".git/HEAD.lock");
+      NodeFS.writeFileSync(lock, "");
+      assert.strictEqual((yield* Effect.flip(taken.arrive)).reason, "folder");
+      assert.strictEqual(text(own, "both.txt"), "from there\r\n");
+      NodeFS.rmSync(lock);
+      // One that it had not come to yet.
+      write(own, "loose.md", "loose\n");
+      assert.strictEqual((yield* taken.arrive).kind, "arrived");
+      taken.arrived();
+    }),
+  );
+});
 
 it.effect("commits what is uncommitted in the sandbox before it brings the commits", () =>
   Effect.gen(function* () {
@@ -1256,6 +1416,9 @@ it.effect("commits what is uncommitted in the sandbox before it brings the commi
       assert.strictEqual((yield* commit("f".repeat(40)).pipe(Effect.flip)).code, "busy");
       assert.strictEqual(git(root, "rev-parse", "HEAD").trim(), start);
 
+      const listed = yield* workspaces.commits(access, { ...asked, apply: false });
+      assert.deepEqual(listed.uncommittedFiles, ["run.sh", "same.txt", "one.md"]);
+
       const brought = yield* commit(start);
       assert.deepInclude(brought, { applied: true, uncommitted: 0, problems: [] });
       assert.strictEqual(git(root, "rev-parse", "HEAD").trim(), brought.head);
@@ -1265,6 +1428,11 @@ it.effect("commits what is uncommitted in the sandbox before it brings the commi
         ["A\tone.md", "M\trun.sh", "D\tsame.txt"],
       );
       assert.isTrue(exists(root, ".env.local"));
+
+      write(root, "short.md", "short\n");
+      git(root, "add", "short.md");
+      NodeFS.rmSync(NodePath.join(root, "short.md"));
+      assert.strictEqual((yield* commit(brought.head)).head, brought.head);
     }).pipe(Effect.provide(layerMain(dir)));
   }).pipe(Effect.scoped),
 );

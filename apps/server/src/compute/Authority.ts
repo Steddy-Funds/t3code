@@ -75,6 +75,27 @@ export const childrenAtWork = Effect.fn("ComputePolicy.childrenAtWork")(function
   return titles;
 }, publicResult);
 
+/** Another thread in a turn on this machine in `folder`. `own` if this one started it. */
+export const atWorkIn = Effect.fn("ComputePolicy.atWorkIn")(function* (
+  store: Store,
+  threads: ReadThreads & ReadRuns & Pick<ProjectionStoreV2["Service"], "getThreadWorktreePaths">,
+  threadId: ThreadId,
+  folder: string,
+) {
+  const all = yield* threads
+    .getThreadWorktreePaths()
+    .pipe(Effect.mapError(() => failure("unavailable", "storage")));
+  for (const { threadId: id, worktreePath } of all) {
+    if (id === threadId || worktreePath !== folder) continue;
+    if ((yield* store.bindings.get(id))?.value.binding) continue;
+    if (!(yield* inTurn(threads, id))) continue;
+    const { title } = yield* readThread(threads, id);
+    const started = yield* store.delegations.below(threadId);
+    return { threadId: id, title, own: started.some(({ value }) => value.threadId === id) };
+  }
+  return null;
+}, publicResult);
+
 /** No guest, workflow or other server answers for it. */
 const isLocal = (thread: OrchestrationV2AppThread) =>
   !thread.linkOrigin && !thread.delegatedFrom && !thread.workflowRun && !thread.guestShare;

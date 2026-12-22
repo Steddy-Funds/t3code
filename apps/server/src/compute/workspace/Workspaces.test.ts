@@ -1260,7 +1260,10 @@ it.effect("takes uncommitted changes to a sandbox and back, and writes over noth
       assert.strictEqual((yield* two).kind, "arrived");
       assert.strictEqual(text(project, "Case.md"), "one\n");
 
-      for (let i = 0; i <= 100; i++) git(root, "commit", "-q", "--allow-empty", "-m", `${i}`);
+      let tip = head;
+      for (let i = 0; i <= 100; i++)
+        tip = git(root, "commit-tree", `${head}^{tree}`, "-p", tip, "-m", `${i}`).trim();
+      git(root, "reset", "-q", "--soft", tip);
       const many = yield* saved;
       assert.strictEqual(
         (yield* workspaces.arrive(project, many, { changes: true })).kind,

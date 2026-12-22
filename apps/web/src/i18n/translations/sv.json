@@ -11174,6 +11174,8 @@
   "576dfa37e05731fb": "Öppna fork",
   "1e18736c5a0b0c8f": ["på ", ["environment"]],
   "173bb3a942561a0e": "Ny session",
+  "994aa5ec8c25e5aa": ["Startad från en körning i ", ["title"]],
+  "2f6abd0f5ffbdab2": "Startad från en tidigare körning",
   "e068ab7312d3a55a": "Kontextöverlämning väntar",
   "50f167ba2a9765f4": "Kontextöverlämning",
   "37c5c772522019f5": [

@@ -3929,6 +3929,8 @@
   "ff8499f923b0d7d6": "Wątek przeniesiony z",
   "f58539dda26ef3a3": "Wątek przeniesiony",
   "bec2ae5558e973aa": "z innego komputera",
+  "994aa5ec8c25e5aa": ["Rozpoczęto od uruchomienia w wątku ", ["title"]],
+  "2f6abd0f5ffbdab2": "Rozpoczęto od wcześniejszego uruchomienia",
   "50f167ba2a9765f4": "Przekazanie kontekstu",
   "5ba1a795e4ccbb92": "Nie udało się przenieść wątku.",
   "f3ea92a83471df49": "Wątek przenosi się z rozmową i kodem, łącznie z niewypchniętymi commitami i niezatwierdzonymi zmianami. Ta kopia staje się tylko do odczytu.",

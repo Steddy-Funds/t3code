@@ -3804,6 +3804,8 @@
   "ff8499f923b0d7d6": "Thread movida de",
   "f58539dda26ef3a3": "Thread movida",
   "bec2ae5558e973aa": "de outra máquina",
+  "994aa5ec8c25e5aa": ["Iniciada a partir de uma execução em ", ["title"]],
+  "2f6abd0f5ffbdab2": "Iniciada a partir de uma execução anterior",
   "50f167ba2a9765f4": "Transferência de contexto",
   "5ba1a795e4ccbb92": "Não foi possível mover a thread.",
   "f3ea92a83471df49": "A thread é movida com a conversa e o código, incluindo commits que você não enviou e alterações não commitadas. Esta cópia passa a ser somente leitura.",

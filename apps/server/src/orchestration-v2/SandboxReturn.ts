@@ -73,35 +73,34 @@ export const make = Effect.gen(function* () {
                 Effect.asVoid,
               )
         ).pipe(Effect.tap(() => Effect.sync(() => (used = path)))),
-      create: <A>(
+      create: Effect.fn("SandboxReturn.create")(function* <A>(
         { refName, newRefName }: { readonly refName: string; readonly newRefName?: string },
         fill: (folder: ComputeReturnFolder) => Effect.Effect<A, ComputeFailure>,
-      ) =>
-        Effect.gen(function* () {
-          const { worktree } = yield* unavailable(
-            git.createWorktree({ cwd, refName, newRefName, path: null }),
-          );
-          const { path } = worktree;
-          const filled = yield* fill({ path, branch: worktree.refName }).pipe(
-            Effect.onError(() =>
-              // Once the thread is in the folder, asking again goes on there.
-              used === path
-                ? Effect.void
-                : git
-                    .removeWorktree({ cwd, path, force: true })
-                    .pipe(
-                      Effect.andThen(
-                        newRefName
-                          ? git.deleteLocalBranch({ cwd, refName: newRefName, force: true })
-                          : Effect.void,
-                      ),
-                      Effect.ignoreCause({ log: true }),
+      ) {
+        const { worktree } = yield* unavailable(
+          git.createWorktree({ cwd, refName, newRefName, path: null }),
+        );
+        const { path } = worktree;
+        const filled = yield* fill({ path, branch: worktree.refName }).pipe(
+          Effect.onError(() =>
+            // Once the thread is in the folder, asking again goes on there.
+            used === path
+              ? Effect.void
+              : git
+                  .removeWorktree({ cwd, path, force: true })
+                  .pipe(
+                    Effect.andThen(
+                      newRefName
+                        ? git.deleteLocalBranch({ cwd, refName: newRefName, force: true })
+                        : Effect.void,
                     ),
-            ),
-          );
-          made = path;
-          return filled;
-        }),
+                    Effect.ignoreCause({ log: true }),
+                  ),
+          ),
+        );
+        made = path;
+        return filled;
+      }),
     });
     if (made === null) return result;
     // As in any new worktree. The thread doesn't wait for it.

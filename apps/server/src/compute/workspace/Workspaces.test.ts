@@ -1209,7 +1209,11 @@ it.effect("takes uncommitted changes to a sandbox and back, and writes over noth
       write(project, "same.txt", "mine\r\n");
       write(project, "new.md", "mine\n");
       const mine = status(project);
-      const clash = { kind: "clash", files: ["new.md", "same.txt"], diverged: false };
+      const clash = {
+        kind: "clash" as const,
+        files: ["new.md", "same.txt"],
+        diverged: false,
+      };
       assert.deepEqual(yield* back, clash);
       assert.strictEqual(status(project), mine);
       assert.strictEqual(text(project, "same.txt"), "mine\r\n");

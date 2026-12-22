@@ -378,6 +378,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       Effect.forkIn(scope, { startImmediately: false }),
     );
   });
+
   const sampleOf = Effect.fn("ComputeDrivers.sample")(function* (
     sandbox: Managed,
     channel: ComputeWorkerChannel,

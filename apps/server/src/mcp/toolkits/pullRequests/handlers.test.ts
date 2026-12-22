@@ -2169,8 +2169,7 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
 
       it.effect("go to a branch of their own and into the body, all of them or none", () =>
         Effect.gen(function* () {
-          const { files, dir, folder, remote, hook, inRemote, state, options, up } =
-            yield* setup();
+          const { files, dir, folder, remote, hook, inRemote, state, options, up } = yield* setup();
           const { call } = yield* makeHarness(options);
           yield* files.writeFile(`${folder}/page.png`, png(1));
           yield* files.writeFile(`${folder}/narrow.png`, png(2));

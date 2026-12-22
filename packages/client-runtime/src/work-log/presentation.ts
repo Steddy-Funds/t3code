@@ -448,11 +448,17 @@ const HIDEABLE_TOOL_CALL_ITEM_TYPES: ReadonlySet<WorkLogPresentationEntry["itemT
   "dynamic_tool",
 ]);
 
+/** A command that a person ran elsewhere, which is no part of the agent's work around it. */
+export const workEntryIsUserCommand = (entry: Pick<WorkLogPresentationEntry, "structuredPayload">) =>
+  entry.structuredPayload?.type === "command_execution" &&
+  entry.structuredPayload.elsewhere !== undefined;
+
 export function workEntryHiddenByToolCallVisibility(
   entry: WorkLogPresentationEntry,
   visibility: ToolCallVisibility,
 ): boolean {
   if (visibility === "showAll" || !HIDEABLE_TOOL_CALL_ITEM_TYPES.has(entry.itemType)) return false;
+  if (workEntryIsUserCommand(entry)) return false;
   if (visibility !== "hideSuccessful") return true;
   return entry.toolLifecycleStatus === "completed" && !workEntryDisplayIndicatesToolFailure(entry);
 }

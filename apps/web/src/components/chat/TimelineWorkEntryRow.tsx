@@ -36,6 +36,7 @@ import {
   workLogEntryIsToolLike,
 } from "../../session-logic";
 import ChatMarkdown from "../ChatMarkdown";
+import { ElsewhereProblem, StopElsewhere } from "../compute/ElsewhereRow";
 import { ChatMarkdownAssetImage } from "./ChatMarkdownMedia";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
 import { findRevealRef } from "./markdownFindContext";
@@ -823,6 +824,12 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               className="leading-6"
             />
           ) : null}
+          {item?.type === "command_execution" && item.elsewhere && item.status === "running" ? (
+            <StopElsewhere
+              environmentId={ctx.activeThreadEnvironmentId}
+              command={{ threadId: item.threadId, itemId: item.id }}
+            />
+          ) : null}
           {createdThread ? (
             <button
               type="button"
@@ -874,6 +881,13 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         </>
       }
     >
+      {item?.type === "command_execution" && item.elsewhere && item.status === "failed" ? (
+        <ElsewhereProblem
+          threadRef={scopeThreadRef(ctx.activeThreadEnvironmentId, item.threadId)}
+          elsewhere={item.elsewhere}
+          exitCode={item.exitCode}
+        />
+      ) : null}
       {expanded && viewedImage && threadRef ? (
         <WorkLogDetails kind="media">
           <ChatMarkdownAssetImage

@@ -125,6 +125,12 @@ export function createComputeEnvironmentAtoms<R, E>(
     staleTimeMs: 0,
     idleTtlMs: 0,
   });
+  const elsewherePlaces = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:elsewhere-places",
+    tag: WS_METHODS.computeElsewherePlaces,
+    staleTimeMs: 0,
+    idleTtlMs: 0,
+  });
   const grants = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
     label: "compute:grants",
     tag: WS_METHODS.computeGrants,
@@ -227,6 +233,7 @@ export function createComputeEnvironmentAtoms<R, E>(
     binding,
     threadStart,
     targets,
+    elsewherePlaces,
     grants,
     snapshot,
     run,
@@ -259,6 +266,11 @@ export function createComputeEnvironmentAtoms<R, E>(
     answerMachine: command(WS_METHODS.computeAnswerMachine),
     setBudget: command(WS_METHODS.computeSetBudget),
     configureAdapter: command(WS_METHODS.computeConfigureAdapter),
+    runElsewhere: command(WS_METHODS.computeRunElsewhere),
+    stopElsewhere: createEnvironmentRpcCommand(runtime, {
+      label: WS_METHODS.computeStopElsewhere,
+      tag: WS_METHODS.computeStopElsewhere,
+    }),
   };
 }
 

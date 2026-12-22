@@ -72,6 +72,7 @@ import {
   ThreadStatusLine,
 } from "./ThreadStatusLine";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { openElsewhereDialog, readCanRunElsewhere } from "../../state/compute";
 import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
@@ -790,6 +791,13 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       if (event.repeat) return;
       if (returnToMainWindow) returnToMainWindow();
       else popOutThread(activeThreadRef, messages);
+    },
+    "thread.runElsewhere": ({ event }) => {
+      if (eventDocument(event).querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null)
+        return false;
+      if (!activeThreadShell || !activeThreadRef || !readCanRunElsewhere(environmentId))
+        return false;
+      if (!event.repeat) openElsewhereDialog(activeThreadRef);
     },
     "thread.regenerateTitle": ({ event }) => {
       if (eventDocument(event).querySelector(TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR) !== null)

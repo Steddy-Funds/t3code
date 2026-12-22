@@ -4,6 +4,7 @@ import { LineDiffRangeCache, type FileContents, type FileDiffMetadata } from "@p
 import type { KeybindingCommand } from "@t3tools/contracts";
 import type { ThemeEditorColors } from "@t3tools/shared/themePalettes";
 import {
+  Component,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -294,10 +295,15 @@ interface SbsTextSelection {
   readonly end: SbsTextPoint;
 }
 
+/** The code of the line a node is in. */
+function codeOf(node: Node | null): Element | null {
+  return elementOf(node)?.closest("[data-sbs-index]")?.querySelector(".sbs-code") ?? null;
+}
+
 /** A DOM position as a place in a pane's text; null outside a line's row. */
 function textPointOf(node: Node, offset: number): SbsTextPoint | null {
   const row = elementOf(node)?.closest("[data-sbs-index]");
-  const code = row?.querySelector(".sbs-code");
+  const code = codeOf(node);
   const side = paneSideOf(node);
   if (!row || !code || !side) return null;
   const line = Number(row.getAttribute("data-sbs-index"));
@@ -347,6 +353,81 @@ function keepSelectionInOnePane() {
   }
   if (!code) return;
   selection.extend(code, place > 0 ? code.childNodes.length : 0);
+}
+
+interface DrawnPoint {
+  readonly place: SbsTextPoint;
+  readonly text: string;
+}
+
+function drawnPointOf(node: Node | null, offset: number): DrawnPoint | null {
+  const place = node && textPointOf(node, offset);
+  return place ? { place, text: codeOf(node)?.textContent ?? "" } : null;
+}
+
+/** Where a point is drawn now; null when the redraw left it alone or its line is gone. */
+function movedPoint(before: DrawnPoint | null, node: Node | null, offset: number) {
+  const now = drawnPointOf(node, offset);
+  if (
+    !before ||
+    !now ||
+    now.place.side !== before.place.side ||
+    now.place.line !== before.place.line ||
+    now.place.offset === before.place.offset ||
+    now.text !== before.text
+  ) {
+    return null;
+  }
+  const texts = document.createTreeWalker(codeOf(node)!, NodeFilter.SHOW_TEXT);
+  let remaining = before.place.offset;
+  for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+    const length = text.nodeValue?.length ?? 0;
+    if (remaining <= length) return { node: text, offset: remaining };
+    remaining -= length;
+  }
+  return null;
+}
+
+interface DrawnSelection {
+  readonly anchor: DrawnPoint | null;
+  readonly focus: DrawnPoint | null;
+}
+
+/**
+ * Keeps the caret and the selection where they are when their line is redrawn, as when its
+ * colours arrive: the browser moves them to the line's start with the text nodes they were in,
+ * and sends no event for it. Read just before the DOM changes, so a move of the user's that the
+ * browser has not announced yet counts. Hooks have no such moment.
+ */
+class KeepSelectionOnRedraw extends Component<{ readonly children: ReactNode }> {
+  override getSnapshotBeforeUpdate(): DrawnSelection | null {
+    const selection = document.getSelection();
+    if (!selection) return null;
+    const anchor = drawnPointOf(selection.anchorNode, selection.anchorOffset);
+    const focus = selection.isCollapsed
+      ? anchor
+      : drawnPointOf(selection.focusNode, selection.focusOffset);
+    return anchor || focus ? { anchor, focus } : null;
+  }
+
+  override componentDidUpdate(_props: unknown, _state: unknown, before: DrawnSelection | null) {
+    const selection = document.getSelection();
+    if (!before || !selection?.anchorNode || !selection.focusNode) return;
+    const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
+    const anchor = movedPoint(before.anchor, anchorNode, anchorOffset);
+    const focus = movedPoint(before.focus, focusNode, focusOffset);
+    if (!anchor && !focus) return;
+    selection.setBaseAndExtent(
+      anchor?.node ?? anchorNode,
+      anchor?.offset ?? anchorOffset,
+      focus?.node ?? focusNode,
+      focus?.offset ?? focusOffset,
+    );
+  }
+
+  override render() {
+    return this.props.children;
+  }
 }
 
 function caretAt(x: number, y: number): { node: Node; offset: number } | null {
@@ -1442,19 +1523,21 @@ export function SideBySideDiffView<T = unknown>(props: SideBySideDiffViewProps<T
             className="pointer-events-none invisible absolute whitespace-pre"
             aria-hidden="true"
           />
-          {deletionsPane}
-          {single === null ? (
-            <SbsDivider
-              document={model}
-              layout={layout}
-              scrollTop={viewport}
-              viewportHeight={viewport.height}
-              lineHeight={lineHeight}
-              showConnectors={highlightMode !== "none"}
-              moves={moveLayer}
-            />
-          ) : null}
-          {additionsPane}
+          <KeepSelectionOnRedraw>
+            {deletionsPane}
+            {single === null ? (
+              <SbsDivider
+                document={model}
+                layout={layout}
+                scrollTop={viewport}
+                viewportHeight={viewport.height}
+                lineHeight={lineHeight}
+                showConnectors={highlightMode !== "none"}
+                moves={moveLayer}
+              />
+            ) : null}
+            {additionsPane}
+          </KeepSelectionOnRedraw>
           {card}
         </div>
       </div>

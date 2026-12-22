@@ -18,6 +18,7 @@ import { useT3ProjectFileState } from "../../hooks/useT3ProjectFileScripts";
 import { type EnvMode, type EnvironmentOption, type WorkspaceChoice } from "../BranchToolbar.logic";
 import { BranchToolbar } from "../BranchToolbar";
 import type { DraftPlace } from "../BranchToolbarSandbox";
+import type { DraftAccess } from "../compute/StartAccess";
 import GitActionsControl from "../GitActionsControl";
 import ProjectScriptsControl, { type ProjectScriptActionResult } from "../ProjectScriptsControl";
 import { T } from "gt-react";
@@ -121,6 +122,7 @@ interface ThreadDetailsPanelProps extends Pick<
   onEnvModeChange: (mode: WorkspaceChoice) => void;
   envMode: EnvMode;
   draftPlace: DraftPlace | undefined;
+  draftAccess: DraftAccess | undefined;
   activeThreadBranchOverride?: string | null;
   onActiveThreadBranchOverrideChange?: (branch: string | null) => void;
   startFromOrigin: boolean;
@@ -193,6 +195,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     onStartFromOriginChange: props.onStartFromOriginChange,
     envMode: props.envMode,
     draftPlace: props.draftPlace,
+    draftAccess: props.draftAccess,
     ...(props.activeThreadBranchOverride !== undefined
       ? { activeThreadBranchOverride: props.activeThreadBranchOverride }
       : {}),

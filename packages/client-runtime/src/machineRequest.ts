@@ -1,5 +1,9 @@
 import { type M, msg, part, plural } from "gt-i18n";
-import type { ComputeMachineRequest, OrchestrationV2TurnItem } from "@t3tools/contracts";
+import {
+  computeMachineLevel,
+  type ComputeMachineRequest,
+  type OrchestrationV2TurnItem,
+} from "@t3tools/contracts";
 
 import { computeErrorMessage, computeFailureOf } from "./state/compute.ts";
 
@@ -42,23 +46,45 @@ export function machineRequestDisplay(
   }
 }
 
-/** Who asks for what on which machine, and what a yes gives. */
+/**
+ * Who asks for what on which machine and why, and what a yes gives. A machine chosen for the
+ * thread's start waits here only when the start went wrong.
+ */
 export function machineRequestCopy(
-  { access, machineName: machine }: ComputeMachineRequest,
+  request: ComputeMachineRequest,
   agent: string,
   resolve: M,
-): { readonly title: string; readonly reach: string } {
-  return access === "run"
-    ? {
+): { readonly title: string; readonly reason: string; readonly reach: string } {
+  const { machineName: machine } = request;
+  const chosen = request.atStart && {
+    title: resolve(msg`This thread was to start with access to ${{ machine }}`),
+    reason: resolve(msg("It doesn’t have it. You can still allow it.")),
+  };
+  switch (computeMachineLevel(request)) {
+    case "run":
+      return {
         title: resolve(msg`${{ agent }} asks to run commands on ${{ machine }}`),
+        reason: request.reason,
+        ...chosen,
         reach: resolve(
           msg`Commands run as the user T3 Code runs as on ${{ machine }}, and reach everything that user can. They start in:`,
         ),
-      }
-    : {
+      };
+    case "write":
+      return {
+        title: resolve(msg`${{ agent }} asks to change files on ${{ machine }}`),
+        reason: request.reason,
+        ...chosen,
+        reach: resolve(msg("It can read and change these folders, and run nothing:")),
+      };
+    case "read":
+      return {
         title: resolve(msg`${{ agent }} asks to read files on ${{ machine }}`),
+        reason: request.reason,
+        ...chosen,
         reach: resolve(msg("It can read these folders, change nothing and run nothing:")),
       };
+  }
 }
 
 export function machineRequestAllowLabel({ durationMs }: ComputeMachineRequest, resolve: M) {

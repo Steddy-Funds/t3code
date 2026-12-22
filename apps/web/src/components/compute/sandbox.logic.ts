@@ -6,7 +6,6 @@ import type {
   ComputeCommits,
   ComputeGrant,
   ComputeInventory,
-  ComputeRawPermission,
 } from "@t3tools/contracts";
 
 /** One path a line, as typed. */
@@ -66,15 +65,6 @@ export function grantExpiresAtMs(seconds: number, nowMs = Date.now()): number {
   const hourMs = HOUR_SECONDS * 1000;
   return Math.ceil((nowMs + seconds * 1000) / hourMs) * hourMs;
 }
-
-export type RawAccess = "read" | "write" | "exec";
-
-/** Only `exec` runs commands. The file levels never carry it. */
-export const RAW_ACCESS_OPERATIONS: Record<RawAccess, readonly ComputeRawPermission[]> = {
-  read: ["read"],
-  write: ["read", "write"],
-  exec: ["read", "write", "exec"],
-};
 
 export const isActiveGrant = (grant: ComputeGrant, nowMs: number) =>
   grant.revokedAtMs === null && grant.expiresAtMs > nowMs;

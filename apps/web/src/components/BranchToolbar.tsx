@@ -83,6 +83,7 @@ import {
   useEachModelStarts,
   useSandboxPlaceLabel,
 } from "./BranchToolbarSandbox";
+import { type DraftAccess, StartAccessControl } from "./compute/StartAccess";
 import { PreviousWorktreeItemContent } from "./PreviousWorktreeItemContent";
 import { WorktreeRepositoriesControl } from "./WorktreeRepositoriesControl";
 import { useWorktreeBaseBranch } from "../worktreeRepositoryChoiceStore";
@@ -174,6 +175,8 @@ interface BranchToolbarProps {
   envMode: EnvMode;
   /** Absent for a started thread, and where no sandbox is set up. */
   draftPlace?: DraftPlace | undefined;
+  /** Absent for a started thread, and for a person who can't give it a machine. */
+  draftAccess?: DraftAccess | undefined;
   activeThreadBranchOverride?: string | null;
   onActiveThreadBranchOverrideChange?: (branch: string | null) => void;
   startFromOrigin: boolean;
@@ -802,6 +805,7 @@ export const BranchToolbar = memo(function BranchToolbar({
   onEnvModeChange,
   envMode,
   draftPlace,
+  draftAccess,
   activeThreadBranchOverride,
   onActiveThreadBranchOverrideChange,
   startFromOrigin,
@@ -946,6 +950,14 @@ export const BranchToolbar = memo(function BranchToolbar({
           />
         ) : null}
         {showWorkspaceRow ? <RunContextSelector {...runContextProps} mode="workspace" /> : null}
+        {showWorkspaceRow && draftAccess ? (
+          <StartAccessControl
+            {...draftAccess}
+            panel
+            environmentId={environmentId}
+            draftTarget={draftId ?? threadRef}
+          />
+        ) : null}
         {showBranchRow ? (
           <BranchToolbarBranchSelector
             displayMode="panel"
@@ -1032,6 +1044,13 @@ export const BranchToolbar = memo(function BranchToolbar({
         />
       ) : null}
       {draftPlace ? <SandboxBlockedNote {...draftPlace} /> : null}
+      {draftAccess ? (
+        <StartAccessControl
+          {...draftAccess}
+          environmentId={environmentId}
+          draftTarget={draftId ?? threadRef}
+        />
+      ) : null}
       {inSandbox && !fromRun ? (
         <UncommittedNote
           environmentId={environmentId}

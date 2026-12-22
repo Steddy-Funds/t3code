@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   type ComputeNewThread,
+  type ComputeNewThreadModes,
   createComputeEnvironmentAtoms,
   createThreadSandboxAtoms,
 } from "@t3tools/client-runtime/state/compute";
@@ -10,6 +11,7 @@ import { sessionDeniesScope } from "@t3tools/client-runtime/state/session";
 import {
   AuthComputeAdminScope,
   type ComputeCaptureExceptions,
+  type ComputeStartMachines,
   type ComputeThreadStart,
   type EnvironmentId,
   type OrchestrationV2Run,
@@ -139,6 +141,14 @@ export function useThreadCompute({ environmentId, threadId }: ScopedThreadRef) {
 export function useNewThreadPlace(thread: ComputeNewThread | null): ComputeThreadStart | null {
   const supported = useAtomValue(sandboxes.supportedAtom(thread?.environmentId ?? null));
   return useEnvironmentQueryData(thread !== null && supported ? sandboxes.startAtom(thread) : null);
+}
+
+/** The machines a new thread like this one can be given, or null where this person can give none. */
+export function useStartMachines(thread: ComputeNewThreadModes | null): ComputeStartMachines | null {
+  const allowed = useAtomValue(sandboxes.mayGiveMachineAtom(thread?.environmentId ?? null));
+  return useEnvironmentQueryData(
+    thread !== null && allowed ? sandboxes.startMachinesAtom(thread) : null,
+  );
 }
 
 export const sandboxDialog = createThreadDialog<

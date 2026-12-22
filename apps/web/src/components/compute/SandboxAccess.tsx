@@ -5,11 +5,13 @@ import {
   sameComputeTarget,
 } from "@t3tools/client-runtime/state/compute";
 import {
+  COMPUTE_LEVEL_OPERATIONS,
   type ComputeAdapterId,
   type ComputeBudget,
   type ComputeGrant,
   type ComputeGrantInput,
   type ComputeInventory,
+  type ComputeMachineLevel,
   type ComputeSandboxPermission,
   type ComputeSandboxTarget,
   EnvironmentId,
@@ -27,11 +29,9 @@ import { useLinkedEnvironments } from "~/state/peerLinks";
 import { useEnvironmentQuery, useEnvironmentQueryData } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { formatDateTimeTimestamp } from "~/timestampFormat";
-import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";
-import { Radio, RadioGroup } from "../ui/radio-group";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
@@ -40,10 +40,9 @@ import {
   isActiveGrant,
   isFullCommit,
   parseLines,
-  RAW_ACCESS_OPERATIONS,
-  type RawAccess,
   takesNew,
 } from "./sandbox.logic";
+import { MachineAccessFields } from "./MachineAccessFields";
 import { DurationField, SandboxView } from "./SandboxView";
 import { useSandboxRequest } from "./useSandboxRequest";
 
@@ -245,7 +244,7 @@ export function GrantForm({
   const [typedFolders, setFolders] = useState<string | null>(null);
   const [extras, setExtras] = useState<ReadonlySet<ExtraOperation>>(new Set());
   const [skills, setSkills] = useState({ repository: "", commit: "", paths: "" });
-  const [access, setAccess] = useState<RawAccess>("read");
+  const [access, setAccess] = useState<ComputeMachineLevel>("read");
   const [seconds, setSeconds] = useState(8 * 3600);
 
   // The server reads skills only from a repository that is already a project on it.
@@ -321,7 +320,7 @@ export function GrantForm({
               kind: "raw",
               environmentId: machineId,
               roots,
-              operations: RAW_ACCESS_OPERATIONS[access],
+              operations: COMPUTE_LEVEL_OPERATIONS[access],
             }
           : null;
 
@@ -348,7 +347,7 @@ export function GrantForm({
       footer={
         <Button
           size="sm"
-          variant={machineId !== undefined && access === "exec" ? "destructive" : "default"}
+          variant={machineId !== undefined && access === "run" ? "destructive" : "default"}
           disabled={scope === null || pending}
           onClick={() => {
             if (scope === null) return;
@@ -361,7 +360,7 @@ export function GrantForm({
             );
           }}
         >
-          {machineId !== undefined && access === "exec"
+          {machineId !== undefined && access === "run"
             ? gt`Allow commands on ${{ machine }}`
             : gt`Give access`}
         </Button>
@@ -397,38 +396,7 @@ export function GrantForm({
         </p>
       ) : null}
       {machineId === undefined ? null : (
-        <>
-          <RadioGroup
-            aria-label={gt`What the thread may do there`}
-            value={access}
-            onValueChange={(next) => setAccess(next as RawAccess)}
-          >
-            <label className="flex items-center gap-2.5">
-              <Radio value="read" />
-              <T>Read files</T>
-            </label>
-            <label className="flex items-center gap-2.5">
-              <Radio value="write" />
-              <T>Read and change files</T>
-            </label>
-            <label className="flex items-center gap-2.5">
-              <Radio value="exec" />
-              <T>Run commands</T>
-              <Badge variant="error" size="sm">
-                <T>Whole machine</T>
-              </Badge>
-            </label>
-          </RadioGroup>
-          {access === "exec" ? (
-            <p role="status" className="text-destructive">
-              {gt`Commands run as the user T3 Code runs as on ${{ machine }} and can read, change or delete anything that user can. The folders below do not limit them. Threads this one starts with full access get the same.`}
-            </p>
-          ) : (
-            <p role="status" className="text-muted-foreground">
-              <T>This cannot run any command.</T>
-            </p>
-          )}
-        </>
+        <MachineAccessFields machine={machine} level={access} onChange={setAccess} />
       )}
       {product ? null : (
         <label className="flex flex-col gap-1.5">

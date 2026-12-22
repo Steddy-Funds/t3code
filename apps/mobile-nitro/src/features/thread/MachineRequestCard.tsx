@@ -66,7 +66,7 @@ function PendingMachineRequest({
   const mayAllow = useAtomValue(computeEnvironment.grant.permissionAtom(environmentId));
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { title, reach } = machineRequestCopy(request, agent, m);
+  const { title, reason, reach } = machineRequestCopy(request, agent, m);
   const answer = async (choice: "allow" | "decline") => {
     setPending(true);
     setError(null);
@@ -87,7 +87,7 @@ function PendingMachineRequest({
           {title}
         </Text>
         <Text fontSize={14} lineHeight={20} color={theme.foreground}>
-          {request.reason}
+          {reason}
         </Text>
       </View>
       <RequestNote>{[reach, ...request.folders].join("\n")}</RequestNote>

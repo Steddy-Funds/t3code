@@ -30,6 +30,7 @@ import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
 import {
   AuthOrchestrationOperateScope,
   type ComposerContextRecord,
+  type ComputeStartAccess,
   DEFAULT_MODEL,
   type EnvironmentId,
   type ModelSelection,
@@ -278,6 +279,8 @@ interface ComposerSendInput {
   readonly place: "sandbox" | "machine" | undefined;
   /** The run a new sandbox takes its files from. */
   readonly fromRun: DraftFromRun | undefined;
+  /** The machine this person gives the new thread, as its composer shows it. */
+  readonly machineAccess: ComputeStartAccess | undefined;
   readonly startFromOrigin: boolean;
   readonly localCheckoutBranchMismatch: {
     readonly threadBranch: string;
@@ -388,6 +391,7 @@ export function useComposerSend(input: ComposerSendInput) {
     worktreeRepositories,
     place,
     fromRun,
+    machineAccess,
     startFromOrigin,
     localCheckoutBranchMismatch,
     logicalProjectEnvironments,
@@ -1782,6 +1786,7 @@ export function useComposerSend(input: ComposerSendInput) {
                       ...(fromRun
                         ? { fromRun: { threadId: fromRun.threadId, runId: fromRun.runId } }
                         : {}),
+                      machineAccess,
                     },
                   }
                 : {

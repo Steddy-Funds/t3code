@@ -517,11 +517,7 @@ const make = Effect.gen(function* () {
     const signalError = yield* stop.pipe(
       Effect.match({ onFailure: (error) => error.detail, onSuccess: () => undefined }),
     );
-    yield* teardown(
-      site,
-      "stopped",
-      signalError === undefined ? {} : { lastError: signalError },
-    );
+    yield* teardown(site, "stopped", signalError === undefined ? {} : { lastError: signalError });
   });
 
   const removeEnded = Effect.fn("ServedSites.removeEnded")(function* (

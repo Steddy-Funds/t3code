@@ -28,10 +28,12 @@ export const sandboxServer = (
   const { threadId, serviceJobId: jobId, port } = service;
   const actor = { kind: "thread", threadId } as const;
   // T3 learns that a service exited by itself only when it asks for its job.
-  const over = compute.job(actor, { threadId, jobId }).pipe(
-    Effect.andThen(compute.service(actor, { threadId, port, tabJobId: jobId })),
-    Effect.match({ onFailure: isOver, onSuccess: (found) => found === null }),
-  );
+  const over = compute
+    .job(actor, { threadId, jobId })
+    .pipe(
+      Effect.andThen(compute.service(actor, { threadId, port, tabJobId: jobId })),
+      Effect.match({ onFailure: isOver, onSuccess: (found) => found === null }),
+    );
   return {
     listen: Effect.gen(function* () {
       const connections = yield* FiberSet.make<void>();
@@ -74,6 +76,7 @@ export const sandboxServer = (
       Effect.asVoid,
     ),
     stop: compute.cancel(actor, { threadId, jobId }).pipe(
+      Effect.tapError((error) => Effect.logWarning("sandbox server was not stopped", error)),
       Effect.mapError(
         () =>
           new ServedSiteError({

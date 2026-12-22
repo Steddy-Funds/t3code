@@ -50,7 +50,7 @@ const harness = (
     access: "approval-required";
   },
   runtimeMode: RuntimeMode = "full-access",
-  compute?: "bound_root",
+  boundary: Pick<McpInvocationContext.McpInvocationScope, "compute"> = {},
 ) => {
   const calls: Array<string> = [];
   const mine = site("mine", threadId);
@@ -58,7 +58,7 @@ const harness = (
     Layer.succeed(McpInvocationContext.McpInvocationContext, {
       environmentId: EnvironmentId.make("environment:sites"),
       requestNamespace: "provider:sites",
-      compute,
+      ...boundary,
       thread: {
         threadId,
         providerSessionId: "provider:sites",
@@ -152,19 +152,26 @@ it.effect("stops only the caller's own sites", () =>
 
 it.effect("a thread in a sandbox reaches no process, port or command of the machine", () =>
   Effect.gen(function* () {
-    const { calls, dependencies, toolkit } = harness(undefined, "full-access", "bound_root");
+    const { calls, dependencies, toolkit } = harness(undefined, "full-access", {
+      compute: "bound_root",
+    });
     const kit = yield* toolkit;
+    const failed = <A extends { readonly isFailure: boolean }, E, R, E2, R2>(
+      call: Effect.Effect<Stream.Stream<A, E, R>, E2, R2>,
+    ) =>
+      call.pipe(
+        Stream.unwrap,
+        Stream.runCollect,
+        Effect.map((results) => results.at(-1)?.isFailure),
+      );
     const results = yield* Effect.all([
-      kit.handle("t3_site_publish", { port: 3000, pids: [4242] }),
-      kit.handle("t3_site_publish", { port: 3000, stopCommand: "make down" }),
-      // The sandbox lost its binding since the call was let through.
-      kit.handle("t3_site_publish", { port: 3000 }),
-      kit.handle("t3_site_stop", { siteId: ServedSiteId.make("mine") }),
-    ]).pipe(
-      Effect.flatMap(Effect.forEach((result) => Stream.runCollect(result))),
-      Effect.provide(dependencies),
-    );
-    expect(results.map((result) => result.at(-1)?.isFailure)).toEqual([true, true, true, true]);
+      failed(kit.handle("t3_site_publish", { port: 3000, pids: [4242] })),
+      failed(kit.handle("t3_site_publish", { port: 3000, stopCommand: "make down" })),
+      // The thread left its sandbox after the call was let through.
+      failed(kit.handle("t3_site_publish", { port: 3000 })),
+      failed(kit.handle("t3_site_stop", { siteId: ServedSiteId.make("mine") })),
+    ]).pipe(Effect.provide(dependencies));
+    expect(results).toEqual([true, true, true, true]);
     expect(calls).toEqual([]);
   }),
 );

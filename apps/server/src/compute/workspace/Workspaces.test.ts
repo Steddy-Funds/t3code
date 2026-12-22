@@ -1014,7 +1014,8 @@ it.effect.each([1, 101])(
           pack,
         });
         assert.strictEqual(branch, "t3-offload/thread");
-        assert.strictEqual(git(root, "diff", "--name-status", from, branch).trim(), "A\tmade.md");
+        const brought = git(root, "diff", "--name-status", from, "t3-offload/thread");
+        assert.strictEqual(brought.trim(), "A\tmade.md");
       }).pipe(Effect.provide(layerMain(dir)));
     }).pipe(Effect.scoped),
 );

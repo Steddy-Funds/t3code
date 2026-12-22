@@ -137,7 +137,17 @@ export function dispatches(
     const { authority, raw, target, grant, roots } = initial;
     const { operation, threadId, bindingRevision } = input;
     const offload = "snapshotDigest" in input;
-    const receipt = yield* newReceipt(authority.namespace, offload ? "offload" : "dispatch", input);
+    const made = yield* newReceipt(authority.namespace, offload ? "offload" : "dispatch", input);
+    const before = offload ? yield* store.operations.byRequest(made) : null;
+    // It was refused over something that ends, and nothing was sent.
+    const retried =
+      before?.value.state === "failed" &&
+      before.value.failure?.code === "busy" &&
+      before.value.jobId === undefined &&
+      before.value.requestDigest === made.requestDigest
+        ? before
+        : null;
+    const receipt = retried ? { ...made, operationId: retried.value.operationId } : made;
     const { operationId } = receipt;
     // Threads in one sandbox share the installed skills, also those one of them has turned off.
     if (
@@ -145,7 +155,7 @@ export function dispatches(
       (yield* ports.workspaces.skillDisabled(threadId, operation.name))
     )
       return yield* failure("denied", "skill_bundle");
-    const old = yield* replay(store, receipt);
+    const old = retried ? null : yield* replay(store, receipt);
     if (old?.jobId)
       return { kind: "job", job: (yield* jobAccess(actor, { threadId, jobId: old.jobId })).job };
     if (old?.changedPaths) return { kind: "changed", paths: old.changedPaths };
@@ -162,13 +172,16 @@ export function dispatches(
         : Effect.void;
     if (offload) {
       if (raw) return yield* failure("denied", "grant");
+      const prepared: ComputeReceipt = {
+        ...receipt,
+        target,
+        grantId: grant.grantId,
+        snapshotDigest: input.snapshotDigest,
+      };
       yield* written(
-        yield* store.operations.insert({
-          ...receipt,
-          target,
-          grantId: grant.grantId,
-          snapshotDigest: input.snapshotDigest,
-        }),
+        retried
+          ? yield* store.operations.replace(prepared, retried.version)
+          : yield* store.operations.insert(prepared),
       );
     }
     const admit = store
@@ -233,7 +246,7 @@ export function dispatches(
           };
           yield* written(
             offload
-              ? yield* store.operations.replace(dispatched, 1)
+              ? yield* store.operations.replace(dispatched, retried ? retried.version + 1 : 1)
               : yield* store.operations.insert(dispatched),
           );
           return {

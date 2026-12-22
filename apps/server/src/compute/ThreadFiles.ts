@@ -16,7 +16,7 @@ import { validPath } from "./workspace/Policy.ts";
 import { checkBound, isGone, workspaceAccess } from "./WorkspaceAccess.ts";
 
 /** Whether the sandbox stays shut to this thread, so that only its last save is left to show. */
-const isShut = ({ code, reason }: ComputeFailure) => {
+export const isShut = ({ code, reason }: ComputeFailure) => {
   switch (code) {
     case "unavailable":
       // The sandbox answered with `workspace`: what went wrong there says more than an old save.

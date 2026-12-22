@@ -15,15 +15,26 @@ import type { ComputeStoreError } from "./ComputeStore.ts";
 import { failure, publicResult, readBinding, required, sameTarget, written } from "./Core.ts";
 import { complete, type jobs } from "./Jobs.ts";
 import type { ControllerPorts } from "./Routing.ts";
+import { isShut } from "./ThreadFiles.ts";
 import { problemText, undoneText } from "./workspace/Commits.ts";
 import { approvedIn } from "./workspace/Manifest.ts";
 import { checkBound, workspaceAccess } from "./WorkspaceAccess.ts";
 
 type Jobs = ReturnType<typeof jobs>;
 
-/** Whether the save itself failed, and not the way to the sandbox or the right to it. */
-const cannotSave = ({ code, reason }: ComputeFailure) =>
-  code === "unavailable" ? reason === "workspace" : code !== "denied" && code !== "stale_binding";
+/** Whether these files can't be saved, however often it is tried. */
+const cannotSave = (error: ComputeFailure) =>
+  !isShut(error) && !["busy", "denied", "stale_binding"].includes(error.code);
+/** Whether other files took the place of the job's. */
+const isReplaced = ({ code, reason }: ComputeFailure) => code === "not_found" && reason === "roots";
+const isMerge = ({ code, reason }: ComputeFailure) =>
+  code === "unsupported_surface" && reason === "merge";
+
+interface JobSave {
+  readonly snapshot: ComputeSnapshotManifest;
+  /** Of an unfinished merge, with the conflict marks. */
+  readonly unmerged?: true;
+}
 
 /**
  * The files that offloaded jobs leave. A thread has one folder in a sandbox, so the next job there,
@@ -40,7 +51,10 @@ export function jobFiles(ports: ControllerPorts, settle: Jobs["settle"]) {
     return lock.withPermit;
   };
 
-  /** What the job left: its save, or a new one while its files are still there. */
+  /**
+   * What the job left, saved again while its files are still there. Only the `last` save takes an
+   * unfinished merge as it is.
+   */
   const saved = Effect.fnUntraced(function* (
     actor: ComputeActor,
     authority: ComputeAuthority,
@@ -48,42 +62,77 @@ export function jobFiles(ports: ControllerPorts, settle: Jobs["settle"]) {
     job: ComputeJob,
     source: ComputeSnapshotManifest,
     permission: ComputeSandboxPermission,
-  ): Effect.fn.Return<ComputeSnapshotManifest, ComputeFailure | ComputeStoreError> {
-    const { value: workspace, version } = yield* required(
+    last = false,
+  ): Effect.fn.Return<JobSave, ComputeFailure | ComputeStoreError> {
+    const { value, version } = yield* required(
       yield* store.workspaces.get(job.workspaceId),
       "workspace",
     );
+    const { unmerged: wasUnmerged, ...workspace } = value;
     const { snapshotDigest, target, workspaceId, roots } = workspace;
     const kept =
       snapshotDigest && snapshotDigest !== job.sourceSnapshotDigest
         ? yield* store.snapshots.get(snapshotDigest)
         : null;
-    if (kept) return kept.value;
     const { exceptions, digests } = approvedIn(source);
-    const copy = { ...binding, target, workspaceId, roots };
-    const result = yield* workspaces.capture(
-      workspaceAccess(ports, actor, authority, copy, permission),
-      {
+    const access = workspaceAccess(
+      ports,
+      actor,
+      authority,
+      { ...binding, target, workspaceId, roots },
+      permission,
+    );
+    const capture = Effect.fnUntraced(function* (unmerged?: true) {
+      const snapshot = yield* workspaces.capture(access, {
         ...(exceptions && { exceptions }),
         approved: digests,
         leaveOut: "unapproved",
         unreplaced: true,
-      },
+        ...(unmerged && { unmerged }),
+      });
+      if ("paths" in snapshot) return yield* failure("approval_required", "workspace");
+      const save: JobSave = { snapshot, ...(unmerged && { unmerged }) };
+      return save;
+    });
+    const save = yield* capture().pipe(
+      Effect.catchIf(
+        (error) => last && isMerge(error),
+        () => capture(true),
+      ),
+      Effect.catchIf(
+        (error) => kept !== null && (isReplaced(error) || isShut(error)),
+        () => Effect.succeed(null),
+      ),
     );
-    if ("paths" in result) return yield* failure("approval_required", "workspace");
+    if (!save)
+      return {
+        snapshot: (yield* required(kept, "digest")).value,
+        ...(wasUnmerged && { unmerged: wasUnmerged }),
+      };
     yield* store.transaction(
       Effect.gen(function* () {
-        yield* written(yield* store.snapshots.insert(result));
-        const { revision, digest } = result;
+        const { snapshot, unmerged } = save;
+        const { revision, digest: snapshotDigest } = snapshot;
+        yield* written(yield* store.snapshots.insert(snapshot));
         yield* written(
           yield* store.workspaces.replace(
-            { ...workspace, revision, snapshotDigest: digest },
+            { ...workspace, revision, snapshotDigest, ...(unmerged && { unmerged }) },
             version,
           ),
         );
       }),
     );
-    return result;
+    return save;
+  });
+
+  /** From here on its files are a branch of the thread's repository, and what was saved of them goes. */
+  const brought = Effect.fnUntraced(function* (id: ComputeWorkspaceId, branch: string) {
+    yield* store.transaction(
+      Effect.gen(function* () {
+        const { value, version } = yield* required(yield* store.workspaces.get(id), "workspace");
+        yield* written(yield* store.workspaces.replace({ ...value, brought: branch }, version));
+      }),
+    );
   });
 
   /** Before other files take the folders of `next`, whose revision is the thread's current one. */
@@ -93,24 +142,26 @@ export function jobFiles(ports: ControllerPorts, settle: Jobs["settle"]) {
     next: ComputeBinding,
     permission: ComputeSandboxPermission,
   ) {
-    for (const { value } of yield* store.jobs.offloaded(next.threadId, next.target.targetId)) {
-      const { sourceSnapshotDigest } = value;
-      if (!sourceSnapshotDigest || !sameTarget(value.target, next.target)) continue;
-      const held = (yield* store.workspaces.get(value.workspaceId))?.value.roots;
-      if (!held?.some((root) => next.roots.includes(root))) continue;
-      const job = yield* settle(value.jobId);
-      if (!complete(job)) return yield* failure("busy", "job");
-      if (!job.exit) return;
-      yield* Effect.gen(function* () {
-        const source = yield* required(yield* store.snapshots.get(sourceSnapshotDigest), "digest");
-        yield* saved(actor, authority, next, job, source.value, permission);
-      }).pipe(
+    // Also a plain command works in that folder.
+    for (const { value } of yield* store.jobs.forThread(next.threadId))
+      if (sameTarget(value.target, next.target) && !complete(yield* settle(value.jobId)))
+        return yield* failure("busy", "job");
+    for (const { value: job } of yield* store.jobs.offloaded(
+      next.threadId,
+      next.target.targetId,
+    )) {
+      const { sourceSnapshotDigest } = job;
+      if (!sourceSnapshotDigest || !sameTarget(job.target, next.target)) continue;
+      const held = (yield* store.workspaces.get(job.workspaceId))?.value;
+      if (!held?.roots.some((root) => next.roots.includes(root))) continue;
+      if (!job.exit || held.brought) return;
+      const source = yield* store.snapshots.get(sourceSnapshotDigest);
+      // Too many jobs came after it, and its files can no longer be told from the thread's.
+      if (!source) return;
+      yield* saved(actor, authority, next, job, source.value, permission, true).pipe(
         publicResult,
         // Without the job's files there, nothing is lost.
-        Effect.catchIf(
-          ({ code, reason }) => code === "not_found" && reason === "roots",
-          () => Effect.void,
-        ),
+        Effect.catchIf(isReplaced, () => Effect.void),
         Effect.mapError((error) => (cannotSave(error) ? failure("busy", "unsaved") : error)),
       );
       // Those of earlier jobs were saved before this one's took their place.
@@ -118,7 +169,7 @@ export function jobFiles(ports: ControllerPorts, settle: Jobs["settle"]) {
     }
   }, publicResult);
 
-  return { alone, saved, keep };
+  return { alone, saved, brought, keep };
 }
 
 export const offloadWork = (
@@ -143,19 +194,34 @@ export const offloadWork = (
     if (!job.sourceSnapshotDigest) return yield* failure("invalid_request", "job");
     if (!complete(job)) return yield* failure("busy", "job");
     if (!job.exit) return { problem: "The job never started, so it changed nothing." };
+    const branchBefore = (yield* store.workspaces.get(job.workspaceId))?.value.brought;
+    if (branchBefore)
+      return {
+        branch: branchBefore,
+        note: "T3 had already brought this job's files, as this branch. What changed in the job's folder since is not in it.",
+      };
     // Without it, the thread's own uncommitted files would pass for the job's.
     const { value: source } = yield* required(
       yield* store.snapshots.get(job.sourceSnapshotDigest),
-      "digest",
+      "roots",
     );
     const { revision: bindingRevision } = (yield* readBinding(store, threadId)).status;
     const binding = yield* checkBound(ports, authority, bindingRevision);
     const saved = yield* files
       .saved(actor, authority, binding, job, source, "offload")
-      .pipe(files.alone({ threadId, target: job.target }));
+      .pipe(
+        files.alone({ threadId, target: job.target }),
+        Effect.catchIf(isMerge, () => Effect.succeed(null)),
+      );
+    if (!saved)
+      return {
+        problem:
+          "The job stopped in the middle of a merge, rebase, cherry-pick or stash, so nothing was brought. End that in the job's folder, using compute_exec with the job's `target`: commit it, or give it up, for example with `git merge --abort`. Then call bring_offload_work again. If another job goes there first, T3 saves these files as they are, with the conflict marks.",
+      };
+    const { snapshot, unmerged } = saved;
     const own = (yield* workspaces.branchName(threadId)).replace(/^t3\//, "t3-offload/");
     const read = (start: string | null | undefined) =>
-      workspaces.commits(saved, {
+      workspaces.commits(snapshot, {
         threadId,
         bindingRevision,
         own,
@@ -167,14 +233,21 @@ export const offloadWork = (
     // The thread's own commits before that are not the job's.
     const found = yield* read(source.bases[0]?.commit);
     const [problem] = found.problems;
-    const left = saved.leftOut?.files.map(({ path }) => path) ?? [];
+    const left = snapshot.leftOut?.files.map(({ path }) => path) ?? [];
+    const notes = [
+      ...(unmerged && !problem
+        ? [
+            "The job stopped in the middle of a merge. Its files are as it left them: look for conflict marks (`<<<<<<<`) before you merge this branch.",
+          ]
+        : []),
+      ...(found.undone ? [undoneText(found.undone)] : []),
+    ];
     const work: ComputeOffloadWork = {
       ...(problem && { problem: `The job's files can't come: ${problemText(problem, found)}` }),
       ...(!problem &&
         left.length > 0 && {
           problem: `T3 could not take these files along: ${left.join(", ")}. Have a job print or shrink them.`,
         }),
-      ...(found.undone && { note: undoneText(found.undone) }),
     };
     const give = Effect.fnUntraced(function* ({ head, pack }: typeof found) {
       if (!pack) return null;
@@ -191,5 +264,12 @@ export const offloadWork = (
         () => Effect.flatMap(read(null), give),
       ),
     );
-    return { ...work, ...(branch && { branch }) };
+    if (branch && !work.problem) yield* files.brought(job.workspaceId, branch);
+    if (found.pack && !branch)
+      notes.push("The branch you have checked out already has what this job left.");
+    return {
+      ...work,
+      ...(notes.length > 0 && { note: notes.join(" ") }),
+      ...(branch && { branch }),
+    };
   }, publicResult);

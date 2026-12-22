@@ -332,15 +332,32 @@ describe("GuestWorkspace", () => {
       // What stops the whole save has a name.
       git(root, "checkout", "-q", "other");
       write(root, "note.md", "theirs\n");
-      git(root, "add", "note.md");
-      git(root, "commit", "-q", "-m", "theirs", "note.md");
+      write(root, "same.txt", "theirs\n");
+      git(root, "add", "note.md", "same.txt");
+      git(root, "commit", "-q", "-m", "theirs", "note.md", "same.txt");
       git(root, "checkout", "-q", "-");
       write(root, "note.md", "ours\n");
       git(root, "add", "note.md");
-      git(root, "commit", "-q", "-m", "ours", "note.md");
+      git(root, "rm", "-q", "same.txt");
+      git(root, "commit", "-q", "-m", "ours", "note.md", "same.txt");
       assert.throws(() => git(root, "merge", "other"));
       const merging = send({ kind: "capture", revision: 5, leaveOut: "unapproved", approved });
       assert.strictEqual((yield* Effect.flip(merging)).reason, "merge");
+      // As it is, a file in conflict is only a changed one, also one that this side deleted.
+      const unfinished = yield* save(5, { leaveOut: "unapproved", approved, unmerged: true });
+      assert.deepStrictEqual(
+        unfinished.entries.flatMap(({ path, layer, value }) =>
+          path === "note.md" || path === "same.txt"
+            ? [[path, layer, value.kind === "file" && value.digest]]
+            : [],
+        ),
+        ["note.md", "same.txt"].map((path) => [
+          path,
+          "worktree",
+          digest(NodeFS.readFileSync(NodePath.join(root, path))),
+        ]),
+      );
+      assert.include(text(root, "note.md"), "<<<<<<<");
     }).pipe(Effect.scoped),
   );
 

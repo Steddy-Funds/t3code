@@ -156,6 +156,9 @@ export class ComputeStore extends Context.Service<
   }
 >()("t3/compute/ComputeStore") {}
 
+/** Of how many offloaded jobs whose files a thread has not brought these files are kept. */
+export const OFFLOADS_KEPT = 10;
+
 export const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* ensureComputeTables.pipe(Effect.orDie);
@@ -259,13 +262,23 @@ export const make = Effect.gen(function* () {
       ON workspace.workspace_id = json_extract(bound.record_json, '$.binding.workspaceId')
     WHERE json_extract(workspace.record_json, '$.parentSnapshot') IS NOT NULL
     UNION SELECT named.value
-    FROM compute_jobs AS job JOIN compute_targets AS target ON target.target_id = job.target_id
-      LEFT JOIN compute_workspaces AS workspace
-        ON workspace.workspace_id = json_extract(job.record_json, '$.workspaceId')
-      JOIN json_each(json_array(json_extract(job.record_json, '$.sourceSnapshotDigest'),
-        json_extract(workspace.record_json, '$.snapshotDigest'))) AS named
-    WHERE json_extract(job.record_json, '$.sourceSnapshotDigest') IS NOT NULL
-      AND named.value IS NOT NULL AND target.status NOT IN ('stopped', 'deleted')`;
+    FROM (
+      SELECT job.active, json_array(json_extract(job.record_json, '$.sourceSnapshotDigest'),
+          json_extract(workspace.record_json, '$.snapshotDigest')) AS digests,
+        row_number() OVER (PARTITION BY job.thread_id
+          ORDER BY json_extract(job.record_json, '$.startedAtMs') DESC, job.rowid DESC) AS place
+      FROM compute_jobs AS job JOIN compute_targets AS target ON target.target_id = job.target_id
+        LEFT JOIN compute_workspaces AS workspace
+          ON workspace.workspace_id = json_extract(job.record_json, '$.workspaceId')
+      WHERE json_extract(job.record_json, '$.sourceSnapshotDigest') IS NOT NULL
+        AND json_extract(workspace.record_json, '$.brought') IS NULL
+        AND target.status NOT IN ('stopped', 'deleted')
+        AND json_extract(target.record_json, '$.generation')
+          = json_extract(job.record_json, '$.target.generation')
+        AND job.thread_id NOT IN (
+          SELECT thread_id FROM orchestration_v2_projection_threads WHERE deleted_at IS NOT NULL)
+    ) AS left_behind JOIN json_each(left_behind.digests) AS named
+    WHERE named.value IS NOT NULL AND (place <= ${OFFLOADS_KEPT} OR active = 1)`;
   const runSnapshots = sql`SELECT named.value
     FROM compute_runs, json_tree(compute_runs.record_json) AS named
     WHERE named.key = 'snapshotDigest' AND named.value IS NOT NULL`;

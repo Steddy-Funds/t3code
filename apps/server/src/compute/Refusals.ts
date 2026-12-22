@@ -152,7 +152,7 @@ function explain(failure: Refused) {
           ? forAgent("Other threads still use that sandbox.")
           : reason === "unsaved"
             ? forAgent(
-                "An earlier job of this thread left files in its folder there, and T3 could not save them, so nothing took their place. Use another sandbox.",
+                "An earlier job of this thread left files in its folder there, and T3 can't save them, so nothing took their place. bring_offload_work for that job says why. Fix that there, using compute_exec with that `target`, or use another sandbox.",
               )
             : reason === "roots"
               ? forAgent(
@@ -166,7 +166,7 @@ function explain(failure: Refused) {
         );
       if (reason === "roots")
         return forAgent(
-          "That job's files are gone. A later job of this thread in the same sandbox took their place, or a command removed them, before T3 had saved them. If you need them, run the job again.",
+          "That job's files are gone: a later job of this thread took their place, a command removed them, or T3 no longer keeps them after so many later jobs. If you need them, run the job again.",
         );
       return forAgent("That does not exist, or no longer.");
     case "invalid_request":

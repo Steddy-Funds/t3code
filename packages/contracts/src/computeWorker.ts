@@ -69,6 +69,8 @@ export const ComputeWorkspaceCommand = Schema.Union([
     twoPacks: Schema.optionalKey(Schema.Literal(true)),
     /** Fails as `not_found` once the folders hold other files than this workspace was restored to. */
     unreplaced: Schema.optionalKey(Schema.Literal(true)),
+    /** Takes the files of an unfinished merge as they are. Otherwise it fails as `merge`. */
+    unmerged: Schema.optionalKey(Schema.Literal(true)),
   }),
   Schema.Struct({
     kind: Schema.Literal("restore"),

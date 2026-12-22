@@ -254,8 +254,9 @@ const fixture = Effect.fn("compute.fixture")(function* (
     targets,
     inTurn: false,
     whileSaving: Effect.void as Effect.Effect<void, ComputeFailure>,
+    merging: false,
     whileRestoring: Effect.void,
-    whileComparing: Effect.void as Effect.Effect<void>,
+    whileComparing: Effect.void as Effect.Effect<void, ComputeFailure>,
     patch: "",
   };
   let changes = 1;
@@ -458,11 +459,15 @@ const fixture = Effect.fn("compute.fixture")(function* (
             }),
       attach: () => Effect.void,
       context: () => Effect.succeed({ instructions: "", skillIndex: "", skillDigest: null }),
-      capture: (access) =>
+      capture: (access, { unmerged }) =>
         Effect.as(
-          Effect.suspend(() => state.whileSaving),
+          Effect.suspend(() =>
+            state.merging && !unmerged
+              ? Effect.fail(failure("unsupported_surface", "merge"))
+              : state.whileSaving,
+          ),
           {
-            digest: fingerprint([access.workspaceId, state.leftOut]),
+            digest: fingerprint([access.workspaceId, state.leftOut, state.revision]),
             workspaceId: access.workspaceId,
             revision: ++state.revision,
             policyRevision: access.policyRevision,
@@ -2414,10 +2419,10 @@ it.effect("compares a thread's files once at a time and sends the same answer on
     const { service, state } = yield* fixture([docker]);
     const { revision: bindingRevision } = yield* service.bind(owner, bind);
     const changes = service.changes(admin, { threadId, bindingRevision });
-    const begun: Array<Deferred.Deferred<void>> = [];
+    const begun: Array<Deferred.Deferred<void, ComputeFailure>> = [];
     let stopped = 0;
     state.whileComparing = Effect.suspend(() => {
-      const gate = Deferred.makeUnsafe<void>();
+      const gate = Deferred.makeUnsafe<void, ComputeFailure>();
       begun.push(gate);
       return Deferred.await(gate);
     }).pipe(Effect.onInterrupt(() => Effect.sync(() => stopped++)));
@@ -2440,6 +2445,18 @@ it.effect("compares a thread's files once at a time and sends the same answer on
     assert.equal(second.patch, "changed since");
     assert.deepEqual(third, second);
     assert.equal(stopped, 0);
+
+    // Only the one it ran for hears why a shared read failed.
+    const [running, refused, sharing] = [yield* ask, yield* ask, yield* ask];
+    yield* settle;
+    yield* Deferred.succeed(begun[2]!, undefined);
+    yield* Fiber.join(running);
+    yield* settle;
+    yield* Deferred.fail(begun[3]!, failure("denied", "grant"));
+    assert.equal((yield* Fiber.join(refused).pipe(Effect.flip)).reason, "grant");
+    yield* settle;
+    yield* Deferred.succeed(begun[4]!, undefined);
+    assert.deepEqual(yield* Fiber.join(sharing), second);
 
     // Nobody waits for it any more.
     const last = yield* ask;
@@ -3344,12 +3361,23 @@ it.effect("offloads a verified copy once and preserves the original workspace an
     const next = service.offload(owner, { ...input, clientRequestId: "next" });
     assert.equal((yield* next.pipe(Effect.flip)).reason, "job");
     yield* recordStatus(store, jobId, { state: "exited", exit: terminated });
+    // So does a plain command there.
+    const command = yield* service.dispatch(owner, {
+      threadId,
+      bindingRevision,
+      target: ref(boat),
+      clientRequestId: "command",
+      operation: { kind: "exec", cwd: "/src", command: "make", detached: true },
+    });
+    if (command.kind !== "job") return assert.fail("a command must have a tracked job");
+    assert.equal((yield* next.pipe(Effect.flip)).reason, "job");
+    yield* recordStatus(store, command.job.jobId, { state: "exited", exit: terminated });
     state.whileSaving = Effect.fail(failure("unavailable", "workspace"));
-    const again = service.offload(owner, { ...input, clientRequestId: "again" });
-    assert.equal((yield* again.pipe(Effect.flip)).reason, "unsaved");
+    assert.equal((yield* next.pipe(Effect.flip)).reason, "unsaved");
     state.whileSaving = Effect.void;
-    const later = yield* service.offload(owner, { ...input, clientRequestId: "later" });
+    const later = yield* next;
     if (later.kind !== "job") return assert.fail("offload needs a tracked job");
+    assert.deepEqual(yield* next, later);
     const left = (yield* store.workspaces.get(first.job.workspaceId))!.value.snapshotDigest!;
     assert.notEqual(left, result.snapshot.digest);
     // The thread saves again meanwhile, and what the job started from and left is still needed.
@@ -3359,9 +3387,78 @@ it.effect("offloads a verified copy once and preserves the original workspace an
     yield* store.snapshots.removeUnused(Infinity);
     assert.isNotNull(yield* store.snapshots.get(left));
     assert.deepEqual(yield* work, { branch: "t3-offload/thread" });
+    // It is in the thread's repository now, so nothing is saved, kept or sent again.
+    state.whileSaving = Effect.fail(failure("unavailable", "workspace"));
+    yield* store.snapshots.removeUnused(Infinity);
+    assert.isNull(yield* store.snapshots.get(left));
+    const twice = yield* work;
+    assert.equal(twice.branch, "t3-offload/thread");
+    assert.include(twice.note, "already");
     assert.deepEqual(state.received, [`${threadId}: t3-offload/thread`]);
     const theirs = service.bringOffloadWork(other, { threadId: otherId, jobId });
     assert.equal((yield* theirs.pipe(Effect.flip)).code, "denied");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("saves an offloaded job's files again until they are brought without a problem", () =>
+  Effect.gen(function* () {
+    const { service, store, state } = yield* fixture([docker, boat]);
+    const { revision: bindingRevision } = yield* service.bind(owner, bind);
+    const captured = yield* service.capture(owner, {
+      threadId,
+      bindingRevision,
+      clientRequestId: "capture",
+    });
+    if (captured.kind !== "captured") return assert.fail("expected verified snapshot");
+    const offload = Effect.fnUntraced(function* (clientRequestId: string) {
+      const result = yield* service.offload(owner, {
+        threadId,
+        bindingRevision,
+        clientRequestId,
+        target: ref(boat),
+        snapshotDigest: captured.snapshot.digest,
+        operation: { kind: "test", cwd: "/src", command: "test" },
+      });
+      if (result.kind !== "job") return yield* Effect.die("offload needs a tracked job");
+      const { jobId } = result.job;
+      yield* recordStatus(store, jobId, { state: "exited", exit: terminated });
+      return jobId;
+    });
+    const bring = (jobId: ComputeJobId) => service.bringOffloadWork(owner, { threadId, jobId });
+
+    const large = yield* offload("large");
+    state.leftOut = [{ root: 0, path: "big.bin", reason: "size", sizeBytes: 1 }];
+    const partly = yield* bring(large);
+    assert.include(partly.problem, "big.bin");
+    state.leftOut = [];
+    assert.deepEqual(yield* bring(large), { branch: "t3-offload/thread" });
+
+    const merging = yield* offload("merging");
+    state.merging = true;
+    const { problem, branch } = yield* bring(merging);
+    assert.include(problem, "git merge --abort");
+    assert.isUndefined(branch);
+    // The sandbox stays open to the thread, and the files can still be brought.
+    const last = yield* offload("last");
+    state.whileSaving = Effect.fail(failure("not_found", "roots"));
+    const stopped = yield* bring(merging);
+    assert.equal(stopped.branch, "t3-offload/thread");
+    assert.include(stopped.note, "conflict marks");
+    assert.notProperty(stopped, "problem");
+    state.whileSaving = Effect.void;
+    state.merging = false;
+
+    // Only so many are kept for a thread that brings none of them.
+    for (let at = 1; at < ComputeStore.OFFLOADS_KEPT; at++) yield* offload(`more-${at}`);
+    yield* store.snapshots.removeUnused(Infinity);
+    state.whileSaving = Effect.fail(failure("not_found", "roots"));
+    assert.deepEqual(yield* bring(last), { branch: "t3-offload/thread" });
+    state.whileSaving = Effect.void;
+    const oldest = yield* offload("oldest");
+    for (let at = 0; at < ComputeStore.OFFLOADS_KEPT; at++) yield* offload(`even-more-${at}`);
+    yield* store.snapshots.removeUnused(Infinity);
+    state.whileSaving = Effect.fail(failure("not_found", "roots"));
+    assert.equal((yield* bring(oldest).pipe(Effect.flip)).reason, "roots");
   }).pipe(Effect.provide(layer)),
 );
 

@@ -138,7 +138,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     blobs: Blobs,
   ): Promise<ComputeWorkerResult> => {
     const { roots } = context;
-    const { start = null, twoPacks = false, approved = [], leaveOut } = command;
+    const { start = null, twoPacks = false, approved = [], leaveOut, unmerged } = command;
     const approvals = new Map<string, Set<string>>();
     const keyOf = ({ root, path }: { readonly root: number; readonly path: string }) =>
       `${root}\0${path}`;
@@ -150,7 +150,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
       for (const [at, root] of roots.entries()) {
         const large = (path: string) =>
           leaveOut === "unapproved" && !approvals.has(keyOf({ root: at, path }));
-        const found = await readRoot(root, user, cache, leaveOut && { large });
+        const found = await readRoot(root, user, cache, leaveOut && { large, unmerged });
         const refs = found.git ? await refsBeside({ cwd: root, user }, found.commit, start) : [];
         result.push({ root, state: found, refs });
       }

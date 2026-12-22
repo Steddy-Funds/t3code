@@ -15577,7 +15577,6 @@
   "9ce5b65e946b7361": ["bis ", ["until"]],
   "10c3638d0c60eb2d": "Keine Sandbox",
   "b2f0b69f3005fa52": "Von hier aus lässt sie sich nicht wieder starten.",
-  "0a4b085e95686882": "Das Stoppen beendet, was diese Threads darin ausführen. Ihre Dateien werden vorher nach Möglichkeit gespeichert, das kann zwei Minuten dauern.",
   "16d131ad0de999e7": "Sandbox stoppen",
   "2de369b3318ad385": [["sandbox"], " stoppen?"],
   "ecbe1d22c00cc6cf": "Nicht mit mehreren Repositorys",
@@ -15598,5 +15597,29 @@
   "41b8518bb202867b": "Wird geleert",
   "1d943aa083cb9b14": "Der Anbieter wird geleert",
   "4f8dcb3b829c667c": [["provider"], " wird geleert"],
-  "40850512b9d574cf": "Dort werden keine neuen Sandboxes angenommen."
+  "40850512b9d574cf": "Dort werden keine neuen Sandboxes angenommen.",
+  "b2ad7ce8c6cf5aab": "Nicht gestoppt: Ein Teil der Arbeit in dieser Sandbox konnte nicht gespeichert werden.",
+  "31510330c09c50fd": "Das Stoppen beendet, was diese Threads darin ausführen. Ihre Dateien werden vorher gespeichert, das kann bei einem großen Projekt 10 Minuten dauern. Lässt sich etwas nicht speichern, wird die Sandbox nicht gestoppt und du entscheidest.",
+  "c1f1149823360813": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Nicht gestoppt: Die Arbeit von ",
+          ["count"],
+          " Thread konnte nicht gespeichert werden. Stoppen ohne Speichern verliert:"
+        ],
+        "other": [
+          "Nicht gestoppt: Die Arbeit von ",
+          ["count"],
+          " Threads konnte nicht gespeichert werden. Stoppen ohne Speichern verliert:"
+        ]
+      }
+    ]
+  ],
+  "940d60ca8f6eb023": "alles, was er dort gemacht hat",
+  "ab2a77238dcb6be9": ["alles seit ", ["time"]],
+  "2a783beac5eec439": "Ohne Speichern stoppen",
+  "001723b7dff358ad": "Ohne Speichern stoppen?"
 }

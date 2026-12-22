@@ -1,16 +1,25 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
-import { computeProviderName, computeShortName } from "@t3tools/client-runtime/state/compute";
+import {
+  computeProviderName,
+  computeShortName,
+  computeUnsavedOf,
+} from "@t3tools/client-runtime/state/compute";
 import {
   type FleetSandbox,
   fleetSandboxDetails,
   fleetSandboxLabel,
   fleetSandboxStopNote,
   fleetSandboxUse,
+  fleetUnsavedLoss,
+  fleetUnsavedNote,
 } from "@t3tools/client-runtime/state/compute-fleet";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type { ComputeFailure, ScopedThreadRef } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
+import { useState } from "react";
 
+import { useSandboxTime } from "~/components/compute/SandboxStatus";
 import { SandboxView } from "~/components/compute/SandboxView";
 import { useSandboxRequest } from "~/components/compute/useSandboxRequest";
 import { Button } from "~/components/ui/button";
@@ -54,17 +63,28 @@ function Sandbox({
   const gt = useGT();
   const m = useMessages();
   const time = useUpcomingTime();
+  const savedTime = useSandboxTime();
   const { target, environmentId, threadIds, state } = sandbox;
   const hostName = useSandboxHostName(environmentId)(target.environmentId);
   const mayStop = useAtomValue(computeEnvironment.stopSandbox.permissionAtom(environmentId));
   const stop = useAtomCommand(computeEnvironment.stopSandbox, { reportFailure: false });
   const { pending, error, send } = useSandboxRequest();
+  const [unsaved, setUnsaved] = useState<ComputeFailure["unsaved"] | null>(null);
   const stops = mayStop && state !== "ended";
+  const request = async (choice: { readonly withoutSaving?: true }) => {
+    setUnsaved(null);
+    const { targetId, generation } = target;
+    const result = await send(
+      stop({ environmentId, input: { target: { targetId, generation }, ...choice } }),
+      onClose,
+    );
+    if (result._tag === "Failure") setUnsaved(computeUnsavedOf(squashAtomCommandFailure(result)));
+  };
   return (
     <SandboxView
       title={computeShortName(target.name)}
       description={`${computeProviderName(target.provider, m)} · ${fleetSandboxLabel(sandbox, hostName, m)}`}
-      error={error}
+      error={unsaved ? null : error}
       footer={
         <>
           <Button variant="outline" size="sm" onClick={onClose}>
@@ -75,17 +95,7 @@ function Sandbox({
               variant="destructive"
               size="sm"
               disabled={pending}
-              onClick={() =>
-                void send(
-                  stop({
-                    environmentId,
-                    input: {
-                      target: { targetId: target.targetId, generation: target.generation },
-                    },
-                  }),
-                  onClose,
-                )
-              }
+              onClick={() => void request({})}
             >
               {pending ? gt`Stopping…` : gt`Stop sandbox`}
             </Button>
@@ -110,7 +120,32 @@ function Sandbox({
           </ul>
         )}
       </div>
-      {stops ? <p>{fleetSandboxStopNote(sandbox, m)}</p> : null}
+      {stops && unsaved ? (
+        <div className="flex flex-col items-start gap-2">
+          <div role="alert" className="flex max-w-full flex-col gap-1">
+            <p className="font-medium">{fleetUnsavedNote(unsaved.length, m)}</p>
+            <ul className="flex flex-col gap-1">
+              {unsaved.map(({ threadId, savedAtMs }) => (
+                <li key={threadId} className="flex min-w-0 gap-1.5">
+                  <ThreadLink threadRef={{ environmentId, threadId }} />
+                  <span className="shrink-0 text-muted-foreground">
+                    {fleetUnsavedLoss(savedAtMs, savedTime, m)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <Button
+            variant="destructive-outline"
+            size="sm"
+            onClick={() => void request({ withoutSaving: true })}
+          >
+            <T>Stop without saving</T>
+          </Button>
+        </div>
+      ) : stops ? (
+        <p>{fleetSandboxStopNote(sandbox, m)}</p>
+      ) : null}
     </SandboxView>
   );
 }

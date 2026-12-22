@@ -1,20 +1,28 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
-import { computeErrorMessage, computeProviderName } from "@t3tools/client-runtime/state/compute";
+import {
+  computeErrorMessage,
+  computeProviderName,
+  computeUnsavedOf,
+  savedAtLabel,
+} from "@t3tools/client-runtime/state/compute";
 import {
   type FleetSandbox,
   fleetSandboxDetails,
   fleetSandboxLabel,
   fleetSandboxStopNote,
   fleetSandboxUse,
+  fleetUnsavedLoss,
+  fleetUnsavedNote,
 } from "@t3tools/client-runtime/state/compute-fleet";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import type { ComputeFailure, ThreadId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
-import { Platform, Pressable, ScrollView } from "react-native";
+import { Platform, Pressable, ScrollView, View } from "react-native";
 
 import { selectWorkspaceDetail } from "../../features/layout/workspace/workspace-detail-selection";
 import { cn } from "../../lib/cn";
@@ -62,20 +70,35 @@ function Details({
   const stop = useAtomCommand(computeEnvironment.stopSandbox, { reportFailure: false });
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const threads = threadIds.map((threadId) => ({
-    threadId,
-    title: titles.get(threadId) ?? gt`Thread ${{ id: threadId.slice(-8) }}`,
-  }));
-  const send = async () => {
+  const [unsaved, setUnsaved] = useState<ComputeFailure["unsaved"] | null>(null);
+  const titleOf = (threadId: ThreadId) =>
+    titles.get(threadId) ?? gt`Thread ${{ id: threadId.slice(-8) }}`;
+  const threads = threadIds.map((threadId) => ({ threadId, title: titleOf(threadId) }));
+  const send = async (choice: { readonly withoutSaving?: true }) => {
     setStopping(true);
     setError(null);
+    setUnsaved(null);
     const { targetId, generation } = target;
-    const result = await stop({ environmentId, input: { target: { targetId, generation } } });
+    const result = await stop({
+      environmentId,
+      input: { target: { targetId, generation }, ...choice },
+    });
     setStopping(false);
-    if (result._tag === "Success") onClose();
-    else if (!isAtomCommandInterrupted(result))
-      setError(computeErrorMessage(squashAtomCommandFailure(result), m));
+    if (result._tag === "Success") return onClose();
+    if (isAtomCommandInterrupted(result)) return;
+    const failure = squashAtomCommandFailure(result);
+    const left = computeUnsavedOf(failure);
+    setUnsaved(left);
+    if (left === null) setError(computeErrorMessage(failure, m));
   };
+  const stops = mayStop && state !== "ended";
+  const losses = unsaved && [
+    fleetUnsavedNote(unsaved.length, m),
+    ...unsaved.map(
+      ({ threadId, savedAtMs }) =>
+        `${titleOf(threadId)}: ${fleetUnsavedLoss(savedAtMs, savedAtLabel, m)}`,
+    ),
+  ];
   return (
     <Sheet
       title={source.label}
@@ -128,7 +151,31 @@ function Details({
             {error}
           </Text>
         )}
-        {mayStop && state !== "ended" ? (
+        {stops && losses ? (
+          <MachineCard className="gap-2">
+            <View accessibilityRole="alert" className="gap-1">
+              {losses.map((line, index) => (
+                <Text key={line} className={cn("text-sm", index > 0 && "text-foreground-muted")}>
+                  {line}
+                </Text>
+              ))}
+            </View>
+            <Button
+              tone="danger"
+              label={gt`Stop without saving`}
+              onPress={() =>
+                void Dialog.confirm({
+                  title: gt`Stop without saving?`,
+                  message: losses.join("\n"),
+                  confirmText: gt`Stop without saving`,
+                  destructive: true,
+                  onConfirm: () => void send({ withoutSaving: true }),
+                })
+              }
+            />
+          </MachineCard>
+        ) : null}
+        {stops ? (
           <Button
             tone="danger"
             label={gt`Stop sandbox`}
@@ -142,7 +189,7 @@ function Details({
                 ].join("\n"),
                 confirmText: gt`Stop sandbox`,
                 destructive: true,
-                onConfirm: () => void send(),
+                onConfirm: () => void send({}),
               })
             }
           />

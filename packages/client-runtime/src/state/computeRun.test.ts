@@ -63,7 +63,7 @@ const attempt = Schema.decodeSync(ComputeRunAttempt)({
 const rows = (value: ComputeRunAttempt) =>
   Object.fromEntries(
     computeRunRows(value, { formatTime: (atMs) => `t${atMs}`, model: "Opus" }, mSource).map(
-      ({ label, lines, warning, file }) => [label, { lines, warning, file }],
+      ({ label, lines, warnings, file }) => [label, { lines, warnings, file }],
     ),
   );
 
@@ -72,12 +72,16 @@ it("tells a run by its record, and leaves out what the record doesn't hold", () 
   expect(shown.Took?.lines).toEqual(["5.6s"]);
   expect(shown["Ran in"]?.lines).toEqual(["Docker Sandboxes on my-server"]);
   expect(shown.Files?.lines).toEqual(["Saved t900, 3 uncommitted files"]);
-  expect(shown.Files?.warning).toContain(".env.7 and 112 more");
+  expect(shown.Files?.warnings).toEqual([expect.stringContaining(".env.7 and 112 more")]);
   expect(shown.Skills?.lines).toEqual(["2 from my-org/skills at 3ac9017"]);
   // Its own sandbox goes without saying.
   expect(shown.Allowed?.lines).toEqual(["Full access", "Create sandboxes"]);
   expect(shown.Started?.lines).toEqual(["2 tests (failed)", "1 test"]);
   expect(shown.Cost?.lines).toEqual(["Nothing extra"]);
-  expect(shown["Agent’s log"]).toEqual({ lines: ["Removed"], warning: undefined, file: undefined });
+  expect(shown["Agent’s log"]).toEqual({
+    lines: ["Removed"],
+    warnings: undefined,
+    file: undefined,
+  });
   expect(shown).not.toHaveProperty("Instructions");
 });

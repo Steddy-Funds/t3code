@@ -163,11 +163,11 @@ function Attempt({
               ...(row.started ?? []).map(({ title }) => title ?? m(msg("Thread"))),
             ].join("\n")}
           </Text>
-          {row.warning ? (
-            <Text fontSize={14} lineHeight={20} color={theme.warningForeground}>
-              {row.warning}
+          {row.warnings?.map((warning) => (
+            <Text key={warning} fontSize={14} lineHeight={20} color={theme.warningForeground}>
+              {warning}
             </Text>
-          ) : null}
+          ))}
         </View>
       ))}
     </View>

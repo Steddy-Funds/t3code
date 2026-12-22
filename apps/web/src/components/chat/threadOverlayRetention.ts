@@ -45,7 +45,7 @@ export function retainThreadOverlaysForThread(threadKey: string | null): void {
 }
 
 /** Even the same thread can open the dialog again from another window. */
-export function createThreadDialog<Step extends string = never>(label: string) {
+export function createThreadDialog<Step = never>(label: string) {
   type Request = {
     readonly id: number;
     readonly threadRef: ScopedThreadRef;

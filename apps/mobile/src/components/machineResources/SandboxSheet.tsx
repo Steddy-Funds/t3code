@@ -95,8 +95,7 @@ function Details({
   const losses = unsaved && [
     fleetUnsavedNote(unsaved.length, m),
     ...unsaved.map(
-      ({ threadId, savedAtMs }) =>
-        `${titleOf(threadId)}: ${fleetUnsavedLoss(savedAtMs, savedAtLabel, m)}`,
+      (thread) => `${titleOf(thread.threadId)}: ${fleetUnsavedLoss(thread, savedAtLabel, m)}`,
     ),
   ];
   return (

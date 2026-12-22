@@ -310,7 +310,11 @@ export function administration(
         const last = yield* lastSave(store, (yield* readBinding(store, threadId)).status);
         const busy = (yield* ownJobs(store, binding)).length > 0;
         if (last && !busy && !(yield* hasChanged(store, binding, last))) continue;
-        unsaved.push({ threadId, ...(last && { savedAtMs: last.atMs }) });
+        unsaved.push({
+          threadId,
+          ...(last && { savedAtMs: last.atMs }),
+          ...(last?.leftOut && { leftOut: last.leftOut }),
+        });
       }
       // Names the given ones again, as the next answer has to cover them too.
       if (!unsaved.every(given))

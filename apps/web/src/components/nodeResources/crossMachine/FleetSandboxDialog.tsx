@@ -125,11 +125,11 @@ function Sandbox({
           <div role="alert" className="flex max-w-full flex-col gap-1">
             <p className="font-medium">{fleetUnsavedNote(unsaved.length, m)}</p>
             <ul className="flex flex-col gap-1">
-              {unsaved.map(({ threadId, savedAtMs }) => (
-                <li key={threadId} className="flex min-w-0 gap-1.5">
-                  <ThreadLink threadRef={{ environmentId, threadId }} />
-                  <span className="shrink-0 text-muted-foreground">
-                    {fleetUnsavedLoss(savedAtMs, savedTime, m)}
+              {unsaved.map((thread) => (
+                <li key={thread.threadId} className="flex min-w-0 flex-col">
+                  <ThreadLink threadRef={{ environmentId, threadId: thread.threadId }} />
+                  <span className="text-muted-foreground wrap-anywhere">
+                    {fleetUnsavedLoss(thread, savedTime, m)}
                   </span>
                 </li>
               ))}

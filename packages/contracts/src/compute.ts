@@ -82,6 +82,9 @@ export const ComputeFailureReason = Schema.Literals([
   "withheld",
   /** A person has to decide whether to lose work that can't be saved. `unsaved` says whose. */
   "unsaved",
+  /** Git still lists conflicts there, of a merge, rebase, cherry-pick or stash. */
+  "merge",
+  "submodule",
 ]);
 export type ComputeFailureReason = typeof ComputeFailureReason.Type;
 
@@ -101,10 +104,39 @@ export const ComputeQuotaUse = Schema.Struct({
 });
 export type ComputeQuotaUse = typeof ComputeQuotaUse.Type;
 
+/** What a save left out so that everything else could be saved. Ignored files are not counted. */
+export const ComputeLeftOut = Schema.Struct({
+  count: PositiveInt,
+  files: Schema.Array(
+    Schema.Struct({
+      root: NonNegativeInt,
+      path: ComputePath,
+      /**
+       * A person can have a file saved too that is too large, has a second name on the disk
+       * (`hard_link`) or is named like a file with logins. Nobody can for a symbolic link that
+       * leads out of the project (`link`) or a repository inside it.
+       */
+      reason: Schema.Literals(["size", "hard_link", "name", "link", "repository"]),
+      sizeBytes: Schema.optionalKey(NonNegativeInt),
+    }),
+  ).check(Schema.isMaxLength(100)),
+});
+export type ComputeLeftOut = typeof ComputeLeftOut.Type;
+
+/** What keeps a sandbox from being saved at all. `size`: more has changed than a save may hold. */
+export const ComputeSaveProblem = Schema.Struct({
+  reason: Schema.Literals(["merge", "submodule", "size", "other"]),
+  /** When a save first failed because of it. `savedAtMs` is still the last good one. */
+  sinceMs: NonNegativeInt,
+});
+export type ComputeSaveProblem = typeof ComputeSaveProblem.Type;
+
 /** A thread whose work since `savedAtMs`, or all of it where that is absent, is in no snapshot. */
 export const ComputeUnsaved = Schema.Struct({
   threadId: ThreadId,
   savedAtMs: Schema.optionalKey(NonNegativeInt),
+  /** Not in that save either. */
+  leftOut: Schema.optionalKey(ComputeLeftOut),
 });
 export type ComputeUnsaved = typeof ComputeUnsaved.Type;
 
@@ -547,6 +579,7 @@ const ComputeContinued = Schema.Struct({
   withheldCount: Schema.optionalKey(NonNegativeInt),
   /** Other branches and stashes that did not fit in it or did not come back. */
   refsLeft: Schema.optionalKey(NonNegativeInt),
+  leftOut: Schema.optionalKey(ComputeLeftOut),
 });
 
 /** A running sandbox the thread may use, or a new one that T3 makes there within the limits. */
@@ -561,13 +594,15 @@ export const ComputeMove = Schema.Struct({
   clientRequestId: Id,
   to: ComputeMoveTo,
   requestedAtMs: NonNegativeInt,
+  /** What the person who asked for the move was shown and gives up. */
+  withoutFiles: Schema.optionalKey(ComputeLeftOut),
   /** `waiting` for the turn to end. */
   stage: Schema.Literals(["waiting", "creating", "copying"]),
   /** It failed, and the thread goes on in the sandbox it has. */
   problem: Schema.optionalKey(ComputeStartProblem),
   /**
-   * With the problem `copy`: files that a person has to approve, or branches or stashes that a
-   * snapshot has no room for.
+   * With the problem `copy`: files that a save leaves out and `withoutFiles` does not name, or
+   * branches or stashes that a snapshot has no room for.
    */
   unsaved: Schema.optionalKey(Schema.Literals(["approval", "refs"])),
 });
@@ -579,8 +614,10 @@ export const ComputeBindingStatus = Schema.Struct({
   revision: NonNegativeInt,
   binding: Schema.NullOr(ComputeBinding),
   work: Schema.optionalKey(ComputeWork),
-  /** When a snapshot last had every file, whether or not one had changed. */
+  /** When it was last saved, whether or not a file had changed. */
   savedAtMs: Schema.optionalKey(NonNegativeInt),
+  /** Every save fails since. `other` is returned only once that has lasted 15 minutes. */
+  saveProblem: Schema.optionalKey(ComputeSaveProblem),
   /** The thread went on here after its last sandbox ended. Its agent is told once. */
   continued: Schema.optionalKey(ComputeContinued),
   move: Schema.optionalKey(ComputeMove),
@@ -591,6 +628,8 @@ export const ComputeBindingStatus = Schema.Struct({
   /** Only `compute.binding` returns the fields below. */
   targetName: Schema.optionalKey(Id),
   adapterName: Schema.optionalKey(Id),
+  /** What the last save had to leave out. It is still in the sandbox, unless that has ended. */
+  leftOut: Schema.optionalKey(ComputeLeftOut),
   /** When the provider ends the sandbox. Absent for one that isn't made for a time. */
   expiresAtMs: Schema.optionalKey(PositiveInt),
   holds: Schema.optionalKey(Schema.Array(ComputeHold)),
@@ -607,7 +646,7 @@ export const ComputeBindingStatus = Schema.Struct({
   cannotContinue: Schema.optionalKey(ComputeStartProblem),
   /**
    * Not everything is saved: files may have changed after `savedAtMs`, or since the start where
-   * nothing was, or the snapshot had no room for some branches or stashes.
+   * nothing was, or the snapshot had no room for some branches or stashes, or has `leftOut`.
    */
   changedSinceSave: Schema.optionalKey(Schema.Literal(true)),
   /** The other threads in the same sandbox. */
@@ -654,6 +693,11 @@ export const ComputeSessionContext = Schema.Struct({
       }),
     ),
   ),
+  /** Those the thread's last run had not heard of. */
+  leftOut: Schema.optionalKey(ComputeLeftOut),
+  /** Set if it is new since the thread's last run. */
+  saveProblem: Schema.optionalKey(ComputeSaveProblem),
+  savedAtMs: Schema.optionalKey(NonNegativeInt),
 });
 export type ComputeSessionContext = typeof ComputeSessionContext.Type;
 

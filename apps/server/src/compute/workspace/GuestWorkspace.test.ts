@@ -1,6 +1,10 @@
 // oxlint-disable effecttsgo/node-builtin-import -- These cases need real Git repositories, modes and links.
 import { assert, describe, it } from "@effect/vitest";
-import type { ComputeFailure, ComputeWorkerResult } from "@t3tools/contracts";
+import type {
+  ComputeFailure,
+  ComputeWorkerResult,
+  ComputeWorkspaceCommand,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as NodeChildProcess from "node:child_process";
@@ -8,11 +12,18 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeStream from "node:stream";
 
-import { digest } from "../Core.ts";
+import { digest, fingerprint } from "../Core.ts";
 import { bundleBytes } from "../skills/Install.ts";
 import { attempt } from "./Failure.ts";
 import { runTo } from "./Git.ts";
-import { baseBytes, manifestBytes, packsOf, readBase, readManifest } from "./Manifest.ts";
+import {
+  baseBytes,
+  manifestBytes,
+  packsOf,
+  readBase,
+  readManifest,
+  type ManifestContent,
+} from "./Manifest.ts";
 import {
   exists,
   git,
@@ -233,6 +244,102 @@ describe("GuestWorkspace", () => {
       NodeFS.symlinkSync("/etc/hostname", NodePath.join(root, "out"));
       const error = yield* Effect.flip(send({ kind: "capture", revision: 3 }));
       assert.strictEqual(error.code, "denied");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("saves everything beside what has to stay behind", () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch;
+      const root = NodePath.join(dir, "work");
+      repository(root);
+      git(root, "checkout", "-q", "-b", "other");
+      git(root, "commit", "-q", "--allow-empty", "-m", "on another branch");
+      const other = git(root, "rev-parse", "HEAD").trim();
+      git(root, "checkout", "-q", "-");
+      git(root, "commit", "-q", "--allow-empty", "-m", "new");
+      write(root, "note.md", "note\n");
+      write(root, "model.bin", Buffer.alloc(34_000_000, 1));
+      write(root, "staged.bin", Buffer.alloc(34_000_000, 2));
+      git(root, "add", "staged.bin");
+      write(root, "plain.md", "plain\n");
+      NodeFS.linkSync(NodePath.join(root, "plain.md"), NodePath.join(dir, "outside.md"));
+      NodeFS.symlinkSync("/etc/hostname", NodePath.join(root, "out"));
+      repository(NodePath.join(root, "vendor/tool"));
+      const guest = worker(NodePath.join(dir, "state"), [root]);
+      const { send } = guest;
+      const save = Effect.fnUntraced(function* (
+        revision: number,
+        rest: Partial<Extract<ComputeWorkspaceCommand, { kind: "capture" }>>,
+      ) {
+        const id = captured(yield* send({ kind: "capture", revision, ...rest }));
+        return readManifest(yield* fetchBlob(guest, id));
+      });
+      const named = ({ leftOut }: ManifestContent) =>
+        leftOut?.files.map(({ path, reason }) => [path, reason]);
+
+      const first = yield* save(2, { leaveOut: "unapproved" });
+      assert.deepStrictEqual(named(first), [
+        ["model.bin", "size"],
+        ["out", "link"],
+        ["plain.md", "hard_link"],
+        ["staged.bin", "size"],
+        ["vendor/tool", "repository"],
+      ]);
+      assert.strictEqual(first.leftOut?.files[0]?.sizeBytes, 34_000_000);
+      const paths = first.entries.map(({ path }) => path);
+      assert.include(paths, "note.md");
+      for (const [path] of named(first) ?? []) assert.notInclude(paths, path);
+      assert.strictEqual(first.bases[0]?.commit, git(root, "rev-parse", "HEAD").trim());
+      const base = readBase(yield* fetchBlob(guest, first.bases[0]?.treeDigest ?? ""));
+      assert.isTrue(
+        base.beside?.refs.some((ref) => ref.name === "refs/heads/other" && ref.commit === other),
+      );
+
+      // A commit is saved whatever its size. A person is asked only about what they can approve.
+      git(root, "commit", "-q", "-m", "large", "staged.bin");
+      const ask = { leaveOut: "unsavable" as const };
+      const exceptions = pendingApproval(yield* send({ kind: "capture", revision: 3, ...ask }));
+      assert.deepStrictEqual(
+        exceptions.paths.map(({ path }) => path),
+        ["model.bin", "plain.md"],
+      );
+      const whole = yield* save(3, { ...ask, exceptions });
+      assert.deepStrictEqual(named(whole), [
+        ["out", "link"],
+        ["vendor/tool", "repository"],
+      ]);
+
+      // Their yes to a size lasts. One to a link is for what it held then.
+      const approved = whole.entries.flatMap((entry) =>
+        entry.approval === "exception"
+          ? [{ root: entry.root, path: entry.path, digest: fingerprint(entry) }]
+          : [],
+      );
+      write(root, "model.bin", Buffer.alloc(35_000_000, 3));
+      NodeFS.writeFileSync(NodePath.join(root, "plain.md"), "changed\n");
+      const later = yield* save(4, { leaveOut: "unapproved", approved });
+      assert.deepStrictEqual(named(later), [
+        ["out", "link"],
+        ["plain.md", "hard_link"],
+        ["vendor/tool", "repository"],
+      ]);
+      assert.include(
+        later.entries.map(({ path }) => path),
+        "model.bin",
+      );
+
+      // What stops the whole save has a name.
+      git(root, "checkout", "-q", "other");
+      write(root, "note.md", "theirs\n");
+      git(root, "add", "note.md");
+      git(root, "commit", "-q", "-m", "theirs", "note.md");
+      git(root, "checkout", "-q", "-");
+      write(root, "note.md", "ours\n");
+      git(root, "add", "note.md");
+      git(root, "commit", "-q", "-m", "ours", "note.md");
+      assert.throws(() => git(root, "merge", "other"));
+      const merging = send({ kind: "capture", revision: 5, leaveOut: "unapproved", approved });
+      assert.strictEqual((yield* Effect.flip(merging)).reason, "merge");
     }).pipe(Effect.scoped),
   );
 

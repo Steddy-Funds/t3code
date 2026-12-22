@@ -4,6 +4,7 @@ import type {
   ComputeInventory,
   ComputeInventoryItem,
   ComputeSandboxTarget,
+  ComputeUnsaved,
   EnvironmentId,
 } from "@t3tools/contracts";
 import { type M, msg, part, plural } from "gt-i18n";
@@ -15,6 +16,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import {
   computeCostLabel,
   computeErrorMessage,
+  computeLeftOutNames,
   computeShortName,
   emptiedAdapters,
   formatMicros,
@@ -261,21 +263,25 @@ export const fleetUnsavedNote = (count: number, resolve: M) =>
     msg`${plural(
       { count },
       {
-        one: part`Not stopped: the work of ${{ count }} thread couldn’t be saved. Stopping without saving loses:`,
-        other: part`Not stopped: the work of ${{ count }} threads couldn’t be saved. Stopping without saving loses:`,
+        one: part`Not stopped: some work of ${{ count }} thread couldn’t be saved. Stopping without saving loses:`,
+        other: part`Not stopped: some work of ${{ count }} threads couldn’t be saved. Stopping without saving loses:`,
       },
     )}`,
   );
 
-/** `savedAtMs`: when all of the thread's work was last saved, if it ever was. */
-export const fleetUnsavedLoss = (
-  savedAtMs: number | undefined,
-  time: (atMs: number) => string,
+export function fleetUnsavedLoss(
+  { savedAtMs, leftOut }: ComputeUnsaved,
+  formatTime: (atMs: number) => string,
   resolve: M,
-) =>
-  savedAtMs === undefined
-    ? resolve(msg("everything it did there"))
-    : resolve(msg`everything since ${{ time: time(savedAtMs) }}`);
+): string {
+  if (savedAtMs === undefined) return resolve(msg("everything it did there"));
+  const time = formatTime(savedAtMs);
+  return leftOut
+    ? resolve(
+        msg`${{ files: computeLeftOutNames(leftOut, resolve) }}, and everything since ${{ time }}`,
+      )
+    : resolve(msg`everything since ${{ time }}`);
+}
 
 export const fleetBudgetLabel = (
   { committedMicros, reservedMicros, policy }: ComputeBudget,

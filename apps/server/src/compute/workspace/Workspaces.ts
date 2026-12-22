@@ -1,7 +1,6 @@
 import type {
   ChatAttachment,
   ComputeBinding,
-  ComputeCaptureInput,
   ComputeCommitProblem,
   ComputeCommits,
   ComputeDigest,
@@ -35,6 +34,7 @@ import { resolveExtractedTextPath } from "../../provider/DocumentText.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import type {
+  ComputeCaptureRequest,
   ComputeCommitsRequest,
   ComputeWorkspaceAccess,
   ComputeWorkspacePort,
@@ -199,7 +199,7 @@ const make = Effect.gen(function* () {
 
   const capture = Effect.fn("ComputeWorkspaces.capture")(function* (
     access: ComputeWorkspaceAccess,
-    { exceptions }: ComputeCaptureInput,
+    asked: ComputeCaptureRequest,
   ) {
     const { workspaceId, roots, policyRevision } = access;
     const { value: workspace } = yield* required(
@@ -211,7 +211,7 @@ const make = Effect.gen(function* () {
       kind: "capture",
       revision,
       twoPacks: true,
-      ...(exceptions ? { exceptions } : {}),
+      ...asked,
       ...(workspace.startCommit && { start: workspace.startCommit }),
     });
     if (result.kind === "approval") return result.exceptions;

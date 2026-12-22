@@ -29,6 +29,7 @@ import {
   captureExceptions,
   checkSize,
   entryBlobs,
+  leftOutFields,
   manifestBytes,
   packsOf,
   readBase,
@@ -37,7 +38,7 @@ import {
   WorkspaceBase,
 } from "./Manifest.ts";
 import { checkReplaceable, clearStaging, occupied, stageRoot, type StagedRoot } from "./Restore.ts";
-import { readRoot, saveChanges, type LeafCache } from "./Tree.ts";
+import { readRoot, saveChanges, type LeafCache, type LeftFile } from "./Tree.ts";
 
 type Command<K> = Extract<ComputeGuestWorkspaceRequest["command"], { kind: K }>;
 
@@ -124,62 +125,86 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
   const captureOnce = async (
     context: ComputeWorkerContext,
     command: Command<"capture">,
-    state: WorkspaceState,
+    previous: WorkspaceState,
     blobs: Blobs,
   ): Promise<ComputeWorkerResult> => {
     const { roots } = context;
-    const { start = null, twoPacks = false } = command;
+    const { start = null, twoPacks = false, approved = [], leaveOut } = command;
+    const approvals = new Map<string, Set<string>>();
+    const keyOf = ({ root, path }: { readonly root: number; readonly path: string }) =>
+      `${root}\0${path}`;
+    for (const { digest, ...at } of approved)
+      approvals.set(keyOf(at), (approvals.get(keyOf(at)) ?? new Set()).add(digest));
     const cache: LeafCache = new Map();
     const read = async () => {
       const result = [];
-      for (const root of roots) {
-        const found = await readRoot(root, user, cache);
+      for (const [at, root] of roots.entries()) {
+        const large = (path: string) =>
+          leaveOut === "unapproved" && !approvals.has(keyOf({ root: at, path }));
+        const found = await readRoot(root, user, cache, leaveOut && { large });
         const refs = found.git ? await refsBeside({ cwd: root, user }, found.commit, start) : [];
         result.push({ root, state: found, refs });
       }
       return result;
     };
     const before = await read();
-    const entries = before.flatMap(({ state: { changes } }, root) =>
-      changes.map(({ path, layer, value, policy }): ComputeSnapshotEntry => ({
-        root,
-        path,
-        layer,
-        value,
-        approval: policy,
-      })),
+    const left = new Map<string, LeftFile & { root: number }>();
+    for (const [root, { state }] of before.entries())
+      for (const file of state.leftOut) left.set(keyOf({ root, ...file }), { root, ...file });
+    const found = before.flatMap(({ state: { changes } }, root) =>
+      changes.map(({ path, layer, value, exception }) => {
+        const approval = exception ? ("exception" as const) : ("policy" as const);
+        const entry: ComputeSnapshotEntry = { root, path, layer, value, approval };
+        return { entry, exception };
+      }),
     );
-    const exceptions = captureExceptions(entries);
-    if (
-      exceptions &&
-      (!command.exceptions || fingerprint(command.exceptions) !== fingerprint(exceptions))
-    )
-      return { kind: "approval", exceptions };
+    const pending = found.filter(({ entry, exception }) => {
+      const digests = exception && approvals.get(keyOf(entry));
+      return exception && !(digests && (exception === "size" || digests.has(fingerprint(entry))));
+    });
+    if (leaveOut === "unapproved")
+      for (const { entry, exception } of pending) {
+        const { root, path, value } = entry;
+        const size = value.kind === "file" && { sizeBytes: value.sizeBytes };
+        if (exception) left.set(keyOf(entry), { root, path, reason: exception, ...size });
+      }
+    else {
+      const exceptions = captureExceptions(pending.map(({ entry }) => entry));
+      if (
+        exceptions &&
+        (!command.exceptions || fingerprint(command.exceptions) !== fingerprint(exceptions))
+      )
+        return { kind: "approval", exceptions };
+    }
+    const entries = found.flatMap(({ entry }) => (left.has(keyOf(entry)) ? [] : [entry]));
     checkSize({ entries }, []);
     const bases: WorkspaceBase[] = [];
     const here = async (base: WorkspaceBase) => {
       for (const { digest } of packsOf(base)) if ((await blobs.size(digest)) === null) return false;
       return true;
     };
-    for (const [at, { root, state: found, refs }] of before.entries()) {
-      await saveChanges(root, user, found, blobs);
-      const { commit, branch } = found;
+    for (const [at, { root, state, refs }] of before.entries()) {
+      const saved = state.changes.filter(({ path }) => !left.has(keyOf({ root: at, path })));
+      await saveChanges(root, user, { ...state, changes: saved }, blobs);
+      const { commit, branch } = state;
       const wanted = refs.length ? fingerprint(refs) : undefined;
-      const known = state.bases.find(
+      const known = previous.bases.find(
         (base) =>
           base.pack &&
           base.commit === commit &&
           base.beside?.found === wanted &&
           (twoPacks || !base.added),
       );
-      const earlier = (twoPacks && state.bases[at]?.pack) || null;
+      const earlier = (twoPacks && previous.bases[at]?.pack) || null;
       const options = { cwd: root, user };
       if (known && (await here(known))) bases.push({ ...known, branch });
       else if (commit || refs.length)
         bases.push(await exportBase(options, commit, branch, blobs, { refs, start, earlier }));
-      else bases.push({ git: found.git, branch, commit, shallow: [], pack: null });
+      else bases.push({ git: state.git, branch, commit, shallow: [], pack: null });
     }
-    const seen = (roots: typeof before) => fingerprint(roots.map((r) => [r.state, r.refs]));
+    // A file that is left out may go on growing.
+    const seen = (roots: typeof before) =>
+      fingerprint(roots.map((r) => [{ ...r.state, leftOut: [] }, r.refs]));
     if (seen(await read()) !== seen(before)) throw failure("busy", "workspace");
     const treeDigests = await Promise.all(bases.map((base) => blobs.put(baseBytes(base))));
     const manifest = await blobs.put(
@@ -199,9 +224,10 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
           ]),
         ),
         refsLeft: bases.reduce((total, { beside }) => total + (beside?.left ?? 0), 0),
+        ...leftOutFields([...left.values()]),
       }),
     );
-    await writeRecord(statePath(context), { ...state, revision: command.revision, bases });
+    await writeRecord(statePath(context), { ...previous, revision: command.revision, bases });
     await blobs.retain(
       new Set([
         manifest,

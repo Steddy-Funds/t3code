@@ -12,12 +12,15 @@ export type Found =
   | { readonly kind: "missing" | "same" | "busy" | "denied" | "special" }
   | { readonly kind: "directory"; readonly empty: boolean }
   | ({ readonly kind: "symlink"; readonly destination: string } & FileStats)
+  | ({ readonly kind: "large"; readonly size: number } & FileStats)
   | ({ readonly kind: "file"; readonly size: number; readonly executable: boolean } & FileStats);
 
 export interface FileRequest {
   readonly path: string;
   /** Answers `same` instead of sending content when the file still has this signature. */
   readonly known?: string | undefined;
+  /** Answers `large` instead of sending content when the file has more bytes. */
+  readonly limit?: number | undefined;
 }
 
 // Runs as the job's user. A sandbox may let a job link a file only root can read into its own
@@ -43,7 +46,7 @@ const real = (folder) => {
 };
 const chunk = Buffer.alloc(1 << 18);
 const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
-const read = (file, known) => {
+const read = (file, known, limit) => {
   if (!real(path.dirname(file))) return send({ kind: "missing" });
   const readAtMs = Date.now();
   const stats = fs.lstatSync(file, { bigint: true });
@@ -55,6 +58,8 @@ const read = (file, known) => {
   if (stats.isSymbolicLink())
     return send({ ...base, kind: "symlink", destination: fs.readlinkSync(file), hardLinked: false });
   if (!stats.isFile()) return send({ kind: "special" });
+  const hardLinked = stats.nlink > 1n;
+  if (stats.size > limit) return send({ ...base, kind: "large", size: Number(stats.size), hardLinked });
   const fd = fs.openSync(file, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
   try {
     // The descriptor must be the file that was checked, not one swapped in under the same name.
@@ -65,7 +70,7 @@ const read = (file, known) => {
       return send({ kind: "busy" });
     const size = Number(stats.size);
     const executable = (stats.mode & 0o100n) !== 0n;
-    send({ ...base, kind: "file", size, executable, hardLinked: stats.nlink > 1n });
+    send({ ...base, kind: "file", size, executable, hardLinked });
     let whole = true;
     for (let left = size; left > 0; ) {
       let count = 0;
@@ -85,9 +90,9 @@ const read = (file, known) => {
   }
 };
 const kinds = { ENOENT: "missing", ENOTDIR: "missing", ELOOP: "busy", EACCES: "denied", EPERM: "denied" };
-for (const { path: name, known } of JSON.parse(fs.readFileSync(0, "utf8"))) {
+for (const { path: name, known, limit } of JSON.parse(fs.readFileSync(0, "utf8"))) {
   try {
-    read(path.join(root, name), known);
+    read(path.join(root, name), known, limit);
   } catch (error) {
     if (!Object.hasOwn(kinds, error.code)) throw error;
     send({ kind: kinds[error.code] });
@@ -106,7 +111,7 @@ export async function readFiles<Request extends FileRequest>(
   use: (request: Request, found: Found, content: AsyncIterable<Buffer>) => Promise<void>,
 ) {
   if (!requests.length) return;
-  const input = JSON.stringify(requests.map(({ path, known }) => ({ path, known })));
+  const input = JSON.stringify(requests.map(({ path, known, limit }) => ({ path, known, limit })));
   await readFrames(
     (output) => runTo(process.execPath, ["-e", script, root], { cwd: "/", user, input }, output),
     async ({ line, content, byte }) => {

@@ -1981,9 +1981,12 @@ describe("annotations", () => {
     const pane = right.parentElement!;
     const card = cardOf(screen)!;
     // Held against the bottom edge of the viewport, which a horizontal scrollbar would shorten.
-    const gap =
-      pane.getBoundingClientRect().top + right.clientHeight - card.getBoundingClientRect().bottom;
-    expect(Math.abs(gap - 4)).toBeLessThan(SCROLL_TOLERANCE);
+    // The card is placed once its height is measured, before the first paint.
+    await vi.waitFor(() => {
+      const gap =
+        pane.getBoundingClientRect().top + right.clientHeight - card.getBoundingClientRect().bottom;
+      expect(Math.abs(gap - 4)).toBeLessThan(SCROLL_TOLERANCE);
+    });
 
     const show = screen.getByRole("button", { name: "Show line 100" });
     await userEvent.click(show);

@@ -112,7 +112,6 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(ServedSites)({}),
   Layer.mock(FeedbackStore)({}),
   NodeSqliteClient.layer({ filename: ":memory:" }),
-  layerUnbound,
   ServerConfig.layerTest(process.cwd(), { prefix: "t3-agent-context-budget-" }),
   Layer.mock(ServerEnvironment)({}),
   Layer.mock(ServerSecretStore)({}),

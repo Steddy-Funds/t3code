@@ -422,6 +422,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
           withheldCount: 5000,
           verifiedAtMs: now,
         }),
+      projectFolder: () => Effect.succeed("/src"),
       branchName: (_threadId, name = state.title) => Effect.succeed(`t3/${name}`),
       branch: (_threadId, branch) =>
         Effect.succeed({

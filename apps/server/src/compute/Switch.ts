@@ -138,7 +138,7 @@ export function switches(
   /** A turn that ends later would leave its changes where the thread no longer works. */
   const heldBy = Effect.fn("ComputeSwitch.heldBy")(function* (
     threadId: ThreadId,
-    { withChildren }: Pick<ComputeSwitchInput, "withChildren">,
+    withChildren = false,
   ): Effect.fn.Return<ComputeSwitchProblem | null, ComputeFailure> {
     const children = withChildren ? [] : yield* policy.childrenAtWork(threadId);
     if (children.length === 0) return null;
@@ -169,7 +169,7 @@ export function switches(
     yield* policy.resolve(actor, threadId);
     if (to && actor.kind !== "client" && !(yield* maySwitch(threadId)))
       return yield* failure("denied", "policy");
-    const problem = to && (yield* heldBy(threadId, { withChildren }));
+    const problem = to && (yield* heldBy(threadId, withChildren));
     const requestedAtMs = yield* Clock.currentTimeMillis;
     return yield* store.transaction(
       Effect.gen(function* () {
@@ -318,7 +318,7 @@ export function switches(
       );
       return null;
     }
-    const held = yield* heldBy(threadId, wanted);
+    const held = yield* heldBy(threadId, wanted.withChildren);
     if (held) {
       yield* fail(threadId, wanted, held);
       return null;
@@ -339,7 +339,7 @@ export function switches(
   const returning = Effect.fn("ComputeService.returning")(function* (threadId: ThreadId) {
     const { binding, switching } = (yield* readBinding(store, threadId)).status;
     if (binding || switching?.to !== "sandbox" || switching.problem) return false;
-    const held = yield* heldBy(threadId, switching);
+    const held = yield* heldBy(threadId, switching.withChildren);
     if (held) yield* fail(threadId, switching, held);
     return held === null;
   }, publicResult);

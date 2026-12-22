@@ -26,7 +26,7 @@ import {
   isListedTool,
 } from "../compute/Tools.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
-import { ThreadHandoff } from "../peer/handoff/ThreadHandoff.ts";
+import type { ThreadHandoff } from "../peer/handoff/ThreadHandoff.ts";
 import * as Invocation from "./McpInvocationContext.ts";
 
 type Access = Invocation.McpInvocationScope["compute"];
@@ -145,10 +145,11 @@ export const toolMeta = (name: string) =>
 const content = (value: unknown) => [{ type: "text" as const, text: JSON.stringify(value) }];
 
 // `permitted` replaces the McpToolAccess checks: only the binding and grants decide these tools.
-export const registrations = Effect.gen(function* () {
+export const registrations = Effect.fnUntraced(function* ({
+  propose,
+}: Pick<ThreadHandoff["Service"], "propose">) {
   const service = yield* ComputeService;
   const threads = yield* ThreadManagementService;
-  const handoffs = yield* ThreadHandoff;
   const queue = (threadId: ThreadId) => (requestId: string, text: string, summary?: string) => {
     const id = `mcp:${encodeURIComponent(threadId)}:bind-compute:${encodeURIComponent(requestId)}`;
     return threads
@@ -219,7 +220,7 @@ export const registrations = Effect.gen(function* () {
               next: queue(threadId),
               ask: (input) => askForMachine(threads, service, actor, input),
               move: (input) =>
-                handoffs.propose(current, input).pipe(
+                propose(current, input).pipe(
                   Effect.as(null),
                   Effect.catch(({ message }) => Effect.succeed(message)),
                 ),

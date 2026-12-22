@@ -35,7 +35,6 @@ import * as McpToolAccessTestkit from "../../mcp/McpToolAccess.testkit.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { compareSemverVersions } from "@t3tools/shared/semver";
-import { ThreadHandoff } from "../../peer/handoff/ThreadHandoff.ts";
 import { buildCodexInitializeParams } from "../../provider/CodexProvider.ts";
 import { buildCodexTurnStartParams } from "./CodexAdapter.ts";
 import * as ComputeCodex from "./ComputeCodex.ts";
@@ -188,11 +187,13 @@ it.effect("gets the sandbox tools from T3's own MCP server and reads a file thro
         getDescriptor: Effect.die("unused"),
       }),
     );
-    const unused = () => Effect.die("unused");
     const reads: unknown[] = [];
     const sent: unknown[] = [];
     const server = McpHttpServer.layerMcpTransport(
-      Layer.merge(McpHttpServer.layerToolSearch, McpHttpServer.layerComputeTools),
+      Layer.merge(
+        McpHttpServer.layerToolSearch,
+        McpHttpServer.layerComputeTools({ propose: () => Effect.die("no move here") }),
+      ),
     ).pipe(
       Layer.provide(Layer.succeed(ComputeStore, store)),
       Layer.provide(
@@ -235,17 +236,6 @@ it.effect("gets the sandbox tools from T3's own MCP server and reads a file thro
         }),
       ),
       Layer.provide(ServerSettings.layerTest()),
-      Layer.provide(
-        Layer.succeed(ThreadHandoff, {
-          options: unused,
-          propose: unused,
-          start: unused,
-          cancel: unused,
-          adopt: unused,
-          start_: unused,
-          settle: unused,
-        }),
-      ),
       Layer.provide(
         McpToolAccessTestkit.liveThreads({
           dispatch: (command) =>

@@ -48,6 +48,7 @@ import * as MilestoneEvents from "../milestones/MilestoneEvents.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { ThreadHandoff } from "../peer/handoff/ThreadHandoff.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as PullRequestWatchService from "../pullRequest/PullRequestWatchService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -2074,16 +2075,20 @@ export const layerMilestoneEvents = Layer.effectDiscard(
   Layer.provide(layerWebhookTransport),
 );
 
-export const layerComputeTools = Layer.effectDiscard(
-  Effect.gen(function* () {
-    const server = yield* McpServer.McpServer;
-    for (const registration of yield* ComputeTools.registrations)
-      yield* server.addTool(registration);
-  }),
-);
+export const layerComputeTools = (...handoffs: Parameters<typeof ComputeTools.registrations>) =>
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      for (const registration of yield* ComputeTools.registrations(...handoffs))
+        yield* server.addTool(registration);
+    }),
+  );
 
 export const layer = layerMcpTransport(
-  Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents, layerComputeTools).pipe(
-    Layer.provide(ToolFailures.layer),
-  ),
+  Layer.mergeAll(
+    layerTools,
+    layerToolSearch,
+    layerMilestoneEvents,
+    Layer.unwrap(Effect.map(ThreadHandoff, layerComputeTools)),
+  ).pipe(Layer.provide(ToolFailures.layer)),
 );

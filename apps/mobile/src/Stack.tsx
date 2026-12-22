@@ -77,6 +77,7 @@ import { ThreadAgentsSheet } from "./features/threads/ThreadAgentsSheet";
 import { LinkedThreadSheet } from "./features/threads/LinkedThreadSheet";
 import { ThreadGuestShareSheet } from "./features/threads/ThreadGuestShareSheet";
 import { ThreadWorkspaceSheet } from "./features/threads/ThreadWorkspaceSheet";
+import { SandboxChoiceSheet } from "./features/threads/SandboxChoice";
 import { ThreadHandoffSheet } from "./features/threads/ThreadHandoffSheet";
 import { ThreadBackgroundWorkSheet } from "./features/threads/ThreadBackgroundWorkSheet";
 import { ThreadQueueSheet } from "./features/threads/ThreadQueueControl";
@@ -898,6 +899,10 @@ const RootStackConfig = createWorkspaceStackNavigator({
     ThreadHandoff: createNativeStackScreen({
       screen: ThreadHandoffSheet,
       options: sheetRoute({ detent: 0.5, androidMaxDetent: 0.9 }),
+    }),
+    ThreadSandboxChoice: createNativeStackScreen({
+      screen: SandboxChoiceSheet,
+      options: sheetRoute({ detent: 0.62, androidMaxDetent: 0.9 }),
     }),
     GitOverview: createNativeStackScreen({
       screen: GitOverviewSheet,

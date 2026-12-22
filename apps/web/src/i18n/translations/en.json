@@ -6425,6 +6425,8 @@
   "51739a26cade1165": "Unable to link pull request",
   "18d85c7136c84604": "Unable to unlink pull request",
   "4a2528bddfc4b083": "The request failed.",
+  "5db444c5824d8e43": "The sandbox you chose has ended or can’t be used any more. Choose another one.",
+  "d6b6e91336ab03ec": "No other sandbox is ready for this thread.",
   "89345e9a975112a8": "Mermaid diagram",
   "075797c48575b7e8": "Show markdown source",
   "20df453ecfaeffbd": "Show rendered markdown",
@@ -25115,6 +25117,7 @@
   "ccfd0a44b154efd4": "Failed to copy the sandbox name to the clipboard.",
   "1985556666eb4e8a": "Run in a sandbox",
   "c2e60f56d82c0c52": "No sandbox is running.",
+  "36b31ab8d3fc677a": "No other running sandbox is available to this thread. An administrator has to set one up or give it access.",
   "7e7c36c9d3a8ee40": "No running sandbox is available to this thread. An administrator has to set one up or give it access.",
   "9f82e3aaa086c191": "Running, without access",
   "597a2dbab28dc273": ["Give access to ", ["sandbox"]],
@@ -25241,8 +25244,6 @@
   "c0bf8d98471d1971": "No thread can use it afterwards. It cannot be started again from here.",
   "ee737d4e270428ca": "Save",
   "1193d16f4eb0caf2": "Move",
-  "c93d97f6fb31d9f1": "No other sandbox is ready for this thread.",
-  "86a08e8d5a67fad3": "No other running sandbox is available to this thread. An administrator has to set one up or give it access.",
   "37bb99fa0438f465": "Files saved",
   "d991e2c413f80d6e": "Not saved, so these are lost:",
   "57b19d739297b46b": ["Allowed on ", ["machine"]],
@@ -25663,6 +25664,9 @@
     ]
   ],
   "2bb2cedd9b9f7fb5": "Files Git ignores, other branches and stashes are lost when the sandbox stops.",
+  "18beeb53ddd1833a": "This connection can’t change source control, so the sandbox’s work can’t come along.",
+  "d16295b74aca1bcc": "The sandbox answers again, so its files are saved again first.",
+  "14f76841d51a6017": ["From the last saved files (", ["time"], "). Later changes are lost."],
   "2367d8339a984e15": "If you return without the sandbox’s work, it is lost",
   "e6b7152efc124781": "How much that is isn’t known.",
   "ff839a68d278b15b": "The sandbox has no commits or changed files to lose",
@@ -25726,6 +25730,16 @@
   "7764a5efa1b959c0": ["Commit and push to ", ["git"]],
   "8681280df55ea9d4": ["Push to ", ["git"]],
   "183f730e10aa2148": ["From the last saved files (", ["time"], ")"],
+  "1213e9018023ac0c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uncommitted file is lost when the sandbox stops."],
+        "other": [["count"], " uncommitted files are lost when the sandbox stops."]
+      }
+    ]
+  ],
   "7526be85991bf68c": "This commit changes no files.",
   "4aac3df10e042338": "Everything is pushed.",
   "0767caf4e3351687": ["Everything is on ", ["machine"], "."],
@@ -26099,6 +26113,8 @@
   "2ae0552a98ff6f63": [["path"], " (Git repository)"],
   "fb92f9a8a382751e": [["path"], " (belongs to another user in the sandbox)"],
   "e529ba0c9beace3e": [["named"], " and ", ["rest"], " more"],
+  "5d5f7196b220bdbe": "Not saved, so these stay behind in this sandbox:",
+  "00d612a3a3227def": "Not saved, so these stay behind and are lost when this sandbox stops after the move:",
   "8399de6a2107ddae": ["Not saved: ", ["files"]],
   "286ab4766c2af1ea": ["Stayed on ", ["machine"], ": ", ["files"]],
   "28f8d4235d16305e": "A large file is also saved when it changes later. Any other file is saved only as it is now.",
@@ -26109,8 +26125,8 @@
   "f59da688682937ad": "The project has a submodule.",
   "6ccebdb1e3937eaf": "More than 2 GB has changed.",
   "3a553710af340ba5": "Saving keeps failing.",
+  "5a07946845b947d8": "The thread can also go on in another sandbox with its saved files. Once it has returned, it can’t.",
   "e9eae1e098996ec3": ["until ", ["time"]],
-  "f154d53a81b76a58": "On the web or desktop, the thread can go on in another sandbox with its saved files. Once it has returned, it can’t.",
   "c8d4315ff2c615c6": [
     [
       "count",
@@ -26137,7 +26153,6 @@
   ],
   "d442b19b5b1051d0": ["It would leave behind ", ["files"], "."],
   "03026405cab70e81": "Everything is saved now. You can try again.",
-  "a64356a7bd1f1a4d": "Not saved, so these don’t come along either:",
   "48d0946c736b25b0": "Save too…",
   "48bc523e91a89e88": "Waiting for the sandbox",
   "75d13466f5e7b20b": "Move anyway",

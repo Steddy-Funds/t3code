@@ -7287,6 +7287,8 @@
   "51739a26cade1165": "Nie można powiązać pull requesta",
   "18d85c7136c84604": "Nie można odwiązać pull requesta",
   "4a2528bddfc4b083": "Żądanie nie powiodło się.",
+  "5db444c5824d8e43": "Wybrana piaskownica zakończyła działanie lub nie można już jej używać. Wybierz inną.",
+  "d6b6e91336ab03ec": "Żadna inna piaskownica nie jest gotowa dla tego wątku.",
   "89345e9a975112a8": "Diagram Mermaid",
   "075797c48575b7e8": "Pokaż źródło Markdown",
   "20df453ecfaeffbd": "Pokaż wyrenderowany Markdown",
@@ -27166,6 +27168,7 @@
   "ccfd0a44b154efd4": "Nie udało się skopiować nazwy piaskownicy do schowka.",
   "1985556666eb4e8a": "Uruchom w piaskownicy",
   "c2e60f56d82c0c52": "Żadna piaskownica nie działa.",
+  "36b31ab8d3fc677a": "Ten wątek nie ma dostępnej innej działającej piaskownicy. Administrator musi ją skonfigurować lub dać mu dostęp.",
   "7e7c36c9d3a8ee40": "Ten wątek nie ma dostępnej działającej piaskownicy. Administrator musi ją skonfigurować lub dać mu dostęp.",
   "9f82e3aaa086c191": "Działają, bez dostępu",
   "597a2dbab28dc273": ["Daj dostęp do ", ["sandbox"]],
@@ -27308,8 +27311,6 @@
   "c0bf8d98471d1971": "Potem żaden wątek nie będzie mógł jej używać. Nie można jej stąd ponownie uruchomić.",
   "ee737d4e270428ca": "Zapisz",
   "1193d16f4eb0caf2": "Przenieś",
-  "c93d97f6fb31d9f1": "Żadna inna piaskownica nie jest gotowa dla tego wątku.",
-  "86a08e8d5a67fad3": "Ten wątek nie ma dostępnej innej działającej piaskownicy. Administrator musi ją skonfigurować lub dać mu dostęp.",
   "37bb99fa0438f465": "Pliki zapisane",
   "d991e2c413f80d6e": "Niezapisane, więc te przepadają:",
   "57b19d739297b46b": ["Zezwolono na ", ["machine"]],
@@ -27760,6 +27761,13 @@
     ]
   ],
   "2bb2cedd9b9f7fb5": "Pliki ignorowane przez Git, inne gałęzie i stashe przepadną, gdy piaskownica się zatrzyma.",
+  "18beeb53ddd1833a": "To połączenie nie może zmieniać kontroli wersji, więc pracy z piaskownicy nie da się zabrać.",
+  "d16295b74aca1bcc": "Piaskownica znów odpowiada, więc jej pliki zostaną najpierw ponownie zapisane.",
+  "14f76841d51a6017": [
+    "Z ostatnio zapisanych plików (",
+    ["time"],
+    "). Późniejsze zmiany przepadną."
+  ],
   "2367d8339a984e15": "Jeśli wrócisz bez pracy z piaskownicy, przepadnie ona",
   "e6b7152efc124781": "Nie wiadomo, ile tego jest.",
   "ff839a68d278b15b": "W piaskownicy nie ma commitów ani zmienionych plików, które mogłyby przepaść",
@@ -27839,6 +27847,18 @@
   "7764a5efa1b959c0": ["Zacommituj i wypchnij do ", ["git"]],
   "8681280df55ea9d4": ["Wypchnij do ", ["git"]],
   "183f730e10aa2148": ["Z ostatnio zapisanych plików (", ["time"], ")"],
+  "1213e9018023ac0c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " niezacommitowany plik przepadnie, gdy piaskownica się zatrzyma."],
+        "few": [["count"], " niezacommitowane pliki przepadną, gdy piaskownica się zatrzyma."],
+        "many": [["count"], " niezacommitowanych plików przepadnie, gdy piaskownica się zatrzyma."],
+        "other": [["count"], " niezacommitowanego pliku przepadnie, gdy piaskownica się zatrzyma."]
+      }
+    ]
+  ],
   "7526be85991bf68c": "Ten commit nie zmienia żadnych plików.",
   "4aac3df10e042338": "Wszystko jest wypchnięte.",
   "0767caf4e3351687": ["Wszystko jest na ", ["machine"], "."],
@@ -28242,6 +28262,8 @@
   "2ae0552a98ff6f63": [["path"], " (repozytorium Git)"],
   "fb92f9a8a382751e": [["path"], " (należy do innego użytkownika w piaskownicy)"],
   "e529ba0c9beace3e": [["named"], " i jeszcze ", ["rest"]],
+  "5d5f7196b220bdbe": "Nie zapisano ich, więc zostaną w tej piaskownicy:",
+  "00d612a3a3227def": "Nie zapisano ich, więc zostaną tutaj i przepadną, gdy ta piaskownica zatrzyma się po przeniesieniu:",
   "8399de6a2107ddae": ["Niezapisane: ", ["files"]],
   "286ab4766c2af1ea": ["Zostało na ", ["machine"], ": ", ["files"]],
   "28f8d4235d16305e": "Duży plik jest zapisywany także po późniejszych zmianach. Każdy inny plik jest zapisywany tylko w obecnej postaci.",
@@ -28252,8 +28274,8 @@
   "f59da688682937ad": "Projekt zawiera podmoduł.",
   "6ccebdb1e3937eaf": "Zmieniło się ponad 2 GB.",
   "3a553710af340ba5": "Zapisywanie ciągle się nie udaje.",
+  "5a07946845b947d8": "Wątek można też kontynuować w innej piaskownicy z zapisanymi plikami. Po powrocie nie będzie to już możliwe.",
   "e9eae1e098996ec3": ["do ", ["time"]],
-  "f154d53a81b76a58": "W przeglądarce lub na komputerze wątek można kontynuować w innej piaskownicy z zapisanymi plikami. Po powrocie nie będzie to już możliwe.",
   "c8d4315ff2c615c6": [
     [
       "count",
@@ -28290,7 +28312,6 @@
   ],
   "d442b19b5b1051d0": ["Pozostałoby na miejscu: ", ["files"], "."],
   "03026405cab70e81": "Teraz wszystko jest zapisane. Możesz spróbować ponownie.",
-  "a64356a7bd1f1a4d": "Niezapisane, więc też nie zostaną przeniesione:",
   "48d0946c736b25b0": "Zapisz też…",
   "48bc523e91a89e88": "Oczekiwanie na piaskownicę",
   "75d13466f5e7b20b": "Przenieś mimo to",

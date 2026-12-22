@@ -74,8 +74,9 @@
   "e7bd97e7e42f893c": "Arbeitsordner auswählen",
   "84b2622c626d0b01": "Arbeit der Subagenten",
   "20bf98d0d72fad93": "Commits aus der Sandbox",
-  "0bf04a4362e635ce": "In einer neuen Sandbox weitermachen?",
   "a24ebe6d3068cc24": ["Zurück zu ", ["machine"], "?"],
+  "eeab50854085cc43": "In eine andere Sandbox umziehen",
+  "1985556666eb4e8a": "In einer Sandbox ausführen",
   "8e13d7c081a05ceb": "Gruppe bearbeiten",
   "b66171431b1948db": "Threads anordnen",
   "39727ba5f67a4a40": ["Thread auf ", ["label"]],
@@ -755,6 +756,7 @@
   "768276567a03861e": "Erledigen",
   "aad5a5d9845ece1b": [["title"], " erledigen"],
   "ab1555e69ea98628": "Neuer Thread auf Branch",
+  "e5af8050272decd4": "Sandbox…",
   "646a8bc95b317f8c": "Thread kopieren",
   "90b4f7b247511d54": "Thread-ID kopieren",
   "37217296b2d03faf": "In ein Projekt verschieben…",
@@ -3909,7 +3911,24 @@
     ]
   ],
   "62f99ca5873199c0": [["open"], " offen · ", ["linked"], " verknüpft"],
+  "486b44785860e453": "Sandbox auswählen…",
+  "9b4e02b033afc255": "In eine andere Sandbox umziehen…",
+  "b49f4a5840c71c10": "Trotzdem umziehen?",
   "5737875718619901": "Sandbox",
+  "e5392e17260c6c81": "Erstelle eine oder gib diesem Thread Zugriff, im Web oder auf dem Desktop.",
+  "31b87996cd01b9bb": "Diese Sandbox läuft für einen anderen Thread. Jeder Thread hat seinen eigenen Ordner, aber Threads in derselben Sandbox können die Dateien der anderen lesen und ändern.",
+  "a5d2a75e2d91a7f2": "Mit dem aktuellen Commit des Projekts beginnen",
+  "35982e94b93330d6": "Mit einem anderen Commit beginnen",
+  "ab273d734159cd94": "Mit einem Commit beginnen",
+  "a4156e481a1c19b4": "Mit den Dateien beginnen, die schon in der Sandbox sind",
+  "944249d70784fea3": "Ausgangsdateien",
+  "f23badd83fd05191": "Vollständiger Commit-Hash",
+  "377f4d9079ab72e8": "Nicht committete Änderungen werden nicht übernommen.",
+  "1fdc95bd7977652c": "Dateien, die dieser Thread in der Sandbox zurückgelassen hat, kommen in einen Ordner neben den neuen.",
+  "decf3a495476b8ff": "Für",
+  "8e052dbae6bb304d": "Wie lange",
+  "b329b359dcf4ab7a": "Kein anderer Thread kann sie verwenden, bis die Zeit um ist oder du sie freigibst.",
+  "a78e4bbde9a45c8c": "Freigeben",
   "4c43b68c424d1ff1": ["Zurück zu ", ["machine"], "…"],
   "cfa35781c247be99": [
     [
@@ -3934,19 +3953,48 @@
     " weiter. In der Sandbox geänderte Dateien bleiben in der Sandbox."
   ],
   "556e58b8567a34ff": ["Zurück zu ", ["machine"]],
-  "558cd5c049e35b3b": "Um eine zu erstellen, füge zuerst unter Einstellungen → Rechenleistung einen Anbieter mit „Ohne Nachfrage erstellen“ hinzu.",
   "b24ac369bafb3a7e": "Der Thread zieht um, sobald keine Runde mehr läuft, mit seinen Dateien, Commits, Branches und Stashes. Laufende Befehle und Terminals werden beendet.",
+  "2466d7f567f2cd39": "Die neue Sandbox beginnt mit dem letzten Snapshot. Laufende Befehle und Terminals werden beendet.",
   "9791b1b2b9a47c2d": "Von Git ignorierte Dateien und Dateien mit Zugangsdaten kommen nicht mit. Diese Sandbox läuft weiter, solange andere Threads sie nutzen.",
   "64e0bdb81f3a158b": "Von Git ignorierte Dateien und Dateien mit Zugangsdaten kommen nicht mit. Sie gehen verloren, wenn diese Sandbox nach dem Umzug stoppt.",
-  "cbf8b077b6e37534": "Für diesen Thread ist eine andere Sandbox reserviert. Um stattdessen dort weiterzumachen, verschiebe ihn im Web oder auf dem Desktop.",
-  "7fe1f1465058661e": "Neue Sandbox starten",
+  "9ac1793a6d2941fe": "Letzter Snapshot",
+  "ef8f29ce4aab3c52": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["at"], ", ", ["count"], " geänderte Datei"],
+        "other": [["at"], ", ", ["count"], " geänderte Dateien"]
+      }
+    ]
+  ],
+  "ee8b50de25065431": "Der aktuelle Branch kommt mit, mit seinen letzten 100 Commits. Andere lokale Branches und Stashes kommen auch mit.",
+  "6919b66379108859": "Nicht im Snapshot, daher gehen auch diese verloren:",
+  "0dc0a388878bae94": "Änderungen seit diesem Snapshot verlieren",
+  "aa7ee7101bcb0460": "Verschieben",
   "abb04a985c76807e": "Schließen",
+  "5db48bed62463610": "Nichts wurde geändert. Ein neuer Worktree behält beides.",
+  "5dae4d9080e99a9e": "Die Arbeit aus der Sandbox kann nicht mitkommen",
+  "bfe2c0f13490abe0": "Grund ansehen",
+  "b18f56295a78caa1": "Ohne sie zurückkehren",
   "222755476f7e0bc8": [["branch"], " gepusht"],
   "62e56510442c59bc": [["branch"], " ist auf ", ["machine"]],
   "8edf502f870f3691": "Um Pull Request bitten",
   "6a9b0023221920d3": "Commits werden geladen",
   "5d9574c16431d5ae": "Commits konnten nicht gelesen werden",
   "183f730e10aa2148": ["Aus den zuletzt gespeicherten Dateien (", ["time"], ")"],
+  "305cb836fcf31772": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " nicht committete Datei mitnehmen"],
+        "other": [["count"], " nicht committete Dateien mitnehmen"]
+      }
+    ]
+  ],
+  "c79fff251a2f9285": "Von Git ignorierte Dateien, andere Branches und Stashes kommen nicht mit. Sie gehen verloren, wenn die Sandbox stoppt.",
+  "179de5ef0b5a3dd1": "Auch diese Dateien kommen nicht mit:",
   "ff839a68d278b15b": "Die Sandbox hat keine Commits oder geänderten Dateien, die verloren gehen könnten",
   "482710c129d4d1c9": "Wenn du ohne sie zurückkehrst, geht das hier verloren, sobald die Sandbox stoppt",
   "2c316ae29d4972f5": "Ihre Commits. Wie viele, ist nicht bekannt.",
@@ -3964,6 +4012,16 @@
   "0767caf4e3351687": ["Alles ist auf ", ["machine"], "."],
   "dfa4280847af3996": "Die Sandbox hat keine neuen Commits.",
   "7f2de02e7965c285": "Branch",
+  "203099b256231358": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " nicht committete Datei geht als Commit mit"],
+        "other": [["count"], " nicht committete Dateien gehen als ein Commit mit"]
+      }
+    ]
+  ],
   "7b41e8631090473c": [
     [
       "count",
@@ -3976,7 +4034,9 @@
   ],
   "f6bcf32068b8e7ed": "Agent bitten, zu committen",
   "fb7b2f994a80ade7": "Git-Hooks laufen nicht.",
+  "7764a5efa1b959c0": ["Committen und zu ", ["git"], " pushen"],
   "8681280df55ea9d4": ["Zu ", ["git"], " pushen"],
+  "abd97531f23366a6": ["Committen und auf ", ["machine"], " holen"],
   "a58daaf61fb23163": ["Auf ", ["machine"], " holen"],
   "5b2584dcf83dcdf5": "Melde dich in den Einstellungen im Web oder auf dem Desktop bei Git an.",
   "0cbf17448762f387": "Ein anderer Rechner",
@@ -7870,6 +7930,21 @@
   "15d9609f0f761c59": "Was dieser Commit geändert hat, lässt sich nicht anzeigen, weil der Commit davor fehlt.",
   "6275f3b4d0a1be3c": "Das existiert nicht mehr.",
   "ca525ade4402ab9c": "Der Server hat diese Werte abgelehnt.",
+  "5db444c5824d8e43": "Die gewählte Sandbox ist beendet oder kann nicht mehr verwendet werden. Wähle eine andere.",
+  "d6b6e91336ab03ec": "Für diesen Thread ist keine andere Sandbox bereit.",
+  "c2e60f56d82c0c52": "Es läuft keine Sandbox.",
+  "36b31ab8d3fc677a": "Für diesen Thread ist keine andere laufende Sandbox verfügbar. Ein Admin muss eine einrichten oder ihm Zugriff geben.",
+  "7e7c36c9d3a8ee40": "Für diesen Thread ist keine laufende Sandbox verfügbar. Ein Admin muss eine einrichten oder ihm Zugriff geben.",
+  "bca1d5056c6db56d": [["resources"], " frei"],
+  "c64ef5b624fb8d22": "Bis sie endet",
+  "a753a8b0d716ad3e": "Dieser Thread darf diese Sandbox nicht reservieren. Ein Admin kann es erlauben.",
+  "04278b7bc6735998": "Diese Sandbox endet gleich.",
+  "528118b3d676901f": ["Höchstens ", ["total"], ": ", ["hourly"], " pro Stunde bis ", ["until"]],
+  "094f10000dc041fc": ["Höchstens ", ["total"], ": ", ["hourly"], " pro Stunde für ", ["duration"]],
+  "880193816d293bca": "Ohne Zusatzkosten reservieren",
+  "71cc7c1572b9a52d": ["Für ", ["price"], " reservieren"],
+  "ee4780e75f6d2869": ["Reserviert bis ", ["until"], " für höchstens ", ["price"]],
+  "b0852bf093b48b02": ["Reserviert bis ", ["until"]],
   "7a852a806bf97a90": "Diese Umgebung war mit diesem Konto über T3 Connect nicht erreichbar.",
   "2cab5cc58b8bf952": "Die Versionen der Geräte-Tools wurden nicht geprüft.",
   "faf9a54c3da0cfa0": "Geräte-Hub",
@@ -15479,6 +15554,7 @@
       }
     ]
   ],
+  "f17df72edbff1dd4": "Committen…",
   "71f59fa4b99e3b03": ["„", ["title"], "“ arbeitet im Worktree des Threads"],
   "1df3b42363f35c4f": ["git ", ["command"], " ist im Worktree des Threads nicht abgeschlossen"],
   "c448ad1f7e2b56a0": [
@@ -15569,7 +15645,6 @@
       }
     ]
   ],
-  "67ee306fdfd77cee": "Neue Sandbox…",
   "57b19d739297b46b": ["Auf ", ["machine"], " erlaubt"],
   "a32f5dc685d8f177": ["Auf ", ["machine"], " erlaubt bis ", ["time"]],
   "d33e80c428053b38": [["agent"], " möchte Befehle auf ", ["machine"], " ausführen"],
@@ -15960,6 +16035,23 @@
     ]
   ],
   "2bb2cedd9b9f7fb5": "Von Git ignorierte Dateien, andere Branches und Stashes gehen verloren, wenn die Sandbox stoppt.",
+  "18beeb53ddd1833a": "Diese Verbindung darf die Versionskontrolle nicht ändern, daher kann die Arbeit der Sandbox nicht mitkommen.",
+  "d16295b74aca1bcc": "Die Sandbox antwortet wieder, daher werden ihre Dateien vorher neu gespeichert.",
+  "14f76841d51a6017": [
+    "Aus den zuletzt gespeicherten Dateien (",
+    ["time"],
+    "). Spätere Änderungen gehen verloren."
+  ],
+  "1213e9018023ac0c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " nicht committete Datei geht verloren, wenn die Sandbox stoppt."],
+        "other": [["count"], " nicht committete Dateien gehen verloren, wenn die Sandbox stoppt."]
+      }
+    ]
+  ],
   "2367d8339a984e15": "Wenn du ohne die Arbeit der Sandbox zurückkehrst, geht sie verloren",
   "e6b7152efc124781": "Wie viel das ist, ist nicht bekannt.",
   "d5628089e372e490": [["git"], " hat den Push abgelehnt"],
@@ -16089,6 +16181,9 @@
   "b3244829b8a473a6": "Der Lauf konnte nicht geladen werden.",
   "673d55913b71fbaf": "Erneut ausführen geht nicht: Die Dateien wurden entfernt.",
   "9eed094df25366fa": "In neuer Sandbox erneut ausführen…",
+  "89fd0463e36ccf8e": "Die Befehle und Dateiänderungen des Agenten und die Terminals dieses Threads ziehen in die Sandbox um. Die Unterhaltung bleibt hier.",
+  "6e5a9f37b20607ca": "Ordner",
+  "61293d1ce81a6d8c": "Diese Sandbox verwenden",
   "151a025ec193075e": ["Früherer Versuch, ", ["time"]],
   "edc384b3e5fab116": [
     "Das sind die Dateien auf ",
@@ -16214,12 +16309,24 @@
   "c56e785c4113d6ed": [["cost"], " für die Sandbox"],
   "7a2f3c01c674b630": "Protokoll des Agenten",
   "f109cc3aef13d280": "Erneut ausführen geht nicht: Die Dateien wurden entfernt.",
+  "672685c2763f1515": "Die Befehle und Dateiänderungen des Agenten und die Terminals dieses Threads ziehen in die Sandbox um. Die Unterhaltung bleibt hier.",
+  "fbef88b9aac20aa4": "Ordner",
   "a85b47a3f605095c": "Commits",
-  "593f5f1cf0ed1a22": "Um eine zu erstellen, füge zuerst unter Einstellungen → Rechenleistung einen Anbieter mit „Ohne Nachfrage erstellen“ hinzu.",
+  "aa6259452b23c975": "Die Arbeit aus der Sandbox kann nicht mitkommen",
+  "b51cd3bbc970bded": "Nichts wurde geändert. Ein neuer Worktree behält beides.",
+  "d3cdfb87d690de50": "Von Git ignorierte Dateien, andere Branches und Stashes kommen nicht mit. Sie gehen verloren, wenn die Sandbox stoppt.",
   "163a524159ca36fa": "Der Thread zieht um, sobald keine Runde mehr läuft, mit seinen Dateien, Commits, Branches und Stashes. Laufende Befehle und Terminals werden beendet.",
+  "78d041e7faab4f71": "Die neue Sandbox beginnt mit dem letzten Snapshot. Laufende Befehle und Terminals werden beendet.",
   "3f569994b3adf505": "Von Git ignorierte Dateien und Dateien mit Zugangsdaten kommen nicht mit. Diese Sandbox läuft weiter, solange andere Threads sie nutzen.",
   "334c7e4f8021db21": "Von Git ignorierte Dateien und Dateien mit Zugangsdaten kommen nicht mit. Sie gehen verloren, wenn diese Sandbox nach dem Umzug stoppt.",
-  "c3a9dd0735a46898": "Für diesen Thread ist eine andere Sandbox reserviert. Um stattdessen dort weiterzumachen, verschiebe ihn im Web oder auf dem Desktop.",
+  "bfa5124be12107ff": "Letzter Snapshot",
+  "4382ef22379bd6f1": "Der aktuelle Branch kommt mit, mit seinen letzten 100 Commits. Andere lokale Branches und Stashes kommen auch mit.",
+  "c44244265efa491d": "Erstelle eine oder gib diesem Thread Zugriff, im Web oder auf dem Desktop.",
+  "5af3cce488d3f75c": "Diese Sandbox läuft für einen anderen Thread. Jeder Thread hat seinen eigenen Ordner, aber Threads in derselben Sandbox können die Dateien der anderen lesen und ändern.",
+  "8fedcc748d6b02a4": "Nicht committete Änderungen werden nicht übernommen.",
+  "1272acf24550e47a": "Dateien, die dieser Thread in der Sandbox zurückgelassen hat, kommen in einen Ordner neben den neuen.",
+  "98c4241702fd8c7f": "Für",
+  "db26d851da457c37": "Kein anderer Thread kann sie verwenden, bis die Zeit um ist oder du sie freigibst.",
   "d909cc1335ca7bb0": "Branch",
   "232f6f5fc157165f": "Git-Hooks laufen nicht.",
   "48c8ad7a92b2ad76": "Trotzdem umziehen",
@@ -16234,6 +16341,8 @@
   "2ae0552a98ff6f63": [["path"], " (Git-Repository)"],
   "fb92f9a8a382751e": [["path"], " (gehört einem anderen Benutzer in der Sandbox)"],
   "e529ba0c9beace3e": [["named"], " und ", ["rest"], " weitere"],
+  "5d5f7196b220bdbe": "Nicht gespeichert, daher bleiben diese in dieser Sandbox zurück:",
+  "00d612a3a3227def": "Nicht gespeichert, daher bleiben diese zurück und gehen verloren, wenn diese Sandbox nach dem Umzug stoppt:",
   "8399de6a2107ddae": ["Nicht gesichert: ", ["files"]],
   "286ab4766c2af1ea": ["Auf ", ["machine"], " geblieben: ", ["files"]],
   "28f8d4235d16305e": "Eine große Datei wird auch gesichert, wenn sie sich später ändert. Jede andere Datei wird nur in ihrem jetzigen Stand gesichert.",
@@ -16244,8 +16353,8 @@
   "f59da688682937ad": "Das Projekt hat ein Submodul.",
   "6ccebdb1e3937eaf": "Mehr als 2 GB haben sich geändert.",
   "3a553710af340ba5": "Das Sichern schlägt immer wieder fehl.",
+  "5a07946845b947d8": "Der Thread kann mit seinen gespeicherten Dateien auch in einer anderen Sandbox weitermachen. Nach der Rückkehr geht das nicht mehr.",
   "e9eae1e098996ec3": ["bis ", ["time"]],
-  "f154d53a81b76a58": "Im Web oder auf dem Desktop kann der Thread mit seinen gespeicherten Dateien in einer anderen Sandbox weitermachen. Nach der Rückkehr geht das nicht mehr.",
   "c8d4315ff2c615c6": [
     [
       "count",

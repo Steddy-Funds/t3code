@@ -6554,6 +6554,8 @@
   "51739a26cade1165": "No se puede vincular la pull request",
   "18d85c7136c84604": "No se puede desvincular la pull request",
   "4a2528bddfc4b083": "La solicitud falló.",
+  "5db444c5824d8e43": "El sandbox que elegiste terminó o ya no se puede usar. Elige otro.",
+  "d6b6e91336ab03ec": "No hay otro sandbox listo para este hilo.",
   "89345e9a975112a8": "Diagrama Mermaid",
   "075797c48575b7e8": "Mostrar el código fuente markdown",
   "20df453ecfaeffbd": "Mostrar el markdown renderizado",
@@ -25444,6 +25446,7 @@
   "ccfd0a44b154efd4": "No se pudo copiar el nombre del sandbox al portapapeles.",
   "1985556666eb4e8a": "Ejecutar en un sandbox",
   "c2e60f56d82c0c52": "No hay ningún sandbox en ejecución.",
+  "36b31ab8d3fc677a": "Este hilo no tiene disponible ningún otro sandbox en ejecución. Un administrador tiene que configurar uno o darle acceso.",
   "7e7c36c9d3a8ee40": "Este hilo no tiene disponible ningún sandbox en ejecución. Un administrador tiene que configurar uno o darle acceso.",
   "9f82e3aaa086c191": "En ejecución, sin acceso",
   "597a2dbab28dc273": ["Dar acceso a ", ["sandbox"]],
@@ -25576,8 +25579,6 @@
   "c0bf8d98471d1971": "Después ningún hilo podrá usarlo. No se puede volver a iniciar desde aquí.",
   "ee737d4e270428ca": "Guardar",
   "1193d16f4eb0caf2": "Mover",
-  "c93d97f6fb31d9f1": "No hay otro sandbox listo para este hilo.",
-  "86a08e8d5a67fad3": "Este hilo no tiene disponible ningún otro sandbox en ejecución. Un administrador tiene que configurar uno o darle acceso.",
   "37bb99fa0438f465": "Archivos guardados",
   "d991e2c413f80d6e": "No se guardaron, así que estos se pierden:",
   "57b19d739297b46b": ["Permitido en ", ["machine"]],
@@ -26013,6 +26014,13 @@
     ]
   ],
   "2bb2cedd9b9f7fb5": "Los archivos que Git ignora, las demás ramas y los stashes se pierden cuando el sandbox se detiene.",
+  "18beeb53ddd1833a": "Esta conexión no puede modificar el control de versiones, así que el trabajo del sandbox no se puede traer.",
+  "d16295b74aca1bcc": "El sandbox vuelve a responder, así que antes se guardan de nuevo sus archivos.",
+  "14f76841d51a6017": [
+    "De los últimos archivos guardados (",
+    ["time"],
+    "). Los cambios posteriores se pierden."
+  ],
   "2367d8339a984e15": "Si vuelves sin el trabajo del sandbox, se pierde",
   "e6b7152efc124781": "No se sabe cuánto es.",
   "ff839a68d278b15b": "El sandbox no tiene commits ni archivos cambiados que se puedan perder",
@@ -26084,6 +26092,16 @@
   "7764a5efa1b959c0": ["Hacer commit y push a ", ["git"]],
   "8681280df55ea9d4": ["Hacer push a ", ["git"]],
   "183f730e10aa2148": ["De los últimos archivos guardados (", ["time"], ")"],
+  "1213e9018023ac0c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archivo sin commit se pierde cuando el sandbox se detiene."],
+        "other": [["count"], " archivos sin commit se pierden cuando el sandbox se detiene."]
+      }
+    ]
+  ],
   "7526be85991bf68c": "Este commit no cambia ningún archivo.",
   "4aac3df10e042338": "Todo está subido.",
   "0767caf4e3351687": ["Todo está en ", ["machine"], "."],
@@ -26469,6 +26487,8 @@
   "2ae0552a98ff6f63": [["path"], " (repositorio Git)"],
   "fb92f9a8a382751e": [["path"], " (pertenece a otro usuario del sandbox)"],
   "e529ba0c9beace3e": [["named"], " y ", ["rest"], " más"],
+  "5d5f7196b220bdbe": "No están guardados, así que se quedan en este sandbox:",
+  "00d612a3a3227def": "No están guardados, así que se quedan aquí y se pierden cuando este sandbox se detiene tras el traslado:",
   "8399de6a2107ddae": ["Sin guardar: ", ["files"]],
   "286ab4766c2af1ea": ["Se quedó en ", ["machine"], ": ", ["files"]],
   "28f8d4235d16305e": "Un archivo grande se guarda también cuando cambia más adelante. Cualquier otro se guarda solo tal como está ahora.",
@@ -26479,8 +26499,8 @@
   "f59da688682937ad": "El proyecto tiene un submódulo.",
   "6ccebdb1e3937eaf": "Han cambiado más de 2 GB.",
   "3a553710af340ba5": "El guardado sigue fallando.",
+  "5a07946845b947d8": "El hilo también puede continuar en otro sandbox con sus archivos guardados. Una vez que haya vuelto, ya no podrá.",
   "e9eae1e098996ec3": ["hasta ", ["time"]],
-  "f154d53a81b76a58": "En la web o el escritorio, el hilo puede continuar en otro sandbox con sus archivos guardados. Una vez que haya vuelto, ya no podrá.",
   "c8d4315ff2c615c6": [
     [
       "count",
@@ -26507,7 +26527,6 @@
   ],
   "d442b19b5b1051d0": ["Se quedaría atrás: ", ["files"], "."],
   "03026405cab70e81": "Ahora está todo guardado. Puedes volver a intentarlo.",
-  "a64356a7bd1f1a4d": "Sin guardar, así que estos tampoco se trasladan:",
   "48d0946c736b25b0": "Guardar también…",
   "48bc523e91a89e88": "Esperando al sandbox",
   "75d13466f5e7b20b": "Mover de todos modos",

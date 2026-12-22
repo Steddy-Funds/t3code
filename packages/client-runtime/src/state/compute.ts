@@ -16,6 +16,7 @@ import {
   type ComputeProvider,
   type ComputeProviders,
   type ComputeResources,
+  type ComputeReturnInput,
   type ComputeReuseCost,
   type ComputeSandboxes,
   type ComputeSandboxRow,
@@ -46,13 +47,18 @@ import * as Schema from "effect/Schema";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
+import type { EnvironmentSupervisor } from "../connection/supervisor.ts";
 import { parseScopedThreadKey, scopedThreadKey } from "../environment/scoped.ts";
 import { errorDisplayMessage } from "../errors/translatable.ts";
+import { resendAfterSocketLoss } from "../operations/commands.ts";
 import {
+  type EnvironmentRpcFailure,
   type EnvironmentRpcInput,
   type EnvironmentRpcSuccess,
+  type EnvironmentRpcUnavailableError,
   type EnvironmentUnaryRpcTag,
   isLostTransportCause,
+  requestGuarded,
 } from "../rpc/client.ts";
 import { ACTIVE_RUN, threadInSandbox } from "../worktreeSetup.ts";
 import { createCommandPermissions } from "./commandPermissions.ts";
@@ -102,6 +108,34 @@ export function createComputeRequestIds(newId: () => string) {
     },
   };
 }
+
+/**
+ * The server finishes a return also when the line drops. Once the thread has left its sandbox, the
+ * same request only reads what stayed there. Before that it could run beside the first one.
+ */
+const returnOnce = (input: ComputeReturnInput) => {
+  const { threadId, bindingRevision } = input;
+  const request = requestGuarded(WS_METHODS.computeReturn, input);
+  const unknown = Effect.fail(new ComputeFailure({ code: "outcome_unknown" }));
+  let sent = false;
+  return resendAfterSocketLoss(
+    Effect.suspend(() => {
+      if (sent)
+        return requestGuarded(WS_METHODS.computeBinding, { threadId }).pipe(
+          Effect.flatMap(({ binding }) =>
+            binding?.revision === bindingRevision ? unknown : request,
+          ),
+        );
+      sent = true;
+      return request;
+    }),
+  ).pipe(
+    Effect.catchCauseIf(
+      (cause) => isLostTransportCause(cause),
+      () => unknown,
+    ),
+  );
+};
 
 type WithoutRequestId<Input> = Input extends unknown ? Omit<Input, "clientRequestId"> : never;
 interface Target<Input> {
@@ -292,10 +326,18 @@ export function createComputeEnvironmentAtoms<R, E>(
       environmentId: EnvironmentId,
       result: EnvironmentRpcSuccess<TTag>,
     ) => void,
+    execute?: (
+      input: Input,
+    ) => Effect.Effect<
+      EnvironmentRpcSuccess<TTag>,
+      EnvironmentRpcFailure<TTag> | EnvironmentRpcUnavailableError,
+      EnvironmentSupervisor
+    >,
   ) => {
     const base = createEnvironmentRpcCommand<R, E, TTag, Input>(runtime, {
       label: tag,
       tag,
+      ...(execute && { execute }),
       scheduler,
       concurrency: {
         mode: "serial",
@@ -372,7 +414,7 @@ export function createComputeEnvironmentAtoms<R, E>(
       ),
     bind: command(WS_METHODS.computeBind),
     unbind: command(WS_METHODS.computeUnbind),
-    returnToMachine: command(WS_METHODS.computeReturn),
+    returnToMachine: command(WS_METHODS.computeReturn, undefined, returnOnce),
     replace: command(WS_METHODS.computeReplace),
     move: command(WS_METHODS.computeMove),
     switch: command(WS_METHODS.computeSwitch),
@@ -971,6 +1013,32 @@ export function computeLeftOutNames(
   return rest > 0 ? resolve(msg`${{ named }} and ${{ rest }} more`) : named;
 }
 
+/** All the files the server named, each on a line, below their folders where there are several. */
+export const computeLeftOutLines = (
+  { count, files }: LeftOut,
+  roots: readonly string[],
+  resolve: M,
+): readonly string[] => [
+  ...files.map((file) =>
+    computeLeftOutFile(
+      roots.length > 1 ? { ...file, path: `${roots[file.root] ?? file.root}/${file.path}` } : file,
+      resolve,
+    ),
+  ),
+  ...(count > files.length ? [resolve(msg`and ${{ rest: count - files.length }} more`)] : []),
+];
+
+/** Above the files a move gives up. The old sandbox runs on while other threads use it. */
+export const computeMoveLeavesLabel = (
+  { sharedWith }: Pick<ComputeBindingStatus, "sharedWith">,
+  resolve: M,
+) =>
+  sharedWith?.length
+    ? resolve(msg("Not saved, so these stay behind in this sandbox:"))
+    : resolve(
+        msg("Not saved, so these stay behind and are lost when this sandbox stops after the move:"),
+      );
+
 export const computeLeftOutLabel = (leftOut: ComputeLeftOut, resolve: M) =>
   resolve(msg`Not saved: ${{ files: computeLeftOutNames(leftOut, resolve) }}`);
 
@@ -1132,7 +1200,7 @@ export function computeActions(
   return actions;
 }
 
-/** What a return to the machine ends: the way on that only the web and desktop offer. */
+/** What a return that brings nothing along ends. */
 export function computeSavedWayOn(
   binding: ComputeBinding,
   { connection, continues }: Pick<ComputeBindingStatus, "connection" | "continues">,
@@ -1142,23 +1210,11 @@ export function computeSavedWayOn(
   return lost && !continues && computeActions(binding, connection).has("replace")
     ? resolve(
         msg(
-          "On the web or desktop, the thread can go on in another sandbox with its saved files. Once it has returned, it can’t.",
+          "The thread can also go on in another sandbox with its saved files. Once it has returned, it can’t.",
         ),
       )
     : null;
 }
-
-/** Whether the thread has a sandbox reserved besides the one it is in. */
-export const computeReservesAnother = ({
-  binding,
-  holds = [],
-}: Pick<ComputeBindingStatus, "binding" | "holds">) =>
-  holds.some(
-    ({ kind, state, target }) =>
-      kind === "exclusive" &&
-      (state === "held" || state === "consumed") &&
-      (binding === null || !sameComputeTarget(target, binding.target)),
-  );
 
 /** Whether a move is under way. One that failed waits for a person. */
 export const computeMoving = ({ move }: Pick<ComputeBindingStatus, "move">) =>
@@ -1191,6 +1247,13 @@ export function createThreadSandboxAtoms(options: {
         environmentId !== null &&
         get(options.config(environmentId))?.environment.capabilities.computeV1 === true,
     ).pipe(Atom.withLabel(`compute:supported:${environmentId}`)),
+  );
+
+  /** Whether this connection may choose where threads there work. */
+  const usableAtom = Atom.family((environmentId: EnvironmentId | null) =>
+    Atom.make(
+      (get) => get(supportedAtom(environmentId)) && get(compute.bind.permissionAtom(environmentId)),
+    ).pipe(Atom.withLabel(`compute:usable:${environmentId}`)),
   );
 
   /** Whether this connection administers sandboxes there. */
@@ -1307,6 +1370,7 @@ export function createThreadSandboxAtoms(options: {
   const sandboxedAtom = (ref: ScopedThreadRef | null) => sandboxed(keyOf(ref));
   return {
     supportedAtom,
+    usableAtom,
     adminAtom,
     switchAtom,
     returnAtom,

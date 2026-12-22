@@ -6498,6 +6498,8 @@
   "51739a26cade1165": "Det gick inte att länka pull request",
   "18d85c7136c84604": "Det gick inte att ta bort länken till pull request",
   "4a2528bddfc4b083": "Begäran misslyckades.",
+  "5db444c5824d8e43": "Sandlådan du valde har avslutats eller kan inte längre användas. Välj en annan.",
+  "d6b6e91336ab03ec": "Ingen annan sandlåda är redo för den här tråden.",
   "89345e9a975112a8": "Mermaid-diagram",
   "075797c48575b7e8": "Visa Markdown-källa",
   "20df453ecfaeffbd": "Visa renderad Markdown",
@@ -25254,6 +25256,7 @@
   "ccfd0a44b154efd4": "Kunde inte kopiera sandlådans namn till urklipp.",
   "1985556666eb4e8a": "Kör i en sandlåda",
   "c2e60f56d82c0c52": "Ingen sandlåda körs.",
+  "36b31ab8d3fc677a": "Ingen annan sandlåda som körs är tillgänglig för den här tråden. En administratör måste ställa in en eller ge den åtkomst.",
   "7e7c36c9d3a8ee40": "Ingen sandlåda som körs är tillgänglig för den här tråden. En administratör måste ställa in en eller ge den åtkomst.",
   "9f82e3aaa086c191": "Körs, utan åtkomst",
   "597a2dbab28dc273": ["Ge åtkomst till ", ["sandbox"]],
@@ -25380,8 +25383,6 @@
   "c0bf8d98471d1971": "Ingen tråd kan använda den efteråt. Den kan inte startas igen härifrån.",
   "ee737d4e270428ca": "Spara",
   "1193d16f4eb0caf2": "Flytta",
-  "c93d97f6fb31d9f1": "Ingen annan sandlåda är redo för den här tråden.",
-  "86a08e8d5a67fad3": "Ingen annan sandlåda som körs är tillgänglig för den här tråden. En administratör måste ställa in en eller ge den åtkomst.",
   "37bb99fa0438f465": "Filer sparade",
   "d991e2c413f80d6e": "Inte sparade, så de här går förlorade:",
   "57b19d739297b46b": ["Tillåtet på ", ["machine"]],
@@ -25820,6 +25821,13 @@
     ]
   ],
   "2bb2cedd9b9f7fb5": "Filer som Git ignorerar, andra grenar och stashar går förlorade när sandlådan stoppas.",
+  "18beeb53ddd1833a": "Den här anslutningen kan inte ändra versionshanteringen, så sandlådans arbete kan inte följa med.",
+  "d16295b74aca1bcc": "Sandlådan svarar igen, så dess filer sparas på nytt först.",
+  "14f76841d51a6017": [
+    "Från de senast sparade filerna (",
+    ["time"],
+    "). Senare ändringar går förlorade."
+  ],
   "2367d8339a984e15": "Om du återvänder utan sandlådans arbete går det förlorat",
   "e6b7152efc124781": "Hur mycket det är går inte att säga.",
   "ff839a68d278b15b": "Sandlådan har inga commits eller ändrade filer att förlora",
@@ -25877,6 +25885,16 @@
   "7764a5efa1b959c0": ["Committa och pusha till ", ["git"]],
   "8681280df55ea9d4": ["Pusha till ", ["git"]],
   "183f730e10aa2148": ["Från de senast sparade filerna (", ["time"], ")"],
+  "1213e9018023ac0c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ocommittad fil går förlorad när sandlådan stoppas."],
+        "other": [["count"], " ocommittade filer går förlorade när sandlådan stoppas."]
+      }
+    ]
+  ],
   "7526be85991bf68c": "Den här commiten ändrar inga filer.",
   "4aac3df10e042338": "Allt är pushat.",
   "0767caf4e3351687": ["Allt finns på ", ["machine"], "."],
@@ -26269,6 +26287,8 @@
   "2ae0552a98ff6f63": [["path"], " (Git-repo)"],
   "fb92f9a8a382751e": [["path"], " (tillhör en annan användare i sandlådan)"],
   "e529ba0c9beace3e": [["named"], " och ", ["rest"], " till"],
+  "5d5f7196b220bdbe": "Inte sparade, så de här stannar i den här sandlådan:",
+  "00d612a3a3227def": "Inte sparade, så de här stannar kvar och går förlorade när den här sandlådan stoppas efter flytten:",
   "8399de6a2107ddae": ["Inte sparat: ", ["files"]],
   "286ab4766c2af1ea": ["Stannade på ", ["machine"], ": ", ["files"]],
   "28f8d4235d16305e": "En stor fil sparas även när den ändras senare. Alla andra filer sparas bara som de är nu.",
@@ -26279,8 +26299,8 @@
   "f59da688682937ad": "Projektet har en undermodul.",
   "6ccebdb1e3937eaf": "Mer än 2 GB har ändrats.",
   "3a553710af340ba5": "Det går fortfarande inte att spara.",
+  "5a07946845b947d8": "Tråden kan också fortsätta i en annan sandlåda med sina sparade filer. När den väl har återvänt går det inte längre.",
   "e9eae1e098996ec3": ["till ", ["time"]],
-  "f154d53a81b76a58": "På webben eller datorn kan tråden fortsätta i en annan sandlåda med sina sparade filer. När den väl har återvänt går det inte längre.",
   "c8d4315ff2c615c6": [
     [
       "count",
@@ -26307,7 +26327,6 @@
   ],
   "d442b19b5b1051d0": ["Det här skulle lämnas kvar: ", ["files"], "."],
   "03026405cab70e81": "Nu är allt sparat. Du kan försöka igen.",
-  "a64356a7bd1f1a4d": "Inte sparade, så de här följer inte heller med:",
   "48d0946c736b25b0": "Spara också…",
   "48bc523e91a89e88": "Väntar på sandlådan",
   "75d13466f5e7b20b": "Flytta ändå",

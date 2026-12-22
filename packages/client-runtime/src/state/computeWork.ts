@@ -1,4 +1,5 @@
 import type {
+  ComputeBindingStatus,
   ComputeCommitProblem,
   ComputeCommits,
   ComputeLeftOut,
@@ -72,7 +73,7 @@ export function computeCommitsState(
   found: ComputeCommits | null,
   typed: string | null,
   { named, remote = null }: Partial<Pick<ComputeWork, "named" | "remote">>,
-  typedMessage = "",
+  typedMessage: string,
 ) {
   const branch = (typed ?? found?.branch ?? "").trim();
   const taken = found?.problems.some(({ rule }) => isTakenBranch(rule)) ?? false;
@@ -120,13 +121,23 @@ export function computeReturnFailure(error: unknown): ComputeReturnRefusal | nul
 
 /**
  * Where a return with the sandbox's work stands, after the refusal of the last try. `unread` if the
- * commits could not be read.
+ * commits could not be read, `denied` if this connection may only return without them.
  */
 export function computeReturnState(
   read: ComputeCommits | null,
   refused: ComputeReturnRefusal | null,
-  unread: boolean,
+  {
+    unread,
+    denied,
+    connection,
+  }: {
+    readonly unread: boolean;
+    readonly denied: boolean;
+    readonly connection: ComputeBindingStatus["connection"] | undefined;
+  },
 ) {
+  const saved = read?.savedAtMs !== undefined;
+  const ready = connection === "ready";
   const found = refused?.kind === "problems" ? refused.commits : read;
   const clash = refused?.kind === "clash" ? refused : null;
   const failed = refused?.kind === "failed" ? refused : null;
@@ -146,9 +157,39 @@ export function computeReturnState(
     /** A new worktree is the way around what is in the thread's own. */
     newWorktree: clash !== null || failed?.inFolder === true,
     /** Offer to return without the work, with `computeReturnLoss`. Nobody has to stay. */
-    canLeaveIt: next !== "return" || failed !== null,
+    canLeaveIt: next !== "return" || failed !== null || denied,
+    /** Without a new save, which a sandbox that answers again can give. */
+    fromLastSave: saved && (!ready || failed !== null),
+    /** What was read is from before the sandbox stopped answering, or answered again. */
+    outdated: read !== null && connection !== undefined && saved === ready,
   };
 }
+
+/** For a connection that may return a thread, but only without the sandbox's work. */
+export const COMPUTE_RETURN_DENIED = msg(
+  "This connection can’t change source control, so the sandbox’s work can’t come along.",
+);
+
+/** For a return that began from the last save, once the sandbox answers. */
+export const COMPUTE_NEW_SAVE = msg(
+  "The sandbox answers again, so its files are saved again first.",
+);
+
+/** Of a return without a new save. `time` is when the last one was. */
+export const computeLastSaveLabel = (
+  time: string,
+  { changedSinceSave }: { readonly changedSinceSave?: boolean | undefined },
+  resolve: M,
+) =>
+  changedSinceSave
+    ? resolve(msg`From the last saved files (${{ time }}). Later changes are lost.`)
+    : resolve(msg`From the last saved files (${{ time }})`);
+
+/** For uncommitted files that a person leaves in the sandbox, before the return and after it. */
+export const computeUncommittedLostLabel = (count: number, resolve: M) =>
+  resolve(
+    msg`${plural({ count }, { one: part`${{ count }} uncommitted file is lost when the sandbox stops.`, other: part`${{ count }} uncommitted files are lost when the sandbox stops.` })}`,
+  );
 
 /** What a return without the sandbox's work loses. */
 export function computeReturnLoss(
@@ -158,12 +199,14 @@ export function computeReturnLoss(
     withheldCount = 0,
     withheld = [],
     savedAt,
+    changedSinceSave,
   }: {
     readonly leftOut?: ComputeLeftOut | undefined;
     readonly withheldCount?: number | undefined;
     readonly withheld?: readonly string[] | undefined;
     /** When the files were saved that `found` was read from, as the reader's settings write it. */
     readonly savedAt?: string | undefined;
+    readonly changedSinceSave?: boolean | undefined;
   },
   resolve: M,
 ): { readonly title: string; readonly lines: readonly string[] } {
@@ -184,7 +227,7 @@ export function computeReturnLoss(
   const count = counted ?? commits.length;
   const unknown = count === 0 && problems.length > 0;
   const saved =
-    savedAt === undefined ? [] : [resolve(msg`From the last saved files (${{ time: savedAt }})`)];
+    savedAt === undefined ? [] : [computeLastSaveLabel(savedAt, { changedSinceSave }, resolve)];
   if (!unknown && count === 0 && uncommitted === 0 && others.length === 0)
     return {
       title: resolve(msg("The sandbox has no commits or changed files to lose")),
@@ -272,18 +315,20 @@ export function computeReturnNote(
     : resolve(msg`The thread continues with its files on ${{ machine }}.`);
 }
 
-/** The files that a return left in the sandbox, or null if there are none. */
+/** The files that a return left in the sandbox, with the `uncommitted` ones a person left there. */
 export function computeStayedNotice(
   { leftOut, withheldCount = 0 }: Extract<ComputeReturnResult, { readonly kind: "returned" }>,
+  uncommitted: number,
   resolve: M,
 ): { readonly title: string; readonly detail: string } | null {
-  const count = (leftOut?.count ?? 0) + withheldCount;
+  const count = (leftOut?.count ?? 0) + withheldCount + uncommitted;
   if (count === 0) return null;
   return {
     title: resolve(
       msg`${plural({ count }, { one: part`${{ count }} file stayed in the sandbox`, other: part`${{ count }} files stayed in the sandbox` })}`,
     ),
     detail: [
+      ...(uncommitted > 0 ? [computeUncommittedLostLabel(uncommitted, resolve)] : []),
       ...(leftOut?.files ?? []).map((file) => computeLeftOutFile(file, resolve)),
       ...(withheldCount > 0
         ? [

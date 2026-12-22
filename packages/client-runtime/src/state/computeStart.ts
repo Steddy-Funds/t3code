@@ -653,6 +653,9 @@ export interface NewSandbox {
   readonly size?: Pick<ComputeResources, "cpuMillicores" | "memoryBytes">;
 }
 
+/** Whether what a person picked is one of `newSandboxes`. */
+export const isNewSandbox = (key: string) => key.startsWith("new:");
+
 /** With the product T3 takes at each provider: the cheapest that holds what the thread wants. */
 export const newSandboxes = (
   { adapters, budget, sizes }: ComputeInventory,

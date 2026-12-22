@@ -6602,6 +6602,8 @@
   "51739a26cade1165": "Impossible d’associer la pull request",
   "18d85c7136c84604": "Impossible de dissocier la pull request",
   "4a2528bddfc4b083": "La requête a échoué.",
+  "5db444c5824d8e43": "Le bac à sable choisi est terminé ou ne peut plus être utilisé. Choisissez-en un autre.",
+  "d6b6e91336ab03ec": "Aucun autre bac à sable n’est prêt pour ce fil.",
   "89345e9a975112a8": "Diagramme Mermaid",
   "075797c48575b7e8": "Afficher la source Markdown",
   "20df453ecfaeffbd": "Afficher le Markdown rendu",
@@ -25561,6 +25563,7 @@
   "ccfd0a44b154efd4": "Impossible de copier le nom du bac à sable dans le presse-papiers.",
   "1985556666eb4e8a": "Exécuter dans un bac à sable",
   "c2e60f56d82c0c52": "Aucun bac à sable n’est actif.",
+  "36b31ab8d3fc677a": "Aucun autre bac à sable actif n’est accessible à ce fil. Un administrateur doit en configurer un ou lui donner accès.",
   "7e7c36c9d3a8ee40": "Aucun bac à sable actif n’est accessible à ce fil. Un administrateur doit en configurer un ou lui donner accès.",
   "9f82e3aaa086c191": "Actifs, sans accès",
   "597a2dbab28dc273": ["Donner accès à ", ["sandbox"]],
@@ -25687,8 +25690,6 @@
   "c0bf8d98471d1971": "Aucun fil ne pourra plus l’utiliser ensuite. Il ne peut pas être relancé d’ici.",
   "ee737d4e270428ca": "Enregistrer",
   "1193d16f4eb0caf2": "Déplacer",
-  "c93d97f6fb31d9f1": "Aucun autre bac à sable n’est prêt pour ce fil.",
-  "86a08e8d5a67fad3": "Aucun autre bac à sable actif n’est accessible à ce fil. Un administrateur doit en configurer un ou lui donner accès.",
   "37bb99fa0438f465": "Fichiers enregistrés",
   "d991e2c413f80d6e": "Non enregistrés, ils sont donc perdus :",
   "57b19d739297b46b": ["Autorisé sur ", ["machine"]],
@@ -26132,6 +26133,13 @@
     ]
   ],
   "2bb2cedd9b9f7fb5": "Les fichiers ignorés par Git, les autres branches et les stashs sont perdus quand le bac à sable s’arrête.",
+  "18beeb53ddd1833a": "Cette connexion ne peut pas modifier la gestion de versions, le travail du bac à sable ne peut donc pas suivre.",
+  "d16295b74aca1bcc": "Le bac à sable répond à nouveau, ses fichiers sont donc d’abord réenregistrés.",
+  "14f76841d51a6017": [
+    "D’après les derniers fichiers enregistrés (",
+    ["time"],
+    "). Les modifications ultérieures sont perdues."
+  ],
   "2367d8339a984e15": "Si vous revenez sans le travail du bac à sable, il est perdu",
   "e6b7152efc124781": "On ne sait pas combien cela représente.",
   "ff839a68d278b15b": "Le bac à sable n’a ni commits ni fichiers modifiés à perdre",
@@ -26203,6 +26211,16 @@
   "7764a5efa1b959c0": ["Commiter et pousser vers ", ["git"]],
   "8681280df55ea9d4": ["Pousser vers ", ["git"]],
   "183f730e10aa2148": ["D’après les derniers fichiers enregistrés (", ["time"], ")"],
+  "1213e9018023ac0c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fichier non commité est perdu quand le bac à sable s’arrête."],
+        "other": [["count"], " fichiers non commités sont perdus quand le bac à sable s’arrête."]
+      }
+    ]
+  ],
   "7526be85991bf68c": "Ce commit ne modifie aucun fichier.",
   "4aac3df10e042338": "Tout est poussé.",
   "0767caf4e3351687": ["Tout est sur ", ["machine"], "."],
@@ -26604,6 +26622,8 @@
   "2ae0552a98ff6f63": [["path"], " (dépôt Git)"],
   "fb92f9a8a382751e": [["path"], " (appartient à un autre utilisateur du bac à sable)"],
   "e529ba0c9beace3e": [["named"], " et ", ["rest"], " autres"],
+  "5d5f7196b220bdbe": "Non enregistrés, ceux-ci restent donc dans ce bac à sable :",
+  "00d612a3a3227def": "Non enregistrés, ceux-ci restent donc ici et sont perdus quand ce bac à sable s’arrête après le déplacement :",
   "8399de6a2107ddae": ["Non enregistré : ", ["files"]],
   "286ab4766c2af1ea": ["Resté sur ", ["machine"], " : ", ["files"]],
   "28f8d4235d16305e": "Un fichier volumineux est aussi enregistré lorsqu’il change plus tard. Tout autre fichier n’est enregistré que tel qu’il est maintenant.",
@@ -26614,8 +26634,8 @@
   "f59da688682937ad": "Le projet contient un sous-module.",
   "6ccebdb1e3937eaf": "Plus de 2 Go ont changé.",
   "3a553710af340ba5": "L’enregistrement échoue à chaque fois.",
+  "5a07946845b947d8": "Le fil peut aussi continuer dans un autre bac à sable avec ses fichiers enregistrés. Une fois revenu, il ne le pourra plus.",
   "e9eae1e098996ec3": ["jusqu’à ", ["time"]],
-  "f154d53a81b76a58": "Sur le web ou l’ordinateur, le fil peut continuer dans un autre bac à sable avec ses fichiers enregistrés. Une fois revenu, il ne le pourra plus.",
   "c8d4315ff2c615c6": [
     [
       "count",
@@ -26642,7 +26662,6 @@
   ],
   "d442b19b5b1051d0": ["Resterait sur place : ", ["files"], "."],
   "03026405cab70e81": "Tout est enregistré maintenant. Vous pouvez réessayer.",
-  "a64356a7bd1f1a4d": "Non enregistrés, ceux-ci ne suivent donc pas non plus :",
   "48d0946c736b25b0": "Enregistrer aussi…",
   "48bc523e91a89e88": "En attente du bac à sable",
   "75d13466f5e7b20b": "Déplacer quand même",

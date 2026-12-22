@@ -68,7 +68,7 @@ import { useSecondClock } from "../../lib/useSecondClock.ts";
 import { type MessageResolver, useMessages } from "../../i18n/messages.ts";
 import { selectSplitDetail, useSplitRole } from "../../navigation/splitView.ts";
 import type { DetailRoutes } from "../../routes.ts";
-import { readThreadSandboxed } from "../../state/compute.ts";
+import { canUseSandboxAtom, readThreadSandboxed } from "../../state/compute.ts";
 import { beginNewChat, updateNewChat } from "../../state/newChat.ts";
 import { threadHandoffEnvironment } from "../../state/peerLinks.ts";
 import { projectEnvironment } from "../../state/projects.ts";
@@ -1405,6 +1405,14 @@ function ThreadListRowView(props: ThreadRowData) {
           threadId: thread.id,
         });
         return;
+      case "sandbox": {
+        const threadRef = { environmentId: thread.environmentId, threadId: thread.id };
+        navigation.push("ThreadSandboxChoice", {
+          ...threadRef,
+          bound: readThreadSandboxed(threadRef),
+        });
+        return;
+      }
       case "turn-into-project":
         void Actions.turnThreadIntoProject(thread);
         return;
@@ -1511,6 +1519,7 @@ function ThreadListRowView(props: ThreadRowData) {
       canShareWithGuest: canShareWithGuest(sharePermitted, config),
       canMoveWorkspace,
       canContinueElsewhere,
+      canUseSandbox: appAtomRegistry.get(canUseSandboxAtom(thread.environmentId)),
       canTurnIntoProject:
         !sandboxed &&
         thread.worktreePath !== null &&
@@ -2010,6 +2019,7 @@ function threadRowMenu(input: {
   readonly canShareWithGuest: boolean;
   readonly canMoveWorkspace: boolean;
   readonly canContinueElsewhere: boolean;
+  readonly canUseSandbox: boolean;
   readonly canTurnIntoProject: boolean;
   readonly canGroupThreads: boolean;
   readonly threadGroups: ReadonlyArray<ThreadGroup>;
@@ -2196,6 +2206,9 @@ function threadRowMenu(input: {
             disabled: !threadRuntimeCanArchive(thread.runtime),
           },
         ]
+      : []),
+    ...(input.canUseSandbox
+      ? [{ id: "sandbox", title: m(msg("Sandbox…")), image: "server.rack" }]
       : []),
     ...(input.canShareWithGuest
       ? [{ id: "share-guest", title: m(msg("Share with guest")), image: "person.badge.plus" }]

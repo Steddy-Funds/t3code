@@ -18,7 +18,7 @@ export const NOT_A_SANDBOX =
 
 type Refused = Pick<
   ComputeFailure,
-  "code" | "reason" | "quota" | "operationId" | "startsAgainAtMs"
+  "code" | "reason" | "quota" | "operationId" | "startsAgainAtMs" | "startsKept"
 >;
 
 /** Only the user can change what is in the way. */
@@ -158,7 +158,7 @@ function explain(failure: Refused) {
                 "That folder holds another thread's files, and T3 does not replace them. To work on those files, bind with source kind `worker`. For files of its own, this thread needs another sandbox: see list_compute.",
               )
             : reason === "rate"
-              ? forUser(noStartsText(failure.startsAgainAtMs))
+              ? forUser(noStartsText(failure))
               : forAgent("Another change to the sandbox is under way. Try again in a moment.");
     case "not_found":
       if (reason === "link")

@@ -84,6 +84,9 @@ const CREATED_OPERATIONS: ReadonlyArray<ComputeSandboxPermission> = [
   "stop",
 ];
 
+/** How many of a plan's starts of the day only a person's own threads may use. */
+const KEPT_STARTS = 100;
+
 /** Ends a stop that failed or whose answer was lost. The next listing says what became of it. */
 export const notStopping = Effect.fn("ComputeController.notStopping")(function* (
   store: Store,
@@ -393,6 +396,7 @@ export function capacity(
   const create = Effect.fn("ComputeService.create")(function* (
     actor: ComputeActor,
     input: ComputeCreateInput,
+    byPerson = actor.kind === "client",
   ) {
     const { threadId, adapterId, product, ttlSeconds } = input;
     const dispatch = store.transaction(
@@ -439,6 +443,7 @@ export function capacity(
           maxCostMicros: quote.reservedMicros,
           validUntilMs: quote.validUntilMs,
           policyRevision: quote.policyRevision,
+          ...(!byPerson && { keepStarts: KEPT_STARTS }),
         };
         return { route: route(adapter, authority, operationId), provision } as const;
       }),

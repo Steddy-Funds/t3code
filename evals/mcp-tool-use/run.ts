@@ -641,7 +641,8 @@ const decodeMode = Schema.decodeUnknownOption(
  * `{"$computeFailure": {"code": …}}` and `{"$machineRefused": "That thread"}` fail a call. So does
  * `{"$sandboxStopped": {"ended": …}, "$cutOff": true}`, for a call its ended sandbox had been sent.
  * `{"$parentUnsaved": ["path"]}` in a task summary lists parent files that need approval, and
- * `{"$noRoom": <quota>}` says that no other sandbox fits.
+ * `{"$noRoom": <quota>}` says that no other sandbox fits, and `{"$startsKept": <time>}` that the
+ * provider's last starts of the day are for a person's own threads.
  */
 const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unknown } => {
   if (!isRecord(mock)) return { mock };
@@ -670,6 +671,11 @@ const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unk
   const quota = decodeComputeQuota(mock.summary.$noRoom);
   if (Option.isSome(quota)) {
     const start = cannotStart({ reason: "no_room", quota: quota.value });
+    return { mock: { ...mock, summary: withShared(start).message } };
+  }
+  if (typeof mock.summary.$startsKept === "number") {
+    const startsAgainAtMs = mock.summary.$startsKept;
+    const start = cannotStart({ reason: "no_starts", startsAgainAtMs, startsKept: true });
     return { mock: { ...mock, summary: withShared(start).message } };
   }
   if (!Array.isArray(mock.summary.$parentUnsaved)) return { mock };

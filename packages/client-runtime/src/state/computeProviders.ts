@@ -1,13 +1,14 @@
 import type {
   ComputeBudgetPolicy,
   ComputeProvider,
+  ComputeProviderCheck,
   ComputeProviderEntry,
   ComputeProviders,
   ComputeSaveProviderInput,
   ComputeSize,
   ComputeStrategy,
 } from "@t3tools/contracts";
-import { type M, msg } from "gt-i18n";
+import { type M, msg, part, plural } from "gt-i18n";
 
 import {
   computeFailureCopy,
@@ -233,6 +234,33 @@ export const computeCreatesUnasked = ({ providers }: Pick<ComputeProviders, "pro
 
 export const computeStartsInSandbox = (compute: ComputeProviders) =>
   computeCreatesUnasked(compute) && compute.setup?.budget?.policy.startInSandbox !== false;
+
+/** What is left of an account's plan, or null where it has none. */
+export function computePlanLeft(
+  { startsLeft, hoursLeft, hoursRunOutAtMs, hoursRenewAtMs }: ComputeProviderCheck,
+  formatDay: (atMs: number) => string,
+  resolve: M,
+): string | null {
+  const hours = hoursLeft === null ? null : Math.floor(hoursLeft);
+  const parts = [
+    startsLeft === undefined
+      ? null
+      : resolve(
+          msg`${plural({ startsLeft }, { one: part`${{ startsLeft }} start left today`, other: part`${{ startsLeft }} starts left today` })}`,
+        ),
+    hours === null
+      ? null
+      : resolve(
+          msg`${plural({ hours }, { one: part`${{ hours }} hour left`, other: part`${{ hours }} hours left` })}`,
+        ),
+    hoursRunOutAtMs !== undefined
+      ? resolve(msg`used up around ${{ day: formatDay(hoursRunOutAtMs) }} at the last day’s pace`)
+      : hoursRenewAtMs !== undefined
+        ? resolve(msg`enough until new ones come on ${{ day: formatDay(hoursRenewAtMs) }}`)
+        : null,
+  ].filter((line) => line !== null);
+  return parts.length ? parts.join(" · ") : null;
+}
 
 /** What is wrong with a provider, or null. */
 export function computeProviderTrouble(

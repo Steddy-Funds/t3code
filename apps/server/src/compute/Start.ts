@@ -77,10 +77,16 @@ const TEXT: Record<ComputeStartProblem["reason"], string> = {
   other: "The sandbox wasn't created.",
 };
 
-export const noStartsText = (againAtMs?: number) =>
-  againAtMs === undefined
-    ? TEXT.no_starts
-    : `The sandbox provider's plan has no starts left until ${DateTime.formatIso(DateTime.makeUnsafe(againAtMs))}.`;
+export const noStartsText = ({
+  startsAgainAtMs,
+  startsKept,
+}: Pick<ComputeStartProblem, "startsAgainAtMs" | "startsKept">) => {
+  if (startsAgainAtMs === undefined) return TEXT.no_starts;
+  const time = DateTime.formatIso(DateTime.makeUnsafe(startsAgainAtMs));
+  return startsKept
+    ? `The sandbox provider's plan has few starts left today, and those are kept for threads a person starts. By ${time} there are more.`
+    : `The sandbox provider's plan has no starts left until ${time}.`;
+};
 
 export class ComputeStartFailure extends Schema.TaggedError<ComputeStartFailure>()(
   "ComputeStartFailure",
@@ -96,17 +102,17 @@ export class ComputeStartFailure extends Schema.TaggedError<ComputeStartFailure>
         .map((key) => `${AMOUNT[key](inUse[key])} of ${AMOUNT[key](limit[key])} ${UNIT[key]}`);
       return `There is no room for another sandbox: ${missing.join(" and ")} are in use.`;
     }
-    const { reason = "other", startsAgainAtMs } = this.start.problem ?? {};
-    return reason === "no_starts" ? noStartsText(startsAgainAtMs) : TEXT[reason];
+    const { reason = "other", ...problem } = this.start.problem ?? {};
+    return reason === "no_starts" ? noStartsText(problem) : TEXT[reason];
   }
 }
 
 export const cannotStart = (problem: ComputeStartProblem, start: ComputeSandboxStart = {}) =>
   new ComputeStartFailure({ start: { ...start, problem } });
 
-/** For a task that found no room, what the thread that gave it can do instead. */
+/** For a task that found no room or no start, what the thread that gave it can do instead. */
 export const withShared = (error: ComputeStartFailure) =>
-  error.start.problem?.reason === "no_room"
+  error.start.problem?.reason === "no_room" || error.start.problem?.reason === "no_starts"
     ? new ComputeStartFailure({
         start: error.start,
         detail: `${error.message} Isolation "shared" runs this task in the sandbox of the thread that gave it.`,
@@ -148,6 +154,8 @@ export interface ComputeStartInput {
     /** Its parent's files, from `parentFiles`, or a run's, from `runSource`. */
     | { readonly snapshotDigest: ComputeDigest }
     | null;
+  /** A person asked for it, so it may use the starts that are kept for them. */
+  readonly byPerson?: boolean;
   readonly onProgress: (
     stage: "create" | "copy",
     start: ComputeSandboxStart,
@@ -175,7 +183,7 @@ const createProblem = (
   budget: ComputeBudget,
   costMicros: number,
 ): ComputeStartProblem => {
-  const { code, reason, quota, startsAgainAtMs } = error;
+  const { code, reason, quota, startsAgainAtMs, startsKept } = error;
   if (quota) return { reason: "no_room", quota };
   const overCap = reason === "cap" ? capProblem(budget, adapterId, costMicros) : null;
   if (overCap) return overCap;
@@ -184,13 +192,17 @@ const createProblem = (
   if (code === "unsupported_surface" && reason === "provider") return { reason: "not_running" };
   if (reason === "signed_out") return { reason: "signed_out" };
   if (code === "busy" && reason === "rate")
-    return { reason: "no_starts", ...(startsAgainAtMs !== undefined && { startsAgainAtMs }) };
+    return {
+      reason: "no_starts",
+      ...(startsAgainAtMs !== undefined && { startsAgainAtMs }),
+      ...(startsKept && { startsKept }),
+    };
   if (code === "unavailable")
     return { reason: reason === "quota" && provider === "sbx" ? "not_running" : "no_answer" };
   return { reason: refused(error) && code !== "not_found" ? "other" : "no_answer" };
 };
 
-type MakeInput = Pick<ComputeStartInput, "threadId" | "onProgress"> & {
+type MakeInput = Pick<ComputeStartInput, "threadId" | "byPerson" | "onProgress"> & {
   /** Only at this provider. */
   readonly only?: ComputeAdapterId;
 };
@@ -302,7 +314,7 @@ export function starts(
     end(threadId, discard(threadId, target));
 
   const make = Effect.fn("ComputeStart.make")(function* (
-    { threadId, onProgress, only }: MakeInput,
+    { threadId, byPerson = false, onProgress, only }: MakeInput,
     start: ComputeSandboxStart,
     silent: ReadonlySet<ComputeAdapterId>,
     stopped: () => boolean,
@@ -348,18 +360,23 @@ export function starts(
               orElse: () => Effect.fail(failure("unavailable", "link")),
             }),
             Effect.andThen(
-              create(actorOf(threadId), {
-                threadId,
-                clientRequestId: `${START}${earlier.length}`,
-                adapterId,
-                product: rate.product,
-                ...plan,
-              }),
+              create(
+                actorOf(threadId),
+                {
+                  threadId,
+                  clientRequestId: `${START}${earlier.length}`,
+                  adapterId,
+                  product: rate.product,
+                  ...plan,
+                },
+                byPerson,
+              ),
             ),
             logged(threadId, "create"),
             Effect.result,
           );
         if (Result.isSuccess(made)) return { target: made.success, start: here };
+        // TODO(#169): out of starts, join a running sandbox that gets tighter, before the next provider.
         full ??= made.failure.quota;
         firstRefusal ??= no(createProblem(made.failure, adapter, found.budget, plan.maxCostMicros));
       }
@@ -544,12 +561,12 @@ export function starts(
     );
   });
 
-  /** One for a thread that still works in `current`, connected. The caller ends it if it isn't used. */
+  /** One for a thread a person moves out of `current`, connected. The caller ends it if it isn't used. */
   const makeBeside = (threadId: ThreadId, adapterId: ComputeAdapterId, current: ComputeTargetRef) =>
     Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         const { target } = yield* obtain(
-          { threadId, onProgress: () => Effect.void, only: adapterId },
+          { threadId, byPerson: true, onProgress: () => Effect.void, only: adapterId },
           {},
           restore,
           (made) => made.adapterId === adapterId && !sameTarget(made, current),

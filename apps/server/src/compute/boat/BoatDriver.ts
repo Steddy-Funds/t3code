@@ -7,6 +7,7 @@ import {
   type ComputeSize,
   NonNegativeInt,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -73,7 +74,10 @@ const Limits = Schema.Struct({
         unlimited: Schema.optionalKey(Schema.Boolean),
         day: Schema.optionalKey(
           Schema.NullOr(
-            Schema.Struct({ remaining: Schema.optionalKey(Schema.NullOr(NonNegativeInt)) }),
+            Schema.Struct({
+              limit: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
+              remaining: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
+            }),
           ),
         ),
       }),
@@ -87,9 +91,14 @@ const Limits = Schema.Struct({
   ),
   planIncluded: Schema.optionalKey(
     Schema.NullOr(
-      Schema.Struct({ vmHoursRemaining: Schema.optionalKey(Schema.NullOr(Schema.Finite)) }),
+      Schema.Struct({
+        vmHoursRemaining: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+        periodEnd: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      }),
     ),
   ),
+  /** Counts a larger machine as more hours, as the plan does. */
+  last24hUsageSeconds: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
 });
 const Status = Schema.Struct({
   account: Schema.Struct({
@@ -131,21 +140,61 @@ const rowOf = ({ id, name, state, type, createdAt, labels }: typeof Sandbox.Type
   claim: labels?.[LABEL] ?? null,
 });
 
+const DAY_MS = 86_400_000;
+const readTime = (text: string | null | undefined) =>
+  Option.getOrNull(Option.map(DateTime.make(text ?? ""), DateTime.toEpochMillis));
+
 /**
  * When the plan has starts again, if all it includes are used. Null: Boat doesn't say. Past those,
  * Boat may charge for the start itself, which no quote covers.
  */
 const startsAgainAtMs = ({ nextStartDollars, startWindowFull }: typeof Limits.Type) => {
   if (nextStartDollars === 0 && !startWindowFull) return undefined;
-  const at = Option.map(DateTime.make(startWindowFull?.freesAt ?? ""), DateTime.toEpochMillis);
-  return Option.getOrNull(at);
+  return readTime(startWindowFull?.freesAt);
 };
 
-const noStarts = (againAtMs: number | null) =>
+/** How many of the day's starts have to come back before one is free that isn't kept. */
+const startsMissing = ({ starts }: typeof Limits.Type, keep: number) => {
+  const { limit, remaining } = starts?.day ?? {};
+  if (starts?.unlimited || typeof remaining !== "number") return 0;
+  // A small plan would otherwise have none for anything but a person's own.
+  const kept = Math.min(keep, Math.floor((limit ?? Infinity) / 2));
+  return Math.max(0, kept - remaining + 1);
+};
+
+/**
+ * The latest that so many starts are back, each a day after it was used. Boat says so only once all
+ * are used, and its listing lacks some, which can only make it sooner.
+ */
+const startsBackAtMs = (rows: ReadonlyArray<SandboxRow>, missing: number, now: number) => {
+  const used = rows
+    .map(({ createdAt }) => readTime(createdAt) ?? 0)
+    .filter((at) => at > now - DAY_MS)
+    .toSorted((a, b) => a - b);
+  return (used[missing - 1] ?? now) + DAY_MS;
+};
+
+/** How long the plan's hours last at the pace of the last day. */
+const hoursLast = (
+  { planIncluded, last24hUsageSeconds: used }: typeof Limits.Type,
+  now: number,
+): Pick<ComputeProviderCheck, "hoursRunOutAtMs" | "hoursRenewAtMs"> => {
+  const hours = planIncluded?.vmHoursRemaining;
+  if (typeof hours !== "number") return {};
+  const renewAtMs = readTime(planIncluded?.periodEnd);
+  const days = used ? (Math.max(0, hours) * 3600) / used : Infinity;
+  const runOutAtMs = now + days * DAY_MS;
+  if (runOutAtMs < (renewAtMs ?? now + 365 * DAY_MS))
+    return { hoursRunOutAtMs: Math.floor(runOutAtMs) };
+  return renewAtMs === null ? {} : { hoursRenewAtMs: renewAtMs };
+};
+
+const noStarts = (againAtMs: number | null, startsKept = false) =>
   new ComputeFailure({
     code: "busy",
     reason: "rate",
     ...(againAtMs !== null && { startsAgainAtMs: againAtMs }),
+    ...(startsKept && { startsKept }),
   });
 
 const protocol = () => failure("unavailable", "protocol");
@@ -224,6 +273,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
       ...(againAtMs !== undefined && { startsAgainAtMs: againAtMs }),
       ...(typeof startsLeft === "number" && { startsLeft }),
       hoursLeft: plan.planIncluded?.vmHoursRemaining ?? null,
+      ...hoursLast(plan, yield* Clock.currentTimeMillis),
       sizes: SIZES.map((size) =>
         offered.get(size.product) === false ? { ...size, unavailable: true } : size,
       ),
@@ -255,14 +305,19 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
       };
     }),
     mark: (operationId) => operationId,
-    create: Effect.fn("BoatDriver.create")(function* ({ operationId, product }, ttlSeconds, claim) {
-      const claimed = list.pipe(
-        Effect.map((rows) => rows.filter((row) => row.claim === operationId)),
-      );
-      const [earlier, plan] = yield* Effect.all([claimed, limits], { concurrency: 2 });
-      if (earlier.length) return yield* failure("request_conflict", "idempotency");
+    create: Effect.fn("BoatDriver.create")(function* (input, ttlSeconds, claim) {
+      const { operationId, product, keepStarts } = input;
+      const isOurs = (row: SandboxRow) => row.claim === operationId;
+      const [before, plan] = yield* Effect.all([list, limits], { concurrency: 2 });
+      if (before.some(isOurs)) return yield* failure("request_conflict", "idempotency");
       const againAtMs = startsAgainAtMs(plan);
       if (againAtMs !== undefined) return yield* noStarts(againAtMs);
+      const missing = keepStarts ? startsMissing(plan, keepStarts) : 0;
+      if (missing > 0)
+        return yield* noStarts(
+          startsBackAtMs(before, missing, yield* Clock.currentTimeMillis),
+          true,
+        );
       yield* claim(operationId);
       const answer = yield* runner
         .run({
@@ -300,7 +355,8 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
       // Nobody else knows the label, no sandbox had it before, and a fork doesn't inherit it. So the
       // only one that has it is the one asked for, whatever became of the answer.
       const lost = failure("outcome_unknown", "provider");
-      const rows = yield* claimed.pipe(
+      const rows = yield* list.pipe(
+        Effect.map((all) => all.filter(isOurs)),
         Effect.filterOrFail(
           (found) => found.length > 0,
           () => lost,

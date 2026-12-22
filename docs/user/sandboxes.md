@@ -25,6 +25,10 @@ The first provider also sets limits for everything on that machine: $10 for 30 d
 
 A Boat key is kept on the machine that runs T3 Code and isn't shown again. When it expires, the provider's row says **Key expired or revoked**. Choose **Replace key** there.
 
+A Boat plan includes a number of starts a day and hours a month. The provider's row shows what is left, and when the hours will be used up if you go on as in the last 24 hours. An hour of a small sandbox counts as half an hour of the plan, and an hour of a large one as two.
+
+When 100 starts of the day are left, T3 Code keeps them for threads you start yourself. Agents' tasks and schedules use the next provider in your list, or say when they can start again. On a plan with fewer than 200 starts a day, half of them are kept.
+
 If Docker Sandboxes can open a browser on the host, T3 Code creates nothing. Run this on that machine, then choose **Check again**:
 
 ```bash

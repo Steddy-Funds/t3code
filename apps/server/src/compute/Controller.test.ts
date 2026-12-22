@@ -245,6 +245,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
     fail: false,
     refuses: null as ComputeFailure | null,
     providerRefuses: null as ComputeFailure | null,
+    /** Who has only the starts left that are kept for a person's own threads. */
+    keeps: null as ComputeProvider | null,
     allowCreate: true,
     hourlyMicros: null as number | null,
     whileCreating: Effect.void,
@@ -314,7 +316,9 @@ const fixture = Effect.fn("compute.fixture")(function* (
         if (state.unknown || state.silent === provider)
           return yield* failure("unavailable", "provider");
         if (state.providerRefuses) return yield* state.providerRefuses;
-        const { validUntilMs, policyRevision } = input;
+        const { validUntilMs, policyRevision, keepStarts } = input;
+        if (keepStarts && state.keeps === provider)
+          return yield* new ComputeFailure({ code: "busy", reason: "rate", startsKept: true });
         const { hourlyMicros } = state;
         const created: ComputeSandboxTarget = {
           ...target(state.createdName, provider),
@@ -1082,21 +1086,42 @@ it.effect.each(["made", "made, but ended", "made, but given up", "never made"] a
     }).pipe(Effect.provide(layer)),
 );
 
+const byBoth = Effect.fn("compute.byBoth")(function* () {
+  const made = yield* bySetting();
+  const { policy } = budget;
+  yield* made.service.setBudget(admin, {
+    ...nextBudget,
+    policy: {
+      ...nextBudget.policy,
+      capMicros: 10,
+      endsAtMs: now + 600_000,
+      quota: { cpuMillicores: 6000, memoryBytes: 12 * GIB, diskBytes: 100 * GIB },
+      rates: [...policy.rates, { ...policy.rates[0]!, adapterId: boat.adapterId }],
+      createWithoutAsking: [docker.adapterId, boat.adapterId],
+    },
+  });
+  return made;
+});
+
+it.effect("leaves a plan's last starts to people, and asks the next provider for the others", () =>
+  Effect.gen(function* () {
+    for (const [byPerson, provider] of [
+      [true, "sbx"],
+      [false, "boat"],
+    ] as const) {
+      const { service, state } = yield* byBoth();
+      state.keeps = "sbx";
+      const source = { commit: "a".repeat(40) };
+      const onProgress = () => Effect.void;
+      const started = yield* service.startSandbox({ threadId, source, onProgress, byPerson });
+      assert.equal(started.provider, provider);
+    }
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("starts with the next provider when the first doesn't answer", () =>
   Effect.gen(function* () {
-    const { service, start, state, store, ports, calls } = yield* bySetting();
-    const { policy } = budget;
-    yield* service.setBudget(admin, {
-      ...nextBudget,
-      policy: {
-        ...nextBudget.policy,
-        capMicros: 10,
-        endsAtMs: now + 600_000,
-        quota: { cpuMillicores: 6000, memoryBytes: 12 * GIB, diskBytes: 100 * GIB },
-        rates: [...policy.rates, { ...policy.rates[0]!, adapterId: boat.adapterId }],
-        createWithoutAsking: [docker.adapterId, boat.adapterId],
-      },
-    });
+    const { start, state, store, ports, calls, service } = yield* byBoth();
     const startsAgainAtMs = now + 60_000;
     state.providerRefuses = new ComputeFailure({ code: "busy", reason: "rate", startsAgainAtMs });
     const none = yield* start.pipe(Effect.flip);

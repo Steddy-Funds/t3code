@@ -399,6 +399,9 @@ export function computeCostLabel(
   }
 }
 
+export const computeTimeLabel = (atMs: number) =>
+  new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(atMs);
+
 /** A size in GB, without the zero of a whole one. */
 export const computeGiB = (bytes: number) => Number(formatGiB(bytes));
 
@@ -412,9 +415,7 @@ export function computeNoStartsLabel(
     return provider === null
       ? resolve(msg("The provider’s plan has no starts left for now"))
       : resolve(msg`${{ provider }}’s plan has no starts left for now`);
-  const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(
-    againAtMs,
-  );
+  const time = computeTimeLabel(againAtMs);
   return provider === null
     ? resolve(msg`The provider’s plan has no starts left until ${{ time }}`)
     : resolve(msg`${{ provider }}’s plan has no starts left until ${{ time }}`);

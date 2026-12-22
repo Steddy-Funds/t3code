@@ -9,6 +9,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type RunId,
+  ScheduledTaskId,
   type ServerProvider,
   ThreadId,
 } from "@t3tools/contracts";
@@ -1042,6 +1043,39 @@ it.effect("starts a thread in its sandbox, and again for the next message after 
       { commit: "a".repeat(40), branch: "main" },
     ]);
     assert.isNull(started.thread.worktreePath);
+  }).pipe(Effect.provide(harness.layer));
+});
+
+it.effect("tells a sandbox that a person asked for from an agent's or a schedule's", () => {
+  const asked: Array<boolean | undefined> = [];
+  const compute = layerStarts(({ byPerson }) => {
+    asked.push(byPerson);
+    return Effect.succeed({ adapterName: "Docker Sandboxes" });
+  });
+  const harness = makeSandboxFixture({
+    adapters: [{ ...codexAdapter, computeV1: true }],
+    compute: compute.layer,
+    git: sandboxGit,
+  });
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const input = (command: string) => launchInput({ command, message: "Build it" });
+    const scheduled = input("command:asked:schedule");
+    for (const launch of [
+      input("command:asked:person"),
+      byOtherAgent(input("command:asked:agent")),
+      {
+        ...scheduled,
+        initialMessage: {
+          ...scheduled.initialMessage!,
+          scheduledTaskId: ScheduledTaskId.make("task"),
+        },
+      },
+    ]) {
+      const { threadId } = yield* launches.launch({ ...launch, place: "sandbox" });
+      yield* awaitRunStatus(threadId, "starting");
+    }
+    assert.deepEqual(asked, [true, false, false]);
   }).pipe(Effect.provide(harness.layer));
 });
 

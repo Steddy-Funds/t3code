@@ -164,6 +164,8 @@ export class ComputeFailure extends Schema.TaggedError<ComputeFailure>()("Comput
   adapterId: Schema.optionalKey(ComputeAdapterId),
   /** `busy` with `rate`, when all starts of the provider's plan are used: when there are some again. */
   startsAgainAtMs: Schema.optionalKey(NonNegativeInt),
+  /** Then some starts are left, for what a person starts. */
+  startsKept: Schema.optionalKey(Schema.Boolean),
 }) {
   override get message(): string {
     return this.reason === undefined ? this.code : `${this.code} (${this.reason})`;
@@ -221,6 +223,8 @@ export const ComputeStartProblem = Schema.Struct({
   limitsEndAtMs: Schema.optionalKey(PositiveInt),
   /** `no_starts`, if the provider says when there are some again. */
   startsAgainAtMs: Schema.optionalKey(NonNegativeInt),
+  /** `no_starts`: some are left, for what a person starts. */
+  startsKept: Schema.optionalKey(Schema.Boolean),
   /** `needs_setting`: what to run on the machine. */
   command: Schema.optionalKey(Id),
 });
@@ -844,6 +848,10 @@ export const ComputeProviderCheck = Schema.Struct({
   startsLeft: Schema.optionalKey(NonNegativeInt),
   /** What is left of the hours the plan includes. */
   hoursLeft: Schema.NullOr(Schema.Finite),
+  /** When those are used up at the pace of the last day, if that is before the plan gets new ones. */
+  hoursRunOutAtMs: Schema.optionalKey(NonNegativeInt),
+  /** When the plan gets new hours, if they last until then. */
+  hoursRenewAtMs: Schema.optionalKey(NonNegativeInt),
   sizes: Schema.Array(ComputeSize),
 });
 export type ComputeProviderCheck = typeof ComputeProviderCheck.Type;

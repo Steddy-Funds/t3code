@@ -1,5 +1,6 @@
 import {
   COMPUTE_MICROS,
+  computePlanLeft,
   type ComputeSignIn,
   type ComputeSizeChoice,
   computeSizeLabel,
@@ -12,6 +13,7 @@ import { BoxIcon, ContainerIcon, ExternalLinkIcon, SailboatIcon } from "lucide-r
 import { part, plural, T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, type ReactNode, useId } from "react";
 
+import { formatLastDay } from "~/timestampFormat";
 import { parseAmount } from "../compute/sandbox.logic";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
@@ -144,8 +146,8 @@ export function ComputeSignInField({
 /** What an account answered to a test. */
 export function ComputeCheckResult({ check }: { readonly check: ComputeProviderCheck }) {
   const gt = useGT();
-  const { account, canStart, startsLeft, hoursLeft } = check;
-  const hours = hoursLeft === null ? null : Math.floor(hoursLeft);
+  const m = useMessages();
+  const { account, canStart } = check;
   return (
     <p role="status" className="text-sm text-success-foreground">
       {[
@@ -153,12 +155,7 @@ export function ComputeCheckResult({ check }: { readonly check: ComputeProviderC
         canStart === null
           ? null
           : gt`${plural({ canStart }, { one: part`${{ canStart }} more sandbox can start`, other: part`${{ canStart }} more sandboxes can start` })}`,
-        startsLeft === undefined
-          ? null
-          : gt`${plural({ startsLeft }, { one: part`${{ startsLeft }} start left today`, other: part`${{ startsLeft }} starts left today` })}`,
-        hours === null
-          ? null
-          : gt`${plural({ hours }, { one: part`${{ hours }} hour left`, other: part`${{ hours }} hours left` })}`,
+        computePlanLeft(check, formatLastDay, m),
       ]
         .filter((line) => line !== null)
         .join(" · ")}

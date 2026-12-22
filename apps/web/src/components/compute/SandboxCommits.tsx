@@ -68,27 +68,44 @@ export function SandboxWork({ threadRef }: { readonly threadRef: ScopedThreadRef
   const work = useThreadCompute(threadRef)?.work;
   if (!work) return null;
   const { newCommits: count, uncommitted, branch, branchState, remote } = work;
+  const failed = work.pushFailed
+    ?.filter((name) => name !== branch)
+    .map((name) => (
+      <WorkRow
+        key={name}
+        icon={<GitBranchIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />}
+        action={null}
+      >
+        <SharedTooltipTrigger label={name} render={<span />}>
+          {gt`Couldn’t push ${{ branch: name }}`}
+        </SharedTooltipTrigger>
+      </WorkRow>
+    ));
   if (count > 0 || (remote !== null && branchState === "here"))
     return (
-      <ThreadDetailsControl
-        size="xs"
-        variant="ghost"
-        part="row"
-        disabled={!allowed}
-        onClick={() => openSandboxDialog(threadRef, "commits")}
-      >
-        <UploadIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
-        <span className={THREAD_DETAILS_PANEL_LABEL_CLASS}>
-          {count === 0
-            ? gt`Push ${{ branch }}…`
-            : remote === null
-              ? gt`${plural({ count }, { one: part`Get ${{ count }} commit…`, other: part`Get ${{ count }} commits…` })}`
-              : gt`${plural({ count }, { one: part`Push ${{ count }} commit…`, other: part`Push ${{ count }} commits…` })}`}
-        </span>
-      </ThreadDetailsControl>
+      <>
+        {failed}
+        <ThreadDetailsControl
+          size="xs"
+          variant="ghost"
+          part="row"
+          disabled={!allowed}
+          onClick={() => openSandboxDialog(threadRef, "commits")}
+        >
+          <UploadIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
+          <span className={THREAD_DETAILS_PANEL_LABEL_CLASS}>
+            {count === 0
+              ? gt`Push ${{ branch }}…`
+              : remote === null
+                ? gt`${plural({ count }, { one: part`Get ${{ count }} commit…`, other: part`Get ${{ count }} commits…` })}`
+                : gt`${plural({ count }, { one: part`Push ${{ count }} commit…`, other: part`Push ${{ count }} commits…` })}`}
+          </span>
+        </ThreadDetailsControl>
+      </>
     );
   return (
     <>
+      {failed}
       {branchState === "none" ? null : (
         <WorkRow
           icon={<GitBranchIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />}

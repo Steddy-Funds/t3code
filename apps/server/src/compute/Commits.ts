@@ -20,7 +20,6 @@ import {
   written,
 } from "./Core.ts";
 import type { ControllerPorts } from "./Routing.ts";
-import { branchNamed } from "./workspace/Publish.ts";
 import { checkBound, isGone, workspaceAccess } from "./WorkspaceAccess.ts";
 
 type Bound = Pick<ComputeCommitsInput, "threadId" | "bindingRevision">;
@@ -31,16 +30,9 @@ const isOwn = (branch: string, own: string) =>
 
 const settled = (work: ComputeWork | undefined) => (work?.named ? work.branch : undefined);
 
-/** The branch of its own that an agent means. A taken name got a number, and it may not say so. */
-function madeBefore(work: ComputeWork | undefined, layer: string) {
-  if (!work?.named) return undefined;
-  const branches = ownBranches(work);
-  const name = branchNamed(layer);
-  return (
-    branches.find((branch) => branch === layer || branch === name) ??
-    branches.find((branch) => isOwn(branch, name))
-  );
-}
+const layersOf = (work: ComputeWork | undefined) => (work?.named ? ownBranches(work) : []);
+/** It goes to every client with the binding. */
+const EARLIER_LIMIT = 50;
 
 export function commitsOut(
   ports: ControllerPorts,
@@ -94,6 +86,10 @@ export function commitsOut(
     found: Pick<ComputeCommits, "commits" | "problems" | "uncommitted">,
     brought: boolean,
   ) {
+    const { status: last } = yield* readBinding(store, threadId, bindingRevision);
+    const pushFailed = yield* Effect.filter(last.work?.pushFailed ?? [], (name) =>
+      Effect.map(workspaces.branch(threadId, name), ({ branchState }) => branchState === "here"),
+    );
     // Refused commits are not always counted, but there are some.
     const refused = found.problems.length && (found.problems[0]?.count ?? 1);
     const seen: ComputeWork = {
@@ -108,16 +104,35 @@ export function commitsOut(
         const kept = settled(status.work);
         // Commits came out while this ran, and settled another name.
         if (!row || (kept && kept !== branch && kept !== before)) return;
-        const earlier = [...(status.work?.earlier ?? []), ...(kept ? [kept] : [])].filter(
-          (name) => name !== branch,
-        );
+        const earlier = [...(status.work?.earlier ?? []), ...(kept ? [kept] : [])]
+          .filter((name) => name !== branch)
+          .slice(-EARLIER_LIMIT);
         const work: ComputeWork = {
           ...seen,
           ...(brought || kept ? { named: true } : {}),
           ...(earlier.length ? { earlier } : {}),
+          ...(pushFailed.length ? { pushFailed } : {}),
         };
         if (status.work && fingerprint(work) === fingerprint(status.work)) return;
         yield* written(yield* store.bindings.replace({ ...status, work }, row.version));
+      }),
+    );
+  });
+
+  const savePush = Effect.fn("ComputeController.savePush")(function* (
+    { threadId, bindingRevision }: Bound,
+    branch: string,
+    failed: boolean,
+  ) {
+    yield* store.transaction(
+      Effect.gen(function* () {
+        const { row, status } = yield* readBinding(store, threadId, bindingRevision);
+        if (!row || !status.work || !ownBranches(status.work).includes(branch)) return;
+        const { pushFailed: before = [], ...work } = status.work;
+        if (before.includes(branch) === failed) return;
+        const after = failed ? [...before, branch] : before.filter((name) => name !== branch);
+        const next = { ...work, ...(after.length ? { pushFailed: after } : {}) };
+        yield* written(yield* store.bindings.replace({ ...status, work: next }, row.version));
       }),
     );
   });
@@ -129,7 +144,13 @@ export function commitsOut(
     const { status } = yield* readBinding(store, input.threadId, input.bindingRevision);
     const own = yield* ownBranch(input.threadId, status.work);
     const typed = branch === undefined || branch === own ? {} : { branch };
-    const found = yield* read(actor, { ...input, ...typed, own, apply: false });
+    const found = yield* read(actor, {
+      ...input,
+      ...typed,
+      own,
+      layers: layersOf(status.work),
+      apply: false,
+    });
     if (!found.applied) return found;
     const { branchState } = yield* workspaces.branch(input.threadId, found.branch);
     return { ...found, pushed: branchState === "pushed" };
@@ -153,7 +174,8 @@ export function commitsOut(
     const bound = { threadId, bindingRevision };
     const { status } = yield* readBinding(store, threadId, bindingRevision);
     const before = settled(status.work);
-    const made = layer === undefined ? undefined : madeBefore(status.work, layer);
+    const layers = layersOf(status.work);
+    const made = layers.find((name) => name === layer);
     const own =
       made ??
       (yield* before !== undefined && layer !== undefined
@@ -161,18 +183,15 @@ export function commitsOut(
         : ownBranch(threadId, status.work, name ?? layer));
     // An agent that names a branch means that one, so its work never goes to one beside it.
     const typed = made ?? (branch === own ? undefined : branch);
-    // A branch that was there before, or a second one a person names, stays theirs. What goes to
-    // an earlier layer changes nothing about the newest.
-    const mine =
-      made !== undefined
-        ? made === before
-        : typed === undefined ||
-          isOwn(typed, own) ||
-          (before === undefined &&
-            (yield* workspaces.branch(threadId, typed)).branchState === "none");
+    // A branch that was there before, or a second one a person names, stays theirs.
+    const settles =
+      typed === undefined ||
+      isOwn(typed, own) ||
+      (before === undefined && (yield* workspaces.branch(threadId, typed)).branchState === "none");
     const found = yield* read(actor, {
       ...bound,
       own,
+      layers,
       apply: true,
       ...(typed === undefined ? {} : { branch: typed }),
       ...(expectedHead === undefined ? {} : { expectedHead }),
@@ -181,13 +200,16 @@ export function commitsOut(
       ...(uncommitted === undefined ? {} : { uncommitted }),
     });
     if (!found.applied) return found;
+    // What goes to an earlier layer changes nothing about the newest.
+    const newest = settles && !layers.slice(1).includes(found.branch);
     const note = (replaced: string | undefined) =>
-      mine ? save(bound, replaced, found.branch, { ...found, commits: [] }, true) : Effect.void;
+      newest ? save(bound, replaced, found.branch, { ...found, commits: [] }, true) : Effect.void;
     // The name is settled before a push that can take minutes.
     yield* note(before);
     if (!push) return found;
     const pushed = yield* workspaces.push(threadId, found);
     yield* note(found.branch);
+    yield* savePush(bound, found.branch, !pushed.pushed);
     return { ...found, ...pushed };
   }, publicResult);
 
@@ -199,7 +221,12 @@ export function commitsOut(
     const bound = { threadId, bindingRevision };
     const { status } = yield* readBinding(store, threadId, bindingRevision);
     const own = yield* ownBranch(threadId, status.work);
-    const found = yield* read(actor, { ...bound, own, apply: false });
+    const found = yield* read(actor, {
+      ...bound,
+      own,
+      layers: layersOf(status.work),
+      apply: false,
+    });
     yield* save(bound, undefined, own, found, false);
   }, publicResult);
 

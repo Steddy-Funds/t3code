@@ -54,9 +54,12 @@ function pushProblem(stderr: string): PushProblem {
   };
 }
 
-export const branchNamed = (words: string) => {
+/** Null for words without a letter or digit that a branch name takes, such as Japanese ones. */
+const branchWords = (words: string) => {
   const name = sanitizeBranchFragment(words.replace(/^t3\//, "")).replaceAll("/", "-");
-  return `t3/${name.slice(0, 48).replace(/-+$/, "")}`;
+  // What the shared cleaner answers when nothing is left.
+  if (name === "update" && !/update/i.test(words)) return null;
+  return name.slice(0, 48).replace(/-+$/, "");
 };
 
 /** The project's side of a thread's branch: its name, where it is and how it gets to the remote. */
@@ -73,8 +76,12 @@ export const makePublish = Effect.gen(function* () {
       .pipe(Effect.orElseSucceed(() => null));
 
   /** `t3/` and a readable name no branch here or on a remote has yet. */
-  const freeName = Effect.fn("ComputeWorkspaces.freeName")(function* (cwd: string, wanted: string) {
-    const name = branchNamed(wanted);
+  const freeName = Effect.fn("ComputeWorkspaces.freeName")(function* (
+    cwd: string,
+    wanted: string,
+    title: string,
+  ) {
+    const name = `t3/${branchWords(wanted) ?? branchWords(title) ?? "work"}`;
     const refs = yield* run(cwd, [
       "for-each-ref",
       "--format=%(refname)",

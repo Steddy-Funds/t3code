@@ -1176,6 +1176,81 @@ it.effect("never rewrites a branch or moves it under a checkout", () =>
   }).pipe(Effect.scoped),
 );
 
+it.effect("keeps the layers of a thread's work apart", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const { access, project, root } = yield* startedFrom(dir);
+      const workspaces = yield* ComputeWorkspaces;
+      const [lower, upper] = ["t3/lower", "t3/upper"];
+      const bring = (branch?: string, layers = [upper, lower]) =>
+        workspaces.commits(access, {
+          threadId,
+          bindingRevision: 1,
+          own: layers[0]!,
+          layers,
+          apply: true,
+          ...(branch && { branch }),
+        });
+      const commit = (name: string) => {
+        write(root, name, `${name}\n`);
+        return commitAll(root, name);
+      };
+      const tips = () => git(project, "for-each-ref", "--format=%(refname) %(objectname)");
+      const first = commit("first");
+      yield* bring(undefined, [lower]);
+      // Nothing is new, so no branch is made for it.
+      assert.deepInclude(yield* bring(undefined, ["t3/again", lower]), {
+        branch: lower,
+        applied: true,
+      });
+      const second = commit("second");
+      yield* bring();
+      commit("fix on the wrong layer");
+      const before = tips();
+      const mixed = yield* bring(lower);
+      const above = { branch: upper, is: "above" as const };
+      assert.deepEqual(mixed.problems, [{ rule: "diverged", commit: second, layer: above }]);
+      assert.include(problemText(mixed.problems[0]!, mixed), upper);
+
+      git(root, "checkout", "-q", "-b", "lower", first);
+      assert.deepInclude(yield* bring(), { branch: lower, applied: true, commits: [] });
+      const fix = commit("fix");
+      const unnamed = yield* bring();
+      const below = { branch: lower, is: "below" as const };
+      const problem = { rule: "diverged" as const, commit: second, count: 1, layer: below };
+      assert.deepEqual(unnamed.problems, [problem]);
+      assert.strictEqual(tips(), before);
+      assert.deepInclude(yield* bring(lower), { branch: lower, applied: true, head: fix });
+      // The fix went out, so nothing is left to bring.
+      assert.deepInclude(yield* bring(), { applied: true, commits: [], problems: [] });
+      git(root, "checkout", "-q", second);
+      git(root, "merge", "-q", "--no-edit", "lower");
+      assert.deepInclude(yield* bring(), { branch: upper, applied: true });
+      git(root, "checkout", "-q", first);
+      assert.deepInclude(yield* bring(), { applied: false, commits: [], problems: [] });
+
+      // A new sandbox starts from the newest layer, which the lower one doesn't build on.
+      const next = sandbox(dir, "work-b", { root: NodePath.join(dir, "next") });
+      const store = yield* ComputeStore.ComputeStore;
+      const from = { kind: "revision" as const, commit: `refs/heads/${upper}` };
+      yield* store.workspaces.insert(yield* workspaces.prepare(next.access, from));
+      git(next.root, "checkout", "-q", fix);
+      write(next.root, "late.md", "late\n");
+      const late = commitAll(next.root, "late");
+      const request = { threadId, bindingRevision: 1, own: upper, layers: [upper, lower] };
+      assert.deepInclude(
+        yield* workspaces.commits(next.access, { ...request, branch: lower, apply: true }),
+        { branch: lower, applied: true, head: late },
+      );
+
+      const name = (words: string) => workspaces.branchName(threadId, words);
+      assert.strictEqual(yield* name("lower"), "t3/lower-2");
+      assert.strictEqual(yield* name("通貨の表示"), "t3/thread");
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
 const mapping = `SKILLS = ".claude/skills"
 ANTIGRAVITY_AGENTS = ".gemini/AGENTS.md"
 CODEX_HOME = ".codex"

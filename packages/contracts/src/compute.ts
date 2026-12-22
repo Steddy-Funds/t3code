@@ -614,8 +614,10 @@ export const ComputeWork = Schema.Struct({
   branch: Id,
   /** Its first commits came out, so the name stays, whatever becomes of the title or the branch. */
   named: Schema.optionalKey(Schema.Literal(true)),
-  /** Its other branches in the project, oldest first. `branch` is the newest. */
+  /** The last of its other branches in the project, oldest first. `branch` is the newest. */
   earlier: Schema.optionalKey(Schema.Array(Id)),
+  /** Those of its branches that are only here because their last push failed. */
+  pushFailed: Schema.optionalKey(Schema.Array(Id)),
   /** `here` is this machine's repository. `pushed` means the remote has all of it. */
   branchState: Schema.Literals(["none", "here", "pushed"]),
   /** Where the branch goes when it is pushed, as `host/owner/repository`. */

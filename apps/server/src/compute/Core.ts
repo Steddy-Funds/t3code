@@ -32,7 +32,7 @@ export type Store = ComputeStore["Service"];
 /** The thread's branches in the project, the newest first. */
 export const ownBranches = (work: ComputeWork): readonly string[] => [
   work.branch,
-  ...(work.earlier ?? []),
+  ...(work.earlier ?? []).toReversed(),
 ];
 
 export const failure = (code: ComputeFailureCode, reason?: ComputeFailureReason) =>

@@ -25727,6 +25727,7 @@
   "d4e24aeac2602b89": "How to install",
   "c29443cf02d905d6": "Get a key",
   "efaff85d7c31ee42": "Remove without saving",
+  "6834025c038f028b": "Remove anyway",
   "c9f484bacc8c5dfb": "None runs, remove",
   "a8bace16c3342056": "Stop them and remove",
   "a4581b9283039748": "Where new threads start without a sandbox.",
@@ -25782,8 +25783,16 @@
   "0fff8c7fe6a2a1af": "None there has Create without asking on.",
   "2667e47a2ed9f8c6": "Off",
   "65b2bd09ed92bcab": ["Remove ", ["provider"], "?"],
-  "1994f9cb5ba76f42": [
-    "T3 Code couldn’t see that the sandboxes past their time have stopped. Check at ",
+  "60d36e899f66e0f4": [
+    ["provider"],
+    " still lists ",
+    ["sandboxes"],
+    " as running, although its time is up. Stop it there first. After this, T3 Code can’t stop it."
+  ],
+  "fb6f816d50210e1a": [
+    "T3 Code couldn’t see that these sandboxes have stopped: ",
+    ["sandboxes"],
+    ". Check at ",
     ["provider"],
     " that none of them runs. After this, T3 Code can’t stop them."
   ],

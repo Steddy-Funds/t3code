@@ -2,6 +2,7 @@
 // Each running sandbox this server created is held by one session, which attaches a new worker after
 // a restart or a dropped connection. Nothing here starts or wakes a sandbox that stopped.
 import {
+  COMPUTE_STOP_AHEAD_MS,
   ComputeAdapterId,
   ComputeReuseCost,
   ComputeTargetId,
@@ -36,7 +37,7 @@ import * as ServerConfig from "../config.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import type { ComputeRoute, ComputeTransport, ComputeWorkerChannel } from "./ComputePorts.ts";
 import { ComputeStore } from "./ComputeStore.ts";
-import { failure, fingerprint, operationId, sameTarget } from "./Core.ts";
+import { failure, fingerprint, operationId, sameTarget, STOP_FAILED_MS } from "./Core.ts";
 import { makeInstances, type ComputeInstances, type InstanceOptions } from "./Instances.ts";
 import type { SandboxRow } from "./SandboxProvider.ts";
 import { BOOT_GUARD, go, NODE, NODE_BUILDS, start } from "./worker/Bootstrap.ts";
@@ -49,13 +50,16 @@ const KEEP_ENDED_MS = 7 * 24 * 60 * 60 * 1000;
 const CONNECTING_MS = 60_000;
 const MAX_RETRY_MS = 30_000;
 const SILENT_MS = 15_000;
-/** How long before its end a sandbox is stopped, since a stop takes time that costs money too. */
-export const STOP_AHEAD_MS = 2 * 60_000;
+export const STOP_AHEAD_MS = COMPUTE_STOP_AHEAD_MS;
 /** The longest wait before one that runs past its time is asked to stop once more. */
 const STOP_AGAIN_MS = 15 * 60_000;
 /** How long after its time a create without an answer may still turn up. */
 const TURNS_UP_MS = 60 * 60_000;
+/** The same for a sandbox, which another sign-in of the machine may leave out of the listing. */
+const COMES_BACK_MS = 24 * 60 * 60_000;
 const ENDED = new Set(["stopping", "stopped", "failed", "deleted"]);
+/** `asked` is the only answer after which it was still running. */
+type Halt = "ended" | "missing" | "stopping" | "asked";
 
 /** A sandbox this server created. The provider's own name for it is never proof of that. */
 const Managed = Schema.Struct({
@@ -194,9 +198,19 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
   );
 
   const instanceOf = ({ adapterId }: Pick<Managed, "adapterId">) => get(adapterId);
-  const find = (sandbox: Managed) =>
-    instanceOf(sandbox).pipe(
-      Effect.flatMap(({ driver }) => driver.list),
+  type Listing = Effect.Effect<ReadonlyArray<SandboxRow>, ComputeFailure>;
+  const listOf = (row: Pick<Managed, "adapterId">): Listing =>
+    Effect.flatMap(instanceOf(row), ({ driver }) => driver.list);
+  const listings = new Map<ComputeAdapterId, Listing>();
+  /** One listing for all timers that fire together, as after a restart. */
+  const sharedList: typeof listOf = Effect.fnUntraced(function* ({ adapterId }) {
+    const shared =
+      listings.get(adapterId) ?? (yield* Effect.cachedWithTTL(listOf({ adapterId }), "5 seconds"));
+    listings.set(adapterId, shared);
+    return yield* shared;
+  });
+  const find = (sandbox: Managed, list = listOf) =>
+    list(sandbox).pipe(
       Effect.map((rows) =>
         rows.find(
           (row) => row.resourceId === sandbox.resourceId && row.createdAt === sandbox.createdAt,
@@ -207,12 +221,31 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     const session = sessions.get(sandbox.targetId);
     if (session?.fiber) yield* Fiber.interrupt(session.fiber);
   });
-  /** Asks a sandbox to stop. Answers whether it was already listed as gone or stopped. */
-  const halt = Effect.fn("ComputeDrivers.halt")(function* (sandbox: Managed) {
-    const row = yield* find(sandbox);
-    if (!row || row.status === "stopped") return true;
-    yield* (yield* instanceOf(sandbox)).driver.stop(row);
-    return false;
+  /** When each was asked to stop, or first seen stopping. */
+  const stopping = new Map<string, number>();
+  const stopRow = Effect.fn("ComputeDrivers.stopRow")(function* (
+    owner: Pick<Managed, "adapterId">,
+    row: SandboxRow,
+  ): Effect.fn.Return<Halt, ComputeFailure> {
+    const { resourceId, status } = row;
+    if (status !== "stopping" && ENDED.has(status)) {
+      stopping.delete(resourceId);
+      return "ended";
+    }
+    const now = yield* Clock.currentTimeMillis;
+    if (status === "stopping") {
+      // Asked again, a provider may start over with the stop that is under way.
+      const since = stopping.get(resourceId) ?? now;
+      stopping.set(resourceId, since);
+      if (now - since < STOP_FAILED_MS) return "stopping";
+    }
+    yield* (yield* instanceOf(owner)).driver.stop(row);
+    stopping.set(resourceId, now);
+    return "asked";
+  });
+  const halt = Effect.fn("ComputeDrivers.halt")(function* (sandbox: Managed, list = listOf) {
+    const row = yield* find(sandbox, list);
+    return row ? yield* stopRow(sandbox, row) : "missing";
   });
 
   const stopAgain = (sandbox: Managed) =>
@@ -221,30 +254,31 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       Effect.ignore,
     );
 
-  const haltClaimed = Effect.fn("ComputeDrivers.haltClaimed")(function* (claim: Claim) {
-    if (claims.get(claim.name) !== claim) return true;
-    const { driver } = yield* instanceOf(claim);
-    const row = (yield* driver.list).find((row) => row.claim === claim.name);
-    // The provider may still be working on a create whose client gave up.
-    if (!row) return yield* failure("busy", "provider");
-    if (row.status === "stopped") return true;
-    yield* driver.stop(row);
-    return false;
+  const haltClaimed = Effect.fn("ComputeDrivers.haltClaimed")(function* (
+    claim: Claim,
+    list: typeof listOf = listOf,
+  ) {
+    if (claims.get(claim.name) !== claim) return "ended";
+    const row = (yield* list(claim)).find((row) => row.claim === claim.name);
+    return row ? yield* stopRow(claim, row) : "missing";
   });
 
   // Local sandboxes have no lifetime of their own, and Boat's is only a second line of defence.
   // The answer to a stop doesn't prove its end, so this goes on for as long as the listing shows it.
   const atDeadline = Effect.fn("ComputeDrivers.atDeadline")(function* (
     { adapterId, expiresAtMs }: Pick<Managed, "adapterId" | "expiresAtMs">,
-    stop: Effect.Effect<boolean, ComputeFailure>,
+    missingMs: number,
+    stop: Effect.Effect<Halt, ComputeFailure>,
   ) {
     const left = Math.max(0, expiresAtMs - (yield* Clock.currentTimeMillis));
     yield* Effect.sleep(left - Math.min(STOP_AHEAD_MS, left / 10));
     for (let wait = 60_000; ; wait = Math.min(2 * wait, STOP_AGAIN_MS)) {
-      const ended = yield* stop.pipe(Effect.orElseSucceed(() => null));
+      const found = yield* stop.pipe(Effect.orElseSucceed(() => "unknown" as const));
       const late = (yield* Clock.currentTimeMillis) - expiresAtMs;
-      if (ended || (ended === null && late > KEEP_ENDED_MS)) return;
-      if (ended === false && late > 0)
+      if (found === "ended") return;
+      if (found === "missing" && late > missingMs) return;
+      if (found === "unknown" && late > KEEP_ENDED_MS) return;
+      if (found === "asked" && late > 0)
         yield* Effect.logWarning("A sandbox runs past its time. It was asked to stop again", {
           adapterId,
           minutes: Math.round(late / 60_000),
@@ -253,18 +287,13 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     }
   });
   const expire = (sandbox: Managed) =>
-    atDeadline(sandbox, close(sandbox).pipe(Effect.andThen(halt(sandbox)))).pipe(
-      Effect.forkIn(scope),
-    );
-  const expireClaim = (claim: Claim) =>
     atDeadline(
-      claim,
-      haltClaimed(claim).pipe(
-        Effect.catchIf(isBusy, () =>
-          Effect.map(Clock.currentTimeMillis, (now) => now > claim.expiresAtMs + TURNS_UP_MS),
-        ),
-      ),
+      sandbox,
+      COMES_BACK_MS,
+      close(sandbox).pipe(Effect.andThen(halt(sandbox, sharedList))),
     ).pipe(Effect.forkIn(scope));
+  const expireClaim = (claim: Claim) =>
+    atDeadline(claim, TURNS_UP_MS, haltClaimed(claim, sharedList)).pipe(Effect.forkIn(scope));
   yield* Effect.forEach(managed.values(), expire, { discard: true });
   yield* Effect.forEach(claims.values(), expireClaim, { discard: true });
 
@@ -763,6 +792,11 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
           const claim = claims.get(mark);
           return error === none && claim
             ? haltClaimed(claim).pipe(
+                // The provider may still be working on a create whose client gave up.
+                Effect.filterOrFail(
+                  (found) => found !== "missing",
+                  () => failure("busy", "provider"),
+                ),
                 Effect.retry({ times: 90, schedule: Schedule.spaced("10 seconds") }),
                 Effect.ignore,
                 Effect.forkIn(scope),

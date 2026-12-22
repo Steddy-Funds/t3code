@@ -172,8 +172,7 @@ export function switches(
     { workspaceId }: ComputeBinding,
     save: ComputeDigest | null | undefined,
   ) {
-    const { changesFrom, parentSnapshot } =
-      (yield* store.workspaces.get(workspaceId))?.value ?? {};
+    const { changesFrom, parentSnapshot } = (yield* store.workspaces.get(workspaceId))?.value ?? {};
     if (!save || !changesFrom || !parentSnapshot) return 0;
     const started = (yield* store.snapshots.get(parentSnapshot))?.value;
     const saved = (yield* store.snapshots.get(save))?.value;
@@ -357,8 +356,7 @@ export function switches(
     const saved = (yield* readBinding(store, threadId)).status.binding?.snapshotDigest;
     const left = (yield* store.targets.get(binding.target.targetId))?.value;
     // Nothing leads back for them, and the machine has the user's own.
-    const uncommitted =
-      (out?.uncommitted ?? 0) - (isLast ? yield* untouchedIn(binding, saved) : 0);
+    const uncommitted = (out?.uncommitted ?? 0) - (isLast ? yield* untouchedIn(binding, saved) : 0);
     const record = {
       name: yield* policy.thisMachine,
       sinceMs: yield* Clock.currentTimeMillis,

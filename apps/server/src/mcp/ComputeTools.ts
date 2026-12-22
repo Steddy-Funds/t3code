@@ -83,9 +83,7 @@ const boundary = Effect.fn("ComputeTools.boundary")(function* (
     const machines = yield* service
       .machines(caller, { threadId })
       .pipe(Effect.orElseSucceed(() => []));
-    const maySwitch = yield* service
-      .maySwitch(threadId)
-      .pipe(Effect.orElseSucceed(() => false));
+    const maySwitch = yield* service.maySwitch(threadId).pipe(Effect.orElseSucceed(() => false));
     return {
       compute: maySwitch ? "bound_root" : "bound_ask",
       machines: machines.map(({ environmentId }) => environmentId),

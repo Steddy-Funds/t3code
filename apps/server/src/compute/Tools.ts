@@ -568,14 +568,12 @@ export const computeTools = [
     "Put what you built in this sandbox on a machine of the user's: a folder's contents, or one file. Use it only for a machine that the user or your task named, by its name from get_compute_binding. `path` is in the sandbox, `folder` on the machine, by its full path or from its home folder, such as ~/apps/notes. The result has the full path. The folder then holds exactly these files. Deploying again replaces all of it, so anything the program writes must live somewhere else. A folder with other files in it is refused. If something in it was changed since the last time, or another project put it there, the old one stays beside it at `kept`: tell the user. Everything in `path` goes along, `.env`, keys and `.git` too. Build for that machine's system and leave out what it does not need. It starts nothing there, unless the user allowed a command for this folder: that then runs in it, and `job` and `output` say how it went. Supply the current bindingRevision, and a new clientRequestId for each new version you put there.",
     ComputeDeployInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) =>
-      s
-        .deploy(a, i)
-        .pipe(
-          Effect.map(({ notStarted: why, job, ...done }) => ({
-            ...(job ? startedJob({ ...done, job }) : done),
-            ...(why && { notStarted: notStarted(why) }),
-          })),
-        ),
+      s.deploy(a, i).pipe(
+        Effect.map(({ notStarted: why, job, ...done }) => ({
+          ...(job ? startedJob({ ...done, job }) : done),
+          ...(why && { notStarted: notStarted(why) }),
+        })),
+      ),
   ),
   ...dispatchTools,
 ];

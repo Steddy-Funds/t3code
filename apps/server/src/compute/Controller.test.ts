@@ -221,6 +221,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     pushed: [] as string[],
     received: [] as string[],
     unlisted: false,
+    recovers: null as ComputeFailure | null,
     revoked: false,
     fail: false,
     refuses: null as ComputeFailure | null,
@@ -301,7 +302,10 @@ const fixture = Effect.fn("compute.fixture")(function* (
       }),
     recover: ({ adapter: { provider } }) =>
       Effect.suspend(() => {
-        const made = state.targets.find((row) => row.targetId === state.createdName);
+        const made = state.targets.find(
+          (row) => row.targetId === state.createdName && row.provider === provider,
+        );
+        if (state.recovers) return Effect.fail(state.recovers);
         if (state.unknown || state.silent === provider)
           return Effect.fail(failure("unavailable", "provider"));
         return made ? Effect.succeed(made) : Effect.fail(failure("not_found", "provider"));
@@ -807,7 +811,7 @@ it.effect.each(["free", "hourly"] as const)(
   "lets another thread use a %s sandbox the setting made while it has room",
   (price) =>
     Effect.gen(function* () {
-      const { service, start, state } = yield* bySetting();
+      const { service, start, state, store } = yield* bySetting();
       if (price === "hourly") state.hourlyMicros = 1;
       yield* start;
       const { binding } = yield* service.binding(owner, { threadId });
@@ -857,25 +861,40 @@ it.effect.each(["free", "hourly"] as const)(
       assert.equal((yield* service.stop(guest, stop).pipe(Effect.flip)).code, "denied");
       const { sharedWith } = yield* service.binding(owner, { threadId });
       assert.deepEqual(sharedWith, [guestId]);
+      const { policy } = (yield* store.budget.get(1))!.value;
+      yield* service.setBudget(admin, {
+        ...nextBudget,
+        policy: { ...policy, revision: 2, quota: { ...policy.quota, diskBytes: 10 * GIB } },
+      });
+      assert.deepEqual((yield* service.advise(guest, { threadId: guestId })).new, {
+        problem: "There is no room for another sandbox: 10 of 10 GB of disk are in use.",
+      });
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect.each(["made", "never made"] as const)(
+it.effect.each(["made", "made, but ended", "made, but given up", "never made"] as const)(
   "goes on within one try after a create without an answer, its sandbox %s",
   (outcome) =>
     Effect.gen(function* () {
-      const { start, state, calls, ports, store } = yield* bySetting();
+      const { service, start, state, calls, ports, store } = yield* bySetting();
       state.unknown = true;
       assert.equal((yield* start.pipe(Effect.flip)).start.problem?.reason, "no_answer");
       yield* recoverCreates(ports);
       assert.lengthOf(yield* store.operations.pending(), 1);
+      if (outcome === "made, but given up") yield* service.dropSandbox(threadId);
       state.unknown = false;
-      if (outcome === "made")
+      if (outcome === "made" || outcome === "made, but given up")
         state.targets = [{ ...target("created"), expiresAtMs: now + 100_000 }];
+      if (outcome === "made, but ended") state.recovers = failure("not_found", "expired");
       yield* recoverCreates(ports);
       assert.lengthOf(yield* store.operations.pending(), 0);
-      assert.equal((yield* store.budget.get(1))?.value.reservedMicros, 0);
-      assert.equal((yield* start).targetName, "created");
+      assert.deepInclude((yield* store.budget.get(1))?.value, {
+        reservedMicros: 0,
+        committedMicros: outcome === "never made" ? 0 : 1,
+      });
+      assert.equal(calls.includes("stop"), outcome === "made, but given up");
+      if (outcome === "made, but given up") state.createdName = "created next";
+      assert.equal((yield* start).targetName, state.createdName);
       assert.lengthOf(
         calls.filter((call) => call === "create"),
         outcome === "made" ? 1 : 2,
@@ -885,7 +904,7 @@ it.effect.each(["made", "never made"] as const)(
 
 it.effect("starts with the next provider when the first doesn't answer", () =>
   Effect.gen(function* () {
-    const { service, start, state, store } = yield* bySetting();
+    const { service, start, state, store, ports, calls } = yield* bySetting();
     const { policy } = budget;
     yield* service.setBudget(admin, {
       ...nextBudget,
@@ -901,6 +920,34 @@ it.effect("starts with the next provider when the first doesn't answer", () =>
     state.silent = "sbx";
     assert.deepInclude(yield* start, { provider: "boat", targetName: "created" });
     assert.lengthOf(yield* store.operations.pending(), 1);
+    state.createdName = "smaller";
+    const second = ThreadId.make("second");
+    yield* service.create(
+      { kind: "thread", threadId: second },
+      {
+        ...create,
+        threadId: second,
+        adapterId: boat.adapterId,
+        resources: { cpuMillicores: 1000, memoryBytes: 2 * GIB, diskBytes: 5 * GIB },
+      },
+    );
+    assert.sameDeepMembers(
+      (yield* store.operations.provisions(now)).map(({ value }) => value.quote?.resources),
+      [10, 10, 5].map((disk) => ({
+        cpuMillicores: 2000,
+        memoryBytes: 4 * GIB,
+        diskBytes: disk * GIB,
+      })),
+    );
+    state.silent = null;
+    state.createdName = "late";
+    state.targets.push({ ...target("late"), expiresAtMs: now + 50_000 });
+    yield* recoverCreates(ports);
+    assert.equal(calls.at(-1), "stop");
+    assert.equal(
+      (yield* store.targets.get(ComputeTargetId.make("late")))?.value.status,
+      "stopping",
+    );
   }).pipe(Effect.provide(layer)),
 );
 

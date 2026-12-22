@@ -1,18 +1,29 @@
-import type { ComputeBudget, ComputeStartProblem, ThreadId } from "@t3tools/contracts";
+import type {
+  ComputeAdapter,
+  ComputeBudget,
+  ComputeProvider,
+  ComputeStartProblem,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
 import { quotaUse } from "./Accounting.ts";
+import { boatSize } from "./boat/BoatDriver.ts";
 import { taskParent, type Store } from "./Core.ts";
 import { dimensions, LEAST, providerRank } from "./Placement.ts";
 
 const GIB = 1024 ** 3;
-const WANTED = { cpuMillicores: 2000, memoryBytes: 4 * GIB, diskBytes: 20 * GIB };
+const WANTED = { cpuMillicores: 2000, memoryBytes: 4 * GIB, diskBytes: 10 * GIB };
 /** A thread that does one task for another. */
-const WANTED_FOR_TASK = { cpuMillicores: 1000, memoryBytes: 2 * GIB, diskBytes: 20 * GIB };
+const WANTED_FOR_TASK = { cpuMillicores: 1000, memoryBytes: 2 * GIB, diskBytes: 5 * GIB };
 const MAX_TTL_SECONDS = 4 * 60 * 60;
 /** Between choosing the time and charging for it. A create past the limits' end is refused. */
 const SPARE_SECONDS = 5;
+
+/** What a sandbox of this product has whatever is asked for, where its provider fixes the size. */
+export const productSize = (provider: ComputeProvider, product: string) =>
+  provider === "boat" ? boatSize(product) : null;
 
 /** The cheapest product of each provider that may be used without asking, in their fixed order. */
 export const readChoices = Effect.fn("ComputeAllowance.readChoices")(function* (store: Store) {
@@ -46,7 +57,8 @@ export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
   store: Store,
   threadId: ThreadId,
   budget: ComputeBudget,
-  { hourlyMicros }: ComputeBudget["policy"]["rates"][number],
+  { provider }: Pick<ComputeAdapter, "provider">,
+  { hourlyMicros, product }: ComputeBudget["policy"]["rates"][number],
 ) {
   const { policy: limits } = budget;
   const no = (problem: ComputeStartProblem) => ({ problem });
@@ -57,15 +69,17 @@ export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
     Math.floor((limits.endsAtMs - now) / 1000) - SPARE_SECONDS,
   );
   if (ttlSeconds < 60) return no({ reason: "limits_ended", limitsEndAtMs: limits.endsAtMs });
-  const wanted = (yield* taskParent(store, threadId)) ? WANTED_FOR_TASK : WANTED;
+  const size = productSize(provider, product);
+  const wanted = { ...((yield* taskParent(store, threadId)) ? WANTED_FOR_TASK : WANTED), ...size };
+  const least = { ...LEAST, ...size };
   const { inUse, sandboxes } = yield* quotaUse(store, now);
   const resources = { ...wanted };
   for (const key of dimensions)
     resources[key] = Math.min(wanted[key], limits.quota[key] - inUse[key]);
-  if (dimensions.some((key) => resources[key] < LEAST[key]))
+  if (dimensions.some((key) => resources[key] < least[key]))
     return no({
       reason: "no_room",
-      quota: { asked: LEAST, inUse, limit: limits.quota, sandboxes },
+      quota: { asked: least, inUse, limit: limits.quota, sandboxes },
     });
   const maxCostMicros = Math.ceil((hourlyMicros * ttlSeconds) / 3600);
   const overCap = capProblem(budget, maxCostMicros);
@@ -81,7 +95,7 @@ export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
   if (!found || (yield* Clock.currentTimeMillis) < found.budget.policy.startsAtMs) return null;
   let first: ComputeStartProblem | null = null;
   for (const { adapter, rate } of found.choices) {
-    const allowed = yield* allowance(store, threadId, found.budget, rate);
+    const allowed = yield* allowance(store, threadId, found.budget, adapter, rate);
     if ("plan" in allowed) return { adapter, rate, plan: allowed.plan };
     first ??= allowed.problem;
   }

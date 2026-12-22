@@ -18,6 +18,8 @@ import {
   ComputeFailure,
   ComputeGrantId,
   ComputeJobId,
+  ComputeLentProviders,
+  ComputeMovedSpending,
   ComputeOperationId,
   ComputePath,
   ComputeRawGrant,
@@ -244,7 +246,8 @@ export const ComputeAdapterCommand = Schema.Union([
     /** Those whose work is all saved, only sent to a machine that lends its providers. */
     saved: Schema.optionalKey(Schema.Array(ComputeTargetRef)),
   }),
-  Schema.Struct({ kind: Schema.Literal("lent") }),
+  /** What the machine lends. It first counts what is `moved` to its budget, each once. */
+  Schema.Struct({ kind: Schema.Literal("lent"), moved: Schema.optionalKey(ComputeMovedSpending) }),
   Schema.Struct({ kind: Schema.Literal("create"), request: ComputeProvision }),
   /** What became of a create whose answer was lost. It never creates. */
   Schema.Struct({ kind: Schema.Literal("recover"), request: ComputeProvision }),

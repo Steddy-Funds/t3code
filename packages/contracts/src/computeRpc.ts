@@ -128,6 +128,7 @@ export const ComputeStopSandboxInput = Schema.Struct({
   /**
    * A sandbox with work that can't be saved runs on, and the request fails with the reason
    * `unsaved`. These are the threads a person was shown then and gives up. Others are still saved.
+   * One of a linked machine names no threads. Any list, also an empty one, gives up its work.
    */
   withoutSaving: Schema.optionalKey(Schema.Array(ThreadId)),
 });
@@ -217,6 +218,11 @@ export const ComputeSaveProviderInput = Schema.Struct({
   provider: ComputeProvider,
   /** Of the linked machine, for the kind `machine`. */
   environmentId: Schema.optionalKey(EnvironmentId),
+  /**
+   * For the kind `machine`: own providers it replaces. In one step they go off, what they spent
+   * counts there, and the limit here is what was spent. Without its answer nothing changes.
+   */
+  replaces: Schema.optionalKey(Schema.Array(ComputeAdapterId).check(Schema.isMaxLength(64))),
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
   enabled: Schema.Boolean,
   /** Absent: unchanged, or the machine's own for a new one. */

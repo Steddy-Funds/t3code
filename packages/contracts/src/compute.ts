@@ -333,6 +333,12 @@ export type ComputeBudgetPolicy = typeof ComputeBudgetPolicy.Type;
 export const ComputeStrategy = Schema.Literals(["order", "cheapest", "room", "idle"]);
 export type ComputeStrategy = typeof ComputeStrategy.Type;
 
+/** What providers of another machine have spent. `id` names one of them and its period. */
+export const ComputeMovedSpending = Schema.Array(
+  Schema.Struct({ id: Id, micros: NonNegativeInt }),
+).check(Schema.isMaxLength(256));
+export type ComputeMovedSpending = typeof ComputeMovedSpending.Type;
+
 export const ComputeBudget = Schema.Struct({
   policy: ComputeBudgetPolicy,
   reservedMicros: NonNegativeInt,
@@ -354,6 +360,8 @@ export const ComputeBudget = Schema.Struct({
   strategy: Schema.optionalKey(ComputeStrategy),
   /** The links whose machines may create here, by their sessions. A link made anew has to ask again. */
   links: Schema.optionalKey(Schema.Array(Id).check(Schema.isMaxLength(256))),
+  /** Of `committedMicros`, what linked machines had spent themselves before they switched to this one. */
+  moved: Schema.optionalKey(ComputeMovedSpending),
 });
 export type ComputeBudget = typeof ComputeBudget.Type;
 
@@ -928,7 +936,7 @@ export const ComputeProviders = Schema.Struct({
       budget: Schema.NullOr(ComputeBudget),
       inUse: ComputeResources,
       kinds: Schema.Array(ComputeProviderKind),
-      /** Every machine that is linked to this one. */
+      /** The linked machines that may use these providers, and those that asked to since it started. */
       links: Schema.optionalKey(
         Schema.Array(
           Schema.Struct({

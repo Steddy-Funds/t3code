@@ -30,11 +30,15 @@ export class CloudflareArtifactsError extends Schema.TaggedError<CloudflareArtif
 ) {
   override get message(): string {
     if (this.status === null) return "Could not reach Cloudflare.";
-    return this.status === 401 || this.status === 403
+    return isRefused(this)
       ? "Cloudflare refused the account ID or token."
       : `Cloudflare answered ${this.status}.`;
   }
 }
+
+/** The account ID or token is not accepted. */
+export const isRefused = ({ status }: { readonly status: number | null }) =>
+  status === 401 || status === 403;
 
 /** Whether the repository may exist although asking for it failed. */
 export const mayHaveCreated = ({ operation, status }: CloudflareArtifactsError) =>

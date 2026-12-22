@@ -77,6 +77,12 @@ describe("storage cleanup settings", () => {
   });
 });
 
+it("leaves thread records off until someone turns them on, also with an account saved", () => {
+  const threadRecords = { accountId: "0123456789abcdef0123456789abcdef" };
+  expect(decodeServerSettings({}).threadRecords.enabled).toBe(false);
+  expect(decodeServerSettings({ threadRecords }).threadRecords.enabled).toBe(false);
+});
+
 describe("ServerSettings secret providers", () => {
   it("stores a provider environment secret reference in a layout older builds still decode", () => {
     const providerInstances = (secret: unknown) => ({

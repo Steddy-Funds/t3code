@@ -1528,7 +1528,7 @@ export const ServerSettings = Schema.Struct({
   /** Lets clients reach this machine's loopback ports over `/api/preview/tunnel`. */
   enablePreviewTunnel: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   threadRecords: ThreadRecordSettings.pipe(
-    Schema.withDecodingDefault(Effect.succeed({ enabled: true, accountId: "", apiToken: "" })),
+    Schema.withDecodingDefault(Effect.succeed(Schema.decodeSync(ThreadRecordSettings)({}))),
   ),
   cloudSpeechCredentials: CloudSpeechCredentials.pipe(
     Schema.withDecodingDefault(

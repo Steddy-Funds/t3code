@@ -272,6 +272,9 @@ const testLayer = () =>
 const at = (minute: number) =>
   DateTime.makeUnsafe(`2026-11-12T10:${String(minute).padStart(2, "0")}:00.000Z`);
 
+const refused = (operation: "getRepo" | "deleteRepo") =>
+  new CloudflareArtifacts.CloudflareArtifactsError({ operation, status: 403 });
+
 /**
  * Cloudflare with local repositories. A deleted one stays, as Cloudflare only accepts the request
  * and says nothing about when it is done.
@@ -294,12 +297,7 @@ const cloudflareIn = Effect.fnUntraced(function* (directory: string) {
   const service = CloudflareArtifacts.CloudflareArtifacts.of({
     account: Effect.sync(() => Option.some(state.account)),
     remote: Effect.fnUntraced(function* (input) {
-      if (state.fault === "refused") {
-        return yield* new CloudflareArtifacts.CloudflareArtifactsError({
-          operation: "getRepo",
-          status: 403,
-        });
-      }
+      if (state.fault === "refused") return yield* refused("getRepo");
       if (state.fault === "unreachable") {
         return Option.some({ url: path.join(directory, "nowhere"), token: "push-token" });
       }
@@ -308,7 +306,10 @@ const cloudflareIn = Effect.fnUntraced(function* (directory: string) {
       if (!exists) yield* Effect.orDie(git("init", "--bare", "-b", "main", url));
       return Option.some({ url, token: "push-token" });
     }),
-    remove: (input) => Effect.sync(() => void state.removed.push(`${input.account}/${input.repo}`)),
+    remove: (input) =>
+      state.fault === "refused"
+        ? Effect.fail(refused("deleteRepo"))
+        : Effect.sync(() => void state.removed.push(`${input.account}/${input.repo}`)),
   });
   return { state, git, urlOf, service };
 });
@@ -821,12 +822,27 @@ it.effect("never takes its own older copy for a newer one, whatever was cut shor
     yield* fileSystem.copy(local, path.join(directory, "older"));
 
     // Pushed, but the server stopped before it could say so. Then a note goes away.
-    yield* sql`
+    const stopSaving = sql`
       CREATE TRIGGER stopped BEFORE UPDATE OF saved_commit ON thread_artifacts
       WHEN NEW.saved_commit IS NOT OLD.saved_commit
       BEGIN SELECT RAISE(ABORT, 'stopped'); END
     `;
+    yield* stopSaving;
     yield* note("a", "One, changed");
+    yield* worker.saveChanged();
+    yield* sql`DROP TRIGGER stopped`;
+    yield* TestClock.adjust("11 minutes");
+    // Without another change, the next try settles it.
+    state.fault = "unreachable";
+    yield* worker.saveChanged();
+    state.fault = null;
+    yield* TestClock.adjust("11 minutes");
+    yield* worker.saveChanged();
+    const settled = Option.getOrThrow(yield* artifacts.get(threadId));
+    assert.equal(settled.savedRevision, settled.revision);
+    assert.isNull(settled.saveError);
+    yield* stopSaving;
+    yield* note("a", "One, changed again");
     yield* worker.saveChanged();
     yield* sql`DROP TRIGGER stopped`;
     yield* TestClock.adjust("11 minutes");
@@ -883,9 +899,20 @@ it.effect("removes a record although its Cloudflare account never worked", () =>
     yield* worker.saveChanged();
     const failed = Option.getOrThrow(yield* artifacts.get(threadId));
     assert.equal(failed.saveError, "Cloudflare refused the account ID or token.");
-    cloudflare.state.account = "corrected";
     yield* worker.remove(threadId);
     assert.deepEqual(yield* artifacts.notes(threadId), []);
+
+    // It worked for a while, then the token was revoked: the copy there is named as left.
+    cloudflare.state.fault = null;
+    yield* artifacts.setNote({ threadId, name: "design", text: "Tabs", now });
+    yield* worker.saveChanged();
+    cloudflare.state.fault = "refused";
+    assert.equal((yield* Effect.flip(worker.remove(threadId))).reason, "copyLeft");
+    assert.deepEqual(yield* artifacts.notes(threadId), []);
+    cloudflare.state.fault = null;
+    yield* worker.remove(threadId);
+    const repo = yield* (yield* ArtifactFolder.ArtifactFolder).repoName(threadId);
+    assert.include(cloudflare.state.removed, `a/${repo}-1`);
   }).pipe(Effect.provide(testLayer())),
 );
 

@@ -119,6 +119,10 @@ const make = Effect.gen(function* () {
           );
         }
         const names = notes.map(({ name }) => name);
+        const { threadRecords } = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
+        const stopped = threadRecords.enabled
+          ? ""
+          : `${RECORDS_OFF} This one covers the thread up to ${artifact.record?.cursor.readThrough ?? "its start"}.\n\n`;
         const parents: Array<(typeof ThreadRecordReadResult.Type)["parents"][number]> = [];
         for (const parentId of (yield* lineOf(context.threads, shell)).slice(1)) {
           const parent = yield* context.threads
@@ -138,12 +142,12 @@ const make = Effect.gen(function* () {
             note?.text ??
             (artifact.record === null
               ? "No record yet, only notes."
-              : renderRecord(shell.title, artifact.record, names)),
+              : `${stopped}${renderRecord(shell.title, artifact.record, names)}`),
           path: yield* folder.recordPath(threadId),
           notes: names,
           parents,
           updatedAt: artifact.updatedAt,
-          behind: artifact.dueAt !== null,
+          behind: !threadRecords.enabled || artifact.dueAt !== null,
           cloudflare: Option.isNone(yield* cloudflare.account)
             ? ("off" as const)
             : artifact.saveError !== null
@@ -165,7 +169,12 @@ const make = Effect.gen(function* () {
             .pipe(Effect.mapError(unavailable)))
         ) {
           if (!behind) yield* artifacts.rebuild(threadId).pipe(Effect.mapError(unavailable));
-          return yield* noRecord("The history is being put together. Try again in a minute.");
+          const { threadRecords } = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
+          return yield* noRecord(
+            threadRecords.enabled
+              ? "The history is being put together. Try again in a minute."
+              : `${RECORDS_OFF} The history is put together once they are on.`,
+          );
         }
         const failed = Effect.mapError(unavailable);
         if (version !== undefined) {

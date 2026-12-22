@@ -337,7 +337,8 @@ const make = Effect.gen(function* () {
     Result: StoredArtifact,
     execute: (now) => sql`
       SELECT ${columns} FROM thread_artifacts
-      WHERE written_commit IS NOT saved_commit AND written_commit IS NOT NULL
+      WHERE written_commit IS NOT NULL
+        AND (written_commit IS NOT saved_commit OR saved_revision < written_revision)
         AND written_revision = revision AND COALESCE(save_retry_at, 0) <= ${now}
       ORDER BY updated_at DESC LIMIT 5
     `,

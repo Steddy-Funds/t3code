@@ -652,16 +652,26 @@ const make = Effect.gen(function* () {
       }
       const { savedRepos, generation } = artifact.value;
       const account = yield* cloudflare.account;
-      const elsewhere = savedRepos.filter((saved) => saved.account !== Option.getOrNull(account));
+      const left = savedRepos.filter((saved) => saved.account !== Option.getOrNull(account));
       if (Option.isSome(account)) {
         // A database restored from a backup may not know it saved there.
         const current = { account: account.value, repo: yield* repoOf(artifact.value) };
-        const here = savedRepos.filter(
-          (saved) => saved.account === account.value && !isSameRepo(saved, current),
-        );
-        yield* Effect.forEach([current, ...here], cloudflare.remove).pipe(
-          Effect.mapError((cause) => new ThreadRecordRemoveError({ reason: "cloudflare", cause })),
-        );
+        const known = savedRepos.filter((saved) => saved.account === account.value);
+        const isKnown = known.some((saved) => isSameRepo(saved, current));
+        for (const saved of isKnown ? known : [current, ...known]) {
+          yield* cloudflare.remove(saved).pipe(
+            Effect.catch((error) => {
+              if (!CloudflareArtifacts.isRefused(error)) {
+                return Effect.fail(
+                  new ThreadRecordRemoveError({ reason: "cloudflare", cause: error }),
+                );
+              }
+              // A token that is not accepted must not keep the record on this machine.
+              if (savedRepos.includes(saved)) left.push(saved);
+              return Effect.void;
+            }),
+          );
+        }
       }
       yield* folder.remove(threadId);
       // From here on, so the removed text is not simply written down again from the thread.
@@ -680,7 +690,7 @@ const make = Effect.gen(function* () {
         threadId,
         now,
         generation: generation + 1,
-        savedRepos: elsewhere,
+        savedRepos: left,
         record: {
           ...EMPTY_RECORD,
           cursor: {
@@ -697,7 +707,7 @@ const make = Effect.gen(function* () {
           },
         },
       });
-      if (elsewhere.length > 0) {
+      if (left.length > 0) {
         return yield* new ThreadRecordRemoveError({ reason: "copyLeft" });
       }
     },

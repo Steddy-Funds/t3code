@@ -62,6 +62,8 @@ A thread can also get access to a linked machine itself, without a sandbox. Read
 
 Administrators see every sandbox under its machine in **Machines**, with its load, threads, running jobs, reservations, and when it last responded. This includes idle sandboxes and ones that stopped responding.
 
+Threads in the same sandbox share it. A command can use all of it, except what another thread has reserved.
+
 A reservation counts toward the spending cap until you release it or it runs out. Settling a thread releases what it no longer uses, and a job that is still running counts until it ends.
 
 ## If something doesn't work

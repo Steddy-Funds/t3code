@@ -8,7 +8,6 @@ import {
   type ComputeDispatchInput,
   type ComputeDispatchResult,
   type ComputeFileResult,
-  type ComputeHold,
   type ComputeJob,
   type ComputeOffloadInput,
   type ComputeOperation,
@@ -20,7 +19,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { reserve } from "./Accounting.ts";
+import { reconcileHolds } from "./Accounting.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
@@ -31,6 +30,7 @@ import {
   openThread,
   publicResult,
   readBinding,
+  refused,
   replay,
   required,
   sameTarget,
@@ -38,7 +38,8 @@ import {
   updateReceipt,
   written,
 } from "./Core.ts";
-import { recordStatus, type jobs } from "./Jobs.ts";
+import { recordRefusal, recordStatus, type jobs } from "./Jobs.ts";
+import { fits, unreserved } from "./Placement.ts";
 import { addRunJob } from "./records/RunRecords.ts";
 import { channel, type ControllerPorts } from "./Routing.ts";
 import { restoreOffload } from "./Snapshots.ts";
@@ -104,65 +105,38 @@ export function dispatches(
     return { authority, grant, raw, roots, target, selected };
   }, publicResult);
 
-  const getHold = Effect.fn("ComputeController.getHold")(function* (
+  const allocate = Effect.fn("ComputeController.allocate")(function* (
     request: ComputeDispatchInput,
-    approved: Effect.Success<ReturnType<typeof authorize>>,
-    receipt: ComputeReceipt,
+    { authority, target }: Effect.Success<ReturnType<typeof authorize>>,
   ) {
-    const { authority, target } = approved;
-    const checked = yield* verifyAccess(ports, authority, target, request.holdId);
-    let allocation: ComputeHold;
-    let quote: ComputeReceipt["quote"];
-    let version = 1;
-    if (checked.hold) {
-      allocation = checked.hold.value;
-      version = checked.hold.version;
-      const original = yield* required(
-        yield* store.operations.get(allocation.operationId),
-        "lease",
-      );
-      quote = original.value.quote;
-      if (
-        !quote ||
-        (checked.target.cost.kind === "included" &&
-          (quote.source !== "included" ||
-            quote.policyRevision !== checked.target.cost.policyRevision ||
-            allocation.expiresAtMs > checked.target.cost.validUntilMs))
-      )
-        return yield* failure("denied", "expired");
-    } else {
-      const { cost, sample } = checked.target;
-      if (cost.kind !== "included" || !sample) return yield* failure("no_capacity", "lease");
+    const { hold, target: live } = yield* verifyAccess(ports, authority, target, request.holdId);
+    const { cost, sample } = live;
+    if (cost.kind === "included" && sample && !request.holdId) {
+      yield* reconcileHolds(store);
+      const holds = (yield* store.holds.forTarget(target.targetId)).map((row) => row.value);
+      const resources = unreserved(sample.total, holds, authority.threadId);
+      if (!fits(resources, sample.total)) return yield* failure("no_capacity", "quota");
       const now = yield* Clock.currentTimeMillis;
-      const ttlSeconds = Math.min(
-        cost.maxTtlSeconds,
-        Math.floor((cost.validUntilMs - now) / 1000),
-        Math.floor(((checked.target.expiresAtMs ?? cost.validUntilMs) - now) / 1000),
+      const expiresAtMs = Math.min(
+        now + cost.maxTtlSeconds * 1000,
+        cost.validUntilMs,
+        live.expiresAtMs ?? cost.validUntilMs,
       );
-      if (ttlSeconds < 1) return yield* failure("no_capacity", "ttl");
-      const resources = {
-        cpuMillicores: Math.min(1000, cost.quota.cpuMillicores, sample.available.cpuMillicores),
-        memoryBytes: Math.min(1024 ** 3, cost.quota.memoryBytes, sample.available.memoryBytes),
-        diskBytes: Math.min(1024 ** 3, cost.quota.diskBytes, sample.available.diskBytes),
-      };
-      const result = yield* reserve(
-        store,
-        {
-          authority,
-          current: target,
-          requested: target,
-          resources,
-          ttlSeconds,
-          exclusive: false,
-          maxCostMicros: 0,
-        },
-        receipt,
-      );
-      allocation = result.hold;
-      quote = result.quote;
+      return { resources, expiresAtMs };
     }
-    yield* written(yield* store.holds.replace({ ...allocation, state: "consumed" }, version));
-    return { allocation, quote };
+    if (!hold) return yield* failure("no_capacity", "lease");
+    const { holdId, operationId, resources, expiresAtMs } = hold.value;
+    const { quote } = (yield* required(yield* store.operations.get(operationId), "lease")).value;
+    if (
+      !quote ||
+      (cost.kind === "included" &&
+        (quote.source !== "included" ||
+          quote.policyRevision !== cost.policyRevision ||
+          expiresAtMs > cost.validUntilMs))
+    )
+      return yield* failure("denied", "expired");
+    yield* written(yield* store.holds.replace({ ...hold.value, state: "consumed" }, hold.version));
+    return { resources, expiresAtMs, holdId, quote };
   });
 
   const dispatch = Effect.fn("ComputeService.dispatch")(function* (
@@ -241,8 +215,7 @@ export function dispatches(
             if (mutation) yield* written(yield* store.operations.insert(base));
             return { kind: "dispatch", operation };
           }
-          const reserved = raw ? null : yield* getHold(input, live, receipt);
-          const hold = reserved?.allocation;
+          const allocation = raw ? null : yield* allocate(input, live);
           const jobId = ComputeJobId.make(operationId);
           const now = yield* Clock.currentTimeMillis;
           const timeout =
@@ -251,7 +224,7 @@ export function dispatches(
               : grant.expiresAtMs;
           const expiresAtMs = Math.min(
             grant.expiresAtMs,
-            hold?.expiresAtMs ?? grant.expiresAtMs,
+            allocation?.expiresAtMs ?? grant.expiresAtMs,
             timeout,
           );
           if (expiresAtMs <= now) return yield* failure("denied", "expired");
@@ -261,7 +234,7 @@ export function dispatches(
             target,
             bindingRevision,
             workspaceId: selected,
-            holdId: hold?.holdId ?? null,
+            holdId: allocation?.holdId ?? null,
             operationId,
             kind: operation.kind,
             state: "dispatching",
@@ -277,8 +250,7 @@ export function dispatches(
             ...base,
             jobId,
             ...(offload ? { snapshotDigest: input.snapshotDigest } : {}),
-            ...(hold ? { holdId: hold.holdId } : {}),
-            ...(reserved?.quote ? { quote: reserved.quote } : {}),
+            ...(allocation?.holdId ? { holdId: allocation.holdId, quote: allocation.quote } : {}),
             ...(operation.kind === "service" ? { servicePort: operation.port } : {}),
           };
           yield* written(
@@ -291,7 +263,7 @@ export function dispatches(
             operation,
             jobId,
             expiresAtMs,
-            resources: hold?.resources ?? null,
+            resources: allocation?.resources ?? null,
           };
         }),
       )
@@ -311,6 +283,12 @@ export function dispatches(
     };
     const result = yield* worker.request(request).pipe(
       Effect.catch((error) => {
+        if (mutation && refused(error))
+          return (
+            "jobId" in command
+              ? recordRefusal(store, command.jobId, error)
+              : updateReceipt(store, operationId, { state: "failed", failure: error })
+          ).pipe(Effect.andThen(Effect.fail(error)));
         if ("jobId" in command)
           return recordStatus(store, command.jobId, { state: "unknown" }).pipe(
             Effect.andThen(

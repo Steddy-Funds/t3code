@@ -151,6 +151,10 @@ export const updateReceipt = Effect.fn("ComputeController.updateReceipt")(functi
   return next;
 });
 
+/** The worker answered no and did nothing. A lost answer reads as unavailable, so that is no proof. */
+export const refused = ({ code, reason }: ComputeFailure) =>
+  code !== "outcome_unknown" && (code !== "unavailable" || reason === "job" || reason === "quota");
+
 export const unknownOutcome = (store: Store, id: ComputeOperationId) => {
   const error = new ComputeFailure({ code: "outcome_unknown", operationId: id });
   return updateReceipt(store, id, { state: "unknown", failure: error }).pipe(

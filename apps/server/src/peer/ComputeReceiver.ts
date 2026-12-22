@@ -24,6 +24,7 @@ import {
   fingerprint,
   operationId,
   publicResult,
+  refused,
   replay,
   sameTarget,
   updateReceipt,
@@ -230,7 +231,13 @@ export const receive = Effect.fn("ComputeReceiver.receive")(function* (
     return yield* failure("outcome_unknown", "idempotency");
   }
   const result = yield* dispatch(receiver, session, message).pipe(
-    Effect.tapError(() => updateReceipt(store, receipt.operationId, { state: "unknown" })),
+    Effect.tapError((error) =>
+      updateReceipt(
+        store,
+        receipt.operationId,
+        request && refused(error) ? { state: "failed", failure: error } : { state: "unknown" },
+      ),
+    ),
   );
   yield* updateReceipt(store, receipt.operationId, {
     state: "succeeded",

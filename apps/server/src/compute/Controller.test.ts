@@ -20,6 +20,9 @@ import {
   type ComputeFailure,
   type ComputeGrant,
   type ComputeGrantScope,
+  type ComputeHoldId,
+  type ComputeOperation,
+  type ComputeProcessOperation,
   type ComputeProvider,
   type ComputeSandboxTarget,
   type ComputeWorkerRequest,
@@ -175,6 +178,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     unknown: false,
     revoked: false,
     fail: false,
+    refuses: null as ComputeFailure | null,
     allowCreate: true,
     stops: false,
     duringDispatch: null as Effect.Effect<ComputeGrant, ComputeFailure> | null,
@@ -187,6 +191,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
       Effect.gen(function* (): Effect.fn.Return<ComputeWorkerResult, ReturnType<typeof failure>> {
         requests.push(request);
         if (state.unknown) return yield* failure("unavailable", "channel");
+        if (state.refuses) return yield* state.refuses;
         const { command } = request;
         if (command.kind === "terminal") return { kind: "ack" };
         if ("jobId" in command) {
@@ -257,6 +262,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
         operations: [
           "bind",
           "read",
+          "write",
           "exec",
           "terminal",
           "lease",
@@ -648,6 +654,147 @@ it.effect(
       assert.equal((yield* store.holds.get(active.holdId))?.value.state, "released");
       assert.lengthOf(yield* store.jobs.active(), 0);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("runs a terminal, a service and three commands at once in a 2-CPU sandbox", () =>
+  Effect.gen(function* () {
+    const gib = 1024 ** 3;
+    const size = { cpuMillicores: 2000, memoryBytes: 8 * gib, diskBytes: 20 * gib };
+    const machine = yield* realWorker;
+    const { store, service } = yield* fixture(
+      [
+        {
+          ...docker,
+          sample: { ...sample, total: size, available: { ...size, cpuMillicores: 0 } },
+          cost: { ...docker.cost, quota: size } as ComputeSandboxTarget["cost"],
+        },
+      ],
+      machine,
+    );
+    const { revision: bindingRevision } = yield* service.bind(owner, bind);
+    const cwd = machine.root;
+    const start = (operation: ComputeProcessOperation, index: number) =>
+      service
+        .dispatch(owner, { threadId, bindingRevision, clientRequestId: `job ${index}`, operation })
+        .pipe(Effect.map((result) => (result.kind === "job" ? result.job : assert.fail())));
+    const [terminal, server, ...commands] = yield* Effect.forEach(
+      [
+        { kind: "terminal", cwd, columns: 80, rows: 24 },
+        { kind: "service", cwd, command: "sleep 60", port: 49_731 },
+        // `tail` holds 1.2 GB while `sleep` leaves it unread, long enough for the limit to act.
+        { kind: "exec", cwd, command: "head -c 1200m /dev/zero | tail | sleep 4" },
+        { kind: "exec", cwd, command: "sleep 2" },
+        { kind: "exec", cwd, command: "sleep 2" },
+      ] satisfies ComputeProcessOperation[],
+      start,
+      { concurrency: "unbounded" },
+    );
+    assert.deepEqual([terminal?.state, server?.state], ["running", "running"]);
+    assert.deepEqual(
+      commands.map((job) => job.state),
+      ["succeeded", "succeeded", "succeeded"],
+    );
+    assert.lengthOf(yield* store.holds.active(), 0);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("limits a job without a reservation to what other threads have not reserved", () =>
+  Effect.gen(function* () {
+    const { service, requests } = yield* fixture([docker]);
+    const { revision: bindingRevision } = yield* service.bind(owner, bind);
+    const run = (clientRequestId: string, holdId?: ComputeHoldId) =>
+      service.dispatch(owner, {
+        threadId,
+        bindingRevision,
+        clientRequestId,
+        ...(holdId ? { holdId } : {}),
+        operation: { kind: "exec", command: "true", cwd: "/src" },
+      });
+    const limits = () => {
+      const command = requests.at(-1)?.command;
+      return command && "resources" in command ? command.resources : null;
+    };
+    const theirs = { ...request, threadId: otherId };
+    yield* service.place(other, theirs);
+    const { holdId } = yield* service.place(owner, request);
+    yield* run("shared");
+    assert.deepEqual(limits(), {
+      cpuMillicores: total.cpuMillicores - resources.cpuMillicores,
+      memoryBytes: total.memoryBytes - resources.memoryBytes,
+      diskBytes: total.diskBytes - resources.diskBytes,
+    });
+    yield* run("reserved", holdId);
+    assert.deepEqual(limits(), resources);
+    yield* service.place(other, {
+      ...theirs,
+      clientRequestId: "rest of the CPU",
+      resources: { ...resources, cpuMillicores: 1000 },
+    });
+    yield* run("little left");
+    assert.equal(limits()?.cpuMillicores, 500);
+    assert.lengthOf(requests, 3);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("refuses a job in a sandbox another thread leases or has reserved in full", () =>
+  Effect.gen(function* () {
+    const { service, requests } = yield* fixture([docker, boat]);
+    const { revision: bindingRevision } = yield* service.bind(owner, bind);
+    const run = (target: ComputeSandboxTarget) =>
+      service
+        .dispatch(owner, {
+          threadId,
+          bindingRevision,
+          clientRequestId: target.name,
+          target: ref(target),
+          operation: { kind: "exec", command: "true", cwd: "/src" },
+        })
+        .pipe(Effect.flip);
+    const theirs = { threadId: otherId, ttlSeconds: 60 };
+    yield* service.lease(other, {
+      ...theirs,
+      clientRequestId: "lease",
+      target: ref(boat),
+      maxCostMicros: 0,
+    });
+    yield* service.place(other, { ...theirs, clientRequestId: "all", resources: total });
+    assert.deepInclude(yield* run(boat), { code: "denied", reason: "lease" });
+    assert.deepInclude(yield* run(docker), { code: "no_capacity", reason: "quota" });
+    assert.lengthOf(requests, 0);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("keeps the worker's refusal, and calls only a lost answer unknown", () =>
+  Effect.gen(function* () {
+    const { service, state, store, requests } = yield* fixture([docker]);
+    const { revision: bindingRevision } = yield* service.bind(owner, bind);
+    const send = (clientRequestId: string, operation: ComputeOperation, holdId?: ComputeHoldId) =>
+      service
+        .dispatch(owner, {
+          threadId,
+          bindingRevision,
+          clientRequestId,
+          operation,
+          target: ref(docker),
+          ...(holdId ? { holdId } : {}),
+        })
+        .pipe(Effect.flip);
+    const write = { kind: "write" as const, path: "new", content: "", encoding: "utf8" as const };
+    const exec = { kind: "exec" as const, command: "true", cwd: "/src/gone" };
+    const { holdId } = yield* service.place(owner, request);
+    state.refuses = failure("not_found", "workspace");
+    for (let i = 0; i < 2; i++) {
+      assert.deepInclude(yield* send("write", write), state.refuses);
+      assert.deepInclude(yield* send("exec", exec, holdId), state.refuses);
+    }
+    assert.lengthOf(requests, 2);
+    assert.lengthOf(yield* store.jobs.active(), 0);
+    assert.equal((yield* store.holds.get(holdId))?.value.state, "released");
+    state.refuses = failure("unavailable", "channel");
+    assert.equal((yield* send("lost write", write)).code, "outcome_unknown");
+    assert.equal((yield* send("lost job", exec)).code, "outcome_unknown");
+    assert.lengthOf(yield* store.jobs.active(), 1);
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect("seals a failed prepare and publishes only an approved verified recovery", () =>

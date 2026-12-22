@@ -37,6 +37,16 @@ function sumHolds(holds: readonly ComputeHold[]) {
   return mapResources((k) => holds.reduce((sum, h) => sum + h.resources[k], 0));
 }
 
+/** What a job without a reservation may use: the sandbox, minus what other threads reserved. */
+export function unreserved(
+  total: ComputeResources,
+  holds: readonly ComputeHold[],
+  threadId: ThreadId,
+) {
+  const others = sumHolds(holds.filter((hold) => hold.threadId !== threadId));
+  return mapResources((k) => total[k] - others[k]);
+}
+
 export function fits(request: ComputeResources, capacity: ComputeResources) {
   return dimensions.every(
     (k) => Number.isSafeInteger(request[k]) && request[k] > 0 && request[k] <= capacity[k],

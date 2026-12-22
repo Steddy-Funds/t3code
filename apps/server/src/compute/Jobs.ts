@@ -75,6 +75,23 @@ export const recordStatus = Effect.fn("ComputeController.recordStatus")(function
   );
 }, publicResult);
 
+export const recordRefusal = Effect.fn("ComputeController.recordRefusal")(function* (
+  store: Store,
+  jobId: ComputeJobId,
+  error: ComputeFailure,
+) {
+  yield* store.transaction(
+    Effect.gen(function* () {
+      const { value: job, version } = yield* required(yield* store.jobs.get(jobId), "job");
+      if (complete(job)) return;
+      const next: ComputeJob = { ...job, state: "not_started" };
+      yield* written(yield* store.jobs.replace(next, version));
+      yield* updateReceipt(store, job.operationId, { state: "failed", failure: error });
+      yield* finishAllocation(store, next);
+    }),
+  );
+}, publicResult);
+
 export const requestCancel = Effect.fn("ComputeController.requestCancel")(function* (
   store: Store,
   { value: job, version }: Stored<ComputeJob>,

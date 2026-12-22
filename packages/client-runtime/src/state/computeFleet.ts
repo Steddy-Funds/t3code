@@ -1,3 +1,4 @@
+// oxlint-disable effecttsgo/global-timers, effecttsgo/global-date -- The timer that ages an unreachable server's sandboxes, in an atom outside an Effect runtime.
 import type {
   ComputeBudget,
   ComputeInventory,

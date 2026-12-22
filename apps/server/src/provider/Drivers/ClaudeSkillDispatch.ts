@@ -1,11 +1,24 @@
 import type { ServerProviderSkill } from "@t3tools/contracts";
 import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
+import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 
 /**
  * Claude expands one skill per message only when `/name` starts the text block.
  * Everything after the name, including newlines or a second `/x`, becomes `ARGUMENTS`.
  * https://github.com/anthropics/claude-code/issues/87113
  */
+
+/**
+ * Claude opens a file named as `@path` before the agent reads the text; the word joiner stops it.
+ * Which signs may stand before the `@` differs by version, so only one inside a word stays as it is.
+ */
+export const escapeClaudeFileReferences = (text: string) => text.replace(/(?<!\w)@/gu, "@\u2060");
+
+/** Older versions ignore `client_composed` and open the files a message names. */
+export const honorsClaudeComposedMark = (version: string | null | undefined) =>
+  version != null &&
+  parseSemver(version) !== null &&
+  compareSemverVersions(version, "2.1.248") >= 0;
 
 export function hasClaudeSkillMention(text: string): boolean {
   return !text.matchAll(SKILL_MENTION_PATTERN).next().done;

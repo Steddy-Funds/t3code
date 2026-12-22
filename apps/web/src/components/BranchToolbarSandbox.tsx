@@ -5,12 +5,16 @@ import {
   computeUncommittedLabel,
 } from "@t3tools/client-runtime/state/compute";
 import {
+  computeMostCost,
+  computeNewSandboxAtLabel,
   computeNewSandboxLabel,
   computePlaceBlockedLabel,
   computePlaceNote,
 } from "@t3tools/client-runtime/state/compute-start";
 import { computeRunAgainLabel, type DraftFromRun } from "@t3tools/client-runtime/state/compute-run";
 import type {
+  ComputeAdapterId,
+  ComputeStartChoice,
   ComputeStartPlace,
   ComputeStartProblem,
   ComputeThreadStart,
@@ -22,6 +26,7 @@ import { BoxIcon, InfoIcon, TriangleAlertIcon } from "lucide-react";
 
 import { useEnvironmentQueryData } from "~/state/query";
 import { vcsEnvironment } from "~/state/vcs";
+import { sandboxAt } from "./BranchToolbar.logic";
 import { ComposerContextLabel } from "./ComposerContextLabel";
 import { useSandboxTime } from "./compute/SandboxStatus";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
@@ -39,14 +44,38 @@ export interface DraftPlace {
   readonly base: string | null;
   /** The run it takes its files from, in place of a branch. */
   readonly fromRun: DraftFromRun | undefined;
+  /** The providers to pick from. Empty where there is nothing to pick. */
+  readonly choices: readonly ComputeStartChoice[];
+  /** The provider picked for this draft, and what it offers. Nothing once it takes no new ones. */
+  readonly pickedId: ComputeAdapterId | undefined;
+  readonly picked: ComputeStartChoice | undefined;
 }
+
+/** What the workspace menus select for it. */
+export const draftSandboxValue = ({ pickedId }: DraftPlace) =>
+  pickedId ? sandboxAt(pickedId) : "sandbox";
 
 export function useSandboxPlaceLabel(draftPlace: DraftPlace | undefined) {
   const m = useMessages();
+  const gt = useGT();
   const formatTime = useSandboxTime();
-  return draftPlace?.fromRun
-    ? computeRunAgainLabel(draftPlace.fromRun.files, formatTime, m)
+  if (draftPlace?.fromRun) return computeRunAgainLabel(draftPlace.fromRun.files, formatTime, m);
+  if (draftPlace?.picked) return computeNewSandboxAtLabel(draftPlace.picked, m);
+  return draftPlace?.pickedId && draftPlace.offer.choices
+    ? gt`New sandbox · provider not available`
     : computeNewSandboxLabel(m);
+}
+
+/** Below "New sandbox", for whoever wants a certain provider. */
+export function SandboxChoiceContent({ choice }: { readonly choice: ComputeStartChoice }) {
+  const m = useMessages();
+  const cost = computeMostCost(choice, m);
+  return (
+    <span className="flex min-w-0 flex-col ps-4.5">
+      <span className="wrap-anywhere">{choice.name}</span>
+      {cost ? <span className="text-muted-foreground text-xs">{cost}</span> : null}
+    </span>
+  );
 }
 
 /** Several models were asked at once: where each of them starts. */

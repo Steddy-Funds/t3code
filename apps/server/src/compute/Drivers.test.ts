@@ -90,7 +90,9 @@ const host = Effect.fn(function* () {
         printf '[{"id":"sb-new","name":"%s","status":"%s","created_at":"2026-12-21T22:00:00Z"}]' "$5" $state > sbx.json
         [ ! -e lost ] ;;
       stop) sed -i 's/running/stopped/' sbx.json ;;
-      settings) cat browser.json ;;
+      settings)
+        [ "$3" != set ] || printf '{"key":"%s","value":%s}' "$4" "$5" > browser.json
+        cat browser.json ;;
       exec)
         [ -e boot ] || exit 125
         cat boot >&2
@@ -672,6 +674,14 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         reason: "provider",
       });
       assert.deepEqual(yield* calls, ["sbx --no-input settings get browser.enabled --json"]);
+      yield* drivers.closeBrowser("sbx");
+      yield* drivers.closeBrowser("sbx");
+      const all = yield* calls;
+      assert.lengthOf(
+        all.filter((call) => call === "sbx --no-input settings set browser.enabled false"),
+        1,
+      );
+      yield* drivers.test("sbx", { by: "machine" });
     }),
   );
 

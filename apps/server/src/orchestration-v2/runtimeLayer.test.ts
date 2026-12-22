@@ -2484,6 +2484,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       }
       assert.equal(answered.messages.length, 1);
       assert.equal(answered.messages[0]?.text, "Which color?\nBlue\n\nWhich sizes?\nNone selected");
+      assert.equal(answered.messages[0]?.context?.typedLength, 0);
       assert.equal(answered.messages[0]?.role, "user");
       assert.equal(answered.runs.length, 1);
       assert.deepEqual(
@@ -2597,12 +2598,17 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         requestId,
         answers: { color: "", sizes: ["Small"], note: "" },
         attachmentsByQuestionId: { color: [screenshot] },
+        createdBy: "agent",
+        creationSource: "mcp",
       });
       const answered = yield* orchestrator.getThreadProjection(threadId);
       assert.deepEqual(answered.runs[0]?.modelSelection, selection);
       assert.equal(answered.messages.length, 1);
       assert.equal(answered.messages[0]?.text, "Which color?\n\nWhich sizes?\nSmall");
       assert.deepEqual(answered.messages[0]?.attachments, [screenshot]);
+      // The questions are not the answerer's words, and the answer is an agent's.
+      assert.equal(answered.messages[0]?.context?.typedLength, "Small".length);
+      assert.equal(answered.messages[0]?.createdBy, "agent");
     }).pipe(Effect.provide(Layer.fresh(layerTest))),
   );
 

@@ -13838,6 +13838,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : ("completed" as const);
       let answerModel: ModelSelection | undefined;
       const replies: string[] = [];
+      // The questions are an agent's words, so only the answer that ends the message is typed text.
+      let typedLength = 0;
       if (
         runtimeRequest.responseCapability.type === "message" &&
         resolvedNodeStatus !== "cancelled"
@@ -13894,6 +13896,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             answer.length === 0
           ) {
             replies.push(`${question.question}\nNone selected`);
+            typedLength = 0;
             continue;
           }
           const answered = isMessageQuestionAnswer(answer);
@@ -13908,9 +13911,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }
           if (!answered) {
             replies.push(question.question);
+            typedLength = 0;
             continue;
           }
-          replies.push(`${question.question}\n${formatQuestionReplyText(question, answer)}`);
+          const reply = formatQuestionReplyText(question, answer);
+          replies.push(`${question.question}\n${reply}`);
+          typedLength = reply.length;
         }
         if (replies.length === 0) {
           return yield* new OrchestratorDispatchError({
@@ -14138,9 +14144,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           threadId: command.threadId,
           messageId: MessageId.make(`async-answer:${command.requestId}`),
           text: replies.join("\n\n"),
+          context: { version: 1 as const, records: [], typedLength },
           attachments: Object.values(command.attachmentsByQuestionId ?? {}).flat(),
-          createdBy: "user" as const,
-          creationSource: "server" as const,
+          createdBy: command.createdBy ?? ("user" as const),
+          creationSource:
+            command.createdBy === "agent"
+              ? (command.creationSource ?? ("mcp" as const))
+              : ("server" as const),
           ...(answerModel === undefined ? {} : { modelSelection: answerModel }),
           dispatchMode,
         };
@@ -14923,6 +14933,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const editedAttachments =
       command.attachments === undefined ? {} : { attachments: command.attachments };
     const { followsThreadSelection: _followsThreadSelection, ...pinnedMessage } = queuedMessage;
+    // Text an agent wrote stays that when a person changes it again.
+    const context =
+      command.createdBy === "agent" || queuedMessage.context?.typedLength !== undefined
+        ? {
+            ...(command.context ?? queuedMessage.context ?? { version: 1 as const, records: [] }),
+            typedLength: 0,
+          }
+        : command.context;
     yield* emitEvent({
       type: "message.updated",
       threadId: command.threadId,
@@ -14934,7 +14952,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.modelSelection === undefined ? queuedMessage : pinnedMessage),
         text: command.text,
         ...editedAttachments,
-        ...(command.context ? { context: command.context } : {}),
+        ...(context ? { context } : {}),
         updatedAt: now,
       }),
     });
@@ -14950,7 +14968,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...queuedTurnItem,
           text: command.text,
           ...editedAttachments,
-          ...(command.context ? { context: command.context } : {}),
+          ...(context ? { context } : {}),
           updatedAt: now,
         }),
       });

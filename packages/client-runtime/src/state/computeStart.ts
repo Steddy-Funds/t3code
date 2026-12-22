@@ -6,6 +6,7 @@ import {
   type ComputeResources,
   type ComputeSandboxes,
   type ComputeSandboxStart,
+  type ComputeStartChoice,
   type ComputeStartPlace,
   type ComputeStartProblem,
   type ComputeSwitchProblem,
@@ -32,27 +33,31 @@ import {
   type ComputeSandboxItem,
   formatMicros,
 } from "./compute.ts";
+import { computeSizeLabel as productSizeLabel } from "./computeProviders.ts";
 
 /**
  * Where a new thread runs: the choice made for it, else the server's default. A worktree that was
- * picked for it is on the machine.
+ * picked for it is on the machine. With a provider picked it starts there or not at all, so the
+ * server is asked for that also where it can't, and says why.
  */
 export const computePlace = (
   start: ComputeThreadStart,
   chosen: ComputeStartPlace | undefined,
   worktreePicked: boolean,
+  providerPicked = false,
 ): ComputeStartPlace =>
-  start.problem !== undefined || worktreePicked ? "machine" : (chosen ?? start.default);
+  providerPicked && !worktreePicked
+    ? "sandbox"
+    : start.problem !== undefined || worktreePicked
+      ? "machine"
+      : (chosen ?? start.default);
 
-/** Why a thread that would start in a sandbox by default doesn't; undefined when it does. */
+/** Why a thread that would start in a sandbox doesn't; undefined when it does. */
 export const computePlaceBlocked = (
   start: ComputeThreadStart,
   chosen: ComputeStartPlace | undefined,
   worktreePicked: boolean,
-) =>
-  start.default === "sandbox" && chosen !== "machine" && !worktreePicked
-    ? start.problem
-    : undefined;
+) => ((chosen ?? start.default) === "sandbox" && !worktreePicked ? start.problem : undefined);
 
 /**
  * Where the threads of a scheduled task run, or undefined where there is no choice to show. A
@@ -70,6 +75,58 @@ export const scheduledTaskPlace = (
       : (chosen ?? computePlace(start, undefined, checkoutPicked));
 
 export const computeNewSandboxLabel = (resolve: M) => resolve(msg("New sandbox"));
+
+/** The providers a new sandbox can be made at, where there is more than one to pick from. */
+export const computeStartChoices = ({ choices = [], problem }: ComputeThreadStart) =>
+  problem === undefined && choices.length > 1 ? choices : [];
+
+export const computeNewSandboxAtLabel = ({ name }: ComputeStartChoice, resolve: M) =>
+  resolve(msg({ context: "a sandbox made at this provider" })`New sandbox · ${{ provider: name }}`);
+
+/** The most a new sandbox costs, or null where it is free. */
+export function computeMostCost(
+  { maxCostMicros, ttlSeconds }: Pick<ComputeStartChoice, "maxCostMicros" | "ttlSeconds">,
+  resolve: M,
+): string | null {
+  if (maxCostMicros === 0) return null;
+  const price = formatMicros(maxCostMicros);
+  // Limits that end soon leave a few seconds less than the time they say.
+  const minutes = Math.round(ttlSeconds / 60);
+  const hours = Math.floor(minutes / 60);
+  return minutes % 60 > 0
+    ? hours === 0
+      ? resolve(
+          msg`Up to ${{ price }} for ${plural(
+            { count: minutes },
+            { one: part`${{ count: minutes }} minute`, other: part`${{ count: minutes }} minutes` },
+          )}`,
+        )
+      : resolve(msg`Up to ${{ price }} for ${{ hours }} h ${{ minutes: minutes % 60 }} min`)
+    : resolve(
+        msg`Up to ${{ price }} for ${plural(
+          { count: hours },
+          { one: part`${{ count: hours }} hour`, other: part`${{ count: hours }} hours` },
+        )}`,
+      );
+}
+
+/** How large a new sandbox is and the most it costs, as far as either is known. */
+export const computeChoiceFacts = (choice: ComputeStartChoice, resolve: M) =>
+  [choice.size && productSizeLabel(choice, resolve), computeMostCost(choice, resolve)]
+    .filter(Boolean)
+    .join(" · ");
+
+export const computeChoiceLabel = (choice: ComputeStartChoice, resolve: M) =>
+  [choice.name, computeChoiceFacts(choice, resolve)].filter(Boolean).join(" · ");
+
+/** Where the next message makes a new sandbox, once that costs money or there was a choice. */
+export const computeNextLabel = (
+  { continues, next, pickedAdapterId, otherChoices }: ComputeBindingStatus,
+  resolve: M,
+): string | null =>
+  continues && next && (next.maxCostMicros > 0 || pickedAdapterId || otherChoices?.length)
+    ? resolve(msg`Next sandbox: ${{ sandbox: computeChoiceLabel(next, resolve) }}`)
+    : null;
 
 /** A day the spending limits still cover, though they end at midnight after it. */
 const lastDay = (endsAtMs: number) =>
@@ -100,7 +157,9 @@ export function computePlaceReason(
     case "agent_version":
       return problem.minimumVersion === undefined
         ? resolve(msg("Needs a newer Codex"))
-        : resolve(msg`Needs Codex ${{ version: problem.minimumVersion }} or later`);
+        : resolve(
+            msg`Needs ${{ agent: problem.agentName ?? "Codex" }} ${{ version: problem.minimumVersion }} or later`,
+          );
     case "agent_login":
       return resolve(msg("Needs an API key or a token"));
     case "access_mode":
@@ -121,6 +180,10 @@ export function computePlaceReason(
       return resolve(msg("The provider is being emptied"));
     case "host_version":
       return resolve(msg("The sandbox’s machine needs a newer T3 Code"));
+    case "provider_off":
+      return resolve(msg("The picked provider is switched off or removed"));
+    case "provider_asks":
+      return resolve(msg("The picked provider creates none without asking"));
     case "limits_ended":
       return problem.limitsEndAtMs === undefined
         ? resolve(msg("Spending limits ended"))
@@ -345,6 +408,24 @@ export function sandboxStartCopy(
         fix: "settings",
         line: resolve(msg("It takes no new sandboxes.")),
       });
+    case "provider_off":
+      return copy(
+        resolve(msg`${{ provider: problem.adapterName ?? provider }} is switched off or removed`),
+        {
+          fix: "settings",
+          line: resolve(msg("This thread’s sandboxes are made there until you pick another.")),
+        },
+      );
+    case "provider_asks":
+      return copy(
+        resolve(
+          msg`${{ provider: problem.adapterName ?? provider }} no longer creates sandboxes without asking`,
+        ),
+        {
+          fix: "settings",
+          line: resolve(msg("This thread’s sandboxes are made there until you pick another.")),
+        },
+      );
     case "signed_out":
       return copy(resolve(msg`${{ provider }} is signed out`), {
         fix: "settings",

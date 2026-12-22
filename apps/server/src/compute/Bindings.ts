@@ -188,7 +188,9 @@ export const abandon = Effect.fn("ComputeController.abandon")(function* (
   const { binding } = status;
   if (row && binding && status.revision === receipt.binding.revision) {
     if (binding.state === "replacing")
-      yield* written(yield* store.bindings.replace(receipt.binding, row.version));
+      yield* written(
+        yield* store.bindings.replace({ ...status, binding: receipt.binding.binding }, row.version),
+      );
     if (binding.state === "preparing")
       yield* written(
         yield* store.bindings.replace(
@@ -287,6 +289,10 @@ export function bindings(
       ...(changedSinceSave && { changedSinceSave }),
       ...(sharedWith.length && { sharedWith }),
       ...(target && { targetName: target.name }),
+      ...(target &&
+        target.cost.kind !== "unknown" && {
+          hourlyMicros: target.cost.kind === "metered" ? target.cost.hourlyMicros : 0,
+        }),
       ...(adapter && { adapterName: adapter.name }),
       ...(target?.expiresAtMs && { expiresAtMs: target.expiresAtMs }),
       ...(holds.length && { holds }),
@@ -500,7 +506,14 @@ export function bindings(
     const pending: ComputeBindingStatus =
       prior && (replace || over)
         ? { ...status, binding: { ...prior, state: "replacing" } }
-        : { ...carried(status), ...kept(status), threadId, revision, binding: next };
+        : {
+            ...carried(status),
+            ...kept(status),
+            ...(status.pickedAdapterId && { pickedAdapterId: status.pickedAdapterId }),
+            threadId,
+            revision,
+            binding: next,
+          };
     yield* written(
       row
         ? yield* store.bindings.replace(pending, row.version)
@@ -580,6 +593,7 @@ export function bindings(
       ...(machine?.snapshotDigest && !restored && { onMachine: machine }),
       ...from,
       ...(continued && { continued }),
+      ...(status.pickedAdapterId && { pickedAdapterId: status.pickedAdapterId }),
       threadId: next.threadId,
       revision: next.revision,
       binding: { ...next, state: "bound", skillDigest, snapshotDigest: workspace.snapshotDigest },
@@ -686,6 +700,9 @@ export function bindings(
             ...carried(status),
             // A sandbox that never got those files leaves them for the next one.
             ...(!switched && status.onMachine && { onMachine: status.onMachine }),
+            // The next sandbox is still the thread's own choice.
+            ...((switched || status.onMachine) &&
+              status.pickedAdapterId && { pickedAdapterId: status.pickedAdapterId }),
             ...(switched && {
               onMachine: {
                 ...switched.record,

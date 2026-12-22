@@ -139,6 +139,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.computeSubscribeProviders]: "compute",
   [WS_METHODS.computeTestProvider]: "compute",
   [WS_METHODS.computeSaveProvider]: "compute",
+  [WS_METHODS.computeSetUpProvider]: "compute",
+  [WS_METHODS.computeCancelSetUp]: "compute",
   [WS_METHODS.computeRemoveProvider]: "compute",
   [WS_METHODS.computeOrderProviders]: "compute",
   [WS_METHODS.computeSubscribeSandboxes]: "compute",

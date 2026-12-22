@@ -2194,6 +2194,11 @@ it.effect.each(["stopped", "gone", "no answer", "restarted", "never listed"] as 
       assert.deepEqual(yield* spent, whole);
       yield* reconcile(ports);
       assert.deepEqual(yield* spent, whole);
+      for (const status of ["unknown", "failed"] as const) {
+        state.targets = [{ ...created, status }];
+        yield* reconcile(ports);
+        assert.deepEqual(yield* spent, whole);
+      }
       state.unlisted = true;
       yield* reconcile(ports);
       assert.deepEqual(yield* spent, whole);

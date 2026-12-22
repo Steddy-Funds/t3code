@@ -11,7 +11,7 @@ import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 
-import { nextSandbox } from "./Allowance.ts";
+import { goesOn } from "./Allowance.ts";
 import { stopTarget } from "./Capacity.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeService } from "./ComputeService.ts";
@@ -94,6 +94,19 @@ const inUse = Effect.fn("ComputeReclaim.inUse")(function* (store: Store, target:
   for (const { value } of yield* store.bindings.forTarget(targetId)) {
     if (value.binding?.state === "preparing" || value.binding?.state === "replacing") return true;
     if (yield* store.runs.active(value.threadId)) return true;
+  }
+  const create = (yield* store.operations.ofTarget(targetId)).find(
+    ({ value }) => value.verb === "create" && value.clientRequestId.startsWith(START),
+  )?.value;
+  // A move that waits for a turn needs the sandbox it leaves and the one it goes to.
+  for (const { value } of yield* store.bindings.active()) {
+    const { threadId, binding, move } = value;
+    if (!binding || !move || move.problem) continue;
+    const goesHere =
+      move.to.kind === "sandbox"
+        ? sameTarget(move.to.target, target)
+        : create?.threadId === threadId;
+    if (goesHere || sameTarget(binding.target, target)) return true;
   }
   for (const { value: hold } of yield* store.holds.forTarget(targetId)) {
     const receipt = (yield* store.operations.get(hold.operationId))?.value;
@@ -280,7 +293,7 @@ export function reclaim(
   ) {
     if (!madeByThread(receipt)) return false;
     for (const user of users) {
-      const next = yield* nextSandbox(store, user);
+      const next = yield* goesOn(ports, user);
       // Its own room is free by then.
       if (!next || ("problem" in next && next.problem.reason !== "no_room")) return false;
     }

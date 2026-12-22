@@ -2,10 +2,11 @@ import type { ComputeBindingStatus, ComputeSandboxTarget, ThreadId } from "@t3to
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
-import { nextSandbox } from "./Allowance.ts";
+import { goesOn } from "./Allowance.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
-import { madeByThread, sameTarget, type Store } from "./Core.ts";
+import { madeByThread, sameTarget } from "./Core.ts";
 import { stopReason } from "./Reclaim.ts";
+import type { ControllerPorts } from "./Routing.ts";
 
 /** How late the last answer of a sandbox can be that then ran to its end. */
 const answersWithin = 3 * 60_000;
@@ -27,11 +28,12 @@ const reasonOf = (
 
 /** Why a thread's sandbox ended, and whether the thread goes on in a new one by itself. */
 export const readEnded = Effect.fn("ComputeController.readEnded")(function* (
-  store: Store,
+  ports: ControllerPorts,
   threadId: ThreadId,
   bound: NonNullable<ComputeBindingStatus["binding"]>["target"],
   target: ComputeSandboxTarget | undefined,
 ) {
+  const { store } = ports;
   const now = yield* Clock.currentTimeMillis;
   const receipts = (yield* store.operations.ofTarget(bound.targetId)).flatMap(({ value }) =>
     value.target && sameTarget(value.target, bound) ? [value] : [],
@@ -39,7 +41,7 @@ export const readEnded = Effect.fn("ComputeController.readEnded")(function* (
   const ended = reasonOf(receipts, target, now);
   // One that a person made is not replaced without them.
   const creator = receipts.find(({ verb }) => verb === "create");
-  const next = creator && madeByThread(creator) ? yield* nextSandbox(store, threadId) : null;
+  const next = creator && madeByThread(creator) ? yield* goesOn(ports, threadId) : null;
   if (!next) return { ended };
   return "problem" in next ? { ended, cannotContinue: next.problem } : { ended, continues: true };
 });

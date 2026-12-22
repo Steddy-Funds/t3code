@@ -13,7 +13,7 @@ import { quotaUse } from "./Accounting.ts";
 import { boatSize } from "./boat/BoatDriver.ts";
 import { taskParent, type Store } from "./Core.ts";
 import { dimensions, LEAST, providerRank } from "./Placement.ts";
-import { takesNew } from "./Routing.ts";
+import { takesNew, type ControllerPorts } from "./Routing.ts";
 
 const GIB = 1024 ** 3;
 const WANTED = { cpuMillicores: 2000, memoryBytes: 4 * GIB, diskBytes: 10 * GIB };
@@ -85,6 +85,10 @@ export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
     Math.floor((limits.endsAtMs - now) / 1000) - SPARE_SECONDS,
   );
   if (ttlSeconds < 60) return no({ reason: "limits_ended", limitsEndAtMs: limits.endsAtMs });
+  const maxCostMicros = Math.ceil((hourlyMicros * ttlSeconds) / 3600);
+  // Before the room, because no room that is made helps against it.
+  const overCap = capProblem(budget, maxCostMicros);
+  if (overCap) return no(overCap);
   const size = productSize(provider, product);
   const wanted = { ...((yield* taskParent(store, threadId)) ? WANTED_FOR_TASK : WANTED), ...size };
   const least = { ...LEAST, ...size };
@@ -97,9 +101,7 @@ export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
       reason: "no_room",
       quota: { asked: least, inUse, limit: limits.quota, sandboxes },
     });
-  const maxCostMicros = Math.ceil((hourlyMicros * ttlSeconds) / 3600);
-  const overCap = capProblem(budget, maxCostMicros);
-  return overCap ? no(overCap) : { plan: { resources, ttlSeconds, maxCostMicros } };
+  return { plan: { resources, ttlSeconds, maxCostMicros } };
 });
 
 /** The sandbox T3 would make for the thread now, or the first limit in the way. */
@@ -118,4 +120,27 @@ export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
     first ??= allowed.problem;
   }
   return first && { problem: first };
+});
+
+/** Where a thread whose sandbox ends goes on by itself, or why it can't. Null if nobody planned it. */
+export const goesOn = Effect.fn("ComputeAllowance.goesOn")(function* (
+  { store, policy }: Pick<ControllerPorts, "store" | "policy">,
+  threadId: ThreadId,
+) {
+  const next = yield* nextSandbox(store, threadId);
+  if (!next || ("problem" in next && next.problem.reason !== "no_room")) return next;
+  const authority = yield* policy
+    .resolve({ kind: "thread", threadId }, threadId)
+    .pipe(Effect.orElseSucceed(() => null));
+  if (!authority) return null;
+  // A subagent keeps the rights it was made with, so it may lack one that others have.
+  const rights = authority.grants.flatMap(({ issuer, scope }) =>
+    issuer === "setting" && scope.kind === "create" ? [scope] : [],
+  );
+  if (rights.length) return yield* nextSandbox(store, threadId, rights);
+  if (authority.interactionMode === "plan")
+    return { problem: { reason: "interaction_mode" } as const };
+  if (authority.runtimeMode !== "full-access")
+    return { problem: { reason: "access_mode" } as const };
+  return null;
 });

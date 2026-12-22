@@ -1317,6 +1317,37 @@ const overTime = Effect.fnUntraced(function* <E>(
   );
 });
 
+it.effect("keeps the sandbox made for a move while a turn holds the move up", () =>
+  Effect.gen(function* () {
+    const made = yield* movable;
+    const { state, status, old, next, calls, binding } = made;
+    yield* overTime(
+      made,
+      Effect.fnUntraced(function* (service, pass) {
+        state.whileCreating = Effect.sync(() => {
+          state.inTurn = true;
+        });
+        const creates = () => calls.filter((call) => call === "create").length;
+        const before = creates();
+        yield* service.move(admin, {
+          threadId,
+          bindingRevision: binding.revision,
+          clientRequestId: "move",
+          to: { kind: "new", adapterId: boat.adapterId },
+        });
+        yield* pass(8);
+        assert.deepInclude((yield* status).move, { stage: "waiting" });
+        assert.equal(yield* next, "running");
+        state.inTurn = false;
+        yield* pass(1);
+        assert.equal((yield* status).binding?.provider, "boat");
+        assert.equal(yield* old, "stopping");
+        assert.equal(creates(), before + 1);
+      }),
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("makes room for a new thread by stopping one that has been quiet for a while", () =>
   Effect.gen(function* () {
     const made = yield* movable;
@@ -1339,6 +1370,13 @@ it.effect("makes room for a new thread by stopping one that has been quiet for a
         assert.equal((yield* start.pipe(Effect.flip)).start.problem?.reason, "no_room");
         assert.equal(yield* old, "running");
         yield* pass(2);
+        // The money for a new one is missing as well, so no other thread loses its own.
+        const { value, version } = (yield* store.budget.get(1))!;
+        const policy = { ...value.policy, capMicros: value.reservedMicros + value.committedMicros };
+        yield* store.budget.replace({ ...value, policy }, version);
+        assert.equal((yield* start.pipe(Effect.flip)).start.problem?.reason, "spending_cap");
+        assert.equal(yield* old, "running");
+        yield* store.budget.replace(value, version + 1);
         assert.equal((yield* start).targetName, "next");
         assert.equal(yield* old, "stopping");
         assert.equal(yield* next, "running");

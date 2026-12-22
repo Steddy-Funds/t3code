@@ -174,7 +174,7 @@ export function bindings(
     const now = yield* Clock.currentTimeMillis;
     const connection = place && connectionOf(target, place, now);
     const ended =
-      place && connection === "stopped" ? yield* readEnded(store, threadId, place, target) : null;
+      place && connection === "stopped" ? yield* readEnded(ports, threadId, place, target) : null;
     const saved = yield* lastSave(store, status);
     // T3 stops a sandbox only once everything in it is saved.
     const complete = ended?.ended.reason === "idle" || ended?.ended.reason === "settled";

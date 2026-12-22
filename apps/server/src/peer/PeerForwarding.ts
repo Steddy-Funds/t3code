@@ -88,6 +88,12 @@ export const linkedEnvironmentsOff = new OrchestratorMcpFailure({
     "Linked environments is turned off on this machine by its organization's policy, so no tool can act on another machine. Leave out environmentId to work here.",
 });
 
+export const boundToThisMachine = new OrchestratorMcpFailure({
+  code: "capability_denied",
+  message:
+    "This thread works in a sandbox, so its pull request is on the machine that runs the thread. Leave out environmentId.",
+});
+
 const isRuntimeMode = Schema.is(RuntimeMode);
 
 const linkStorageFailure = (error: PeerLinkError) =>

@@ -3662,6 +3662,52 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     }),
   );
 
+  it.effect("createPullRequest opens a pushed branch nobody has checked out, without a push", () =>
+    Effect.gen(function* () {
+      const cwd = yield* makeTempDir("t3code-git-manager-");
+      yield* initRepo(cwd);
+      const remote = yield* createBareRemote();
+      yield* runGit(cwd, ["remote", "add", "origin", remote]);
+      yield* runGit(cwd, ["push", "-u", "origin", "main"]);
+      const pushedBranch = "t3/sandbox-work";
+      const commit = (message: string) =>
+        Effect.gen(function* () {
+          const made = yield* runGit(cwd, [
+            "commit-tree",
+            "HEAD^{tree}",
+            "-p",
+            "HEAD",
+            "-m",
+            message,
+          ]);
+          yield* runGit(cwd, ["branch", "-f", pushedBranch, made.stdout.trim()]);
+        });
+      yield* commit("First");
+      const { manager, providerCalls } = yield* makeManager({
+        providerScenario: { prListSequence: [[], []] },
+      });
+      const open = manager.createPullRequest({
+        cwd,
+        pushedBranch,
+        projectId: ProjectId.make("project-1"),
+        title: "Feature",
+        body: "Body",
+      });
+      expect((yield* open.pipe(Effect.flip)).message).toContain("has not been pushed");
+      yield* runGit(cwd, ["push", "origin", pushedBranch]);
+      yield* commit("Second");
+      expect((yield* open.pipe(Effect.flip)).message).toContain("different commit");
+      expect(created(providerCalls)).toEqual([]);
+      yield* runGit(cwd, ["push", "-f", "origin", pushedBranch]);
+      NodeFS.writeFileSync(NodePath.join(cwd, "unrelated.txt"), "the user's own edit\n");
+      expect(yield* open).toMatchObject({ status: "created", headBranch: pushedBranch });
+      expect(created(providerCalls)).toMatchObject([
+        { headSelector: pushedBranch, baseRefName: "main" },
+      ]);
+      expect((yield* runGit(cwd, ["branch", "--show-current"])).stdout.trim()).toBe("main");
+    }),
+  );
+
   it.effect("createPullRequest requires the expected remote ref without an upstream", () =>
     Effect.gen(function* () {
       const cwd = yield* makeTempDir("t3code-git-manager-");

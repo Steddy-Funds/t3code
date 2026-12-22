@@ -257,5 +257,16 @@ export const isEntryTool = (name: string) => entry.has(name);
 const byName = new Map(computeTools.map((t) => [t.name, t]));
 export const isComputeTool = (name: string) => byName.has(name);
 const delegation = new Set(["delegate_task", "task_status", "task_cancel"]);
+export const isDelegationTool = (name: string) => delegation.has(name);
+/** They reach the forge with this server's login, so a sandbox gets them for its own branch only. */
+const ownBranch = new Set([
+  "pull_request_create",
+  "pull_request_read",
+  "pull_request_update",
+  "pull_request_respond",
+  "ci_logs",
+]);
+export const isOwnBranchTool = (name: string) => ownBranch.has(name);
 /** The tools a bound thread's harness may see. */
-export const isBoundTool = (name: string) => isComputeTool(name) || delegation.has(name);
+export const isBoundTool = (name: string) =>
+  isComputeTool(name) || isDelegationTool(name) || isOwnBranchTool(name);

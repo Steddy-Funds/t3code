@@ -9,6 +9,7 @@ import * as Schema from "effect/Schema";
 
 import * as ProcessRunner from "../../processRunner.ts";
 import { failure } from "../Core.ts";
+import { DOCKERS_OWN_MEMORY, SHARED_SIZE } from "../Limits.ts";
 import {
   isInstalled,
   runCli,
@@ -91,6 +92,7 @@ export const makeSbx = Effect.fn("SbxDriver.make")(function* (command: string) {
     label: "Docker Sandboxes",
     docker: true,
     local: true,
+    ownMemoryBytes: DOCKERS_OWN_MEMORY,
     available: isInstalled(command).pipe(Effect.provideContext(services)),
     closeBrowser: Effect.gen(function* () {
       if (yield* opensBrowser) yield* sbx(CLOSE);
@@ -102,7 +104,15 @@ export const makeSbx = Effect.fn("SbxDriver.make")(function* (command: string) {
     ),
     room: () => {
       const cores = NodeOS.availableParallelism() - (NodeOS.loadavg()[0] ?? 0);
-      return Math.max(0, Math.floor(Math.min(cores / 2, NodeOS.freemem() / (4 * 1024 * MIB))));
+      return Math.max(
+        0,
+        Math.floor(
+          Math.min(
+            (cores * 1000) / SHARED_SIZE.cpuMillicores,
+            NodeOS.freemem() / SHARED_SIZE.memoryBytes,
+          ),
+        ),
+      );
     },
     list,
     quote: Effect.fn("SbxDriver.quote")(function* (input, expiresAtMs) {

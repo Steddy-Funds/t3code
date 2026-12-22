@@ -99,13 +99,18 @@ export interface JobGroup {
   readonly remove: () => Promise<void>;
 }
 
-/** Prepares the parent of all job groups. Together, jobs leave a tenth of the memory free. */
-export async function prepareJobGroups() {
-  const spare = NodeOS.freemem() - NodeOS.totalmem() / 10;
+/**
+ * Prepares the parent of all job groups. Its limit holds as long as the worker runs, so it comes from
+ * the total: what is free right now depends on what the provider happens to do. Half is for jobs
+ * even in the smallest sandbox.
+ */
+export async function prepareJobGroups(ownMemoryBytes: number) {
+  const total = NodeOS.totalmem();
+  const forJobs = Math.max(total - ownMemoryBytes, total / 2);
   await NodeFSP.writeFile(`${CONTROL_GROUPS}/cgroup.subtree_control`, "+memory");
   await NodeFSP.mkdir(JOB_GROUPS);
   await NodeFSP.writeFile(`${JOB_GROUPS}/cgroup.subtree_control`, "+memory");
-  await NodeFSP.writeFile(`${JOB_GROUPS}/memory.max`, String(Math.floor(spare)));
+  await NodeFSP.writeFile(`${JOB_GROUPS}/memory.max`, String(Math.floor(forJobs)));
 }
 
 export async function makeJobGroup(name: string, memoryBytes: number): Promise<JobGroup> {

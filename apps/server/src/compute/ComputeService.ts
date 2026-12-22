@@ -63,7 +63,6 @@ import type {
   ComputeUnbindInput,
   PreviewService,
   EnvironmentId,
-  SandboxSize,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -78,6 +77,7 @@ import type {
   ComputeChildWork,
   ComputeChildWorkInput,
   ComputeRunRequest,
+  ProjectSandbox,
 } from "./ComputePorts.ts";
 import type { ComputeAdvice } from "./Advice.ts";
 import type { NoWayBack } from "./Allowance.ts";
@@ -270,10 +270,12 @@ export class ComputeService extends Context.Service<
     ) => Effect.Effect<void, ComputeFailure>;
     /** What this machine is called. */
     readonly thisMachine: Effect.Effect<string>;
-    /** Where new threads start. Null where no sandbox can be made without asking. */
-    /** With the prices of a sandbox of that size. */
+    /**
+     * Where new threads of such a project start, and what a sandbox costs them. Null where none can be
+     * made without asking.
+     */
     readonly startPlace: (
-      size?: SandboxSize,
+      project?: ProjectSandbox,
     ) => Effect.Effect<ComputeThreadStart | null, ComputeFailure>;
     /**
      * Saves what a sandboxed thread's task starts from: that thread's files as they are now. Null

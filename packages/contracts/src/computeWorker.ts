@@ -255,6 +255,11 @@ export const ComputeAdapterCommand = Schema.Union([
   /** What became of a create whose answer was lost. It never creates. */
   Schema.Struct({ kind: Schema.Literal("recover"), request: ComputeProvision }),
   Schema.Struct({ kind: Schema.Literal("stop"), target: ComputeTargetRef }),
+  Schema.Struct({
+    kind: Schema.Literal("extend"),
+    target: ComputeTargetRef,
+    validUntilMs: PositiveInt,
+  }),
   Schema.Struct({ kind: Schema.Literal("worker"), request: ComputeWorkerRequest }),
 ]);
 export type ComputeAdapterCommand = typeof ComputeAdapterCommand.Type;
@@ -295,6 +300,7 @@ export const ComputeAdapterResult = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("inventory"), targets: Schema.Array(ComputeSandboxTarget) }),
   Schema.Struct({ kind: Schema.Literal("created"), target: ComputeSandboxTarget }),
   Schema.Struct({ kind: Schema.Literal("stopping") }),
+  Schema.Struct({ kind: Schema.Literal("extended") }),
   Schema.Struct({ kind: Schema.Literal("worker"), result: ComputeWorkerResult }),
 ]);
 export type ComputeAdapterResult = typeof ComputeAdapterResult.Type;

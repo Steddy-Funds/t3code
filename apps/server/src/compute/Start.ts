@@ -14,8 +14,6 @@ import {
   type ComputeStartProblem,
   type ComputeTargetRef,
   type ComputeThreadStart,
-  SANDBOX_SIZES,
-  type SandboxSize,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -39,10 +37,12 @@ import {
   priceOf,
   productSize,
   readChoices,
+  sizeFor,
   wantedFor,
 } from "./Allowance.ts";
 import type { bindings } from "./Bindings.ts";
 import type { capacity } from "./Capacity.ts";
+import type { ProjectSandbox } from "./ComputePorts.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import {
   failure,
@@ -70,12 +70,12 @@ import { bringMachineWork } from "./Switch.ts";
 import { CopyMoved, isTaken } from "./WorkspaceAccess.ts";
 
 const toGib = (bytes: number) => Math.round((bytes / 1024 ** 3) * 10) / 10;
-const AMOUNT = {
+export const AMOUNT = {
   cpuMillicores: (millicores: number) => millicores / 1000,
   memoryBytes: toGib,
   diskBytes: toGib,
 };
-const UNIT = { cpuMillicores: "CPUs", memoryBytes: "GB of memory", diskBytes: "GB of disk" };
+export const UNIT = { cpuMillicores: "CPUs", memoryBytes: "GB of memory", diskBytes: "GB of disk" };
 
 // For apps that don't know the reasons. The others word them themselves.
 const TEXT: Record<ComputeStartProblem["reason"], string> = {
@@ -90,6 +90,7 @@ const TEXT: Record<ComputeStartProblem["reason"], string> = {
   repositories: "A sandbox gets one repository, and this project has several.",
   subfolder: "Only a repository's top folder can go into a sandbox yet.",
   emptying: "The sandbox provider is being emptied and takes no new sandboxes.",
+  time_limit: "The sandbox has reached the time limit in the settings.",
   limits_ended: "The spending limits for sandboxes have ended.",
   no_room: "There is no room for another sandbox.",
   size: "The sandbox size of this project is larger than the limits or any sandbox provider allow.",
@@ -318,8 +319,9 @@ export function starts(
   const actorOf = (threadId: ThreadId) => ({ kind: "thread", threadId }) as const;
 
   const startPlace = Effect.fn("ComputeService.startPlace")(function* (
-    size: SandboxSize = "standard",
+    project: ProjectSandbox = { size: "standard", docker: false },
   ) {
+    const size = sizeFor(project);
     const found = yield* readChoices(ports, size);
     const now = yield* Clock.currentTimeMillis;
     if (!found || now < found.budget.policy.startsAtMs) return null;
@@ -332,7 +334,7 @@ export function starts(
           : { reason: "emptying" };
     const choices = found.choices.flatMap(({ adapter, rate }) => {
       const plan = longest(found.budget, rate, now);
-      const resources = productSize(adapter.provider, rate.product) ?? SANDBOX_SIZES[size];
+      const resources = productSize(adapter.provider, rate.product) ?? size;
       const maxStartMicros = mostForStart(found.budget, adapter.adapterId);
       return plan.ttlSeconds > 0
         ? [choiceOf({ adapter, plan: { ...plan, resources }, maxStartMicros })]
@@ -428,7 +430,7 @@ export function starts(
     silent: ReadonlySet<ComputeAdapterId>,
     stopped: () => boolean,
   ) {
-    const { found, size, docker, isTask } = yield* wants(threadId).pipe(
+    const { found, ...wanted } = yield* wants(threadId).pipe(
       Effect.mapError(() => cannotStart({ reason: "other" }, start)),
     );
     const choices = found?.choices.filter(({ adapter }) => !only || adapter.adapterId === only);
@@ -463,7 +465,7 @@ export function starts(
           firstRefusal ??= no({ reason: "no_answer" });
           continue;
         }
-        const allowed = yield* allowance(store, threadId, size, found.budget, choice).pipe(
+        const allowed = yield* allowance(store, wanted, found.budget, choice).pipe(
           Effect.mapError(() => no({ reason: "other" })),
         );
         if ("problem" in allowed) {
@@ -495,7 +497,7 @@ export function starts(
                 clientRequestId: `${START}${earlier.length}`,
                 adapterId,
                 product: rate.product,
-                ...(docker && { docker: true }),
+                ...(wanted.docker && { docker: true }),
                 ...plan,
                 ...(maxStartMicros !== undefined && { maxStartMicros }),
               }),
@@ -505,8 +507,8 @@ export function starts(
           );
         if (Result.isSuccess(made)) return { target: made.success, start: here };
         // TODO(#169): out of starts, join a running sandbox that gets tighter, before the next provider.
-        // No room is made for a task's full size, which it can do without.
-        if (!isTask || !choice.smaller || rate === choice.smaller) {
+        // No room is made for the full size where a smaller one does as well.
+        if (wanted.whole || !choice.smaller || rate === choice.smaller) {
           full ??= made.failure.quota;
           if (made.failure.quota) fullFor.push(adapter);
         }
@@ -572,15 +574,14 @@ export function starts(
     if (ending) yield* Fiber.await(ending);
     endings.delete(threadId);
     const find = Effect.gen(function* () {
-      const { size, docker, isTask } = yield* wants(threadId);
+      const { size, docker, whole } = yield* wants(threadId);
       const { binding } = (yield* readBinding(store, threadId)).status;
-      const least = size === "standard" || isTask ? null : SANDBOX_SIZES[size];
       // Made for an earlier start or move, so its project may have asked for something else then.
       const asWanted = (made: ComputeSandboxTarget, has: ComputeResources) =>
         (binding !== null && sameTarget(binding.target, made)) ||
         ((made.docker === true) === docker &&
-          (!least ||
-            (has.cpuMillicores >= least.cpuMillicores && has.memoryBytes >= least.memoryBytes)));
+          (!whole ||
+            (has.cpuMillicores >= size.cpuMillicores && has.memoryBytes >= size.memoryBytes)));
       return yield* latest(
         threadId,
         (made, has) => (usable?.(made) ?? true) && asWanted(made, has),

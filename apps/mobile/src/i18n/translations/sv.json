@@ -15400,6 +15400,11 @@
   "921fc5ec4c3fb92d": ["Stoppades ", ["time"], " eftersom ingen använde den."],
   "9b3f4da5650c4eca": ["Stoppades ", ["time"], " i T3 Code."],
   "6f47c94508a62c91": ["Stoppades ", ["time"], " när dess trådar markerades som klara."],
+  "b03cee2b5edecfd7": "Den kan inte köras längre eftersom utgiftsgränsen är nådd.",
+  "864c5656e0b9d1cc": "Den kan inte köras längre eftersom utgiftsgränserna upphör då.",
+  "0ea28fe1f8764b5f": "Då når den sin tidsgräns. Höj gränsen i sandlådeinställningarna så fortsätter den att köras.",
+  "a33c97f96246a133": "Den kan inte köras längre eftersom leverantören är utloggad.",
+  "a7963ac9c686b3d4": "Den kan inte köras längre.",
   "fa9c4fc3506bab15": [["minutes"], " min kvar"],
   "649ae71a167b27d1": [["hours"], " tim ", ["minutes"], " min kvar"],
   "34875a61fa45e389": [

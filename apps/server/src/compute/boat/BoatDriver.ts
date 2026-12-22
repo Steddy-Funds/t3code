@@ -19,6 +19,7 @@ import * as Semaphore from "effect/Semaphore";
 
 import * as ProcessRunner from "../../processRunner.ts";
 import { failure } from "../Core.ts";
+import { BOATS_OWN_MEMORY } from "../Limits.ts";
 import {
   isInstalled,
   type NoStarts,
@@ -120,6 +121,10 @@ const readListing = Schema.decodeEffect(Schema.fromJsonString(Listing));
 const readLimits = Schema.decodeEffect(Schema.fromJsonString(Limits));
 const readStatus = Schema.decodeEffect(Schema.fromJsonString(Status));
 const readRefusal = Schema.decodeEffect(Schema.fromJsonString(Refusal));
+
+/** Boat did nothing then. After any other status, or none, it may have. */
+const isRefusal = (status: number) =>
+  status >= 400 && status < 500 && status !== 408 && status !== 409;
 
 const STATUS: Record<string, ComputeSandboxTarget["status"]> = {
   init: "starting",
@@ -295,7 +300,11 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
   const runner = yield* ProcessRunner.ProcessRunner;
   const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
   const lanes = yield* Semaphore.make(LANES);
-  const boat = Effect.fnUntraced(function* (args: ReadonlyArray<string>, timeout?: "2 minutes") {
+  const boat = Effect.fnUntraced(function* (
+    args: ReadonlyArray<string>,
+    timeout?: "2 minutes",
+    late: ComputeFailure = failure("unavailable", "provider"),
+  ) {
     const { code, stdout } = yield* runner
       .run({
         command,
@@ -303,11 +312,16 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
         env,
         timeout: timeout ?? "10 seconds",
       })
-      .pipe(Effect.mapError(() => failure("unavailable", "provider")));
+      .pipe(
+        Effect.mapError(({ _tag }) =>
+          _tag === "ProcessTimeoutError" ? late : failure("unavailable", "provider"),
+        ),
+      );
     if (code === 0) return stdout;
     const refusal = yield* readRefusal(stdout.trim()).pipe(Effect.option);
-    const signedOut = Option.isSome(refusal) && refusal.value.status === 401;
-    return yield* failure("unavailable", signedOut ? "signed_out" : "provider");
+    const { status = 0 } = Option.getOrElse(refusal, () => ({ status: 0 }));
+    if (status === 401) return yield* failure("unavailable", "signed_out");
+    return yield* isRefusal(status) ? failure("unavailable", "provider") : late;
   });
 
   const list = Effect.gen(function* () {
@@ -390,6 +404,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
     label: "Boat",
     docker: true,
     local: false,
+    ownMemoryBytes: BOATS_OWN_MEMORY,
     available: isInstalled(command).pipe(Effect.provideContext(services)),
     sizes: SIZES,
     check,
@@ -477,8 +492,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
         const { status = 0, code } = refusal.value;
         if (status === 401) return yield* failure("unavailable", "signed_out");
         if (status === 429 || code === "rate_limited") return yield* noStarts({});
-        if (status >= 400 && status < 500 && status !== 408 && status !== 409)
-          return yield* failure("unavailable", "quota");
+        if (isRefusal(status)) return yield* failure("unavailable", "quota");
       }
       // Nobody else knows the label, no sandbox had it before, and a fork doesn't inherit it. So the
       // only one that has it is the one asked for, whatever became of the answer.
@@ -498,6 +512,12 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
       return row;
     }),
     stop: ({ resourceId }) => boat(["stop", resourceId], "2 minutes").pipe(Effect.asVoid),
+    extend: ({ resourceId }, ttlSeconds) =>
+      boat(
+        ["extend", resourceId, "--ttl", String(ttlSeconds)],
+        undefined,
+        failure("outcome_unknown", "provider"),
+      ).pipe(Effect.asVoid),
     put: (resourceId, from, to) =>
       boat(["files", "put", resourceId, from, to], "2 minutes").pipe(Effect.asVoid),
     shell,

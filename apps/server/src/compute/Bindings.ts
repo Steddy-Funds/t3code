@@ -22,6 +22,7 @@ import * as Option from "effect/Option";
 import { releaseThread } from "./Accounting.ts";
 import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
+import type { ComputeService } from "./ComputeService.ts";
 import {
   failure,
   fingerprint,

@@ -80,7 +80,9 @@ const supportedRuntimeModesByInstance = new Map<ProviderInstanceId, ReadonlyArra
 const providerInstanceFor = (instanceId: ProviderInstanceId) =>
   ({
     driverKind: "codex",
-    orchestrationAdapter: { computeInstructions: Effect.succeed("Spend nothing.") },
+    orchestrationAdapter: {
+      computeInstructions: Effect.succeed("Spend nothing."),
+    } as ProviderInstance["orchestrationAdapter"],
     snapshot: {
       getSnapshot: Effect.succeed({
         supportedRuntimeModes: supportedRuntimeModesByInstance.get(instanceId),

@@ -2507,9 +2507,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
       Effect.orElseSucceed(() => false),
     ),
     computeInstructions: Effect.gen(function* () {
-      const runtime = yield* (adapterOptions.resolveRuntime ?? Effect.undefined).pipe(
-        Effect.mapError(() => failure("unavailable", "startup_reads")),
-      );
+      const runtime = yield* adapterOptions.resolveRuntime ?? Effect.undefined;
       const source = runtime?.environment ?? adapterOptions.environment;
       const { homePath } = runtime?.config ?? adapterOptions.settings;
       return yield* readUserInstructions(
@@ -2517,7 +2515,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         "codex",
         harnessHome("codex", source, homePath),
       );
-    }).pipe(Effect.scoped),
+    }).pipe(
+      Effect.scoped,
+      Effect.catchTag("ProviderSetupError", () => failure("unavailable", "startup_reads")),
+    ),
     checksVersionAtHandshake: adapterOptions.compatibility !== undefined,
     getCapabilities: Effect.fn("CodexAdapterV2.getCapabilities")(function () {
       return Effect.succeed(CodexProviderCapabilitiesV2);

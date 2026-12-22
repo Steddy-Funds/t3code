@@ -697,9 +697,24 @@ it.effect("takes other branches and stashes along to a new sandbox, but not to t
       assert.strictEqual(text(root, "run.sh"), "echo stashed\n");
       assert.strictEqual(text(root, "new.md"), "stashed untracked\n");
       git(root, "checkout", "-q", "topic/other", "--", "other.md");
+      const ours = commitAll(root, "ours");
+      git(root, "checkout", "-q", "--detach");
+      write(root, "theirs.md", "theirs\n");
+      const theirs = commitAll(root, "theirs");
+      git(root, "checkout", "-q", "feature/work");
+      git(root, "merge", "-q", "--no-ff", "--no-commit", theirs);
+      const merging = yield* capture(next);
+      NodeFS.renameSync(root, `${root}-merging`);
+      const { access: last } = sandbox(dir, "work-c");
+      const restored = yield* workspaces.restore(last, merging);
+      assert.notProperty(restored, "refsLost");
+      yield* store.workspaces.insert(restored);
+      git(root, "commit", "-q", "--no-edit");
+      assert.strictEqual(git(root, "log", "-1", "--format=%P"), `${ours} ${theirs}\n`);
+      assert.strictEqual(text(root, "theirs.md"), "theirs\n");
 
       for (let at = 0; at < 51; at++) git(root, "branch", `many/${at}`, other);
-      assert.strictEqual((yield* capture(next)).refsLeft, 2);
+      assert.strictEqual((yield* capture(last)).refsLeft, 2);
     }).pipe(Effect.provide(layerMain(dir)));
   }).pipe(Effect.scoped),
 );

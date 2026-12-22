@@ -5,7 +5,15 @@ import * as NodePath from "node:path";
 
 import { failure, fingerprint } from "../Core.ts";
 import { sizeLimit, type Blobs } from "./Blobs.ts";
-import { git, gitText, objectSizes, packedObjects, packObjects, type GitOptions } from "./Git.ts";
+import {
+  git,
+  gitLine,
+  gitText,
+  objectSizes,
+  packedObjects,
+  packObjects,
+  type GitOptions,
+} from "./Git.ts";
 import { packsOf, type WorkspaceBase } from "./Manifest.ts";
 import { namePolicy, validPath } from "./Policy.ts";
 import { headEntries } from "./Tree.ts";
@@ -15,6 +23,8 @@ const historyLimit = 100;
 /** What other branches and stashes may add, in all. They share a pack with `HEAD`. */
 const besideLimit = { refs: 50, commits: 200, sizeBytes: 32 * 1024 * 1024 };
 const stashRef = "refs/stash";
+/** What a merge that isn't committed yet merges. Without it the next commit is an ordinary one. */
+const mergeRef = "MERGE_HEAD";
 
 type Ref = NonNullable<WorkspaceBase["beside"]>["refs"][number];
 
@@ -76,8 +86,8 @@ async function contentOf(commit: string, options: GitOptions) {
 }
 
 /**
- * The stashes, and the local branches with commits that neither `commit` nor `start` has. Both
- * newest first.
+ * What an open merge merges, the stashes, and the local branches with commits that neither `commit`
+ * nor `start` has. The last two newest first.
  */
 export async function refsBeside(
   options: GitOptions,
@@ -98,7 +108,12 @@ export async function refsBeside(
     ],
     options,
   );
+  const merging = await gitLine(["rev-parse", "-q", "--verify", `${mergeRef}^{commit}`], {
+    ...options,
+    allow: [1, 128],
+  });
   return [
+    ...(merging ? [{ name: mergeRef, commit: merging }] : []),
     ...stashes.map((line) => {
       const [id = "", ...message] = line.split(" ");
       return { name: stashRef, commit: id, message: message.join(" ").slice(0, 1024).trim() };
@@ -284,6 +299,14 @@ export async function importBase(directory: string, base: WorkspaceBase, blobs: 
   // Git numbers stashes by their log, so the oldest goes in first, and one without a message needs
   // a line there too. One that fails is left for the restore to count: the files must still come.
   for (const { name, commit: tip, message } of refs.toReversed()) {
+    if (name === mergeRef) {
+      const folder = NodePath.join(directory, ".git");
+      await NodeFSP.writeFile(NodePath.join(folder, mergeRef), `${tip}\n`);
+      await NodeFSP.writeFile(NodePath.join(folder, "MERGE_MSG"), `Merge commit '${tip}'\n`);
+      // Git merges fast where it can, so a merge like that is only open if that was refused.
+      await NodeFSP.writeFile(NodePath.join(folder, "MERGE_MODE"), "no-ff");
+      continue;
+    }
     const log = name === stashRef ? ["--create-reflog", "-m", message || "stash"] : [];
     await git(["update-ref", ...log, name, tip], options).catch(() => null);
   }

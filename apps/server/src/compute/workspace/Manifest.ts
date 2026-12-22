@@ -30,14 +30,16 @@ export const WorkspaceBase = Schema.Struct({
   pack: Schema.NullOr(Pack),
   /** What `pack` lacks. */
   added: Schema.optionalKey(Pack),
-  /** The stashes, and the branches with commits that neither `commit` nor the start has. */
+  /** An open merge, the stashes, and the branches with commits that neither `commit` nor the start has. */
   beside: Schema.optionalKey(
     Schema.Struct({
       /** All of them as they were read, so unchanged ones are not packed again. */
       found: ComputeDigest,
       refs: Schema.Array(
         Schema.Struct({
-          name: Schema.String.check(Schema.isPattern(/^refs\/(?:heads\/.|stash$)/)),
+          name: Schema.String.check(
+            Schema.isPattern(/^(?:refs\/heads\/.|refs\/stash$|MERGE_HEAD$)/),
+          ),
           commit: ComputeCommit,
           message: Schema.optionalKey(Schema.String),
         }),

@@ -77,7 +77,9 @@ export const readProjectTools = Effect.fn("ComputeWorkspaces.readProjectTools")(
       }),
     { concurrency: "unbounded" },
   );
-  return projects.filter(({ node, packageManager, vitePlus }) => node || packageManager || vitePlus);
+  return projects.filter(
+    ({ node, packageManager, vitePlus }) => node || packageManager || vitePlus,
+  );
 });
 
 function hasNode(here: string, asked: string) {

@@ -671,7 +671,9 @@ const ComputeJobKind = Schema.Literals(["exec", "test", "git", "terminal", "serv
 export const ComputeProjectTools = Schema.Struct({
   root: ComputePath,
   node: Schema.optionalKey(Schema.Struct({ version: Schema.String, file: Schema.String })),
-  packageManager: Schema.optionalKey(Schema.Struct({ name: Schema.String, version: Schema.String })),
+  packageManager: Schema.optionalKey(
+    Schema.Struct({ name: Schema.String, version: Schema.String }),
+  ),
   vitePlus: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ComputeProjectTools = typeof ComputeProjectTools.Type;

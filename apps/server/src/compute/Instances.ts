@@ -142,7 +142,7 @@ export const makeInstances = Effect.fn("ComputeInstances.make")(function* (
     get,
 
     /** Getting Docker Sandboxes onto this machine. */
-    setup: yield* makeSbxSetup({ command: options.sbx }),
+    setup: yield* makeSbxSetup({ command: options.sbx, stateDir }),
 
     /** What the provider says of the account it uses. */
     check: Effect.fn("ComputeInstances.check")(function* (

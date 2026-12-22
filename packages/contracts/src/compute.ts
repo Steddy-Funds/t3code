@@ -945,8 +945,15 @@ export const ComputeSetupState = Schema.Union([
     need: Schema.Literals([
       /** Docker doesn't support this system. */
       "system",
-      /** `command` needs an administrator's password. */
+      /**
+       * `command` needs an administrator's password. With `file`, that is a source of Docker's
+       * packages which may not have this one.
+       */
       "password",
+      /** Installations that something else left unfinished, which `command` ends. */
+      "packages",
+      /** The source of Docker's packages in `file` doesn't have this one, or is turned off. */
+      "source",
       "homebrew",
       "winget",
       /** The machine has no virtualization, or it is off. */
@@ -959,6 +966,7 @@ export const ComputeSetupState = Schema.Union([
       "sign_in",
     ]),
     command: Schema.optionalKey(Schema.String),
+    file: Schema.optionalKey(Schema.String),
   }),
   Schema.Struct({
     kind: Schema.Literal("failed"),
@@ -972,7 +980,9 @@ export type ComputeSetupState = typeof ComputeSetupState.Type;
 
 export const ComputeSetup = Schema.Struct({
   /** What Docker tells people to install it with there. Null where Docker doesn't support it. */
-  installer: Schema.NullOr(Schema.Literals(["apt", "homebrew", "winget"])),
+  installer: Schema.NullOr(Schema.Literals(["apt", "homebrew", "winget"])).pipe(
+    Schema.catchDecoding(() => Effect.succeedSome(null)),
+  ),
   /** Null while nobody asked for it. */
   state: Schema.NullOr(ComputeSetupState).pipe(
     // An app that doesn't know a later state still shows the page.

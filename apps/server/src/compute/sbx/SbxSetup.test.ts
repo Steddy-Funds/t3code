@@ -1,6 +1,7 @@
 // Stand-in programs only: nothing here installs anything or contacts Docker.
 // oxlint-disable effecttsgo/node-builtin-import -- The stand-ins are real executables, so every spawned command is recorded.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -44,7 +45,8 @@ const machine = Effect.fn(function* () {
       touch "$at/signed-in" ;;
   esac`;
   // Nothing else is on the PATH, so that no test can reach what is really installed here.
-  for (const tool of ["sh", "env", "cat", "cp", "rm", "touch", "sleep", "true"])
+  const tools = ["sh", "env", "cat", "cp", "rm", "touch", "sleep", "true", "chmod", "mktemp"];
+  for (const tool of [...tools, "sha256sum"])
     yield* Effect.promise(async () => {
       const here = await NodeFSP.access(`/bin/${tool}`).then(
         () => `/bin/${tool}`,
@@ -56,26 +58,53 @@ const machine = Effect.fn(function* () {
   yield* put("kvm");
   yield* put("calls");
   yield* program("sudo", '[ -e "$at/no-sudo" ] && exit 1\nshift\nexec "$@"');
-  yield* program("curl", 'touch "$5"');
-  yield* program("dpkg", "exit 0");
-  yield* program("dpkg-query", 'cat "$at/package" 2>/dev/null');
+  yield* Effect.promise(() => NodeFSP.mkdir(file("apt/sources.list.d"), { recursive: true }));
+  yield* Effect.promise(() => NodeFSP.mkdir(file("apt/keyrings")));
+  yield* put(
+    "docker-script",
+    `echo "docker-script $REPO_ONLY$CHANNEL" >> '${folder}/calls'
+     echo > '${folder}/apt/keyrings/docker.asc'
+     echo > '${folder}/apt/sources.list.d/docker.list'\n`,
+  );
+  yield* program("curl", 'cat "$at/docker-script"');
+  yield* program("dpkg", 'rm -f "$at/package"');
+  yield* program(
+    "dpkg-query",
+    'case "$*" in *docker-sbx*) cat "$at/package" ;; *) cat "$at/packages" ;; esac 2>/dev/null',
+  );
+  const digest = NodeCrypto.createHash("sha256").update("docker-sbx").digest("hex");
+  yield* program(
+    "apt-cache",
+    `[ -e "$at/listed" ] || [ -e "$at/apt/sources.list.d/docker.list" ] || exit 0
+    case "$1" in madison) echo "docker-sbx | 1" ;; show) echo "SHA256: ${digest}" ;; esac`,
+  );
   yield* program("usermod", "exit 0");
-  yield* program("setfacl", 'rm -f "$at/no-kvm-right"');
+  yield* program("setfacl", 'rm -f "$at/no-kvm-right"; chmod 600 "$at/kvm"');
   yield* program("id", "echo me");
   yield* put("sbx.new", `#!/bin/sh\necho "sbx $*" >> '${folder}/calls'\nat='${folder}'\n${sbx}\n`);
   yield* program(
     "apt-get",
     `case "$*" in
+      indextargets*) cat "$at/sources" 2>/dev/null ;;
+      update)
+        [ -e "$at/apt/sources.list.d/docker.sources" ] && [ -e "$at/apt/sources.list.d/docker.list" ] &&
+          { echo "E: Conflicting values set for option Signed-By" >&2; echo "W: more" >&2; exit 100; }
+        exit 0 ;;
       download*)
         [ -e "$at/offline" ] && { echo "E: Failed to fetch docker-sbx" >&2; exit 100; }
-        touch docker-sbx_1_amd64.deb ;;
+        printf docker-sbx > docker-sbx_1_amd64.deb
+        [ -e "$at/swapped" ] && echo more >> docker-sbx_1_amd64.deb
+        exit 0 ;;
       *install*)
         [ -p "$at/slow" ] && { echo > "$at/begun"; cat "$at/slow"; }
+        [ -e "$at/broken" ] && { printf 'install ok unpacked' > "$at/package"; exit 100; }
         cp "$at/sbx.new" "$at/sbx"; printf 'install ok installed' > "$at/package" ;;
     esac`,
   );
   const setup = yield* makeSbxSetup({
     command: "sbx",
+    stateDir: folder,
+    apt: file("apt"),
     kvm: file("kvm"),
     osRelease: file("os-release"),
   }).pipe(
@@ -83,7 +112,7 @@ const machine = Effect.fn(function* () {
     Effect.provideService(HostProcess.Architecture, "x64"),
     Effect.provideService(HostProcess.KernelRelease, "6.8.0"),
     Effect.provideService(HostProcess.Username, "me"),
-    Effect.provideService(HostProcess.Environment, { PATH: folder }),
+    Effect.provideService(HostProcess.Environment, { PATH: folder, CHANNEL: "test" }),
   );
   const states = yield* Queue.unbounded<ComputeSetupState | null>();
   yield* setup.changes.pipe(
@@ -109,7 +138,11 @@ const machine = Effect.fn(function* () {
     yield* put("package", "install ok installed");
     yield* put("signed-in");
   });
-  return { setup, file, put, drop, calls, until, start, byHand, turnedOn: () => on };
+  const kvmRight = (mode: number) => Effect.promise(() => NodeFSP.chmod(file("kvm"), mode));
+  const dockerFiles = Effect.promise(async () =>
+    (await NodeFSP.readdir(file("apt"), { recursive: true })).filter((name) => /docker/.test(name)),
+  );
+  return { setup, dockerFiles, kvmRight, file, put, drop, calls, until, start, byHand, turnedOn: () => on };
 });
 const ended = (state: ComputeSetupState | null) => state?.kind !== "running";
 const signingIn = (state: ComputeSetupState | null) => state?.kind === "running" && !!state.signIn;
@@ -132,7 +165,7 @@ it.layer(live, { excludeTestServices: true })("SbxSetup", (it) => {
       assert.equal(turnedOn(), 1);
       const made = yield* calls;
       assert.equal(made.match(/^apt-get .*install/gm)?.length, 1);
-      assert.include(made, "REPO_ONLY=1 sh ");
+      assert.match(made, /^docker-script 1$/m);
       assert.include(made, "sbx --no-input policy init balanced");
     }),
   );
@@ -148,7 +181,7 @@ it.layer(live, { excludeTestServices: true })("SbxSetup", (it) => {
         command:
           "curl -fsSL https://get.docker.com | sudo REPO_ONLY=1 sh && sudo apt-get install -y docker-sbx",
       });
-      assert.notInclude(yield* calls, "apt-get");
+      assert.notMatch(yield* calls, /^sudo (?!-n true)/m);
       assert.equal(turnedOn(), 0);
 
       yield* byHand;
@@ -161,7 +194,8 @@ it.layer(live, { excludeTestServices: true })("SbxSetup", (it) => {
 
   it.effect("starts over after a cut-off download or a half-installed package", () =>
     Effect.gen(function* () {
-      const { put, drop, until, start, calls, byHand, turnedOn } = yield* machine();
+      const { put, drop, until, start, calls, byHand, turnedOn, dockerFiles } = yield* machine();
+      yield* put("apt/keyrings/docker.gpg");
       yield* put("offline");
       yield* start;
       assert.deepEqual((yield* until(ended)).at(-1), {
@@ -169,14 +203,59 @@ it.layer(live, { excludeTestServices: true })("SbxSetup", (it) => {
         step: "installing",
         detail: "E: Failed to fetch docker-sbx",
       });
+      assert.deepEqual(yield* dockerFiles, ["keyrings/docker.gpg"]);
 
       yield* drop("offline");
+      yield* put("broken");
+      yield* start;
+      assert.equal((yield* until(ended)).at(-1)?.kind, "failed");
+      assert.match(yield* calls, /^dpkg .*--remove docker-sbx$/m);
+      assert.deepEqual(yield* dockerFiles, ["keyrings/docker.gpg"]);
+
+      yield* drop("broken");
       yield* byHand;
       yield* put("package", "install ok unpacked");
       yield* start;
       assert.isNull((yield* until(ended)).at(-1));
       assert.equal(turnedOn(), 1);
       assert.match(yield* calls, /^apt-get .*install/m);
+    }),
+  );
+
+  it.effect("leaves Docker's source alone where there is one, and other unfinished packages", () =>
+    Effect.gen(function* () {
+      const { file, put, drop, until, start, calls, dockerFiles } = yield* machine();
+      const source = file("apt/sources.list.d/docker.sources");
+      yield* put("apt/sources.list.d/docker.sources");
+      yield* put("sources", `${source}:1 https://download.docker.com/linux/ubuntu\n`);
+      yield* start;
+      assert.deepEqual((yield* until(ended)).at(-1), {
+        kind: "needs",
+        need: "source",
+        file: source,
+      });
+
+      yield* put("listed");
+      yield* put("packages", "bash install ok installed\nother install ok half-configured\n");
+      yield* start;
+      assert.deepEqual((yield* until(ended)).at(-1), {
+        kind: "needs",
+        need: "packages",
+        command: "sudo dpkg --configure -a",
+      });
+      yield* drop("packages");
+
+      yield* put("swapped");
+      yield* start;
+      const swapped = (yield* until(ended)).at(-1);
+      assert.equal(swapped?.kind === "failed" && swapped.step, "installing");
+      assert.notMatch(yield* calls, /^apt-get .*install -y/m);
+      yield* drop("swapped");
+
+      yield* start;
+      yield* until(signingIn);
+      assert.notMatch(yield* calls, /^(docker-script|dpkg) /m);
+      assert.deepEqual(yield* dockerFiles, ["sources.list.d/docker.sources"]);
     }),
   );
 
@@ -217,9 +296,14 @@ it.layer(live, { excludeTestServices: true })("SbxSetup", (it) => {
 
   it.effect("gives the server's user the right to run virtual machines", () =>
     Effect.gen(function* () {
-      const { file, put, drop, until, start, calls, byHand, turnedOn } = yield* machine();
+      const { file, put, drop, until, start, calls, byHand, turnedOn, kvmRight } = yield* machine();
       yield* byHand;
       yield* put("no-kvm-right");
+      yield* start;
+      assert.deepEqual((yield* until(ended)).at(-1), { kind: "needs", need: "virtualization" });
+      assert.notInclude(yield* calls, "usermod");
+
+      yield* kvmRight(0);
       yield* put("no-sudo");
       yield* start;
       assert.deepEqual((yield* until(ended)).at(-1), {

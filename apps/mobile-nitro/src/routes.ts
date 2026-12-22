@@ -10,6 +10,7 @@ import type {
   PullRequestListEntry,
   PullRequestReviewPosition,
   PullRequestSummary,
+  RunId,
   SourceControlProviderKind,
   ThreadId,
   ThreadGroup,
@@ -267,6 +268,11 @@ export type DetailRoutes = AddProjectRoutes & {
     readonly mode: "directory" | "project-directory";
   };
   NativeChildWork: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
+  RunDetails: {
+    readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+    readonly runId: RunId;
+  };
   ThreadGroupEdit: ThreadGroup;
   ThreadArrangement: undefined;
   /** apps/mobile's composer `/usage`: the limits behind the thread's current provider. */

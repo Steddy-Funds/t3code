@@ -9,7 +9,7 @@ const digest = "a".repeat(64);
 const commit = "3ac9017".padEnd(40, "0");
 const target = { targetId: "target-1", generation: 1 };
 
-const attempt = Schema.decodeUnknownSync(ComputeRunAttempt)({
+const attempt = Schema.decodeSync(ComputeRunAttempt)({
   target,
   bindingRevision: 1,
   workspaceId: "workspace-1",

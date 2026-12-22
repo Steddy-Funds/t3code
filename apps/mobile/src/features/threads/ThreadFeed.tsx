@@ -344,8 +344,10 @@ import {
   type RenderReasoning,
   WORK_GROUP_TOGGLE_HEIGHT,
 } from "./thread-work-log";
+import { RunDetailsSheet } from "./RunDetailsSheet";
 import { ThreadSubagentGroup } from "./thread-subagent-group";
 import {
+  addRunDetailRows,
   appendGuestPendingMessages,
   appendPendingThreadMessages,
   createPendingTurnAppender,
@@ -366,6 +368,7 @@ import {
   readEnvironmentScope,
   usePreparedConnection,
 } from "../../state/session";
+import { useRunsWithDetails } from "../../state/compute";
 import { environmentProjects, projectEnvironment } from "../../state/projects";
 import {
   agentDelegateWorktrees,
@@ -633,6 +636,35 @@ function AssistantForkButton(props: {
           type="monochrome"
         />
       )}
+    </Pressable>
+  );
+}
+
+function RunDetailsButton(props: {
+  readonly runId: RunId;
+  readonly iconColor: ColorValue;
+  readonly size: { readonly button: number; readonly icon: number };
+  readonly onOpen: (runId: RunId) => void;
+}) {
+  const gt = useGT();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={gt`Run details`}
+      onPress={() => props.onOpen(props.runId)}
+      className="h-7 w-7 items-center justify-center"
+      style={
+        Platform.OS === "android"
+          ? { width: props.size.button, height: props.size.button }
+          : undefined
+      }
+    >
+      <SymbolView
+        name="cube"
+        size={props.size.icon}
+        tintColor={props.iconColor}
+        type="monochrome"
+      />
     </Pressable>
   );
 }
@@ -2158,6 +2190,8 @@ type AssistantMessageRowProps = {
   readonly formatMessageTime: (input: string) => string;
   readonly iconSubtleColor: string | ColorValue;
   readonly replyActionSize: { readonly button: number; readonly icon: number };
+  readonly detailRuns: ReadonlyMap<RunId, string>;
+  readonly onOpenRunDetails: (runId: RunId) => void;
 };
 
 /**
@@ -2247,6 +2281,14 @@ const AssistantMessageRow = memo(function AssistantMessageRow(props: AssistantMe
             buttonSize={props.replyActionSize.button}
             iconSize={props.replyActionSize.icon}
           />
+          {message.runId !== null && props.detailRuns.has(message.runId) ? (
+            <RunDetailsButton
+              runId={message.runId}
+              iconColor={iconSubtleColor}
+              size={props.replyActionSize}
+              onOpen={props.onOpenRunDetails}
+            />
+          ) : null}
           <Text className="font-t3-medium text-xs tabular-nums text-foreground-secondary">
             {props.formatMessageTime(message.updatedAt)}
           </Text>
@@ -2290,6 +2332,8 @@ function renderFeedEntry(
     readonly setupFoldRowId: string | null;
     readonly setupDetailsOpen: boolean;
     readonly onOpenSetupDetails: () => void;
+    readonly detailRuns: ReadonlyMap<RunId, string>;
+    readonly onOpenRunDetails: (runId: RunId) => void;
     readonly pendingFoldMessageId: string | null;
     readonly formatMessageTime: (input: string) => string;
     readonly copiedRowId: string | null;
@@ -2447,6 +2491,22 @@ function renderFeedEntry(
         providerStartingDriver={entry.providerStartingDriver}
         streamingSource={entry.streamingSource}
       />
+    );
+  }
+
+  if (entry.type === "run-details") {
+    return (
+      <View className="mb-5 flex-row items-center gap-1 px-1">
+        <RunDetailsButton
+          runId={entry.runId}
+          iconColor={iconSubtleColor}
+          size={props.replyActionSize}
+          onOpen={props.onOpenRunDetails}
+        />
+        <Text className="font-t3-medium text-xs tabular-nums text-foreground-secondary">
+          {props.formatMessageTime(entry.createdAt)}
+        </Text>
+      </View>
     );
   }
 
@@ -3117,6 +3177,8 @@ function renderFeedEntry(
         attachments={attachments}
         showAssistantMeta={showAssistantMeta}
         failedRun={Boolean(message.runId && props.failedRunIds.has(message.runId))}
+        detailRuns={props.detailRuns}
+        onOpenRunDetails={props.onOpenRunDetails}
         markdownContentWidth={props.markdownContentWidth}
         markdownStyles={styles}
         markdownLinkHandlers={props.markdownLinkHandlers}
@@ -4410,7 +4472,14 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const [setupDetailsThreadId, setSetupDetailsThreadId] = useState<string | null>(null);
   const setupDetailsOpen = setupDetailsThreadId === props.threadId && !!props.worktreeSetup;
   const openSetupDetails = () => setSetupDetailsThreadId(props.threadId);
+  const detailRuns = useRunsWithDetails({
+    environmentId: props.environmentId,
+    threadId: props.threadId,
+  });
+  const [openRun, setOpenRun] = useState<{ threadId: ThreadId; runId: RunId } | null>(null);
+  const openRunDetails = (runId: RunId) => setOpenRun({ threadId: props.threadId, runId });
   const listAppearanceData = {
+    detailRuns,
     // Rows hold translated text, so a language switch has to invalidate them.
     locale,
     syncing: props.syncing,
@@ -4527,7 +4596,10 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     revealedMessageId,
   );
   const presentedFeed = appendGuestPendingMessages(
-    appendPendingTurn(basePresentedFeed, { zen: props.toolCallVisibility === "zen" }, m),
+    addRunDetailRows(
+      appendPendingTurn(basePresentedFeed, { zen: props.toolCallVisibility === "zen" }, m),
+      detailRuns,
+    ),
     guestShare,
     m,
   );
@@ -4571,7 +4643,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     props.historyControls?.gaps,
     groupedFeed,
     (row) =>
-      row.type === "guest-pending" || row.type === "pending-fold"
+      row.type === "guest-pending" || row.type === "pending-fold" || row.type === "run-details"
         ? undefined
         : feedEntryHistoryEndOrdinal(row),
     (row) => (row.type === "run-fold" && !row.expanded ? row.runId : undefined),
@@ -5385,6 +5457,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
               worktreeSetup: props.worktreeSetup,
               setupDetailsOpen,
               onOpenSetupDetails: openSetupDetails,
+              detailRuns,
+              onOpenRunDetails: openRunDetails,
               onEditPendingMessage: props.onEditPendingMessage,
               onOpenAgents: props.onOpenAgents,
               onUseArtifactTemplate: props.onUseArtifactTemplate,
@@ -5657,6 +5731,14 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           <WorktreeSetupDetails
             {...props.worktreeSetup}
             onClose={() => setSetupDetailsThreadId(null)}
+          />
+        ) : null}
+        {openRun?.threadId === props.threadId ? (
+          <RunDetailsSheet
+            key={openRun.runId}
+            environmentId={props.environmentId}
+            {...openRun}
+            onClose={() => setOpenRun(null)}
           />
         ) : null}
         <FilePreviewModal

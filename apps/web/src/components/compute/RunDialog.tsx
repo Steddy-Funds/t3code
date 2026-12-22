@@ -7,19 +7,14 @@ import {
   computeRunEnd,
   computeRunEndLabel,
   computeRunFilesRemoved,
+  computeRunModel,
   computeRunReason,
   computeRunRows,
   computeRunTitle,
   type StartedThread,
   threadRun,
 } from "@t3tools/client-runtime/state/compute-run";
-import type {
-  ComputeRunAttempt,
-  EnvironmentId,
-  ModelSelection,
-  RunId,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+import type { ComputeRunAttempt, EnvironmentId, RunId, ScopedThreadRef } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { type ReactNode, useState } from "react";
@@ -32,7 +27,6 @@ import { useQuietThreadProjection, useThreadShell } from "~/state/entities";
 import { useEnvironmentProvidersIgnoringCheckedAt } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
 import { buildThreadRouteParams } from "~/threadRoutes";
-import { getTriggerDisplayModelName } from "../chat/providerIconUtils";
 import { DialogWindow } from "../DialogWindow";
 import { useAssetLink } from "../files/useFileDownload";
 import { downloadMedia, readMediaBlob } from "../media/mediaContent";
@@ -82,7 +76,8 @@ function RunDialog({
   );
   const projection = useQuietThreadProjection(threadRef)?.projection;
   const run = projection ? threadRun(projection, runId) : null;
-  const model = useModelName(environmentId, run?.modelSelection);
+  const providers = useEnvironmentProvidersIgnoringCheckedAt().get(environmentId);
+  const model = run ? computeRunModel(run.modelSelection, providers, m) : null;
   const [last, ...earlier] = query.data?.attempts ?? [];
   return (
     <Dialog
@@ -148,14 +143,6 @@ function RunDialog({
       </DialogPopup>
     </Dialog>
   );
-}
-
-function useModelName(environmentId: EnvironmentId, selection: ModelSelection | undefined) {
-  const provider = useEnvironmentProvidersIgnoringCheckedAt()
-    .get(environmentId)
-    ?.find(({ instanceId }) => instanceId === selection?.instanceId);
-  const model = provider?.models.find(({ slug }) => slug === selection?.model);
-  return model ? getTriggerDisplayModelName(model, provider?.driver) : (selection?.model ?? null);
 }
 
 function Attempt({

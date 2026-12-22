@@ -3,9 +3,9 @@ import {
   type ComputeRunAttempt,
   type ModelSelection,
   type OrchestrationV2Run,
-  type OrchestrationV2ThreadProjection,
   PROVIDER_DISPLAY_NAMES,
   type RunId,
+  type ServerProvider,
   type ThreadId,
 } from "@t3tools/contracts";
 import { formatBytes } from "@t3tools/shared/formatBytes";
@@ -23,6 +23,8 @@ import {
   sameComputeTarget,
 } from "./compute.ts";
 import { runtimeModeName } from "./computeStart.ts";
+import type { ThreadStructure } from "./models.ts";
+import { resolveSubagentMetadata } from "./subagentDisplay.ts";
 
 /** Runs with details to show: over, and in a sandbox or refused one. Each with when it ended. */
 export const runsWithDetails = (
@@ -36,6 +38,44 @@ export const runsWithDetails = (
     ),
   );
 
+/**
+ * Adds a row under each run whose details no row opens yet: one that ended without a reply has no
+ * footer. `startOf` is the run a user message began, or undefined for any other row.
+ */
+export function withRunDetailRows<Row>(
+  rows: ReadonlyArray<Row>,
+  detailRuns: ReadonlyMap<RunId, string>,
+  {
+    startOf,
+    footerOf,
+    detailRow,
+  }: {
+    readonly startOf: (row: Row) => RunId | null | undefined;
+    readonly footerOf: (row: Row) => RunId | null | undefined;
+    readonly detailRow: (runId: RunId, endedAt: string) => Row;
+  },
+): ReadonlyArray<Row> {
+  if (detailRuns.size === 0) return rows;
+  const opened = new Set(rows.map(footerOf));
+  const result: Row[] = [];
+  let current: RunId | null = null;
+  const end = () => {
+    if (current === null || opened.has(current)) return;
+    const endedAt = detailRuns.get(current);
+    if (endedAt !== undefined) result.push(detailRow(current, endedAt));
+  };
+  for (const row of rows) {
+    const started = startOf(row);
+    if (started !== undefined && started !== current) {
+      end();
+      current = started;
+    }
+    result.push(row);
+  }
+  end();
+  return result;
+}
+
 export interface StartedThread {
   readonly threadId: ThreadId;
   readonly title: string | null;
@@ -43,10 +83,7 @@ export interface StartedThread {
 
 /** What the thread itself knows about a run: its message, its model and the threads it started. */
 export function threadRun(
-  projection: Pick<
-    OrchestrationV2ThreadProjection,
-    "runs" | "messages" | "subagents" | "visibleTurnItems"
-  >,
+  projection: Pick<ThreadStructure, "runs" | "messages" | "subagents" | "visibleTurnItems">,
   runId: RunId,
 ): {
   readonly message: string;
@@ -67,6 +104,16 @@ export function threadRun(
     modelSelection: run.modelSelection,
     started: [...started].map(([threadId, title]) => ({ threadId, title })),
   };
+}
+
+export function computeRunModel(
+  selection: ModelSelection,
+  providers: ReadonlyArray<ServerProvider> | null | undefined,
+  resolve: M,
+) {
+  const provider = providers?.find(({ instanceId }) => instanceId === selection.instanceId);
+  return resolveSubagentMetadata({ model: null, modelSelection: selection, provider }, resolve)
+    .modelLabel;
 }
 
 export type ComputeRunEnd = "done" | "failed" | "stopped" | "not_started" | "running" | "unknown";

@@ -11,6 +11,7 @@ import {
   threadHandoffClosesComposer,
 } from "@t3tools/client-runtime/state/peerLinks";
 import { NOT_FROM_SANDBOX } from "@t3tools/client-runtime/state/compute";
+import { runsWithDetails, withRunDetailRows } from "@t3tools/client-runtime/state/compute-run";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { iosThreadMenuTitle } from "@t3tools/client-runtime/mobile-thread-title";
@@ -190,6 +191,7 @@ import {
   isAutomationMessage,
   LoadEarlier,
   PendingGuestMessageRow,
+  RunDetailsRow,
   type TimelineActions,
   TimelineContext,
   TimelineEntry,
@@ -249,6 +251,7 @@ type Rows = { [Type in EntryCellType]: TimelineRow } & {
   history: { readonly loading: boolean; readonly error: string | null; readonly hasMore: boolean };
   worktreeSetup: { readonly setup: WorktreeSetupCardProps | null; readonly chipCarried: boolean };
   pendingGuest: { readonly guestName: string; readonly message: ThreadGuestMessage };
+  runDetails: { readonly runId: RunId; readonly endedAt: string };
 };
 
 const renderEntry = ({ item }: { readonly item: { readonly data: TimelineRow } }) => (
@@ -261,6 +264,7 @@ const sameEntryRow = (
 ) =>
   left.data.entry === right.data.entry &&
   left.data.showAssistantMeta === right.data.showAssistantMeta &&
+  left.data.runDetails === right.data.runDetails &&
   left.data.compactionActive === right.data.compactionActive &&
   left.data.foldLoadFailed === right.data.foldLoadFailed &&
   left.data.worktreeSetupFold?.snapshot === right.data.worktreeSetupFold?.snapshot &&
@@ -309,7 +313,12 @@ const renderers = {
   pendingGuest: ({ item }: { readonly item: { readonly data: Rows["pendingGuest"] } }) => (
     <PendingGuestMessageRow guestName={item.data.guestName} message={item.data.message} />
   ),
+  runDetails: ({ item }: { readonly item: { readonly data: Rows["runDetails"] } }) => (
+    <RunDetailsRow {...item.data} />
+  ),
 } satisfies ListRenderers<Rows>;
+
+const NO_DETAIL_RUNS: ReadonlyMap<RunId, string> = new Map();
 
 const MAX_RETAINED_FEED_CACHES = 8;
 const threadFeedCaches = new Map<string, ThreadFeedCache>();
@@ -1709,6 +1718,13 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     syncWorktreeSetupDetails(worktreeSetupProps);
   }, [worktreeSetupProps]);
 
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const threadRuns = projection?.runs;
+  const detailRuns = useMemo(
+    () => (canOperate && threadRuns ? runsWithDetails(threadRuns) : NO_DETAIL_RUNS),
+    [canOperate, threadRuns],
+  );
+
   const prewarmedEntriesRef = useRef<{
     readonly environmentId: string;
     readonly threadId: string;
@@ -1791,6 +1807,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
           entry,
           expandedRowIds: expandedIdsForEntry(entry, expandedRows),
           showAssistantMeta,
+          ...(message?.runId && detailRuns.has(message.runId) ? { runDetails: message.runId } : {}),
           compactionActive,
           foldLoadFailed: isRunFoldLoadFailed(entry, failedAnchorsByRun),
           dimmed: syncingMessages,
@@ -1799,17 +1816,32 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
       };
     };
 
-    const listed: Array<ListItem<Rows>> = [];
+    const entries: Array<ListItem<Rows>> = [];
     for (let index = 0; index < presented.length; index += 1) {
-      listed.push(toRow(presented[index]!));
+      entries.push(toRow(presented[index]!));
       if (index === setupAnchorIndex && (worktreeSetupProps !== null || preparingWorktree)) {
-        listed.push({
+        entries.push({
           type: "worktreeSetup",
           key: `worktree-setup:${threadId}`,
           data: { setup: worktreeSetupProps, chipCarried: setupFoldRowId !== undefined },
         });
       }
     }
+    const listed = [
+      ...withRunDetailRows(entries, detailRuns, {
+        startOf: ({ data }) =>
+          "entry" in data && data.entry.type === "message" && data.entry.message.role === "user"
+            ? data.entry.message.runId
+            : undefined,
+        footerOf: ({ data }) =>
+          "showAssistantMeta" in data && data.showAssistantMeta ? data.runDetails : null,
+        detailRow: (runId, endedAt) => ({
+          type: "runDetails",
+          key: `run-details:${runId}`,
+          data: { runId, endedAt },
+        }),
+      }),
+    ];
     if (setupAnchorIndex < 0 && (worktreeSetupProps !== null || preparingWorktree)) {
       listed.push({
         type: "worktreeSetup",
@@ -1949,6 +1981,8 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
             !samePendingGuestRow(previous, item)
           );
         }
+        // Its key names the run, which has ended.
+        if (previous.type === "runDetails" || item.type === "runDetails") return false;
         return !sameEntryRow(previous, item);
       })
     ) {
@@ -1973,6 +2007,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     };
   }, [
     activeWorkStartedAt,
+    detailRuns,
     embedWidth,
     environmentId,
     expandedGroups,

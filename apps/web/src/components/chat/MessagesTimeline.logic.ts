@@ -1,3 +1,4 @@
+import { withRunDetailRows } from "@t3tools/client-runtime/state/compute-run";
 import * as DateTime from "effect/DateTime";
 import { type M, mSource, msg, plural, part } from "gt-react";
 import {
@@ -1984,6 +1985,8 @@ function deriveTimelineTurnFolds(
   });
 }
 
+const NO_DETAIL_RUNS: ReadonlyMap<RunId, string> = new Map();
+
 export function deriveMessagesTimelineRows(
   input: {
     locale?: string;
@@ -3017,11 +3020,27 @@ export function deriveMessagesTimelineRows(
     }
   }
 
-  const result = attachRunMeta(
+  const result = withRunDetailRows(
     attachTrailingToolGroupsToAssistant(
       attachCreatedThreadSummaries(nextRows, timelineEntries, collapsedFoldMemberIds),
     ),
-    input.detailRuns,
+    input.detailRuns ?? NO_DETAIL_RUNS,
+    {
+      startOf: (row) =>
+        row.kind === "message" && row.message.role === "user"
+          ? (row.message.runId ?? null)
+          : undefined,
+      footerOf: (row) =>
+        row.kind === "assistant-meta" || (row.kind === "message" && row.showAssistantMeta)
+          ? row.message.runId
+          : null,
+      detailRow: (runId, createdAt) => ({
+        kind: "run-meta",
+        id: `run-meta:${runId}`,
+        createdAt,
+        runId,
+      }),
+    },
   );
   return result.map((row, index) => {
     if (timelineRowIsWorkLog(row) && timelineRowIsWorkLog(result[index + 1])) {
@@ -3036,37 +3055,6 @@ export function deriveMessagesTimelineRows(
     if (!groupedWithNext && !groupedWithPrevious) return row;
     return { ...row, groupedWithNext, groupedWithPrevious, continuesSteer };
   });
-}
-
-/** A run without a reply has no footer to hold its details, so it gets a row of its own. */
-function attachRunMeta(
-  rows: ReadonlyArray<MessagesTimelineRow>,
-  detailRuns: ReadonlyMap<RunId, string> = new Map(),
-): ReadonlyArray<MessagesTimelineRow> {
-  const answered = new Set(
-    rows.flatMap((row) =>
-      row.kind === "assistant-meta" || (row.kind === "message" && row.showAssistantMeta)
-        ? [row.message.runId]
-        : [],
-    ),
-  );
-  const result: MessagesTimelineRow[] = [];
-  let open: RunId | null = null;
-  const close = () => {
-    const createdAt = open === null || answered.has(open) ? undefined : detailRuns.get(open);
-    if (open !== null && createdAt !== undefined)
-      result.push({ kind: "run-meta", id: `run-meta:${open}`, createdAt, runId: open });
-    open = null;
-  };
-  for (const row of rows) {
-    if (row.kind === "message" && row.message.role === "user" && row.message.runId !== open) {
-      close();
-      open = row.message.runId ?? null;
-    }
-    result.push(row);
-  }
-  close();
-  return result;
 }
 
 function timelineRowIsOwnUserMessage(

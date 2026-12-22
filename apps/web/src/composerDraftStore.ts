@@ -43,6 +43,7 @@ import {
   type ScopedThreadRef,
   ThreadId,
   SnapShotSource,
+  RunId,
 } from "@t3tools/contracts";
 import {
   lazyScopedThreadKeySet,

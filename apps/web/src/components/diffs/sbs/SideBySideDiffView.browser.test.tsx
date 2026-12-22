@@ -1250,6 +1250,11 @@ describe("Go to Declaration at the caret", () => {
     // then in the empty second line.
     await placeCaret(screen, "additions", 3, 6, colours.arrive);
     expect(colouredPiecesOf(rowByNumber(screen, "additions", 3)!)).toBeGreaterThan(0);
+    const caret = document.getSelection()!;
+    const beforeCaret = document.createRange();
+    beforeCaret.selectNodeContents(one(rowByNumber(screen, "additions", 3)!, ".sbs-code")!);
+    beforeCaret.setEnd(caret.anchorNode!, caret.anchorOffset);
+    expect(beforeCaret.toString()).toBe("const ");
     await userEvent.keyboard(GO_TO_DECLARATION);
     await placeCaret(screen, "additions", 1, 8);
     await placeCaret(screen, "additions", 2, 0);

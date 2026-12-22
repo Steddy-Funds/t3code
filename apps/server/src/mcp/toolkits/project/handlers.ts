@@ -54,6 +54,7 @@ import {
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
+import { agentThreadPlace, type AgentThreadPlace } from "../../ThreadPlace.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as SpawnGroup from "../../spawnGroup.ts";
@@ -529,20 +530,6 @@ const launchesThread = McpToolAccess.startsThreads(
               startFromOrigin: projectSettings.newWorktreesStartFromOrigin,
             }
           : requestedStrategy;
-      // Reject unresolved base refs and blocked branch names before accepting a launch; worktree provisioning happens later.
-      if (!replaying && strategy?.type === "worktree")
-        yield* ThreadLaunch.ThreadLaunchService.pipe(
-          Effect.flatMap((launches) =>
-            launches.checkWorktreeBase({ projectId, workspaceStrategy: strategy }),
-          ),
-          Effect.mapError(
-            (error) =>
-              new OrchestratorMcpFailure({
-                code: "invalid_request",
-                message: `${error.message} No thread was created. ${worktreeCheckHint(error, strategy)}`,
-              }),
-          ),
-        );
       // A caller outside a thread has nothing to inherit, so it starts with the
       // project's effective defaults, as the composer does. Its mode stays
       // within the ceiling it was approved with.
@@ -585,6 +572,50 @@ const launchesThread = McpToolAccess.startsThreads(
           )?.supportedRuntimeModes,
         });
       }
+      // A blank message is no message: clients that fill every optional field send "".
+      const initialMessage =
+        !input.message?.trim() && attachments.length === 0
+          ? undefined
+          : {
+              messageId,
+              ...(caller === undefined ? {} : { senderThreadId: caller.id }),
+              text: input.message ?? "",
+              attachments,
+              ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
+            };
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const started: AgentThreadPlace = replaying
+        ? { place: "machine" }
+        : yield* agentThreadPlace(scope, launches, {
+            projectId,
+            modelSelection,
+            runtimeMode: startedRuntimeMode,
+            interactionMode,
+            workspaceStrategy: strategy ?? { type: "root" },
+            // The project's folder, when named, is a folder of this machine.
+            place:
+              input.place ?? (input.workspaceStrategy?.type === "root" ? "machine" : undefined),
+            initialMessage,
+            ...(linkOrigin === undefined ? {} : { linkOrigin }),
+          });
+      // Reject unresolved base refs and blocked branch names before accepting a launch; worktree provisioning happens later.
+      // A sandbox makes no branch here that could be taken already.
+      if (!replaying && strategy?.type === "worktree")
+        yield* launches
+          .checkWorktreeBase({
+            projectId,
+            workspaceStrategy:
+              started.place === "sandbox" ? { ...strategy, branch: undefined } : strategy,
+          })
+          .pipe(
+            Effect.mapError(
+              (error) =>
+                new OrchestratorMcpFailure({
+                  code: "invalid_request",
+                  message: `${error.message} No thread was created. ${worktreeCheckHint(error, strategy)}`,
+                }),
+            ),
+          );
       const result = yield* ThreadMessageIntake.launchThread({
         commandId,
         threadId,
@@ -598,18 +629,8 @@ const launchesThread = McpToolAccess.startsThreads(
         // A worker gets its caller's tools as they are now; later changes stay with the caller.
         ...(caller?.toolOverrides === undefined ? {} : { toolOverrides: caller.toolOverrides }),
         workspaceStrategy: strategy ?? { type: "root" },
-        // A blank message is no message: clients that fill every optional field send "".
-        ...(!input.message?.trim() && attachments.length === 0
-          ? {}
-          : {
-              initialMessage: {
-                messageId,
-                ...(caller === undefined ? {} : { senderThreadId: caller.id }),
-                text: input.message ?? "",
-                attachments,
-                ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
-              },
-            }),
+        place: started.place,
+        ...(initialMessage === undefined ? {} : { initialMessage }),
         createdBy: "agent",
         creationSource: "mcp",
         ...(linkOrigin === undefined ? {} : { linkOrigin }),
@@ -667,6 +688,8 @@ const launchesThread = McpToolAccess.startsThreads(
         modelSelection: thread.modelSelection,
         runId: run?.id ?? null,
         status: run?.status ?? null,
+        ...started,
+        ...(replaying && run?.place && { place: run.place }),
       };
     }),
   // The launched thread carries the caller's link, if it has one.

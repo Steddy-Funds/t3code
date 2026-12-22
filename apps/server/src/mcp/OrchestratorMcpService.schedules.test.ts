@@ -7,7 +7,7 @@ import * as Layer from "effect/Layer";
 
 import { layerUnbound } from "../compute/ComputeService.testkit.ts";
 import * as ProviderAdapters from "../orchestration-v2/ProviderAdapterRegistry.ts";
-import * as Launch from "../orchestration-v2/ThreadLaunchService.ts";
+import { layerOnMachine } from "../orchestration-v2/ThreadLaunchService.testkit.ts";
 import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
@@ -37,7 +37,7 @@ const dependencies = Layer.mergeAll(
   Layer.mock(Providers.ProviderRegistry)({}),
   Layer.mock(ProviderAdapters.ProviderAdapterRegistryV2)({}),
   Layer.mock(Threads.ThreadManagementService)({}),
-  Layer.mock(Launch.ThreadLaunchService)({}),
+  layerOnMachine(),
   Layer.mock(Git.GitVcsDriver)({}),
   Layer.mock(Secrets.SecretRequests)({}),
   Layer.mock(RemoteDelegation.RemoteDelegation)({}),
@@ -69,7 +69,10 @@ const fixture = Effect.gen(function* () {
   return { schedules, id: task.id };
 });
 
-const layer = Schedules.layer.pipe(Layer.provide(layerUnbound), Layer.provideMerge(dependencies));
+const layer = Schedules.layer.pipe(
+  Layer.provideMerge(layerUnbound),
+  Layer.provideMerge(dependencies),
+);
 
 it.effect("an MCP edit cannot recreate a concurrently deleted schedule", () =>
   Effect.gen(function* () {

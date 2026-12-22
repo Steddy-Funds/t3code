@@ -157,13 +157,16 @@ const family = Effect.gen(function* () {
       }),
     ),
   );
-  const access = (threadId: ThreadId) =>
+  const boundaryOf = (threadId: ThreadId, computeRevision?: number) =>
     boundary({
       threadId,
       providerSessionId: "session",
       providerInstanceId: ProviderInstanceId.make("codex"),
+      ...(computeRevision !== undefined && { computeRevision }),
     });
-  return { access, create, remove, resolve, store, threads };
+  const access = (threadId: ThreadId) =>
+    boundaryOf(threadId).pipe(Effect.map(({ compute }) => compute));
+  return { access, boundaryOf, create, remove, resolve, store, threads };
 });
 
 const commands: ComputeProcessOperation[] = [
@@ -209,7 +212,7 @@ it.effect(
 
 it.effect("a subagent, fork or side chat starts in its source's sandbox at its revision", () =>
   Effect.gen(function* () {
-    const { create, remove, resolve, store } = yield* family;
+    const { boundaryOf, create, remove, resolve, store } = yield* family;
     const scope = {
       kind: "sandbox" as const,
       target: ref(target),
@@ -263,6 +266,12 @@ it.effect("a subagent, fork or side chat starts in its source's sandbox at its r
       shared.map((thread) => thread.fork),
       [undefined, undefined, true],
     );
+    // The user's own thread may start others, on the machines it was given. Its helpers may not.
+    assert.deepEqual(yield* boundaryOf(owner, 3), {
+      compute: "bound_root",
+      machines: [environmentId],
+    });
+    assert.deepEqual(yield* boundaryOf(ThreadId.make("side"), 3), { compute: "bound" });
     const elsewhere = yield* start("elsewhere", { lineage, worktreePath: "/other" });
     assert.equal(elsewhere.status?.binding?.state, "blocked");
     // The sandbox was the source's to share.
@@ -518,6 +527,10 @@ it.effect(
         }
         for (const access of [undefined, "open", "offered"] as const)
           assert.isTrue(permitted(access, "tools/call", name));
+        assert.equal(
+          permitted("bound_root", "tools/call", name),
+          ["t3_thread_send", "t3_thread_launch", "create_threads", "schedule_task"].includes(name),
+        );
       }
       for (const name of [
         "pull_request_create",

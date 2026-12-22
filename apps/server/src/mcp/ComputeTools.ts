@@ -28,6 +28,7 @@ import { ThreadManagementService } from "../orchestration-v2/ThreadManagementSer
 import * as Invocation from "./McpInvocationContext.ts";
 
 type Access = Invocation.McpInvocationScope["compute"];
+type Boundary = Pick<Invocation.McpInvocationScope, "compute" | "machines">;
 
 const isFull = ({ runtimeMode, interactionMode }: ComputeAuthority) =>
   runtimeMode === "full-access" && interactionMode === "default";
@@ -57,16 +58,21 @@ const boundary = Effect.fn("ComputeTools.boundary")(function* (
   store: ComputeStore["Service"],
   service: ComputeService["Service"],
   thread: Invocation.McpThreadCaller,
-): Effect.fn.Return<Access, ComputeFailure | ComputeStoreError> {
+): Effect.fn.Return<Boundary, ComputeFailure | ComputeStoreError> {
   const { threadId, computeRevision } = thread;
+  const caller = { kind: "thread", threadId } as const;
   const status = (yield* store.bindings.get(threadId))?.value;
   if (status?.binding) {
     if (status.revision !== computeRevision || status.binding.state !== "bound")
       return yield* failure("stale_binding");
-    return "bound";
+    const authority = yield* service.authority(caller, { threadId });
+    if (!authority.own || !isFull(authority)) return { compute: "bound" };
+    const machines = authority.grants.flatMap(({ scope }) =>
+      scope.kind === "raw" ? [scope.target.environmentId] : [],
+    );
+    return { compute: "bound_root", machines };
   }
   if (computeRevision !== undefined) return yield* failure("stale_binding");
-  const caller = { kind: "thread", threadId } as const;
   const now = yield* Clock.currentTimeMillis;
   const above: ComputeGrant[] = [];
   let granted = false;
@@ -88,17 +94,17 @@ const boundary = Effect.fn("ComputeTools.boundary")(function* (
       if (!(yield* store.budget.get(1))?.value.policy.createWithoutAsking?.length) return false;
       return (yield* service.authority(caller, { threadId })).grants.length > 0;
     });
-    return (yield* offered.pipe(Effect.orElseSucceed(() => false))) ? "offered" : undefined;
+    return (yield* offered.pipe(Effect.orElseSucceed(() => false))) ? { compute: "offered" } : {};
   }
   const authority = yield* service.authority(caller, { threadId });
   const { grants } = authority;
   if (above.some(({ grantId }) => !grants.some((own) => own.grantId === grantId)))
-    return grants.length ? "granted" : "restricted";
-  if (!grants.length) return undefined;
-  if (grants.every(({ issuer }) => issuer === "setting")) return "offered";
+    return { compute: grants.length ? "granted" : "restricted" };
+  if (!grants.length) return {};
+  if (grants.every(({ issuer }) => issuer === "setting")) return { compute: "offered" };
   return isFull(authority) && grants.every(({ scope }) => scope.kind !== "raw")
-    ? "open"
-    : "granted";
+    ? { compute: "open" }
+    : { compute: "granted" };
 }, publicResult);
 
 export const makeBoundary = Effect.gen(function* () {
@@ -116,8 +122,8 @@ export const permitted = (access: Access, method: string, name: string) => {
     );
   if (!Invocation.isComputeConfined(access)) return true;
   if (method !== "tools/list" && method !== "tools/call") return false;
-  if (access === "bound") return isBoundTool(name);
   if (access === "restricted") return isDelegationTool(name);
+  if (access !== "granted") return isBoundTool(name, access === "bound_root");
   // Remote forwarding and indirect launches do not carry the compute delegation edge.
   return !/^(?:t3_thread_(?:send|launch|handoff|fork)|create_threads|t3_environment_link|schedule_task|workflow_|t3_workflow_|tool_call)/.test(
     name,

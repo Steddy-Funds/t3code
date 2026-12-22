@@ -1,6 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
-import { ScheduledTaskUpsertInput } from "@t3tools/contracts";
+import { type ComputeStartPlace, ScheduledTaskUpsertInput } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -14,7 +14,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { afterEach, vi } from "vite-plus/test";
 
 import { layerUnbound } from "../compute/ComputeService.testkit.ts";
-import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import { layerOnMachine } from "../orchestration-v2/ThreadLaunchService.testkit.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -31,7 +31,7 @@ const dependencies = Layer.mergeAll(
   NodeCrypto.layer,
   Scheduler.layer,
   ManagedPolicy.layerTest(),
-  Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+  layerOnMachine({
     launch: () => Effect.die("synthetic dispatch failure"),
     isNonGitProject: () => Effect.succeed(false),
   }),
@@ -58,6 +58,54 @@ const input = {
   runtimeMode: "full-access",
   interactionMode: "default",
 };
+
+it.effect("a task saved before there was a place runs here, a new one in the default place", () => {
+  const launched: Array<ComputeStartPlace | undefined> = [];
+  const layer = ScheduledTaskService.layer.pipe(
+    Layer.provide(layerUnbound),
+    Layer.provide(
+      layerOnMachine({
+        placeOf: ({ place }) => Effect.succeed({ place: place ?? "sandbox" }),
+        launch: ({ place }) =>
+          Effect.suspend(() => {
+            launched.push(place);
+            return Effect.die("synthetic dispatch failure");
+          }),
+      }),
+    ),
+    Layer.provide(dependencies),
+  );
+  return Effect.gen(function* () {
+    const service = yield* ScheduledTaskService.ScheduledTaskService;
+    const sql = yield* SqlClient.SqlClient;
+    const fields = yield* decodeInput({
+      ...input,
+      schedule: { type: "interval", everyMs: 60_000 },
+    });
+    const { commandId: _, ...edit } = fields;
+    const { id } = (yield* service.upsert(fields)).task;
+    const place = service
+      .list()
+      .pipe(Effect.map(({ tasks }) => tasks.find((task) => task.id === id)?.place));
+    expect(yield* place).toBe("sandbox");
+    yield* service.runNow({ id });
+
+    yield* sql`UPDATE scheduled_tasks SET workspace_strategy_json = '{"type":"root"}'`;
+    yield* service.upsert({ ...edit, id, title: "Renamed" });
+    expect(yield* place).toBeUndefined();
+    yield* service.runNow({ id });
+
+    yield* service.upsert({ ...edit, id, place: "sandbox" });
+    yield* service.upsert({ ...edit, id, title: "Renamed again" });
+    expect(yield* place).toBe("sandbox");
+    yield* service.runNow({ id });
+    expect(launched).toEqual(["sandbox", "machine", "sandbox"]);
+  }).pipe(
+    Effect.provide(layer),
+    Effect.provideService(ServerActivation, Effect.never),
+    Effect.provide(SqlitePersistence.layerMemory),
+  );
+});
 
 it.effect.each([
   {
@@ -132,7 +180,7 @@ const slowLaunchLayer = ScheduledTaskService.layer.pipe(
   Layer.provide(
     Layer.merge(
       dependencies,
-      Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+      layerOnMachine({
         launch: () => TestClock.adjust("2 minutes").pipe(Effect.andThen(Effect.die("synthetic"))),
       }),
     ),
@@ -188,7 +236,7 @@ it.effect("starts a timed run only after its gate script exits 0", () =>
       Layer.provide(
         Layer.mergeAll(
           dependencies,
-          Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+          layerOnMachine({
             launch: () =>
               Deferred.succeed(launched, undefined).pipe(Effect.andThen(Effect.die("synthetic"))),
           }),

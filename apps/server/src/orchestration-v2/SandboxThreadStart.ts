@@ -130,10 +130,18 @@ export const make = Effect.gen(function* () {
     reuseExistingThread,
     workspaceStrategy: strategy,
     modelSelection,
+    linkOrigin,
+    workflowRun,
     ...input
   }: Pick<
     ThreadLaunchInput,
-    "projectId" | "modelSelection" | "runtimeMode" | "interactionMode" | "workspaceStrategy"
+    | "projectId"
+    | "modelSelection"
+    | "runtimeMode"
+    | "interactionMode"
+    | "workspaceStrategy"
+    | "linkOrigin"
+    | "workflowRun"
   > & {
     readonly place?: ComputeStartPlace | undefined;
     readonly initialMessage?: object | undefined;
@@ -144,6 +152,8 @@ export const make = Effect.gen(function* () {
     };
     // Without a message there is no turn yet that could wait for a sandbox.
     if (!initialMessage) return machine;
+    // Neither has the right to make a sandbox without someone being asked.
+    if (linkOrigin || workflowRun) return machine;
     if (place) return { ...machine, place };
     // A thread that exists stays where it is.
     if (reuseExistingThread || strategy.type === "existing_worktree") return machine;

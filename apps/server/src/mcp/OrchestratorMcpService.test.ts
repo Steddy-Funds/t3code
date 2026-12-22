@@ -10,6 +10,8 @@ import {
   MessageId,
   NodeId,
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
+  type ComputeStartPlace,
+  type ComputeStartProblem,
   type OrchestratorMcpCapabilitiesResult,
   type Project,
   OrchestratorMcpTarget,
@@ -63,7 +65,8 @@ import {
 } from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ServerConfig from "../config.ts";
-import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import { layerStub, layerUnbound } from "../compute/ComputeService.testkit.ts";
+import { layerOnMachine } from "../orchestration-v2/ThreadLaunchService.testkit.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -83,7 +86,8 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 const decodeTarget = Schema.decodeUnknownEffect(OrchestratorMcpTarget);
 
 const layerOrchestratorService = OrchestratorMcpService.layer.pipe(
-  Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
+  Layer.provide(layerUnbound),
+  Layer.provide(layerOnMachine()),
   Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
 );
 
@@ -2363,8 +2367,9 @@ describe("OrchestratorMcpService provider resolution", () => {
             detail: "fatal: not a git repository (or any of the parent directories): .git",
           });
         const layerService = OrchestratorMcpService.layer.pipe(
+          Layer.provide(layerUnbound),
           Layer.provide(
-            Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+            layerOnMachine({
               isNonGitProject: () => Effect.succeed(true),
               childWorktreeRepositories: () => Effect.succeed([{ path: `${workspaceRoot}/a` }]),
             }),
@@ -2470,7 +2475,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(RemoteDelegation.RemoteDelegation)({}),
           Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
-          Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+          layerOnMachine({
             isNonGitProject: () => Effect.succeed(false),
           }),
           Layer.succeed(GitVcsDriver.GitVcsDriver, git),
@@ -2490,7 +2495,14 @@ describe("OrchestratorMcpService provider resolution", () => {
             "release",
             "the child's workspace names only the parent's commit, so other repositories fall back to their default branch",
           );
-        }).pipe(Effect.provide(OrchestratorMcpService.layer.pipe(Layer.provide(dependencies))));
+        }).pipe(
+          Effect.provide(
+            OrchestratorMcpService.layer.pipe(
+              Layer.provide(layerUnbound),
+              Layer.provide(dependencies),
+            ),
+          ),
+        );
       }).pipe(
         Effect.provide(
           Layer.mergeAll(
@@ -2695,8 +2707,9 @@ describe("OrchestratorMcpService provider resolution", () => {
           ServerSettings.layerTest(),
         );
         const layerService = OrchestratorMcpService.layer.pipe(
+          Layer.provide(layerUnbound),
           Layer.provide(
-            Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+            layerOnMachine({
               prepareRun: (input) =>
                 input.runId === childRunId ? Deferred.succeed(prepared, undefined) : Effect.void,
             }),
@@ -2966,6 +2979,225 @@ describe("OrchestratorMcpService provider resolution", () => {
           assert.equal(untouched.runs.length, 0);
         }).pipe(Effect.provide(layerTest));
       }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
+  it.effect("starts an agent's threads in the default place, unless it may and does choose", () =>
+    Effect.gen(function* () {
+      const driver = ProviderDriverKind.make("codex");
+      const cwd = yield* checkpointWorkspace("mcp-place");
+      const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+        {
+          instanceId: codexInstanceId,
+          driver,
+          getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+          planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+          openSession: () => Effect.die("No provider runs here."),
+        },
+      ]);
+      const layerDatabase = SqlitePersistence.layerMemory;
+      const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
+        { name: "mcp-place", runtimePolicyOverride: { cwd } },
+        layerRegistry,
+        { databaseLayer: layerDatabase, runEffectWorker: false },
+      );
+      const layerThreads = ThreadManagementService.layer.pipe(
+        Layer.provideMerge(layerOrchestrator),
+        Layer.provide(
+          LegacyV1ThreadImporter.layer.pipe(
+            Layer.provide(layerOrchestrator),
+            Layer.provide(layerDatabase),
+          ),
+        ),
+        Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
+        Layer.provideMerge(ServerSettings.layerTest()),
+      );
+      let problem: ComputeStartProblem | undefined;
+      let ownSandbox: ThreadId | undefined;
+      const prepared: string[] = [];
+      const layerTest = OrchestratorMcpService.layer.pipe(
+        Layer.provide(
+          layerStub({
+            bound: (threadId) => Effect.sync(() => threadId === ownSandbox),
+            authority: () => Effect.succeed({ grants: [{ scope: { kind: "create" } }] } as never),
+            binding: (_, { threadId }) =>
+              Effect.sync(
+                () =>
+                  ({
+                    threadId,
+                    revision: 3,
+                    binding: threadId === ownSandbox ? { workspaceId: "its-own" } : null,
+                  }) as never,
+              ),
+            bringCommits: (actor, input) =>
+              Effect.sync(() => {
+                assert.deepEqual(actor, { kind: "thread", threadId: ownSandbox! });
+                assert.include(input, { bindingRevision: 3, push: false, orSaved: true });
+                return { branch: "t3/look", applied: true, uncommitted: 2, problems: [] } as never;
+              }),
+          }),
+        ),
+        Layer.provide(
+          layerOnMachine({
+            isNonGitProject: () => Effect.succeed(false),
+            threadStart: () =>
+              Effect.sync(() => ({ default: "sandbox", ...(problem && { problem }) })),
+            placeOf: ({ place, initialMessage }) =>
+              Effect.sync(() => {
+                if (place) return { place };
+                if (!initialMessage) return { place: "machine" };
+                return problem ? { place: "machine", problem } : { place: "sandbox" };
+              }),
+            prepareRun: ({ threadId }) => Effect.sync(() => void prepared.push(threadId)),
+          }),
+        ),
+        Layer.provide(
+          Layer.mock(GitVcsDriver.GitVcsDriver)({
+            resolveCommit: () => Effect.succeed({ commitSha: "a".repeat(40) }),
+          }),
+        ),
+        Layer.provideMerge(layerThreads),
+        Layer.provide(
+          Layer.mergeAll(
+            NodeServices.layer,
+            NodeCrypto.layer,
+            layerRegistry,
+            providerRegistryLayer([
+              providerSnapshot({ instanceId: codexInstanceId, driver, model: "gpt-5.4" }),
+            ]),
+            Layer.mock(ProjectService.ProjectService)({
+              getById: () =>
+                Effect.succeedSome({ id: projectId, title: "Demo", workspaceRoot: cwd } as never),
+            }),
+            Layer.mock(SecretRequests.SecretRequests)({}),
+            Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+            Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+          ),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const byUser = { createdBy: "user", creationSource: "web" } as const;
+        const open = Effect.fnUntraced(function* (threadId: ThreadId) {
+          yield* orchestrator.dispatch({
+            ...byUser,
+            type: "thread.create",
+            commandId: CommandId.make(`create:${threadId}`),
+            threadId,
+            projectId,
+            title: "Thread",
+            modelSelection: { instanceId: codexInstanceId, model: "gpt-5.4" },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: cwd,
+          });
+        });
+        yield* open(parentThreadId);
+        yield* orchestrator.dispatch({
+          ...byUser,
+          type: "message.dispatch",
+          commandId: CommandId.make("parent:start"),
+          threadId: parentThreadId,
+          messageId: MessageId.make("parent:message"),
+          text: "Start some threads.",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        });
+        const lastRun = (threadId: ThreadId) =>
+          orchestrator.getThreadProjection(threadId).pipe(Effect.map(({ runs }) => runs.at(-1)));
+        const create = (
+          caller: McpInvocationScope,
+          thread: { readonly prompt?: string; readonly place?: ComputeStartPlace },
+        ) =>
+          service
+            .createThreads(caller, { threads: [thread] })
+            .pipe(Effect.map(({ threads }) => threads[0]!));
+        const delegate = (
+          caller: McpInvocationScope,
+          input: { readonly isolation?: "shared" | "worktree"; readonly place?: ComputeStartPlace },
+        ) => service.delegateTask(caller, { task: "Look around.", mode: "async", ...input });
+        const prompt = "Start work.";
+        const fromParentCommit = { type: "worktree" as const, baseRef: "a".repeat(40) };
+
+        const byDefault = yield* create(scope, { prompt });
+        assert.equal(byDefault.place, "sandbox");
+        const run = (yield* lastRun(byDefault.threadId))!;
+        assert.include(run, { status: "preparing", place: "sandbox" });
+        assert.include(run.workspacePreparation, fromParentCommit);
+        assert.deepEqual(prepared, [byDefault.threadId]);
+        const chosen = yield* create(scope, { prompt, place: "machine" });
+        assert.equal(chosen.place, "machine");
+        assert.isUndefined(chosen.placeReason);
+        assert.notEqual((yield* lastRun(chosen.threadId))?.status, "preparing");
+        const silent = yield* create(scope, {});
+        assert.include(silent.placeReason, "without a first message");
+
+        const shared = yield* delegate(scope, {});
+        assert.isUndefined(shared.place);
+        assert.isUndefined((yield* lastRun(shared.childThreadId!))?.place);
+        const separate = yield* delegate(scope, { isolation: "worktree" });
+        assert.equal(separate.place, "sandbox");
+        const childRun = (yield* lastRun(separate.childThreadId!))!;
+        assert.include(childRun, { status: "preparing", place: "sandbox" });
+        assert.include(childRun.workspacePreparation, fromParentCommit);
+        ownSandbox = separate.childThreadId!;
+        const left = Effect.fnUntraced(function* ({ taskId }: { readonly taskId: NodeId }) {
+          yield* service.cancelTask(scope, { taskId });
+          return (yield* service.taskStatus(scope, taskId)).work;
+        });
+        assert.isUndefined((yield* service.taskStatus(scope, separate.taskId)).work);
+        assert.deepEqual(yield* left(separate), { branch: "t3/look", uncommitted: 2 });
+        assert.isUndefined(yield* left(shared));
+        const checkout = yield* delegate(scope, { isolation: "worktree", place: "machine" });
+        assert.equal(checkout.place, "machine");
+        assert.isUndefined((yield* lastRun(checkout.childThreadId!))?.place);
+
+        const sandboxed: McpInvocationScope = { ...scope, compute: "bound_root", machines: [] };
+        const allowed: McpInvocationScope = { ...sandboxed, machines: [scope.environmentId] };
+        const inside = yield* create(sandboxed, { prompt });
+        assert.equal(inside.place, "sandbox");
+        assert.equal((yield* lastRun(inside.threadId))?.workspacePreparation?.type, "root");
+        for (const refused of [
+          yield* Effect.flip(create(sandboxed, { prompt, place: "machine" })),
+          yield* Effect.flip(delegate(sandboxed, { place: "machine" })),
+        ])
+          assert.include(refused.message, "request_machine_access");
+        assert.equal((yield* create(allowed, { prompt, place: "machine" })).place, "machine");
+
+        // It may write to work in a sandbox and answer who wrote to it, and to no other thread.
+        const send = (caller: McpInvocationScope, threadId: ThreadId, clientRequestId: string) =>
+          service.sendToThread(caller, { threadId, message: "Hello.", clientRequestId });
+        yield* send(sandboxed, inside.threadId, "to-sandbox");
+        const other = ThreadId.make("thread:mcp-place-other");
+        yield* open(other);
+        const unasked = yield* send(sandboxed, other, "unasked").pipe(Effect.flip);
+        assert.include(unasked.message, "request_machine_access");
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "agent",
+          creationSource: "mcp",
+          commandId: CommandId.make("other:ask"),
+          threadId: parentThreadId,
+          senderThreadId: other,
+          messageId: MessageId.make("other:question"),
+          text: "How far are you?",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+        });
+        assert.equal((yield* send(sandboxed, other, "answer")).threadId, other);
+
+        problem = { reason: "submodules" };
+        const instead = yield* create(scope, { prompt });
+        assert.equal(instead.place, "machine");
+        assert.include(instead.placeReason, "submodules");
+        const impossible = yield* create(scope, { prompt, place: "sandbox" }).pipe(Effect.flip);
+        assert.include(impossible.message, "submodules");
+        const nowhere = yield* create(sandboxed, { prompt }).pipe(Effect.flip);
+        assert.include(nowhere.message, "submodules");
+        assert.include(nowhere.message, "request_machine_access");
+      }).pipe(Effect.provide(layerTest));
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
   it.effect.each(["local", "remote"] as const)(
@@ -3437,7 +3669,8 @@ describe("OrchestratorMcpService provider resolution", () => {
       created?: Ref.Ref<ReadonlyArray<ScheduledTask>>,
     ) =>
       OrchestratorMcpService.layer.pipe(
-        Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
+        Layer.provide(layerUnbound),
+        Layer.provide(layerOnMachine()),
         Layer.provide(
           Layer.mock(GitVcsDriver.GitVcsDriver)({
             resolvePrimaryRemoteName: () => Effect.succeed("origin"),
@@ -3665,7 +3898,8 @@ describe("OrchestratorMcpService provider resolution", () => {
       } = { project: existing.modelSelection },
     ) =>
       OrchestratorMcpService.layer.pipe(
-        Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
+        Layer.provide(layerUnbound),
+        Layer.provide(layerOnMachine()),
         Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)(git)),
         Layer.provide(
           Layer.mergeAll(

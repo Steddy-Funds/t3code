@@ -121,8 +121,11 @@ export interface ThreadLaunchInput {
   /** The group a new thread starts in. */
   readonly group?: ThreadGroup;
   readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
-  /** Its first turn waits for a sandbox. `workspaceStrategy` then names the commit to copy. */
-  readonly place?: "sandbox" | undefined;
+  /**
+   * Omitted: the server's default. In a sandbox the first turn waits for it, and
+   * `workspaceStrategy` names the commit to copy.
+   */
+  readonly place?: ComputeStartPlace | undefined;
   readonly initialMessage?: ThreadLaunchInitialMessage;
   readonly importedNativeThread?: {
     readonly ref: {
@@ -1626,7 +1629,8 @@ const make = Effect.gen(function* () {
               },
             )
           : input.workspaceStrategy;
-      const place = input.place && { place: input.place };
+      const { place: decided } = yield* sandboxStart.placeOf(input);
+      const place = decided === "sandbox" && { place: decided };
       // A sandbox has a branch of its own, and none is made here.
       const initialBranch =
         place && workspaceStrategy.type === "worktree"

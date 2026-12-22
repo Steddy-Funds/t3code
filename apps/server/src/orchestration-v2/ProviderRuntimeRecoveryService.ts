@@ -29,6 +29,7 @@ import {
   restartContinuationRun,
   restartStopRequested,
 } from "./RestartContinuation.ts";
+import { workspacePreparationFailureItem } from "./WorkspacePreparation.ts";
 import { isBufferedProviderNotification } from "./NotificationMailbox.ts";
 import { queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
 import {
@@ -707,7 +708,8 @@ export const make = Effect.gen(function* () {
       }
       for (const run of runs) {
         // Kept as one that can be tried again: cancelled, its thread would go on on this machine.
-        const status = run.status === "preparing" && run.place ? "interrupted" : "cancelled";
+        const sandboxStart = run.status === "preparing" && run.place === "sandbox";
+        const status = sandboxStart ? "failed" : "cancelled";
         events.push({
           id: yield* allocateEventId(),
           type: "run.updated",
@@ -750,7 +752,7 @@ export const make = Effect.gen(function* () {
             nodeId: node.id,
             providerInstanceId: run.providerInstanceId,
             occurredAt: now,
-            payload: { ...node, status: "cancelled", completedAt: now },
+            payload: { ...node, status, completedAt: now },
           });
         }
         for (const providerTurn of projection.providerTurns.filter(
@@ -822,6 +824,34 @@ export const make = Effect.gen(function* () {
             occurredAt: now,
             payload: { ...cancelledItem(item, now), status },
           });
+        }
+        const providerThread = projection.providerThreads.find(
+          ({ id }) => id === run.providerThreadId,
+        );
+        if (sandboxStart && providerThread) {
+          events.push({
+            id: yield* allocateEventId(),
+            type: "turn-item.updated",
+            threadId: projection.thread.id,
+            runId: run.id,
+            ...(run.rootNodeId === null ? {} : { nodeId: run.rootNodeId }),
+            providerInstanceId: run.providerInstanceId,
+            occurredAt: now,
+            payload: workspacePreparationFailureItem({
+              driver: providerThread.driver,
+              run,
+              ordinal: 0,
+              now,
+              failure: {
+                class: "validation_error",
+                message: `The server ${trigger === "startup" ? "restarted" : "shut down"} while the sandbox was being made.`,
+                code: null,
+                retryable: false,
+                sandbox: { problem: { reason: "other" } },
+              },
+            }),
+          });
+          continue;
         }
         // Queued runs and unsent resumes leave no visible turn behind, so there is nothing to explain.
         if (run.status === "queued" || unsentResumeRunIds.includes(run.id)) continue;

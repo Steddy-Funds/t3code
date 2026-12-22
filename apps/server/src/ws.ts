@@ -2766,22 +2766,6 @@ export const layerWsRpc = (
                           managesProviders:
                             currentSession.scopes.includes(AuthProvidersManageScope),
                         },
-                      ).pipe(
-                        // Queued behind a sandbox that was never made, it is another try for that.
-                        Effect.tap(({ storedEvents }) =>
-                          command.type === "message.dispatch" &&
-                          storedEvents.some(
-                            ({ event }) =>
-                              event.type === "run.created" && event.payload.status === "queued",
-                          )
-                            ? threadLaunch
-                                .retrySandbox({
-                                  commandId: CommandId.make(`${command.commandId}:sandbox`),
-                                  threadId: command.threadId,
-                                })
-                                .pipe(Effect.ignoreCause({ log: true }))
-                            : Effect.void,
-                        ),
                       )
                   ).pipe(Effect.provide(intakeContext)),
                 )

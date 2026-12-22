@@ -163,6 +163,7 @@ interface HarnessOptions {
     dispatch: ThreadManagement.ThreadManagementService["Service"]["dispatch"],
   ) => ReturnType<ThreadManagement.ThreadManagementService["Service"]["dispatch"]>;
   readonly compute?: Layer.Layer<ComputeService>;
+  readonly startsTurns?: boolean;
   readonly isGitRepository?: CheckpointStore.CheckpointStore["Service"]["isGitRepository"];
 }
 
@@ -172,7 +173,7 @@ function makeHarness(options: HarnessOptions = {}) {
   const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
     { name: "thread-launch" },
     layerRegistry,
-    { databaseLayer: layerDatabase, runEffectWorker: false },
+    { databaseLayer: layerDatabase, runEffectWorker: options.startsTurns ?? false },
   );
   const layerServerSettings = ServerSettings.layerTest(options.serverSettings);
   const layerReceipts = CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase));
@@ -2326,7 +2327,6 @@ it.effect("shared intake preserves durable attachment bytes after a lost launch 
         prepareRun: launches.prepareRun,
         threadStart: launches.threadStart,
         placeOf: launches.placeOf,
-        retrySandbox: launches.retrySandbox,
       }),
       Effect.flip,
     );
@@ -3508,7 +3508,6 @@ it.effect("starts a thread in its sandbox, and again for the next message after 
       creationSource: "web",
     });
     assert.equal(second.delivery, "queued");
-    yield* launches.retrySandbox({ commandId: CommandId.make("command:launch:again"), threadId });
     const started = yield* awaitRunStatus(threadId, "starting");
     assert.equal(started.runs[0]?.id, failed?.id);
     assert.isUndefined(started.runs[0]?.workspacePreparation);
@@ -3516,11 +3515,58 @@ it.effect("starts a thread in its sandbox, and again for the next message after 
       { commit: "a".repeat(40), branch: "main" },
       { commit: "a".repeat(40), branch: "main" },
     ]);
-    // It has its sandbox, so another message is no reason to make one.
-    yield* launches.retrySandbox({ commandId: CommandId.make("command:launch:third"), threadId });
-    assert.lengthOf(sources, 2);
     assert.isNull(started.thread.worktreePath);
     expect(harness.createWorktree).not.toHaveBeenCalled();
+  }).pipe(Effect.provide(harness.layer));
+});
+
+it.effect("makes a sandbox for the message after a cancelled start, which stays cancelled", () => {
+  const making = Deferred.makeUnsafe<void>();
+  const again = Deferred.makeUnsafe<void>();
+  const compute = layerStarts(() =>
+    Deferred.succeed(making, undefined).pipe(
+      Effect.flatMap((first) =>
+        first ? Effect.never : Deferred.succeed(again, undefined).pipe(Effect.as({})),
+      ),
+    ),
+  );
+  const harness = makeHarness({
+    adapters: [{ ...adapter, computeV1: true }],
+    compute: compute.layer,
+    git: sandboxGit,
+    startsTurns: true,
+  });
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+    const { threadId } = yield* launches.launch({
+      ...launchInput({
+        command: "command:launch:cancelled",
+        thread: "thread:launch:cancelled",
+        message: "First message",
+      }),
+      place: "sandbox",
+    });
+    yield* Deferred.await(making);
+    assert.isTrue(yield* tracker.cancel(threadId));
+    yield* awaitRunStatus(threadId, "interrupted");
+    const next = yield* threads.sendToThread({
+      projectId,
+      commandId: CommandId.make("command:launch:cancelled:next"),
+      threadId,
+      messageId: MessageId.make("message:launch:cancelled:next"),
+      text: "Next message",
+      attachments: [],
+      mode: "auto",
+      createdBy: "user",
+      creationSource: "web",
+    });
+    assert.equal(next.delivery, "started");
+    yield* Deferred.await(again);
+    const { runs } = yield* threads.getThreadProjection(threadId);
+    assert.equal(runs[0]?.status, "interrupted");
+    assert.equal(runs[1]?.place, "sandbox");
   }).pipe(Effect.provide(harness.layer));
 });
 

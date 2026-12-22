@@ -809,8 +809,7 @@ export function createThreadSandboxAtoms(options: {
   /** Whether work comes back with a thread there, and an ended sandbox can start again. */
   const returnAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make(
-      (get) =>
-        get(options.config(environmentId))?.environment.capabilities.computeReturn === true,
+      (get) => get(options.config(environmentId))?.environment.capabilities.computeReturn === true,
     ).pipe(Atom.withLabel(`compute:return-supported:${environmentId}`)),
   );
 

@@ -402,7 +402,8 @@ function StartAgain({ threadRef, status }: Pick<BoundProps, "threadRef" | "statu
   const { allowed, pending, error, switchTo } = useSandboxSwitch(threadRef, status);
   const startsAgain = useAtomValue(computeReturnAtom(threadRef.environmentId));
   const asked = status.switching?.to === "sandbox";
-  if (!allowed || !startsAgain || (!asked && (status.continues || status.cannotContinue))) return null;
+  if (!allowed || !startsAgain || (!asked && (status.continues || status.cannotContinue)))
+    return null;
   return (
     <>
       {error ? (

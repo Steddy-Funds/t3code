@@ -42,6 +42,7 @@ const untouched: ComputeService["Service"] = {
   onBindingChange: unexpected,
   authority: unexpected,
   authorized: unexpected,
+  savedValues: unexpected,
   machines: unexpected,
   machineRequest: unexpected,
   session: unexpected,

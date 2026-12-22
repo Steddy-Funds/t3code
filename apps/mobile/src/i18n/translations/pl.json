@@ -2697,6 +2697,12 @@
   "3993cda2f9c34815": "Repozytoria wewnątrz folderu tego projektu stają się jego częścią, gdy tylko się tam pojawią.",
   "616ec985c9a18180": ["Dodaj ", ["name"]],
   "a359bc4328ef13ba": ["Wymienione w pliku obszaru roboczego · ", ["path"]],
+  "7b91f1dff48bbdf3": ["Nie udało się zapisać zmiany ", ["name"]],
+  "3d82e47755a19e14": ["Usunąć ", ["name"], "?"],
+  "e1fe752d0bed1cec": "Polecenia nie będą już mogły jej używać. Unieważnij też klucz tam, gdzie go utworzono, bo piaskownica może nadal zawierać kopię. Możesz dodać ją ponownie w przeglądarce lub aplikacji na komputerze.",
+  "6a8b45377cbe1a20": "T3 Code nadal ją ukrywa i pomija pliki, które ją zawierają, przy zapisywaniu i wypychaniu, dopóki piaskownica lub zapis może ją jeszcze zawierać.",
+  "9808798485d9eb72": "Usuń, to nie był sekret",
+  "8da524b4bb310141": "Usuń",
   "6b790262919a7486": [
     [
       "count",
@@ -2724,6 +2730,8 @@
   "8ae0bbf23e82945a": "Checkouty",
   "a7e28cc09bb85621": "Usuń checkout",
   "9d1ed461ed54d833": ["Repozytoria · ", ["environment"]],
+  "1629e29d244649dd": "Zapisane wartości",
+  "cc0adfcd95cdaca6": ["Zapisane wartości · ", ["environment"]],
   "538d8a4caf440163": "Wybierz połączone środowisko.",
   "70637b2572ccdabd": "Ograniczone uprawnienia",
   "edfb4e1dda239c75": [
@@ -8433,6 +8441,13 @@
       }
     ]
   ],
+  "f9a62d8fc9b63faf": [
+    ["path"],
+    " (zawiera ",
+    ["name"],
+    ", zapisaną wartość, którą usunięto lub zastąpiono)"
+  ],
+  "9a13e448e4e4b034": [["path"], " (zawiera zapisaną wartość ", ["name"], ")"],
   "358f554bb09029ed": "Serwer nie mógł odczytać swoich danych o piaskownicach.",
   "bb7a26ba59c29ef6": "Ten wątek nie ma dostępu do tej piaskownicy. Administrator może go przyznać.",
   "c47c56aa549bbc9f": "Powiązanie z tym komputerem się zmieniło. Powiąż go ponownie w sekcji Ustawienia, Połączenia.",
@@ -8756,6 +8771,10 @@
   "bc5b3e98befaf0e5": ["Środowisko ", ["environmentId"], " jest offline."],
   "a73d2c3ed489108b": ["Środowisko ", ["environmentId"], " jest zablokowane."],
   "c1600e511e771dce": ["Środowisko ", ["environmentId"], " nie jest połączone."],
+  "706d2488c425d873": "Dane logowania i klucze dla poleceń w piaskownicach tego projektu. Agent podaje nazwę wartości potrzebnej poleceniu, a polecenie otrzymuje ją jako zmienną środowiskową.",
+  "2839fda8f264bc95": "Użyj liter, cyfr i podkreśleń i nie zaczynaj od cyfry.",
+  "a25bd35d23a77e9a": "Polecenie już używa tej nazwy. Wybierz inną.",
+  "9be7fe1b4a4908ea": ["Wpisz od ", ["min"], " do ", ["max"], " znaków."],
   "90164b8a5bf68c9f": [
     "Nie udało się potwierdzić, że serwer wznowił działanie na t3@",
     ["version"],
@@ -13261,6 +13280,8 @@
   "29ae57a173db626e": "Nowsza wersja nie jest jeszcze dostępna.",
   "4e75e24839ff0af8": ["Usuń ", ["name"], " z projektu"],
   "37e80263a4e725ab": "Usuń",
+  "81ab183754e08ba1": ["Zezwól agentom na używanie ", ["name"]],
+  "8f8c7a03056194be": "Usuń",
   "fb3e47fd490abb12": "Wyczyść wyszukiwanie wątków",
   "73c444d8a301d049": "Najpierw otwórz formularz zaplanowanego zadania.",
   "82d19e72f239570e": "Brak pasujących wątków",
@@ -16826,6 +16847,7 @@
   "3e8b6e548f2f31b2": [["count"], " z ", ["repository"], ", commit ", ["commit"]],
   "f9b2b1de6e5fba04": "Dozwolone",
   "d9e1765307098ba6": "Uruchomiono",
+  "e5fd5f6dd378b3df": "Użyte zapisane wartości",
   "d57eef71f53204b9": "Koszt",
   "e5cb24b0dea0bdb7": "Bez dodatkowych kosztów",
   "c56e785c4113d6ed": [["cost"], " za piaskownicę"],

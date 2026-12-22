@@ -9,7 +9,7 @@ import { entryBlobs, packsOf, readBase } from "./Manifest.ts";
 import { runLogName } from "./RunLogs.ts";
 
 /** How long the files an ended run started from are kept. Its log has no such end. */
-const FILES_KEPT_MS = 14 * 24 * 60 * 60_000;
+export const FILES_KEPT_MS = 14 * 24 * 60 * 60_000;
 /** How much of both is kept in all. */
 const KEPT_BYTES = 5 * 1024 ** 3;
 

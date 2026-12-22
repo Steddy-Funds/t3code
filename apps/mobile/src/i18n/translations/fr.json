@@ -2604,6 +2604,12 @@
   "3993cda2f9c34815": "Les dépôts situés dans le dossier de ce projet en font partie dès qu’ils s’y trouvent.",
   "616ec985c9a18180": ["Ajouter ", ["name"]],
   "a359bc4328ef13ba": ["Listé dans le fichier d’espace de travail · ", ["path"]],
+  "7b91f1dff48bbdf3": ["Impossible d’enregistrer la modification de ", ["name"]],
+  "3d82e47755a19e14": ["Supprimer ", ["name"], " ?"],
+  "e1fe752d0bed1cec": "Les commandes ne pourront plus l’utiliser. Révoquez aussi la clé là où elle a été créée, car un bac à sable peut encore en contenir une copie. Vous pourrez l’ajouter à nouveau sur le web ou l’application de bureau.",
+  "6a8b45377cbe1a20": "T3 Code continue de la masquer et d’exclure des sauvegardes et des push les fichiers qui la contiennent, tant qu’un bac à sable ou une sauvegarde peut encore l’avoir.",
+  "9808798485d9eb72": "Supprimer, pas un secret",
+  "8da524b4bb310141": "Supprimer",
   "6b790262919a7486": [
     [
       "count",
@@ -2629,6 +2635,8 @@
   "8ae0bbf23e82945a": "Checkouts",
   "a7e28cc09bb85621": "Supprimer le checkout",
   "9d1ed461ed54d833": ["Dépôts · ", ["environment"]],
+  "1629e29d244649dd": "Valeurs enregistrées",
+  "cc0adfcd95cdaca6": ["Valeurs enregistrées · ", ["environment"]],
   "538d8a4caf440163": "Sélectionnez un environnement connecté.",
   "70637b2572ccdabd": "Autorisations limitées",
   "edfb4e1dda239c75": [
@@ -7763,6 +7771,13 @@
       }
     ]
   ],
+  "f9a62d8fc9b63faf": [
+    ["path"],
+    " (contient ",
+    ["name"],
+    ", une valeur enregistrée qui a été supprimée ou remplacée)"
+  ],
+  "9a13e448e4e4b034": [["path"], " (contient la valeur enregistrée ", ["name"], ")"],
   "358f554bb09029ed": "Le serveur n’a pas pu lire ses données sur les bacs à sable.",
   "bb7a26ba59c29ef6": "Ce fil n’a pas accès à ce bac à sable. Un administrateur peut le lui accorder.",
   "c47c56aa549bbc9f": "Le lien avec cette machine a changé. Associez-la de nouveau dans Paramètres, Connexions.",
@@ -8081,6 +8096,10 @@
   "bc5b3e98befaf0e5": ["L’environnement ", ["environmentId"], " est hors ligne."],
   "a73d2c3ed489108b": ["L’environnement ", ["environmentId"], " est bloqué."],
   "c1600e511e771dce": ["L’environnement ", ["environmentId"], " n’est pas connecté."],
+  "706d2488c425d873": "Identifiants et clés pour les commandes dans les bacs à sable de ce projet. Un agent nomme la valeur dont une commande a besoin, et la commande la reçoit comme variable d’environnement.",
+  "2839fda8f264bc95": "Utilisez des lettres, des chiffres et des tirets bas, sans commencer par un chiffre.",
+  "a25bd35d23a77e9a": "Une commande utilise déjà ce nom. Choisissez-en un autre.",
+  "9be7fe1b4a4908ea": ["Saisissez entre ", ["min"], " et ", ["max"], " caractères."],
   "90164b8a5bf68c9f": [
     "Impossible de confirmer que le serveur a redémarré sur t3@",
     ["version"],
@@ -12313,6 +12332,8 @@
   "29ae57a173db626e": "Aucune version plus récente n’est encore disponible.",
   "4e75e24839ff0af8": ["Retirer ", ["name"], " du projet"],
   "37e80263a4e725ab": "Retirer",
+  "81ab183754e08ba1": ["Autoriser les agents à utiliser ", ["name"]],
+  "8f8c7a03056194be": "Supprimer",
   "fb3e47fd490abb12": "Effacer la recherche de fils",
   "73c444d8a301d049": "Ouvrez d’abord un formulaire de tâche planifiée.",
   "82d19e72f239570e": "Aucun fil correspondant",
@@ -15738,6 +15759,7 @@
   "3e8b6e548f2f31b2": [["count"], " de ", ["repository"], " à ", ["commit"]],
   "f9b2b1de6e5fba04": "Autorisé",
   "d9e1765307098ba6": "Lancé",
+  "e5fd5f6dd378b3df": "Valeurs enregistrées utilisées",
   "d57eef71f53204b9": "Coût",
   "e5cb24b0dea0bdb7": "Rien de plus",
   "c56e785c4113d6ed": [["cost"], " pour le bac à sable"],

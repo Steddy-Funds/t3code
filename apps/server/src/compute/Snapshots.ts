@@ -1,4 +1,5 @@
 import type {
+  ComputeBindingStatus,
   ComputeCaptureInput,
   ComputeCaptureResult,
   ComputeFailure,
@@ -36,10 +37,11 @@ import {
 import type { ComputeStoreError } from "./ComputeStore.ts";
 import { parentUnsaved } from "./Start.ts";
 import type { ControllerPorts } from "./Routing.ts";
-import { longestSave } from "./workspace/AutoCapture.ts";
-import { captureExceptions, sortEntries } from "./workspace/Manifest.ts";
+import { ASKED, isTold, longestSave, RECLAIM, UNATTENDED } from "./workspace/AutoCapture.ts";
+import { captureExceptions, sortEntries, wasShown } from "./workspace/Manifest.ts";
 import {
   checkBound,
+  hidesFrom,
   isGone,
   matchesWorkspace,
   verifyAccess,
@@ -65,6 +67,26 @@ function summary(manifest: ComputeSnapshotManifest): ComputeSnapshotSummary {
 const content = (manifest: ComputeSnapshotManifest) => {
   const { bases, entries, withheld, withheldCount, leftOut } = manifest;
   return fingerprint([bases, sortEntries(entries), withheld, withheldCount, leftOut]);
+};
+
+const files = (
+  { bases, entries, withheld, withheldCount }: ComputeSnapshotManifest,
+  without: ReadonlyArray<{ readonly root: number; readonly path: string }>,
+) =>
+  fingerprint([
+    bases,
+    sortEntries(entries.filter((entry) => !without.some(isAt(entry)))),
+    withheld,
+    withheldCount,
+  ]);
+
+const isAt = (at: { readonly root: number; readonly path: string }) => (file: typeof at) =>
+  file.root === at.root && file.path === at.path;
+
+/** The files `previous` has that `next` leaves out for a saved value. */
+const lostFiles = (previous: ComputeSnapshotManifest, { leftOut }: ComputeSnapshotManifest) => {
+  const held = leftOut?.files.filter(({ savedValue }) => savedValue) ?? [];
+  return previous.entries.filter((entry) => entry.value.kind === "file" && held.some(isAt(entry)));
 };
 
 /** Null where the thread changed its sandbox or its rights meanwhile. */
@@ -176,7 +198,9 @@ export function snapshots(ports: ControllerPorts) {
     const result = yield* saveFiles(actor, input);
     if (result.kind === "approval" && actor.kind !== "client")
       return yield* failure("approval_required", "workspace");
-    return result;
+    if (result.kind === "approval") return result;
+    const hide = yield* hidesFrom(ports, actor, input.threadId);
+    return { ...result, snapshot: hide.leftOut(result.snapshot) };
   });
   const captureOnce = Effect.fn("ComputeService.capture")(function* (
     actor: ComputeActor,
@@ -215,10 +239,23 @@ export function snapshots(ports: ControllerPorts) {
     });
     if ("paths" in result) return { kind: "approval", exceptions: result };
     const allowed = [...approved, ...(input.exceptions?.paths ?? [])];
+    const asked = actor.kind !== "t3" || ASKED.test(input.clientRequestId);
+    /** Without what this save settles. A turn or a person sees what their own save left out. */
+    const saved = ({
+      saveProblem: _,
+      untold,
+      ...rest
+    }: ComputeBindingStatus): ComputeBindingStatus => {
+      const { leftOut } = result;
+      if (asked || !leftOut) return rest;
+      const listed = previous?.workspaceId === result.workspaceId ? previous.leftOut : undefined;
+      if (wasShown(leftOut, untold ? untold.leftOut : listed))
+        return untold ? { ...rest, untold } : rest;
+      return { ...rest, untold: { sinceMs: savedAtMs, leftOut } };
+    };
     if (actor.kind !== "client" && previous && content(previous) === content(result)) {
       const { row, status } = yield* readBinding(store, threadId, bindingRevision);
-      const { saveProblem: _, ...rest } = status;
-      if (row) yield* store.bindings.replace({ ...rest, savedAtMs }, row.version);
+      if (row) yield* store.bindings.replace({ ...saved(status), savedAtMs }, row.version);
       return { kind: "captured", snapshot: summary(previous) };
     }
     if (
@@ -233,6 +270,21 @@ export function snapshots(ports: ControllerPorts) {
       )
     )
       return yield* failure("snapshot_mismatch", "workspace");
+    const reclaims = input.clientRequestId.startsWith(RECLAIM);
+    const lost =
+      previous && !asked && (reclaims || input.clientRequestId.startsWith(UNATTENDED))
+        ? lostFiles(previous, result)
+        : [];
+    if (previous && lost.length) {
+      const { row, status } = yield* readBinding(store, threadId, bindingRevision);
+      const next = saved(status);
+      // Before a deadline, newer work counts for more than an older state of these files.
+      const keeps = reclaims || files(previous, lost) === files(result, []);
+      if (keeps && !isTold(next.untold, savedAtMs)) {
+        if (row) yield* store.bindings.replace(next, row.version);
+        return { kind: "captured", snapshot: summary(result) };
+      }
+    }
     yield* store.transaction(
       Effect.gen(function* () {
         const live = yield* policy.resolve(actor, threadId);
@@ -258,10 +310,9 @@ export function snapshots(ports: ControllerPorts) {
             workspace.version,
           ),
         );
-        const { saveProblem: _, ...rest } = status;
         yield* written(
           yield* store.bindings.replace(
-            { ...rest, savedAtMs, binding: { ...binding, snapshotDigest: result.digest } },
+            { ...saved(status), savedAtMs, binding: { ...binding, snapshotDigest: result.digest } },
             row.version,
           ),
         );
@@ -290,10 +341,11 @@ export function snapshots(ports: ControllerPorts) {
     const { value } = yield* required(yield* store.snapshots.get(input.digest), "digest");
     if (value.workspaceId !== binding.workspaceId && input.digest !== binding.snapshotDigest)
       return yield* failure("denied", "workspace");
+    const hide = yield* hidesFrom(ports, actor, input.threadId);
     return {
-      snapshot: summary(value),
-      entries: value.entries.slice(input.offset, input.offset + input.limit),
-      withheld: value.withheld.slice(0, 100),
+      snapshot: hide.leftOut(summary(value)),
+      entries: value.entries.slice(input.offset, input.offset + input.limit).map(hide.inPath),
+      withheld: value.withheld.slice(0, 100).map(hide.inPath),
     };
   }, publicResult);
 
@@ -326,9 +378,11 @@ export function snapshots(ports: ControllerPorts) {
       return yield* parentUnsaved(failure("approval_required", "workspace"), paths);
     }
     const { digest, leftOut } = saved.snapshot;
-    if (!leftOut) return digest;
-    const named = (...reasons: ReadonlyArray<(typeof leftOut.files)[number]["reason"]>) =>
-      leftOut.files.filter(({ reason }) => reasons.includes(reason)).map(({ path }) => path);
+    // The task can name the saved value itself, so it needs no file that holds it.
+    const needed = leftOut?.files.filter(({ savedValue }) => !savedValue) ?? [];
+    if (!leftOut || leftOut.files.length - needed.length === leftOut.count) return digest;
+    const named = (...reasons: ReadonlyArray<(typeof needed)[number]["reason"]>) =>
+      needed.filter(({ reason }) => reasons.includes(reason)).map(({ path }) => path);
     const [links, repositories] = [named("link"), named("repository")];
     return yield* links.length
       ? parentUnsaved(failure("denied", "roots"), links)

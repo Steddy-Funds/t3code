@@ -3482,6 +3482,10 @@
   "bc5b3e98befaf0e5": ["Umgebung ", ["environmentId"], " ist offline."],
   "a73d2c3ed489108b": ["Umgebung ", ["environmentId"], " ist blockiert."],
   "c1600e511e771dce": ["Umgebung ", ["environmentId"], " ist nicht verbunden."],
+  "706d2488c425d873": "Zugangsdaten und Schlüssel für Befehle in den Sandboxes dieses Projekts. Ein Agent nennt den Wert, den ein Befehl braucht, und der Befehl erhält ihn als Umgebungsvariable.",
+  "2839fda8f264bc95": "Verwende Buchstaben, Ziffern und Unterstriche, und beginne nicht mit einer Ziffer.",
+  "a25bd35d23a77e9a": "Ein Befehl verwendet diesen Namen bereits. Wähle einen anderen.",
+  "9be7fe1b4a4908ea": ["Gib ", ["min"], " bis ", ["max"], " Zeichen ein."],
   "90164b8a5bf68c9f": [
     "Es konnte nicht bestätigt werden, dass der Server mit t3@",
     ["version"],
@@ -18138,6 +18142,28 @@
     " weitere. Tippe weiter, um die Liste einzugrenzen."
   ],
   "f08b0edca3adb547": "Diese Verbindung kann keine Ordner durchsuchen. Gib einen absoluten Pfad ein.",
+  "1629e29d244649dd": "Gespeicherte Werte",
+  "7b91f1dff48bbdf3": ["Die Änderung an ", ["name"], " konnte nicht gespeichert werden"],
+  "745ae24b44c20aea": ["Den Wert von ", ["name"], " ersetzen"],
+  "81ab183754e08ba1": ["Agenten dürfen ", ["name"], " verwenden"],
+  "9ae3279ec45de26c": ["Dieses Projekt hat ", ["name"], " bereits."],
+  "c978eb836bac1834": "Zugangsdaten oder Schlüssel einfügen",
+  "9a8be057d0a6aea3": "Wert hinzufügen",
+  "b7088cd1c566d9c9": "Ersetzen",
+  "8f8c7a03056194be": "Entfernen",
+  "3332570df5dbaba7": "Diese Verbindung kann keine Werte hinzufügen.",
+  "cc8ccaeb21b93e04": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ersetzen"
+  ],
+  "670ac89e2632abd4": "Gespeicherten Wert hinzufügen",
+  "e178160e3f691fbf": "Diese Einstellungen zeigen den Wert nie wieder an. Agenten können ihn nach dem Speichern sofort verwenden, für alles, was der Schlüssel erlaubt. Schreibt ein Befehl ihn in eine Datei, sehen ihn dort alle, die die Dateien des Threads öffnen können.",
+  "d42a5963d29c7bdf": "Widerrufe den alten Schlüssel auch dort, wo er herkommt, denn eine Sandbox kann noch eine Kopie enthalten.",
+  "5e30f0a44711f04a": "Name",
+  "1c7e271fa4073c8d": "Wert",
   "0aed6e958d5fffcd": "Gruppierungsregel konnte nicht gespeichert werden",
   "15acc9e2fc4d0919": ["Gruppierungsregel für ", ["path"], " auf ", ["environment"]],
   "078a838cc1bfe7d2": ["Standard (", ["mode"], ")"],
@@ -19084,6 +19110,9 @@
     },
     " entfernen?"
   ],
+  "f2530ed70e92e765": "Befehle können den Wert dann nicht mehr verwenden. Widerrufe den Schlüssel auch dort, wo er herkommt, denn eine Sandbox kann noch eine Kopie enthalten.",
+  "c225bc736117ecf6": "T3 Code verbirgt den Wert weiterhin und lässt Dateien, die ihn enthalten, beim Sichern und Pushen aus, solange eine Sandbox oder Sicherung ihn noch enthalten kann.",
+  "ab7a5e8eb9bcd3eb": "Es war kein Geheimnis: nicht mehr danach suchen",
   "0d5b3b39f92c04e4": "Anbieter entfernen",
   "7702fc857b2ebb7c": [
     "Nichts liest aus ",
@@ -21493,6 +21522,7 @@
   "2188f8c4a49df39f": "pull request pr geführtes review leitfaden vorlieben geschmack prompt eigener",
   "461a015c5a76d153": "befehle skripte setup ausführen dev-server checkout worktree t3.json import",
   "fa837fdbe5649031": "verfolgte ordner multi repo arbeitsbereich code-workspace neu scannen ordner hinzufügen",
+  "d842bbb512f50220": "Sandbox Geheimnis Zugangsdaten Schlüssel Token Passwort Umgebungsvariable npm private Registry",
   "56530cce23d87a06": "Umgebungssymbol",
   "1101a5eddb2993e3": "rechner symbol seitenleiste mac mini studio laptop desktop server cloud vm",
   "5c848638dd4603b3": "ausschalten einschalten deaktivieren aktivieren lokaler server agenten nur remote neustart",
@@ -25290,6 +25320,13 @@
       }
     ]
   ],
+  "f9a62d8fc9b63faf": [
+    ["path"],
+    " (enthält ",
+    ["name"],
+    ", einen entfernten oder ersetzten gespeicherten Wert)"
+  ],
+  "9a13e448e4e4b034": [["path"], " (enthält den gespeicherten Wert ", ["name"], ")"],
   "358f554bb09029ed": "Der Server konnte seine Sandbox-Daten nicht lesen.",
   "bb7a26ba59c29ef6": "Dieser Thread hat keinen Zugriff auf diese Sandbox. Ein Admin kann ihn gewähren.",
   "c47c56aa549bbc9f": "Die Verknüpfung mit diesem Rechner hat sich geändert. Verknüpfe ihn unter Einstellungen, Verbindungen neu.",
@@ -25394,6 +25431,13 @@
   "8e052dbae6bb304d": "Wie lange",
   "a58f34fd5523a6b8": "Zurück",
   "98c4241702fd8c7f": "Für",
+  "f3024eaaddb25898": [
+    "Wenn ",
+    ["name"],
+    " kein Geheimnis war, kann T3 Code aufhören, danach zu suchen."
+  ],
+  "3dd4560d15f789f2": ["Nicht mehr nach ", ["name"], " suchen"],
+  "1de86ef630733882": "Nicht mehr danach suchen",
   "b02f9542743cf457": [["provider"], " auf ", ["machine"]],
   "e5af8050272decd4": "Sandbox…",
   "9ea20e3d3433f19a": "Was dieser Thread nutzen darf",
@@ -25795,6 +25839,12 @@
   ],
   "b43d810c3c1e3461": "Eine Datei",
   "4f6a209486e62341": ["Sie steckt in Commit ", ["commit"], "."],
+  "b26052a91a2c6c58": [
+    "Sie enthält ",
+    ["name"],
+    ", einen entfernten oder ersetzten gespeicherten Wert."
+  ],
+  "a916d82866d15024": ["Sie enthält den gespeicherten Wert ", ["name"], "."],
   "0b16064d86bd94d8": [["branch"], " hat andere Commits"],
   "f81f53bc93592045": "Wähle einen anderen Namen.",
   "38bb5aaf837a0719": [["branch"], " ist ausgecheckt"],
@@ -26000,6 +26050,7 @@
   "3e8b6e548f2f31b2": [["count"], " aus ", ["repository"], " bei ", ["commit"]],
   "f9b2b1de6e5fba04": "Erlaubt",
   "d9e1765307098ba6": "Gestartet",
+  "e5fd5f6dd378b3df": "Verwendete gespeicherte Werte",
   "e5cb24b0dea0bdb7": "Nichts zusätzlich",
   "c56e785c4113d6ed": [["cost"], " für die Sandbox"],
   "7a2f3c01c674b630": "Protokoll des Agenten",

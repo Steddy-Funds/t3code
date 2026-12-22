@@ -50,6 +50,11 @@ export const ComputeWorkspace = Schema.Struct({
   startCommit: Schema.optionalKey(ComputeCommit),
   /** The snapshot of its parent's files that a child started from. What is changed there is not its own. */
   parentSnapshot: Schema.optionalKey(ComputeDigest),
+  /**
+   * When its files, or those of the workspace it goes on from, were first copied from the project.
+   * Absent where that is not known.
+   */
+  filledAtMs: Schema.optionalKey(NonNegativeInt),
   /** Other branches and stashes that its restore did not bring back. */
   refsLost: Schema.optionalKey(NonNegativeInt),
 });
@@ -146,6 +151,9 @@ export const ComputeCommitProblem = Schema.Struct({
   path: Schema.optionalKey(Schema.String),
   /** How many commits there are, if that is too many. */
   count: Schema.optionalKey(NonNegativeInt),
+  /** For `withheld_file`: the saved value in it, where its name is not the problem. */
+  savedValue: Schema.optionalKey(TrimmedNonEmptyString),
+  savedValueRetired: Schema.optionalKey(Schema.Boolean),
 });
 export type ComputeCommitProblem = typeof ComputeCommitProblem.Type;
 
@@ -247,6 +255,8 @@ export const ComputeRunRecord = Schema.Struct({
   attemptId: RunAttemptId,
   checkpointId: Schema.NullOr(CheckpointId),
   jobs: Schema.Array(ComputeJobId),
+  /** Names of the saved values its commands got. */
+  savedValues: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
   /** Later starts of the same attempt with a different setup, after a server restart. */
   restarts: Schema.optionalKey(Schema.Array(ComputeRunStart)),
   endedAtMs: Schema.NullOr(NonNegativeInt),

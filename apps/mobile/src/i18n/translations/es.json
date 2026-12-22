@@ -2591,6 +2591,12 @@
   "3993cda2f9c34815": "Los repositorios dentro de la carpeta de este proyecto forman parte de él en cuanto están ahí.",
   "616ec985c9a18180": ["Añadir ", ["name"]],
   "a359bc4328ef13ba": ["Incluida en el archivo del espacio de trabajo · ", ["path"]],
+  "7b91f1dff48bbdf3": ["No se pudo guardar el cambio en ", ["name"]],
+  "3d82e47755a19e14": ["¿Quitar ", ["name"], "?"],
+  "e1fe752d0bed1cec": "Los comandos ya no podrán usarlo. Revoca también la clave donde se creó, ya que un sandbox aún puede tener una copia. Puedes volver a añadirlo en la web o en el escritorio.",
+  "6a8b45377cbe1a20": "T3 Code lo sigue ocultando y deja fuera de los guardados y los push los archivos que lo contienen, mientras un sandbox o un guardado aún pueda tenerlo.",
+  "9808798485d9eb72": "Quitar, no era un secreto",
+  "8da524b4bb310141": "Quitar",
   "6b790262919a7486": [
     [
       "count",
@@ -2616,6 +2622,8 @@
   "8ae0bbf23e82945a": "Checkouts",
   "a7e28cc09bb85621": "Quitar checkout",
   "9d1ed461ed54d833": ["Repositorios · ", ["environment"]],
+  "1629e29d244649dd": "Valores guardados",
+  "cc0adfcd95cdaca6": ["Valores guardados · ", ["environment"]],
   "538d8a4caf440163": "Selecciona un entorno conectado.",
   "70637b2572ccdabd": "Permisos limitados",
   "edfb4e1dda239c75": [
@@ -7707,6 +7715,13 @@
       }
     ]
   ],
+  "f9a62d8fc9b63faf": [
+    ["path"],
+    " (contiene ",
+    ["name"],
+    ", un valor guardado que se quitó o reemplazó)"
+  ],
+  "9a13e448e4e4b034": [["path"], " (contiene el valor guardado ", ["name"], ")"],
   "358f554bb09029ed": "El servidor no pudo leer sus registros de sandboxes.",
   "bb7a26ba59c29ef6": "Este hilo no tiene acceso a ese sandbox. Un administrador puede concederlo.",
   "c47c56aa549bbc9f": "El vínculo con esa máquina cambió. Vuelve a vincularla en Ajustes, Conexiones.",
@@ -8025,6 +8040,10 @@
   "bc5b3e98befaf0e5": ["El entorno ", ["environmentId"], " está sin conexión."],
   "a73d2c3ed489108b": ["El entorno ", ["environmentId"], " está bloqueado."],
   "c1600e511e771dce": ["El entorno ", ["environmentId"], " no está conectado."],
+  "706d2488c425d873": "Credenciales y claves para los comandos en los sandboxes de este proyecto. Un agente indica la que necesita un comando, y el comando la recibe como variable de entorno.",
+  "2839fda8f264bc95": "Usa letras, dígitos y guiones bajos, y no empieces por un dígito.",
+  "a25bd35d23a77e9a": "Un comando ya usa este nombre. Elige otro.",
+  "9be7fe1b4a4908ea": ["Introduce entre ", ["min"], " y ", ["max"], " caracteres."],
   "90164b8a5bf68c9f": [
     "No se pudo confirmar que el servidor se reanudara en t3@",
     ["version"],
@@ -12254,6 +12273,8 @@
   "29ae57a173db626e": "Aún no hay ninguna versión más reciente.",
   "4e75e24839ff0af8": ["Quitar ", ["name"], " del proyecto"],
   "37e80263a4e725ab": "Quitar",
+  "81ab183754e08ba1": ["Permitir que los agentes usen ", ["name"]],
+  "8f8c7a03056194be": "Quitar",
   "fb3e47fd490abb12": "Borrar búsqueda de hilos",
   "73c444d8a301d049": "Primero abre un formulario de tarea programada.",
   "82d19e72f239570e": "No hay hilos coincidentes",
@@ -15676,6 +15697,7 @@
   "3e8b6e548f2f31b2": [["count"], " de ", ["repository"], " en ", ["commit"]],
   "f9b2b1de6e5fba04": "Permitido",
   "d9e1765307098ba6": "Iniciado",
+  "e5fd5f6dd378b3df": "Valores guardados usados",
   "d57eef71f53204b9": "Coste",
   "e5cb24b0dea0bdb7": "Nada adicional",
   "c56e785c4113d6ed": [["cost"], " por el sandbox"],

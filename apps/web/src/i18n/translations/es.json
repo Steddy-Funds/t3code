@@ -3441,6 +3441,10 @@
   "bc5b3e98befaf0e5": ["El entorno ", ["environmentId"], " está sin conexión."],
   "a73d2c3ed489108b": ["El entorno ", ["environmentId"], " está bloqueado."],
   "c1600e511e771dce": ["El entorno ", ["environmentId"], " no está conectado."],
+  "706d2488c425d873": "Credenciales y claves para los comandos en los sandboxes de este proyecto. Un agente indica la que necesita un comando, y el comando la recibe como variable de entorno.",
+  "2839fda8f264bc95": "Usa letras, dígitos y guiones bajos, y no empieces por un dígito.",
+  "a25bd35d23a77e9a": "Un comando ya usa este nombre. Elige otro.",
+  "9be7fe1b4a4908ea": ["Introduce entre ", ["min"], " y ", ["max"], " caracteres."],
   "90164b8a5bf68c9f": [
     "No se pudo confirmar que el servidor se reanudara en t3@",
     ["version"],
@@ -18058,6 +18062,28 @@
     " más. Sigue escribiendo para acotar la lista."
   ],
   "f08b0edca3adb547": "Esta conexión no puede explorar carpetas. Introduce una ruta absoluta.",
+  "1629e29d244649dd": "Valores guardados",
+  "7b91f1dff48bbdf3": ["No se pudo guardar el cambio en ", ["name"]],
+  "745ae24b44c20aea": ["Reemplazar el valor de ", ["name"]],
+  "81ab183754e08ba1": ["Permitir que los agentes usen ", ["name"]],
+  "9ae3279ec45de26c": ["Este proyecto ya tiene ", ["name"], "."],
+  "c978eb836bac1834": "Pega la credencial o la clave",
+  "9a8be057d0a6aea3": "Añadir valor",
+  "b7088cd1c566d9c9": "Reemplazar",
+  "8f8c7a03056194be": "Quitar",
+  "3332570df5dbaba7": "Esta conexión no puede añadir valores.",
+  "cc8ccaeb21b93e04": [
+    "Reemplazar ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "670ac89e2632abd4": "Añadir un valor guardado",
+  "e178160e3f691fbf": "Estos ajustes no volverán a mostrarlo. Los agentes pueden usarlo en cuanto se guarde, para todo lo que permita la clave. Si un comando lo escribe en un archivo, quienes puedan abrir los archivos del hilo lo verán allí.",
+  "d42a5963d29c7bdf": "Revoca también la clave anterior donde se creó, ya que un sandbox aún puede tener una copia.",
+  "5e30f0a44711f04a": "Nombre",
+  "1c7e271fa4073c8d": "Valor",
   "0aed6e958d5fffcd": "No se pudo guardar la regla de agrupación",
   "15acc9e2fc4d0919": ["Regla de agrupación de ", ["path"], " en ", ["environment"]],
   "078a838cc1bfe7d2": ["Predeterminado (", ["mode"], ")"],
@@ -19022,6 +19048,9 @@
     },
     "?"
   ],
+  "f2530ed70e92e765": "Los comandos ya no podrán usarlo. Revoca también la clave donde se creó, ya que un sandbox aún puede tener una copia.",
+  "c225bc736117ecf6": "T3 Code lo sigue ocultando y deja fuera de los guardados y los push los archivos que lo contienen, mientras un sandbox o un guardado aún pueda tenerlo.",
+  "ab7a5e8eb9bcd3eb": "No era un secreto: dejar de buscarlo",
   "0d5b3b39f92c04e4": "Quitar proveedor",
   "7702fc857b2ebb7c": [
     "Nada lee de ",
@@ -21408,6 +21437,7 @@
   "2188f8c4a49df39f": "pull request pr revisión guiada guía preferencias gusto prompt personalizado",
   "461a015c5a76d153": "comandos scripts configuración ejecutar servidor de desarrollo checkout worktree t3.json importar",
   "fa837fdbe5649031": "carpetas seguidas multi repo espacio de trabajo code-workspace volver a escanear añadir carpeta",
+  "d842bbb512f50220": "sandbox secreto credencial clave token contraseña variable de entorno npm registro privado",
   "56530cce23d87a06": "Icono del entorno",
   "1101a5eddb2993e3": "máquina glifo barra lateral mac mini studio portátil escritorio servidor nube vm",
   "5c848638dd4603b3": "apagar encender desactivar activar servidor local agentes solo remoto reiniciar",
@@ -25224,6 +25254,13 @@
       }
     ]
   ],
+  "f9a62d8fc9b63faf": [
+    ["path"],
+    " (contiene ",
+    ["name"],
+    ", un valor guardado que se quitó o reemplazó)"
+  ],
+  "9a13e448e4e4b034": [["path"], " (contiene el valor guardado ", ["name"], ")"],
   "358f554bb09029ed": "El servidor no pudo leer sus registros de sandboxes.",
   "bb7a26ba59c29ef6": "Este hilo no tiene acceso a ese sandbox. Un administrador puede concederlo.",
   "c47c56aa549bbc9f": "El vínculo con esa máquina cambió. Vuelve a vincularla en Ajustes, Conexiones.",
@@ -25335,6 +25372,9 @@
   "8e052dbae6bb304d": "Cuánto tiempo",
   "a58f34fd5523a6b8": "Atrás",
   "98c4241702fd8c7f": "Durante",
+  "f3024eaaddb25898": ["Si ", ["name"], " no era un secreto, T3 Code puede dejar de buscarlo."],
+  "3dd4560d15f789f2": ["Dejar de buscar ", ["name"]],
+  "1de86ef630733882": "Dejar de buscarlo",
   "b02f9542743cf457": [["provider"], " en ", ["machine"]],
   "e5af8050272decd4": "Sandbox…",
   "9ea20e3d3433f19a": "Lo que este hilo puede usar",
@@ -25732,6 +25772,8 @@
   ],
   "b43d810c3c1e3461": "Un archivo",
   "4f6a209486e62341": ["Está en el commit ", ["commit"], "."],
+  "b26052a91a2c6c58": ["Contiene ", ["name"], ", un valor guardado que se quitó o reemplazó."],
+  "a916d82866d15024": ["Contiene el valor guardado ", ["name"], "."],
   "0b16064d86bd94d8": [["branch"], " tiene otros commits"],
   "f81f53bc93592045": "Elige otro nombre.",
   "38bb5aaf837a0719": [["branch"], " está en uso en un checkout"],
@@ -25937,6 +25979,7 @@
   "3e8b6e548f2f31b2": [["count"], " de ", ["repository"], " en ", ["commit"]],
   "f9b2b1de6e5fba04": "Permitido",
   "d9e1765307098ba6": "Iniciado",
+  "e5fd5f6dd378b3df": "Valores guardados usados",
   "e5cb24b0dea0bdb7": "Nada adicional",
   "c56e785c4113d6ed": [["cost"], " por el sandbox"],
   "7a2f3c01c674b630": "Registro del agente",

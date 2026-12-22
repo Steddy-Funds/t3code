@@ -24,6 +24,7 @@ import {
   RunId,
   ThreadId,
   type ComputeAdapter,
+  type ComputeDispatchResult,
   ComputeFailure,
   type ComputeGrant,
   type ComputeGrantScope,
@@ -80,6 +81,7 @@ import { ownMachine, rawHost } from "./RawHost.ts";
 import { reclaim, type Previews } from "./Reclaim.ts";
 import { admitRun, recordAttempt } from "./records/RunRecords.ts";
 import { liveTarget, type ControllerPorts } from "./Routing.ts";
+import type { ComputeSavedValue } from "./SavedValues.ts";
 import { applySettlement } from "./Settlement.ts";
 import { makeSupervisor } from "./worker/Supervisor.ts";
 import { captureUnattended } from "./workspace/AutoCapture.ts";
@@ -235,8 +237,12 @@ const fixture = Effect.fn("compute.fixture")(function* (
     title: "thread",
     brought: [] as string[],
     pushed: [] as string[],
+    savedValues: [] as ComputeSavedValue[],
+    foreign: false,
+    orphaned: false,
     refsLeft: 0,
     leftOut: [] as ComputeLeftOut["files"],
+    file: null as string | null,
     revision: 1,
     refsLost: 0,
     received: [] as string[],
@@ -441,6 +447,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
             namespace: fingerprint([actor, id]),
             runtimeMode: "full-access" as const,
             interactionMode: "default" as const,
+            foreign: state.foreign,
+            orphaned: state.orphaned,
             policyRevision: state.changing ? ++changes : 1,
             grants: state.revoked ? [] : live,
           };
@@ -456,6 +464,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
       keptBytes: () => Effect.sync(() => state.keptBytes),
       runFile: () => Effect.succeed({ path: "/run", sizeBytes: 1 }),
       skillDisabled: (id, name) => Effect.succeed(id === otherId && name === "off"),
+      savedValues: () => Effect.sync(() => state.savedValues),
       prepare: (access, source) =>
         state.fail
           ? Effect.fail(failure("unavailable", "workspace"))
@@ -475,7 +484,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
         Effect.as(
           Effect.suspend(() => state.whileSaving),
           {
-            digest: fingerprint([access.workspaceId, state.leftOut]),
+            digest: fingerprint([access.workspaceId, state.leftOut, state.file]),
             workspaceId: access.workspaceId,
             revision: ++state.revision,
             policyRevision: access.policyRevision,
@@ -488,6 +497,22 @@ const fixture = Effect.fn("compute.fixture")(function* (
                 value: { kind: "deleted" },
                 approval: "policy",
               },
+              ...(state.file && !state.leftOut.some(({ path }) => path === state.file)
+                ? [
+                    {
+                      root: 0,
+                      path: state.file,
+                      layer: "worktree" as const,
+                      value: {
+                        kind: "file" as const,
+                        digest: "f".repeat(64),
+                        sizeBytes: 1,
+                        executable: false,
+                      },
+                      approval: "policy" as const,
+                    },
+                  ]
+                : []),
             ],
             ...(state.refsLeft && { refsLeft: state.refsLeft }),
             ...leftOutFields(state.leftOut),
@@ -2307,7 +2332,7 @@ it.effect("creates an hourly sandbox with its reservation already paid", () =>
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect.each(["hourly", "free", "started", "task", "joined", "left"] as const)(
+it.effect.each(["hourly", "free", "started", "told", "task", "joined", "left"] as const)(
   "stops an unused %s sandbox",
   (price) =>
     Effect.gen(function* () {
@@ -2417,14 +2442,33 @@ it.effect.each(["hourly", "free", "started", "task", "joined", "left"] as const)
       assert.isFalse(yield* at(142));
       assert.equal(tries, price === "free" ? 0 : 1);
       reachable = true;
-      if (price === "started") {
+      const held = price === "started" || price === "told";
+      if (held) {
         // Some of its branches did not fit, so it is not given up.
         partly = true;
         assert.isFalse(yield* at(146));
         assert.equal(tries, 2);
         partly = false;
+        const turnEnds = (id: string) =>
+          service.capture({ kind: "t3", threadId }, { ...thread, clientRequestId: `turn:${id}` });
+        const last = Effect.map(service.binding(owner, { threadId }), (shown) => ({
+          digest: shown.binding?.snapshotDigest,
+          leftOut: shown.leftOut?.files,
+        }));
+        state.file = "key.txt";
+        yield* turnEnds("wrote");
+        const { digest } = yield* last;
+        // A file with a saved value never fits. Until a person can know, the save that has it stays.
+        const file = { root: 0, path: "key.txt", reason: "name", savedValue: "KEY" } as const;
+        state.leftOut = [file];
+        assert.isFalse(yield* at(152));
+        assert.equal(tries, 3);
+        assert.deepEqual(yield* last, { digest, leftOut: [file] });
+        if (price === "told") yield* turnEnds("listed it");
+        else assert.isFalse(yield* at(206));
+        assert.equal((yield* last).digest === digest, price === "started");
       }
-      assert.equal(yield* at(price === "started" ? 152 : 146), price !== "free");
+      assert.equal(yield* at(price === "started" ? 218 : held ? 158 : 146), price !== "free");
       if (price === "free") {
         // A fork that still works here keeps it, from its source's agent too.
         const edge = {
@@ -2460,7 +2504,7 @@ it.effect.each(["hourly", "free", "started", "task", "joined", "left"] as const)
       assert.isAtLeast(status.ended?.atMs ?? 0, now + 145 * minute);
       // Whoever asks for a sandbox gets no other one without asking again.
       assert.notProperty(status, "continues");
-      assert.notProperty(status, "changedSinceSave");
+      assert.equal(status.changedSinceSave ?? false, held);
       assert.isNotNull(status.binding?.snapshotDigest);
       assert.lengthOf(yield* store.jobs.forTarget(created.targetId), 0);
     }).pipe(Effect.scoped, Effect.provide(layer)),
@@ -2771,6 +2815,89 @@ it.effect("runs a terminal, a service and three commands at once in a 2-CPU sand
       ["succeeded", "succeeded", "succeeded"],
     );
     assert.lengthOf(yield* store.holds.active(), 0);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("gives a saved value to the command that names it, and shows it to no agent", () =>
+  Effect.gen(function* () {
+    const machine = yield* realWorker;
+    const { store, service, state } = yield* fixture([docker], machine);
+    const token = "npm_0123456789abcdef";
+    state.savedValues = [
+      { name: "NPM_TOKEN", value: token, enabled: true },
+      { name: "OLD_TOKEN", value: "old_0123456789", enabled: false },
+    ];
+    const { revision: bindingRevision } = yield* service.bind(owner, bind);
+    const context = yield* service.session(owner, { threadId });
+    if (!context) return assert.fail("a bound thread needs a session");
+    assert.deepEqual(context.savedValues, ["NPM_TOKEN"]);
+    const run = { threadId, runId: RunId.make("run") };
+    yield* admitRun(store, {
+      attempt: { id: RunAttemptId.make("attempt"), runId: run.runId },
+      binding: context.binding,
+      context,
+      ...admission,
+    });
+    let calls = 0;
+    const send = (operation: ComputeOperation) =>
+      service.dispatch(owner, {
+        threadId,
+        bindingRevision,
+        clientRequestId: `value-${calls++}`,
+        operation,
+      });
+    const command = 'printf %s "$NPM_TOKEN" | tee token.txt; printf " %s" "${#NPM_TOKEN}"';
+    const exec = (...savedValues: string[]) =>
+      send({ kind: "exec", command, cwd: machine.root, savedValues });
+    const stdout = (result: ComputeDispatchResult) =>
+      result.kind === "job" ? result.output?.stdout : undefined;
+    assert.equal(stdout(yield* exec()), " 0");
+    assert.equal(stdout(yield* exec("NPM_TOKEN")), `*** ${token.length}`);
+    const path = NodePath.join(machine.root, "token.txt");
+    assert.equal(yield* Effect.promise(() => NodeFSP.readFile(path, "utf8")), token);
+    assert.deepInclude(yield* send({ kind: "read", path }), { content: "***" });
+
+    // Pages, a line of a longer value, and values that run into each other.
+    const line = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC";
+    state.savedValues = [
+      ...state.savedValues,
+      { name: "KEY", value: `-----BEGIN KEY-----\n${line}\n-----END KEY-----\n`, enabled: true },
+      { name: "ONE", value: "one_4567_shared", enabled: true },
+      { name: "TWO", value: "_shared_4567_two", enabled: true },
+    ];
+    const file = NodePath.join(machine.root, token);
+    const content = `-----BEGIN KEY-----\n${line}\n\none_4567_shared_4567_two\nend\n`;
+    yield* Effect.promise(() => NodeFSP.writeFile(file, content));
+    const page = (offset: number, length: number) =>
+      send({ kind: "read", path, offset, length }).pipe(
+        Effect.map((result) => (result.kind === "content" ? result.content : null)),
+      );
+    assert.deepEqual(
+      [yield* page(0, 9), yield* page(4, 9), yield* page(9, 40)],
+      ["***", "***", "***"],
+    );
+    assert.deepInclude(yield* send({ kind: "read", path: file }), {
+      content: "-----BEGIN KEY-----\n***\n\n***\nend\n",
+    });
+    const search = { kind: "search", path: machine.root, query: "MIIE" } as const;
+    const found = yield* send(search);
+    assert.deepEqual(
+      found.kind === "matches" && found.matches.map((match) => [match.path, match.text]),
+      [[NodePath.join(machine.root, "***"), "***"]],
+    );
+    assert.deepEqual((yield* service.run(owner, run)).attempts[0]?.savedValues, ["NPM_TOKEN"]);
+
+    const refused = { code: "denied", reason: "saved_value" } as const;
+    assert.deepInclude(yield* Effect.flip(exec("OLD_TOKEN")), refused);
+    assert.deepInclude(yield* Effect.flip(exec("NPM_TOKEN", "MISSING")), refused);
+    state.foreign = true;
+    assert.deepInclude(yield* Effect.flip(exec("NPM_TOKEN")), refused);
+    assert.deepEqual(yield* service.savedValues(owner, { threadId }), []);
+    state.orphaned = true;
+    assert.deepInclude(yield* Effect.flip(exec("NPM_TOKEN")), {
+      ...refused,
+      reason: "origin_gone",
+    });
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

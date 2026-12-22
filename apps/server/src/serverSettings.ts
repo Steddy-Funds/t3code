@@ -23,12 +23,15 @@ import {
   type ServerSettingsPatch,
   type ManagedPolicySummary,
   globalIdleCompaction,
+  isSavedValueLength,
   isSecretReference,
+  MAX_RETIRED_SAVED_VALUES,
   type SecretReference,
   withIdleCompaction,
 } from "@t3tools/contracts";
 import * as Cache from "effect/Cache";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -78,6 +81,15 @@ import {
   planMcpServerSecrets,
   redactMcpServerSecrets,
 } from "./mcpServerSecrets.ts";
+import {
+  materializeSavedValues,
+  planSavedValues,
+  redactSavedValues,
+  type ReplacedSavedValue,
+  RetiredSavedValues,
+  retiredSecretNameOf,
+  savedValueSecretNames,
+} from "./savedValueSecrets.ts";
 
 import {
   mapSettingsSecrets,
@@ -93,6 +105,9 @@ export {
   resolveSourceControlWriterModelSelection,
 } from "@t3tools/shared/serverSettings";
 
+const RetiredSavedValuesJson = Schema.fromJsonString(RetiredSavedValues);
+const encodeRetiredSavedValues = Schema.encodeEffect(RetiredSavedValuesJson);
+const decodeRetiredSavedValues = Schema.decodeEffect(RetiredSavedValuesJson);
 const encodeServerSettings = Schema.encodeEffect(ServerSettings);
 const encodeServerSettingsJson = Schema.encodeUnknownEffect(fromJsonStringPretty(ServerSettings));
 const decodeServerSettings = Schema.decodeUnknownEffect(ServerSettings);
@@ -197,7 +212,7 @@ export function redactServerSettingsForClient(
         isSecretReference(value) ? SECRET_REDACTED : value,
       );
   return redactMcpServerSecrets({
-    ...shaped,
+    ...redactSavedValues(shaped),
     observability: mapObservabilityUrls(shaped.observability, redactConfiguredUrl),
     secretProviders: withoutUnknownSecretProviderConfigs(shaped),
     // Older clients decode only "cliproxy" sources and reject the whole settings payload otherwise.
@@ -367,6 +382,17 @@ export class ServerSettingsService extends Context.Service<
       server: McpServerProjectOverride | null,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
+    /** The project's replaced and removed saved values. */
+    readonly retiredSavedValues: (
+      projectId: ProjectId,
+    ) => Effect.Effect<RetiredSavedValues, ServerSettingsError>;
+
+    /** Deletes those of the project that were retired before `beforeMs`. */
+    readonly forgetSavedValues: (
+      projectId: ProjectId,
+      beforeMs: number,
+    ) => Effect.Effect<void, ServerSettingsError>;
+
     readonly withSettingsSnapshot: <A, E, R>(
       use: (settings: ServerSettings) => Effect.Effect<A, E, R>,
     ) => Effect.Effect<A, E | ServerSettingsError, R>;
@@ -438,6 +464,8 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
       updateTestSettings((currentSettings) =>
         Effect.succeed(setProjectMcpServer(currentSettings, projectId, name, server)),
       ),
+    retiredSavedValues: () => Effect.succeed([]),
+    forgetSavedValues: () => Effect.void,
     withSettingsSnapshot: (use) =>
       writeSemaphore.withPermits(1)(getSettings.pipe(Effect.flatMap(use))),
     get streamChanges() {
@@ -1345,8 +1373,11 @@ const make = Effect.gen(function* () {
           Option.isSome(value) ? textDecoder.decode(value.value) : "",
         );
       }
-      const mcpSecrets = new Map<string, string>();
-      for (const secretName of mcpServerSecretNames(settings)) {
+      const namedSecrets = new Map<string, string>();
+      for (const secretName of [
+        ...mcpServerSecretNames(settings),
+        ...savedValueSecretNames(settings),
+      ]) {
         const value = yield* secretStore
           .get(secretName)
           .pipe(
@@ -1354,17 +1385,20 @@ const make = Effect.gen(function* () {
               (cause) => new ServerSettingsError({ settingsPath, operation: "read-secret", cause }),
             ),
           );
-        if (Option.isSome(value)) mcpSecrets.set(secretName, textDecoder.decode(value.value));
+        if (Option.isSome(value)) namedSecrets.set(secretName, textDecoder.decode(value.value));
       }
-      return materializeMcpServerSecrets(
-        mapSettingsSecrets(settings, (secret) => ({
-          value:
-            secret.sensitive && secret.redacted
-              ? (storedSecrets.get(secret.secretName) ?? "")
-              : secret.value,
-          redacted: secret.sensitive && secret.kind === "environment" && secret.redacted,
-        })),
-        mcpSecrets,
+      return materializeSavedValues(
+        materializeMcpServerSecrets(
+          mapSettingsSecrets(settings, (secret) => ({
+            value:
+              secret.sensitive && secret.redacted
+                ? (storedSecrets.get(secret.secretName) ?? "")
+                : secret.value,
+            redacted: secret.sensitive && secret.kind === "environment" && secret.redacted,
+          })),
+          namedSecrets,
+        ),
+        namedSecrets,
       );
     },
   );
@@ -1503,8 +1537,111 @@ const make = Effect.gen(function* () {
               : { kind: "remove", secretName: change.secretName, operation: "remove-secret" },
         );
       }
-      return { settings: mcp.settings, changes: kept };
+      const saved = planSavedValues(current, mcp.settings);
+      for (const change of saved.changes) {
+        kept.push(
+          change.kind === "write"
+            ? { ...change, value: textEncoder.encode(change.value) }
+            : { ...change, operation: "remove-secret" },
+        );
+      }
+      return { settings: saved.settings, changes: kept, replaced: saved.replaced };
     });
+
+  const secretFailure =
+    (operation: "read-secret" | "write-secret" | "remove-secret") => (cause: unknown) =>
+      new ServerSettingsError({ settingsPath, operation, cause });
+
+  const retiredSavedValues = Effect.fn("serverSettings.retiredSavedValues")(
+    function* (projectId: string) {
+      const stored = yield* secretStore.get(retiredSecretNameOf(projectId));
+      if (Option.isNone(stored)) return [];
+      return yield* decodeRetiredSavedValues(textDecoder.decode(stored.value));
+    },
+    Effect.mapError(secretFailure("read-secret")),
+  );
+
+  const forgetSavedValues = Effect.fn("serverSettings.forgetSavedValues")(
+    function* (projectId: string, beforeMs: number) {
+      const retired = yield* retiredSavedValues(projectId);
+      const kept = retired.filter(({ retiredAtMs }) => retiredAtMs >= beforeMs);
+      if (kept.length === retired.length) return;
+      const secretName = retiredSecretNameOf(projectId);
+      if (!kept.length)
+        return yield* secretStore
+          .remove(secretName)
+          .pipe(Effect.mapError(secretFailure("remove-secret")));
+      yield* encodeRetiredSavedValues(kept).pipe(
+        Effect.flatMap((json) => secretStore.set(secretName, textEncoder.encode(json))),
+        Effect.mapError(secretFailure("write-secret")),
+      );
+    },
+    (effect) => writeSemaphore.withPermits(1)(effect),
+  );
+
+  /** Comes before the changes that take a value away, so that a reader always finds it in one place. */
+  const retireSavedValues = Effect.fn("serverSettings.retireSavedValues")(function* (
+    replaced: ReadonlyArray<ReplacedSavedValue>,
+    patch: ServerSettingsPatch,
+  ): Effect.fn.Return<ReadonlyArray<SecretChange>, ServerSettingsError> {
+    const cleared = new Set(
+      Object.entries(patch.projectSavedValues ?? {}).flatMap(([projectId, values]) =>
+        values === null ? [projectId] : [],
+      ),
+    );
+    const noSecrets = new Map(
+      Object.entries(patch.forgetSavedValues ?? {}).map(([id, names]) => [id, new Set(names)]),
+    );
+    const retired = new Map<string, RetiredSavedValues>();
+    for (const [projectId, names] of noSecrets) {
+      if (cleared.has(projectId)) continue;
+      const before = yield* retiredSavedValues(projectId);
+      const kept = before.filter(({ name }) => !names.has(name));
+      if (kept.length < before.length) retired.set(projectId, kept);
+    }
+    const retiredAtMs = yield* Clock.currentTimeMillis;
+    for (const { projectId, name, secretName, inline, by } of replaced) {
+      if (cleared.has(projectId) || noSecrets.get(projectId)?.has(name)) continue;
+      const stored = yield* secretStore
+        .get(secretName)
+        .pipe(Effect.mapError(secretFailure("read-secret")));
+      const value = inline || (Option.isSome(stored) ? textDecoder.decode(stored.value) : "");
+      if (value === by || !isSavedValueLength(value)) continue;
+      const before = retired.get(projectId) ?? (yield* retiredSavedValues(projectId));
+      const others = before.filter((other) => other.value !== value);
+      // Dropping the oldest instead would end what its removal promised.
+      if (others.length >= MAX_RETIRED_SAVED_VALUES) {
+        yield* Effect.logWarning("Refused to remove a saved value: too many are still hidden", {
+          projectId,
+          name,
+          kept: others.length,
+        });
+        return yield* new ServerSettingsError({ settingsPath, operation: "retire-saved-value" });
+      }
+      retired.set(projectId, [...others, { name, value, retiredAtMs }]);
+    }
+    const writes = yield* Effect.forEach(
+      [...retired].filter(([, values]) => values.length > 0),
+      ([projectId, values]) =>
+        encodeRetiredSavedValues(values).pipe(
+          Effect.map((json) => ({
+            kind: "write" as const,
+            secretName: retiredSecretNameOf(projectId),
+            value: textEncoder.encode(json),
+          })),
+          Effect.mapError(secretFailure("write-secret")),
+        ),
+    );
+    const emptied = [...retired].flatMap(([projectId, values]) =>
+      values.length ? [] : [projectId],
+    );
+    const removals = [...cleared, ...emptied].map((projectId) => ({
+      kind: "remove" as const,
+      secretName: retiredSecretNameOf(projectId),
+      operation: "remove-secret" as const,
+    }));
+    return [...writes, ...removals];
+  });
 
   const rollbackSettingsSecretWrites = (
     writes: ReadonlyArray<{
@@ -1663,11 +1800,15 @@ const make = Effect.gen(function* () {
           current,
           withoutRemovedSecretProviderReferences(current, vettedProviders.settings),
         );
+        const retired = yield* retireSavedValues(persisted.replaced, patch);
         const next = yield* normalizeServerSettings(persisted.settings);
         const resolved = yield* Effect.uninterruptibleMask(() =>
           Effect.gen(function* () {
             yield* bumpSecretWriteGeneration;
-            const rollbackSecretChanges = yield* applySettingsSecretChanges(persisted.changes);
+            const rollbackSecretChanges = yield* applySettingsSecretChanges([
+              ...retired,
+              ...persisted.changes,
+            ]);
             const materializedExit = yield* Effect.exit(materializeSettingsSecrets(next));
             if (Exit.isFailure(materializedExit)) {
               yield* rollbackSecretChanges;
@@ -1867,6 +2008,8 @@ const make = Effect.gen(function* () {
       updateAndPersistSettings({}, (current) =>
         Effect.succeed(setProjectMcpServer(current, projectId, name, server)),
       ),
+    retiredSavedValues,
+    forgetSavedValues,
     withSettingsSnapshot,
     get streamChanges() {
       return Stream.fromPubSub(changesPubSub);

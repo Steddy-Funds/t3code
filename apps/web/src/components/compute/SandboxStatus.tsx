@@ -46,6 +46,7 @@ import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SandboxWork } from "./SandboxCommits";
 import { SandboxName } from "./SandboxView";
+import { StopLookingFor } from "./StopLookingFor";
 import { useSandboxCapture, useSandboxRequest } from "./useSandboxRequest";
 
 interface BoundProps {
@@ -99,7 +100,7 @@ export function useSaveProblem({ connection, saveProblem, savedAtMs }: ComputeBi
     : null;
 }
 
-/** Saves what the last save left out, once a person has said yes to the files it asks for. */
+/** The ways to have saved what the last save left out. A person says yes to the files it asks for. */
 export function SaveToo({
   threadRef,
   status: { connection, leftOut, saveProblem },
@@ -119,15 +120,19 @@ export function SaveToo({
     !allowed ||
     saveProblem ||
     leftOut === undefined ||
-    !computeCanSaveToo(leftOut) ||
     !computeActions(binding, connection).has("capture")
   )
     return null;
   return (
     <>
-      <Button size="xs" variant="outline" disabled={pending} onClick={() => void save()}>
-        <T context="button that opens a confirmation, about files that were not saved">Save too…</T>
-      </Button>
+      {computeCanSaveToo(leftOut) ? (
+        <Button size="xs" variant="outline" disabled={pending} onClick={() => void save()}>
+          <T context="button that opens a confirmation, about files that were not saved">
+            Save too…
+          </T>
+        </Button>
+      ) : null}
+      <StopLookingFor threadRef={threadRef} found={leftOut.files} onDone={() => void save()} />
       {error ? (
         <span role="alert" className="text-destructive text-xs">
           {error}

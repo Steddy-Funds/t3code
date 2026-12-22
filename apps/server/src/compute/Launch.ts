@@ -81,6 +81,7 @@ export function computeInstructions(context: ComputeSessionContext) {
     docker,
     hostName,
     machines,
+    savedValues,
   } = context;
   const location = {
     provider: binding.provider,
@@ -93,6 +94,7 @@ export function computeInstructions(context: ComputeSessionContext) {
     roots: binding.roots,
     authorized: grants.map((grant) => grant.scope),
     machines,
+    savedValues,
   };
   return [
     `This thread works in a T3 sandbox. There is no sudo or apt${docker ? "" : " or Docker"} in it: install packages with npm, pip and the like, into the project or the home folder.${docker ? "" : ` ${DOCKER_BY_USER}`} A move to another sandbox leaves behind what Git ignores, such as node_modules.`,
@@ -107,6 +109,9 @@ export function computeInstructions(context: ComputeSessionContext) {
     "Work leaves the sandbox in three steps: commit (Git has the user's name and email if their machine has them, so set neither; if a commit fails without them, ask the user for both), call push_compute_commits, then open the pull request with pull_request_create. `git push`, `gh` and any other login do not work here.",
     machines?.length
       ? "`machines` below are the user's own, outside this sandbox. One with `access` is yours to use until it expires: pass its target to a compute tool. For another, call request_machine_access when the work needs what only that machine has, such as a login, `gh` or `orch`, and go on with the rest until the answer comes."
+      : "",
+    savedValues?.length
+      ? "`savedValues` below are the names of logins and keys the user saved for this project. A command that needs one gets it only if you name it in `savedValues` of compute_exec, compute_test or compute_service, as an environment variable of that name. Have the program read the variable: in `.npmrc`, for example, write `${NPM_TOKEN}` as it is. T3 shows `***` where a value would appear in what you read. It neither saves nor pushes a file that holds one, so put no value in a file of the project."
       : "",
     startChanges ? startChangesText[startChanges] : "",
     JSON.stringify(location),
@@ -133,10 +138,16 @@ const leftReasons = {
 const UNREADABLE = "only another user of the sandbox can read it, such as a container's";
 
 function leftList({ count, files }: ComputeLeftOut, roots: readonly string[]) {
-  const named = files.slice(0, 10).map(({ root, path, reason, unreadable, sizeBytes }) => {
-    const size = sizeBytes === undefined ? "" : ` (${formatBytes(sizeBytes)})`;
-    return `- ${roots[root] ?? "."}/${path}${size}: ${unreadable ? UNREADABLE : leftReasons[reason]}`;
-  });
+  const named = files
+    .slice(0, 10)
+    .map(({ root, path, reason, unreadable, sizeBytes, savedValue, savedValueRetired }) => {
+      const size = sizeBytes === undefined ? "" : ` (${formatBytes(sizeBytes)})`;
+      const held = savedValueRetired
+        ? `it holds a saved value that was removed or replaced, ${savedValue}`
+        : `it holds the saved value ${savedValue}`;
+      const why = savedValue ? held : unreadable ? UNREADABLE : leftReasons[reason];
+      return `- ${roots[root] ?? "."}/${path}${size}: ${why}`;
+    });
   return [...named, ...(count > named.length ? [`- and ${count - named.length} more`] : [])].join(
     "\n",
   );
@@ -146,7 +157,10 @@ function leftList({ count, files }: ComputeLeftOut, roots: readonly string[]) {
 function leftOutText({ leftOut, binding }: ComputeSessionContext) {
   if (!leftOut) return "";
   const has = (...reasons: ReadonlyArray<keyof typeof leftReasons>) =>
-    leftOut.files.some(({ reason, unreadable }) => !unreadable && reasons.includes(reason));
+    leftOut.files.some(
+      ({ reason, unreadable, savedValue }) =>
+        !unreadable && !savedValue && reasons.includes(reason),
+    );
   return [
     `T3 saves this sandbox after each turn, and these are not in the save. They are lost when the sandbox ends:\n${leftList(leftOut, binding.roots)}`,
     has("size", "hard_link", "name")
@@ -157,6 +171,12 @@ function leftOutText({ leftOut, binding }: ComputeSessionContext) {
       : "",
     leftOut.files.some(({ unreadable }) => unreadable)
       ? "T3 can't save what you can't read. Keep a database's files in a named volume, or let Git ignore them. If their content matters, write a dump into the project."
+      : "",
+    leftOut.files.some(({ savedValue, savedValueRetired }) => savedValue && !savedValueRetired)
+      ? "Nobody can have a file saved that holds a saved value. Do not commit it either: T3 would refuse to push. Take the value out and have the program read the environment variable."
+      : "",
+    leftOut.files.some(({ savedValueRetired }) => savedValueRetired)
+      ? "Nobody can have a file saved either that holds a removed or replaced value, and T3 refuses to push it. Take that value out. If it is an ordinary word in this project and no secret, leave the file as it is and tell the user: where T3 lists the file, they can say that it wasn't a secret."
       : "",
   ]
     .filter(Boolean)

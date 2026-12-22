@@ -57,6 +57,7 @@ import {
   shortCommit,
 } from "./sandbox.logic";
 import { SandboxView } from "./SandboxView";
+import { StopLookingFor } from "./StopLookingFor";
 import { useSandboxRequest } from "./useSandboxRequest";
 
 /** What a sandboxed thread has to bring out, where other threads commit and push. */
@@ -351,6 +352,10 @@ export function SandboxCommits({
         threadRef={threadRef}
         machine={machine}
         ask={ask}
+        onForgotten={() => {
+          setRefused(null);
+          query.refresh();
+        }}
         onClose={onClose}
       />
       {found.savedAtMs === undefined ? null : (
@@ -469,6 +474,7 @@ function Refusal({
   threadRef,
   machine,
   ask,
+  onForgotten,
   onClose,
 }: {
   readonly found: ComputeCommits;
@@ -476,11 +482,18 @@ function Refusal({
   readonly threadRef: ScopedThreadRef;
   readonly machine: string;
   readonly ask: (prompt: string) => void;
+  readonly onForgotten: () => void;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
   const [problem] = found.problems;
-  if (problem) return <ProblemNote problem={problem} found={found} ask={ask} />;
+  if (problem)
+    return (
+      <>
+        <ProblemNote problem={problem} found={found} ask={ask} />
+        <StopLookingFor threadRef={threadRef} found={found.problems} onDone={onForgotten} />
+      </>
+    );
   if (found.pushProblem) {
     const { kind, message } = found.pushProblem;
     const git = remote === null ? "Git" : gitHost(remote);
@@ -521,7 +534,7 @@ function Refusal({
 }
 
 function ProblemNote({
-  problem: { rule, path, commit, count },
+  problem: { rule, path, commit, count, savedValue, savedValueRetired },
   found,
   ask,
 }: {
@@ -532,6 +545,9 @@ function ProblemNote({
   const gt = useGT();
   const file = path ?? gt`A file`;
   const inCommit = gt`It is in commit ${{ commit: shortCommit(commit) }}.`;
+  const held = savedValueRetired
+    ? gt`It holds ${{ name: savedValue }}, a saved value that was removed or replaced.`
+    : gt`It holds the saved value ${{ name: savedValue }}.`;
   const [title, detail, request] = (() => {
     switch (rule) {
       case "diverged":
@@ -560,7 +576,7 @@ function ProblemNote({
       default:
         return [
           gt`${{ file }} can’t leave the sandbox`,
-          inCommit,
+          savedValue ? `${held} ${inCommit}` : inCommit,
           gt`Ask the agent to take it out`,
         ];
     }

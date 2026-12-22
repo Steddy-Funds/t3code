@@ -389,6 +389,7 @@ export function computeRunRows(
       lines: [runtimeModeName(attempt.policy.runtimeMode, resolve), ...new Set(allowed)],
     },
     { label: resolve(msg("Started")), lines: jobLines(attempt.jobs, resolve), started },
+    { label: resolve(msg("Saved values used")), lines: attempt.savedValues ?? [] },
     {
       label: resolve(msg("Cost")),
       lines:

@@ -4104,6 +4104,10 @@
   "bc5b3e98befaf0e5": ["Środowisko ", ["environmentId"], " jest offline."],
   "a73d2c3ed489108b": ["Środowisko ", ["environmentId"], " jest zablokowane."],
   "c1600e511e771dce": ["Środowisko ", ["environmentId"], " nie jest połączone."],
+  "706d2488c425d873": "Dane logowania i klucze dla poleceń w piaskownicach tego projektu. Agent podaje nazwę wartości potrzebnej poleceniu, a polecenie otrzymuje ją jako zmienną środowiskową.",
+  "2839fda8f264bc95": "Użyj liter, cyfr i podkreśleń i nie zaczynaj od cyfry.",
+  "a25bd35d23a77e9a": "Polecenie już używa tej nazwy. Wybierz inną.",
+  "9be7fe1b4a4908ea": ["Wpisz od ", ["min"], " do ", ["max"], " znaków."],
   "90164b8a5bf68c9f": [
     "Nie udało się potwierdzić, że serwer wznowił działanie na t3@",
     ["version"],
@@ -19520,6 +19524,28 @@
     " więcej. Pisz dalej, aby zawęzić listę."
   ],
   "f08b0edca3adb547": "To połączenie nie może przeglądać folderów. Podaj ścieżkę bezwzględną.",
+  "1629e29d244649dd": "Zapisane wartości",
+  "7b91f1dff48bbdf3": ["Nie udało się zapisać zmiany ", ["name"]],
+  "745ae24b44c20aea": ["Zastąp wartość ", ["name"]],
+  "81ab183754e08ba1": ["Zezwól agentom na używanie ", ["name"]],
+  "9ae3279ec45de26c": ["Ten projekt ma już ", ["name"], "."],
+  "c978eb836bac1834": "Wklej dane logowania lub klucz",
+  "9a8be057d0a6aea3": "Dodaj wartość",
+  "b7088cd1c566d9c9": "Zastąp",
+  "8f8c7a03056194be": "Usuń",
+  "3332570df5dbaba7": "To połączenie nie może dodawać wartości.",
+  "cc8ccaeb21b93e04": [
+    "Zastąp ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "670ac89e2632abd4": "Dodaj zapisaną wartość",
+  "e178160e3f691fbf": "Te ustawienia nigdy więcej jej nie pokażą. Agenci mogą jej używać od razu po zapisaniu, do wszystkiego, na co pozwala klucz. Jeśli polecenie zapisze ją w pliku, zobaczą ją tam osoby, które mogą otwierać pliki wątku.",
+  "d42a5963d29c7bdf": "Unieważnij też stary klucz tam, gdzie go utworzono, bo piaskownica może nadal zawierać kopię.",
+  "5e30f0a44711f04a": "Nazwa",
+  "1c7e271fa4073c8d": "Wartość",
   "0aed6e958d5fffcd": "Nie udało się zapisać reguły grupowania",
   "15acc9e2fc4d0919": ["Reguła grupowania dla ", ["path"], " na ", ["environment"]],
   "078a838cc1bfe7d2": ["Domyślnie (", ["mode"], ")"],
@@ -20494,6 +20520,9 @@
     },
     "?"
   ],
+  "f2530ed70e92e765": "Polecenia nie będą już mogły jej używać. Unieważnij też klucz tam, gdzie go utworzono, bo piaskownica może nadal zawierać kopię.",
+  "c225bc736117ecf6": "T3 Code nadal ją ukrywa i pomija pliki, które ją zawierają, przy zapisywaniu i wypychaniu, dopóki piaskownica lub zapis może ją jeszcze zawierać.",
+  "ab7a5e8eb9bcd3eb": "To nie był sekret: przestań jej szukać",
   "0d5b3b39f92c04e4": "Usuń dostawcę",
   "7702fc857b2ebb7c": [
     "Nic nie odczytuje z ",
@@ -22961,6 +22990,7 @@
   "2188f8c4a49df39f": "pull request pr prowadzony przegląd przewodnik preferencje gust prompt własne",
   "461a015c5a76d153": "komendy skrypty konfiguracja uruchom serwer dev checkout worktree t3.json import",
   "fa837fdbe5649031": "śledzone foldery multi repo obszar roboczy code-workspace przeskanuj ponownie dodaj folder",
+  "d842bbb512f50220": "piaskownica sekret logowanie klucz token hasło zmienna środowiskowa npm prywatny rejestr",
   "56530cce23d87a06": "Ikona środowiska",
   "1101a5eddb2993e3": "maszyna glif panel boczny mac mini studio laptop pulpit serwer chmura vm",
   "5c848638dd4603b3": "wyłącz włącz wyłącz włącz lokalny serwer agenci tylko zdalnie restart",
@@ -26936,6 +26966,13 @@
       }
     ]
   ],
+  "f9a62d8fc9b63faf": [
+    ["path"],
+    " (zawiera ",
+    ["name"],
+    ", zapisaną wartość, którą usunięto lub zastąpiono)"
+  ],
+  "9a13e448e4e4b034": [["path"], " (zawiera zapisaną wartość ", ["name"], ")"],
   "358f554bb09029ed": "Serwer nie mógł odczytać swoich danych o piaskownicach.",
   "bb7a26ba59c29ef6": "Ten wątek nie ma dostępu do tej piaskownicy. Administrator może go przyznać.",
   "c47c56aa549bbc9f": "Powiązanie z tym komputerem się zmieniło. Powiąż go ponownie w sekcji Ustawienia, Połączenia.",
@@ -27051,6 +27088,13 @@
   "8e052dbae6bb304d": "Jak długo",
   "a58f34fd5523a6b8": "Wstecz",
   "98c4241702fd8c7f": "Przez",
+  "f3024eaaddb25898": [
+    "Jeśli ",
+    ["name"],
+    " nie było sekretem, T3 Code może przestać tego szukać."
+  ],
+  "3dd4560d15f789f2": ["Przestań szukać ", ["name"]],
+  "1de86ef630733882": "Przestań szukać",
   "b02f9542743cf457": [["provider"], " na ", ["machine"]],
   "e5af8050272decd4": "Piaskownica…",
   "9ea20e3d3433f19a": "Czego może używać ten wątek",
@@ -27459,6 +27503,8 @@
   ],
   "b43d810c3c1e3461": "Plik",
   "4f6a209486e62341": ["Jest w commicie ", ["commit"], "."],
+  "b26052a91a2c6c58": ["Zawiera ", ["name"], ", zapisaną wartość, którą usunięto lub zastąpiono."],
+  "a916d82866d15024": ["Zawiera zapisaną wartość ", ["name"], "."],
   "0b16064d86bd94d8": [["branch"], " ma inne commity"],
   "f81f53bc93592045": "Wybierz inną nazwę.",
   "38bb5aaf837a0719": [["branch"], " jest używana w checkoucie"],
@@ -27674,6 +27720,7 @@
   "3e8b6e548f2f31b2": [["count"], " z ", ["repository"], ", commit ", ["commit"]],
   "f9b2b1de6e5fba04": "Dozwolone",
   "d9e1765307098ba6": "Uruchomiono",
+  "e5fd5f6dd378b3df": "Użyte zapisane wartości",
   "e5cb24b0dea0bdb7": "Bez dodatkowych kosztów",
   "c56e785c4113d6ed": [["cost"], " za piaskownicę"],
   "7a2f3c01c674b630": "Dziennik agenta",

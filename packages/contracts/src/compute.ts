@@ -92,6 +92,10 @@ export const ComputeFailureReason = Schema.Literals([
   "submodule",
   /** The provider, or the server that runs its sandboxes, can't make one with Docker. */
   "docker",
+  /** No saved value of that name may be used there. */
+  "saved_value",
+  /** A thread this one came from is gone, so nobody can tell whose saved values it may use. */
+  "origin_gone",
 ]);
 export type ComputeFailureReason = typeof ComputeFailureReason.Type;
 
@@ -130,6 +134,10 @@ export const ComputeLeftOut = Schema.Struct({
        */
       unreadable: Schema.optionalKey(Schema.Literal(true)),
       sizeBytes: Schema.optionalKey(NonNegativeInt),
+      /** The saved value found in it. Nobody can have such a file saved, whatever `reason` says. */
+      savedValue: Schema.optionalKey(TrimmedNonEmptyString),
+      /** That value was removed or replaced, so the project's settings no longer show it. */
+      savedValueRetired: Schema.optionalKey(Schema.Boolean),
     }),
   ).check(Schema.isMaxLength(100)),
 });
@@ -699,6 +707,8 @@ export const ComputeBindingStatus = Schema.Struct({
   savedAtMs: Schema.optionalKey(NonNegativeInt),
   /** Every save fails since. `other` is returned only once that has lasted 15 minutes. */
   saveProblem: Schema.optionalKey(ComputeSaveProblem),
+  /** What only saves by T3 itself have left out, so a person may not know. Never returned. */
+  untold: Schema.optionalKey(Schema.Struct({ sinceMs: NonNegativeInt, leftOut: ComputeLeftOut })),
   /** The thread went on here after its last sandbox ended. Its agent is told once. */
   continued: Schema.optionalKey(ComputeContinued),
   move: Schema.optionalKey(ComputeMove),
@@ -781,6 +791,8 @@ export const ComputeSessionContext = Schema.Struct({
   /** Set if it is new since the thread's last run. */
   saveProblem: Schema.optionalKey(ComputeSaveProblem),
   savedAtMs: Schema.optionalKey(NonNegativeInt),
+  /** Names of the project's saved values that its commands may use. */
+  savedValues: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
 });
 export type ComputeSessionContext = typeof ComputeSessionContext.Type;
 

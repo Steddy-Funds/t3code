@@ -2569,6 +2569,12 @@
   "3993cda2f9c34815": "Repon i det här projektets mapp ingår i det så snart de finns där.",
   "616ec985c9a18180": ["Lägg till ", ["name"]],
   "a359bc4328ef13ba": ["Listad i arbetsytefilen · ", ["path"]],
+  "7b91f1dff48bbdf3": ["Kunde inte spara ändringen av ", ["name"]],
+  "3d82e47755a19e14": ["Ta bort ", ["name"], "?"],
+  "e1fe752d0bed1cec": "Kommandon kan inte längre använda det. Återkalla även nyckeln där den skapades, eftersom en sandlåda fortfarande kan ha en kopia. Du kan lägga till det igen på webben eller i datorappen.",
+  "6a8b45377cbe1a20": "T3 Code fortsätter att dölja det och utelämnar filer som innehåller det när arbetet sparas eller pushas, så länge en sandlåda eller en sparad version fortfarande kan ha det.",
+  "9808798485d9eb72": "Ta bort, ingen hemlighet",
+  "8da524b4bb310141": "Ta bort",
   "6b790262919a7486": [
     [
       "count",
@@ -2594,6 +2600,8 @@
   "8ae0bbf23e82945a": "Utcheckningar",
   "a7e28cc09bb85621": "Ta bort utcheckning",
   "9d1ed461ed54d833": ["Repon · ", ["environment"]],
+  "1629e29d244649dd": "Sparade värden",
+  "cc0adfcd95cdaca6": ["Sparade värden · ", ["environment"]],
   "538d8a4caf440163": "Välj en ansluten miljö.",
   "70637b2572ccdabd": "Begränsade behörigheter",
   "edfb4e1dda239c75": [
@@ -7641,6 +7649,13 @@
       }
     ]
   ],
+  "f9a62d8fc9b63faf": [
+    ["path"],
+    " (innehåller ",
+    ["name"],
+    ", ett sparat värde som togs bort eller ersattes)"
+  ],
+  "9a13e448e4e4b034": [["path"], " (innehåller det sparade värdet ", ["name"], ")"],
   "358f554bb09029ed": "Servern kunde inte läsa sina uppgifter om sandlådor.",
   "bb7a26ba59c29ef6": "Den här tråden har inte åtkomst till den sandlådan. En administratör kan ge den.",
   "c47c56aa549bbc9f": "Länken till den datorn har ändrats. Länka den igen i Inställningar, Anslutningar.",
@@ -7951,6 +7966,10 @@
   "bc5b3e98befaf0e5": ["Miljön ", ["environmentId"], " är offline."],
   "a73d2c3ed489108b": ["Miljön ", ["environmentId"], " är blockerad."],
   "c1600e511e771dce": ["Miljön ", ["environmentId"], " är inte ansluten."],
+  "706d2488c425d873": "Inloggningar och nycklar för kommandon i det här projektets sandlådor. En agent anger det värde som ett kommando behöver, och kommandot får det som en miljövariabel.",
+  "2839fda8f264bc95": "Använd bokstäver, siffror och understreck, och börja inte med en siffra.",
+  "a25bd35d23a77e9a": "Ett kommando använder redan det här namnet. Välj ett annat.",
+  "9be7fe1b4a4908ea": ["Ange ", ["min"], " till ", ["max"], " tecken."],
   "90164b8a5bf68c9f": [
     "Kunde inte bekräfta att servern startade igen på t3@",
     ["version"],
@@ -12137,6 +12156,8 @@
   "29ae57a173db626e": "Ingen nyare version är tillgänglig än.",
   "4e75e24839ff0af8": ["Ta bort ", ["name"], " från projektet"],
   "37e80263a4e725ab": "Ta bort",
+  "81ab183754e08ba1": ["Låt agenter använda ", ["name"]],
+  "8f8c7a03056194be": "Ta bort",
   "fb3e47fd490abb12": "Rensa trådsökningen",
   "73c444d8a301d049": "Öppna ett formulär för schemalagd uppgift först.",
   "82d19e72f239570e": "Inga matchande trådar",
@@ -15522,6 +15543,7 @@
   "3e8b6e548f2f31b2": [["count"], " från ", ["repository"], " vid ", ["commit"]],
   "f9b2b1de6e5fba04": "Tillåtet",
   "d9e1765307098ba6": "Startade",
+  "e5fd5f6dd378b3df": "Använda sparade värden",
   "d57eef71f53204b9": "Kostnad",
   "e5cb24b0dea0bdb7": "Inget extra",
   "c56e785c4113d6ed": [["cost"], " för sandlådan"],

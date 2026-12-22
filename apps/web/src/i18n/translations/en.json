@@ -3360,6 +3360,10 @@
   "bc5b3e98befaf0e5": ["Environment ", ["environmentId"], " is offline."],
   "a73d2c3ed489108b": ["Environment ", ["environmentId"], " is blocked."],
   "c1600e511e771dce": ["Environment ", ["environmentId"], " is not connected."],
+  "706d2488c425d873": "Logins and keys for commands in this project’s sandboxes. An agent names the one a command needs, and the command gets it as an environment variable.",
+  "2839fda8f264bc95": "Use letters, digits and underscores, and don’t start with a digit.",
+  "a25bd35d23a77e9a": "A command already uses this name. Choose another.",
+  "9be7fe1b4a4908ea": ["Enter ", ["min"], " to ", ["max"], " characters."],
   "90164b8a5bf68c9f": [
     "Could not confirm that the server resumed on t3@",
     ["version"],
@@ -17843,6 +17847,28 @@
     " more. Keep typing to narrow the list."
   ],
   "f08b0edca3adb547": "This connection cannot browse folders. Enter an absolute path.",
+  "1629e29d244649dd": "Saved values",
+  "7b91f1dff48bbdf3": ["Could not save the change to ", ["name"]],
+  "745ae24b44c20aea": ["Replace the value of ", ["name"]],
+  "81ab183754e08ba1": ["Let agents use ", ["name"]],
+  "9ae3279ec45de26c": ["This project already has ", ["name"], "."],
+  "c978eb836bac1834": "Paste the login or key",
+  "9a8be057d0a6aea3": "Add value",
+  "b7088cd1c566d9c9": "Replace",
+  "8f8c7a03056194be": "Remove",
+  "3332570df5dbaba7": "This connection cannot add values.",
+  "cc8ccaeb21b93e04": [
+    "Replace ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "670ac89e2632abd4": "Add a saved value",
+  "e178160e3f691fbf": "These settings never show it again. Agents can use it as soon as it is saved, for anything the key allows. If a command writes it to a file, people who can open the thread’s files see it there.",
+  "d42a5963d29c7bdf": "Also revoke the old key where it came from, since a sandbox can still hold a copy.",
+  "5e30f0a44711f04a": "Name",
+  "1c7e271fa4073c8d": "Value",
   "0aed6e958d5fffcd": "Could not save grouping rule",
   "15acc9e2fc4d0919": ["Grouping rule for ", ["path"], " on ", ["environment"]],
   "078a838cc1bfe7d2": ["Default (", ["mode"], ")"],
@@ -18799,6 +18825,9 @@
     },
     "?"
   ],
+  "f2530ed70e92e765": "Commands can no longer use it. Also revoke the key where it came from, since a sandbox can still hold a copy.",
+  "c225bc736117ecf6": "T3 Code goes on hiding it, and keeps files that hold it out of saves and pushes, for as long as a sandbox or save can still have it.",
+  "ab7a5e8eb9bcd3eb": "It wasn’t a secret: stop looking for it",
   "0d5b3b39f92c04e4": "Remove provider",
   "7702fc857b2ebb7c": [
     "Nothing reads from ",
@@ -21159,6 +21188,7 @@
   "2188f8c4a49df39f": "pull request pr guided review guide preferences taste prompt custom",
   "461a015c5a76d153": "commands scripts setup run dev server checkout worktree t3.json import",
   "fa837fdbe5649031": "tracked folders multi repo workspace code-workspace rescan add folder",
+  "d842bbb512f50220": "sandbox secret login key token password environment variable npm private registry",
   "56530cce23d87a06": "Environment icon",
   "1101a5eddb2993e3": "machine glyph sidebar mac mini studio laptop desktop server cloud vm",
   "5c848638dd4603b3": "turn off on disable enable local server agents remote only restart",
@@ -24902,6 +24932,13 @@
       }
     ]
   ],
+  "f9a62d8fc9b63faf": [
+    ["path"],
+    " (holds ",
+    ["name"],
+    ", a saved value that was removed or replaced)"
+  ],
+  "9a13e448e4e4b034": [["path"], " (holds the saved value ", ["name"], ")"],
   "358f554bb09029ed": "The server couldn’t read its sandbox records.",
   "bb7a26ba59c29ef6": "This thread has no access to that sandbox. An admin can grant it.",
   "c47c56aa549bbc9f": "The link to that machine changed. Link it again in Settings, Connections.",
@@ -25006,6 +25043,9 @@
   "8e052dbae6bb304d": "How long",
   "a58f34fd5523a6b8": "Back",
   "98c4241702fd8c7f": "For",
+  "f3024eaaddb25898": ["If ", ["name"], " wasn’t a secret, T3 Code can stop looking for it."],
+  "3dd4560d15f789f2": ["Stop looking for ", ["name"]],
+  "1de86ef630733882": "Stop looking for it",
   "b02f9542743cf457": [["provider"], " on ", ["machine"]],
   "e5af8050272decd4": "Sandbox…",
   "9ea20e3d3433f19a": "What this thread may use",
@@ -25384,6 +25424,8 @@
   "fc54f84ccdcf7155": ["The earlier branch stays as it is. These commits go to ", ["branch"], "."],
   "b43d810c3c1e3461": "A file",
   "4f6a209486e62341": ["It is in commit ", ["commit"], "."],
+  "b26052a91a2c6c58": ["It holds ", ["name"], ", a saved value that was removed or replaced."],
+  "a916d82866d15024": ["It holds the saved value ", ["name"], "."],
   "0b16064d86bd94d8": [["branch"], " has other commits"],
   "f81f53bc93592045": "Choose another name.",
   "38bb5aaf837a0719": [["branch"], " is checked out"],
@@ -25585,6 +25627,7 @@
   "3e8b6e548f2f31b2": [["count"], " from ", ["repository"], " at ", ["commit"]],
   "f9b2b1de6e5fba04": "Allowed",
   "d9e1765307098ba6": "Started",
+  "e5fd5f6dd378b3df": "Saved values used",
   "e5cb24b0dea0bdb7": "Nothing extra",
   "c56e785c4113d6ed": [["cost"], " for the sandbox"],
   "7a2f3c01c674b630": "Agent’s log",

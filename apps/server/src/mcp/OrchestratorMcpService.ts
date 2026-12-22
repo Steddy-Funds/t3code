@@ -17,6 +17,7 @@ import {
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
   type OrchestrationV2TurnItem,
   OrchestratorMcpFailure,
+  SANDBOX_TASK_ISOLATION,
   type OrchestratorMcpCapabilitiesInput,
   type OrchestratorMcpCapabilitiesResult,
   type OrchestratorMcpModelOption,
@@ -3357,7 +3358,11 @@ const make = Effect.gen(function* () {
       if (input.place === "machine" && !mayUseMachine(callerScope, callerScope.environmentId)) {
         return yield* machineRefused("That task");
       }
-      if (input.place === "sandbox" && input.isolation === "shared") {
+      const sandboxed = isComputeBound(callerScope.compute);
+      if (
+        input.isolation === "shared" &&
+        (input.place === "sandbox" || (sandboxed && input.place))
+      ) {
         return yield* failure(
           "invalid_request",
           "A task shares this thread's workspace or gets a sandbox of its own. Omit isolation or place.",
@@ -3365,10 +3370,14 @@ const make = Effect.gen(function* () {
       }
       const isolation =
         input.isolation ??
-        (input.place === "sandbox" && !isComputeBound(callerScope.compute) ? "worktree" : "shared");
+        (input.place === "sandbox" || (sandboxed && input.place)
+          ? "worktree"
+          : sandboxed
+            ? SANDBOX_TASK_ISOLATION
+            : "shared");
       if (
         isComputeConfined(callerScope.compute) &&
-        (isolation === "worktree" ||
+        ((isolation === "worktree" && !sandboxed) ||
           (input.target?.environmentId !== undefined &&
             input.target.environmentId !== callerScope.environmentId))
       ) {
@@ -3485,12 +3494,21 @@ const make = Effect.gen(function* () {
                 runtimeMode,
                 interactionMode,
                 workspaceStrategy,
-                place: input.place,
+                place: input.place ?? (sandboxed ? "sandbox" : undefined),
                 initialMessage: {},
               },
               (yield* mayCreateSandbox(parent.thread.id))
                 ? undefined
                 : "This thread may not make a sandbox for a task.",
+            ).pipe(
+              Effect.mapError((error) =>
+                sandboxed
+                  ? failure(
+                      error.code,
+                      `${error.message} Isolation "shared" runs it in this sandbox.`,
+                    )
+                  : error,
+              ),
             );
       const parentNodeId = parentRun.rootNodeId;
       // The command commits the child's preparing run, which only this call

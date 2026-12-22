@@ -5,7 +5,7 @@ import type * as Semaphore from "effect/Semaphore";
 import type { commitsOut } from "./Commits.ts";
 import type { ComputeActor, ComputeChildWork, ComputeChildWorkInput } from "./ComputePorts.ts";
 import type { ComputeService } from "./ComputeService.ts";
-import { failure, operationId, publicResult, readBinding } from "./Core.ts";
+import { failure, operationId, publicResult, readBinding, taskParent } from "./Core.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { problemText } from "./workspace/Commits.ts";
 import { checkBound, isGone, workspaceAccess } from "./WorkspaceAccess.ts";
@@ -33,22 +33,24 @@ export const childWork = (
     const parent = (yield* readBinding(store, threadId)).status;
     if (!child.binding || child.binding.workspaceId === parent.binding?.workspaceId) return null;
     const authority = yield* policy.resolve(actor, threadId);
-    const edge = (yield* store.delegations.get(childThreadId))?.value;
-    if (edge?.parentThreadId !== threadId || edge.fork) return yield* failure("not_found");
+    if ((yield* taskParent(store, childThreadId)) !== threadId) return yield* failure("not_found");
 
     const itself = { kind: "thread", threadId: childThreadId } as const;
     const bound: Pick<ComputeCaptureInput, "threadId" | "bindingRevision"> = {
       threadId: childThreadId,
       bindingRevision: child.revision,
     };
-    if (uncommitted && !(yield* isGone(store, child.binding)))
-      yield* capture(itself, { ...bound, clientRequestId: operationId() }).pipe(
+    // Only a snapshot tells the child's own changes from those its sandbox started with.
+    let saved = uncommitted;
+    if (!(yield* isGone(store, child.binding)))
+      saved = yield* capture(itself, { ...bound, clientRequestId: operationId() }).pipe(
+        Effect.as(true),
         Effect.catchIf(
-          (error) => error.code === "unavailable",
-          () => Effect.void,
+          (error) => !uncommitted || error.code === "unavailable",
+          () => Effect.succeed(uncommitted),
         ),
       );
-    const wanted = { ...bound, orSaved: true, uncommitted };
+    const wanted = { ...bound, orSaved: true, saved, uncommitted };
     const result = (
       found: Effect.Success<ReturnType<Out["readCommits"]>>,
       branch: string | null,

@@ -3147,7 +3147,15 @@ describe("OrchestratorMcpService provider resolution", () => {
         const inside = yield* create(sandboxed, { prompt });
         assert.equal(inside.place, "sandbox");
         assert.equal((yield* lastRun(inside.threadId))?.workspacePreparation?.type, "root");
+        const byItself = yield* delegate(sandboxed, {});
+        assert.equal(byItself.place, "sandbox");
+        const task = yield* lastRun(byItself.childThreadId!);
+        assert.include(task, { status: "preparing", place: "sandbox" });
+        const beside = yield* delegate(sandboxed, { isolation: "shared" });
+        assert.isUndefined((yield* lastRun(beside.childThreadId!))?.workspacePreparation);
+        const helper: McpInvocationScope = { ...scope, compute: "bound" };
         for (const refused of [
+          yield* Effect.flip(delegate(helper, { place: "machine" })),
           yield* Effect.flip(create(sandboxed, { prompt, place: "machine" })),
           yield* Effect.flip(delegate(sandboxed, { place: "machine" })),
         ])

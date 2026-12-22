@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 
 import { stopTarget } from "./Capacity.ts";
+import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeService } from "./ComputeService.ts";
 import {
   fingerprint,
@@ -18,6 +19,8 @@ import {
   publicResult,
   ref,
   sameTarget,
+  START,
+  taskParent,
   written,
   type Store,
 } from "./Core.ts";
@@ -25,6 +28,8 @@ import { getAdapter, route, type ControllerPorts } from "./Routing.ts";
 import { captureQuietly } from "./workspace/AutoCapture.ts";
 
 const idleAfter = 60 * 60_000;
+/** A task is over once its run is. A later message goes on in a new sandbox. */
+const taskIdleAfter = 5 * 60_000;
 /** Settling can be undone, so its sandbox stays that long. */
 const undoWithin = 60_000;
 const retryAfter = 5 * 60_000;
@@ -135,8 +140,10 @@ const settledSince = Effect.fn("ComputeReclaim.settledSince")(function* (
 });
 
 /**
- * Stops sandboxes whose threads are all settled, and hourly ones nobody has used for an hour, after
- * a last snapshot of every workspace in them. One that can't be saved runs on to its deadline.
+ * Stops sandboxes whose threads are all settled, and those nobody has used for an hour that cost
+ * money or that T3 started by itself: a thread goes on in a new one. After a task it takes only
+ * minutes. First comes a last snapshot of every workspace in them. One that can't be saved runs on
+ * to its deadline.
  */
 export const stopUnused = Effect.fn("ComputeReclaim.stopUnused")(function* (
   ports: ControllerPorts,
@@ -199,6 +206,7 @@ export const stopUnused = Effect.fn("ComputeReclaim.stopUnused")(function* (
   const quietSince = Effect.fn("ComputeReclaim.quietSince")(function* (
     target: ComputeSandboxTarget,
     now: number,
+    after: number,
   ) {
     const { targetId } = target;
     const key = fingerprint(ref(target));
@@ -210,7 +218,7 @@ export const stopUnused = Effect.fn("ComputeReclaim.stopUnused")(function* (
     // What was in use before a restart is not known, so the hour starts again with the server.
     const last = Math.max(lastUsed.get(key) ?? now, ...watched);
     lastUsed.set(key, last);
-    if (now - last < idleAfter) return last;
+    if (now - last < after) return last;
     // A short run or job can start and end between two looks.
     const since = Math.max(last, yield* store.lastEnded(targetId));
     lastUsed.set(key, since);
@@ -219,17 +227,19 @@ export const stopUnused = Effect.fn("ComputeReclaim.stopUnused")(function* (
 
   const look = Effect.fn("ComputeReclaim.look")(function* (
     target: ComputeSandboxTarget,
-    creator: ThreadId,
+    { threadId: creator, clientRequestId }: ComputeReceipt & { readonly threadId: ThreadId },
     now: number,
   ) {
     const { targetId, cost } = target;
+    const started = clientRequestId.startsWith(START);
+    const after = started && (yield* taskParent(store, creator)) ? taskIdleAfter : idleAfter;
     const key = fingerprint(ref(target));
     const settled = yield* settledSince(store, target, creator);
-    const quiet = yield* quietSince(target, now);
+    const quiet = yield* quietSince(target, now, after);
     const reason: Reason | null =
       settled !== null && now - settled >= undoWithin && !(yield* inUse(store, target))
         ? "settled"
-        : cost.kind === "metered" && cost.hourlyMicros > 0 && now - quiet >= idleAfter
+        : (started || (cost.kind === "metered" && cost.hourlyMicros > 0)) && now - quiet >= after
           ? "idle"
           : null;
     if (!reason || now < (retryAt.get(key) ?? 0) || stopping.has(key)) return;
@@ -261,7 +271,7 @@ export const stopUnused = Effect.fn("ComputeReclaim.stopUnused")(function* (
         target.status === "running" &&
         receipt.threadId
       )
-        yield* look(target, receipt.threadId, now);
+        yield* look(target, { ...receipt, threadId: receipt.threadId }, now);
     }
   }).pipe(
     publicResult,

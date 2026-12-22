@@ -14,6 +14,7 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Semaphore from "effect/Semaphore";
 
+import type { ThreadId } from "@t3tools/contracts";
 import { childWork } from "./ChildWork.ts";
 import { commitsOut } from "./Commits.ts";
 import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
@@ -21,18 +22,26 @@ import {
   failure,
   fingerprint,
   newReceipt,
+  operationId,
   publicResult,
   readBinding,
   replay,
   required,
   sameTarget,
   sandboxScope,
+  taskParent,
   written,
 } from "./Core.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { captureExceptions, sortEntries } from "./workspace/Manifest.ts";
-import { checkBound, matchesWorkspace, verifyAccess, workspaceAccess } from "./WorkspaceAccess.ts";
+import {
+  checkBound,
+  isGone,
+  matchesWorkspace,
+  verifyAccess,
+  workspaceAccess,
+} from "./WorkspaceAccess.ts";
 
 function summary(manifest: ComputeSnapshotManifest): ComputeSnapshotSummary {
   const { digest, workspaceId, revision, checkpointId, withheldCount, verifiedAtMs } = manifest;
@@ -248,6 +257,24 @@ export function snapshots(ports: ControllerPorts) {
     if (value.threadId !== input.threadId) return yield* failure("denied", "permission");
     return value;
   }, publicResult);
+  const parentFiles = Effect.fn("ComputeService.parentFiles")(function* (threadId: ThreadId) {
+    const parentId = yield* taskParent(store, threadId);
+    if (!parentId || (yield* readBinding(store, threadId)).status.binding) return null;
+    const { status } = yield* readBinding(store, parentId);
+    if (!status.binding) return null;
+    if (yield* isGone(store, status.binding))
+      return status.binding.snapshotDigest ?? (yield* failure("not_found", "digest"));
+    const saved = yield* capture(
+      { kind: "thread", threadId: parentId },
+      {
+        threadId: parentId,
+        bindingRevision: status.revision,
+        clientRequestId: operationId(),
+      },
+    );
+    if (saved.kind !== "captured") return yield* failure("approval_required", "workspace");
+    return saved.snapshot.digest;
+  }, publicResult);
   const bringChildWork = childWork(ports, { lockOf, capture, bringCommits, readCommits });
-  return { capture, commits, bringCommits, bringChildWork, snapshot, runRecord };
+  return { parentFiles, capture, commits, bringCommits, bringChildWork, snapshot, runRecord };
 }

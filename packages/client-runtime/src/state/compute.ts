@@ -169,10 +169,7 @@ export function createComputeEnvironmentAtoms<R, E>(
     idleTtlMs: 0,
   });
 
-  const command = <
-    TTag extends EnvironmentUnaryRpcTag,
-    Input extends EnvironmentRpcInput<TTag>,
-  >(
+  const command = <TTag extends EnvironmentUnaryRpcTag, Input extends EnvironmentRpcInput<TTag>>(
     tag: TTag,
   ) => {
     const base = createEnvironmentRpcCommand<R, E, TTag, Input>(runtime, {

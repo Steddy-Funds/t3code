@@ -30,33 +30,34 @@ const send = (socket: NodeNet.Socket, bytes: Uint8Array) =>
  * Its bytes until the other side closes, while `outgoing` goes there. One that is cut off before is
  * reset, so that nobody takes what came until then for everything.
  */
-export const carry = Effect.fn("ComputeSockets.carry")(
-  function* (open: Effect.Effect<NodeNet.Socket, ComputeFailure>, outgoing: Bytes) {
-    const socket = yield* Effect.acquireRelease(
-      open,
-      (opened, exit) =>
-        Effect.sync(() => {
-          if (Exit.isSuccess(exit)) opened.destroySoon();
-          else opened.resetAndDestroy();
-        }),
-      { interruptible: true },
-    );
-    yield* outgoing.pipe(
-      Stream.runForEach((chunk) => send(socket, chunk)),
-      Effect.andThen(Effect.sync(() => socket.end())),
-      Effect.ignore,
-      Effect.forkScoped,
-    );
-    return Stream.concat(
-      answered(true),
-      NodeStream.fromReadable({
-        evaluate: () => socket,
-        onError: () => failure("unavailable", "job"),
-        closeOnDone: false,
+export const carry = Effect.fn("ComputeSockets.carry")(function* (
+  open: Effect.Effect<NodeNet.Socket, ComputeFailure>,
+  outgoing: Bytes,
+) {
+  const socket = yield* Effect.acquireRelease(
+    open,
+    (opened, exit) =>
+      Effect.sync(() => {
+        if (Exit.isSuccess(exit)) opened.destroySoon();
+        else opened.resetAndDestroy();
       }),
-    );
-  },
-);
+    { interruptible: true },
+  );
+  yield* outgoing.pipe(
+    Stream.runForEach((chunk) => send(socket, chunk)),
+    Effect.andThen(Effect.sync(() => socket.end())),
+    Effect.ignore,
+    Effect.forkScoped,
+  );
+  return Stream.concat(
+    answered(true),
+    NodeStream.fromReadable({
+      evaluate: () => socket,
+      onError: () => failure("unavailable", "job"),
+      closeOnDone: false,
+    }),
+  );
+});
 
 const dial = (host: string, port: number) =>
   Effect.callback<NodeNet.Socket, ComputeFailure>((resume) => {

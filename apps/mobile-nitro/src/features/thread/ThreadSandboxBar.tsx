@@ -372,10 +372,7 @@ function OpenPorts({
   return (
     <View>
       {ports.map((port) => (
-        <View
-          key={port.localPort}
-          layout={{ flexDirection: "row", alignItems: "center", gap: 8 }}
-        >
+        <View key={port.localPort} layout={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <View layout={{ flex: 1, minWidth: 0 }}>
             <Detail color={theme.foreground}>{computePortLabel(port, m)}</Detail>
           </View>

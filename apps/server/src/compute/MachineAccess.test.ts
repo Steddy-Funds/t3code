@@ -19,6 +19,7 @@ import {
   ThreadId,
   type ComputeAskMachineInput,
   type ComputeFailure,
+  type ComputeOpenPortInput,
   type TurnItemId,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -29,10 +30,13 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- The scratch home lives outside the test layers.
 import * as NodeFS from "node:fs";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- The scratch home lives outside the test layers.
 import * as NodeFSP from "node:fs/promises";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The connections are real.
+import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- The scratch home lives outside the test layers.
 import * as NodePath from "node:path";
@@ -60,6 +64,7 @@ import { answerMachine, askForMachine } from "./MachineAccess.ts";
 import * as Policy from "./Policy.ts";
 import { ownMachine, rawHost } from "./RawHost.ts";
 import { makeWorkers } from "./Workers.testkit.ts";
+import { connectFrom } from "./worker/Sockets.ts";
 import { makeSupervisor } from "./worker/Supervisor.ts";
 import { send } from "./workspace/Transfer.ts";
 
@@ -72,6 +77,7 @@ const instanceId = ProviderInstanceId.make("codex");
 const driver = ProviderDriverKind.make("codex");
 const modelSelection = { instanceId, model: "gpt-5.4" };
 const agent = { kind: "thread", threadId } as const;
+const T3_PORT = 3773;
 
 const member = {
   kind: "client",
@@ -181,13 +187,34 @@ const setup = Effect.gen(function* () {
     unpacked: Effect.void as Effect.Effect<void, ComputeFailure>,
   };
   const own = ownMachine(
-    rawHost(true, supervisor.channel, deployHost(NodePath.join(home, "deploys"), home)),
+    rawHost(
+      true,
+      supervisor.channel,
+      deployHost(NodePath.join(home, "deploys"), home),
+      connectFrom(T3_PORT),
+    ),
   );
+  const uid = process.getuid!();
+  const account = { name: "t3-lead", uid, gid: uid, home, path: "/bin", temporary: null };
+  // The kit's sandboxes have no accounts, which a port needs.
+  const guest = yield* makeSupervisor({
+    target: null,
+    environment: {},
+    accounts: () => Effect.succeed({ account, files: () => Effect.die("unexpected file") }),
+  });
   const archive = NodePath.join(home, "built.tar");
   const service = makeController({
     ...ports,
     environmentId,
     store,
+    drivers: {
+      ...ports.drivers,
+      channel: (...input) =>
+        Effect.map(ports.drivers.channel(...input), (channel) => ({
+          ...channel,
+          tunnel: guest.channel("guest").tunnel,
+        })),
+    },
     workspaces: {
       ...ports.workspaces,
       projectFolder: () => Effect.succeed(home),
@@ -587,5 +614,95 @@ it.live("deploys for the user's own thread while it has full access, and for no 
     });
     assert.match(yield* refusal(), /^denied /);
     assert.isFalse(NodeFS.existsSync(folder));
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+/** Answers each connection with what it was sent, once that is all there. */
+const echo = Effect.acquireRelease(
+  Effect.callback<{ readonly server: NodeNet.Server; readonly port: number }>((resume) => {
+    const server = NodeNet.createServer({ allowHalfOpen: true }, (socket) => {
+      socket.on("error", () => {});
+      socket.pipe(socket);
+    });
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      const port = address && typeof address === "object" ? address.port : 0;
+      resume(Effect.succeed({ server, port }));
+    });
+  }),
+  ({ server }) => Effect.sync(() => server.close()),
+);
+
+/** What comes back until the other side closes, or null when it was cut off. */
+const exchange = (port: number, sent: Buffer) =>
+  Effect.callback<Buffer | null>((resume) => {
+    const got: Buffer[] = [];
+    const socket = NodeNet.connect({ host: "localhost", port });
+    socket.on("error", () => resume(Effect.succeed(null)));
+    socket.on("data", (chunk) => {
+      got.push(chunk);
+      if (Buffer.concat(got).length >= sent.length) socket.end();
+    });
+    socket.on("close", () => resume(Effect.succeed(Buffer.concat(got))));
+    socket.write(sent);
+  });
+
+it.live("carries a machine's port into the sandbox while the thread may use the machine", () =>
+  Effect.gen(function* () {
+    const { cards, enterSandbox, service, threads } = yield* setup;
+    const bindingRevision = yield* enterSandbox;
+    const { port } = yield* echo;
+    const localPort = (yield* Effect.scoped(echo)).port;
+    const open = (more: Partial<ComputeOpenPortInput> = {}) =>
+      service.openPort(agent, {
+        threadId,
+        bindingRevision,
+        machine: "workshop",
+        port,
+        localPort,
+        ...more,
+      });
+    const refusal = (more?: Partial<ComputeOpenPortInput>) =>
+      open(more).pipe(
+        Effect.flip,
+        Effect.map(({ code, reason }) => `${code} ${reason}`),
+      );
+    const ports = service.binding(agent, { threadId }).pipe(Effect.map((status) => status.ports));
+    const opened = { localPort, machine: "Workshop", port };
+    const sent = Buffer.alloc(700_000, "0123456789");
+
+    assert.deepEqual(yield* open(), opened);
+    assert.deepEqual(yield* open(), opened);
+    assert.deepEqual(yield* ports, [opened]);
+    const both = yield* Effect.all([exchange(localPort, sent), exchange(localPort, sent)], {
+      concurrency: 2,
+    });
+    assert.deepEqual(
+      both.map((got) => got?.equals(sent)),
+      [true, true],
+    );
+    assert.deepEqual(yield* cards, []);
+    assert.equal(yield* refusal({ host: "127.0.0.1" }), "busy job");
+    assert.equal(yield* refusal({ localPort: port }), "busy job");
+    assert.equal(yield* refusal({ port: 1 }), "busy job");
+    assert.equal(yield* refusal({ port: 1, localPort: 40_001 }), "unavailable job");
+    assert.equal(yield* refusal({ machine: "elsewhere", localPort: 40_001 }), "not_found link");
+
+    // T3 itself stays closed, whatever name it is called by.
+    const toItself = connectFrom(port)({ kind: "connect", host: "localhost", port }, Stream.empty);
+    assert.deepEqual(yield* Stream.runCollect(toItself), [Uint8Array.of(0)]);
+
+    yield* service.closePort(agent, { threadId, localPort });
+    assert.isUndefined(yield* ports);
+    assert.deepEqual(yield* open(), opened);
+
+    yield* threads.dispatch({
+      type: "thread.runtime-mode.set",
+      commandId: CommandId.make("narrow"),
+      threadId,
+      runtimeMode: "auto",
+    });
+    assert.isNull(yield* exchange(localPort, sent));
+    assert.match(yield* refusal({ localPort: 40_001 }), /^denied /);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );

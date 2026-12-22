@@ -37,6 +37,7 @@ import { files } from "./Files.ts";
 import { encodeFrame } from "./Frames.ts";
 import { serveWorker } from "./Guest.ts";
 import { connectWorker, frameStream } from "./Host.ts";
+import { makeListeners } from "./Listeners.ts";
 import { makeSupervisor } from "./Supervisor.ts";
 
 const target = { targetId: ComputeTargetId.make("target-a"), generation: 1 };
@@ -484,6 +485,36 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
         Effect.flip,
       );
       assert.equal(taken.code, "busy");
+    }),
+  );
+
+  it.effect("gives a port only to the account it is held for", () =>
+    Effect.gen(function* () {
+      const uid = process.getuid!();
+      const { listen, accept } = makeListeners();
+      const connect = Effect.fnUntraced(function* (owner: number) {
+        const port = yield* freePort;
+        const listening = yield* Deferred.make<void>();
+        yield* listen(port, owner).pipe(
+          Stream.runForEach(() => Deferred.succeed(listening, undefined)),
+          Effect.forkScoped,
+        );
+        yield* Deferred.await(listening);
+        const taken = yield* accept(port, owner, Stream.empty).pipe(
+          Stream.take(1),
+          Stream.runCollect,
+          Effect.forkScoped,
+        );
+        const outcome = yield* Effect.callback<string>((resume) => {
+          const socket = NodeNet.connect({ host: "127.0.0.1", port });
+          socket.on("error", () => resume(Effect.succeed("reset")));
+          socket.on("end", () => resume(Effect.succeed("carried")));
+          socket.resume();
+        });
+        return { outcome, taken: taken.pollUnsafe() !== undefined };
+      });
+      assert.deepEqual(yield* connect(uid), { outcome: "carried", taken: true });
+      assert.deepEqual(yield* connect(uid + 1), { outcome: "reset", taken: false });
     }),
   );
 

@@ -159,7 +159,7 @@ it.effect(
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.effect("runs a command on the peer itself until its grant ends, and never opens a tunnel", () =>
+it.effect("runs a command on the peer itself until its grant ends, and opens no other tunnel", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const { peer, calls, links, relay } = yield* pair;
@@ -209,6 +209,11 @@ it.effect("runs a command on the peer itself until its grant ends, and never ope
       const deliver = { kind: "deliver" as const, step: "check" as const, folder: "/work" };
       const old = yield* channel.request({ ...request, command: deliver }).pipe(Effect.flip);
       assert.equal(`${old.code} ${old.reason}`, "unsupported_surface protocol");
+      const connect = { kind: "connect" as const, port: 5432 };
+      const early = yield* channel
+        .tunnel({ ...request, command: connect }, Stream.empty)
+        .pipe(Stream.runDrain, Effect.flip);
+      assert.equal(`${early.code} ${early.reason}`, "unsupported_surface protocol");
       const message = JSON.stringify(yield* Relay.rawEnvelope(authority, target, request));
       const tunnel = yield* HttpClientRequest.post(url + Relay.PEER_COMPUTE_PATH).pipe(
         HttpClientRequest.setHeader("authorization", `Bearer ${token}`),

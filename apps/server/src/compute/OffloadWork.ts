@@ -34,6 +34,8 @@ interface JobSave {
   readonly snapshot: ComputeSnapshotManifest;
   /** Of an unfinished merge, with the conflict marks. */
   readonly unmerged?: true;
+  /** Other files are in their place now, so nothing about them can change any more. */
+  readonly replaced?: true;
 }
 
 /**
@@ -94,24 +96,25 @@ export function jobFiles(ports: ControllerPorts, settle: Jobs["settle"]) {
       const save: JobSave = { snapshot, ...(unmerged && { unmerged }) };
       return save;
     });
-    const save = yield* capture().pipe(
+    const found = yield* capture().pipe(
       Effect.catchIf(
         (error) => last && isMerge(error),
         () => capture(true),
       ),
       Effect.catchIf(
         (error) => kept !== null && (isReplaced(error) || isShut(error)),
-        () => Effect.succeed(null),
+        (error) => Effect.succeed(error),
       ),
     );
-    if (!save)
+    if ("code" in found)
       return {
         snapshot: (yield* required(kept, "digest")).value,
         ...(wasUnmerged && { unmerged: wasUnmerged }),
+        ...(isReplaced(found) && { replaced: true }),
       };
     yield* store.transaction(
       Effect.gen(function* () {
-        const { snapshot, unmerged } = save;
+        const { snapshot, unmerged } = found;
         const { revision, digest: snapshotDigest } = snapshot;
         yield* written(yield* store.snapshots.insert(snapshot));
         yield* written(
@@ -122,7 +125,7 @@ export function jobFiles(ports: ControllerPorts, settle: Jobs["settle"]) {
         );
       }),
     );
-    return save;
+    return found;
   });
 
   /** From here on its files are a branch of the thread's repository, and what was saved of them goes. */
@@ -206,6 +209,7 @@ export const offloadWork = (
     const binding = yield* checkBound(ports, authority, bindingRevision);
     const saved = yield* files.saved(actor, authority, binding, job, source, "offload").pipe(
       files.alone({ threadId, target: job.target }),
+      publicResult,
       Effect.catchIf(isMerge, () => Effect.succeed(null)),
     );
     if (!saved)
@@ -213,7 +217,7 @@ export const offloadWork = (
         problem:
           "The job stopped in the middle of a merge, rebase, cherry-pick or stash, so nothing was brought. End that in the job's folder, using compute_exec with the job's `target`: commit it, or give it up, for example with `git merge --abort`. Then call bring_offload_work again. If another job goes there first, T3 saves these files as they are, with the conflict marks.",
       };
-    const { snapshot, unmerged } = saved;
+    const { snapshot, unmerged, replaced } = saved;
     const own = (yield* workspaces.branchName(threadId)).replace(/^t3\//, "t3-offload/");
     const read = (start: string | null | undefined) =>
       workspaces.commits(snapshot, {
@@ -237,12 +241,19 @@ export const offloadWork = (
         : []),
       ...(found.undone ? [undoneText(found.undone)] : []),
     ];
+    const wrong = problem
+      ? `The job's files can't come: ${problemText(problem, found)}`
+      : left.length > 0
+        ? `T3 could not take these files along: ${left.join(", ")}. Print or shrink them in the job's folder, using compute_exec with the job's \`target\`.`
+        : null;
     const work: ComputeOffloadWork = {
-      ...(problem && { problem: `The job's files can't come: ${problemText(problem, found)}` }),
-      ...(!problem &&
-        left.length > 0 && {
-          problem: `T3 could not take these files along: ${left.join(", ")}. Have a job print or shrink them.`,
-        }),
+      ...(wrong && {
+        problem: `${wrong} ${
+          replaced
+            ? "But a later job has that folder now, so for these files you have to run the job again."
+            : "Then call bring_offload_work again."
+        }`,
+      }),
     };
     const give = Effect.fnUntraced(function* ({ head, pack }: typeof found) {
       if (!pack) return null;
@@ -259,7 +270,7 @@ export const offloadWork = (
         () => Effect.flatMap(read(null), give),
       ),
     );
-    if (branch && !work.problem) yield* files.brought(job.workspaceId, branch);
+    if (branch && (!wrong || replaced)) yield* files.brought(job.workspaceId, branch);
     if (found.pack && !branch)
       notes.push("The branch you have checked out already has what this job left.");
     return {

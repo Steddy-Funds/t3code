@@ -13,7 +13,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 
-import { goesOn } from "./Allowance.ts";
+import { noWayBack } from "./Allowance.ts";
 import type { bindings } from "./Bindings.ts";
 import type { capacity } from "./Capacity.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
@@ -165,12 +165,13 @@ export function switches(
   }, publicResult);
 
   /**
-   * What the thread's agent would leave for good, where T3 may not make a sandbox to come back to.
-   * Null where it may.
+   * What the thread's agent would leave for good, where T3 can't make a sandbox to come back to.
+   * Null where it can.
    */
   const stranded = Effect.fn("ComputeService.stranded")(function* (threadId: ThreadId) {
-    if (yield* goesOn(ports, threadId)) return null;
-    const none = { uncommitted: 0, commitsLeft: false };
+    const why = yield* noWayBack(ports, threadId);
+    if (!why) return null;
+    const none = { why, uncommitted: 0, commitsLeft: false };
     const { binding } = (yield* readBinding(store, threadId)).status;
     if (!binding || (yield* isGone(store, binding))) return none;
     return yield* commits(
@@ -178,13 +179,14 @@ export function switches(
       { threadId, bindingRevision: binding.revision },
     ).pipe(
       Effect.map(({ uncommitted, problems }) => ({
+        why,
         uncommitted,
         commitsLeft: problems.length > 0,
       })),
       // Its worker filled it, so its commits have no place in the project.
       Effect.catchIf(
         ({ code }) => code === "unsupported_surface",
-        () => Effect.succeed({ uncommitted: 0, commitsLeft: true }),
+        () => Effect.succeed({ ...none, commitsLeft: true }),
       ),
     );
   }, publicResult);
@@ -281,6 +283,7 @@ export function switches(
     if (!binding) return "other";
     let withheldCount = 0;
     let lost: ComputeOnMachine["lost"];
+    let isLast = false;
     if (yield* isGone(store, binding)) {
       const { changedSinceSave, leftOut } = yield* read(actor, { threadId });
       const { snapshotDigest } = binding;
@@ -295,6 +298,7 @@ export function switches(
       yield* awaitConnection(ports, yield* policy.resolve(actor, threadId), binding.target);
       // It asked with everything committed, and can have changed files since.
       const left = reason ? yield* stranded(threadId) : null;
+      isLast = left !== null;
       if (left?.uncommitted || left?.commitsLeft) return "one_way";
       const first = yield* save(binding).pipe(
         // A command that keeps writing ends before the last save.
@@ -305,8 +309,9 @@ export function switches(
       );
       if (first === "unsaved") return first;
       const running = yield* store.jobs.forThread(threadId);
-      yield* endJobs(running);
+      // Some can have ended where not all of them do.
       if (running.length) onJobsEnded();
+      yield* endJobs(running);
       const last = running.length || first === "changing" ? yield* save(binding) : first;
       if (last === "unsaved") return last;
       ({ withheldCount } = last);
@@ -322,6 +327,8 @@ export function switches(
       ),
       Effect.orElseSucceed(() => null),
     );
+    const commitsLeft = !out || out.problems.length > 0;
+    if (isLast && commitsLeft) return "one_way";
     // One that ended before its first save left nothing to come back to.
     const saved = (yield* readBinding(store, threadId)).status.binding?.snapshotDigest;
     const record = {
@@ -329,7 +336,7 @@ export function switches(
       sinceMs: yield* Clock.currentTimeMillis,
       ...(out?.uncommitted && { uncommitted: out.uncommitted }),
       ...(withheldCount && { withheldCount }),
-      ...(saved && (!out || out.problems.length > 0) && { commitsLeft: true as const }),
+      ...(saved && commitsLeft && { commitsLeft: true as const }),
       ...(lost && { lost }),
       ...(reason && { reason }),
     };

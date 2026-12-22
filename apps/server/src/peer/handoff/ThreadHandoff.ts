@@ -728,7 +728,7 @@ const make = Effect.gen(function* () {
       message: [
         lostText(switched),
         saved
-          ? `Its sandbox had work in no commit, and only commits can move on. That work is saved. Go back to a sandbox${oneWay ? ", for which Create without asking has to be on" : ""}, commit it there, and move again.`
+          ? `Its sandbox had work in no commit, and only commits can move on. That work is saved. Go back to a sandbox${oneWay === "not_allowed" ? ", for which Create without asking has to be on" : ""}, commit it there, and move again.`
           : "Move it again to go on without that.",
         `Until then the thread is on ${name}.`,
       ]

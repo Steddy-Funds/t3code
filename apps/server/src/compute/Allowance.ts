@@ -144,3 +144,16 @@ export const goesOn = Effect.fn("ComputeAllowance.goesOn")(function* (
     return { problem: { reason: "access_mode" } as const };
   return null;
 });
+
+/** Why a thread that leaves its sandbox can't get another by itself. A lack of room passes. */
+export type NoWayBack = "not_allowed" | "limits_ended" | "spending_cap";
+
+export const noWayBack = Effect.fn("ComputeAllowance.noWayBack")(function* (
+  ports: Pick<ControllerPorts, "store" | "policy">,
+  threadId: ThreadId,
+): Effect.fn.Return<NoWayBack | null, Effect.Error<ReturnType<typeof goesOn>>> {
+  const next = yield* goesOn(ports, threadId);
+  if (!next) return "not_allowed";
+  const reason = "problem" in next ? next.problem.reason : null;
+  return reason === "limits_ended" || reason === "spending_cap" ? reason : null;
+});

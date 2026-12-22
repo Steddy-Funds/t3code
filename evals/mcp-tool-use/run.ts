@@ -469,7 +469,9 @@ export const McpToolUseCase = Schema.Struct({
         start: Schema.optionalKey(
           Schema.Struct({ commit: Schema.String, branch: Schema.optionalKey(Schema.String) }),
         ),
-        oneWay: Schema.optionalKey(Schema.Literal(true)),
+        oneWay: Schema.optionalKey(
+          Schema.Literals(["not_allowed", "limits_ended", "spending_cap"]),
+        ),
         /** The checkout is the thread's own worktree, not the project's folder. */
         ownWorktree: Schema.optionalKey(Schema.Boolean),
       }),

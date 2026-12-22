@@ -114,6 +114,12 @@ Pages the agent serves on `localhost` in the sandbox open in the [built-in brows
 
 Ask the agent to look at its page, and it opens the page in the browser on the T3 Code server and sees it as you do, in a tab of the same thread. It can open only what its own sandbox serves. If you or the page go to another site in a tab, the agent can't see the tab until it is back on a page of the sandbox. It can't click, type or upload there, and it can't send you the picture, so look at the tab yourself.
 
+### Open a page on another device
+
+Ask the agent for a link to a page it serves in the sandbox, for example to open it on your phone. T3 Code publishes the page at an HTTPS address on your tailnet, through the Tailscale of the machine T3 Code runs on. The sandbox itself doesn't join your tailnet. The link appears under **Sites** in the thread's details, as for [a server on your machine](./remote-access.md#share-a-server-an-agent-started), and **Stop** there ends the page and its server.
+
+This needs a thread with **Full access**. The page also goes away when its server or the sandbox ends, when the thread leaves the sandbox or Full access, and when T3 Code restarts. An open page keeps the sandbox running, but a link that nobody uses doesn't.
+
 ## Let agents move themselves
 
 With **Create without asking** on, tell the agent in any thread in **Full access** or **Auto** to do its work in a sandbox. It joins one that runs already and has room, in a folder of its own, or creates one within your spending limits. In **Auto** it creates one of its own. Then it goes on with the task there. Ask for a new sandbox if you don't want it to join one. It starts from the project's current commit, so have it commit what it needs first.

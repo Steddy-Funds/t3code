@@ -512,6 +512,8 @@ const ownThread = new Set([
   "list_scheduled_tasks",
   "delete_scheduled_task",
 ]);
+/** There they publish a service of the sandbox, which takes the right to have started it. */
+const ownSites = new Set(["t3_site_publish", "t3_site_list", "t3_site_stop"]);
 /** The tools a bound thread's harness may see. `own`: one of the user's own, with full access. */
 export const isBoundTool = (name: string, own: boolean) =>
   isComputeTool(name) ||
@@ -520,4 +522,5 @@ export const isBoundTool = (name: string, own: boolean) =>
   // It only reads, and `delegate_task` takes its providers and models from there.
   name === "orchestrator_capabilities" ||
   ownPage.has(name) ||
+  ownSites.has(name) ||
   (own && ownThread.has(name));

@@ -1143,6 +1143,7 @@ it.effect(
         "ci_logs",
         "preview_open",
         "preview_snapshot",
+        "t3_site_publish",
       ]) {
         assert.isTrue(permitted("bound", "tools/call", name));
         assert.isFalse(permitted("restricted", "tools/call", name));

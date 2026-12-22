@@ -210,20 +210,18 @@ const make = Effect.gen(function* () {
       if (!open) return refuse(client, 2);
       let connected = local;
       if (connected) client.write(socksReply(0));
-      const outgoing = EffectNodeStream.fromReadable<Uint8Array, ComputeFailure>({
-        evaluate: () => client,
-        onError: () => failure("unavailable", "channel"),
-        closeOnDone: false,
-      });
-      yield* open(outgoing).pipe(
-        Stream.runForEach((bytes) =>
-          Effect.sync(() => {
-            if (!connected) client.write(socksReply(0));
-            client.write(connected ? bytes : bytes.subarray(1));
-            connected = true;
-          }).pipe(Effect.andThen(drained(client))),
+      yield* carrySocket(client, (outgoing) =>
+        open(outgoing).pipe(
+          Stream.mapEffect((bytes) =>
+            Effect.sync(() => {
+              if (connected) return bytes;
+              connected = true;
+              client.write(socksReply(0));
+              return bytes.subarray(1);
+            }),
+          ),
         ),
-        Effect.raceFirst(closed(client)),
+      ).pipe(
         Effect.raceFirst(turnedOff),
         Effect.catch(({ code }) =>
           Effect.sync(() => {
@@ -294,6 +292,26 @@ const closed = (connection: NodeNet.Socket) =>
     connection.once("close", done);
     return Effect.sync(() => connection.off("close", done));
   });
+
+/** Sends what arrives on `client` into a sandbox and writes the answer back, until either ends. */
+export const carrySocket = (
+  client: NodeNet.Socket,
+  open: (
+    outgoing: Stream.Stream<Uint8Array, ComputeFailure>,
+  ) => Stream.Stream<Uint8Array, ComputeFailure>,
+) =>
+  open(
+    EffectNodeStream.fromReadable<Uint8Array, ComputeFailure>({
+      evaluate: () => client,
+      onError: () => failure("unavailable", "channel"),
+      closeOnDone: false,
+    }),
+  ).pipe(
+    Stream.runForEach((bytes) =>
+      Effect.sync(() => client.write(bytes)).pipe(Effect.andThen(drained(client))),
+    ),
+    Effect.raceFirst(closed(client)),
+  );
 
 const decodeService = Schema.decodeUnknownOption(PreviewService);
 

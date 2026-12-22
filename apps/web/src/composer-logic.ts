@@ -12,7 +12,7 @@ import {
   serializeAssistantCitation,
   withAssistantCitationComment,
 } from "@t3tools/shared/assistantCitations";
-import { breakMentions } from "@t3tools/shared/composerContextReferences";
+import { breakMentions } from "@t3tools/shared/String";
 import { detectComposerTrigger, type ComposerTrigger } from "@t3tools/shared/composerTrigger";
 import {
   splitPromptIntoComposerSegments,

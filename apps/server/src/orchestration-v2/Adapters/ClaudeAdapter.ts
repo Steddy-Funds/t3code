@@ -49,10 +49,8 @@ import {
   parseUnusedClaudeCompaction,
 } from "./claudePreparedCompaction.ts";
 
-import {
-  breakFileReferences,
-  splitAttachedContext,
-} from "@t3tools/shared/composerContextReferences";
+import { splitAttachedContext } from "@t3tools/shared/composerContextReferences";
+import { breakFileReferences } from "@t3tools/shared/String";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { viewedImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import { pastedUrl } from "@t3tools/shared/oauthCallback";

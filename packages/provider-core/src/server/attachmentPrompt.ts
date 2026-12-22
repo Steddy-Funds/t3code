@@ -6,7 +6,7 @@ import {
   type SnapShotAccessibility,
   type SnapShotAccessibilityNode,
 } from "@t3tools/contracts";
-import { breakMentionsInName } from "@t3tools/shared/composerContextReferences";
+import { breakMentionsInName } from "@t3tools/shared/String";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 

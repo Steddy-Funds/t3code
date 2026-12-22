@@ -20,7 +20,7 @@ import {
   ASSISTANT_CITATIONS_TAG,
   expandAssistantCitationsForProvider,
 } from "./assistantCitations.ts";
-import { graphemeCutIndex, trimCutPrefix } from "./String.ts";
+import { breakMentions, graphemeCutIndex, trimCutPrefix } from "./String.ts";
 import { replaceThreadLinks, threadLinkCandidates, threadLinkLabelText } from "./threadLinks.ts";
 
 const CONTEXT_PROTOCOL = "t3-context:";
@@ -352,16 +352,6 @@ export function replaceComposerContextReferences(
   return result + text.slice(cursor);
 }
 
-/** Claude Code opens a file named as `@path` before its agent reads the text; the word joiner stops it. */
-export const breakFileReferences = (text: string) => text.replace(/(?<!\w)@/gu, "@\u2060");
-
-/** For text its sender didn't write: neither `@path` nor `$skill` does anything. */
-export const breakMentions = (text: string) => text.replace(/(?<!\w)[\p{Sc}@]/gu, "$&\u2060");
-
-/** The same for a path, URL or branch. An agent copies those, so only signs that count there change. */
-export const breakMentionsInName = (name: string) =>
-  name.replace(/(?<=[^\x21-\x7E][*~]*)[\p{Sc}@]/gu, "$&\u2060");
-
 const CONTEXT_ENVELOPE_TAG = "t3_context";
 const CONTEXT_ENTRY_TAG = "context";
 const ATTACHED_CONTEXT = new RegExp(
@@ -369,10 +359,14 @@ const ATTACHED_CONTEXT = new RegExp(
   "g",
 );
 
-/** Takes the records and quotes that `projectComposerContextForProvider` adds back out of a prompt. */
+/** Rewrites the records and quotes that `projectComposerContextForProvider` added to a prompt. */
+export const replaceAttachedContext = (prompt: string, replace: (block: string) => string) =>
+  prompt.replace(ATTACHED_CONTEXT, (_match, block: string) => replace(block));
+
+/** Takes them back out of the prompt. */
 export function splitAttachedContext(prompt: string): { text: string; attached: string } {
   const attached: string[] = [];
-  const text = prompt.replace(ATTACHED_CONTEXT, (_match, block: string) => {
+  const text = replaceAttachedContext(prompt, (block) => {
     attached.push(block);
     return "";
   });

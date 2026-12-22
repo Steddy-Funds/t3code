@@ -9,8 +9,12 @@ import type { PullRequestDetailTab } from "~/rightPanelStore";
 import type { Nodes } from "hast";
 import { GITHUB_ALERT_MARKER } from "@t3tools/shared/markdownGithubAlerts";
 import { scriptNumber } from "@t3tools/shared/markdownClipboard";
-import { breakMentions, breakMentionsInName } from "@t3tools/shared/composerContextReferences";
-import { graphemeCutIndex, trimCutPrefix } from "@t3tools/shared/String";
+import {
+  breakMentions,
+  breakMentionsInName,
+  graphemeCutIndex,
+  trimCutPrefix,
+} from "@t3tools/shared/String";
 import { expandGithubEmojiAliases } from "@t3tools/client-runtime/pull-request-markdown";
 
 import { isMarkdownHardBreak, markdownHtmlComments, markdownTree } from "~/markdown/wordsHast";

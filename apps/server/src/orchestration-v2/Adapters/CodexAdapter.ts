@@ -66,6 +66,10 @@ import {
   type TurnItemId,
 } from "@t3tools/contracts";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
+import {
+  replaceAttachedContext,
+  splitAttachedContext,
+} from "@t3tools/shared/composerContextReferences";
 import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
 import { trackAgentProcess, AgentScope } from "@t3tools/shared/AgentScope";
 import { GuardEnvironment } from "@t3tools/shared/GuardEnvironment";
@@ -543,6 +547,9 @@ function codexItemStatus(status: "inProgress" | "completed" | "failed" | "declin
 function codexSkillMentionText(text: string): string {
   return text.replace(SKILL_MENTION_PATTERN, "$1$$$2");
 }
+
+// Codex starts a skill wherever its name stands, in the middle of a word too.
+const ATTACHED_SKILL = /(\p{Sc})([\w:-]+)/gu;
 
 const BACKGROUND_COMMAND_DETAIL_COMMAND_MAX_LENGTH = 200;
 const BACKGROUND_COMMAND_DETAIL_OUTPUT_TAIL_MAX_LENGTH = 1_000;
@@ -4766,13 +4773,40 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           Effect.orElseSucceed(() => 0),
         );
 
+        // Attached text is often code, so only a name that is a skill gets a word joiner.
+        const withoutAttachedSkills = Effect.fn("CodexAdapter.withoutAttachedSkills")(function* (
+          text: string,
+        ) {
+          const { attached } = splitAttachedContext(text);
+          if (attached.search(ATTACHED_SKILL) < 0) return text;
+          const cwd = input.runtimePolicy.cwd;
+          const names = yield* client
+            .request("skills/list", cwd === null ? {} : { cwds: [cwd] })
+            .pipe(
+              Effect.timeout("5 seconds"),
+              Effect.map(({ data }) => data.flatMap(({ skills }) => skills.map(({ name }) => name))),
+              Effect.orElseSucceed(() => undefined),
+            );
+          return replaceAttachedContext(
+            text,
+            (block) =>
+              `\n\n${block.replace(ATTACHED_SKILL, (match, sign: string, name: string) =>
+                names === undefined || names.includes(name.replace(/[:-]+$/, ""))
+                  ? `${sign}\u2060${name}`
+                  : match,
+              )}`,
+          );
+        });
+
         const toCodexInput = Effect.fn("CodexAdapter.toCodexInput")(function* (
           message: ProviderAdapter.ProviderAdapterTurnMessage,
           model: string,
         ) {
           const inputItems: Array<CodexSchema.V2TurnStartParams__UserInput> = [];
           const text = yield* providerMessageTextWithAttachmentPaths({
-            text: compute ? message.text : codexSkillMentionText(message.text),
+            text: compute
+              ? message.text
+              : codexSkillMentionText(yield* withoutAttachedSkills(message.text)),
             attachments: message.attachments,
             agentPath: compute ? sandboxAttachmentPath : undefined,
             resolveExtractedTextPath: (path) =>

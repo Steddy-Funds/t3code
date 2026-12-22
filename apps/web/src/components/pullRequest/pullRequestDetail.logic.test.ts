@@ -475,7 +475,7 @@ describe("findings that cannot be attached", () => {
       ...base,
       title: "Bump @types/node",
       headBranch: "dependabot/npm/@types/node",
-      comments: [{ ...review, body: "See @a.md and $deploy" }],
+      comments: [{ ...review, body: "See @a.md and x$deploy" }],
       checks: [{ name: "lint @b.md", status: "failure", description: null, url: null }],
     });
     expect(prompt.match(/[@$]\u2060?\S+/gu)).toEqual([

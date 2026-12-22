@@ -1364,15 +1364,16 @@ it.effect.each([
         inheritedGrantIds: [ComputeGrantId.make(`setting:${docker.adapterId}`)],
         createdAtMs: now,
       });
-      yield* start(otherId);
+      assert.equal(yield* start(otherId), "box 1");
     } else state.runtimeMode = why;
-    const next = task
+    const next = Effect.asVoid<unknown, ComputeFailure, never>(
+      task
       ? service.setTailnet(admin, {
           threadId: otherId,
           clientRequestId: "less",
           choice: "limited",
         })
-      : service.session(owner, { threadId });
+      : service.session(owner, { threadId }));
     calls.length = 0;
     state.whileLeaving = Effect.fail(failure("unavailable", "provider"));
     assert.equal((yield* Effect.flip(next)).code, "unavailable");
@@ -1394,9 +1395,7 @@ it.effect("starts a turn without the tailnet when a join fails, and takes back a
     assert.isNotNull(yield* service.session(owner, { threadId }));
     assert.deepEqual(tailnetCalls(), ["join limited", "leave"]);
     state.whileJoining = Effect.void;
-    yield* TestClock.adjust("5 minutes");
-    yield* service.session(owner, { threadId });
-    assert.deepEqual(tailnetCalls(), ["join limited", "leave", "join limited"]);
+    assert.equal((yield* choose("limited")).tailnet?.current?.state, "joined");
   }).pipe(Effect.provide(layer)),
 );
 

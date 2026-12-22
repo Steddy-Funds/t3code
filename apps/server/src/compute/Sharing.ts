@@ -18,6 +18,7 @@ import {
 } from "./Core.ts";
 import { fits, LEAST, placements } from "./Placement.ts";
 import type { ControllerPorts } from "./Routing.ts";
+import { tailnetChoice } from "./Tailnet.ts";
 import { isTaken } from "./WorkspaceAccess.ts";
 
 /** One that ends sooner takes no new thread, which would soon have to go on in another. */
@@ -98,6 +99,7 @@ export function sharing({ store, policy, workspaces }: ControllerPorts, arrivals
     project: ProjectId | null,
     copyBytes: number,
     failed: ReadonlyArray<ComputeTargetRef>,
+    onlyRelated: boolean,
   ) {
     const authority = yield* policy.resolve({ kind: "thread", threadId }, threadId);
     const shared = authority.grants.flatMap((grant) =>
@@ -122,6 +124,8 @@ export function sharing({ store, policy, workspaces }: ControllerPorts, arrivals
       const create = made.find((receipt) => receipt.target && sameTarget(receipt.target, target));
       if (
         !shared.some((other) => sameTarget(other, target)) ||
+        // Of those, it is only offered the ones of threads above it.
+        (onlyRelated && !target.unshared) ||
         failed.some((other) => sameTarget(other, target)) ||
         !create?.threadId ||
         !create.clientRequestId.startsWith(START) ||
@@ -154,17 +158,20 @@ export function sharing({ store, policy, workspaces }: ControllerPorts, arrivals
   ) {
     const looks = failed.length < MOST_FAILED;
     const project = yield* policy.projectOf(threadId);
+    const onTailnet = (yield* tailnetChoice(store, threadId)) !== "off";
     const copyBytes = looks
       ? yield* workspaces.copyBytes(threadId).pipe(Effect.orElseSucceed(() => 0))
       : 0;
     while (true) {
       const choice = yield* choosing.withPermit(
         Effect.gen(function* () {
-          const target = looks ? yield* findRoom(threadId, project, copyBytes, failed) : null;
+          const target = looks ? yield* findRoom(threadId, project, copyBytes, failed, onTailnet) : null;
           if (target) {
             arrivals.set(threadId, target);
             return { target };
           }
+          // No unrelated thread can join the one it makes, so none waits for it.
+          if (onTailnet) return { target: null };
           const other = [...opening.values()].find(
             (one) =>
               looks &&

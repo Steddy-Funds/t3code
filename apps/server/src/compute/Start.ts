@@ -44,7 +44,6 @@ import { connectionOf, dimensions, hasEnded } from "./Placement.ts";
 import type { reclaim } from "./Reclaim.ts";
 import { awaitConnection, transport, type ControllerPorts } from "./Routing.ts";
 import type { sharing } from "./Sharing.ts";
-import { tailnetChoice } from "./Tailnet.ts";
 import { CopyMoved, isTaken } from "./WorkspaceAccess.ts";
 
 const toGib = (bytes: number) => Math.round((bytes / 1024 ** 3) * 10) / 10;
@@ -599,11 +598,7 @@ export function starts(
             Effect.mapError(() => cannotStart({ reason: "other" }, commit)),
           );
           if (current) return { ...commit, provider: current.provider, targetName: current.name };
-          // One on the tailnet is not shared, so its thread doesn't start in anyone else's.
-          const own = yield* tailnetChoice(store, threadId).pipe(
-            Effect.mapError(() => cannotStart({ reason: "other" }, commit)),
-          );
-          if (!before.target && !input.fresh && own === "off") {
+          if (!before.target && !input.fresh) {
             const joined = yield* restore(join(input, commit));
             if (joined) return joined;
           }

@@ -380,7 +380,8 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     session.created = null;
     const attempt: Attempt = { step: "reach" };
     session.attempt = attempt;
-    const script = start(target, operationId(), sandbox.docker);
+    const { driver } = yield* instanceOf(sandbox);
+    const script = start(target, operationId(), sandbox.docker === true, driver.local);
     const { child, guest, answer } = yield* enter(sandbox, script, created, attempt).pipe(
       Effect.catchIf(isBusy, () =>
         enter(sandbox, script, null, attempt).pipe(

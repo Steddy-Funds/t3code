@@ -1124,10 +1124,11 @@ it.effect("saves a bound sandbox after a start and through its last minutes", ()
     yield* service.bind(other, { ...bind, threadId: otherId });
     yield* service.bind(owner, bind);
     const captured: ThreadId[] = [];
+    let answer = failure("unavailable", "channel");
     yield* captureUnattended(store, (_, input) => {
       if (input.threadId === otherId) return Effect.never;
       captured.push(input.threadId);
-      return Effect.fail(failure("busy", "workspace"));
+      return Effect.fail(answer);
     }).pipe(Effect.forkScoped);
     const at = Effect.fnUntraced(function* (time: number) {
       const row = yield* store.targets.get(docker.targetId);
@@ -1138,9 +1139,13 @@ it.effect("saves a bound sandbox after a start and through its last minutes", ()
       return captured.length;
     });
     assert.equal(yield* at(now + 30_000), 1);
-    assert.equal(yield* at(now + 60_000), 1);
-    assert.equal(yield* at(expiresAtMs - 4 * 60_000), 2);
-    assert.equal(yield* at(expiresAtMs - 3 * 60_000), 3);
+    // T3 was still connecting to the sandbox, so it tries again.
+    assert.equal(yield* at(now + 60_000), 2);
+    answer = failure("approval_required", "workspace");
+    assert.equal(yield* at(now + 90_000), 3);
+    assert.equal(yield* at(now + 120_000), 3);
+    assert.equal(yield* at(expiresAtMs - 4 * 60_000), 4);
+    assert.equal(yield* at(expiresAtMs - 3 * 60_000), 5);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

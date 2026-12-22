@@ -183,7 +183,7 @@ function explainAsk(failure: Refused) {
       );
     case "invalid_request roots":
       return forAgent(
-        "Name the folders as absolute paths. Folders that hold logins, such as .ssh, can't be given. `deploy` takes exactly one folder, by its full path or from ~/, and access `run`. That folder can't be one for settings either, such as .config, or one whose programs start by themselves.",
+        "Name the folders as absolute paths. Folders that hold logins, such as .ssh, can't be given. `deploy` takes exactly one folder, by its full path or from ~/, and access `run`. That folder can't be one for settings either, such as .config, and not ~/bin or Library/LaunchAgents.",
       );
     case "busy roots":
       return forAgent(
@@ -237,7 +237,7 @@ function explainDeploy({ code, reason }: Refused) {
       );
     case "invalid_request roots":
       return forAgent(
-        "Name the folder on the machine by its full path or from ~/, without symbolic links in it. T3 fills none that hold logins or settings, such as .ssh or .config, none whose programs start by themselves, and none of its own.",
+        "Name the folder on the machine by its full path or from ~/, without symbolic links in it. T3 fills no folder for logins or settings such as .ssh, .config or .local, not ~/bin or Library/LaunchAgents, and none of its own.",
       );
     case "invalid_request workspace":
       return forAgent(

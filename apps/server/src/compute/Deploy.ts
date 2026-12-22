@@ -161,7 +161,7 @@ export function deployments(
       const discard = (named: readonly string[]) =>
         right
           .tell({ kind: "deliver", step: "discard", folder, named })
-          .pipe(Effect.timeout("10 seconds"), Effect.ignore, Effect.interruptible);
+          .pipe(Effect.timeout("10 seconds"), Effect.ignore);
       return yield* Effect.gen(function* () {
         const { digest } = packed;
         const { projectId } = right;

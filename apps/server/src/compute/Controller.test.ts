@@ -1112,6 +1112,53 @@ it.effect.each(["saved", "brought", "unsaved"] as const)(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("leaves its earlier sandbox to the fork that works there", () =>
+  Effect.gen(function* () {
+    const { service, start, state, store, grant } = yield* bySetting();
+    yield* start;
+    const { revision, binding } = yield* service.binding(owner, { threadId });
+    if (!binding) return assert.fail("the thread must be in a sandbox");
+    const forkId = ThreadId.make("fork");
+    const fork = { ...binding, threadId: forkId };
+    yield* store.bindings.insert({ threadId: forkId, revision, binding: fork });
+    const saved = yield* service.capture(owner, {
+      threadId,
+      bindingRevision: revision,
+      clientRequestId: "save",
+    });
+    if (saved.kind !== "captured") return assert.fail("the snapshot must be complete");
+    const [first] = state.targets;
+    state.targets = [first!, boat];
+    const operations = ["bind", "replace"] as const;
+    yield* store.grants.insert(
+      grant("boat", { kind: "sandbox", target: ref(boat), operations: [...operations], roots }),
+    );
+    yield* service.list(owner, { threadId });
+    const moveTo = (target: typeof binding.target, bindingRevision: number) =>
+      service.replace(admin, {
+        threadId,
+        bindingRevision,
+        clientRequestId: `move to ${target.targetId}`,
+        target,
+        snapshotDigest: saved.snapshot.digest,
+        acceptRecoveryGap: true,
+      });
+    const { revision: moved } = yield* moveTo(ref(boat), revision);
+    const back = yield* Effect.flip(moveTo(binding.target, moved));
+    assert.deepInclude(back, { code: "busy", reason: "roots" });
+
+    state.targets = [first!];
+    yield* service.list(owner, { threadId });
+    state.createdName = "next";
+    const next = yield* service.startSandbox({
+      threadId,
+      source: null,
+      onProgress: () => Effect.void,
+    });
+    assert.equal(next.targetName, "next");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("creates an hourly sandbox with its reservation already paid", () =>
   Effect.gen(function* () {
     const { service, state, store } = yield* fixture([]);

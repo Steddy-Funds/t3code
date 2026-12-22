@@ -21,7 +21,7 @@ import * as Schema from "effect/Schema";
 
 import { allowance, capProblem, readChoices } from "./Allowance.ts";
 import type { bindings } from "./Bindings.ts";
-import type { capacity } from "./Capacity.ts";
+import { CREATED_ROOT, type capacity } from "./Capacity.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import {
   failure,
@@ -37,6 +37,7 @@ import {
 } from "./Core.ts";
 import { connectionOf, dimensions, hasEnded } from "./Placement.ts";
 import { awaitConnection, transport, type ControllerPorts } from "./Routing.ts";
+import { isTaken } from "./WorkspaceAccess.ts";
 
 const toGib = (bytes: number) => Math.round((bytes / 1024 ** 3) * 10) / 10;
 const AMOUNT = {
@@ -220,8 +221,9 @@ export function starts(
   });
 
   /**
-   * The sandbox T3 made for the thread, if it still runs, and the providers that can't say what
-   * became of an earlier create. Those get no second one, since the first may have worked.
+   * The sandbox T3 made for the thread, if it still runs and its folder is free there, and the
+   * providers that can't say what became of an earlier create. Those get no second one, since the
+   * first may have worked.
    */
   const latest = Effect.fn("ComputeStart.latest")(function* (threadId: ThreadId) {
     const silent = new Set<ComputeAdapterId>();
@@ -236,7 +238,8 @@ export function starts(
       } else if (
         made.value &&
         made.value.status !== "stopping" &&
-        !hasEnded(made.value, made.value, now)
+        !hasEnded(made.value, made.value, now) &&
+        !(yield* isTaken(store, threadId, made.value, [CREATED_ROOT]))
       )
         target = made.value;
     }

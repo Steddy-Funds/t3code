@@ -44,6 +44,7 @@ import { awaitConnection, refresh, type ControllerPorts } from "./Routing.ts";
 import {
   checkBound,
   isGone,
+  isTaken,
   matchesWorkspace,
   verifyAccess,
   workspaceAccess,
@@ -324,6 +325,8 @@ export function bindings(
     ) {
       return yield* failure("busy", "workspace");
     }
+    if (yield* isTaken(store, threadId, target, scope.roots))
+      return yield* failure("busy", "roots");
     const checked = yield* verifyAccess(
       ports,
       authority,

@@ -1,10 +1,12 @@
 // The compute providers a person has added, as the settings page shows and changes them. An entry is
 // the adapter's row. What may be created there, and for how much, is in the budget.
 import {
+  COMPUTE_MACHINE,
   ComputeFailure,
   ComputeProviderInstanceId,
   type ComputeAdapter,
   type ComputeAdapterId,
+  type ComputeAllowLinkInput,
   type ComputeBudget,
   type ComputeOrderProvidersInput,
   type ComputeProviderEntry,
@@ -24,11 +26,13 @@ import * as Stream from "effect/Stream";
 import { quotaUse } from "./Accounting.ts";
 import { administrator, checkPolicy } from "./Administration.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
+import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeService } from "./ComputeService.ts";
 import type { Stored } from "./ComputeStore.ts";
 import {
   failure,
   fingerprint,
+  lentAdapterId,
   newAdapterId,
   newReceipt,
   operationId,
@@ -38,14 +42,17 @@ import {
   required,
   written,
 } from "./Core.ts";
+import type { hub } from "./Hub.ts";
 import { providerBudgets } from "./Placement.ts";
 import { transport, type ControllerPorts } from "./Routing.ts";
 import { CLOSE_BROWSER } from "./sbx/SbxDriver.ts";
 
 /** So that several open pages ask the providers no more often than one. */
-const recent = 25_000;
+export const recent = 25_000;
+/** Where only a linked machine makes sandboxes, whose limits count, this one's own never end. */
+const WITHOUT_LIMITS_MS = 100 * 365 * 24 * 60 * 60_000;
 
-const stateOf = (
+export const stateOf = (
   { code, reason }: ComputeFailure,
   { provider }: ComputeAdapter,
 ): ComputeProviderState => {
@@ -58,6 +65,7 @@ const stateOf = (
 export function providers(
   ports: ControllerPorts,
   stopSandbox: ComputeService["Service"]["stopSandbox"],
+  lending: Pick<ReturnType<typeof hub>, "links" | "allowLink">,
 ) {
   const { store, providers: local, environmentId } = ports;
   const isOwn = (adapter: ComputeAdapter) => adapter.environmentId === environmentId;
@@ -98,8 +106,17 @@ export function providers(
     forAdmin: boolean,
   ) {
     const { adapterId, provider, name, account = { by: "machine" }, revision } = adapter;
-    const checked = yield* checkOf(adapter, recent).pipe(Effect.result);
-    const state = Result.isSuccess(checked) ? "ready" : stateOf(checked.failure, adapter);
+    const isMachine = provider === COMPUTE_MACHINE;
+    const lent = isMachine ? yield* ports.lent(adapter) : null;
+    const checked = isMachine
+      ? Result.succeed(null)
+      : yield* checkOf(adapter, recent).pipe(Effect.result);
+    const lentState = !lent ? "no_answer" : lent.allowed ? "ready" : "not_allowed";
+    const state = isMachine
+      ? lentState
+      : Result.isSuccess(checked)
+        ? "ready"
+        : stateOf(checked.failure, adapter);
     const check = Result.isSuccess(checked) ? checked.success : null;
     const accountName = check?.account ?? account.name;
     const own = budget && providerBudgets(budget, [adapter]).find((o) => o.adapterId === adapterId);
@@ -112,6 +129,7 @@ export function providers(
       state,
       ...(state === "needs_setting" && { command: CLOSE_BROWSER }),
       running: (yield* runningAt(adapterId)).count,
+      ...(lent && { lent }),
       ...(forAdmin && {
         setup: {
           revision,
@@ -180,6 +198,7 @@ export function providers(
           budget,
           inUse: (yield* quotaUse(store, observedAtMs)).inUse,
           kinds: yield* kindsOf(entries),
+          links: yield* lending.links(),
         },
       }),
     };
@@ -250,6 +269,119 @@ export function providers(
     );
   });
 
+  /** A linked machine that lends its providers. Prices and limits are its own. */
+  const saveMachine = Effect.fn("ComputeProviders.saveMachine")(function* (
+    actor: ComputeActor,
+    input: ComputeSaveProviderInput,
+    receipt: ComputeReceipt,
+  ) {
+    const { environmentId: machine, name, enabled, replaces = [] } = input;
+    if (!machine || machine === environmentId || input.account || input.sizes.length)
+      return yield* failure("invalid_request", "provider");
+    const adapterId = lentAdapterId(machine);
+    if (input.adapterId && input.adapterId !== adapterId)
+      return yield* failure("not_found", "provider");
+    // One that doesn't answer can still be turned off.
+    const enrolled =
+      enabled || !input.adapterId ? yield* ports.peers.enrolled(machine, adapterId) : null;
+    if (replaces.length && !(enrolled && enabled))
+      return yield* failure("invalid_request", "provider");
+    yield* administrator(ports, actor);
+
+    /** What the providers it replaces have spent here, and what may still be due for them. */
+    const spending = Effect.gen(function* () {
+      const budget = (yield* store.budget.get(1))?.value;
+      const all = yield* added;
+      const known = budget ? providerBudgets(budget, all) : [];
+      return yield* Effect.forEach(replaces, (id) => {
+        const adapter = all.find((one) => one.adapterId === id);
+        if (!adapter || !isOwn(adapter) || !budget)
+          return Effect.fail(failure("not_found", "provider"));
+        const micros = known.find((one) => one.adapterId === id)?.usedMicros ?? 0;
+        // It names the period too, since the same provider spends anew in the next one.
+        const period = fingerprint([environmentId, id, budget.policy.startsAtMs]);
+        return Effect.succeed({ adapterId: id, moved: { id: period, micros } });
+      });
+    });
+    const save = Effect.fnUntraced(function* (counted: Effect.Success<typeof spending>) {
+      if (yield* replay(store, receipt)) return null;
+      const now = yield* spending;
+      const same = ({ moved }: (typeof now)[number], at: number) =>
+        moved.id === counted[at]?.moved.id && moved.micros <= counted[at].moved.micros;
+      if (!now.every(same)) return now;
+      const row = yield* store.adapters.get(adapterId);
+      const known = row?.value.removed ? null : row?.value;
+      if ((known?.revision ?? 0) !== input.expectedRevision)
+        return yield* failure("request_conflict", "policy");
+      const source = enrolled ?? known;
+      if (!source) return yield* failure("not_found", "provider");
+      const { off: _, draining: _draining, removed: _removed, ...rest } = source;
+      const next: ComputeAdapter = {
+        ...rest,
+        revision: (row?.value.revision ?? 0) + 1,
+        name,
+        enabled: true,
+        ...(!enabled && { off: true as const }),
+      };
+      yield* written(
+        row ? yield* store.adapters.replace(next, row.version) : yield* store.adapters.insert(next),
+      );
+      for (const { adapterId: id } of now) {
+        const { value, version } = yield* required(yield* store.adapters.get(id), "provider");
+        yield* written(
+          yield* store.adapters.replace(
+            { ...value, revision: value.revision + 1, off: true },
+            version,
+          ),
+        );
+      }
+      const budget = yield* store.budget.get(1);
+      const startsAtMs = yield* Clock.currentTimeMillis;
+      const value: ComputeBudget = budget?.value ?? {
+        policy: {
+          revision: 0,
+          capMicros: 0,
+          startsAtMs,
+          endsAtMs: startsAtMs + WITHOUT_LIMITS_MS,
+          maxTtlSeconds: 1,
+          quota: { cpuMillicores: 1, memoryBytes: 1, diskBytes: 1 },
+          rates: [],
+        },
+        reservedMicros: 0,
+        committedMicros: 0,
+      };
+      const others = (value.policy.createWithoutAsking ?? []).filter((id) => id !== adapterId);
+      yield* replaceBudget(budget, {
+        ...value,
+        policy: {
+          ...value.policy,
+          revision: value.policy.revision + 1,
+          createWithoutAsking: input.createWithoutAsking ? [...others, adapterId] : others,
+        },
+        providers: providerBudgets(value, yield* added).map((one) =>
+          now.some((old) => old.adapterId === one.adapterId)
+            ? { ...one, capMicros: one.usedMicros }
+            : one,
+        ),
+      });
+      yield* written(yield* store.operations.insert({ ...receipt, state: "succeeded", adapterId }));
+      return null;
+    });
+
+    let counted = yield* spending;
+    while (true) {
+      if (enrolled && counted.length)
+        yield* ports.peers.lent(
+          enrolled,
+          counted.map((one) => one.moved),
+        );
+      // Something may have started here in the meantime. Then that is counted there first.
+      const grown = yield* store.transaction(save(counted));
+      if (!grown) return;
+      counted = grown;
+    }
+  });
+
   const saveProvider = Effect.fn("ComputeService.saveProvider")(function* (
     actor: ComputeActor,
     input: ComputeSaveProviderInput,
@@ -260,6 +392,10 @@ export function providers(
     const request = { ...input, account: given && { by: given.by } };
     const receipt = yield* newReceipt(namespace, "saveProvider", request);
     if (yield* replay(store, receipt)) return yield* read(true);
+    if (provider === COMPUTE_MACHINE) {
+      yield* saveMachine(actor, input, receipt);
+      return yield* read(true);
+    }
     const kind = (yield* local.kinds).find((one) => one.provider === provider);
     if (!kind) return yield* failure("unsupported_surface", "provider");
     const rates = yield* Effect.forEach(input.sizes, ({ product, hourlyMicros }) => {
@@ -330,8 +466,12 @@ export function providers(
 
         const budget = yield* store.budget.get(1);
         const now = yield* Clock.currentTimeMillis;
-        const before: Omit<ComputeBudget["policy"], "revision"> | null =
-          budget?.value.policy ?? (limits ? { ...limits, startsAtMs: now, rates: [] } : null);
+        const known = budget?.value.policy;
+        // Without a price the ones there were counted for nothing, as with only a linked machine.
+        const renewed = limits && !known?.rates.length;
+        const before: Omit<ComputeBudget["policy"], "revision"> | undefined = renewed
+          ? { ...known, ...limits, startsAtMs: known?.startsAtMs ?? now, rates: [] }
+          : known;
         if (!before) return yield* failure("invalid_request", "policy");
         const others = (before.createWithoutAsking ?? []).filter((id) => id !== adapterId);
         const policy: ComputeBudget["policy"] = {
@@ -343,8 +483,10 @@ export function providers(
           ],
           createWithoutAsking: input.createWithoutAsking ? [...others, adapterId] : others,
         };
-        if (!budget) yield* checkPolicy(policy);
+        if (renewed) yield* checkPolicy(policy);
         const { reservedMicros = 0, committedMicros = 0, ...rest } = budget?.value ?? {};
+        if (reservedMicros + committedMicros > policy.capMicros)
+          return yield* failure("budget_exceeded", "cap");
         const spent = { ...rest, policy, reservedMicros, committedMicros };
         yield* replaceBudget(budget, {
           ...spent,
@@ -472,5 +614,20 @@ export function providers(
     return yield* read(true);
   }, publicResult);
 
-  return { subscribeProviders, testProvider, saveProvider, removeProvider, orderProviders };
+  const allowLink = Effect.fn("ComputeService.allowLink")(function* (
+    actor: ComputeActor,
+    input: ComputeAllowLinkInput,
+  ) {
+    yield* lending.allowLink(actor, input);
+    return yield* read(true);
+  }, publicResult);
+
+  return {
+    subscribeProviders,
+    testProvider,
+    saveProvider,
+    removeProvider,
+    orderProviders,
+    allowLink,
+  };
 }

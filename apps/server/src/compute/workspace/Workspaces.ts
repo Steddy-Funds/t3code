@@ -484,11 +484,11 @@ const make = Effect.gen(function* () {
     }
     yield* root(from);
     const result = yield* from.request({ kind: "searchFiles", ...search }).pipe(
-      // How a linked machine answers a command it doesn't know.
-      Effect.catchIf(
-        ({ code, reason }) => code === "unavailable" && reason === "protocol",
-        () => failure("unsupported_surface", "protocol"),
-      ),
+      // One that went silent must not hold up what is typed next: the last save has an answer.
+      Effect.timeoutOrElse({
+        duration: "3 seconds",
+        orElse: () => Effect.fail(failure("unavailable", "channel")),
+      }),
     );
     if (result.kind !== "foundFiles") return yield* failure("unavailable", "protocol");
     return result.found;

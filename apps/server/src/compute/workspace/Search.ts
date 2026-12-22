@@ -4,9 +4,11 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
 import { rankPaths, withDirectoryAncestors } from "../../workspace/pathSearch.ts";
+import { failure } from "../Core.ts";
 import { inside } from "../worker/Files.ts";
 import { git, type GitOptions } from "./Git.ts";
 import { namePolicy } from "./Policy.ts";
+import { withRepository } from "./Tree.ts";
 
 /** `kindOf` is asked only about what is shown, and leaves out what it has no kind for. */
 export async function searchPaths(
@@ -31,12 +33,16 @@ export async function searchPaths(
 /** Runs in the sandbox, over what Git doesn't ignore. */
 export async function searchWorkspace(repository: GitOptions, search: ComputeFileSearch) {
   const { cwd } = repository;
-  const listed = await git(["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
-    ...repository,
-    timeoutMs: 20_000,
-  });
+  const list = (options: GitOptions) =>
+    git(["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
+      ...options,
+      timeoutMs: 20_000,
+      allow: [128],
+    });
+  const listed = (await list(repository)) ?? (await withRepository(repository, list));
+  if (!listed) throw failure("unavailable", "workspace");
   // Another repository in it ends with a slash. A file in conflict is listed more than once.
-  const names = (listed?.toString("utf8") ?? "").split("\0").map((name) => name.replace(/\/$/, ""));
+  const names = listed.toString("utf8").split("\0").map((name) => name.replace(/\/$/, ""));
   const files = new Set(names.filter((name) => name !== ""));
   return searchPaths([...files], search, async (path) => {
     try {

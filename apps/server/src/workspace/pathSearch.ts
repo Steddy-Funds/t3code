@@ -568,20 +568,32 @@ export function pathScorer(query: string): (path: string) => number {
   };
 }
 
-/** Every one of `paths` that a typed query matches, the closest first. */
+/** Whether a path ends in `word`, its last part starts with it or has it, or none of these. */
+function nameRank(path: string, word: string): number {
+  const lowerPath = `/${path.toLowerCase()}`;
+  const at = lowerPath.lastIndexOf(`/${word}`);
+  const rest = at === -1 ? null : lowerPath.slice(at + 1 + word.length);
+  if (rest === "") return 0;
+  if (rest !== null && !rest.includes("/")) return 1;
+  return lowerPath.slice(lowerPath.lastIndexOf("/") + 1).includes(word) ? 2 : 3;
+}
+
+/** Every one of `paths` that a typed query matches: by name first, and then the closest. */
 export function rankPaths(paths: Iterable<string>, typed: string): string[] {
   const candidates = [...paths];
   for (const query of searchQueries(typed.trim().replace(PATH_QUERY_PREFIX_PATTERN, ""))) {
     if (query === undefined) break;
     const score = pathScorer(query);
+    const word = query.split(/\s+/).at(-1) ?? "";
     const found = candidates.flatMap((path) => {
       const value = score(path);
-      return Number.isFinite(value) ? [{ path, value }] : [];
+      return Number.isFinite(value) ? [{ path, value, rank: nameRank(path, word) }] : [];
     });
     if (found.length)
       return found
         .sort(
           (left, right) =>
+            left.rank - right.rank ||
             left.value - right.value ||
             left.path.length - right.path.length ||
             (left.path < right.path ? -1 : 1),

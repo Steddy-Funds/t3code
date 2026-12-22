@@ -149,14 +149,25 @@ export function searchSaved(paths: SavedPaths, search: ComputeFileSearch) {
     ),
   );
   return searchPaths(files, search, async (path) => {
-    let at = path;
-    for (let hops = 0; hops < 10; hops++) {
-      const found = paths.get(at) ?? (at === "." || folders.has(at) ? "directory" : null);
-      if (found === null || typeof found === "string") return found;
-      if (NodePath.posix.isAbsolute(found.link)) return null;
-      at = NodePath.posix.join(NodePath.posix.dirname(at), found.link).replace(/\/$/, "");
+    const left = path.split("/");
+    const at: string[] = [];
+    let hops = 0;
+    // As a real path is found: any folder on the way can be a link too.
+    for (let part = left.shift(); part !== undefined; part = left.shift()) {
+      if (part === "" || part === ".") continue;
+      if (part === "..") {
+        if (at.pop() === undefined) return null;
+        continue;
+      }
+      const found = paths.get([...at, part].join("/"));
+      if (typeof found !== "object") at.push(part);
+      else if (NodePath.posix.isAbsolute(found.link) || ++hops > 40) return null;
+      else left.unshift(...found.link.split("/"));
     }
-    return null;
+    const real = at.join("/");
+    const found = paths.get(real);
+    if (typeof found === "string") return found;
+    return real === "" || folders.has(real) ? "directory" : null;
   });
 }
 

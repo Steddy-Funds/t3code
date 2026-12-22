@@ -233,7 +233,6 @@ export class ComputeService extends Context.Service<
     readonly files: Call<ComputeFilesInput, ComputeFiles>;
     readonly file: Call<ComputeFilesInput, ComputeFile>;
     readonly changes: Call<ComputeChangesRequest, ComputeChanges>;
-    /** Fails as `unsupported_surface` where a linked machine is too old to know it. */
     readonly searchFiles: Call<ComputeSearchFilesInput, ComputeFoundFiles>;
     readonly snapshot: Call<ComputeSnapshotInput, ComputeSnapshotPage>;
     readonly offload: Call<ComputeOffloadInput, ComputeDispatchResult>;

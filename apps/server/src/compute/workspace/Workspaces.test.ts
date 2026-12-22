@@ -21,6 +21,7 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 import * as NodeChildProcess from "node:child_process";
@@ -691,7 +692,10 @@ it.effect("finds a sandbox's files by name, and the same in its last save", () =
       write(root, "ignored/by-agent.md", "ignored\n");
       NodeFS.symlinkSync("by-agent.md", NodePath.join(root, "made/link.md"));
       NodeFS.symlinkSync("../made", NodePath.join(root, "made/again"));
+      NodeFS.symlinkSync("again/by-agent.md", NodePath.join(root, "made/far.md"));
       NodeFS.symlinkSync("/etc", NodePath.join(root, "made/outside"));
+      write(root, "scripts/art.ts", "has the letters of start.ts\n");
+      write(root, "made/further/down/Start.ts", "the name itself\n");
       const saved = snapshotOf(yield* workspaces.capture(access, { leaveOut: "unapproved" }));
       for (const from of [access, saved]) {
         const find = (query: string, limit = 20) => workspaces.searchFiles(from, { query, limit });
@@ -702,6 +706,7 @@ it.effect("finds a sandbox's files by name, and the same in its last save", () =
         assert.deepEqual(yield* find("./made/"), {
           entries: [
             { path: "made/again", kind: "directory" },
+            { path: "made/far.md", kind: "file" },
             { path: "made/link.md", kind: "file" },
             { path: "made/by-agent.md", kind: "file" },
           ],
@@ -712,11 +717,21 @@ it.effect("finds a sandbox's files by name, and the same in its last save", () =
           truncated: true,
         });
         assert.deepEqual((yield* find("only.md")).entries, []);
+        assert.deepEqual(
+          (yield* find("Start.ts")).entries.map(({ path }) => path),
+          ["made/further/down/Start.ts", "scripts/art.ts"],
+        );
       }
-      // What a linked machine answers to a command it doesn't know.
-      const request = () => Effect.fail(failure("unavailable", "protocol"));
-      const older = workspaces.searchFiles({ ...access, request }, { query: "made", limit: 1 });
-      assert.strictEqual((yield* older.pipe(Effect.flip)).code, "unsupported_surface");
+      const search = { query: "by-agent", limit: 20 };
+      const silent = yield* workspaces
+        .searchFiles({ ...access, request: () => Effect.never }, search)
+        .pipe(Effect.flip, Effect.forkChild({ startImmediately: true }));
+      yield* TestClock.adjust("3 seconds");
+      assert.deepInclude(yield* Fiber.join(silent), { code: "unavailable", reason: "channel" });
+      NodeFS.renameSync(NodePath.join(root, ".git"), NodePath.join(dir, "no-longer"));
+      assert.deepEqual((yield* workspaces.searchFiles(access, search)).entries, [
+        { path: "made/by-agent.md", kind: "file" },
+      ]);
     }).pipe(Effect.provide(layerMain(dir)));
   }).pipe(Effect.scoped),
 );

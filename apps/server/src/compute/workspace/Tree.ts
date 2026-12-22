@@ -318,13 +318,23 @@ export async function readRoot(
   leaving?: Leaving,
 ): Promise<RootState> {
   await rootDirectory([root], root);
-  if (await repository(root, user)) return compare(root, { cwd: root, user }, true, cache, leaving);
+  return withRepository({ cwd: root, user }, (options, tracked) =>
+    compare(root, options, tracked, cache, leaving),
+  );
+}
+
+/** Runs `use` with the folder's own repository, or with an empty one where it has none. */
+export async function withRepository<A>(
+  options: GitOptions,
+  use: (options: GitOptions, tracked: boolean) => Promise<A>,
+): Promise<A> {
+  if (await repository(options.cwd, options.user)) return use(options, true);
   // Git still applies ignore files to a plain folder, given an empty repository to hold no state.
   const scratch = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-workspace-"));
   try {
     await git(["init", "-q", "--bare", "--template=", scratch], { cwd: scratch });
     await NodeFSP.chmod(scratch, 0o755);
-    return await compare(root, { cwd: root, user, gitDir: scratch }, false, cache, leaving);
+    return await use({ ...options, gitDir: scratch }, false);
   } finally {
     await NodeFSP.rm(scratch, { recursive: true, force: true });
   }

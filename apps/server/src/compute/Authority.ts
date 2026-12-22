@@ -1,6 +1,5 @@
 import {
   ComputeGrantId,
-  computeInheritedGrantIds,
   isRuntimeModeAbove,
   type ComputeDelegation,
   type ComputeGrant,
@@ -240,14 +239,7 @@ export function delegation(
     parentThreadId: parent.threadId,
     runtimeMode,
     interactionMode,
-    inheritedGrantIds: computeInheritedGrantIds({
-      effectiveGrants: parent.grants,
-      parentMode: parent.runtimeMode,
-      childMode: runtimeMode,
-      parentInteraction: parent.interactionMode,
-      childInteraction: interactionMode,
-      nowMs,
-    }),
+    inheritedGrantIds: parent.grants.map(({ grantId }) => grantId),
     ...(child.lineage.relationshipToParent === "fork" && !child.lineage.sideChat && { fork: true }),
     createdAtMs: nowMs,
   };

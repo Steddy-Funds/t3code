@@ -463,29 +463,6 @@ export const ComputeGrant = Schema.Struct({
 });
 export type ComputeGrant = typeof ComputeGrant.Type;
 
-export function computeInheritedGrantIds(input: {
-  readonly effectiveGrants: readonly ComputeGrant[];
-  readonly parentMode: RuntimeMode;
-  readonly childMode: RuntimeMode;
-  readonly parentInteraction: ProviderInteractionMode;
-  readonly childInteraction: ProviderInteractionMode;
-  readonly nowMs: number;
-}): readonly ComputeGrantId[] {
-  const allowRaw =
-    input.parentMode === "full-access" &&
-    input.childMode === "full-access" &&
-    input.parentInteraction === "default" &&
-    input.childInteraction === "default";
-  return input.effectiveGrants
-    .filter(
-      (grant) =>
-        grant.revokedAtMs === null &&
-        grant.expiresAtMs > input.nowMs &&
-        (grant.scope.kind !== "raw" || allowRaw),
-    )
-    .map((grant) => grant.grantId);
-}
-
 // A child inherits references to the parent's effective grants, never primary status.
 export const ComputeDelegation = Schema.Struct({
   threadId: ThreadId,

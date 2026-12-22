@@ -194,13 +194,14 @@ export function hideSavedValues(values: Values) {
     author: hide(commit.author).slice(0, LONGEST_LINE),
   });
   const commits = <A extends ComputeCommits & { readonly undone?: UndoneChanges }>(found: A): A => {
-    const { branch, instead, pushProblem, undone } = found;
+    const { branch, instead, pushProblem, undone, uncommittedFiles } = found;
     return {
       ...found,
       branch: hide(branch),
       commits: found.commits.map(row),
       ...(found.brought && { brought: found.brought.map(row) }),
       ciFiles: found.ciFiles.map((path) => hide(path)),
+      ...(uncommittedFiles && { uncommittedFiles: uncommittedFiles.map((path) => hide(path)) }),
       problems: found.problems.map((problem) =>
         problem.path ? { ...problem, path: hide(problem.path) } : problem,
       ),

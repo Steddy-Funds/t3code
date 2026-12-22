@@ -34,6 +34,7 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {
   computeAdminAtom,
   computeEnvironment,
+  computeReturnAtom,
   openSandboxDialog,
   sandboxDialog,
   useSandboxHostName,
@@ -56,7 +57,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Skeleton } from "../ui/skeleton";
 import { Spinner } from "../ui/spinner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import { SandboxView } from "./SandboxView";
+import { SandboxFiles, SandboxView } from "./SandboxView";
 import { StopLookingFor } from "./StopLookingFor";
 import { useSandboxRequest } from "./useSandboxRequest";
 
@@ -78,6 +79,7 @@ export function SandboxWork({
   const allowed = useAtomValue(
     computeEnvironment.bringCommits.permissionAtom(threadRef.environmentId),
   );
+  const commits = useAtomValue(computeReturnAtom(threadRef.environmentId));
   const work = useThreadCompute(threadRef)?.work;
   if (!work) return null;
   const { uncommitted, branch, branchState } = work;
@@ -117,16 +119,30 @@ export function SandboxWork({
         <WorkRow
           icon={<GitCommitHorizontalIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />}
           action={
-            <Button
-              variant="outline"
-              size="xs"
-              onClick={() => {
-                onLeave?.();
-                writeHandoffToComposer(threadRef, { prompt: COMMIT_PROMPT });
-              }}
-            >
-              <T>Ask the agent to commit</T>
-            </Button>
+            commits ? (
+              <Button
+                variant="outline"
+                size="xs"
+                disabled={!allowed}
+                onClick={() => {
+                  onLeave?.();
+                  openSandboxDialog(threadRef, "commits");
+                }}
+              >
+                <T>Commit…</T>
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => {
+                  onLeave?.();
+                  writeHandoffToComposer(threadRef, { prompt: COMMIT_PROMPT });
+                }}
+              >
+                <T>Ask the agent to commit</T>
+              </Button>
+            )
           }
         >
           {gt`${plural({ count: uncommitted }, { one: part`${{ count: uncommitted }} uncommitted file`, other: part`${{ count: uncommitted }} uncommitted files` })}`}
@@ -207,6 +223,7 @@ export function SandboxCommits({
   const machine = useSandboxHostName(environmentId)(environmentId);
   const format = useClientSettings((settings) => settings.timestampFormat);
   const allowed = useAtomValue(computeEnvironment.bringCommits.permissionAtom(environmentId));
+  const commits = useAtomValue(computeReturnAtom(environmentId));
   const bringCommits = useAtomCommand(computeEnvironment.bringCommits, { reportFailure: false });
   const { pending, error, send } = useSandboxRequest();
   const query = useEnvironmentQuery(
@@ -219,12 +236,18 @@ export function SandboxCommits({
   const [typed, setTyped] = useState<string | null>(null);
   const [pushing, setPushing] = useState(false);
   const [opened, setOpened] = useState<ComputeCommits["commits"][number] | null>(null);
+  const [typedMessage, setTypedMessage] = useState("");
   const announce = useAnnounceBranch(threadRef);
 
   const found = refused ?? query.data;
   const remote = work?.remote ?? null;
   const count = found?.commits.length ?? 0;
-  const { branch, fixed, blocked, settled } = computeCommitsState(found, typed, work ?? {});
+  const { branch, fixed, blocked, settled, message } = computeCommitsState(
+    found,
+    typed,
+    work ?? {},
+    typedMessage,
+  );
   const listed = new Set(found?.commits.map(({ id }) => id));
   const brought = new Set(found?.brought?.map(({ id }) => id));
   const rows = [
@@ -254,6 +277,7 @@ export function SandboxCommits({
           branch,
           expectedHead: found.head,
           push,
+          ...(message && { message }),
         },
       }),
     );
@@ -329,7 +353,7 @@ export function SandboxCommits({
             <Button variant="outline" size="sm" onClick={onClose}>
               {found.applied ? <T context="button that closes the dialog">Close</T> : <T>Cancel</T>}
             </Button>
-            {found.applied ? null : (
+            {found.applied && message === "" ? null : (
               <Button
                 variant={remote === null ? "default" : "outline"}
                 size="sm"
@@ -341,6 +365,8 @@ export function SandboxCommits({
                     <Spinner size="xs" />
                     <T context="commits, from a sandbox to a machine">Bringing</T>
                   </>
+                ) : message ? (
+                  gt`Commit and bring to ${{ machine }}`
                 ) : (
                   gt`Bring to ${{ machine }}`
                 )}
@@ -359,6 +385,8 @@ export function SandboxCommits({
                   </>
                 ) : found.pushProblem ? (
                   <T>Try again</T>
+                ) : message ? (
+                  gt`Commit and push to ${{ git: gitHost(remote) }}`
                 ) : (
                   gt`Push to ${{ git: gitHost(remote) }}`
                 )}
@@ -445,13 +473,30 @@ export function SandboxCommits({
         </Suspense>
       )}
       {found.uncommitted === 0 ? null : (
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="min-w-0 flex-1">
-            {gt`${plural({ count: found.uncommitted }, { one: part`${{ count: found.uncommitted }} uncommitted file stays in the sandbox`, other: part`${{ count: found.uncommitted }} uncommitted files stay in the sandbox` })}`}
-          </span>
-          <Button variant="outline" size="xs" onClick={() => ask(COMMIT_PROMPT)}>
-            <T>Ask the agent to commit</T>
-          </Button>
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="min-w-0 flex-1">
+              {message
+                ? gt`${plural({ count: found.uncommitted }, { one: part`${{ count: found.uncommitted }} uncommitted file goes along as a commit`, other: part`${{ count: found.uncommitted }} uncommitted files go along as one commit` })}`
+                : gt`${plural({ count: found.uncommitted }, { one: part`${{ count: found.uncommitted }} uncommitted file stays in the sandbox`, other: part`${{ count: found.uncommitted }} uncommitted files stay in the sandbox` })}`}
+            </span>
+            <Button variant="outline" size="xs" onClick={() => ask(COMMIT_PROMPT)}>
+              <T>Ask the agent to commit</T>
+            </Button>
+          </div>
+          {blocked || !commits ? null : (
+            <Input
+              size="sm"
+              aria-label={gt`Commit message`}
+              placeholder={gt`Commit message`}
+              value={typedMessage}
+              readOnly={pending}
+              onChange={(event) => setTypedMessage(event.currentTarget.value)}
+            />
+          )}
+          {blocked || !commits || !found.uncommittedFiles ? null : (
+            <SandboxFiles files={found.uncommittedFiles} count={found.uncommitted} />
+          )}
         </div>
       )}
       {settled || remote === null ? null : (

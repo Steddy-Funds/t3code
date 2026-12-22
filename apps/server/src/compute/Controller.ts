@@ -18,6 +18,7 @@ import { jobFiles } from "./OffloadWork.ts";
 import { connectionOf } from "./Placement.ts";
 import { providers } from "./Providers.ts";
 import { reclaim, watchPreview, type Previews } from "./Reclaim.ts";
+import { returns } from "./Return.ts";
 import { refresh, type ControllerPorts } from "./Routing.ts";
 import { runs } from "./Runs.ts";
 import { snapshots } from "./Snapshots.ts";
@@ -32,7 +33,11 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
   const { job, cancel, terminal, jobEvents, tunnel, service } = running;
   const files = jobFiles(ports, running.settle);
   const { recoverCreate, discard, ...sandboxes } = capacity(ports, notRunning);
-  const { leave, startFromParent, moveTo, ...bound } = bindings(ports, notRunning, files);
+  const { leave, left, mayLeave, startFromParent, moveTo, ...bound } = bindings(
+    ports,
+    notRunning,
+    files,
+  );
   const saved = snapshots(ports, access, files);
   const { makeRoom, stopUnused } = reclaim(ports, previews, saved.capture);
   const started = starts(
@@ -68,6 +73,7 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     turnStopped,
     ...saved,
     ...threadFiles(ports),
+    returnToMachine: returns(ports, { leave, left, mayLeave }, saved),
     ...runs(ports),
     job,
     cancel,

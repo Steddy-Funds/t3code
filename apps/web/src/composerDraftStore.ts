@@ -496,6 +496,7 @@ const PersistedDraftThreadState = Schema.Struct({
   place: Schema.optionalKey(Schema.Literals(["sandbox", "machine"])),
   fromRun: Schema.optionalKey(DraftFromRun),
   sandboxAdapterId: Schema.optionalKey(ComputeAdapterId),
+  uncommitted: Schema.optionalKey(Schema.Boolean),
   group: Schema.optionalKey(ThreadGroup),
   promotedTo: Schema.optionalKey(
     Schema.NullOr(
@@ -617,6 +618,8 @@ export interface DraftSessionState {
   fromRun?: DraftFromRun;
   /** The provider picked for its sandbox; absent leaves the choice to the server. */
   sandboxAdapterId?: ComputeAdapterId;
+  /** A sandbox takes the checkout's uncommitted changes along, until another branch or project is picked. */
+  uncommitted?: boolean;
   /**
    * The thread group this draft joins when sent ("New thread in group"). A group draft is its
    * own draft for the project: it is never the one an ordinary New thread opens.
@@ -742,6 +745,7 @@ interface ComposerDraftStoreState {
       place?: "sandbox" | "machine";
       fromRun?: DraftFromRun;
       sandboxAdapterId?: ComputeAdapterId;
+      uncommitted?: boolean;
     },
   ) => void;
   clearProjectDraftThreadId: (projectRef: ScopedProjectRef) => void;
@@ -1928,8 +1932,8 @@ function keptPlace(
   options:
     | Pick<Partial<DraftThreadState>, "branch" | "worktreePath" | "envMode" | "place">
     | undefined,
-): Pick<DraftThreadState, "place" | "fromRun" | "sandboxAdapterId"> {
-  const { place, fromRun, sandboxAdapterId } = existing ?? {};
+): Pick<DraftThreadState, "place" | "fromRun" | "uncommitted" | "sandboxAdapterId"> {
+  const { place, fromRun, uncommitted, sandboxAdapterId } = existing ?? {};
   const chosen =
     projectChanged ||
     options?.branch !== undefined ||
@@ -1943,6 +1947,7 @@ function keptPlace(
     ...(sandboxAdapterId && !projectChanged && options?.place === undefined
       ? { sandboxAdapterId }
       : {}),
+    ...(uncommitted && !projectChanged && options?.branch === undefined ? { uncommitted } : {}),
   };
 }
 
@@ -2008,6 +2013,7 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     left.place === right.place &&
     left.fromRun?.runId === right.fromRun?.runId &&
     left.sandboxAdapterId === right.sandboxAdapterId &&
+    left.uncommitted === right.uncommitted &&
     sameThreadGroup(left.group, right.group) &&
     scopedThreadRefsEqual(left.promotedTo, right.promotedTo)
   );
@@ -2212,6 +2218,7 @@ function normalizePersistedDraftThreads(
         ...(isComputeAdapterId(candidateDraftThread.sandboxAdapterId)
           ? { sandboxAdapterId: candidateDraftThread.sandboxAdapterId }
           : {}),
+        ...(candidateDraftThread.uncommitted === true ? { uncommitted: true } : {}),
         ...(isThreadGroup(candidateDraftThread.group) ? { group: candidateDraftThread.group } : {}),
         promotedTo,
       };
@@ -3075,6 +3082,7 @@ function toHydratedDraftThreadState(
     ...(persistedDraftThread.sandboxAdapterId
       ? { sandboxAdapterId: persistedDraftThread.sandboxAdapterId }
       : {}),
+    ...(persistedDraftThread.uncommitted ? { uncommitted: true } : {}),
     ...(persistedDraftThread.group ? { group: persistedDraftThread.group } : {}),
     promotedTo: persistedDraftThread.promotedTo
       ? scopeThreadRef(
@@ -3381,6 +3389,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               ...(options.place ? { place: options.place } : {}),
               ...(options.fromRun ? { fromRun: options.fromRun } : {}),
               ...(options.sandboxAdapterId ? { sandboxAdapterId: options.sandboxAdapterId } : {}),
+              ...(options.uncommitted === undefined ? {} : { uncommitted: options.uncommitted }),
               ...(existing.group ? { group: existing.group } : {}),
               promotedTo: existing.promotedTo ?? null,
             };
@@ -3401,6 +3410,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               nextDraftThread.place === existing.place &&
               nextDraftThread.fromRun?.runId === existing.fromRun?.runId &&
               nextDraftThread.sandboxAdapterId === existing.sandboxAdapterId &&
+              nextDraftThread.uncommitted === existing.uncommitted &&
               checkoutPullRequestsEqual(
                 nextDraftThread.checkoutPullRequest,
                 existing.checkoutPullRequest,

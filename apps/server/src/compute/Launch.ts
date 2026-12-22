@@ -72,6 +72,8 @@ export const threadInSandbox = (
 const startChangesText = {
   parent:
     "This sandbox started with all files of the thread that gave you the task, its uncommitted changes included, so `git status` lists those too. They are not yours: add only your own changes to a commit, by name.",
+  machine:
+    "This sandbox started with the uncommitted changes the user had on their machine, so `git status` lists those too. They are the user's. If your work needs them, commit them first, as a commit of their own, and say so in your reply. If not, leave them out of your commits.",
   run: "This sandbox started with the files an earlier run started with, uncommitted changes included, so `git status` lists those too. If your work needs them, commit them first, as a commit of their own, and say so in your reply. If not, leave them out of your commits.",
 };
 
@@ -79,9 +81,15 @@ const startChangesText = {
 export const DOCKER_BY_USER =
   "For work that needs Docker, tell the user to turn on Docker in sandboxes for this project in Settings, Threads, and then to choose New sandbox… under Sandbox… in this thread's menu. Until then, do the work that needs none.";
 
+const stayedText = (stayed: ComputeLeftOut | undefined) =>
+  stayed
+    ? `These uncommitted files of the user stayed on their machine, so this sandbox doesn't have them as they are there. If your work needs one, say so in your reply:\n${leftList(stayed, [])}`
+    : "";
+
 export function computeInstructions(context: ComputeSessionContext) {
   const {
     startChanges,
+    stayed,
     binding,
     grants,
     instructions,
@@ -125,6 +133,7 @@ export function computeInstructions(context: ComputeSessionContext) {
       ? "`savedValues` below are the names of logins and keys the user saved for this project. A command that needs one gets it only if you name it in `savedValues` of compute_exec, compute_test or compute_service, as an environment variable of that name. Have the program read the variable: in `.npmrc`, for example, write `${NPM_TOKEN}` as it is. T3 shows `***` where a value would appear in what you read. It neither saves nor pushes a file that holds one, so put no value in a file of the project."
       : "",
     startChanges ? startChangesText[startChanges] : "",
+    stayedText(stayed),
     JSON.stringify(location),
     instructions,
     skillIndex ? "Available skills\n" + skillIndex : "",
@@ -447,7 +456,15 @@ export const returnedText = (
   /** Its own worktree, or one that it got for this turn. Null in the project's folder. */
   worktree: "own" | "new" | null,
 ) => {
-  const { machine, branch, switched } = returned;
+  const { machine, branch, cameAlong, switched } = returned;
+  const here = [
+    cameAlong?.commits && "the commits, which are on the branch checked out here",
+    !cameAlong?.commits &&
+      branch &&
+      `the commits that were already brought to the branch ${branch} of this repository`,
+    cameAlong?.uncommitted &&
+      `the ${cameAlong.uncommitted === 1 ? "1 uncommitted file, which is" : `${cameAlong.uncommitted} uncommitted files, which are`} here too, still uncommitted`,
+  ].filter(Boolean);
   return [
     `This thread no longer works in a sandbox. It works on the user's machine ${machine} now, in ${cwd ?? "the project's folder"}.`,
     switched?.commitsLeft
@@ -455,7 +472,7 @@ export const returnedText = (
       : "",
     switched?.lost
       ? lostText(switched)
-      : `Files, commits, branches and stashes changed in the sandbox stayed there${branch ? `, except the commits that were already brought to the branch ${branch} of this repository` : ""}.`,
+      : `Files, commits, branches and stashes changed in the sandbox stayed there${here.length ? `, except ${here.join(", and ")}` : ""}.`,
     ...(switched ? switchedText(switched, returned, worktree) : []),
     "Its paths, commands and services are not here either. Before you go on, compare `git status` and `git log` with what you remember.",
   ]

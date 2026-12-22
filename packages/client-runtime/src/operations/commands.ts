@@ -229,6 +229,8 @@ interface StartThreadBootstrap {
     readonly plainProjectBaseBranch?: string;
     readonly branch?: string;
     readonly startFromOrigin?: boolean;
+    /** A sandbox starts with the uncommitted changes of the project's checkout. */
+    readonly uncommitted?: boolean;
     /** Tracked repositories to give a worktree; absent leaves the choice to the server. */
     readonly repositories?: ReadonlyArray<{ readonly path: string }>;
   };
@@ -1019,6 +1021,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
             ...(prepareWorktree.startFromOrigin === undefined
               ? {}
               : { startFromOrigin: prepareWorktree.startFromOrigin }),
+            ...(prepareWorktree.uncommitted ? { uncommitted: true as const } : {}),
             ...(prepareWorktree.repositories === undefined
               ? {}
               : { repositories: prepareWorktree.repositories }),

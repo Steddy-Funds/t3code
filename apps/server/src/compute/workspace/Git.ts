@@ -21,7 +21,7 @@ export interface GitOptions {
   readonly user?: JobUser | undefined;
   readonly input?: string | Uint8Array | NodeStream.Readable;
   readonly gitDir?: string;
-  /** Replaces the empty environment. Only for asking a user's own Git about their settings. */
+  /** Replaces the empty environment. Only where a user's own Git settings have to count. */
   readonly env?: NodeJS.ProcessEnv;
   /** Exit codes returned as null instead of failing. */
   readonly allow?: readonly number[];

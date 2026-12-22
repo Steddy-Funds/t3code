@@ -557,11 +557,7 @@ const stage = (root: string, mode: string, object: string, path: string) => {
   return commitTree(root, git(root, "write-tree", "--missing-ok").trim());
 };
 const everything = (project: string) =>
-  [
-    git(project, "for-each-ref"),
-    git(project, "count-objects", "-v"),
-    git(project, "status", "--porcelain=v2", "--branch"),
-  ].join("\n");
+  [git(project, "for-each-ref"), git(project, "count-objects", "-v"), status(project)].join("\n");
 
 it.effect("brings a sandbox's commits to the thread's own branch and touches nothing else", () =>
   Effect.gen(function* () {
@@ -1396,6 +1392,9 @@ it.effect("neither saves nor brings out a file that holds a saved value", () =>
       const { access, project, root, bring } = yield* startedFrom(dir);
       const workspaces = yield* ComputeWorkspaces;
       const token = "npm_0123456789abcdef";
+      write(root, "earlier.txt", token);
+      const earlier = snapshotOf(yield* workspaces.capture(access, {}));
+      NodeFS.rmSync(NodePath.join(root, "earlier.txt"));
       const settings = yield* ServerSettingsService;
       yield* settings.updateSettings({
         projectSettingsOverrides: {
@@ -1424,6 +1423,10 @@ it.effect("neither saves nor brings out a file that holds a saved value", () =>
         reason: "name",
         savedValue: "NPM_TOKEN",
       } as const;
+      // A return goes through the same look, also with a save from before the value was one.
+      const looked = yield* workspaces.withoutValues(threadId, earlier);
+      assert.deepEqual(looked.entries, []);
+      assert.deepEqual(looked.leftOut?.files, [{ ...holding, path: "earlier.txt" }]);
       // Across two of the pieces that a file is read in.
       write(root, "report.txt", `${"a".repeat(65_530)}${token}`);
       git(root, "add", "report.txt");
@@ -1457,6 +1460,10 @@ it.effect("neither saves nor brings out a file that holds a saved value", () =>
       });
       assert.strictEqual(everything(project), before);
       assert.include(problemText(problem!, result), "holds the saved value NPM_TOKEN");
+      const left = snapshotOf(yield* workspaces.capture(access, {}));
+      const arrival = yield* workspaces.arrive(project, left, { threadId, changes: true });
+      assert.strictEqual(arrival.kind, "problems");
+      assert.strictEqual(everything(project), before);
       const hide = hideSavedValues(yield* workspaces.savedValues(threadId));
       assert.equal(hide.commits(result).commits.at(-1)?.subject, `${subject}***`);
     }).pipe(Effect.provide(layerMain(dir)));
@@ -1627,6 +1634,344 @@ it.effect("pushes one branch under a readable name, and says why when the remote
       assert.strictEqual(yield* workspaces.branchName(threadId), "t3/thread-2");
       const name = yield* workspaces.branchName(threadId, "t3/Refactor: Billing/Retries");
       assert.strictEqual(name, "t3/refactor-billing-retries");
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("takes uncommitted changes to a sandbox and back, and writes over nothing", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const main = NodePath.join(dir, "main");
+      const project = NodePath.join(dir, "project");
+      repository(main);
+      git(main, "switch", "-q", "-c", "main");
+      git(main, "worktree", "add", "-q", project, "feature/work");
+      yield* addThread(main, threadId, "project", project);
+      const workspaces = yield* ComputeWorkspaces;
+      const store = yield* ComputeStore.ComputeStore;
+      const start = git(project, "rev-parse", "HEAD").trim();
+      write(project, "run.sh", "echo from here\n");
+      write(project, "staged.md", "staged\n");
+      git(project, "add", "staged.md");
+      write(project, "loose.md", "loose\n");
+      write(project, "ignored/cache", "stays\n");
+      write(project, ".env.local", "TOKEN=stays\n");
+      NodeFS.rmSync(NodePath.join(project, "gone.txt"));
+      const before = everything(project);
+
+      const { access, root } = sandbox(dir, "work-a");
+      const source = { kind: "revision", commit: start } as const;
+      const workspace = yield* workspaces.prepare(access, source, true);
+      yield* store.workspaces.insert(workspace);
+      assert.deepEqual(workspace.stayed, {
+        count: 1,
+        files: [{ root: 0, path: ".env.local", reason: "name" }],
+      });
+      assert.strictEqual(everything(project), before);
+      assert.strictEqual(
+        git(root, "status", "--porcelain"),
+        " D gone.txt\n M run.sh\nA  staged.md\n?? loose.md\n",
+      );
+      assert.strictEqual(text(root, "run.sh"), "echo from here\n");
+      const saved = Effect.map(workspaces.capture(access, {}), snapshotOf);
+      const asked = { threadId, bindingRevision: 1, own: "t3/thread", apply: false };
+      assert.strictEqual((yield* workspaces.commits(yield* saved, asked)).uncommitted, 0);
+
+      write(root, "same.txt", "committed there\r\n");
+      git(root, "commit", "-q", "-m", "one", "same.txt");
+      write(root, "run.sh", "echo from there\n");
+      write(root, "new.md", "new\n");
+      const head = git(root, "rev-parse", "HEAD").trim();
+      const snapshot = yield* saved;
+      const back = workspaces.arrive(project, snapshot, { threadId, changes: true });
+
+      // The person has gone on here, in a file of the commit and in one of the changes.
+      write(project, "same.txt", "mine\r\n");
+      write(project, "new.md", "mine\n");
+      const mine = status(project);
+      const clash = {
+        kind: "clash" as const,
+        files: ["new.md", "same.txt"],
+        diverged: false,
+      };
+      assert.deepEqual(yield* back, clash);
+      assert.strictEqual(status(project), mine);
+      assert.strictEqual(text(project, "same.txt"), "mine\r\n");
+      assert.strictEqual(text(project, "run.sh"), "echo from here\n");
+      git(project, "update-index", "--assume-unchanged", "same.txt");
+      assert.deepEqual(yield* back, clash);
+      git(project, "update-index", "--no-assume-unchanged", "same.txt");
+
+      git(project, "checkout", "-q", "--", "same.txt");
+      NodeFS.rmSync(NodePath.join(project, "new.md"));
+      const nothing = { kind: "clash" as const, files: [], diverged: false };
+      git(project, "switch", "-q", "-c", "release");
+      const branch = { now: "release", before: "feature/work" };
+      assert.deepEqual(yield* back, { ...nothing, branch });
+      git(project, "switch", "-q", "feature/work");
+      git(project, "bisect", "start");
+      assert.deepEqual(yield* back, { ...nothing, unfinished: "bisect" });
+      git(project, "bisect", "reset");
+      assert.strictEqual(git(project, "rev-parse", "HEAD").trim(), start);
+
+      assert.deepInclude(yield* back, { kind: "arrived", branch: "feature/work", commits: true });
+      assert.strictEqual(git(project, "rev-parse", "HEAD").trim(), head);
+      assert.strictEqual(
+        git(project, "status", "--porcelain"),
+        " D gone.txt\n M run.sh\nA  staged.md\n?? .env.local\n?? loose.md\n?? new.md\n",
+      );
+      assert.strictEqual(text(project, "run.sh"), "echo from there\n");
+      assert.strictEqual(text(project, ".env.local"), "TOKEN=stays\n");
+      // Asked again after an answer that got lost.
+      assert.strictEqual((yield* back).kind, "arrived");
+
+      write(root, "Case.md", "one\n");
+      write(root, "case.md", "two\n");
+      const two = workspaces.arrive(project, yield* saved, { threadId, changes: true });
+      git(project, "config", "core.ignorecase", "true");
+      assert.deepEqual(yield* two, { ...nothing, files: ["case.md"] });
+      git(project, "config", "core.ignorecase", "false");
+      NodeFS.mkdirSync(NodePath.join(project, "Case.md/empty"), { recursive: true });
+      assert.strictEqual((yield* two).kind, "arrived");
+      assert.strictEqual(text(project, "Case.md"), "one\n");
+
+      let tip = head;
+      for (let i = 0; i <= 100; i++)
+        tip = git(root, "commit-tree", `${head}^{tree}`, "-p", tip, "-m", `${i}`).trim();
+      git(root, "reset", "-q", "--soft", tip);
+      const many = yield* saved;
+      assert.strictEqual(
+        (yield* workspaces.arrive(project, many, { threadId, changes: true })).kind,
+        "problems",
+      );
+      git(project, "fetch", "-q", root, "HEAD:refs/heads/t3/thread");
+      const brought = { threadId, changes: true, brought: "t3/thread" };
+      assert.strictEqual((yield* workspaces.arrive(project, many, brought)).kind, "arrived");
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
+describe("a return over files that came along", () => {
+  /** Uncommitted files of the thread's own worktree went along, and the agent committed them. */
+  const takenAlong = Effect.fn(function* (dir: string) {
+    const project = NodePath.join(dir, "project");
+    const own = NodePath.join(dir, "own");
+    repository(project);
+    git(project, "worktree", "add", "-q", "-b", "t3/own", own);
+    yield* addThread(project, threadId, "project", own);
+    const workspaces = yield* ComputeWorkspaces;
+    const store = yield* ComputeStore.ComputeStore;
+    const start = git(own, "rev-parse", "HEAD").trim();
+    write(own, "run.sh", "echo from here\n");
+    write(own, "both.txt", "staged\r\n");
+    git(own, "add", "both.txt");
+    write(own, "both.txt", "and changed\r\n");
+    write(own, "loose.md", "loose\n");
+    write(own, "left.md", "left\n");
+    NodeFS.rmSync(NodePath.join(own, "gone.txt"));
+    const { access, root } = sandbox(dir, "work-a");
+    const source = { kind: "revision", commit: start } as const;
+    const workspace = yield* workspaces.prepare(access, source, true);
+    yield* store.workspaces.insert(workspace);
+    write(root, "run.sh", "echo from there\n");
+    write(root, "both.txt", "from there\n");
+    // The commit also says that these files have other line ends from now on.
+    write(root, ".gitattributes", "*.txt text eol=lf\n");
+    write(root, "loose.md", "loose there\n");
+    git(root, "add", "-A", "--", ".gitattributes", "run.sh", "both.txt", "loose.md", "gone.txt");
+    git(root, "commit", "-qm", "one");
+    write(root, "run.sh", "echo from there, again\n");
+    write(root, "left.md", "left there\n");
+    const snapshot = snapshotOf(yield* workspaces.capture(access, {}));
+    yield* store.snapshots.insert(snapshot);
+    const arrive = workspaces.arrive(own, snapshot, { threadId, changes: true });
+    const replaces = Effect.map(
+      workspaces.commits(access, {
+        threadId,
+        bindingRevision: 1,
+        own: "t3/thread",
+        apply: false,
+        replacesWith: snapshot.digest,
+      }),
+      (commits) => commits.replaces,
+    );
+    const arrived = () => {
+      assert.strictEqual(git(own, "rev-parse", "HEAD"), git(root, "rev-parse", "HEAD"));
+      assert.strictEqual(git(own, "status", "--porcelain"), " M run.sh\n?? left.md\n");
+      assert.strictEqual(text(own, "run.sh"), "echo from there, again\n");
+      assert.strictEqual(text(own, "both.txt"), "from there\n");
+      assert.strictEqual(text(own, "loose.md"), "loose there\n");
+      assert.strictEqual(text(own, "left.md"), "left there\n");
+      assert.isFalse(exists(own, "gone.txt"));
+    };
+    const state = () =>
+      [status(own), ...["run.sh", "both.txt", "loose.md"].map((file) => text(own, file))].join(
+        "\n",
+      );
+    return {
+      dir,
+      project,
+      own,
+      state,
+      store,
+      workspaces,
+      workspace,
+      snapshot,
+      arrive,
+      replaces,
+      arrived,
+    };
+  });
+  const over = <E>(
+    name: string,
+    test: (
+      taken: Effect.Success<ReturnType<typeof takenAlong>>,
+    ) => Effect.Effect<void, E, ComputeStore.ComputeStore>,
+  ) =>
+    it.effect(name, () =>
+      Effect.gen(function* () {
+        const dir = yield* scratch;
+        yield* Effect.flatMap(takenAlong(dir), test).pipe(Effect.provide(layerMain(dir)));
+      }).pipe(Effect.scoped),
+    );
+
+  over("brings the later version of files nobody changed since", ({ own, ...taken }) =>
+    Effect.gen(function* () {
+      // Neither a new time nor the same content staged is a change.
+      write(own, "run.sh", "echo from here\n");
+      git(own, "add", "loose.md");
+      assert.deepEqual(yield* taken.replaces, { committed: 4, either: 5 });
+      assert.strictEqual((yield* taken.arrive).kind, "arrived");
+      taken.arrived();
+      assert.strictEqual((yield* taken.arrive).kind, "arrived");
+      taken.arrived();
+    }),
+  );
+
+  over("writes over nothing that a person changed or staged since", ({ own, ...taken }) =>
+    Effect.gen(function* () {
+      write(own, "loose.md", "mine\n");
+      write(own, "both.txt", "mine\r\n");
+      git(own, "add", "both.txt");
+      write(own, "both.txt", "and changed\r\n");
+      write(own, "gone.txt", "back\r\n");
+      const before = taken.state();
+      const files = ["both.txt", "gone.txt", "loose.md"];
+      assert.deepEqual(yield* taken.arrive, { kind: "clash", files, diverged: false });
+      assert.strictEqual(taken.state(), before);
+    }),
+  );
+
+  over("keeps what is staged where the file is the sandbox's already", ({ own, ...taken }) =>
+    Effect.gen(function* () {
+      assert.strictEqual((yield* taken.arrive).kind, "arrived");
+      const clash = (file: string) => ({ kind: "clash" as const, files: [file], diverged: false });
+      write(own, "left.md", "only staged\n");
+      git(own, "add", "left.md");
+      write(own, "left.md", "left there\n");
+      const before = taken.state();
+      assert.deepEqual(yield* taken.arrive, clash("left.md"));
+      assert.strictEqual(taken.state(), before);
+      git(own, "add", "left.md");
+      assert.strictEqual((yield* taken.arrive).kind, "arrived");
+      git(own, "rm", "-q", "--cached", "run.sh");
+      assert.deepEqual(yield* taken.arrive, clash("run.sh"));
+      git(own, "reset", "-q");
+
+      // As after a stash that didn't fit: no merge is under way.
+      const id = git(own, "rev-parse", "HEAD:same.txt").trim();
+      const zero = "0".repeat(id.length);
+      NodeChildProcess.execFileSync("git", ["update-index", "--index-info"], {
+        cwd: own,
+        input: `0 ${zero}\tsame.txt\n${[1, 2, 3].map((at) => `100644 ${id} ${at}\tsame.txt\n`).join("")}`,
+      });
+      assert.deepEqual(yield* taken.arrive, clash("same.txt"));
+    }),
+  );
+
+  over("replaces nothing in another folder than the changes came from", ({ project, ...taken }) =>
+    Effect.gen(function* () {
+      const { store, workspaces, workspace, snapshot, own } = taken;
+      assert.strictEqual(workspace.changesFolder, own);
+      const files = ["both.txt", "gone.txt", "left.md", "loose.md", "run.sh"];
+      const clash = { kind: "clash" as const, files, diverged: false };
+      for (const file of ["run.sh", "both.txt", "loose.md", "left.md"])
+        write(project, file, text(own, file));
+      NodeFS.rmSync(NodePath.join(project, "gone.txt"));
+      const before = status(project);
+      const there = yield* workspaces.arrive(project, snapshot, { threadId, changes: true });
+      assert.deepEqual(there, clash);
+      assert.strictEqual(status(project), before);
+
+      // Another sandbox of this thread keeps the record. A thread that starts from its files doesn't.
+      const restored = (id: string) => {
+        const root = NodePath.join(taken.dir, id);
+        return workspaces.restore(sandbox(taken.dir, `state-${id}`, { root }).access, snapshot);
+      };
+      assert.notProperty(yield* restored("work-b"), "changesFolder");
+      yield* store.bindings.insert({ threadId, revision: 1, binding: bindingOf(threadId) });
+      assert.strictEqual((yield* restored("work-c")).changesFolder, own);
+
+      const { changesFolder: _, ...elsewhere } = workspace;
+      yield* store.workspaces.replace(elsewhere, 1);
+      const mine = taken.state();
+      assert.isUndefined(yield* taken.replaces);
+      assert.deepEqual(yield* taken.arrive, clash);
+      assert.strictEqual(taken.state(), mine);
+    }),
+  );
+
+  over("goes on where it was cut off", ({ own, ...taken }) =>
+    Effect.gen(function* () {
+      // Git has the files and the index by then, and can't move `HEAD`.
+      const lock = NodePath.join(git(own, "rev-parse", "--absolute-git-dir").trim(), "HEAD.lock");
+      NodeFS.writeFileSync(lock, "");
+      assert.strictEqual((yield* Effect.flip(taken.arrive)).reason, "folder");
+      assert.strictEqual(text(own, "both.txt"), "from there\r\n");
+      NodeFS.rmSync(lock);
+      // One that it had not come to yet.
+      write(own, "loose.md", "loose\n");
+      assert.strictEqual((yield* taken.arrive).kind, "arrived");
+      taken.arrived();
+    }),
+  );
+});
+
+it.effect("commits what is uncommitted in the sandbox before it brings the commits", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const { access, project, root, start } = yield* startedFrom(dir);
+      const workspaces = yield* ComputeWorkspaces;
+      write(root, "one.md", "one\n");
+      write(root, "run.sh", "echo changed\n");
+      write(root, ".env.local", "TOKEN=stays\n");
+      NodeFS.rmSync(NodePath.join(root, "same.txt"));
+      const asked = { threadId, bindingRevision: 1, own: "t3/thread", apply: true };
+      const message = "What I did\n\nAnd why.";
+      const commit = (expectedHead: string) =>
+        workspaces.commits(access, { ...asked, expectedHead, message });
+      assert.strictEqual((yield* commit("f".repeat(40)).pipe(Effect.flip)).code, "busy");
+      assert.strictEqual(git(root, "rev-parse", "HEAD").trim(), start);
+
+      const listed = yield* workspaces.commits(access, { ...asked, apply: false });
+      assert.deepEqual(listed.uncommittedFiles, ["run.sh", "same.txt", "one.md"]);
+
+      const brought = yield* commit(start);
+      assert.deepInclude(brought, { applied: true, uncommitted: 0, problems: [] });
+      assert.strictEqual(git(root, "rev-parse", "HEAD").trim(), brought.head);
+      assert.strictEqual(git(project, "log", "-1", "--format=%B", "t3/thread").trim(), message);
+      assert.sameMembers(
+        git(project, "diff", "--name-status", start, "t3/thread").trim().split("\n"),
+        ["A\tone.md", "M\trun.sh", "D\tsame.txt"],
+      );
+      assert.isTrue(exists(root, ".env.local"));
+
+      write(root, "short.md", "short\n");
+      git(root, "add", "short.md");
+      NodeFS.rmSync(NodePath.join(root, "short.md"));
+      assert.strictEqual((yield* commit(brought.head)).head, brought.head);
     }).pipe(Effect.provide(layerMain(dir)));
   }).pipe(Effect.scoped),
 );

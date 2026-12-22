@@ -276,12 +276,15 @@ export const makeWorkers = Effect.gen(function* () {
       thisMachine: Effect.succeed("Workshop"),
       machines: () => Effect.succeed({ mayAsk: false, maySwitch: false, machines: [] }),
       childrenAtWork: () => Effect.succeed([]),
+      atWorkIn: () => Effect.succeed(null),
     },
     workspaces: {
       approvedSkills: () => Effect.succeed(null),
       keptBytes: () => Effect.succeed(1),
       runFile: () => Effect.succeed({ path: "/run", sizeBytes: 1 }),
       receive: () => Effect.succeed(null),
+      arrive: denied,
+      isCheckedOut: () => Effect.succeed(false),
       machineCommits: () => Effect.succeed({ head: null, uncommitted: 0, ahead: null, pack: null }),
       commits: () => Effect.fail(failure("unsupported_surface", "workspace")),
       files: () => Effect.fail(failure("unsupported_surface", "workspace")),
@@ -294,6 +297,7 @@ export const makeWorkers = Effect.gen(function* () {
       push: () => Effect.succeed({ pushed: false }),
       skillDisabled: () => Effect.succeed(false),
       savedValues: () => Effect.succeed([]),
+      withoutValues: (_threadId, snapshot) => Effect.succeed(snapshot),
       prepare: ({ workspaceId, target }) =>
         Effect.succeed({ workspaceId, target, roots: [root], revision: 1, snapshotDigest: null }),
       attach: () => Effect.void,

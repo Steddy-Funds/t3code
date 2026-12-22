@@ -1025,6 +1025,8 @@
   "d8a076d180a42eeb": "Chacun reçoit son propre worktree sur la branche du fil.",
   "9dd213c5175c8eca": "Tout sélectionner",
   "7a06c344a44a1337": "Tout désélectionner",
+  "4c8a48ec70e91ada": "Les laisser ici",
+  "bea4163bde965216": "Les emporter",
   "92be104537cb5f65": "Démarrage du fil…",
   "7787148f1b8bc2dd": "Attendez la fin du clonage du projet.",
   "ff8f9123d05a95f9": "Lecture des branches du projet en cours.",
@@ -3805,6 +3807,7 @@
   "b3aad2dbbbd74823": "Impossible d’envoyer le message de l’invité",
   "3bb3bdfb5d4897f5": "Impossible d’ignorer le message de l’invité",
   "a9c009ddc444e832": "Ignorer",
+  "aadab1f6c517e860": "Recommencer",
   "d2643e3da0f25665": ["Passer sur ", ["machine"]],
   "07e1ec06abd2c4fd": "Envoyer",
   "e99e4f88c2647948": "Envoyez ou ignorez les messages de l'invité en attente dans le fil avant de créer un nouveau lien.",
@@ -3983,6 +3986,19 @@
   "6a9b0023221920d3": "Chargement des commits",
   "5d9574c16431d5ae": "Impossible de lire les commits",
   "183f730e10aa2148": ["D’après les derniers fichiers enregistrés (", ["time"], ")"],
+  "ff839a68d278b15b": "Le bac à sable n’a ni commits ni fichiers modifiés à perdre",
+  "482710c129d4d1c9": "Si vous revenez sans eux, ceci est perdu quand le bac à sable s’arrête",
+  "2c316ae29d4972f5": "Ses commits. On ne sait pas combien.",
+  "c7a5ce82a5328a00": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit"],
+        "other": [["count"], " commits"]
+      }
+    ]
+  ],
   "4aac3df10e042338": "Tout est poussé.",
   "0767caf4e3351687": ["Tout est sur ", ["machine"], "."],
   "dfa4280847af3996": "Le bac à sable n’a pas de nouveaux commits.",
@@ -7808,6 +7824,16 @@
     ["disk"],
     " Go de disque"
   ],
+  "8bbc9797e639d142": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " modification non commitée suit"],
+        "other": [["shown"], " modifications non commitées suivent"]
+      }
+    ]
+  ],
   "5be9979a169c490f": "Docker dans les bacs à sable",
   "0a37868469e2e5e8": "Les nouveaux bacs à sable peuvent exécuter Docker et Docker Compose. Chacun n’est utilisé que par un fil et ses sous-agents.",
   "74633a9dd0d1c31d": "Taille du bac à sable",
@@ -7861,6 +7887,7 @@
   "7d88f241238273b2": "Ce bac à sable n’a plus assez de CPU, de mémoire ou de disque libres.",
   "8eb23ae337df4f44": "Ce bac à sable s’arrête avant. Choisissez une durée plus courte.",
   "e9126b5898ae73a6": "Aucun bac à sable actif n’a de place.",
+  "6589c488037af854": "Git n’a pas pu modifier le worktree du fil. Une partie du travail s’y trouve peut-être déjà.",
   "94080c06096dcd23": "Un problème est survenu dans le bac à sable. Réessayez.",
   "14ed568fe04bc717": "Le bac à sable est injoignable.",
   "b1d4ba4967c3c897": "Ce bac à sable a démarré avant une mise à jour et ne peut pas montrer ce qu’un seul commit a modifié.",
@@ -15454,6 +15481,100 @@
       }
     ]
   ],
+  "1af2cdba0b9ce106": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fichier ne peut pas aller dans un nouveau worktree"],
+        "other": [["count"], " fichiers ne peuvent pas aller dans un nouveau worktree"]
+      }
+    ]
+  ],
+  "71f59fa4b99e3b03": ["« ", ["title"], " » travaille dans le worktree du fil"],
+  "1df3b42363f35c4f": ["git ", ["command"], " n’est pas terminé dans le worktree du fil"],
+  "c448ad1f7e2b56a0": [
+    "Le worktree du fil n’est plus sur aucune branche. Il était sur ",
+    ["before"],
+    "."
+  ],
+  "2fdb706bc4adc1f5": [
+    "Le worktree du fil est maintenant sur ",
+    ["now"],
+    ". Il n’était sur aucune branche."
+  ],
+  "cbfadc34725ac43a": [
+    "Le worktree du fil est maintenant sur ",
+    ["now"],
+    ". Il était sur ",
+    ["before"],
+    "."
+  ],
+  "794ff79e07ca8623": "Le worktree du fil a des commits que le bac à sable n’a pas",
+  "e32c5b223f8a5e0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fichier du worktree du fil fait obstacle"],
+        "other": [["count"], " fichiers du worktree du fil font obstacle"]
+      }
+    ]
+  ],
+  "b61300825efa284a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit suit dans le worktree du fil."],
+        "other": [["count"], " commits suivent dans le worktree du fil."]
+      }
+    ]
+  ],
+  "5c4d5600895a5981": ["Le fil continue dans son worktree sur ", ["machine"], "."],
+  "e9d0c825a94b4afb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fichier non commité y est remplacé par la version du fil."],
+        "other": [["count"], " fichiers non commités y sont remplacés par la version du fil."]
+      }
+    ]
+  ],
+  "0460e34f4daff626": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit suit sur ", ["branch"], ", dans un nouveau worktree."],
+        "other": [["count"], " commits suivent sur ", ["branch"], ", dans un nouveau worktree."]
+      }
+    ]
+  ],
+  "b2bdf64645894fa4": ["Le fil continue sur ", ["branch"], ", dans un nouveau worktree."],
+  "96fba5956b3c8f0a": ["Le fil continue sur ", ["machine"], "."],
+  "ed358f58864443b7": ["Le fil continue avec ses fichiers sur ", ["machine"], "."],
+  "04606c2db807e1d1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fichier est resté dans le bac à sable"],
+        "other": [["count"], " fichiers sont restés dans le bac à sable"]
+      }
+    ]
+  ],
+  "60bf9f175ada8d1f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fichier contenant des identifiants"],
+        "other": [["count"], " fichiers contenant des identifiants"]
+      }
+    ]
+  ],
   "67ee306fdfd77cee": "Nouveau bac à sable…",
   "57b19d739297b46b": ["Autorisé sur ", ["machine"]],
   "a32f5dc685d8f177": ["Autorisé sur ", ["machine"], " jusqu’à ", ["time"]],
@@ -15508,6 +15629,26 @@
       }
     ]
   ],
+  "91da2a39bcde4a7d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Emporter ", ["count"], " modification non commitée"],
+        "other": ["Emporter ", ["shown"], " modifications non commitées"]
+      }
+    ]
+  ],
+  "1e8cf9d56f0215d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " suit"],
+        "other": [["shown"], " suivent"]
+      }
+    ]
+  ],
   "04025e3775ce09d5": [
     [
       "count",
@@ -15519,6 +15660,7 @@
     ]
   ],
   "6c9406b241807a97": ["et ", ["rest"], " de plus"],
+  "9874524ff8e97104": "Restent ici : les nouveaux fichiers de plus de 32 Mo, ceux dont le nom évoque des identifiants, les liens physiques, les liens qui sortent du projet et les dépôts Git qu’il contient.",
   "7b3629da2f6dd16d": "Commitez-les pour les emporter.",
   "12a2866108b77a09": "Terminé",
   "929a1ae45397cfb5": "Connexion",
@@ -15816,6 +15958,9 @@
       }
     ]
   ],
+  "2bb2cedd9b9f7fb5": "Les fichiers ignorés par Git, les autres branches et les stashs sont perdus quand le bac à sable s’arrête.",
+  "2367d8339a984e15": "Si vous revenez sans le travail du bac à sable, il est perdu",
+  "e6b7152efc124781": "On ne sait pas combien cela représente.",
   "d5628089e372e490": [["git"], " a refusé le push"],
   "67033087f8728b3e": [["machine"], " ne peut pas se connecter à ", ["git"]],
   "0341be39c8ae60a0": [["machine"], " n’arrive pas à joindre ", ["git"]],
@@ -16095,6 +16240,7 @@
   "fb92f9a8a382751e": [["path"], " (appartient à un autre utilisateur du bac à sable)"],
   "e529ba0c9beace3e": [["named"], " et ", ["rest"], " autres"],
   "8399de6a2107ddae": ["Non enregistré : ", ["files"]],
+  "286ab4766c2af1ea": ["Resté sur ", ["machine"], " : ", ["files"]],
   "28f8d4235d16305e": "Un fichier volumineux est aussi enregistré lorsqu’il change plus tard. Tout autre fichier n’est enregistré que tel qu’il est maintenant.",
   "58f04cd10c2f65f4": "Non enregistré",
   "fa7a39a18dfb8a18": "Rien n’est encore enregistré.",

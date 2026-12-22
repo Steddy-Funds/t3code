@@ -66,7 +66,13 @@ import * as Sqlite from "../persistence/Sqlite.ts";
 import * as NodePtyAdapter from "../terminal/NodePtyAdapter.ts";
 import { effectiveAuthority } from "./Authority.ts";
 import { switchRequestId } from "./SwitchMessage.ts";
-import type { ComputeActor, ComputeTransport, ComputeWorkerChannel } from "./ComputePorts.ts";
+import type {
+  ComputeActor,
+  ComputeArrival,
+  ComputeReturnPlaces,
+  ComputeTransport,
+  ComputeWorkerChannel,
+} from "./ComputePorts.ts";
 import { ComputeService } from "./ComputeService.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import {
@@ -248,6 +254,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     refsLeft: 0,
     leftOut: [] as ComputeLeftOut["files"],
     file: null as string | null,
+    arrival: { kind: "clash", files: [], diverged: true } as ComputeArrival,
     revision: 1,
     refsLost: 0,
     received: [] as string[],
@@ -275,6 +282,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     inTurn: false,
     project: { docker: false, size: "standard" as SandboxSize },
     children: [] as string[],
+    atWork: null as Effect.Success<ReturnType<ControllerPorts["policy"]["atWorkIn"]>>,
     committed: true,
     uncommitted: 0,
     whileSaving: Effect.void as Effect.Effect<void, ComputeFailure>,
@@ -480,6 +488,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
           modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "test" },
         }),
       childrenAtWork: () => Effect.sync(() => state.children),
+      atWorkIn: () => Effect.sync(() => state.atWork),
       thisMachine: Effect.succeed("Workshop"),
       machines: ({ runtimeMode }) =>
         Effect.succeed({
@@ -494,6 +503,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
       runFile: () => Effect.succeed({ path: "/run", sizeBytes: 1 }),
       skillDisabled: (id, name) => Effect.succeed(id === otherId && name === "off"),
       savedValues: () => Effect.sync(() => state.savedValues),
+      withoutValues: (_threadId, snapshot) => Effect.succeed(snapshot),
       prepare: (access, source) =>
         state.fail
           ? Effect.fail(failure("unavailable", "workspace"))
@@ -569,6 +579,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
         ),
       commitChanges: () => Effect.fail(failure("unsupported_surface", "workspace")),
       projectFolder: () => Effect.succeed("/src"),
+      arrive: () => Effect.sync(() => state.arrival),
+      isCheckedOut: () => Effect.succeed(false),
       machineCommits: () => Effect.succeed(state.onMachine),
       branchName: (_threadId, name = state.title) => Effect.succeed(`t3/${name}`),
       branch: (_threadId, branch) =>
@@ -1562,6 +1574,47 @@ it.effect.each(["saved", "brought", "unsaved"] as const)(
       assert.equal(yield* news, "");
       assert.notProperty(yield* read, "continued");
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("replaces a sandbox that a person made only when they ask for it", () =>
+  Effect.gen(function* () {
+    const { service, state, store, grant } = yield* bySetting();
+    yield* store.grants.insert(
+      grant(docker.targetId, {
+        kind: "sandbox",
+        target: ref(docker),
+        operations: ["bind", "capture", "replace"],
+        roots,
+      }),
+    );
+    state.targets = [docker];
+    yield* service.list(admin, { threadId });
+    const { revision: bindingRevision } = yield* service.bind(admin, bind);
+    yield* service.capture(admin, { threadId, bindingRevision, clientRequestId: "save" });
+    const input = { threadId, bindingRevision, to: "sandbox" as const };
+    const ask = service.switchTo(admin, { ...input, clientRequestId: "again" });
+    assert.equal((yield* ask.pipe(Effect.flip)).code, "invalid_request");
+
+    state.targets = [];
+    yield* service.list(admin, { threadId });
+    const status = service.binding(admin, { threadId });
+    const ended = yield* status;
+    assert.equal(ended.connection, "stopped");
+    assert.notProperty(ended, "continues");
+    const agent = service.switchTo(owner, { ...input, clientRequestId: "agent" });
+    assert.equal((yield* agent.pipe(Effect.flip)).code, "invalid_request");
+
+    yield* ask;
+    assert.isTrue((yield* status).continues);
+    state.createdName = "next";
+    const next = yield* service.startSandbox({
+      threadId,
+      source: null,
+      onProgress: () => Effect.void,
+    });
+    assert.deepInclude(next, { targetName: "next", restoredAtMs: now });
+    assert.notProperty(yield* status, "switching");
+  }).pipe(Effect.provide(layer)),
 );
 
 const eventually = Effect.fnUntraced(function* <E>(check: Effect.Effect<boolean, E>) {
@@ -3699,6 +3752,108 @@ it.effect("compares a thread's files once at a time and sends the same answer on
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("returns with the work, or stays in the sandbox while anything is in its way", () =>
+  Effect.gen(function* () {
+    const { service, state } = yield* fixture([docker]);
+    const { revision: bindingRevision } = yield* service.bind(owner, bind);
+    const used: string[] = [];
+    const made: string[] = [];
+    const places: ComputeReturnPlaces = {
+      own: "/own",
+      use: ({ path }) => Effect.sync(() => void used.push(path)),
+      create: ({ refName }, fill) => {
+        if (made.push(refName) === 2)
+          state.arrival = { kind: "arrived", branch: "t3/thread-2", commits: true, uncommitted: 2 };
+        return fill({ path: "/new", branch: refName });
+      },
+    };
+    const input = { threadId, bindingRevision, clientRequestId: "return", changes: true };
+    const agent = yield* service.returnToMachine(owner, input, places).pipe(Effect.flip);
+    assert.equal(agent.code, "denied");
+
+    // A turn that begins while the files are saved, and then one that already runs.
+    state.whileSaving = Effect.sync(() => void (state.inTurn = true));
+    for (let i = 0; i < 2; i++)
+      assert.equal(
+        (yield* service.returnToMachine(admin, input, places).pipe(Effect.flip)).code,
+        "busy",
+      );
+    assert.deepEqual([...used, ...made], []);
+    state.whileSaving = Effect.void;
+    state.inTurn = false;
+    state.children = ["Subagent"];
+    const held = yield* service.returnToMachine(admin, input, places).pipe(Effect.flip);
+    assert.deepInclude(held, { code: "busy", reason: "job" });
+    state.children = [];
+
+    const files = Array.from({ length: 60 }, (_, at) => `file-${at}`);
+    state.arrival = { kind: "clash", files, diverged: false };
+    const clash = yield* service.returnToMachine(admin, input, places);
+    assert.deepEqual(clash, { kind: "clash", files: files.slice(0, 50), count: 60 });
+    assert.equal((yield* service.binding(owner, { threadId })).binding?.state, "bound");
+    assert.deepEqual([...used, ...made], []);
+
+    state.arrival = { kind: "arrived", branch: "t3/own", commits: true, uncommitted: 2 };
+    state.atWork = { threadId: otherId, title: "Fork", own: false };
+    assert.deepEqual(yield* service.returnToMachine(admin, input, places), {
+      kind: "clash",
+      files: [],
+      count: 0,
+      thread: { threadId: otherId, title: "Fork" },
+    });
+    state.atWork = { ...state.atWork, own: true };
+    const child = yield* service.returnToMachine(admin, input, places).pipe(Effect.flip);
+    assert.deepInclude(child, { code: "busy", reason: "job" });
+    state.atWork = null;
+    assert.deepEqual(used, []);
+
+    // A turn that begins while the files arrive.
+    const beside = { ...input, newWorktree: true } as const;
+    for (const begin of [
+      () => void (state.inTurn = true),
+      () => void (state.children = ["Subagent"]),
+    ]) {
+      const late: ComputeReturnPlaces = { ...places, use: () => Effect.sync(begin) };
+      const begun = yield* service.returnToMachine(admin, input, late).pipe(Effect.flip);
+      assert.deepInclude(begun, { code: "busy", reason: "job" });
+      assert.equal((yield* service.binding(owner, { threadId })).binding?.state, "bound");
+      state.inTurn = false;
+      state.children = [];
+    }
+    state.arrival = { kind: "clash", files, diverged: false };
+    const full: ComputeReturnPlaces = {
+      ...places,
+      create: (_, fill) => fill({ path: "/full", branch: null }),
+    };
+    assert.deepEqual(yield* service.returnToMachine(admin, beside, full), {
+      kind: "clash",
+      files: files.slice(0, 50),
+      count: 60,
+      inNewWorktree: true,
+    });
+
+    // The branch has newer commits in one of those files, so a new branch takes the work.
+    const returned = yield* service.returnToMachine(admin, beside, places);
+    assert.deepInclude(returned, {
+      kind: "returned",
+      worktreePath: "/new",
+      withheldCount: 5000,
+    });
+    assert.deepEqual([made, used], [["t3/thread", "b".repeat(40)], ["/new"]]);
+    assert.isNull((yield* service.binding(owner, { threadId })).binding);
+    assert.deepInclude((yield* service.returned(threadId))?.cameAlong, {
+      commits: true,
+      uncommitted: 2,
+    });
+    // Asked again after an answer that got lost.
+    assert.deepInclude(yield* service.returnToMachine(admin, beside, places), {
+      kind: "returned",
+      withheldCount: 5000,
+    });
+    assert.lengthOf(used, 1);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("goes on in a new sandbox from the last snapshot once the old one is gone", () =>
   Effect.gen(function* () {
     const { service, state, store } = yield* fixture([docker, boat]);
@@ -3735,6 +3890,14 @@ it.effect("goes on in a new sandbox from the last snapshot once the old one is g
     assert.equal((yield* service.file(admin, outside).pipe(Effect.flip)).code, "denied");
     assert.equal((yield* service.bringCommits(owner, work).pipe(Effect.flip)).code, "unavailable");
     assert.equal((yield* service.bringCommits(admin, work)).savedAtMs, now);
+    const commit = { ...work, expectedHead: "b".repeat(40), message: "Mine" };
+    state.children = ["Subagent"];
+    assert.equal((yield* service.bringCommits(admin, commit).pipe(Effect.flip)).code, "busy");
+    state.children = [];
+    assert.equal(
+      (yield* service.bringCommits(admin, commit).pipe(Effect.flip)).code,
+      "unavailable",
+    );
     // Whoever reads an ended child's work is content with what was saved.
     assert.equal((yield* service.bringCommits(owner, { ...work, orSaved: true })).savedAtMs, now);
     state.unknown = false;

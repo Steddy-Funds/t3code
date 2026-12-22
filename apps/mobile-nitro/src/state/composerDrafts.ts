@@ -44,6 +44,7 @@ const NewChat = Schema.Struct({
   place: Schema.NullOr(Schema.Literals(["sandbox", "machine"])).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(null)),
   ),
+  uncommitted: Schema.optionalKey(Schema.Boolean),
   pullRequestReference: Schema.optionalKey(Schema.String),
   fromRun: Schema.optionalKey(DraftFromRun),
 });

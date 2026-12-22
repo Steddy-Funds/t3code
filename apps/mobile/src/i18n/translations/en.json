@@ -1008,6 +1008,8 @@
   "d8a076d180a42eeb": "Each gets its own worktree on the thread's branch.",
   "9dd213c5175c8eca": "Select all",
   "7a06c344a44a1337": "Select none",
+  "4c8a48ec70e91ada": "Leave them behind",
+  "bea4163bde965216": "Take them along",
   "92be104537cb5f65": "Starting the thread…",
   "7787148f1b8bc2dd": "Wait for the project clone to finish.",
   "ff8f9123d05a95f9": "Still reading the project's branches.",
@@ -3726,6 +3728,7 @@
   "b3aad2dbbbd74823": "Could not send guest message",
   "3bb3bdfb5d4897f5": "Could not dismiss guest message",
   "a9c009ddc444e832": "Dismiss",
+  "aadab1f6c517e860": "Start again",
   "d2643e3da0f25665": ["Switch to ", ["machine"]],
   "07e1ec06abd2c4fd": "Send",
   "e99e4f88c2647948": "Send or dismiss pending guest messages in the thread before creating a new link.",
@@ -3904,6 +3907,19 @@
   "6a9b0023221920d3": "Loading commits",
   "5d9574c16431d5ae": "Couldn’t read the commits",
   "183f730e10aa2148": ["From the last saved files (", ["time"], ")"],
+  "ff839a68d278b15b": "The sandbox has no commits or changed files to lose",
+  "482710c129d4d1c9": "If you return without them, these are lost when the sandbox stops",
+  "2c316ae29d4972f5": "Its commits. How many isn’t known.",
+  "c7a5ce82a5328a00": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit"],
+        "other": [["count"], " commits"]
+      }
+    ]
+  ],
   "4aac3df10e042338": "Everything is pushed.",
   "0767caf4e3351687": ["Everything is on ", ["machine"], "."],
   "dfa4280847af3996": "The sandbox has no new commits.",
@@ -7610,6 +7626,16 @@
   "6d4b9f13541464a6": ["The provider’s plan has no starts left until ", ["time"]],
   "2bb698ac0cc15e41": [["provider"], "’s plan has no starts left until ", ["time"]],
   "2d2c2ccfd714000a": [["cpu"], " CPU · ", ["memory"], " GB memory · ", ["disk"], " GB disk"],
+  "8bbc9797e639d142": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uncommitted change comes along"],
+        "other": [["shown"], " uncommitted changes come along"]
+      }
+    ]
+  ],
   "5be9979a169c490f": "Docker in sandboxes",
   "0a37868469e2e5e8": "New sandboxes can run Docker and Docker Compose. Only one thread and its subagents use each of them.",
   "74633a9dd0d1c31d": "Sandbox size",
@@ -7659,6 +7685,7 @@
   "7d88f241238273b2": "That sandbox has too little CPU, memory or disk free.",
   "8eb23ae337df4f44": "That sandbox stops before then. Pick a shorter time.",
   "e9126b5898ae73a6": "No running sandbox has room.",
+  "6589c488037af854": "Git couldn’t change the thread’s worktree. Some of the work may be in it already.",
   "94080c06096dcd23": "Something went wrong in the sandbox. Try again.",
   "14ed568fe04bc717": "The sandbox can’t be reached.",
   "b1d4ba4967c3c897": "This sandbox started before an update and can’t show what a single commit changed.",
@@ -15143,6 +15170,92 @@
       }
     ]
   ],
+  "1af2cdba0b9ce106": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " file can’t go into a new worktree"],
+        "other": [["count"], " files can’t go into a new worktree"]
+      }
+    ]
+  ],
+  "71f59fa4b99e3b03": ["“", ["title"], "” is working in the thread’s worktree"],
+  "1df3b42363f35c4f": ["git ", ["command"], " isn’t finished in the thread’s worktree"],
+  "c448ad1f7e2b56a0": ["The thread’s worktree is on no branch now. It was on ", ["before"], "."],
+  "2fdb706bc4adc1f5": ["The thread’s worktree is on ", ["now"], " now. It was on no branch."],
+  "cbfadc34725ac43a": [
+    "The thread’s worktree is on ",
+    ["now"],
+    " now. It was on ",
+    ["before"],
+    "."
+  ],
+  "794ff79e07ca8623": "The thread’s worktree has commits the sandbox doesn’t have",
+  "e32c5b223f8a5e0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " file in the thread’s worktree is in the way"],
+        "other": [["count"], " files in the thread’s worktree are in the way"]
+      }
+    ]
+  ],
+  "b61300825efa284a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit comes along to the thread’s worktree."],
+        "other": [["count"], " commits come along to the thread’s worktree."]
+      }
+    ]
+  ],
+  "5c4d5600895a5981": ["The thread continues in its worktree on ", ["machine"], "."],
+  "e9d0c825a94b4afb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uncommitted file there is replaced by the thread’s version."],
+        "other": [["count"], " uncommitted files there are replaced by the thread’s version."]
+      }
+    ]
+  ],
+  "0460e34f4daff626": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit comes along as ", ["branch"], ", in a new worktree."],
+        "other": [["count"], " commits come along as ", ["branch"], ", in a new worktree."]
+      }
+    ]
+  ],
+  "b2bdf64645894fa4": ["The thread continues on ", ["branch"], ", in a new worktree."],
+  "96fba5956b3c8f0a": ["The thread continues on ", ["machine"], "."],
+  "ed358f58864443b7": ["The thread continues with its files on ", ["machine"], "."],
+  "04606c2db807e1d1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " file stayed in the sandbox"],
+        "other": [["count"], " files stayed in the sandbox"]
+      }
+    ]
+  ],
+  "60bf9f175ada8d1f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " file with credentials"],
+        "other": [["count"], " files with credentials"]
+      }
+    ]
+  ],
   "67ee306fdfd77cee": "New sandbox…",
   "57b19d739297b46b": ["Allowed on ", ["machine"]],
   "a32f5dc685d8f177": ["Allowed on ", ["machine"], " until ", ["time"]],
@@ -15197,6 +15310,26 @@
       }
     ]
   ],
+  "91da2a39bcde4a7d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Take ", ["count"], " uncommitted change along"],
+        "other": ["Take ", ["shown"], " uncommitted changes along"]
+      }
+    ]
+  ],
+  "1e8cf9d56f0215d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comes along"],
+        "other": [["shown"], " come along"]
+      }
+    ]
+  ],
   "04025e3775ce09d5": [
     [
       "count",
@@ -15208,6 +15341,7 @@
     ]
   ],
   "6c9406b241807a97": ["and ", ["rest"], " more"],
+  "9874524ff8e97104": "These stay here: new files over 32 MB, files named like ones with logins, hard links, links out of the project and Git repositories inside it.",
   "7b3629da2f6dd16d": "Commit them to bring them along.",
   "12a2866108b77a09": "Ended",
   "929a1ae45397cfb5": "Connecting",
@@ -15486,6 +15620,9 @@
       }
     ]
   ],
+  "2bb2cedd9b9f7fb5": "Files Git ignores, other branches and stashes are lost when the sandbox stops.",
+  "2367d8339a984e15": "If you return without the sandbox’s work, it is lost",
+  "e6b7152efc124781": "How much that is isn’t known.",
   "d5628089e372e490": [["git"], " refused the push"],
   "67033087f8728b3e": [["machine"], " can’t sign in to ", ["git"]],
   "0341be39c8ae60a0": [["machine"], " can’t reach ", ["git"]],
@@ -15741,6 +15878,7 @@
   "fb92f9a8a382751e": [["path"], " (belongs to another user in the sandbox)"],
   "e529ba0c9beace3e": [["named"], " and ", ["rest"], " more"],
   "8399de6a2107ddae": ["Not saved: ", ["files"]],
+  "286ab4766c2af1ea": ["Stayed on ", ["machine"], ": ", ["files"]],
   "28f8d4235d16305e": "A large file is also saved when it changes later. Any other file is saved only as it is now.",
   "58f04cd10c2f65f4": "Not saved",
   "fa7a39a18dfb8a18": "Nothing is saved yet.",

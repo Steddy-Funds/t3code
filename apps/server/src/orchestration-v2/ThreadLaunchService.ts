@@ -78,6 +78,7 @@ import * as Orchestrator from "./Orchestrator.ts";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import { DispatchModeLimit } from "./DispatchModeLimit.ts";
+import * as SandboxReturn from "./SandboxReturn.ts";
 import * as SandboxThreadStart from "./SandboxThreadStart.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
@@ -104,6 +105,8 @@ export type ThreadLaunchWorkspaceStrategy =
       readonly baseRef: string;
       readonly branch?: string | undefined;
       readonly startFromOrigin?: boolean | undefined;
+      /** A sandbox gets the uncommitted changes of the project's checkout. */
+      readonly uncommitted?: true | undefined;
       readonly repositories?: ReadonlyArray<{ readonly path: string }> | undefined;
       readonly discoveredOptional?: boolean | undefined;
       readonly mergesInto?: string | undefined;
@@ -298,6 +301,7 @@ export class ThreadLaunchRepositoryUnusableError extends Schema.TaggedError<Thre
 }
 
 type SandboxStart = Effect.Success<typeof SandboxThreadStart.make>;
+type SandboxReturns = Effect.Success<typeof SandboxReturn.make>;
 
 export class ThreadLaunchService extends Context.Service<
   ThreadLaunchService,
@@ -358,6 +362,7 @@ export class ThreadLaunchService extends Context.Service<
     readonly threadStart: SandboxStart["threadStart"];
     readonly placeOf: SandboxStart["placeOf"];
     readonly checkRun: SandboxStart["checkRun"];
+    readonly returnToMachine: SandboxReturns["returnToMachine"];
   }
 >()("t3/orchestration-v2/ThreadLaunchService") {}
 
@@ -393,6 +398,7 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const sandboxStart = yield* SandboxThreadStart.make;
+  const sandboxReturn = yield* SandboxReturn.make;
   // A project-folder launch that names no branch records the folder's checkout, as the composer does.
   const launchBranch = (strategy: ThreadLaunchWorkspaceStrategy, workspaceRoot: string) =>
     strategy.type === "root" && strategy.branch === undefined
@@ -2173,6 +2179,7 @@ const make = Effect.gen(function* () {
     threadStart: sandboxStart.threadStart,
     placeOf: sandboxStart.placeOf,
     checkRun: sandboxStart.checkRun,
+    returnToMachine: sandboxReturn.returnToMachine,
   });
 });
 

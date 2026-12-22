@@ -54,7 +54,12 @@ import { useState } from "react";
 import { type ColorValue, Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
-import { computeAdminAtom, computeEnvironment, useThreadCompute } from "../../state/compute.ts";
+import {
+  computeAdminAtom,
+  computeEnvironment,
+  computeReturnAtom,
+  useThreadCompute,
+} from "../../state/compute.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { useOptionalAtomValue } from "../../state/optionalAtom.ts";
 import { environmentThreadShells } from "../../state/threads.ts";
@@ -72,7 +77,7 @@ import {
   SandboxSheetButton,
   useThreadMachineName,
 } from "./SandboxSheet.tsx";
-import { SandboxSwitch, SwitchToMachine } from "./SandboxSwitch.tsx";
+import { SandboxSwitch, StartSandboxAgain, SwitchToMachine } from "./SandboxSwitch.tsx";
 
 /** apps/mobile's ThreadSandboxBar: the sandbox this thread runs in or left, and nothing on other threads. */
 export function ThreadSandboxBar({
@@ -189,15 +194,18 @@ function SandboxNote({
   const { connection, continues = false } = status;
   const theme = useTheme();
   const m = useMessages();
+  const startsAgain = useAtomValue(computeReturnAtom(threadRef.environmentId));
   const lost = connection === "stopped" || connection === "unreachable";
+  const again = startsAgain && connection === "stopped" && !status.cannotContinue;
   const note = computeConnectionNote(binding, status, savedAtLabel, m);
-  const wayOn = computeSavedWayOn(binding, status, m);
+  const wayOn = again ? null : computeSavedWayOn(binding, status, m);
   return note ? (
     <View>
       <View layout={{ gap: 2, paddingLeft: 20 }}>
         <Detail color={theme.foreground}>{note.title}</Detail>
         <Detail color={theme.muted}>{note.detail}</Detail>
         {wayOn ? <Detail color={theme.muted}>{wayOn}</Detail> : null}
+        <StartSandboxAgain threadRef={threadRef} status={status} />
       </View>
       {lost && !continues ? <ReturnFromSandbox threadRef={threadRef} tone="text" compact /> : null}
     </View>

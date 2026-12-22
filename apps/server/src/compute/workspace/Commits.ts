@@ -36,10 +36,12 @@ import { readAuthor } from "./Import.ts";
 import { packsOf, readBase, sortEntries } from "./Manifest.ts";
 import { namePolicy, safeLink, validPath } from "./Policy.ts";
 import { applyIndex } from "./Restore.ts";
-import { headEntries } from "./Tree.ts";
+import { headEntries, indexEntries } from "./Tree.ts";
 
 const commitLimit = 100;
 const problemLimit = 50;
+const listLimit = 50;
+const allChanges = ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"];
 const gitlink = "160000";
 const symlink = "120000";
 const absent = "000000";
@@ -143,7 +145,7 @@ async function readCommits(range: readonly string[], options: GitOptions) {
 const count = async (range: readonly string[], options: GitOptions) =>
   Number(await gitLine(["rev-list", "--count", ...range], options));
 
-const descends = async (commit: string, from: string, options: GitOptions) =>
+export const descends = async (commit: string, from: string, options: GitOptions) =>
   (await git(["merge-base", "--is-ancestor", from, commit], { ...options, allow: [1, 128] })) !==
   null;
 
@@ -164,19 +166,22 @@ export async function exportCommits(
     ...options,
     allow: [1],
   });
-  const changed = await gitRecords(["status", "--porcelain", "-z", "--no-renames"], options);
-  const uncommitted = changed.filter(
-    (record) => namePolicy(record.slice(3).replace(/\/$/, "")) !== "withheld",
-  ).length;
+  const changed = await gitRecords(allChanges, options);
+  const mine = changed
+    .map((record) => record.slice(3))
+    .filter((path) => namePolicy(path.replace(/\/$/, "")) !== "withheld");
+  const uncommitted = mine.length;
+  const uncommittedFiles = mine.filter((path) => !path.endsWith("/")).slice(0, listLimit);
+  const found = { kind: "commits" as const, head, uncommitted, uncommittedFiles };
   if (!head || !(await descends(head, start, options)))
-    return { kind: "commits", head, uncommitted, ahead: null, pack: null };
+    return { ...found, ahead: null, pack: null };
   const known = await git(["cat-file", "-e", `${tip ?? start}^{commit}`], {
     ...options,
     allow: [1, 128],
   });
   const range = [head, `^${start}`, ...(tip && known ? [`^${tip}`] : [])];
   const ahead = await count(range, options);
-  const result = { kind: "commits" as const, head, uncommitted, ahead };
+  const result = { ...found, ahead };
   if (!ahead || ahead > commitLimit) return { ...result, pack: null };
   const commits = ((await gitText(["rev-list", ...range], options)) ?? "").split("\n").slice(0, -1);
   const trees = await gitText(
@@ -209,13 +214,26 @@ export interface CommitImport {
   /** Where the branch is now. */
   readonly tip: string | null;
   readonly apply: boolean;
+  /** `tip` is what a checkout is at. The project gets the commits, and no branch moves. */
+  readonly forCheckout?: boolean | undefined;
+  /** Where a branch is that earlier commits came to. Those were checked then. */
+  readonly brought?: string | null | undefined;
   /** Returns the checked commits as a pack. */
   readonly packed?: boolean | undefined;
   /** No commit may add one of these to a file. */
   readonly values?: readonly ComputeSavedValue[];
+  /** What came along and is still the same in the thread's worktree. Says how many would change. */
+  readonly stillThere?:
+    | {
+        readonly files: readonly string[];
+        /** The sandbox has another version of these, in no commit. */
+        readonly changed: ReadonlySet<string>;
+      }
+    | undefined;
   readonly received: {
     readonly head: string;
     readonly uncommitted: number;
+    readonly uncommittedFiles?: readonly string[] | undefined;
     readonly ahead: number | null;
     readonly packs: readonly ComputeDigest[];
     /** The packs may lack older commits. */
@@ -224,6 +242,7 @@ export interface CommitImport {
     readonly changes: readonly ComputeSnapshotEntry[];
     /** The changes it began with that are gone, and the commit they were beside. */
     readonly gone?: { readonly since: string | null; readonly paths: readonly string[] };
+    readonly message?: string | undefined;
   };
 }
 
@@ -245,7 +264,35 @@ export async function branchTip(options: GitOptions, branch: string) {
   return tip || null;
 }
 
-const isCheckedOut = async (options: GitOptions, branch: string) =>
+/** What a folder is at. */
+export async function checkedOut(cwd: string) {
+  const options: GitOptions = { cwd, allow: [1] };
+  const commit = await gitLine(["rev-parse", "-q", "--verify", "HEAD^{commit}"], options);
+  const branch = await gitLine(["symbolic-ref", "-q", "--short", "HEAD"], options);
+  return { commit: commit || null, branch: branch || null };
+}
+
+const unfinishedFiles = [
+  ["rebase", "rebase-merge"],
+  ["rebase", "rebase-apply"],
+  ["merge", "MERGE_HEAD"],
+  ["cherry-pick", "CHERRY_PICK_HEAD"],
+  ["revert", "REVERT_HEAD"],
+  // Between two of several commits.
+  ["cherry-pick", "sequencer"],
+  ["bisect", "BISECT_LOG"],
+] as const;
+
+/** The Git command a checkout is in the middle of. A move of `HEAD` would get lost in it. */
+export async function unfinishedIn(cwd: string) {
+  const names = unfinishedFiles.flatMap(([, file]) => ["--git-path", file]);
+  const paths = ((await gitText(["rev-parse", ...names], { cwd })) ?? "").split("\n");
+  for (const [at, [command]] of unfinishedFiles.entries())
+    if (NodeFS.existsSync(NodePath.resolve(cwd, paths[at] ?? ""))) return command;
+  return null;
+}
+
+export const isCheckedOut = async (options: GitOptions, branch: string) =>
   Boolean(
     await gitLine(["for-each-ref", "--format=%(worktreepath)", `refs/heads/${branch}`], options),
   );
@@ -302,12 +349,24 @@ export async function savedCommits(
   const { commit: head, shallow } = base;
   const { changes, gone: paths } = ownChanges(snapshot, inherited?.entries ?? []);
   const gone = { since: inherited?.bases[0]?.commit ?? null, paths };
-  const uncommitted = new Set(changes.map(({ path }) => path)).size;
+  const files = [...new Set(changes.map(({ path }) => path))];
+  const uncommitted = files.length;
+  const uncommittedFiles = files.slice(0, listLimit);
   const cut = shallow.length > 0;
   const packs = packsOf(base).map(({ digest }) => digest);
-  const found = { head, uncommitted, ahead: 0, packs, cut };
+  const found = { head, uncommitted, uncommittedFiles, ahead: 0, packs, cut };
   return { kind: "commits" as const, ...found, changes, gone };
 }
+
+const identity = ({
+  name = "T3 Code",
+  email = "t3-code@localhost",
+}: Awaited<ReturnType<typeof readAuthor>>) => [
+  "-c",
+  `user.name=${name}`,
+  "-c",
+  `user.email=${email}`,
+];
 
 /** Commits what a snapshot has beside `head`, staged or not. */
 async function commitChanges(
@@ -315,6 +374,7 @@ async function commitChanges(
   head: string,
   entries: readonly ComputeSnapshotEntry[],
   author: Awaited<ReturnType<typeof readAuthor>>,
+  message: string | undefined,
   blobs: Blobs,
 ) {
   // Of a file with both layers, the worktree's comes last and is what the file has now.
@@ -322,12 +382,52 @@ async function commitChanges(
   await applyIndex(repository, { commit: head }, [...latest.values()], blobs);
   const tree = await gitLine(["write-tree", "--missing-ok"], repository);
   if (!tree || tree === (await gitLine(["rev-parse", `${head}^{tree}`], repository))) return head;
-  const { name = "T3 Code", email = "t3-code@localhost" } = author;
-  const who = ["-c", `user.name=${name}`, "-c", `user.email=${email}`];
-  const message = "Uncommitted changes";
-  const commit = ["commit-tree", tree, "-p", head, "-m", message];
+  const commit = ["commit-tree", tree, "-p", head, "-m"];
+  // A person's own message is said once, and has the time it was said.
+  if (message)
+    return (await gitLine([...identity(author), ...commit, message], repository)) ?? head;
   const date = await gitLine(["log", "-1", "--format=@%ct +0000", head], repository);
-  return (await gitLine([...who, ...commit], withDate(repository, date ?? ""))) ?? head;
+  const options = withDate(repository, date ?? "");
+  return (await gitLine([...identity(author), ...commit, "Uncommitted changes"], options)) ?? head;
+}
+
+/** Runs in the sandbox. What T3 never takes out stays as it is, also if the agent has staged it. */
+export async function commitAll(
+  options: GitOptions,
+  { message, expectedHead }: Extract<ComputeWorkspaceCommand, { kind: "commit" }>,
+) {
+  const headOf = () => gitLine(["rev-parse", "HEAD^{commit}"], options);
+  if ((await headOf()) !== expectedHead) throw failure("busy", "workspace");
+  // Git makes no commit of chosen files in the middle of either.
+  for (const name of ["MERGE_HEAD", "CHERRY_PICK_HEAD"])
+    if (await gitLine(["rev-parse", "-q", "--verify", name], { ...options, allow: [1] }))
+      throw failure("unsupported_surface", "merge");
+  await indexEntries(options);
+  const changed = await gitRecords(allChanges, options);
+  const files = changed.flatMap((record) => {
+    const path = record.slice(3);
+    // A folder in this list is a repository of its own.
+    return path.endsWith("/") || namePolicy(path) === "withheld"
+      ? []
+      : [{ path, added: record.startsWith("??") }];
+  });
+  if (!files.length) return expectedHead;
+  const only = (paths: readonly { readonly path: string }[]) => ({
+    ...options,
+    input: paths.map(({ path }) => `${path}\0`).join(""),
+  });
+  const listed = ["--pathspec-from-file=-", "--pathspec-file-nul"];
+  const added = files.filter((file) => file.added);
+  if (added.length) await git(["--literal-pathspecs", "add", ...listed], only(added));
+  const commit = ["commit", "-q", "--only", "--no-verify", "--no-gpg-sign", "-m", message];
+  const [name, email] = await Promise.all(
+    ["user.name", "user.email"].map((key) => gitLine(["config", key], { ...options, allow: [1] })),
+  );
+  const author = { ...(name && { name }), ...(email && { email }) };
+  // Nothing is left to commit of a file that was staged and then deleted.
+  const input = { ...only(files), allow: [1] };
+  await git(["--literal-pathspecs", ...identity(author), ...commit, ...listed], input);
+  return (await headOf()) ?? expectedHead;
 }
 
 /** Runs in the sandbox. Only adds a branch or moves one of T3's forward, and checks nothing out. */
@@ -372,8 +472,9 @@ export async function importCommits(
   input: CommitImport,
   blobs: Blobs,
 ): Promise<ComputeCommits & { readonly pack?: ComputeDigest; readonly undone?: UndoneChanges }> {
-  const { cwd, scratch, start, branch, tip, apply, packed, received, values = [] } = input;
-  const { uncommitted, ahead, packs, cut, changes, gone } = received;
+  const { cwd, scratch, start, branch, tip, apply, forCheckout, brought, packed, received } = input;
+  const { stillThere, values = [] } = input;
+  const { uncommitted, uncommittedFiles, ahead, packs, cut, changes, gone, message } = received;
   let { head } = received;
   const project: GitOptions = { cwd };
   const problems: ComputeCommitProblem[] = [];
@@ -385,6 +486,7 @@ export async function importCommits(
     commits: [] as ComputeCommits["commits"],
     ciFiles: [] as readonly string[],
     uncommitted,
+    ...(uncommittedFiles?.length && { uncommittedFiles }),
     problems,
   };
   const refuse = (rule: ComputeCommitProblem["rule"], commit = head, total?: number) => ({
@@ -420,10 +522,10 @@ export async function importCommits(
   const view = await open("view", [NodePath.join(sent.cwd, "objects"), objects]);
   if (!(await descends(head, start, view)))
     return cut ? refuse("too_many") : refuse("history", start);
-  if (tip && !packed) {
+  if (tip && !packed && !forCheckout) {
     const unpushed = [`--max-count=${commitLimit}`, tip, `^${start}`, "--not", "--remotes"];
-    const { commits: brought } = await readCommits(unpushed, project);
-    if (brought.length) Object.assign(outcome, { brought });
+    const { commits: here } = await readCommits(unpushed, project);
+    if (here.length) Object.assign(outcome, { brought: here });
   }
   if (tip && !(await descends(head, tip, view))) return refuse("diverged", tip);
   const undone = gone && (await undoneChanges(gone, head, view));
@@ -431,13 +533,15 @@ export async function importCommits(
   const sizes = await objectSizes(["--batch-all-objects"], sent);
   if (changes.length) {
     const before = head;
-    head = await commitChanges(view, before, changes, await readAuthor(cwd), blobs);
+    head = await commitChanges(view, before, changes, await readAuthor(cwd), message, blobs);
     const made = await gitText(["rev-list", "--objects", head, `^${before}`], view);
     const ids = (made ?? "").replace(/ .*$/gm, "");
     for (const [id, size] of await objectSizes([], { ...view, input: ids })) sizes.set(id, size);
     Object.assign(outcome, { head, uncommitted: 0, applied: tip === head });
+    delete outcome.uncommittedFiles;
   }
-  const range = [head, `^${start}`, ...(tip ? [`^${tip}`] : [])];
+  const known = [start, tip, brought].flatMap((commit) => (commit ? [`^${commit}`] : []));
+  const range = [head, ...known];
   const total = await count(range, view);
   if (total > commitLimit) return refuse("too_many", head, total);
   const { commits, files } = await readCommits(range, view);
@@ -465,7 +569,7 @@ export async function importCommits(
         toRead.set(object, [...(toRead.get(object) ?? []), file]);
     }
   }
-  let known: Set<string> | null = null;
+  let pointers: Set<string> | null = null;
   const holding: Array<{ readonly file: Introduced; readonly counts: SavedValueCounts }> = [];
   await gitBlobs([...toRead.keys()], view, async (id, size, content) => {
     const chunks: Buffer[] = [];
@@ -484,8 +588,8 @@ export async function importCommits(
         if (!safeLink(file.path ?? "", text)) report("unsafe_link", file);
       } else if (text.startsWith(lfsPointer)) {
         // The file behind a new pointer is only in the sandbox. A moved pointer's is not.
-        known ??= new Set([...(await headEntries(start, view)).values()].map((e) => e.object));
-        if (!known.has(id)) report("lfs_pointer", file);
+        pointers ??= new Set([...(await headEntries(start, view)).values()].map((e) => e.object));
+        if (!pointers.has(id)) report("lfs_pointer", file);
       }
     }
   });
@@ -509,7 +613,14 @@ export async function importCommits(
   if (problems.length) return { ...outcome, problems: problems.slice(0, problemLimit) };
 
   const between = ["diff-tree", "-r", "-z", "--name-only", "--no-renames", start, head];
-  outcome.ciFiles = (await gitRecords(between, view)).filter((path) => ciFile.test(path));
+  const committed = new Set(await gitRecords(between, view));
+  outcome.ciFiles = [...committed].filter((path) => ciFile.test(path));
+  if (stillThere) {
+    const { files: still, changed: later } = stillThere;
+    const either = still.filter((path) => committed.has(path) || later.has(path)).length;
+    const replaces = { committed: still.filter((path) => committed.has(path)).length, either };
+    if (either) Object.assign(outcome, { replaces });
+  }
   if (!commits.length) return outcome;
 
   // Only what the checked commits need, whatever else was sent.
@@ -536,9 +647,10 @@ export async function importCommits(
     const { digest } = await blobs.create((path) => NodeFSP.copyFile(clean, path));
     return { ...outcome, pack: digest };
   }
-  if (await isCheckedOut(project, branch)) return refuse("checked_out");
+  if (!forCheckout && (await isCheckedOut(project, branch))) return refuse("checked_out");
   if (!apply) return outcome;
   if (!(await index(project))) throw failure("unavailable", "storage");
+  if (forCheckout) return outcome;
   // Fails if the branch moved since it was read.
   const moved = await git(
     ["update-ref", `refs/heads/${branch}`, head, tip ?? "0".repeat(head.length)],

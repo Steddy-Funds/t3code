@@ -36,6 +36,7 @@ const sandboxes = createThreadSandboxAtoms({
 export const allSandboxesAtom = sandboxes.allAtom;
 export const computeAdminAtom = sandboxes.adminAtom;
 export const computeSwitchAtom = sandboxes.switchAtom;
+export const computeReturnAtom = sandboxes.returnAtom;
 export const readThreadSandboxed = sandboxes.read;
 export const confirmThreadSandboxed = sandboxes.confirm;
 

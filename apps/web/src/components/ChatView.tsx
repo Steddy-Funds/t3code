@@ -314,6 +314,7 @@ import { type TerminalContextDraft } from "../lib/terminalContext";
 import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
+import { computeUncommitted } from "@t3tools/client-runtime/state/compute";
 import {
   computePlace,
   computePlaceBlocked,
@@ -2882,8 +2883,17 @@ export default function ChatView(props: ChatViewProps) {
           choices: placeChoices,
           pickedId: pickedAdapterId,
           picked: placeOffer.choices?.find(({ adapterId }) => adapterId === pickedAdapterId),
+          uncommitted: draftThread?.uncommitted === true,
         }
       : undefined;
+  // The checkout can be on another branch since. Nothing of that one was offered.
+  const takesUncommitted =
+    draftPlace?.uncommitted === true &&
+    place === "sandbox" &&
+    fromRun === undefined &&
+    placeOffer?.takesUncommitted === true &&
+    (gitStatusQuery.data === null ||
+      computeUncommitted(gitStatusQuery.data, activeThreadBranch) !== null);
   const startFromOrigin = isLocalDraftThread
     ? (draftThread?.startFromOrigin ?? false)
     : canOverrideServerThreadEnvMode
@@ -3783,6 +3793,7 @@ export default function ChatView(props: ChatViewProps) {
     place: multipleModelSelections !== null && place === "sandbox" ? draftThread?.place : place,
     fromRun,
     sandboxAdapterId: pickedAdapterId,
+    takesUncommitted,
     startFromOrigin,
     localCheckoutBranchMismatch,
     logicalProjectEnvironments,

@@ -98,6 +98,8 @@ export const ComputeFailureReason = Schema.Literals([
   "origin_gone",
   /** The sandbox started before an update that this needs. */
   "outdated",
+  /** Git or a file stopped it in the thread's own folder on the machine. Only a return says so. */
+  "folder",
 ]);
 export type ComputeFailureReason = typeof ComputeFailureReason.Type;
 
@@ -535,6 +537,7 @@ export type ComputeRawPermission = typeof ComputeRawPermission.Type;
 export const ComputeCommit = Schema.String.check(
   Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/),
 );
+export const ComputeCommitMessage = TrimmedNonEmptyString.check(Schema.isMaxLength(10_000));
 export const ComputeSkillSource = Schema.Struct({
   repository: TrimmedNonEmptyString,
   commit: ComputeCommit,
@@ -832,6 +835,16 @@ export const ComputeBindingStatus = Schema.Struct({
   /** The thread went on here after its last sandbox ended. Its agent is told once. */
   continued: Schema.optionalKey(ComputeContinued),
   move: Schema.optionalKey(ComputeMove),
+  /** Set where the thread left a sandbox and its work came along to this machine. */
+  cameAlong: Schema.optionalKey(
+    Schema.Struct({
+      commits: Schema.Boolean,
+      /** Files that had uncommitted changes and have them here now. */
+      uncommitted: NonNegativeInt,
+      /** The save that came along. */
+      snapshotDigest: Schema.optionalKey(ComputeDigest),
+    }),
+  ),
   /** The thread came back from the machine. Its agent is told once. */
   cameBack: Schema.optionalKey(ComputeCameBack),
   switching: Schema.optionalKey(ComputeSwitch),
@@ -855,6 +868,8 @@ export const ComputeBindingStatus = Schema.Struct({
   hourlyMicros: Schema.optionalKey(NonNegativeInt),
   /** What the last save had to leave out. It is still in the sandbox, unless that has ended. */
   leftOut: Schema.optionalKey(ComputeLeftOut),
+  /** Uncommitted changes that stayed on the machine when it took the others along. */
+  stayed: Schema.optionalKey(ComputeLeftOut),
   /** When the provider ends the sandbox. Absent for one that isn't made for a time. */
   expiresAtMs: Schema.optionalKey(PositiveInt),
   holds: Schema.optionalKey(Schema.Array(ComputeHold)),
@@ -906,7 +921,9 @@ export const ComputeSessionContext = Schema.Struct({
   instructions: Schema.String.check(Schema.isMaxLength(262144)),
   skillIndex: Schema.String.check(Schema.isMaxLength(262144)),
   /** Whose uncommitted changes the sandbox started with, if any. */
-  startChanges: Schema.optionalKey(Schema.Literals(["parent", "run"])),
+  startChanges: Schema.optionalKey(Schema.Literals(["parent", "run", "machine"])),
+  /** Those of the machine that stayed there. */
+  stayed: Schema.optionalKey(ComputeLeftOut),
   /** Its jobs may use Docker. */
   docker: Schema.optionalKey(Schema.Literal(true)),
   /** What the user calls the sandbox and the machine that runs it. */

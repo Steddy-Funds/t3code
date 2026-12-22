@@ -372,6 +372,7 @@ export function createComputeEnvironmentAtoms<R, E>(
       ),
     bind: command(WS_METHODS.computeBind),
     unbind: command(WS_METHODS.computeUnbind),
+    returnToMachine: command(WS_METHODS.computeReturn),
     replace: command(WS_METHODS.computeReplace),
     move: command(WS_METHODS.computeMove),
     switch: command(WS_METHODS.computeSwitch),
@@ -537,7 +538,7 @@ export const sandboxSizeChoices = (resolve: M) =>
     label: computeResourcesLabel(SANDBOX_SIZES[size], resolve),
   }));
 
-/** The changed files that stay behind when a sandbox starts from `base`, the checked-out branch. */
+/** The changed files that a sandbox started from `base`, the checked-out branch, gets only if asked. */
 export function computeUncommitted(
   status: Pick<VcsStatusResult, "refName" | "workingTree"> | null,
   base: string | null,
@@ -551,39 +552,73 @@ export function computeUncommitted(
 
 export const computeUncommittedCount = (count: number) => (count > 99 ? "99+" : String(count));
 
-export const computeUncommittedLabel = (count: number, resolve: M) =>
+export const computeUncommittedLabel = (count: number, resolve: M, taken = false) =>
+  resolve(
+    taken
+      ? msg`${plural(
+          { count },
+          {
+            one: part`${{ count }} uncommitted change comes along`,
+            other: part`${{ shown: computeUncommittedCount(count) }} uncommitted changes come along`,
+          },
+        )}`
+      : msg`${plural(
+          { count },
+          {
+            one: part`${{ count }} uncommitted change stays behind`,
+            other: part`${{ shown: computeUncommittedCount(count) }} uncommitted changes stay behind`,
+          },
+        )}`,
+  );
+
+export const computeTakeUncommittedLabel = (count: number, resolve: M) =>
   resolve(
     msg`${plural(
       { count },
       {
-        one: part`${{ count }} uncommitted change stays behind`,
-        other: part`${{ shown: computeUncommittedCount(count) }} uncommitted changes stay behind`,
+        one: part`Take ${{ count }} uncommitted change along`,
+        other: part`Take ${{ shown: computeUncommittedCount(count) }} uncommitted changes along`,
       },
     )}`,
   );
 
 /** `computeUncommittedLabel` where a line is short. */
-export const computeUncommittedShortLabel = (count: number, resolve: M) =>
+export const computeUncommittedShortLabel = (count: number, resolve: M, taken = false) =>
   resolve(
-    msg`${plural(
-      { count },
-      {
-        one: part`${{ count }} stays behind`,
-        other: part`${{ shown: computeUncommittedCount(count) }} stay behind`,
-      },
-    )}`,
+    taken
+      ? msg`${plural(
+          { count },
+          {
+            one: part`${{ count }} comes along`,
+            other: part`${{ shown: computeUncommittedCount(count) }} come along`,
+          },
+        )}`
+      : msg`${plural(
+          { count },
+          {
+            one: part`${{ count }} stays behind`,
+            other: part`${{ shown: computeUncommittedCount(count) }} stay behind`,
+          },
+        )}`,
   );
 
-/** The files that stay behind, one a line, and what brings them along. */
+/** The files, one a line, and what of them can come along. */
 export const computeUncommittedDetail = (
   { count, paths }: { readonly count: number; readonly paths: readonly string[] },
   resolve: M,
+  offered = false,
 ): readonly string[] => [
   ...paths,
   ...(paths.length > 0 && count > paths.length
     ? [resolve(msg`and ${{ rest: count - paths.length }} more`)]
     : []),
-  resolve(msg("Commit them to bring them along.")),
+  resolve(
+    offered
+      ? msg(
+          "These stay here: new files over 32 MB, files named like ones with logins, hard links, links out of the project and Git repositories inside it.",
+        )
+      : msg("Commit them to bring them along."),
+  ),
 ];
 
 /** What the thread's sandbox is doing. A binding alone never says that it still runs. */
@@ -942,6 +977,9 @@ export const computeLeftOutLabel = (leftOut: ComputeLeftOut, resolve: M) =>
 /** The same files, once their sandbox has ended. */
 export const computeLostLabel = (leftOut: ComputeLeftOut, resolve: M) =>
   resolve(msg`Lost: ${{ files: computeLeftOutNames(leftOut, resolve) }}`);
+/** What the machine kept of the changes that went into the sandbox with the thread. */
+export const computeStayedLabel = (stayed: ComputeLeftOut, machine: string, resolve: M) =>
+  resolve(msg`Stayed on ${{ machine }}: ${{ files: computeLeftOutNames(stayed, resolve) }}`);
 
 /** Whether a person can have any of these saved too. */
 export const computeCanSaveToo = ({ files }: ComputeLeftOut) =>
@@ -1135,7 +1173,7 @@ export function createThreadSandboxAtoms(options: {
     readonly environment: {
       readonly capabilities: Pick<
         ExecutionEnvironmentCapabilities,
-        "computeV1" | "computeSandboxRows" | "computeSwitch"
+        "computeV1" | "computeSandboxRows" | "computeSwitch" | "computeReturn"
       >;
     };
   } | null>;
@@ -1169,6 +1207,13 @@ export function createThreadSandboxAtoms(options: {
         get(options.config(environmentId))?.environment.capabilities.computeSwitch === true &&
         get(compute.switch.permissionAtom(environmentId)),
     ).pipe(Atom.withLabel(`compute:switch-allowed:${environmentId}`)),
+  );
+
+  /** Whether work comes back with a thread there, and an ended sandbox can start again. */
+  const returnAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(
+      (get) => get(options.config(environmentId))?.environment.capabilities.computeReturn === true,
+    ).pipe(Atom.withLabel(`compute:return-supported:${environmentId}`)),
   );
 
   const seesRows = Atom.family((environmentId: EnvironmentId) =>
@@ -1264,6 +1309,7 @@ export function createThreadSandboxAtoms(options: {
     supportedAtom,
     adminAtom,
     switchAtom,
+    returnAtom,
     allAtom,
     /** Whether the thread works in a sandbox, as far as this client has heard. */
     sandboxedAtom,
@@ -1410,9 +1456,15 @@ export function computeFailureCopy(
           return resolve(msg("No running sandbox has room."));
       }
     case "unavailable":
-      return reason === "workspace"
-        ? resolve(msg("Something went wrong in the sandbox. Try again."))
-        : resolve(msg("The sandbox can’t be reached."));
+      return reason === "folder"
+        ? resolve(
+            msg(
+              "Git couldn’t change the thread’s worktree. Some of the work may be in it already.",
+            ),
+          )
+        : reason === "workspace"
+          ? resolve(msg("Something went wrong in the sandbox. Try again."))
+          : resolve(msg("The sandbox can’t be reached."));
     case "unsupported_surface":
       if (reason === "merge" || reason === "submodule") return saveProblem(reason, resolve);
       if (reason === "outdated")

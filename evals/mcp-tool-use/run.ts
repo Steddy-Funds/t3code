@@ -15,6 +15,7 @@ import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   ComposerContextRecord,
+  ComputeBindingStatus,
   DeviceOperationError,
   DeviceSummary,
   OrchestratorMcpTaskRole,
@@ -465,6 +466,7 @@ export const McpToolUseCase = Schema.Struct({
       Schema.Struct({
         machine: Schema.String,
         branch: Schema.optionalKey(Schema.String),
+        cameAlong: ComputeBindingStatus.fields.cameAlong,
         switched: Schema.optionalKey(Contracts.ComputeOnMachine),
         /** What the sandbox started from: a commit, and the branch it was on. */
         start: Schema.optionalKey(

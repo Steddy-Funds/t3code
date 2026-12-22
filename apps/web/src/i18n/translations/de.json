@@ -25297,6 +25297,16 @@
     ["disk"],
     " GB Speicherplatz"
   ],
+  "8bbc9797e639d142": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " nicht committete Änderung kommt mit"],
+        "other": [["shown"], " nicht committete Änderungen kommen mit"]
+      }
+    ]
+  ],
   "5be9979a169c490f": "Docker in Sandboxes",
   "0a37868469e2e5e8": "Neue Sandboxes können Docker und Docker Compose ausführen. Jede wird nur von einem Thread und seinen Subagenten verwendet.",
   "74633a9dd0d1c31d": "Sandbox-Größe",
@@ -25346,6 +25356,7 @@
   "7d88f241238273b2": "In dieser Sandbox ist zu wenig CPU, Arbeitsspeicher oder Speicherplatz frei.",
   "8eb23ae337df4f44": "Diese Sandbox endet vorher. Wähle eine kürzere Zeit.",
   "e9126b5898ae73a6": "In keiner laufenden Sandbox ist Platz.",
+  "6589c488037af854": "Git konnte den Worktree des Threads nicht ändern. Ein Teil der Arbeit ist möglicherweise schon darin.",
   "94080c06096dcd23": "In der Sandbox ist etwas schiefgelaufen. Versuche es erneut.",
   "14ed568fe04bc717": "Die Sandbox ist nicht erreichbar.",
   "b1d4ba4967c3c897": "Diese Sandbox wurde vor einem Update gestartet und kann nicht zeigen, was ein einzelner Commit geändert hat.",
@@ -25529,7 +25540,88 @@
   "e817682762f1387d": "Auch diese Dateien speichern?",
   "9e8cbc760cea2b39": "In eine gewählte Sandbox umziehen",
   "a24ebe6d3068cc24": ["Zurück zu ", ["machine"], "?"],
+  "60bf9f175ada8d1f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Datei mit Zugangsdaten"],
+        "other": [["count"], " Dateien mit Zugangsdaten"]
+      }
+    ]
+  ],
+  "04606c2db807e1d1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Datei ist in der Sandbox geblieben"],
+        "other": [["count"], " Dateien sind in der Sandbox geblieben"]
+      }
+    ]
+  ],
   "556e58b8567a34ff": ["Zurück zu ", ["machine"]],
+  "794ff79e07ca8623": "Der Worktree des Threads hat Commits, die der Sandbox fehlen",
+  "e32c5b223f8a5e0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Datei im Worktree des Threads ist im Weg"],
+        "other": [["count"], " Dateien im Worktree des Threads sind im Weg"]
+      }
+    ]
+  ],
+  "b61300825efa284a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Commit kommt mit in den Worktree des Threads."],
+        "other": [["count"], " Commits kommen mit in den Worktree des Threads."]
+      }
+    ]
+  ],
+  "5c4d5600895a5981": ["Der Thread macht in seinem Worktree auf ", ["machine"], " weiter."],
+  "e9d0c825a94b4afb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " nicht committete Datei dort wird durch die Version des Threads ersetzt."
+        ],
+        "other": [
+          ["count"],
+          " nicht committete Dateien dort werden durch die Version des Threads ersetzt."
+        ]
+      }
+    ]
+  ],
+  "0460e34f4daff626": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Commit kommt als ", ["branch"], " mit, in einem neuen Worktree."],
+        "other": [["count"], " Commits kommen als ", ["branch"], " mit, in einem neuen Worktree."]
+      }
+    ]
+  ],
+  "b2bdf64645894fa4": ["Der Thread macht auf ", ["branch"], " weiter, in einem neuen Worktree."],
+  "96fba5956b3c8f0a": ["Der Thread macht auf ", ["machine"], " weiter."],
+  "ed358f58864443b7": ["Der Thread macht mit seinen Dateien auf ", ["machine"], " weiter."],
+  "305cb836fcf31772": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " nicht committete Datei mitnehmen"],
+        "other": [["count"], " nicht committete Dateien mitnehmen"]
+      }
+    ]
+  ],
   "672685c2763f1515": "Die Befehle und Dateiänderungen des Agenten und die Terminals dieses Threads ziehen in die Sandbox um. Die Unterhaltung bleibt hier.",
   "88839b88ef94c075": "Zugriff",
   "fd2ebf595561d0f1": "Diese Sandbox verwenden",
@@ -25604,6 +25696,26 @@
       }
     ]
   ],
+  "91da2a39bcde4a7d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " nicht committete Änderung mitnehmen"],
+        "other": [["shown"], " nicht committete Änderungen mitnehmen"]
+      }
+    ]
+  ],
+  "1e8cf9d56f0215d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " kommt mit"],
+        "other": [["shown"], " kommen mit"]
+      }
+    ]
+  ],
   "04025e3775ce09d5": [
     [
       "count",
@@ -25615,6 +25727,7 @@
     ]
   ],
   "6c9406b241807a97": ["und ", ["rest"], " weitere"],
+  "9874524ff8e97104": "Hier bleiben: neue Dateien über 32 MB, Dateien, deren Name auf Zugangsdaten hindeutet, Hardlinks, Links aus dem Projekt heraus und Git-Repositorys darin.",
   "7b3629da2f6dd16d": "Committe sie, damit sie mitkommen.",
   "12a2866108b77a09": "Beendet",
   "929a1ae45397cfb5": "Verbindet",
@@ -25973,6 +26086,22 @@
       }
     ]
   ],
+  "2bb2cedd9b9f7fb5": "Von Git ignorierte Dateien, andere Branches und Stashes gehen verloren, wenn die Sandbox stoppt.",
+  "2367d8339a984e15": "Wenn du ohne die Arbeit der Sandbox zurückkehrst, geht sie verloren",
+  "e6b7152efc124781": "Wie viel das ist, ist nicht bekannt.",
+  "ff839a68d278b15b": "Die Sandbox hat keine Commits oder geänderten Dateien, die verloren gehen könnten",
+  "482710c129d4d1c9": "Wenn du ohne sie zurückkehrst, geht das hier verloren, sobald die Sandbox stoppt",
+  "2c316ae29d4972f5": "Ihre Commits. Wie viele, ist nicht bekannt.",
+  "c7a5ce82a5328a00": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Commit"],
+        "other": [["count"], " Commits"]
+      }
+    ]
+  ],
   "f90ab3275e5ea0c5": [
     [
       "count",
@@ -25982,6 +26111,35 @@
         "other": [["count"], " nicht committete Dateien"]
       }
     ]
+  ],
+  "1af2cdba0b9ce106": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Datei passt nicht in einen neuen Worktree"],
+        "other": [["count"], " Dateien passen nicht in einen neuen Worktree"]
+      }
+    ]
+  ],
+  "71f59fa4b99e3b03": ["„", ["title"], "“ arbeitet im Worktree des Threads"],
+  "1df3b42363f35c4f": ["git ", ["command"], " ist im Worktree des Threads nicht abgeschlossen"],
+  "c448ad1f7e2b56a0": [
+    "Der Worktree des Threads ist jetzt auf keinem Branch. Vorher war er auf ",
+    ["before"],
+    "."
+  ],
+  "2fdb706bc4adc1f5": [
+    "Der Worktree des Threads ist jetzt auf ",
+    ["now"],
+    ". Vorher war er auf keinem Branch."
+  ],
+  "cbfadc34725ac43a": [
+    "Der Worktree des Threads ist jetzt auf ",
+    ["now"],
+    ". Vorher war er auf ",
+    ["before"],
+    "."
   ],
   "20bf98d0d72fad93": "Commits aus der Sandbox",
   "515e2f0c2463f4c6": [
@@ -25995,7 +26153,9 @@
     ]
   ],
   "6a9b0023221920d3": "Commits werden geladen",
+  "abd97531f23366a6": ["Committen und auf ", ["machine"], " holen"],
   "a58daaf61fb23163": ["Auf ", ["machine"], " holen"],
+  "7764a5efa1b959c0": ["Committen und zu ", ["git"], " pushen"],
   "8681280df55ea9d4": ["Zu ", ["git"], " pushen"],
   "183f730e10aa2148": ["Aus den zuletzt gespeicherten Dateien (", ["time"], ")"],
   "7526be85991bf68c": "Dieser Commit ändert keine Dateien.",
@@ -26003,6 +26163,16 @@
   "0767caf4e3351687": ["Alles ist auf ", ["machine"], "."],
   "dfa4280847af3996": "Die Sandbox hat keine neuen Commits.",
   "a85b47a3f605095c": "Commits",
+  "203099b256231358": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " nicht committete Datei geht als Commit mit"],
+        "other": [["count"], " nicht committete Dateien gehen als ein Commit mit"]
+      }
+    ]
+  ],
   "53158875ff4da837": ["Auf ", ["machine"]],
   "7b41e8631090473c": [
     [
@@ -26014,6 +26184,7 @@
       }
     ]
   ],
+  "ee97d9388a5da031": "Commit-Nachricht",
   "240350cb4788fb61": [["branch"], " konnte nicht gepusht werden"],
   "e33bd2957b95b10e": [["branch"], " konnte nicht geholt werden"],
   "8edf502f870f3691": "Um Pull Request bitten",
@@ -26065,6 +26236,7 @@
       }
     ]
   ],
+  "085eed4a320c20a6": "Committen…",
   "331f1df296094ced": "Agent bitten, zu committen",
   "ce1c953e4161d880": "Um Pull Request bitten",
   "8e6085787a409721": "Commits konnten nicht gelesen werden",
@@ -26237,6 +26409,12 @@
   "441e9e95d412c9c9": "Der Thread macht mit den zuletzt gespeicherten Dateien weiter. Der aktuelle Branch kommt mit seinen letzten 100 Commits mit. Andere lokale Branches und Stashes kommen auch mit.",
   "3f569994b3adf505": "Von Git ignorierte Dateien und Dateien mit Zugangsdaten kommen nicht mit. Diese Sandbox läuft weiter, solange andere Threads sie nutzen.",
   "334c7e4f8021db21": "Von Git ignorierte Dateien und Dateien mit Zugangsdaten kommen nicht mit. Sie gehen verloren, wenn diese Sandbox nach dem Umzug stoppt.",
+  "4f74c6359e7a50b8": "Ohne sie zurückkehren",
+  "aa6259452b23c975": "Die Arbeit aus der Sandbox kann nicht mitkommen",
+  "0020ecd80f39f857": "Grund ansehen",
+  "b51cd3bbc970bded": "Nichts wurde geändert. Ein neuer Worktree behält beides.",
+  "d3cdfb87d690de50": "Von Git ignorierte Dateien, andere Branches und Stashes kommen nicht mit. Sie gehen verloren, wenn die Sandbox stoppt.",
+  "775f55eefafab661": "Auch diese Dateien kommen nicht mit:",
   "09f8b9ac3c89668c": "Der Anbieter wird geleert und nimmt keine neuen Sandboxes an.",
   "41b8518bb202867b": "Wird geleert",
   "1d943aa083cb9b14": "Der Anbieter wird geleert",
@@ -26376,6 +26554,7 @@
   "fb92f9a8a382751e": [["path"], " (gehört einem anderen Benutzer in der Sandbox)"],
   "e529ba0c9beace3e": [["named"], " und ", ["rest"], " weitere"],
   "8399de6a2107ddae": ["Nicht gesichert: ", ["files"]],
+  "286ab4766c2af1ea": ["Auf ", ["machine"], " geblieben: ", ["files"]],
   "28f8d4235d16305e": "Eine große Datei wird auch gesichert, wenn sie sich später ändert. Jede andere Datei wird nur in ihrem jetzigen Stand gesichert.",
   "58f04cd10c2f65f4": "Nicht gesichert",
   "fa7a39a18dfb8a18": "Bisher ist nichts gesichert.",

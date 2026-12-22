@@ -56,6 +56,7 @@ import { useNowMinuteMs } from "../../lib/clock";
 import {
   computeAdminAtom,
   computeEnvironment,
+  computeReturnAtom,
   useSandboxHostName,
   useThreadCompute,
 } from "../../state/compute";
@@ -70,7 +71,7 @@ import {
   type SandboxStep,
   useThreadMachineName,
 } from "./SandboxSheet";
-import { SandboxSwitch, SwitchToMachine } from "./SandboxSwitch";
+import { SandboxSwitch, StartSandboxAgain, SwitchToMachine } from "./SandboxSwitch";
 
 /** Above the composer: the sandbox this thread runs in or left, and nothing on any other thread. */
 export function ThreadSandboxBar({
@@ -182,9 +183,11 @@ function SandboxNote({
 }) {
   const { connection, continues = false } = status;
   const m = useMessages();
+  const startsAgain = useAtomValue(computeReturnAtom(threadRef.environmentId));
   const lost = connection === "stopped" || connection === "unreachable";
+  const again = startsAgain && connection === "stopped" && !status.cannotContinue;
   const note = computeConnectionNote(binding, status, savedAtLabel, m);
-  const wayOn = computeSavedWayOn(binding, status, m);
+  const wayOn = again ? null : computeSavedWayOn(binding, status, m);
   return note ? (
     <View accessibilityLiveRegion="polite" className="gap-0.5 pl-5 pb-1">
       <Text className="text-xs text-foreground">{note.title}</Text>
@@ -200,6 +203,7 @@ function SandboxNote({
           />
         </View>
       ) : null}
+      <StartSandboxAgain threadRef={threadRef} status={status} />
     </View>
   ) : null;
 }

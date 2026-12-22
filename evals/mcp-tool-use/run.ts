@@ -73,7 +73,12 @@ import {
 } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
 import { failure } from "../../apps/server/src/compute/Core.ts";
 import { returnedText, takenBackText } from "../../apps/server/src/compute/Launch.ts";
-import { linkRefusal, refusal, stoppedRefusal } from "../../apps/server/src/compute/Refusals.ts";
+import {
+  linkRefusal,
+  refusal,
+  statusForAgent,
+  stoppedRefusal,
+} from "../../apps/server/src/compute/Refusals.ts";
 import { cannotStart, parentUnsaved, withShared } from "../../apps/server/src/compute/Start.ts";
 import { computeTools } from "../../apps/server/src/compute/Tools.ts";
 import { userInstructionsText } from "../../apps/server/src/compute/workspace/Instructions.ts";
@@ -426,6 +431,8 @@ export const McpToolUseCase = Schema.Struct({
     ),
     /** Fields of a sandboxed thread's `ComputeSessionContext` that differ from `SANDBOX`. */
     sandbox: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+    /** What get_compute_binding says of that sandbox beside its binding. */
+    sandboxStatus: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
     /** What a sandboxed thread gets of the user's own instruction files. */
     userInstructions: Schema.optional(Schema.String),
     /** delegate_task `role` for a delegated child. T3 builds the child's first message from it. */
@@ -1029,6 +1036,7 @@ const SANDBOX = {
   machines: [{ environmentId: EVAL_ENVIRONMENT_ID, name: "workshop", access: null }],
 };
 const decodeSandbox = Schema.decodeUnknownSync(Contracts.ComputeSessionContext);
+const decodeStatus = Schema.decodeUnknownSync(Contracts.ComputeBindingStatus);
 
 /** A sandboxed Claude thread. T3 builds its options up from nothing, so no capture is needed. */
 const buildSandboxBase = (
@@ -3025,8 +3033,10 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
   }
   if (base.sandbox && name === "get_compute_binding") {
     const { binding, grants, machines, savedValues = [] } = base.sandbox.context;
+    const { threadId, revision } = binding;
+    const status = decodeStatus({ threadId, revision, binding, ...testCase.setup.sandboxStatus });
     return toolResult(call.id, {
-      status: { threadId: binding.threadId, revision: binding.revision, binding },
+      status: statusForAgent(status),
       authorized: grants.map(({ scope }) => scope),
       savedValues,
       machines,

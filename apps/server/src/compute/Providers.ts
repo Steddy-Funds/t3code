@@ -31,7 +31,7 @@ import * as Struct from "effect/Struct";
 
 import { currentBudget, quotaUse, settleEnded, SILENT_MS } from "./Accounting.ts";
 import { administrator, monthStart, unsavedWork, withPolicy } from "./Administration.ts";
-import { renewalOf } from "./Allowance.ts";
+import { extraStartsSpent, limitExtraStart, priceOf, renewalOf, sellsStarts } from "./Allowance.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeService } from "./ComputeService.ts";
 import type { ComputeStoreError, Stored } from "./ComputeStore.ts";
@@ -204,9 +204,12 @@ export function providers(
     const checked = yield* checkOf(adapter, recent).pipe(Effect.result);
     const check = Result.isSuccess(checked) ? checked.success : null;
     const startsAgainAtMs = check?.startsAgainAtMs;
+    const sells = isOwn(adapter) && sellsStarts(provider);
+    const micros = sells ? check?.extraStartMicros : undefined;
+    const paid = micros && (yield* limitExtraStart(store, adapterId, { extraStart: { micros } }));
     const state = Result.isFailure(checked)
       ? stateOf(checked.failure, adapter)
-      : startsAgainAtMs === undefined
+      : startsAgainAtMs === undefined || (paid && priceOf(paid) !== undefined)
         ? "ready"
         : "no_starts";
     const accountName = check?.account ?? account.name;
@@ -220,7 +223,7 @@ export function providers(
       name,
       enabled: adapter.enabled && !adapter.draining && !adapter.off,
       state,
-      ...(typeof startsAgainAtMs === "number" && { startsAgainAtMs }),
+      ...(state === "no_starts" && typeof startsAgainAtMs === "number" && { startsAgainAtMs }),
       ...(state === "needs_setting" && { command: CLOSE_BROWSER }),
       running: count,
       ...(overdue.length > 0 && { overdue: overdue.length }),
@@ -238,6 +241,12 @@ export function providers(
           ...(own?.monthlyFromMs !== undefined && {
             monthlyFromMs: own.monthlyFromMs,
             ...(renewsAtMs !== null && { renewsAtMs }),
+          }),
+          ...(sells && {
+            extraStarts: {
+              limits: own?.extraStarts ?? null,
+              usedMicros: yield* extraStartsSpent(store, adapterId),
+            },
           }),
         },
       }),
@@ -406,6 +415,8 @@ export function providers(
       return yield* failure("not_found", "provider");
     if (existing && given && !isOwn(existing.value))
       return yield* failure("invalid_request", "provider");
+    if (input.extraStarts && !(sellsStarts(provider) && (!existing || isOwn(existing.value))))
+      return yield* failure("invalid_request", "provider");
 
     if (input.closeBrowser) yield* local.closeBrowser(provider);
     const account = given ?? (existing ? null : { by: "machine" as const });
@@ -516,7 +527,9 @@ export function providers(
           ...changed,
           providers: providerBudgets(spent, yield* added).map((one) => {
             if (one.adapterId !== adapterId) return one;
-            const { capMicros: _cap, monthlyFromMs: _month, ...counted } = one;
+            const { capMicros: _cap, monthlyFromMs: _month, extraStarts: had, ...rest } = one;
+            const extraStarts = input.extraStarts === undefined ? had : input.extraStarts;
+            const counted = { ...rest, ...(extraStarts && { extraStarts }) };
             if (capMicros === undefined) return counted;
             return { ...counted, capMicros, ...(monthlyFromMs !== undefined && { monthlyFromMs }) };
           }),
@@ -611,7 +624,12 @@ export function providers(
             },
             // What it spent stays part of the total, so its entry stays too.
             providers: providerBudgets(budget.value, [row.value, ...(yield* added)]).map((one) => {
-              const { capMicros: _cap, monthlyFromMs: _month, ...counted } = one;
+              const {
+                capMicros: _cap,
+                monthlyFromMs: _month,
+                extraStarts: _extra,
+                ...counted
+              } = one;
               return one.adapterId === adapterId ? counted : one;
             }),
           });

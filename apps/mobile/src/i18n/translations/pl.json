@@ -8568,6 +8568,33 @@
   "6e08f19e9577bcc0": ["Plan ", ["provider"], " nie pozwala teraz na uruchomienie"],
   "6d4b9f13541464a6": ["W planie dostawcy nie ma więcej uruchomień do ", ["time"]],
   "2bb698ac0cc15e41": ["W planie ", ["provider"], " nie ma więcej uruchomień do ", ["time"]],
+  "c7aa915f5c673e91": ["Do ", ["price"], " za uruchomienie, jeśli w planie nie ma już uruchomień"],
+  "4235d1a56df17965": ["Następne uruchomienie kosztuje ", ["price"], "."],
+  "e5620d605b6531a8": [
+    "Następne uruchomienie kosztuje ",
+    ["price"],
+    ", a limit na jedno wynosi ",
+    ["most"],
+    "."
+  ],
+  "b8c340b7acbc0377": [
+    "Następne uruchomienie kosztuje ",
+    ["price"],
+    ". W tym miesiącu na dodatkowe uruchomienia wydano ",
+    ["used"],
+    " z ",
+    ["most"],
+    "."
+  ],
+  "abdc042d0769bc77": [
+    "Następne uruchomienie kosztuje ",
+    ["price"],
+    ". Wydano lub zarezerwowano ",
+    ["used"],
+    " z ",
+    ["most"],
+    "."
+  ],
   "2d2c2ccfd714000a": [["cpu"], " CPU · ", ["memory"], " GB pamięci · ", ["disk"], " GB dysku"],
   "8bbc9797e639d142": [
     [
@@ -17564,6 +17591,7 @@
       }
     ]
   ],
+  "2d945a3607082a2f": ["następne uruchomienie kosztuje ", ["price"]],
   "d5cf3f6d1054309e": [
     [
       "hours",

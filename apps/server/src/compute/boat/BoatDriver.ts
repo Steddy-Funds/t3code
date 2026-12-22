@@ -73,6 +73,7 @@ const shown = <S extends Schema.Top>(schema: S) =>
   Schema.optionalKey(
     Schema.NullOr(schema).pipe(Schema.catchDecoding(() => Effect.succeedSome(null))),
   );
+const Window = Schema.Struct({ limit: shown(NonNegativeInt), remaining: shown(NonNegativeInt) });
 /** Strict only where a start could cost more than its quote. */
 const Limits = Schema.Struct({
   /** Null when nothing can start now, whatever `canStart` says. */
@@ -83,9 +84,14 @@ const Limits = Schema.Struct({
   starts: shown(
     Schema.Struct({
       unlimited: shown(Schema.Boolean),
-      day: shown(Schema.Struct({ limit: shown(NonNegativeInt), remaining: shown(NonNegativeInt) })),
+      day: shown(Window),
+      hour: shown(Window),
+      minute: shown(Window),
     }),
   ),
+  /** Where a start past the plan is paid from: `wallet`, or the next invoice once it is on. */
+  keepGoing: shown(Schema.Struct({ mode: shown(Schema.String), enabled: shown(Schema.Boolean) })),
+  wallet: shown(Schema.Struct({ balanceDollars: shown(Schema.Finite) })),
   canStart: shown(Schema.Boolean),
   activeSandboxes: shown(Schema.Finite),
   maxActiveSandboxes: shown(Schema.Finite),
@@ -149,20 +155,66 @@ const readTime = (text: string | null | undefined) =>
 
 /**
  * When the plan has starts again, if all it includes are used. Null: Boat doesn't say. Past those,
- * Boat may charge for the start itself, which no quote covers.
+ * Boat may charge for the start itself: see `extraStartOf`.
  */
 const startsAgainAtMs = ({ nextStartDollars, startWindowFull }: typeof Limits.Type) => {
   if (nextStartDollars === 0 && !startWindowFull) return undefined;
   return readTime(startWindowFull?.freesAt);
 };
 
+/** A small plan would otherwise have none for anything but a person's own. */
+const keptOf = ({ starts }: typeof Limits.Type, keep: number) =>
+  Math.min(keep, Math.floor((starts?.day?.limit ?? Infinity) / 2));
+
 /** How many of the day's starts have to come back before one is free that isn't kept. */
-const startsMissing = ({ starts }: typeof Limits.Type, keep: number) => {
-  const { limit, remaining } = starts?.day ?? {};
-  if (starts?.unlimited || typeof remaining !== "number") return 0;
-  // A small plan would otherwise have none for anything but a person's own.
-  const kept = Math.min(keep, Math.floor((limit ?? Infinity) / 2));
-  return Math.max(0, kept - remaining + 1);
+const startsMissing = (plan: typeof Limits.Type, keep: number) => {
+  const { unlimited, day } = plan.starts ?? {};
+  if (unlimited || typeof day?.remaining !== "number") return 0;
+  return Math.max(0, keptOf(plan, keep) - day.remaining + 1);
+};
+
+/**
+ * What a start past the plan costs, if Boat surely takes it from the wallet. With anything missing or
+ * another way to pay it could end up on an invoice, and then there is none.
+ */
+const extraStartOf = (
+  plan: typeof Limits.Type,
+  keep: number,
+): Required<Pick<NoStarts, "extraStart">> | null => {
+  const { nextStartDollars: dollars, canStart, keepGoing, wallet, starts } = plan;
+  const balance = wallet?.balanceDollars;
+  if (
+    dollars === null ||
+    !(dollars > 0) ||
+    canStart === false ||
+    keepGoing?.mode !== "wallet" ||
+    keepGoing.enabled !== false ||
+    typeof balance !== "number" ||
+    balance < dollars
+  )
+    return null;
+  // While the day has starts left, Boat could take one of those that are kept.
+  const left = starts?.day?.remaining;
+  if (keep > 0 && !starts?.unlimited) {
+    if (typeof left !== "number" || (left > 0 && startsMissing(plan, keep) > 0)) return null;
+  }
+  return { extraStart: { micros: Math.max(1, Math.round(dollars * 1_000_000)) } };
+};
+
+/** An included start that is back by then is waited for, once, and not paid for. */
+const SOON_MS = 60_000;
+
+/** How many creates may be under way at once. */
+const LANES = 8;
+/**
+ * Whether one more start is only certain to be included while no other is under way, since what Boat
+ * says may not count those yet.
+ */
+const isTight = (plan: typeof Limits.Type, keep: number) => {
+  const { unlimited, day, hour, minute } = plan.starts ?? {};
+  if (unlimited) return false;
+  const left = [(day?.remaining ?? 0) - keptOf(plan, keep), hour?.remaining, minute?.remaining];
+  return left.some((starts) => (starts ?? 0) < LANES);
 };
 
 /**
@@ -187,12 +239,15 @@ const noStartsOf = (
 ): NoStarts | null => {
   const againAtMs = startsAgainAtMs(plan);
   const missing = keep ? startsMissing(plan, keep) : 0;
+  const extra = againAtMs === undefined ? null : extraStartOf(plan, keep);
   // Boat refuses, and says neither why nor for how long.
-  if (againAtMs === null) return {};
-  if (missing === 0) return againAtMs === undefined ? null : { startsAgainAtMs: againAtMs };
+  if (againAtMs === null) return { ...extra };
+  if (missing === 0)
+    return againAtMs === undefined ? null : { startsAgainAtMs: againAtMs, ...extra };
   const backAtMs = startsBackAtMs(rows, missing, now);
   return {
     startsKept: true,
+    ...extra,
     ...(backAtMs !== null && { startsAgainAtMs: Math.max(backAtMs, againAtMs ?? 0) }),
   };
 };
@@ -217,7 +272,8 @@ const hoursLast = (
   return renewAtMs === null || ends ? {} : { hoursRenewAtMs: renewAtMs };
 };
 
-const noStarts = (when: NoStarts) => new ComputeFailure({ code: "busy", reason: "rate", ...when });
+const noStarts = ({ extraStart: _, ...when }: NoStarts) =>
+  new ComputeFailure({ code: "busy", reason: "rate", ...when });
 
 const protocol = () => failure("unavailable", "protocol");
 
@@ -243,6 +299,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
 ) {
   const runner = yield* ProcessRunner.ProcessRunner;
   const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
+  const lanes = yield* Semaphore.make(LANES);
   const boat = Effect.fnUntraced(function* (
     args: ReadonlyArray<string>,
     timeout?: "2 minutes",
@@ -292,6 +349,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
     const { maxActiveSandboxes: most } = plan;
     const offered = new Map(plan.machineTypes?.map(({ type, available }) => [type, available]));
     const againAtMs = startsAgainAtMs(plan);
+    const extra = againAtMs === undefined ? null : extraStartOf(plan, 0);
     const startsLeft = plan.starts?.unlimited ? null : plan.starts?.day?.remaining;
     const checked: ComputeProviderCheck = {
       ...(account.identifier && { account: account.identifier.slice(0, 256) }),
@@ -303,6 +361,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
             : null,
       ...(againAtMs !== undefined && { startsAgainAtMs: againAtMs }),
       ...(typeof startsLeft === "number" && { startsLeft }),
+      ...(extra && { extraStartMicros: extra.extraStart.micros }),
       hoursLeft: plan.planIncluded?.vmHoursRemaining ?? null,
       ...hoursLast(plan, yield* Clock.currentTimeMillis),
       sizes: SIZES.map((size) =>
@@ -357,7 +416,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
       const { maxActiveSandboxes: most, activeSandboxes } = plan;
       const full = typeof most === "number" && (activeSandboxes ?? 0) >= most;
       // Stopping one there frees a place.
-      if (!none && full) return yield* failure("unavailable", "quota");
+      if ((!none || none.extraStart) && full) return yield* failure("unavailable", "quota");
       return none ?? (plan.canStart === false ? {} : null);
     }),
     quote: Effect.fn("BoatDriver.quote")(function* (input, expiresAtMs) {
@@ -376,16 +435,10 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
       };
     }),
     mark: (operationId) => operationId,
-    create: Effect.fn("BoatDriver.create")(function* (input, ttlSeconds, claim) {
-      const { operationId, product, keepStarts } = input;
+    create: Effect.fn("BoatDriver.create")(function* (input, ttlSeconds, claim, pay) {
+      const { operationId, product, keepStarts = 0 } = input;
       const isOurs = (row: SandboxRow) => row.claim === operationId;
-      const [before, plan] = yield* Effect.all([list, limits], { concurrency: 2 });
-      if (before.some(isOurs)) return yield* failure("request_conflict", "idempotency");
-      const now = yield* Clock.currentTimeMillis;
-      const none = noStartsOf(plan, before, keepStarts ?? 0, now);
-      if (none) return yield* noStarts(none);
-      yield* claim(operationId);
-      const answer = yield* runner
+      const send = runner
         .run({
           command,
           args: [
@@ -408,6 +461,30 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
           timeout: "5 minutes",
         })
         .pipe(Effect.option);
+      /** Without an answer nothing was sent: it has to be alone to know what its start costs. */
+      const start = Effect.fnUntraced(function* (alone: boolean) {
+        const [before, plan] = yield* Effect.all([list, limits], { concurrency: 2 });
+        if (before.some(isOurs)) return yield* failure("request_conflict", "idempotency");
+        const now = yield* Clock.currentTimeMillis;
+        const none = noStartsOf(plan, before, keepStarts, now);
+        if (none) {
+          if (!none.extraStart || !pay) return yield* noStarts(none);
+          // Before it waits for others, so that a refusal never does.
+          yield* pay(none, alone);
+          const waitMs = (none.startsAgainAtMs ?? Infinity) - now;
+          if (!alone) return waitMs > SOON_MS ? {} : { waitMs: Math.max(0, waitMs) + 1000 };
+        } else if (!alone && isTight(plan, keepStarts)) return {};
+        yield* claim(operationId);
+        return { answer: yield* send };
+      });
+      const beside = start(false).pipe(lanes.withPermits(1));
+      let sent = yield* beside;
+      if (sent.waitMs) {
+        yield* Effect.sleep(sent.waitMs);
+        sent = yield* beside;
+      }
+      if (!sent.answer) sent = yield* start(true).pipe(lanes.withPermits(LANES));
+      const answer = sent.answer ?? Option.none();
       const refusal = Option.isSome(answer)
         ? yield* readRefusal(answer.value.stdout.trim()).pipe(Effect.option)
         : Option.none();

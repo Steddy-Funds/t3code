@@ -7813,6 +7813,37 @@
   "6e08f19e9577bcc0": ["O plano do ", ["provider"], " não permite nenhuma inicialização agora"],
   "6d4b9f13541464a6": ["O plano do provedor não tem mais inicializações até ", ["time"]],
   "2bb698ac0cc15e41": ["O plano do ", ["provider"], " não tem mais inicializações até ", ["time"]],
+  "c7aa915f5c673e91": [
+    "Até ",
+    ["price"],
+    " para iniciá-lo se o plano não tiver mais inicializações"
+  ],
+  "4235d1a56df17965": ["A próxima inicialização custa ", ["price"], "."],
+  "e5620d605b6531a8": [
+    "A próxima inicialização custa ",
+    ["price"],
+    ", e o máximo para uma é ",
+    ["most"],
+    "."
+  ],
+  "b8c340b7acbc0377": [
+    "A próxima inicialização custa ",
+    ["price"],
+    ". Neste mês, ",
+    ["used"],
+    " de ",
+    ["most"],
+    " para inicializações extras foram gastos."
+  ],
+  "abdc042d0769bc77": [
+    "A próxima inicialização custa ",
+    ["price"],
+    ". ",
+    ["used"],
+    " de ",
+    ["most"],
+    " estão gastos ou reservados."
+  ],
   "2d2c2ccfd714000a": [
     ["cpu"],
     " CPU · ",
@@ -16351,6 +16382,7 @@
       }
     ]
   ],
+  "2d945a3607082a2f": ["a próxima inicialização custa ", ["price"]],
   "d5cf3f6d1054309e": [
     [
       "hours",

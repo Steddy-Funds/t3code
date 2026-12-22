@@ -20,6 +20,7 @@ import {
   ThreadId,
   type ComputeBudget,
   type ComputeGrant,
+  type ComputeHold,
   type ComputeOperation,
   type ComputeProcessOperation,
   type ComputeRawPeerRequest,
@@ -54,7 +55,7 @@ import {
   isPersons,
 } from "./Authority.ts";
 import { ComputeService } from "./ComputeService.ts";
-import { layerStub } from "./ComputeService.testkit.ts";
+import { layerStub, sandboxBinding } from "./ComputeService.testkit.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import { failure, fingerprint, operationId, ref, sandboxScope, threadRoot } from "./Core.ts";
 import { notQueued } from "./Launch.ts";
@@ -1315,6 +1316,73 @@ it.effect(
       assert.isTrue(permitted("bound", "tools/call", "orchestrator_capabilities"));
       assert.isFalse(names.has("compute_grant"));
     }),
+);
+
+it.effect.each(["spending_cap", "limits_ended", "time_limit", "signed_out", "other"] as const)(
+  "tells an agent what holds its sandbox's end, and one end: %s",
+  Effect.fnUntraced(
+    function* (reason) {
+      const read = computeTools.find(({ name }) => name === "get_compute_binding")!;
+      const { status } = (yield* read.invoke(
+        yield* ComputeService,
+        { kind: "thread", threadId: owner },
+        {},
+        {
+          next: () => Effect.succeed(false),
+          ask: () => Effect.void,
+          move: () => Effect.succeed(null),
+        },
+      )) as {
+        readonly status: {
+          readonly expiresAtMs: number;
+          readonly cannotExtend: { readonly reason: string; readonly message: string };
+          readonly holds: ReadonlyArray<ComputeHold>;
+        };
+      };
+      const { message } = status.cannotExtend;
+      assert.equal(status.cannotExtend.reason, reason);
+      assert.include(message, "Settings, Compute");
+      assert.include(message, "more time by itself");
+      assert.equal(message.includes("runs on if the user"), reason !== "other");
+      // The second hold is on another sandbox, whose end is its own.
+      assert.deepEqual(
+        [status.expiresAtMs, ...status.holds.map((hold) => hold.expiresAtMs)],
+        [880_000, 880_000, 1_000_000],
+      );
+    },
+    (effect, reason) => {
+      const binding = sandboxBinding(owner);
+      const hold: ComputeHold = {
+        holdId: ComputeHoldId.make("own"),
+        threadId: owner,
+        target: binding.target,
+        kind: "exclusive",
+        state: "consumed",
+        resources: { cpuMillicores: 1000, memoryBytes: 1, diskBytes: 1 },
+        reservedMicros: 0,
+        operationId: operationId(),
+        createdAtMs: 0,
+        expiresAtMs: 1_000_000,
+      };
+      return Effect.provide(
+        effect,
+        layerStub({
+          binding: () =>
+            Effect.succeed({
+              threadId: owner,
+              revision: 1,
+              binding,
+              expiresAtMs: 880_000,
+              cannotExtend: { reason },
+              holds: [hold, { ...hold, holdId: ComputeHoldId.make("else"), target: ref(target) }],
+            }),
+          authorized: () => Effect.succeed([]),
+          savedValues: () => Effect.succeed([]),
+          machines: () => Effect.succeed([]),
+        }),
+      );
+    },
+  ),
 );
 
 it.effect.each([{ connection: "stopped" }, { connection: "ready" }] as const)(

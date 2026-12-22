@@ -4,6 +4,7 @@ import {
   computeOutcomeUnknown,
   computeProviderName,
   computeShortName,
+  formatHourly,
   formatMicros,
 } from "@t3tools/client-runtime/state/compute";
 import {
@@ -131,13 +132,23 @@ function Price({
   hourlyMicros,
   duration,
   total,
+  startMicros = 0,
 }: {
   readonly hourlyMicros: number;
   readonly duration: string;
   readonly total: number;
+  /** The most its start may cost, once the plan has none left. */
+  readonly startMicros?: number;
 }) {
+  const gt = useGT();
   const m = useMessages();
-  return <p className="tabular-nums">{computePriceLabel(hourlyMicros, total, { duration }, m)}</p>;
+  return (
+    <p className="tabular-nums">
+      {startMicros > 0
+        ? gt`At most ${{ total: formatMicros(total) }}: ${{ hourly: formatHourly(hourlyMicros) }} an hour for ${{ duration }}, and up to ${{ start: formatMicros(startMicros) }} to start it if the plan has no starts left`
+        : computePriceLabel(hourlyMicros, total, { duration }, m)}
+    </p>
+  );
 }
 
 /** Starts a new sandbox at a price the server's budget names. */
@@ -210,7 +221,10 @@ export function CreateSandboxForm({
       inUse.diskBytes + resources.diskBytes > policy.quota.diskBytes)
       ? { asked: resources, inUse, limit: policy.quota, sandboxes: 0 }
       : undefined;
-  const price = chosen ? computeCostMicros(chosen.rate.hourlyMicros, seconds) : 0;
+  const startMicros =
+    inventory?.budget?.providers?.find(({ adapterId }) => adapterId === chosen?.rate.adapterId)
+      ?.extraStarts?.maxMicros ?? 0;
+  const price = chosen ? computeCostMicros(chosen.rate.hourlyMicros, seconds) + startMicros : 0;
   const allowed =
     chosen !== undefined &&
     ((mayCreateUnasked && policy?.createWithoutAsking?.includes(chosen.rate.adapterId)) ||
@@ -245,7 +259,8 @@ export function CreateSandboxForm({
                   product: chosen.rate.product,
                   resources,
                   ttlSeconds: seconds,
-                  maxCostMicros: price,
+                  maxCostMicros: price - startMicros,
+                  ...(startMicros > 0 && { maxStartMicros: startMicros }),
                 },
               }),
               onCreated,
@@ -298,6 +313,7 @@ export function CreateSandboxForm({
             hourlyMicros={chosen.rate.hourlyMicros}
             duration={duration(seconds)}
             total={price}
+            startMicros={startMicros}
           />
           {!allowed && grants !== null ? (
             <div className="flex items-center gap-3">

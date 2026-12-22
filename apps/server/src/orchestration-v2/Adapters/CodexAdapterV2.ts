@@ -104,9 +104,16 @@ import type {
 import * as CodexClient from "effect-codex-app-server/client";
 import * as ComputeCodex from "./ComputeCodex.ts";
 import { codexRoute } from "../../compute/CodexRoute.ts";
-import { canSignIn, harnessOpenError, harnessProfile } from "../../compute/HarnessProfile.ts";
+import {
+  canSignIn,
+  harnessHome,
+  harnessOpenError,
+  harnessProfile,
+} from "../../compute/HarnessProfile.ts";
 import { isolatedRuntime } from "../../compute/IsolatedRuntime.ts";
+import { failure } from "../../compute/Core.ts";
 import { sandboxAttachmentPath } from "../../compute/workspace/Attach.ts";
+import { readUserInstructions } from "../../compute/workspace/Instructions.ts";
 import * as CodexErrors from "effect-codex-app-server/errors";
 import * as CodexSchema from "effect-codex-app-server/schema";
 import * as Cause from "effect/Cause";
@@ -2498,6 +2505,19 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
     }).pipe(
       Effect.scoped,
       Effect.orElseSucceed(() => false),
+    ),
+    computeInstructions: Effect.gen(function* () {
+      const runtime = yield* adapterOptions.resolveRuntime ?? Effect.undefined;
+      const source = runtime?.environment ?? adapterOptions.environment;
+      const { homePath } = runtime?.config ?? adapterOptions.settings;
+      return yield* readUserInstructions(
+        fileSystem,
+        "codex",
+        harnessHome("codex", source, homePath),
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.catchTags({ ProviderSetupError: () => failure("unavailable", "startup_reads") }),
     ),
     checksVersionAtHandshake: adapterOptions.compatibility !== undefined,
     getCapabilities: Effect.fn("CodexAdapterV2.getCapabilities")(function () {

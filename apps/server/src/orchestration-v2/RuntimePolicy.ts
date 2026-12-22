@@ -108,6 +108,10 @@ const sandboxMessage = (
   { code, reason }: ComputeFailure,
   { binding, connection }: Pick<ComputeBindingStatus, "binding" | "connection">,
 ) => {
+  if (reason === "startup_reads")
+    return "T3 Code couldn’t read your own Codex or Claude instructions on its machine, so your message was not run. Check AGENTS.md or CLAUDE.md in the provider’s home folder there, then send it again.";
+  if (code === "invalid_request" && reason === "quota")
+    return "The instructions for this thread are too long for a sandbox, so your message was not run. Shorten the AGENTS.md or CLAUDE.md files of the project or your own, then send it again.";
   const saved = binding?.snapshotDigest != null;
   const leave = `Open “Sandbox…” in the thread’s menu to ${saved ? "move the thread to another sandbox, which continues from the last snapshot, or to " : ""}return it to its machine.`;
   if (connection === "stopped" || (code === "unavailable" && reason === "generation"))
@@ -183,9 +187,17 @@ export const layerFromProjectStore: Layer.Layer<
         const instance = yield* providerInstances.getInstance(input.modelSelection.instanceId);
         const threadId = input.thread.id;
         const open: Effect.Effect<ComputeSessionContext | boolean | null, ComputeFailure> =
-          input.openSandbox
-            ? compute.session({ kind: "thread", threadId }, { threadId })
-            : compute.bound(threadId);
+          Effect.gen(function* () {
+            const inSandbox = yield* compute.bound(threadId);
+            if (!inSandbox || !input.openSandbox) return inSandbox;
+            const userInstructions = yield* (
+              instance?.orchestrationAdapter.computeInstructions ?? Effect.succeed("")
+            );
+            return yield* compute.session(
+              { kind: "thread", threadId },
+              { threadId, userInstructions },
+            );
+          });
         const bound = yield* open.pipe(
           Effect.catch((error) =>
             Effect.gen(function* () {

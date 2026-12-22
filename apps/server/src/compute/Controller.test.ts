@@ -1763,7 +1763,7 @@ it.effect("brings a child's work to where its parent works", () =>
 
 it.effect("starts a task from its parent's files, in a smaller sandbox", () =>
   Effect.gen(function* () {
-    const { service, start, state, store } = yield* bySetting();
+    const { ports, service, start, state, store } = yield* bySetting();
     yield* start;
     assert.isNull(yield* service.parentFiles(otherId));
     yield* store.delegations.insert({
@@ -1774,6 +1774,19 @@ it.effect("starts a task from its parent's files, in a smaller sandbox", () =>
       inheritedGrantIds: [ComputeGrantId.make(`setting:${docker.adapterId}`)],
       createdAtMs: now,
     });
+    const unsaved = makeController({
+      ...ports,
+      workspaces: {
+        ...ports.workspaces,
+        capture: () =>
+          Effect.succeed({
+            digest: "e".repeat(64),
+            paths: [{ root: 0, path: "credentials.ts" }],
+          }),
+      },
+    });
+    const { message } = yield* unsaved.parentFiles(otherId).pipe(Effect.flip);
+    assert.match(message, /could not be saved.*approve `credentials\.ts`.*Isolation "shared"/);
     const snapshotDigest = yield* service.parentFiles(otherId);
     if (!snapshotDigest) return assert.fail("expected the parent's files");
     const { binding: parent } = yield* service.binding(owner, { threadId });

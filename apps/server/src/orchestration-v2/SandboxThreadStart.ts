@@ -247,24 +247,19 @@ export const make = Effect.gen(function* () {
       // A person can choose a sandbox where it isn't the default, and things change before a retry.
       const start = yield* threadStart({ ...thread, projectId });
       if (!start || start.problem) return yield* cannotStart(start?.problem ?? { reason: "other" });
-      const parentSnapshot = compute.parentFiles(threadId).pipe(
-        Effect.tapError(({ code, reason }) =>
-          Effect.logWarning("Could not save the parent's files", { threadId, code, reason }),
-        ),
-        Effect.mapError(({ code }) =>
-          cannotStart({ reason: code === "unavailable" ? "no_answer" : "copy" }),
-        ),
-      );
+      const snapshotDigest = yield* compute.parentFiles(threadId);
       const fromCommit = readSource(strategy, project.workspaceRoot).pipe(
         Effect.tapError((cause) => Effect.logWarning("Could not read the commit to copy", cause)),
         Effect.mapError(() => cannotStart({ reason: "copy" })),
       );
-      // One that worked in a sandbox goes on with what that one left.
-      const snapshotDigest = binding?.state === "bound" ? null : yield* parentSnapshot;
-      const source = snapshotDigest ? { snapshotDigest } : null;
       const ready = yield* compute.startSandbox({
         threadId,
-        source: source ?? (binding?.state === "bound" ? null : yield* fromCommit),
+        source: snapshotDigest
+          ? { snapshotDigest }
+          : // One that worked in a sandbox goes on with what that one left.
+            binding?.state === "bound"
+            ? null
+            : yield* fromCommit,
         onProgress: Effect.fnUntraced(function* (stage, sandbox) {
           yield* show(sandbox);
           if (stage === "create") return;

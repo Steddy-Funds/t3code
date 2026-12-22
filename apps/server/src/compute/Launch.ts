@@ -70,7 +70,7 @@ export function computeInstructions(context: ComputeSessionContext) {
       ? "This sandbox started with all files of the thread that gave you the task, its uncommitted changes included, so `git status` lists those too. They are not yours: add only your own changes to a commit, by name."
       : "",
     JSON.stringify(location),
-    instructions ? "Workspace instructions\n" + instructions : "",
+    instructions,
     skillIndex ? "Available skills\n" + skillIndex : "",
   ]
     .filter(Boolean)

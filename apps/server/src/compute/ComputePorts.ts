@@ -247,6 +247,7 @@ export interface ComputeWorkspacePort {
   readonly context: (
     access: ComputeWorkspaceAccess,
     binding: ComputeBinding,
+    userInstructions?: string,
   ) => Result<{
     readonly instructions: string;
     readonly skillIndex: string;

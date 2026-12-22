@@ -206,6 +206,7 @@ import {
 } from "../../compute/HarnessProfile.ts";
 import { isolatedRuntime } from "../../compute/IsolatedRuntime.ts";
 import { sandboxAttachmentPath } from "../../compute/workspace/Attach.ts";
+import { readUserInstructions } from "../../compute/workspace/Instructions.ts";
 import * as ComputeClaude from "./ComputeClaude.ts";
 import { snapshotMcpApp } from "../../mcpApps/McpAppSnapshot.ts";
 import {
@@ -18241,6 +18242,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
       Effect.flatMap(({ home, source }) => canSignIn(fileSystem, "claude", source, home)),
       Effect.orElseSucceed(() => false),
       Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+    ),
+    computeInstructions: resolveClaudeHomePath(settings, environment).pipe(
+      Effect.flatMap((home) => readUserInstructions(fileSystem, "claude", home)),
       Effect.provideService(Path.Path, path),
     ),
     openSession: Effect.fn("ClaudeAdapterV2.openSession")(function* (input) {

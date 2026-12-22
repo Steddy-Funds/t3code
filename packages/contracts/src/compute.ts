@@ -572,10 +572,6 @@ export const ComputeBindingStatus = Schema.Struct({
   /** When the provider ends the sandbox. Absent for one that isn't made for a time. */
   expiresAtMs: Schema.optionalKey(PositiveInt),
   holds: Schema.optionalKey(Schema.Array(ComputeHold)),
-  /** T3 stopped the thread's sandbox itself: nobody used it, or the thread was settled. */
-  stoppedByT3: Schema.optionalKey(
-    Schema.Struct({ reason: Schema.Literals(["idle", "settled"]), atMs: NonNegativeInt }),
-  ),
   /** Why the sandbox is `stopped`: its time was over, T3 or a person stopped it, or T3 can't tell. */
   ended: Schema.optionalKey(
     Schema.Struct({

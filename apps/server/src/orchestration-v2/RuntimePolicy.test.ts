@@ -77,9 +77,13 @@ const supportedRuntimeModesByInstance = new Map<ProviderInstanceId, ReadonlyArra
   [grokInstanceId, ["approval-required", "auto", "full-access"]],
   [antigravityInstanceId, ["approval-required", "auto-accept-edits", "full-access"]],
 ]);
+type Adapter = ProviderInstance["orchestrationAdapter"];
 const providerInstanceFor = (instanceId: ProviderInstanceId) =>
   ({
     driverKind: "codex",
+    orchestrationAdapter: {
+      computeInstructions: Effect.succeed("Spend nothing."),
+    } as Partial<Adapter> as Adapter,
     snapshot: {
       getSnapshot: Effect.succeed({
         supportedRuntimeModes: supportedRuntimeModesByInstance.get(instanceId),
@@ -266,7 +270,10 @@ it.layer(Layer.empty)("RuntimePolicyV2 in a sandbox", (it) => {
       let snapshotDigest: string | null = "d".repeat(64);
       const layerCompute = layerStub({
         bound: () => Effect.succeed(true),
-        session: () => Effect.fail(error),
+        session: (_, { userInstructions }) => {
+          assert.equal(userInstructions, "Spend nothing.");
+          return Effect.fail(error);
+        },
         binding: (_, { threadId }) =>
           Effect.succeed({
             ...sandboxBinding(threadId),
@@ -292,6 +299,8 @@ it.layer(Layer.empty)("RuntimePolicyV2 in a sandbox", (it) => {
       error = failure("unavailable", "channel");
       assert.include(yield* start, "can’t reach");
       assert.notMatch(yield* start, /unavailable|channel|binding/);
+      error = failure("invalid_request", "quota");
+      assert.include(yield* start, "too long for a sandbox");
     }),
   );
 });

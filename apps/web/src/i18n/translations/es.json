@@ -25216,6 +25216,7 @@
   "7d88f241238273b2": "A ese sandbox le queda muy poca CPU, memoria o disco.",
   "8eb23ae337df4f44": "Ese sandbox se detiene antes. Elige un tiempo más corto.",
   "e9126b5898ae73a6": "Ningún sandbox en ejecución tiene espacio.",
+  "94080c06096dcd23": "Algo salió mal en el sandbox. Inténtalo de nuevo.",
   "14ed568fe04bc717": "No se puede acceder al sandbox.",
   "4ebc9c1e94089f19": "Este agente no puede ejecutarse en un sandbox. Cambia el hilo a Codex o Claude.",
   "98fb5afec156ce31": "Eso no funciona en un sandbox.",
@@ -25231,6 +25232,7 @@
   "31c298ab0227d43d": "Todavía se está ejecutando algo en el sandbox. Detenlo primero.",
   "42533f0c8982170a": "Hay hilos que todavía usan ese sandbox.",
   "b0e6a3f41db36fc2": "Hay otro cambio de sandbox en curso. Inténtalo de nuevo en un momento.",
+  "3dbcfd7ae32bab5a": "No se pueden mostrar los cambios: el commit en el que empezó este hilo no se guardó con sus archivos.",
   "6275f3b4d0a1be3c": "Eso ya no existe.",
   "ca525ade4402ab9c": "El servidor rechazó estos valores.",
   "cf66581e95952b35": "Mientras este hilo esté en un sandbox, su navegador solo funciona en las apps de escritorio y móvil.",
@@ -25567,6 +25569,7 @@
     "."
   ],
   "2d5a8f8892eb78be": "Ese sandbox ya contiene los archivos de otro hilo.",
+  "bb23253eb8b9565a": "Un trabajo de este hilo dejó archivos en ese sandbox y no se pudieron guardar. Elige otro sandbox.",
   "ae2f6df44eb584eb": "Nuevo sandbox",
   "146383b2e0d8d552": "Solo Codex y Claude",
   "b819cb41cf8e4dc8": "Requiere un Codex más reciente",
@@ -25961,6 +25964,17 @@
       }
     ]
   ],
+  "edd0fb457e1a0a89": [
+    [
+      "leftOut",
+      "plural",
+      {
+        "one": [["leftOut"], " archivo no está en el último guardado, así que no se compara."],
+        "other": [["leftOut"], " archivos no están en el último guardado, así que no se comparan."]
+      }
+    ]
+  ],
+  "7eb55519c77068a9": "Los archivos con credenciales no están en el último guardado, así que no se comparan.",
   "4d0f5ba31dba7824": [["path"], " (eliminado)"],
   "7b735cdc1c24c6dd": [["path"], " (enlace)"],
   "1d162d656bd3dbc8": [

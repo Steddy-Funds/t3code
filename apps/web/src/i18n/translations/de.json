@@ -25276,6 +25276,7 @@
   "7d88f241238273b2": "In dieser Sandbox ist zu wenig CPU, Arbeitsspeicher oder Speicherplatz frei.",
   "8eb23ae337df4f44": "Diese Sandbox endet vorher. Wähle eine kürzere Zeit.",
   "e9126b5898ae73a6": "In keiner laufenden Sandbox ist Platz.",
+  "94080c06096dcd23": "In der Sandbox ist etwas schiefgelaufen. Versuche es erneut.",
   "14ed568fe04bc717": "Die Sandbox ist nicht erreichbar.",
   "4ebc9c1e94089f19": "Dieser Agent kann nicht in einer Sandbox laufen. Wechsle im Thread zu Codex oder Claude.",
   "98fb5afec156ce31": "Das funktioniert in einer Sandbox nicht.",
@@ -25291,6 +25292,7 @@
   "31c298ab0227d43d": "In der Sandbox läuft noch etwas. Stoppe es zuerst.",
   "42533f0c8982170a": "Threads verwenden diese Sandbox noch.",
   "b0e6a3f41db36fc2": "Eine andere Sandbox-Änderung läuft gerade. Versuche es gleich noch einmal.",
+  "3dbcfd7ae32bab5a": "Die Änderungen lassen sich nicht auflisten: Der Commit, bei dem dieser Thread begann, wurde nicht mit seinen Dateien gespeichert.",
   "6275f3b4d0a1be3c": "Das existiert nicht mehr.",
   "ca525ade4402ab9c": "Der Server hat diese Werte abgelehnt.",
   "cf66581e95952b35": "Solange dieser Thread in einer Sandbox läuft, funktioniert sein Browser nur in der Desktop- und der Mobil-App.",
@@ -25624,6 +25626,7 @@
     "."
   ],
   "2d5a8f8892eb78be": "In dieser Sandbox liegen schon die Dateien eines anderen Threads.",
+  "bb23253eb8b9565a": "Ein Job dieses Threads hat Dateien in dieser Sandbox hinterlassen, die nicht gespeichert werden konnten. Wähle eine andere Sandbox.",
   "ae2f6df44eb584eb": "Neue Sandbox",
   "146383b2e0d8d552": "Nur Codex und Claude",
   "b819cb41cf8e4dc8": "Braucht ein neueres Codex",
@@ -26018,6 +26021,23 @@
       }
     ]
   ],
+  "edd0fb457e1a0a89": [
+    [
+      "leftOut",
+      "plural",
+      {
+        "one": [
+          ["leftOut"],
+          " Datei ist nicht im letzten gespeicherten Stand und wird deshalb nicht verglichen."
+        ],
+        "other": [
+          ["leftOut"],
+          " Dateien sind nicht im letzten gespeicherten Stand und werden deshalb nicht verglichen."
+        ]
+      }
+    ]
+  ],
+  "7eb55519c77068a9": "Dateien mit Zugangsdaten sind nicht im letzten gespeicherten Stand und werden deshalb nicht verglichen.",
   "4d0f5ba31dba7824": [["path"], " (gelöscht)"],
   "7b735cdc1c24c6dd": [["path"], " (Link)"],
   "1d162d656bd3dbc8": [

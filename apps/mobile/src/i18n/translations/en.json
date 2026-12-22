@@ -7572,6 +7572,7 @@
   "7d88f241238273b2": "That sandbox has too little CPU, memory or disk free.",
   "8eb23ae337df4f44": "That sandbox stops before then. Pick a shorter time.",
   "e9126b5898ae73a6": "No running sandbox has room.",
+  "94080c06096dcd23": "Something went wrong in the sandbox. Try again.",
   "14ed568fe04bc717": "The sandbox can’t be reached.",
   "4ebc9c1e94089f19": "This agent can’t run in a sandbox. Switch the thread to Codex or Claude.",
   "98fb5afec156ce31": "That doesn’t work in a sandbox.",
@@ -7587,6 +7588,7 @@
   "31c298ab0227d43d": "Something still runs in the sandbox. Stop it first.",
   "42533f0c8982170a": "Threads still use that sandbox.",
   "b0e6a3f41db36fc2": "Another sandbox change is in progress. Try again in a moment.",
+  "3dbcfd7ae32bab5a": "The changes can’t be listed: the commit this thread began at was not saved with its files.",
   "6275f3b4d0a1be3c": "That no longer exists.",
   "ca525ade4402ab9c": "The server refused these values.",
   "7a852a806bf97a90": "Could not reach that environment through T3 Connect with this account.",
@@ -15151,6 +15153,7 @@
     "."
   ],
   "2d5a8f8892eb78be": "That sandbox already holds another thread's files.",
+  "bb23253eb8b9565a": "A job of this thread left files in that sandbox, and they couldn’t be saved. Pick another sandbox.",
   "ae2f6df44eb584eb": "New sandbox",
   "bd992b8d589981a8": "Supervised",
   "575aecafdb7dbe30": "Auto",
@@ -15304,6 +15307,7 @@
   "673d55913b71fbaf": "Can’t run again: its files were removed.",
   "2cbf61ed8ee0a398": "Run it again on the web or desktop.",
   "151a025ec193075e": ["Earlier attempt, ", ["time"]],
+  "edc384b3e5fab116": ["These are ", ["machine"], "’s files. This thread’s are in its sandbox."],
   "bf8a7a623a901bfd": "Didn’t start",
   "8e87a705b94895b2": "Running",
   "abf353ad9fc0ef97": "Unknown",
@@ -15374,6 +15378,17 @@
       }
     ]
   ],
+  "edd0fb457e1a0a89": [
+    [
+      "leftOut",
+      "plural",
+      {
+        "one": [["leftOut"], " file isn’t in the last save, so it isn’t compared."],
+        "other": [["leftOut"], " files aren’t in the last save, so they aren’t compared."]
+      }
+    ]
+  ],
+  "7eb55519c77068a9": "Files with credentials aren’t in the last save, so they aren’t compared.",
   "4d0f5ba31dba7824": [["path"], " (deleted)"],
   "7b735cdc1c24c6dd": [["path"], " (link)"],
   "1d162d656bd3dbc8": [

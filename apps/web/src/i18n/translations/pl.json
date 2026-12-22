@@ -26928,6 +26928,7 @@
   "7d88f241238273b2": "Ta piaskownica ma za mało wolnego CPU, pamięci lub dysku.",
   "8eb23ae337df4f44": "Ta piaskownica zatrzyma się wcześniej. Wybierz krótszy czas.",
   "e9126b5898ae73a6": "Żadna działająca piaskownica nie ma miejsca.",
+  "94080c06096dcd23": "Coś poszło nie tak w piaskownicy. Spróbuj ponownie.",
   "14ed568fe04bc717": "Nie można połączyć się z piaskownicą.",
   "4ebc9c1e94089f19": "Ten agent nie może działać w piaskownicy. Przełącz wątek na Codex lub Claude.",
   "98fb5afec156ce31": "To nie działa w piaskownicy.",
@@ -26943,6 +26944,7 @@
   "31c298ab0227d43d": "W piaskownicy nadal coś działa. Najpierw to zatrzymaj.",
   "42533f0c8982170a": "Wątki nadal używają tej piaskownicy.",
   "b0e6a3f41db36fc2": "Trwa inna zmiana piaskownicy. Spróbuj ponownie za chwilę.",
+  "3dbcfd7ae32bab5a": "Nie można wyświetlić zmian: commit, od którego zaczął się ten wątek, nie został zapisany z jego plikami.",
   "6275f3b4d0a1be3c": "To już nie istnieje.",
   "ca525ade4402ab9c": "Serwer odrzucił te wartości.",
   "cf66581e95952b35": "Dopóki ten wątek jest w piaskownicy, jego przeglądarka działa tylko w aplikacji desktopowej i mobilnej.",
@@ -27289,6 +27291,7 @@
     "."
   ],
   "2d5a8f8892eb78be": "W tej piaskownicy są już pliki innego wątku.",
+  "bb23253eb8b9565a": "Zadanie tego wątku zostawiło w tej piaskownicy pliki, których nie udało się zapisać. Wybierz inną piaskownicę.",
   "ae2f6df44eb584eb": "Nowa piaskownica",
   "146383b2e0d8d552": "Tylko Codex i Claude",
   "b819cb41cf8e4dc8": "Wymaga nowszego Codexa",
@@ -27708,6 +27711,19 @@
       }
     ]
   ],
+  "edd0fb457e1a0a89": [
+    [
+      "leftOut",
+      "plural",
+      {
+        "few": [["leftOut"], " plików nie ma w ostatnim zapisie, więc nie są porównywane."],
+        "many": [["leftOut"], " plików nie ma w ostatnim zapisie, więc nie są porównywane."],
+        "one": [["leftOut"], " pliku nie ma w ostatnim zapisie, więc nie jest porównywany."],
+        "other": [["leftOut"], " pliku nie ma w ostatnim zapisie, więc nie jest porównywany."]
+      }
+    ]
+  ],
+  "7eb55519c77068a9": "Plików z danymi logowania nie ma w ostatnim zapisie, więc nie są porównywane.",
   "4d0f5ba31dba7824": [["path"], " (usunięty)"],
   "7b735cdc1c24c6dd": [["path"], " (dowiązanie)"],
   "1d162d656bd3dbc8": [

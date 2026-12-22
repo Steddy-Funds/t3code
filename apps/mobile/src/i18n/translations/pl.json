@@ -8444,6 +8444,7 @@
   "7d88f241238273b2": "Ta piaskownica ma za mało wolnego CPU, pamięci lub dysku.",
   "8eb23ae337df4f44": "Ta piaskownica zatrzyma się wcześniej. Wybierz krótszy czas.",
   "e9126b5898ae73a6": "Żadna działająca piaskownica nie ma miejsca.",
+  "94080c06096dcd23": "Coś poszło nie tak w piaskownicy. Spróbuj ponownie.",
   "14ed568fe04bc717": "Nie można połączyć się z piaskownicą.",
   "4ebc9c1e94089f19": "Ten agent nie może działać w piaskownicy. Przełącz wątek na Codex lub Claude.",
   "98fb5afec156ce31": "To nie działa w piaskownicy.",
@@ -8459,6 +8460,7 @@
   "31c298ab0227d43d": "W piaskownicy nadal coś działa. Najpierw to zatrzymaj.",
   "42533f0c8982170a": "Wątki nadal używają tej piaskownicy.",
   "b0e6a3f41db36fc2": "Trwa inna zmiana piaskownicy. Spróbuj ponownie za chwilę.",
+  "3dbcfd7ae32bab5a": "Nie można wyświetlić zmian: commit, od którego zaczął się ten wątek, nie został zapisany z jego plikami.",
   "6275f3b4d0a1be3c": "To już nie istnieje.",
   "ca525ade4402ab9c": "Serwer odrzucił te wartości.",
   "7a852a806bf97a90": "Nie udało się dotrzeć do tego środowiska przez T3 Connect z tego konta.",
@@ -16553,6 +16555,7 @@
     "."
   ],
   "2d5a8f8892eb78be": "W tej piaskownicy są już pliki innego wątku.",
+  "bb23253eb8b9565a": "Zadanie tego wątku zostawiło w tej piaskownicy pliki, których nie udało się zapisać. Wybierz inną piaskownicę.",
   "ae2f6df44eb584eb": "Nowa piaskownica",
   "bd992b8d589981a8": "Nadzorowany",
   "575aecafdb7dbe30": "Auto",
@@ -16712,6 +16715,7 @@
   "673d55913b71fbaf": "Nie można uruchomić ponownie: pliki zostały usunięte.",
   "2cbf61ed8ee0a398": "Uruchom ponownie w przeglądarce lub aplikacji na komputer.",
   "151a025ec193075e": ["Wcześniejsza próba, ", ["time"]],
+  "edc384b3e5fab116": ["To pliki z ", ["machine"], ". Pliki tego wątku są w jego piaskownicy."],
   "bf8a7a623a901bfd": "Nie uruchomiono",
   "8e87a705b94895b2": "Działa",
   "abf353ad9fc0ef97": "Nieznane",
@@ -16792,6 +16796,19 @@
       }
     ]
   ],
+  "edd0fb457e1a0a89": [
+    [
+      "leftOut",
+      "plural",
+      {
+        "few": [["leftOut"], " plików nie ma w ostatnim zapisie, więc nie są porównywane."],
+        "many": [["leftOut"], " plików nie ma w ostatnim zapisie, więc nie są porównywane."],
+        "one": [["leftOut"], " pliku nie ma w ostatnim zapisie, więc nie jest porównywany."],
+        "other": [["leftOut"], " pliku nie ma w ostatnim zapisie, więc nie jest porównywany."]
+      }
+    ]
+  ],
+  "7eb55519c77068a9": "Plików z danymi logowania nie ma w ostatnim zapisie, więc nie są porównywane.",
   "4d0f5ba31dba7824": [["path"], " (usunięty)"],
   "7b735cdc1c24c6dd": [["path"], " (dowiązanie)"],
   "1d162d656bd3dbc8": [

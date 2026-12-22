@@ -7705,6 +7705,7 @@
   "7d88f241238273b2": "Esse sandbox tem pouca CPU, memória ou disco livre.",
   "8eb23ae337df4f44": "Esse sandbox para antes disso. Escolha um tempo menor.",
   "e9126b5898ae73a6": "Nenhum sandbox em execução tem espaço.",
+  "94080c06096dcd23": "Algo deu errado no sandbox. Tente novamente.",
   "14ed568fe04bc717": "Não é possível acessar o sandbox.",
   "4ebc9c1e94089f19": "Este agente não pode rodar em um sandbox. Mude o thread para Codex ou Claude.",
   "98fb5afec156ce31": "Isso não funciona em um sandbox.",
@@ -7720,6 +7721,7 @@
   "31c298ab0227d43d": "Ainda há algo rodando no sandbox. Pare isso primeiro.",
   "42533f0c8982170a": "Ainda há threads usando esse sandbox.",
   "b0e6a3f41db36fc2": "Outra alteração de sandbox está em andamento. Tente novamente em instantes.",
+  "3dbcfd7ae32bab5a": "Não é possível listar as alterações: o commit em que esta thread começou não foi salvo com os arquivos dela.",
   "6275f3b4d0a1be3c": "Isso não existe mais.",
   "ca525ade4402ab9c": "O servidor recusou estes valores.",
   "7a852a806bf97a90": "Não foi possível acessar esse ambiente pelo T3 Connect com esta conta.",
@@ -15395,6 +15397,7 @@
     "."
   ],
   "2d5a8f8892eb78be": "Esse sandbox já contém os arquivos de outra thread.",
+  "bb23253eb8b9565a": "Um job desta thread deixou arquivos nesse sandbox e não foi possível salvá-los. Escolha outro sandbox.",
   "ae2f6df44eb584eb": "Novo sandbox",
   "bd992b8d589981a8": "Supervisionado",
   "575aecafdb7dbe30": "Auto",
@@ -15555,6 +15558,11 @@
   "673d55913b71fbaf": "Não é possível executar de novo: os arquivos foram removidos.",
   "2cbf61ed8ee0a398": "Execute de novo na web ou no desktop.",
   "151a025ec193075e": ["Tentativa anterior, ", ["time"]],
+  "edc384b3e5fab116": [
+    "Estes são os arquivos de ",
+    ["machine"],
+    ". Os desta thread estão no sandbox dela."
+  ],
   "bf8a7a623a901bfd": "Não iniciou",
   "8e87a705b94895b2": "Em execução",
   "abf353ad9fc0ef97": "Desconhecido",
@@ -15625,6 +15633,20 @@
       }
     ]
   ],
+  "edd0fb457e1a0a89": [
+    [
+      "leftOut",
+      "plural",
+      {
+        "one": [["leftOut"], " arquivo não está no último salvamento, então não é comparado."],
+        "other": [
+          ["leftOut"],
+          " arquivos não estão no último salvamento, então não são comparados."
+        ]
+      }
+    ]
+  ],
+  "7eb55519c77068a9": "Arquivos com credenciais não estão no último salvamento, então não são comparados.",
   "4d0f5ba31dba7824": [["path"], " (excluído)"],
   "7b735cdc1c24c6dd": [["path"], " (link)"],
   "1d162d656bd3dbc8": [

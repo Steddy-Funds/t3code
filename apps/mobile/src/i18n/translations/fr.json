@@ -7769,6 +7769,7 @@
   "7d88f241238273b2": "Ce bac à sable n’a plus assez de CPU, de mémoire ou de disque libres.",
   "8eb23ae337df4f44": "Ce bac à sable s’arrête avant. Choisissez une durée plus courte.",
   "e9126b5898ae73a6": "Aucun bac à sable actif n’a de place.",
+  "94080c06096dcd23": "Un problème est survenu dans le bac à sable. Réessayez.",
   "14ed568fe04bc717": "Le bac à sable est injoignable.",
   "4ebc9c1e94089f19": "Cet agent ne peut pas tourner dans un bac à sable. Passez le fil à Codex ou Claude.",
   "98fb5afec156ce31": "Cela ne fonctionne pas dans un bac à sable.",
@@ -7784,6 +7785,7 @@
   "31c298ab0227d43d": "Quelque chose tourne encore dans le bac à sable. Arrêtez-le d’abord.",
   "42533f0c8982170a": "Des fils utilisent encore ce bac à sable.",
   "b0e6a3f41db36fc2": "Une autre modification du bac à sable est en cours. Réessayez dans un instant.",
+  "3dbcfd7ae32bab5a": "Impossible de lister les modifications : le commit de départ de ce fil n’a pas été enregistré avec ses fichiers.",
   "6275f3b4d0a1be3c": "Cela n’existe plus.",
   "ca525ade4402ab9c": "Le serveur a refusé ces valeurs.",
   "7a852a806bf97a90": "Impossible de joindre cet environnement via T3 Connect avec ce compte.",
@@ -15469,6 +15471,7 @@
     "."
   ],
   "2d5a8f8892eb78be": "Ce bac à sable contient déjà les fichiers d’un autre fil.",
+  "bb23253eb8b9565a": "Une tâche de ce fil a laissé dans ce bac à sable des fichiers qui n’ont pas pu être enregistrés. Choisissez un autre bac à sable.",
   "ae2f6df44eb584eb": "Nouveau bac à sable",
   "bd992b8d589981a8": "Supervisé",
   "575aecafdb7dbe30": "Auto",
@@ -15629,6 +15632,11 @@
   "673d55913b71fbaf": "Impossible de relancer : ses fichiers ont été supprimés.",
   "2cbf61ed8ee0a398": "Relancez-la sur le web ou l’application de bureau.",
   "151a025ec193075e": ["Tentative précédente, ", ["time"]],
+  "edc384b3e5fab116": [
+    "Voici les fichiers de ",
+    ["machine"],
+    ". Ceux de ce fil sont dans son bac à sable."
+  ],
   "bf8a7a623a901bfd": "Pas démarré",
   "8e87a705b94895b2": "En cours",
   "abf353ad9fc0ef97": "Inconnu",
@@ -15705,6 +15713,23 @@
       }
     ]
   ],
+  "edd0fb457e1a0a89": [
+    [
+      "leftOut",
+      "plural",
+      {
+        "one": [
+          ["leftOut"],
+          " fichier n’est pas dans le dernier enregistrement et n’est donc pas comparé."
+        ],
+        "other": [
+          ["leftOut"],
+          " fichiers ne sont pas dans le dernier enregistrement et ne sont donc pas comparés."
+        ]
+      }
+    ]
+  ],
+  "7eb55519c77068a9": "Les fichiers contenant des identifiants ne sont pas dans le dernier enregistrement et ne sont donc pas comparés.",
   "4d0f5ba31dba7824": [["path"], " (supprimé)"],
   "7b735cdc1c24c6dd": [["path"], " (lien)"],
   "1d162d656bd3dbc8": [

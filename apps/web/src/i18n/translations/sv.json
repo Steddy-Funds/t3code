@@ -25033,6 +25033,7 @@
   "7d88f241238273b2": "Den sandlådan har för lite ledig CPU, minne eller disk.",
   "8eb23ae337df4f44": "Den sandlådan stoppas före dess. Välj en kortare tid.",
   "e9126b5898ae73a6": "Ingen sandlåda som körs har plats.",
+  "94080c06096dcd23": "Något gick fel i sandlådan. Försök igen.",
   "14ed568fe04bc717": "Sandlådan går inte att nå.",
   "4ebc9c1e94089f19": "Den här agenten kan inte köras i en sandlåda. Byt tråden till Codex eller Claude.",
   "98fb5afec156ce31": "Det fungerar inte i en sandlåda.",
@@ -25048,6 +25049,7 @@
   "31c298ab0227d43d": "Något körs fortfarande i sandlådan. Stoppa det först.",
   "42533f0c8982170a": "Trådar använder fortfarande den sandlådan.",
   "b0e6a3f41db36fc2": "En annan ändring av sandlådan pågår. Försök igen om en stund.",
+  "3dbcfd7ae32bab5a": "Ändringarna kan inte visas: commiten som den här tråden började på sparades inte med dess filer.",
   "6275f3b4d0a1be3c": "Det finns inte längre.",
   "ca525ade4402ab9c": "Servern godtog inte värdena.",
   "cf66581e95952b35": "Medan den här tråden är i en sandbox fungerar dess webbläsare bara i skrivbords- och mobilappen.",
@@ -25377,6 +25379,7 @@
     "."
   ],
   "2d5a8f8892eb78be": "Den sandlådan innehåller redan en annan tråds filer.",
+  "bb23253eb8b9565a": "Ett jobb i den här tråden lämnade filer i den sandlådan som inte kunde sparas. Välj en annan sandlåda.",
   "ae2f6df44eb584eb": "Ny sandlåda",
   "146383b2e0d8d552": "Endast Codex och Claude",
   "b819cb41cf8e4dc8": "Kräver en nyare Codex",
@@ -25763,6 +25766,20 @@
       }
     ]
   ],
+  "edd0fb457e1a0a89": [
+    [
+      "leftOut",
+      "plural",
+      {
+        "one": [["leftOut"], " fil finns inte i den senaste sparningen och jämförs därför inte."],
+        "other": [
+          ["leftOut"],
+          " filer finns inte i den senaste sparningen och jämförs därför inte."
+        ]
+      }
+    ]
+  ],
+  "7eb55519c77068a9": "Filer med inloggningsuppgifter finns inte i den senaste sparningen och jämförs därför inte.",
   "4d0f5ba31dba7824": [["path"], " (borttagen)"],
   "7b735cdc1c24c6dd": [["path"], " (länk)"],
   "1d162d656bd3dbc8": [

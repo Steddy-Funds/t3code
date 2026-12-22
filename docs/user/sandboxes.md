@@ -147,7 +147,11 @@ The thread's [permission mode](./permission-modes.md) sets the most it can do in
 | **Auto-accept edits**        | Reads and changes files only | Nothing                                        |
 | **Supervised**, or plan mode | Reads only                   | Nothing                                        |
 
-Use **Auto** for work that needs no machine, such as running code you don't trust. Agents can start a task in **Auto** themselves, and a task never gets a higher mode than the thread that started it.
+Use **Auto** for work that needs no machine, such as running code you don't trust. Agents can start a task in **Auto** themselves, and a task never gets a higher mode than the thread that started it. A task below **Full access** that gets its own sandbox can't use the sandbox of the thread that started it.
+
+A command that already runs on a machine goes on when you switch its thread from **Full access** to a lower mode, but the agent can no longer read its output or start another. To end it, revoke the thread's access under **Access**.
+
+In a sandbox, an agent needs **Full access** to start or message separate threads and to schedule tasks. In every mode it can start tasks that report back to it.
 
 If the sandbox runs on a linked machine, **Auto** needs a T3 Code version there that knows it. Otherwise the start fails and says to update that machine.
 

@@ -305,7 +305,6 @@ const ownBranch = new Set([
 ]);
 export const isOwnBranchTool = (name: string) => ownBranch.has(name);
 const ownThread = new Set([
-  "orchestrator_capabilities",
   "t3_thread_launch",
   "create_threads",
   "t3_thread_send",
@@ -321,4 +320,6 @@ export const isBoundTool = (name: string, own: boolean) =>
   isComputeTool(name) ||
   isDelegationTool(name) ||
   isOwnBranchTool(name) ||
+  // It only reads, and `delegate_task` takes its providers and models from there.
+  name === "orchestrator_capabilities" ||
   (own && ownThread.has(name));

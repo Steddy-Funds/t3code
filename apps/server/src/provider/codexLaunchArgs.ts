@@ -74,7 +74,12 @@ const filterLaunchArgs = (launchArgs: string | undefined, allowed: LaunchArgFilt
 };
 
 const MCP_LIST_DISABLED_FEATURES = new Set(["apps", "connectors", "plugins"]);
-const EXEC_DISABLED_FEATURES = new Set([...MCP_LIST_DISABLED_FEATURES, "hooks", "codex_hooks"]);
+const EXEC_DISABLED_FEATURES = new Set([
+  ...MCP_LIST_DISABLED_FEATURES,
+  "hooks",
+  "codex_hooks",
+  "shell_tool",
+]);
 
 // Codex can apply explicit --enable flags after trailing -c overrides.
 const omitFeatureEnables = (args: ReadonlyArray<string>, features: ReadonlySet<string>) =>

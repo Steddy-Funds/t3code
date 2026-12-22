@@ -136,6 +136,7 @@ cp -r /etc/. /mnt 2>/dev/null || true
 mount --bind /mnt /etc
 mount -t devpts -o newinstance,ptmxmode=0666,mode=0620 t3 /dev/pts
 mount --bind /dev/pts/ptmx /dev/ptmx
+sed -i '/^t3-/d' /etc/passwd /etc/group
 echo t3-job:x:4321:4321::${ACCOUNT}:/bin/bash >> /etc/passwd
 echo t3-job:x:4321: >> /etc/group
 mkdir -p /opt/tree /opt/t3-compute/skills /opt/t3-compute/attachments /opt/t3-compute/node/bin /opt/image

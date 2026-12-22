@@ -7,6 +7,7 @@ import {
   type ComputeProviderSave,
   type ComputeSignIn,
   computeCapNote,
+  computeCapUsedUp,
   computeChosenSizes,
   computeMonthStart,
   computeNewTotal,
@@ -139,6 +140,11 @@ export function ComputeProviderRow({
   const trouble = computeProviderTrouble(entry, m);
   const problem = trouble ?? computeOverdueLabel(entry, m);
   const planLeft = setup?.check ? computePlanLeft(setup.check, formatLastDay, m) : null;
+  const limits = props.compute.setup?.budget?.policy;
+  const usedUp =
+    setup?.capMicros !== undefined &&
+    limits !== undefined &&
+    computeCapUsedUp(setup.capMicros - setup.usedMicros, setup.sizes, limits.maxTtlSeconds);
   const facts = (
     <>
       <ComputeProviderIcon
@@ -156,7 +162,9 @@ export function ComputeProviderRow({
       ) : (
         <span className="flex min-w-0 flex-1 gap-x-4 text-sm text-muted-foreground">
           {setup ? (
-            <span className="min-w-0 flex-1 truncate">{computeProviderCost(setup, m)}</span>
+            <span className={cn("min-w-0 flex-1 truncate", usedUp && "text-warning-foreground")}>
+              {computeProviderCost(setup, m, usedUp)}
+            </span>
           ) : null}
           <span className="w-24 shrink-0 truncate">
             {entry.running > 0 ? gt`${{ count: entry.running }} running` : null}

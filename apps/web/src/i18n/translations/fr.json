@@ -26479,12 +26479,28 @@
   "9f474e86422d0d00": ["Les fils s’exécutent sur ", ["machine"], "."],
   "fce902e315d66dac": "Docker Sandboxes est installé.",
   "23b292c2d7668656": ["Limites pour tout sur ", ["machine"]],
+  "93a9d0b4cf554809": [
+    ["cpu"],
+    " CPU · ",
+    ["memory"],
+    " Go utilisés. Plus de place pour un autre bac à sable."
+  ],
   "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " Go utilisés"],
   "29acba70a10f0d09": "Saisissez un nombre supérieur à 0",
   "58f46a36b3d8d908": "Utilisé au total",
   "794c049bf3ac60c1": "Mémoire, Go",
   "13b22287749dc4a5": "Disque, Go",
   "64346e96037cbfd4": ["Terminé le ", ["day"], ". Aucun nouveau bac à sable."],
+  "653af4c523307f18": [
+    ["spent"],
+    " dépensés ou réservés. Il ne reste pas assez pour un autre bac à sable payant avant le ",
+    ["day"],
+    "."
+  ],
+  "2bc66459f2535ba1": [
+    ["spent"],
+    " dépensés ou réservés. Il ne reste pas assez pour un autre bac à sable payant."
+  ],
   "af7057fe104f6a11": [["spent"], " dépensés ou réservés · repart à zéro le ", ["day"]],
   "acbafc74a70c4e1c": [["spent"], " dépensés ou réservés"],
   "3f34c8337997114b": "jusqu’au",
@@ -26494,6 +26510,7 @@
   "54ec02b457afd686": "Pour en créer un, ajoutez d’abord un fournisseur de calcul.",
   "9543493432101abc": "Gratuit",
   "94bc15c79340d20d": "Aucune taille activée",
+  "8441339d55f4e824": ["Limite atteinte · ", ["spent"], " sur ", ["cap"]],
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " dépensés"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " sur ", ["cap"]],
   "8b5b465a07d7cc99": [

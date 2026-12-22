@@ -45,6 +45,7 @@ import {
   createThreadSandboxAtoms,
   formatMicros,
 } from "./compute.ts";
+import { computeCapUsedUp } from "./computeProviders.ts";
 import { createSandboxFleetAtom } from "./computeFleet.ts";
 import { createEnvironmentSessionAtoms } from "./session.ts";
 
@@ -339,6 +340,14 @@ it("never shows a small price as free, and rounds a stay up as the server charge
   expect(formatMicros(400)).toContain("0.0004");
   expect(formatMicros(0)).toContain("0.00");
   expect(computeCostMicros(1_000_000, 1)).toBe(278);
+});
+
+it("calls a limit used up once no sandbox with a price fits, as the server reserves it whole", () => {
+  const prices = [{ hourlyMicros: 0 }, { hourlyMicros: 50_000 }, { hourlyMicros: 100_000 }];
+  const day = 24 * 60 * 60;
+  expect(computeCapUsedUp(200_000, prices, day)).toBe(false);
+  expect(computeCapUsedUp(199_999, prices, day)).toBe(true);
+  expect(computeCapUsedUp(0, [{ hourlyMicros: 0 }], day)).toBe(false);
 });
 
 it("reserves a sandbox until it stops, also when the server answers late", () => {

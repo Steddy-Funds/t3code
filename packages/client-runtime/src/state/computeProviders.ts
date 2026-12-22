@@ -11,6 +11,7 @@ import type {
 import { type M, msg, part, plural } from "gt-i18n";
 
 import {
+  computeCostMicros,
   computeFailureCopy,
   computeFailureOf,
   computeGiB,
@@ -258,6 +259,8 @@ export const computeSizePrice = (hourlyMicros: number, resolve: M): string =>
 export function computeProviderCost(
   { sizes, capMicros, usedMicros }: Pick<Setup, "sizes" | "capMicros" | "usedMicros">,
   resolve: M,
+  /** Its own limit has no room for another sandbox. */
+  usedUp = false,
 ): string {
   if (sizes.length === 0) return resolve(msg("No size turned on"));
   const price = computeSizePrice(
@@ -266,10 +269,33 @@ export function computeProviderCost(
   );
   if (sizes.every(({ hourlyMicros }) => hourlyMicros === 0)) return price;
   const spent = formatMicros(usedMicros);
+  if (capMicros !== undefined && usedUp)
+    return resolve(msg`Limit reached · ${{ spent }} of ${{ cap: formatMicros(capMicros) }}`);
   return capMicros === undefined
     ? resolve(msg`${{ price }} · ${{ spent }} spent`)
     : resolve(msg`${{ price }} · ${{ spent }} of ${{ cap: formatMicros(capMicros) }}`);
 }
+
+/** Whether what is left of a limit is less than any sandbox with a price costs, reserved whole. */
+export function computeCapUsedUp(
+  leftMicros: number,
+  prices: readonly { readonly hourlyMicros: number }[],
+  maxTtlSeconds: number,
+): boolean {
+  const paid = prices.map(({ hourlyMicros }) => hourlyMicros).filter((micros) => micros > 0);
+  // The longest T3 makes one for by itself.
+  const ttlSeconds = Math.min(maxTtlSeconds, 4 * 60 * 60);
+  return paid.length > 0 && leftMicros < computeCostMicros(Math.min(...paid), ttlSeconds);
+}
+
+/** Whether the limit for everything has no room for even the smallest sandbox T3 makes. */
+export const computeQuotaUsedUp = (
+  quota: ComputeBudget["policy"]["quota"],
+  inUse: NonNullable<ComputeProviders["setup"]>["inUse"],
+): boolean =>
+  quota.cpuMillicores - inUse.cpuMillicores < 1000 ||
+  quota.memoryBytes - inUse.memoryBytes < 2 * 1024 ** 3 ||
+  quota.diskBytes - inUse.diskBytes < 1024 ** 3;
 
 /** Whether a provider may give new threads a sandbox unasked, which starting them in one needs. */
 export const computeCreatesUnasked = ({ providers }: Pick<ComputeProviders, "providers">) =>

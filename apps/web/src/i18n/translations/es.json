@@ -26350,12 +26350,28 @@
   "9f474e86422d0d00": ["Los hilos se ejecutan en ", ["machine"], "."],
   "fce902e315d66dac": "Docker Sandboxes está instalado.",
   "23b292c2d7668656": ["Límites para todo en ", ["machine"]],
+  "93a9d0b4cf554809": [
+    ["cpu"],
+    " CPU · ",
+    ["memory"],
+    " GB en uso. No hay sitio para otro sandbox."
+  ],
   "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " GB en uso"],
   "29acba70a10f0d09": "Escribe un número mayor que 0",
   "58f46a36b3d8d908": "En uso en total",
   "794c049bf3ac60c1": "Memoria, GB",
   "13b22287749dc4a5": "Disco, GB",
   "64346e96037cbfd4": ["Terminó el ", ["day"], ". No hay sandboxes nuevos."],
+  "653af4c523307f18": [
+    ["spent"],
+    " gastados o reservados. No queda suficiente para otro sandbox de pago hasta el ",
+    ["day"],
+    "."
+  ],
+  "2bc66459f2535ba1": [
+    ["spent"],
+    " gastados o reservados. No queda suficiente para otro sandbox de pago."
+  ],
   "af7057fe104f6a11": [["spent"], " gastados o reservados · empieza de nuevo el ", ["day"]],
   "acbafc74a70c4e1c": [["spent"], " gastados o reservados"],
   "3f34c8337997114b": "hasta el",
@@ -26365,6 +26381,7 @@
   "54ec02b457afd686": "Para crear uno, primero añade un proveedor de cómputo.",
   "9543493432101abc": "Gratis",
   "94bc15c79340d20d": "Ningún tamaño activado",
+  "8441339d55f4e824": ["Límite alcanzado · ", ["spent"], " de ", ["cap"]],
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " gastados"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " de ", ["cap"]],
   "8b5b465a07d7cc99": [

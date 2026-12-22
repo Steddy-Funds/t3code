@@ -26360,12 +26360,28 @@
   "9f474e86422d0d00": ["As threads rodam em ", ["machine"], "."],
   "fce902e315d66dac": "O Docker Sandboxes está instalado.",
   "23b292c2d7668656": ["Limites para tudo em ", ["machine"]],
+  "93a9d0b4cf554809": [
+    ["cpu"],
+    " CPU · ",
+    ["memory"],
+    " GB em uso. Não há espaço para outro sandbox."
+  ],
   "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " GB em uso"],
   "29acba70a10f0d09": "Digite um número maior que 0",
   "58f46a36b3d8d908": "Em uso no total",
   "794c049bf3ac60c1": "Memória, GB",
   "13b22287749dc4a5": "Disco, GB",
   "64346e96037cbfd4": ["Terminou em ", ["day"], ". Nenhum novo sandbox."],
+  "653af4c523307f18": [
+    ["spent"],
+    " gastos ou reservados. O que resta não basta para outro sandbox pago até ",
+    ["day"],
+    "."
+  ],
+  "2bc66459f2535ba1": [
+    ["spent"],
+    " gastos ou reservados. O que resta não basta para outro sandbox pago."
+  ],
   "af7057fe104f6a11": [["spent"], " gastos ou reservados · recomeça em ", ["day"]],
   "acbafc74a70c4e1c": [["spent"], " gastos ou reservados"],
   "3f34c8337997114b": "até",
@@ -26375,6 +26391,7 @@
   "54ec02b457afd686": "Para criar um, primeiro adicione um provedor de computação.",
   "9543493432101abc": "Grátis",
   "94bc15c79340d20d": "Nenhum tamanho ativado",
+  "8441339d55f4e824": ["Limite atingido · ", ["spent"], " de ", ["cap"]],
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " gastos"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " de ", ["cap"]],
   "8b5b465a07d7cc99": [

@@ -16093,6 +16093,7 @@
   "03026405cab70e81": "Tout est enregistré maintenant. Vous pouvez réessayer.",
   "9543493432101abc": "Gratuit",
   "94bc15c79340d20d": "Aucune taille activée",
+  "8441339d55f4e824": ["Limite atteinte · ", ["spent"], " sur ", ["cap"]],
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " dépensés"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " sur ", ["cap"]],
   "2dcfbbbd9ee49aa7": [

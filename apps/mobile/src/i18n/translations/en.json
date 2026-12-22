@@ -15747,6 +15747,7 @@
   "03026405cab70e81": "Everything is saved now. You can try again.",
   "9543493432101abc": "Free",
   "94bc15c79340d20d": "No size turned on",
+  "8441339d55f4e824": ["Limit reached · ", ["spent"], " of ", ["cap"]],
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " spent"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " of ", ["cap"]],
   "2dcfbbbd9ee49aa7": [

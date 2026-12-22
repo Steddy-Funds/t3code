@@ -20,6 +20,8 @@ import {
   computeCreatesUnasked,
   computeFirstSizes,
   computeClosesBrowser,
+  computeCapUsedUp,
+  computeQuotaUsedUp,
   computeLimitsEnded,
   computeMonthStart,
   computeNewProvider,
@@ -458,7 +460,15 @@ function Limits({
         key={JSON.stringify(policy.quota)}
         environmentId={environmentId}
         policy={policy}
-        status={gt`${{ cpu: inUse.cpuMillicores / 1000 }} CPU · ${{ memory: computeGiB(inUse.memoryBytes) }} GB in use`}
+        status={
+          computeQuotaUsedUp(policy.quota, inUse) ? (
+            <span className="text-warning-foreground">
+              {gt`${{ cpu: inUse.cpuMillicores / 1000 }} CPU · ${{ memory: computeGiB(inUse.memoryBytes) }} GB in use. No room for another sandbox.`}
+            </span>
+          ) : (
+            gt`${{ cpu: inUse.cpuMillicores / 1000 }} CPU · ${{ memory: computeGiB(inUse.memoryBytes) }} GB in use`
+          )
+        }
       />
       <SpendRow
         key={`${policy.capMicros}:${policy.endsAtMs}:${budget.monthlyFromMs}`}
@@ -569,7 +579,13 @@ function SpendRow({
   const capMicros = parseAmount(draft.cap, COMPUTE_MICROS, 0);
   const endsAtMs = endOfDayMs(draft.lastDay);
   const dayInvalid = endsAtMs === null || endsAtMs <= now;
-  const spent = formatMicros(committedMicros + reservedMicros);
+  const spentMicros = committedMicros + reservedMicros;
+  const spent = formatMicros(spentMicros);
+  const usedUp = computeCapUsedUp(
+    policy.capMicros - spentMicros,
+    policy.rates,
+    policy.maxTtlSeconds,
+  );
   const changed =
     draft.cap !== saved.cap ||
     draft.monthly !== saved.monthly ||
@@ -594,6 +610,12 @@ function SpendRow({
           <ComputeError>
             {gt`Ended ${{ day: formatLastDay(policy.endsAtMs) }}. No new sandboxes.`}
           </ComputeError>
+        ) : usedUp ? (
+          <span className="text-warning-foreground">
+            {saved.monthly
+              ? gt`${{ spent }} spent or reserved. Too little is left for another paid sandbox until ${{ day: computeRenewalDay(policy.endsAtMs, formatLastDay) }}.`
+              : gt`${{ spent }} spent or reserved. Too little is left for another paid sandbox.`}
+          </span>
         ) : saved.monthly ? (
           gt`${{ spent }} spent or reserved · starts again ${{ day: computeRenewalDay(policy.endsAtMs, formatLastDay) }}`
         ) : (

@@ -26428,12 +26428,28 @@
   "9f474e86422d0d00": ["Threads laufen auf ", ["machine"], "."],
   "fce902e315d66dac": "Docker Sandboxes ist installiert.",
   "23b292c2d7668656": ["Limits für alles auf ", ["machine"]],
+  "93a9d0b4cf554809": [
+    ["cpu"],
+    " CPU · ",
+    ["memory"],
+    " GB in Benutzung. Kein Platz für eine weitere Sandbox."
+  ],
   "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " GB in Verwendung"],
   "29acba70a10f0d09": "Gib eine Zahl über 0 ein",
   "58f46a36b3d8d908": "Zusammen in Verwendung",
   "794c049bf3ac60c1": "Arbeitsspeicher, GB",
   "13b22287749dc4a5": "Speicherplatz, GB",
   "64346e96037cbfd4": ["Beendet am ", ["day"], ". Keine neuen Sandboxes."],
+  "653af4c523307f18": [
+    ["spent"],
+    " ausgegeben oder reserviert. Für eine weitere bezahlte Sandbox reicht es bis ",
+    ["day"],
+    " nicht mehr."
+  ],
+  "2bc66459f2535ba1": [
+    ["spent"],
+    " ausgegeben oder reserviert. Für eine weitere bezahlte Sandbox reicht es nicht mehr."
+  ],
   "af7057fe104f6a11": [["spent"], " ausgegeben oder reserviert · beginnt neu am ", ["day"]],
   "acbafc74a70c4e1c": [["spent"], " ausgegeben oder reserviert"],
   "3f34c8337997114b": "bis",
@@ -26443,6 +26459,7 @@
   "54ec02b457afd686": "Um eine zu erstellen, füge zuerst einen Anbieter für Rechenleistung hinzu.",
   "9543493432101abc": "Kostenlos",
   "94bc15c79340d20d": "Keine Größe eingeschaltet",
+  "8441339d55f4e824": ["Limit erreicht · ", ["spent"], " von ", ["cap"]],
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " ausgegeben"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " von ", ["cap"]],
   "8b5b465a07d7cc99": [

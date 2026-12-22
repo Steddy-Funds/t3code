@@ -17207,6 +17207,7 @@
   "03026405cab70e81": "Teraz wszystko jest zapisane. Możesz spróbować ponownie.",
   "9543493432101abc": "Za darmo",
   "94bc15c79340d20d": "Żaden rozmiar nie jest włączony",
+  "8441339d55f4e824": ["Osiągnięto limit · ", ["spent"], " z ", ["cap"]],
   "d795af9b4dd1de9f": [["price"], " · wydano ", ["spent"]],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " z ", ["cap"]],
   "2dcfbbbd9ee49aa7": [

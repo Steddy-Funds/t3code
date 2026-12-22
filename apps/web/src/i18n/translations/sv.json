@@ -26159,12 +26159,28 @@
   "9f474e86422d0d00": ["Trådar körs på ", ["machine"], "."],
   "fce902e315d66dac": "Docker Sandboxes är installerat.",
   "23b292c2d7668656": ["Gränser för allt på ", ["machine"]],
+  "93a9d0b4cf554809": [
+    ["cpu"],
+    " CPU · ",
+    ["memory"],
+    " GB används. Ingen plats för en sandlåda till."
+  ],
   "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " GB används"],
   "29acba70a10f0d09": "Skriv ett tal över 0",
   "58f46a36b3d8d908": "Används tillsammans",
   "794c049bf3ac60c1": "Minne, GB",
   "13b22287749dc4a5": "Disk, GB",
   "64346e96037cbfd4": ["Slutade ", ["day"], ". Inga nya sandlådor."],
+  "653af4c523307f18": [
+    ["spent"],
+    " använt eller reserverat. Det räcker inte till en betald sandlåda till förrän ",
+    ["day"],
+    "."
+  ],
+  "2bc66459f2535ba1": [
+    ["spent"],
+    " använt eller reserverat. Det räcker inte till en betald sandlåda till."
+  ],
   "af7057fe104f6a11": [["spent"], " använt eller reserverat · börjar om ", ["day"]],
   "acbafc74a70c4e1c": [["spent"], " använt eller reserverat"],
   "3f34c8337997114b": "till",
@@ -26174,6 +26190,7 @@
   "54ec02b457afd686": "Lägg först till en leverantör av beräkningskraft för att skapa en.",
   "9543493432101abc": "Gratis",
   "94bc15c79340d20d": "Ingen storlek är på",
+  "8441339d55f4e824": ["Gränsen är nådd · ", ["spent"], " av ", ["cap"]],
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " använt"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " av ", ["cap"]],
   "8b5b465a07d7cc99": [

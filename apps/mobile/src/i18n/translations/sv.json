@@ -15872,6 +15872,7 @@
   "03026405cab70e81": "Nu är allt sparat. Du kan försöka igen.",
   "9543493432101abc": "Gratis",
   "94bc15c79340d20d": "Ingen storlek är på",
+  "8441339d55f4e824": ["Gränsen är nådd · ", ["spent"], " av ", ["cap"]],
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " använt"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " av ", ["cap"]],
   "2dcfbbbd9ee49aa7": [

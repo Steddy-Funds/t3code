@@ -16088,6 +16088,7 @@
   "03026405cab70e81": "Jetzt ist alles gesichert. Du kannst es erneut versuchen.",
   "9543493432101abc": "Kostenlos",
   "94bc15c79340d20d": "Keine Größe eingeschaltet",
+  "8441339d55f4e824": ["Limit erreicht · ", ["spent"], " von ", ["cap"]],
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " ausgegeben"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " von ", ["cap"]],
   "2dcfbbbd9ee49aa7": [

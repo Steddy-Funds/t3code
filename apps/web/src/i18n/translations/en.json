@@ -25990,12 +25990,23 @@
   "9f474e86422d0d00": ["Threads run on ", ["machine"], "."],
   "fce902e315d66dac": "Docker Sandboxes is installed.",
   "23b292c2d7668656": ["Limits for everything on ", ["machine"]],
+  "93a9d0b4cf554809": [["cpu"], " CPU · ", ["memory"], " GB in use. No room for another sandbox."],
   "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " GB in use"],
   "29acba70a10f0d09": "Type a number above 0",
   "58f46a36b3d8d908": "In use together",
   "794c049bf3ac60c1": "Memory, GB",
   "13b22287749dc4a5": "Disk, GB",
   "64346e96037cbfd4": ["Ended ", ["day"], ". No new sandboxes."],
+  "653af4c523307f18": [
+    ["spent"],
+    " spent or reserved. Too little is left for another paid sandbox until ",
+    ["day"],
+    "."
+  ],
+  "2bc66459f2535ba1": [
+    ["spent"],
+    " spent or reserved. Too little is left for another paid sandbox."
+  ],
   "af7057fe104f6a11": [["spent"], " spent or reserved · starts again ", ["day"]],
   "acbafc74a70c4e1c": [["spent"], " spent or reserved"],
   "3f34c8337997114b": "until",
@@ -26005,6 +26016,7 @@
   "54ec02b457afd686": "To create one, first add a compute provider.",
   "9543493432101abc": "Free",
   "94bc15c79340d20d": "No size turned on",
+  "8441339d55f4e824": ["Limit reached · ", ["spent"], " of ", ["cap"]],
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " spent"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " of ", ["cap"]],
   "8b5b465a07d7cc99": [

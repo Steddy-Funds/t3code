@@ -23,7 +23,14 @@ import { installSkills, skillFolder } from "../skills/Install.ts";
 import { files, inside, resolvePath, rootDirectory } from "../worker/Files.ts";
 import { placeAttachment } from "./Attach.ts";
 import { exportBase, refsBeside } from "./Base.ts";
-import { isMissing, openBlobs, workspaceFolder, type Blobs } from "./Blobs.ts";
+import {
+  besidePack,
+  isMissing,
+  linkFile,
+  openBlobs,
+  workspaceFolder,
+  type Blobs,
+} from "./Blobs.ts";
 import { exportCommits, receiveCommits } from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
 import { runTo, type JobUser } from "./Git.ts";
@@ -473,16 +480,32 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     return { kind: "ack" };
   };
 
-  /** Shares what another workspace here has. Neither changes a file, and each deletes its own name. */
-  const reuseBlob = async (id: ComputeDigest, blobs: Blobs) => {
+  /**
+   * Shares what another workspace of the project has. No file is ever changed, and each workspace
+   * deletes its own name for it, so the content goes with the last one. Other projects are not
+   * looked at, so that no thread can tell from a quick start what those have.
+   */
+  const reuseBlob = async (
+    context: ComputeWorkerContext,
+    { digest: id, project }: Command<"reuseBlob">,
+  ) => {
+    await loadState(context);
+    const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
+    await NodeFSP.writeFile(NodePath.join(folder(context), "project"), project, { mode: 0o600 });
+    if ((await blobs.size(id)) !== null) return;
     const workspaces = NodePath.join(stateDir, "workspaces");
     for (const name of await NodeFSP.readdir(workspaces)) {
-      const from = NodePath.join(workspaces, name, "blobs", id);
+      const other = NodePath.join(workspaces, name);
+      const from = NodePath.join(other, "blobs", id);
       try {
-        return await NodeFSP.link(from, blobs.path(id));
+        if ((await NodeFSP.readFile(NodePath.join(other, "project"), "utf8")) !== project) continue;
+        await linkFile(from, blobs.path(id));
       } catch (error) {
-        if (!isMissing(error)) throw error;
+        if (isMissing(error)) continue;
+        throw error;
       }
+      const [index, own] = [besidePack(from).index, besidePack(blobs.path(id)).index];
+      return linkFile(index, own).catch(() => undefined);
     }
     throw failure("not_found", "digest");
   };
@@ -537,12 +560,9 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
         const { bytes, ...rest } = await blobs.chunk(id, offset);
         return { kind: "blob", digest: id, offset, base64: bytes.toString("base64"), ...rest };
       }
-      case "reuseBlob": {
-        await loadState(context);
-        const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
-        if ((await blobs.size(command.digest)) === null) await reuseBlob(command.digest, blobs);
+      case "reuseBlob":
+        await reuseBlob(context, command);
         return { kind: "ack" };
-      }
       case "stageBlob": {
         await loadState(context);
         const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));

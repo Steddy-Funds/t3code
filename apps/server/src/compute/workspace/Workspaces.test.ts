@@ -830,10 +830,8 @@ it.effect("sends after a commit only what the last full save lacks, and keeps th
       const again = yield* packs(yield* capture(next));
       assert.deepStrictEqual([again[0], again.length], [full, 2]);
       const kept = NodeFS.readdirSync(guestDir, { recursive: true, encoding: "utf8" });
-      assert.sameMembers(
-        kept.filter((name) => name.endsWith(".ids")).map((name) => NodePath.basename(name, ".ids")),
-        again,
-      );
+      const beside = kept.flatMap((name) => /(\w+)\.id[sx]$/.exec(name)?.[1] ?? []);
+      assert.sameMembers([...new Set(beside)], again);
       // A main that can't read two gets all of it in one.
       const revision = saved.revision + 1;
       yield* next.request({ kind: "capture", revision, start });

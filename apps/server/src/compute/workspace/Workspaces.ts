@@ -10,6 +10,7 @@ import type {
   ComputeSnapshotManifest,
   ComputeWorkspace,
   ComputeWorkspaceSource,
+  ProjectId,
   ServerProviderSkill,
   ThreadId,
 } from "@t3tools/contracts";
@@ -68,6 +69,9 @@ import { removeUnused, snapshotContents } from "./Retention.ts";
 import { runLogName, runLogs } from "./RunLogs.ts";
 import { makeTransfer, reuse, send } from "./Transfer.ts";
 
+/** What a sandbox knows a project by. */
+const projectKey = (id: ProjectId) => fingerprint(["project", id]);
+
 const isTaken = (rule: ComputeCommitProblem["rule"]) =>
   rule === "diverged" || rule === "checked_out";
 
@@ -125,7 +129,11 @@ const make = Effect.gen(function* () {
   ): Effect.fn.Return<ComputeWorkspace, ReturnType<typeof failure>> {
     const { threadId, workspaceId, target, roots } = access;
     const { digest: snapshotDigest, revision } = snapshot;
-    yield* contents(snapshot, (ids) => upload(access, ids));
+    const project = yield* storage(projections.getThread(threadId)).pipe(
+      Effect.map(({ projectId }) => projectKey(projectId)),
+      Effect.orElseSucceed(() => undefined),
+    );
+    yield* contents(snapshot, (ids) => upload(access, ids, project));
     yield* upload(access, [snapshotDigest]);
     // Commits there need an author, but a project without one is no reason to refuse the files.
     const author = yield* projectFolder(threadId).pipe(
@@ -171,19 +179,18 @@ const make = Effect.gen(function* () {
     access: ComputeWorkspaceAccess,
     cwd: string,
   ) {
-    const { threadId, workspaceId, target } = access;
+    const { threadId, target } = access;
     const { projectId } = yield* storage(projections.getThread(threadId));
     const packOf = Effect.fnUntraced(function* (binding: ComputeBinding) {
       const { snapshotDigest } = binding;
-      if (!snapshotDigest || binding.workspaceId === workspaceId) return null;
-      if (!sameTarget(binding.target, target)) return null;
-      if ((yield* storage(projections.getThread(binding.threadId))).projectId !== projectId)
-        return null;
+      if (!snapshotDigest || !sameTarget(binding.target, target)) return null;
+      const other = yield* storage(projections.getThread(binding.threadId));
+      if (other.projectId !== projectId) return null;
       const [base] = (yield* storage(store.snapshots.get(snapshotDigest)))?.value.bases ?? [];
       if (!base) return null;
       const { pack } = yield* attempt(async () => readBase(await blobs.read(base.treeDigest)));
-      const isAllowed = pack && (yield* attempt(() => hasPacked(cwd, blobs.path(pack.digest))));
-      return isAllowed && (yield* reuse(access, pack.digest)) ? pack : null;
+      if (!pack || !(yield* attempt(() => hasPacked(cwd, blobs.path(pack.digest))))) return null;
+      return (yield* reuse(access, pack.digest, projectKey(projectId))) ? pack : null;
     });
     for (const { value } of yield* storage(store.bindings.forTarget(target.targetId))) {
       if (!value.binding) continue;

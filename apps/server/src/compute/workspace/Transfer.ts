@@ -42,11 +42,15 @@ export const send = Effect.fn("ComputeTransfer.send")(function* (
 });
 
 /**
- * Whether the worker has the blob now, also from another thread's copy. An older server on the way
- * doesn't know the question, and then it is sent.
+ * Whether the worker has the blob now, also from another thread of the project. An older linked
+ * server on the way refuses the question, and then the blob is sent.
  */
-export const reuse = (access: Pick<ComputeWorkspaceAccess, "request">, digest: ComputeDigest) =>
-  access.request({ kind: "reuseBlob", digest }).pipe(
+export const reuse = (
+  access: Pick<ComputeWorkspaceAccess, "request">,
+  digest: ComputeDigest,
+  project: ComputeDigest,
+) =>
+  access.request({ kind: "reuseBlob", digest, project }).pipe(
     Effect.as(true),
     Effect.orElseSucceed(() => false),
   );
@@ -93,13 +97,14 @@ export const makeTransfer = Effect.fn("ComputeTransfer.make")(function* (blobs: 
   const upload = Effect.fn("ComputeTransfer.upload")(function* (
     access: ComputeWorkspaceAccess,
     ids: Iterable<ComputeDigest>,
+    project?: ComputeDigest,
   ) {
     yield* Effect.forEach(
       new Set(ids),
       Effect.fnUntraced(function* (digest) {
         yield* attempt(() => blobs.verify(digest));
         const size = (yield* attempt(() => blobs.size(digest))) ?? 0;
-        if (size > chunkBytes && (yield* reuse(access, digest))) return;
+        if (project && size > chunkBytes && (yield* reuse(access, digest, project))) return;
         yield* send(access, digest, blobs.path(digest), size);
       }),
       { concurrency, discard: true },

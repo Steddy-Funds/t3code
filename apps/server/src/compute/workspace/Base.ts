@@ -1,11 +1,11 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Packs are streamed between Git and the content store.
-import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
 import { failure, fingerprint } from "../Core.ts";
 import { sizeLimit, type Blobs } from "./Blobs.ts";
 import {
+  addPack,
   git,
   gitText,
   keepIds,
@@ -277,10 +277,7 @@ export async function importBase(directory: string, base: WorkspaceBase, blobs: 
   if (!commit && !refs.length) return;
   if (!packs.length) throw failure("snapshot_mismatch", "protocol");
   for (const { digest } of packs) await blobs.verify(digest);
-  for (const { digest } of packs) {
-    const input = NodeFS.createReadStream(blobs.path(digest));
-    await git(["index-pack", "--stdin", "--promisor"], { ...options, input });
-  }
+  for (const { digest } of packs) await addPack(directory, blobs.path(digest));
   const shallow = new Set([...base.shallow, ...(beside?.shallow ?? [])]);
   if (shallow.size)
     await NodeFSP.writeFile(

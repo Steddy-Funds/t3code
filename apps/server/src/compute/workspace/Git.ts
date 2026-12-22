@@ -7,6 +7,7 @@ import * as NodeStream from "node:stream";
 import * as NodeStreamPromises from "node:stream/promises";
 
 import { failure } from "../Core.ts";
+import { besidePack, linkFile } from "./Blobs.ts";
 
 export interface JobUser {
   readonly uid: number;
@@ -250,17 +251,14 @@ export async function gitBlobs(
   );
 }
 
-/** Where the ids of what a pack holds are kept. To go through a large one takes many seconds. */
-const idsOf = (pack: string) => `${pack}.ids`;
-
 export async function keepIds(pack: string, ids: Iterable<string>) {
-  const made = `${idsOf(pack)}.new`;
+  const made = `${pack}.new.ids`;
   await NodeFSP.writeFile(made, [...ids].join("\n"), { mode: 0o600 });
-  await NodeFSP.rename(made, idsOf(pack));
+  await NodeFSP.rename(made, besidePack(pack).ids);
 }
 
 export async function keptIds(pack: string) {
-  const ids = await NodeFSP.readFile(idsOf(pack), "utf8").catch(() => null);
+  const ids = await NodeFSP.readFile(besidePack(pack).ids, "utf8").catch(() => null);
   return ids === null ? null : new Set(ids.split("\n").filter(Boolean));
 }
 
@@ -270,17 +268,35 @@ export async function packedObjects(pack: string, objectFormat: "sha1" | "sha256
   if (kept) return kept;
   const options = { cwd: NodePath.dirname(pack) };
   const format = `--object-format=${objectFormat}`;
-  const index = `${pack}.new.idx`;
-  try {
-    await git(["index-pack", format, "-o", index, pack], options);
-    const input = NodeFS.createReadStream(index);
-    const listed = await gitText(["show-index", format], { ...options, input });
-    const ids = (listed ?? "").split("\n").flatMap((line) => line.split(" ", 2)[1] ?? []);
-    await keepIds(pack, ids);
-    return new Set(ids);
-  } finally {
-    await NodeFSP.rm(index, { force: true });
+  const { index } = besidePack(pack);
+  if (!NodeFS.existsSync(index)) {
+    const made = `${pack}.new.idx`;
+    await git(["index-pack", format, "-o", made, pack], options);
+    await NodeFSP.rename(made, index);
   }
+  const input = NodeFS.createReadStream(index);
+  const listed = await gitText(["show-index", format], { ...options, input });
+  return new Set((listed ?? "").split("\n").flatMap((line) => line.split(" ", 2)[1] ?? []));
+}
+
+/** Adds a pack to the repository in `directory`. Its index is made the first time only. */
+export async function addPack(directory: string, pack: string) {
+  const folder = NodePath.join(directory, ".git", "objects", "pack");
+  const { index } = besidePack(pack);
+  if (!NodeFS.existsSync(index)) {
+    const input = NodeFS.createReadStream(pack);
+    const made = await gitLine(["index-pack", "--stdin", "--promisor"], { cwd: directory, input });
+    await linkFile(NodePath.join(folder, `pack-${made?.split("\t")[1]}.idx`), index);
+    return;
+  }
+  // An index ends with the checksum of its pack, which names both, and then its own.
+  const format = await gitLine(["rev-parse", "--show-object-format"], { cwd: directory });
+  const length = format === "sha256" ? 32 : 20;
+  const name = (await NodeFSP.readFile(index)).subarray(-2 * length, -length).toString("hex");
+  const at = NodePath.join(folder, `pack-${name}`);
+  await NodeFSP.writeFile(`${at}.promisor`, "");
+  await linkFile(pack, `${at}.pack`);
+  await linkFile(index, `${at}.idx`);
 }
 
 /** Writes the objects with these ids to `file` as one pack. */

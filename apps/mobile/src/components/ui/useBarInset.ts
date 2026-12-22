@@ -70,7 +70,7 @@ export function useContentBottomInset(): number {
 
 /** How much of the screen's bottom edge an AppBar `search` covers: iOS's bottom search toolbar. */
 export function useSearchToolbarInset(
-  search: Pick<AppBarSearch, "compactToolbar"> | undefined,
+  search: AppBarSearch | Pick<AppBarSearch, "compactToolbar"> | undefined,
 ): number {
   const { layout } = useAdaptiveWorkspaceLayout();
   const usesNativeMailSearchToolbar = useNativeMailSearchToolbar();

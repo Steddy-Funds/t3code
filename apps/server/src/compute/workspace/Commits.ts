@@ -457,7 +457,9 @@ export async function importCommits(
       input: NodeFS.createReadStream(clean),
       allow: [1, 128],
     });
-  if (!(await index(await open("check", [objects])))) return refuse("invalid_object");
+  // Another sandbox gets the pack, and it checks that it has what these commits build on.
+  const beside = packed ? [NodePath.join(sent.cwd, "objects"), objects] : [objects];
+  if (!(await index(await open("check", beside)))) return refuse("invalid_object");
   if (packed) {
     const { digest } = await blobs.create((path) => NodeFSP.copyFile(clean, path));
     return { ...outcome, pack: digest };

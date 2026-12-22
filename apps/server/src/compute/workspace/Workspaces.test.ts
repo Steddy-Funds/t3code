@@ -974,6 +974,51 @@ it.effect("brings the files back even if a branch or stash can't come along whol
   }).pipe(Effect.scoped),
 );
 
+it.effect.each([1, 101])(
+  "gives a job's files to a thread with %d commits that only its sandbox has",
+  (own) =>
+    Effect.gen(function* () {
+      const dir = yield* scratch;
+      yield* Effect.gen(function* () {
+        const { access, root } = yield* startedFrom(dir);
+        const workspaces = yield* ComputeWorkspaces;
+        const store = yield* ComputeStore.ComputeStore;
+        write(root, "own.md", "the thread's own\n");
+        commitAll(root, "own");
+        for (let at = 1; at < own; at++) git(root, "commit", "-q", "--allow-empty", "-m", "own");
+        const from = git(root, "rev-parse", "HEAD").trim();
+        const began = snapshotOf(yield* workspaces.capture(access, {}));
+        yield* store.snapshots.insert(began);
+
+        const job = sandbox(dir, "work-b", { root: NodePath.join(dir, "job") });
+        const started = yield* workspaces.restore(job.access, began);
+        yield* store.workspaces.insert({ ...started, parentSnapshot: began.digest });
+        write(job.root, "made.md", "made by the job\n");
+        const { problems, head, pack } = yield* workspaces.commits(
+          snapshotOf(yield* workspaces.capture(job.access, {})),
+          {
+            threadId,
+            bindingRevision: 1,
+            own: "t3-offload/thread",
+            apply: false,
+            packed: true,
+            uncommitted: true,
+            start: from,
+          },
+        );
+        assert.deepEqual(problems, []);
+        if (!pack) return assert.fail("expected commits");
+        const branch = yield* workspaces.receive(access, {
+          branch: "t3-offload/thread",
+          head,
+          pack,
+        });
+        assert.strictEqual(branch, "t3-offload/thread");
+        assert.strictEqual(git(root, "diff", "--name-status", from, branch).trim(), "A\tmade.md");
+      }).pipe(Effect.provide(layerMain(dir)));
+    }).pipe(Effect.scoped),
+);
+
 it.effect("gives a child's commits to its parent's sandbox, also what it left uncommitted", () =>
   Effect.gen(function* () {
     const dir = yield* scratch;

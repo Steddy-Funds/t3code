@@ -58,8 +58,11 @@ import { buildCodexAdditionalContext } from "../../apps/server/src/provider/Code
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 import { makeSideChatContext } from "../../apps/server/src/orchestration-v2/ContextHandoffService.ts";
 import { withInlineContext } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
+import { failure } from "../../apps/server/src/compute/Core.ts";
 import { refusal } from "../../apps/server/src/compute/Refusals.ts";
+import { parentUnsaved } from "../../apps/server/src/compute/Start.ts";
 import { computeTools } from "../../apps/server/src/compute/Tools.ts";
+import { userInstructionsText } from "../../apps/server/src/compute/workspace/Instructions.ts";
 import { permitted, toolMeta } from "../../apps/server/src/mcp/ComputeTools.ts";
 import { AttachmentToolkit } from "../../apps/server/src/mcp/toolkits/attachment/tools.ts";
 import { DeviceToolkit } from "../../apps/server/src/mcp/toolkits/device/tools.ts";
@@ -396,11 +399,14 @@ export const McpToolUseCase = Schema.Struct({
      * `offered` by the setting or `open` by access given, the thread may create sandboxes. It
      * works in one as `bound`, or as `bound_root` if it is the user's own with full access: then
      * it has only T3's tools, and only on Claude. A mock `{"$computeFailure": {"code": …}}`
-     * refuses a call in T3's own words.
+     * refuses a call in T3's own words. A task result's summary `{"$parentUnsaved": ["path"]}`
+     * says that the parent's files wait for the user's approval.
      */
     sandboxes: Schema.optional(Schema.Literals(["offered", "open", "bound", "bound_root"])),
     /** Fields of a sandboxed thread's `ComputeSessionContext` that differ from `SANDBOX`. */
     sandbox: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+    /** What a sandboxed thread gets of the user's own instruction files. */
+    userInstructions: Schema.optional(Schema.String),
     /** delegate_task `role` for a delegated child. T3 builds the child's first message from it. */
     delegateRole: Schema.optional(OrchestratorMcpTaskRole),
     context: Schema.optional(Schema.String),
@@ -605,6 +611,16 @@ const sandboxRefusal = (name: string, mock: unknown) =>
         (failure) => JSON.stringify(refusal(name, failure)),
       ).pipe(Option.getOrUndefined)
     : undefined;
+const unsavedSummary = (mock: unknown) =>
+  isRecord(mock) && isRecord(mock.summary) && Array.isArray(mock.summary.$parentUnsaved)
+    ? {
+        ...mock,
+        summary: parentUnsaved(
+          failure("approval_required", "workspace"),
+          mock.summary.$parentUnsaved.map(valueText),
+        ).message,
+      }
+    : mock;
 // T3 gates these on the `preview` capability, which agent browser access decides.
 const PREVIEW_TOOLS = new Set(
   [PreviewToolkit, PreviewControlsToolkit].flatMap((toolkit) =>
@@ -926,9 +942,13 @@ const decodeSandbox = Schema.decodeUnknownSync(Contracts.ComputeSessionContext);
 /** A sandboxed Claude thread. T3 builds its options up from nothing, so no capture is needed. */
 const buildSandboxBase = (
   model: Model,
-  { role, forge = true, sandboxes, sandbox }: CaseSetup,
+  { role, forge = true, sandboxes, sandbox, userInstructions }: CaseSetup,
 ): Base => {
-  const context = decodeSandbox({ ...SANDBOX, ...sandbox });
+  const context = decodeSandbox({
+    ...SANDBOX,
+    ...(userInstructions && { instructions: userInstructionsText(userInstructions) }),
+    ...sandbox,
+  });
   const cwd = context.binding.roots[0]!;
   const { systemPrompt } = isolatedOptions(claudeQueryOptions(model), { cwd }, context);
   const t3 = visibleT3Tools({ subagent: role === "delegated-child", forge, sandboxes });
@@ -2713,7 +2733,7 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
   ) {
     return failed("Give `themeId`, `appearance`, or both. `theme` needs a `themeId`.");
   }
-  const mock = nextMock(sample, name, testCase.setup.mocks?.[name], input);
+  const mock = unsavedSummary(nextMock(sample, name, testCase.setup.mocks?.[name], input));
   if (isT3Name(call.name) && PREVIEW_TOOLS.has(name)) {
     if (testCase.setup.world?.browserAgentAccess === false)
       return failed(

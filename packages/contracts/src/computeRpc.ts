@@ -228,6 +228,17 @@ export const ComputeSaveProviderInput = Schema.Struct({
   ).check(Schema.isMaxLength(64)),
   createWithoutAsking: Schema.Boolean,
   capMicros: Schema.optionalKey(NonNegativeInt),
+  /**
+   * A new total for everything, saved in the same step. Only with a person's yes to these two
+   * values, and only while the budget is still the one they saw.
+   */
+  total: Schema.optionalKey(
+    Schema.Struct({
+      expectedRevision: PositiveInt,
+      capMicros: NonNegativeInt,
+      endsAtMs: PositiveInt,
+    }),
+  ),
   /** The limits for everything, needed while there are none. Ignored after that. */
   limits: Schema.optionalKey(
     Schema.Struct({

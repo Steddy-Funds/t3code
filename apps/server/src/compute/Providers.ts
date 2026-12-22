@@ -22,7 +22,7 @@ import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
 import { quotaUse } from "./Accounting.ts";
-import { administrator, checkPolicy } from "./Administration.ts";
+import { administrator, withPolicy } from "./Administration.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeService } from "./ComputeService.ts";
 import type { Stored } from "./ComputeStore.ts";
@@ -254,7 +254,7 @@ export function providers(
     actor: ComputeActor,
     input: ComputeSaveProviderInput,
   ) {
-    const { account: given, provider, name, enabled, capMicros, limits } = input;
+    const { account: given, provider, name, enabled, capMicros, limits, total } = input;
     const namespace = yield* administrator(ports, actor);
     // The key stays out of the record of the request, its digest too.
     const request = { ...input, account: given && { by: given.by } };
@@ -333,9 +333,16 @@ export function providers(
         const before: Omit<ComputeBudget["policy"], "revision"> | null =
           budget?.value.policy ?? (limits ? { ...limits, startsAtMs: now, rates: [] } : null);
         if (!before) return yield* failure("invalid_request", "policy");
+        if (total && budget?.value.policy.revision !== total.expectedRevision)
+          return yield* failure("request_conflict", "policy");
         const others = (before.createWithoutAsking ?? []).filter((id) => id !== adapterId);
         const policy: ComputeBudget["policy"] = {
           ...before,
+          ...(total && {
+            capMicros: total.capMicros,
+            endsAtMs: total.endsAtMs,
+            startsAtMs: now >= before.endsAtMs ? now : before.startsAtMs,
+          }),
           revision: (budget?.value.policy.revision ?? 0) + 1,
           rates: [
             ...before.rates.filter((rate) => rate.adapterId !== adapterId),
@@ -343,12 +350,12 @@ export function providers(
           ],
           createWithoutAsking: input.createWithoutAsking ? [...others, adapterId] : others,
         };
-        if (!budget) yield* checkPolicy(policy);
-        const { reservedMicros = 0, committedMicros = 0, ...rest } = budget?.value ?? {};
-        const spent = { ...rest, policy, reservedMicros, committedMicros };
+        const changed =
+          budget && !total ? { ...budget.value, policy } : yield* withPolicy(budget?.value, policy);
+        const spent = { ...changed, policy: budget?.value.policy ?? policy };
         yield* replaceBudget(budget, {
-          ...spent,
-          providers: providerBudgets(budget?.value ?? spent, yield* added).map((one) => {
+          ...changed,
+          providers: providerBudgets(spent, yield* added).map((one) => {
             if (one.adapterId !== adapterId) return one;
             const { usedMicros } = one;
             return { adapterId, usedMicros, ...(capMicros !== undefined && { capMicros }) };

@@ -2,7 +2,6 @@
 import * as NodeOS from "node:os";
 
 import type { ComputeSandboxTarget } from "@t3tools/contracts";
-import { isCommandAvailable } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -10,7 +9,13 @@ import * as Schema from "effect/Schema";
 
 import * as ProcessRunner from "../../processRunner.ts";
 import { failure } from "../Core.ts";
-import { runCli, sandboxName, type SandboxProvider, type SandboxRow } from "../SandboxProvider.ts";
+import {
+  isInstalled,
+  runCli,
+  sandboxName,
+  type SandboxProvider,
+  type SandboxRow,
+} from "../SandboxProvider.ts";
 
 const MIB = 1024 * 1024;
 const PRODUCT = "shell";
@@ -82,7 +87,7 @@ export const makeSbx = Effect.fn("SbxDriver.make")(function* (command: string) {
   const provider: SandboxProvider = {
     label: "Docker Sandboxes",
     local: true,
-    available: isCommandAvailable(command).pipe(Effect.provideContext(services)),
+    available: isInstalled(command).pipe(Effect.provideContext(services)),
     sizes: SIZES,
     check: list.pipe(
       Effect.andThen(closedBrowser),

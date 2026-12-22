@@ -33,6 +33,21 @@ sbx settings set browser.enabled false
 
 What a sandbox may reach on your computer and local network is decided by your Docker Sandboxes network policy, not by T3 Code. T3 Code creates sandboxes without any MCP server. If you load one yourself with `sbx mcp load`, jobs in that sandbox can use its tools, and a local one runs on your computer, outside the sandbox.
 
+## Use another machine's providers
+
+A machine can use the providers of one it is [linked](./remote-access.md) to, so that keys, prices and one spending limit stay in one place. Any access level of the link is enough. The other machine never shows its keys, and each linked machine sees only its own sandboxes there.
+
+1. On the machine whose threads need sandboxes, open **Settings → Compute**, choose **Add provider**, and pick the other machine.
+2. On the other machine, an administrator allows it in **Settings → Compute**, under **Used by**. Only providers with **Create without asking** on can be used.
+
+If you turn that off again, no new sandboxes start. Those that run are saved and stop once their threads are quiet. When the link itself ends, they stop within a minute, without saving. If a machine is not heard from for an hour, only its sandboxes without unsaved work stop.
+
+**From a limit on each machine to one limit.** What a machine spent under its own limit moves along and counts under the other's. To never allow more than you do now, go one machine at a time:
+
+1. Switch one machine, by choosing which of its own providers the other machine replaces. If that is refused because of the spending limit, nothing has changed: lower this machine's limit to what it has spent, raise the other's by the difference, and switch again.
+2. Raise the other machine's limit by what the switched machine's limit was, less what you already added.
+3. Then switch the next machine.
+
 ## Start new threads in a sandbox
 
 A provider you add has **Create without asking** on, unless you turn it off. While it is on, three things change for every thread with full access on this T3 Code server:

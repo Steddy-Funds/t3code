@@ -35,6 +35,9 @@ export const sandboxBinding = (threadId: ThreadId): ComputeBinding => ({
 
 const unexpected = () => Effect.die("unexpected compute call");
 const unexpectedStream = () => Stream.die("unexpected compute call");
+const unexpectedTransport = () => {
+  throw new Error("unexpected compute call");
+};
 const untouched: ComputeService["Service"] = {
   binding: unexpected,
   bound: unexpected,
@@ -63,12 +66,7 @@ const untouched: ComputeService["Service"] = {
   removeProvider: unexpected,
   orderProviders: unexpected,
   allowLink: unexpected,
-  lender: {
-    transport: () => {
-      throw new Error("unexpected compute call");
-    },
-    lent: unexpected,
-  },
+  lender: { transport: unexpectedTransport, older: unexpectedTransport, lent: unexpected },
   inventory: unexpected,
   subscribeInventory: unexpectedStream,
   subscribeSandboxes: unexpectedStream,

@@ -3014,6 +3014,8 @@ describe("OrchestratorMcpService provider resolution", () => {
       );
       let problem: ComputeStartProblem | undefined;
       let startReadable = true;
+      let scheduled: ScheduledTask | undefined;
+      const scheduledTaskId = ScheduledTaskId.make("task:mcp-place");
       let ownSandbox: ThreadId | undefined;
       const prepared: string[] = [];
       const layerTest = OrchestratorMcpService.layer.pipe(
@@ -3063,7 +3065,10 @@ describe("OrchestratorMcpService provider resolution", () => {
             }),
             Layer.mock(SecretRequests.SecretRequests)({}),
             Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-            Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+            Layer.mock(ScheduledTaskService.ScheduledTaskService)({
+              list: () => Effect.succeed({ tasks: scheduled ? [scheduled] : [] }),
+              delete: () => Effect.void,
+            }),
           ),
         ),
       );
@@ -3170,12 +3175,13 @@ describe("OrchestratorMcpService provider resolution", () => {
         const send = (caller: McpInvocationScope, threadId: ThreadId, clientRequestId: string) =>
           service.sendToThread(caller, { threadId, message: "Hello.", clientRequestId });
         yield* send(sandboxed, inside.threadId, "to-sandbox");
-        yield* send(sandboxed, byDefault.threadId, "to-start");
+        yield* send(sandboxed, inside.threadId, "behind-another");
+        const returned = yield* create(sandboxed, { prompt });
         const other = ThreadId.make("thread:mcp-place-other");
         yield* open(other);
         // The first has left its sandbox since, the second never got one.
         for (const change of [
-          { type: "prepared-run.release", threadId: inside.threadId, runId: inside.runId! },
+          { type: "prepared-run.release", threadId: returned.threadId, runId: returned.runId! },
           {
             type: "prepared-run.fail",
             threadId: byDefault.threadId,
@@ -3192,15 +3198,39 @@ describe("OrchestratorMcpService provider resolution", () => {
             ...change,
             commandId: CommandId.make(`place:${change.type}`),
           });
-        assert.equal(
-          (yield* orchestrator.getThreadProjection(inside.threadId)).runs[0]?.place,
-          "sandbox",
-        );
-        for (const threadId of [other, inside.threadId, byDefault.threadId]) {
+        assert.equal((yield* lastRun(returned.threadId))?.place, "sandbox");
+        for (const threadId of [other, returned.threadId, byDefault.threadId]) {
           const unasked = yield* send(sandboxed, threadId, `unasked:${threadId}`).pipe(Effect.flip);
           assert.include(unasked.message, "request_machine_access");
         }
-        yield* send(allowed, inside.threadId, "with-access");
+        yield* send(allowed, returned.threadId, "with-access");
+        // The user's tasks on the machine are not its to change or end either.
+        const own = { threadId: null, place: "sandbox" } as const;
+        for (const [task, caller, mayEnd] of [
+          [{ threadId: null }, sandboxed, false],
+          [{ threadId: returned.threadId }, sandboxed, false],
+          [own, sandboxed, true],
+          [{ threadId: null }, allowed, true],
+        ] as const) {
+          scheduled = {
+            ...task,
+            id: scheduledTaskId,
+            projectId,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+          } as unknown as ScheduledTask;
+          const ended = service.deleteScheduledTask(caller, { scheduledTaskId });
+          if (mayEnd) {
+            assert.isTrue((yield* ended).deleted);
+            continue;
+          }
+          const move = { scheduledTaskId, place: "sandbox", bindToCurrentThread: false } as const;
+          for (const refused of [
+            yield* Effect.flip(ended),
+            yield* Effect.flip(service.updateScheduledTask(caller, move)),
+          ])
+            assert.include(refused.message, "request_machine_access");
+        }
         yield* orchestrator.dispatch({
           type: "message.dispatch",
           createdBy: "agent",

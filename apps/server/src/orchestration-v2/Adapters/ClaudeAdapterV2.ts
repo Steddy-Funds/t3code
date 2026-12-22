@@ -18208,6 +18208,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
       return isolatedRuntime(
         yield* isolated.openSession(input),
         compute,
+        { modelSelection: input.modelSelection, signedInUntilMs: profile.signedInUntilMs },
         ComputeClaude.turnPreamble(compute),
       );
     },

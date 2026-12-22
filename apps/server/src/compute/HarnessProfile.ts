@@ -170,8 +170,11 @@ const copyLogin = Effect.fn("Compute.copyLogin")(function* (
     yield* renewLogin;
     login = yield* read;
   }
-  if (login?.current) return yield* fs.writeFileString(to, login.text, { mode: 0o600 });
-  if (signedInByVariable) return;
+  if (login?.current) {
+    yield* fs.writeFileString(to, login.text, { mode: 0o600 });
+    return (login.expiresAtMs ?? Infinity) - LOGIN_MARGIN_MS;
+  }
+  if (signedInByVariable) return Infinity;
   const name = label[provider];
   return yield* new HarnessRefused({
     requiresSignIn: true,
@@ -214,7 +217,7 @@ export const harnessProfile = Effect.fn("Compute.harnessProfile")(
       if (parent === NodePath.dirname(parent)) break;
     }
     const login = provider === "codex" ? "auth.json" : ".credentials.json";
-    yield* copyLogin(
+    const signedInUntilMs = yield* copyLogin(
       fs,
       provider,
       existing && NodePath.join(existing, login),
@@ -222,7 +225,7 @@ export const harnessProfile = Effect.fn("Compute.harnessProfile")(
       loginVariables[provider].some((name) => env[name]),
       renewLogin,
     );
-    return { cwd, profile, env };
+    return { cwd, profile, env, signedInUntilMs };
   },
   Effect.catchTags({
     PlatformError: () =>

@@ -11094,7 +11094,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               ),
           ),
         };
-        return compute ? isolatedRuntime(runtime, compute) : runtime;
+        return compute && isolated
+          ? isolatedRuntime(runtime, compute, {
+              modelSelection: input.modelSelection,
+              signedInUntilMs: isolated.signedInUntilMs,
+            })
+          : runtime;
       },
       (effect, input) =>
         effect.pipe(

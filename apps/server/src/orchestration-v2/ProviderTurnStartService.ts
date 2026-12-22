@@ -1506,7 +1506,7 @@ export const layer: Layer.Layer<
           prior.ordinal < run.ordinal &&
           prior.startedAt !== null,
       )?.activeAttemptId;
-      const freshComputeSession =
+      const sandboxed =
         !!computeBinding || !!(previousAttempt && (yield* computeStore.runs.get(previousAttempt)));
       if (!(yield* isCurrentAttemptInStatus("starting"))) return;
       const existingSessionProjection = projection.providerSessions.find(
@@ -1610,6 +1610,9 @@ export const layer: Layer.Layer<
           return;
         }
       }
+      const liveSandbox = computeBinding
+        ? Option.getOrUndefined(yield* providerSessions.get(providerSessionId))
+        : undefined;
       const sessionResult = yield* Effect.result(
         providerSessions.open({
           threadId: projection.thread.id,
@@ -1617,16 +1620,13 @@ export const layer: Layer.Layer<
           modelSelection: run.modelSelection,
           runtimePolicy: resolvedRuntimePolicy,
           expectedDriver: providerThread.nativeThreadRef?.driver ?? providerThread.driver,
-          ...(freshComputeSession || existingSessionProjection === undefined
+          ...(sandboxed || existingSessionProjection === undefined
             ? {}
             : { resumeFromSession: existingSessionProjection }),
-          ...(freshComputeSession ||
-          providerThread.nativeThreadRef?.nativeId == null ||
-          brokenNativeThread
+          ...(sandboxed || providerThread.nativeThreadRef?.nativeId == null || brokenNativeThread
             ? {}
             : { initialNativeThreadId: providerThread.nativeThreadRef.nativeId }),
-          ...(freshComputeSession ||
-          providerThread.nativeMetadata?.itemIdentityVersion === undefined
+          ...(sandboxed || providerThread.nativeMetadata?.itemIdentityVersion === undefined
             ? {}
             : {
                 initialProviderItemIdentityVersion:
@@ -1655,6 +1655,8 @@ export const layer: Layer.Layer<
         return;
       }
       const session = sessionResult.success;
+      // Another session holds nothing of the conversation, so it gets T3's handoff instead.
+      const freshComputeSession = sandboxed && (brokenNativeThread || session !== liveSandbox);
       if (!(yield* isCurrentAttemptInStatus("starting"))) return;
       // A compaction carries no inline history, so with a full summary still pending the native
       // session holds none of the conversation: compacting it would summarize nothing.
@@ -1791,7 +1793,7 @@ export const layer: Layer.Layer<
         return CUT_TURN_SETTLED;
       }
       const preparedCompaction =
-        freshComputeSession ||
+        sandboxed ||
         session.applyPreparedCompaction === undefined ||
         cutTurn !== undefined ||
         abandonedTurn !== undefined ||
@@ -2376,7 +2378,7 @@ export const layer: Layer.Layer<
           );
           let nativeForkFailure: string | undefined;
           if (
-            !freshComputeSession &&
+            !sandboxed &&
             (sourceRun.status === "completed" || sourceRun.status === "waiting") &&
             (!sourceBusy ||
               canForkBusySourceNatively(

@@ -3580,7 +3580,11 @@ export const layerWithOptions = (
               }
               const key = sessionKey(input.providerSessionId);
               let existing = (yield* Ref.get(sessions)).get(key);
-              if (existing && (compute || existing.computeRevision !== undefined)) {
+              const continues =
+                compute !== undefined &&
+                existing?.attachedThreadIds.has(input.threadId) === true &&
+                (yield* existing.runtime.continuesCompute?.(input) ?? Effect.succeed(false));
+              if (existing && !continues && (compute || existing.computeRevision !== undefined)) {
                 if (
                   existing.busyTurns.size ||
                   existing.attachedThreadIds.size > 1 ||

@@ -985,6 +985,17 @@ function makeLocalCommandHarness(input: {
       projection.runs.find((candidate) => candidate.id === id),
     ),
   );
+  const get = vi.fn(() =>
+    Effect.succeed(
+      input.previousTurn?.liveSession === false
+        ? Option.none()
+        : Option.some({
+            driver: providerThread.driver,
+            providerSessionId,
+            interruptTurn,
+          } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime),
+    ),
+  );
   const layer = ProviderTurnStart.layer.pipe(
     Layer.provide(input.computeStore ?? layerEmptyStore),
     Layer.provide(
@@ -1056,16 +1067,7 @@ function makeLocalCommandHarness(input: {
         }),
         Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
           open,
-          get: () =>
-            Effect.succeed(
-              input.previousTurn?.liveSession === false
-                ? Option.none()
-                : Option.some({
-                    driver: providerThread.driver,
-                    providerSessionId,
-                    interruptTurn,
-                  } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime),
-            ),
+          get,
         }),
         Layer.mock(ProviderAuthService.ProviderAuthService)({ tryHandlePromptCommand }),
         Layer.mock(RunExecutionService.RunExecutionServiceV2)({
@@ -1100,6 +1102,7 @@ function makeLocalCommandHarness(input: {
     resolveRuntimePolicy,
     createWorktree,
     open,
+    get,
     fallbackEnsureThread,
     writeIfRunCurrent,
     startRootRun,
@@ -1247,6 +1250,69 @@ effectIt.effect.each([
     }),
 );
 
+const sandboxBinding = (threadId: ThreadId): ComputeBinding => ({
+  threadId,
+  workspaceId: ComputeWorkspaceId.make("workspace"),
+  target: { targetId: ComputeTargetId.make("target"), generation: 1 },
+  roots: ["/work"],
+  revision: 1,
+  state: "bound",
+  provider: "sbx",
+  environmentId: EnvironmentId.make("main"),
+  policyRevision: 1,
+  skillDigest: null,
+  snapshotDigest: null,
+});
+
+effectIt.effect.each([
+  { live: "the same session", handoffs: 0 },
+  { live: "another session", handoffs: 1 },
+  { live: "no session", handoffs: 1 },
+])("hands a sandbox turn T3's context unless it goes on in $live", ({ live, handoffs }) =>
+  Effect.gen(function* () {
+    const store = yield* ComputeStore;
+    const harness = makeLocalCommandHarness({
+      text: "Go on",
+      previousTurn: { runStatus: "completed", turnStatus: "completed" },
+      computeStore: Layer.succeed(ComputeStore, store),
+    });
+    const binding = sandboxBinding(harness.projection().thread.id);
+    const { workspaceId, target, roots, threadId } = binding;
+    yield* store.workspaces.insert({
+      workspaceId,
+      target,
+      roots,
+      revision: 1,
+      snapshotDigest: null,
+    });
+    yield* store.bindings.insert({ threadId, revision: 1, binding });
+    const projection = harness.projection();
+    harness.setProjection({
+      ...projection,
+      runs: projection.runs.map((run) => ({ ...run, startedAt: run.requestedAt })),
+    });
+    const compute = { binding, grants: [], instructions: "", skillIndex: "" };
+    harness.resolveRuntimePolicy.mockReturnValue(
+      Effect.succeed({ cwd: null, runtimeMode: "full-access", compute } as never),
+    );
+    const opened = yield* harness.open();
+    harness.open.mockReturnValue(Effect.succeed(opened));
+    harness.get.mockReturnValue(
+      Effect.succeed(
+        live === "no session"
+          ? Option.none()
+          : Option.some(live === "the same session" ? opened : ({} as never)),
+      ),
+    );
+
+    // The harness stops at the first handoff, so only a turn without one gets to run.
+    yield* Effect.exit(harness.start);
+
+    expect(harness.prepareProviderHandoff).toHaveBeenCalledTimes(handoffs);
+    expect(harness.startRootRun).toHaveBeenCalledTimes(1 - handoffs);
+  }).pipe(Effect.provide(layerEmptyStore)),
+);
+
 effectIt.effect.each(["admitted", "denied"] as const)(
   "records a sandbox run before a session opens: %s",
   (outcome) =>
@@ -1258,19 +1324,7 @@ effectIt.effect.each(["admitted", "denied"] as const)(
         computeStore: Layer.succeed(ComputeStore, store),
       });
       const { id: threadId, projectId } = harness.projection().thread;
-      const binding: ComputeBinding = {
-        threadId,
-        workspaceId: ComputeWorkspaceId.make("workspace"),
-        target: { targetId: ComputeTargetId.make("target"), generation: 1 },
-        roots: ["/work"],
-        revision: 1,
-        state: "bound",
-        provider: "sbx",
-        environmentId: EnvironmentId.make("main"),
-        policyRevision: 1,
-        skillDigest: null,
-        snapshotDigest: null,
-      };
+      const binding = sandboxBinding(threadId);
       const { workspaceId, target, roots } = binding;
       const workspace = { workspaceId, target, roots, revision: 1, snapshotDigest: null };
       yield* store.workspaces.insert(workspace);

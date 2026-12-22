@@ -3,6 +3,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  type ComputeBinding,
   ComputeTargetId,
   ComputeWorkspaceId,
   EnvironmentId,
@@ -39,6 +40,7 @@ import { TestClock } from "effect/testing";
 import { HttpServer } from "effect/http";
 
 import * as ComputeStore from "../compute/ComputeStore.ts";
+import { isolatedRuntime } from "../compute/IsolatedRuntime.ts";
 import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
@@ -606,7 +608,37 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
   });
 });
 
+/** Runs bound threads the way Claude and Codex do, with a login copy that ends at the given time. */
+const withSandbox = (
+  adapter: ProviderAdapter.ProviderAdapterV2["Service"],
+  signedInUntilMs: number,
+): ProviderAdapter.ProviderAdapterV2["Service"] => ({
+  ...adapter,
+  computeV1: true,
+  openSession: (input) =>
+    adapter.openSession(input).pipe(
+      Effect.map((runtime) => {
+        const { modelSelection, runtimePolicy, threadId, providerSessionId } = input;
+        const ensureThread = Effect.fn(
+          function* () {
+            const idAllocator = yield* IdAllocator.IdAllocatorV2;
+            const now = yield* DateTime.now;
+            return makeProviderThread({ idAllocator, threadId, providerSessionId, now });
+          },
+          Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layer))),
+        );
+        return runtimePolicy.compute
+          ? isolatedRuntime({ ...runtime, ensureThread }, runtimePolicy.compute, {
+              modelSelection,
+              signedInUntilMs,
+            })
+          : runtime;
+      }),
+    ),
+});
+
 function layerTest(input: {
+  readonly sandboxSignedInUntilMs?: number;
   readonly state: Ref.Ref<TestProviderRuntimeState>;
   readonly idleTimeoutMs?: number;
   readonly maxIdlePinMs?: number;
@@ -718,6 +750,11 @@ function layerTest(input: {
         ? {}
         : { eventStreamsEnded: input.eventStreamsEnded }),
     }).pipe(
+      Effect.map((adapter) =>
+        input.sandboxSignedInUntilMs === undefined
+          ? adapter
+          : withSandbox(adapter, input.sandboxSignedInUntilMs),
+      ),
       Effect.map((adapter) =>
         ProviderAdapterRegistry.layerSingle(
           input.retired === undefined
@@ -1055,23 +1092,93 @@ it.effect("ProviderSessionManagerV2 opens independent sessions concurrently", ()
   }),
 );
 
+const sandboxBinding = (threadId: ThreadId): ComputeBinding => ({
+  threadId,
+  revision: 1,
+  state: "bound",
+  provider: "sbx",
+  environmentId: EnvironmentId.make("adapter-host"),
+  target: { targetId: ComputeTargetId.make("worker"), generation: 1 },
+  workspaceId: ComputeWorkspaceId.make("workspace"),
+  roots: ["/guest"],
+  policyRevision: 1,
+  snapshotDigest: null,
+  skillDigest: null,
+});
+
+it.effect(
+  "ProviderSessionManagerV2 keeps a sandbox session until something it relies on ends",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const threadId = ThreadId.make("thread-sandbox-reuse");
+      yield* Effect.gen(function* () {
+        const { bindings } = yield* ComputeStore.ComputeStore;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const now = yield* DateTime.now;
+        yield* eventSink.write({
+          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+        });
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        const turn = Effect.fn(function* (binding: ComputeBinding | null, model = "gpt-5.4") {
+          const input = {
+            threadId,
+            modelSelection: { ...modelSelection, model },
+            runtimePolicy: binding
+              ? {
+                  ...runtimePolicy,
+                  cwd: null,
+                  compute: { binding, grants: [], instructions: "", skillIndex: "" },
+                }
+              : runtimePolicy,
+          };
+          const session = yield* manager.open({ ...input, providerSessionId });
+          if (binding) yield* session.ensureThread(input);
+          const { openCount, closeCount } = yield* Ref.get(state);
+          return [openCount, closeCount];
+        });
+        const move = (revision: number, binding: ComputeBinding | null) =>
+          bindings.replace({ threadId, revision, binding }, revision - 1);
+
+        const first = sandboxBinding(threadId);
+        yield* bindings.insert({ threadId, revision: 1, binding: first });
+        assert.deepEqual(yield* turn(first), [1, 0]);
+        // A changed permission reaches the running session with its next turn.
+        assert.deepEqual(yield* turn({ ...first, policyRevision: 2 }), [1, 0]);
+        assert.deepEqual(yield* turn(first, "gpt-5.5"), [2, 1]);
+
+        const moved = { ...first, revision: 2, target: { ...first.target, generation: 2 } };
+        yield* move(2, moved);
+        assert.deepEqual(yield* turn(moved), [3, 2]);
+        assert.deepEqual(yield* turn(moved), [3, 2]);
+        yield* TestClock.adjust("10 minutes");
+        assert.deepEqual(yield* turn(moved), [4, 3]);
+
+        yield* move(3, null);
+        assert.deepEqual(yield* turn(null), [5, 4]);
+        const bound = { ...moved, revision: 4 };
+        yield* move(4, bound);
+        assert.deepEqual(yield* turn(bound), [6, 5]);
+      }).pipe(
+        Effect.provide(
+          layerTest({ state, sandboxSignedInUntilMs: 10 * 60_000 }).pipe(
+            Layer.provideMerge(layerCompute),
+          ),
+        ),
+      );
+    }),
+);
+
 it.effect("ProviderSessionManagerV2 never starts a provider that cannot run in a sandbox", () =>
   Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);
     const threadId = ThreadId.make("thread-sandbox-unsupported");
-    const binding = {
-      threadId,
-      revision: 1,
-      state: "bound",
-      provider: "sbx",
-      environmentId: EnvironmentId.make("adapter-host"),
-      target: { targetId: ComputeTargetId.make("worker"), generation: 1 },
-      workspaceId: ComputeWorkspaceId.make("workspace"),
-      roots: ["/guest"],
-      policyRevision: 1,
-      snapshotDigest: null,
-      skillDigest: null,
-    } as const;
+    const binding = sandboxBinding(threadId);
     const refused = yield* Effect.gen(function* () {
       const store = yield* ComputeStore.ComputeStore;
       yield* store.bindings.insert({ threadId, revision: 1, binding });

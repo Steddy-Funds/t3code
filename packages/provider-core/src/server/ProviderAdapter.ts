@@ -853,6 +853,10 @@ export interface ProviderAdapterV2SessionRuntime {
   readonly ensureThread: (
     input: ProviderAdapterV2EnsureThreadInput,
   ) => Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapterV2Error>;
+  /** Only on a sandbox session: whether it can take this turn, or a fresh one must replace it. */
+  readonly continuesCompute?: (
+    input: Pick<ProviderAdapterV2OpenSessionInput, "threadId" | "modelSelection" | "runtimePolicy">,
+  ) => Effect.Effect<boolean>;
   readonly resumeThread: (input: {
     readonly providerThread: OrchestrationV2ProviderThread;
     readonly threadId?: ThreadId;

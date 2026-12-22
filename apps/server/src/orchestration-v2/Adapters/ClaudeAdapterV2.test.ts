@@ -1517,7 +1517,7 @@ describe("ClaudeAdapterV2 sandbox threads", () => {
     const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-main-" });
     yield* fileSystem.writeFileString(
       `${home}/.credentials.json`,
-      '{"claudeAiOauth":{"accessToken":"main-access","refreshToken":"main-refresh"}}',
+      '{"claudeAiOauth":{"accessToken":"main-access","refreshToken":"main-refresh","expiresAt":3600000}}',
     );
     const opened: Array<ClaudeAdapterV2.ClaudeAgentSdkQueryOptions> = [];
     const offered: Array<SDKUserMessage> = [];
@@ -1593,7 +1593,7 @@ describe("ClaudeAdapterV2 sandbox threads", () => {
       attachments: [],
       runtimePolicy,
     });
-    return { runtime, input, opened, offered, closed: () => closed };
+    return { runtime, input, session, opened, offered, closed: () => closed };
   });
 
   it.effect("starts Claude with only the sandbox tools and none of this server's context", () =>
@@ -1627,6 +1627,24 @@ describe("ClaudeAdapterV2 sandbox threads", () => {
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("goes on in its conversation until the login copy is close to its end", () =>
+    Effect.gen(function* () {
+      const { runtime, input, session } = yield* startBound({
+        mcpServerStatus: Effect.succeed([sandboxServer]),
+        context: "mcp_tools",
+      });
+      const { providerThread } = input;
+      yield* runtime.startTurn(input);
+      assert.isTrue(yield* runtime.continuesCompute!(session));
+      assert.equal(yield* runtime.resumeThread({ ...session, providerThread }), providerThread);
+      yield* runtime
+        .resumeThread({ ...session, providerThread: { ...providerThread, nativeThreadRef: null } })
+        .pipe(Effect.flip);
+      yield* TestClock.adjust("55 minutes");
+      assert.isFalse(yield* runtime.continuesCompute!(session));
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("sends nothing to a Claude that loaded anything else", () =>
     Effect.gen(function* () {
       const extraTool = { ...sandboxServer, tools: [...sandboxServer.tools, { name: "shell" }] };
@@ -1640,9 +1658,10 @@ describe("ClaudeAdapterV2 sandbox threads", () => {
         { mcpServerStatus: Effect.succeed([sandboxServer]), context: "memory_files" },
       ];
       for (const surface of surfaces) {
-        const { runtime, input, offered, closed } = yield* startBound(surface);
+        const { runtime, input, session, offered, closed } = yield* startBound(surface);
         yield* runtime.startTurn(input).pipe(Effect.flip);
         assert.deepEqual([offered.length, closed()], [0, 1]);
+        assert.isFalse(yield* runtime.continuesCompute!(session));
       }
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );

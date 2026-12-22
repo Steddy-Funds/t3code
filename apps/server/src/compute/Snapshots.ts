@@ -9,6 +9,7 @@ import type {
   ComputeSnapshotSummary,
   ComputeWorkspaceId,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
@@ -156,6 +157,7 @@ export function snapshots(ports: ControllerPorts) {
       : undefined;
     // What a person approved for the last snapshot stays approved while it is exactly the same.
     const approved = previous?.entries ?? [];
+    const savedAtMs = yield* Clock.currentTimeMillis;
     let exceptions = input.exceptions ?? captureExceptions(approved);
     const access = workspaceAccess(ports, actor, authority, binding, "capture");
     const request = () =>
@@ -175,8 +177,11 @@ export function snapshots(ports: ControllerPorts) {
       }
     }
     if ("paths" in result) return { kind: "approval", exceptions: result };
-    if (actor.kind !== "client" && previous && content(previous) === content(result))
+    if (actor.kind !== "client" && previous && content(previous) === content(result)) {
+      const { row, status } = yield* readBinding(store, threadId, bindingRevision);
+      if (row) yield* store.bindings.replace({ ...status, savedAtMs }, row.version);
       return { kind: "captured", snapshot: summary(previous) };
+    }
     if (
       result.workspaceId !== binding.workspaceId ||
       result.policyRevision !== authority.policyRevision ||
@@ -216,7 +221,7 @@ export function snapshots(ports: ControllerPorts) {
         );
         yield* written(
           yield* store.bindings.replace(
-            { ...status, binding: { ...binding, snapshotDigest: result.digest } },
+            { ...status, savedAtMs, binding: { ...binding, snapshotDigest: result.digest } },
             row.version,
           ),
         );

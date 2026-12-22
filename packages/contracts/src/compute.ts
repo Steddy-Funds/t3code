@@ -167,8 +167,12 @@ export const ComputeSandboxStart = Schema.Struct({
   adapterName: Schema.optionalKey(Id),
   targetName: Schema.optionalKey(Id),
   commit: Schema.optionalKey(Id),
-  /** When the files it gets were saved, for a thread whose earlier sandbox ended. */
+  /** The thread's earlier sandbox ended, and it goes on in this one. */
+  continues: Schema.optionalKey(Schema.Literal(true)),
+  /** When the files it got were saved. */
   restoredAtMs: Schema.optionalKey(NonNegativeInt),
+  /** Nothing was saved, so it got the thread's own branch, or what the thread started from. */
+  startedFrom: Schema.optionalKey(Schema.Literals(["branch", "start"])),
   problem: Schema.optionalKey(ComputeStartProblem),
 });
 export type ComputeSandboxStart = typeof ComputeSandboxStart.Type;
@@ -540,12 +544,24 @@ export const ComputeWork = Schema.Struct({
 });
 export type ComputeWork = typeof ComputeWork.Type;
 
+const ComputeContinued = Schema.Struct({
+  atMs: NonNegativeInt,
+  /** When the files it has were saved. Absent where nothing was. */
+  savedAtMs: Schema.optionalKey(NonNegativeInt),
+  /** Files left out of the snapshot for their credential names. */
+  withheldCount: Schema.optionalKey(NonNegativeInt),
+});
+
 // Retaining the last revision after unbind fences retries from earlier sessions.
 export const ComputeBindingStatus = Schema.Struct({
   threadId: ThreadId,
   revision: NonNegativeInt,
   binding: Schema.NullOr(ComputeBinding),
   work: Schema.optionalKey(ComputeWork),
+  /** When a snapshot last had every file, whether or not one had changed. */
+  savedAtMs: Schema.optionalKey(NonNegativeInt),
+  /** The thread went on here after its last sandbox ended. Its agent is told once. */
+  continued: Schema.optionalKey(ComputeContinued),
   /** Only `compute.binding` returns what the sandbox is doing. `stopped` also covers one that is gone. */
   connection: Schema.optionalKey(
     Schema.Literals(["ready", "connecting", "stopped", "unreachable"]),
@@ -556,12 +572,21 @@ export const ComputeBindingStatus = Schema.Struct({
   /** When the provider ends the sandbox. Absent for one that isn't made for a time. */
   expiresAtMs: Schema.optionalKey(PositiveInt),
   holds: Schema.optionalKey(Schema.Array(ComputeHold)),
-  /** T3 stopped the thread's sandbox itself: nobody used it, or the thread was settled. */
-  stoppedByT3: Schema.optionalKey(
-    Schema.Struct({ reason: Schema.Literals(["idle", "settled"]), atMs: NonNegativeInt }),
+  /** Why the sandbox is `stopped`: its time was over, T3 or a person stopped it, or T3 can't tell. */
+  ended: Schema.optionalKey(
+    Schema.Struct({
+      reason: Schema.Literals(["time", "idle", "settled", "stopped", "gone"]),
+      atMs: Schema.optionalKey(NonNegativeInt),
+    }),
   ),
   /** The sandbox ended, and the thread's next message makes a new one by itself. */
   continues: Schema.optionalKey(Schema.Boolean),
+  /** It would, but for this. A message sent now gives the failed start. */
+  cannotContinue: Schema.optionalKey(ComputeStartProblem),
+  /** Files may have changed after `savedAtMs`, or since the start where nothing was saved. */
+  changedSinceSave: Schema.optionalKey(Schema.Literal(true)),
+  /** The other threads in the same sandbox. */
+  sharedWith: Schema.optionalKey(Schema.Array(ThreadId)),
 }).check(
   Schema.makeFilter(
     ({ threadId, revision, binding }) =>
@@ -592,6 +617,8 @@ export const ComputeSessionContext = Schema.Struct({
   hostName: Schema.optionalKey(Id),
   /** Those the thread may use now, and those it may ask for. */
   machines: Schema.optionalKey(Schema.Array(ComputeMachine)),
+  /** Set until the thread's first run in the new sandbox. */
+  continued: Schema.optionalKey(ComputeContinued),
   /** Jobs that were cut off since the thread's last run, which its agent may still count on. */
   endedJobs: Schema.optionalKey(
     Schema.Array(
@@ -693,5 +720,7 @@ export const ComputeEligibility = Schema.Struct({
   activeJobs: NonNegativeInt,
   distinctThreads: NonNegativeInt,
   operations: Schema.Array(ComputeSandboxPermission),
+  /** T3 made it for another thread. It is used as it is, files included, and needs no reservation. */
+  shared: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ComputeEligibility = typeof ComputeEligibility.Type;

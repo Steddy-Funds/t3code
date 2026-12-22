@@ -1,12 +1,15 @@
 import {
   ComputeAdapterId,
   ComputeFailure,
+  ComputeGrantId,
   ComputeOperationId,
   type ComputeBindingStatus,
   type ComputeDelegation,
   type ComputeFailureCode,
   type ComputeFailureReason,
+  type ComputeGrant,
   type ComputeGrantScope,
+  type ComputeHold,
   type ComputeProviderInstanceId,
   type ComputeSandboxPermission,
   type ComputeTargetRef,
@@ -89,6 +92,32 @@ export const sandboxScope = (
         sameTarget(scope.target, target) &&
         scope.operations.includes(permission),
     );
+
+const SHARED = "shared:";
+export const sharedGrantId = (createdBy: string) => ComputeGrantId.make(SHARED + createdBy);
+/** Whether a right is to a sandbox that the setting made for another thread. It is never stored. */
+export const isShared = ({ grantId }: Pick<ComputeGrant, "grantId">) => grantId.startsWith(SHARED);
+
+/** Without the sandboxes a thread could use as well, unless it works in one of them. */
+export const ownGrants = (
+  grants: readonly ComputeGrant[],
+  target: ComputeTargetRef | null | undefined,
+) =>
+  grants.filter(
+    (grant) =>
+      !isShared(grant) ||
+      (target && grant.scope.kind === "sandbox" && sameTarget(grant.scope.target, target)),
+  );
+
+/**
+ * Whether a reservation of a whole sandbox lets a thread in: its own, that of a thread above it, or
+ * the one that came with a sandbox it shares.
+ */
+export const admits = (
+  { threadId, operationId }: ComputeHold,
+  holders: ReadonlySet<ThreadId>,
+  grants: readonly ComputeGrant[],
+) => holders.has(threadId) || grants.some((g) => g.grantId === sharedGrantId(operationId));
 
 export const readBinding = Effect.fn("ComputeController.readBinding")(function* (
   store: Store,

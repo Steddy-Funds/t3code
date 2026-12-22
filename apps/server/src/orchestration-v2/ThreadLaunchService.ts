@@ -1960,8 +1960,12 @@ const make = Effect.gen(function* () {
     const commandId = CommandId.make(`server:sandbox-start:${yield* randomUuidV4}`);
     if (runId) return yield* prepareRun({ commandId, threadId, runId });
     const run = latestExecutedRun((yield* threads.getThreadRecords(threadId, ["runs"])).runs);
-    if (run?.place === "sandbox" && run.status === "failed" && runLacksWorkspace(run, null))
-      yield* retryPreparation({ commandId, threadId, runId: run.id });
+    if (run?.place !== "sandbox" || run.status !== "failed" || !runLacksWorkspace(run, null))
+      return;
+    // A person took the thread back to this machine since.
+    const left = run.continuesSandbox === true && !(yield* sandboxStart.bound(threadId));
+    const place = left ? { place: "machine" as const } : {};
+    yield* retryPreparation({ commandId, threadId, runId: run.id, ...place });
   });
 
   const scheduleRunPreparation = Effect.fn("ThreadLaunchService.scheduleRunPreparation")(function* (

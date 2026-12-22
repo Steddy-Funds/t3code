@@ -13,7 +13,7 @@ import { compareSemverVersions } from "@t3tools/shared/semver";
 
 import { failure } from "../../compute/Core.ts";
 import { HarnessRefused } from "../../compute/HarnessProfile.ts";
-import { computeInstructions, endedJobsText } from "../../compute/Launch.ts";
+import { computeInstructions, newsText } from "../../compute/Launch.ts";
 import { isBoundTool } from "../../compute/Tools.ts";
 
 const dynamicSupport = Schema.decodeUnknownEffect(
@@ -210,6 +210,6 @@ export const start = (
 export const turnContext = (context: ComputeSessionContext) => ({
   t3_compute: {
     kind: "application" as const,
-    value: [computeInstructions(context), endedJobsText(context)].filter(Boolean).join("\n\n"),
+    value: [computeInstructions(context), newsText(context)].filter(Boolean).join("\n\n"),
   },
 });

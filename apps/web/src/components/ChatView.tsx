@@ -1352,9 +1352,10 @@ export default function ChatView(props: ChatViewProps) {
     recovery: activeThreadShell?.limitRecovery,
     snoozedUntil: activeThreadShell?.snoozedUntil,
   });
-  // A sandbox that wasn't made says why on its own card.
+  // A sandbox that is being made, or wasn't, has a card that says so.
+  const sandboxStartShown = sandboxStartRun(serverProjection?.runs ?? []) !== null;
   const timelineThreadError =
-    (limitRecoveryRun !== null || sandboxStartRun(serverProjection?.runs ?? []) !== null) &&
+    (limitRecoveryRun !== null || sandboxStartShown) &&
     visibleThreadError === serverRuntime?.lastError
       ? null
       : visibleThreadError;
@@ -3206,7 +3207,9 @@ export default function ChatView(props: ChatViewProps) {
         })
       : null;
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
-  const sandboxBannerItem = useSandboxBannerItem(sandboxed ? activeThreadRef : null);
+  const sandboxBannerItem = useSandboxBannerItem(
+    sandboxed && !sandboxStartShown ? activeThreadRef : null,
+  );
   const composerBannerItems = (() => {
     const sandboxItems = sandboxBannerItem === null ? [] : [sandboxBannerItem];
     const handoffItems = threadHandoffBannerItem === null ? [] : [threadHandoffBannerItem];

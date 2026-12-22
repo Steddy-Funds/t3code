@@ -33,7 +33,7 @@ export const verifyAccess = Effect.fn("ComputeController.verifyAccess")(function
 ) {
   const { store } = ports;
   const { value } = yield* liveTarget(store, target);
-  const hold = yield* ownedHold(store, authority.threadId, target, holdId);
+  const hold = yield* ownedHold(store, authority, target, holdId);
   const now = yield* Clock.currentTimeMillis;
   if (value.cost.kind === "unknown") return yield* failure("no_capacity", "unknown_cost");
   if (!computeReuseIsIncluded(value, { cpuMillicores: 1, memoryBytes: 1, diskBytes: 1 }, 1, now)) {

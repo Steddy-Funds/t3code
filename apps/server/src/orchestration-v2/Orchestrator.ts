@@ -14915,14 +14915,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       type: "node.updated",
       payload: { ...state.rootNode, status: "pending", completedAt: null },
     });
-    const { place: earlierPlace, ...retried } = state.run;
+    const { place: earlierPlace, continuesSandbox, ...retried } = state.run;
     const place = command.place ?? earlierPlace;
     yield* emitEvent({
       ...scope,
       type: "run.updated",
       payload: {
         ...retried,
-        ...(place === "sandbox" && { place }),
+        ...(place === "sandbox" && { place, ...(continuesSandbox && { continuesSandbox }) }),
         status: "preparing",
         completedAt: null,
       },

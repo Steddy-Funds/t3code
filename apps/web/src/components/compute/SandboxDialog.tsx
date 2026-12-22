@@ -700,7 +700,7 @@ function CurrentSandbox({ threadRef, status, binding, go, onClose }: BoundProps)
         </>
       }
     >
-      <SandboxNote threadRef={threadRef} status={status} binding={binding} />
+      <SandboxNote status={status} binding={binding} />
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5">
         <Fact term={<T context="noun, the state something is in">Status</T>}>
           <SandboxState status={status} binding={binding} />

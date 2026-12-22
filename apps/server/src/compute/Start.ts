@@ -1,6 +1,7 @@
 import {
   type ComputeAdapter,
   type ComputeAdapterId,
+  type ComputeBindingStatus,
   type ComputeBudget,
   type ComputeDigest,
   type ComputeFailure,
@@ -15,9 +16,10 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
-import { quotaUse } from "./Accounting.ts";
+import { allowance, capProblem, readChoices } from "./Allowance.ts";
 import type { bindings } from "./Bindings.ts";
 import type { capacity } from "./Capacity.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
@@ -31,20 +33,11 @@ import {
   refused,
   sameTarget,
   START,
-  taskParent,
 } from "./Core.ts";
-import { connectionOf, dimensions, hasEnded, providerRank } from "./Placement.ts";
+import { connectionOf, hasEnded } from "./Placement.ts";
 import { awaitConnection, transport, type ControllerPorts } from "./Routing.ts";
 
-const GIB = 1024 ** 3;
-const WANTED = { cpuMillicores: 2000, memoryBytes: 4 * GIB, diskBytes: 20 * GIB };
-/** A thread that does one task for another. */
-const WANTED_FOR_TASK = { cpuMillicores: 1000, memoryBytes: 2 * GIB, diskBytes: 20 * GIB };
-const LEAST = { cpuMillicores: 1000, memoryBytes: 2 * GIB, diskBytes: GIB };
-const toGib = (bytes: number) => Math.round((bytes / GIB) * 10) / 10;
-const MAX_TTL_SECONDS = 4 * 60 * 60;
-/** Between choosing the time and charging for it. A create past the limits' end is refused. */
-const SPARE_SECONDS = 5;
+const toGib = (bytes: number) => Math.round((bytes / 1024 ** 3) * 10) / 10;
 
 // For apps that don't know the reasons. The others word them themselves.
 const TEXT: Record<ComputeStartProblem["reason"], string> = {
@@ -145,15 +138,14 @@ const logged =
 const createProblem = (
   error: ComputeFailure,
   { provider }: ComputeAdapter,
-  { policy, reservedMicros, committedMicros }: ComputeBudget,
+  budget: ComputeBudget,
   costMicros: number,
 ): ComputeStartProblem => {
   const { code, reason, quota } = error;
   if (quota) return { reason: "no_room", quota };
-  const spend = { usedMicros: reservedMicros + committedMicros, limitMicros: policy.capMicros };
   // The provider also answers `cap`, for a start that it would charge for itself.
-  if (reason === "cap" && spend.usedMicros + costMicros > spend.limitMicros)
-    return { reason: "spending_cap", spend, limitsEndAtMs: policy.endsAtMs };
+  const overCap = reason === "cap" ? capProblem(budget, costMicros) : null;
+  if (overCap) return overCap;
   if (code === "denied" && reason === "provider")
     return { reason: "needs_setting", command: "sbx settings set browser.enabled false" };
   if (code === "unsupported_surface" && reason === "provider") return { reason: "not_running" };
@@ -181,24 +173,8 @@ export function starts(
   const { store, policy } = ports;
   const actorOf = (threadId: ThreadId) => ({ kind: "thread", threadId }) as const;
 
-  /** The cheapest product of each provider that may be used without asking, in their fixed order. */
-  const readChoices = Effect.fn("ComputeStart.readChoices")(function* () {
-    const budget = (yield* store.budget.get(1))?.value;
-    const choices = [];
-    for (const adapterId of budget?.policy.createWithoutAsking ?? []) {
-      const adapter = (yield* store.adapters.get(adapterId))?.value;
-      const [rate] = (budget?.policy.rates ?? [])
-        .filter((rate) => rate.adapterId === adapterId)
-        .sort((a, b) => a.hourlyMicros - b.hourlyMicros);
-      if (adapter?.enabled && adapter.capabilities.includes("create") && rate)
-        choices.push({ adapter, rate });
-    }
-    choices.sort((a, b) => providerRank(a.adapter.provider) - providerRank(b.adapter.provider));
-    return budget && choices.length ? { budget, choices } : null;
-  });
-
   const startPlace = Effect.fn("ComputeService.startPlace")(function* () {
-    const found = yield* readChoices();
+    const found = yield* readChoices(store);
     const now = yield* Clock.currentTimeMillis;
     if (!found || now < found.budget.policy.startsAtMs) return null;
     const { startInSandbox, endsAtMs } = found.budget.policy;
@@ -269,16 +245,11 @@ export function starts(
     silent: ReadonlySet<ComputeAdapterId>,
     stopped: () => boolean,
   ) {
-    const found = yield* readChoices().pipe(
+    const found = yield* readChoices(store).pipe(
       publicResult,
       Effect.mapError(() => cannotStart({ reason: "other" }, start)),
     );
     if (!found) return yield* cannotStart({ reason: "other" }, start);
-    const { policy: limits } = found.budget;
-    const parent = yield* taskParent(store, threadId).pipe(
-      Effect.mapError(() => cannotStart({ reason: "other" }, start)),
-    );
-    const wanted = parent ? WANTED_FOR_TASK : WANTED;
     let firstRefusal: ComputeStartFailure | null = null;
     for (const { adapter, rate } of found.choices) {
       if (stopped()) break;
@@ -290,29 +261,17 @@ export function starts(
         firstRefusal ??= no({ reason: "no_answer" });
         continue;
       }
-      const now = yield* Clock.currentTimeMillis;
-      const ttlSeconds = Math.min(
-        MAX_TTL_SECONDS,
-        limits.maxTtlSeconds,
-        Math.floor((limits.endsAtMs - now) / 1000) - SPARE_SECONDS,
-      );
-      if (ttlSeconds < 60)
-        return yield* no({ reason: "limits_ended", limitsEndAtMs: limits.endsAtMs });
-      const { inUse, sandboxes } = yield* quotaUse(store, now).pipe(
+      const allowed = yield* allowance(store, threadId, found.budget, rate).pipe(
         Effect.mapError(() => no({ reason: "other" })),
       );
-      const resources = { ...wanted };
-      for (const key of dimensions)
-        resources[key] = Math.min(wanted[key], limits.quota[key] - inUse[key]);
-      if (dimensions.some((key) => resources[key] < LEAST[key]))
-        return yield* no({
-          reason: "no_room",
-          quota: { asked: LEAST, inUse, limit: limits.quota, sandboxes },
-        });
+      if ("problem" in allowed) {
+        firstRefusal ??= no(allowed.problem);
+        continue;
+      }
+      const { plan } = allowed;
       const earlier = yield* startReceipts(threadId).pipe(
         Effect.mapError(() => no({ reason: "other" })),
       );
-      const maxCostMicros = Math.ceil((rate.hourlyMicros * ttlSeconds) / 3600);
       // One that sleeps costs a moment here, where nothing is reserved yet.
       const made = yield* transport(ports, adapter.environmentId)
         .enrolled(adapter.environmentId, adapterId)
@@ -327,16 +286,14 @@ export function starts(
               clientRequestId: `${START}${earlier.length}`,
               adapterId,
               product: rate.product,
-              resources,
-              ttlSeconds,
-              maxCostMicros,
+              ...plan,
             }),
           ),
           logged(threadId, "create"),
           Effect.result,
         );
       if (Result.isSuccess(made)) return { target: made.success, start: here };
-      firstRefusal ??= no(createProblem(made.failure, adapter, found.budget, maxCostMicros));
+      firstRefusal ??= no(createProblem(made.failure, adapter, found.budget, plan.maxCostMicros));
     }
     return yield* firstRefusal ?? cannotStart({ reason: "other" }, start);
   });
@@ -379,6 +336,27 @@ export function starts(
     }
   }, publicResult);
 
+  /** For a thread whose sandbox ended before any snapshot: its own branch, or its first commit. */
+  const unsaved = Effect.fn("ComputeStart.unsaved")(function* ({
+    threadId,
+    binding,
+    work,
+  }: ComputeBindingStatus) {
+    const workspace = binding && (yield* store.workspaces.get(binding.workspaceId))?.value;
+    if (!workspace) return null;
+    if (work?.named) {
+      const { branchState } = yield* ports.workspaces.branch(threadId, work.branch);
+      if (branchState !== "none")
+        return {
+          startedFrom: "branch" as const,
+          commit: `refs/heads/${work.branch}`,
+          branch: work.branch,
+        };
+    }
+    const { startCommit } = workspace;
+    return startCommit ? { startedFrom: "start" as const, commit: startCommit } : null;
+  });
+
   const fill = Effect.fn("ComputeStart.fill")(function* (
     { threadId, source }: ComputeStartInput,
     target: ComputeSandboxTarget,
@@ -386,31 +364,47 @@ export function starts(
     const actor = actorOf(threadId);
     const { status } = yield* readBinding(store, threadId);
     const request = { threadId, target: ref(target), clientRequestId: operationId() };
+    const expectedRevision = status.revision;
     if (status.binding) {
       const continued = yield* continueIn(actor, {
         ...request,
         bindingRevision: status.revision,
       }).pipe(
+        // Its message can come while the earlier sandbox is still being stopped.
+        Effect.retry({
+          while: ({ code, reason }) => code === "busy" && reason === "workspace",
+          schedule: Schedule.spaced("1 second"),
+          times: 60,
+        }),
         Effect.catchIf(
           ({ code, reason }) => code === "not_found" && reason === "digest",
           () => Effect.succeed(null),
         ),
       );
       if (continued) return { restoredAtMs: continued.savedAtMs };
+      const lost = yield* unsaved(status);
+      if (lost) {
+        const { startedFrom, ...from } = lost;
+        yield* bind(actor, {
+          ...request,
+          expectedRevision,
+          source: { kind: "revision", ...from },
+        });
+        return { startedFrom };
+      }
     }
     if (!source) return yield* failure("not_found", "workspace");
     if ("snapshotDigest" in source) {
       yield* startFromParent(actor, {
         ...request,
-        expectedRevision: status.revision,
+        expectedRevision,
         parentSnapshot: source.snapshotDigest,
       });
       return {};
     }
     yield* bind(actor, {
       ...request,
-      clientRequestId: operationId(),
-      expectedRevision: status.revision,
+      expectedRevision,
       source: { kind: "revision", ...source },
     });
     return {};

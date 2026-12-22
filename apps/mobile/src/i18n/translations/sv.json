@@ -4132,6 +4132,7 @@
   "5737875718619901": "Sandlåda",
   "e931ec9567b4b466": "Flytta eller återför tråden i T3 Code på webben eller datorn för att fortsätta.",
   "0cbf17448762f387": "En annan dator",
+  "1a92f659204eb689": ["Filer sparade: ", ["time"]],
   "b1cb2a570a595749": "Ändra det här i T3 Code på webben eller datorn.",
   "db2eeccf47a34fa3": "Stoppa agenten?",
   "fac83bd7643624dd": ["Stoppa ", ["label"], "?"],
@@ -8188,28 +8189,46 @@
   "e580e017cff4a0da": "Återansluter till sandlådan",
   "6d5c7dd4a5067865": "Ett meddelande du skickar nu väntar en stund på anslutningen.",
   "123db36a7facd2a8": "Sandlådan har avslutats",
-  "7ed80d7a0352d87d": "Ditt nästa meddelande startar en ny. Inga av dess filer sparades.",
-  "902110bf15a5da4a": "Ditt nästa meddelande startar en ny.",
-  "ed9bacd429a3c87d": "Ditt nästa meddelande startar en ny med de senast sparade filerna.",
-  "6493fb9c132a3d44": ["Ditt nästa meddelande startar en ny med filerna från ", ["time"], "."],
-  "2e323b126e2154e3": "Den har ingen ögonblicksbild, så ändringarna som gjordes där är förlorade.",
-  "a60092cb75f09de6": "Dess filer är sparade.",
-  "98c4f9f5e2c52a34": "Den senaste ögonblicksbilden har dess filer. Senare ändringar är förlorade.",
-  "b9c7280c5641e79a": [
-    "Dess filer är sparade fram till ",
-    ["time"],
-    ". Senare ändringar är förlorade."
-  ],
   "81988266c964a2e5": "Den här sandlådan svarar inte",
   "b3d5959f38959d97": "Den kanske fortfarande körs. Det finns ingen ögonblicksbild av dess filer.",
-  "535707b298837657": "Den kanske fortfarande körs. Den senaste ögonblicksbilden har dess filer.",
   "732f4361f43b4ee6": [
     "Den kanske fortfarande körs. Dess filer är sparade fram till ",
     ["time"],
     "."
   ],
+  "7d761d9c26b5742e": "Utgiftsgränserna har gått ut",
+  "d341b987aa7f64d2": "Det finns inte plats för en till sandlåda",
+  "1917eb2be237fefe": "Utgiftsgränsen är nådd",
+  "133d5146c6edbcc4": "Inte tillgängligt för den här tråden",
+  "902110bf15a5da4a": "Ditt nästa meddelande startar en ny.",
+  "a60092cb75f09de6": "Dess filer är sparade.",
+  "7ed80d7a0352d87d": "Ditt nästa meddelande startar en ny. Inga av dess filer sparades.",
+  "2e323b126e2154e3": "Den har ingen ögonblicksbild, så ändringarna som gjordes där är förlorade.",
+  "6493fb9c132a3d44": ["Ditt nästa meddelande startar en ny med filerna från ", ["time"], "."],
+  "b9c7280c5641e79a": [
+    "Dess filer är sparade fram till ",
+    ["time"],
+    ". Senare ändringar är förlorade."
+  ],
+  "1f817b97337cbb80": "T3 Code stoppade den inte.",
+  "b9c9b7fe0602fb16": ["Stoppades ", ["time"], " vid sin tidsgräns."],
   "921fc5ec4c3fb92d": ["Stoppades ", ["time"], " eftersom ingen använde den."],
+  "9b3f4da5650c4eca": ["Stoppades ", ["time"], " i T3 Code."],
   "6f47c94508a62c91": ["Stoppades ", ["time"], " när dess trådar markerades som klara."],
+  "fa9c4fc3506bab15": [["minutes"], " min kvar"],
+  "649ae71a167b27d1": [["hours"], " tim ", ["minutes"], " min kvar"],
+  "34875a61fa45e389": [
+    [
+      "others",
+      "plural",
+      {
+        "one": ["Delas med ", ["others"], " annan tråd"],
+        "other": ["Delas med ", ["others"], " andra trådar"]
+      }
+    ]
+  ],
+  "aa0af369f138a1dc": ["Delas med ", ["title"]],
+  "e542a04199695cda": ["Delas med ", ["title"], " och ", ["more"], " till"],
   "e953b05bfec4827f": "Inga skills i den här sandlådan",
   "dc5e6321a4f44ff9": [
     ["count"],
@@ -8286,21 +8305,20 @@
   "0270c948591b5cf3": "Kräver en första commit",
   "6a610553c231bfa0": "Inte med Git-undermoduler",
   "609ca6c067258cb9": "Endast ett repos översta mapp",
-  "7d761d9c26b5742e": "Utgiftsgränserna har gått ut",
   "31f7174f9ad464b3": ["Utgiftsgränserna gick ut ", ["day"]],
-  "133d5146c6edbcc4": "Inte tillgängligt för den här tråden",
   "fa573a27b9e5048b": [["cpu"], " CPU · ", ["memory"], " GB"],
   "82e7611c92ba3176": "Sandlådeleverantören",
   "9754a05005797367": "Skapa sandlåda",
   "16e73dea6ac14140": "Återställ filer",
   "1c1f6a7782fe141d": "Kopiera projektet",
   "f39cd41fb306c90f": ["Kopiera ", ["branch"]],
-  "85084a869b90f29c": "Sandlådan är klar",
   "fd9f22f821fc72e3": ["Ny sandlåda klar · filer från ", ["time"]],
+  "10e1f71186a33649": "Ny sandlåda klar · osparat arbete är borta",
+  "0b9356f3d96dddc2": "Ny sandlåda klar · arbetet i den gamla är borta",
+  "85084a869b90f29c": "Sandlådan är klar",
   "47791ef5f246e6a4": "Skapar en sandlåda",
   "20da0db983614a70": "Sandlådan avbröts",
   "b93d541398c19563": "Sandlådan skapades inte",
-  "d341b987aa7f64d2": "Det finns inte plats för en till sandlåda",
   "aff058fc395d7d77": [
     ["machine"],
     " tillåter ",
@@ -8315,7 +8333,6 @@
     ["memory"],
     " GB för alla sandlådor tillsammans."
   ],
-  "1917eb2be237fefe": "Utgiftsgränsen är nådd",
   "e49d5d5a797e3149": [
     ["used"],
     " av ",

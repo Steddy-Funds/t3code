@@ -21,9 +21,12 @@ import {
 
 import type { ComputeAuthority } from "./ComputePorts.ts";
 import type { ComputeQuote } from "./ComputeReceipt.ts";
-import { failure, isFailure, sameTarget } from "./Core.ts";
+import { admits, failure, isFailure, isShared, sameTarget } from "./Core.ts";
 
 const maxAgeMs = 90_000;
+const GIB = 1024 ** 3;
+/** The least a thread can work with. */
+export const LEAST = { cpuMillicores: 1000, memoryBytes: 2 * GIB, diskBytes: GIB };
 export const dimensions = ["cpuMillicores", "memoryBytes", "diskBytes"] as const;
 
 function mapResources(select: (key: keyof ComputeResources) => number): ComputeResources {
@@ -96,7 +99,7 @@ export function isFresh(
   return (
     lastPingAtMs !== null &&
     sample !== null &&
-    [lastPingAtMs, sample.sampledAtMs, sample.receivedAtMs].every(
+    [lastPingAtMs, sample.receivedAtMs].every(
       (time) => Number.isSafeInteger(time) && time <= now && now - time <= maxAgeMs,
     ) &&
     dimensions.every(
@@ -244,9 +247,13 @@ function candidate(
 ): Candidate | ComputeFailure {
   const { now, budget } = observation;
   const { authority, ttlSeconds, exclusive } = request;
-  const scopes = authority.grants.flatMap(({ scope }) =>
-    scope.kind === "sandbox" && sameTarget(scope.target, target) ? [scope] : [],
+  const granted = authority.grants.flatMap((grant) =>
+    grant.scope.kind === "sandbox" && sameTarget(grant.scope.target, target)
+      ? [{ scope: grant.scope, shared: isShared(grant) }]
+      : [],
   );
+  const scopes = granted.map(({ scope }) => scope);
+  const shared = granted.every((grant) => grant.shared);
   const operations = [...new Set(scopes.flatMap((scope) => scope.operations))];
   const scope = scopes.find((s) => s.operations.includes("bind")) ?? scopes[0];
   if (!scope || (exclusive && !operations.includes("lease"))) return failure("denied", "grant");
@@ -279,11 +286,13 @@ function candidate(
     item.holds.some(
       (h) =>
         h.kind === "exclusive" &&
-        (exclusive || !request.holders.has(h.threadId) || h.state === "draining"),
+        (exclusive || !admits(h, request.holders, authority.grants) || h.state === "draining"),
     ) ||
     (exclusive && [...owners].some((owner) => owner !== authority.threadId))
   )
     return failure("no_capacity", "lease");
+  const free = eligible.sample.available;
+  if (shared && !fits(request.resources ?? LEAST, free)) return failure("no_capacity", "quota");
   const { reserved, activeJobs, distinctThreads } = item;
   const eligibility = (available: ComputeResources): ComputeEligibility => ({
     target: eligible,
@@ -293,11 +302,14 @@ function candidate(
     activeJobs,
     distinctThreads,
     operations,
+    ...(shared && { shared }),
   });
   const own = request.listing && item.holds.find((h) => h.kind === "exclusive");
   if (own)
     return {
-      eligibility: eligibility(own.resources),
+      eligibility: eligibility(
+        shared ? mapResources((k) => Math.min(own.resources[k], free[k])) : own.resources,
+      ),
       quote: {
         source: "included",
         policyRevision: 1,

@@ -9,7 +9,7 @@ import * as Predicate from "effect/Predicate";
 
 import type { harnessProfile, HarnessRefused } from "../../compute/HarnessProfile.ts";
 import { signsInElsewhere } from "../../compute/HarnessProfile.ts";
-import { computeInstructions, endedJobsText } from "../../compute/Launch.ts";
+import { computeInstructions, newsText } from "../../compute/Launch.ts";
 import { isBoundTool } from "../../compute/Tools.ts";
 import type { ClaudeAgentSdkQueryOptions } from "./ClaudeAdapterV2.ts";
 import type * as Effect from "effect/Effect";
@@ -133,6 +133,6 @@ export const turnPreamble = (opened: ComputeSessionContext) => (current: Compute
     instructions === computeInstructions(opened)
       ? "The workspace and permissions in your instructions are current."
       : `These replace the workspace and permissions in your instructions.\n\n${instructions}`;
-  const text = [now, endedJobsText(current)].filter(Boolean).join("\n\n");
+  const text = [now, newsText(current)].filter(Boolean).join("\n\n");
   return `<t3_compute>\n${text}\n</t3_compute>\n\n`;
 };

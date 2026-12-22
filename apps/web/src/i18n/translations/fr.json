@@ -3536,32 +3536,50 @@
   "e580e017cff4a0da": "Reconnexion au bac à sable",
   "6d5c7dd4a5067865": "Un message envoyé maintenant attend un instant la connexion.",
   "123db36a7facd2a8": "Bac à sable terminé",
-  "7ed80d7a0352d87d": "Votre prochain message en démarre un nouveau. Aucun de ses fichiers n’a été enregistré.",
-  "902110bf15a5da4a": "Votre prochain message en démarre un nouveau.",
-  "ed9bacd429a3c87d": "Votre prochain message en démarre un nouveau avec ses derniers fichiers enregistrés.",
-  "6493fb9c132a3d44": [
-    "Votre prochain message en démarre un nouveau avec les fichiers de ",
-    ["time"],
-    "."
-  ],
-  "2e323b126e2154e3": "Il n’a aucun instantané, les modifications qui y ont été faites sont donc perdues.",
-  "a60092cb75f09de6": "Ses fichiers sont enregistrés.",
-  "98c4f9f5e2c52a34": "Son dernier instantané contient ses fichiers. Les modifications ultérieures sont perdues.",
-  "b9c7280c5641e79a": [
-    "Ses fichiers sont enregistrés jusqu’au ",
-    ["time"],
-    ". Les modifications ultérieures sont perdues."
-  ],
   "81988266c964a2e5": "Ce bac à sable ne répond pas",
   "b3d5959f38959d97": "Il est peut-être encore en marche. Il n’existe aucun instantané de ses fichiers.",
-  "535707b298837657": "Il est peut-être encore en marche. Son dernier instantané contient ses fichiers.",
   "732f4361f43b4ee6": [
     "Il est peut-être encore en marche. Ses fichiers sont enregistrés jusqu’au ",
     ["time"],
     "."
   ],
+  "7d761d9c26b5742e": "Limites de dépenses expirées",
+  "d341b987aa7f64d2": "Pas de place pour un autre bac à sable",
+  "1917eb2be237fefe": "Limite de dépenses atteinte",
+  "133d5146c6edbcc4": "Indisponible pour ce fil",
+  "902110bf15a5da4a": "Votre prochain message en démarre un nouveau.",
+  "a60092cb75f09de6": "Ses fichiers sont enregistrés.",
+  "7ed80d7a0352d87d": "Votre prochain message en démarre un nouveau. Aucun de ses fichiers n’a été enregistré.",
+  "2e323b126e2154e3": "Il n’a aucun instantané, les modifications qui y ont été faites sont donc perdues.",
+  "6493fb9c132a3d44": [
+    "Votre prochain message en démarre un nouveau avec les fichiers de ",
+    ["time"],
+    "."
+  ],
+  "b9c7280c5641e79a": [
+    "Ses fichiers sont enregistrés jusqu’au ",
+    ["time"],
+    ". Les modifications ultérieures sont perdues."
+  ],
+  "1f817b97337cbb80": "T3 Code ne l’a pas arrêté.",
+  "b9c9b7fe0602fb16": ["Arrêté le ", ["time"], ", à sa limite de temps."],
   "921fc5ec4c3fb92d": ["Arrêté le ", ["time"], ", car personne ne l’utilisait."],
+  "9b3f4da5650c4eca": ["Arrêté le ", ["time"], " dans T3 Code."],
   "6f47c94508a62c91": ["Arrêté le ", ["time"], ", quand ses fils ont été clos."],
+  "fa9c4fc3506bab15": ["Encore ", ["minutes"], " min"],
+  "649ae71a167b27d1": ["Encore ", ["hours"], " h ", ["minutes"], " min"],
+  "34875a61fa45e389": [
+    [
+      "others",
+      "plural",
+      {
+        "one": ["Partagé avec ", ["others"], " autre fil"],
+        "other": ["Partagé avec ", ["others"], " autres fils"]
+      }
+    ]
+  ],
+  "aa0af369f138a1dc": ["Partagé avec ", ["title"]],
+  "e542a04199695cda": ["Partagé avec ", ["title"], " et ", ["more"], " de plus"],
   "e953b05bfec4827f": "Aucun skill dans ce bac à sable",
   "dc5e6321a4f44ff9": [
     ["count"],
@@ -3645,21 +3663,20 @@
   "0270c948591b5cf3": "Nécessite un premier commit",
   "6a610553c231bfa0": "Pas avec des sous-modules Git",
   "609ca6c067258cb9": "Uniquement le dossier racine d’un dépôt",
-  "7d761d9c26b5742e": "Limites de dépenses expirées",
   "31f7174f9ad464b3": ["Limites de dépenses expirées le ", ["day"]],
-  "133d5146c6edbcc4": "Indisponible pour ce fil",
   "fa573a27b9e5048b": [["cpu"], " CPU · ", ["memory"], " Go"],
   "82e7611c92ba3176": "Le fournisseur de bacs à sable",
   "9754a05005797367": "Créer le bac à sable",
   "16e73dea6ac14140": "Restaurer les fichiers",
   "1c1f6a7782fe141d": "Copier le projet",
   "f39cd41fb306c90f": ["Copier ", ["branch"]],
-  "85084a869b90f29c": "Bac à sable prêt",
   "fd9f22f821fc72e3": ["Nouveau bac à sable prêt · fichiers de ", ["time"]],
+  "10e1f71186a33649": "Nouveau bac à sable prêt · le travail non enregistré est perdu",
+  "0b9356f3d96dddc2": "Nouveau bac à sable prêt · le travail de l’ancien est perdu",
+  "85084a869b90f29c": "Bac à sable prêt",
   "47791ef5f246e6a4": "Création d’un bac à sable",
   "20da0db983614a70": "Bac à sable annulé",
   "b93d541398c19563": "Le bac à sable n’a pas été créé",
-  "d341b987aa7f64d2": "Pas de place pour un autre bac à sable",
   "aff058fc395d7d77": [
     ["machine"],
     " autorise ",
@@ -3674,7 +3691,6 @@
     ["memory"],
     " Go pour tous les bacs à sable réunis."
   ],
-  "1917eb2be237fefe": "Limite de dépenses atteinte",
   "e49d5d5a797e3149": [
     ["used"],
     " sur ",
@@ -13526,6 +13542,7 @@
   "b3adaef0181ba1e9": "Gérer les bacs à sable",
   "da9fc3b3f4c44b57": ["Tourne dans un bac à sable : ", ["provider"], " sur ", ["host"]],
   "c5d1815fceeb6de9": ["Bac à sable : ", ["state"]],
+  "1a92f659204eb689": ["Fichiers enregistrés : ", ["time"]],
   "b640ef8bf9d50222": "Choisir un bac à sable…",
   "5e21f3a8755f865d": "Gérer",
   "bca1d5056c6db56d": [["resources"], " libres"],

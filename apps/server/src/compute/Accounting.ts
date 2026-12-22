@@ -10,7 +10,17 @@ import * as Effect from "effect/Effect";
 
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { Stored } from "./ComputeStore.ts";
-import { failure, lineage, openThread, required, sameTarget, written, type Store } from "./Core.ts";
+import type { ComputeAuthority } from "./ComputePorts.ts";
+import {
+  admits,
+  failure,
+  lineage,
+  openThread,
+  required,
+  sameTarget,
+  written,
+  type Store,
+} from "./Core.ts";
 import { dimensions, placements, type Observation, type Placement } from "./Placement.ts";
 
 const values = <A>(rows: readonly Stored<A>[]) => rows.map((row) => row.value);
@@ -159,19 +169,18 @@ export const reserve = Effect.fn("ComputeController.reserve")(function* (
 
 export const ownedHold = Effect.fn("ComputeController.ownedHold")(function* (
   store: Store,
-  threadId: ThreadId,
+  { threadId, grants }: Pick<ComputeAuthority, "threadId" | "grants">,
   target: ComputeTargetRef,
   holdId?: ComputeHoldId,
 ) {
   const now = yield* Clock.currentTimeMillis;
   const rows = yield* store.holds.forTarget(target.targetId);
-  // A whole sandbox also serves the threads below the one that reserved it.
   const holders = yield* lineage(store, threadId);
   let selected: Stored<ComputeHold> | null = null;
   for (const row of rows) {
     const h = row.value;
     if (!sameTarget(h.target, target)) continue;
-    if (h.kind === "exclusive" && (!holders.has(h.threadId) || h.state === "draining"))
+    if (h.kind === "exclusive" && (!admits(h, holders, grants) || h.state === "draining"))
       return yield* failure("denied", "lease");
     if (
       (h.threadId === threadId || h.kind === "exclusive") &&

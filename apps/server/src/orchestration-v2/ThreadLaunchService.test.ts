@@ -22,6 +22,7 @@ import {
   CommandId,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
+  EventId,
   GitCommandError,
   MessageId,
   ProjectId,
@@ -68,6 +69,7 @@ import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
+import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
@@ -350,6 +352,7 @@ function makeHarness(options: HarnessOptions = {}) {
   return {
     layer: Layer.mergeAll(
       layerLaunch,
+      layerOrchestrator,
       layerRegistry,
       layerThreadManagement,
       layerTitleRegeneration,
@@ -3445,6 +3448,8 @@ const layerStarts = (startSandbox: ComputeService["Service"]["startSandbox"]) =>
   const dropSandbox = vi.fn(() => Effect.void);
   const layer = layerStub({
     startPlace: () => Effect.succeed({ default: "sandbox" as const }),
+    binding: (_, { threadId }) => Effect.succeed({ threadId, revision: 0, binding: null }),
+    bound: () => Effect.succeed(false),
     parentFiles: () => Effect.succeed(null),
     startSandbox,
     dropSandbox,
@@ -3583,6 +3588,62 @@ it.effect.each([
     assert.equal(runs[1]?.place, "sandbox");
   }).pipe(Effect.provide(harness.layer));
 });
+
+it.effect(
+  "runs the message of a failed new sandbox here once a person took the thread back",
+  () => {
+    const made: Array<unknown> = [];
+    const { layer: compute, dropSandbox } = layerStarts(({ source }) => {
+      made.push(source);
+      return Effect.fail(cannotStart({ reason: "no_room" }));
+    });
+    const harness = makeHarness({
+      adapters: [{ ...adapter, computeV1: true }],
+      compute,
+      git: sandboxGit,
+    });
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const events = yield* EventSink.EventSinkV2;
+      const { threadId } = yield* launches.launch({
+        ...launchInput({
+          command: "command:launch:left",
+          thread: "thread:launch:left",
+          message: "First message",
+        }),
+        place: "sandbox",
+      });
+      const [failed] = (yield* awaitRunStatus(threadId, "failed")).runs;
+      if (!failed) return assert.fail("expected the failed run");
+      const event = {
+        id: EventId.make("event:launch:left"),
+        type: "run.updated" as const,
+        threadId,
+        runId: failed.id,
+        occurredAt: yield* DateTime.now,
+        payload: { ...failed, continuesSandbox: true as const },
+      };
+      yield* events.write({ events: [event] });
+      yield* threads.sendToThread({
+        projectId,
+        commandId: CommandId.make("command:launch:left:next"),
+        threadId,
+        messageId: MessageId.make("message:launch:left:next"),
+        text: "Next message",
+        attachments: [],
+        mode: "auto",
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const { runs } = yield* awaitRunStatus(threadId, "starting");
+      assert.deepInclude(runs[0], { id: failed.id, status: "starting" });
+      assert.isUndefined(runs[0]?.place);
+      assert.lengthOf(made, 1);
+      expect(dropSandbox).toHaveBeenCalledTimes(1);
+    }).pipe(Effect.provide(harness.layer));
+  },
+);
 
 it.effect("gives up a sandbox that is being made, for this machine", () => {
   const making = Deferred.makeUnsafe<void>();

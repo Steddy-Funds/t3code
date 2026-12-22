@@ -2,12 +2,14 @@ import { useAtomValue } from "@effect/atom-react";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import {
   computeConnectionNote,
+  computeEndReason,
   computeFailureCopy,
   computeNeedsAttention,
   computeProviderName,
+  computeSharedLabel,
   computeShortName,
   computeStateLabel,
-  computeStopReason,
+  computeTimeLeft,
   computeWithheldLabel,
   NO_SANDBOX_SKILLS,
 } from "@t3tools/client-runtime/state/compute";
@@ -26,16 +28,30 @@ import { useMessages } from "../../i18n/messages.ts";
 import { computeEnvironment, savedAtLabel, useThreadCompute } from "../../state/compute.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { useOptionalAtomValue } from "../../state/optionalAtom.ts";
+import { environmentThreadShells } from "../../state/threads.ts";
 import { peerLinkEnvironment } from "../../state/peerLinks.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
+import { useNowMinuteMs } from "../usage/UsageLimits.tsx";
 
 /** apps/mobile's ThreadSandboxBar: the sandbox this thread runs in, and nothing on other threads. */
-export function ThreadSandboxBar({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+export function ThreadSandboxBar({
+  threadRef,
+  startShown,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  /** The card of a sandbox start says what happens, so this doesn't. */
+  readonly startShown: boolean;
+}) {
   const status = useThreadCompute(threadRef);
   return status?.binding ? (
-    <BoundSandbox threadRef={threadRef} status={status} binding={status.binding} />
+    <BoundSandbox
+      threadRef={threadRef}
+      startShown={startShown}
+      status={status}
+      binding={status.binding}
+    />
   ) : null;
 }
 
@@ -57,10 +73,12 @@ function useHostLabel(environmentId: EnvironmentId, host: EnvironmentId): string
 
 function BoundSandbox({
   threadRef,
+  startShown,
   status,
   binding,
 }: {
   readonly threadRef: ScopedThreadRef;
+  readonly startShown: boolean;
   readonly status: ComputeBindingStatus;
   readonly binding: ComputeBinding;
 }) {
@@ -69,7 +87,8 @@ function BoundSandbox({
   const [expanded, setExpanded] = useState(false);
   const name = status.targetName;
   const connection = status.connection;
-  const attention = computeNeedsAttention(binding, status);
+  const left = computeTimeLeft(status, useNowMinuteMs(), m);
+  const attention = computeNeedsAttention(binding, status) || left?.soon === true;
   return (
     <View layout={{ gap: 4, paddingLeft: 4, paddingRight: 4, paddingBottom: 4 }}>
       <Pressable
@@ -88,46 +107,36 @@ function BoundSandbox({
           iosRenderer="label"
           layout={{ flex: 1, minWidth: 0 }}
         >
-          {`${name ? computeShortName(name) : m(msg("Sandbox"))} · ${computeStateLabel(binding, connection, m)}`}
+          {`${name ? computeShortName(name) : m(msg("Sandbox"))} · ${left?.soon ? left.label : computeStateLabel(binding, connection, m)}`}
         </Text>
         <Icon name={expanded ? "chevron.up" : "chevron.down"} size={10} color={theme.muted} />
       </Pressable>
-      <SandboxNote threadRef={threadRef} status={status} binding={binding} />
-      {expanded ? <SandboxDetails threadRef={threadRef} status={status} binding={binding} /> : null}
+      {startShown ? null : <SandboxNote status={status} binding={binding} />}
+      {expanded ? (
+        <SandboxDetails
+          threadRef={threadRef}
+          status={status}
+          binding={binding}
+          timeLeft={left?.label ?? null}
+        />
+      ) : null}
     </View>
   );
 }
 
 /** What happened to a sandbox that is not ready, and what is saved of it. */
 function SandboxNote({
-  threadRef: { environmentId, threadId },
   status,
   binding,
 }: {
-  readonly threadRef: ScopedThreadRef;
   readonly status: ComputeBindingStatus;
   readonly binding: ComputeBinding;
 }) {
   const { connection, continues = false } = status;
   const theme = useTheme();
   const m = useMessages();
-  const digest = binding.snapshotDigest;
   const lost = connection === "stopped" || connection === "unreachable";
-  const snapshot = useOptionalAtomValue(
-    digest === null || !lost
-      ? null
-      : computeEnvironment.snapshot({
-          environmentId,
-          input: { threadId, digest, offset: 0, limit: 1 },
-        }),
-  );
-  const page = snapshot === null ? null : AsyncResult.getOrElse(snapshot, () => null);
-  const note = computeConnectionNote(
-    binding,
-    status,
-    page && savedAtLabel(page.snapshot.verifiedAtMs),
-    m,
-  );
+  const note = computeConnectionNote(binding, status, savedAtLabel, m);
   return note ? (
     <View layout={{ gap: 2, paddingLeft: 20 }}>
       <Detail color={theme.foreground}>{note.title}</Detail>
@@ -145,14 +154,21 @@ function SandboxDetails({
   threadRef: { environmentId, threadId },
   status,
   binding,
+  timeLeft,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly status: ComputeBindingStatus;
   readonly binding: ComputeBinding;
+  readonly timeLeft: string | null;
 }) {
   const theme = useTheme();
   const m = useMessages();
-  const { targetName: name, stoppedByT3 } = status;
+  const { targetName: name, connection, ended, savedAtMs, sharedWith = [] } = status;
+  const reason = ended ? computeEndReason(ended, savedAtLabel, m) : null;
+  const [other] = sharedWith;
+  const sharer = useOptionalAtomValue(
+    other ? environmentThreadShells.threadShellAtom({ environmentId, threadId: other }) : null,
+  );
   const host = useHostLabel(environmentId, binding.environmentId) ?? m(msg("Another machine"));
   const digest = binding.snapshotDigest;
   const snapshot = useOptionalAtomValue(
@@ -175,11 +191,18 @@ function SandboxDetails({
           {root}
         </Detail>
       ))}
-      {stoppedByT3 ? (
+      {timeLeft ? <Detail color={theme.muted}>{timeLeft}</Detail> : null}
+      {connection === "ready" && savedAtMs !== undefined ? (
         <Detail color={theme.muted}>
-          {computeStopReason(stoppedByT3, savedAtLabel(stoppedByT3.atMs), m)}
+          {m(msg`Files saved ${{ time: savedAtLabel(savedAtMs) }}`)}
         </Detail>
       ) : null}
+      {other ? (
+        <Detail color={theme.muted}>
+          {computeSharedLabel(sharedWith.length, sharer?.title, m)}
+        </Detail>
+      ) : null}
+      {reason ? <Detail color={theme.muted}>{reason}</Detail> : null}
       {binding.state === "bound" && binding.skillDigest === null ? (
         <Detail color={theme.muted}>{m(NO_SANDBOX_SKILLS)}</Detail>
       ) : null}

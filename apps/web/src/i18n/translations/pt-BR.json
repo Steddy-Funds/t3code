@@ -3497,28 +3497,46 @@
   "e580e017cff4a0da": "Reconectando ao sandbox",
   "6d5c7dd4a5067865": "Uma mensagem enviada agora espera um momento pela conexão.",
   "123db36a7facd2a8": "O sandbox foi encerrado",
-  "7ed80d7a0352d87d": "Sua próxima mensagem inicia um novo. Nenhum dos arquivos dele foi salvo.",
-  "902110bf15a5da4a": "Sua próxima mensagem inicia um novo.",
-  "ed9bacd429a3c87d": "Sua próxima mensagem inicia um novo com os últimos arquivos salvos.",
-  "6493fb9c132a3d44": ["Sua próxima mensagem inicia um novo com os arquivos de ", ["time"], "."],
-  "2e323b126e2154e3": "Ele não tem snapshot, então as alterações feitas nele foram perdidas.",
-  "a60092cb75f09de6": "Os arquivos dele estão salvos.",
-  "98c4f9f5e2c52a34": "O último snapshot tem os arquivos dele. As alterações posteriores foram perdidas.",
-  "b9c7280c5641e79a": [
-    "Os arquivos dele estão salvos até ",
-    ["time"],
-    ". As alterações posteriores foram perdidas."
-  ],
   "81988266c964a2e5": "Este sandbox não responde",
   "b3d5959f38959d97": "Ele ainda pode estar em execução. Não há snapshot dos arquivos dele.",
-  "535707b298837657": "Ele ainda pode estar em execução. O último snapshot tem os arquivos dele.",
   "732f4361f43b4ee6": [
     "Ele ainda pode estar em execução. Os arquivos dele estão salvos até ",
     ["time"],
     "."
   ],
+  "7d761d9c26b5742e": "Os limites de gastos terminaram",
+  "d341b987aa7f64d2": "Não há espaço para outro sandbox",
+  "1917eb2be237fefe": "Limite de gastos atingido",
+  "133d5146c6edbcc4": "Não disponível para esta thread",
+  "902110bf15a5da4a": "Sua próxima mensagem inicia um novo.",
+  "a60092cb75f09de6": "Os arquivos dele estão salvos.",
+  "7ed80d7a0352d87d": "Sua próxima mensagem inicia um novo. Nenhum dos arquivos dele foi salvo.",
+  "2e323b126e2154e3": "Ele não tem snapshot, então as alterações feitas nele foram perdidas.",
+  "6493fb9c132a3d44": ["Sua próxima mensagem inicia um novo com os arquivos de ", ["time"], "."],
+  "b9c7280c5641e79a": [
+    "Os arquivos dele estão salvos até ",
+    ["time"],
+    ". As alterações posteriores foram perdidas."
+  ],
+  "1f817b97337cbb80": "O T3 Code não o parou.",
+  "b9c9b7fe0602fb16": ["Parado em ", ["time"], " ao atingir o limite de tempo."],
   "921fc5ec4c3fb92d": ["Parado em ", ["time"], " porque ninguém o usava."],
+  "9b3f4da5650c4eca": ["Parado em ", ["time"], " no T3 Code."],
   "6f47c94508a62c91": ["Parado em ", ["time"], ", quando as threads dele foram concluídas."],
+  "fa9c4fc3506bab15": ["Restam ", ["minutes"], " min"],
+  "649ae71a167b27d1": ["Restam ", ["hours"], " h ", ["minutes"], " min"],
+  "34875a61fa45e389": [
+    [
+      "others",
+      "plural",
+      {
+        "one": ["Compartilhado com mais ", ["others"], " thread"],
+        "other": ["Compartilhado com mais ", ["others"], " threads"]
+      }
+    ]
+  ],
+  "aa0af369f138a1dc": ["Compartilhado com ", ["title"]],
+  "e542a04199695cda": ["Compartilhado com ", ["title"], " e mais ", ["more"]],
   "e953b05bfec4827f": "Nenhuma skill neste sandbox",
   "dc5e6321a4f44ff9": [
     ["count"],
@@ -3597,21 +3615,20 @@
   "0270c948591b5cf3": "Requer um primeiro commit",
   "6a610553c231bfa0": "Não com submódulos do Git",
   "609ca6c067258cb9": "Somente a pasta raiz de um repositório",
-  "7d761d9c26b5742e": "Os limites de gastos terminaram",
   "31f7174f9ad464b3": ["Os limites de gastos terminaram em ", ["day"]],
-  "133d5146c6edbcc4": "Não disponível para esta thread",
   "fa573a27b9e5048b": [["cpu"], " CPU · ", ["memory"], " GB"],
   "82e7611c92ba3176": "O provedor de sandboxes",
   "9754a05005797367": "Criar sandbox",
   "16e73dea6ac14140": "Restaurar arquivos",
   "1c1f6a7782fe141d": "Copiar o projeto",
   "f39cd41fb306c90f": ["Copiar ", ["branch"]],
-  "85084a869b90f29c": "Sandbox pronto",
   "fd9f22f821fc72e3": ["Novo sandbox pronto · arquivos de ", ["time"]],
+  "10e1f71186a33649": "Novo sandbox pronto · o trabalho não salvo foi perdido",
+  "0b9356f3d96dddc2": "Novo sandbox pronto · o trabalho do anterior foi perdido",
+  "85084a869b90f29c": "Sandbox pronto",
   "47791ef5f246e6a4": "Criando um sandbox",
   "20da0db983614a70": "Sandbox cancelado",
   "b93d541398c19563": "O sandbox não foi criado",
-  "d341b987aa7f64d2": "Não há espaço para outro sandbox",
   "aff058fc395d7d77": [
     ["machine"],
     " permite ",
@@ -3626,7 +3643,6 @@
     ["memory"],
     " GB para todos os sandboxes juntos."
   ],
-  "1917eb2be237fefe": "Limite de gastos atingido",
   "e49d5d5a797e3149": [
     ["used"],
     " de ",
@@ -13472,6 +13488,7 @@
   "b3adaef0181ba1e9": "Gerenciar sandboxes",
   "da9fc3b3f4c44b57": ["Roda em um sandbox: ", ["provider"], " em ", ["host"]],
   "c5d1815fceeb6de9": ["Sandbox: ", ["state"]],
+  "1a92f659204eb689": ["Arquivos salvos: ", ["time"]],
   "b640ef8bf9d50222": "Escolher um sandbox…",
   "5e21f3a8755f865d": "Gerenciar",
   "bca1d5056c6db56d": [["resources"], " livres"],

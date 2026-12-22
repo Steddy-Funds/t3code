@@ -27,7 +27,7 @@ import * as Stream from "effect/Stream";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import type { ComputeService } from "../compute/ComputeService.ts";
-import { layerStub, layerUnbound } from "../compute/ComputeService.testkit.ts";
+import { layerStub, layerUnbound, sandboxBinding } from "../compute/ComputeService.testkit.ts";
 import { failure } from "../compute/Core.ts";
 import { cannotStart } from "../compute/Start.ts";
 import * as ServerConfig from "../config.ts";
@@ -52,6 +52,7 @@ import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -95,6 +96,7 @@ interface LaunchFixtureOptions {
   readonly providers?: ReadonlyArray<ServerProvider>;
   readonly refreshedProviders?: ReadonlyArray<ServerProvider>;
   readonly startsTurns?: boolean;
+  readonly resolveSandboxPolicy?: RuntimePolicy.RuntimePolicyV2Shape["resolve"];
 }
 
 const makeLaunchFixture = (options: LaunchFixtureOptions) => {
@@ -123,6 +125,9 @@ const makeLaunchFixture = (options: LaunchFixtureOptions) => {
     adapterRegistry: ProviderAdapterRegistry.layerFromAdapters(options.adapters ?? [codexAdapter]),
     runEffectWorker: options.startsTurns ?? false,
     threadLaunch: layerOnMachine(),
+    ...(options.compute && options.resolveSandboxPolicy
+      ? { sandbox: { compute: options.compute, resolve: options.resolveSandboxPolicy } }
+      : {}),
     providerRegistry: ProviderRegistryMock.layer(options.providers, options.refreshedProviders),
     ...(options.serverSettings === undefined ? {} : { settings: options.serverSettings }),
   });
@@ -1088,6 +1093,155 @@ it.effect.each([
     const { runs } = yield* threads.getThreadProjection(threadId);
     assert.equal(runs[0]?.status, "interrupted");
     assert.equal(runs[1]?.place, "sandbox");
+  }).pipe(Effect.provide(harness.layer));
+});
+
+it.effect.each([
+  { outcome: "goes on in a new one" },
+  { outcome: "waits when a limit refuses a new one" },
+  { outcome: "ends with a Stop during the pause" },
+  { outcome: "ends with a Stop while one is made" },
+] as const)("a load pause that outlasts the sandbox $outcome", ({ outcome }) => {
+  const refused = outcome.includes("limit");
+  const stopsPause = outcome.includes("during the pause");
+  const stopsStart = outcome.includes("is made");
+  let ended = false;
+  let made = 0;
+  const making = Deferred.makeUnsafe<void>();
+  const compute = layerStub({
+    startPlace: () => Effect.succeed({ default: "sandbox" as const }),
+    binding: (_, { threadId }) =>
+      Effect.sync(() => ({
+        threadId,
+        revision: 1,
+        binding: sandboxBinding(threadId),
+        ...(ended && { ended: { reason: "time" as const }, continues: true as const }),
+      })),
+    bound: () => Effect.sync(() => made > 0),
+    parentFiles: () => Effect.succeed(null),
+    startSandbox: () =>
+      Effect.suspend(() => {
+        made += 1;
+        if (made === 2 && refused) return Effect.fail(cannotStart({ reason: "limits_ended" }));
+        if (made === 2 && stopsStart)
+          return Deferred.succeed(making, undefined).pipe(Effect.andThen(Effect.never));
+        ended = false;
+        return Effect.succeed({ adapterName: "Docker Sandboxes" });
+      }),
+  });
+  const harness = makeSandboxFixture({
+    adapters: [{ ...codexAdapter, computeV1: true, openSession: () => Effect.never }],
+    compute,
+    git: sandboxGit,
+    startsTurns: true,
+    resolveSandboxPolicy: ({ thread, modelSelection: { instanceId }, openSandbox }) =>
+      Effect.suspend(() =>
+        ended && openSandbox
+          ? Effect.fail(
+              new RuntimePolicy.RuntimePolicyResolveError({
+                projectId: thread.projectId,
+                providerInstanceId: instanceId,
+                computeFailure: "The sandbox has ended.",
+                computeCode: "not_found",
+              }),
+            )
+          : Effect.succeed({
+              cwd: null,
+              runtimeMode: thread.runtimeMode,
+              interactionMode: thread.interactionMode,
+            }),
+      ),
+  });
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+    const { threadId } = yield* launches.launch({
+      ...launchInput({
+        command: "command:launch:paused",
+        thread: "thread:launch:paused",
+        message: "First message",
+      }),
+      place: "sandbox",
+    });
+    const started = yield* awaitRunStatus(threadId, "starting");
+    yield* threads.dispatch({
+      type: "thread.load-pause.set",
+      commandId: CommandId.make("command:launch:paused:set"),
+      threadId,
+      runId: started.runs[0]!.id,
+      episodeId: "episode",
+      reason: { rule: "load", value: 4, threshold: 3, shareOfLoad: 0.5 },
+      containersPaused: [],
+    });
+    ended = true;
+    if (stopsPause)
+      yield* threads.dispatch({
+        type: "run.interrupt",
+        commandId: CommandId.make("command:launch:paused:stop"),
+        threadId,
+        runId: started.runs[0]!.id,
+      });
+    yield* threads.dispatch({
+      type: "thread.load-pause.clear",
+      commandId: CommandId.make("command:launch:paused:clear"),
+      threadId,
+      episodeId: "episode",
+    });
+
+    const said = Effect.map(threads.getThreadProjection(threadId), ({ messages }) =>
+      messages.filter(({ role }) => role === "user").map(({ text }) => text),
+    );
+    const awaitLatest = (status: string, ordinal: number) =>
+      threads.streamStoredEventsFrom({ threadId }).pipe(
+        Stream.filter(
+          ({ event }) =>
+            event.type === "run.updated" &&
+            event.payload.ordinal === ordinal &&
+            event.payload.status === status &&
+            (status !== "starting" || event.payload.continuesSandbox === true),
+        ),
+        Stream.runHead,
+      );
+    const continued = ["First message", "Continue where you left off."];
+    if (stopsPause) {
+      assert.deepEqual(yield* said, ["First message"]);
+    } else if (stopsStart) {
+      yield* Deferred.await(making);
+      assert.isTrue(yield* tracker.cancel(threadId));
+      yield* awaitLatest("interrupted", 2);
+    } else {
+      yield* awaitLatest(refused ? "failed" : "starting", 2);
+    }
+    const { runs, thread, turnItems } = yield* threads.getThreadProjection(threadId);
+    assert.isNull(thread.loadPause ?? null);
+    assert.lengthOf(runs, stopsPause ? 1 : 2);
+    assert.equal(made, stopsPause ? 1 : 2);
+    if (!stopsPause) assert.deepEqual(yield* said, continued);
+    if (refused) {
+      const item = turnItems.findLast(({ type }) => type === "error");
+      assert.equal(item?.type === "error" && item.failure.sandbox?.problem?.reason, "limits_ended");
+    }
+    if (!refused && !stopsPause && !stopsStart) return;
+
+    // Only a person's next message makes another one.
+    yield* threads.sendToThread({
+      projectId,
+      commandId: CommandId.make("command:launch:paused:next"),
+      threadId,
+      messageId: MessageId.make("message:launch:paused:next"),
+      text: "Next message",
+      attachments: [],
+      mode: "auto",
+      createdBy: "user",
+      creationSource: "web",
+    });
+    yield* awaitLatest("starting", stopsPause || refused ? 2 : 3);
+    assert.equal(made, stopsPause ? 2 : 3);
+    assert.deepEqual(yield* said, [
+      ...(stopsPause ? ["First message"] : continued),
+      "Next message",
+    ]);
   }).pipe(Effect.provide(harness.layer));
 });
 

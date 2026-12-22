@@ -24,7 +24,8 @@ import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
-import { layerUnbound } from "../src/compute/ComputeService.testkit.ts";
+import { layerEmptyStore, layerUnbound } from "../src/compute/ComputeService.testkit.ts";
+import type { ComputeService } from "../src/compute/ComputeService.ts";
 import * as CheckpointStore from "../src/checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../src/config.ts";
 import * as McpSessionRegistryTestkit from "../src/mcp/McpSessionRegistry.testkit.ts";
@@ -226,6 +227,11 @@ export interface ProviderReplayLayerOptions {
    * orchestrator offers. It is a reference, so the layer's type cannot name it.
    */
   readonly continuationRequests?: Layer.Layer<never>;
+  /** For turns in a sandbox, whose policy the scenario's workspace can't give. */
+  readonly sandbox?: {
+    readonly compute: Layer.Layer<ComputeService>;
+    readonly resolve: RuntimePolicy.RuntimePolicyV2Shape["resolve"];
+  };
 }
 
 export function runOrchestratorV2ProviderReplayScenario<
@@ -359,11 +365,13 @@ export function layerWithRegistry<Error>(
     layerContinuationRequests,
     RuntimePolicy.layerEnforcingCeiling.pipe(
       Layer.provide(
-        scenario.runtimePolicyOverride === undefined
-          ? layerScenarioWorkspacePolicy
-          : RuntimePolicy.layerWithOverride(scenario.runtimePolicyOverride).pipe(
-              Layer.provide(layerScenarioWorkspacePolicy),
-            ),
+        options.sandbox !== undefined
+          ? Layer.succeed(RuntimePolicy.RuntimePolicyV2, { resolve: options.sandbox.resolve })
+          : scenario.runtimePolicyOverride === undefined
+            ? layerScenarioWorkspacePolicy
+            : RuntimePolicy.layerWithOverride(scenario.runtimePolicyOverride).pipe(
+                Layer.provide(layerScenarioWorkspacePolicy),
+              ),
       ),
     ),
     layerProjectionStore,
@@ -412,7 +420,13 @@ export function layerWithRegistry<Error>(
         ).pipe(Layer.provide(layerThreadWorktreeRestore)),
   );
   const layerReplayRuntime = Layer.mergeAll(
-    RuntimeLayer.layerCore.pipe(Layer.provide(layerUnbound)),
+    RuntimeLayer.layerCore.pipe(
+      Layer.provide(
+        options.sandbox === undefined
+          ? layerUnbound
+          : Layer.merge(options.sandbox.compute, layerEmptyStore),
+      ),
+    ),
     RuntimeLayer.layerEventSink,
     EffectOutbox.layer,
     // The same memoized instances the orchestrator and run execution service use.

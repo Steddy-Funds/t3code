@@ -185,6 +185,7 @@ import { CommandReceiptStoreV2, type CommandReceiptV2 } from "./CommandReceiptSt
 import { idleCompactionWindow } from "./IdleCompaction.ts";
 import {
   isLoadPauseInterrupt,
+  isMakingSandbox,
   LOAD_PAUSE_CONTINUATION_ID_PREFIX,
   LOAD_PAUSE_INTERRUPT_REASON,
 } from "./LoadPausePolicy.ts";
@@ -16487,6 +16488,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandId: command.commandId,
         commandType: command.type,
         cause: `Run ${command.runId} on thread ${command.threadId} is no longer live.`,
+      });
+    }
+    if (isMakingSandbox(run)) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Run ${command.runId} on thread ${command.threadId} is waiting for its sandbox.`,
       });
     }
     const now = yield* DateTime.now;

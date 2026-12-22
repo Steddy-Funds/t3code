@@ -199,6 +199,7 @@ export const makeMcpTestBaseLayer = (options?: {
   readonly runEffectWorker?: boolean;
   readonly recoverOnStartup?: boolean;
   readonly databaseLayer?: ProviderReplayHarness.ProviderReplayLayerOptions["databaseLayer"];
+  readonly sandbox?: ProviderReplayHarness.ProviderReplayLayerOptions["sandbox"];
   readonly adapterRegistry?: Layer.Layer<ProviderAdapterRegistry.ProviderAdapterRegistryV2>;
   readonly providerRegistry?: Layer.Layer<ProviderRegistry.ProviderRegistry>;
   /** For a test with a launch service of its own: only one may take the requests for a sandbox. */
@@ -220,6 +221,7 @@ export const makeMcpTestBaseLayer = (options?: {
     layerAdapters,
     {
       databaseLayer: layerDatabase,
+      ...(options?.sandbox !== undefined ? { sandbox: options.sandbox } : {}),
       ...(options?.recoverOnStartup === true
         ? { recoverOnStartup: true }
         : { runEffectWorker: options?.runEffectWorker ?? false }),

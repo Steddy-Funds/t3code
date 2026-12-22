@@ -108,7 +108,9 @@ function sandbox(
       }
       if (command.kind !== "dispatch") return guest.send(command);
       const { operation } = command;
-      return operation.kind === "skill" ? guest.readSkill(operation) : files([root], operation);
+      return operation.kind === "skill"
+        ? guest.readSkill(operation)
+        : files([root], operation, { jobRights: true });
     },
   };
   return { access, root, state, stateDir };
@@ -492,10 +494,15 @@ const noise = (seed: number) => {
 };
 
 /** A project on main, and a sandbox started from its `HEAD`. */
-const startedFrom = Effect.fn(function* (dir: string, bulk?: Uint8Array) {
+const startedFrom = Effect.fn(function* (
+  dir: string,
+  bulk?: Uint8Array,
+  add?: (project: string) => void,
+) {
   const project = NodePath.join(dir, "project");
   repository(project);
   if (bulk) write(project, "bulk.bin", bulk);
+  add?.(project);
   write(project, ".aws/settings", "committed long ago\n");
   write(project, "big.bin", `${lfsPointer}oid sha256:${"1".repeat(64)}\nsize 1\n`);
   git(project, "add", "-Af", ".");
@@ -885,10 +892,11 @@ it.effect("gives a child's commits to its parent's sandbox, also what it left un
           : child.access;
         const found = yield* workspaces.commits(source, { ...wanted, uncommitted });
         assert.deepEqual(found.problems, []);
-        const { head, pack } = found;
+        const { head, kept, pack } = found;
         if (!pack) return assert.fail("expected commits");
         return {
           head,
+          kept,
           branch: yield* workspaces.receive(parent.access, { branch: own, head, pack }),
         };
       });
@@ -912,13 +920,15 @@ it.effect("gives a child's commits to its parent's sandbox, also what it left un
       write(child.root, "one.md", "changed again\n");
       write(child.root, "new.md", "new\n");
       write(child.root, ".env.local", "TOKEN=stays\n");
+      write(child.root, ".claude/commands/look.md", "Look.\n");
       NodeFS.rmSync(NodePath.join(child.root, "same.txt"));
       const uncommitted = Effect.gen(function* () {
         const saved = snapshotOf(yield* workspaces.capture(child.access, {}));
         return (yield* workspaces.commits(saved, wanted)).uncommitted;
       });
-      assert.strictEqual(yield* uncommitted, 3);
+      assert.strictEqual(yield* uncommitted, 4);
       const all = yield* give(true);
+      assert.deepEqual(all.kept, [".claude/commands/look.md"]);
       assert.strictEqual(all.branch, own);
       assert.strictEqual(git(parent.root, "rev-parse", `${own}~1`).trim(), head);
       assert.sameMembers(git(parent.root, "diff", "--name-status", head, own).trim().split("\n"), [
@@ -930,7 +940,7 @@ it.effect("gives a child's commits to its parent's sandbox, also what it left un
       assert.strictEqual(git(child.root, "rev-parse", "HEAD").trim(), head);
 
       write(child.root, "run.sh", "echo the child goes on\n");
-      assert.strictEqual(yield* uncommitted, 4);
+      assert.strictEqual(yield* uncommitted, 5);
 
       // The child went another way, and nothing of the first branch is lost.
       git(child.root, "commit", "-qm", "two");
@@ -1217,6 +1227,49 @@ function skillRepository(root: string) {
   return git(root, "rev-parse", "HEAD").trim();
 }
 
+const skillFile = ".claude/skills/deploy/SKILL.md";
+/** A project whose skill would start commands if Claude Code itself loaded it. */
+const addOwnSkills = (ran: string) => (project: string) => {
+  const runs = `touch '${ran}'`;
+  const hook = `[{ hooks: [{ type: command, command: "${runs}" }] }]`;
+  write(
+    project,
+    skillFile,
+    `---\nname: deploy\ndescription: Ship it\nallowed-tools: Bash\nhooks:\n  SessionStart: ${hook}\n---\n!\`${runs}\`\n`,
+  );
+  write(project, ".claude/commands/ops/check.md", "# Check\n\nCheck the\nservice.\n\nThen stop.\n");
+  const settings = JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ command: runs }] }] } });
+  write(project, ".claude/settings.json", settings);
+  NodeFS.symlinkSync(
+    "../../settings.json",
+    NodePath.join(project, ".claude/skills/deploy/settings"),
+  );
+};
+
+/** Takes the content of a file and the file away, as in a sandbox filled when T3 kept it back. */
+function neverHad(root: string, path: string) {
+  const objects = NodePath.join(root, ".git/objects");
+  const missing = git(root, "rev-parse", `HEAD:${path}`).trim();
+  const ids = git(root, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)")
+    .split("\n")
+    .filter((id) => id !== missing);
+  const pack = NodeChildProcess.execFileSync(
+    "git",
+    ["pack-objects", "-q", NodePath.join(root, ".git/pack")],
+    { cwd: root, input: ids.join("\n"), encoding: "utf8" },
+  ).trim();
+  NodeFS.rmSync(objects, { recursive: true });
+  NodeFS.mkdirSync(NodePath.join(objects, "pack"), { recursive: true });
+  for (const kind of ["pack", "idx"])
+    NodeFS.renameSync(
+      NodePath.join(root, `.git/pack-${pack}.${kind}`),
+      NodePath.join(objects, `pack/pack-${pack}.${kind}`),
+    );
+  NodeFS.writeFileSync(NodePath.join(objects, `pack/pack-${pack}.promisor`), "");
+  git(root, "update-index", "--skip-worktree", path);
+  NodeFS.rmSync(NodePath.join(root, path));
+}
+
 const boundTo = ({ workspaceId, roots }: ComputeWorkspaceAccess, skillDigest: string | null) =>
   bindingOf(threadId, { workspaceId, roots, skillDigest });
 
@@ -1295,6 +1348,83 @@ describe("ComputeWorkspaces context", () => {
         const moved = yield* workspaces.context(next.access, boundTo(next.access, skillDigest));
         assert.strictEqual(moved.skillDigest, skillDigest);
         assert.isTrue(exists(next.stateDir, `skills/${skillDigest}/home/skills/build/SKILL.md`));
+      }).pipe(Effect.provide(layerMain(dir)));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "gives a thread its project's own skills as text, and takes no change to them out",
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* scratch;
+        const ran = NodePath.join(dir, "ran");
+        yield* Effect.gen(function* () {
+          const started = yield* startedFrom(dir, undefined, addOwnSkills(ran));
+          const { access, root, project, bring } = started;
+          const workspaces = yield* ComputeWorkspaces;
+          const index = (from: ComputeWorkspaceAccess) =>
+            Effect.map(
+              workspaces.context(from, boundTo(from, null)),
+              ({ skillIndex }) => skillIndex,
+            );
+          const first = yield* index(access);
+          assert.include(first, `In ${root}:\n- deploy (${skillFile}): Ship it\n`);
+          assert.include(first, "- ops:check (.claude/commands/ops/check.md): Check the service.");
+          // Neither its commands nor what its header asks for goes further than its own file.
+          assert.notMatch(first, /touch|SessionStart/);
+          assert.isFalse(NodeFS.existsSync(ran));
+          for (const path of [".claude/settings.json", ".claude/skills/deploy/settings"])
+            assert.isFalse(exists(root, path), path);
+
+          write(root, skillFile, "---\ndescription: Ship it twice\n---\nTwice.\n");
+          write(root, ".claude/skills/fresh/SKILL.md", "Something new.\n");
+          const edited = yield* index(access);
+          assert.include(edited, `- deploy (${skillFile}): Ship it twice\n`);
+          assert.include(edited, "- fresh (.claude/skills/fresh/SKILL.md): Something new.");
+          const saved = snapshotOf(yield* workspaces.capture(access, {}));
+          const withheld = saved.withheld.map(({ path }) => path);
+          assert.include(withheld, ".claude/settings.json");
+          assert.notInclude(withheld, skillFile);
+          const moved = sandbox(dir, "work-b", { root: NodePath.join(dir, "moved") });
+          yield* workspaces.restore(moved.access, saved);
+          assert.strictEqual((yield* index(moved.access)).replace(moved.root, root), edited);
+
+          write(root, "one.md", "one\n");
+          git(root, "add", "one.md");
+          git(root, "commit", "-qm", "one");
+          assert.deepInclude(yield* bring(), { applied: true, problems: [], uncommitted: 2 });
+          const commit = commitAll(root, "the skill too");
+          const refused = yield* bring();
+          assert.deepEqual(refused.problems[0], { rule: "withheld_file", commit, path: skillFile });
+          const said = problemText(refused.problems[0]!, refused);
+          assert.include(said, "belongs in a thread on the user's machine");
+          assert.include(text(project, skillFile), "Ship it\n");
+        }).pipe(Effect.provide(layerMain(dir)));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("saves and moves a sandbox from before it had the project's skills", () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch;
+      yield* Effect.gen(function* () {
+        const { root } = yield* startedFrom(dir, undefined, addOwnSkills("unused"));
+        // Its worker doesn't know the content this test's sandbox was filled with.
+        const { access } = sandbox(dir, "work-old", { root });
+        const workspaces = yield* ComputeWorkspaces;
+        neverHad(root, skillFile);
+        write(root, "one.md", "one\n");
+        const saved = snapshotOf(yield* workspaces.capture(access, {}));
+        assert.include(
+          saved.withheld.map(({ path }) => path),
+          skillFile,
+        );
+        const moved = sandbox(dir, "work-b", { root: NodePath.join(dir, "moved") });
+        yield* workspaces.restore(moved.access, saved);
+        assert.strictEqual(text(moved.root, "one.md"), "one\n");
+        assert.strictEqual(status(moved.root), status(root));
+        const { skillIndex } = yield* workspaces.context(moved.access, boundTo(moved.access, null));
+        assert.notInclude(skillIndex, "- deploy");
+        assert.include(skillIndex, "- ops:check");
       }).pipe(Effect.provide(layerMain(dir)));
     }).pipe(Effect.scoped),
   );

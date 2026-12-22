@@ -253,6 +253,28 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
         Effect.flip(files([root], { kind: "read", path: `${root}/s/${name}`, offset: 0 }));
       assert.equal((yield* raw("a")).reason, "roots");
       assert.equal((yield* raw("credentials.ts")).reason, "withheld");
+      // A job can read the project's own skills, but no settings, and nothing through a link to them.
+      yield* exec(
+        "mkdir -p s/.claude/skills/x; cd s/.claude; echo a > settings.json; echo b > skills/x/SKILL.md; ln -s ../../settings.json skills/x/up; ln -s .. skills/out",
+      );
+      const read = (path: string) =>
+        channel.request(
+          message({
+            kind: "dispatch",
+            operation: { kind: "read", path: `${root}/s/.claude/${path}`, offset: 0 },
+          }),
+        );
+      assert.deepInclude(yield* read("skills/x/SKILL.md"), { content: "b\n" });
+      for (const path of ["settings.json", "skills/x/up", "skills/out/settings.json"])
+        assert.equal((yield* Effect.flip(read(path))).code, "denied", path);
+      const listed = channel.request(
+        message({
+          kind: "dispatch",
+          operation: { kind: "list", path: `${root}/s/.claude/skills/out` },
+        }),
+      );
+      assert.equal((yield* Effect.flip(listed)).code, "denied");
+      assert.equal((yield* raw(".claude/skills/x/SKILL.md")).reason, "withheld");
       const outside = yield* run({ kind: "exec", command: "pwd", cwd: "/" }).pipe(Effect.flip);
       assert.deepInclude(outside, { code: "denied", reason: "roots" });
     }),

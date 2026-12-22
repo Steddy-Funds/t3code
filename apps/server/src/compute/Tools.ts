@@ -211,7 +211,7 @@ export const computeTools = [
   ),
   tool(
     "list_compute",
-    "List the running sandboxes this thread may use, in the order T3 Code would choose them, with what is free in each right now, and what a `new` one would cost. Use one with room before you create another, unless the user asked for a new one. A `shared` one runs for another thread. bind_compute with a revision source gives this thread a folder and an account of its own there, with its own project's files. The two can't read or stop each other's work, but they share CPU, memory and network, local servers included. It needs no reservation, so what is free can change. From a sandbox, a thread can send a single job to another with offload_compute. Never starts a sandbox.",
+    "List the running sandboxes this thread may use, in the order T3 Code would choose them, with what is free in each right now, and what a `new` one would cost. If the work needs a certain size, pass it as `resources`: all of these then have it. Use one with room before you create another, unless the user asked for a new one. A `shared` one runs for another thread. bind_compute with a revision source gives this thread a folder and an account of its own there, with its own project's files. The two can't read or stop each other's work, but they share CPU, memory and network, local servers included. It needs no reservation, so what is free can change. From a sandbox, a thread can send a single job to another with offload_compute. Never starts a sandbox.",
     ComputeListInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.advise(a, i),
   ),

@@ -66,7 +66,7 @@ import { bringMachineWork } from "./Switch.ts";
 import { CopyMoved, isTaken } from "./WorkspaceAccess.ts";
 
 const toGib = (bytes: number) => Math.round((bytes / 1024 ** 3) * 10) / 10;
-const AMOUNT = {
+export const AMOUNT = {
   cpuMillicores: (millicores: number) => millicores / 1000,
   memoryBytes: toGib,
   diskBytes: toGib,

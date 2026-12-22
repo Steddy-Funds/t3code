@@ -957,6 +957,48 @@ it.effect("tells a thread what the user lets it create while nothing is made wit
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("suggests a new sandbox that has what was asked for, and says when none does", () =>
+  Effect.gen(function* () {
+    const { service, store } = yield* fixture([]);
+    const { value: grant } = (yield* store.grants.get(ComputeGrantId.make("new")))!;
+    const { adapterId } = boat;
+    const products = ["small", "default"];
+    const policy = {
+      ...budget.policy,
+      endsAtMs: now + 3_600_000,
+      maxTtlSeconds: 600,
+      quota: { cpuMillicores: 8000, memoryBytes: 16 * GIB, diskBytes: 100 * GIB },
+      rates: [
+        ...budget.policy.rates,
+        ...products.map((product, index) => ({ adapterId, product, hourlyMicros: index + 1 })),
+      ],
+    };
+    yield* service.setBudget(admin, { ...budget, policy });
+    const suggested = (cpus: number, gib: number, disk: number) =>
+      service
+        .advise(owner, {
+          threadId,
+          resources: { cpuMillicores: cpus * 1000, memoryBytes: gib * GIB, diskBytes: disk * GIB },
+        })
+        .pipe(Effect.map((advised) => advised.new));
+    assert.deepInclude(yield* suggested(1, 6, 20), {
+      provider: "sbx",
+      resources: { cpuMillicores: 2000, memoryBytes: 6 * GIB, diskBytes: 20 * GIB },
+    });
+    yield* revokeCreate(store);
+    yield* store.grants.insert({
+      ...grant,
+      grantId: ComputeGrantId.make("new at Boat"),
+      scope: { kind: "create", adapterId, products },
+    });
+    assert.deepInclude(yield* suggested(2, 4, 10), { product: "small" });
+    assert.deepInclude(yield* suggested(4, 8, 10), { product: "default" });
+    assert.deepEqual(yield* suggested(8, 16, 10), {
+      problem: "No sandbox you may create has 8 CPUs, 16 GB of memory and 10 GB of disk.",
+    });
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("requires a grant and priced budget, rounds up, and replays one explicit creation", () =>
   Effect.gen(function* () {
     const { service, calls, state, store } = yield* fixture([]);

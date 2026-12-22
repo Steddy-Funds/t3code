@@ -1,5 +1,6 @@
 import type {
   ComputeAdapter,
+  ComputeCreateGrant,
   ComputeEligibility,
   ComputeFailure,
   ComputeListInput,
@@ -11,14 +12,14 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
 import { observe } from "./Accounting.ts";
-import { nextSandbox } from "./Allowance.ts";
+import { nextSandbox, productSize } from "./Allowance.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
-import { pickedProvider, publicResult, readBinding, ref, sameTarget } from "./Core.ts";
+import { pickedProvider, publicResult, readBinding, ref, sameTarget, type Store } from "./Core.ts";
 import { STOP_AHEAD_MS } from "./Drivers.ts";
-import { inventoryView } from "./Placement.ts";
+import { dimensions, fits, inventoryView } from "./Placement.ts";
 import type { ControllerPorts } from "./Routing.ts";
-import { cannotStart } from "./Start.ts";
+import { AMOUNT, cannotStart } from "./Start.ts";
 
 const usd = (micros: number) => micros / 1_000_000;
 
@@ -61,6 +62,26 @@ export interface ComputeAdvice {
         readonly docker?: true;
       };
 }
+
+/** Those of `rights` that can make a sandbox with this much. */
+const holding = Effect.fn("ComputeAdvice.holding")(function* (
+  store: Store,
+  rights: ReadonlyArray<typeof ComputeCreateGrant.Type>,
+  needed: ComputeResources,
+) {
+  const quota = (yield* store.budget.get(1))?.value.policy.quota;
+  if (quota && !fits(needed, quota)) return [];
+  const able = yield* Effect.forEach(rights, (right) =>
+    Effect.map(store.adapters.get(right.adapterId), (adapter) => ({
+      ...right,
+      products: right.products.filter((product) => {
+        const size = adapter && productSize(adapter.value.provider, product);
+        return !size || fits(needed, { ...needed, ...size });
+      }),
+    })),
+  );
+  return able.filter(({ products }) => products.length);
+});
 
 /** What T3 would choose for a thread, best first, and what a new sandbox would cost it. */
 export function advice(
@@ -114,7 +135,14 @@ export function advice(
         ? [scope]
         : [],
     );
-    const next = yield* nextSandbox(ports, threadId, rights);
+    const needed = input.resources;
+    const able = needed ? yield* holding(store, rights, needed) : rights;
+    if (needed && rights.length && !able.length) {
+      const [cpus, memory, disk] = dimensions.map((key) => AMOUNT[key](needed[key]));
+      const problem = `No sandbox you may create has ${cpus} CPUs, ${memory} GB of memory and ${disk} GB of disk.`;
+      return { sandboxes, new: { problem } };
+    }
+    const next = yield* nextSandbox(ports, threadId, able, undefined, needed);
     if (!next) return { sandboxes };
     if ("problem" in next)
       return { sandboxes, new: { problem: cannotStart(next.problem).message } };

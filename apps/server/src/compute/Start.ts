@@ -177,7 +177,12 @@ export interface ComputeStartInput {
   readonly threadId: ThreadId;
   /** Null when it can't be read. Then only a saved snapshot can fill the sandbox. */
   readonly source:
-    | { readonly commit: string; readonly branch?: string }
+    | {
+        readonly commit: string;
+        readonly branch?: string;
+        /** With what the project's checkout has beside that commit, which it is on. */
+        readonly uncommitted?: true;
+      }
     /** Its parent's files, from `parentFiles`, or a run's, from `runSource`. */
     | { readonly snapshotDigest: ComputeDigest }
     | null;
@@ -585,10 +590,12 @@ export function starts(
       });
       return {};
     }
+    const { uncommitted, ...revision } = source;
     yield* bind(actor, {
       ...request,
       expectedRevision,
-      source: { kind: "revision", ...source },
+      source: { kind: "revision", ...revision },
+      ...(uncommitted && { uncommitted }),
     });
     return {};
   }, publicResult);

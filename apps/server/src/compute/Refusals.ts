@@ -178,17 +178,25 @@ function explain(failure: Refused) {
         ? forAgent("A job still runs in the sandbox. Wait for it, or end it with compute_cancel.")
         : reason === "lease"
           ? forAgent("Other threads still use that sandbox.")
-          : reason === "roots"
+          : reason === "unsaved"
             ? forAgent(
-                "That folder holds another thread's files, and T3 does not replace them. To work on those files, bind with source kind `worker`. For files of its own, this thread needs another sandbox: see list_compute.",
+                "An earlier job of this thread left files in its folder there, and T3 can't save them, so nothing took their place. bring_offload_work for that job says why. Fix that there, using compute_exec with that `target`, or use another sandbox.",
               )
-            : reason === "rate"
-              ? forUser(noStartsText(failure.startsAgainAtMs))
-              : forAgent("Another change to the sandbox is under way. Try again in a moment.");
+            : reason === "roots"
+              ? forAgent(
+                  "That folder holds another thread's files, and T3 does not replace them. To work on those files, bind with source kind `worker`. For files of its own, this thread needs another sandbox: see list_compute.",
+                )
+              : reason === "rate"
+                ? forUser(noStartsText(failure.startsAgainAtMs))
+                : forAgent("Another change to the sandbox is under way. Try again in a moment.");
     case "not_found":
       if (reason === "link")
         return forAgent(
           "No machine of that name is linked here with full access. get_compute_binding lists those this thread can use.",
+        );
+      if (reason === "roots")
+        return forAgent(
+          "That job's files are gone: its sandbox ended, a later job of this thread took their place, a command removed them, or T3 no longer keeps them after so many later jobs. If you need them, run the job again.",
         );
       return forAgent("That does not exist, or no longer.");
     case "invalid_request":
@@ -235,6 +243,9 @@ function message(tool: string, failure: Refused, mode?: Mode) {
   const byMode =
     mode && failure.code === "denied" && failure.reason === "grant" ? narrowed(mode) : null;
   const { what, stop } = byMode ? forUser(byMode) : explain(failure);
+  // An offload can go again under its request id. Other commands only get the old refusal back.
+  if (tool === "offload_compute" && failure.code === "busy" && failure.reason === "job")
+    return `${what} Then call again with the same clientRequestId and the same input.`;
   if (!stop) return what;
   if (outside.has(tool))
     return `${what} Stop here and tell the user. Do not do the work on this machine instead, unless they say so: ${NOT_A_SANDBOX}.`;

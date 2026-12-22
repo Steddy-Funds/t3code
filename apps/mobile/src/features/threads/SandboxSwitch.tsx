@@ -18,7 +18,7 @@ import { View } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
-import { computeEnvironment, computeSwitchAtom } from "../../state/compute";
+import { computeEnvironment, computeReturnAtom, computeSwitchAtom } from "../../state/compute";
 import { environmentIdentitiesAtom } from "../../state/presentation";
 import { useAtomCommand } from "../../state/use-atom-command";
 
@@ -109,6 +109,30 @@ export function SandboxSwitch({ threadRef, status }: SwitchProps) {
           ) : null}
         </View>
       ) : null}
+    </View>
+  );
+}
+
+/** For a sandbox that ended and that T3 Code doesn’t replace by itself, since a person made it. */
+export function StartSandboxAgain({ threadRef, status }: SwitchProps) {
+  const gt = useGT();
+  const { allowed, pending, error, switchTo } = useSwitch({ threadRef, status });
+  const startsAgain = useAtomValue(computeReturnAtom(threadRef.environmentId));
+  const asked = status.switching?.to === "sandbox";
+  if (!allowed || !startsAgain || status.connection !== "stopped") return null;
+  if (!asked && (status.continues || status.cannotContinue)) return null;
+  return (
+    <View className="gap-0.5">
+      {error ? <Text className="text-xs text-danger-foreground">{error}</Text> : null}
+      <View className="-ml-5 flex-row">
+        <Button
+          label={asked ? gt`Cancel` : gt`Start again`}
+          tone="text"
+          size="compact"
+          disabled={pending}
+          onPress={() => void switchTo(asked ? null : "sandbox")}
+        />
+      </View>
     </View>
   );
 }

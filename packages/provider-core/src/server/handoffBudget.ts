@@ -12,6 +12,9 @@ import { isCompactionCommandMessage, withMessageSenderNote } from "@t3tools/cont
 
 import * as Config from "effect/Config";
 
+/** Stands between the history put in front of a prompt and the user's own text. */
+export const INLINE_USER_HEADING = "User message:\n";
+
 export const DEFAULT_HANDOFF_TOKEN_CAP = 16_000;
 const HANDOFF_BYTE_CAP = 64_000;
 export const handoffTokenCapConfig = Config.Int("T3CODE_CONTEXT_HANDOFF_TOKEN_CAP").pipe(

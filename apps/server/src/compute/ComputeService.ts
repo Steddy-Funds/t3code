@@ -7,6 +7,10 @@ import type {
   ComputeBudget,
   ComputeCaptureInput,
   ComputeCaptureResult,
+  ComputeChanges,
+  ComputeChangesRequest,
+  ComputeCommitChanges,
+  ComputeCommitChangesInput,
   ComputeCommits,
   ComputeCommitsInput,
   ComputeConfigureAdapterInput,
@@ -16,6 +20,9 @@ import type {
   ComputeEligibility,
   ComputeDigest,
   ComputeFailure,
+  ComputeFile,
+  ComputeFiles,
+  ComputeFilesInput,
   ComputeGrant,
   ComputeGrantInput,
   ComputeGrantScope,
@@ -40,12 +47,15 @@ import type {
   ComputeRemoveProviderInput,
   ComputeMoveInput,
   ComputeReplaceInput,
+  ComputeReturnInput,
+  ComputeReturnResult,
   ComputeRevokeInput,
   ComputeRun,
   ComputeRunInput,
   ComputeRunRecord,
   ComputeSandboxStart,
   ComputeSaveProviderInput,
+  ComputeSetUpProviderInput,
   ComputeSandboxes,
   ComputeSandboxTarget,
   ComputeSessionContext,
@@ -77,6 +87,8 @@ import type {
   ComputeBringRequest,
   ComputeChildWork,
   ComputeChildWorkInput,
+  ComputeOffloadWork,
+  ComputeReturnPlaces,
   ComputeRunRequest,
 } from "./ComputePorts.ts";
 import type { ComputeAdvice } from "./Advice.ts";
@@ -122,7 +134,7 @@ export class ComputeService extends Context.Service<
     >;
     /** For a thread that left its sandbox: this machine, and the branch its commits were brought to. */
     readonly returned: (threadId: ThreadId) => Effect.Effect<
-      {
+      Pick<ComputeBindingStatus, "cameAlong"> & {
         readonly machine: string;
         readonly branch?: string;
         /** Set where it switched, and can go back to what it left. */
@@ -146,6 +158,15 @@ export class ComputeService extends Context.Service<
     readonly place: Call<ComputePlaceInput, ComputeHold>;
     readonly bind: Call<ComputeBindInput, ComputeBindingStatus>;
     readonly unbind: Call<ComputeUnbindInput, ComputeBindingStatus>;
+    /**
+     * Unbinds and takes the sandbox's commits along, and its uncommitted changes if that is asked.
+     * Where they can't come, the result says why and nothing has changed.
+     */
+    readonly returnToMachine: (
+      actor: ComputeActor,
+      input: ComputeReturnInput,
+      places: ComputeReturnPlaces,
+    ) => Effect.Effect<ComputeReturnResult, ComputeFailure>;
     readonly grant: Call<ComputeGrantInput, ComputeGrant>;
     readonly grants: Call<ComputeThreadInput, ReadonlyArray<ComputeGrant>>;
     readonly revoke: Call<ComputeRevokeInput, ComputeGrant>;
@@ -157,6 +178,9 @@ export class ComputeService extends Context.Service<
     ) => Stream.Stream<ComputeProviders, ComputeFailure>;
     readonly testProvider: Call<ComputeTestProviderInput, ComputeProviderCheck>;
     readonly saveProvider: Call<ComputeSaveProviderInput, ComputeProviders>;
+    /** Goes on by itself. `subscribeProviders` says how far it is and what it needs. */
+    readonly setUpProvider: Call<ComputeSetUpProviderInput, ComputeProviders>;
+    readonly cancelSetUp: (actor: ComputeActor) => Effect.Effect<ComputeProviders, ComputeFailure>;
     readonly removeProvider: Call<ComputeRemoveProviderInput, ComputeProviders>;
     readonly orderProviders: Call<ComputeOrderProvidersInput, ComputeProviders>;
     readonly inventory: (actor: ComputeActor) => Effect.Effect<ComputeInventory, ComputeFailure>;
@@ -215,6 +239,13 @@ export class ComputeService extends Context.Service<
      * the child has no sandbox of its own.
      */
     readonly bringChildWork: Call<ComputeChildWorkInput, ComputeChildWork | null>;
+    /** Brings the files an offloaded job of the thread changed to a branch where the thread works. */
+    readonly bringOffloadWork: Call<ComputeJobInput, ComputeOffloadWork>;
+    /** Each comes from the sandbox, or from the last save when that ended or does not answer. */
+    readonly files: Call<ComputeFilesInput, ComputeFiles>;
+    readonly file: Call<ComputeFilesInput, ComputeFile>;
+    readonly changes: Call<ComputeChangesRequest, ComputeChanges>;
+    readonly commitChanges: Call<ComputeCommitChangesInput, ComputeCommitChanges>;
     readonly snapshot: Call<ComputeSnapshotInput, ComputeSnapshotPage>;
     readonly offload: Call<ComputeOffloadInput, ComputeDispatchResult>;
     readonly replace: Call<ComputeReplaceInput, ComputeBindingStatus>;

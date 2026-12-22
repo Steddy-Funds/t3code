@@ -540,6 +540,8 @@ export interface ComposerDraftWorkspaceSelection {
   readonly place?: "sandbox" | "machine";
   /** The sandbox run the thread starts from, in place of a branch. Goes with local mode. */
   readonly fromRun?: DraftFromRun;
+  /** A sandbox takes the checkout's uncommitted changes along. */
+  readonly uncommitted?: boolean;
   /**
    * Local mode chosen before refs named the current branch. It is never cleared when refs load:
    * a local task runs on the checkout, so the draft keeps following it (a later checkout change
@@ -571,6 +573,7 @@ const ComposerDraftWorkspaceSelectionSchema = Schema.Struct({
   pullRequestReference: Schema.optional(Schema.String),
   place: Schema.optional(Schema.Literals(["sandbox", "machine"])),
   fromRun: Schema.optional(DraftFromRun),
+  uncommitted: Schema.optional(Schema.Boolean),
   followsCurrentCheckout: Schema.optional(Schema.Boolean),
   repositories: Schema.optional(Schema.Array(Schema.String)),
 });
@@ -1373,6 +1376,8 @@ export async function removeDeliveredCloudQueuedMessage(
           (editor.workspaceSelection.mode !== message.creation?.workspaceMode ||
             editor.workspaceSelection.branch !== message.creation?.branch ||
             editor.workspaceSelection.place !== message.creation?.place ||
+            (editor.workspaceSelection.uncommitted ?? false) !==
+              (message.creation?.uncommitted ?? false) ||
             editor.workspaceSelection.worktreePath !== message.creation?.worktreePath ||
             editor.workspaceSelection.pullRequestReference !==
               message.creation?.pullRequestReference ||

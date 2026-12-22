@@ -986,6 +986,11 @@ const WorktreeLaunchStrategy = Schema.Struct({
   baseRef: GitRefName,
   branch: Schema.optional(GitRefName),
   startFromOrigin: Schema.optional(Schema.Boolean),
+  /**
+   * Only for a sandbox, and only while `baseRef` is what the project's checkout is on: it starts
+   * from that checkout, never from the remote, with its uncommitted changes.
+   */
+  uncommitted: Schema.optional(Schema.Literal(true)),
   repositories: Schema.optional(
     Schema.Array(Schema.Struct({ path: TrimmedNonEmptyString }))
       .check(Schema.isMaxLength(PROJECT_TRACKED_FOLDERS_MAX))

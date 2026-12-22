@@ -175,7 +175,7 @@ import {
   showThreadHostPressureNote,
   useThreadHostPressureNote,
 } from "./ThreadHostPressureIcon.tsx";
-import { useOpenThreadSandboxed } from "../../state/compute.ts";
+import { canUseSandboxAtom, useOpenThreadSandboxed } from "../../state/compute.ts";
 import { ThreadSandboxBar } from "./ThreadSandboxBar.tsx";
 import { ThreadSideChatsRow } from "./ThreadSideChatsRow.tsx";
 import { MissingWorkspaceCard } from "./ThreadWorkspaceSheet.tsx";
@@ -726,6 +726,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     ? threadPromotionAction(promotionThread, promotionSupported, m)
     : null;
   const sandboxed = useOpenThreadSandboxed(threadRef);
+  const canUseSandbox = useAtomValue(canUseSandboxAtom(environmentId));
   const sandboxRunId = sandboxStartRun(projection?.runs ?? [])?.id ?? null;
   const sideChats = useAtomValue(environmentThreadShells.sideChatsAtom(threadRef));
   const pendingSideChats = sideChats.filter(resolveThreadRequest);
@@ -848,6 +849,17 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             ...(sandboxed ? { subtitle: m(NOT_FROM_SANDBOX) } : {}),
             disabled: sandboxed || !threadRuntimeCanArchive(shell.runtime),
             onPress: () => navigation.push("ThreadHandoff", threadRef),
+          },
+        ]
+      : []),
+    ...(canUseSandbox
+      ? [
+          {
+            id: "thread-sandbox",
+            title: m(msg("Sandbox…")),
+            icon: "server.rack",
+            onPress: () =>
+              navigation.push("ThreadSandboxChoice", { ...threadRef, bound: sandboxed }),
           },
         ]
       : []),

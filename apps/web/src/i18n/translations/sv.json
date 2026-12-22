@@ -6498,6 +6498,8 @@
   "51739a26cade1165": "Det gick inte att länka pull request",
   "18d85c7136c84604": "Det gick inte att ta bort länken till pull request",
   "4a2528bddfc4b083": "Begäran misslyckades.",
+  "5db444c5824d8e43": "Sandlådan du valde har avslutats eller kan inte längre användas. Välj en annan.",
+  "d6b6e91336ab03ec": "Ingen annan sandlåda är redo för den här tråden.",
   "89345e9a975112a8": "Mermaid-diagram",
   "075797c48575b7e8": "Visa Markdown-källa",
   "20df453ecfaeffbd": "Visa renderad Markdown",
@@ -12382,6 +12384,7 @@
   "2a318dcf1e4415f9": [["error"], " Klicka för att försöka igen."],
   "2610f6db57c5e312": ["Filer i ", ["projectName"]],
   "bb60a3700a8053c6": "Fler träffar finns. Förfina sökningen.",
+  "2f623f564fe8fe7d": "En mapp här innehåller fler filer än de som visas.",
   "ffe1f2305d0a274d": "Läser in filer…",
   "723d88a5fa7e2fdd": "Inga matchande filer.",
   "4f35510f82831e79": "Filutforskare",
@@ -25047,6 +25050,16 @@
   "6d4b9f13541464a6": ["Leverantörens plan har inga starter kvar förrän ", ["time"]],
   "2bb698ac0cc15e41": [["provider"], "s plan har inga starter kvar förrän ", ["time"]],
   "2d2c2ccfd714000a": [["cpu"], " CPU · ", ["memory"], " GB minne · ", ["disk"], " GB disk"],
+  "8bbc9797e639d142": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ocommittad ändring följer med"],
+        "other": [["shown"], " ocommittade ändringar följer med"]
+      }
+    ]
+  ],
   "5be9979a169c490f": "Docker i sandlådor",
   "0a37868469e2e5e8": "Nya sandlådor kan köra Docker och Docker Compose. Var och en används bara av en tråd och dess subagenter.",
   "74633a9dd0d1c31d": "Sandlådans storlek",
@@ -25096,7 +25109,10 @@
   "7d88f241238273b2": "Den sandlådan har för lite ledig CPU, minne eller disk.",
   "8eb23ae337df4f44": "Den sandlådan stoppas före dess. Välj en kortare tid.",
   "e9126b5898ae73a6": "Ingen sandlåda som körs har plats.",
+  "6589c488037af854": "Git kunde inte ändra trådens worktree. En del av arbetet kan redan finnas där.",
+  "94080c06096dcd23": "Något gick fel i sandlådan. Försök igen.",
   "14ed568fe04bc717": "Sandlådan går inte att nå.",
+  "b1d4ba4967c3c897": "Den här sandlådan startades före en uppdatering och kan inte visa vad en enskild commit ändrade.",
   "4ebc9c1e94089f19": "Den här agenten kan inte köras i en sandlåda. Byt tråden till Codex eller Claude.",
   "98fb5afec156ce31": "Det fungerar inte i en sandlåda.",
   "123bea1f28ffe878": "Trådens sandlåda har ändrats under tiden. Kontrollera den och försök igen.",
@@ -25111,6 +25127,8 @@
   "31c298ab0227d43d": "Något körs fortfarande i sandlådan. Stoppa det först.",
   "42533f0c8982170a": "Trådar använder fortfarande den sandlådan.",
   "b0e6a3f41db36fc2": "En annan ändring av sandlådan pågår. Försök igen om en stund.",
+  "3dbcfd7ae32bab5a": "Ändringarna kan inte visas: commiten som den här tråden började på sparades inte med dess filer.",
+  "15d9609f0f761c59": "Det går inte att visa vad denna commit ändrade, eftersom föregående commit saknas.",
   "6275f3b4d0a1be3c": "Det finns inte längre.",
   "ca525ade4402ab9c": "Servern godtog inte värdena.",
   "cf66581e95952b35": "Medan den här tråden är i en sandbox fungerar dess webbläsare bara i skrivbords- och mobilappen.",
@@ -25126,6 +25144,9 @@
   "1e49d200deca1618": "Filen finns inte i sandlådan.",
   "0cb5783755999c85": "Filen finns i sandlådan. Du ser dess första megabyte och kan inte redigera den här.",
   "23651cfb1f57ec45": "Filen finns i sandlådan. Du kan inte redigera den här.",
+  "0ad6e26fba455611": "Ändrade filer",
+  "203cce80de2f9441": "Inget har ändrats sedan sandlådan startade.",
+  "475244c6df9d6132": "Sparade filer",
   "a37b291e95377c9a": ["Det gick inte att läsa sandlådorna: ", ["reason"]],
   "171154da713a0ed3": [["spent"], " av ", ["cap"], " använt eller reserverat"],
   "00aa2be94be95913": ["CPU ", ["used"], " av ", ["total"]],
@@ -25230,10 +25251,12 @@
   "32960d3c4af89549": "Använd färdigheter från ett repo",
   "866cecc561d501f9": "Commit, hela hashen",
   "ba0d621ecf6c2e7c": "Färdigheter och filerna de behöver, en per rad",
+  "0dca8b60ddd19a51": "Merge-commit, jämförd med sin första förälder",
   "9fd54c29e5b693b2": "Urklipps-API:et är inte tillgängligt när sandlådans namn kopieras.",
   "ccfd0a44b154efd4": "Kunde inte kopiera sandlådans namn till urklipp.",
   "1985556666eb4e8a": "Kör i en sandlåda",
   "c2e60f56d82c0c52": "Ingen sandlåda körs.",
+  "36b31ab8d3fc677a": "Ingen annan sandlåda som körs är tillgänglig för den här tråden. En administratör måste ställa in en eller ge den åtkomst.",
   "7e7c36c9d3a8ee40": "Ingen sandlåda som körs är tillgänglig för den här tråden. En administratör måste ställa in en eller ge den åtkomst.",
   "9f82e3aaa086c191": "Körs, utan åtkomst",
   "597a2dbab28dc273": ["Ge åtkomst till ", ["sandbox"]],
@@ -25267,7 +25290,82 @@
   "e817682762f1387d": "Spara de här filerna också?",
   "9e8cbc760cea2b39": "Flytta till en sandlåda du väljer",
   "a24ebe6d3068cc24": ["Tillbaka till ", ["machine"], "?"],
+  "60bf9f175ada8d1f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil med inloggningsuppgifter"],
+        "other": [["count"], " filer med inloggningsuppgifter"]
+      }
+    ]
+  ],
+  "04606c2db807e1d1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil blev kvar i sandlådan"],
+        "other": [["count"], " filer blev kvar i sandlådan"]
+      }
+    ]
+  ],
   "556e58b8567a34ff": ["Tillbaka till ", ["machine"]],
+  "794ff79e07ca8623": "Trådens worktree har commits som sandlådan saknar",
+  "e32c5b223f8a5e0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil i trådens worktree är i vägen"],
+        "other": [["count"], " filer i trådens worktree är i vägen"]
+      }
+    ]
+  ],
+  "b61300825efa284a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit följer med till trådens worktree."],
+        "other": [["count"], " commits följer med till trådens worktree."]
+      }
+    ]
+  ],
+  "5c4d5600895a5981": ["Tråden fortsätter i sin worktree på ", ["machine"], "."],
+  "e9d0c825a94b4afb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ocommittad fil där ersätts av trådens version."],
+        "other": [["count"], " ocommittade filer där ersätts av trådens version."]
+      }
+    ]
+  ],
+  "0460e34f4daff626": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit följer med som ", ["branch"], ", i en ny worktree."],
+        "other": [["count"], " commits följer med som ", ["branch"], ", i en ny worktree."]
+      }
+    ]
+  ],
+  "b2bdf64645894fa4": ["Tråden fortsätter på ", ["branch"], ", i en ny worktree."],
+  "96fba5956b3c8f0a": ["Tråden fortsätter på ", ["machine"], "."],
+  "ed358f58864443b7": ["Tråden fortsätter med sina filer på ", ["machine"], "."],
+  "305cb836fcf31772": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ta med ", ["count"], " ocommittad fil"],
+        "other": ["Ta med ", ["count"], " ocommittade filer"]
+      }
+    ]
+  ],
   "672685c2763f1515": "Agentens kommandon och filändringar och den här trådens terminaler flyttas till sandlådan. Konversationen stannar här.",
   "88839b88ef94c075": "Åtkomst",
   "fd2ebf595561d0f1": "Använd den här sandlådan",
@@ -25285,8 +25383,6 @@
   "c0bf8d98471d1971": "Ingen tråd kan använda den efteråt. Den kan inte startas igen härifrån.",
   "ee737d4e270428ca": "Spara",
   "1193d16f4eb0caf2": "Flytta",
-  "c93d97f6fb31d9f1": "Ingen annan sandlåda är redo för den här tråden.",
-  "86a08e8d5a67fad3": "Ingen annan sandlåda som körs är tillgänglig för den här tråden. En administratör måste ställa in en eller ge den åtkomst.",
   "37bb99fa0438f465": "Filer sparade",
   "d991e2c413f80d6e": "Inte sparade, så de här går förlorade:",
   "57b19d739297b46b": ["Tillåtet på ", ["machine"]],
@@ -25342,6 +25438,26 @@
       }
     ]
   ],
+  "91da2a39bcde4a7d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ta med ", ["count"], " ocommittad ändring"],
+        "other": ["Ta med ", ["shown"], " ocommittade ändringar"]
+      }
+    ]
+  ],
+  "1e8cf9d56f0215d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " följer med"],
+        "other": [["shown"], " följer med"]
+      }
+    ]
+  ],
   "04025e3775ce09d5": [
     [
       "count",
@@ -25353,6 +25469,7 @@
     ]
   ],
   "6c9406b241807a97": ["och ", ["rest"], " till"],
+  "9874524ff8e97104": "Det här stannar här: nya filer över 32 MB, filer vars namn tyder på inloggningsuppgifter, hårda länkar, länkar ut ur projektet och Git-repon inuti det.",
   "7b3629da2f6dd16d": "Committa dem för att få med dem.",
   "12a2866108b77a09": "Avslutad",
   "929a1ae45397cfb5": "Ansluter",
@@ -25420,6 +25537,50 @@
   "905bb67ff00ce3ee": "Den valda leverantören är avstängd eller borttagen",
   "83e401c9b32fed14": [["provider"], " är avstängd eller borttagen"],
   "ae1a5cc22a134689": "Trådens sandlådor skapas där tills du väljer en annan.",
+  "887d50da43cfadef": "Om installationen av paketet docker-sbx avbröts slutför T3 Code den.",
+  "db9e6bdf8cb878e3": [
+    "T3 Code uppdaterar paketlistorna på ",
+    ["machine"],
+    " och installerar paketet docker-sbx. Om Dockers paketkälla saknas där lägger ett skript från get.docker.com till den först, med paketen ca-certificates och curl."
+  ],
+  "cb669bcf6c9f7208": [
+    "Om din användare på ",
+    ["machine"],
+    " inte kan köra virtuella maskiner än lägger T3 Code till den i gruppen kvm och ger den åtkomst till /dev/kvm."
+  ],
+  "79c6022045a13418": "Det här körs med administratörsrättigheter. Om din användare har dem där utan lösenord frågar T3 Code inte efter något. Annars visar det kommandot du ska köra.",
+  "357d5a56272a8a42": [
+    "Dockers sida ska visa koden ",
+    ["code"],
+    ". Den kan också öppnas på ",
+    ["machine"],
+    ". Det fortsätter här av sig självt när du har loggat in."
+  ],
+  "66cc9e516594368a": [
+    "Dockers sida kan också öppnas på ",
+    ["machine"],
+    ". Det fortsätter här av sig självt när du har loggat in."
+  ],
+  "72e71b960dcd00ba": [
+    "Kör det här i en terminal på ",
+    ["machine"],
+    " och välj sedan Kontrollera igen. Om docker-sbx inte hittas rättar du Dockers paketkälla i ",
+    ["file"],
+    " och kör det igen."
+  ],
+  "14a3fffb94e8fe4b": ["En annan installation på ", ["machine"], " är inte klar"],
+  "3e04185750b41bb9": [
+    "Den måste slutföras först, och det gör T3 Code inte av sig självt. Kör det här i en terminal på ",
+    ["machine"],
+    " och välj sedan Kontrollera igen."
+  ],
+  "bccb553506585bfc": ["Dockers paketkälla på ", ["machine"], " har inte docker-sbx"],
+  "aed814ee5f167656": [
+    "Den finns i ",
+    ["file"],
+    ". Rätta den, eller ta bort den så att T3 Code lägger till Dockers egen, och välj sedan Kontrollera igen."
+  ],
+  "6bc04c43ab6319af": "Varje sandlåda är en sådan. Om den här Macen själv är en virtuell maskin måste dess värd tillåta nästlad virtualisering. Välj sedan Kontrollera igen.",
   "4c7c059742f373f9": "Leverantören som valts för den här tråden skapar inte längre sandlådor utan att fråga.",
   "5e4e9d19c50b5d99": [
     ["provider"],
@@ -25471,6 +25632,7 @@
     "."
   ],
   "2d5a8f8892eb78be": "Den sandlådan innehåller redan en annan tråds filer.",
+  "bb23253eb8b9565a": "Ett jobb i den här tråden lämnade filer i den sandlådan som inte kunde sparas. Välj en annan sandlåda.",
   "ae2f6df44eb584eb": "Ny sandlåda",
   "04e197f161eedb0d": ["Ny sandlåda · ", ["provider"]],
   "a0491ce8042bddfc": [
@@ -25664,6 +25826,29 @@
       }
     ]
   ],
+  "2bb2cedd9b9f7fb5": "Filer som Git ignorerar, andra grenar och stashar går förlorade när sandlådan stoppas.",
+  "18beeb53ddd1833a": "Den här anslutningen kan inte ändra versionshanteringen, så sandlådans arbete kan inte följa med.",
+  "d16295b74aca1bcc": "Sandlådan svarar igen, så dess filer sparas på nytt först.",
+  "14f76841d51a6017": [
+    "Från de senast sparade filerna (",
+    ["time"],
+    "). Senare ändringar går förlorade."
+  ],
+  "2367d8339a984e15": "Om du återvänder utan sandlådans arbete går det förlorat",
+  "e6b7152efc124781": "Hur mycket det är går inte att säga.",
+  "ff839a68d278b15b": "Sandlådan har inga commits eller ändrade filer att förlora",
+  "482710c129d4d1c9": "Om du återvänder utan dem går det här förlorat när sandlådan stoppas",
+  "2c316ae29d4972f5": "Dess commits. Hur många går inte att säga.",
+  "c7a5ce82a5328a00": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit"],
+        "other": [["count"], " commits"]
+      }
+    ]
+  ],
   "f90ab3275e5ea0c5": [
     [
       "count",
@@ -25674,6 +25859,21 @@
       }
     ]
   ],
+  "1af2cdba0b9ce106": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil kan inte läggas i en ny worktree"],
+        "other": [["count"], " filer kan inte läggas i en ny worktree"]
+      }
+    ]
+  ],
+  "71f59fa4b99e3b03": ["”", ["title"], "” arbetar i trådens worktree"],
+  "1df3b42363f35c4f": ["git ", ["command"], " är inte slutfört i trådens worktree"],
+  "c448ad1f7e2b56a0": ["Trådens worktree är inte på någon gren nu. Den var på ", ["before"], "."],
+  "2fdb706bc4adc1f5": ["Trådens worktree är på ", ["now"], " nu. Den var inte på någon gren."],
+  "cbfadc34725ac43a": ["Trådens worktree är på ", ["now"], " nu. Den var på ", ["before"], "."],
   "20bf98d0d72fad93": "Commits från sandlådan",
   "515e2f0c2463f4c6": [
     [
@@ -25686,13 +25886,37 @@
     ]
   ],
   "6a9b0023221920d3": "Läser in commits",
+  "abd97531f23366a6": ["Committa och hämta till ", ["machine"]],
   "a58daaf61fb23163": ["Hämta till ", ["machine"]],
+  "7764a5efa1b959c0": ["Committa och pusha till ", ["git"]],
   "8681280df55ea9d4": ["Pusha till ", ["git"]],
   "183f730e10aa2148": ["Från de senast sparade filerna (", ["time"], ")"],
+  "1213e9018023ac0c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ocommittad fil går förlorad när sandlådan stoppas."],
+        "other": [["count"], " ocommittade filer går förlorade när sandlådan stoppas."]
+      }
+    ]
+  ],
+  "7526be85991bf68c": "Den här commiten ändrar inga filer.",
   "4aac3df10e042338": "Allt är pushat.",
   "0767caf4e3351687": ["Allt finns på ", ["machine"], "."],
   "dfa4280847af3996": "Sandlådan har inga nya commits.",
   "a85b47a3f605095c": "Commits",
+  "203099b256231358": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ocommittad fil följer med som en commit"],
+        "other": [["count"], " ocommittade filer följer med som en enda commit"]
+      }
+    ]
+  ],
+  "53158875ff4da837": ["På ", ["machine"]],
   "7b41e8631090473c": [
     [
       "count",
@@ -25703,6 +25927,7 @@
       }
     ]
   ],
+  "ee97d9388a5da031": "Commit-meddelande",
   "240350cb4788fb61": ["Det gick inte att pusha ", ["branch"]],
   "e33bd2957b95b10e": ["Det gick inte att hämta ", ["branch"]],
   "8edf502f870f3691": "Be om en pull request",
@@ -25754,6 +25979,7 @@
       }
     ]
   ],
+  "085eed4a320c20a6": "Committa…",
   "331f1df296094ced": "Be agenten committa",
   "ce1c953e4161d880": "Be om en pull request",
   "8e6085787a409721": "Det gick inte att läsa commitsen",
@@ -25800,6 +26026,65 @@
   "71b92dfc83a9577d": [["title"], " och ", ["others"], " till"],
   "74e10e966c378336": "Sandlåda",
   "bf683986bcd46221": "Ny sandlåda · leverantören är inte tillgänglig",
+  "e04aca799b09967b": ["T3 Code installerar docker/tap/sbx på ", ["machine"], " med Homebrew."],
+  "8a4219ff3a957f97": [
+    "T3 Code installerar Docker.sbx på ",
+    ["machine"],
+    " med winget, för din användare där."
+  ],
+  "e4c89b63d3849a57": [
+    "Du loggar in med ett Docker-konto, om ",
+    ["machine"],
+    " inte redan är inloggad."
+  ],
+  "99d043827d20b07e": "Sandlådor får Dockers nätverksregler ”balanced”, om du inte har angett andra.",
+  "3cfb5b36f2689637": "Konfigurera igen",
+  "25de99c50ccb5035": "Stoppas när det här steget är klart…",
+  "3f70473ad527f1ad": ["Kontrollerar vad som finns på ", ["machine"], "…"],
+  "1f4030e8b9ed7bdb": ["Installerar Docker Sandboxes på ", ["machine"], "…"],
+  "4f3c22ce48b62014": "Det kan ta några minuter. Det fortsätter om du lämnar sidan.",
+  "1ba37e8bb4ac8ad2": ["Tillåter virtuella maskiner på ", ["machine"], "…"],
+  "9c61cbeb0db00c05": "Logga in på Docker",
+  "92762617287a3454": "Ber Docker om en inloggning…",
+  "6a1e0626288ad42a": ["Docker stöder inte ", ["machine"]],
+  "5c16bada1a878f72": "Ett steg kräver en administratörs lösenord",
+  "48828e3aa6bf3cd8": [
+    "Kör det här i en terminal på ",
+    ["machine"],
+    " och välj sedan Kontrollera igen. T3 Code gör resten."
+  ],
+  "96c0ac9e641f4b5d": ["Installera Homebrew på ", ["machine"]],
+  "7753bd675a06cc54": "Docker Sandboxes installeras där via Homebrew. Installera det och välj sedan Kontrollera igen.",
+  "8cad6910b441d4bd": ["Installera winget på ", ["machine"]],
+  "62016693009d0874": "Docker Sandboxes installeras där via winget. Installera ”Appinstalleraren” från Microsoft Store och välj sedan Kontrollera igen.",
+  "85ab5191b606f32d": [["machine"], " kan inte köra virtuella maskiner"],
+  "329d99000b354c2a": "Varje sandlåda är en sådan. Slå på virtualisering i BIOS- eller UEFI-inställningarna. Om det här själv är en virtuell maskin måste dess värd tillåta nästlad virtualisering. Välj sedan Kontrollera igen.",
+  "3256b428196e9fcf": "Slå på Windows Hypervisor-plattformen",
+  "5dc61146180cd4bc": [
+    "Kör det här i PowerShell som administratör på ",
+    ["machine"],
+    ". Starta om Windows om du ombeds göra det och välj sedan Kontrollera igen."
+  ],
+  "1d72663ef3ced636": ["Logga in igen på ", ["machine"]],
+  "d5ab6585cc8328d6": [
+    "Din användare får köra virtuella maskiner från och med nästa inloggning. Starta om ",
+    ["machine"],
+    ", eller logga ut och in där och starta T3 Code igen. Välj sedan Kontrollera igen."
+  ],
+  "f15996e8f1e2979c": "Du är inte inloggad på Docker än",
+  "2262cbb5d6274c3d": "Inloggningen gick ut eller nekades. Välj Kontrollera igen för en ny.",
+  "de4e59219fb53bef": ["Docker Sandboxes fungerar inte på ", ["machine"], " än"],
+  "73571e6acdf1471e": ["Docker Sandboxes kunde inte installeras på ", ["machine"]],
+  "766fc3a78a03f3ad": "Dockers inloggning startade inte",
+  "869fc7ac71770051": "Docker Sandboxes kunde inte aktiveras",
+  "c1694ad21c5eca05": "Genom att logga in godkänner du Dockers Subscription Service Agreement.",
+  "211c419ccf8bbdf5": "Hämta",
+  "2652b66160997e5d": "Konfigureras",
+  "d86c5f3d03ef9308": ["Gratis. T3 Code installerar det på ", ["machine"], "."],
+  "99e00aff7b61d9b0": "Installera och lägg till",
+  "de6259dd5e7616ed": "Installera och aktivera",
+  "5e2b2536b1954501": "Installera det igen",
+  "31a0fca76981e5d3": "Docker Sandboxes kräver Ubuntu 24.04 eller senare, macOS 14 eller senare på Apple-chip eller Windows 11 på en Intel- eller AMD-processor.",
   "4c89a9ddba480a85": "Reservationen är slut, så meddelanden körs inte här.",
   "257b4a9584cc008f": "När det är på startar nya trådar i en sandlåda.",
   "18ed00f55215e6c6": "Inte sparat än",
@@ -25813,6 +26098,11 @@
   "faf237b54074b663": ["Sandlåda på ", ["host"]],
   "4d412d5b56660278": "Kunde inte läsa sandlådan",
   "1a92f659204eb689": ["Filer sparade: ", ["time"]],
+  "55f1c79aeee5a68a": "Det här har tråden ändrat. Alla andra filer är som i den commit som den utgår från.",
+  "ccec8ea1345d32db": "Inget har sparats än.",
+  "d96b5895f9db2e98": "De här stannar i sandlådan",
+  "217a52bd13c1d836": "Inget hade ändrats.",
+  "58a56cb3f0905132": "Visa fler",
   "000484be9e4ee623": "En tråd som inte är inläst här",
   "b640ef8bf9d50222": "Välj en sandlåda…",
   "2733a9f1c29c513b": "Ny sandlåda…",
@@ -25862,6 +26152,12 @@
   "441e9e95d412c9c9": "Tråden fortsätter med de senast sparade filerna. Den aktuella grenen följer med, med sina senaste 100 commits. Det gör även andra lokala grenar och stashar.",
   "3f569994b3adf505": "Filer som Git ignorerar och filer med autentiseringsuppgifter följer inte med. Den här sandlådan fortsätter köra så länge andra trådar använder den.",
   "334c7e4f8021db21": "Filer som Git ignorerar och filer med autentiseringsuppgifter följer inte med. De går förlorade när den här sandlådan stoppas efter flytten.",
+  "4f74c6359e7a50b8": "Återvänd utan dem",
+  "aa6259452b23c975": "Arbetet i sandlådan kan inte följa med",
+  "0020ecd80f39f857": "Visa varför",
+  "b51cd3bbc970bded": "Inget har ändrats. En ny worktree behåller båda.",
+  "d3cdfb87d690de50": "Filer som Git ignorerar, andra grenar och stashar följer inte med. De går förlorade när sandlådan stoppas.",
+  "775f55eefafab661": "De här filerna följer inte heller med:",
   "09f8b9ac3c89668c": "Leverantören töms och tar inte emot nya sandlådor.",
   "41b8518bb202867b": "Töms",
   "1d943aa083cb9b14": "Leverantören töms",
@@ -25930,6 +26226,33 @@
   "8b49f164b0d03301": ["Läsa filer på ", ["machine"]],
   "0628d7688f4e3ef4": ["Commit ", ["commit"]],
   "350b431c88cee2fc": ["Sparades ", ["time"]],
+  "0581c1496edac18d": "Vissa ändringar är för stora för att visas.",
+  "862626c67f55eb9d": [
+    [
+      "withheld",
+      "plural",
+      {
+        "one": [["withheld"], " ändrad fil med inloggningsuppgifter stannar i sandlådan."],
+        "other": [["withheld"], " ändrade filer med inloggningsuppgifter stannar i sandlådan."]
+      }
+    ]
+  ],
+  "edd0fb457e1a0a89": [
+    [
+      "leftOut",
+      "plural",
+      {
+        "one": [["leftOut"], " fil finns inte i den senaste sparningen och jämförs därför inte."],
+        "other": [
+          ["leftOut"],
+          " filer finns inte i den senaste sparningen och jämförs därför inte."
+        ]
+      }
+    ]
+  ],
+  "7eb55519c77068a9": "Filer med inloggningsuppgifter finns inte i den senaste sparningen och jämförs därför inte.",
+  "4d0f5ba31dba7824": [["path"], " (borttagen)"],
+  "7b735cdc1c24c6dd": [["path"], " (länk)"],
   "1d162d656bd3dbc8": [
     [
       "count",
@@ -25970,7 +26293,10 @@
   "2ae0552a98ff6f63": [["path"], " (Git-repo)"],
   "fb92f9a8a382751e": [["path"], " (tillhör en annan användare i sandlådan)"],
   "e529ba0c9beace3e": [["named"], " och ", ["rest"], " till"],
+  "5d5f7196b220bdbe": "Inte sparade, så de här stannar i den här sandlådan:",
+  "00d612a3a3227def": "Inte sparade, så de här stannar kvar och går förlorade när den här sandlådan stoppas efter flytten:",
   "8399de6a2107ddae": ["Inte sparat: ", ["files"]],
+  "286ab4766c2af1ea": ["Stannade på ", ["machine"], ": ", ["files"]],
   "28f8d4235d16305e": "En stor fil sparas även när den ändras senare. Alla andra filer sparas bara som de är nu.",
   "58f04cd10c2f65f4": "Inte sparat",
   "fa7a39a18dfb8a18": "Inget är sparat än.",
@@ -25979,7 +26305,8 @@
   "f59da688682937ad": "Projektet har en undermodul.",
   "6ccebdb1e3937eaf": "Mer än 2 GB har ändrats.",
   "3a553710af340ba5": "Det går fortfarande inte att spara.",
-  "f154d53a81b76a58": "På webben eller datorn kan tråden fortsätta i en annan sandlåda med sina sparade filer. När den väl har återvänt går det inte längre.",
+  "5a07946845b947d8": "Tråden kan också fortsätta i en annan sandlåda med sina sparade filer. När den väl har återvänt går det inte längre.",
+  "e9eae1e098996ec3": ["till ", ["time"]],
   "c8d4315ff2c615c6": [
     [
       "count",
@@ -26006,7 +26333,6 @@
   ],
   "d442b19b5b1051d0": ["Det här skulle lämnas kvar: ", ["files"], "."],
   "03026405cab70e81": "Nu är allt sparat. Du kan försöka igen.",
-  "a64356a7bd1f1a4d": "Inte sparade, så de här följer inte heller med:",
   "48d0946c736b25b0": "Spara också…",
   "48bc523e91a89e88": "Väntar på sandlådan",
   "75d13466f5e7b20b": "Flytta ändå",

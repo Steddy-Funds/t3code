@@ -115,10 +115,14 @@ export const make = Effect.gen(function* () {
         return provider?.installedVersion ?? provider?.version;
       };
       // Just after T3 starts it hasn't looked yet, and a sandbox made for an old one is wasted.
+      // An update in a terminal goes unnoticed too, so a version that is too old is read again.
+      const isOld = (version: string) => compareSemverVersions(version, needed.minimumVersion) < 0;
+      const known = versionIn(yield* providers.getProviders);
       const version =
-        versionIn(yield* providers.getProviders) ??
-        versionIn(yield* providers.refreshInstance(providerInstanceId));
-      if (version && compareSemverVersions(version, needed.minimumVersion) < 0)
+        known && !isOld(known)
+          ? known
+          : versionIn(yield* providers.refreshInstance(providerInstanceId));
+      if (version && isOld(version))
         return { reason: "agent_version", ...needed } satisfies ComputeStartProblem;
     }
     if (adapter.computeSignIn && !(yield* adapter.computeSignIn))
@@ -186,6 +190,7 @@ export const make = Effect.gen(function* () {
     const { newThreadPlace } = saved;
     const start: ComputeThreadStart = {
       ...place,
+      takesUncommitted: true,
       ...(newThreadPlace !== "server" && {
         default: newThreadPlace,
         setBy: sources.newThreadPlace === "project" ? "project" : "projects",
@@ -269,9 +274,16 @@ export const make = Effect.gen(function* () {
       const { commitSha } = yield* commitOf(branch ? `refs/heads/${branch}` : "HEAD");
       return source(commitSha, branch);
     }
-    const { baseRef, startFromOrigin } = strategy;
+    const { baseRef, startFromOrigin, uncommitted } = strategy;
     // Git would take it for the name of a branch, and the sandbox's branch would be called that.
     if (isCommitId(baseRef)) return source((yield* commitOf(baseRef)).commitSha, null);
+    if (uncommitted) {
+      // Changes of another branch than the one that was shown are not what was asked for.
+      const branch = yield* git.currentBranch(cwd);
+      if (baseRef !== "HEAD" && baseRef !== branch) return yield* cannotStart({ reason: "copy" });
+      const { commitSha } = yield* commitOf("HEAD");
+      return { ...source(commitSha, branch), uncommitted };
+    }
     const remote = yield* git
       .resolveWorktreeBaseRemote({ cwd, refName: baseRef })
       .pipe(Effect.orElseSucceed(() => null));

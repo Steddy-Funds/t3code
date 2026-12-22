@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 import * as Rpc from "effect/rpc/Rpc";
 
 import {
@@ -19,6 +20,7 @@ import {
   ComputeBudgetPolicy,
   ComputeClientRequestId,
   ComputeCommit,
+  ComputeCommitMessage,
   ComputeDigest,
   ComputeEligibility,
   ComputeFailure,
@@ -58,7 +60,11 @@ import {
 import {
   ComputeCaptureExceptions,
   ComputeCaptureResult,
+  ComputeChanges,
+  ComputeCommitChanges,
   ComputeCommits,
+  ComputeFile,
+  ComputeFiles,
   ComputeRun,
   ComputeSnapshotEntry,
   ComputeSnapshotSummary,
@@ -104,6 +110,61 @@ export type ComputeBindInput = typeof ComputeBindInput.Type;
 
 export const ComputeUnbindInput = Schema.Struct(BoundRequest);
 export type ComputeUnbindInput = typeof ComputeUnbindInput.Type;
+
+/**
+ * Unbinds a thread and takes the sandbox's work along: into the thread's own worktree, or else into
+ * a new one on the branch its commits come to. If there is nothing to take, no worktree is made.
+ */
+export const ComputeReturnInput = Schema.Struct({
+  ...BoundRequest,
+  /** Whether uncommitted changes come along. They stay uncommitted. */
+  changes: Schema.Boolean,
+  /** Leaves the thread's own worktree as it is. */
+  newWorktree: Schema.optionalKey(Schema.Literal(true)),
+  /** Asks a sandbox that doesn't answer for nothing newer. One that has ended is never asked. */
+  fromLastSave: Schema.optionalKey(Schema.Literal(true)),
+});
+export type ComputeReturnInput = typeof ComputeReturnInput.Type;
+
+/** After any other than `returned` the thread is still in its sandbox, and nothing has changed. */
+export const ComputeReturnResult = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("returned"),
+    status: ComputeBindingStatus,
+    /** Where the thread goes on, if not in the project's folder as before. */
+    worktreePath: Schema.optionalKey(Schema.String),
+    branch: Schema.optionalKey(Schema.String),
+    /** What the last save left out. It stays in the sandbox. */
+    leftOut: Schema.optionalKey(ComputeLeftOut),
+    /** Files with credentials. They stay there too. */
+    withheldCount: Schema.optionalKey(NonNegativeInt),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("clash"),
+    /** The first files of the thread's own worktree that are in the way, and how many there are. */
+    files: Schema.Array(Schema.String),
+    count: NonNegativeInt,
+    /** They are files of the sandbox that a new worktree can't take either. */
+    inNewWorktree: Schema.optionalKey(Schema.Literal(true)),
+    /** The worktree has commits the sandbox doesn't have. */
+    diverged: Schema.optionalKey(Schema.Boolean),
+    /** It is not on the branch it had when the thread went into its sandbox. Null for no branch. */
+    branch: Schema.optionalKey(
+      Schema.Struct({
+        now: Schema.NullOr(Schema.String),
+        before: Schema.NullOr(Schema.String),
+      }),
+    ),
+    /** The Git command that isn't finished there. */
+    unfinished: Schema.optionalKey(
+      Schema.Literals(["merge", "rebase", "cherry-pick", "revert", "bisect"]),
+    ),
+    /** Another thread that is in a turn there. */
+    thread: Schema.optionalKey(Schema.Struct({ threadId: ThreadId, title: Schema.String })),
+  }),
+  Schema.Struct({ kind: Schema.Literal("problems"), commits: ComputeCommits }),
+]);
+export type ComputeReturnResult = typeof ComputeReturnResult.Type;
 
 export const ComputeCreateInput = Schema.Struct({
   ...Request,
@@ -259,6 +320,16 @@ export const ComputeSaveProviderInput = Schema.Struct({
 });
 export type ComputeSaveProviderInput = typeof ComputeSaveProviderInput.Type;
 
+/** Installs Docker Sandboxes on the server's machine, signs in and saves the provider. */
+export const ComputeSetUpProviderInput = Schema.Struct({
+  clientRequestId: ComputeClientRequestId,
+  /** Absent: goes on with what was asked for before. */
+  save: Schema.optionalKey(
+    Schema.Struct(Struct.omit(ComputeSaveProviderInput.fields, ["clientRequestId"])),
+  ),
+});
+export type ComputeSetUpProviderInput = typeof ComputeSetUpProviderInput.Type;
+
 export const ComputeRemoveProviderInput = Schema.Struct({
   clientRequestId: ComputeClientRequestId,
   adapterId: ComputeAdapterId,
@@ -294,6 +365,8 @@ export const ComputeThreadStart = Schema.Struct({
   problem: Schema.optionalKey(ComputeStartProblem),
   /** In the order they are tried. */
   choices: Schema.optionalKey(Schema.Array(ComputeStartChoice)),
+  /** The server can start one with the checkout's uncommitted changes. */
+  takesUncommitted: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ComputeThreadStart = typeof ComputeThreadStart.Type;
 
@@ -375,6 +448,30 @@ export const ComputeCommitsInput = Schema.Struct({
 });
 export type ComputeCommitsInput = typeof ComputeCommitsInput.Type;
 
+/** The thread's own files: from its sandbox, or from the last save when that can't be asked. */
+export const ComputeChangesInput = Schema.Struct({
+  threadId: ThreadId,
+  bindingRevision: PositiveInt,
+});
+export type ComputeChangesInput = typeof ComputeChangesInput.Type;
+export const ComputeChangesRequest = Schema.Struct({
+  ...ComputeChangesInput.fields,
+  /** The `digest` of the answer the caller still has. */
+  known: Schema.optionalKey(ComputeDigest),
+});
+export type ComputeChangesRequest = typeof ComputeChangesRequest.Type;
+export const ComputeCommitChangesInput = Schema.Struct({
+  ...ComputeChangesInput.fields,
+  commit: ComputeCommit,
+});
+export type ComputeCommitChangesInput = typeof ComputeCommitChangesInput.Type;
+export const ComputeFilesInput = Schema.Struct({
+  ...ComputeChangesInput.fields,
+  /** In the thread's folder. Empty for that folder. */
+  path: Schema.String.check(Schema.isMaxLength(4096)),
+});
+export type ComputeFilesInput = typeof ComputeFilesInput.Type;
+
 /** A repeated call only pushes: commits that already came out stay as they are. */
 export const ComputeBringCommitsInput = Schema.Struct({
   ...BoundRequest,
@@ -383,6 +480,8 @@ export const ComputeBringCommitsInput = Schema.Struct({
   /** The `branch` that was shown, or one a person typed. */
   branch: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
   push: Schema.Boolean,
+  /** What is uncommitted goes in first, as a commit with this message. */
+  message: Schema.optionalKey(ComputeCommitMessage),
 });
 export type ComputeBringCommitsInput = typeof ComputeBringCommitsInput.Type;
 
@@ -400,6 +499,7 @@ export const COMPUTE_WS_METHODS = {
   computeList: "compute.list",
   computeBind: "compute.bind",
   computeUnbind: "compute.unbind",
+  computeReturn: "compute.return",
   computeGrant: "compute.grant",
   computeGrants: "compute.grants",
   computeRevoke: "compute.revoke",
@@ -410,6 +510,8 @@ export const COMPUTE_WS_METHODS = {
   computeSubscribeProviders: "compute.subscribeProviders",
   computeTestProvider: "compute.testProvider",
   computeSaveProvider: "compute.saveProvider",
+  computeSetUpProvider: "compute.setUpProvider",
+  computeCancelSetUp: "compute.cancelSetUp",
   computeRemoveProvider: "compute.removeProvider",
   computeOrderProviders: "compute.orderProviders",
   computeSubscribeSandboxes: "compute.subscribeSandboxes",
@@ -423,6 +525,10 @@ export const COMPUTE_WS_METHODS = {
   computeCommits: "compute.commits",
   computeBringCommits: "compute.bringCommits",
   computeSnapshot: "compute.snapshot",
+  computeFiles: "compute.files",
+  computeFile: "compute.file",
+  computeChanges: "compute.changes",
+  computeCommitChanges: "compute.commitChanges",
   computeRun: "compute.run",
   computeReplace: "compute.replace",
   computeMove: "compute.move",
@@ -447,6 +553,7 @@ export const WsComputeRpcs = [
   }),
   Rpc.make(M.computeBind, { payload: ComputeBindInput, success: ComputeBindingStatus, error }),
   Rpc.make(M.computeUnbind, { payload: ComputeUnbindInput, success: ComputeBindingStatus, error }),
+  Rpc.make(M.computeReturn, { payload: ComputeReturnInput, success: ComputeReturnResult, error }),
   Rpc.make(M.computeGrant, { payload: ComputeGrantInput, success: ComputeGrant, error }),
   Rpc.make(M.computeGrants, {
     payload: ComputeThreadInput,
@@ -487,6 +594,12 @@ export const WsComputeRpcs = [
     success: ComputeProviders,
     error,
   }),
+  Rpc.make(M.computeSetUpProvider, {
+    payload: ComputeSetUpProviderInput,
+    success: ComputeProviders,
+    error,
+  }),
+  Rpc.make(M.computeCancelSetUp, { payload: Empty, success: ComputeProviders, error }),
   Rpc.make(M.computeRemoveProvider, {
     payload: ComputeRemoveProviderInput,
     success: ComputeProviders,
@@ -531,6 +644,14 @@ export const WsComputeRpcs = [
   Rpc.make(M.computeSnapshot, {
     payload: ComputeSnapshotInput,
     success: ComputeSnapshotPage,
+    error,
+  }),
+  Rpc.make(M.computeFiles, { payload: ComputeFilesInput, success: ComputeFiles, error }),
+  Rpc.make(M.computeFile, { payload: ComputeFilesInput, success: ComputeFile, error }),
+  Rpc.make(M.computeChanges, { payload: ComputeChangesRequest, success: ComputeChanges, error }),
+  Rpc.make(M.computeCommitChanges, {
+    payload: ComputeCommitChangesInput,
+    success: ComputeCommitChanges,
     error,
   }),
   Rpc.make(M.computeRun, { payload: ComputeRunInput, success: ComputeRun, error }),

@@ -14,6 +14,7 @@ import {
   computeShortName,
   computeStateLabel,
   computeTimeLeft,
+  computeStayedLabel,
   computeWithheldLabel,
   NO_SANDBOX_SKILLS,
 } from "@t3tools/client-runtime/state/compute";
@@ -63,6 +64,7 @@ import { SandboxStart, useSandboxStart } from "./SandboxStart";
 import {
   AskAgain,
   LastSaved,
+  StartSandboxAgain,
   OtherProviders,
   SandboxMoveActions,
   SandboxSwitchActions,
@@ -387,6 +389,11 @@ export function SandboxCard({
             />
           </div>
         ) : null}
+        {status.stayed ? (
+          <p className="text-muted-foreground wrap-anywhere">
+            {computeStayedLabel(status.stayed, hostName(environmentId), m)}
+          </p>
+        ) : null}
         <WithheldLine threadRef={threadRef} digest={binding.snapshotDigest} />
         {sharedWith[0] ? (
           <SharedLine environmentId={environmentId} first={sharedWith[0]} others={sharedWith} />
@@ -482,6 +489,7 @@ function Happened({
           </Button>
         ) : null}
       </div>
+      <StartSandboxAgain threadRef={threadRef} status={status} />
       {status.otherChoices ? (
         <OtherProviders
           threadRef={threadRef}
@@ -521,12 +529,14 @@ function SavedLine({
             <T>Not saved yet</T>
           </span>
         ) : (
-          <SharedTooltipTrigger
-            label={<LastSaved threadRef={threadRef} digest={binding.snapshotDigest} />}
-            render={<span className="min-w-0 truncate" />}
-          >
-            {gt`Files saved ${{ time: formatTime(savedAtMs) }}`}
-          </SharedTooltipTrigger>
+          <span className="min-w-0 truncate">
+            <SharedTooltipTrigger
+              label={<LastSaved threadRef={threadRef} digest={binding.snapshotDigest} />}
+              render={<InlineButton onClick={() => onShow("saved")} />}
+            >
+              {gt`Files saved ${{ time: formatTime(savedAtMs) }}`}
+            </SharedTooltipTrigger>
+          </span>
         )}
         {allowed && computeActions(binding, connection).has("capture") ? (
           <InlineButton disabled={pending} onClick={() => void save()}>

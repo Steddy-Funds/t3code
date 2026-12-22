@@ -62,20 +62,13 @@ const sandboxes = createThreadSandboxAtoms({
 
 export const computeAdminAtom = sandboxes.adminAtom;
 export const computeSwitchAtom = sandboxes.switchAtom;
+export const computeReturnAtom = sandboxes.returnAtom;
 export const allSandboxesAtom = sandboxes.allAtom;
 export const readThreadSandboxed = sandboxes.read;
 export const confirmThreadSandboxed = sandboxes.confirm;
 
-const canUseSandboxAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make(
-    (get) =>
-      get(sandboxes.supportedAtom(environmentId)) &&
-      get(computeEnvironment.bind.permissionAtom(environmentId)),
-  ).pipe(Atom.withLabel(`compute:usable:${environmentId}`)),
-);
-
 export const readCanUseSandbox = (environmentId: EnvironmentId) =>
-  appAtomRegistry.get(canUseSandboxAtom(environmentId));
+  appAtomRegistry.get(sandboxes.usableAtom(environmentId));
 
 export const useComputeSupported = (environmentId: EnvironmentId | null) =>
   useAtomValue(sandboxes.supportedAtom(environmentId));
@@ -156,6 +149,7 @@ export type SandboxDialogStep =
   | "new"
   | "move"
   | "return"
+  | "saved"
   | "commits"
   | "access"
   | { readonly kind: "approve"; readonly exceptions: ComputeCaptureExceptions }

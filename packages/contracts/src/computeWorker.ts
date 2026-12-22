@@ -12,6 +12,7 @@ import {
   ComputeAdapter,
   ComputeAdapterId,
   ComputeCommit,
+  ComputeCommitMessage,
   ComputeCreateRequest,
   ComputeDigest,
   ComputeExitProof,
@@ -38,7 +39,11 @@ import {
   computeRawPermission,
 } from "./computeOperation.ts";
 import { ProviderInteractionMode, RuntimeMode } from "./providerPolicy.ts";
-import { ComputeCaptureExceptions } from "./computeWorkspace.ts";
+import {
+  ComputeCaptureExceptions,
+  ComputeChanges,
+  ComputeCommitDetails,
+} from "./computeWorkspace.ts";
 
 export const COMPUTE_WORKER_VERSION = 1;
 export const COMPUTE_CHUNK_MAX_BASE64 = 256 * 1024;
@@ -67,6 +72,10 @@ export const ComputeWorkspaceCommand = Schema.Union([
     start: Schema.optionalKey(ComputeCommit),
     /** The caller can read a base in two packs. Otherwise each new commit needs a full one. */
     twoPacks: Schema.optionalKey(Schema.Literal(true)),
+    /** Fails as `not_found` once the folders hold other files than this workspace was restored to. */
+    unreplaced: Schema.optionalKey(Schema.Literal(true)),
+    /** Takes the files of an unfinished merge as they are. Otherwise it fails as `merge`. */
+    unmerged: Schema.optionalKey(Schema.Literal(true)),
   }),
   Schema.Struct({
     kind: Schema.Literal("restore"),
@@ -82,6 +91,19 @@ export const ComputeWorkspaceCommand = Schema.Union([
     start: ComputeCommit,
     /** Commits of this one are left out too, if it is known there. */
     tip: Schema.NullOr(ComputeCommit),
+  }),
+  // Only reads. Without a start it compares with `HEAD`.
+  Schema.Struct({
+    kind: Schema.Literal("changes"),
+    start: Schema.optionalKey(ComputeCommit),
+    /** Only what this commit changed. A worker from before it was added compares all files. */
+    commit: Schema.optionalKey(ComputeCommit),
+  }),
+  // Commits what is uncommitted, except files T3 never takes out. Fails as `busy` past `expectedHead`.
+  Schema.Struct({
+    kind: Schema.Literal("commit"),
+    message: ComputeCommitMessage,
+    expectedHead: ComputeCommit,
   }),
   // Adds checked commits to the root's repository as `branch`, or as the next free name beside it.
   Schema.Struct({
@@ -192,9 +214,17 @@ export const ComputeWorkerResult = Schema.Union([
     kind: Schema.Literal("commits"),
     head: Schema.NullOr(ComputeCommit),
     uncommitted: NonNegativeInt,
+    uncommittedFiles: Schema.optionalKey(Schema.Array(Schema.String)),
     /** How many commits come after `start` and `tip`. Null when `head` does not build on `start`. */
     ahead: Schema.NullOr(NonNegativeInt),
     pack: Schema.NullOr(ComputeDigest),
+  }),
+  Schema.Struct({ kind: Schema.Literal("committed"), head: ComputeCommit }),
+  Schema.Struct({
+    kind: Schema.Literal("changes"),
+    changes: ComputeChanges,
+    /** Of the `commit` that was asked for. */
+    commit: Schema.optionalKey(ComputeCommitDetails),
   }),
   Schema.Struct({
     kind: Schema.Literal("received"),

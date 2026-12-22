@@ -6554,6 +6554,8 @@
   "51739a26cade1165": "No se puede vincular la pull request",
   "18d85c7136c84604": "No se puede desvincular la pull request",
   "4a2528bddfc4b083": "La solicitud falló.",
+  "5db444c5824d8e43": "El sandbox que elegiste terminó o ya no se puede usar. Elige otro.",
+  "d6b6e91336ab03ec": "No hay otro sandbox listo para este hilo.",
   "89345e9a975112a8": "Diagrama Mermaid",
   "075797c48575b7e8": "Mostrar el código fuente markdown",
   "20df453ecfaeffbd": "Mostrar el markdown renderizado",
@@ -12436,6 +12438,7 @@
   "2a318dcf1e4415f9": [["error"], " Haz clic para reintentarlo."],
   "2610f6db57c5e312": ["Archivos de ", ["projectName"]],
   "bb60a3700a8053c6": "Hay más coincidencias. Afina la búsqueda.",
+  "2f623f564fe8fe7d": "Una carpeta contiene más archivos de los que aparecen en la lista.",
   "ffe1f2305d0a274d": "Cargando archivos…",
   "723d88a5fa7e2fdd": "No hay archivos que coincidan.",
   "4f35510f82831e79": "Explorador de archivos",
@@ -25230,6 +25233,16 @@
     ["disk"],
     " GB de disco"
   ],
+  "8bbc9797e639d142": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " cambio sin commit viene con el hilo"],
+        "other": [["shown"], " cambios sin commit vienen con el hilo"]
+      }
+    ]
+  ],
   "5be9979a169c490f": "Docker en los sandboxes",
   "0a37868469e2e5e8": "Los sandboxes nuevos pueden ejecutar Docker y Docker Compose. Cada uno lo usan solo un hilo y sus subagentes.",
   "74633a9dd0d1c31d": "Tamaño del sandbox",
@@ -25279,7 +25292,10 @@
   "7d88f241238273b2": "A ese sandbox le queda muy poca CPU, memoria o disco.",
   "8eb23ae337df4f44": "Ese sandbox se detiene antes. Elige un tiempo más corto.",
   "e9126b5898ae73a6": "Ningún sandbox en ejecución tiene espacio.",
+  "6589c488037af854": "Git no pudo cambiar el worktree del hilo. Es posible que parte del trabajo ya esté en él.",
+  "94080c06096dcd23": "Algo salió mal en el sandbox. Inténtalo de nuevo.",
   "14ed568fe04bc717": "No se puede acceder al sandbox.",
+  "b1d4ba4967c3c897": "Este sandbox se inició antes de una actualización y no puede mostrar qué cambió un solo commit.",
   "4ebc9c1e94089f19": "Este agente no puede ejecutarse en un sandbox. Cambia el hilo a Codex o Claude.",
   "98fb5afec156ce31": "Eso no funciona en un sandbox.",
   "123bea1f28ffe878": "El sandbox del hilo cambió mientras tanto. Compruébalo e inténtalo de nuevo.",
@@ -25294,6 +25310,8 @@
   "31c298ab0227d43d": "Todavía se está ejecutando algo en el sandbox. Detenlo primero.",
   "42533f0c8982170a": "Hay hilos que todavía usan ese sandbox.",
   "b0e6a3f41db36fc2": "Hay otro cambio de sandbox en curso. Inténtalo de nuevo en un momento.",
+  "3dbcfd7ae32bab5a": "No se pueden mostrar los cambios: el commit en el que empezó este hilo no se guardó con sus archivos.",
+  "15d9609f0f761c59": "No se puede mostrar qué cambió este commit porque falta el commit anterior.",
   "6275f3b4d0a1be3c": "Eso ya no existe.",
   "ca525ade4402ab9c": "El servidor rechazó estos valores.",
   "cf66581e95952b35": "Mientras este hilo esté en un sandbox, su navegador solo funciona en las apps de escritorio y móvil.",
@@ -25309,6 +25327,9 @@
   "1e49d200deca1618": "Ese archivo no existe en el sandbox.",
   "0cb5783755999c85": "Este archivo está en el sandbox. Ves su primer megabyte y no puedes editarlo aquí.",
   "23651cfb1f57ec45": "Este archivo está en el sandbox. No puedes editarlo aquí.",
+  "0ad6e26fba455611": "Archivos modificados",
+  "203cce80de2f9441": "No ha cambiado nada desde que se inició este sandbox.",
+  "475244c6df9d6132": "Archivos guardados",
   "a37b291e95377c9a": ["No se pudieron leer los sandboxes: ", ["reason"]],
   "171154da713a0ed3": [["spent"], " de ", ["cap"], " gastados o reservados"],
   "00aa2be94be95913": ["CPU ", ["used"], " de ", ["total"]],
@@ -25420,10 +25441,12 @@
   "32960d3c4af89549": "Usar skills de un repositorio",
   "866cecc561d501f9": "Commit, el hash completo",
   "ba0d621ecf6c2e7c": "Skills y los archivos que necesitan, uno por línea",
+  "0dca8b60ddd19a51": "Commit de fusión, comparado con su primer padre",
   "9fd54c29e5b693b2": "La API del portapapeles no está disponible al copiar el nombre del sandbox.",
   "ccfd0a44b154efd4": "No se pudo copiar el nombre del sandbox al portapapeles.",
   "1985556666eb4e8a": "Ejecutar en un sandbox",
   "c2e60f56d82c0c52": "No hay ningún sandbox en ejecución.",
+  "36b31ab8d3fc677a": "Este hilo no tiene disponible ningún otro sandbox en ejecución. Un administrador tiene que configurar uno o darle acceso.",
   "7e7c36c9d3a8ee40": "Este hilo no tiene disponible ningún sandbox en ejecución. Un administrador tiene que configurar uno o darle acceso.",
   "9f82e3aaa086c191": "En ejecución, sin acceso",
   "597a2dbab28dc273": ["Dar acceso a ", ["sandbox"]],
@@ -25457,7 +25480,88 @@
   "e817682762f1387d": "¿Guardar también estos archivos?",
   "9e8cbc760cea2b39": "Mover a un sandbox que elijas",
   "a24ebe6d3068cc24": ["¿Volver a ", ["machine"], "?"],
+  "60bf9f175ada8d1f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archivo con credenciales"],
+        "other": [["count"], " archivos con credenciales"]
+      }
+    ]
+  ],
+  "04606c2db807e1d1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archivo se quedó en el sandbox"],
+        "other": [["count"], " archivos se quedaron en el sandbox"]
+      }
+    ]
+  ],
   "556e58b8567a34ff": ["Volver a ", ["machine"]],
+  "794ff79e07ca8623": "El worktree del hilo tiene commits que el sandbox no tiene",
+  "e32c5b223f8a5e0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archivo del worktree del hilo lo impide"],
+        "other": [["count"], " archivos del worktree del hilo lo impiden"]
+      }
+    ]
+  ],
+  "b61300825efa284a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit pasa al worktree del hilo."],
+        "other": [["count"], " commits pasan al worktree del hilo."]
+      }
+    ]
+  ],
+  "5c4d5600895a5981": ["El hilo continúa en su worktree en ", ["machine"], "."],
+  "e9d0c825a94b4afb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " archivo sin commit de ese worktree se reemplaza por la versión del hilo."
+        ],
+        "other": [
+          ["count"],
+          " archivos sin commit de ese worktree se reemplazan por la versión del hilo."
+        ]
+      }
+    ]
+  ],
+  "0460e34f4daff626": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit pasa a ", ["branch"], ", en un worktree nuevo."],
+        "other": [["count"], " commits pasan a ", ["branch"], ", en un worktree nuevo."]
+      }
+    ]
+  ],
+  "b2bdf64645894fa4": ["El hilo continúa en ", ["branch"], ", en un worktree nuevo."],
+  "96fba5956b3c8f0a": ["El hilo continúa en ", ["machine"], "."],
+  "ed358f58864443b7": ["El hilo continúa con sus archivos en ", ["machine"], "."],
+  "305cb836fcf31772": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Llevar ", ["count"], " archivo sin commit"],
+        "other": ["Llevar ", ["count"], " archivos sin commit"]
+      }
+    ]
+  ],
   "672685c2763f1515": "Los comandos y cambios de archivos del agente y las terminales de este hilo pasan al sandbox. La conversación se queda aquí.",
   "88839b88ef94c075": "Acceso",
   "fd2ebf595561d0f1": "Usar este sandbox",
@@ -25475,8 +25579,6 @@
   "c0bf8d98471d1971": "Después ningún hilo podrá usarlo. No se puede volver a iniciar desde aquí.",
   "ee737d4e270428ca": "Guardar",
   "1193d16f4eb0caf2": "Mover",
-  "c93d97f6fb31d9f1": "No hay otro sandbox listo para este hilo.",
-  "86a08e8d5a67fad3": "Este hilo no tiene disponible ningún otro sandbox en ejecución. Un administrador tiene que configurar uno o darle acceso.",
   "37bb99fa0438f465": "Archivos guardados",
   "d991e2c413f80d6e": "No se guardaron, así que estos se pierden:",
   "57b19d739297b46b": ["Permitido en ", ["machine"]],
@@ -25532,6 +25634,26 @@
       }
     ]
   ],
+  "91da2a39bcde4a7d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Llevar ", ["count"], " cambio sin commit"],
+        "other": ["Llevar ", ["shown"], " cambios sin commit"]
+      }
+    ]
+  ],
+  "1e8cf9d56f0215d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " viene con el hilo"],
+        "other": [["shown"], " vienen con el hilo"]
+      }
+    ]
+  ],
   "04025e3775ce09d5": [
     [
       "count",
@@ -25543,6 +25665,7 @@
     ]
   ],
   "6c9406b241807a97": ["y ", ["rest"], " más"],
+  "9874524ff8e97104": "Se quedan aquí: los archivos nuevos de más de 32 MB, los que por su nombre parecen contener credenciales, los enlaces duros, los enlaces que salen del proyecto y los repositorios Git que contiene.",
   "7b3629da2f6dd16d": "Haz commit para llevarlos.",
   "12a2866108b77a09": "Finalizado",
   "929a1ae45397cfb5": "Conectando",
@@ -25607,6 +25730,50 @@
   "905bb67ff00ce3ee": "El proveedor elegido está desactivado o se ha quitado",
   "83e401c9b32fed14": [["provider"], " está desactivado o se ha quitado"],
   "ae1a5cc22a134689": "Los sandboxes de este hilo se crean allí hasta que elijas otro.",
+  "887d50da43cfadef": "Si la instalación del paquete docker-sbx quedó a medias, T3 Code la termina.",
+  "db9e6bdf8cb878e3": [
+    "T3 Code actualiza las listas de paquetes de ",
+    ["machine"],
+    " e instala el paquete docker-sbx. Si allí falta el origen de paquetes de Docker, un script de get.docker.com lo añade antes, junto con los paquetes ca-certificates y curl."
+  ],
+  "cb669bcf6c9f7208": [
+    "Si tu usuario en ",
+    ["machine"],
+    " aún no puede ejecutar máquinas virtuales, T3 Code lo añade al grupo kvm y le da acceso a /dev/kvm."
+  ],
+  "79c6022045a13418": "Esto se ejecuta con permisos de administrador. Si tu usuario los tiene allí sin contraseña, T3 Code no la pide. Si no, te muestra el comando que debes ejecutar.",
+  "357d5a56272a8a42": [
+    "La página de Docker debe mostrar el código ",
+    ["code"],
+    ". También puede abrirse en ",
+    ["machine"],
+    ". Aquí continúa por sí solo cuando hayas iniciado sesión."
+  ],
+  "66cc9e516594368a": [
+    "La página de Docker también puede abrirse en ",
+    ["machine"],
+    ". Aquí continúa por sí solo cuando hayas iniciado sesión."
+  ],
+  "72e71b960dcd00ba": [
+    "Ejecuta esto en un terminal en ",
+    ["machine"],
+    " y elige Volver a comprobar. Si no encuentra docker-sbx, corrige el origen de paquetes de Docker en ",
+    ["file"],
+    " y ejecútalo de nuevo."
+  ],
+  "14a3fffb94e8fe4b": ["Otra instalación en ", ["machine"], " no ha terminado"],
+  "3e04185750b41bb9": [
+    "Tiene que terminar antes, y T3 Code no lo hace por su cuenta. Ejecuta esto en un terminal en ",
+    ["machine"],
+    " y elige Volver a comprobar."
+  ],
+  "bccb553506585bfc": ["El origen de paquetes de Docker en ", ["machine"], " no ofrece docker-sbx"],
+  "aed814ee5f167656": [
+    "Está en ",
+    ["file"],
+    ". Corrígelo, o quítalo para que T3 Code añada el de Docker, y elige Volver a comprobar."
+  ],
+  "6bc04c43ab6319af": "Cada sandbox es una. Si este Mac ya es una máquina virtual, su anfitrión debe permitir la virtualización anidada. Después elige Volver a comprobar.",
   "4c7c059742f373f9": "El proveedor elegido para este hilo ya no crea sandboxes sin preguntar.",
   "5e4e9d19c50b5d99": [
     ["provider"],
@@ -25658,6 +25825,7 @@
     "."
   ],
   "2d5a8f8892eb78be": "Ese sandbox ya contiene los archivos de otro hilo.",
+  "bb23253eb8b9565a": "Un trabajo de este hilo dejó archivos en ese sandbox y no se pudieron guardar. Elige otro sandbox.",
   "ae2f6df44eb584eb": "Nuevo sandbox",
   "04e197f161eedb0d": ["Nuevo sandbox · ", ["provider"]],
   "a0491ce8042bddfc": [
@@ -25851,6 +26019,29 @@
       }
     ]
   ],
+  "2bb2cedd9b9f7fb5": "Los archivos que Git ignora, las demás ramas y los stashes se pierden cuando el sandbox se detiene.",
+  "18beeb53ddd1833a": "Esta conexión no puede modificar el control de versiones, así que el trabajo del sandbox no se puede traer.",
+  "d16295b74aca1bcc": "El sandbox vuelve a responder, así que antes se guardan de nuevo sus archivos.",
+  "14f76841d51a6017": [
+    "De los últimos archivos guardados (",
+    ["time"],
+    "). Los cambios posteriores se pierden."
+  ],
+  "2367d8339a984e15": "Si vuelves sin el trabajo del sandbox, se pierde",
+  "e6b7152efc124781": "No se sabe cuánto es.",
+  "ff839a68d278b15b": "El sandbox no tiene commits ni archivos cambiados que se puedan perder",
+  "482710c129d4d1c9": "Si vuelves sin ellos, esto se pierde cuando el sandbox se detiene",
+  "2c316ae29d4972f5": "Sus commits. No se sabe cuántos.",
+  "c7a5ce82a5328a00": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit"],
+        "other": [["count"], " commits"]
+      }
+    ]
+  ],
   "f90ab3275e5ea0c5": [
     [
       "count",
@@ -25860,6 +26051,35 @@
         "other": [["count"], " archivos sin commit"]
       }
     ]
+  ],
+  "1af2cdba0b9ce106": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archivo no puede ir a un worktree nuevo"],
+        "other": [["count"], " archivos no pueden ir a un worktree nuevo"]
+      }
+    ]
+  ],
+  "71f59fa4b99e3b03": ["«", ["title"], "» está trabajando en el worktree del hilo"],
+  "1df3b42363f35c4f": ["git ", ["command"], " no ha terminado en el worktree del hilo"],
+  "c448ad1f7e2b56a0": [
+    "El worktree del hilo ya no está en ninguna rama. Estaba en ",
+    ["before"],
+    "."
+  ],
+  "2fdb706bc4adc1f5": [
+    "El worktree del hilo está ahora en ",
+    ["now"],
+    ". No estaba en ninguna rama."
+  ],
+  "cbfadc34725ac43a": [
+    "El worktree del hilo está ahora en ",
+    ["now"],
+    ". Estaba en ",
+    ["before"],
+    "."
   ],
   "20bf98d0d72fad93": "Commits del sandbox",
   "515e2f0c2463f4c6": [
@@ -25873,13 +26093,37 @@
     ]
   ],
   "6a9b0023221920d3": "Cargando commits",
+  "abd97531f23366a6": ["Hacer commit y traer a ", ["machine"]],
   "a58daaf61fb23163": ["Traer a ", ["machine"]],
+  "7764a5efa1b959c0": ["Hacer commit y push a ", ["git"]],
   "8681280df55ea9d4": ["Hacer push a ", ["git"]],
   "183f730e10aa2148": ["De los últimos archivos guardados (", ["time"], ")"],
+  "1213e9018023ac0c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archivo sin commit se pierde cuando el sandbox se detiene."],
+        "other": [["count"], " archivos sin commit se pierden cuando el sandbox se detiene."]
+      }
+    ]
+  ],
+  "7526be85991bf68c": "Este commit no cambia ningún archivo.",
   "4aac3df10e042338": "Todo está subido.",
   "0767caf4e3351687": ["Todo está en ", ["machine"], "."],
   "dfa4280847af3996": "El sandbox no tiene commits nuevos.",
   "a85b47a3f605095c": "Commits",
+  "203099b256231358": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archivo sin commit va como un commit"],
+        "other": [["count"], " archivos sin commit van en un solo commit"]
+      }
+    ]
+  ],
+  "53158875ff4da837": ["En ", ["machine"]],
   "7b41e8631090473c": [
     [
       "count",
@@ -25890,6 +26134,7 @@
       }
     ]
   ],
+  "ee97d9388a5da031": "Mensaje del commit",
   "240350cb4788fb61": ["No se pudo hacer push de ", ["branch"]],
   "e33bd2957b95b10e": ["No se pudo traer ", ["branch"]],
   "8edf502f870f3691": "Pedir un pull request",
@@ -25937,6 +26182,7 @@
       }
     ]
   ],
+  "085eed4a320c20a6": "Hacer commit…",
   "331f1df296094ced": "Pedir al agente que haga commit",
   "ce1c953e4161d880": "Pedir un pull request",
   "8e6085787a409721": "No se pudieron leer los commits",
@@ -25983,6 +26229,65 @@
   "71b92dfc83a9577d": [["title"], " y ", ["others"], " más"],
   "74e10e966c378336": "Sandbox",
   "bf683986bcd46221": "Nuevo sandbox · proveedor no disponible",
+  "e04aca799b09967b": ["T3 Code instala docker/tap/sbx en ", ["machine"], " con Homebrew."],
+  "8a4219ff3a957f97": [
+    "T3 Code instala Docker.sbx en ",
+    ["machine"],
+    " con winget, para tu usuario."
+  ],
+  "e4c89b63d3849a57": [
+    "Inicias sesión con una cuenta de Docker, salvo que ",
+    ["machine"],
+    " ya la tenga iniciada."
+  ],
+  "99d043827d20b07e": "Los sandboxes reciben las reglas de red «balanced» de Docker, salvo que hayas definido otras.",
+  "3cfb5b36f2689637": "Volver a configurar",
+  "25de99c50ccb5035": "Se detendrá cuando termine este paso…",
+  "3f70473ad527f1ad": ["Comprobando qué tiene ", ["machine"], "…"],
+  "1f4030e8b9ed7bdb": ["Instalando Docker Sandboxes en ", ["machine"], "…"],
+  "4f3c22ce48b62014": "Puede tardar unos minutos. Continúa aunque salgas de esta página.",
+  "1ba37e8bb4ac8ad2": ["Permitiendo máquinas virtuales en ", ["machine"], "…"],
+  "9c61cbeb0db00c05": "Inicia sesión en Docker",
+  "92762617287a3454": "Pidiendo a Docker un inicio de sesión…",
+  "6a1e0626288ad42a": ["Docker no es compatible con ", ["machine"]],
+  "5c16bada1a878f72": "Un paso necesita la contraseña de un administrador",
+  "48828e3aa6bf3cd8": [
+    "Ejecuta esto en un terminal en ",
+    ["machine"],
+    " y elige Volver a comprobar. T3 Code hace el resto."
+  ],
+  "96c0ac9e641f4b5d": ["Instala Homebrew en ", ["machine"]],
+  "7753bd675a06cc54": "Allí, Docker Sandboxes se instala con Homebrew. Instálalo y elige Volver a comprobar.",
+  "8cad6910b441d4bd": ["Instala winget en ", ["machine"]],
+  "62016693009d0874": "Allí, Docker Sandboxes se instala con winget. Instala «Instalador de aplicación» desde Microsoft Store y elige Volver a comprobar.",
+  "85ab5191b606f32d": [["machine"], " no puede ejecutar máquinas virtuales"],
+  "329d99000b354c2a": "Cada sandbox es una. Activa la virtualización en los ajustes de BIOS o UEFI. Si esto ya es una máquina virtual, su anfitrión debe permitir la virtualización anidada. Después elige Volver a comprobar.",
+  "3256b428196e9fcf": "Activa la Plataforma del hipervisor de Windows",
+  "5dc61146180cd4bc": [
+    "Ejecuta esto en PowerShell como administrador en ",
+    ["machine"],
+    ". Reinicia Windows si te lo pide y elige Volver a comprobar."
+  ],
+  "1d72663ef3ced636": ["Vuelve a iniciar sesión en ", ["machine"]],
+  "d5ab6585cc8328d6": [
+    "Tu usuario podrá ejecutar máquinas virtuales a partir del próximo inicio de sesión. Reinicia ",
+    ["machine"],
+    ", o cierra y vuelve a iniciar sesión allí e inicia T3 Code de nuevo. Después elige Volver a comprobar."
+  ],
+  "f15996e8f1e2979c": "Aún no has iniciado sesión en Docker",
+  "2262cbb5d6274c3d": "El inicio de sesión caducó o se rechazó. Elige Volver a comprobar para obtener uno nuevo.",
+  "de4e59219fb53bef": ["Docker Sandboxes aún no funciona en ", ["machine"]],
+  "73571e6acdf1471e": ["No se pudo instalar Docker Sandboxes en ", ["machine"]],
+  "766fc3a78a03f3ad": "El inicio de sesión de Docker no comenzó",
+  "869fc7ac71770051": "No se pudo activar Docker Sandboxes",
+  "c1694ad21c5eca05": "Al iniciar sesión aceptas el Subscription Service Agreement de Docker.",
+  "211c419ccf8bbdf5": "Obtenerlo",
+  "2652b66160997e5d": "Configurándose",
+  "d86c5f3d03ef9308": ["Gratis. T3 Code lo instala en ", ["machine"], "."],
+  "99e00aff7b61d9b0": "Instalar y añadir",
+  "de6259dd5e7616ed": "Instalar y activar",
+  "5e2b2536b1954501": "Instalarlo de nuevo",
+  "31a0fca76981e5d3": "Docker Sandboxes necesita Ubuntu 24.04 o posterior, macOS 14 o posterior con chip de Apple, o Windows 11 con un procesador Intel o AMD.",
   "4c89a9ddba480a85": "La reserva ha terminado, así que los mensajes no se ejecutan aquí.",
   "257b4a9584cc008f": "Cuando esté activado, los hilos nuevos se inician en un sandbox.",
   "18ed00f55215e6c6": "Aún no se ha guardado",
@@ -25996,6 +26301,11 @@
   "faf237b54074b663": ["Sandbox en ", ["host"]],
   "4d412d5b56660278": "No se pudo leer el sandbox",
   "1a92f659204eb689": ["Archivos guardados: ", ["time"]],
+  "55f1c79aeee5a68a": "Lo que cambió el hilo. Los demás archivos están como en el commit del que parte.",
+  "ccec8ea1345d32db": "Aún no hay nada guardado.",
+  "d96b5895f9db2e98": "Estos se quedan en el sandbox",
+  "217a52bd13c1d836": "No había cambiado nada.",
+  "58a56cb3f0905132": "Mostrar más",
   "000484be9e4ee623": "Un hilo que no está cargado aquí",
   "b640ef8bf9d50222": "Elegir un sandbox…",
   "2733a9f1c29c513b": "Nuevo sandbox…",
@@ -26045,6 +26355,12 @@
   "441e9e95d412c9c9": "El hilo continúa con los últimos archivos guardados. Se traslada la rama actual con sus últimos 100 commits. También se trasladan las demás ramas locales y los stashes.",
   "3f569994b3adf505": "Los archivos que Git ignora y los que contienen credenciales no se trasladan. Este sandbox sigue en marcha mientras otros hilos lo usen.",
   "334c7e4f8021db21": "Los archivos que Git ignora y los que contienen credenciales no se trasladan. Se pierden cuando este sandbox se detiene tras el traslado.",
+  "4f74c6359e7a50b8": "Volver sin ellos",
+  "aa6259452b23c975": "El trabajo del sandbox no se puede traer",
+  "0020ecd80f39f857": "Ver por qué",
+  "b51cd3bbc970bded": "No se cambió nada. Un worktree nuevo conserva ambos.",
+  "d3cdfb87d690de50": "Los archivos que Git ignora, las demás ramas y los stashes no se trasladan. Se pierden cuando el sandbox se detiene.",
+  "775f55eefafab661": "Estos archivos tampoco se trasladan:",
   "09f8b9ac3c89668c": "El proveedor se está vaciando y no acepta sandboxes nuevos.",
   "41b8518bb202867b": "Vaciando",
   "1d943aa083cb9b14": "El proveedor se está vaciando",
@@ -26113,6 +26429,30 @@
   "8b49f164b0d03301": ["Leer archivos en ", ["machine"]],
   "0628d7688f4e3ef4": ["Commit ", ["commit"]],
   "350b431c88cee2fc": ["Guardado: ", ["time"]],
+  "0581c1496edac18d": "Algunos cambios son demasiado grandes para mostrarlos.",
+  "862626c67f55eb9d": [
+    [
+      "withheld",
+      "plural",
+      {
+        "one": [["withheld"], " archivo modificado con credenciales se queda en el sandbox."],
+        "other": [["withheld"], " archivos modificados con credenciales se quedan en el sandbox."]
+      }
+    ]
+  ],
+  "edd0fb457e1a0a89": [
+    [
+      "leftOut",
+      "plural",
+      {
+        "one": [["leftOut"], " archivo no está en el último guardado, así que no se compara."],
+        "other": [["leftOut"], " archivos no están en el último guardado, así que no se comparan."]
+      }
+    ]
+  ],
+  "7eb55519c77068a9": "Los archivos con credenciales no están en el último guardado, así que no se comparan.",
+  "4d0f5ba31dba7824": [["path"], " (eliminado)"],
+  "7b735cdc1c24c6dd": [["path"], " (enlace)"],
   "1d162d656bd3dbc8": [
     [
       "count",
@@ -26153,7 +26493,10 @@
   "2ae0552a98ff6f63": [["path"], " (repositorio Git)"],
   "fb92f9a8a382751e": [["path"], " (pertenece a otro usuario del sandbox)"],
   "e529ba0c9beace3e": [["named"], " y ", ["rest"], " más"],
+  "5d5f7196b220bdbe": "No están guardados, así que se quedan en este sandbox:",
+  "00d612a3a3227def": "No están guardados, así que se quedan aquí y se pierden cuando este sandbox se detiene tras el traslado:",
   "8399de6a2107ddae": ["Sin guardar: ", ["files"]],
+  "286ab4766c2af1ea": ["Se quedó en ", ["machine"], ": ", ["files"]],
   "28f8d4235d16305e": "Un archivo grande se guarda también cuando cambia más adelante. Cualquier otro se guarda solo tal como está ahora.",
   "58f04cd10c2f65f4": "Sin guardar",
   "fa7a39a18dfb8a18": "Aún no se ha guardado nada.",
@@ -26162,7 +26505,8 @@
   "f59da688682937ad": "El proyecto tiene un submódulo.",
   "6ccebdb1e3937eaf": "Han cambiado más de 2 GB.",
   "3a553710af340ba5": "El guardado sigue fallando.",
-  "f154d53a81b76a58": "En la web o el escritorio, el hilo puede continuar en otro sandbox con sus archivos guardados. Una vez que haya vuelto, ya no podrá.",
+  "5a07946845b947d8": "El hilo también puede continuar en otro sandbox con sus archivos guardados. Una vez que haya vuelto, ya no podrá.",
+  "e9eae1e098996ec3": ["hasta ", ["time"]],
   "c8d4315ff2c615c6": [
     [
       "count",
@@ -26189,7 +26533,6 @@
   ],
   "d442b19b5b1051d0": ["Se quedaría atrás: ", ["files"], "."],
   "03026405cab70e81": "Ahora está todo guardado. Puedes volver a intentarlo.",
-  "a64356a7bd1f1a4d": "Sin guardar, así que estos tampoco se trasladan:",
   "48d0946c736b25b0": "Guardar también…",
   "48bc523e91a89e88": "Esperando al sandbox",
   "75d13466f5e7b20b": "Mover de todos modos",

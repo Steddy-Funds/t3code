@@ -738,6 +738,8 @@ function decodeSettingsFile(
           enablePreviewTunnel: false,
           enableAgentBrowserAccess: false,
           defaultRuntimeMode: "approval-required",
+          agentTaskMachineMode: "approval-required",
+          agentTaskSandboxMode: "auto",
           sidebarAutoSettleAfterDays: null,
           sidebarAutoSettleOnMerge: false,
           promptSuggestionsEnabled: false,

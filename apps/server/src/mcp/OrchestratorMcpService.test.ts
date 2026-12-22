@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
+  ComputeGrantId,
   CommandId,
   ContextTransferId,
   EnvironmentId,
@@ -45,9 +46,13 @@ import {
   type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadProjection,
   type ServerProvider,
+  type RuntimeMode,
+  isRuntimeModeAbove,
 } from "@t3tools/contracts";
+import { ACP_SESSION_MODE_OPTION_ID } from "@t3tools/provider-acp/server/sessionConfig";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -69,6 +74,8 @@ import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { layerStub } from "../compute/ComputeService.testkit.ts";
+import * as ComputeStore from "../compute/ComputeStore.ts";
+import { rawTarget } from "../compute/Policy.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
@@ -102,6 +109,7 @@ import { buildUnavailableProviderSnapshot } from "../provider/unavailableProvide
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { agentThreadStart } from "./ThreadPlace.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
@@ -3360,7 +3368,11 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
         { name: "mcp-place", runtimePolicyOverride: { cwd } },
         layerRegistry,
-        { databaseLayer: layerDatabase, runEffectWorker: false },
+        {
+          databaseLayer: layerDatabase,
+          runEffectWorker: false,
+          settings: { agentTaskMachineMode: "approval-required" },
+        },
       );
       const layerThreads = ThreadManagementService.layer.pipe(
         Layer.provideMerge(layerOrchestrator),
@@ -3377,6 +3389,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       let startReadable = true;
       let checked = 0;
       let scheduled: ScheduledTask | undefined;
+      let saved: ScheduledTaskUpsertInput | undefined;
       const scheduledTaskId = ScheduledTaskId.make("task:mcp-place");
       let ownSandbox: ThreadId | undefined;
       let mayCreate = true;
@@ -3387,7 +3400,13 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             bound: () => Effect.succeed(false),
             authority: () =>
               Effect.sync(
-                () => ({ grants: mayCreate ? [{ scope: { kind: "create" } }] : [] }) as never,
+                () =>
+                  ({
+                    grants: [
+                      ...(mayCreate ? [{ scope: { kind: "create" } }] : []),
+                      { scope: { kind: "raw" } },
+                    ],
+                  }) as never,
               ),
             bringChildWork: (_, { childThreadId }) =>
               Effect.sync(() =>
@@ -3424,6 +3443,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           ),
         ),
         Layer.provideMerge(layerThreads),
+        Layer.provideMerge(layerDatabase),
         Layer.provide(
           Layer.mergeAll(
             NodeServices.layer,
@@ -3446,6 +3466,11 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                 ...real,
                 list: () => Effect.succeed({ tasks: scheduled ? [scheduled] : [] }),
                 delete: (task: { readonly id: ScheduledTaskId }) => Effect.succeed(task),
+                upsert: (input: ScheduledTaskUpsertInput) =>
+                  Effect.sync(() => {
+                    saved = input;
+                    return { task: { ...scheduled!, ...input } as ScheduledTask };
+                  }),
               })),
             ),
           ),
@@ -3633,6 +3658,99 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         });
         assert.equal((yield* send(sandboxed, other, "answer")).threadId, other);
 
+        const settings = yield* ServerSettings.ServerSettingsService;
+        yield* settings.updateSettings({
+          agentTaskMachineMode: "auto-accept-edits",
+          agentTaskSandboxMode: "auto",
+        });
+        const inSandboxes = ["auto", "in sandboxes to Auto,"] as const;
+        const onMachine = ["auto-accept-edits", "on this machine to Auto-accept edits,"] as const;
+        for (const [made, [mode, told]] of [
+          [yield* create(scope, { prompt }), inSandboxes],
+          [yield* create(scope, { prompt, place: "machine" }), onMachine],
+          [yield* delegate(scope, { isolation: "worktree" }), inSandboxes],
+          [yield* delegate(scope, {}), onMachine],
+          [yield* delegate(sandboxed, {}), inSandboxes],
+          [yield* delegate(sandboxed, { isolation: "shared" }), inSandboxes],
+        ] as const) {
+          const threadId = "threadId" in made ? made.threadId : made.childThreadId!;
+          assert.equal(
+            (yield* orchestrator.getThreadProjection(threadId)).thread.runtimeMode,
+            mode,
+          );
+          assert.include(made.runtimeModeReason, told);
+        }
+        // A schedule is held to the limit too when it leaves its thread or its sandbox, or gets
+        // other work.
+        for (const [task, change, mode] of [
+          [{ threadId: parentThreadId }, { bindToCurrentThread: false }, "auto-accept-edits"],
+          [own, { place: "machine" }, "auto-accept-edits"],
+          [{ threadId: null }, { prompt: "Clean up." }, "auto-accept-edits"],
+          [{ threadId: null }, { title: "Renamed", prompt: "Look around." }, "full-access"],
+        ] as const) {
+          scheduled = {
+            ...task,
+            id: scheduledTaskId,
+            projectId,
+            modelSelection: { instanceId: codexInstanceId, model: "gpt-5.4" },
+            prompt: "Look around.",
+            runtimeMode: "full-access",
+            interactionMode: "default",
+          } as unknown as ScheduledTask;
+          yield* service.updateScheduledTask(scope, { scheduledTaskId, ...change });
+          assert.equal(saved?.runtimeMode, mode);
+        }
+
+        // From its sandbox, a task in Full access could run on the machine past the limit there.
+        const compute = yield* ComputeStore.make;
+        const machine = ComputeGrantId.make("machine");
+        yield* compute.grants.insert({
+          grantId: machine,
+          threadId: parentThreadId,
+          issuer: "admin",
+          revision: 1,
+          scope: {
+            kind: "raw",
+            target: rawTarget(scope.environmentId, "incarnation", "Machine"),
+            roots: ["/work"],
+            operations: ["exec"],
+          },
+          expiresAtMs: (yield* Clock.currentTimeMillis) + 3_600_000,
+          revokedAtMs: null,
+        });
+        yield* settings.updateSettings({ agentTaskSandboxMode: "full-access" });
+        const confined = yield* delegate(scope, { isolation: "worktree" });
+        assert.include(confined.runtimeModeReason, "no access to a machine");
+        const fork = Effect.fnUntraced(function* (createdBy: "agent" | "user") {
+          const targetThreadId = ThreadId.make(`thread:mcp-place-fork-${createdBy}`);
+          yield* orchestrator.dispatch({
+            type: "thread.fork",
+            commandId: CommandId.make(`fork:${createdBy}`),
+            sourceThreadId: parentThreadId,
+            targetThreadId,
+            sourcePoint: { type: "latest_stable" },
+            sideChat: true,
+            runtimeMode: "full-access",
+            createdBy,
+            creationSource: "mcp",
+          });
+          return targetThreadId;
+        });
+        for (const [threadId, inherited] of [
+          [confined.childThreadId!, []],
+          [yield* fork("agent"), []],
+          [yield* fork("user"), [machine]],
+        ] as const) {
+          const { thread } = yield* orchestrator.getThreadProjection(threadId);
+          assert.equal(thread.runtimeMode, "full-access");
+          const edge = yield* compute.delegations.get(threadId);
+          assert.deepEqual(edge?.value.inheritedGrantIds, inherited);
+        }
+        yield* settings.updateSettings({
+          agentTaskMachineMode: "full-access",
+          agentTaskSandboxMode: "full-access",
+        });
+
         problem = { reason: "submodules" };
         const instead = yield* create(scope, { prompt });
         assert.equal(instead.place, "machine");
@@ -3665,11 +3783,72 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         );
         assert.include(barred.message, "This thread was started from Laptop, so");
         assert.include(barred.message, "A thread started on Workshop can.");
-        const onMachine = yield* delegate(fromLink, { isolation: "worktree" });
-        assert.equal(onMachine.place, "machine");
-        assert.include(onMachine.placeReason, "started from Laptop");
+        const rerouted = yield* delegate(fromLink, { isolation: "worktree" });
+        assert.equal(rerouted.place, "machine");
+        assert.include(rerouted.placeReason, "started from Laptop");
       }).pipe(Effect.provide(layerTest));
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
+  it.effect("starts a task on the machine when no mode within the limit works in a sandbox", () =>
+    Effect.gen(function* () {
+      const start = (runtimeMode: RuntimeMode, place?: ComputeStartPlace) =>
+        agentThreadStart(
+          scope,
+          {
+            placeOf: (input) =>
+              Effect.succeed(
+                isRuntimeModeAbove("auto", input.runtimeMode)
+                  ? { place: "machine", problem: { reason: "access_mode" } }
+                  : { place: "sandbox" },
+              ),
+            threadStart: (input) =>
+              Effect.succeed({
+                default: "sandbox",
+                ...(isRuntimeModeAbove("auto", input.runtimeMode) && {
+                  problem: { reason: "access_mode" as const },
+                }),
+              }),
+          },
+          {
+            projectId,
+            modelSelection: {
+              instanceId: codexInstanceId,
+              model: "gpt-5.4",
+              options: [
+                { id: ACP_SESSION_MODE_OPTION_ID, value: "yolo" },
+                { id: "reasoningEffort", value: "high" },
+              ],
+            },
+            runtimeMode,
+            interactionMode: "default",
+            workspaceStrategy: { type: "root" },
+            place,
+            initialMessage: {},
+          },
+          {
+            settings: { agentTaskMachineMode: "approval-required", agentTaskSandboxMode: "auto" },
+            provider: {
+              models: [],
+              supportedRuntimeModes: ["approval-required", "auto-accept-edits", "full-access"],
+            },
+          },
+        );
+      const moved = yield* start("full-access");
+      assert.equal(moved.runtimeMode, "approval-required");
+      assert.equal(moved.started.place, "machine");
+      assert.isDefined(moved.started.placeReason);
+      assert.include(moved.started.runtimeModeReason, "on this machine to Supervised");
+      // The agent's own mode could skip what the narrower mode asks about.
+      assert.deepEqual(moved.modelSelection.options, [{ id: "reasoningEffort", value: "high" }]);
+      // Nor is it kept when the agent names the narrower mode itself.
+      const named = yield* start("approval-required");
+      assert.deepEqual(named.modelSelection.options, [{ id: "reasoningEffort", value: "high" }]);
+      assert.include(named.started.runtimeModeReason, "left out");
+      assert.notInclude(named.started.runtimeModeReason, "runs in");
+      const refused = yield* start("full-access", "sandbox").pipe(Effect.flip);
+      assert.include(refused.message, "Nothing was started.");
+    }),
   );
 
   it.effect.each(["local", "remote"] as const)(

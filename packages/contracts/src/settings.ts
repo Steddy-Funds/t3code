@@ -1323,6 +1323,10 @@ export const WorktreeCleanup = Schema.NullOr(
 );
 export type WorktreeCleanup = typeof WorktreeCleanup.Type;
 
+/** Narrower modes can't start a sandbox. */
+export const AgentTaskSandboxMode = Schema.Literals(["auto", "full-access"]);
+export type AgentTaskSandboxMode = typeof AgentTaskSandboxMode.Type;
+
 export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "worktreeCleanup",
   "defaultModelSelection",
@@ -1638,6 +1642,13 @@ export const ServerSettings = Schema.Struct({
   ),
   defaultRuntimeMode: RuntimeMode.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_RUNTIME_MODE)),
+  ),
+  /** The most a task or thread that an agent starts may do, on this machine and in a sandbox. */
+  agentTaskMachineMode: RuntimeMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed("full-access" as const)),
+  ),
+  agentTaskSandboxMode: AgentTaskSandboxMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed("full-access" as const)),
   ),
 
   projectSettingsOverrides: Schema.Record(
@@ -2453,6 +2464,8 @@ export const ServerSettingsPatch = Schema.Struct({
   ),
   defaultModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   defaultRuntimeMode: Schema.optionalKey(RuntimeMode),
+  agentTaskMachineMode: Schema.optionalKey(RuntimeMode),
+  agentTaskSandboxMode: Schema.optionalKey(AgentTaskSandboxMode),
   fallbackModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   /** Replaces each project's override set; null removes it. Omitted providerInstances retains its stored value. */
   projectSettingsOverrides: Schema.optionalKey(

@@ -4,6 +4,7 @@ import {
   type ComputeDelegation,
   type ComputeGrant,
   type ComputeSandboxPermission,
+  type ComputeTargetRef,
   type OrchestrationV2AppThread,
   type ProviderInteractionMode,
   type RuntimeMode,
@@ -17,6 +18,7 @@ import {
   failure,
   fingerprint,
   isShared,
+  mayRunInSandbox,
   ownGrants,
   publicResult,
   sameTarget,
@@ -107,13 +109,31 @@ const sharedGrants = Effect.fn("ComputePolicy.sharedGrants")(function* (
 const narrower = (current: RuntimeMode, ceiling: RuntimeMode | undefined): RuntimeMode =>
   ceiling && isRuntimeModeAbove(current, ceiling) ? ceiling : current;
 
+/** Whether a thread may also use what it was given outside its own sandbox. */
+export const isFull = ({
+  runtimeMode,
+  interactionMode,
+}: Pick<ComputeAuthority, "runtimeMode" | "interactionMode">) =>
+  runtimeMode === "full-access" && interactionMode === "default";
+
 function scopeGrants(
-  grants: readonly ComputeGrant[],
+  all: readonly ComputeGrant[],
   mode: RuntimeMode,
   interaction: ProviderInteractionMode,
+  threadId: ThreadId,
+  worksIn: ComputeTargetRef | null | undefined,
 ): ComputeGrant[] {
-  const full = mode === "full-access" && interaction === "default";
-  if (full) return [...grants];
+  if (isFull({ runtimeMode: mode, interactionMode: interaction })) return [...all];
+  // One that works in a sandbox leaves those of the threads above it alone.
+  const grants = all.filter(
+    (grant) =>
+      !worksIn ||
+      grant.scope.kind !== "sandbox" ||
+      grant.threadId === threadId ||
+      sameTarget(grant.scope.target, worksIn),
+  );
+  if (mayRunInSandbox({ runtimeMode: mode, interactionMode: interaction }))
+    return ownGrants(grants, worksIn).filter((grant) => grant.scope.kind !== "raw");
   const allowed = new Set<ComputeSandboxPermission>(["bind", "read", "skills"]);
   if (interaction !== "plan" && mode !== "approval-required") {
     allowed.add("write");
@@ -166,8 +186,11 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
   let runtimeMode: RuntimeMode = runtimeCeiling ?? "full-access";
   let interactionMode: ProviderInteractionMode = "default";
   let grants: ComputeGrant[] = [];
+  const worksIn = (yield* store.bindings.get(threadId))?.value.binding?.target;
   const inMode = (all: readonly ComputeGrant[]) =>
-    actor.kind === "t3" ? [...all] : scopeGrants(all, runtimeMode, interactionMode);
+    actor.kind === "t3"
+      ? [...all]
+      : scopeGrants(all, runtimeMode, interactionMode, threadId, worksIn);
   // Whether the thread above is one of the user's own. A fork of such a thread is one too.
   let own = true;
   for (const { thread, edge } of chain.reverse()) {

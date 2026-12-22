@@ -387,6 +387,22 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "agent-task-machine-mode",
+    title: msg("Agents’ tasks on the machine"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("subagent child thread limit highest permissions runtime mode")],
+    environmentOnly: true,
+  },
+  {
+    id: "agent-task-sandbox-mode",
+    title: msg("Agents’ tasks in sandboxes"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("subagent child thread limit highest permissions runtime mode")],
+    environmentOnly: true,
+  },
+  {
     id: "color-scheme",
     title: msg("Color scheme"),
     to: "/settings/appearance",

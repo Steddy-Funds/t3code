@@ -35,7 +35,7 @@ What a sandbox may reach on your computer and local network is decided by your D
 
 ## Start new threads in a sandbox
 
-A provider you add has **Create without asking** on, unless you turn it off. While it is on, three things change for every thread with full access on this T3 Code server:
+A provider you add has **Create without asking** on, unless you turn it off. While it is on, three things change for every thread in **Full access** or **Auto** on this T3 Code server:
 
 - **New threads start in a sandbox of their own**, with 2 CPU and 4 GB of memory, for up to 4 hours. The sandbox starts from the branch you pick, without your uncommitted changes. Choose **Current checkout** or **New worktree** in the message box to start a thread on the machine instead. If a thread can't have a sandbox, the message box says why before you send.
 - **Threads your agents, schedules, and `t3 thread start` start get a sandbox too**, unless they ask for the machine. If one can't have a sandbox, it runs on the machine and the result says why. An agent that works in a sandbox itself can't start one on the machine unless you gave it access there.
@@ -79,7 +79,7 @@ Pages the agent serves on `localhost` in the sandbox open in the [built-in brows
 
 ## Let agents move themselves
 
-With **Create without asking** on, tell the agent in any thread with full access to do its work in a sandbox. It joins one that runs already and has room, in a folder of its own, or creates one within your spending limits. Then it goes on with the task there. Ask for a new sandbox if you want one for this thread alone. It starts from the project's current commit, so have it commit what it needs first.
+With **Create without asking** on, tell the agent in any thread in **Full access** or **Auto** to do its work in a sandbox. It joins one that runs already and has room, in a folder of its own, or creates one within your spending limits. In **Auto** it creates one of its own. Then it goes on with the task there. Ask for a new sandbox if you want one for this thread alone. It starts from the project's current commit, so have it commit what it needs first.
 
 If the move fails, the thread stays on your machine and the agent tells you why. To bring a thread back, select the cube in its header.
 
@@ -144,11 +144,28 @@ Stop anything still running in the sandbox before you return.
 
 ## What a thread may do
 
+The thread's [permission mode](./permission-modes.md) sets the most it can do in a sandbox. Nothing there waits for your approval:
+
+| Mode                         | In its own sandbox           | On machines                                    |
+| ---------------------------- | ---------------------------- | ---------------------------------------------- |
+| **Full access**              | Everything                   | What you allow, and the agent can ask for more |
+| **Auto**                     | Everything                   | Nothing, and the agent can't ask               |
+| **Auto-accept edits**        | Reads and changes files only | Nothing                                        |
+| **Supervised**, or plan mode | Reads only                   | Nothing                                        |
+
+Use **Auto** for work that needs no machine, such as running code you don't trust. Agents can start a task in **Auto** themselves, and a task never gets a higher mode than the thread that started it. A task below **Full access** that gets its own sandbox can't use the sandbox of the thread that started it. To hold every task an agent starts in a sandbox to **Auto**, set **Settings → Threads → Agents’ tasks in sandboxes**.
+
+A command that already runs on a machine goes on when you switch its thread from **Full access** to a lower mode, but the agent can no longer read its output or start another. To end it, revoke the thread's access under **Access**.
+
+In a sandbox, an agent needs **Full access** to start or message separate threads and to schedule tasks. In every mode it can start tasks that report back to it.
+
+If the sandbox runs on a linked machine, **Auto** needs a T3 Code version there that knows it. Otherwise the start fails and says to update that machine.
+
 Under **Access** you choose what each thread may use and until when, and can revoke it at any time. Revoking also stops everything still running with that access, including in threads this one started. A job counts as running until the sandbox confirms that it ended.
 
 When an agent in a sandbox needs something only a machine has, such as a tool, a login or a file, it can ask for that machine. The request appears in the thread with the reason, the time, and whether it wants to read folders or run commands. An administrator can allow it for that long, 1 hour unless the agent asks for another time. The agent's own work stays in the sandbox, and only the calls it makes to the machine run there. End it early under **Access**.
 
-A thread can also get access to a machine itself, this one or a linked one, without a sandbox. Reading and changing files there is limited to the folders you list and runs no commands. **Run commands** is different: commands run as the user T3 Code runs as and can reach everything that user can, whatever folders you list. If a command there leaves a background program that T3 Code can't find, the command still ends, and its output says that something may still be running. Threads started by a thread with full access get the same access.
+A thread can also get access to a machine itself, this one or a linked one, without a sandbox. Reading and changing files there is limited to the folders you list and runs no commands. **Run commands** is different: commands run as the user T3 Code runs as and can reach everything that user can, whatever folders you list. If a command there leaves a background program that T3 Code can't find, the command still ends, and its output says that something may still be running. Threads it starts in **Full access** get the same access. They get none while **Settings → Threads → Agents’ tasks on the machine** is below **Full access**.
 
 ## Watch use and cost
 

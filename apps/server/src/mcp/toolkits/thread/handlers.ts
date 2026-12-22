@@ -6,6 +6,7 @@ import {
   NORMAL_PRIORITY_THREAD_TAG,
   type CommandId,
   type ProviderUserInputAnswers,
+  isRuntimeModeAbove,
   type RuntimeRequestId,
   ThreadId,
   type OrchestrationV2ThreadProjection,
@@ -19,6 +20,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
 
+import { ComputeService } from "../../../compute/ComputeService.ts";
+import * as ServerSettings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
@@ -29,6 +32,7 @@ import {
   unavailable,
 } from "../../threadAccess.ts";
 import { providerOptionDescriptors, refuseAgentModePick } from "../../delegatedTaskModes.ts";
+import { noMachineReason, sharedTaskLimit } from "../../ThreadPlace.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
@@ -285,6 +289,22 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           }
           const targetThreadId = ThreadId.make(`${commandId}:fork`);
           const title = firstLineTitle(input.title);
+          const { thread } = projection;
+          const compute = yield* ComputeService;
+          const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
+          const limit = {
+            settings: yield* (yield* ServerSettings.ServerSettingsService).getSettings.pipe(
+              Effect.mapError(unavailable),
+            ),
+            provider: providers.find(
+              ({ instanceId }) => instanceId === thread.modelSelection.instanceId,
+            ),
+          };
+          const sandboxed = yield* compute.bound(thread.id).pipe(Effect.mapError(unavailable));
+          const within = yield* sharedTaskLimit(sandboxed ? "sandbox" : "machine", thread, limit);
+          const runtimeModeReason =
+            within.runtimeModeReason ??
+            (yield* noMachineReason(compute, thread.id, within.runtimeMode, limit));
           const result = yield* threads
             .dispatch({
               type: "thread.fork",
@@ -294,11 +314,17 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
               sourcePoint,
               ...(title === undefined ? {} : { title }),
               ...(input.sideChat === true ? { sideChat: true } : {}),
+              runtimeMode: within.runtimeMode,
+              ...(within.runtimeModeReason && { modelSelection: within.modelSelection }),
               createdBy: "agent",
               creationSource: "mcp",
             })
             .pipe(Effect.mapError(dispatchFailure));
-          return { sequence: result.sequence, targetThreadId };
+          return {
+            sequence: result.sequence,
+            targetThreadId,
+            ...(runtimeModeReason && { runtimeModeReason }),
+          };
         }),
     ),
   ),
@@ -325,8 +351,20 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           projection: { thread },
         } = yield* readThread(input.threadId);
         const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
+        const { runtimeMode } = (yield* readCaller()).limits;
+        const { agentTaskMachineMode, agentTaskSandboxMode } =
+          yield* (yield* ServerSettings.ServerSettingsService).getSettings.pipe(
+            Effect.mapError(unavailable),
+          );
+        // Else an agent could give a task it started the mode that the user's limit left out.
+        const limited = [agentTaskMachineMode, agentTaskSandboxMode].some(
+          (mode) => mode !== "full-access",
+        );
         yield* refuseAgentModePick({
-          callerRuntimeMode: (yield* readCaller()).limits.runtimeMode,
+          callerRuntimeMode:
+            limited && isRuntimeModeAbove(runtimeMode, thread.runtimeMode)
+              ? thread.runtimeMode
+              : runtimeMode,
           picked: modelSelection.options,
           descriptors: providerOptionDescriptors(
             providers.find((provider) => provider.instanceId === modelSelection.instanceId),

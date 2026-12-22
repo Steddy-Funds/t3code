@@ -1,5 +1,6 @@
 import {
   CommandId,
+  isRuntimeModeAbove,
   type ComputeRunInput,
   type ComputeSandboxStart,
   type ComputeStartPlace,
@@ -112,7 +113,7 @@ export const make = Effect.gen(function* () {
     if (adapter.computeSignIn && !(yield* adapter.computeSignIn))
       return { reason: "agent_login" } satisfies ComputeStartProblem;
     const ceiling = settings.managedPolicy?.limits?.maxRuntimeMode ?? "full-access";
-    if (runtimeMode !== "full-access" || ceiling !== "full-access")
+    if (isRuntimeModeAbove("auto", runtimeMode) || isRuntimeModeAbove("auto", ceiling))
       return { reason: "access_mode" } satisfies ComputeStartProblem;
     if (interactionMode !== "default")
       return { reason: "interaction_mode" } satisfies ComputeStartProblem;

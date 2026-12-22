@@ -72,6 +72,7 @@ const TEXT: Record<ComputeStartProblem["reason"], string> = {
   no_starts: "The sandbox provider's plan has no starts left for now.",
   not_running: "The sandbox provider isn't running.",
   no_answer: "The sandbox provider didn't answer.",
+  host_version: "The machine that would run the sandbox needs a newer T3 Code.",
   needs_setting: "The sandbox provider needs a setting.",
   copy: "The project couldn't be copied to the sandbox.",
   other: "The sandbox wasn't created.",
@@ -184,6 +185,7 @@ const createProblem = (
   if (code === "denied" && reason === "provider")
     return { reason: "needs_setting", command: CLOSE_BROWSER };
   if (code === "unsupported_surface" && reason === "provider") return { reason: "not_running" };
+  if (code === "unsupported_surface" && reason === "protocol") return { reason: "host_version" };
   if (reason === "signed_out") return { reason: "signed_out" };
   if (code === "busy" && reason === "rate")
     return { reason: "no_starts", ...(startsAgainAtMs !== undefined && { startsAgainAtMs }) };

@@ -45,6 +45,7 @@ const clientLaunchHarness = (input: {
   readonly pullRequests?: boolean;
   readonly linked?: boolean;
   readonly defaultRuntimeMode?: RuntimeMode;
+  readonly agentTaskMachineMode?: RuntimeMode;
   readonly defaultThreadEnvMode?: "local" | "worktree";
   readonly fallbackModel?: ModelSelection;
   readonly providers?: readonly ServerProvider[];
@@ -87,6 +88,7 @@ const clientLaunchHarness = (input: {
       ...(input.defaultRuntimeMode === undefined
         ? {}
         : { defaultRuntimeMode: input.defaultRuntimeMode }),
+      ...(input.agentTaskMachineMode && { agentTaskMachineMode: input.agentTaskMachineMode }),
       ...(input.defaultThreadEnvMode === undefined
         ? {}
         : { defaultThreadEnvMode: input.defaultThreadEnvMode }),
@@ -311,9 +313,17 @@ it.effect(
           readonly overrideModel?: ModelSelection;
           readonly hostedAppUrl?: string;
           readonly refusedByCeiling?: true;
+          readonly agentTaskMachineMode?: RuntimeMode;
         },
       ) {
-        const { targeted, overrideModel, hostedAppUrl, refusedByCeiling, ...input } = params;
+        const {
+          targeted,
+          overrideModel,
+          hostedAppUrl,
+          refusedByCeiling,
+          agentTaskMachineMode,
+          ...input
+        } = params;
         const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
         return yield* Effect.scoped(
           Effect.gen(function* () {
@@ -324,6 +334,7 @@ it.effect(
               ...(overrideModel === undefined ? {} : { overrideModel }),
               ...(hostedAppUrl === undefined ? {} : { hostedAppUrl }),
               ...(refusedByCeiling === undefined ? {} : { refusedByCeiling }),
+              ...(agentTaskMachineMode === undefined ? {} : { agentTaskMachineMode }),
             });
             const result = yield* call(
               "t3_thread_launch",
@@ -394,6 +405,16 @@ it.effect(
         runtimeMode: "auto",
       });
       expect(requested.launched[0]?.runtimeMode).toBe("auto");
+
+      const limited = yield* launchWith("full-access", "full-access", {
+        title: "Fix",
+        runtimeMode: "full-access",
+        agentTaskMachineMode: "auto-accept-edits",
+      });
+      expect(limited.launched[0]?.runtimeMode).toBe("auto-accept-edits");
+      expect(limited.result).toMatchObject({
+        runtimeModeReason: expect.stringContaining("to Auto-accept edits"),
+      });
 
       const escalated = yield* launchWith("auto-accept-edits", "auto-accept-edits", {
         title: "Fix",

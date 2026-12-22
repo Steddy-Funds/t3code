@@ -145,6 +145,10 @@ describe("GuestWorkspace", () => {
         ],
       );
       assert.strictEqual(manifest.withheldCount, 3);
+      assert.deepStrictEqual(manifest.behind, {
+        ignored: { count: 2, names: ["ignored/", "local.env.txt"] },
+        withheld: { count: 3, names: [".env", "config/.env.local", ".env"] },
+      });
       for (const bytes of blobs.values()) assert.isFalse(bytes.includes("-secret"));
       const before = status(root);
       const stagedDiff = git(root, "diff", "--cached", "--raw", "--no-abbrev");

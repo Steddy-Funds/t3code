@@ -710,6 +710,23 @@ it.effect("shows the files and changes of a sandbox, and the same from its last 
       NodeFS.symlinkSync("new/.env.local", NodePath.join(root, "trick.md"));
       const trick = yield* workspaces.file(access, "trick.md").pipe(Effect.flip);
       assert.strictEqual(trick.code, "denied");
+
+      // Where the thread began goes along however many commits follow.
+      let head = git(root, "rev-parse", "HEAD").trim();
+      for (let at = 0; at < 101; at++)
+        head = git(root, "commit-tree", `${head}^{tree}`, "-p", head, "-m", "more").trim();
+      git(root, "update-ref", "HEAD", head);
+      const { files } = yield* workspaces.changes(access);
+      const later = snapshotOf(yield* workspaces.capture(access, { leaveOut: "unapproved" }));
+      const next = sandbox(dir, "work-b", { root: NodePath.join(dir, "next") });
+      const store = yield* ComputeStore.ComputeStore;
+      const restored = yield* workspaces.restore(next.access, later);
+      yield* store.workspaces.insert(restored);
+      for (const from of [later, next.access])
+        assert.sameDeepMembers(
+          [...(yield* workspaces.changes(from)).files],
+          files.filter(({ path }) => path !== "trick.md"),
+        );
     }).pipe(Effect.provide(layerMain(dir)));
   }).pipe(Effect.scoped),
 );

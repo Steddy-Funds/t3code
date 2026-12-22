@@ -86,6 +86,12 @@ async function readPatch(args: readonly string[], options: GitOptions) {
 
 /** What differs between `start` and `to`, or the files as they are now. */
 async function compare(options: GitOptions, start: string, to?: string): Promise<ComputeChanges> {
+  const here = await git(["cat-file", "-e", `${start}^{commit}`], {
+    ...options,
+    allow: [1, 128],
+  });
+  // Older saves leave it behind once a thread has many commits, and so does what starts from one.
+  if (!here) throw failure("not_found", "expired");
   const between = [start, ...(to ? [to] : [])];
   const names = await gitRecords(
     [...diff, "--no-renames", "--name-only", "-z", ...between],
@@ -124,7 +130,10 @@ export const treeChanges = (options: GitOptions, start: string, tree: string) =>
 /** Runs in the sandbox, as the job's user. Writes nothing there. */
 export async function workspaceChanges(repository: GitOptions, from?: string) {
   const options = { ...repository, timeoutMs };
-  const start = from ?? (await gitLine(["rev-parse", "-q", "--verify", "HEAD^{commit}"], options));
+  const start = from ?? (await gitLine(["rev-parse", "-q", "--verify", "HEAD^{commit}"], {
+      ...options,
+      allow: [1, 128],
+    }));
   if (!start) throw failure("unsupported_surface", "workspace");
   const others = await gitRecords(["ls-files", "-z", "--others", "--exclude-standard"], options);
   // A folder is another repository.

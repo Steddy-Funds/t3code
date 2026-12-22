@@ -202,6 +202,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
           base.pack &&
           base.commit === commit &&
           base.beside?.found === wanted &&
+          (!start || base.start === start) &&
           (twoPacks || !base.added),
       );
       const earlier = (twoPacks && previous.bases[at]?.pack) || null;

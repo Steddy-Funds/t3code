@@ -1162,7 +1162,13 @@ export function computeFailureCopy(
                 )
               : resolve(msg("Another sandbox change is in progress. Try again in a moment."));
     case "not_found":
-      return resolve(msg("That no longer exists."));
+      return reason === "expired"
+        ? resolve(
+            msg(
+              "The changes can’t be listed: the commit this thread began at was not saved with its files.",
+            ),
+          )
+        : resolve(msg("That no longer exists."));
     case "invalid_request":
       return resolve(msg("The server refused these values."));
   }

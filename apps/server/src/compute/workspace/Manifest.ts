@@ -24,6 +24,8 @@ export const WorkspaceBase = Schema.Struct({
   git: Schema.Boolean,
   branch: Schema.NullOr(Schema.String.check(Schema.isMaxLength(4096))),
   commit: Schema.NullOr(ComputeCommit),
+  /** Where the thread began. The packs have it too, unless the sandbox had lost it by then. */
+  start: Schema.optionalKey(ComputeCommit),
   /** Commits whose parents were left behind. */
   shallow: Schema.Array(ComputeCommit).check(Schema.isMaxLength(4096)),
   /** May be from an earlier snapshot. Read both through `packsOf`. */

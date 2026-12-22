@@ -148,12 +148,6 @@ export async function savedFile(save: Save, path: string): Promise<ComputeFile> 
 export async function savedChanges(save: Save, from?: string): Promise<ComputeChanges> {
   const start = from ?? save.commit;
   if (!start) throw failure("unsupported_surface", "workspace");
-  const known = await git(["cat-file", "-e", `${start}^{commit}`], {
-    ...save.repository,
-    allow: [1, 128],
-  });
-  // A snapshot has only the last commits, so a long run of them can leave the first one behind.
-  if (!known) throw failure("not_found", "digest");
   const tree = await writeTree(save, [...save.latest.values()]);
   return treeChanges(save.repository, start, tree);
 }

@@ -879,6 +879,11 @@ const make = Effect.gen(function* () {
         : fromSandbox?.left
           ? ` The commits from your sandbox stayed on ${fromSandbox.from} on the machine this thread came from: ${fromSandbox.left}`
           : "";
+      // Leaving the sandbox refuses the move for this once. After that its user knows of it.
+      const unsentNotice =
+        switched?.uncommitted || switched?.commitsLeft
+          ? ` Some work from your sandbox did not come along. It is saved on ${switched.name}. Tell the user if this work needs it.`
+          : "";
       const lfsNotice = packed?.lfs
         ? ` Git LFS files in this checkout arrived as pointers. ${LFS_DOWNLOAD_GUIDANCE}`
         : extras.some((extra) => extra.commit !== null && extra.lfs)
@@ -897,8 +902,12 @@ const make = Effect.gen(function* () {
         interactionMode: thread.interactionMode,
         messages: yield* conversation(threadId, subagentReports(subagents, extras)),
         continuationPrompt:
-          continuation.slice(0, 120_000 - sandboxNotice.length - lfsNotice.length) +
+          continuation.slice(
+            0,
+            120_000 - sandboxNotice.length - unsentNotice.length - lfsNotice.length,
+          ) +
           sandboxNotice +
+          unsentNotice +
           lfsNotice,
         ...(subagentBranches.length === 0 ? {} : { subagentBranches }),
         ...(bundle === undefined ? {} : { bundle }),

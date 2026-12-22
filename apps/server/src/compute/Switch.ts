@@ -76,6 +76,7 @@ export const bringMachineWork = Effect.fn("ComputeSwitch.bringMachineWork")(func
     "bind",
   );
   const branches: string[] = [];
+  const heads = new Set<string>();
   let uncommitted = 0;
   const copy = Effect.gen(function* () {
     let all = true;
@@ -83,7 +84,8 @@ export const bringMachineWork = Effect.fn("ComputeSwitch.bringMachineWork")(func
       const found = yield* workspaces.machineCommits(threadId, { start: startCommit, tip, from });
       const { head, pack, ahead } = found;
       uncommitted = found.uncommitted;
-      if (!head || ahead === 0) continue;
+      if (!head || ahead === 0 || heads.has(head)) continue;
+      heads.add(head);
       if (!pack) {
         all = false;
         continue;
@@ -107,8 +109,9 @@ export const bringMachineWork = Effect.fn("ComputeSwitch.bringMachineWork")(func
     Effect.gen(function* () {
       const { row, status } = yield* readBinding(store, threadId, binding.revision);
       if (!row || !status.cameBack) return;
+      const { commitsLeft: _, ...before } = status.cameBack;
       const cameBack = {
-        ...status.cameBack,
+        ...before,
         branches,
         ...(uncommitted && { uncommitted }),
         ...(!all && { commitsLeft: true as const }),
@@ -212,11 +215,17 @@ export function switches(
     let withheldCount = 0;
     if (!(yield* isGone(store, binding))) {
       yield* awaitConnection(ports, yield* policy.resolve(actor, threadId), binding.target);
-      const first = yield* save(binding);
+      const first = yield* save(binding).pipe(
+        // A command that keeps writing ends before the last save.
+        Effect.catchIf(
+          ({ code }) => code === "busy",
+          () => Effect.succeed("changing" as const),
+        ),
+      );
       if (first === "unsaved") return first;
       const running = yield* store.jobs.forThread(threadId);
       yield* endJobs(running);
-      const last = running.length ? yield* save(binding) : first;
+      const last = running.length || first === "changing" ? yield* save(binding) : first;
       if (last === "unsaved") return last;
       ({ withheldCount } = last);
     }
@@ -231,12 +240,14 @@ export function switches(
       ),
       Effect.orElseSucceed(() => null),
     );
+    // One that ended before its first save left nothing to come back to.
+    const saved = (yield* readBinding(store, threadId)).status.binding?.snapshotDigest;
     const record = {
       name: yield* policy.thisMachine,
       sinceMs: yield* Clock.currentTimeMillis,
       ...(out?.uncommitted && { uncommitted: out.uncommitted }),
       ...(withheldCount && { withheldCount }),
-      ...((!out || out.problems.length > 0) && { commitsLeft: true as const }),
+      ...(saved && (!out || out.problems.length > 0) && { commitsLeft: true as const }),
       ...(reason && { reason }),
     };
     yield* leave(

@@ -183,6 +183,11 @@ function saveProblemText({ saveProblem, savedAtMs }: ComputeSessionContext) {
   return `${since}, ${saveProblems[saveProblem.reason]} All of it is lost when the sandbox ends.`;
 }
 
+const refsText = (refsLeft = 0) =>
+  refsLeft
+    ? `Branches or stashes that could not be saved or restored, and are gone: ${refsLeft}.`
+    : "";
+
 function continuedText({ continued, binding, sandboxName, hostName }: ComputeSessionContext) {
   if (!continued) return "";
   const { savedAtMs, withheldCount, refsLeft, leftOut } = continued;
@@ -209,9 +214,7 @@ function continuedText({ continued, binding, sandboxName, hostName }: ComputeSes
   return [
     `This thread's last sandbox ended, and T3 went on in a new one. ${files}`,
     "Every command and service has ended. Files that Git ignores, such as node_modules, and commits on no branch did not come along.",
-    refsLeft
-      ? `Branches or stashes that could not be saved or restored, and are gone: ${refsLeft}.`
-      : "",
+    refsText(refsLeft),
     withheld,
     left,
     "Before you go on, compare `git status` and `git log` with what you remember. Redo what is missing and start what you still need.",
@@ -225,12 +228,13 @@ const files = (count: number) => (count === 1 ? "1 changed file" : `${count} cha
 /** Said once, on the first turn in a sandbox after the thread worked on the machine. */
 function cameBackText({ cameBack, binding }: ComputeSessionContext) {
   if (!cameBack) return "";
-  const { machine, branches, uncommitted, commitsLeft, restored } = cameBack;
+  const { machine, branches, uncommitted, commitsLeft, restored, refsLeft } = cameBack;
   return [
     `This thread worked on the user's machine ${machine} and is back in a sandbox, a new one. Your files are in ${binding.roots.join(", ")}.`,
     restored
       ? "It has the files, commits and stashes the last sandbox had, uncommitted changes included. What Git ignores, such as node_modules, did not come along, and nothing that ran there still runs."
       : "It started from the project's commit, since nothing of an earlier sandbox could be put back.",
+    refsText(refsLeft),
     branches.length
       ? `The commits made on ${machine} are on ${branches.map((name) => `\`${name}\``).join(" and ")} here. Merge what this work needs.`
       : "",
@@ -238,7 +242,7 @@ function cameBackText({ cameBack, binding }: ComputeSessionContext) {
       ? `${files(uncommitted)} in the project's folder on ${machine} stayed there, because they are in no commit. They can be the user's own.`
       : "",
     commitsLeft
-      ? `Some commits made on ${machine} could not be brought along. They are still there. Tell the user if this work needs them.`
+      ? `Commits made on ${machine} may be missing here. They are still there. Tell the user if this work needs them.`
       : "",
   ]
     .filter(Boolean)

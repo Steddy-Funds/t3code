@@ -595,6 +595,8 @@ const ComputeCameBack = Schema.Struct({
   commitsLeft: Schema.optionalKey(Schema.Literal(true)),
   /** The files of the sandbox it had before are here again. */
   restored: Schema.optionalKey(Schema.Literal(true)),
+  /** Branches and stashes of that one that did not come back. */
+  refsLeft: Schema.optionalKey(NonNegativeInt),
 });
 
 /** A running sandbox the thread may use, or a new one that T3 makes there within the limits. */

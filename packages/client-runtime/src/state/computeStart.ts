@@ -487,7 +487,11 @@ export interface ComputeSwitchNote {
  * and while it moves on to a linked machine, whose own banner tells that.
  */
 export function computeSwitchNote(
-  { switching, onMachine }: Pick<ComputeBindingStatus, "switching" | "onMachine">,
+  {
+    binding,
+    switching,
+    onMachine,
+  }: Pick<ComputeBindingStatus, "binding" | "switching" | "onMachine">,
   machine: string,
   formatTime: (atMs: number) => string,
   resolve: M,
@@ -511,8 +515,8 @@ export function computeSwitchNote(
           detail: resolve(msg`Commits made on ${{ machine }} come along.`),
         };
   }
-  if (!onMachine) return null;
-  const { savedAtMs, uncommitted = 0, commitsLeft } = onMachine;
+  if (binding || !onMachine) return null;
+  const { savedAtMs, uncommitted = 0, withheldCount = 0, commitsLeft } = onMachine;
   const saved =
     savedAtMs === undefined
       ? resolve(msg("Not in a sandbox."))
@@ -526,10 +530,16 @@ export function computeSwitchNote(
           msg`${plural({ count: uncommitted }, { one: part`${{ count: uncommitted }} uncommitted file is back when it returns.`, other: part`${{ count: uncommitted }} uncommitted files are back when it returns.` })}`,
         )
       : null;
+  const lost =
+    withheldCount > 0
+      ? resolve(
+          msg`${plural({ count: withheldCount }, { one: part`${{ count: withheldCount }} file with credentials was not saved.`, other: part`${{ count: withheldCount }} files with credentials were not saved.` })}`,
+        )
+      : null;
   return {
     kind: "machine",
     title: resolve(msg`Works on ${{ machine: onMachine.name }}`),
-    detail: [saved, kept].filter(Boolean).join(" "),
+    detail: [saved, kept, lost].filter(Boolean).join(" "),
   };
 }
 

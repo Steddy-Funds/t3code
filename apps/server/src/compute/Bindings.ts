@@ -524,7 +524,10 @@ export function bindings(
           atMs: yield* Clock.currentTimeMillis,
           machine: left.name,
           branches: [],
+          // Until they are here. A restart can come before that.
+          commitsLeft: true as const,
           ...(restored && { restored: true as const }),
+          ...(restored && refsLeft && { refsLeft }),
         },
       }),
       ...(left?.snapshotDigest && !restored && { onMachine: left }),
@@ -628,6 +631,8 @@ export function bindings(
           const savedAtMs = (yield* lastSave(store, status))?.atMs;
           const result: ComputeBindingStatus = {
             ...carried(status),
+            // A sandbox that never got those files leaves them for the next one.
+            ...(!switched && status.onMachine && { onMachine: status.onMachine }),
             ...(switched && {
               onMachine: {
                 ...switched.record,

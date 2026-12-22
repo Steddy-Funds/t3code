@@ -1,4 +1,6 @@
 import {
+  type ComputeBinding,
+  type ComputeBindingStatus,
   OrchestrationV2ProviderFailure,
   type OrchestrationV2Run,
   RunId,
@@ -19,6 +21,7 @@ import {
   computePlace,
   scheduledTaskPlace,
   computeSandboxesLeft,
+  computeSwitchNote,
   sandboxStartCopy,
 } from "./computeStart.ts";
 import type { ThreadStructureTurnItem } from "./models.ts";
@@ -121,4 +124,18 @@ it("counts how long a sandbox is idle in whole minutes", () => {
   const idle = (ms: number) => computeActivityLabel({ idleSinceMs: 1 }, 1 + ms, mSource);
   expect(idle(59_000)).toBe("Idle");
   expect(idle(60_000)).toBe("Idle 1 min");
+});
+
+it("says that a thread works on the machine only while it does", () => {
+  const onMachine = { name: "Workshop", sinceMs: 0, uncommitted: 1, withheldCount: 2 };
+  const noteOf = (status: Pick<ComputeBindingStatus, "binding">) =>
+    computeSwitchNote({ ...status, onMachine }, "Workshop", String, mSource);
+  expect(noteOf({ binding: null })).toMatchObject({
+    title: "Works on Workshop",
+    detail:
+      "Not in a sandbox. 1 uncommitted file is back when it returns. 2 files with credentials were not saved.",
+  });
+  // A sandbox that got other files leaves the saved ones for later.
+  const binding = { state: "bound" } as ComputeBinding;
+  expect(noteOf({ binding })).toBeNull();
 });

@@ -51,6 +51,7 @@ const computeOperationScopes = {
 /** Every scope a compute call needs, first to report first. Some inputs add more below. */
 const computeRpcScopes = {
   [WS_METHODS.computeBinding]: [AuthOrchestrationReadScope],
+  [WS_METHODS.computeThreadStart]: [AuthOrchestrationReadScope],
   [WS_METHODS.computeList]: [AuthOrchestrationReadScope],
   [WS_METHODS.computePlace]: [AuthOrchestrationOperateScope],
   [WS_METHODS.computeBind]: computeOperationScopes.bind,

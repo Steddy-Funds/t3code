@@ -11,6 +11,7 @@ import {
   type ComputeInventory,
   type ComputeInventoryItem,
   type ComputeJob,
+  type ComputeProvider,
   type ComputeResourceRequest,
   type ComputeResources,
   type ComputeSandboxTarget,
@@ -23,7 +24,7 @@ import type { ComputeQuote } from "./ComputeReceipt.ts";
 import { failure, isFailure, sameTarget } from "./Core.ts";
 
 const maxAgeMs = 90_000;
-const dimensions = ["cpuMillicores", "memoryBytes", "diskBytes"] as const;
+export const dimensions = ["cpuMillicores", "memoryBytes", "diskBytes"] as const;
 
 function mapResources(select: (key: keyof ComputeResources) => number): ComputeResources {
   return {
@@ -116,6 +117,7 @@ export interface Observation {
   readonly jobs: readonly ComputeJob[];
   readonly holds: readonly ComputeHold[];
   readonly budget: ComputeBudget | null;
+  readonly quotaUse: ComputeResources;
 }
 
 function occupancy(observation: Observation, target: ComputeSandboxTarget) {
@@ -147,6 +149,7 @@ export function inventoryView(observation: Observation): ComputeInventory {
     items: observation.targets.filter((t) => t.managed).map((t) => occupancy(observation, t).item),
     adapters: observation.adapters,
     budget: observation.budget,
+    inUse: observation.quotaUse,
   };
 }
 
@@ -350,6 +353,11 @@ function candidate(
   return { eligibility: eligibility(headroom), quote };
 }
 
+const PREFERRED = ["sbx", "boat"];
+/** Which kind of provider to use first. A kind without a place of its own comes last. */
+export const providerRank = (provider: ComputeProvider) =>
+  PREFERRED.includes(provider) ? PREFERRED.indexOf(provider) : PREFERRED.length;
+
 export function placements(observation: Observation, request: Placement) {
   const candidates: Candidate[] = [];
   let rejection = failure("no_capacity");
@@ -361,7 +369,7 @@ export function placements(observation: Observation, request: Placement) {
     } else candidates.push(result);
   }
   const rank = ({ eligibility: { target } }: Candidate) =>
-    request.current && sameTarget(request.current, target) ? 0 : target.provider === "sbx" ? 1 : 2;
+    request.current && sameTarget(request.current, target) ? -1 : providerRank(target.provider);
   const headroom = ({ eligibility: { available, target }, quote }: Candidate) =>
     Math.min(
       ...dimensions.map((k) => (available[k] - quote.resources[k]) / target.sample.total[k]),

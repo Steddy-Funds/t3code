@@ -1,7 +1,5 @@
 import {
-  type ComputeAdapterId,
   ComputeOperationId,
-  ComputeProvider,
   type ComputeAdapterResult,
   type ComputeFailure,
   type ComputePeerRequest,
@@ -44,8 +42,6 @@ export interface Receiver {
 }
 
 export type Message = ComputePeerRequest | ComputeRawPeerRequest;
-const providerId = (environmentId: EnvironmentId, adapterId: ComputeAdapterId) =>
-  ComputeProvider.literals.find((provider) => adapterId === `${provider}:${environmentId}`);
 
 const local = Effect.fn("ComputeReceiver.local")(function* (
   receiver: Receiver,
@@ -60,20 +56,13 @@ const local = Effect.fn("ComputeReceiver.local")(function* (
     interactionMode,
     command,
   } = message;
-  const provider = providerId(environmentId, adapterId);
-  if (
-    receiver.environmentId !== environmentId ||
-    !provider ||
-    (command.kind === "enrollment" && provider !== command.provider)
-  )
-    return yield* failure("denied", "link");
-  const adapter = yield* receiver.drivers.enrolled(environmentId, provider);
+  if (receiver.environmentId !== environmentId) return yield* failure("denied", "link");
+  const adapter = yield* receiver.drivers.enrolled(environmentId, adapterId);
   if (
     adapter.environmentId !== environmentId ||
     adapter.linkId !== null ||
     adapter.adapterId !== adapterId ||
-    !adapter.enabled ||
-    adapter.provider !== provider
+    !adapter.enabled
   )
     return yield* failure("unsupported_surface", "provider");
   if (

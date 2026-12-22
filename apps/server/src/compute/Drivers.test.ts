@@ -103,6 +103,7 @@ const host = Effect.fn(function* () {
 
   /** Builds the drivers again on the same state folder, as a restarted server would. */
   const start = make({
+    environmentId,
     sbx: file("sbx"),
     boat: file("boat"),
     worker: new TextEncoder().encode("worker"),
@@ -183,7 +184,10 @@ const bootOf = (id: string, uptime = 9999) =>
 type Drivers = Effect.Success<ReturnType<typeof make>>;
 const routeTo = Effect.fn(function* (drivers: Drivers, provider: ComputeProvider) {
   return {
-    adapter: yield* drivers.enrolled(environmentId, provider),
+    adapter: yield* drivers.enrolled(
+      environmentId,
+      ComputeAdapterId.make(`${provider}:${environmentId}`),
+    ),
     operationId: ComputeOperationId.make("route"),
     namespace: digest("caller"),
     runtimeMode: "full-access",

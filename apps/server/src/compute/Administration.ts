@@ -1,5 +1,4 @@
 import {
-  ComputeAdapterId,
   ComputeGrantId,
   type ComputeAdapter,
   type ComputeBudget,
@@ -21,6 +20,7 @@ import {
   admin,
   failure,
   fingerprint,
+  newAdapterId,
   newReceipt,
   publicResult,
   replay,
@@ -65,11 +65,11 @@ export function administration(
   ) {
     const namespace = yield* authenticate(actor);
     const receipt = yield* newReceipt(namespace, "configureAdapter", input);
-    const id = ComputeAdapterId.make(`${input.provider}:${input.environmentId}`);
+    const id = newAdapterId(input.instanceId, input.environmentId);
     const old = yield* replay(store, receipt);
     if (old) return (yield* required(yield* store.adapters.get(id), "provider")).value;
     const enrolled = input.enabled
-      ? yield* transport(ports, input.environmentId).enrolled(input.environmentId, input.provider)
+      ? yield* transport(ports, input.environmentId).enrolled(input.environmentId, id)
       : null;
     yield* authenticate(actor);
     return yield* store.transaction(
@@ -83,6 +83,7 @@ export function administration(
           !source ||
           source.adapterId !== id ||
           source.provider !== input.provider ||
+          source.instanceId !== input.instanceId ||
           source.environmentId !== input.environmentId ||
           (source.linkId === null) !== (input.environmentId === ports.environmentId)
         )

@@ -1,12 +1,16 @@
 import {
+  ComputeAdapterId,
   ComputeFailure,
   ComputeOperationId,
   type ComputeBindingStatus,
+  type ComputeDelegation,
   type ComputeFailureCode,
   type ComputeFailureReason,
   type ComputeGrantScope,
+  type ComputeProviderInstanceId,
   type ComputeSandboxPermission,
   type ComputeTargetRef,
+  type EnvironmentId,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -66,6 +70,10 @@ export const fingerprint = (value: unknown) =>
     ),
   );
 
+/** Names a new adapter. Everywhere else its id is opaque. */
+export const newAdapterId = (instanceId: ComputeProviderInstanceId, environmentId: EnvironmentId) =>
+  ComputeAdapterId.make(`${instanceId}:${environmentId}`);
+
 export const operationId = () => ComputeOperationId.make(NodeCrypto.randomUUID());
 
 export const sandboxScope = (
@@ -94,16 +102,18 @@ export const readBinding = Effect.fn("ComputeController.readBinding")(function* 
   return { status, row };
 });
 
-/** The thread and every thread above it. */
+/** The thread and every thread above it, or only up to the fork or thread it works for. */
 export const lineage = Effect.fn("ComputeController.lineage")(function* (
   store: Store,
   threadId: ThreadId,
+  upTo: "root" | "fork" = "root",
 ) {
   const seen = new Set<ThreadId>();
   let id: ThreadId | undefined = threadId;
   while (id !== undefined && !seen.has(id)) {
     seen.add(id);
-    id = (yield* store.delegations.get(id))?.value.parentThreadId;
+    const edge: ComputeDelegation | undefined = (yield* store.delegations.get(id))?.value;
+    id = upTo === "fork" && edge?.fork ? undefined : edge?.parentThreadId;
   }
   return seen;
 });

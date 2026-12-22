@@ -37,10 +37,7 @@ export function PatchFilePreview(props: {
   readonly cacheKey: string;
   readonly wordWrap: boolean;
   /** Takes the file tree's place, above the patch. */
-  readonly renderFiles?: (
-    select: (path: string) => void,
-    selectedPath: string | null,
-  ) => ReactNode;
+  readonly renderFiles?: (select: (path: string) => void, selectedPath: string | null) => ReactNode;
 }) {
   const m = useMessages();
   const gt = useGT();

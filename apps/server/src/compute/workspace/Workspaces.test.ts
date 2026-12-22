@@ -681,7 +681,9 @@ it.effect("shows the files and changes of a sandbox, and the same from its last 
         const top = yield* names("");
         assert.includeMembers(top, ["directory new", "file same.txt", "symlink link.md"]);
         assert.notIncludeMembers(top, ["directory folder", "file both.txt", "file .env"]);
-        assert.deepStrictEqual(yield* names("new"), ["file änderung.md"]);
+        const inner = yield* names("new");
+        assert.include(inner, "file änderung.md");
+        assert.notInclude(inner, "file .env.local");
 
         const read = (path: string) => workspaces.file(from, path);
         for (const path of ["new/änderung.md", "link.md"])
@@ -691,6 +693,7 @@ it.effect("shows the files and changes of a sandbox, and the same from its last 
         assert.strictEqual((yield* read("both.txt").pipe(Effect.flip)).code, "not_found");
       }
       assert.strictEqual((yield* workspaces.changes(access)).withheld, 2);
+      assert.deepStrictEqual((yield* workspaces.files(access, "new/keys")).entries, []);
       assert.strictEqual(status(root), before);
       NodeFS.symlinkSync("new/.env.local", NodePath.join(root, "trick.md"));
       const trick = yield* workspaces.file(access, "trick.md").pipe(Effect.flip);

@@ -344,6 +344,7 @@ export function SandboxChanges(props: SandboxScreenProps) {
   );
   const diff = getCachedNativeReviewDiffData({ parsedDiff: parsed, locale, resolve: m });
   const gaps = data && computeChangesGaps(data, m);
+  const notes = [error, parsed.kind === "files" ? gaps : null].filter((note) => note !== null);
   const counts =
     parsed.kind === "files"
       ? `+${formatDiffCount(parsed.additions)} −${formatDiffCount(parsed.deletions)}`
@@ -359,32 +360,30 @@ export function SandboxChanges(props: SandboxScreenProps) {
       {data === null && error !== null ? (
         <Unreadable {...props} detail={error} onRetry={refresh} />
       ) : (
-        <View className="flex-1" style={gaps || error ? { paddingTop: topInset } : undefined}>
-          {[error, gaps].map((text) =>
-            text ? (
-              <ContentBand key={text}>
-                <Text className="text-xs leading-normal text-foreground-muted">{text}</Text>
-              </ContentBand>
-            ) : null,
-          )}
+        <View className="flex-1" style={notes.length > 0 ? { paddingTop: topInset } : undefined}>
+          {notes.map((note) => (
+            <ContentBand key={note}>
+              <Text className="text-xs leading-normal text-foreground-muted">{note}</Text>
+            </ContentBand>
+          ))}
           {parsed.kind === "files" ? (
             <ChangesDiff
               diffKey={key}
               patch={data?.patch ?? ""}
               data={diff}
-              topInset={gaps || error ? 0 : topInset}
+              topInset={notes.length > 0 ? 0 : topInset}
               bottomInset={bottomInset}
               refreshing={isPending}
               onRefresh={refresh}
             />
           ) : (
-            <View style={{ paddingTop: gaps || error ? 0 : topInset }}>
+            <View style={{ paddingTop: notes.length > 0 ? 0 : topInset }}>
               {data === null ? (
                 <ContentStatus loading detail={gt`Loading diff…`} />
               ) : (
                 <ContentStatus
                   title={gt`No changes`}
-                  detail={gt`Nothing has changed since this sandbox started.`}
+                  detail={gaps ?? gt`Nothing has changed since this sandbox started.`}
                 />
               )}
             </View>

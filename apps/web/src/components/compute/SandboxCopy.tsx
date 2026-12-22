@@ -115,13 +115,7 @@ export function SandboxCopyGate({
   );
 }
 
-function Sandboxed({
-  threadRef,
-  view,
-  activity,
-  onOpenFile,
-  children,
-}: PanelProps & CopyProps) {
+function Sandboxed({ threadRef, view, activity, onOpenFile, children }: PanelProps & CopyProps) {
   const [shown] = useAtom(hostCopyAtom(scopedThreadKey(threadRef)));
   const status = useThreadCompute(threadRef);
   // While it is being made, the sandbox has nothing to show.

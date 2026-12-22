@@ -765,7 +765,9 @@ export function computeFilesNote(
 ): string | null {
   if (until !== undefined)
     return resolve(
-      msg({ context: "a thread's files or changes, as they were at that time" })`until ${{ time: formatTime(until) }}`,
+      msg({
+        context: "a thread's files or changes, as they were at that time",
+      })`until ${{ time: formatTime(until) }}`,
     );
   return savedAtMs === undefined ? null : resolve(msg`Saved ${{ time: formatTime(savedAtMs) }}`);
 }

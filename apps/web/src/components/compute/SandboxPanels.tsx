@@ -167,7 +167,7 @@ export function SandboxChanges({
             />
           ) : data.files.length > 0 ? (
             list()
-          ) : (
+          ) : gaps !== null ? null : (
             <Empty size="compact">
               <EmptyHeader>
                 <EmptyDescription>

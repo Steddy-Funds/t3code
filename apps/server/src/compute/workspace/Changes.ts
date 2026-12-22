@@ -87,7 +87,10 @@ async function readPatch(args: readonly string[], options: GitOptions) {
 /** What differs between `start` and `to`, or the files as they are now. */
 async function compare(options: GitOptions, start: string, to?: string): Promise<ComputeChanges> {
   const between = [start, ...(to ? [to] : [])];
-  const names = await gitRecords([...diff, "--no-renames", "--name-only", "-z", ...between], options);
+  const names = await gitRecords(
+    [...diff, "--no-renames", "--name-only", "-z", ...between],
+    options,
+  );
   const kept = names.filter((path) => namePolicy(path) !== "policy");
   // Up to the name that decides it, so that a whole folder is left out at once.
   const folders = new Set(
@@ -103,7 +106,9 @@ async function compare(options: GitOptions, start: string, to?: string): Promise
     ":/",
     ...[...folders].map((path) => `:(top,exclude,literal)${path}`),
   ];
-  const files = changedFiles(await gitRecords([...diff, "--raw", "--numstat", "-z", ...range], options));
+  const files = changedFiles(
+    await gitRecords([...diff, "--raw", "--numstat", "-z", ...range], options),
+  );
   const { patch, truncated } = await readPatch([...diff, "--patch", ...range], options);
   return {
     files: files.slice(0, fileLimit),

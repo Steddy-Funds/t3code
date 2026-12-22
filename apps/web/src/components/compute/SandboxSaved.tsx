@@ -32,9 +32,7 @@ export function SandboxSaved({
   const rest = (snapshot?.withheldCount ?? 0) - withheld.length;
   return (
     <SandboxView
-      title={
-        atMs === undefined ? gt`Saved files` : gt`Files saved ${{ time: formatTime(atMs) }}`
-      }
+      title={atMs === undefined ? gt`Saved files` : gt`Files saved ${{ time: formatTime(atMs) }}`}
       description={
         <T>What the thread changed. All other files are as in the commit it works from.</T>
       }

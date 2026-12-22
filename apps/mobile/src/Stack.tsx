@@ -606,11 +606,7 @@ function NotFoundScreen() {
   );
 }
 
-const ThreadReviewBehindSandbox = behindSandbox(
-  ReviewSheet,
-  msg("Review changes"),
-  "changes",
-);
+const ThreadReviewBehindSandbox = behindSandbox(ReviewSheet, msg("Review changes"), "changes");
 const ThreadFilesBehindSandbox = behindSandbox(
   ThreadFilesTreeScreen,
   msg({ context: "screen title, workspace files" })`Files`,

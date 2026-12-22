@@ -70,12 +70,8 @@ export function threadFiles(ports: ControllerPorts) {
       ),
       // Without a save, why the sandbox can't be read says more.
       Effect.catchIf(
-        (error) => bound.snapshotDigest !== null && isShut(error),
-        () => saved,
-      ),
-      Effect.catchIf(
-        (error) => bound.snapshotDigest !== null && isOlder(error),
-        (error) => saved.pipe(Effect.mapError(() => error)),
+        (error) => bound.snapshotDigest !== null && (isShut(error) || isOlder(error)),
+        (error) => (isOlder(error) ? Effect.mapError(saved, () => error) : saved),
       ),
     );
   });

@@ -17911,7 +17911,11 @@
   "c4e68ca143d1cb28": "Zmień konto",
   "d356add77d113720": "Rozłącz",
   "ad6392ce4488c5dc": "Użyj istniejącego CLI",
-  "eaa58299394bedb1": ["Administrator ", ["machine"], " musi zezwolić na ten komputer: tam, w Ustawienia → Moc obliczeniowa, w sekcji „Używane przez”."],
+  "eaa58299394bedb1": [
+    "Administrator ",
+    ["machine"],
+    " musi zezwolić na ten komputer: tam, w Ustawienia → Moc obliczeniowa, w sekcji „Używane przez”."
+  ],
   "a7c971fa72a5be93": "Urządzenia T3 Connect",
   "9cadf972da80c2d7": ["Unieważnić ", ["name"], "?"],
   "495adccdce09ec07": "Nie udało się unieważnić urządzenia",
@@ -27785,7 +27789,11 @@
   "9f3e919446555b1d": "Wydaj najwyżej, w dolarach",
   "e3896bae7f8c267a": "Wpisz kwotę",
   "d35ba4711d17ed37": "Zastępuje",
-  "85491323fb5e3e87": ["Tutaj zostaną wyłączeni. Wydana kwota przechodzi razem z nimi i liczy się do limitu ", ["machine"], "."],
+  "85491323fb5e3e87": [
+    "Tutaj zostaną wyłączeni. Wydana kwota przechodzi razem z nimi i liczy się do limitu ",
+    ["machine"],
+    "."
+  ],
   "4a85326f9631445e": "Sprawdzanie konta…",
   "9842e2fb725a4e46": "Moc obliczeniowa",
   "383416192e8b9061": "Nie udało się wczytać ustawień mocy obliczeniowej",
@@ -27801,7 +27809,13 @@
   "aeb26bf6fcbadb8b": "Zastąp klucz",
   "7a1900b7ac10f58e": ["Otwórz ", ["label"]],
   "993fea416f9d8fb2": ["Uruchom to na ", ["machine"]],
-  "10de80333e2a5a33": ["Wyłącza tutaj: ", ["providers"], ". Wydana kwota przechodzi razem i liczy się do limitu ", ["machine"], "."],
+  "10de80333e2a5a33": [
+    "Wyłącza tutaj: ",
+    ["providers"],
+    ". Wydana kwota przechodzi razem i liczy się do limitu ",
+    ["machine"],
+    "."
+  ],
   "08b6c2cfe79acd94": "Przenoszenie…",
   "c34d2e73cca48a46": "Wyłącz i przenieś",
   "0fff8c7fe6a2a1af": "Żaden dostawca nie ma tam włączonego „Tworzenia bez pytania”.",

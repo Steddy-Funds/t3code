@@ -16413,7 +16413,11 @@
   "c4e68ca143d1cb28": "Byt konto",
   "d356add77d113720": "Koppla från",
   "ad6392ce4488c5dc": "Använd befintligt CLI",
-  "eaa58299394bedb1": ["En administratör för ", ["machine"], " måste tillåta den här maskinen: där, i Inställningar → Beräkningskraft, under ”Används av”."],
+  "eaa58299394bedb1": [
+    "En administratör för ",
+    ["machine"],
+    " måste tillåta den här maskinen: där, i Inställningar → Beräkningskraft, under ”Används av”."
+  ],
   "a7c971fa72a5be93": "T3 Connect-enheter",
   "9cadf972da80c2d7": ["Återkalla ", ["name"], "?"],
   "495adccdce09ec07": "Kunde inte återkalla enheten",
@@ -25842,7 +25846,11 @@
   "9f3e919446555b1d": "Spendera högst, i dollar",
   "e3896bae7f8c267a": "Skriv ett belopp",
   "d35ba4711d17ed37": "Ersätter",
-  "85491323fb5e3e87": ["Stängs av här. Det som använts följer med och räknas mot gränsen för ", ["machine"], "."],
+  "85491323fb5e3e87": [
+    "Stängs av här. Det som använts följer med och räknas mot gränsen för ",
+    ["machine"],
+    "."
+  ],
   "4a85326f9631445e": "Provar kontot…",
   "9842e2fb725a4e46": "Beräkningskraft",
   "383416192e8b9061": "Det gick inte att läsa in inställningarna för beräkningskraft",
@@ -25858,7 +25866,13 @@
   "aeb26bf6fcbadb8b": "Ersätt nyckel",
   "7a1900b7ac10f58e": ["Öppna ", ["label"]],
   "993fea416f9d8fb2": ["Kör detta på ", ["machine"]],
-  "10de80333e2a5a33": ["Stänger av ", ["providers"], " här. Det som använts följer med och räknas mot gränsen för ", ["machine"], "."],
+  "10de80333e2a5a33": [
+    "Stänger av ",
+    ["providers"],
+    " här. Det som använts följer med och räknas mot gränsen för ",
+    ["machine"],
+    "."
+  ],
   "08b6c2cfe79acd94": "Flyttar…",
   "c34d2e73cca48a46": "Stäng av och flytta",
   "0fff8c7fe6a2a1af": "Ingen leverantör där har ”Skapa utan att fråga” på.",

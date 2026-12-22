@@ -16577,7 +16577,11 @@
   "c4e68ca143d1cb28": "Changer de compte",
   "d356add77d113720": "Déconnecter",
   "ad6392ce4488c5dc": "Utiliser la CLI existante",
-  "eaa58299394bedb1": ["Un administrateur de ", ["machine"], " doit autoriser cette machine : là-bas, dans Paramètres → Calcul, sous « Utilisé par »."],
+  "eaa58299394bedb1": [
+    "Un administrateur de ",
+    ["machine"],
+    " doit autoriser cette machine : là-bas, dans Paramètres → Calcul, sous « Utilisé par »."
+  ],
   "a7c971fa72a5be93": "Appareils T3 Connect",
   "9cadf972da80c2d7": ["Révoquer ", ["name"], " ?"],
   "495adccdce09ec07": "Impossible de révoquer l’appareil",
@@ -26149,7 +26153,11 @@
   "9f3e919446555b1d": "Dépenser au plus, en dollars",
   "e3896bae7f8c267a": "Saisissez un montant",
   "d35ba4711d17ed37": "Remplace",
-  "85491323fb5e3e87": ["Désactivés ici. Ce qui a été dépensé est transféré et compte dans la limite de ", ["machine"], "."],
+  "85491323fb5e3e87": [
+    "Désactivés ici. Ce qui a été dépensé est transféré et compte dans la limite de ",
+    ["machine"],
+    "."
+  ],
   "4a85326f9631445e": "Essai du compte…",
   "9842e2fb725a4e46": "Calcul",
   "383416192e8b9061": "Impossible de charger les paramètres de calcul",
@@ -26165,7 +26173,13 @@
   "aeb26bf6fcbadb8b": "Remplacer la clé",
   "7a1900b7ac10f58e": ["Ouvrir ", ["label"]],
   "993fea416f9d8fb2": ["Exécutez ceci sur ", ["machine"]],
-  "10de80333e2a5a33": ["Désactive ", ["providers"], " ici. Ce qui a été dépensé est transféré et compte dans la limite de ", ["machine"], "."],
+  "10de80333e2a5a33": [
+    "Désactive ",
+    ["providers"],
+    " ici. Ce qui a été dépensé est transféré et compte dans la limite de ",
+    ["machine"],
+    "."
+  ],
   "08b6c2cfe79acd94": "Transfert…",
   "c34d2e73cca48a46": "Désactiver et transférer",
   "0fff8c7fe6a2a1af": "Aucun fournisseur n’y a « Créer sans demander » activé.",

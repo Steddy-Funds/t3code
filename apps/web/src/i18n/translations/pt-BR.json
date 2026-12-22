@@ -16532,7 +16532,11 @@
   "c4e68ca143d1cb28": "Trocar de conta",
   "d356add77d113720": "Desconectar",
   "ad6392ce4488c5dc": "Usar o CLI existente",
-  "eaa58299394bedb1": ["Um administrador de ", ["machine"], " precisa permitir esta máquina: lá, em Configurações → Computação, em “Usado por”."],
+  "eaa58299394bedb1": [
+    "Um administrador de ",
+    ["machine"],
+    " precisa permitir esta máquina: lá, em Configurações → Computação, em “Usado por”."
+  ],
   "a7c971fa72a5be93": "Dispositivos do T3 Connect",
   "9cadf972da80c2d7": ["Revogar ", ["name"], "?"],
   "495adccdce09ec07": "Não foi possível revogar o dispositivo",
@@ -26035,7 +26039,11 @@
   "9f3e919446555b1d": "Gastar no máximo, em dólares",
   "e3896bae7f8c267a": "Digite um valor",
   "d35ba4711d17ed37": "Substitui",
-  "85491323fb5e3e87": ["Desativados aqui. O que foi gasto vai junto e conta no limite de ", ["machine"], "."],
+  "85491323fb5e3e87": [
+    "Desativados aqui. O que foi gasto vai junto e conta no limite de ",
+    ["machine"],
+    "."
+  ],
   "4a85326f9631445e": "Testando a conta…",
   "9842e2fb725a4e46": "Computação",
   "383416192e8b9061": "Não foi possível carregar as configurações de computação",
@@ -26051,7 +26059,13 @@
   "aeb26bf6fcbadb8b": "Substituir chave",
   "7a1900b7ac10f58e": ["Abrir ", ["label"]],
   "993fea416f9d8fb2": ["Execute isto em ", ["machine"]],
-  "10de80333e2a5a33": ["Desativa ", ["providers"], " aqui. O que foi gasto vai junto e conta no limite de ", ["machine"], "."],
+  "10de80333e2a5a33": [
+    "Desativa ",
+    ["providers"],
+    " aqui. O que foi gasto vai junto e conta no limite de ",
+    ["machine"],
+    "."
+  ],
   "08b6c2cfe79acd94": "Transferindo…",
   "c34d2e73cca48a46": "Desativar e transferir",
   "0fff8c7fe6a2a1af": "Nenhum provedor de lá está com “Criar sem perguntar” ativado.",

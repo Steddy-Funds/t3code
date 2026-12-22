@@ -16568,7 +16568,11 @@
   "c4e68ca143d1cb28": "Konto wechseln",
   "d356add77d113720": "Trennen",
   "ad6392ce4488c5dc": "Vorhandene CLI verwenden",
-  "eaa58299394bedb1": ["Ein Administrator von ", ["machine"], " muss diesen Rechner erlauben: dort unter Einstellungen → Rechenleistung, bei „Genutzt von“."],
+  "eaa58299394bedb1": [
+    "Ein Administrator von ",
+    ["machine"],
+    " muss diesen Rechner erlauben: dort unter Einstellungen → Rechenleistung, bei „Genutzt von“."
+  ],
   "a7c971fa72a5be93": "T3-Connect-Geräte",
   "9cadf972da80c2d7": [["name"], " widerrufen?"],
   "495adccdce09ec07": "Das Gerät konnte nicht widerrufen werden",
@@ -26095,7 +26099,11 @@
   "9f3e919446555b1d": "Höchstens ausgeben, in Dollar",
   "e3896bae7f8c267a": "Gib einen Betrag ein",
   "d35ba4711d17ed37": "Ersetzt",
-  "85491323fb5e3e87": ["Wird hier ausgeschaltet. Was ausgegeben wurde, zieht mit um und zählt zum Limit von ", ["machine"], "."],
+  "85491323fb5e3e87": [
+    "Wird hier ausgeschaltet. Was ausgegeben wurde, zieht mit um und zählt zum Limit von ",
+    ["machine"],
+    "."
+  ],
   "4a85326f9631445e": "Konto wird ausprobiert…",
   "9842e2fb725a4e46": "Rechenleistung",
   "383416192e8b9061": "Einstellungen für Rechenleistung konnten nicht geladen werden",
@@ -26111,7 +26119,13 @@
   "aeb26bf6fcbadb8b": "Schlüssel ersetzen",
   "7a1900b7ac10f58e": [["label"], " öffnen"],
   "993fea416f9d8fb2": ["Führe dies auf ", ["machine"], " aus"],
-  "10de80333e2a5a33": ["Schaltet ", ["providers"], " hier aus. Was ausgegeben wurde, zieht mit um und zählt zum Limit von ", ["machine"], "."],
+  "10de80333e2a5a33": [
+    "Schaltet ",
+    ["providers"],
+    " hier aus. Was ausgegeben wurde, zieht mit um und zählt zum Limit von ",
+    ["machine"],
+    "."
+  ],
   "08b6c2cfe79acd94": "Wird übertragen…",
   "c34d2e73cca48a46": "Ausschalten und übertragen",
   "0fff8c7fe6a2a1af": "Dort ist bei keinem Anbieter „Ohne Nachfrage erstellen“ eingeschaltet.",

@@ -23,7 +23,8 @@ const UNMERGED =
   "A merge, rebase, cherry-pick or stash in this worktree is unfinished. Commit or abort it, then call again.";
 const TOO_MUCH =
   "This worktree has more uncommitted changes than can come along. Commit what belongs to the project, then call again.";
-const BUSY = "Files in this worktree changed while T3 read them. Call again once nothing writes there.";
+const BUSY =
+  "Files in this worktree changed while T3 read them. Call again once nothing writes there.";
 
 const counted = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
 
@@ -41,12 +42,15 @@ export const make = Effect.fnUntraced(function* ({
   const projects = yield* ProjectService.ProjectService;
   const threads = yield* ThreadManagement.ThreadManagementService;
 
-  const placeOf = Effect.fn("SandboxMove.placeOf")(function* (threadId: ThreadId) {
-    const thread = yield* threads.getThreadShell(threadId);
-    if (!thread) return null;
-    const project = Option.getOrNull(yield* projects.getById(thread.projectId));
-    return project && { thread, project };
-  }, Effect.orElseSucceed(() => null));
+  const placeOf = Effect.fn("SandboxMove.placeOf")(
+    function* (threadId: ThreadId) {
+      const thread = yield* threads.getThreadShell(threadId);
+      if (!thread) return null;
+      const project = Option.getOrNull(yield* projects.getById(thread.projectId));
+      return project && { thread, project };
+    },
+    Effect.orElseSucceed(() => null),
+  );
 
   const sourceOf = Effect.fn("SandboxMove.sourceOf")(function* (
     own: string | null,
@@ -110,7 +114,9 @@ export const make = Effect.fnUntraced(function* ({
             commitsLeft && counted(commitsLeft, "commit"),
           ]
             .filter(Boolean)
-            .join(" and ")} that \`${baseRef}\` lacks, and a start from there would leave them behind. Merge \`${baseRef}\` here if the work needs it, and call again without \`baseRef\`.`,
+            .join(
+              " and ",
+            )} that \`${baseRef}\` lacks, and a start from there would leave them behind. Merge \`${baseRef}\` here if the work needs it, and call again without \`baseRef\`.`,
         };
       const divergence = yield* attempt(() =>
         readDivergence(cwd, { ...from, ...(baseRef !== undefined && { baseRef }) }),
@@ -128,7 +134,13 @@ export const make = Effect.fnUntraced(function* ({
       Effect.catch(({ code, reason }) =>
         Effect.succeed({
           problem:
-            reason === "merge" ? UNMERGED : reason === "quota" ? TOO_MUCH : code === "busy" ? BUSY : UNREAD,
+            reason === "merge"
+              ? UNMERGED
+              : reason === "quota"
+                ? TOO_MUCH
+                : code === "busy"
+                  ? BUSY
+                  : UNREAD,
         }),
       ),
     );

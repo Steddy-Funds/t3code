@@ -260,11 +260,7 @@ const firstSandbox = Effect.fn("ComputeTools.firstSandbox")(function* (
     ...(stays.length && {
       staysHere: { uncommitted: stays.length, files: stays.slice(0, NAMED_FILES) },
     }),
-    next: [
-      ...(replaces ? [REPLACED] : []),
-      ...startText(move, baseRef),
-      asked.next,
-    ].join(" "),
+    next: [...(replaces ? [REPLACED] : []), ...startText(move, baseRef), asked.next].join(" "),
   };
 });
 

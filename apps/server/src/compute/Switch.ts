@@ -14,7 +14,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 
-import { noWayBack } from "./Allowance.ts";
+import { goesOn, noWayBack } from "./Allowance.ts";
 import type { bindings } from "./Bindings.ts";
 import type { capacity } from "./Capacity.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
@@ -230,11 +230,7 @@ export function switches(
           yield* openThread(store, threadId);
           const { binding, move, onMachine } = status;
           if (
-            to === "machine"
-              ? binding?.state !== "bound"
-              : binding
-                ? !again
-                : !onMachine && !first
+            to === "machine" ? binding?.state !== "bound" : binding ? !again : !onMachine && !first
           )
             return yield* failure("invalid_request", "workspace");
           if (move && !move.problem) return yield* failure("busy", "workspace");
@@ -263,7 +259,9 @@ export function switches(
                 !switching.problem && { takenBack: { to: switching.to, atMs: requestedAtMs } }),
             };
         yield* written(
-          row ? yield* store.bindings.replace(next, row.version) : yield* store.bindings.insert(next),
+          row
+            ? yield* store.bindings.replace(next, row.version)
+            : yield* store.bindings.insert(next),
         );
         return next;
       }),

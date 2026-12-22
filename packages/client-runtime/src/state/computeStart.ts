@@ -575,10 +575,10 @@ export function computeSwitchNote(
             detail: resolve(msg("It gets a copy of the project there.")),
           }
         : {
-          kind: "waiting",
-          title: resolve(msg("Works in a sandbox again from the next message")),
-          detail: resolve(msg`Commits made on ${{ machine }} come along.`),
-        };
+            kind: "waiting",
+            title: resolve(msg("Works in a sandbox again from the next message")),
+            detail: resolve(msg`Commits made on ${{ machine }} come along.`),
+          };
   }
   if (binding || !onMachine) return null;
   const { savedAtMs, uncommitted = 0, withheldCount = 0, commitsLeft, lost } = onMachine;

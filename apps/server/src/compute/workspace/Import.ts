@@ -81,7 +81,11 @@ export const uncommittedFiles = async (folder: string) => [...(await changedPath
  */
 export async function readDivergence(
   cwd: string,
-  { commit, branch, baseRef }: Record<"commit", string> & Partial<Record<"branch" | "baseRef", string>>,
+  {
+    commit,
+    branch,
+    baseRef,
+  }: Record<"commit", string> & Partial<Record<"branch" | "baseRef", string>>,
 ) {
   const options: GitOptions = { cwd, allow: [1, 128] };
   const count = async (range: string[]) =>

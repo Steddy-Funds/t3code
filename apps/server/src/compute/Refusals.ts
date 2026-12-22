@@ -204,8 +204,7 @@ function message(tool: string, failure: Refused, mode?: Mode) {
     mode && failure.code === "denied" && failure.reason === "grant" ? narrowed(mode) : null;
   const { what, stop } = byMode ? forUser(byMode) : explain(failure);
   if (!stop) return what;
-  if (outside.has(tool))
-    return `${what} ${STAYS_HERE}`;
+  if (outside.has(tool)) return `${what} ${STAYS_HERE}`;
   return byMode
     ? `${what} Do what the mode allows, and tell the user what is left and why.`
     : `${what} Stop here and tell the user.`;

@@ -388,29 +388,29 @@ export function reclaim(
     { asked, inUse, limit }: ComputeQuotaUse,
     now: number,
   ) {
-      const quiet = [];
-      for (const { target, receipt } of yield* running(now)) {
-        const users = yield* usersOf(target);
-        if (
-          !receipt.clientRequestId.startsWith(START) ||
-          stopping.has(fingerprint(ref(target))) ||
-          users.includes(threadId) ||
-          !(yield* allGoOn(receipt, users))
-        )
-          continue;
-        const since = yield* quietSince(target, now, doneIdleAfter);
-        if (now - since >= doneIdleAfter) quiet.push({ target, receipt, since });
-      }
-      quiet.sort((a, b) => a.since - b.since);
-      const used = { ...inUse };
-      const fits = () => dimensions.every((key) => used[key] + asked[key] <= limit[key]);
-      const chosen = [];
-      for (const one of quiet) {
-        if (fits()) break;
-        chosen.push(one);
-        for (const key of dimensions) used[key] -= one.receipt.quote?.resources[key] ?? 0;
-      }
-      return fits() ? chosen : null;
+    const quiet = [];
+    for (const { target, receipt } of yield* running(now)) {
+      const users = yield* usersOf(target);
+      if (
+        !receipt.clientRequestId.startsWith(START) ||
+        stopping.has(fingerprint(ref(target))) ||
+        users.includes(threadId) ||
+        !(yield* allGoOn(receipt, users))
+      )
+        continue;
+      const since = yield* quietSince(target, now, doneIdleAfter);
+      if (now - since >= doneIdleAfter) quiet.push({ target, receipt, since });
+    }
+    quiet.sort((a, b) => a.since - b.since);
+    const used = { ...inUse };
+    const fits = () => dimensions.every((key) => used[key] + asked[key] <= limit[key]);
+    const chosen = [];
+    for (const one of quiet) {
+      if (fits()) break;
+      chosen.push(one);
+      for (const key of dimensions) used[key] -= one.receipt.quote?.resources[key] ?? 0;
+    }
+    return fits() ? chosen : null;
   });
 
   const canMakeRoom = Effect.fn("ComputeReclaim.canMakeRoom")(function* (

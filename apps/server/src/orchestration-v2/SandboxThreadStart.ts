@@ -372,13 +372,10 @@ export const make = Effect.gen(function* () {
             ? { ...source, uncommitted: "own" as const }
             : source,
         ),
-      );
-      const fromCommit = (
-        first && switching.base ? Effect.succeed(switching.base) : fromFolder
-      ).pipe(
         Effect.tapError((cause) => Effect.logWarning("Could not read the commit to copy", cause)),
         Effect.mapError(() => cannotStart({ reason: "copy" })),
       );
+      const fromCommit = first && switching.base ? Effect.succeed(switching.base) : fromFolder;
       const fromRun =
         strategy.type === "root" && strategy.fromRun
           ? runSource(strategy.fromRun, projectId).pipe(

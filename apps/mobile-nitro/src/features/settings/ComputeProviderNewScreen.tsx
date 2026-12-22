@@ -33,7 +33,7 @@ import {
 } from "../../state/compute.ts";
 import { Button } from "../../ui/Button.tsx";
 import { GroupedSection } from "../../ui/Grouped.tsx";
-import { alert } from "../../ui/uikit.ts";
+import { alert, dismissKeyboard } from "../../ui/uikit.ts";
 import { useNowMinuteMs } from "../usage/UsageLimits.tsx";
 import { ComputeLoading, ComputeSizeRows, useAskKey } from "./ComputeProviderFields.tsx";
 import {
@@ -164,6 +164,8 @@ function ProviderForm({ environmentId, compute, kind }: PageProps & { readonly k
   const { capInvalid, total, save: ready } = saveWith({ by: "machine" });
   const capReading = computeAmountReading(draft.cap, locale, m);
   const add = async () => {
+    // It comes back after the question for the key, over what the server answers.
+    dismissKeyboard();
     const key = kind.accounts && byKey ? await askKey() : null;
     if (key === undefined) return;
     const signIn: ComputeSignIn = key === null ? { by: "machine" } : { by: "key", key };

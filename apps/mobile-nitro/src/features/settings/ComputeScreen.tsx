@@ -38,6 +38,7 @@ import {
   useSandboxHostName,
 } from "../../state/compute.ts";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
+import { rem } from "../../ui/typography.ts";
 import { chooseOption, pickDate } from "../../ui/uikit.ts";
 import { useNowMinuteMs } from "../usage/UsageLimits.tsx";
 import {
@@ -288,43 +289,50 @@ function ProviderRow({
   const { pending, error, save } = useComputeProviderChange(props);
   const host = useSandboxHostName(environmentId, entry.environmentId);
   const name = computeProviderTitle(entry, m);
+  // Beside the row and not inside it: on Android a tap also reaches what it is nested in.
   return (
-    <GroupedRow
-      {...(!move && { icon: "cube" })}
-      title={
-        entry.environmentId === environmentId
-          ? name
-          : m(msg`${{ provider: name }} on ${{ machine: host }}`)
-      }
-      subtitle={error ?? computeProviderLine(entry, m)}
-      {...(entry.setup && {
-        onPress: () =>
-          navigation.navigate("ComputeProvider", { environmentId, adapterId: entry.adapterId }),
-        accessory: (
-          <View layout={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            {move ? (
-              <>
-                <IconActionButton
-                  icon="arrow.up"
-                  disabled={move.up === null}
-                  onPress={() => move.up?.()}
-                />
-                <IconActionButton
-                  icon="arrow.down"
-                  disabled={move.down === null}
-                  onPress={() => move.down?.()}
-                />
-              </>
-            ) : null}
-            <Switch
-              value={entry.enabled}
-              disabled={pending}
-              onChange={(enabled) => save({ enabled })}
-            />
-          </View>
-        ),
-      })}
-    />
+    <View layout={{ flexDirection: "row", alignItems: "center" }}>
+      <View layout={{ flex: 1 }}>
+        <GroupedRow
+          {...(!move && { icon: "cube" })}
+          title={
+            entry.environmentId === environmentId
+              ? name
+              : m(msg`${{ provider: name }} on ${{ machine: host }}`)
+          }
+          subtitle={error ?? computeProviderLine(entry, m)}
+          {...(entry.setup && {
+            onPress: () =>
+              navigation.navigate("ComputeProvider", { environmentId, adapterId: entry.adapterId }),
+          })}
+        />
+      </View>
+      {entry.setup ? (
+        <View
+          layout={{ flexDirection: "row", alignItems: "center", gap: 6, paddingRight: rem(1) }}
+        >
+          {move ? (
+            <>
+              <IconActionButton
+                icon="arrow.up"
+                disabled={move.up === null}
+                onPress={() => move.up?.()}
+              />
+              <IconActionButton
+                icon="arrow.down"
+                disabled={move.down === null}
+                onPress={() => move.down?.()}
+              />
+            </>
+          ) : null}
+          <Switch
+            value={entry.enabled}
+            disabled={pending}
+            onChange={(enabled) => save({ enabled })}
+          />
+        </View>
+      ) : null}
+    </View>
   );
 }
 

@@ -51,7 +51,7 @@ export const noteSentToSandbox = (threadRef: ScopedThreadRef) =>
 
 const sandboxes = createThreadSandboxAtoms({
   compute: computeEnvironment,
-  config: serverEnvironment.configValueAtom,
+  config: (environmentId) => serverEnvironment.configValueAtom(environmentId),
   runs: (ref) =>
     Atom.make(
       (get) =>

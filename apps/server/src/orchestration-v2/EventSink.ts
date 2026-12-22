@@ -96,6 +96,12 @@ const projectedThreadIds = (events: ReadonlyArray<OrchestrationV2DomainEvent>) =
       : [event.threadId],
   );
 
+/** Compute's own records follow the events. They must never keep one from being stored. */
+const computeNeverFailsCommit = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.catchCause((cause) => Effect.logWarning("compute.event_not_recorded", { cause })),
+  );
+
 export interface EventSinkV2Shape {
   /** Items that are not provider snapshots, such as a consumer's own control items, never batch. */
   readonly consumeProviderEvents: <A extends { readonly type: string }, E, R, E2, R2>(
@@ -540,9 +546,13 @@ const layerBase: Layer.Layer<
             stored.event.type === "thread.unsettled" ||
             stored.event.type === "thread.deleted"
           )
-            yield* recordSettlement(computeStore, stored);
+            yield* computeStore
+              .transaction(recordSettlement(computeStore, stored))
+              .pipe(computeNeverFailsCommit);
           if (stored.event.type === "run-attempt.updated")
-            yield* recordAttempt(computeStore, stored.event.payload, stored.event.occurredAt);
+            yield* recordAttempt(computeStore, stored.event.payload, stored.event.occurredAt).pipe(
+              computeNeverFailsCommit,
+            );
         }
         const sequence = storedEvents.at(-1)?.sequence;
         if (sequence !== undefined) {

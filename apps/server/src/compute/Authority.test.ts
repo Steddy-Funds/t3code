@@ -4,6 +4,7 @@ import {
   AuthSessionId,
   ComputeAdapterId,
   ComputeGrantId,
+  ComputeHoldId,
   ComputeJobId,
   ComputeWorkspaceId,
   EnvironmentId,
@@ -132,7 +133,34 @@ const family = Effect.gen(function* () {
   yield* create(grandchild, restricted);
   const resolve = (threadId: ThreadId) =>
     effectiveAuthority(store, threads, { kind: "thread", threadId }, threadId);
-  return { create, resolve, store, threads };
+  const remove = Effect.fnUntraced(function* (id: ThreadId) {
+    const thread = (yield* threads.findThread(id))!;
+    yield* sink.write({
+      events: [
+        {
+          id: EventId.make("delete-" + id),
+          type: "thread.deleted",
+          threadId: id,
+          occurredAt: now,
+          payload: { ...thread, deletedAt: now },
+        },
+      ],
+    });
+  });
+  const boundary = yield* makeBoundary.pipe(
+    Effect.provide(
+      layerStub({
+        authority: (actor, { threadId }) => effectiveAuthority(store, threads, actor, threadId),
+      }),
+    ),
+  );
+  const access = (threadId: ThreadId) =>
+    boundary({
+      threadId,
+      providerSessionId: "session",
+      providerInstanceId: ProviderInstanceId.make("codex"),
+    });
+  return { access, create, remove, resolve, store, threads };
 });
 
 const commands: ComputeProcessOperation[] = [
@@ -176,9 +204,60 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a parent's ended access or deletion takes nothing from its children", () =>
+  Effect.gen(function* () {
+    const { access, create, remove, resolve, store } = yield* family;
+    assert.equal(yield* access(child), "granted");
+    for (const id of [restricted, grandchild]) assert.equal(yield* access(id), "restricted");
+    // Its own sandbox does not let it ask the parent to use the machine it lacks.
+    const own = {
+      ...grant,
+      grantId: ComputeGrantId.make("own"),
+      threadId: restricted,
+      scope: {
+        kind: "sandbox" as const,
+        target: ref(target),
+        roots,
+        operations: ["read" as const],
+      },
+    };
+    yield* store.grants.insert(own);
+    assert.equal(yield* access(restricted), "granted");
+    yield* store.grants.replace({ ...own, revokedAtMs: 1_000, revision: 2 }, 1);
+
+    yield* TestClock.setTime(500_000);
+    for (const id of [owner, child, restricted, grandchild]) assert.isUndefined(yield* access(id));
+    yield* TestClock.setTime(1_000);
+    yield* remove(owner);
+    for (const id of [child, restricted, grandchild]) assert.isUndefined(yield* access(id));
+    const orphan = yield* resolve(grandchild);
+    assert.deepEqual(orphan.grants, []);
+    assert.equal(orphan.runtimeMode, "auto-accept-edits");
+    const late = ThreadId.make("late");
+    yield* create(late, child);
+    assert.deepEqual((yield* resolve(late)).grants, []);
+    assert.equal((yield* resolve(owner).pipe(Effect.flip)).code, "not_found");
+    // A reservation that no budget covers can't be given back. The thread is still deleted.
+    yield* store.holds.insert({
+      holdId: ComputeHoldId.make("lost"),
+      threadId: late,
+      target: ref(target),
+      kind: "shared",
+      state: "held",
+      resources: { cpuMillicores: 1, memoryBytes: 1, diskBytes: 1 },
+      reservedMicros: 5,
+      operationId: operationId(),
+      createdAtMs: 1_000,
+      expiresAtMs: 2_000,
+    });
+    yield* remove(late);
+    assert.equal((yield* resolve(late).pipe(Effect.flip)).code, "not_found");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("lets full-access threads create without a grant only while the budget says so", () =>
   Effect.gen(function* () {
-    const { create, resolve, store, threads } = yield* family;
+    const { access, create, resolve, store } = yield* family;
     const adapterId = ComputeAdapterId.make("sbx:here");
     yield* store.adapters.insert({
       adapterId,
@@ -217,19 +296,6 @@ it.effect("lets full-access threads create without a grant only while the budget
     });
     const scopes = (id: ThreadId) =>
       resolve(id).pipe(Effect.map(({ grants }) => grants.map(({ scope }) => scope)));
-    const boundary = yield* makeBoundary.pipe(
-      Effect.provide(
-        layerStub({
-          authority: (actor, { threadId }) => effectiveAuthority(store, threads, actor, threadId),
-        }),
-      ),
-    );
-    const access = (threadId: ThreadId) =>
-      boundary({
-        threadId,
-        providerSessionId: "session",
-        providerInstanceId: ProviderInstanceId.make("codex"),
-      });
     const setTo = Effect.fnUntraced(function* (createWithoutAsking: ComputeAdapterId[]) {
       const { version } = (yield* store.budget.get(1))!;
       const policy = { ...budget.policy, createWithoutAsking };

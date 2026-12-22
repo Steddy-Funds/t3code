@@ -1,9 +1,17 @@
-import { CommandId, MessageId, type ComputeFailure, type ThreadId } from "@t3tools/contracts";
+import {
+  CommandId,
+  MessageId,
+  type ComputeFailure,
+  type ComputeGrant,
+  type ThreadId,
+} from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { McpSchema } from "effect/ai";
 
+import type { ComputeAuthority } from "../compute/ComputePorts.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
 import { ComputeStore, type ComputeStoreError } from "../compute/ComputeStore.ts";
 import { failure, publicResult } from "../compute/Core.ts";
@@ -13,8 +21,30 @@ import * as Invocation from "./McpInvocationContext.ts";
 
 type Access = Invocation.McpInvocationScope["compute"];
 
-// An unbound descendant of a privileged caller remains restricted even if its effective grant
-// set is empty. Otherwise it could ask its parent to run a command on its behalf.
+const isFull = ({ runtimeMode, interactionMode }: ComputeAuthority) =>
+  runtimeMode === "full-access" && interactionMode === "default";
+
+/** The raw machines an ancestor can use, now or after its user changes its mode back. */
+const rawHeld = Effect.fn("ComputeTools.rawHeld")(function* (
+  service: ComputeService["Service"],
+  threadId: ThreadId,
+  live: readonly ComputeGrant[],
+) {
+  const raw = live.filter(({ scope }) => scope.kind === "raw");
+  if (!raw.length) return raw;
+  const authority = yield* service.authority({ kind: "thread", threadId }, { threadId }).pipe(
+    Effect.catchIf(
+      ({ code }) => code === "not_found",
+      () => Effect.succeed(null),
+    ),
+  );
+  if (!authority) return [];
+  return isFull(authority)
+    ? raw.filter(({ grantId }) => authority.grants.some((g) => g.grantId === grantId))
+    : raw;
+});
+
+// A descendant that lacks an ancestor's raw machine must not ask that ancestor to run a command.
 const boundary = Effect.fn("ComputeTools.boundary")(function* (
   store: ComputeStore["Service"],
   service: ComputeService["Service"],
@@ -29,24 +59,38 @@ const boundary = Effect.fn("ComputeTools.boundary")(function* (
   }
   if (computeRevision !== undefined) return yield* failure("stale_binding");
   const caller = { kind: "thread", threadId } as const;
+  const now = yield* Clock.currentTimeMillis;
+  const above: ComputeGrant[] = [];
+  let granted = false;
   let id: ThreadId | undefined = threadId;
   const seen = new Set<ThreadId>();
   while (id !== undefined) {
     if (seen.has(id)) return yield* failure("denied", "policy");
     seen.add(id);
-    if ((yield* store.grants.forThread(id)).length > 0) {
-      const { grants, runtimeMode, interactionMode } = yield* service.authority(caller, {
-        threadId,
-      });
-      if (!grants.length) return id !== threadId ? "restricted" : undefined;
-      const full = runtimeMode === "full-access" && interactionMode === "default";
-      return full && grants.every(({ scope }) => scope.kind !== "raw") ? "open" : "granted";
-    }
+    const live = (yield* store.grants.forThread(id))
+      .map((row) => row.value)
+      .filter((grant) => grant.revokedAtMs === null && grant.expiresAtMs > now);
+    granted ||= live.length > 0;
+    if (id !== threadId) above.push(...(yield* rawHeld(service, id, live)));
     id = (yield* store.delegations.get(id))?.value.parentThreadId;
   }
-  if (!(yield* store.budget.get(1))?.value.policy.createWithoutAsking?.length) return undefined;
-  const { grants } = yield* service.authority(caller, { threadId });
-  return grants.length ? "offered" : undefined;
+  if (!granted) {
+    // Only the setting can still offer something. Failing to read it takes no other tool away.
+    const offered = Effect.gen(function* () {
+      if (!(yield* store.budget.get(1))?.value.policy.createWithoutAsking?.length) return false;
+      return (yield* service.authority(caller, { threadId })).grants.length > 0;
+    });
+    return (yield* offered.pipe(Effect.orElseSucceed(() => false))) ? "offered" : undefined;
+  }
+  const authority = yield* service.authority(caller, { threadId });
+  const { grants } = authority;
+  if (above.some(({ grantId }) => !grants.some((own) => own.grantId === grantId)))
+    return grants.length ? "granted" : "restricted";
+  if (!grants.length) return undefined;
+  if (grants.every(({ issuer }) => issuer === "setting")) return "offered";
+  return isFull(authority) && grants.every(({ scope }) => scope.kind !== "raw")
+    ? "open"
+    : "granted";
 }, publicResult);
 
 export const makeBoundary = Effect.gen(function* () {

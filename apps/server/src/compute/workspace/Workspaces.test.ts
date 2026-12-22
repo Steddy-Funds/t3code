@@ -111,7 +111,12 @@ const layerMain = (dir: string, skills: ReadonlyArray<ServerProviderSkill> = [])
         ProviderRegistry.ProviderRegistry,
         Effect.map(ProviderRegistry.ProviderRegistry, (registry) => ({
           ...registry,
-          getProviders: Effect.succeed([{ ...codexProvider, skills }]),
+          getProviders: Effect.succeed([codexProvider]),
+          refreshWorkspaceSnapshot: ({ cwd }) => {
+            const { checkedAt, slashCommands } = codexProvider;
+            const scanned = { cwd, checkedAt, slashCommands, skills };
+            return Effect.succeed([{ ...codexProvider, workspaceSnapshots: [scanned] }]);
+          },
         })),
       ).pipe(Layer.provide(ProviderRegistry.layerEmpty)),
     ),

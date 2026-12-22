@@ -206,6 +206,9 @@ function message(tool: string, failure: Refused, mode?: Mode) {
   const byMode =
     mode && failure.code === "denied" && failure.reason === "grant" ? narrowed(mode) : null;
   const { what, stop } = byMode ? forUser(byMode) : explain(failure);
+  // An offload can go again under its request id. Other commands only get the old refusal back.
+  if (tool === "offload_compute" && failure.code === "busy" && failure.reason === "job")
+    return `${what} Then call again with the same clientRequestId and the same input.`;
   if (!stop) return what;
   if (outside.has(tool))
     return `${what} Stop here and tell the user. Do not do the work on this machine instead, unless they say so: ${NOT_A_SANDBOX}.`;

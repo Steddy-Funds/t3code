@@ -19,7 +19,7 @@ With administrator access:
 
 1. In **Settings → Environments → Sandboxes**, turn on Docker Sandboxes or Boat for the machine that should run them. Then set the most you want to spend and until when, the CPU, memory and disk that all sandboxes together may use, and an hourly price for each kind of sandbox you plan to create. Enter `0` for sandboxes that cost nothing extra. The spending cap starts at $0, which allows only those.
 2. Right-click a thread and choose **Sandbox…**, then **Create a sandbox…**. The first time, give the thread access to create that kind of sandbox. You see the most it can cost before you confirm.
-3. The thread that creates a sandbox can work in its `/home/t3-job/project` folder until its access to create sandboxes ends. One billed by the hour is reserved for that thread and paid for until it ends. For other threads, folders or skills, give access yourself. Folders must be below `/home/t3-job`.
+3. The thread that creates a sandbox can work in its `/home/t3-job/project` folder until its access to create sandboxes ends. One billed by the hour is reserved for that thread and paid for until it ends. With [**Create without asking**](#start-new-threads-in-a-sandbox) on, other threads can work in it too. Otherwise, and for other folders or skills, give access yourself. Folders must be below `/home/t3-job`.
 
 If Docker Sandboxes can open a browser on the host, T3 Code creates nothing. Run this on that machine, then try again:
 
@@ -69,7 +69,7 @@ Pages the agent serves on `localhost` in the sandbox open in the [built-in brows
 
 ## Let agents move themselves
 
-With **Create without asking** on, tell the agent in any thread with full access to do its work in a sandbox. It creates one within your spending limits, moves its thread there, and goes on with the task. It starts from the project's current commit, so have it commit what it needs first.
+With **Create without asking** on, tell the agent in any thread with full access to do its work in a sandbox. It joins one that runs already and has room, in a folder of its own, or creates one within your spending limits. Then it goes on with the task there. Ask for a new sandbox if you want one for this thread alone. It starts from the project's current commit, so have it commit what it needs first.
 
 If the move fails, the thread stays on your machine and the agent tells you why. To bring a thread back, select the cube in its header.
 
@@ -129,11 +129,11 @@ Administrators see every sandbox under its machine in **Machines**, with its loa
 
 Threads in the same sandbox share it. A command can use all of it, except what another thread has reserved.
 
-They can also read and change each other's files and running commands. Put work that must stay apart in separate sandboxes.
+A thread that joins another's sandbox gets a folder of its own there, with its own project, and only that folder is saved for it. Commands can still read and change the other threads' files and stop what they run. Put work that must stay apart in separate sandboxes.
 
 A reservation counts toward the spending cap until you release it or it runs out. Settling a thread, or returning it to your machine, releases what it no longer uses, and a job that is still running counts until it ends.
 
-A thread that created a sandbox billed by the hour keeps it reserved, even when you settle or return the thread. The reservation lasts until the sandbox ends, you delete the thread, or you release it: right-click the thread, choose **Sandbox…**, then **Release**. Releasing it lets other threads use the sandbox. It was paid for when it was created, so that returns no money.
+A thread that created a sandbox billed by the hour keeps it reserved, even when you settle or return the thread. The reservation lasts until the sandbox ends, you delete the thread, or you release it: right-click the thread, choose **Sandbox…**, then **Release**. While another thread works in the sandbox, you can't release it, and deleting the first thread leaves it reserved. Releasing it lets other threads use the sandbox. It was paid for when it was created, so that returns no money.
 
 ## If something doesn't work
 

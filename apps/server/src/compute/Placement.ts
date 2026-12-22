@@ -147,8 +147,7 @@ export function budgetQuote(
     rates.length !== 1 ||
     !rate ||
     !Number.isSafeInteger(rate.hourlyMicros) ||
-    (metered &&
-      (metered.rateRevision !== policy.revision || metered.hourlyMicros !== rate.hourlyMicros))
+    (metered && metered.hourlyMicros > rate.hourlyMicros)
   )
     return failure("budget_exceeded", "rate");
   const validUntilMs = now + request.ttlSeconds * 1000;

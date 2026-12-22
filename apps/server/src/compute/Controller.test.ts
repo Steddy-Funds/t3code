@@ -554,6 +554,18 @@ const budget = {
   },
 };
 
+/** The same limits saved again, with a price that still covers what the provider asks. */
+const nextBudget = {
+  clientRequestId: "budget again",
+  expectedRevision: 1,
+  policy: {
+    ...budget.policy,
+    revision: 2,
+    rates: budget.policy.rates.map((rate) => ({ ...rate, hourlyMicros: 2 })),
+    createWithoutAsking: [docker.adapterId],
+  },
+};
+
 const revokeCreate = Effect.fn(function* (store: ComputeStore.ComputeStore["Service"]) {
   const row = yield* store.grants.get(ComputeGrantId.make("new"));
   assert.isTrue(
@@ -618,6 +630,7 @@ it.effect("creates an hourly sandbox with its reservation already paid", () =>
     state.hourlyMicros = 1;
     const created = yield* service.create(owner, create);
     state.targets = [created];
+    yield* service.setBudget(admin, nextBudget);
     const spent = Effect.map(store.budget.get(1), (row) => [
       row?.value.reservedMicros,
       row?.value.committedMicros,
@@ -1100,6 +1113,7 @@ it.effect("keeps an occupied metered lease charged through cancel, release and e
     };
     assert.equal((yield* service.lease(owner, input).pipe(Effect.flip)).reason, "rate");
     yield* service.setBudget(admin, budget);
+    yield* service.setBudget(admin, nextBudget);
     const lease = yield* service.lease(owner, input);
     assert.equal(lease.reservedMicros, 1);
     const status = yield* service.bind(owner, { ...bind, holdId: lease.holdId });

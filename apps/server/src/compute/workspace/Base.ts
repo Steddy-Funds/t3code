@@ -11,7 +11,7 @@ import { namePolicy, validPath } from "./Policy.ts";
 import { headEntries } from "./Tree.ts";
 
 // Enough history for log, blame and local commits without shipping a whole repository.
-const historyLimit = 100;
+export const historyLimit = 100;
 /** What other branches and stashes may add, in all. They share a pack with `HEAD`. */
 const besideLimit = { refs: 50, commits: 200, sizeBytes: 32 * 1024 * 1024 };
 const stashRef = "refs/stash";
@@ -110,7 +110,7 @@ export async function refsBeside(
   ];
 }
 
-async function present(ids: readonly (string | null)[], options: GitOptions) {
+export async function present(ids: readonly (string | null)[], options: GitOptions) {
   const found: string[] = [];
   for (const id of ids)
     if (

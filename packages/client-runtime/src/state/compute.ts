@@ -414,10 +414,12 @@ export function computeNeedsAttention(
 }
 
 export function computeStateLabel(
-  { state }: Pick<ComputeBinding, "state">,
+  { state, emptiedAtMs }: Pick<ComputeBinding, "state" | "emptiedAtMs">,
   connection: ComputeConnection | undefined,
   resolve: M,
 ): string {
+  if (emptiedAtMs !== undefined && connection === "stopped")
+    return resolve(msg({ context: "sandbox state, its files were saved and deleted" })`Cleared`);
   if (connection === "stopped" && (state === "bound" || state === "blocked"))
     return resolve(msg({ context: "sandbox state" })`Ended`);
   switch (state) {
@@ -446,7 +448,7 @@ export function computeStateLabel(
  * writes a time in the reader's format.
  */
 export function computeConnectionNote(
-  { state }: Pick<ComputeBinding, "state">,
+  { state, emptiedAtMs }: Pick<ComputeBinding, "state" | "emptiedAtMs">,
   status: SandboxStatus,
   formatTime: (atMs: number) => string,
   resolve: M,
@@ -461,6 +463,13 @@ export function computeConnectionNote(
         detail: resolve(msg("A message you send now waits a moment for it.")),
       };
     case "stopped":
+      if (emptiedAtMs !== undefined)
+        return {
+          title: resolve(msg("This thread’s folder was cleared")),
+          detail: status.continues
+            ? resolve(msg("Its files are saved, and your next message goes on from them."))
+            : endedDetail(status, time, resolve),
+        };
       return {
         title: resolve(msg("Sandbox ended")),
         detail: [

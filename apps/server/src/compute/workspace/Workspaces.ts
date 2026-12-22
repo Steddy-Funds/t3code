@@ -50,7 +50,7 @@ import {
 import { hashFile, openBlobs } from "./Blobs.ts";
 import { branchTip, importCommits, savedCommits } from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
-import { importRevision, readAuthor } from "./Import.ts";
+import { copyBytes, importRevision, readAuthor } from "./Import.ts";
 import { readInstructions } from "./Instructions.ts";
 import {
   baseBytes,
@@ -156,6 +156,11 @@ const make = Effect.gen(function* () {
     if (thread.worktreePath) return thread.worktreePath;
     const project = Option.getOrNull(yield* storage(projects.get(thread.projectId)));
     return project?.workspaceRoot ?? (yield* failure("not_found", "workspace"));
+  });
+
+  const projectBytes = Effect.fn("ComputeWorkspaces.projectBytes")(function* (threadId: ThreadId) {
+    const cwd = yield* projectFolder(threadId);
+    return yield* attempt(() => copyBytes(cwd));
   });
 
   const prepare = Effect.fn("ComputeWorkspaces.prepare")(function* (
@@ -493,7 +498,7 @@ const make = Effect.gen(function* () {
     if (result.kind !== "ack") return yield* failure("snapshot_mismatch", "skill_bundle");
   });
 
-  // Files stay for the life of a sandbox, so each is asked about once.
+  // Files stay for the life of a sandbox, so each is asked about once for every account there.
   const attached = new Set<string>();
 
   const attachFile = Effect.fn("ComputeWorkspaces.attachFile")(function* (
@@ -501,7 +506,8 @@ const make = Effect.gen(function* () {
     file: string,
   ) {
     const name = path.basename(file);
-    const key = [access.target.targetId, access.target.generation, name].join("/");
+    const { targetId, generation } = access.target;
+    const key = [targetId, generation, ...access.roots, name].join("/");
     if (attached.has(key)) return;
     const { size } = yield* fileSystem
       .stat(file)
@@ -587,6 +593,7 @@ const make = Effect.gen(function* () {
     capture,
     commits,
     projectFolder,
+    copyBytes: projectBytes,
     receive,
     branchName,
     branch,

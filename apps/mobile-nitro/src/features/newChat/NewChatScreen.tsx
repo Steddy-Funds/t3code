@@ -6,7 +6,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
-  computeNewSandboxLabel,
+  computeSandboxLabel,
   computePlaceBlockedLabel,
   computePlaceReason,
 } from "@t3tools/client-runtime/state/compute-start";
@@ -517,7 +517,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
   );
   const inSandbox = place === "sandbox";
   const workspaceLabel = inSandbox
-    ? computeNewSandboxLabel(m)
+    ? computeSandboxLabel(m)
     : worktree
       ? m(msg("New worktree"))
       : m(msg("Current checkout"));
@@ -542,7 +542,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
             items={[
               {
                 id: "sandbox",
-                title: computeNewSandboxLabel(m),
+                title: computeSandboxLabel(m),
                 systemImage: "cube",
                 on: inSandbox,
                 group: "",

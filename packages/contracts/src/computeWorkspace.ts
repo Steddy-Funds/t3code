@@ -45,6 +45,8 @@ export const ComputeWorkspace = Schema.Struct({
   snapshotDigest: Schema.NullOr(ComputeDigest),
   /** The project's commit it was first filled from. What comes after it was made in a sandbox. */
   startCommit: Schema.optionalKey(ComputeCommit),
+  /** The snapshot of its parent's files that a child started from. What is changed there is not its own. */
+  parentSnapshot: Schema.optionalKey(ComputeDigest),
 });
 export type ComputeWorkspace = typeof ComputeWorkspace.Type;
 

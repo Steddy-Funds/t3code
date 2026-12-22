@@ -3,6 +3,7 @@ import type {
   ComputeCommitProblem,
   ComputeCommits,
   ComputeDigest,
+  ComputeLeftOut,
   ComputeSnapshotEntry,
   ComputeSnapshotManifest,
   ComputeWorkerResult,
@@ -33,8 +34,16 @@ import {
   type GitOptions,
 } from "./Git.ts";
 import { readAuthor } from "./Import.ts";
-import { packsOf, readBase, sortEntries } from "./Manifest.ts";
+import {
+  leftOutFields,
+  packsOf,
+  readBase,
+  sortEntries,
+  uncommittedBytes,
+  type Uncommitted,
+} from "./Manifest.ts";
 import { namePolicy, safeLink, validPath } from "./Policy.ts";
+import { readFiles } from "./Reader.ts";
 import { applyIndex } from "./Restore.ts";
 import { headEntries, indexEntries } from "./Tree.ts";
 
@@ -149,6 +158,16 @@ export const descends = async (commit: string, from: string, options: GitOptions
   (await git(["merge-base", "--is-ancestor", from, commit], { ...options, allow: [1, 128] })) !==
   null;
 
+/** Those that only another user can read. Git makes no commit with one of them. */
+async function unreadable({ cwd, user }: GitOptions, paths: readonly string[]) {
+  const found = new Set<string>();
+  const requests = paths.map((path) => ({ path, limit: -1 }));
+  await readFiles(cwd, user, requests, async ({ path }, { kind }) => {
+    if (kind === "denied") found.add(path);
+  });
+  return found;
+}
+
 /**
  * Runs where the commits are. Packs what those after `start` and `tip` add, without uncommitted
  * changes and without the content of files T3 never copies.
@@ -171,8 +190,16 @@ export async function exportCommits(
     .map((record) => record.slice(3))
     .filter((path) => namePolicy(path.replace(/\/$/, "")) !== "withheld");
   const uncommitted = mine.length;
-  const uncommittedFiles = mine.filter((path) => !path.endsWith("/")).slice(0, listLimit);
-  const found = { kind: "commits" as const, head, uncommitted, uncommittedFiles };
+  const files = mine.filter((path) => !path.endsWith("/"));
+  const closed = await unreadable(options, files);
+  const left = [...closed].filter(validPath);
+  const found = {
+    kind: "commits" as const,
+    head,
+    uncommitted,
+    uncommittedFiles: files.filter((path) => !closed.has(path)).slice(0, listLimit),
+    ...leftOutFields(left.map((path) => ({ root: 0, path, reason: "link", unreadable: true }))),
+  };
   if (!head || !(await descends(head, start, options)))
     return { ...found, ahead: null, pack: null };
   const known = await git(["cat-file", "-e", `${tip ?? start}^{commit}`], {
@@ -188,9 +215,9 @@ export async function exportCommits(
     ["rev-list", "--objects", "--filter=blob:none", "--missing=allow-any", ...range],
     options,
   );
-  const files = (await introduced(commits, options)) ?? [];
+  const added = (await introduced(commits, options)) ?? [];
   const wanted = new Set(
-    files.flatMap(({ path, mode, object }) =>
+    added.flatMap(({ path, mode, object }) =>
       mode === absent || mode === gitlink || (path && namePolicy(path) === "withheld")
         ? []
         : [object],
@@ -234,6 +261,7 @@ export interface CommitImport {
     readonly head: string;
     readonly uncommitted: number;
     readonly uncommittedFiles?: readonly string[] | undefined;
+    readonly leftOut?: ComputeLeftOut | undefined;
     readonly ahead: number | null;
     readonly packs: readonly ComputeDigest[];
     /** The packs may lack older commits. */
@@ -391,11 +419,41 @@ async function commitChanges(
   return (await gitLine([...identity(author), ...commit, "Uncommitted changes"], options)) ?? head;
 }
 
-/** Runs in the sandbox. What T3 never takes out stays as it is, also if the agent has staged it. */
+/** Copies these files as they are now, for a look at what is in them. */
+async function copyFiles(
+  { cwd, user }: GitOptions,
+  paths: readonly string[],
+  objectAt: (path: string) => string | undefined,
+  blobs: Blobs,
+) {
+  const files: Uncommitted[number][] = [];
+  const requests = paths.map((path) => ({ path }));
+  await readFiles(cwd, user, requests, async ({ path }, found, content) => {
+    if (found.kind !== "file" && found.kind !== "symlink") return;
+    const source = found.kind === "file" ? content : found.destination;
+    const { digest } = await blobs.create((temporary) =>
+      NodeFSP.writeFile(temporary, source, { mode: 0o600 }),
+    );
+    const object = objectAt(path);
+    files.push({ path, digest, ...(object && { object }) });
+  });
+  return blobs.put(uncommittedBytes(files));
+}
+
+/**
+ * Runs in the sandbox. What T3 never takes out stays as it is, also if the agent has staged it, and
+ * so does what the user there can't read.
+ */
 export async function commitAll(
   options: GitOptions,
-  { message, expectedHead }: Extract<ComputeWorkspaceCommand, { kind: "commit" }>,
-) {
+  {
+    message,
+    expectedHead,
+    list,
+    without = [],
+  }: Omit<Extract<ComputeWorkspaceCommand, { kind: "commit" }>, "kind">,
+  blobs: Blobs,
+): Promise<Extract<ComputeWorkerResult, { kind: "committed" | "uncommitted" }>> {
   const headOf = () => gitLine(["rev-parse", "HEAD^{commit}"], options);
   if ((await headOf()) !== expectedHead) throw failure("busy", "workspace");
   // Git makes no commit of chosen files in the middle of either.
@@ -404,14 +462,26 @@ export async function commitAll(
       throw failure("unsupported_surface", "merge");
   await indexEntries(options);
   const changed = await gitRecords(allChanges, options);
-  const files = changed.flatMap((record) => {
+  const stays = new Set(without);
+  const mine = changed.flatMap((record) => {
     const path = record.slice(3);
     // A folder in this list is a repository of its own.
-    return path.endsWith("/") || namePolicy(path) === "withheld"
+    return path.endsWith("/") || namePolicy(path) === "withheld" || stays.has(path)
       ? []
       : [{ path, added: record.startsWith("??") }];
   });
-  if (!files.length) return expectedHead;
+  if (list) {
+    const head = await headEntries(expectedHead, options);
+    const paths = mine.map(({ path }) => path).filter(validPath);
+    const files = await copyFiles(options, paths, (path) => head.get(path)?.object, blobs);
+    return { kind: "uncommitted", files };
+  }
+  const closed = await unreadable(
+    options,
+    mine.map(({ path }) => path),
+  );
+  const files = mine.filter(({ path }) => !closed.has(path));
+  if (!files.length) return { kind: "committed", head: expectedHead };
   const only = (paths: readonly { readonly path: string }[]) => ({
     ...options,
     input: paths.map(({ path }) => `${path}\0`).join(""),
@@ -427,7 +497,7 @@ export async function commitAll(
   // Nothing is left to commit of a file that was staged and then deleted.
   const input = { ...only(files), allow: [1] };
   await git(["--literal-pathspecs", ...identity(author), ...commit, ...listed], input);
-  return (await headOf()) ?? expectedHead;
+  return { kind: "committed", head: (await headOf()) ?? expectedHead };
 }
 
 /** Runs in the sandbox. Only adds a branch or moves one of T3's forward, and checks nothing out. */
@@ -474,7 +544,8 @@ export async function importCommits(
 ): Promise<ComputeCommits & { readonly pack?: ComputeDigest; readonly undone?: UndoneChanges }> {
   const { cwd, scratch, start, branch, tip, apply, forCheckout, brought, packed, received } = input;
   const { stillThere, values = [] } = input;
-  const { uncommitted, uncommittedFiles, ahead, packs, cut, changes, gone, message } = received;
+  const { uncommitted, uncommittedFiles, leftOut, ahead, packs, cut, changes, gone, message } =
+    received;
   let { head } = received;
   const project: GitOptions = { cwd };
   const problems: ComputeCommitProblem[] = [];
@@ -487,6 +558,7 @@ export async function importCommits(
     ciFiles: [] as readonly string[],
     uncommitted,
     ...(uncommittedFiles?.length && { uncommittedFiles }),
+    ...(leftOut && { leftOut }),
     problems,
   };
   const refuse = (rule: ComputeCommitProblem["rule"], commit = head, total?: number) => ({

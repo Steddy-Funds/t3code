@@ -19,6 +19,7 @@ import {
   ComputeFailure,
   ComputeGrantId,
   ComputeJobId,
+  ComputeLeftOut,
   ComputeOperationId,
   ComputePath,
   ComputeRawGrant,
@@ -99,11 +100,16 @@ export const ComputeWorkspaceCommand = Schema.Union([
     /** Only what this commit changed. A worker from before it was added compares all files. */
     commit: Schema.optionalKey(ComputeCommit),
   }),
-  // Commits what is uncommitted, except files T3 never takes out. Fails as `busy` past `expectedHead`.
+  // Commits what is uncommitted, except files T3 never takes out and ones that only another user can
+  // read. Fails as `busy` past `expectedHead`.
   Schema.Struct({
     kind: Schema.Literal("commit"),
     message: ComputeCommitMessage,
     expectedHead: ComputeCommit,
+    /** Answers `uncommitted` instead. A worker from before it was added commits all the same. */
+    list: Schema.optionalKey(Schema.Literal(true)),
+    /** These stay uncommitted. */
+    without: Schema.optionalKey(Schema.Array(ComputePath)),
   }),
   // Adds checked commits to the root's repository as `branch`, or as the next free name beside it.
   Schema.Struct({
@@ -215,11 +221,15 @@ export const ComputeWorkerResult = Schema.Union([
     head: Schema.NullOr(ComputeCommit),
     uncommitted: NonNegativeInt,
     uncommittedFiles: Schema.optionalKey(Schema.Array(Schema.String)),
+    /** The uncommitted ones that no commit can take. */
+    leftOut: Schema.optionalKey(ComputeLeftOut),
     /** How many commits come after `start` and `tip`. Null when `head` does not build on `start`. */
     ahead: Schema.NullOr(NonNegativeInt),
     pack: Schema.NullOr(ComputeDigest),
   }),
   Schema.Struct({ kind: Schema.Literal("committed"), head: ComputeCommit }),
+  /** What a commit would take. `files` is a blob with the path and content of each. */
+  Schema.Struct({ kind: Schema.Literal("uncommitted"), files: ComputeDigest }),
   Schema.Struct({
     kind: Schema.Literal("changes"),
     changes: ComputeChanges,

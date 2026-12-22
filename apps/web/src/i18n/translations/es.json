@@ -26013,6 +26013,8 @@
       }
     ]
   ],
+  "5fa0862a51b06f70": ["No se puede incluir en el commit: ", ["files"]],
+  "1c917e01dcc20e16": ["Se quedó en el sandbox: ", ["files"]],
   "2bb2cedd9b9f7fb5": "Los archivos que Git ignora, las demás ramas y los stashes se pierden cuando el sandbox se detiene.",
   "18beeb53ddd1833a": "Esta conexión no puede modificar el control de versiones, así que el trabajo del sandbox no se puede traer.",
   "d16295b74aca1bcc": "El sandbox vuelve a responder, así que antes se guardan de nuevo sus archivos.",

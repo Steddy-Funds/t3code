@@ -11,8 +11,10 @@ import {
   COMPUTE_NEW_SAVE,
   COMPUTE_RETURN_DENIED,
   type ComputeCommitsNotice,
+  computeCantCommitLabel,
   computeCommitsNotice,
   computeCommitsState,
+  computeNotCommittedLabel,
   computeLastSaveLabel,
   computeReturnClashTitle,
   computeReturnFailure,
@@ -620,14 +622,16 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
   const [typed, setTyped] = useState<string | null>(null);
   const [typedMessage, setTypedMessage] = useState("");
   const [pushing, setPushing] = useState(false);
-  const [done, setDone] = useState<{ readonly branch: string; readonly push: boolean } | null>(
-    null,
-  );
+  const [done, setDone] = useState<{
+    readonly branch: string;
+    readonly push: boolean;
+    readonly left: string | null;
+  } | null>(null);
   const { pending, send, tellIfClosed } = request;
 
   const found = refused ?? query.data;
   const remote = work?.remote ?? null;
-  const { branch, fixed, blocked, settled, message } = computeCommitsState(
+  const { branch, fixed, blocked, settled, goes, message } = computeCommitsState(
     found,
     typed,
     work ?? {},
@@ -665,8 +669,10 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
       if (refusal)
         tellIfClosed([refusal.output, ...refusal.lines].filter(Boolean).join("\n"), refusal.title);
     } else {
-      setDone({ branch: result.value.branch, push });
-      tellIfClosed(doneLabel(result.value.branch, push));
+      const { branch: at, leftOut } = result.value;
+      const left = message && leftOut ? computeNotCommittedLabel(leftOut, m) : null;
+      setDone({ branch: at, push, left });
+      tellIfClosed([doneLabel(at, push), left].filter(Boolean).join("\n"));
     }
   };
 
@@ -683,6 +689,9 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
         <Text accessibilityLiveRegion="polite" className="text-sm text-foreground">
           {doneLabel(done.branch, done.push)}
         </Text>
+        {done.left === null ? null : (
+          <Text className="text-sm text-warning-foreground">{done.left}</Text>
+        )}
         <Footer error={request.error}>
           {done.push ? (
             <Button
@@ -769,19 +778,26 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
         <View className="gap-1">
           <Text className="text-sm text-foreground">
             {message
-              ? gt`${plural({ count: found.uncommitted }, { one: part`${{ count: found.uncommitted }} uncommitted file goes along as a commit`, other: part`${{ count: found.uncommitted }} uncommitted files go along as one commit` })}`
+              ? gt`${plural({ count: goes }, { one: part`${{ count: goes }} uncommitted file goes along as a commit`, other: part`${{ count: goes }} uncommitted files go along as one commit` })}`
               : gt`${plural({ count: found.uncommitted }, { one: part`${{ count: found.uncommitted }} uncommitted file stays in the sandbox`, other: part`${{ count: found.uncommitted }} uncommitted files stay in the sandbox` })}`}
           </Text>
-          <View className="-ml-5">
-            <Button
-              label={gt`Ask the agent to commit`}
-              tone="text"
-              size="compact"
-              disabled={pending}
-              onPress={() => ask(COMMIT_PROMPT)}
-            />
-          </View>
-          {!takesMessage || (blocked && branch !== "") ? null : (
+          {goes === 0 ? null : (
+            <View className="-ml-5">
+              <Button
+                label={gt`Ask the agent to commit`}
+                tone="text"
+                size="compact"
+                disabled={pending}
+                onPress={() => ask(COMMIT_PROMPT)}
+              />
+            </View>
+          )}
+          {found.leftOut ? (
+            <Text className="text-sm text-warning-foreground">
+              {computeCantCommitLabel(found.leftOut, m)}
+            </Text>
+          ) : null}
+          {!takesMessage || goes === 0 || (blocked && branch !== "") ? null : (
             <TextInput
               accessibilityLabel={gt`Commit message`}
               placeholder={gt`Commit message`}
@@ -792,11 +808,7 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
             />
           )}
           {!takesMessage || blocked || !found.uncommittedFiles ? null : (
-            <Files
-              files={found.uncommittedFiles}
-              count={found.uncommitted}
-              color="text-foreground-muted"
-            />
+            <Files files={found.uncommittedFiles} count={goes} color="text-foreground-muted" />
           )}
         </View>
       )}

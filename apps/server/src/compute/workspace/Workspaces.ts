@@ -8,6 +8,7 @@ import {
   type ComputeCommits,
   type ComputeDigest,
   type ComputeFailure,
+  type ComputeLeftOut,
   type ComputeRunRecord,
   type ComputeSkillBundle,
   type ComputeSkillSource,
@@ -51,6 +52,7 @@ import { failure, fingerprint, required, written } from "../Core.ts";
 import {
   addedSavedValue,
   countSavedValues,
+  heldValue,
   hideSavedValues,
   type ComputeSavedValue,
   type SavedValueCounts,
@@ -87,6 +89,7 @@ import {
   packsOf,
   readBase,
   readManifest,
+  readUncommitted,
   withheldFields,
   withoutFiles,
   type ManifestContent,
@@ -103,6 +106,8 @@ import { headEntries } from "./Tree.ts";
 
 const isTaken = (rule: ComputeCommitProblem["rule"]) =>
   rule === "diverged" || rule === "checked_out";
+
+type LeftFiles = ComputeLeftOut["files"];
 
 export class ComputeWorkspaces extends Context.Service<ComputeWorkspaces, ComputeWorkspacePort>()(
   "t3/compute/workspace/Workspaces/ComputeWorkspaces",
@@ -324,7 +329,7 @@ const make = Effect.gen(function* () {
   const countAtStart = Effect.fn("ComputeWorkspaces.countAtStart")(
     function* (
       threadId: ThreadId,
-      { workspaceId }: ManifestContent,
+      { workspaceId }: Pick<ManifestContent, "workspaceId">,
       paths: ReadonlySet<string>,
       values: ReadonlyArray<ComputeSavedValue>,
     ) {
@@ -349,20 +354,20 @@ const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => new Map<string, SavedValueCounts>()),
   );
 
-  /** For each thread, the files of its last save that held none of these values. */
+  /** For each thread, the files last looked through that held none of these values. */
   const searched = new Map<ThreadId, { readonly values: string; readonly files: Set<string> }>();
-  /** The worker can't know a project's values, so what got one there is taken out here. */
-  const withoutValues = Effect.fn("ComputeWorkspaces.withoutValues")(function* <
-    A extends ManifestContent,
-  >(threadId: ThreadId, manifest: A) {
-    const values = yield* savedValues(threadId);
-    if (!values.length) return manifest;
+  /** How often each of these files has each value. One without any is left out. */
+  const countIn = Effect.fn("ComputeWorkspaces.countIn")(function* (
+    threadId: ThreadId,
+    ids: Iterable<ComputeDigest>,
+    values: ReadonlyArray<ComputeSavedValue>,
+  ) {
     const key = fingerprint(values);
     const before = searched.get(threadId);
     const files = new Set<string>();
     const found = new Map<string, SavedValueCounts>();
     yield* attempt(async () => {
-      for (const id of entryBlobs(manifest)) {
+      for (const id of ids) {
         const counts =
           before?.values === key && before.files.has(id)
             ? []
@@ -372,6 +377,15 @@ const make = Effect.gen(function* () {
       }
     });
     searched.set(threadId, { values: key, files });
+    return found;
+  });
+  /** The worker can't know a project's values, so what got one there is taken out here. */
+  const withoutValues = Effect.fn("ComputeWorkspaces.withoutValues")(function* <
+    A extends ManifestContent,
+  >(threadId: ThreadId, manifest: A) {
+    const values = yield* savedValues(threadId);
+    if (!values.length) return manifest;
+    const found = yield* countIn(threadId, entryBlobs(manifest), values);
     if (!found.size) return manifest;
     const holding = manifest.entries.flatMap((entry) => {
       const counts = entry.value.kind === "file" && found.get(entry.value.digest);
@@ -456,10 +470,43 @@ const make = Effect.gen(function* () {
     return { files, changed: changedSince(started, saved.value.entries) };
   });
 
+  /** Of what a commit in the sandbox would take, the files that get a saved value with it. */
+  const holding = Effect.fn("ComputeWorkspaces.holding")(function* (
+    access: ComputeWorkspaceAccess,
+    files: ComputeDigest,
+    values: ReadonlyArray<ComputeSavedValue>,
+  ): Effect.fn.Return<LeftFiles, ComputeFailure> {
+    const { threadId } = access;
+    yield* download(access, [files]);
+    const listed = yield* attempt(async () => readUncommitted(await blobs.read(files)));
+    const ids = new Set(listed.map(({ digest }) => digest));
+    yield* download(access, ids);
+    const found = yield* countIn(threadId, ids, values);
+    const held = listed.filter(({ digest }) => found.has(digest));
+    if (!held.length) return [];
+    const start = yield* countAtStart(
+      threadId,
+      access,
+      new Set(held.map(({ path }) => path)),
+      values,
+    );
+    const cwd = yield* projectFolder(threadId);
+    const objects = new Set(held.flatMap(({ object }) => object ?? []));
+    // A commit that never came out is not here, and is refused itself if it added a value.
+    const head = yield* attempt(() => countInBlobs(objects, { cwd }, values));
+    return held.flatMap(({ path, digest, object = "" }) => {
+      const before = [start.get(path), head.get(object)];
+      const value = addedSavedValue(values, found.get(digest) ?? [], before);
+      return value ? [{ root: 0, path, reason: "name" as const, ...heldValue(value) }] : [];
+    });
+  });
+
   const commitsTo = Effect.fn("ComputeWorkspaces.commitsTo")(function* (
     branch: string,
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
     asked: ComputeCommitsRequest,
+    /** What a commit just left out because of saved values. */
+    justHeld?: LeftFiles,
   ) {
     const { threadId, apply, expectedHead, packed, uncommitted, message, replacesWith } = asked;
     const { value: workspace } = yield* required(
@@ -477,7 +524,26 @@ const make = Effect.gen(function* () {
     const sent = Effect.fnUntraced(function* (worker: ComputeWorkspaceAccess) {
       const result = yield* worker.request({ kind: "commits", start, tip });
       if (result.kind !== "commits") return yield* failure("snapshot_mismatch", "protocol");
-      return { ...result, packs: result.pack ? [result.pack] : [], changes: [] };
+      const { uncommittedFiles = [], leftOut } = result;
+      const save = replacesWith && (yield* storage(store.snapshots.get(replacesWith)));
+      const held =
+        justHeld ??
+        ((save && save.value.leftOut?.files) || []).filter(
+          ({ path, savedValue }) => savedValue && uncommittedFiles.includes(path),
+        );
+      const stays = new Set(held.map(({ path }) => path));
+      return {
+        ...result,
+        uncommittedFiles: uncommittedFiles.filter((path) => !stays.has(path)),
+        ...(held.length && {
+          leftOut: {
+            count: held.length + (leftOut?.count ?? 0),
+            files: [...held, ...(leftOut?.files ?? [])].slice(0, 100),
+          },
+        }),
+        packs: result.pack ? [result.pack] : [],
+        changes: [],
+      };
     });
     const result =
       "request" in from
@@ -603,12 +669,20 @@ const make = Effect.gen(function* () {
   ) {
     const { own, message, expectedHead } = asked;
     let input = asked;
+    let held: LeftFiles | undefined;
     if (message && expectedHead && "request" in from) {
-      const made = yield* from.request({ kind: "commit", message, expectedHead });
+      const commit = { kind: "commit", message, expectedHead } as const;
+      // The worker can't know a project's values, so what it would commit is looked through here.
+      const values = yield* savedValues(from.threadId);
+      let made = yield* from.request(values.length ? { ...commit, list: true } : commit);
+      if (made.kind === "uncommitted") {
+        held = yield* holding(from, made.files, values);
+        made = yield* from.request({ ...commit, without: held.map(({ path }) => path) });
+      }
       if (made.kind !== "committed") return yield* failure("snapshot_mismatch", "protocol");
       input = { ...asked, expectedHead: made.head };
     }
-    const first = yield* commitsTo(input.branch ?? own, from, input);
+    const first = yield* commitsTo(input.branch ?? own, from, input, held);
     const taken = ({ problems: [problem] }: ComputeCommits) =>
       problem && isTaken(problem.rule) ? problem.rule : null;
     const reason = taken(first);
@@ -618,7 +692,7 @@ const make = Effect.gen(function* () {
     let brought = first.brought ?? [];
     for (let at = 2; at < 100; at++) {
       const branch = `${own}-${at}`;
-      const next = yield* commitsTo(branch, from, input);
+      const next = yield* commitsTo(branch, from, input, held);
       const newer = next.brought ?? [];
       const known = new Set(newer.map(({ id }) => id));
       brought = [...newer, ...brought.filter(({ id }) => !known.has(id))];

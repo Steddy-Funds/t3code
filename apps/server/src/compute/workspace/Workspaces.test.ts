@@ -1976,6 +1976,91 @@ it.effect("commits what is uncommitted in the sandbox before it brings the commi
   }).pipe(Effect.scoped),
 );
 
+it.effect("leaves out of that commit what would get it refused or stop it, and names it", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const token = "npm_0123456789abcdef";
+      const later = "later_0123456789abcdef";
+      const from = yield* startedFrom(dir, Buffer.from(`${token}\n`));
+      const { access, project, root, start, state } = from;
+      const workspaces = yield* ComputeWorkspaces;
+      const store = yield* ComputeStore.ComputeStore;
+      const settings = yield* ServerSettingsService;
+      const save = (values: Record<string, { value: string }>) =>
+        settings.updateSettings({
+          projectSavedValues: { [ProjectId.make("project")]: values },
+        });
+      yield* save({ NPM_TOKEN: { value: token } });
+      write(root, "bulk.bin", `more\n${token}\n`);
+      write(root, "clean.md", `${later}\n`);
+      write(root, "held.txt", token);
+      write(root, "run.sh", `echo ${token}\n`);
+      git(root, "add", "held.txt");
+      write(root, "owned.log", "log\n");
+      NodeFS.chmodSync(NodePath.join(root, "owned.log"), 0o000);
+
+      const asked = { threadId, bindingRevision: 1, own: "t3/thread" };
+      const held = ["held.txt", "run.sh"].map((path) => ({
+        root: 0,
+        path,
+        reason: "name" as const,
+        savedValue: "NPM_TOKEN",
+      }));
+      const unread = {
+        root: 0,
+        path: "owned.log",
+        reason: "link" as const,
+        unreadable: true as const,
+      };
+      const list = (replacesWith?: string) =>
+        workspaces
+          .commits(access, { ...asked, apply: false, ...(replacesWith && { replacesWith }) })
+          .pipe(
+            Effect.map(({ uncommitted, uncommittedFiles, leftOut }) => ({
+              uncommitted,
+              files: uncommittedFiles?.toSorted(),
+              leftOut,
+            })),
+          );
+      assert.deepEqual(yield* list(), {
+        uncommitted: 5,
+        files: ["bulk.bin", "clean.md", "held.txt", "run.sh"],
+        leftOut: { count: 1, files: [unread] },
+      });
+      const saved = snapshotOf(yield* workspaces.capture(access, { leaveOut: "unsavable" }));
+      yield* store.snapshots.insert(saved);
+      const all = { count: 3, files: [...held, unread] };
+      assert.deepEqual(yield* list(saved.digest), {
+        uncommitted: 5,
+        files: ["bulk.bin", "clean.md"],
+        leftOut: all,
+      });
+
+      const commit = (expectedHead: string) =>
+        workspaces.commits(access, { ...asked, apply: true, expectedHead, message: "Work" });
+      const brought = yield* commit(start);
+      assert.deepInclude(brought, { applied: true, uncommitted: 3, problems: [], leftOut: all });
+      const changed = (since: string) =>
+        git(project, "diff", "--name-only", since, "t3/thread").trim().split("\n");
+      assert.deepEqual(changed(start), ["bulk.bin", "clean.md"]);
+      assert.strictEqual(
+        git(root, "status", "--porcelain"),
+        "A  held.txt\n M run.sh\n?? owned.log\n",
+      );
+
+      // What the last commit has already is nothing new, also if it was no saved value then.
+      yield* save({ NPM_TOKEN: { value: token }, LATER: { value: later } });
+      write(root, "clean.md", `more\n${later}\n`);
+      const again = yield* commit(brought.head);
+      assert.deepInclude(again, { applied: true, problems: [], leftOut: all });
+      assert.deepEqual(changed(brought.head), ["clean.md"]);
+      assert.strictEqual((yield* commit(again.head)).head, again.head);
+      assert.notInclude(JSON.stringify(state.sent), token);
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
 it.effect("never rewrites a branch or moves it under a checkout", () =>
   Effect.gen(function* () {
     const dir = yield* scratch;

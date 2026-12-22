@@ -4,8 +4,10 @@ import { computeErrorMessage } from "@t3tools/client-runtime/state/compute";
 import {
   COMMIT_PROMPT,
   type ComputeCommitsNotice,
+  computeCantCommitLabel,
   computeCommitsNotice,
   computeCommitsState,
+  computeNotCommittedLabel,
   computeWorkLabel,
   gitHost,
   pullRequestPrompt,
@@ -242,7 +244,7 @@ export function SandboxCommits({
   const found = refused ?? query.data;
   const remote = work?.remote ?? null;
   const count = found?.commits.length ?? 0;
-  const { branch, fixed, blocked, settled, message } = computeCommitsState(
+  const { branch, fixed, blocked, settled, goes, message } = computeCommitsState(
     found,
     typed,
     work ?? {},
@@ -293,7 +295,12 @@ export function SandboxCommits({
       setRefused(result.value);
       if (closed) announce.failed(branch, push, result.value.pushProblem?.message);
     } else {
-      announce.done(result.value.branch, push);
+      const { branch: at, leftOut } = result.value;
+      announce.done(
+        at,
+        push,
+        message && leftOut ? computeNotCommittedLabel(leftOut, m) : undefined,
+      );
       onClose();
     }
   };
@@ -477,14 +484,21 @@ export function SandboxCommits({
           <div className="flex flex-wrap items-center gap-3">
             <span className="min-w-0 flex-1">
               {message
-                ? gt`${plural({ count: found.uncommitted }, { one: part`${{ count: found.uncommitted }} uncommitted file goes along as a commit`, other: part`${{ count: found.uncommitted }} uncommitted files go along as one commit` })}`
+                ? gt`${plural({ count: goes }, { one: part`${{ count: goes }} uncommitted file goes along as a commit`, other: part`${{ count: goes }} uncommitted files go along as one commit` })}`
                 : gt`${plural({ count: found.uncommitted }, { one: part`${{ count: found.uncommitted }} uncommitted file stays in the sandbox`, other: part`${{ count: found.uncommitted }} uncommitted files stay in the sandbox` })}`}
             </span>
-            <Button variant="outline" size="xs" onClick={() => ask(COMMIT_PROMPT)}>
-              <T>Ask the agent to commit</T>
-            </Button>
+            {goes > 0 ? (
+              <Button variant="outline" size="xs" onClick={() => ask(COMMIT_PROMPT)}>
+                <T>Ask the agent to commit</T>
+              </Button>
+            ) : null}
           </div>
-          {blocked || !commits ? null : (
+          {found.leftOut ? (
+            <p className="text-warning-foreground wrap-anywhere">
+              {computeCantCommitLabel(found.leftOut, m)}
+            </p>
+          ) : null}
+          {blocked || !commits || goes === 0 ? null : (
             <Input
               size="sm"
               aria-label={gt`Commit message`}
@@ -495,7 +509,7 @@ export function SandboxCommits({
             />
           )}
           {blocked || !commits || !found.uncommittedFiles ? null : (
-            <SandboxFiles files={found.uncommittedFiles} count={found.uncommitted} />
+            <SandboxFiles files={found.uncommittedFiles} count={goes} />
           )}
         </div>
       )}
@@ -525,7 +539,7 @@ function useAnnounceBranch(threadRef: ScopedThreadRef) {
         }),
       );
     },
-    done: (branch: string, push: boolean) => {
+    done: (branch: string, push: boolean, description: string | undefined) => {
       const actionProps = push
         ? {
             children: gt`Ask for a pull request`,
@@ -543,6 +557,7 @@ function useAnnounceBranch(threadRef: ScopedThreadRef) {
         stackedThreadToast({
           type: "success",
           title: push ? gt`Pushed ${{ branch }}` : gt`${{ branch }} is on ${{ machine }}`,
+          description,
           ...(actionProps ? { actionProps } : {}),
           data: { hideCopyButton: true },
         }),

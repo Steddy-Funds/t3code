@@ -15695,6 +15695,8 @@
       }
     ]
   ],
+  "5fa0862a51b06f70": ["Can’t be committed: ", ["files"]],
+  "1c917e01dcc20e16": ["Stayed in the sandbox: ", ["files"]],
   "2bb2cedd9b9f7fb5": "Files Git ignores, other branches and stashes are lost when the sandbox stops.",
   "18beeb53ddd1833a": "This connection can’t change source control, so the sandbox’s work can’t come along.",
   "d16295b74aca1bcc": "The sandbox answers again, so its files are saved again first.",

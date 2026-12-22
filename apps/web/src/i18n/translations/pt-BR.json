@@ -26019,6 +26019,8 @@
       }
     ]
   ],
+  "5fa0862a51b06f70": ["Não pode entrar no commit: ", ["files"]],
+  "1c917e01dcc20e16": ["Ficou no sandbox: ", ["files"]],
   "2bb2cedd9b9f7fb5": "Arquivos ignorados pelo Git, outras branches e stashes se perdem quando o sandbox para.",
   "18beeb53ddd1833a": "Esta conexão não pode alterar o controle de versão, então o trabalho do sandbox não pode vir junto.",
   "d16295b74aca1bcc": "O sandbox voltou a responder, então os arquivos dele são salvos de novo antes.",

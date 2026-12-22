@@ -354,8 +354,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
           const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
           const repository = { cwd: root, user };
           if (command.kind === "commits") return exportCommits(repository, command, blobs);
-          if (command.kind === "commit")
-            return { kind: "committed", head: await commitAll(repository, command) };
+          if (command.kind === "commit") return commitAll(repository, command, blobs);
           return { kind: "received", branch: await receiveCommits(repository, command, blobs) };
         });
       case "changes": {

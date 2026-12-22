@@ -25820,6 +25820,8 @@
       }
     ]
   ],
+  "5fa0862a51b06f70": ["Kan inte committas: ", ["files"]],
+  "1c917e01dcc20e16": ["Stannade i sandlådan: ", ["files"]],
   "2bb2cedd9b9f7fb5": "Filer som Git ignorerar, andra grenar och stashar går förlorade när sandlådan stoppas.",
   "18beeb53ddd1833a": "Den här anslutningen kan inte ändra versionshanteringen, så sandlådans arbete kan inte följa med.",
   "d16295b74aca1bcc": "Sandlådan svarar igen, så dess filer sparas på nytt först.",

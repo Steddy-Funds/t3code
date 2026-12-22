@@ -1,6 +1,7 @@
 import {
   ComputeCommit,
   ComputeDigest,
+  ComputePath,
   ComputeSnapshotManifest,
   NonNegativeInt,
   type ComputeCaptureExceptions,
@@ -139,6 +140,23 @@ export function withoutFiles<A extends ManifestContent>(
     leftOut: { count: dropped.size + (leftOut?.count ?? 0), files },
   };
 }
+/** What a commit of everything would take, and the object `HEAD` has at each path. */
+const Uncommitted = Schema.fromJsonString(
+  Schema.Array(
+    Schema.Struct({
+      path: ComputePath,
+      digest: ComputeDigest,
+      object: Schema.optionalKey(ComputeCommit),
+    }),
+  ),
+);
+export type Uncommitted = typeof Uncommitted.Type;
+const encodeUncommitted = Schema.encodeSync(Uncommitted);
+const decodeUncommitted = Schema.decodeUnknownSync(Uncommitted);
+export const uncommittedBytes = (files: Uncommitted) => bytes(encodeUncommitted(files));
+export const readUncommitted = (source: Uint8Array) =>
+  decoded(() => decodeUncommitted(Buffer.from(source).toString("utf8")));
+
 export const baseBytes = (base: WorkspaceBase) => bytes(encodeBase(base));
 export const readBase = (source: Uint8Array) =>
   decoded(() => decodeBase(Buffer.from(source).toString("utf8")));

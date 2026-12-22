@@ -19,7 +19,7 @@ export interface FileRequest {
   readonly path: string;
   /** Answers `same` instead of sending content when the file still has this signature. */
   readonly known?: string | undefined;
-  /** Answers `large` instead of sending content when the file has more bytes. */
+  /** Answers `large` instead of sending content when the file has more bytes and can be read. */
   readonly limit?: number | undefined;
 }
 
@@ -62,7 +62,10 @@ const read = (file, known, limit) => {
     return send({ ...base, kind: "symlink", destination: fs.readlinkSync(file), hardLinked: false });
   if (!stats.isFile()) return send({ kind: "special" });
   const hardLinked = stats.nlink > 1n;
-  if (stats.size > limit) return send({ ...base, kind: "large", size: Number(stats.size), hardLinked });
+  if (stats.size > limit) {
+    fs.accessSync(file, fs.constants.R_OK);
+    return send({ ...base, kind: "large", size: Number(stats.size), hardLinked });
+  }
   const fd = fs.openSync(file, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
   try {
     // The descriptor must be the file that was checked, not one swapped in under the same name.
@@ -126,7 +129,6 @@ export async function readFiles<Request extends FileRequest>(
       for (const request of requests) {
         const found = JSON.parse(await line()) as Found;
         if (found.kind === "busy") throw failure("busy", "workspace");
-        if (found.kind === "special") throw failure("unsupported_surface", "workspace");
         await use(request, found, found.kind === "file" ? checked(found.size) : nothing());
       }
     },

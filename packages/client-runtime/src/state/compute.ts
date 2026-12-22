@@ -113,6 +113,13 @@ export function createComputeEnvironmentAtoms<R, E>(
     tag: WS_METHODS.computeSnapshot,
     idleTtlMs: 0,
   });
+  // The server records no reads, so every one may carry the same request id.
+  const readFile = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:read-file",
+    tag: WS_METHODS.computeDispatch,
+    staleTimeMs: 0,
+    idleTtlMs: 0,
+  });
   // Sandbox-wide data for administrators only, so nothing of it outlives the view.
   const inventory = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
     label: "compute:inventory",
@@ -166,6 +173,7 @@ export function createComputeEnvironmentAtoms<R, E>(
     targets,
     grants,
     snapshot,
+    readFile,
     inventory: (environmentId: EnvironmentId) => inventory({ environmentId, input: {} }),
     /** Whether this connection administers sandboxes there: the inventory's own scopes. */
     adminAtom: (environmentId: EnvironmentId | null) =>

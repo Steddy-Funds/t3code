@@ -34,7 +34,8 @@ import { getConfiguredPreviewUrls } from "../preview/previewEmptyStateLogic";
 import { pullRequestPanelContext } from "../pullRequest/pullRequestDetail.logic";
 import { PullRequestDetailGhost } from "../pullRequest/PullRequestGhosts";
 import { PullRequestsUnavailableState } from "../pullRequest/PullRequestsUnavailableState";
-import { SandboxCopyNote } from "../compute/SandboxStatus";
+import { useThreadSandboxed } from "../../state/compute";
+import { SandboxCopyNote, SandboxFileOr } from "../compute/SandboxStatus";
 import { ThreadImagesPanel } from "./imageComments/ThreadImagesPanel";
 import {
   loadIssueDetailPanel,
@@ -124,6 +125,7 @@ export function RightPanelSurfaceContent(props: {
 }) {
   const { surface, threadRef, visible, onCloseSurface } = props;
   const gt = useGT();
+  const sandboxed = useThreadSandboxed(props.serverThreadRef);
   if (surface === null) return null;
   switch (surface.kind) {
     case "preview":
@@ -350,8 +352,8 @@ export function RightPanelSurfaceContent(props: {
       const files = props.files;
       const attachment = surface.kind === "file" ? surface.attachment : undefined;
       if (!attachment && (files.projectName === null || !files.workspaceRoot)) return null;
-      return (
-        <Suspense fallback={null}>
+      const panel = (
+        <>
           {attachment ? null : <SandboxCopyNote threadRef={props.serverThreadRef} />}
           <FilePreviewPanel
             key={`${props.environmentId}:${
@@ -385,6 +387,24 @@ export function RightPanelSurfaceContent(props: {
               ? { onSendReviewComments: props.onSendReviewComments }
               : {})}
           />
+        </>
+      );
+      return (
+        <Suspense fallback={null}>
+          {sandboxed && props.serverThreadRef && surface.kind === "file" && !attachment ? (
+            <SandboxFileOr
+              threadRef={props.serverThreadRef}
+              cwd={files.workspaceRoot ?? ""}
+              path={surface.relativePath}
+              revision={props.workspaceMutationId}
+              revealLine={surface.revealLine ?? null}
+              revealRequestId={surface.revealRequestId}
+            >
+              {panel}
+            </SandboxFileOr>
+          ) : (
+            panel
+          )}
         </Suspense>
       );
     }

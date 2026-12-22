@@ -1004,7 +1004,7 @@ const SANDBOX = {
 };
 const decodeSandbox = Schema.decodeUnknownSync(Contracts.ComputeSessionContext);
 const START_MACHINE_ACCESS = {
-  target: Schema.decodeUnknownSync(Contracts.ComputeTargetRef)({
+  target: Schema.decodeSync(Contracts.ComputeTargetRef)({
     targetId: "machine-1",
     generation: 1,
   }),

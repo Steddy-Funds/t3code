@@ -28,6 +28,7 @@ import {
   type ComputeProcessOperation,
   type ComputeProvider,
   ComputeProviderInstanceId,
+  type ComputeRunInput,
   type ComputeSandboxTarget,
   type ComputeSkillSource,
   type ComputeSnapshotEntry,
@@ -237,6 +238,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
     createdName: "created",
     stops: false,
     skills: null as ComputeSkillSource | null,
+    sourceRun: null as ComputeRunInput | null,
+    keptBytes: 1 as number | null,
     duringDispatch: null as Effect.Effect<ComputeGrant, ComputeFailure> | null,
     targets,
     inTurn: false,
@@ -420,7 +423,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
     },
     workspaces: {
       approvedSkills: () => Effect.sync(() => state.skills),
-      keptBytes: () => Effect.succeed(1),
+      sourceRun: () => Effect.sync(() => state.sourceRun),
+      keptBytes: () => Effect.sync(() => state.keptBytes),
       runFile: () => Effect.succeed({ path: "/run", sizeBytes: 1 }),
       skillDisabled: (id, name) => Effect.succeed(id === otherId && name === "off"),
       prepare: (access, source) =>
@@ -2452,7 +2456,12 @@ it.effect("starts a task from its parent's files, in a smaller sandbox", () =>
     const { binding } = yield* service.binding(other, { threadId: otherId });
     assert.deepInclude(binding, { state: "bound", snapshotDigest });
     assert.notEqual(binding?.workspaceId, parent?.workspaceId);
-    assert.isTrue((yield* service.session(other, { threadId: otherId }))?.parentChanges);
+    const changesOf = service
+      .session(other, { threadId: otherId })
+      .pipe(Effect.map((session) => session?.startChanges));
+    assert.equal(yield* changesOf, "parent");
+    state.sourceRun = { threadId, runId: RunId.make("earlier") };
+    assert.equal(yield* changesOf, "run");
     const workspace = yield* store.workspaces.get(binding!.workspaceId);
     assert.equal(workspace?.value.parentSnapshot, snapshotDigest);
     assert.isNull(yield* service.parentFiles(otherId));
@@ -3120,15 +3129,28 @@ it.effect(
   "shows a run only to those who operate its thread and to the thread it does a task for",
   () =>
     Effect.gen(function* () {
-      const { store, service } = yield* fixture([docker]);
+      const { store, service, state } = yield* fixture([docker]);
       const commit = "a".repeat(40);
       yield* service.bind(owner, { ...bind, source: { kind: "revision", commit } });
       const context = yield* service.session(owner, { threadId });
       if (!context) return assert.fail("a bound thread needs a session");
       const attemptId = RunAttemptId.make("attempt");
+      const withheld = [{ root: 0, path: ".env.example" }];
+      const imported = {
+        digest: "1".repeat(64),
+        workspaceId: context.binding.workspaceId,
+        revision: 1,
+        policyRevision: 1,
+        bases: [{ root: "/work", commit, treeDigest: "2".repeat(64) }],
+        entries: [],
+        withheld,
+        withheldCount: 1,
+        verifiedAtMs: now,
+      };
+      yield* store.snapshots.insert(imported);
       yield* admitRun(store, {
         attempt: { id: attemptId, runId: RunId.make("run") },
-        binding: context.binding,
+        binding: { ...context.binding, snapshotDigest: imported.digest },
         context,
         ...admission,
       });
@@ -3156,7 +3178,10 @@ it.effect(
         "not_found",
       );
       assert.equal((yield* service.runFile(admin, file)).path, "/run");
-      // Nothing was saved in it yet, so a new sandbox gets the commit it started from.
+      // Nothing was saved in it yet, so the commit it started from still does once files are gone.
+      assert.deepEqual(first?.files, { kind: "commit", commit, withheld, withheldCount: 1 });
+      assert.deepEqual(yield* service.runSource(run), { snapshotDigest: imported.digest });
+      state.keptBytes = null;
       assert.deepEqual(yield* service.runSource(run), { commit });
 
       // The parent of a task reads its runs and finds them in its own list.

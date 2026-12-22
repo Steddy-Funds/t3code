@@ -22,6 +22,7 @@ import type {
   ComputeProvision,
   ComputeRawTarget,
   ComputeRoots,
+  ComputeRunInput,
   ComputeRunRecord,
   ComputeSandboxTarget,
   ComputeSkillSource,
@@ -204,6 +205,8 @@ export interface ComputeChildWork {
 export interface ComputeWorkspacePort {
   /** What a sandbox the thread creates may install. Null when this machine has no approved skills. */
   readonly approvedSkills: (threadId: ThreadId) => Effect.Effect<ComputeSkillSource | null>;
+  /** The run whose files and skills the thread started with. Null for any other thread. */
+  readonly sourceRun: (threadId: ThreadId) => Result<ComputeRunInput | null>;
   /** What the snapshot's files take here, or null when any of them is gone. Keeps them for an hour. */
   readonly keptBytes: (snapshot: ComputeSnapshotManifest) => Result<number | null>;
   /** What a run left on this machine. Null when that is gone. */

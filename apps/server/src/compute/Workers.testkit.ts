@@ -211,6 +211,7 @@ export const makeWorkers = Effect.gen(function* () {
     },
     workspaces: {
       approvedSkills: () => Effect.succeed(null),
+      sourceRun: () => Effect.succeed(null),
       keptBytes: () => Effect.succeed(1),
       runFile: () => Effect.succeed({ path: "/run", sizeBytes: 1 }),
       receive: () => Effect.succeed(null),

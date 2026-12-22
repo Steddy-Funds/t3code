@@ -625,8 +625,8 @@ export const ComputeSessionContext = Schema.Struct({
   ),
   instructions: Schema.String.check(Schema.isMaxLength(262144)),
   skillIndex: Schema.String.check(Schema.isMaxLength(262144)),
-  /** The sandbox started with uncommitted changes of the thread's parent. */
-  parentChanges: Schema.optionalKey(Schema.Boolean),
+  /** Whose uncommitted changes the sandbox started with, if any. */
+  startChanges: Schema.optionalKey(Schema.Literals(["parent", "run"])),
   /** What the user calls the sandbox and the machine that runs it. */
   sandboxName: Schema.optionalKey(Id),
   hostName: Schema.optionalKey(Id),

@@ -59,9 +59,15 @@ export const threadInSandbox = (
     .read(threadId)
     .pipe(Effect.flatMap((session) => session?.inSandbox ?? Effect.succeed(false)));
 
+const startChangesText = {
+  parent:
+    "This sandbox started with all files of the thread that gave you the task, its uncommitted changes included, so `git status` lists those too. They are not yours: add only your own changes to a commit, by name.",
+  run: "This sandbox started with the files an earlier run started with, uncommitted changes included, so `git status` lists those too. If your work needs them, commit them first, as a commit of their own, and say so in your reply. If not, leave them out of your commits.",
+};
+
 export function computeInstructions(context: ComputeSessionContext) {
   const {
-    parentChanges,
+    startChanges,
     binding,
     grants,
     instructions,
@@ -93,9 +99,7 @@ export function computeInstructions(context: ComputeSessionContext) {
     machines?.length
       ? "`machines` below are the user's own, outside this sandbox. One with `access` is yours to use until it expires: pass its target to a compute tool. For another, call request_machine_access when the work needs what only that machine has, such as a login, `gh`, `orch` or Docker, and go on with the rest until the answer comes."
       : "",
-    parentChanges
-      ? "This sandbox started with all files of another thread, its uncommitted changes included, so `git status` lists those too. They are not yours: add only your own changes to a commit, by name."
-      : "",
+    startChanges ? startChangesText[startChanges] : "",
     JSON.stringify(location),
     instructions,
     skillIndex ? "Available skills\n" + skillIndex : "",

@@ -254,7 +254,12 @@ export function bindings(
       ...(sandbox && { sandboxName: sandbox.name }),
       ...(host && { hostName: host.name }),
       machines: mayAsk ? machines : machines.filter(({ access }) => access),
-      ...(inherited && inherited.entries.length && { parentChanges: true }),
+      ...(inherited &&
+        inherited.entries.length && {
+          startChanges: (yield* ports.workspaces.sourceRun(threadId))
+            ? ("run" as const)
+            : ("parent" as const),
+        }),
       ...(endedJobs.length && { endedJobs }),
       ...(yield* continuedNews(store, status)),
       binding: { ...current, policyRevision: live.policyRevision },

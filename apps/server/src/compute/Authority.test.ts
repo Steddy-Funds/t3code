@@ -992,8 +992,8 @@ it.effect(
       assert.isTrue(permitted("offered", "tools/list", "create_compute"));
       assert.isFalse(permitted("offered", "tools/list", "compute_exec"));
       const listed = (name: string) =>
-        (["bound", "bound_root", "bound_ask", "switched", "open", "offered"] as const).filter((access) =>
-          permitted(access, "tools/list", name),
+        (["bound", "bound_root", "bound_ask", "switched", "open", "offered"] as const).filter(
+          (access) => permitted(access, "tools/list", name),
         );
       assert.deepEqual(listed("switch_to_machine"), ["bound_root"]);
       assert.include(listed("request_machine_access"), "bound_ask");

@@ -84,7 +84,13 @@ import {
   recoverPreparations,
 } from "./Controller.ts";
 import { failure, fingerprint, newReceipt, publicResult, ref } from "./Core.ts";
-import { computeInstructions, newsText, returnedText, returnProblemText, takenBackText } from "./Launch.ts";
+import {
+  computeInstructions,
+  newsText,
+  returnedText,
+  returnProblemText,
+  takenBackText,
+} from "./Launch.ts";
 import { closeEnded, recordStatus } from "./Jobs.ts";
 import { rawTarget } from "./Policy.ts";
 import { ownMachine, rawHost } from "./RawHost.ts";

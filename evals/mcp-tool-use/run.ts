@@ -506,8 +506,7 @@ export const McpToolUseCase = Schema.Struct({
 });
 export type McpToolUseCase = typeof McpToolUseCase.Type;
 type CaseSetup = McpToolUseCase["setup"];
-const inSandbox = ({ sandboxes }: CaseSetup) => 
-  McpInvocationContext.isComputeBound(sandboxes);
+const inSandbox = ({ sandboxes }: CaseSetup) => McpInvocationContext.isComputeBound(sandboxes);
 
 const PRODUCT_PROMPTS = { "machine-buckets": MACHINE_BUCKETS_PROMPT };
 const withProductPrompt = (testCase: McpToolUseCase): McpToolUseCase =>

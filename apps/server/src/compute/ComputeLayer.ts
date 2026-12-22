@@ -1,11 +1,18 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { isIdle } from "@t3tools/shared/nodeVerdict";
+import type { EnvironmentId } from "@t3tools/contracts";
+import * as Cache from "effect/Cache";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import * as PeerComputeRelay from "../peer/PeerComputeRelay.ts";
+import { PeerMachineRelay } from "../peer/PeerMachineRelay.ts";
 import { AuthSessionRepository } from "../persistence/AuthSessions.ts";
 import { AGENT_THREAD_ENV } from "../preview/PortScanner.ts";
+import { MachineStatus } from "../resourceTelemetry/MachineStatus.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import * as Controller from "./Controller.ts";
 import * as Drivers from "./Drivers.ts";
@@ -13,6 +20,29 @@ import * as Policy from "./Policy.ts";
 import { ownMachine, rawHost } from "./RawHost.ts";
 import { makeSupervisor } from "./worker/Supervisor.ts";
 import * as Workspaces from "./workspace/Workspaces.ts";
+
+const makeIdle = Effect.fn("ComputeLayer.makeIdle")(function* (own: EnvironmentId) {
+  const machine = yield* MachineStatus;
+  const linked = yield* PeerMachineRelay;
+  const idle = yield* Cache.make({
+    capacity: 256,
+    // It is a five-minute average, and every open start card asks.
+    timeToLive: "30 seconds",
+    lookup: (environmentId: EnvironmentId) =>
+      (environmentId === own
+        ? machine.status
+        : linked
+            .subscribe({ environmentId })
+            .pipe(Stream.map((frame) => (frame.type === "status" ? frame.status : null)))
+      ).pipe(
+        Stream.runHead,
+        Effect.map(Option.exists((status) => status !== null && isIdle(status))),
+        Effect.timeout("5 seconds"),
+        Effect.orElseSucceed(() => false),
+      ),
+  });
+  return (environmentId: EnvironmentId) => Cache.get(idle, environmentId);
+});
 
 /** This server's controller. Its store is shared by everything that must know a thread is bound. */
 export const layer = Controller.layer(
@@ -24,8 +54,10 @@ export const layer = Controller.layer(
       threadVariable: AGENT_THREAD_ENV,
     });
     const drivers = yield* Drivers.ComputeDrivers;
+    const environmentId = yield* environment.getEnvironmentId;
     return {
-      environmentId: yield* environment.getEnvironmentId,
+      environmentId,
+      isIdle: yield* makeIdle(environmentId),
       store: yield* ComputeStore.ComputeStore,
       policy: yield* Policy.ComputePolicy,
       peers: yield* PeerComputeRelay.PeerComputeRelay,

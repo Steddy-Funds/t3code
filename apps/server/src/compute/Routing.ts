@@ -40,6 +40,8 @@ export interface ControllerPorts {
   readonly peers: ComputePeerPort;
   /** The machine this server runs on, as `peers.raw` is a linked one. */
   readonly machine: ComputePeerPort["raw"];
+  /** Whether this machine or a linked one has little to do. One that doesn't answer is not idle. */
+  readonly isIdle: (environmentId: EnvironmentId) => Effect.Effect<boolean>;
   readonly drivers: ComputeTransport;
   readonly providers: ComputeLocalProviders;
   readonly workspaces: ComputeWorkspacePort;

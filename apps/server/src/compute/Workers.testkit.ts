@@ -62,6 +62,7 @@ const adapter: ComputeAdapter = {
 export const testProviders = (environmentId: EnvironmentId) => {
   const accounts = new Map<string, string>();
   const room = new Map<string, number>();
+  const idle = new Set<EnvironmentId>();
   const size = { cpuMillicores: 2000, memoryBytes: 4 * 1024 ** 3 };
   const kinds = [
     { provider: "sbx", accounts: false, sizes: [{ product: "small", hourlyMicros: 0 }] },
@@ -96,7 +97,7 @@ export const testProviders = (environmentId: EnvironmentId) => {
         accounts.delete(newAdapterId(id, environmentId));
       }),
   };
-  return { providers, accounts, room };
+  return { providers, accounts, room, idle };
 };
 
 const pipe = Effect.gen(function* () {
@@ -236,6 +237,7 @@ export const makeWorkers = Effect.gen(function* () {
     providers: testProviders(environmentId).providers,
     peers: { ...transport, raw: denied },
     machine: denied,
+    isIdle: () => Effect.succeed(false),
     verifyClient: () => Effect.void,
     policy: {
       resolve: (actor, id) =>

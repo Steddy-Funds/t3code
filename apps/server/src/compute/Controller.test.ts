@@ -33,6 +33,7 @@ import {
   ComputeProviderInstanceId,
   type ComputeSandboxTarget,
   type ComputeSaveProviderInput,
+  type ComputeStrategy,
   type ComputeSkillSource,
   type ComputeSnapshotEntry,
   type ComputeWorkerRequest,
@@ -387,6 +388,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     store,
     drivers: transport,
     providers: added.providers,
+    isIdle: (id) => Effect.sync(() => added.idle.has(id)),
     peers: { ...transport, raw: () => Effect.die("no machine is linked") },
     machine: (authority, target) => {
       namespaces.add(authority.namespace);
@@ -1563,7 +1565,7 @@ it.effect("uses providers in the user's order, each within its own spending limi
     yield* save("sbx");
     yield* save("boat");
     assert.equal(yield* first, "sbx");
-    const order = (clientRequestId: string, strategy: "order" | "cheapest" | "room") =>
+    const order = (clientRequestId: string, strategy: ComputeStrategy) =>
       service.orderProviders(admin, { clientRequestId, strategy, adapterIds: [boat.adapterId] });
     const ordered = yield* order("order", "order");
     assert.deepEqual(
@@ -1576,6 +1578,11 @@ it.effect("uses providers in the user's order, each within its own spending limi
     added.room.set(boat.adapterId, 2).set(docker.adapterId, 1);
     yield* order("room", "room");
     assert.equal(yield* first, "boat");
+    yield* order("idle", "idle");
+    assert.equal(yield* first, "boat");
+    added.idle.add(docker.environmentId);
+    assert.equal(yield* first, "sbx");
+    yield* order("order again", "order");
 
     yield* save("boat", { capMicros: 1 });
     const { value } = (yield* store.budget.get(1))!;

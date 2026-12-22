@@ -33,7 +33,7 @@ export const productSize = (provider: ComputeProvider, product: string) =>
  * those that may be used without asking. There are none while all of those are being emptied.
  */
 export const readChoices = Effect.fn("ComputeAllowance.readChoices")(function* (
-  { store, providers }: Pick<ControllerPorts, "store" | "providers">,
+  { store, providers, isIdle }: Pick<ControllerPorts, "store" | "providers" | "isIdle">,
   rights?: ReadonlyArray<typeof ComputeCreateGrant.Type>,
 ) {
   const budget = (yield* store.budget.get(1))?.value;
@@ -73,6 +73,16 @@ export const readChoices = Effect.fn("ComputeAllowance.readChoices")(function* (
     choices.sort(
       (a, b) => (room.get(b.adapter.adapterId) ?? 0) - (room.get(a.adapter.adapterId) ?? 0),
     );
+  }
+  if (budget.strategy === "idle") {
+    // Only Docker's sandboxes run on a person's own machine.
+    const idle = yield* Effect.filter(
+      choices,
+      ({ adapter }) =>
+        adapter.provider === "sbx" ? isIdle(adapter.environmentId) : Effect.succeed(false),
+      { concurrency: 8 },
+    );
+    choices.sort((a, b) => Number(idle.includes(b)) - Number(idle.includes(a)));
   }
   return { budget, choices };
 });
@@ -132,7 +142,7 @@ export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
 
 /** The sandbox T3 would make for the thread now, or the first limit in the way. */
 export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
-  ports: Pick<ControllerPorts, "store" | "providers">,
+  ports: Pick<ControllerPorts, "store" | "providers" | "isIdle">,
   threadId: ThreadId,
   rights?: ReadonlyArray<typeof ComputeCreateGrant.Type>,
 ) {
@@ -150,7 +160,7 @@ export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
 
 /** Where a thread whose sandbox ends goes on by itself, or why it can't. Null if nobody planned it. */
 export const goesOn = Effect.fn("ComputeAllowance.goesOn")(function* (
-  ports: Pick<ControllerPorts, "store" | "providers" | "policy">,
+  ports: Pick<ControllerPorts, "store" | "providers" | "isIdle" | "policy">,
   threadId: ThreadId,
 ) {
   const next = yield* nextSandbox(ports, threadId);

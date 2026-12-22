@@ -61,7 +61,7 @@ interface Borrower {
 }
 
 /** What it lends gets no more time yet. The machine that uses it says so. */
-const extend = () => Effect.fail(failure("budget_exceeded", "ttl"));
+const extend = () => Effect.fail(failure("unsupported_surface", "protocol"));
 
 const refusalOf = ({ reason, quota }: ComputeStartProblem) =>
   quota

@@ -27332,6 +27332,7 @@
     " GB dla wszystkich piaskownic razem."
   ],
   "9d6dacfb99f14a80": "Jest większa, niż pozwalają limity lub dostawcy. Wybierz mniejszy rozmiar w ustawieniach projektu albo zwiększ limity.",
+  "41cb7cc789193b69": "Wyłącz „Docker w piaskownicach” w ustawieniach projektu albo zaktualizuj T3 Code na komputerze, na którym działają piaskownice.",
   "e49d5d5a797e3149": [["used"], " z ", ["limit"], " wydano lub zarezerwowano do ", ["day"], "."],
   "fa579b66cc044a65": ["Wygasły ", ["day"], "."],
   "54cb42617a374258": [["provider"], ": wylogowano"],
@@ -27594,6 +27595,7 @@
   "ecbe1d22c00cc6cf": "Nie z wieloma repozytoriami",
   "655716f840c37b98": "W tej chwili nie ma miejsca. T3 Code spróbuje je zwolnić, gdy wyślesz wiadomość.",
   "44e48f2bee56fafc": "Rozmiar piaskownicy tego projektu się nie mieści",
+  "e7b988e6cd750bb2": "Żaden dostawca tutaj nie może uruchomić Dockera w piaskownicy",
   "77a11d7649e0ac84": "Nie przyjmuje nowych piaskownic, gdy go opróżniasz.",
   "ce2a43e717404483": "Nie przyjmuje nowych piaskownic ani wątków. Nieużywane piaskownice są zapisywane i zatrzymywane, gdy ich wątki mogą działać dalej u innego dostawcy.",
   "971bd450daa3c22e": [

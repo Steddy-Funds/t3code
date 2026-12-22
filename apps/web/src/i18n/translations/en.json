@@ -25275,6 +25275,7 @@
     " GB for all sandboxes together."
   ],
   "9d6dacfb99f14a80": "It is larger than the limits or any provider allow. Choose a smaller size in the project’s settings, or raise the limits.",
+  "41cb7cc789193b69": "Turn off Docker in sandboxes in the project’s settings, or update T3 Code on the machine that runs the sandboxes.",
   "e49d5d5a797e3149": [["used"], " of ", ["limit"], " is spent or reserved until ", ["day"], "."],
   "fa579b66cc044a65": ["They ended on ", ["day"], "."],
   "54cb42617a374258": [["provider"], " is signed out"],
@@ -25499,6 +25500,7 @@
   "ecbe1d22c00cc6cf": "Not with several repositories",
   "655716f840c37b98": "There is no room right now. T3 Code tries to make some when you send a message.",
   "44e48f2bee56fafc": "This project’s sandbox size doesn’t fit",
+  "e7b988e6cd750bb2": "No provider here can run Docker in a sandbox",
   "77a11d7649e0ac84": "It takes no new sandboxes while you empty it.",
   "ce2a43e717404483": "It takes no new sandboxes or threads. Quiet sandboxes are saved and stopped once their threads can go on at another provider.",
   "971bd450daa3c22e": [

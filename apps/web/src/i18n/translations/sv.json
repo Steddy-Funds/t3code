@@ -25420,6 +25420,7 @@
     " GB för alla sandlådor tillsammans."
   ],
   "9d6dacfb99f14a80": "Den är större än gränserna eller leverantörerna tillåter. Välj en mindre storlek i projektets inställningar eller höj gränserna.",
+  "41cb7cc789193b69": "Stäng av ”Docker i sandlådor” i projektets inställningar eller uppdatera T3 Code på datorn som kör sandlådorna.",
   "e49d5d5a797e3149": [
     ["used"],
     " av ",
@@ -25659,6 +25660,7 @@
   "ecbe1d22c00cc6cf": "Inte med flera repon",
   "655716f840c37b98": "Det finns ingen plats just nu. T3 Code försöker skapa plats när du skickar ett meddelande.",
   "44e48f2bee56fafc": "Projektets sandlådestorlek får inte plats",
+  "e7b988e6cd750bb2": "Ingen leverantör här kan köra Docker i en sandlåda",
   "77a11d7649e0ac84": "Den tar inte emot nya sandlådor medan du tömmer den.",
   "ce2a43e717404483": "Den tar inte emot nya sandlådor eller trådar. Sandlådor som inte används sparas och stoppas när deras trådar kan fortsätta hos en annan leverantör.",
   "971bd450daa3c22e": [

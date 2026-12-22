@@ -1146,7 +1146,10 @@ it.effect("gives a task a smaller sandbox where its project's size doesn't fit",
       source: { commit: "a".repeat(40), branch: "main" },
       onProgress: () => Effect.void,
     });
-    assert.equal((yield* store.targets.get(ComputeTargetId.make("created")))?.value.product, "small");
+    assert.equal(
+      (yield* store.targets.get(ComputeTargetId.make("created")))?.value.product,
+      "small",
+    );
   }).pipe(Effect.provide(layer)),
 );
 

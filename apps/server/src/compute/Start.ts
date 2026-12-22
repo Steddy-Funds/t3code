@@ -426,7 +426,10 @@ export function starts(
         ((made.docker === true) === docker &&
           (!least ||
             (has.cpuMillicores >= least.cpuMillicores && has.memoryBytes >= least.memoryBytes)));
-      return yield* latest(threadId, (made, has) => (usable?.(made) ?? true) && asWanted(made, has));
+      return yield* latest(
+        threadId,
+        (made, has) => (usable?.(made) ?? true) && asWanted(made, has),
+      );
     });
     const { target, silent } = yield* restore(find).pipe(
       publicResult,

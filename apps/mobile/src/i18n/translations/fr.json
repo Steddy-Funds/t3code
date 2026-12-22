@@ -15508,6 +15508,7 @@
     " Go pour tous les bacs à sable réunis."
   ],
   "9d6dacfb99f14a80": "Il est plus grand que ce qu’autorisent les limites ou les fournisseurs. Choisissez une taille plus petite dans les paramètres du projet ou augmentez les limites.",
+  "41cb7cc789193b69": "Désactivez « Docker dans les bacs à sable » dans les paramètres du projet ou mettez à jour T3 Code sur la machine qui exécute les bacs à sable.",
   "e49d5d5a797e3149": [
     ["used"],
     " sur ",
@@ -15601,6 +15602,7 @@
   "ecbe1d22c00cc6cf": "Pas avec plusieurs dépôts",
   "655716f840c37b98": "Il n’y a pas de place pour l’instant. T3 Code essaie d’en libérer quand vous envoyez un message.",
   "44e48f2bee56fafc": "La taille de bac à sable de ce projet ne convient pas",
+  "e7b988e6cd750bb2": "Aucun fournisseur ici ne peut exécuter Docker dans un bac à sable",
   "facb8dffcc1c485d": "Passé à un autre bac à sable",
   "99b09728cd0f4bc6": "Ses fichiers ont suivi. Les commandes et terminaux de l’ancien se sont arrêtés.",
   "fec2c48214bc50ec": "Le fil n’a pas été déplacé",

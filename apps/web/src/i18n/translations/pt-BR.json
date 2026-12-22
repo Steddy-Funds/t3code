@@ -25613,6 +25613,7 @@
     " GB para todos os sandboxes juntos."
   ],
   "9d6dacfb99f14a80": "Ele é maior do que os limites ou os provedores permitem. Escolha um tamanho menor nas configurações do projeto ou aumente os limites.",
+  "41cb7cc789193b69": "Desative “Docker nos sandboxes” nas configurações do projeto ou atualize o T3 Code na máquina que executa os sandboxes.",
   "e49d5d5a797e3149": [
     ["used"],
     " de ",
@@ -25860,6 +25861,7 @@
   "ecbe1d22c00cc6cf": "Não com vários repositórios",
   "655716f840c37b98": "Não há espaço no momento. O T3 Code tenta liberar espaço quando você envia uma mensagem.",
   "44e48f2bee56fafc": "O tamanho de sandbox deste projeto não cabe",
+  "e7b988e6cd750bb2": "Nenhum provedor aqui pode executar o Docker em um sandbox",
   "77a11d7649e0ac84": "Ele não aceita novos sandboxes enquanto você o esvazia.",
   "ce2a43e717404483": "Ele não aceita novos sandboxes nem threads. Sandboxes sem atividade são salvos e parados assim que seus threads puderem continuar em outro provedor.",
   "971bd450daa3c22e": [

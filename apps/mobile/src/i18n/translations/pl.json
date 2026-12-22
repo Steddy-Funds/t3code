@@ -481,6 +481,9 @@
   "5d9ec13a4496fad2": "Nie udało się zapisać obrazu",
   "02a856cd05be1a3a": "Udostępnij",
   "a2abf7c762846f68": "Obraz",
+  "88c715648ede3368": "Z piaskownicy można pokazać tylko pliki tekstowe.",
+  "c126bfbec487e70b": "Wczytywanie pliku…",
+  "e849a90b6c270e5c": "Widzisz pierwszy megabajt tego pliku.",
   "0b303b3ba7026e1f": "Pliki",
   "faf75f6f50358378": "Sprawdzanie dostępu do plików...",
   "c93152b30d9da0fb": "Plik niedostępny",
@@ -511,6 +514,7 @@
   "51b91978b22fe2c8": "Przeszukiwanie plików…",
   "f4f273f98f62d092": "Couldn't load files",
   "2155bbe204e58369": "This folder is empty",
+  "28b2a6b47da7b29d": "Jeden z folderów zawiera więcej plików, niż pokazuje lista.",
   "98e41f32da95fc81": "No matching files",
   "a4594ce1af1da600": "This folder has more entries than can be listed.",
   "421f8e0c86477b36": "Showing the first matches. Refine the search to narrow them.",
@@ -2236,6 +2240,7 @@
   "dc729a93802e996c": "To połączenie nie może odczytać lokalnych diffów.",
   "7a7ce201c35ad042": "Loading the thread's folder",
   "5e23ec9df03ed48a": "Brak zmian",
+  "61e8fe68d757a365": "Od uruchomienia tej piaskownicy nic się nie zmieniło.",
   "43acfa8e58d393a5": "No uncommitted changes",
   "4638e55382990dda": ["Skomentuj ", ["range"]],
   "1a81ba3d88b688b6": "Zaznacz koniec zakresu",
@@ -4108,6 +4113,7 @@
   "a58daaf61fb23163": ["Pobierz na ", ["machine"]],
   "5b2584dcf83dcdf5": "Zaloguj się do Git w Ustawieniach w przeglądarce lub na komputerze.",
   "0cbf17448762f387": "Inny komputer",
+  "475244c6df9d6132": "Zapisane pliki",
   "e24e37b097fc521a": ["Otwórz w ", ["editor"]],
   "6e1ce29c65b7790b": [
     [
@@ -8529,6 +8535,7 @@
   "7d88f241238273b2": "Ta piaskownica ma za mało wolnego CPU, pamięci lub dysku.",
   "8eb23ae337df4f44": "Ta piaskownica zatrzyma się wcześniej. Wybierz krótszy czas.",
   "e9126b5898ae73a6": "Żadna działająca piaskownica nie ma miejsca.",
+  "94080c06096dcd23": "Coś poszło nie tak w piaskownicy. Spróbuj ponownie.",
   "14ed568fe04bc717": "Nie można połączyć się z piaskownicą.",
   "4ebc9c1e94089f19": "Ten agent nie może działać w piaskownicy. Przełącz wątek na Codex lub Claude.",
   "98fb5afec156ce31": "To nie działa w piaskownicy.",
@@ -8544,6 +8551,7 @@
   "31c298ab0227d43d": "W piaskownicy nadal coś działa. Najpierw to zatrzymaj.",
   "42533f0c8982170a": "Wątki nadal używają tej piaskownicy.",
   "b0e6a3f41db36fc2": "Trwa inna zmiana piaskownicy. Spróbuj ponownie za chwilę.",
+  "3dbcfd7ae32bab5a": "Nie można wyświetlić zmian: commit, od którego zaczął się ten wątek, nie został zapisany z jego plikami.",
   "6275f3b4d0a1be3c": "To już nie istnieje.",
   "ca525ade4402ab9c": "Serwer odrzucił te wartości.",
   "7a852a806bf97a90": "Nie udało się dotrzeć do tego środowiska przez T3 Connect z tego konta.",
@@ -14478,6 +14486,7 @@
   "432b9348e3be0d06": "Serwer nie mógł przygotować triage.",
   "d709f5b9ca38b7d9": "Wysyłanie…",
   "55122b5dbc32e6d1": "Wykrywanie dostawców nie powiodło się.",
+  "f48ea219e6c1fdda": "Widzisz pierwszy megabajt tego pliku.",
   "346e42415ac6d374": "Wcześniejsze wyjście niewyświetlone",
   "fcbb0fb807f28ffe": "Pokaż konto dostawcy",
   "ee1504893044fff8": "Maksymalizuj wątek",
@@ -16462,6 +16471,7 @@
   ],
   "00f16de54bca6811": "Shows this thread's agents",
   "8318d17680f00a82": ["Działa w piaskownicy: ", ["sandbox"], ", ", ["state"]],
+  "85e6febf8ed5294c": "Zapisane pliki",
   "92f67a0fb7be7d44": "Pokaż starsze wątki",
   "06eaa31e4413f4f0": "Otwórz wątek nadrzędny",
   "6f85c9695b17c08a": "Open agents",
@@ -16691,6 +16701,7 @@
     "."
   ],
   "2d5a8f8892eb78be": "W tej piaskownicy są już pliki innego wątku.",
+  "bb23253eb8b9565a": "Zadanie tego wątku zostawiło w tej piaskownicy pliki, których nie udało się zapisać. Wybierz inną piaskownicę.",
   "ae2f6df44eb584eb": "Nowa piaskownica",
   "04e197f161eedb0d": ["Nowa piaskownica · ", ["provider"]],
   "a0491ce8042bddfc": [
@@ -17025,6 +17036,7 @@
   "673d55913b71fbaf": "Nie można uruchomić ponownie: pliki zostały usunięte.",
   "9eed094df25366fa": "Uruchom ponownie w nowej piaskownicy…",
   "151a025ec193075e": ["Wcześniejsza próba, ", ["time"]],
+  "edc384b3e5fab116": ["To pliki z ", ["machine"], ". Pliki tego wątku są w jego piaskownicy."],
   "276f30a02e23e13f": "Zapisz",
   "625af5f859fca461": "Pokaż",
   "9313fea9a6aa4268": "Ukryj",
@@ -17095,6 +17107,34 @@
   "8b49f164b0d03301": ["Odczyt plików na ", ["machine"]],
   "0628d7688f4e3ef4": ["Commit ", ["commit"]],
   "350b431c88cee2fc": ["Zapisano: ", ["time"]],
+  "0581c1496edac18d": "Niektóre zmiany są zbyt duże, aby je pokazać.",
+  "862626c67f55eb9d": [
+    [
+      "withheld",
+      "plural",
+      {
+        "few": [["withheld"], " zmienione pliki z danymi logowania zostają w piaskownicy."],
+        "many": [["withheld"], " zmienionych plików z danymi logowania zostaje w piaskownicy."],
+        "one": [["withheld"], " zmieniony plik z danymi logowania zostaje w piaskownicy."],
+        "other": [["withheld"], " zmienionych plików z danymi logowania zostaje w piaskownicy."]
+      }
+    ]
+  ],
+  "edd0fb457e1a0a89": [
+    [
+      "leftOut",
+      "plural",
+      {
+        "few": [["leftOut"], " plików nie ma w ostatnim zapisie, więc nie są porównywane."],
+        "many": [["leftOut"], " plików nie ma w ostatnim zapisie, więc nie są porównywane."],
+        "one": [["leftOut"], " pliku nie ma w ostatnim zapisie, więc nie jest porównywany."],
+        "other": [["leftOut"], " pliku nie ma w ostatnim zapisie, więc nie jest porównywany."]
+      }
+    ]
+  ],
+  "7eb55519c77068a9": "Plików z danymi logowania nie ma w ostatnim zapisie, więc nie są porównywane.",
+  "4d0f5ba31dba7824": [["path"], " (usunięty)"],
+  "7b735cdc1c24c6dd": [["path"], " (dowiązanie)"],
   "1d162d656bd3dbc8": [
     [
       "count",
@@ -17153,6 +17193,7 @@
   "f59da688682937ad": "Projekt zawiera podmoduł.",
   "6ccebdb1e3937eaf": "Zmieniło się ponad 2 GB.",
   "3a553710af340ba5": "Zapisywanie ciągle się nie udaje.",
+  "e9eae1e098996ec3": ["do ", ["time"]],
   "f154d53a81b76a58": "W przeglądarce lub na komputerze wątek można kontynuować w innej piaskownicy z zapisanymi plikami. Po powrocie nie będzie to już możliwe.",
   "c8d4315ff2c615c6": [
     [

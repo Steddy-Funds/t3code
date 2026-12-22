@@ -12436,6 +12436,7 @@
   "2a318dcf1e4415f9": [["error"], " Haz clic para reintentarlo."],
   "2610f6db57c5e312": ["Archivos de ", ["projectName"]],
   "bb60a3700a8053c6": "Hay más coincidencias. Afina la búsqueda.",
+  "2f623f564fe8fe7d": "Una carpeta contiene más archivos de los que aparecen en la lista.",
   "ffe1f2305d0a274d": "Cargando archivos…",
   "723d88a5fa7e2fdd": "No hay archivos que coincidan.",
   "4f35510f82831e79": "Explorador de archivos",
@@ -25279,6 +25280,7 @@
   "7d88f241238273b2": "A ese sandbox le queda muy poca CPU, memoria o disco.",
   "8eb23ae337df4f44": "Ese sandbox se detiene antes. Elige un tiempo más corto.",
   "e9126b5898ae73a6": "Ningún sandbox en ejecución tiene espacio.",
+  "94080c06096dcd23": "Algo salió mal en el sandbox. Inténtalo de nuevo.",
   "14ed568fe04bc717": "No se puede acceder al sandbox.",
   "4ebc9c1e94089f19": "Este agente no puede ejecutarse en un sandbox. Cambia el hilo a Codex o Claude.",
   "98fb5afec156ce31": "Eso no funciona en un sandbox.",
@@ -25294,6 +25296,7 @@
   "31c298ab0227d43d": "Todavía se está ejecutando algo en el sandbox. Detenlo primero.",
   "42533f0c8982170a": "Hay hilos que todavía usan ese sandbox.",
   "b0e6a3f41db36fc2": "Hay otro cambio de sandbox en curso. Inténtalo de nuevo en un momento.",
+  "3dbcfd7ae32bab5a": "No se pueden mostrar los cambios: el commit en el que empezó este hilo no se guardó con sus archivos.",
   "6275f3b4d0a1be3c": "Eso ya no existe.",
   "ca525ade4402ab9c": "El servidor rechazó estos valores.",
   "cf66581e95952b35": "Mientras este hilo esté en un sandbox, su navegador solo funciona en las apps de escritorio y móvil.",
@@ -25309,6 +25312,9 @@
   "1e49d200deca1618": "Ese archivo no existe en el sandbox.",
   "0cb5783755999c85": "Este archivo está en el sandbox. Ves su primer megabyte y no puedes editarlo aquí.",
   "23651cfb1f57ec45": "Este archivo está en el sandbox. No puedes editarlo aquí.",
+  "0ad6e26fba455611": "Archivos modificados",
+  "203cce80de2f9441": "No ha cambiado nada desde que se inició este sandbox.",
+  "475244c6df9d6132": "Archivos guardados",
   "a37b291e95377c9a": ["No se pudieron leer los sandboxes: ", ["reason"]],
   "171154da713a0ed3": [["spent"], " de ", ["cap"], " gastados o reservados"],
   "00aa2be94be95913": ["CPU ", ["used"], " de ", ["total"]],
@@ -25702,6 +25708,7 @@
     "."
   ],
   "2d5a8f8892eb78be": "Ese sandbox ya contiene los archivos de otro hilo.",
+  "bb23253eb8b9565a": "Un trabajo de este hilo dejó archivos en ese sandbox y no se pudieron guardar. Elige otro sandbox.",
   "ae2f6df44eb584eb": "Nuevo sandbox",
   "04e197f161eedb0d": ["Nuevo sandbox · ", ["provider"]],
   "a0491ce8042bddfc": [
@@ -26093,6 +26100,11 @@
   "faf237b54074b663": ["Sandbox en ", ["host"]],
   "4d412d5b56660278": "No se pudo leer el sandbox",
   "1a92f659204eb689": ["Archivos guardados: ", ["time"]],
+  "55f1c79aeee5a68a": "Lo que cambió el hilo. Los demás archivos están como en el commit del que parte.",
+  "ccec8ea1345d32db": "Aún no hay nada guardado.",
+  "d96b5895f9db2e98": "Estos se quedan en el sandbox",
+  "217a52bd13c1d836": "No había cambiado nada.",
+  "58a56cb3f0905132": "Mostrar más",
   "000484be9e4ee623": "Un hilo que no está cargado aquí",
   "b640ef8bf9d50222": "Elegir un sandbox…",
   "2733a9f1c29c513b": "Nuevo sandbox…",
@@ -26210,6 +26222,30 @@
   "8b49f164b0d03301": ["Leer archivos en ", ["machine"]],
   "0628d7688f4e3ef4": ["Commit ", ["commit"]],
   "350b431c88cee2fc": ["Guardado: ", ["time"]],
+  "0581c1496edac18d": "Algunos cambios son demasiado grandes para mostrarlos.",
+  "862626c67f55eb9d": [
+    [
+      "withheld",
+      "plural",
+      {
+        "one": [["withheld"], " archivo modificado con credenciales se queda en el sandbox."],
+        "other": [["withheld"], " archivos modificados con credenciales se quedan en el sandbox."]
+      }
+    ]
+  ],
+  "edd0fb457e1a0a89": [
+    [
+      "leftOut",
+      "plural",
+      {
+        "one": [["leftOut"], " archivo no está en el último guardado, así que no se compara."],
+        "other": [["leftOut"], " archivos no están en el último guardado, así que no se comparan."]
+      }
+    ]
+  ],
+  "7eb55519c77068a9": "Los archivos con credenciales no están en el último guardado, así que no se comparan.",
+  "4d0f5ba31dba7824": [["path"], " (eliminado)"],
+  "7b735cdc1c24c6dd": [["path"], " (enlace)"],
   "1d162d656bd3dbc8": [
     [
       "count",
@@ -26259,6 +26295,7 @@
   "f59da688682937ad": "El proyecto tiene un submódulo.",
   "6ccebdb1e3937eaf": "Han cambiado más de 2 GB.",
   "3a553710af340ba5": "El guardado sigue fallando.",
+  "e9eae1e098996ec3": ["hasta ", ["time"]],
   "f154d53a81b76a58": "En la web o el escritorio, el hilo puede continuar en otro sandbox con sus archivos guardados. Una vez que haya vuelto, ya no podrá.",
   "c8d4315ff2c615c6": [
     [

@@ -59,6 +59,7 @@ import { Spinner } from "../ui/spinner";
 import { GrantForm, type GrantPreset, SandboxAccess } from "./SandboxAccess";
 import { SandboxCard, SandboxStanding } from "./SandboxCard";
 import { SandboxCommits } from "./SandboxCommits";
+import { SandboxSaved } from "./SandboxSaved";
 import { CreateSandboxForm, ReserveSandboxForm } from "./SandboxSpend";
 import { Reservations, useTargets } from "./SandboxReservations";
 import { SandboxStart, useSandboxStart } from "./SandboxStart";
@@ -82,6 +83,7 @@ type Step =
   | { readonly kind: "new" }
   | { readonly kind: "move" }
   | { readonly kind: "return" }
+  | { readonly kind: "saved" }
   | { readonly kind: "commits" };
 
 const stepOf = (step: SandboxDialogStep): Step =>
@@ -226,6 +228,16 @@ function SandboxStep({
       return <NewSandbox {...props} binding={binding} />;
     case "move":
       return <MoveSandbox {...props} binding={binding} created={created} />;
+    case "saved":
+      return (
+        <SandboxSaved
+          threadRef={threadRef}
+          binding={binding}
+          savedAtMs={status.savedAtMs}
+          onBack={back}
+          onClose={props.onClose}
+        />
+      );
     case "return":
       return <LeaveSandbox {...props} binding={binding} />;
     case "commits":

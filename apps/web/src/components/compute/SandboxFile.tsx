@@ -1,6 +1,7 @@
+import { computeFilesNote, computeFilesRevision } from "@t3tools/client-runtime/state/compute";
 import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
-import type { ComputeBinding, ScopedThreadRef } from "@t3tools/contracts";
-import { T, useGT } from "gt-react";
+import type { ComputeBinding, ComputeBindingStatus, ScopedThreadRef } from "@t3tools/contracts";
+import { T, useGT, useMessages } from "gt-react";
 import { BoxIcon, CheckIcon, CopyIcon, RefreshCwIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -15,10 +16,12 @@ import {
   FileSurfaceLoading,
 } from "../files/fileSurfaceChrome";
 import ReadOnlySourcePreview from "../files/ReadOnlySourcePreview";
+import { useSandboxTime } from "./SandboxStatus";
 
 /** One text file of a sandboxed thread, read from its sandbox. */
 export default function SandboxFile({
   threadRef: { environmentId, threadId },
+  status,
   binding,
   path,
   revision,
@@ -28,6 +31,7 @@ export default function SandboxFile({
   elsewhere,
 }: {
   readonly threadRef: ScopedThreadRef;
+  readonly status: ComputeBindingStatus;
   readonly binding: ComputeBinding;
   readonly path: string;
   /** Changes when the thread may have changed files. */
@@ -40,28 +44,24 @@ export default function SandboxFile({
   readonly elsewhere: ReactNode;
 }) {
   const gt = useGT();
+  const m = useMessages();
+  const formatTime = useSandboxTime();
   const { copyToClipboard, isCopied } = useCopyToClipboard();
   const reveal = useFileLineReveal(path, null, revealLine, revealRequestId);
   const { data, error, failure, refresh } = useEnvironmentQuery(
     revisionedQuery(
-      computeEnvironment.readFile({
+      computeEnvironment.file({
         environmentId,
-        input: {
-          threadId,
-          bindingRevision: binding.revision,
-          clientRequestId: "read-file",
-          operation: { kind: "read", path },
-        },
+        input: { threadId, bindingRevision: binding.revision, path },
       }),
-      revision,
+      computeFilesRevision(revision, status),
     ),
   );
   const reason = failure !== null && "code" in failure ? failure : null;
   if (reason?.code === "not_found" && missing !== null) return missing;
   const text =
-    error === null && data?.kind === "content" && !data.content.includes("\0")
-      ? data.content
-      : null;
+    error === null && data !== null && !data.content.includes("\0") ? data.content : null;
+  const note = data === null ? null : computeFilesNote(data, status, formatTime, m);
   // The sandbox gives out no folders, links or files named like credentials.
   const refused =
     (error === null && data !== null) ||
@@ -71,6 +71,9 @@ export default function SandboxFile({
       <div className={FILE_SURFACE_SUBHEADER_CLASS} data-surface-subheader>
         <BoxIcon aria-hidden className="size-3.5 shrink-0" />
         <span className="min-w-0 flex-1 truncate font-mono text-xs">{path}</span>
+        {note === null ? null : (
+          <span className="shrink-0 text-muted-foreground text-xs tabular-nums">{note}</span>
+        )}
         <FileSurfaceAction label={gt`Refresh`} onPress={refresh}>
           <RefreshCwIcon className="size-3.5" />
         </FileSurfaceAction>
@@ -84,7 +87,7 @@ export default function SandboxFile({
         )}
       </div>
       <p className="shrink-0 px-3 py-2 text-muted-foreground text-xs">
-        {data?.kind === "content" && data.truncated ? (
+        {data?.truncated ? (
           <T>This file is in the sandbox. You see its first megabyte and can’t edit it here.</T>
         ) : (
           <T>This file is in the sandbox. You can’t edit it here.</T>
@@ -94,7 +97,7 @@ export default function SandboxFile({
         <ReadOnlySourcePreview
           name={path}
           text={text}
-          cacheKey={`sandbox:${binding.revision}:${path}:${data?.kind === "content" ? data.digest : ""}`}
+          cacheKey={`sandbox:${binding.revision}:${path}:${data?.digest ?? ""}`}
           onPostRender={reveal("codeView")}
         />
       ) : refused ? (

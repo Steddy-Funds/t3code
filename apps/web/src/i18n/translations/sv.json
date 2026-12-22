@@ -12382,6 +12382,7 @@
   "2a318dcf1e4415f9": [["error"], " Klicka för att försöka igen."],
   "2610f6db57c5e312": ["Filer i ", ["projectName"]],
   "bb60a3700a8053c6": "Fler träffar finns. Förfina sökningen.",
+  "2f623f564fe8fe7d": "En mapp här innehåller fler filer än de som visas.",
   "ffe1f2305d0a274d": "Läser in filer…",
   "723d88a5fa7e2fdd": "Inga matchande filer.",
   "4f35510f82831e79": "Filutforskare",
@@ -25096,6 +25097,7 @@
   "7d88f241238273b2": "Den sandlådan har för lite ledig CPU, minne eller disk.",
   "8eb23ae337df4f44": "Den sandlådan stoppas före dess. Välj en kortare tid.",
   "e9126b5898ae73a6": "Ingen sandlåda som körs har plats.",
+  "94080c06096dcd23": "Något gick fel i sandlådan. Försök igen.",
   "14ed568fe04bc717": "Sandlådan går inte att nå.",
   "4ebc9c1e94089f19": "Den här agenten kan inte köras i en sandlåda. Byt tråden till Codex eller Claude.",
   "98fb5afec156ce31": "Det fungerar inte i en sandlåda.",
@@ -25111,6 +25113,7 @@
   "31c298ab0227d43d": "Något körs fortfarande i sandlådan. Stoppa det först.",
   "42533f0c8982170a": "Trådar använder fortfarande den sandlådan.",
   "b0e6a3f41db36fc2": "En annan ändring av sandlådan pågår. Försök igen om en stund.",
+  "3dbcfd7ae32bab5a": "Ändringarna kan inte visas: commiten som den här tråden började på sparades inte med dess filer.",
   "6275f3b4d0a1be3c": "Det finns inte längre.",
   "ca525ade4402ab9c": "Servern godtog inte värdena.",
   "cf66581e95952b35": "Medan den här tråden är i en sandbox fungerar dess webbläsare bara i skrivbords- och mobilappen.",
@@ -25126,6 +25129,9 @@
   "1e49d200deca1618": "Filen finns inte i sandlådan.",
   "0cb5783755999c85": "Filen finns i sandlådan. Du ser dess första megabyte och kan inte redigera den här.",
   "23651cfb1f57ec45": "Filen finns i sandlådan. Du kan inte redigera den här.",
+  "0ad6e26fba455611": "Ändrade filer",
+  "203cce80de2f9441": "Inget har ändrats sedan sandlådan startade.",
+  "475244c6df9d6132": "Sparade filer",
   "a37b291e95377c9a": ["Det gick inte att läsa sandlådorna: ", ["reason"]],
   "171154da713a0ed3": [["spent"], " av ", ["cap"], " använt eller reserverat"],
   "00aa2be94be95913": ["CPU ", ["used"], " av ", ["total"]],
@@ -25515,6 +25521,7 @@
     "."
   ],
   "2d5a8f8892eb78be": "Den sandlådan innehåller redan en annan tråds filer.",
+  "bb23253eb8b9565a": "Ett jobb i den här tråden lämnade filer i den sandlådan som inte kunde sparas. Välj en annan sandlåda.",
   "ae2f6df44eb584eb": "Ny sandlåda",
   "04e197f161eedb0d": ["Ny sandlåda · ", ["provider"]],
   "a0491ce8042bddfc": [
@@ -25910,6 +25917,11 @@
   "faf237b54074b663": ["Sandlåda på ", ["host"]],
   "4d412d5b56660278": "Kunde inte läsa sandlådan",
   "1a92f659204eb689": ["Filer sparade: ", ["time"]],
+  "55f1c79aeee5a68a": "Det här har tråden ändrat. Alla andra filer är som i den commit som den utgår från.",
+  "ccec8ea1345d32db": "Inget har sparats än.",
+  "d96b5895f9db2e98": "De här stannar i sandlådan",
+  "217a52bd13c1d836": "Inget hade ändrats.",
+  "58a56cb3f0905132": "Visa fler",
   "000484be9e4ee623": "En tråd som inte är inläst här",
   "b640ef8bf9d50222": "Välj en sandlåda…",
   "2733a9f1c29c513b": "Ny sandlåda…",
@@ -26027,6 +26039,33 @@
   "8b49f164b0d03301": ["Läsa filer på ", ["machine"]],
   "0628d7688f4e3ef4": ["Commit ", ["commit"]],
   "350b431c88cee2fc": ["Sparades ", ["time"]],
+  "0581c1496edac18d": "Vissa ändringar är för stora för att visas.",
+  "862626c67f55eb9d": [
+    [
+      "withheld",
+      "plural",
+      {
+        "one": [["withheld"], " ändrad fil med inloggningsuppgifter stannar i sandlådan."],
+        "other": [["withheld"], " ändrade filer med inloggningsuppgifter stannar i sandlådan."]
+      }
+    ]
+  ],
+  "edd0fb457e1a0a89": [
+    [
+      "leftOut",
+      "plural",
+      {
+        "one": [["leftOut"], " fil finns inte i den senaste sparningen och jämförs därför inte."],
+        "other": [
+          ["leftOut"],
+          " filer finns inte i den senaste sparningen och jämförs därför inte."
+        ]
+      }
+    ]
+  ],
+  "7eb55519c77068a9": "Filer med inloggningsuppgifter finns inte i den senaste sparningen och jämförs därför inte.",
+  "4d0f5ba31dba7824": [["path"], " (borttagen)"],
+  "7b735cdc1c24c6dd": [["path"], " (länk)"],
   "1d162d656bd3dbc8": [
     [
       "count",
@@ -26076,6 +26115,7 @@
   "f59da688682937ad": "Projektet har en undermodul.",
   "6ccebdb1e3937eaf": "Mer än 2 GB har ändrats.",
   "3a553710af340ba5": "Det går fortfarande inte att spara.",
+  "e9eae1e098996ec3": ["till ", ["time"]],
   "f154d53a81b76a58": "På webben eller datorn kan tråden fortsätta i en annan sandlåda med sina sparade filer. När den väl har återvänt går det inte längre.",
   "c8d4315ff2c615c6": [
     [

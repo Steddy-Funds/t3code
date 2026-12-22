@@ -459,6 +459,9 @@
   "5d9ec13a4496fad2": "Could not save image",
   "02a856cd05be1a3a": "Share",
   "a2abf7c762846f68": "Image",
+  "88c715648ede3368": "Only text files can be shown from a sandbox.",
+  "c126bfbec487e70b": "Loading file…",
+  "e849a90b6c270e5c": "You see the first megabyte of this file.",
   "0b303b3ba7026e1f": "Files",
   "faf75f6f50358378": "Checking file access...",
   "c93152b30d9da0fb": "File unavailable",
@@ -487,6 +490,7 @@
   "51b91978b22fe2c8": "Searching files…",
   "f4f273f98f62d092": "Couldn't load files",
   "2155bbe204e58369": "This folder is empty",
+  "28b2a6b47da7b29d": "A folder has more files than are listed.",
   "98e41f32da95fc81": "No matching files",
   "a4594ce1af1da600": "This folder has more entries than can be listed.",
   "421f8e0c86477b36": "Showing the first matches. Refine the search to narrow them.",
@@ -2109,6 +2113,7 @@
   "dc729a93802e996c": "This connection cannot read local diffs.",
   "7a7ce201c35ad042": "Loading the thread's folder",
   "5e23ec9df03ed48a": "No changes",
+  "61e8fe68d757a365": "Nothing has changed since this sandbox started.",
   "43acfa8e58d393a5": "No uncommitted changes",
   "4638e55382990dda": ["Comment on ", ["range"]],
   "1a81ba3d88b688b6": "Select range end",
@@ -3919,6 +3924,7 @@
   "a58daaf61fb23163": ["Bring to ", ["machine"]],
   "5b2584dcf83dcdf5": "Sign in to Git in Settings on the web or desktop.",
   "0cbf17448762f387": "Another machine",
+  "475244c6df9d6132": "Saved files",
   "e24e37b097fc521a": ["Open in ", ["editor"]],
   "6e1ce29c65b7790b": [
     [
@@ -7653,6 +7659,7 @@
   "7d88f241238273b2": "That sandbox has too little CPU, memory or disk free.",
   "8eb23ae337df4f44": "That sandbox stops before then. Pick a shorter time.",
   "e9126b5898ae73a6": "No running sandbox has room.",
+  "94080c06096dcd23": "Something went wrong in the sandbox. Try again.",
   "14ed568fe04bc717": "The sandbox can’t be reached.",
   "4ebc9c1e94089f19": "This agent can’t run in a sandbox. Switch the thread to Codex or Claude.",
   "98fb5afec156ce31": "That doesn’t work in a sandbox.",
@@ -7668,6 +7675,7 @@
   "31c298ab0227d43d": "Something still runs in the sandbox. Stop it first.",
   "42533f0c8982170a": "Threads still use that sandbox.",
   "b0e6a3f41db36fc2": "Another sandbox change is in progress. Try again in a moment.",
+  "3dbcfd7ae32bab5a": "The changes can’t be listed: the commit this thread began at was not saved with its files.",
   "6275f3b4d0a1be3c": "That no longer exists.",
   "ca525ade4402ab9c": "The server refused these values.",
   "7a852a806bf97a90": "Could not reach that environment through T3 Connect with this account.",
@@ -13177,6 +13185,7 @@
   "432b9348e3be0d06": "The server could not prepare triage.",
   "d709f5b9ca38b7d9": "Sending…",
   "55122b5dbc32e6d1": "Provider discovery failed.",
+  "f48ea219e6c1fdda": "You see the first megabyte of this file.",
   "346e42415ac6d374": "Earlier output not shown",
   "fcbb0fb807f28ffe": "Show provider account",
   "ee1504893044fff8": "Maximize thread",
@@ -15068,6 +15077,7 @@
   ],
   "00f16de54bca6811": "Shows this thread's agents",
   "8318d17680f00a82": ["Runs in a sandbox: ", ["sandbox"], ", ", ["state"]],
+  "85e6febf8ed5294c": "Saved files",
   "92f67a0fb7be7d44": "Show older threads",
   "06eaa31e4413f4f0": "Open parent thread",
   "6f85c9695b17c08a": "Open agents",
@@ -15283,6 +15293,7 @@
     "."
   ],
   "2d5a8f8892eb78be": "That sandbox already holds another thread's files.",
+  "bb23253eb8b9565a": "A job of this thread left files in that sandbox, and they couldn’t be saved. Pick another sandbox.",
   "ae2f6df44eb584eb": "New sandbox",
   "04e197f161eedb0d": ["New sandbox · ", ["provider"]],
   "a0491ce8042bddfc": [
@@ -15593,6 +15604,7 @@
   "673d55913b71fbaf": "Can’t run again: its files were removed.",
   "9eed094df25366fa": "Run again in a new sandbox…",
   "151a025ec193075e": ["Earlier attempt, ", ["time"]],
+  "edc384b3e5fab116": ["These are ", ["machine"], "’s files. This thread’s are in its sandbox."],
   "276f30a02e23e13f": "Save",
   "625af5f859fca461": "Show",
   "9313fea9a6aa4268": "Hide",
@@ -15655,6 +15667,30 @@
   "8b49f164b0d03301": ["Read files on ", ["machine"]],
   "0628d7688f4e3ef4": ["Commit ", ["commit"]],
   "350b431c88cee2fc": ["Saved ", ["time"]],
+  "0581c1496edac18d": "Some changes are too large to show.",
+  "862626c67f55eb9d": [
+    [
+      "withheld",
+      "plural",
+      {
+        "one": [["withheld"], " changed file with credentials stays in the sandbox."],
+        "other": [["withheld"], " changed files with credentials stay in the sandbox."]
+      }
+    ]
+  ],
+  "edd0fb457e1a0a89": [
+    [
+      "leftOut",
+      "plural",
+      {
+        "one": [["leftOut"], " file isn’t in the last save, so it isn’t compared."],
+        "other": [["leftOut"], " files aren’t in the last save, so they aren’t compared."]
+      }
+    ]
+  ],
+  "7eb55519c77068a9": "Files with credentials aren’t in the last save, so they aren’t compared.",
+  "4d0f5ba31dba7824": [["path"], " (deleted)"],
+  "7b735cdc1c24c6dd": [["path"], " (link)"],
   "1d162d656bd3dbc8": [
     [
       "count",
@@ -15711,6 +15747,7 @@
   "f59da688682937ad": "The project has a submodule.",
   "6ccebdb1e3937eaf": "More than 2 GB has changed.",
   "3a553710af340ba5": "Saving keeps failing.",
+  "e9eae1e098996ec3": ["until ", ["time"]],
   "f154d53a81b76a58": "On the web or desktop, the thread can go on in another sandbox with its saved files. Once it has returned, it can’t.",
   "c8d4315ff2c615c6": [
     [

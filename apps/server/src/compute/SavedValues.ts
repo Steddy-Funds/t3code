@@ -7,6 +7,8 @@ import {
   type ComputeOperation,
 } from "@t3tools/contracts";
 
+import type { UndoneChanges } from "./workspace/Commits.ts";
+
 export interface ComputeSavedValue {
   readonly name: string;
   readonly value: string;
@@ -186,8 +188,8 @@ export function hideSavedValues(values: Values) {
         return { ...found, paths: found.paths.map((path) => hide(path)) };
     }
   };
-  const commits = <A extends ComputeCommits>(found: A): A => {
-    const { branch, instead, pushProblem } = found;
+  const commits = <A extends ComputeCommits & { readonly undone?: UndoneChanges }>(found: A): A => {
+    const { branch, instead, pushProblem, undone } = found;
     return {
       ...found,
       branch: hide(branch),
@@ -204,6 +206,12 @@ export function hideSavedValues(values: Values) {
         problem.path ? { ...problem, path: hide(problem.path) } : problem,
       ),
       ...(instead && { instead: { ...instead, branch: hide(instead.branch) } }),
+      ...(undone && {
+        undone: {
+          deleted: undone.deleted.map((path) => hide(path)),
+          restored: undone.restored.map((path) => hide(path)),
+        },
+      }),
       ...(pushProblem && {
         pushProblem: {
           ...pushProblem,

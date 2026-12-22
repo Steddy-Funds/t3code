@@ -475,6 +475,9 @@
   "5d9ec13a4496fad2": "Bild konnte nicht gespeichert werden",
   "02a856cd05be1a3a": "Teilen",
   "a2abf7c762846f68": "Bild",
+  "88c715648ede3368": "Aus einer Sandbox können nur Textdateien angezeigt werden.",
+  "c126bfbec487e70b": "Datei wird geladen …",
+  "e849a90b6c270e5c": "Du siehst das erste Megabyte dieser Datei.",
   "0b303b3ba7026e1f": "Dateien",
   "faf75f6f50358378": "Dateizugriff wird geprüft...",
   "c93152b30d9da0fb": "Datei nicht verfügbar",
@@ -503,6 +506,7 @@
   "51b91978b22fe2c8": "Dateien werden gesucht…",
   "f4f273f98f62d092": "Dateien konnten nicht geladen werden",
   "2155bbe204e58369": "Dieser Ordner ist leer",
+  "28b2a6b47da7b29d": "Ein Ordner enthält mehr Dateien, als aufgelistet sind.",
   "98e41f32da95fc81": "Keine passenden Dateien",
   "a4594ce1af1da600": "Dieser Ordner hat mehr Einträge, als aufgelistet werden können.",
   "421f8e0c86477b36": "Die ersten Treffer werden angezeigt. Verfeinere die Suche, um sie einzugrenzen.",
@@ -2095,6 +2099,7 @@
   "dc729a93802e996c": "Diese Verbindung kann keine lokalen Diffs lesen.",
   "7a7ce201c35ad042": "Ordner des Threads wird geladen",
   "5e23ec9df03ed48a": "Keine Änderungen",
+  "61e8fe68d757a365": "Seit dem Start dieser Sandbox hat sich nichts geändert.",
   "43acfa8e58d393a5": "Keine nicht committeten Änderungen",
   "4638e55382990dda": ["Kommentar zu ", ["range"]],
   "1a81ba3d88b688b6": "Ende des Bereichs auswählen",
@@ -3959,6 +3964,7 @@
   "a58daaf61fb23163": ["Auf ", ["machine"], " holen"],
   "5b2584dcf83dcdf5": "Melde dich in den Einstellungen im Web oder auf dem Desktop bei Git an.",
   "0cbf17448762f387": "Ein anderer Rechner",
+  "475244c6df9d6132": "Gesicherte Dateien",
   "e24e37b097fc521a": ["In ", ["editor"], " öffnen"],
   "6e1ce29c65b7790b": [
     [
@@ -7816,6 +7822,7 @@
   "7d88f241238273b2": "In dieser Sandbox ist zu wenig CPU, Arbeitsspeicher oder Speicherplatz frei.",
   "8eb23ae337df4f44": "Diese Sandbox endet vorher. Wähle eine kürzere Zeit.",
   "e9126b5898ae73a6": "In keiner laufenden Sandbox ist Platz.",
+  "94080c06096dcd23": "In der Sandbox ist etwas schiefgelaufen. Versuche es erneut.",
   "14ed568fe04bc717": "Die Sandbox ist nicht erreichbar.",
   "4ebc9c1e94089f19": "Dieser Agent kann nicht in einer Sandbox laufen. Wechsle im Thread zu Codex oder Claude.",
   "98fb5afec156ce31": "Das funktioniert in einer Sandbox nicht.",
@@ -7831,6 +7838,7 @@
   "31c298ab0227d43d": "In der Sandbox läuft noch etwas. Stoppe es zuerst.",
   "42533f0c8982170a": "Threads verwenden diese Sandbox noch.",
   "b0e6a3f41db36fc2": "Eine andere Sandbox-Änderung läuft gerade. Versuche es gleich noch einmal.",
+  "3dbcfd7ae32bab5a": "Die Änderungen lassen sich nicht auflisten: Der Commit, bei dem dieser Thread begann, wurde nicht mit seinen Dateien gespeichert.",
   "6275f3b4d0a1be3c": "Das existiert nicht mehr.",
   "ca525ade4402ab9c": "Der Server hat diese Werte abgelehnt.",
   "7a852a806bf97a90": "Diese Umgebung war mit diesem Konto über T3 Connect nicht erreichbar.",
@@ -13458,6 +13466,7 @@
   "432b9348e3be0d06": "Der Server konnte die Triage nicht vorbereiten.",
   "d709f5b9ca38b7d9": "Wird gesendet…",
   "55122b5dbc32e6d1": "Anbietererkennung fehlgeschlagen.",
+  "f48ea219e6c1fdda": "Du siehst das erste Megabyte dieser Datei.",
   "346e42415ac6d374": "Frühere Ausgabe nicht angezeigt",
   "fcbb0fb807f28ffe": "Anbieterkonto anzeigen",
   "ee1504893044fff8": "Thread maximieren",
@@ -15367,6 +15376,7 @@
   ],
   "00f16de54bca6811": "Shows this thread's agents",
   "8318d17680f00a82": ["Läuft in einer Sandbox: ", ["sandbox"], ", ", ["state"]],
+  "85e6febf8ed5294c": "Gesicherte Dateien",
   "92f67a0fb7be7d44": "Show older threads",
   "06eaa31e4413f4f0": "Übergeordneten Thread öffnen",
   "6f85c9695b17c08a": "Open agents",
@@ -15597,6 +15607,7 @@
     "."
   ],
   "2d5a8f8892eb78be": "In dieser Sandbox liegen schon die Dateien eines anderen Threads.",
+  "bb23253eb8b9565a": "Ein Job dieses Threads hat Dateien in dieser Sandbox hinterlassen, die nicht gespeichert werden konnten. Wähle eine andere Sandbox.",
   "ae2f6df44eb584eb": "Neue Sandbox",
   "04e197f161eedb0d": ["Neue Sandbox · ", ["provider"]],
   "a0491ce8042bddfc": [
@@ -15926,6 +15937,11 @@
   "673d55913b71fbaf": "Erneut ausführen geht nicht: Die Dateien wurden entfernt.",
   "9eed094df25366fa": "In neuer Sandbox erneut ausführen…",
   "151a025ec193075e": ["Früherer Versuch, ", ["time"]],
+  "edc384b3e5fab116": [
+    "Das sind die Dateien auf ",
+    ["machine"],
+    ". Die dieses Threads sind in seiner Sandbox."
+  ],
   "276f30a02e23e13f": "Speichern",
   "625af5f859fca461": "Anzeigen",
   "9313fea9a6aa4268": "Ausblenden",
@@ -15988,6 +16004,36 @@
   "8b49f164b0d03301": ["Dateien auf ", ["machine"], " lesen"],
   "0628d7688f4e3ef4": ["Commit ", ["commit"]],
   "350b431c88cee2fc": ["Gespeichert: ", ["time"]],
+  "0581c1496edac18d": "Einige Änderungen sind zu groß für die Anzeige.",
+  "862626c67f55eb9d": [
+    [
+      "withheld",
+      "plural",
+      {
+        "one": [["withheld"], " geänderte Datei mit Zugangsdaten bleibt in der Sandbox."],
+        "other": [["withheld"], " geänderte Dateien mit Zugangsdaten bleiben in der Sandbox."]
+      }
+    ]
+  ],
+  "edd0fb457e1a0a89": [
+    [
+      "leftOut",
+      "plural",
+      {
+        "one": [
+          ["leftOut"],
+          " Datei ist nicht im letzten gespeicherten Stand und wird deshalb nicht verglichen."
+        ],
+        "other": [
+          ["leftOut"],
+          " Dateien sind nicht im letzten gespeicherten Stand und werden deshalb nicht verglichen."
+        ]
+      }
+    ]
+  ],
+  "7eb55519c77068a9": "Dateien mit Zugangsdaten sind nicht im letzten gespeicherten Stand und werden deshalb nicht verglichen.",
+  "4d0f5ba31dba7824": [["path"], " (gelöscht)"],
+  "7b735cdc1c24c6dd": [["path"], " (Link)"],
   "1d162d656bd3dbc8": [
     [
       "count",
@@ -16044,6 +16090,7 @@
   "f59da688682937ad": "Das Projekt hat ein Submodul.",
   "6ccebdb1e3937eaf": "Mehr als 2 GB haben sich geändert.",
   "3a553710af340ba5": "Das Sichern schlägt immer wieder fehl.",
+  "e9eae1e098996ec3": ["bis ", ["time"]],
   "f154d53a81b76a58": "Im Web oder auf dem Desktop kann der Thread mit seinen gespeicherten Dateien in einer anderen Sandbox weitermachen. Nach der Rückkehr geht das nicht mehr.",
   "c8d4315ff2c615c6": [
     [

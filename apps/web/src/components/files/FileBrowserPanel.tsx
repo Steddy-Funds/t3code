@@ -8,6 +8,7 @@ import {
   type ContextMenuOpenContext as TreeContextMenuOpenContext,
 } from "@pierre/trees";
 import type {
+  ComputeChangesInput,
   ContextMenuSource,
   EnvironmentId,
   ProjectEntriesFailure,
@@ -75,6 +76,10 @@ interface FileBrowserPanelProps {
   /** Host-folder entries use absolute paths. Avoid full traversal: disable expand-all and search only
    * loaded folders. */
   hostFolder?: boolean;
+  /** Lists the files of this thread's sandbox, where `cwd` is. Nothing here can change them. */
+  sandbox?: ComputeChangesInput;
+  /** Told the time of the oldest save that a listed folder comes from, or null when none does. */
+  onSavedAt?: (savedAtMs: number | null) => void;
   onRefreshSelectedFile?: () => void;
   workspaceMutationId: string | null;
   answersPanelFind?: boolean;
@@ -251,7 +256,9 @@ export default function FileBrowserPanel({
   onOpenFilePreview,
   onRefreshSelectedFile,
   workspaceMutationId,
-  hostFolder = false,
+  sandbox,
+  onSavedAt,
+  hostFolder = sandbox !== undefined,
   answersPanelFind = false,
   projectPane,
 }: FileBrowserPanelProps) {
@@ -274,7 +281,8 @@ export default function FileBrowserPanel({
     rootFailure,
     isPending,
     loadingDirectories,
-  } = useDirectoryEntries(environmentId, cwd);
+    truncated,
+  } = useDirectoryEntries(environmentId, cwd, sandbox, onSavedAt);
   const rootRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const rebuildingTreeRef = useRef(false);
@@ -327,7 +335,7 @@ export default function FileBrowserPanel({
         workspaceRoot: cwd,
         isDirectory: item.kind === "directory",
       };
-      const fileMenuItems = fileContextMenu.buildItems(fileTarget);
+      const fileMenuItems = sandbox ? [] : fileContextMenu.buildItems(fileTarget);
       const isFile = entryKindsRef.current.get(relativePath) === "file";
       const canOpenPreview =
         onOpenFilePreview !== undefined && isFile && isMarkdownPreviewFile(relativePath);
@@ -339,7 +347,7 @@ export default function FileBrowserPanel({
             ...(isFile ? [{ id: "open-in-new-tab", label: gt`Open in new tab` }] : []),
             ...(canOpenPreview ? [{ id: "open-preview", label: gt`Open preview` }] : []),
             ...fileMenuItems,
-            ...(downloadFile && item.kind !== "directory"
+            ...(downloadFile && !sandbox && item.kind !== "directory"
               ? [{ id: "download", label: gt({ context: "verb, saves a file" })`Download` }]
               : []),
             { id: "copy-path", label: gt`Copy path` },
@@ -936,7 +944,12 @@ export default function FileBrowserPanel({
           <T>More matches available. Refine your search.</T>
         </div>
       ) : null}
-      {(!ready || pathSearch.isPending) && !(projectPane && error) && (
+      {sandbox && truncated ? (
+        <div className="px-3 py-1 text-xs text-muted-foreground">
+          <T>A folder here holds more files than are listed.</T>
+        </div>
+      ) : null}
+      {(!ready || pathSearch.isPending) && !((projectPane || sandbox) && error) && (
         <div
           role="status"
           className={

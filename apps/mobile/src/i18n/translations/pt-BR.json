@@ -463,6 +463,9 @@
   "5d9ec13a4496fad2": "Não foi possível salvar a imagem",
   "02a856cd05be1a3a": "Compartilhar",
   "a2abf7c762846f68": "Imagem",
+  "88c715648ede3368": "De um sandbox, só é possível mostrar arquivos de texto.",
+  "c126bfbec487e70b": "Carregando arquivo…",
+  "e849a90b6c270e5c": "Você vê o primeiro megabyte deste arquivo.",
   "0b303b3ba7026e1f": "Arquivos",
   "faf75f6f50358378": "Verificando acesso aos arquivos...",
   "c93152b30d9da0fb": "Arquivo indisponível",
@@ -491,6 +494,7 @@
   "51b91978b22fe2c8": "Pesquisando arquivos…",
   "f4f273f98f62d092": "Não foi possível carregar os arquivos",
   "2155bbe204e58369": "Esta pasta está vazia",
+  "28b2a6b47da7b29d": "Uma pasta tem mais arquivos do que os listados.",
   "98e41f32da95fc81": "Nenhum arquivo correspondente",
   "a4594ce1af1da600": "Esta pasta tem mais itens do que é possível listar.",
   "421f8e0c86477b36": "Mostrando as primeiras correspondências. Refine a pesquisa para reduzi-las.",
@@ -2131,6 +2135,7 @@
   "dc729a93802e996c": "Esta conexão não pode ler diffs locais.",
   "7a7ce201c35ad042": "Carregando a pasta da thread",
   "5e23ec9df03ed48a": "Nenhuma alteração",
+  "61e8fe68d757a365": "Nada mudou desde que este sandbox foi iniciado.",
   "43acfa8e58d393a5": "Nenhuma alteração sem commit",
   "4638e55382990dda": ["Comentar em ", ["range"]],
   "1a81ba3d88b688b6": "Selecione o fim do intervalo",
@@ -3979,6 +3984,7 @@
   "a58daaf61fb23163": ["Trazer para ", ["machine"]],
   "5b2584dcf83dcdf5": "Entre no Git em Configurações, na web ou no desktop.",
   "0cbf17448762f387": "Outra máquina",
+  "475244c6df9d6132": "Arquivos salvos",
   "e24e37b097fc521a": ["Abrir no ", ["editor"]],
   "6e1ce29c65b7790b": [
     [
@@ -7786,6 +7792,7 @@
   "7d88f241238273b2": "Esse sandbox tem pouca CPU, memória ou disco livre.",
   "8eb23ae337df4f44": "Esse sandbox para antes disso. Escolha um tempo menor.",
   "e9126b5898ae73a6": "Nenhum sandbox em execução tem espaço.",
+  "94080c06096dcd23": "Algo deu errado no sandbox. Tente novamente.",
   "14ed568fe04bc717": "Não é possível acessar o sandbox.",
   "4ebc9c1e94089f19": "Este agente não pode rodar em um sandbox. Mude o thread para Codex ou Claude.",
   "98fb5afec156ce31": "Isso não funciona em um sandbox.",
@@ -7801,6 +7808,7 @@
   "31c298ab0227d43d": "Ainda há algo rodando no sandbox. Pare isso primeiro.",
   "42533f0c8982170a": "Ainda há threads usando esse sandbox.",
   "b0e6a3f41db36fc2": "Outra alteração de sandbox está em andamento. Tente novamente em instantes.",
+  "3dbcfd7ae32bab5a": "Não é possível listar as alterações: o commit em que esta thread começou não foi salvo com os arquivos dela.",
   "6275f3b4d0a1be3c": "Isso não existe mais.",
   "ca525ade4402ab9c": "O servidor recusou estes valores.",
   "7a852a806bf97a90": "Não foi possível acessar esse ambiente pelo T3 Connect com esta conta.",
@@ -13397,6 +13405,7 @@
   "432b9348e3be0d06": "O servidor não conseguiu preparar a triagem.",
   "d709f5b9ca38b7d9": "Enviando…",
   "55122b5dbc32e6d1": "A descoberta de provedores falhou.",
+  "f48ea219e6c1fdda": "Você vê o primeiro megabyte deste arquivo.",
   "346e42415ac6d374": "Saída anterior não mostrada",
   "fcbb0fb807f28ffe": "Mostrar conta do provedor",
   "ee1504893044fff8": "Maximizar thread",
@@ -15304,6 +15313,7 @@
   ],
   "00f16de54bca6811": "Shows this thread's agents",
   "8318d17680f00a82": ["Roda em um sandbox: ", ["sandbox"], ", ", ["state"]],
+  "85e6febf8ed5294c": "Arquivos salvos",
   "92f67a0fb7be7d44": "Show older threads",
   "06eaa31e4413f4f0": "Abrir a thread principal",
   "6f85c9695b17c08a": "Open agents",
@@ -15530,6 +15540,7 @@
     "."
   ],
   "2d5a8f8892eb78be": "Esse sandbox já contém os arquivos de outra thread.",
+  "bb23253eb8b9565a": "Um job desta thread deixou arquivos nesse sandbox e não foi possível salvá-los. Escolha outro sandbox.",
   "ae2f6df44eb584eb": "Novo sandbox",
   "04e197f161eedb0d": ["Novo sandbox · ", ["provider"]],
   "a0491ce8042bddfc": [
@@ -15855,6 +15866,11 @@
   "673d55913b71fbaf": "Não é possível executar de novo: os arquivos foram removidos.",
   "9eed094df25366fa": "Executar de novo em um novo sandbox…",
   "151a025ec193075e": ["Tentativa anterior, ", ["time"]],
+  "edc384b3e5fab116": [
+    "Estes são os arquivos de ",
+    ["machine"],
+    ". Os desta thread estão no sandbox dela."
+  ],
   "276f30a02e23e13f": "Salvar",
   "625af5f859fca461": "Mostrar",
   "9313fea9a6aa4268": "Ocultar",
@@ -15917,6 +15933,33 @@
   "8b49f164b0d03301": ["Ler arquivos em ", ["machine"]],
   "0628d7688f4e3ef4": ["Commit ", ["commit"]],
   "350b431c88cee2fc": ["Salvos: ", ["time"]],
+  "0581c1496edac18d": "Algumas alterações são grandes demais para mostrar.",
+  "862626c67f55eb9d": [
+    [
+      "withheld",
+      "plural",
+      {
+        "one": [["withheld"], " arquivo alterado com credenciais fica no sandbox."],
+        "other": [["withheld"], " arquivos alterados com credenciais ficam no sandbox."]
+      }
+    ]
+  ],
+  "edd0fb457e1a0a89": [
+    [
+      "leftOut",
+      "plural",
+      {
+        "one": [["leftOut"], " arquivo não está no último salvamento, então não é comparado."],
+        "other": [
+          ["leftOut"],
+          " arquivos não estão no último salvamento, então não são comparados."
+        ]
+      }
+    ]
+  ],
+  "7eb55519c77068a9": "Arquivos com credenciais não estão no último salvamento, então não são comparados.",
+  "4d0f5ba31dba7824": [["path"], " (excluído)"],
+  "7b735cdc1c24c6dd": [["path"], " (link)"],
   "1d162d656bd3dbc8": [
     [
       "count",
@@ -15973,6 +16016,7 @@
   "f59da688682937ad": "O projeto tem um submódulo.",
   "6ccebdb1e3937eaf": "Mais de 2 GB foram alterados.",
   "3a553710af340ba5": "O salvamento continua falhando.",
+  "e9eae1e098996ec3": ["até ", ["time"]],
   "f154d53a81b76a58": "Na web ou no desktop, a thread pode continuar em outro sandbox com os arquivos salvos dela. Depois que ela voltar, isso não será mais possível.",
   "c8d4315ff2c615c6": [
     [

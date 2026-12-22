@@ -35,6 +35,7 @@ import * as Schema from "effect/Schema";
 
 import * as GitManager from "../../../git/GitManager.ts";
 import { ComputeStore } from "../../../compute/ComputeStore.ts";
+import { ownBranches } from "../../../compute/Core.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as PullRequestSyncReactor from "../../../orchestration-v2/PullRequestSyncReactor.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
@@ -748,8 +749,11 @@ const make = Effect.gen(function* () {
     return comments.map((comment) => placed.get(comment)!);
   });
 
-  /** The only branch a thread in a sandbox has pull requests for. Undefined for any other thread. */
-  const sandboxBranch = Effect.fn("PullRequestsToolkit.sandboxBranch")(function* (
+  /**
+   * The only branches a thread in a sandbox has pull requests for, the newest first. Undefined for
+   * any other thread.
+   */
+  const sandboxBranches = Effect.fn("PullRequestsToolkit.sandboxBranches")(function* (
     threadId: ThreadId,
   ) {
     const { compute } = yield* McpInvocationContext.McpInvocationContext;
@@ -758,7 +762,7 @@ const make = Effect.gen(function* () {
       Effect.map((row) => row?.value.work),
       Effect.mapError((cause) => new PullRequestForgeError({ cause })),
     );
-    if (work?.named) return work.branch;
+    if (work?.named) return ownBranches(work);
     return yield* new PullRequestForgeError({
       local: "sandbox-branch",
       detail:
@@ -766,17 +770,18 @@ const make = Effect.gen(function* () {
     });
   });
 
-  /** The thread's pull request for its sandbox's branch. No other is within its reach. */
+  /** The thread's pull request for a branch of its sandbox. No other is within its reach. */
   const locateOwn = Effect.fn("PullRequestsToolkit.locateOwn")(function* (
     thread: OrchestrationV2ThreadShell,
-    branch: string,
+    branches: readonly string[],
     input: ThreadPullRequestInput,
   ) {
+    const within = input.number === undefined ? branches.slice(0, 1) : branches;
     const repository = input.repository?.toLowerCase();
     const links = threadPullRequestsOf(thread).filter(
       (link) =>
         link.source !== "stack-dismissed" &&
-        (link.snapshot === null || link.snapshot.headBranch === branch) &&
+        (link.snapshot === null || within.includes(link.snapshot.headBranch)) &&
         (input.number === undefined || link.number === input.number) &&
         (repository === undefined || link.repository.toLowerCase() === repository),
     );
@@ -785,15 +790,14 @@ const make = Effect.gen(function* () {
       const headBranch =
         snapshot?.headBranch ??
         (yield* pullRequests.summary(ref).pipe(Effect.mapError(forgeFailure))).headBranch;
-      if (headBranch === branch) return { target: { host, repository, number, url }, ref };
+      if (within.includes(headBranch)) return { target: { host, repository, number, url }, ref };
     }
     return yield* new PullRequestForgeError({
       local: "sandbox-branch",
-      detail: `A thread in a sandbox only reaches the pull request of its own branch, ${branch}. ${
+      detail:
         input.number === undefined
-          ? "There is none yet: open it with pull_request_create."
-          : "Leave out number and repository to use that one."
-      }`,
+          ? `There is no pull request of this thread's branch ${within.join()} yet: open it with pull_request_create.${branches.length > 1 ? " For an earlier branch's, pass number." : ""}`
+          : `A thread in a sandbox only reaches the pull requests of its own branches: ${branches.join(", ")}. Leave out number and repository to use the first one's.`,
     });
   });
 
@@ -804,7 +808,7 @@ const make = Effect.gen(function* () {
     if (project === undefined) {
       return yield* new PullRequestProjectNotFoundError({ repository: input.repository ?? "" });
     }
-    const own = yield* sandboxBranch(thread.id);
+    const own = yield* sandboxBranches(thread.id);
     if (own !== undefined) return { thread, project, ...(yield* locateOwn(thread, own, input)) };
     // Status sync sets branchPullRequest later, so a PR this thread just opened counts too,
     // unless it is another branch's.
@@ -1446,14 +1450,15 @@ const make = Effect.gen(function* () {
           return yield* new PullRequestProjectNotFoundError({ repository: "" });
         }
         const cwd = yield* pullRequestCwd(thread, project);
-        const pushedBranch = yield* sandboxBranch(thread.id);
+        const own = yield* sandboxBranches(thread.id);
+        const pushedBranch = own && (input.head ?? own[0]);
         if (
-          pushedBranch !== undefined &&
-          (input.private === true || (input.head ?? pushedBranch) !== pushedBranch)
+          own !== undefined &&
+          (input.private === true || !own.some((branch) => branch === pushedBranch))
         ) {
           return yield* new PullRequestForgeError({
             local: "sandbox-branch",
-            detail: `A thread in a sandbox opens its pull request from its own branch, ${pushedBranch}, as push_compute_commits pushed it. Leave out head and private.`,
+            detail: `A thread in a sandbox opens its pull requests from its own branches, as push_compute_commits pushed them: ${own.join(", ")}. Leave out private, and leave out head for the first of them.`,
           });
         }
         const create = (

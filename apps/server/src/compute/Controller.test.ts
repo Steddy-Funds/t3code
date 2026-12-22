@@ -682,7 +682,14 @@ const bySetting = Effect.fn("compute.bySetting")(function* () {
     snoozedAt: null,
     lastVisitedAt: null,
   };
-  const threads = { findThread: (id: ThreadId) => Effect.succeed({ ...thread, id }) };
+  const task: OrchestrationV2AppThread = {
+    ...thread,
+    id: otherId,
+    lineage: { ...thread.lineage, parentThreadId: threadId, relationshipToParent: "subagent" },
+  };
+  const threads = {
+    findThread: (id: ThreadId) => Effect.succeed(id === otherId ? task : thread),
+  };
   const ports: ControllerPorts = {
     ...made.ports,
     policy: {
@@ -1691,7 +1698,7 @@ it.effect("starts a task from its parent's files, in a smaller sandbox", () =>
       parentThreadId: threadId,
       runtimeMode: "full-access",
       interactionMode: "default",
-      inheritedGrantIds: [],
+      inheritedGrantIds: [ComputeGrantId.make(`setting:${docker.adapterId}`)],
       createdAtMs: now,
     });
     const snapshotDigest = yield* service.parentFiles(otherId);
@@ -1715,7 +1722,7 @@ it.effect("starts a task from its parent's files, in a smaller sandbox", () =>
     const sizes = [];
     for (const id of [threadId, otherId]) {
       const receipt = yield* store.operations.byRequest({
-        namespace: fingerprint([{ kind: "thread", threadId: id }, id]),
+        namespace: fingerprint(["thread", id]),
         threadId: id,
         verb: "create",
         clientRequestId: "start:0",

@@ -331,6 +331,14 @@ export const awaitBound = <E>(
   );
 };
 
+/** Beside a menu entry that would take the server's folder, and not the sandbox's files. */
+export const NOT_FROM_SANDBOX = msg("Not from a sandbox");
+
+/** Where such an action was opened anyway. */
+export const RETURN_FROM_SANDBOX_FIRST = msg(
+  "This would use the files on the thread’s machine, not the ones in its sandbox. To go ahead, return the thread there first. Files changed in the sandbox stay in the sandbox.",
+);
+
 /** Sandboxes an administrator could still approve: running, managed and reporting. */
 export function grantableTargets(
   inventory: ComputeInventory | null,

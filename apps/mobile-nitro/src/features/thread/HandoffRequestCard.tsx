@@ -7,6 +7,7 @@ import {
   type HandoffRequestItem,
   handoffRequestTarget,
 } from "@t3tools/client-runtime/handoff-request";
+import { RETURN_FROM_SANDBOX_FIRST } from "@t3tools/client-runtime/state/compute";
 import {
   linkRequestFailureMessage,
   type LinkableMachine,
@@ -39,6 +40,7 @@ import {
   useCanMoveThreads,
   useLinkableMachines,
 } from "../../state/peerLinks.ts";
+import { useThreadSandboxed } from "../../state/compute.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { useEnvironmentScope } from "../../state/server.ts";
 import { threadOutboxAtom } from "../../state/threadOutbox.ts";
@@ -124,6 +126,10 @@ function PendingHandoffRequest(props: {
   const m = useMessages();
   const { item } = props;
   const canMove = useCanMoveThreads(props.environmentId);
+  const sandboxed = useThreadSandboxed({
+    environmentId: props.environmentId,
+    threadId: item.threadId,
+  });
   const optionsAtom = threadHandoffEnvironment.options({
     environmentId: props.environmentId,
     input: { threadId: item.threadId },
@@ -146,10 +152,11 @@ function PendingHandoffRequest(props: {
       (entry) => entry.environmentId === props.environmentId && entry.threadId === item.threadId,
     ),
   );
-  const options = targetsData?.options ?? [];
+  const options = sandboxed ? [] : (targetsData?.options ?? []);
   const mayLinkHere = useAtomValue(peerLinkEnvironment.link.permissionAtom(props.environmentId));
   const linkable = handoffLinkCandidates(useLinkableMachines(props.environmentId, true)).filter(
     (machine) =>
+      !sandboxed &&
       targetsData !== null &&
       mayLinkHere &&
       !options.some((option) => option.environmentId === machine.environmentId),
@@ -268,21 +275,23 @@ function PendingHandoffRequest(props: {
           {m(msg("Move this thread to another machine?"))}
         </Text>
         <RequestNote>
-          {outboxWaiting
-            ? m(
-                msg(
-                  "A message is still waiting to send from this device. Send or discard it first.",
-                ),
-              )
-            : targetsData === null
-              ? (targetsError ?? m(msg("Asking linked machines…")))
-              : options.length === 0 && linkable.length === 0
-                ? m(msg("This machine has no linked machines."))
-                : m(
-                    msg(
-                      "It moves with its conversation and its code, uncommitted changes included. This copy becomes read-only.",
-                    ),
-                  )}
+          {sandboxed
+            ? m(RETURN_FROM_SANDBOX_FIRST)
+            : outboxWaiting
+              ? m(
+                  msg(
+                    "A message is still waiting to send from this device. Send or discard it first.",
+                  ),
+                )
+              : targetsData === null
+                ? (targetsError ?? m(msg("Asking linked machines…")))
+                : options.length === 0 && linkable.length === 0
+                  ? m(msg("This machine has no linked machines."))
+                  : m(
+                      msg(
+                        "It moves with its conversation and its code, uncommitted changes included. This copy becomes read-only.",
+                      ),
+                    )}
         </RequestNote>
       </View>
       {error !== null ? (

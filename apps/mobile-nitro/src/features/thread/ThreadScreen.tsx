@@ -7,6 +7,7 @@ import {
   threadCanStartHandoff,
   threadHandoffClosesComposer,
 } from "@t3tools/client-runtime/state/peerLinks";
+import { NOT_FROM_SANDBOX } from "@t3tools/client-runtime/state/compute";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { resolveProjectDisplayTitle } from "@t3tools/client-runtime/state/project-grouping";
@@ -716,6 +717,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   const promotion = promotionThread
     ? threadPromotionAction(promotionThread, promotionSupported, m)
     : null;
+  const sandboxed = useThreadSandboxed(threadRef);
   const threadMenuItems = [
     ...(promotion
       ? [
@@ -779,7 +781,8 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             id: "thread-move-workspace",
             title: m(msg("Move to project…")),
             icon: "folder",
-            disabled: !threadRuntimeCanArchive(shell.runtime),
+            ...(sandboxed ? { subtitle: m(NOT_FROM_SANDBOX) } : {}),
+            disabled: sandboxed || !threadRuntimeCanArchive(shell.runtime),
             onPress: () => navigation.push("ThreadWorkspace", { ...threadRef, mode: "project" }),
           },
         ]
@@ -790,7 +793,8 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             id: "thread-handoff",
             title: m(msg("Continue on another machine")),
             icon: "arrow.up.right",
-            disabled: !threadRuntimeCanArchive(shell.runtime),
+            ...(sandboxed ? { subtitle: m(NOT_FROM_SANDBOX) } : {}),
+            disabled: sandboxed || !threadRuntimeCanArchive(shell.runtime),
             onPress: () => navigation.push("ThreadHandoff", threadRef),
           },
         ]
@@ -1050,7 +1054,6 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
 
   // apps/mobile shows these beside its floating working control; here they are header buttons.
   // Files and Git act on the server's own checkout, not on the thread's sandbox.
-  const sandboxed = useThreadSandboxed(threadRef);
   const headerActions = [
     ...(inspectorPreview?.onBackToAgents === undefined
       ? []

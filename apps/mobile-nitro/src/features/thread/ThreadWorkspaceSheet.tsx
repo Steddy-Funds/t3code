@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { RETURN_FROM_SANDBOX_FIRST } from "@t3tools/client-runtime/state/compute";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import {
@@ -16,6 +17,7 @@ import { Text, View } from "nitro-ui-renderer";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { useIsFocused } from "../../lib/screenState.ts";
 import type { DetailRoutes } from "../../routes.ts";
+import { useThreadSandboxed } from "../../state/compute.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import {
@@ -42,8 +44,13 @@ export function MissingWorkspaceCard(props: {
   const m = useMessages();
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const permitted = useCanMoveThreadWorkspace(thread.environmentId);
+  const sandboxed = useThreadSandboxed({
+    environmentId: thread.environmentId,
+    threadId: thread.id,
+  });
   const canMove =
     permitted &&
+    !sandboxed &&
     thread.archivedAt === null &&
     thread.lineage.relationshipToParent !== "subagent" &&
     threadCanStartHandoff(thread.handoff);
@@ -119,6 +126,7 @@ export function ThreadWorkspaceSheet() {
       !project.isScratch &&
       (project.id !== thread?.projectId || thread.worktreePath !== null),
   );
+  const sandboxed = useThreadSandboxed({ environmentId, threadId });
   const [selection, setSelection] = useState<ProjectId | "scratch" | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -162,11 +170,13 @@ export function ThreadWorkspaceSheet() {
       background={theme.sheet}
     >
       <Text key="intro" fontSize={14} color={theme.secondary} numberOfLines={0}>
-        {mode === "scratch"
-          ? m(msg("This thread will continue in an empty folder. Its conversation stays here."))
-          : m(msg("The conversation stays with the thread. Files stay in their current folder."))}
+        {sandboxed
+          ? m(RETURN_FROM_SANDBOX_FIRST)
+          : mode === "scratch"
+            ? m(msg("This thread will continue in an empty folder. Its conversation stays here."))
+            : m(msg("The conversation stays with the thread. Files stay in their current folder."))}
       </Text>
-      {mode === "project" && source ? (
+      {!sandboxed && mode === "project" && source ? (
         <View key="source" layout={{ gap: 4 }}>
           <Text fontSize={14} fontWeight="medium" color={theme.foreground}>
             {m(msg("Current folder"))}
@@ -176,7 +186,7 @@ export function ThreadWorkspaceSheet() {
           </Text>
         </View>
       ) : null}
-      {mode === "project" ? (
+      {!sandboxed && mode === "project" ? (
         <GroupedSection key="choices">
           {projects.map((project) => {
             const selected = selection === project.id;
@@ -277,7 +287,7 @@ export function ThreadWorkspaceSheet() {
         }
         tone="primary"
         fullWidth
-        disabled={pending || (mode === "project" && selection === null)}
+        disabled={sandboxed || pending || (mode === "project" && selection === null)}
         onPress={() => void submit()}
       />
     </ScrollPage>

@@ -60,6 +60,7 @@ import { useSecondClock } from "../../lib/useSecondClock.ts";
 import { type MessageResolver, useMessages } from "../../i18n/messages.ts";
 import { selectSplitDetail, useSplitRole } from "../../navigation/splitView.ts";
 import type { DetailRoutes } from "../../routes.ts";
+import { readThreadSandboxed } from "../../state/compute.ts";
 import { beginNewChat, updateNewChat } from "../../state/newChat.ts";
 import { threadHandoffEnvironment } from "../../state/peerLinks.ts";
 import { projectEnvironment } from "../../state/projects.ts";
@@ -1318,13 +1319,19 @@ function ThreadListRowView(props: ThreadRowData) {
     const moveWorkspacePermitted = appAtomRegistry.get(
       projectEnvironment.moveThreadWorkspace.permissionAtom(thread.environmentId),
     );
+    const sandboxed = readThreadSandboxed({
+      environmentId: thread.environmentId,
+      threadId: thread.id,
+    });
     const canMoveWorkspace =
+      !sandboxed &&
       moveWorkspacePermitted &&
       config?.environment.capabilities.threadWorkspaceMoves === true &&
       thread.lineage.relationshipToParent !== "subagent" &&
       threadCanStartHandoff(thread.handoff) &&
       thread.archivedAt === null;
     const canContinueElsewhere =
+      !sandboxed &&
       handoffPermitted &&
       offersLinkedEnvironments(config) &&
       thread.handoff?.state !== "departed" &&
@@ -1345,6 +1352,7 @@ function ThreadListRowView(props: ThreadRowData) {
       canMoveWorkspace,
       canContinueElsewhere,
       canTurnIntoProject:
+        !sandboxed &&
         thread.worktreePath !== null &&
         project?.isScratch === true &&
         config?.environment.capabilities.threadProjectFromScratch === true,

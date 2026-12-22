@@ -37,11 +37,7 @@ import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
-import {
-  grantExpiresAtMs,
-  isActiveGrant,
-  parseLines,
-} from "./sandbox.logic";
+import { grantExpiresAtMs, isActiveGrant, parseLines } from "./sandbox.logic";
 import { MachineAccessFields } from "./MachineAccessFields";
 import { DurationField, SandboxView } from "./SandboxView";
 import { useSandboxRequest } from "./useSandboxRequest";

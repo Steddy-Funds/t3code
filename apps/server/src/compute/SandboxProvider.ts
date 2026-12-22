@@ -2,6 +2,7 @@
 // could start a stopped sandbox, which is why it is used through the drivers' `enter` alone.
 import type {
   ComputeFailure,
+  ComputeOperationId,
   ComputeProvision,
   ComputeReuseCost,
   ComputeSandboxTarget,
@@ -10,7 +11,11 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 
 import type * as ProcessRunner from "../processRunner.ts";
-import { failure } from "./Core.ts";
+import { failure, fingerprint } from "./Core.ts";
+
+/** What a person sees in the provider's own listing, on every provider alike. */
+export const sandboxName = (operationId: ComputeOperationId) =>
+  `t3-${fingerprint(operationId).slice(0, 32)}`;
 
 export interface SandboxRow {
   readonly resourceId: string;

@@ -11,7 +11,7 @@ import * as Schema from "effect/Schema";
 
 import * as ProcessRunner from "../../processRunner.ts";
 import { failure } from "../Core.ts";
-import { runCli, type SandboxProvider, type SandboxRow } from "../SandboxProvider.ts";
+import { runCli, sandboxName, type SandboxProvider, type SandboxRow } from "../SandboxProvider.ts";
 
 const LABEL = "t3Operation";
 const GIB = 1024 ** 3;
@@ -133,6 +133,8 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
             "private",
             "--label",
             `${LABEL}=${operationId}`,
+            "--name",
+            sandboxName(operationId),
           ],
           timeout: "5 minutes",
         })

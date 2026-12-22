@@ -7,8 +7,8 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as ProcessRunner from "../../processRunner.ts";
-import { failure, fingerprint } from "../Core.ts";
-import { runCli, type SandboxProvider, type SandboxRow } from "../SandboxProvider.ts";
+import { failure } from "../Core.ts";
+import { runCli, sandboxName, type SandboxProvider, type SandboxRow } from "../SandboxProvider.ts";
 
 const MIB = 1024 * 1024;
 const PRODUCT = "shell";
@@ -90,7 +90,7 @@ export const makeSbx = Effect.fn("SbxDriver.make")(function* (command: string) {
       const browser = yield* sbx(["settings", "get", "browser.enabled", "--json"]);
       if ((yield* decode(readHostBrowser, browser)).value)
         return yield* failure("denied", "provider");
-      const name = `t3-${fingerprint(operationId).slice(0, 32)}`;
+      const name = sandboxName(operationId);
       if ((yield* list).some((row) => row.name === name))
         return yield* failure("request_conflict", "idempotency");
       yield* claim(name);

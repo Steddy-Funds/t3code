@@ -581,7 +581,7 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       assert.equal(create.length, 1);
       assert.match(
         create[0] ?? "",
-        /^boat --no-update --json new --type default --ttl 3(?:600|599) --no-env --visibility private --label t3Operation=create-1$/,
+        /^boat --no-update --json new --type default --ttl 3(?:600|599) --no-env --visibility private --label t3Operation=create-1 --name t3-[0-9a-f]{32}$/,
       );
       assert.deepEqual(yield* failed(drivers.create(route, input)), {
         code: "request_conflict",

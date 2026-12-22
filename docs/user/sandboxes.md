@@ -84,7 +84,7 @@ Stop anything still running in the sandbox before you return.
 
 Under **Access** you choose what each thread may use and until when, and can revoke it at any time. Revoking also stops everything still running with that access, including in threads this one started. A job counts as running until the sandbox confirms that it ended.
 
-A thread can also get access to a linked machine itself, without a sandbox. Reading and changing files there is limited to the folders you list and runs no commands. **Run commands** is different: commands run as the user T3 Code runs as and can reach everything that user can, whatever folders you list. Threads started by a thread with full access get the same access.
+A thread can also get access to a linked machine itself, without a sandbox. Reading and changing files there is limited to the folders you list and runs no commands. **Run commands** is different: commands run as the user T3 Code runs as and can reach everything that user can, whatever folders you list. If a command there leaves a background program that T3 Code can't find, the command still ends, and its output says that something may still be running. Threads started by a thread with full access get the same access.
 
 ## Watch use and cost
 

@@ -271,15 +271,6 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       );
       assert(left.status.state === "exited");
       assert.equal(yield* Effect.promise(() => NodeFSP.readFile(`${root}/late`, "utf8")), "late\n");
-      // Without its environment and session only the pipe it inherited gives it away.
-      const hidden = yield* exec(
-        "env -i setsid sh -c 'exec >/dev/null 2>&1; sleep 0.7; echo hidden > late' & sleep 0.1",
-      );
-      assert(hidden.status.state === "exited");
-      assert.equal(
-        yield* Effect.promise(() => NodeFSP.readFile(`${root}/late`, "utf8")),
-        "hidden\n",
-      );
       const { jobId } = yield* exec(
         "setsid sh -c 'exec >/dev/null 2>&1; echo $$ > pid; sleep 60' & sleep 0.1; echo done",
         { detached: true },
@@ -301,6 +292,54 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       const late = yield* exec("sleep 60", { ttlMs: 500 });
       assert(late.status.state === "exited");
       assert.equal(late.status.exit.kind, "terminated");
+    }),
+  );
+
+  it.effect("ends a job whose daemon can't be found, and says that it may still run", () =>
+    Effect.gen(function* () {
+      const { channel, message, root, exec, events } = yield* worker;
+      const pid = (name: string) =>
+        Effect.promise(async () => Number(await NodeFSP.readFile(`${root}/${name}`, "utf8")));
+      // Without its environment and session, only the pipes it inherited give it away.
+      const daemon = (name: string) =>
+        `env -i setsid sh -c 'echo $$ > ${name}; while sleep 0.1; do echo tick; done' & sleep 0.3`;
+      yield* Effect.addFinalizer(() =>
+        Effect.forEach(["left", "stopped", "late"], (name) =>
+          pid(name).pipe(
+            Effect.map((found) => process.kill(-found, "SIGKILL")),
+            Effect.ignoreCause,
+          ),
+        ),
+      );
+      const left = yield* exec(`${daemon("left")}; exit 3`);
+      assert(left.status.state === "exited");
+      assert.deepInclude(left.status.exit, { kind: "exited", exitCode: 3 });
+      assert.include(left.status.output?.stderr, "may still be running");
+      const [ended, late] = yield* Effect.all(
+        [
+          Effect.gen(function* () {
+            const { jobId } = yield* exec(`${daemon("stopped")}; sleep 60`, { detached: true });
+            yield* events(jobId).pipe(
+              Stream.takeUntil((event) => text([event]).includes("tick")),
+              Stream.runDrain,
+            );
+            const result = yield* channel.request(message({ kind: "cancel", jobId }));
+            assert(result.kind === "job");
+            return result.status;
+          }),
+          exec(`${daemon("late")}; sleep 60`, { ttlMs: 2000 }).pipe(
+            Effect.map((job) => job.status),
+          ),
+        ],
+        { concurrency: 2 },
+      );
+      for (const status of [ended, late]) {
+        assert(status.state === "exited");
+        assert.equal(status.exit.kind, "terminated");
+        assert.include(status.output?.stderr, "may still be running");
+      }
+      // It goes on writing to its output, which must not end it.
+      assert.match(yield* processState(yield* pid("left")), /\) [SR] /);
     }),
   );
 

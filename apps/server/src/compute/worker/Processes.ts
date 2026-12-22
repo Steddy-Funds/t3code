@@ -51,11 +51,17 @@ async function posixProcesses(leader: number) {
 export const jobProcesses = (platform: NodeJS.Platform, marker: string, leader: number) =>
   platform === "linux" ? linuxProcesses(marker, leader) : posixProcesses(leader);
 
+/** Skips a process that is gone, or that belongs to another user, such as one under `sudo`. */
 export function signalProcess(pid: number, signal: NodeJS.Signals) {
   try {
     process.kill(pid, signal);
   } catch (error) {
-    if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
+    if (!(
+      error instanceof Error &&
+      "code" in error &&
+      /^(?:ESRCH|EPERM)$/.test(String(error.code))
+    ))
+      throw error;
   }
 }
 

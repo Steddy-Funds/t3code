@@ -126,8 +126,8 @@ export const ComputeWorkerCommand = Schema.Union([
   Schema.Struct({
     kind: Schema.Literals(["inspect", "cancel"]),
     jobId: ComputeJobId,
-    /** Also returns what a job that still runs has printed. */
-    output: Schema.optionalKey(Schema.Literal(true)),
+    /** How many characters of each stream to return, also from a job that still runs. */
+    output: Schema.optionalKey(PositiveInt),
   }),
   Schema.Struct({
     kind: Schema.Literal("terminal"),

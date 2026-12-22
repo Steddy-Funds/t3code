@@ -258,7 +258,7 @@ export function jobs(ports: ControllerPorts) {
   // provable, after that grant is revoked or expires.
   const ask = Effect.fn("ComputeController.askJob")(function* (
     jobId: ComputeJobId,
-    { end, output }: { readonly end?: true; readonly output?: true } = {},
+    { end, output }: { readonly end?: true; readonly output?: number } = {},
   ) {
     const { value: job } = yield* required(yield* store.jobs.get(jobId), "job");
     if (complete(job) && !output) return { job, running: false };
@@ -428,13 +428,16 @@ export function jobs(ports: ControllerPorts) {
 
   const jobOutput = Effect.fn("ComputeService.jobOutput")(function* (
     actor: ComputeActor,
-    input: ComputeJobInput,
+    input: ComputeJobInput & { readonly chars: number },
   ): Effect.fn.Return<ComputeJobResult, ComputeFailure | ComputeStoreError> {
     const { job: known } = yield* access(actor, input);
-    const asked = ask(input.jobId, { output: true });
+    const asked = ask(input.jobId, { output: input.chars });
     // Only its worker has the output, and what became of the job is known without it.
     const { job, output } = yield* complete(known)
-      ? asked.pipe(Effect.orElseSucceed(() => ({ job: known, output: undefined })))
+      ? asked.pipe(
+          Effect.timeout("15 seconds"),
+          Effect.orElseSucceed(() => ({ job: known, output: undefined })),
+        )
       : asked;
     return { kind: "job", job, ...(output && { output }) };
   }, publicResult);

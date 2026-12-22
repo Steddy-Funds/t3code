@@ -3388,8 +3388,9 @@ it.effect.each(["sandbox", "raw"] as const)(
       assert.isTrue(yield* running);
       const asked = { threadId, jobId: job.jobId };
       yield* service.jobEvents(owner, { ...asked, after: 0 }).pipe(Stream.take(1), Stream.runDrain);
-      assert.equal((yield* service.jobOutput(owner, asked)).output?.stdout, "up\n");
-      yield* service.jobOutput(other, { ...asked, threadId: otherId }).pipe(Effect.flip);
+      const last = { ...asked, chars: 2 };
+      assert.equal((yield* service.jobOutput(owner, last)).output?.stdout, "p\n");
+      yield* service.jobOutput(other, { ...last, threadId: otherId }).pipe(Effect.flip);
       yield* service.revoke(admin, {
         threadId,
         grantId: ComputeGrantId.make(kind === "raw" ? "machine" : docker.targetId),

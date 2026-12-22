@@ -76,7 +76,7 @@ const pair = Effect.gen(function* () {
           raw: () =>
             Effect.succeed({
               request: ({ command }) => {
-                calls.push(command.kind);
+                calls.push("output" in command ? "output" : command.kind);
                 return command.kind === "inspect"
                   ? Effect.succeed({
                       kind: "job",
@@ -197,7 +197,8 @@ it.effect("runs a command on the peer itself until its grant ends, and never ope
           workspaceId: ComputeWorkspaceId.make("workspace"),
           roots: ["/work"],
         },
-        command: { kind: "inspect", jobId },
+        // This peer does not say that it takes `output`, and the call works without.
+        command: { kind: "inspect", jobId, output: 8_000 },
       };
       const channel = yield* relay.raw(authority, target);
       assert.deepEqual(yield* channel.request(request), {

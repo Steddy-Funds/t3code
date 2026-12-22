@@ -22,6 +22,7 @@ import {
   NonNegativeInt,
   PositiveInt,
   TrimmedNonEmptyString,
+  type ComputeCommandOutput,
   type ComputeCommits,
   type ComputeDispatchResult,
   type ComputeFailure,
@@ -89,7 +90,7 @@ const dispatchHelp: Record<Exclude<ComputeOperation["kind"], "terminal">, string
   write:
     "Write a workspace file. Use expectedDigest to reject a concurrent edit or null for a new file.",
   patch: "Apply a unified diff under cwd. Use a/ and b/ paths.",
-  exec: "Run a shell command and wait for it. Your later calls wait too, so set `detached` for anything longer than a few seconds: the command then runs beside your reads, Git and other commands, and compute_job shows its output and how it ended. One that isn't detached goes on in the same way after 2 minutes, and you get what it printed so far.",
+  exec: "Run a shell command and wait for it. Your later calls wait too, so set `detached` for anything longer than a few seconds: the command then runs beside your reads, Git and other commands, and compute_job shows its output and how it ended. One that isn't detached goes on after 2 minutes too, and you get what it printed so far, but it ends if the user stops the turn.",
   git: "Run Git with the given argument vector.",
   test: "Run a test command in the workspace and wait for it, as compute_exec does. For a long one, use compute_exec with `detached`.",
   service:
@@ -116,7 +117,13 @@ function broughtOut(found: ComputeCommits) {
 
 /** Of each stream, unless the agent asks for more. */
 const OUTPUT_CHARS = 8_000;
-const MAX_OUTPUT_CHARS = 200_000;
+const MAX_OUTPUT_CHARS = 20_000;
+
+const lastOf = ({ stdout, stderr, truncated }: ComputeCommandOutput, chars: number) => ({
+  stdout: stdout.slice(-chars).toWellFormed(),
+  stderr: stderr.slice(-chars).toWellFormed(),
+  truncated: truncated || stdout.length > chars || stderr.length > chars,
+});
 
 function outcome({ state, exit }: ComputeJob) {
   switch (state) {
@@ -141,23 +148,18 @@ function outcome({ state, exit }: ComputeJob) {
 }
 
 /** A job as its agent needs it: how it ended comes before what can be a lot of output. */
-function shownJob({ job, output }: ComputeJobResult, chars = OUTPUT_CHARS) {
+function shownJob({ job, output }: ComputeJobResult, chars: number) {
   const result = outcome(job);
-  if (!output)
-    return {
-      result,
-      job,
-      note: "T3 has no output of it. A restart of T3 or of the sandbox loses it.",
-    };
-  const { stdout, stderr } = output;
+  if (output) return { result, job, output: lastOf(output, chars) };
+  if (job.state === "not_started") return { result, job };
   return {
     result,
     job,
-    output: {
-      stdout: stdout.slice(-chars),
-      stderr: stderr.slice(-chars),
-      truncated: output.truncated || stdout.length > chars || stderr.length > chars,
-    },
+    // Only a linked machine with an older T3 finds a job running and has no output for it.
+    note:
+      job.state === "running"
+        ? "The machine it runs through has an older T3, so its output can't be read while it runs. Ask again once it ended."
+        : "T3 can't get its output now. After a restart of T3 or the sandbox it is gone.",
   };
 }
 
@@ -166,6 +168,7 @@ const unfinished = (result: ComputeDispatchResult) =>
   result.kind === "job" && result.job.state === "running" && result.output
     ? {
         ...result,
+        output: lastOf(result.output, OUTPUT_CHARS),
         note: "It is not done and still runs. `output` is what it printed so far. Use compute_job with its jobId for the rest and for how it ended.",
       }
     : result;
@@ -272,7 +275,7 @@ export const computeTools = [
   ),
   tool(
     "compute_job",
-    "See how a job is doing or how it ended, which `result` says first, and the last part of what it printed. `truncated` means that there was more: ask again with a larger `outputChars`, or have the command write to a file and read that with compute_read.",
+    `See how a job is doing or how it ended, which \`result\` says first, and the last part of what it printed. \`truncated\` means that there was more: ask again with a larger \`outputChars\`. For more than ${MAX_OUTPUT_CHARS} characters, have the command write to a file, and read or search that.`,
     Schema.Struct({
       jobId: ComputeJobInput.fields.jobId,
       outputChars: Schema.optionalKey(
@@ -281,8 +284,8 @@ export const computeTools = [
         }),
       ),
     }),
-    (s, a, { outputChars, ...i }) =>
-      s.jobOutput(a, i).pipe(Effect.map((found) => shownJob(found, outputChars))),
+    (s, a, { outputChars: chars = OUTPUT_CHARS, ...i }) =>
+      s.jobOutput(a, { ...i, chars }).pipe(Effect.map((found) => shownJob(found, chars))),
     true,
   ),
   tool(

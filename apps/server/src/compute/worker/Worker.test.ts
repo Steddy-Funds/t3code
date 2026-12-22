@@ -406,7 +406,7 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       const { channel, message, root, exec, events } = yield* worker;
       const { jobId } = yield* exec("echo started; sleep 60", { detached: true });
       yield* events(jobId).pipe(Stream.take(1), Stream.runDrain);
-      const inspected = yield* channel.request(message({ kind: "inspect", jobId, output: true }));
+      const inspected = yield* channel.request(message({ kind: "inspect", jobId, output: 8_000 }));
       assert(inspected.kind === "job" && inspected.status.state === "running");
       assert.equal(inspected.status.output?.stdout, "started\n");
       const list = { kind: "dispatch", operation: { kind: "list", path: root } } as const;

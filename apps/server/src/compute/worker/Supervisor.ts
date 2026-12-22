@@ -150,12 +150,12 @@ const waitFor = (job: Job, ready: () => boolean) =>
     return Effect.sync(() => job.waiting.delete(check));
   });
 
-function commandOutput(job: Job) {
+function commandOutput(job: Job, chars: number) {
   const collect = (wanted: "stdout" | "stderr") => {
     const text = job.events
       .map((event) => (event.kind === "output" && event.channel === wanted ? event.data : ""))
       .join("");
-    return { text: text.slice(-OUTPUT_CHARS), cut: text.length > OUTPUT_CHARS };
+    return { text: text.slice(-chars).toWellFormed(), cut: text.length > chars };
   };
   const stdout = collect("stdout");
   const stderr = collect("stderr");
@@ -166,8 +166,11 @@ function commandOutput(job: Job) {
   };
 }
 
-const status = (job: Job, withOutput = job.exit !== null): ComputeWorkerJobStatus => {
-  const output = withOutput && job.kind !== "terminal" ? { output: commandOutput(job) } : {};
+const status = (job: Job, chars = job.exit ? OUTPUT_CHARS : 0): ComputeWorkerJobStatus => {
+  const output =
+    chars && job.kind !== "terminal"
+      ? { output: commandOutput(job, Math.min(chars, OUTPUT_CHARS)) }
+      : {};
   return job.exit
     ? { state: "exited", exit: job.exit, ...output }
     : { state: "running", handle: `pid:${job.pid}`, ...output };
@@ -590,8 +593,8 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
             if (!background)
               yield* Deferred.await(job.finished).pipe(Effect.timeoutOption(FOREGROUND));
             // Whoever waited gets what there is, also when it isn't done.
-            const output = !background || job.exit !== null;
-            return { kind: "job", jobId: command.jobId, status: status(job, output) };
+            const chars = background ? undefined : OUTPUT_CHARS;
+            return { kind: "job", jobId: command.jobId, status: status(job, chars) };
           }
           const { operation } = command;
           if (options.account && (operation.kind === "write" || operation.kind === "patch"))

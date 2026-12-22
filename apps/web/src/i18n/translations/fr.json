@@ -25558,6 +25558,11 @@
     ]
   ],
   "556e58b8567a34ff": ["Revenir à ", ["machine"]],
+  "c957b01f1d42b921": [
+    "Le fil continue avec ses fichiers sur ",
+    ["machine"],
+    ". Les fichiers modifiés dans le bac à sable y restent."
+  ],
   "794ff79e07ca8623": "Le worktree du fil a des commits que le bac à sable n’a pas",
   "e32c5b223f8a5e0f": [
     [
@@ -26037,8 +26042,25 @@
   "a6659f0381292ed3": "Les fichiers de ce fil sont dans son bac à sable.",
   "0c4d5cb2ebc1f038": "Le bac à sable ne contient pas ce fichier.",
   "b0852bf093b48b02": ["Réservé jusqu’au ", ["until"]],
+  "cfa35781c247be99": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit reste dans le bac à sable."],
+        "other": [["count"], " commits restent dans le bac à sable."]
+      }
+    ]
+  ],
+  "375363f10c25d4ae": [
+    "Le fil continue avec ses fichiers sur ",
+    ["machine"],
+    ". Les modifications faites dans le bac à sable ne suivent pas."
+  ],
   "5af3cce488d3f75c": "Ce bac à sable tourne pour un autre fil. Chaque fil a son propre dossier, mais les fils d’un même bac à sable peuvent lire et modifier les fichiers des autres.",
   "4382ef22379bd6f1": "La branche actuelle est transférée, avec ses 100 derniers commits. Les autres branches locales et les stashs le sont aussi.",
+  "d8c3e5c650d93e02": "Les pousser d’abord",
+  "f5be9300a44952d7": "Les récupérer d’abord",
   "29bdcddd899ad270": ["Réservé par un fil jusqu’au ", ["until"]],
   "04278b7bc6735998": "Ce bac à sable est sur le point de s’arrêter.",
   "528118b3d676901f": ["Au plus ", ["total"], " : ", ["hourly"], " par heure jusqu’au ", ["until"]],

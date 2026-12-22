@@ -25450,6 +25450,11 @@
     ]
   ],
   "556e58b8567a34ff": ["Volver a ", ["machine"]],
+  "c957b01f1d42b921": [
+    "El hilo continúa con sus archivos en ",
+    ["machine"],
+    ". Los archivos cambiados en el sandbox se quedan en el sandbox."
+  ],
   "794ff79e07ca8623": "El worktree del hilo tiene commits que el sandbox no tiene",
   "e32c5b223f8a5e0f": [
     [
@@ -25925,8 +25930,25 @@
   "a6659f0381292ed3": "Los archivos de este hilo están en su sandbox.",
   "0c4d5cb2ebc1f038": "El sandbox no tiene ese archivo.",
   "b0852bf093b48b02": ["Reservado hasta ", ["until"]],
+  "cfa35781c247be99": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit se queda en el sandbox."],
+        "other": [["count"], " commits se quedan en el sandbox."]
+      }
+    ]
+  ],
+  "375363f10c25d4ae": [
+    "El hilo continúa con sus archivos en ",
+    ["machine"],
+    ". Los cambios hechos en el sandbox no se trasladan."
+  ],
   "5af3cce488d3f75c": "Este sandbox se ejecuta para otro hilo. Cada hilo tiene su propia carpeta, pero los hilos de un mismo sandbox pueden leer y cambiar los archivos de los demás.",
   "4382ef22379bd6f1": "Se traslada la rama actual, con sus últimos 100 commits. También se trasladan las demás ramas locales y los stashes.",
+  "d8c3e5c650d93e02": "Hacer push primero",
+  "f5be9300a44952d7": "Traerlos primero",
   "29bdcddd899ad270": ["Reservado por un hilo hasta ", ["until"]],
   "04278b7bc6735998": "Ese sandbox está a punto de detenerse.",
   "528118b3d676901f": ["Como máximo ", ["total"], ": ", ["hourly"], " por hora hasta ", ["until"]],

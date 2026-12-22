@@ -45,7 +45,7 @@ import { useState } from "react";
 import { type ColorValue, Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
-import { computeEnvironment, useThreadCompute } from "../../state/compute.ts";
+import { computeEnvironment, computeReturnAtom, useThreadCompute } from "../../state/compute.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { useOptionalAtomValue } from "../../state/optionalAtom.ts";
 import { environmentThreadShells } from "../../state/threads.ts";
@@ -174,9 +174,10 @@ function SandboxNote({
   const { connection, continues = false } = status;
   const theme = useTheme();
   const m = useMessages();
+  const startsAgain = useAtomValue(computeReturnAtom(threadRef.environmentId));
   const lost =
     connection === "unreachable" ||
-    (connection === "stopped" && status.cannotContinue !== undefined);
+    (connection === "stopped" && (!startsAgain || status.cannotContinue !== undefined));
   const note = computeConnectionNote(binding, status, savedAtLabel, m);
   return note ? (
     <View layout={{ gap: 2, paddingLeft: 20 }}>

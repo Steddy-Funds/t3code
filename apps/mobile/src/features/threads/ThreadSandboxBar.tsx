@@ -45,7 +45,12 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { useNowMinuteMs } from "../../lib/clock";
-import { computeEnvironment, useSandboxHostName, useThreadCompute } from "../../state/compute";
+import {
+  computeEnvironment,
+  computeReturnAtom,
+  useSandboxHostName,
+  useThreadCompute,
+} from "../../state/compute";
 import { useThreadShell } from "../../state/entities";
 import { environmentIdentitiesAtom } from "../../state/presentation";
 import { useEnvironmentQuery } from "../../state/query";
@@ -155,9 +160,10 @@ function SandboxNote({
 }) {
   const { connection, continues = false } = status;
   const m = useMessages();
+  const startsAgain = useAtomValue(computeReturnAtom(threadRef.environmentId));
   const lost =
     connection === "unreachable" ||
-    (connection === "stopped" && status.cannotContinue !== undefined);
+    (connection === "stopped" && (!startsAgain || status.cannotContinue !== undefined));
   const note = computeConnectionNote(binding, status, savedAtLabel, m);
   return note ? (
     <View accessibilityLiveRegion="polite" className="gap-0.5 pl-5 pb-1">

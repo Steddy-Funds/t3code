@@ -25453,6 +25453,11 @@
     ]
   ],
   "556e58b8567a34ff": ["Voltar para ", ["machine"]],
+  "c957b01f1d42b921": [
+    "O thread continua com seus arquivos em ",
+    ["machine"],
+    ". Os arquivos alterados no sandbox ficam no sandbox."
+  ],
   "794ff79e07ca8623": "O worktree da thread tem commits que o sandbox não tem",
   "e32c5b223f8a5e0f": [
     [
@@ -25928,8 +25933,25 @@
   "a6659f0381292ed3": "Os arquivos desta thread estão no sandbox dela.",
   "0c4d5cb2ebc1f038": "O sandbox não tem esse arquivo.",
   "b0852bf093b48b02": ["Reservado até ", ["until"]],
+  "cfa35781c247be99": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit fica no sandbox."],
+        "other": [["count"], " commits ficam no sandbox."]
+      }
+    ]
+  ],
+  "375363f10c25d4ae": [
+    "A thread continua com os arquivos dela em ",
+    ["machine"],
+    ". As alterações feitas no sandbox não vão junto."
+  ],
   "5af3cce488d3f75c": "Este sandbox está rodando para outra thread. Cada thread tem sua própria pasta, mas as threads em um mesmo sandbox podem ler e alterar os arquivos umas das outras.",
   "4382ef22379bd6f1": "A branch atual é levada, com seus últimos 100 commits. As outras branches locais e os stashes também.",
+  "d8c3e5c650d93e02": "Fazer push antes",
+  "f5be9300a44952d7": "Trazê-los antes",
   "29bdcddd899ad270": ["Reservado por um thread até ", ["until"]],
   "04278b7bc6735998": "Esse sandbox está prestes a parar.",
   "528118b3d676901f": ["No máximo ", ["total"], ": ", ["hourly"], " por hora até ", ["until"]],

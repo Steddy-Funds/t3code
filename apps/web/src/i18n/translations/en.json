@@ -25123,6 +25123,11 @@
     ]
   ],
   "556e58b8567a34ff": ["Return to ", ["machine"]],
+  "c957b01f1d42b921": [
+    "The thread continues with its files on ",
+    ["machine"],
+    ". Files changed in the sandbox stay in the sandbox."
+  ],
   "794ff79e07ca8623": "The thread’s worktree has commits the sandbox doesn’t have",
   "e32c5b223f8a5e0f": [
     [
@@ -25575,8 +25580,25 @@
   "a6659f0381292ed3": "This thread’s files are in its sandbox.",
   "0c4d5cb2ebc1f038": "The sandbox has no such file.",
   "b0852bf093b48b02": ["Reserved until ", ["until"]],
+  "cfa35781c247be99": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit stays in the sandbox."],
+        "other": [["count"], " commits stay in the sandbox."]
+      }
+    ]
+  ],
+  "375363f10c25d4ae": [
+    "The thread continues with its files on ",
+    ["machine"],
+    ". Changes made in the sandbox don’t come along."
+  ],
   "5af3cce488d3f75c": "This sandbox runs for another thread. Each thread has its own folder, but threads in one sandbox can read and change each other’s files.",
   "4382ef22379bd6f1": "The current branch comes along, with its last 100 commits. So do other local branches and stashes.",
+  "d8c3e5c650d93e02": "Push them first",
+  "f5be9300a44952d7": "Get them first",
   "29bdcddd899ad270": ["Reserved by one thread until ", ["until"]],
   "04278b7bc6735998": "That sandbox is about to stop.",
   "528118b3d676901f": ["At most ", ["total"], ": ", ["hourly"], " an hour until ", ["until"]],

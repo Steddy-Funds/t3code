@@ -56,7 +56,7 @@ const machine = Effect.fn(function* () {
   yield* put("kvm");
   yield* put("calls");
   yield* program("sudo", '[ -e "$at/no-sudo" ] && exit 1\nshift\nexec "$@"');
-  yield* program("curl", "exit 0");
+  yield* program("curl", 'touch "$5"');
   yield* program("dpkg", "exit 0");
   yield* program("dpkg-query", 'cat "$at/package" 2>/dev/null');
   yield* program("usermod", "exit 0");

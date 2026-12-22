@@ -272,6 +272,8 @@ export const ComputeRemoveProviderInput = Schema.Struct({
   stopRunning: Schema.Boolean,
   /** As for stopping one sandbox. */
   withoutSaving: Schema.optionalKey(Schema.Array(ThreadId)),
+  /** A person has looked at the provider: none of those past their time still runs. */
+  overdueGone: Schema.optionalKey(Schema.Boolean),
 });
 export type ComputeRemoveProviderInput = typeof ComputeRemoveProviderInput.Type;
 

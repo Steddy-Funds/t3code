@@ -878,7 +878,7 @@ it.effect("requires a grant and priced budget, rounds up, and replays one explic
     assert.equal((yield* service.create(owner, create).pipe(Effect.flip)).code, "denied");
     state.allowCreate = true;
     const first = yield* service.create(owner, create);
-    assert.deepEqual(yield* service.create(owner, create), first);
+    assert.deepEqual(yield* service.create(owner, create), { ...first, listedAtMs: now });
     const [access, ...extra] = (yield* service.grants(admin, { threadId })).filter(
       ({ scope }) => scope.kind === "sandbox",
     );
@@ -2332,14 +2332,18 @@ it.effect.each([60_000, 40_000])(
       const upTo = (micros: number) => Math.min(capMicros, micros);
       assert.deepEqual(yield* at(3599), [36_000, 0, 1]);
       // A minute more than a listing shows, so that nothing takes that money until the next one.
+      state.targets = [{ ...created, status: "unknown" }];
       assert.deepEqual(yield* at(3600), [36_600, 0, 1]);
+      state.targets = [created];
       assert.deepEqual(yield* at(4200), [upTo(42_600), 0, 1]);
       state.unlisted = true;
-      assert.deepEqual(yield* at(5000), [upTo(42_600), 0, 1]);
+      assert.deepEqual(yield* at(5099), [upTo(42_600), 0, 1]);
+      // Nobody has heard of it for 15 minutes, so only its money waits for what became of it.
+      assert.deepEqual(yield* at(5100), [upTo(42_600), 0, 0]);
       state.unlisted = false;
-      assert.deepEqual(yield* at(5001), [upTo(50_610), 0, 1]);
+      assert.deepEqual(yield* at(5101), [upTo(51_610), 0, 1]);
       state.targets = [{ ...created, status: "stopped" }];
-      assert.deepEqual(yield* at(5030), [0, upTo(50_300), 0]);
+      assert.deepEqual(yield* at(5130), [0, upTo(51_300), 0]);
     }).pipe(Effect.provide(layer)),
 );
 
@@ -2398,6 +2402,43 @@ it.effect.each(["this machine", "a linked one"] as const)(
       yield* Fiber.join(removal);
       const { value } = (yield* store.budget.get(1))!;
       assert.deepEqual([value.reservedMicros, value.committedMicros], [0, 1100]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["still runs", "can't be asked"] as const)(
+  "keeps a provider until its sandbox past its time is gone or a person says so: %s",
+  (how) =>
+    Effect.gen(function* () {
+      const { ports, service, state, store } = yield* fixture([]);
+      yield* service.setBudget(admin, hourly);
+      state.hourlyMicros = 36_000;
+      const { adapterId } = yield* service.create(owner, anHour);
+      yield* TestClock.setTime(now + 3_700_000);
+      yield* reconcile(ports);
+      if (how === "can't be asked") {
+        state.unlisted = true;
+        state.providerRefuses = failure("denied", "provider");
+      }
+      const { revision } = (yield* store.adapters.get(adapterId))!.value;
+      const remove = (clientRequestId: string, overdueGone: boolean) =>
+        service.removeProvider(admin, {
+          clientRequestId,
+          adapterId,
+          expectedRevision: revision,
+          stopRunning: true,
+          overdueGone,
+        });
+      const refused = yield* Effect.forkChild(remove("no", false).pipe(Effect.flip));
+      yield* TestClock.adjust("55 seconds");
+      assert.deepInclude(yield* Fiber.join(refused), { reason: "running", overdue: true });
+      const removed = Effect.map(store.adapters.get(adapterId), (row) => row!.value.removed);
+      assert.isUndefined(yield* removed);
+      const gone = yield* Effect.forkChild(remove("yes", true));
+      yield* TestClock.adjust("55 seconds");
+      yield* Fiber.join(gone);
+      assert.isTrue(yield* removed);
+      yield* reconcile(ports);
+      assert.lengthOf(yield* store.operations.unsettled(), 0);
     }).pipe(Effect.provide(layer)),
 );
 
@@ -2473,6 +2514,47 @@ it.effect.each(["seen", "off", "off for months"] as const)(
         (yield* store.budget.get(1))?.value.policy.startsAtMs,
         how === "off for months" ? inMonths(3) : turn,
       );
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([
+  { how: "by itself, that T3 was off for", capMicros: 100_000, byHand: false },
+  { how: "by hand, that T3 was off for", capMicros: 100_000, byHand: true },
+  { how: "by itself, from a full total", capMicros: 36_000, byHand: false },
+  { how: "by hand, from a full total", capMicros: 36_000, byHand: true },
+])(
+  "keeps nothing reserved for a sandbox that ran past its time into a period begun $how",
+  ({ capMicros, byHand }) =>
+    Effect.gen(function* () {
+      const { ports, service, state, store } = yield* fixture([]);
+      const turn = inMonths(1);
+      const from = byHand ? hourly : monthly;
+      const policy = { ...from.policy, capMicros, endsAtMs: turn };
+      yield* service.setBudget(admin, { ...from, policy });
+      state.hourlyMicros = 36_000;
+      yield* TestClock.setTime(turn - 4_200_000);
+      const created = yield* service.create(owner, anHour);
+      if (capMicros === 36_000) {
+        yield* TestClock.setTime(turn - 300_000);
+        state.targets = [created];
+        yield* reconcile(ports);
+        assert.deepEqual(yield* spending(store), [36_000, 0, 36_000]);
+      }
+      yield* TestClock.setTime(turn + 300_000);
+      if (byHand)
+        yield* service.setBudget(admin, {
+          clientRequestId: "next period",
+          expectedRevision: 1,
+          policy: { ...policy, revision: 2, startsAtMs: turn, endsAtMs: inMonths(2) },
+        });
+      state.targets = [created];
+      yield* reconcile(ports);
+      // Five minutes of this period, and the one until the next listing.
+      assert.deepEqual(yield* spending(store), [3600, 0, 3600]);
+      yield* TestClock.setTime(turn + 330_000);
+      state.targets = [{ ...created, status: "stopped" }];
+      yield* reconcile(ports);
+      assert.deepEqual(yield* spending(store), [0, 3300, 3300]);
     }).pipe(Effect.provide(layer)),
 );
 
@@ -3502,11 +3584,11 @@ it.effect("saves a bound sandbox after a start and through its last minutes", ()
     answer = failure("approval_required", "workspace");
     assert.equal(yield* at(now + 90_000), 3);
     assert.equal(yield* at(now + 120_000), 3);
-    // Early enough for the longest save there may be.
-    assert.equal(yield* at(expiresAtMs - 10 * 60_000), 4);
-    assert.equal(yield* at(expiresAtMs - 9 * 60_000), 4);
-    assert.equal(yield* at(expiresAtMs - 4 * 60_000), 5);
-    assert.equal(yield* at(expiresAtMs - 3 * 60_000), 6);
+    // Early enough for the longest save there may be, as the stop comes 2 minutes before the end.
+    assert.equal(yield* at(expiresAtMs - 12 * 60_000), 4);
+    assert.equal(yield* at(expiresAtMs - 8 * 60_000), 4);
+    assert.equal(yield* at(expiresAtMs - 7 * 60_000), 5);
+    assert.equal(yield* at(expiresAtMs - 6 * 60_000), 6);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

@@ -25569,6 +25569,7 @@
   "d8c3e5c650d93e02": "Pusha dem först",
   "f5be9300a44952d7": "Hämta dem först",
   "29bdcddd899ad270": ["Reserverad av en tråd till ", ["until"]],
+  "d8d73d1a96f8b7c2": ["Skulle ha stoppats ", ["time"]],
   "04278b7bc6735998": "Den sandlådan stoppas strax.",
   "528118b3d676901f": ["Högst ", ["total"], ": ", ["hourly"], " per timme till ", ["until"]],
   "478c57c99bcac1a1": "Sandlådans förberedelse",
@@ -25826,6 +25827,7 @@
   "d4e24aeac2602b89": "Så installerar du",
   "c29443cf02d905d6": "Skaffa en nyckel",
   "efaff85d7c31ee42": "Ta bort utan att spara",
+  "c9f484bacc8c5dfb": "Ingen körs, ta bort",
   "a8bace16c3342056": "Stoppa dem och ta bort",
   "a4581b9283039748": "Var nya trådar startar utan sandlåda.",
   "83d8b9f8fb73587d": "Storlekar",
@@ -25848,8 +25850,18 @@
   "1715c10ed87db238": "per timme",
   "aeb26bf6fcbadb8b": "Ersätt nyckel",
   "7a1900b7ac10f58e": ["Öppna ", ["label"]],
+  "326f4fc4becb25ed": [
+    "T3 Code fortsätter be ",
+    ["provider"],
+    " att stoppa. Tills dess kan det kosta mer än din gräns."
+  ],
   "993fea416f9d8fb2": ["Kör detta på ", ["machine"]],
   "65b2bd09ed92bcab": ["Ta bort ", ["provider"], "?"],
+  "1994f9cb5ba76f42": [
+    "T3 Code kunde inte se att sandlådorna vars tid är ute har stoppats. Kontrollera hos ",
+    ["provider"],
+    " att ingen av dem körs. Efter detta kan T3 Code inte stoppa dem."
+  ],
   "eb2e189946330783": [
     [
       "count",
@@ -25907,6 +25919,16 @@
   "94bc15c79340d20d": "Ingen storlek är på",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " använt"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " av ", ["cap"]],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [["overdue"], " sandlåda har gått över sin tid"],
+        "other": [["overdue"], " sandlådor har gått över sin tid"]
+      }
+    ]
+  ],
   "7e0ed517909cb10c": "Nyckeln har gått ut eller återkallats",
   "6ac112d1fd762a45": "Utloggad",
   "57a22d22bafcb893": "Inget svar",

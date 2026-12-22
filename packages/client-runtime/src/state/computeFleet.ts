@@ -308,7 +308,7 @@ const used = (total: number, available: number) => Math.max(0, total - available
 
 /** Everything else there is to say, a line each. `time` writes a moment as the client does. */
 export function fleetSandboxDetails(
-  { target: { sample, expiresAtMs }, holds, seenAgeMs }: FleetSandbox,
+  { target: { sample, status, expiresAtMs }, holds, seenAgeMs }: FleetSandbox,
   time: (atMs: number) => string,
   resolve: M,
 ): readonly string[] {
@@ -346,7 +346,13 @@ export function fleetSandboxDetails(
           : resolve(msg`Reserved by one thread until ${{ until }}`),
     );
   }
-  if (expiresAtMs) lines.push(resolve(msg`Stops at ${{ time: time(expiresAtMs) }}`));
+  if (expiresAtMs)
+    lines.push(
+      // oxlint-disable-next-line effecttsgo/global-date -- Read as the page is drawn, outside any Effect.
+      expiresAtMs <= Date.now() && status !== "stopped"
+        ? resolve(msg`Should have stopped at ${{ time: time(expiresAtMs) }}`)
+        : resolve(msg`Stops at ${{ time: time(expiresAtMs) }}`),
+    );
   return lines;
 }
 

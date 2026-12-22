@@ -161,6 +161,8 @@ export class ComputeFailure extends Schema.TaggedError<ComputeFailure>()("Comput
   unsaved: Schema.optionalKey(Schema.Array(ComputeUnsaved)),
   /** With `running`: what only the machines that made it can stop, as their threads work there. */
   linked: Schema.optionalKey(Schema.Array(ComputeLinkedSandbox)),
+  /** With `running`: some are past their time, and only a person can say that those are gone. */
+  overdue: Schema.optionalKey(Schema.Literal(true)),
   adapterId: Schema.optionalKey(ComputeAdapterId),
   /** `busy` with `rate`, when all starts of the provider's plan are used: when there are some again. */
   startsAgainAtMs: Schema.optionalKey(NonNegativeInt),
@@ -399,6 +401,8 @@ export const ComputeSandboxTarget = Schema.Struct({
   /** What the machine that runs it knows of the worker there. `lost` is final for a generation. */
   connection: Schema.optionalKey(Schema.Literals(["ready", "connecting", "unreachable", "lost"])),
   lastPingAtMs: Schema.NullOr(NonNegativeInt),
+  /** When its provider last listed it here. */
+  listedAtMs: Schema.optionalKey(NonNegativeInt),
   expiresAtMs: Schema.NullOr(PositiveInt),
   sample: Schema.NullOr(ComputeSample),
   cost: ComputeReuseCost,
@@ -885,6 +889,8 @@ export const ComputeProviderEntry = Schema.Struct({
   /** `needs_setting`: what to run on the server's machine. */
   command: Schema.optionalKey(Id),
   running: NonNegativeInt,
+  /** How many of those are past their time. */
+  overdue: Schema.optionalKey(PositiveInt),
   /** Only for administrators. */
   setup: Schema.optionalKey(
     Schema.Struct({

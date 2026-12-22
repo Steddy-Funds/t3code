@@ -1,6 +1,6 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { computeUnsavedOf } from "@t3tools/client-runtime/state/compute";
+import { computeOverdueOf, computeUnsavedOf } from "@t3tools/client-runtime/state/compute";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   COMPUTE_MICROS,
@@ -11,6 +11,7 @@ import {
   computeMonthStart,
   computeNewTotal,
   computeOfferedSizes,
+  computeOverdueLabel,
   computeProviderChange,
   computeProviderCost,
   computeProviderFailureCopy,
@@ -23,8 +24,8 @@ import type {
   ComputeProviderCheck,
   ComputeProviderEntry,
   ComputeProviders,
+  ComputeRemoveProviderInput,
   EnvironmentId,
-  ThreadId,
 } from "@t3tools/contracts";
 import { ChevronDownIcon, GripVerticalIcon } from "lucide-react";
 import { part, plural, T, useGT, useMessages } from "gt-react";
@@ -135,6 +136,7 @@ export function ComputeProviderRow({
     ? name
     : gt`${{ provider: name }} on ${{ machine: hostName(entry.environmentId) }}`;
   const trouble = computeProviderTrouble(entry, m);
+  const problem = trouble ?? computeOverdueLabel(entry, m);
   const facts = (
     <>
       <ComputeProviderIcon
@@ -147,8 +149,8 @@ export function ComputeProviderRow({
       >
         {title}
       </SharedTooltipTrigger>
-      {trouble ? (
-        <span className="min-w-0 flex-1 truncate text-sm text-destructive">{trouble}</span>
+      {problem ? (
+        <span className="min-w-0 flex-1 truncate text-sm text-destructive">{problem}</span>
       ) : (
         <span className="flex min-w-0 flex-1 gap-x-4 text-sm text-muted-foreground">
           {setup ? (
@@ -266,6 +268,7 @@ function ProviderEditor({
 }: RowProps & { readonly setup: Setup; readonly title: string; readonly own: boolean }) {
   const { compute, entry, machine } = props;
   const gt = useGT();
+  const overdue = computeOverdueLabel(entry, useMessages());
   const { pending, error, save, offered } = useProviderChange(props);
   const [removing, setRemoving] = useState(false);
   const limits = compute.setup?.budget;
@@ -273,6 +276,12 @@ function ProviderEditor({
   const paid = offered.some(({ hourlyMicros }) => hourlyMicros !== 0);
   return (
     <>
+      {overdue ? (
+        <SettingsRow
+          title={overdue}
+          description={gt`T3 Code keeps asking ${{ provider: title }} to stop. Until it has, this can cost more than your limit.`}
+        />
+      ) : null}
       <SettingsRow
         title={gt`Name`}
         control={
@@ -367,19 +376,36 @@ function RemoveDialog({
   const gt = useGT();
   const { pending, error, send, requests } = useProviderChange(props);
   const [unsaved, setUnsaved] = useState<ReturnType<typeof computeUnsavedOf>>(null);
+  const [overdue, setOverdue] = useState(false);
+  const [agreed, setAgreed] = useState<
+    Pick<ComputeRemoveProviderInput, "withoutSaving" | "overdueGone">
+  >({});
   const running = entry.running > 0;
-  const remove = async (withoutSaving?: readonly ThreadId[]) => {
+  const remove = async () => {
+    const answers = {
+      ...agreed,
+      ...(unsaved && { withoutSaving: unsaved.map(({ threadId }) => threadId) }),
+      ...(overdue && { overdueGone: true }),
+    };
     setUnsaved(null);
+    setOverdue(false);
     const result = await send(
       requests.removeProvider({
         adapterId: entry.adapterId,
         expectedRevision: setup.revision,
         stopRunning: running,
-        ...(withoutSaving && { withoutSaving }),
+        ...answers,
       }),
       onClose,
     );
-    if (result._tag === "Failure") setUnsaved(computeUnsavedOf(squashAtomCommandFailure(result)));
+    if (result._tag !== "Failure") return;
+    const failure = squashAtomCommandFailure(result);
+    const asked = computeUnsavedOf(failure);
+    const asksOverdue = computeOverdueOf(failure);
+    setUnsaved(asked);
+    setOverdue(asksOverdue);
+    // A yes counts for the questions of one removal, not for a later try.
+    setAgreed(asked || asksOverdue ? answers : {});
   };
   return (
     <AlertDialog
@@ -392,15 +418,17 @@ function RemoveDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>{gt`Remove ${{ provider: title }}?`}</AlertDialogTitle>
           <AlertDialogDescription>
-            {running
-              ? gt`${plural({ count: entry.running }, { one: part`${{ count: entry.running }} sandbox still runs there.`, other: part`${{ count: entry.running }} sandboxes still run there.` })}`
-              : setup.account?.by === "key"
-                ? gt`Its API key is deleted from ${{ machine }}.`
-                : gt`You can add it again at any time.`}
+            {overdue
+              ? gt`T3 Code couldn’t see that the sandboxes past their time have stopped. Check at ${{ provider: title }} that none of them runs. After this, T3 Code can’t stop them.`
+              : running
+                ? gt`${plural({ count: entry.running }, { one: part`${{ count: entry.running }} sandbox still runs there.`, other: part`${{ count: entry.running }} sandboxes still run there.` })}`
+                : setup.account?.by === "key"
+                  ? gt`Its API key is deleted from ${{ machine }}.`
+                  : gt`You can add it again at any time.`}
           </AlertDialogDescription>
           {unsaved ? (
             <UnsavedThreads environmentId={environmentId} unsaved={unsaved} />
-          ) : (
+          ) : overdue ? null : (
             <ComputeError>{error}</ComputeError>
           )}
         </AlertDialogHeader>
@@ -408,20 +436,18 @@ function RemoveDialog({
           <AlertDialogClose render={<Button variant="outline" />}>
             <T>Cancel</T>
           </AlertDialogClose>
-          <Button
-            variant="destructive"
-            disabled={pending}
-            onClick={() => void remove(unsaved?.map(({ threadId }) => threadId))}
-          >
+          <Button variant="destructive" disabled={pending} onClick={() => void remove()}>
             {pending
               ? running
                 ? gt`Stopping…`
                 : gt`Removing…`
               : unsaved
                 ? gt`Remove without saving`
-                : running
-                  ? gt`Stop them and remove`
-                  : gt`Remove`}
+                : overdue
+                  ? gt`None runs, remove`
+                  : running
+                    ? gt`Stop them and remove`
+                    : gt`Remove`}
           </Button>
         </AlertDialogFooter>
       </AlertDialogPopup>

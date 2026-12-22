@@ -11,6 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 
 import { goesOn } from "./Allowance.ts";
+import { hasChanged, lastSave } from "./Bindings.ts";
 import { stopTarget } from "./Capacity.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeService } from "./ComputeService.ts";
@@ -20,6 +21,7 @@ import {
   madeByThread,
   newReceipt,
   publicResult,
+  readBinding,
   ref,
   sameTarget,
   START,
@@ -236,8 +238,14 @@ export function reclaim(
 
   const saveAndStop = Effect.fn("ComputeReclaim.saveAndStop")(
     function* (target: ComputeSandboxTarget, creator: ThreadId, reason: Reason, now: number) {
-      const unsaved = yield* saveAll(store, capture, target, `reclaim:${now}`);
-      return unsaved.length === 0 && (yield* stop(target, creator, reason, now));
+      for (const binding of yield* saveAll(store, capture, target, `reclaim:${now}`)) {
+        // One whose stop came to nothing can't be saved again, but nothing has changed since.
+        const { status } = yield* readBinding(store, binding.threadId);
+        const saved = yield* lastSave(store, status);
+        const busy = (yield* ownJobs(store, binding)).length > 0;
+        if (!saved || busy || (yield* hasChanged(store, binding, saved))) return false;
+      }
+      return yield* stop(target, creator, reason, now);
     },
     (effect, target, _creator, _reason, now) => {
       const key = fingerprint(ref(target));

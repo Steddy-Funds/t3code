@@ -160,6 +160,7 @@ export const recordTarget = Effect.fn("ComputeController.recordTarget")(function
     ...target,
     sample: isNew ? { ...sample, receivedAtMs } : last,
     lastPingAtMs: isNew ? receivedAtMs : (previous?.lastPingAtMs ?? null),
+    listedAtMs: receivedAtMs,
     channelReady: target.channelReady && sample !== null && target.lastPingAtMs !== null && !older,
   };
   yield* written(

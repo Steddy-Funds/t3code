@@ -71,9 +71,8 @@ If the move fails, the thread stays on your machine and the agent tells you why.
 - **Your machine's copy stays as it was.** The Files and Changes panels say so and show that copy only when you open it. To get the agent's work, [bring its commits out](#bring-commits-out). **Open in** is hidden until the thread returns. A link to a text file the agent made in the sandbox opens it from there on the web and desktop, read-only.
 - **No system packages.** Commands run without `sudo` or Docker, so install tools inside the project or your home folder there.
 - **No built-in browser on the web.** While a thread is in a sandbox, its browser works only in the desktop and mobile apps. Moving a thread into a sandbox closes the browser tabs it has open on the T3 Code server.
-- **A restart of T3 Code ends running commands.** So does a lost connection. Files and commits stay, but commands, dev servers, and terminals in the sandbox end. Docker Sandboxes also stops a sandbox about 30 seconds after T3 Code quits.
+- **A restart of T3 Code ends running commands.** So does a lost connection. Files and commits stay, but commands, dev servers, and terminals in the sandbox end. The agent hears about it with your next message and can start them again. Docker Sandboxes also stops a sandbox about 30 seconds after T3 Code quits.
 - **No rewind.** A thread in a sandbox can't go back to an earlier message.
-- **Only images as attachments.** A message with any other file attached fails. Commit the file before the thread moves, or paste its text into the message.
 
 ## Snapshots
 
@@ -85,10 +84,12 @@ Snapshots don't support submodules with content, repositories inside the project
 
 ## Bring commits out
 
-A sandbox isn't signed in to your Git server. T3 Code takes the commits out and pushes them from your machine, to a branch of the thread's own whose name starts with `t3/`. Ask the agent to push its work, or do it yourself on the web or desktop:
+A sandbox isn't signed in to your Git server. T3 Code takes the commits out and pushes them from your machine, to a branch of the thread's own whose name starts with `t3/`. Ask the agent to push its work and open a pull request, or push it yourself on the web or desktop:
 
 1. In the thread details, choose **Push … commits…**. The dialog lists the commits and says how many uncommitted files stay behind.
 2. Choose **Push to …**, or **Bring to** your machine to only make the branch there. Your checkout doesn't change.
+
+The agent can open and update a pull request from that branch only, and can't merge it.
 
 T3 Code only adds commits to that branch. If the agent rewrote commits that were already brought, or the branch is checked out somewhere, the commits go to a new branch beside it. Git hooks on your machine don't run.
 

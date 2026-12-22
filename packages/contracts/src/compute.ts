@@ -408,6 +408,29 @@ export const ComputeGrantScope = Schema.Union([
 ]);
 export type ComputeGrantScope = typeof ComputeGrantScope.Type;
 
+/** What a thread asked a machine for. The request itself gives nothing. */
+export const ComputeMachineRequest = Schema.Struct({
+  /** This server's own id means the machine it runs on. */
+  environmentId: EnvironmentId,
+  machineName: Id,
+  /** What for, in the agent's words. */
+  reason: TrimmedNonEmptyString.check(Schema.isMaxLength(500)),
+  /** `run` is a shell as the user T3 runs as there, and reaches everything that user can. */
+  access: Schema.Literals(["read", "run"]),
+  /** The only folders `read` opens. `run` starts in them and can leave them. */
+  folders: ComputeRoots,
+  durationMs: PositiveInt,
+});
+export type ComputeMachineRequest = typeof ComputeMachineRequest.Type;
+
+export const ComputeMachineRequestStatus = Schema.Literals([
+  "pending",
+  "allowed",
+  "declined",
+  "cancelled",
+]);
+export type ComputeMachineRequestStatus = typeof ComputeMachineRequestStatus.Type;
+
 export const ComputeGrant = Schema.Struct({
   grantId: ComputeGrantId,
   threadId: ThreadId,
@@ -533,6 +556,8 @@ export const ComputeBindingStatus = Schema.Struct({
 );
 export type ComputeBindingStatus = typeof ComputeBindingStatus.Type;
 
+const ComputeJobKind = Schema.Literals(["exec", "test", "git", "terminal", "service"]);
+
 export const ComputeSessionContext = Schema.Struct({
   binding: ComputeBinding,
   /** What the thread may do now, at the revisions a run is admitted with. */
@@ -545,6 +570,16 @@ export const ComputeSessionContext = Schema.Struct({
   ),
   instructions: Schema.String.check(Schema.isMaxLength(262144)),
   skillIndex: Schema.String.check(Schema.isMaxLength(262144)),
+  /** Jobs that were cut off since the thread's last run, which its agent may still count on. */
+  endedJobs: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        jobId: ComputeJobId,
+        kind: ComputeJobKind,
+        endedAtMs: NonNegativeInt,
+      }),
+    ),
+  ),
 });
 export type ComputeSessionContext = typeof ComputeSessionContext.Type;
 
@@ -564,7 +599,7 @@ export const ComputeJob = Schema.Struct({
   workspaceId: ComputeWorkspaceId,
   holdId: Schema.NullOr(ComputeHoldId),
   operationId: ComputeOperationId,
-  kind: Schema.Literals(["exec", "test", "git", "terminal", "service"]),
+  kind: ComputeJobKind,
   sourceSnapshotDigest: Schema.optionalKey(ComputeDigest),
   state: Schema.Literals([
     "reserved",

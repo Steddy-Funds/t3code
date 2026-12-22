@@ -15,6 +15,7 @@ import type { ComputeAuthority } from "../compute/ComputePorts.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
 import { ComputeStore, type ComputeStoreError } from "../compute/ComputeStore.ts";
 import { failure, publicResult } from "../compute/Core.ts";
+import { refusal } from "../compute/Refusals.ts";
 import {
   computeTools,
   isBoundTool,
@@ -124,6 +125,9 @@ export const permitted = (access: Access, method: string, name: string) => {
 
 const decodeTool = Schema.decodeUnknownEffect(McpSchema.Tool);
 const annotations = Context.make(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients);
+/** Claude defers T3's tools, so one asked for a sandbox made up its own before it looked for this. */
+export const toolMeta = (name: string) =>
+  name === "create_compute" ? { _meta: { "anthropic/alwaysLoad": true } } : {};
 const content = (value: unknown) => [{ type: "text" as const, text: JSON.stringify(value) }];
 
 // `permitted` replaces the McpToolAccess checks: only the binding and grants decide these tools.
@@ -154,7 +158,7 @@ export const registrations = Effect.gen(function* () {
       );
   };
   return yield* Effect.forEach(computeTools, ({ name, description, inputSchema, invoke }) =>
-    decodeTool({ name, description, inputSchema }).pipe(
+    decodeTool({ name, description, inputSchema, ...toolMeta(name) }).pipe(
       Effect.orDie,
       Effect.map((tool) => ({
         tool,
@@ -165,17 +169,18 @@ export const registrations = Effect.gen(function* () {
             if (!current?.thread || !permitted(current.compute, "tools/call", name)) {
               return Effect.fail(
                 new McpSchema.InvalidParams({
-                  message: "Compute requires an authorized T3 thread.",
+                  message:
+                    "This thread may not use this sandbox tool. If the user asked for a sandbox, stop and tell them.",
                 }),
               );
             }
             const { threadId } = current.thread;
             return invoke(service, { kind: "thread", threadId }, payload, queue(threadId)).pipe(
               Effect.match({
-                onFailure: ({ code, reason, operationId }) =>
+                onFailure: (error) =>
                   new McpSchema.CallToolResult({
                     isError: true,
-                    content: content({ code, reason, operationId }),
+                    content: content(refusal(name, error)),
                   }),
                 onSuccess: (result) =>
                   new McpSchema.CallToolResult({ content: content(result ?? { ok: true }) }),

@@ -12,7 +12,6 @@ import {
   ComputePlaceInput,
   ComputeProcessOperation,
   ComputeReleaseInput,
-  ComputeReplaceInput,
   ComputeRunInput,
   ComputeSnapshotInput,
   ComputeStopInput,
@@ -31,6 +30,7 @@ import * as Struct from "effect/Struct";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeService } from "./ComputeService.ts";
 import { failure } from "./Core.ts";
+import { NOT_A_SANDBOX } from "./Refusals.ts";
 import { problemText } from "./workspace/Commits.ts";
 
 type Caller = Extract<ComputeActor, { kind: "thread" }>;
@@ -72,7 +72,8 @@ const dispatchHelp: Record<ComputeOperation["kind"], string> = {
   exec: "Run a shell command. Set detached for a background job.",
   git: "Run Git with the given argument vector.",
   test: "Run a test command in the workspace.",
-  service: "Start a service and reserve its loopback port for previews.",
+  service:
+    "Start a service and reserve its loopback port for previews. A restart of T3 or the sandbox ends it.",
   terminal: "Open a terminal. Use compute_terminal_action with the resulting job ID.",
   preview: "Select a service job and its reserved port for a preview.",
   skill: "Read a file from an installed skill by name and relative path.",
@@ -150,7 +151,7 @@ export const computeTools = [
   ),
   tool(
     "bind_compute",
-    "Move this thread into an authorized sandbox from its next turn. A revision source copies a commit: HEAD is the project's current one, and uncommitted changes stay behind. Call last and stop work after success: this turn still runs on the host. `continuationPrompt` resumes work in the sandbox; without it, or if `continues` is false, the thread waits for the user. A sandbox you just created may need a minute before it answers. If the first move fails, the thread stays on the host.",
+    `Move this thread into an authorized sandbox from its next turn. A revision source copies a commit: HEAD is the project's current one, and uncommitted changes stay behind. Call last and stop work after success: this turn still runs on the host. \`continuationPrompt\` resumes work in the sandbox; without it, or if \`continues\` is false, the thread waits for the user. A sandbox you just created may need a minute before it answers. If the move is refused, the thread stays on the host: stop and tell the user why, since ${NOT_A_SANDBOX}.`,
     Schema.Struct({
       ...Struct.omit(ComputeBindInput.fields, ["threadId"]),
       continuationPrompt: Schema.optionalKey(TrimmedNonEmptyString),
@@ -163,7 +164,7 @@ export const computeTools = [
   ),
   tool(
     "create_compute",
-    "Explicitly create a new sandbox under an approved budget. This can incur charges. get_compute_binding names the adapters and products this thread may create. A budget_exceeded reason names the limit: quota, ttl, cap or rate. Then use bind_compute to work in its /home/t3-job/project; creating alone moves nothing. Reuse the request ID on retry.",
+    `Explicitly create a new sandbox under an approved budget. This can incur charges. get_compute_binding names the adapters and products this thread may create. Then use bind_compute to work in its /home/t3-job/project; creating alone moves nothing. Reuse the request ID on retry. If it is refused, stop and tell the user why: ${NOT_A_SANDBOX}.`,
     ComputeCreateInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.create(a, i),
   ),
@@ -226,15 +227,9 @@ export const computeTools = [
   ),
   tool(
     "offload_compute",
-    "Run a job on a separate writable copy of a verified snapshot.",
+    "Run a job on a separate writable copy of a verified snapshot. Only its output comes back, so have it print any diff or file you need.",
     ComputeOffloadInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.offload(a, i),
-  ),
-  tool(
-    "replace_compute",
-    "Replace a worker from a verified snapshot. Ask the user to decide any recovery gap.",
-    ComputeReplaceInput.mapFields(Struct.omit(["threadId", "acceptRecoveryGap"])),
-    (s, a, i) => s.replace(a, i),
   ),
   tool(
     "read_compute_run",

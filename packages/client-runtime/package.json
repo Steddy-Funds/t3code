@@ -149,6 +149,10 @@
       "types": "./src/feedbackRequest.ts",
       "default": "./src/feedbackRequest.ts"
     },
+    "./machine-request": {
+      "types": "./src/machineRequest.ts",
+      "default": "./src/machineRequest.ts"
+    },
     "./handoff-request": {
       "types": "./src/handoffRequest.ts",
       "default": "./src/handoffRequest.ts"

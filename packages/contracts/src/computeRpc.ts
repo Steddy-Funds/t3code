@@ -8,6 +8,7 @@ import {
   ProjectId,
   RunAttemptId,
   ThreadId,
+  TurnItemId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import {
@@ -134,6 +135,14 @@ export const ComputeRevokeInput = Schema.Struct({
 });
 export type ComputeRevokeInput = typeof ComputeRevokeInput.Type;
 
+/** Answers a `machine_request` card. `allow` makes the grant and needs an administrator. */
+export const ComputeAnswerMachineInput = Schema.Struct({
+  ...Request,
+  turnItemId: TurnItemId,
+  answer: Schema.Literals(["allow", "decline"]),
+});
+export type ComputeAnswerMachineInput = typeof ComputeAnswerMachineInput.Type;
+
 export const ComputeSetBudgetInput = Schema.Struct({
   clientRequestId: ComputeClientRequestId,
   expectedRevision: NonNegativeInt,
@@ -253,6 +262,7 @@ export const COMPUTE_WS_METHODS = {
   computeGrant: "compute.grant",
   computeGrants: "compute.grants",
   computeRevoke: "compute.revoke",
+  computeAnswerMachine: "compute.answerMachine",
   computeSetBudget: "compute.setBudget",
   computeConfigureAdapter: "compute.configureAdapter",
   computeInventory: "compute.inventory",
@@ -301,6 +311,11 @@ export const WsComputeRpcs = [
     error,
   }),
   Rpc.make(M.computeRevoke, { payload: ComputeRevokeInput, success: ComputeGrant, error }),
+  Rpc.make(M.computeAnswerMachine, {
+    payload: ComputeAnswerMachineInput,
+    success: Schema.Void,
+    error,
+  }),
   Rpc.make(M.computeSetBudget, { payload: ComputeSetBudgetInput, success: ComputeBudget, error }),
   Rpc.make(M.computeConfigureAdapter, {
     payload: ComputeConfigureAdapterInput,

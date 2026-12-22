@@ -25,7 +25,12 @@ import {
 } from "./editPrediction.ts";
 import { PeerLinkLinkPairingInput } from "./peerLink.ts";
 import { ComputeDispatchInput, computeSandboxPermission } from "./computeOperation.ts";
-import { ComputeGrantInput, ComputeCaptureInput, ComputeOffloadInput } from "./computeRpc.ts";
+import {
+  ComputeAnswerMachineInput,
+  ComputeGrantInput,
+  ComputeCaptureInput,
+  ComputeOffloadInput,
+} from "./computeRpc.ts";
 import type { ComputeSandboxPermission } from "./compute.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS } from "./rpc.ts";
@@ -59,6 +64,7 @@ const computeRpcScopes = {
   [WS_METHODS.computeGrant]: [AuthComputeAdminScope, AuthAccessWriteScope],
   [WS_METHODS.computeGrants]: [AuthComputeAdminScope, AuthOrchestrationReadScope],
   [WS_METHODS.computeRevoke]: [AuthComputeAdminScope, AuthAccessWriteScope],
+  [WS_METHODS.computeAnswerMachine]: [AuthOrchestrationOperateScope],
   [WS_METHODS.computeSetBudget]: [AuthComputeAdminScope, AuthSettingsWriteScope],
   [WS_METHODS.computeConfigureAdapter]: [AuthComputeAdminScope, AuthSettingsWriteScope],
   [WS_METHODS.computeInventory]: [AuthComputeAdminScope, AuthOrchestrationReadScope],
@@ -209,6 +215,7 @@ const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThread
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
 const decodeLinkPairing = Schema.decodeUnknownSync(PeerLinkLinkPairingInput);
 const decodeComputeDispatch = Schema.decodeUnknownSync(Schema.toType(ComputeDispatchInput));
+const decodeAnswerMachine = Schema.decodeUnknownSync(Schema.toType(ComputeAnswerMachineInput));
 const decodeComputeGrant = Schema.decodeUnknownSync(Schema.toType(ComputeGrantInput));
 const decodeComputeCapture = Schema.decodeUnknownSync(Schema.toType(ComputeCaptureInput));
 const decodeComputeOffload = Schema.decodeUnknownSync(Schema.toType(ComputeOffloadInput));
@@ -229,6 +236,10 @@ export function clientRpcRequiredScopes(
         ]),
       ];
     }
+    case WS_METHODS.computeAnswerMachine:
+      if (decodeAnswerMachine(input).answer === "allow")
+        return [...computeRpcScopes[WS_METHODS.computeGrant], AuthOrchestrationOperateScope];
+      break;
     case WS_METHODS.computeDispatch: {
       const permission = computeSandboxPermission(decodeComputeDispatch(input).operation);
       return [AuthOrchestrationReadScope, ...computeOperationScopes[permission]];

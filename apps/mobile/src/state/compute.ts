@@ -58,8 +58,12 @@ export const useComputeProvidersSupported = (environmentId: EnvironmentId) =>
 
 /** The providers of one machine, and their settings for an administrator of it. */
 export function useComputeProviders(environmentId: EnvironmentId) {
+  const gt = useGT();
   const supported = useComputeProvidersSupported(environmentId);
-  return useEnvironmentQuery(supported ? computeEnvironment.providers(environmentId) : null);
+  const query = useEnvironmentQuery(supported ? computeEnvironment.providers(environmentId) : null);
+  return supported
+    ? query
+    : { ...query, error: gt`Connect this environment to change its settings.` };
 }
 
 const quiet = { reportFailure: false } as const;

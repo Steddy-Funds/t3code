@@ -60,11 +60,17 @@ export const useComputeProvidersSupported = (environmentId: EnvironmentId) =>
 
 /** The providers of one machine, and their settings for an administrator of it. */
 export function useComputeProviders(environmentId: EnvironmentId) {
+  const m = useMessages();
+  const supported = useComputeProvidersSupported(environmentId);
   const atom = computeEnvironment.providers(environmentId);
-  const result = useOptionalAtomValue(useComputeProvidersSupported(environmentId) ? atom : null);
+  const result = useOptionalAtomValue(supported ? atom : null);
   return {
     data: result === null ? null : AsyncResult.getOrElse(result, () => null),
-    error: result?._tag === "Failure" ? formatQueryError(result.cause) : null,
+    error: !supported
+      ? m(msg("Connect this environment to change its settings."))
+      : result?._tag === "Failure"
+        ? formatQueryError(result.cause)
+        : null,
     refresh: () => appAtomRegistry.refresh(atom),
   };
 }

@@ -66,6 +66,19 @@ describe("createComputeRequestIds", () => {
     expect(ids.idFor("lease a")).toBe(expected);
     expect(ids.idFor("lease b")).not.toBe(expected);
   });
+
+  it("takes a cut-off order asked for again after another one as a new request", () => {
+    let next = 0;
+    const ids = createComputeRequestIds(() => `id-${++next}`);
+    const send = (order: string, exit: Exit.Exit<void, unknown>) => {
+      const id = ids.idFor(order);
+      ids.settled(order, exit, "orders");
+      return id;
+    };
+    expect(send("a, b", Exit.failCause(Cause.interrupt()))).toBe("id-1");
+    expect(send("b, a", Exit.void)).toBe("id-2");
+    expect(send("a, b", Exit.void)).toBe("id-3");
+  });
 });
 
 const binding = Schema.decodeSync(ComputeBinding)({

@@ -51,6 +51,7 @@ import {
   ChoiceRow,
   IconActionButton,
   Note,
+  SETTINGS_SECTION_GAP,
   SettingsPage,
   Switch,
   TextBlock,
@@ -100,8 +101,9 @@ function MachineCompute({ environmentId, machine }: MachineProps) {
     );
   const { providers, setup } = compute;
   const budget = setup?.budget;
+  // One page block, so it spaces its own sections like SettingsPage does.
   return (
-    <>
+    <View layout={{ gap: SETTINGS_SECTION_GAP }}>
       {setup ? null : (
         <Note>
           {[
@@ -124,7 +126,7 @@ function MachineCompute({ environmentId, machine }: MachineProps) {
           inUse={setup.inUse}
         />
       ) : null}
-    </>
+    </View>
   );
 }
 

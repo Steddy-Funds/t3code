@@ -820,6 +820,7 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
             .setTitleText(title.ifEmpty { "Select date" })
             .setSelection(initialUtcMidnight)
             .setCalendarConstraints(constraintsBuilder.build())
+            .apply { if (dateOnly) setPositiveButtonText(confirmTitle.ifEmpty { okTitle }) }
             .build()
           datePicker.addOnPositiveButtonClickListener { selection ->
             if (!resolved) {

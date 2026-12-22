@@ -24,6 +24,7 @@ import type { ComputeProviderCheck, ComputeProviderEntry, ThreadId } from "@t3to
 import { msg } from "gt-i18n";
 import { useNavigation, useRoute } from "nitro-ui-navigation";
 import type { StackNavigationProp } from "nitro-ui-navigation";
+import { View } from "nitro-ui-renderer";
 import { useState } from "react";
 
 import { useFormattingLocale, useMessages } from "../../i18n/messages.ts";
@@ -44,7 +45,14 @@ import {
   useAskKey,
   useComputeProviderChange,
 } from "./ComputeProviderFields.tsx";
-import { ActionRow, Note, SettingsPage, TextBlock, ToggleRow } from "./controls.tsx";
+import {
+  ActionRow,
+  Note,
+  SETTINGS_SECTION_GAP,
+  SettingsPage,
+  TextBlock,
+  ToggleRow,
+} from "./controls.tsx";
 
 type Setup = NonNullable<ComputeProviderEntry["setup"]>;
 type EditorProps = ComputeProviderProps & { readonly setup: Setup };
@@ -57,7 +65,7 @@ export function ComputeProviderScreen() {
   const machine = useSandboxHostName(environmentId, environmentId);
   const entry = compute?.providers.find((candidate) => candidate.adapterId === adapterId);
   return (
-    <SettingsPage>
+    <SettingsPage lazy>
       {compute && entry?.setup ? (
         <ProviderEditor
           environmentId={environmentId}
@@ -97,7 +105,7 @@ function ProviderEditor({ setup, ...props }: EditorProps) {
     if (name && name !== entry.name) save({ name });
   };
   return (
-    <>
+    <View layout={{ gap: SETTINGS_SECTION_GAP }}>
       <Note>{computeProviderTitle(entry, m)}</Note>
       {command ? (
         <GroupedSection title={m(msg`Run this on ${{ machine }}`)}>
@@ -141,7 +149,7 @@ function ProviderEditor({ setup, ...props }: EditorProps) {
         onChange={(sizes) => save({ sizes: computeChosenSizes(sizes) })}
       />
       <Remove {...props} setup={setup} machine={machine} />
-    </>
+    </View>
   );
 }
 

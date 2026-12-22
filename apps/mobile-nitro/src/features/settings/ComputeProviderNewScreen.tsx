@@ -19,6 +19,7 @@ import type { ComputeProvider, ComputeProviders, EnvironmentId } from "@t3tools/
 import { msg } from "gt-i18n";
 import { useNavigation, useRoute } from "nitro-ui-navigation";
 import type { StackNavigationProp } from "nitro-ui-navigation";
+import { View } from "nitro-ui-renderer";
 import { useState } from "react";
 
 import { useFormattingLocale, useMessages } from "../../i18n/messages.ts";
@@ -35,7 +36,15 @@ import { GroupedSection } from "../../ui/Grouped.tsx";
 import { alert } from "../../ui/uikit.ts";
 import { useNowMinuteMs } from "../usage/UsageLimits.tsx";
 import { ComputeLoading, ComputeSizeRows, useAskKey } from "./ComputeProviderFields.tsx";
-import { ActionRow, ChoiceRow, FieldRow, Note, SettingsPage, ToggleRow } from "./controls.tsx";
+import {
+  ActionRow,
+  ChoiceRow,
+  FieldRow,
+  Note,
+  SETTINGS_SECTION_GAP,
+  SettingsPage,
+  ToggleRow,
+} from "./controls.tsx";
 
 type Setup = NonNullable<ComputeProviders["setup"]>;
 type Kind = Setup["kinds"][number];
@@ -55,7 +64,7 @@ export function ComputeProviderNewScreen() {
   const kinds = compute?.setup?.kinds;
   const kind = kinds?.find((candidate) => candidate.provider === provider);
   return (
-    <SettingsPage>
+    <SettingsPage lazy>
       {compute && kinds ? (
         <>
           <GroupedSection>
@@ -177,7 +186,7 @@ function ProviderForm({ environmentId, compute, kind }: PageProps & { readonly k
   };
   const keyPage = COMPUTE_KEY_PAGES[kind.provider];
   return (
-    <>
+    <View layout={{ gap: SETTINGS_SECTION_GAP }}>
       <GroupedSection title={m(msg("Name"))}>
         <FieldRow
           placeholder={m(msg("Name"))}
@@ -266,6 +275,6 @@ function ProviderForm({ environmentId, compute, kind }: PageProps & { readonly k
         disabled={pending || !ready}
         onPress={() => void add()}
       />
-    </>
+    </View>
   );
 }

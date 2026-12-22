@@ -85,18 +85,32 @@ export function computeOutcomeUnknown(cause: Cause.Cause<unknown>): boolean {
 
 /**
  * Gives each request its id. One whose outcome is unknown keeps its id, so sending the same input
- * again asks about the first attempt instead of creating, leasing or binding twice.
+ * again asks about the first attempt instead of creating, leasing or binding twice. In a `series`
+ * only until another request of it succeeds: the same input then undoes that one.
  */
 export function createComputeRequestIds(newId: () => string) {
   const unsettled = new Map<string, string>();
+  /** The unsettled ones that ended without an answer, each with its series. */
+  const cutOff = new Map<string, string>();
   return {
     idFor(key: string): string {
       const id = unsettled.get(key) ?? newId();
       unsettled.set(key, id);
+      cutOff.delete(key);
       return id;
     },
-    settled(key: string, exit: Exit.Exit<unknown, unknown>) {
-      if (exit._tag === "Success" || !computeOutcomeUnknown(exit.cause)) unsettled.delete(key);
+    settled(key: string, exit: Exit.Exit<unknown, unknown>, series = key) {
+      if (exit._tag === "Failure" && computeOutcomeUnknown(exit.cause)) {
+        cutOff.set(key, series);
+        return;
+      }
+      unsettled.delete(key);
+      if (exit._tag === "Failure") return;
+      for (const [other, itsSeries] of cutOff)
+        if (itsSeries === series) {
+          unsettled.delete(other);
+          cutOff.delete(other);
+        }
     },
   };
 }
@@ -260,12 +274,14 @@ export function createComputeEnvironmentAtoms<R, E>(
     const run = (registry: AtomRegistry.AtomRegistry, { environmentId, input }: Request) =>
       Effect.suspend(() => {
         const key = requestDigest(tag, environmentId, input);
+        // Those that answer with the list of providers can each undo another.
+        const series = onSuccess === undefined ? key : requestKey("providers", environmentId);
         return base
           .run(registry, {
             environmentId,
             input: { ...input, clientRequestId: requestIds.idFor(key) } as unknown as Input,
           })
-          .pipe(Effect.onExit((exit) => Effect.sync(() => requestIds.settled(key, exit))));
+          .pipe(Effect.onExit((exit) => Effect.sync(() => requestIds.settled(key, exit, series))));
       });
     return { label: base.label, run, permissionAtom: base.permissionAtom };
   };

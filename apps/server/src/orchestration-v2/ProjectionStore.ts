@@ -11343,7 +11343,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                       AND json_extract(message.payload_json, '$.scheduledTaskId') IS NULL
                       AND NOT ${isIdleCompactionMessage("message")}
                       AND message.updated_at > COALESCE(
-                        json_extract(link.payload_json, '$.startedAt'), link.updated_at
+                        json_extract(card.payload_json, '$.startedAt'), card.updated_at
                       )
                   )
               )

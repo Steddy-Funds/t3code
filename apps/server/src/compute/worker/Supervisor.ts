@@ -291,7 +291,8 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     let hiddenSince: number | null = null;
     let gone = isOver(job);
     // Only its last output is awaited. What it left running can keep the pipes open for good.
-    for (let tries = 0; gone && !job.closed && tries < 5; tries++) yield* Effect.sleep("100 millis");
+    for (let tries = 0; gone && !job.closed && tries < 5; tries++)
+      yield* Effect.sleep("100 millis");
     while (!gone && !job.overdue) {
       const live = yield* alive(job).pipe(Effect.option);
       const none = Option.isSome(live) && live.value.length === 0;

@@ -209,7 +209,12 @@ export const makeWorkers = Effect.gen(function* () {
       inTurn: () => Effect.succeed(false),
       thisMachine: Effect.succeed("Workshop"),
       machines: () =>
-        Effect.succeed({ mayAsk: false, machines: [], projectId: ProjectId.make("project") }),
+        Effect.succeed({
+          mayAsk: false,
+          mayAskToDeploy: false,
+          machines: [],
+          projectId: ProjectId.make("project"),
+        }),
       machineTarget: () => Effect.succeed(null),
     },
     workspaces: {

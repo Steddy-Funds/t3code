@@ -157,7 +157,7 @@ it.effect(
         for (const [runtimeMode, refusal] of [
           ["auto", "unsupported_surface"],
           ["approval-required", "denied"],
-        ]) {
+        ] as const) {
           const packed = yield* post({ kind: "worker", request }, { runtimeMode });
           assert.include(yield* packed.text, refusal);
         }

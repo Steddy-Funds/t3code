@@ -287,7 +287,11 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
             ),
             launchArgSettings,
           )
-        : launchArgSettings),
+        : {
+            ...launchArgSettings,
+            // The text describes other people's work, and a file it names is not part of it.
+            permissions: { deny: ["Read"] },
+          }),
       disableAllHooks: true,
       ...(typeof thinking === "boolean" ? { alwaysThinkingEnabled: thinking } : {}),
       ...(fastMode ? { fastMode: true } : {}),

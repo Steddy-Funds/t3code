@@ -33,6 +33,7 @@ import { BoxIcon, ChevronDownIcon, EllipsisIcon, MonitorIcon } from "lucide-reac
 import { useClientSettings } from "~/hooks/useSettings";
 import {
   computeEnvironment,
+  computeReturnAtom,
   computeSwitchAtom,
   openSandboxDialog,
   useSandboxHostName,
@@ -371,6 +372,32 @@ export function OtherProviders({
   );
 }
 
+/** For a sandbox that ended and that T3 Code doesn’t replace by itself, since a person made it. */
+export function StartSandboxAgain({ threadRef, status }: Pick<BoundProps, "threadRef" | "status">) {
+  const { allowed, pending, error, switchTo } = useSandboxSwitch(threadRef, status);
+  const startsAgain = useAtomValue(computeReturnAtom(threadRef.environmentId));
+  const asked = status.switching?.to === "sandbox";
+  if (!allowed || !startsAgain || status.connection !== "stopped") return null;
+  if (!asked && (status.continues || status.cannotContinue)) return null;
+  return (
+    <>
+      {error ? (
+        <span role="alert" className="text-destructive text-xs">
+          {error}
+        </span>
+      ) : null}
+      <Button
+        size="xs"
+        variant={asked ? "ghost" : "outline"}
+        disabled={pending}
+        onClick={() => switchTo(asked ? null : "sandbox")}
+      >
+        {asked ? <T>Cancel</T> : <T>Start again</T>}
+      </Button>
+    </>
+  );
+}
+
 /** The one next step, or none where the next message is it. The sandbox's card has the others. */
 function SandboxWaysOn({ threadRef, status, binding }: BoundProps) {
   const { connection, continues, cannotContinue } = status;
@@ -411,13 +438,24 @@ function SandboxWaysOn({ threadRef, status, binding }: BoundProps) {
       choices={status.otherChoices}
     />
   ) : null;
-  if (!allowed || (continues && !cannotContinue)) return others;
+  const again = <StartSandboxAgain threadRef={threadRef} status={status} />;
+  if (!allowed || (continues && !cannotContinue))
+    return (
+      <>
+        {again}
+        {others}
+      </>
+    );
   return replaces && !cannotContinue ? (
-    <Button size="xs" variant="ghost" onClick={() => openSandboxDialog(threadRef, "move")}>
-      <T>Choose a sandbox…</T>
-    </Button>
+    <>
+      {again}
+      <Button size="xs" variant="ghost" onClick={() => openSandboxDialog(threadRef, "move")}>
+        <T>Choose a sandbox…</T>
+      </Button>
+    </>
   ) : (
     <>
+      {again}
       {others}
       <Button size="xs" variant="ghost" onClick={() => openSandboxDialog(threadRef, "return")}>
         {gt`Return to ${{ machine }}…`}

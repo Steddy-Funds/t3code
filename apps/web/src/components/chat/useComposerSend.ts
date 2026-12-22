@@ -282,6 +282,8 @@ interface ComposerSendInput {
   readonly fromRun: DraftFromRun | undefined;
   /** The provider picked for a new sandbox; undefined leaves the choice to the server. */
   readonly sandboxAdapterId: ComputeAdapterId | undefined;
+  /** A new sandbox takes the checkout's uncommitted changes along. */
+  readonly takesUncommitted: boolean;
   readonly startFromOrigin: boolean;
   readonly localCheckoutBranchMismatch: {
     readonly threadBranch: string;
@@ -393,6 +395,7 @@ export function useComposerSend(input: ComposerSendInput) {
     place,
     fromRun,
     sandboxAdapterId,
+    takesUncommitted,
     startFromOrigin,
     localCheckoutBranchMismatch,
     logicalProjectEnvironments,
@@ -1805,6 +1808,7 @@ export function useComposerSend(input: ComposerSendInput) {
                         ? plainProjectBaseBranch && { plainProjectBaseBranch }
                         : { baseBranch: baseBranchForWorktree }),
                       ...(startFromOrigin ? { startFromOrigin: true } : {}),
+                      ...(takesUncommitted ? { uncommitted: true } : {}),
                       ...(worktreeRepositories ? { repositories: worktreeRepositories } : {}),
                     },
                     runSetupScript: true,

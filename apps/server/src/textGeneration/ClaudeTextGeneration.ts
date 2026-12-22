@@ -49,9 +49,8 @@ const CLAUDE_TIMEOUT_MS = 180_000;
 const CLAUDE_INVESTIGATION_TOOLS = "Read,Grep,Glob,Bash";
 /** In dontAsk mode every call outside this list, Bash included, is refused; investigationSettings keeps settings from adding to it. */
 const CLAUDE_INVESTIGATION_ALLOWED = [
-  "Read",
-  "Grep",
-  "Glob",
+  // Covers Grep and Glob too, which need no entry of their own.
+  "Read(./**)",
   "Bash(git diff:*)",
   "Bash(git log:*)",
   "Bash(git show:*)",

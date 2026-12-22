@@ -9224,7 +9224,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (
       command.notification !== undefined &&
       (command.createdBy !== "agent" ||
-        (command.creationSource !== "server" && command.creationSource !== "provider") ||
+        // `mcp`: what an agent that changes places goes on with, which its user sees as a summary.
+        (command.creationSource !== "server" &&
+          command.creationSource !== "provider" &&
+          command.creationSource !== "mcp") ||
         (dispatchMode.type !== "queue_after_active" &&
           !(
             command.restartContinuationOfRunId !== undefined &&
@@ -9234,7 +9237,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: "Notifications must be server- or provider-created queued messages.",
+        cause: "Notifications must be queued messages from the server, a provider or a tool.",
       });
     }
     let delegatedCompletion: OrchestrationV2ConversationMessage["delegatedCompletion"] | undefined;

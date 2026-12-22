@@ -48,6 +48,7 @@ import { ThreadAgentsScreen } from "../features/thread/ThreadAgentsScreen.tsx";
 import { ThreadBackgroundWorkScreen } from "../features/thread/ThreadBackgroundWorkScreen.tsx";
 import { NativeChildWorkSheet } from "../features/thread/NativeChildWorkSheet.tsx";
 import { RunDetailsSheet } from "../features/thread/RunDetailsSheet.tsx";
+import { SandboxChoiceSheet } from "../features/thread/SandboxChoice.tsx";
 import { SandboxSheet } from "../features/thread/SandboxSheet.tsx";
 import { ThreadGuestShareScreen } from "../features/thread/ThreadGuestShareScreen.tsx";
 import { ThreadHandoffSheet } from "../features/thread/ThreadHandoffSheet.tsx";
@@ -342,9 +343,14 @@ export function detailScreens(m: MessageResolver) {
           title:
             params.step === "commits"
               ? m(msg("Commits from the sandbox"))
-              : params.step === "new"
-                ? m(msg("Go on in a new sandbox?"))
-                : m(msg`Return to ${{ machine: params.machine }}?`),
+              : m(msg`Return to ${{ machine: params.machine }}?`),
+        })}
+      />
+      <DetailStack.Screen
+        name="ThreadSandboxChoice"
+        component={SandboxChoiceSheet}
+        options={({ route: { params } }) => ({
+          title: params.bound ? m(msg("Move to another sandbox")) : m(msg("Run in a sandbox")),
         })}
       />
       <DetailStack.Screen

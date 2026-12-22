@@ -129,6 +129,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.computeList]: "compute",
   [WS_METHODS.computeBind]: "compute",
   [WS_METHODS.computeUnbind]: "compute",
+  [WS_METHODS.computeReturn]: "compute",
   [WS_METHODS.computeGrant]: "compute",
   [WS_METHODS.computeGrants]: "compute",
   [WS_METHODS.computeRevoke]: "compute",

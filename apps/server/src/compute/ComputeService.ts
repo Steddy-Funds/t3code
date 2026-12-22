@@ -33,6 +33,7 @@ import type {
   ComputeJobEvent,
   ComputeJobEventsInput,
   ComputeJobInput,
+  ComputeJobResult,
   ComputeLeaseInput,
   ComputeListInput,
   ComputeMachine,
@@ -47,6 +48,8 @@ import type {
   ComputeRemoveProviderInput,
   ComputeMoveInput,
   ComputeReplaceInput,
+  ComputeReturnInput,
+  ComputeReturnResult,
   ComputeRevokeInput,
   ComputeRun,
   ComputeRunInput,
@@ -86,6 +89,7 @@ import type {
   ComputeChildWork,
   ComputeChildWorkInput,
   ComputeOffloadWork,
+  ComputeReturnPlaces,
   ComputeRunRequest,
 } from "./ComputePorts.ts";
 import type { ComputeAdvice } from "./Advice.ts";
@@ -131,7 +135,7 @@ export class ComputeService extends Context.Service<
     >;
     /** For a thread that left its sandbox: this machine, and the branch its commits were brought to. */
     readonly returned: (threadId: ThreadId) => Effect.Effect<
-      {
+      Pick<ComputeBindingStatus, "cameAlong"> & {
         readonly machine: string;
         readonly branch?: string;
         /** Set where it switched, and can go back to what it left. */
@@ -155,6 +159,15 @@ export class ComputeService extends Context.Service<
     readonly place: Call<ComputePlaceInput, ComputeHold>;
     readonly bind: Call<ComputeBindInput, ComputeBindingStatus>;
     readonly unbind: Call<ComputeUnbindInput, ComputeBindingStatus>;
+    /**
+     * Unbinds and takes the sandbox's commits along, and its uncommitted changes if that is asked.
+     * Where they can't come, the result says why and nothing has changed.
+     */
+    readonly returnToMachine: (
+      actor: ComputeActor,
+      input: ComputeReturnInput,
+      places: ComputeReturnPlaces,
+    ) => Effect.Effect<ComputeReturnResult, ComputeFailure>;
     readonly grant: Call<ComputeGrantInput, ComputeGrant>;
     readonly grants: Call<ComputeThreadInput, ReadonlyArray<ComputeGrant>>;
     readonly revoke: Call<ComputeRevokeInput, ComputeGrant>;
@@ -187,6 +200,8 @@ export class ComputeService extends Context.Service<
     readonly stopSandbox: Call<ComputeStopSandboxInput, void>;
     readonly dispatch: Call<ComputeDispatchInput, ComputeDispatchResult>;
     readonly job: Call<ComputeJobInput, ComputeJob>;
+    /** The same with the last `chars` of each stream, as long as its worker still has them. */
+    readonly jobOutput: Call<ComputeJobInput & { readonly chars: number }, ComputeJobResult>;
     readonly cancel: Call<ComputeJobInput, ComputeJob>;
     readonly terminal: Call<ComputeTerminalInput, void>;
     readonly jobEvents: (

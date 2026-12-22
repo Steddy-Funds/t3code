@@ -98,6 +98,8 @@ export const ComputeFailureReason = Schema.Literals([
   "origin_gone",
   /** The sandbox started before an update that this needs. */
   "outdated",
+  /** Git or a file stopped it in the thread's own folder on the machine. Only a return says so. */
+  "folder",
 ]);
 export type ComputeFailureReason = typeof ComputeFailureReason.Type;
 
@@ -274,6 +276,8 @@ export const ComputeSandboxStart = Schema.Struct({
   adapterName: Schema.optionalKey(Id),
   targetName: Schema.optionalKey(Id),
   commit: Schema.optionalKey(Id),
+  /** The provider takes so long to create it that it is likely downloading a new image first. */
+  downloadsImage: Schema.optionalKey(Schema.Literal(true)),
   /** The thread's earlier sandbox ended, and it goes on in this one. */
   continues: Schema.optionalKey(Schema.Literal(true)),
   /** When the files it got were saved. */
@@ -356,6 +360,8 @@ export const ComputeSample = Schema.Struct({
   receivedAtMs: NonNegativeInt,
   total: ComputeResourceRequest,
   available: ComputeResources,
+  /** The Node a command finds before anything is installed. */
+  node: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
 });
 export type ComputeSample = typeof ComputeSample.Type;
 
@@ -535,6 +541,7 @@ export type ComputeRawPermission = typeof ComputeRawPermission.Type;
 export const ComputeCommit = Schema.String.check(
   Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/),
 );
+export const ComputeCommitMessage = TrimmedNonEmptyString.check(Schema.isMaxLength(10_000));
 export const ComputeSkillSource = Schema.Struct({
   repository: TrimmedNonEmptyString,
   commit: ComputeCommit,
@@ -681,6 +688,10 @@ export const ComputeWork = Schema.Struct({
   branch: Id,
   /** Its first commits came out, so the name stays, whatever becomes of the title or the branch. */
   named: Schema.optionalKey(Schema.Literal(true)),
+  /** The last of its other branches in the project, oldest first. `branch` is the newest. */
+  earlier: Schema.optionalKey(Schema.Array(Id)),
+  /** Those of its branches that are only here because their last push failed. */
+  pushFailed: Schema.optionalKey(Schema.Array(Id)),
   /** `here` is this machine's repository. `pushed` means the remote has all of it. */
   branchState: Schema.Literals(["none", "here", "pushed"]),
   /** Where the branch goes when it is pushed, as `host/owner/repository`. */
@@ -832,6 +843,16 @@ export const ComputeBindingStatus = Schema.Struct({
   /** The thread went on here after its last sandbox ended. Its agent is told once. */
   continued: Schema.optionalKey(ComputeContinued),
   move: Schema.optionalKey(ComputeMove),
+  /** Set where the thread left a sandbox and its work came along to this machine. */
+  cameAlong: Schema.optionalKey(
+    Schema.Struct({
+      commits: Schema.Boolean,
+      /** Files that had uncommitted changes and have them here now. */
+      uncommitted: NonNegativeInt,
+      /** The save that came along. */
+      snapshotDigest: Schema.optionalKey(ComputeDigest),
+    }),
+  ),
   /** The thread came back from the machine. Its agent is told once. */
   cameBack: Schema.optionalKey(ComputeCameBack),
   switching: Schema.optionalKey(ComputeSwitch),
@@ -855,6 +876,8 @@ export const ComputeBindingStatus = Schema.Struct({
   hourlyMicros: Schema.optionalKey(NonNegativeInt),
   /** What the last save had to leave out. It is still in the sandbox, unless that has ended. */
   leftOut: Schema.optionalKey(ComputeLeftOut),
+  /** Uncommitted changes that stayed on the machine when it took the others along. */
+  stayed: Schema.optionalKey(ComputeLeftOut),
   /** When the provider ends the sandbox. Absent for one that isn't made for a time. */
   expiresAtMs: Schema.optionalKey(PositiveInt),
   holds: Schema.optionalKey(Schema.Array(ComputeHold)),
@@ -893,6 +916,17 @@ export type ComputeBindingStatus = typeof ComputeBindingStatus.Type;
 
 const ComputeJobKind = Schema.Literals(["exec", "test", "git", "terminal", "service"]);
 
+/** What a project names for its own commands, under the root it is in. */
+export const ComputeProjectTools = Schema.Struct({
+  root: ComputePath,
+  node: Schema.optionalKey(Schema.Struct({ version: Schema.String, file: Schema.String })),
+  packageManager: Schema.optionalKey(
+    Schema.Struct({ name: Schema.String, version: Schema.String }),
+  ),
+  vitePlus: Schema.optionalKey(Schema.Literal(true)),
+});
+export type ComputeProjectTools = typeof ComputeProjectTools.Type;
+
 export const ComputeSessionContext = Schema.Struct({
   binding: ComputeBinding,
   /** What the thread may do now, at the revisions a run is admitted with. */
@@ -906,7 +940,9 @@ export const ComputeSessionContext = Schema.Struct({
   instructions: Schema.String.check(Schema.isMaxLength(262144)),
   skillIndex: Schema.String.check(Schema.isMaxLength(262144)),
   /** Whose uncommitted changes the sandbox started with, if any. */
-  startChanges: Schema.optionalKey(Schema.Literals(["parent", "run"])),
+  startChanges: Schema.optionalKey(Schema.Literals(["parent", "run", "machine"])),
+  /** Those of the machine that stayed there. */
+  stayed: Schema.optionalKey(ComputeLeftOut),
   /** Its jobs may use Docker. */
   docker: Schema.optionalKey(Schema.Literal(true)),
   /** What the user calls the sandbox and the machine that runs it. */
@@ -914,6 +950,10 @@ export const ComputeSessionContext = Schema.Struct({
   hostName: Schema.optionalKey(Id),
   /** Those the thread may use now, and those it may ask for. */
   machines: Schema.optionalKey(Schema.Array(ComputeMachine)),
+  /** The Node the sandbox came with, and what the projects in it ask for. */
+  tools: Schema.optionalKey(
+    Schema.Struct({ node: Schema.String, projects: Schema.Array(ComputeProjectTools) }),
+  ),
   /** Set until the thread's first run in the new sandbox. */
   continued: Schema.optionalKey(ComputeContinued),
   /** Jobs that were cut off since the thread's last run, which its agent may still count on. */
@@ -942,11 +982,23 @@ export const ComputeSessionContext = Schema.Struct({
 });
 export type ComputeSessionContext = typeof ComputeSessionContext.Type;
 
+/** Why the kernel ended a job for lack of memory. What it did not say is left out. */
+export const ComputeOutOfMemory = Schema.Struct({
+  /** What was used up: the job's own share, that of all jobs together, or the whole sandbox. */
+  limit: Schema.optionalKey(
+    Schema.Struct({ of: Schema.Literals(["job", "jobs", "sandbox"]), bytes: NonNegativeInt }),
+  ),
+  /** The process it picked. The rest of the job ended with it. */
+  process: Schema.optionalKey(Id),
+});
+export type ComputeOutOfMemory = typeof ComputeOutOfMemory.Type;
+
 export const ComputeExitProof = Schema.Struct({
   kind: Schema.Literals(["exited", "terminated"]),
   confirmedAtMs: NonNegativeInt,
   exitCode: Schema.NullOr(Schema.Int),
   signal: Schema.NullOr(Id),
+  outOfMemory: Schema.optionalKey(ComputeOutOfMemory),
 });
 export type ComputeExitProof = typeof ComputeExitProof.Type;
 

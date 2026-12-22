@@ -190,6 +190,7 @@ export const make = Effect.gen(function* () {
     const { newThreadPlace } = saved;
     const start: ComputeThreadStart = {
       ...place,
+      takesUncommitted: true,
       ...(newThreadPlace !== "server" && {
         default: newThreadPlace,
         setBy: sources.newThreadPlace === "project" ? "project" : "projects",
@@ -273,9 +274,16 @@ export const make = Effect.gen(function* () {
       const { commitSha } = yield* commitOf(branch ? `refs/heads/${branch}` : "HEAD");
       return source(commitSha, branch);
     }
-    const { baseRef, startFromOrigin } = strategy;
+    const { baseRef, startFromOrigin, uncommitted } = strategy;
     // Git would take it for the name of a branch, and the sandbox's branch would be called that.
     if (isCommitId(baseRef)) return source((yield* commitOf(baseRef)).commitSha, null);
+    if (uncommitted) {
+      // Changes of another branch than the one that was shown are not what was asked for.
+      const branch = yield* git.currentBranch(cwd);
+      if (baseRef !== "HEAD" && baseRef !== branch) return yield* cannotStart({ reason: "copy" });
+      const { commitSha } = yield* commitOf("HEAD");
+      return { ...source(commitSha, branch), uncommitted };
+    }
     const remote = yield* git
       .resolveWorktreeBaseRemote({ cwd, refName: baseRef })
       .pipe(Effect.orElseSucceed(() => null));

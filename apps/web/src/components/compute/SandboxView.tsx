@@ -1,5 +1,9 @@
 import { computeShortName } from "@t3tools/client-runtime/state/compute";
-import { T, useGT, Var } from "gt-react";
+import {
+  computeDurationLabel,
+  SANDBOX_DURATIONS,
+} from "@t3tools/client-runtime/state/compute-choice";
+import { T, useGT, useMessages, Var } from "gt-react";
 import type { ReactNode } from "react";
 
 import { useFormattingLocale } from "~/i18n/I18nProvider";
@@ -13,7 +17,6 @@ import {
 } from "../ui/dialog";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { SANDBOX_DURATIONS, UNTIL_STOP } from "./sandbox.logic";
 
 /** A sandbox in a list: its short name, and the full one on hover. */
 export function SandboxName({ name }: { readonly name: string }) {
@@ -37,6 +40,28 @@ export function Fact({
       <dt className="text-muted-foreground">{term}</dt>
       <dd className="min-w-0 wrap-anywhere">{children}</dd>
     </>
+  );
+}
+
+/** The first files of `count`. */
+export function SandboxFiles({
+  files,
+  count,
+}: {
+  readonly files: readonly string[];
+  readonly count: number;
+}) {
+  const gt = useGT();
+  if (files.length === 0) return null;
+  return (
+    <ul className="flex max-h-40 flex-col gap-1 overflow-y-auto font-mono text-xs leading-5">
+      {files.map((path) => (
+        <li key={path} className="wrap-anywhere">
+          <Var>{path}</Var>
+        </li>
+      ))}
+      {count > files.length ? <li>{gt`and ${{ rest: count - files.length }} more`}</li> : null}
+    </ul>
   );
 }
 
@@ -89,13 +114,8 @@ export function SandboxView({
 /** Labels that need no translation of their own: the browser names hours and days. */
 export function useDurationLabel() {
   const locale = useFormattingLocale();
-  return (seconds: number) => {
-    const days = seconds / 86_400;
-    const [value, unit] = Number.isInteger(days) ? [days, "day"] : [seconds / 3600, "hour"];
-    return new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "long" }).format(
-      value,
-    );
-  };
+  const m = useMessages();
+  return (seconds: number) => computeDurationLabel(seconds, locale, m);
 }
 
 export function DurationField({
@@ -114,7 +134,7 @@ export function DurationField({
   const offered = durations ?? SANDBOX_DURATIONS.filter((seconds) => seconds <= maxSeconds);
   const items = offered.map((seconds) => ({
     value: seconds,
-    label: seconds === UNTIL_STOP ? gt`Until it stops` : label(seconds),
+    label: label(seconds),
   }));
   return (
     <label className="flex items-center justify-between gap-3">

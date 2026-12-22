@@ -2882,8 +2882,18 @@ export default function ChatView(props: ChatViewProps) {
           choices: placeChoices,
           pickedId: pickedAdapterId,
           picked: placeOffer.choices?.find(({ adapterId }) => adapterId === pickedAdapterId),
+          uncommitted: draftThread?.uncommitted === true,
         }
       : undefined;
+  // The checkout can be on another branch since. Nothing of that one was offered.
+  const takesUncommitted =
+    draftPlace?.uncommitted === true &&
+    place === "sandbox" &&
+    fromRun === undefined &&
+    placeOffer?.takesUncommitted === true &&
+    (gitStatusQuery.data === null ||
+      (gitStatusQuery.data.hasWorkingTreeChanges &&
+        (activeThreadBranch === null || activeThreadBranch === gitStatusQuery.data.refName)));
   const startFromOrigin = isLocalDraftThread
     ? (draftThread?.startFromOrigin ?? false)
     : canOverrideServerThreadEnvMode
@@ -3783,6 +3793,7 @@ export default function ChatView(props: ChatViewProps) {
     place: multipleModelSelections !== null && place === "sandbox" ? draftThread?.place : place,
     fromRun,
     sandboxAdapterId: pickedAdapterId,
+    takesUncommitted,
     startFromOrigin,
     localCheckoutBranchMismatch,
     logicalProjectEnvironments,

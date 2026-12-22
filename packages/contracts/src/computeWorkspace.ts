@@ -50,13 +50,23 @@ export const ComputeWorkspace = Schema.Struct({
   startCommit: Schema.optionalKey(ComputeCommit),
   /** The project's branch that commit was picked from. */
   startBranch: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(4096))),
-  /** The snapshot of its parent's files that a child started from. What is changed there is not its own. */
+  /** The snapshot it started from, of its parent's files for a child. What is changed there is not its own. */
   parentSnapshot: Schema.optionalKey(ComputeDigest),
   /**
    * When its files, or those of the workspace it goes on from, were first copied from the project.
    * Absent where that is not known.
    */
   filledAtMs: Schema.optionalKey(NonNegativeInt),
+  /** What is changed in `parentSnapshot` came from the project's checkout. */
+  changesFrom: Schema.optionalKey(Schema.Literal("machine")),
+  /** The thread's own worktree, if they were read there. Absent for the project's folder. */
+  changesFolder: Schema.optionalKey(Schema.String),
+  /** Uncommitted changes there that it did not take along. */
+  stayed: Schema.optionalKey(ComputeLeftOut),
+  /** Where the thread was on this machine when it went into a sandbox. */
+  machineFolder: Schema.optionalKey(
+    Schema.Struct({ path: Schema.String, branch: Schema.NullOr(Schema.String) }),
+  ),
   /** Other branches and stashes that its restore did not bring back. */
   refsLost: Schema.optionalKey(NonNegativeInt),
   /** The branch that an offloaded job's files last came as. */
@@ -162,6 +172,16 @@ export const ComputeCommitProblem = Schema.Struct({
   /** For `withheld_file`: the saved value in it, where its name is not the problem. */
   savedValue: Schema.optionalKey(TrimmedNonEmptyString),
   savedValueRetired: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Another branch of the thread, if it works in layers. `above`: HEAD has its commits too, and they
+   * don't belong on this one. `below`: the new commits may belong there.
+   */
+  layer: Schema.optionalKey(
+    Schema.Struct({
+      branch: TrimmedNonEmptyString,
+      is: Schema.Literals(["above", "below"]),
+    }),
+  ),
 });
 export type ComputeCommitProblem = typeof ComputeCommitProblem.Type;
 
@@ -194,6 +214,16 @@ export const ComputeCommits = Schema.Struct({
   ciFiles: Schema.Array(Schema.String),
   /** Changed files that are in no commit. They stay in the sandbox. */
   uncommitted: NonNegativeInt,
+  /** The first 50 of them that a commit would take. */
+  uncommittedFiles: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * How many files a return replaces in the thread's own worktree. They came along uncommitted, and
+   * nobody changed them there since. `committed` counts the ones a commit replaces, `either` also
+   * the ones an uncommitted change does.
+   */
+  replaces: Schema.optionalKey(
+    Schema.Struct({ committed: NonNegativeInt, either: NonNegativeInt }),
+  ),
   /** The thread's own name could not take these commits, so `branch` is the next one that can. */
   instead: Schema.optionalKey(
     Schema.Struct({

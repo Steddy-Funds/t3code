@@ -23,6 +23,7 @@ import {
   type ComputeOperation,
   type ComputeProcessOperation,
   type ComputeRawPeerRequest,
+  type ComputeSwitchInput,
   type OrchestrationV2AppThread,
   type OrchestrationV2Run,
 } from "@t3tools/contracts";
@@ -43,11 +44,12 @@ import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
-import { childrenAtWork, delegation, effectiveAuthority } from "./Authority.ts";
+import { atWorkIn, childrenAtWork, delegation, effectiveAuthority } from "./Authority.ts";
 import { ComputeService } from "./ComputeService.ts";
 import { layerStub } from "./ComputeService.testkit.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import { failure, fingerprint, operationId, ref, sandboxScope } from "./Core.ts";
+import { notQueued } from "./Launch.ts";
 import { authorizeOperation, rawTarget } from "./Policy.ts";
 import { rawHost } from "./RawHost.ts";
 import { refusal } from "./Refusals.ts";
@@ -444,6 +446,12 @@ it.effect(
       yield* start("in a worktree", owner, { worktreePath: "/worktree" });
       assert.isNull(yield* store.bindings.get(onMachine));
       assert.deepEqual(yield* atWork, ["on the machine"]);
+      // One it started counts as its own, and the thread itself never as another.
+      const at = (threadId: ThreadId) => atWorkIn(store, threads, threadId, "/worktree");
+      const inWorktree = { threadId: ThreadId.make("in a worktree"), title: "in a worktree" };
+      assert.deepEqual(yield* at(owner), { ...inWorktree, own: true });
+      assert.deepEqual(yield* at(onMachine), { ...inWorktree, own: false });
+      assert.isNull(yield* at(inWorktree.threadId));
     }).pipe(Effect.provide(layer)),
 );
 
@@ -1035,6 +1043,39 @@ it.effect.each([{ connection: "stopped" }, { connection: "ready" }] as const)(
       ),
   ),
 );
+
+it.effect("takes a switch back when nothing could go on there", () => {
+  const asked: Array<ComputeSwitchInput["to"]> = [];
+  const back = computeTools.find(({ name }) => name === "switch_to_sandbox")!;
+  return Effect.gen(function* () {
+    const answer = yield* back.invoke(
+      yield* ComputeService,
+      { kind: "thread", threadId: owner },
+      { clientRequestId: "back", continuationPrompt: "Go on" },
+      {
+        next: () => Effect.succeed(false),
+        ask: () => Effect.void,
+        move: () => Effect.succeed(null),
+      },
+    );
+    assert.deepEqual(answer, { switched: false, problem: notQueued });
+    assert.deepEqual(asked, ["sandbox", null]);
+  }).pipe(
+    Effect.provide(
+      layerStub({
+        childrenAtWork: () => Effect.succeed([]),
+        returned: () => Effect.succeed({ machine: "Workshop" }),
+        binding: (_, { threadId }) => Effect.succeed({ threadId, revision: 1, binding: null }),
+        switchTo: (_, { threadId, clientRequestId, to }) =>
+          Effect.sync(() => {
+            asked.push(to);
+            const switching = to && { clientRequestId, to, requestedAtMs: 1 };
+            return { threadId, revision: 1, binding: null, ...(switching && { switching }) };
+          }),
+      }),
+    ),
+  );
+});
 
 it("tells an agent to stop where only the user can help, and what still fits where not", () => {
   const gib = 2 ** 30;

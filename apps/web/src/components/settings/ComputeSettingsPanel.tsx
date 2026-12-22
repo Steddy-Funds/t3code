@@ -13,6 +13,7 @@ import {
   sortableKeyboardCoordinates,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
+import { SANDBOX_DURATIONS } from "@t3tools/client-runtime/state/compute-choice";
 import {
   COMPUTE_MICROS,
   COMPUTE_STRATEGIES,
@@ -38,13 +39,7 @@ import { type ReactNode, useState } from "react";
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
 import { useComputeSupported } from "~/state/compute";
 import { useComputeProviderRequests, useComputeProviders } from "~/state/computeProviders";
-import {
-  endOfDayMs,
-  lastDayOf,
-  parseAmount,
-  periodStartMs,
-  SANDBOX_DURATIONS,
-} from "../compute/sandbox.logic";
+import { endOfDayMs, lastDayOf, parseAmount, periodStartMs } from "../compute/sandbox.logic";
 import { formatLastDay } from "~/timestampFormat";
 import { useDurationLabel } from "../compute/SandboxView";
 import { useSandboxRequest } from "../compute/useSandboxRequest";

@@ -22,8 +22,10 @@ import type {
   ComputeJobEvent,
   ComputeMachine,
   ComputeOperationId,
+  ComputeProjectTools,
   ComputeProvision,
   ComputeRawTarget,
+  ComputeReturnResult,
   ComputeRoots,
   ComputeRunInput,
   ComputeRunRecord,
@@ -122,6 +124,15 @@ export interface ComputePolicyPort {
   readonly runRequest: (run: ComputeRunInput) => Result<ComputeRunRequest>;
   /** The titles of the threads it started that are in a turn in the same files it works in. */
   readonly childrenAtWork: (threadId: ThreadId) => Result<ReadonlyArray<string>>;
+  /** Another thread in a turn on this machine in `folder`. `own` if this one started it. */
+  readonly atWorkIn: (
+    threadId: ThreadId,
+    folder: string,
+  ) => Result<{
+    readonly threadId: ThreadId;
+    readonly title: string;
+    readonly own: boolean;
+  } | null>;
   /** This machine first, then the linked ones. `mayAsk` says whether a person can give them. */
   readonly machines: (authority: ComputeAuthority) => Result<{
     readonly mayAsk: boolean;
@@ -206,6 +217,8 @@ export type ComputeCaptureRequest = Pick<
 export interface ComputeCommitsRequest extends ComputeCommitsInput {
   /** The thread's own branch, used when no `branch` is given. */
   readonly own: string;
+  /** All branches the thread made, the newest first. */
+  readonly layers?: readonly string[];
   /** Without it, only says what would happen. */
   readonly apply: boolean;
   /** The `head` that was looked at. Fails as `busy` if the sandbox has moved on. */
@@ -216,6 +229,10 @@ export interface ComputeCommitsRequest extends ComputeCommitsInput {
   readonly saved?: boolean;
   /** With what that snapshot has uncommitted, as one more commit. */
   readonly uncommitted?: boolean;
+  /** Commits what is uncommitted first, in the sandbox or, if that is gone, from its snapshot. */
+  readonly message?: string;
+  /** Also says what a return with the uncommitted files of this save `replaces`. */
+  readonly replacesWith?: ComputeDigest;
   /** Adds the checked commits as a pack. */
   readonly packed?: boolean;
   /** The commit its work began at, where that is not the one its sandbox started from. */
@@ -229,6 +246,8 @@ export interface ComputeBringRequest
     Partial<Pick<ComputeBringCommitsInput, "expectedHead" | "branch">> {
   /** What an agent calls its work. It names the thread's branch unless that has one. */
   readonly name?: string;
+  /** The exact name of one of the thread's branches. Anything else is words for a further one. */
+  readonly layer?: string;
 }
 
 export interface ComputeChildWorkInput {
@@ -253,6 +272,39 @@ export interface ComputeChildWork {
 
 /** What an offloaded job changed. Without a branch it changed nothing. */
 export type ComputeOffloadWork = Pick<ComputeChildWork, "branch" | "problem" | "note">;
+/** A folder on the machine where a thread goes on after its sandbox. */
+export interface ComputeReturnFolder {
+  readonly path: string;
+  /** Null where none is checked out. */
+  readonly branch: string | null;
+}
+
+/** The orchestrator's part of a return: which folders the thread has and gets. */
+export interface ComputeReturnPlaces {
+  /** The thread's own worktree. */
+  readonly own: string | null;
+  readonly use: (folder: ComputeReturnFolder) => Result<void>;
+  /** Makes a worktree for `fill`, and takes it away again if that fails. */
+  readonly create: <A>(
+    start: { readonly refName: string; readonly newRefName?: string },
+    fill: (folder: ComputeReturnFolder) => Result<A>,
+  ) => Result<A>;
+}
+
+export type ComputeArrival =
+  | {
+      readonly kind: "arrived";
+      readonly branch: string | null;
+      /** Whether the sandbox had commits of its own. */
+      readonly commits: boolean;
+      readonly uncommitted: number;
+    }
+  | ({
+      readonly kind: "clash";
+      readonly files: readonly string[];
+      readonly diverged: boolean;
+    } & Pick<Extract<ComputeReturnResult, { readonly kind: "clash" }>, "branch" | "unfinished">)
+  | { readonly kind: "problems"; readonly commits: ComputeCommits };
 
 export interface ComputeWorkspacePort {
   /** What a sandbox the thread creates may install. Null when this machine has no approved skills. */
@@ -267,9 +319,16 @@ export interface ComputeWorkspacePort {
   readonly skillDisabled: (threadId: ThreadId, name: string) => Result<boolean>;
   /** Those of the thread's project, also the ones its agents may not use. */
   readonly savedValues: (threadId: ThreadId) => Result<ReadonlyArray<ComputeSavedValue>>;
+  /** A save without the files that hold one, also a value that was saved after it. */
+  readonly withoutValues: (
+    threadId: ThreadId,
+    snapshot: ComputeSnapshotManifest,
+  ) => Result<ComputeSnapshotManifest>;
   readonly prepare: (
     access: ComputeWorkspaceAccess,
     source: ComputeWorkspaceSource,
+    /** Whether what the project's checkout has beside that commit goes along. */
+    uncommitted?: boolean,
   ) => Result<ComputeWorkspace>;
   readonly capture: (
     access: ComputeWorkspaceAccess,
@@ -296,6 +355,20 @@ export interface ComputeWorkspacePort {
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
     commit: string,
   ) => Result<ComputeCommitChanges>;
+  /**
+   * Moves a checkout forward to a snapshot's commit, with its uncommitted changes if `changes` is
+   * set. If anything is in the way, nothing changes.
+   */
+  readonly arrive: (
+    folder: string,
+    snapshot: ComputeSnapshotManifest,
+    input: {
+      readonly threadId: ThreadId;
+      readonly changes: boolean;
+      /** The project's branch that the thread's earlier commits came to. */
+      readonly brought?: string;
+    },
+  ) => Result<ComputeArrival>;
   /** Where the thread works on this machine. */
   readonly projectFolder: (threadId: ThreadId) => Result<string>;
   /** Gives checked commits to another sandbox. Returns their branch, or null if it had them. */
@@ -311,12 +384,13 @@ export interface ComputeWorkspacePort {
     threadId: ThreadId,
     commits: { readonly start: string; readonly tip: string | null; readonly from: string },
   ) => Result<Omit<Extract<ComputeWorkerResult, { readonly kind: "commits" }>, "kind">>;
-  /** A free branch name from `name` or the thread's title. */
+  /** A free branch name from `name`, or from the thread's title if nothing in it can be used. */
   readonly branchName: (threadId: ThreadId, name?: string) => Result<string>;
   readonly branch: (
     threadId: ThreadId,
     branch: string,
   ) => Result<Pick<ComputeWork, "branchState" | "remote">>;
+  readonly isCheckedOut: (threadId: ThreadId, branch: string) => Result<boolean>;
   /** Pushes a branch that is at `head`, never forced. What stops it is a result. */
   readonly push: (
     threadId: ThreadId,
@@ -342,5 +416,7 @@ export interface ComputeWorkspacePort {
     readonly instructions: string;
     readonly skillIndex: string;
     readonly skillDigest: ComputeDigest | null;
+    /** What the projects name for their commands. */
+    readonly projects?: ReadonlyArray<ComputeProjectTools>;
   }>;
 }

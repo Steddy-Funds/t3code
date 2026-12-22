@@ -12,6 +12,7 @@ import {
   ComputeAdapter,
   ComputeAdapterId,
   ComputeCommit,
+  ComputeCommitMessage,
   ComputeCreateRequest,
   ComputeDigest,
   ComputeExitProof,
@@ -98,6 +99,12 @@ export const ComputeWorkspaceCommand = Schema.Union([
     /** Only what this commit changed. A worker from before it was added compares all files. */
     commit: Schema.optionalKey(ComputeCommit),
   }),
+  // Commits what is uncommitted, except files T3 never takes out. Fails as `busy` past `expectedHead`.
+  Schema.Struct({
+    kind: Schema.Literal("commit"),
+    message: ComputeCommitMessage,
+    expectedHead: ComputeCommit,
+  }),
   // Adds checked commits to the root's repository as `branch`, or as the next free name beside it.
   Schema.Struct({
     kind: Schema.Literal("receive"),
@@ -140,7 +147,12 @@ export const ComputeWorkerCommand = Schema.Union([
     /** The saved values that `operation` names. Nothing keeps or logs them. */
     environment: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   }),
-  Schema.Struct({ kind: Schema.Literals(["inspect", "cancel"]), jobId: ComputeJobId }),
+  Schema.Struct({
+    kind: Schema.Literals(["inspect", "cancel"]),
+    jobId: ComputeJobId,
+    /** How many characters of each stream to return, also from a job that still runs. */
+    output: Schema.optionalKey(PositiveInt),
+  }),
   Schema.Struct({
     kind: Schema.Literal("terminal"),
     jobId: ComputeJobId,
@@ -178,6 +190,7 @@ export const ComputeWorkerJobStatus = Schema.Union([
   Schema.Struct({
     state: Schema.Literal("running"),
     handle: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+    output: Schema.optionalKey(ComputeCommandOutput),
   }),
   Schema.Struct({
     state: Schema.Literal("exited"),
@@ -207,10 +220,12 @@ export const ComputeWorkerResult = Schema.Union([
     kind: Schema.Literal("commits"),
     head: Schema.NullOr(ComputeCommit),
     uncommitted: NonNegativeInt,
+    uncommittedFiles: Schema.optionalKey(Schema.Array(Schema.String)),
     /** How many commits come after `start` and `tip`. Null when `head` does not build on `start`. */
     ahead: Schema.NullOr(NonNegativeInt),
     pack: Schema.NullOr(ComputeDigest),
   }),
+  Schema.Struct({ kind: Schema.Literal("committed"), head: ComputeCommit }),
   Schema.Struct({
     kind: Schema.Literal("changes"),
     changes: ComputeChanges,

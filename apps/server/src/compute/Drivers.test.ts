@@ -286,6 +286,7 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         const drivers = yield* start;
         const route = yield* routeTo(drivers, "boat");
         assert.deepEqual(route.adapter.capabilities, ["inventory", "channel", "create", "stop"]);
+        assert.isTrue(route.adapter.docker);
         assert.deepEqual(yield* drivers.inventory(route), []);
       }
       const all = yield* calls;

@@ -483,6 +483,7 @@ export function bindings(
     const before = planned ? status : after;
     const saved = snapshot && before ? yield* lastSave(store, before) : null;
     const from = saved ? { savedAtMs: saved.atMs } : {};
+    const left = before?.binding && (yield* store.targets.get(before.binding.target.targetId));
     const refsLeft = (snapshot?.refsLeft ?? 0) + (workspace.refsLost ?? 0);
     const continued = before && {
       ...from,
@@ -490,6 +491,7 @@ export function bindings(
       atMs: yield* Clock.currentTimeMillis,
       ...(snapshot?.withheldCount && { withheldCount: snapshot.withheldCount }),
       ...(refsLeft && { refsLeft }),
+      ...(left?.value.docker && { docker: left.value.docker }),
       ...(snapshot?.leftOut && { leftOut: snapshot.leftOut }),
     };
     const result: ComputeBindingStatus = {

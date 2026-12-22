@@ -273,13 +273,12 @@ describe("GuestWorkspace", () => {
       const saved = yield* send({ kind: "capture", revision: 2, leaveOut: "unsavable" });
       const { entries, leftOut } = readManifest(yield* fetchBlob(guest, captured(saved)));
       assert.deepStrictEqual(
-        leftOut?.files.map(({ path, reason }) => [path, reason]),
-        [
-          ["owned.log", "unreadable"],
-          ["seeds", "unreadable"],
-          ["seeds/sub/start.sql", "unreadable"],
-          ["services/db data", "unreadable"],
-        ],
+        leftOut?.files.map(({ path, reason, unreadable }) => [path, reason, unreadable]),
+        ["owned.log", "seeds", "seeds/sub/start.sql", "services/db data"].map((path) => [
+          path,
+          "link",
+          true,
+        ]),
       );
       const paths = entries.map(({ path }) => path);
       assert.includeMembers(paths, [".gitignore", "note.md"]);
@@ -289,6 +288,14 @@ describe("GuestWorkspace", () => {
       );
       const error = yield* Effect.flip(send({ kind: "capture", revision: 3 }));
       assert.strictEqual(error.code, "denied");
+      // Without it Git would list the cache as new files.
+      const ignores = NodePath.join(root, ".gitignore");
+      NodeFS.chmodSync(ignores, 0o000);
+      const blind = yield* Effect.flip(
+        send({ kind: "capture", revision: 4, leaveOut: "unsavable" }),
+      );
+      NodeFS.chmodSync(ignores, 0o644);
+      assert.strictEqual(blind.code, "denied");
     }).pipe(Effect.scoped),
   );
 

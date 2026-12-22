@@ -9,7 +9,7 @@ export type PathPolicy = "policy" | "exception" | "withheld";
 
 export type LeftReason = ComputeLeftOut["files"][number]["reason"];
 /** Why a file is an `exception`. */
-export type ExceptionReason = Exclude<LeftReason, "link" | "repository" | "unreadable">;
+export type ExceptionReason = Exclude<LeftReason, "link" | "repository">;
 
 export const largeFile = 32 * 1024 * 1024;
 

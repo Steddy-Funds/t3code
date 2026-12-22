@@ -45,6 +45,7 @@ async function jobAccount(name: string, path: string, withDocker: boolean): Prom
   const docker = withDocker
     ? /^docker:[^:]*:(\d+):/m.exec(await NodeFSP.readFile("/etc/group", "utf8"))?.[1]
     : undefined;
+  if (withDocker && !docker) throw failure("unsupported_surface", "provider");
   const account: JobAccount = {
     uid: Number(row?.[2]),
     gid: Number(row?.[3]),

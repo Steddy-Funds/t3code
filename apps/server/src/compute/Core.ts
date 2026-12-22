@@ -138,6 +138,16 @@ export const readBinding = Effect.fn("ComputeController.readBinding")(function* 
 /** Begins the request id of every sandbox T3 makes for a thread by itself. */
 export const START = "start:";
 
+/** Whether the thread's sandbox, or its last one, has Docker because it asked for that itself. */
+export const askedForDocker = Effect.fn("ComputeController.askedForDocker")(function* (
+  store: Store,
+  threadId: ThreadId,
+) {
+  const { binding } = (yield* readBinding(store, threadId)).status;
+  const made = binding ? yield* store.operations.ofTarget(binding.target.targetId) : [];
+  return made.some(({ value }) => value.dockerAsked === true);
+});
+
 /** The thread it does a task for. A fork works for the user, as any thread of theirs. */
 export const taskParent = Effect.fn("ComputeController.taskParent")(function* (
   store: Store,

@@ -112,8 +112,7 @@ export function advice(
     if (!next) return { sandboxes };
     if ("problem" in next)
       return { sandboxes, new: { problem: cannotStart(next.problem).message } };
-    const { adapter, rate, plan } = next;
-    const { docker } = yield* policy.projectSandbox(threadId);
+    const { adapter, rate, plan, docker } = next;
     const { resources, ttlSeconds, maxCostMicros } = plan;
     return {
       sandboxes,

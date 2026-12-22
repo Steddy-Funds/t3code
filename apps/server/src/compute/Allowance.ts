@@ -13,9 +13,16 @@ import * as Effect from "effect/Effect";
 
 import { quotaUse } from "./Accounting.ts";
 import { boatSize } from "./boat/BoatDriver.ts";
-import { taskParent, type Store } from "./Core.ts";
+import { askedForDocker, taskParent, type Store } from "./Core.ts";
 import { dimensions, LEAST, providerRank } from "./Placement.ts";
 import { takesNew, type ControllerPorts } from "./Routing.ts";
+
+type Rate = ComputeBudget["policy"]["rates"][number];
+interface ComputeChoice {
+  readonly adapter: ComputeAdapter;
+  readonly rate: Rate;
+  readonly smaller: Rate | null;
+}
 
 const GIB = 1024 ** 3;
 /** For a thread that does one task for another, where its project names no size. */
@@ -34,10 +41,24 @@ const holds = (provider: ComputeProvider, product: string, size: SandboxSize) =>
   return !fixed || (fixed.cpuMillicores >= cpuMillicores && fixed.memoryBytes >= memoryBytes);
 };
 
+/** What T3 gives the sandboxes it makes for the thread. */
+export const wantedFor = Effect.fn("ComputeAllowance.wantedFor")(function* (
+  { store, policy }: Pick<ControllerPorts, "store" | "policy">,
+  threadId: ThreadId,
+) {
+  const { docker, size } = yield* policy.projectSandbox(threadId);
+  return {
+    size,
+    docker: docker || (yield* askedForDocker(store, threadId)),
+    isTask: (yield* taskParent(store, threadId)) !== null,
+  };
+});
+
 /**
  * The cheapest product of each provider that holds `size`, in their fixed order: of those `rights`
  * name, or else of those that may be used without asking. There are none while all of those are
- * being emptied. Where none holds it, `allowance` says so.
+ * being emptied. Where none holds it, `allowance` says so. A smaller one that costs less comes with
+ * it, as `smaller`, for a task.
  */
 export const readChoices = Effect.fn("ComputeAllowance.readChoices")(function* (
   store: Store,
@@ -45,24 +66,26 @@ export const readChoices = Effect.fn("ComputeAllowance.readChoices")(function* (
   rights?: ReadonlyArray<typeof ComputeCreateGrant.Type>,
 ) {
   const budget = (yield* store.budget.get(1))?.value;
-  const choices = [];
+  const choices: ComputeChoice[] = [];
   let emptying = false;
   const adapterIds = rights?.map((right) => right.adapterId) ?? budget?.policy.createWithoutAsking;
   for (const adapterId of new Set(adapterIds)) {
     const adapter = (yield* store.adapters.get(adapterId))?.value;
     if (!adapter) continue;
-    const holding = ({ product }: { product: string }) =>
-      Number(holds(adapter.provider, product, size));
-    const [rate] = (budget?.policy.rates ?? [])
+    const holding = ({ product }: { product: string }) => holds(adapter.provider, product, size);
+    const rates = (budget?.policy.rates ?? [])
       .filter(
         (rate) =>
           rate.adapterId === adapterId &&
           (rights?.some((r) => r.adapterId === adapterId && r.products.includes(rate.product)) ??
             true),
       )
-      .sort((a, b) => holding(b) - holding(a) || a.hourlyMicros - b.hourlyMicros);
-    if (!rate) continue;
-    if (takesNew(adapter)) choices.push({ adapter, rate });
+      .sort((a, b) => a.hourlyMicros - b.hourlyMicros);
+    const [cheapest] = rates;
+    if (!cheapest) continue;
+    const rate = rates.find(holding) ?? cheapest;
+    const smaller = rate.hourlyMicros > cheapest.hourlyMicros ? cheapest : null;
+    if (takesNew(adapter)) choices.push({ adapter, rate, smaller });
     else emptying ||= takesNew({ ...adapter, draining: false });
   }
   choices.sort((a, b) => providerRank(a.adapter.provider) - providerRank(b.adapter.provider));
@@ -80,14 +103,14 @@ export const capProblem = (
     : null;
 };
 
-/** What T3 would make for the thread now, or which limit is in the way. */
-export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
+/** What T3 would make of this product for the thread now, or which limit is in the way. */
+const allowanceFor = Effect.fn("ComputeAllowance.allowance")(function* (
   store: Store,
   threadId: ThreadId,
   asked: SandboxSize,
   budget: ComputeBudget,
   { provider }: Pick<ComputeAdapter, "provider">,
-  { hourlyMicros, product }: ComputeBudget["policy"]["rates"][number],
+  { hourlyMicros, product }: Rate,
 ) {
   const { policy: limits } = budget;
   const no = (problem: ComputeStartProblem) => ({ problem });
@@ -128,20 +151,45 @@ export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
   return { plan: { resources, ttlSeconds, maxCostMicros } };
 });
 
+/**
+ * What T3 would make at this provider for the thread now, or which limit is in the way. Where a
+ * task's full size is too much, that is about the smaller one, so no room is made for the larger.
+ */
+export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
+  store: Store,
+  threadId: ThreadId,
+  asked: SandboxSize,
+  budget: ComputeBudget,
+  { adapter, rate, smaller }: ComputeChoice,
+) {
+  const full = yield* allowanceFor(store, threadId, asked, budget, adapter, rate);
+  if ("plan" in full) return { rate, plan: full.plan };
+  const { reason } = full.problem;
+  if (
+    !smaller ||
+    (reason !== "no_room" && reason !== "spending_cap") ||
+    !(yield* taskParent(store, threadId))
+  )
+    return full;
+  const less = yield* allowanceFor(store, threadId, asked, budget, adapter, smaller);
+  return "plan" in less ? { rate: smaller, plan: less.plan } : less;
+});
+
 /** The sandbox T3 would make for the thread now, or the first limit in the way. */
 export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
-  { store, policy }: Pick<ControllerPorts, "store" | "policy">,
+  ports: Pick<ControllerPorts, "store" | "policy">,
   threadId: ThreadId,
   rights?: ReadonlyArray<typeof ComputeCreateGrant.Type>,
 ) {
-  const { size } = yield* policy.projectSandbox(threadId);
+  const { store } = ports;
+  const { size, docker } = yield* wantedFor(ports, threadId);
   const found = yield* readChoices(store, size, rights);
   if (!found || (yield* Clock.currentTimeMillis) < found.budget.policy.startsAtMs) return null;
   if (!found.choices.length) return { problem: { reason: "emptying" } as const };
   let first: ComputeStartProblem | null = null;
-  for (const { adapter, rate } of found.choices) {
-    const allowed = yield* allowance(store, threadId, size, found.budget, adapter, rate);
-    if ("plan" in allowed) return { adapter, rate, plan: allowed.plan };
+  for (const choice of found.choices) {
+    const allowed = yield* allowance(store, threadId, size, found.budget, choice);
+    if ("plan" in allowed) return { adapter: choice.adapter, docker, ...allowed };
     first ??= allowed.problem;
   }
   return first && { problem: first };

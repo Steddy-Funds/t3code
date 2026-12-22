@@ -117,6 +117,7 @@ function adapter(provider: ComputeProvider): ComputeAdapter {
     environmentId,
     linkId: null,
     capabilities: ["inventory", "channel", "create", "stop"],
+    docker: true,
   };
 }
 
@@ -249,6 +250,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     hourlyMicros: null as number | null,
     whileCreating: Effect.void,
     createdName: "created",
+    withoutDocker: false,
     stops: false,
     skills: null as ComputeSkillSource | null,
     keptBytes: 1 as number | null,
@@ -300,7 +302,10 @@ const fixture = Effect.fn("compute.fixture")(function* (
   };
   const transport: ComputeTransport = {
     enrolled: (_, adapterId) =>
-      Effect.succeed(adapter(adapterId.startsWith("sbx:") ? "sbx" : "boat")),
+      Effect.sync(() => {
+        const { docker, ...older } = adapter(adapterId.startsWith("sbx:") ? "sbx" : "boat");
+        return state.withoutDocker ? older : { ...older, ...(docker && { docker }) };
+      }),
     inventory: (route) =>
       Effect.gen(function* () {
         calls.push("inventory");
@@ -1017,7 +1022,7 @@ it.effect("starts a thread with the Docker and the size of its project, or says 
     const running = yield* store.targets.get(binding!.target.targetId);
     assert.isTrue(running?.value.docker);
 
-    // A thread that goes on keeps its Docker. The size is the one its project has by then.
+    // A thread that goes on gets what its project has by then.
     state.project = { docker: false, size: "standard" };
     state.targets = [];
     yield* service.list(owner, { threadId });
@@ -1025,8 +1030,123 @@ it.effect("starts a thread with the Docker and the size of its project, or says 
     yield* limits(32, [], 5);
     yield* start;
     const next = yield* store.targets.get(ComputeTargetId.make("next"));
-    assert.isTrue(next?.value.docker);
+    assert.equal(next?.value.status, "running");
+    assert.isUndefined(next?.value.docker);
     assert.deepInclude(yield* made, SANDBOX_SIZES.standard);
+  }).pipe(Effect.provide(layer)),
+);
+
+const askDocker = {
+  threadId,
+  clientRequestId: "docker",
+  adapterId: docker.adapterId,
+  product: "small",
+  docker: true as const,
+  resources: { cpuMillicores: 1000, memoryBytes: 2 * GIB, diskBytes: 5 * GIB },
+  ttlSeconds: 60,
+  maxCostMicros: 1,
+};
+
+it.effect("charges nothing for Docker where the thread or the provider can't have it", () =>
+  Effect.gen(function* () {
+    const { service, start, state, store, calls } = yield* bySetting();
+    const refused = Effect.map(
+      Effect.flip(service.create(owner, askDocker)),
+      ({ code, reason }) => `${code}/${reason}`,
+    );
+    const spent = Effect.map(store.budget.get(1), (row) => row!.value.committedMicros);
+    // A linked server from before Docker would drop the wish and make a plain one.
+    state.withoutDocker = true;
+    assert.equal(yield* refused, "unsupported_surface/protocol");
+    state.project = { docker: true, size: "standard" };
+    const { start: failed } = yield* Effect.flip(start);
+    assert.equal(failed.problem?.reason, "no_docker");
+    assert.notInclude(calls, "create");
+    assert.equal(yield* spent, 0);
+
+    state.withoutDocker = false;
+    state.project = { docker: false, size: "standard" };
+    yield* start;
+    const before = yield* spent;
+    assert.equal(yield* refused, "unsupported_surface/generation");
+    assert.lengthOf(
+      calls.filter((call) => call === "create"),
+      1,
+    );
+    assert.equal(yield* spent, before);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("keeps Docker for a thread that asked for it, wherever it goes on", () =>
+  Effect.gen(function* () {
+    const { service, start, state, store } = yield* bySetting();
+    yield* service.create(owner, askDocker);
+    const { binding } = yield* service.bind(owner, {
+      ...bind,
+      target: ref(target("created")),
+      source: { kind: "revision", commit: "a".repeat(40) },
+    });
+    assert.equal(binding?.state, "bound");
+    // The second one is T3's own, made for a thread that still has no such setting.
+    for (const name of ["second", "third"]) {
+      state.targets = [];
+      yield* service.list(owner, { threadId });
+      state.createdName = name;
+      yield* start;
+      const row = yield* store.targets.get(ComputeTargetId.make(name));
+      assert.isTrue(row?.value.docker);
+    }
+    const news = newsText((yield* service.session(owner, { threadId }))!);
+    assert.include(news, "Docker containers, images and volumes are gone");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("gives a task a smaller sandbox where its project's size doesn't fit", () =>
+  Effect.gen(function* () {
+    const { service, state, store } = yield* bySetting();
+    yield* store.delegations.insert({
+      threadId: otherId,
+      parentThreadId: threadId,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      inheritedGrantIds: [ComputeGrantId.make(`setting:${boat.adapterId}`)],
+      createdAtMs: now,
+    });
+    state.project = { docker: false, size: "large" };
+    const limits = (cpus: number, capMicros: number, revision: number) =>
+      service.setBudget(admin, {
+        clientRequestId: `limits ${revision}`,
+        expectedRevision: revision - 1,
+        policy: {
+          ...budget.policy,
+          revision,
+          capMicros,
+          endsAtMs: now + 600_000,
+          maxTtlSeconds: 300,
+          quota: { cpuMillicores: cpus * 1000, memoryBytes: 64 * GIB, diskBytes: 200 * GIB },
+          rates: [
+            { adapterId: boat.adapterId, product: "small", hourlyMicros: 12 },
+            { adapterId: boat.adapterId, product: "large", hourlyMicros: 120 },
+          ],
+          createWithoutAsking: [boat.adapterId],
+        },
+      });
+    const next = Effect.map(
+      service.advise(other, { threadId: otherId }),
+      (advised) => advised.new && "product" in advised.new && advised.new.product,
+    );
+    yield* limits(16, 100, 2);
+    assert.equal(yield* next, "large");
+    yield* limits(4, 100, 3);
+    assert.equal(yield* next, "small");
+    yield* limits(16, 5, 4);
+    assert.equal(yield* next, "small");
+    yield* service.startSandbox({
+      threadId: otherId,
+      source: { commit: "a".repeat(40), branch: "main" },
+      onProgress: () => Effect.void,
+    });
+    assert.equal((yield* store.targets.get(ComputeTargetId.make("created")))?.value.product, "small");
   }).pipe(Effect.provide(layer)),
 );
 
@@ -1534,6 +1654,28 @@ it.effect("takes a move back while it waits, and goes on with one after a restar
       Effect.provide(controllerLayer(Effect.succeed(ports))),
     );
     assert.equal((yield* status).binding?.target.targetId, "next");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("moves to a sandbox as its project wants it now, not to one made before", () =>
+  Effect.gen(function* () {
+    const { service, state, status, store, ask } = yield* movable;
+    yield* service.create(owner, {
+      threadId,
+      clientRequestId: "start:1",
+      adapterId: boat.adapterId,
+      product: "small",
+      resources: { cpuMillicores: 2000, memoryBytes: 4 * GIB, diskBytes: 10 * GIB },
+      ttlSeconds: 600,
+      maxCostMicros: 1,
+    });
+    state.createdName = "with Docker";
+    state.project = { docker: true, size: "standard" };
+    yield* ask();
+    yield* eventually(Effect.map(status, ({ binding }) => binding?.provider === "boat"));
+    const { target } = (yield* status).binding!;
+    assert.equal(target.targetId, "with Docker");
+    assert.isTrue((yield* store.targets.get(target.targetId))?.value.docker);
   }).pipe(Effect.provide(layer)),
 );
 

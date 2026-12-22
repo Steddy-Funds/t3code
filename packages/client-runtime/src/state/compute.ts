@@ -519,6 +519,8 @@ function endedDetail(
       );
     case "size":
       return resolve(msg("This project’s sandbox size doesn’t fit"));
+    case "no_docker":
+      return resolve(msg("No provider here can run Docker in a sandbox"));
     case "spending_cap":
       return resolve(msg("Spending limit reached"));
     case "emptying":
@@ -645,7 +647,11 @@ const NAMED_LEFT_OUT = 5;
 export const NAMED_TO_APPROVE = 20;
 
 /** A file that a save left out, and why where that is known. */
-export function computeLeftOutFile({ path, reason, sizeBytes }: LeftOutFile, resolve: M): string {
+export function computeLeftOutFile(
+  { path, reason, unreadable, sizeBytes }: LeftOutFile,
+  resolve: M,
+): string {
+  if (unreadable) return resolve(msg`${{ path }} (belongs to another user in the sandbox)`);
   switch (reason) {
     case "size":
       return sizeBytes === undefined ? path : `${path} (${formatBytes(sizeBytes)})`;
@@ -657,8 +663,6 @@ export function computeLeftOutFile({ path, reason, sizeBytes }: LeftOutFile, res
       return resolve(msg`${{ path }} (link out of the project)`);
     case "repository":
       return resolve(msg`${{ path }} (Git repository)`);
-    case "unreadable":
-      return resolve(msg`${{ path }} (belongs to another user in the sandbox)`);
     default:
       return path;
   }
@@ -682,9 +686,7 @@ export const computeLeftOutLabel = (leftOut: ComputeLeftOut, resolve: M) =>
 
 /** Whether a person can have any of these saved too. */
 export const computeCanSaveToo = ({ files }: ComputeLeftOut) =>
-  files.some(
-    ({ reason }) => reason !== "link" && reason !== "repository" && reason !== "unreadable",
-  );
+  files.some(({ reason }) => reason !== "link" && reason !== "repository");
 
 /** The files a snapshot asks for, with the reasons that the last save gave. */
 export const computeApprovalFiles = (

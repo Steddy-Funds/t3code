@@ -635,6 +635,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
           "inventory",
           ...(options.worker ? (["channel", "create", "stop"] as const) : []),
         ],
+        ...(driver.docker && { docker: true as const }),
       } satisfies ComputeAdapter;
     }),
 

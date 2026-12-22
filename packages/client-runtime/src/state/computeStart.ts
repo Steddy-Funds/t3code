@@ -263,6 +263,15 @@ export function sandboxStartCopy(
           ),
         ),
       });
+    case "no_docker":
+      return copy(resolve(msg("No provider here can run Docker in a sandbox")), {
+        fix: "settings",
+        line: resolve(
+          msg(
+            "Turn off Docker in sandboxes in the project’s settings, or update T3 Code on the machine that runs the sandboxes.",
+          ),
+        ),
+      });
     case "spending_cap": {
       const { spend, limitsEndAtMs } = problem;
       return copy(resolve(msg("Spending limit reached")), {

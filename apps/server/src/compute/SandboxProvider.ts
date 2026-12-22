@@ -30,6 +30,8 @@ export interface SandboxRow {
 
 export interface SandboxProvider {
   readonly label: string;
+  /** Whether `create` can give a sandbox a Docker of its own. */
+  readonly docker: boolean;
   /** Its sandboxes run on this host, so sending one a file is faster than having it download it. */
   readonly local: boolean;
   /** Whether its client is on the host. The provider is not contacted. */

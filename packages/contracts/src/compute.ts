@@ -115,10 +115,14 @@ export const ComputeLeftOut = Schema.Struct({
       /**
        * A person can have a file saved too that is too large, has a second name on the disk
        * (`hard_link`) or is named like a file with logins. Nobody can for a symbolic link that
-       * leads out of the project (`link`), a repository inside it or what only another user of the
-       * sandbox can read (`unreadable`).
+       * leads out of the project (`link`) or a repository inside it.
        */
-      reason: Schema.Literals(["size", "hard_link", "name", "link", "repository", "unreadable"]),
+      reason: Schema.Literals(["size", "hard_link", "name", "link", "repository"]),
+      /**
+       * Only another user of the sandbox can read it. The reason is `link` then, which nobody can
+       * have saved either: a peer from before this field couldn't read a new reason.
+       */
+      unreadable: Schema.optionalKey(Schema.Literal(true)),
       sizeBytes: Schema.optionalKey(NonNegativeInt),
     }),
   ).check(Schema.isMaxLength(100)),
@@ -186,6 +190,7 @@ export const ComputeStartProblem = Schema.Struct({
     "no_room",
     // The size its project asks for is more than the limits or any provider allow.
     "size",
+    "no_docker",
     "spending_cap",
     "signed_out",
     "not_running",
@@ -242,6 +247,8 @@ export const ComputeAdapter = Schema.Struct({
    */
   draining: Schema.optionalKey(Schema.Boolean),
   capabilities: Schema.Array(Schema.Literals(["inventory", "channel", "create", "stop"])),
+  /** It can make sandboxes with Docker. A server from before that ignores `docker` in a create. */
+  docker: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ComputeAdapter = typeof ComputeAdapter.Type;
 
@@ -598,6 +605,8 @@ const ComputeContinued = Schema.Struct({
   /** Other branches and stashes that did not fit in it or did not come back. */
   refsLeft: Schema.optionalKey(NonNegativeInt),
   leftOut: Schema.optionalKey(ComputeLeftOut),
+  /** The one it left had Docker, and its containers, images and volumes are in no snapshot. */
+  docker: Schema.optionalKey(Schema.Literal(true)),
 });
 
 /** A running sandbox the thread may use, or a new one that T3 makes there within the limits. */

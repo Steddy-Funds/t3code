@@ -58,9 +58,9 @@ To stop using a provider without cutting anyone off, turn on **Empty Docker Sand
 A project that starts its database or its whole app with Docker Compose needs Docker in its sandboxes, and often more memory. In **Settings → Threads**, choose the project, then:
 
 - Turn on **Docker in sandboxes**. The sandboxes T3 Code starts for the project's threads can then run Docker and Docker Compose. Only that thread and its subagents can work in such a sandbox, because whoever can use Docker there can reach everything in it.
-- Choose a **Sandbox size**: 2 CPU and 4 GB of memory, 4 and 8, 8 and 16, or 16 and 32. The size counts against your limits for all sandboxes together, its disk space included. A thread gets the whole size or no sandbox. Boat has sandboxes of fixed sizes and prices, so save a price for one that is large enough.
+- Choose a **Sandbox size**: 2 CPU and 4 GB of memory, 4 and 8, 8 and 16, or 16 and 32. The size counts against your limits for all sandboxes together, its disk space included. A thread gets the whole size or no sandbox. A task that an agent hands out gets a smaller one where the whole size doesn't fit. Boat has sandboxes of fixed sizes and prices, so save a price for one that is large enough.
 
-Both apply to sandboxes started from then on. With no project chosen, they apply to every project without a choice of its own. In a project without the setting, an agent can still create a sandbox with Docker when the work needs it.
+Both apply to sandboxes started from then on. With no project chosen, they apply to every project without a choice of its own. In a project without the setting, an agent on your machine can still create a sandbox with Docker when the work needs it, and its thread keeps Docker when it goes on in a new one. For a thread that already works in a sandbox, turn the setting on and choose **Move to another sandbox**.
 
 Containers keep running when the agent's command is stopped or T3 Code restarts, until something stops them or the sandbox ends. Images, containers and volumes don't come along to another sandbox, and no snapshot has them. Keep a database in a named volume rather than a project folder, and write a dump into the project if you need its content later.
 
@@ -149,7 +149,7 @@ Stop anything still running in the sandbox before you return.
 
 ## What a thread may do
 
-Under **Access** you choose what each thread may use and until when, and can revoke it at any time. Revoking also stops everything still running with that access, including in threads this one started. A job counts as running until the sandbox confirms that it ended.
+Under **Access** you choose what each thread may use and until when, and can revoke it at any time. Revoking also stops everything still running with that access, including in threads this one started. A job counts as running until the sandbox confirms that it ended. Containers it started with Docker aren't jobs: they run until the sandbox ends, and **Stop sandbox** ends it.
 
 When an agent in a sandbox needs something only a machine has, such as a tool, a login or a file, it can ask for that machine. The request appears in the thread with the reason, the time, and whether it wants to read folders or run commands. An administrator can allow it for that long, 1 hour unless the agent asks for another time. The agent's own work stays in the sandbox, and only the calls it makes to the machine run there. End it early under **Access**.
 

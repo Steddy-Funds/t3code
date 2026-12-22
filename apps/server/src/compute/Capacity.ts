@@ -20,6 +20,7 @@ import {
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Result from "effect/Result";
 
 import {
   charge,
@@ -33,6 +34,7 @@ import {
 import { productSize } from "./Allowance.ts";
 import type { ComputeActor, ComputeAuthority, ComputeRoute } from "./ComputePorts.ts";
 import {
+  askedForDocker,
   failure,
   fingerprint,
   isFailure,
@@ -48,6 +50,7 @@ import {
   required,
   sameTarget,
   sandboxScope,
+  START,
   type Store,
   unknownOutcome,
   updateReceipt,
@@ -64,6 +67,7 @@ import {
   transport,
   type ControllerPorts,
 } from "./Routing.ts";
+import { isGone } from "./WorkspaceAccess.ts";
 
 /** Where the thread that a sandbox is made for works in it. */
 export const CREATED_ROOT = "/home/t3-job/project";
@@ -394,7 +398,21 @@ export function capacity(
     actor: ComputeActor,
     input: ComputeCreateInput,
   ) {
-    const { threadId, adapterId, product, docker, ttlSeconds } = input;
+    const { threadId, adapterId, product, docker, ttlSeconds, clientRequestId } = input;
+    const byItself = clientRequestId.startsWith(START);
+    // Asked each time, since what is stored of a linked server can be from before its last update.
+    const known = docker && (yield* store.adapters.get(adapterId))?.value;
+    const enrolled = known
+      ? yield* transport(ports, known.environmentId)
+          .enrolled(known.environmentId, adapterId)
+          .pipe(
+            Effect.timeoutOrElse({
+              duration: "5 seconds",
+              orElse: () => Effect.fail(failure("unavailable", "link")),
+            }),
+            Effect.result,
+          )
+      : null;
     const dispatch = store.transaction(
       Effect.gen(function* () {
         const authority = yield* policy.resolve(actor, threadId);
@@ -404,6 +422,15 @@ export function capacity(
         if (old?.target) return { existing: yield* getTarget(store, old.target) } as const;
         yield* openThread(store, threadId);
         const adapter = yield* getAdapter(store, adapterId, "create");
+        if (docker) {
+          const { binding } = (yield* readBinding(store, threadId)).status;
+          // It couldn't go in there, and would have paid for it. T3 itself moves threads.
+          if (!byItself && binding && !(yield* isGone(store, binding)))
+            return yield* failure("unsupported_surface", "generation");
+          if (enrolled && Result.isFailure(enrolled)) return yield* enrolled.failure;
+          if (!enrolled?.success.docker) return yield* failure("unsupported_surface", "protocol");
+        }
+        const dockerAsked = docker && (!byItself || (yield* askedForDocker(store, threadId)));
         const least: Partial<ComputeResources> = productSize(adapter.provider, product) ?? {};
         const resources = mapResources((key) => Math.max(input.resources[key], least[key] ?? 0));
         const budget = (yield* store.budget.get(1))?.value ?? null;
@@ -427,6 +454,7 @@ export function capacity(
             adapterId,
             product,
             ...(docker && { docker }),
+            ...(dockerAsked && { dockerAsked: true as const }),
             quote,
           }),
         );

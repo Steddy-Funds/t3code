@@ -36,7 +36,7 @@ import { channel, type ControllerPorts } from "./Routing.ts";
 
 type JobScope = Exclude<ComputeGrantScope, { kind: "create" }>;
 
-export const complete = (job: ComputeJob) => job.exit !== null || job.state === "not_started";
+const complete = (job: ComputeJob) => job.exit !== null || job.state === "not_started";
 
 export const recordStatus = Effect.fn("ComputeController.recordStatus")(function* (
   store: Store,

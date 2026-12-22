@@ -209,11 +209,3 @@ export const isComputeTool = (name: string) => byName.has(name);
 const delegation = new Set(["delegate_task", "task_status", "task_cancel"]);
 /** The tools a bound thread's harness may see. */
 export const isBoundTool = (name: string) => isComputeTool(name) || delegation.has(name);
-export const toolDefinitions = computeTools.map(({ name, description, inputSchema }) => ({
-  name,
-  description,
-  inputSchema,
-}));
-export const invokeComputeTool = (s: Service, actor: Caller, name: string, payload: unknown) =>
-  byName.get(name)?.invoke(s, actor, payload) ??
-  Effect.fail(failure("unsupported_surface", "native_tools"));

@@ -48,7 +48,7 @@ const carriesComputeFailure = Schema.is(
 const requestKey = (...parts: readonly unknown[]) => JSON.stringify(parts);
 
 /** The first attempt may have been applied, so only the same request id is safe to send again. */
-export function computeOutcomeUnknown(cause: Cause.Cause<unknown>): boolean {
+function computeOutcomeUnknown(cause: Cause.Cause<unknown>): boolean {
   if (isLostTransportCause(cause)) return true;
   const error = Option.getOrUndefined(Cause.findErrorOption(cause));
   return (

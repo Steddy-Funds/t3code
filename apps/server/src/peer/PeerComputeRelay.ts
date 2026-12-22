@@ -103,7 +103,7 @@ const matches = (frame: ComputeWorkerFrame, request: ComputeWorkerRequest) =>
   request.operationId === frame.operationId &&
   sameTarget(frame.target, request.target);
 
-export function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
+function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
   const resolve = Effect.fn("PeerComputeRelay.resolve")(function* (
     environmentId: EnvironmentId,
     linkId?: string | null,

@@ -50,7 +50,7 @@ export class ComputeWorkspaces extends Context.Service<ComputeWorkspaces, Comput
   "t3/compute/workspace/Workspaces/ComputeWorkspaces",
 ) {}
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const store = yield* ComputeStore;
   const { stateDir } = yield* ServerConfig;
   const path = yield* Path.Path;

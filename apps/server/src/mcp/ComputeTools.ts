@@ -14,7 +14,7 @@ type Access = Invocation.McpInvocationScope["compute"];
 
 // An unbound descendant of a privileged caller remains restricted even if its effective grant
 // set is empty. Otherwise it could ask its parent to run a command on its behalf.
-export const boundary = Effect.fn("ComputeTools.boundary")(function* (
+const boundary = Effect.fn("ComputeTools.boundary")(function* (
   store: ComputeStore["Service"],
   service: ComputeService["Service"],
   thread: Invocation.McpThreadCaller,

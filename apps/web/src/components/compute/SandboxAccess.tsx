@@ -135,14 +135,20 @@ function GrantRow({
   const level =
     scope.kind !== "raw"
       ? null
-      : scope.operations.includes("exec")
-        ? gt`Runs commands on the whole machine`
-        : scope.operations.includes("write")
-          ? gt`Reads and changes files, runs nothing`
-          : gt`Reads files, runs nothing`;
+      : scope.deploy
+        ? scope.deploy.command === undefined
+          ? gt`Puts files in one folder, runs nothing`
+          : gt`Puts files in one folder and runs one command there`
+        : scope.operations.includes("exec")
+          ? gt`Runs commands on the whole machine`
+          : scope.operations.includes("write")
+            ? gt`Reads and changes files, runs nothing`
+            : gt`Reads files, runs nothing`;
   const confirmRevoke = async () => {
     const confirmed = await ensureLocalApi().dialogs.confirm(
-      gt`Revoke access to ${{ name }}?\nEverything still running with this access stops, including in threads this one started. It can take a moment until that is confirmed.`,
+      scope.kind === "raw" && scope.deploy?.command !== undefined
+        ? gt`Revoke access to ${{ name }}?\nThe command ends if it still runs. A program it has left running goes on until you stop it on that machine.`
+        : gt`Revoke access to ${{ name }}?\nEverything still running with this access stops, including in threads this one started. It can take a moment until that is confirmed.`,
       { variant: "destructive" },
     );
     if (!confirmed) return;
@@ -171,6 +177,11 @@ function GrantRow({
             {scope.roots.join(", ")}
           </span>
         )}
+        {scope.kind === "raw" && scope.deploy?.command !== undefined ? (
+          <span dir="ltr" className="font-mono text-xs whitespace-pre-wrap wrap-anywhere">
+            {scope.deploy.command}
+          </span>
+        ) : null}
         {scope.kind === "sandbox" && scope.skills ? (
           <span className="text-xs wrap-anywhere">
             {gt`Skills from ${{ repository: scope.skills.repository }} at ${{ commit: scope.skills.commit.slice(0, 10) }}: ${{ skills: scope.skills.selection.join(", ") }}`}

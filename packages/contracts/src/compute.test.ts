@@ -180,6 +180,32 @@ describe("compute worker protocol", () => {
     const permitted = { ...shell, scope: { ...grant.scope, operations: ["exec"] } };
     expect(decodeRawPeer(permitted)).toEqual(permitted);
     expect(() => decodeRawPeer({ ...permitted, expiresAtMs: 2999 })).toThrow();
+
+    // The right to fill a folder: `operations` only says what an older version takes it for.
+    const start = { kind: "start", jobId: "job", expiresAtMs: 3000 };
+    const deploys = (command: unknown, deploy: unknown, more = {}) => ({
+      ...raw(command),
+      scope: { ...grant.scope, operations: ["read"], deploy, ...more },
+    });
+    const check = { kind: "deliver", step: "check", folder: "/project" };
+    const restart = { command: "make restart" };
+    for (const allowed of [
+      deploys(check, {}),
+      deploys(start, restart),
+      deploys({ kind: "cancel", jobId: "job" }, restart),
+    ])
+      expect(decodeRawPeer(allowed)).toEqual(allowed);
+    for (const refused of [
+      deploys(read.request.command, restart),
+      deploys(shell.request.command, restart),
+      deploys({ kind: "terminal", jobId: "job", input: "" }, restart),
+      deploys(start, {}),
+      deploys(start, { command: "make \u202erestart" }),
+      deploys(start, { command: "make \u3164restart" }),
+      deploys(check, {}, { operations: ["exec"] }),
+      deploys(check, {}, { roots: ["/project", "/other"] }),
+    ])
+      expect(() => decodeRawPeer(refused)).toThrow();
   });
 
   it("caps a product name at the peer boundary as it does for a client", () => {

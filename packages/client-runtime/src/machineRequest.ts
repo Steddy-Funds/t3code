@@ -42,12 +42,38 @@ export function machineRequestDisplay(
   }
 }
 
-/** Who asks for what on which machine, and what a yes gives. */
+/** Who asks for what on which machine, and what a yes gives. `runs` comes after the folders. */
 export function machineRequestCopy(
-  { access, machineName: machine }: ComputeMachineRequest,
+  { access, deploy, machineName: machine }: ComputeMachineRequest,
   agent: string,
   resolve: M,
-): { readonly title: string; readonly reach: string } {
+): {
+  readonly title: string;
+  readonly reach: string;
+  readonly runs?: { readonly note: string; readonly command?: string; readonly after?: string };
+} {
+  if (deploy)
+    return {
+      title:
+        deploy.command === undefined
+          ? resolve(msg`${{ agent }} asks to put files on ${{ machine }}`)
+          : resolve(msg`${{ agent }} asks to put files on ${{ machine }} and run a command there`),
+      reach: resolve(msg("It can replace what is in this folder, as often as it needs:")),
+      runs:
+        deploy.command === undefined
+          ? { note: resolve(msg("It can run nothing there.")) }
+          : {
+              note: resolve(
+                msg`Each time, this command then runs in that folder. It runs as the user T3 Code runs as on ${{ machine }}, and it and what it starts reach everything that user can:`,
+              ),
+              command: deploy.command,
+              after: resolve(
+                msg(
+                  "The agent can change what the command does through the files it puts there, and reads its output. What the command starts keeps running until you stop it.",
+                ),
+              ),
+            },
+    };
   return access === "run"
     ? {
         title: resolve(msg`${{ agent }} asks to run commands on ${{ machine }}`),
@@ -82,10 +108,16 @@ export function machineRequestAllowLabel({ durationMs }: ComputeMachineRequest, 
 export const machineRequestAdministratorLabel = (machine: string, resolve: M) =>
   resolve(msg`Only an administrator of ${{ machine }} can allow this.`);
 
-export function machineRequestFailureMessage(error: unknown, resolve: M): string {
+export function machineRequestFailureMessage(
+  error: unknown,
+  { deploy }: ComputeMachineRequest,
+  resolve: M,
+): string {
   const failure = computeFailureOf(error);
   if (failure?.code === "request_conflict") return resolve(msg("This request is no longer open."));
   if (failure?.code === "denied" && failure.reason === "permission")
-    return resolve(msg("This thread is no longer in Full access. Switch it back and try again."));
+    return deploy
+      ? resolve(msg("This thread's mode no longer allows this. Switch it back and try again."))
+      : resolve(msg("This thread is no longer in Full access. Switch it back and try again."));
   return computeErrorMessage(error, resolve);
 }

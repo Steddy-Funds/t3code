@@ -431,7 +431,11 @@ const fixture = Effect.fn("compute.fixture")(function* (
     store,
     drivers: transport,
     providers: added.providers,
-    peers: { ...transport, raw: () => Effect.die("no machine is linked") },
+    peers: {
+      ...transport,
+      raw: () => Effect.die("no machine is linked"),
+      packs: () => Effect.void,
+    },
     machine: (authority, target) => {
       namespaces.add(authority.namespace);
       return machine
@@ -494,8 +498,11 @@ const fixture = Effect.fn("compute.fixture")(function* (
         Effect.succeed({
           mayAsk: runtimeMode === "full-access",
           maySwitch: runtimeMode === "full-access",
+          mayAskToDeploy: false,
           machines: [],
+          projectId: ProjectId.make("project"),
         }),
+      machineTarget: () => Effect.succeed(null),
     },
     workspaces: {
       approvedSkills: () => Effect.sync(() => state.skills),
@@ -519,6 +526,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
             }),
       attach: () => Effect.void,
       attachRunFile: () => Effect.succeed("/attached"),
+      pack: () => Effect.fail(failure("denied", "workspace")),
+      send: () => Effect.fail(failure("denied", "workspace")),
       context: () => Effect.succeed({ instructions: "", skillIndex: "", skillDigest: null }),
       capture: (access, { unmerged }) =>
         Effect.as(

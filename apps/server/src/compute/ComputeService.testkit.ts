@@ -45,6 +45,7 @@ const untouched: ComputeService["Service"] = {
   savedValues: unexpected,
   machines: unexpected,
   machineRequest: unexpected,
+  deploy: unexpected,
   session: unexpected,
   returned: unexpected,
   attach: unexpected,

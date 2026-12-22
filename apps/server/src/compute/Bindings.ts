@@ -358,7 +358,7 @@ export function bindings(
     const workspace = (yield* store.workspaces.get(current.workspaceId))?.value;
     const inherited =
       workspace?.parentSnapshot && (yield* store.snapshots.get(workspace.parentSnapshot))?.value;
-    const { mayAsk, machines } = yield* policy.machines(live);
+    const { mayAsk, mayAskToDeploy, machines } = yield* policy.machines(live);
     const names = yield* usableValues(live);
     const hide = hideSavedValues(yield* ports.workspaces.savedValues(threadId));
     const news = yield* continuedNews(store, status);
@@ -369,7 +369,8 @@ export function bindings(
       ...(sandbox?.docker && { docker: true as const }),
       ...(host && { hostName: host.name }),
       ...(names.length && { savedValues: names }),
-      machines: mayAsk ? machines : machines.filter(({ access }) => access),
+      machines: mayAskToDeploy ? machines : machines.filter(({ access }) => access),
+      ...(mayAskToDeploy && !mayAsk && { machinesForDeploy: true }),
       ...(inherited &&
         inherited.entries.length && {
           startChanges: (yield* taskParent(store, threadId))

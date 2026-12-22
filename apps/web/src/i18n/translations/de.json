@@ -25463,9 +25463,16 @@
   "e5af8050272decd4": "Sandbox…",
   "9ea20e3d3433f19a": "Was dieser Thread nutzen darf",
   "1ccaa54d7ccba326": ["Neue Sandboxes: ", ["products"]],
+  "4db60111b64b0c98": "Legt Dateien in einem Ordner ab, führt nichts aus",
+  "65e7a4498d58627c": "Legt Dateien in einem Ordner ab und führt dort einen Befehl aus",
   "d80f51442a078aa8": "Führt Befehle auf dem ganzen Rechner aus",
   "43041d776fb50b9e": "Liest und ändert Dateien, führt nichts aus",
   "fb6e551e3e821845": "Liest Dateien, führt nichts aus",
+  "6174bc8ebbdb8f59": [
+    "Zugriff für ",
+    ["name"],
+    " widerrufen?\nDer Befehl wird beendet, falls er noch läuft. Ein Programm, das er laufen gelassen hat, läuft weiter, bis du es auf diesem Rechner beendest."
+  ],
   "86790c44300086cf": [
     "Zugriff für ",
     ["name"],
@@ -25646,6 +25653,21 @@
   "d991e2c413f80d6e": "Nicht gespeichert, daher gehen diese verloren:",
   "57b19d739297b46b": ["Auf ", ["machine"], " erlaubt"],
   "a32f5dc685d8f177": ["Auf ", ["machine"], " erlaubt bis ", ["time"]],
+  "d57f8737cd361636": [["agent"], " möchte Dateien auf ", ["machine"], " ablegen"],
+  "c7e769e4d55487e2": [
+    ["agent"],
+    " möchte Dateien auf ",
+    ["machine"],
+    " ablegen und dort einen Befehl ausführen"
+  ],
+  "072a6bf82104ea84": "Er kann den Inhalt dieses Ordners ersetzen, sooft er es braucht:",
+  "7878de104e72eb90": "Er kann dort nichts ausführen.",
+  "deb83e7513bc9645": [
+    "Danach läuft jedes Mal dieser Befehl in dem Ordner. Er läuft als der Benutzer, unter dem T3 Code auf ",
+    ["machine"],
+    " läuft, und er und alles, was er startet, erreichen alles, was dieser Benutzer erreicht:"
+  ],
+  "1721bf64efa6321b": "Der Agent kann über die Dateien, die er dort ablegt, ändern, was der Befehl tut, und liest seine Ausgabe. Was der Befehl startet, läuft weiter, bis du es beendest.",
   "d33e80c428053b38": [["agent"], " möchte Befehle auf ", ["machine"], " ausführen"],
   "21889300c6d5d2bd": [
     "Befehle laufen als der Benutzer, unter dem T3 Code auf ",
@@ -25686,6 +25708,7 @@
   ],
   "c7226e5e0f36916e": ["Das kann nur ein Administrator von ", ["machine"], " erlauben."],
   "150096d4e4d9e941": "Diese Anfrage ist nicht mehr offen.",
+  "8691d06d110dedf3": "Der Modus dieses Threads erlaubt das nicht mehr. Stelle ihn wieder um und versuche es erneut.",
   "2df8816af84c97ae": "Dieser Thread ist nicht mehr im Vollzugriff. Stelle ihn wieder um und versuche es erneut.",
   "a6015569ea3c515b": [
     [
@@ -26496,6 +26519,8 @@
   "b066d67b87703dff": "läuft noch",
   "108bcb413c1b129a": "Sandboxes erstellen",
   "2e996df5ebce8e2b": "Eine andere Sandbox verwenden",
+  "43449437575e80d2": ["Dateien auf ", ["machine"], " ablegen"],
+  "fe227bd14ebc8435": ["Dateien auf ", ["machine"], " ablegen und dort einen Befehl ausführen"],
   "7eb938ecdb5dee8c": ["Befehle auf ", ["machine"], " ausführen"],
   "33e48e039832e607": ["Dateien auf ", ["machine"], " lesen und ändern"],
   "8b49f164b0d03301": ["Dateien auf ", ["machine"], " lesen"],

@@ -38,7 +38,12 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     notRunning,
     files,
   );
-  const saved = snapshots(ports, access, files);
+  const {
+    dispatch,
+    offload,
+    started: startedJob,
+  } = dispatches(ports, access, deliverCancel, files);
+  const saved = snapshots(ports, access, files, { dispatch, started: startedJob });
   const { makeRoom, stopUnused } = reclaim(ports, previews, saved.capture, files.keepAll);
   const started = starts(
     ports,
@@ -88,7 +93,8 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
       ),
     service,
     ...machineAccess(ports),
-    ...dispatches(ports, access, deliverCancel, files),
+    dispatch,
+    offload,
   });
   return { controller, resumeMoves: resume, stopUnused };
 }

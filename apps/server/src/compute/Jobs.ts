@@ -1,4 +1,5 @@
 import {
+  computeRawPermissions,
   type ComputeFailure,
   type ComputeGrantScope,
   type ComputeJob,
@@ -211,7 +212,7 @@ export function jobs(ports: ControllerPorts) {
       scope.kind === "create" ||
       !sameTarget(scope.target, job.target) ||
       (scope.kind === "raw"
-        ? !scope.operations.includes("exec")
+        ? scope.deploy?.command === undefined && !computeRawPermissions(scope).includes("exec")
         : !scope.operations.includes(permission))
     )
       return yield* failure("denied", "grant");
@@ -223,7 +224,9 @@ export function jobs(ports: ControllerPorts) {
         !scope.operations.includes("preview"))
     )
       return yield* failure("denied", "job");
-    return { authority: { ...authority, namespace: receipt.namespace }, job, scope };
+    // A machine knows a job by its grant, and another one can cover the same folder.
+    const grants = grant && scope.kind === "raw" ? [grant] : authority.grants;
+    return { authority: { ...authority, namespace: receipt.namespace, grants }, job, scope };
   }, publicResult);
 
   const connect = (

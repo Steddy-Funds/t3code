@@ -27122,9 +27122,16 @@
   "e5af8050272decd4": "Piaskownica…",
   "9ea20e3d3433f19a": "Czego może używać ten wątek",
   "1ccaa54d7ccba326": ["Nowe piaskownice: ", ["products"]],
+  "4db60111b64b0c98": "Umieszcza pliki w jednym folderze, niczego nie uruchamia",
+  "65e7a4498d58627c": "Umieszcza pliki w jednym folderze i uruchamia tam jedno polecenie",
   "d80f51442a078aa8": "Uruchamia polecenia na całym komputerze",
   "43041d776fb50b9e": "Odczytuje i zmienia pliki, niczego nie uruchamia",
   "fb6e551e3e821845": "Odczytuje pliki, niczego nie uruchamia",
+  "6174bc8ebbdb8f59": [
+    "Cofnąć dostęp do ",
+    ["name"],
+    "?\nPolecenie zakończy się, jeśli jeszcze działa. Program, który pozostawiło uruchomiony, działa dalej, dopóki nie zatrzymasz go na tym komputerze."
+  ],
   "86790c44300086cf": [
     "Cofnąć dostęp do ",
     ["name"],
@@ -27315,6 +27322,21 @@
   "d991e2c413f80d6e": "Niezapisane, więc te przepadają:",
   "57b19d739297b46b": ["Zezwolono na ", ["machine"]],
   "a32f5dc685d8f177": ["Zezwolono na ", ["machine"], " do ", ["time"]],
+  "d57f8737cd361636": [["agent"], " prosi o możliwość umieszczania plików na ", ["machine"]],
+  "c7e769e4d55487e2": [
+    ["agent"],
+    " prosi o możliwość umieszczania plików na ",
+    ["machine"],
+    " i uruchamiania tam polecenia"
+  ],
+  "072a6bf82104ea84": "Może zastępować zawartość tego folderu tyle razy, ile potrzebuje:",
+  "7878de104e72eb90": "Niczego nie może tam uruchomić.",
+  "deb83e7513bc9645": [
+    "Za każdym razem w tym folderze uruchamia się potem to polecenie. Działa jako użytkownik, na którym T3 Code działa na ",
+    ["machine"],
+    ", a ono i wszystko, co uruchomi, ma dostęp do wszystkiego, do czego ma on dostęp:"
+  ],
+  "1721bf64efa6321b": "Agent może zmieniać działanie polecenia przez pliki, które tam umieszcza, i czyta jego wynik. To, co polecenie uruchomi, działa, dopóki tego nie zatrzymasz.",
   "d33e80c428053b38": [["agent"], " prosi o możliwość wykonywania poleceń na ", ["machine"]],
   "21889300c6d5d2bd": [
     "Polecenia działają jako użytkownik, na którym T3 Code działa na ",
@@ -27361,6 +27383,7 @@
   ],
   "c7226e5e0f36916e": ["Może na to zezwolić tylko administrator ", ["machine"], "."],
   "150096d4e4d9e941": "Ta prośba nie jest już otwarta.",
+  "8691d06d110dedf3": "Tryb tego wątku już na to nie pozwala. Przywróć go i spróbuj ponownie.",
   "2df8816af84c97ae": "Ten wątek nie ma już Pełnego dostępu. Przywróć go i spróbuj ponownie.",
   "a6015569ea3c515b": [
     [
@@ -28187,6 +28210,8 @@
   "b066d67b87703dff": "nadal działa",
   "108bcb413c1b129a": "Tworzenie piaskownic",
   "2e996df5ebce8e2b": "Używanie innej piaskownicy",
+  "43449437575e80d2": ["Umieszczanie plików na ", ["machine"]],
+  "fe227bd14ebc8435": ["Umieszczanie plików na ", ["machine"], " i uruchamianie tam polecenia"],
   "7eb938ecdb5dee8c": ["Uruchamianie poleceń na ", ["machine"]],
   "33e48e039832e607": ["Odczyt i zmiana plików na ", ["machine"]],
   "8b49f164b0d03301": ["Odczyt plików na ", ["machine"]],

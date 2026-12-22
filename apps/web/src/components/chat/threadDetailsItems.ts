@@ -38,8 +38,6 @@ export const THREAD_DETAILS_ITEMS = [
     label: msg({ context: "thread details item: machine resources" })`Resources`,
     defaultVisible: true,
   },
-  { id: "usage", label: msg("Usage limits"), defaultVisible: false },
-  { id: "context", label: msg("Context window"), defaultVisible: false },
   { id: "cost", label: msg("Cost and activity"), defaultVisible: false },
   { id: "tasks", label: msg("Agent tasks"), defaultVisible: false },
   { id: "usage", label: msg("Usage limits"), defaultVisible: false },

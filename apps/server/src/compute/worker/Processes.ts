@@ -6,6 +6,7 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import type { ComputeSample } from "@t3tools/contracts";
 
+import { LEAST } from "../Limits.ts";
 import { attachmentsDirectory } from "../workspace/Attach.ts";
 
 // Inherited by every descendant, so one that leaves the process group is still found.
@@ -97,22 +98,45 @@ export interface JobGroup {
   readonly remove: () => Promise<void>;
 }
 
+const divide = async (path: string) => {
+  const control = `${path}/cgroup.subtree_control`;
+  await NodeFSP.writeFile(control, "+memory");
+  // A kernel without it shares the cores between processes, not accounts.
+  await NodeFSP.writeFile(control, "+cpu").catch(() => undefined);
+};
+
 /**
- * Prepares the parent of all job groups. Its limit holds as long as the worker runs, so it comes from
+ * Prepares the parent of all accounts' groups. Its limit holds as long as the worker runs, so it comes from
  * the total: what is free right now depends on what the provider happens to do. Half is for jobs
  * even in the smallest sandbox.
  */
 export async function prepareJobGroups(ownMemoryBytes: number) {
   const total = NodeOS.totalmem();
   const forJobs = Math.max(total - ownMemoryBytes, total / 2);
-  await NodeFSP.writeFile(`${CONTROL_GROUPS}/cgroup.subtree_control`, "+memory");
+  await divide(CONTROL_GROUPS);
   await NodeFSP.mkdir(JOB_GROUPS);
-  await NodeFSP.writeFile(`${JOB_GROUPS}/cgroup.subtree_control`, "+memory");
+  await divide(JOB_GROUPS);
   await NodeFSP.writeFile(`${JOB_GROUPS}/memory.max`, String(Math.floor(forJobs)));
 }
 
-export async function makeJobGroup(name: string, memoryBytes: number): Promise<JobGroup> {
-  const path = NodePath.join(JOB_GROUPS, name);
+/**
+ * The parent of one account's job groups. All have the same weight, so those that are busy at once
+ * get equal parts of the CPU however many processes they run, and one alone gets all of it. The
+ * files that others read don't push what a thread counts for out of memory.
+ */
+export async function prepareAccountGroup(account: string) {
+  const path = NodePath.join(JOB_GROUPS, account);
+  await NodeFSP.mkdir(path, { recursive: true });
+  await divide(path);
+  await NodeFSP.writeFile(`${path}/memory.low`, String(LEAST.memoryBytes));
+}
+
+export async function makeJobGroup(
+  account: string,
+  name: string,
+  memoryBytes: number,
+): Promise<JobGroup> {
+  const path = NodePath.join(JOB_GROUPS, account, name);
   const set = (file: string, value: string) => NodeFSP.writeFile(`${path}/${file}`, value);
   const remove = () => NodeFSP.rmdir(path);
   await NodeFSP.mkdir(path);

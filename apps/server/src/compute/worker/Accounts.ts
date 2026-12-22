@@ -10,7 +10,13 @@ import { ChildProcessSpawner } from "effect/process";
 
 import { failure } from "../Core.ts";
 import { makeFileHelper } from "./FileHelper.ts";
-import { asAccount, MOUNTS, prepareJobGroups, type JobAccount } from "./Processes.ts";
+import {
+  asAccount,
+  MOUNTS,
+  prepareAccountGroup,
+  prepareJobGroups,
+  type JobAccount,
+} from "./Processes.ts";
 import type { JobHome } from "./Supervisor.ts";
 
 const exec = NodeUtil.promisify(NodeChildProcess.execFile);
@@ -53,6 +59,7 @@ async function prepare(name: string, path: string): Promise<JobAccount> {
   };
   const [file, ...args] = asAccount(account, ["sh", "-c", "id -u; id -G"]);
   if ((await exec(file, args)).stdout !== `${uid}\n${gid}\n`) throw failure("denied", "permission");
+  await prepareAccountGroup(name);
   return account;
 }
 

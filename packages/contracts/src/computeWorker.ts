@@ -18,6 +18,7 @@ import {
   ComputeExitProof,
   ComputeFailure,
   ComputeGrantId,
+  ComputeHost,
   ComputeJobId,
   ComputeOperationId,
   ComputePath,
@@ -141,6 +142,18 @@ export const ComputeWorkerCommand = Schema.Union([
   }),
   Schema.Struct({ kind: Schema.Literal("events"), jobId: ComputeJobId, after: NonNegativeInt }),
   Schema.Struct({ kind: Schema.Literal("tunnel"), serviceJobId: ComputeJobId, port: PortSchema }),
+  // A port of a machine on a sandbox's `localhost`. Each of the three answers with one byte first:
+  // 1 once it is open, 0 when it can't be.
+  /** Holds the port for the account of the roots, until the call ends. */
+  Schema.Struct({ kind: Schema.Literal("listen"), port: PortSchema }),
+  /** Carries the next connection to a port that `listen` holds. */
+  Schema.Struct({ kind: Schema.Literal("accept"), port: PortSchema }),
+  /** Only for a machine itself: carries a connection from it to `host`, or to its own `localhost`. */
+  Schema.Struct({
+    kind: Schema.Literal("connect"),
+    host: Schema.optionalKey(ComputeHost),
+    port: PortSchema,
+  }),
   // Only for a machine itself: makes a staged archive the whole content of `folder`.
   /** Whether `folder` can be filled, and where it is. Only here may it start with `~/`. */
   Schema.Struct({
@@ -378,6 +391,7 @@ export const ComputeRawPeerRequest = Schema.Struct({
         case "terminal":
         case "cancel":
         case "inspect":
+        case "connect":
           return scope.operations.includes("exec");
         // Files go to one folder, named from the first piece on.
         case "fetchBlob":

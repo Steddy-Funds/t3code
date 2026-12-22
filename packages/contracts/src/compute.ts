@@ -6,6 +6,7 @@ import {
   EnvironmentId,
   NonBlankString,
   NonNegativeInt,
+  PortSchema,
   PositiveInt,
   ThreadId,
   TrimmedNonEmptyString,
@@ -621,6 +622,22 @@ export const ComputeMove = Schema.Struct({
 });
 export type ComputeMove = typeof ComputeMove.Type;
 
+/** A name or address, without a scheme or port. */
+export const ComputeHost = Schema.String.check(
+  Schema.isMaxLength(253),
+  Schema.isPattern(/^[A-Za-z0-9_:][A-Za-z0-9_.:-]*$/),
+);
+
+/** A port of a machine that the thread's sandbox reaches at `localhost:<localPort>`. */
+export const ComputeOpenPort = Schema.Struct({
+  localPort: PortSchema,
+  machine: TrimmedNonEmptyString,
+  /** What the machine connects to, when that isn't the machine itself. */
+  host: Schema.optionalKey(ComputeHost),
+  port: PortSchema,
+});
+export type ComputeOpenPort = typeof ComputeOpenPort.Type;
+
 // Retaining the last revision after unbind fences retries from earlier sessions.
 export const ComputeBindingStatus = Schema.Struct({
   threadId: ThreadId,
@@ -662,6 +679,8 @@ export const ComputeBindingStatus = Schema.Struct({
    * nothing was, or the snapshot had no room for some branches or stashes, or has `leftOut`.
    */
   changedSinceSave: Schema.optionalKey(Schema.Literal(true)),
+  /** Ports of machines that its sandbox reaches now. */
+  ports: Schema.optionalKey(Schema.Array(ComputeOpenPort)),
   /** The other threads in the same sandbox. */
   sharedWith: Schema.optionalKey(Schema.Array(ThreadId)),
 }).check(

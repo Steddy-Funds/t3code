@@ -18,6 +18,10 @@ export type Bytes = Stream.Stream<Uint8Array, ComputeFailure>;
 export type Correlation = Pick<ComputeWorkerRequest, "version" | "operationId" | "target">;
 export type FrameSink = (frame: ComputeWorkerFrame) => Effect.Effect<void, ComputeFailure>;
 
+/** Whether a call carries bytes both ways instead of having a result. */
+export const isTunnel = ({ command }: Pick<ComputeWorkerRequest, "command">) =>
+  ["tunnel", "listen", "accept", "connect"].includes(command.kind);
+
 /** How many `event` or `data` frames of one operation may be unanswered. */
 export const WINDOW = 8;
 const MAX_FRAME_BYTES = 16 * 1024 * 1024;

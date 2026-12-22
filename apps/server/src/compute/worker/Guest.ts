@@ -14,7 +14,7 @@ import * as Stream from "effect/Stream";
 
 import type { ComputeWorkerChannel } from "../ComputePorts.ts";
 import { failure, sameTarget } from "../Core.ts";
-import { correlation, decodeData, decodeFrames, WINDOW, type FrameSink } from "./Frames.ts";
+import { correlation, decodeData, decodeFrames, isTunnel, WINDOW, type FrameSink } from "./Frames.ts";
 import { sendData } from "./Host.ts";
 
 interface Call {
@@ -48,7 +48,7 @@ export const serveWorker = Effect.fn("ComputeWorker.serve")(function* (pipe: {
         );
       return yield* send({ kind: "end", ...id });
     }
-    if (request.command.kind === "tunnel")
+    if (isTunnel(request))
       return yield* sendData(
         send,
         request,

@@ -13,6 +13,7 @@ import { failure, fingerprint, publicResult, ref, updateReceipt, type Store } fr
 import { dispatches } from "./Dispatch.ts";
 import { closeEnded, jobs, recordStatus } from "./Jobs.ts";
 import { machineAccess } from "./MachineAccess.ts";
+import { machinePorts } from "./MachinePorts.ts";
 import { moves } from "./Moves.ts";
 import { connectionOf } from "./Placement.ts";
 import { reclaim, watchPreview, type Previews } from "./Reclaim.ts";
@@ -51,11 +52,17 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     saved.capture,
     emptyLater,
   );
+  const { openPorts, ...machinePort } = machinePorts(ports);
   const controller = ComputeService.of({
     ...administration(ports, deliverCancel, saved.capture),
     ...sandboxes,
     ...advice(ports, sandboxes.list),
     ...bound,
+    binding: (actor, input) =>
+      Effect.map(bound.binding(actor, input), (status) => {
+        const open = openPorts(input.threadId);
+        return status.binding && open.length ? { ...status, ports: open } : status;
+      }),
     startPlace,
     startSandbox,
     dropSandbox,
@@ -76,6 +83,7 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
       ),
     service,
     ...machineAccess(ports),
+    ...machinePort,
     ...dispatches(ports, access, deliverCancel),
   });
   return { controller, resumeMoves: resume, stopUnused, emptyUnused };

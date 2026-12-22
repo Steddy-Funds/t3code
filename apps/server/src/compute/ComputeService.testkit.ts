@@ -45,6 +45,8 @@ const untouched: ComputeService["Service"] = {
   machines: unexpected,
   machineRequest: unexpected,
   deploy: unexpected,
+  openPort: unexpected,
+  closePort: unexpected,
   session: unexpected,
   returned: unexpected,
   attach: unexpected,

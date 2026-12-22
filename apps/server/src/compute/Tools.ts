@@ -3,6 +3,7 @@ import {
   ComputeBindInput,
   ComputeBringCommitsInput,
   ComputeCaptureInput,
+  ComputeClosePortInput,
   ComputeCreateInput,
   ComputeDeployInput,
   ComputeDispatchInput,
@@ -11,6 +12,7 @@ import {
   ComputeLeaseInput,
   ComputeListInput,
   ComputeOffloadInput,
+  ComputeOpenPortInput,
   ComputePlaceInput,
   ComputeProcessOperation,
   ComputeReleaseInput,
@@ -280,6 +282,19 @@ export const computeTools = [
     "Put what you built in this sandbox on a machine of the user's: a folder's contents, or one file. Use it only for a machine that the user or your task named, by its name from get_compute_binding. `path` is in the sandbox, `folder` on the machine, by its full path or from its home folder, such as ~/apps/notes. The result has the full path. The folder then holds exactly these files. Deploying again replaces all of it, so anything the program writes must live somewhere else. A folder with other files in it is refused. If something in it was changed since the last time, or another project put it there, the old one stays beside it at `kept`: tell the user. Everything in `path` goes along, `.env`, keys and `.git` too. Build for that machine's system and leave out what it does not need. This starts nothing there.",
     ComputeDeployInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.deploy(a, i),
+  ),
+  tool(
+    "compute_open_port",
+    "Reach a port of a machine of the user's from this sandbox, such as a database, an API or SSH. Use it only for a machine that the user or your task named, by its name from get_compute_binding. It is then at `localhost:<localPort>` in the sandbox, for commands of this thread, over TCP. Without `localPort` it has the same number as `port`; below 1024, give one. `host` is for something that the machine reaches, such as another computer in its network: without it, the machine's own `localhost`. T3 only carries the connection: what listens there still asks for its login, and a TLS certificate still names the real host. It closes when T3 restarts, when this thread leaves the sandbox or may no longer use the machine, and with compute_close_port. get_compute_binding lists the open ones as `ports`.",
+    ComputeOpenPortInput.mapFields(Struct.omit(["threadId"])),
+    (s, a, i) =>
+      s.openPort(a, i).pipe(Effect.map((open) => ({ ...open, at: `localhost:${open.localPort}` }))),
+  ),
+  tool(
+    "compute_close_port",
+    "Close a port that compute_open_port opened, once the work no longer needs it. Its connections end.",
+    ComputeClosePortInput.mapFields(Struct.omit(["threadId"])),
+    (s, a, i) => s.closePort(a, i).pipe(Effect.as({ closed: i.localPort })),
   ),
   ...dispatchTools,
 ];

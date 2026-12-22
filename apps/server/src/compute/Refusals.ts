@@ -244,6 +244,52 @@ function explainDeploy({ code, reason }: Refused) {
   }
 }
 
+function explainPort({ code, reason }: Refused) {
+  switch (`${code} ${reason}`) {
+    case "unsupported_surface protocol":
+      return forUser(
+        "T3 Code on that machine, or on the one that runs the sandbox, is too old for this. The user has to update it.",
+      );
+    case "unsupported_surface policy":
+      return forUser("T3 can't open ports of a Windows machine yet.");
+    case "unsupported_surface workspace":
+      return forUser(
+        "The threads in this sandbox don't have accounts of their own, so T3 can't keep the port to this thread.",
+      );
+    case "denied policy":
+      return forUser(
+        "This thread may not use that machine. A thread that does a task can only use the machines the user gave the thread above it.",
+      );
+    case "denied workspace":
+      return forUser(
+        "Another thread works in the same folder here, so it would reach the port too, and it may not use that machine.",
+      );
+    case "busy job":
+      return forAgent(
+        "Something in the sandbox already has that number, or it is open to another place. Pass another `localPort`, or close it first with compute_close_port.",
+      );
+    case "unavailable job":
+      return forAgent(
+        "Nothing answers at that host and port from the machine, or it is T3 Code itself, which stays closed. Check the number, and whether the program runs.",
+      );
+    case "invalid_request job":
+      return forAgent("Numbers below 1024 can't be used in the sandbox. Pass another `localPort`.");
+    case "not_found link":
+      return forAgent(
+        "No machine of that name is linked here with full access. get_compute_binding lists those there are.",
+      );
+    case "unavailable link":
+      return forUser("That machine did not answer. Trying once more is fine.");
+    default:
+      return null;
+  }
+}
+
+const explainFor: Readonly<Record<string, typeof explainPort>> = {
+  compute_deploy: explainDeploy,
+  compute_open_port: explainPort,
+};
+
 type Mode = Pick<ComputeAuthority, "runtimeMode" | "interactionMode" | "own">;
 
 const MODES: Record<Mode["runtimeMode"], string | null> = {
@@ -266,7 +312,7 @@ function narrowed({ runtimeMode, interactionMode, own }: Mode) {
 function message(tool: string, failure: Refused, mode?: Mode) {
   const byMode =
     mode && failure.code === "denied" && failure.reason === "grant" ? narrowed(mode) : null;
-  const own = tool === "compute_deploy" ? explainDeploy(failure) : null;
+  const own = explainFor[tool]?.(failure) ?? null;
   const { what, stop } = byMode ? forUser(byMode) : (own ?? explain(failure));
   if (!stop) return what;
   if (outside.has(tool))

@@ -193,6 +193,15 @@ it.effect("gets the sandbox tools from T3's own MCP server and reads a file thro
       Layer.provide(Layer.succeed(ComputeStore, store)),
       Layer.provide(
         layerStub({
+          authority: () =>
+            Effect.succeed({
+              threadId,
+              namespace: "thread",
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              policyRevision: binding.policyRevision,
+              grants: [],
+            }),
           bind: () => Effect.succeed({ threadId, revision: binding.revision, binding }),
           dispatch: (actor, { operation }) =>
             Effect.sync(() => {

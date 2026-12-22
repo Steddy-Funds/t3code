@@ -26026,6 +26026,7 @@
   "48ef92be50724f15": "Ausblenden",
   "f109cc3aef13d280": "Erneut ausführen geht nicht: Die Dateien wurden entfernt.",
   "9fa2c77d640bbcc3": "In neuer Sandbox erneut ausführen…",
+  "cf90ee426e291357": "Machines öffnen",
   "be85f674c63b8fd6": ["Verloren: ", ["files"]],
   "aeb62cf21902c7d7": ["Ihre Dateien sind bis ", ["time"], " gesichert."],
   "8302ebb1e6910d34": [["path"], " (Hardlink)"],

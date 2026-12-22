@@ -23,6 +23,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -85,6 +86,7 @@ const host = Effect.fn(function* () {
         [ -e boot ] || exit 125
         cat boot >&2
         read -r line && echo "released $line" >> calls
+        [ -s says ] && head -n 1 says >&2 && sleep 0.2 && head -n 1 says && sed -i 1d says && exit 0
         [ -e worker.mjs ] || exit 1
         exec '${process.execPath}' worker.mjs "$*" "$line" ;;
     esac`,
@@ -100,7 +102,11 @@ const host = Effect.fn(function* () {
         [ -e refusal ] && cat refusal && exit 1
         [ -e nowhere ] && exit 1
         state=provisioning; [ -e worker.mjs ] && state=ready
-        printf '{"sandboxes":[{"id":"bx_aaaaaaa2","name":"brisk-otter","state":"'$state'","type":"%s","createdAt":"2026-12-21T22:00:00Z","labels":{"%s":"%s"}}],"pageInfo":{"nextCursor":null,"hasMore":false}}' "$5" "\${12%%=*}" "\${12#*=}" > boat.json
+        id=bx_aaaaaaa2; others=
+        [ -e first ] && id=bx_aaaaaaa3 && others=",$(cat first)"
+        printf '{"id":"%s","name":"brisk-otter","state":"'$state'","type":"%s","createdAt":"2026-12-21T22:00:00Z","labels":{"%s":"%s"}}' $id "$5" "\${12%%=*}" "\${12#*=}" > first.new
+        printf '{"sandboxes":[%s%s],"pageInfo":{"nextCursor":null,"hasMore":false}}' "$(cat first.new)" "$others" > boat.json
+        mv first.new first
         echo '{"event":"created","id":"bx_aaaaaaa2"}'
         [ ! -e lost ] ;;
       stop) sed -i 's/"state":"[a-z]*"/"state":"stopping"/' boat.json ;;
@@ -109,8 +115,12 @@ const host = Effect.fn(function* () {
         [ -e cut ] && head -c 1000 "$6" > "home$(basename "$7")" && exit 0
         cp "$6" "home$(basename "$7")"
         [ ! -e denies ] ;;
-      *) [ "$2" = ssh ] && [ -e worker.mjs ] || exit 1
+      *) [ "$2" = ssh ] || exit 1
+        # As ssh-keygen under the first call on a machine, and under any beside it.
+        [ -e key ] || { sleep 0.3; touch key; echo "Generating public/private ed25519 key pair."; }
+        [ -e worker.mjs ] || exit 1
         case "$4" in
+          *modprobe*) exit 0 ;;
           *supervise*)
             cat boot >&2
             read -r line
@@ -318,6 +328,8 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
           /^sbx --no-input create --no-progress --name t3-[0-9a-f]{32} --cpus 2 --memory 2048m --skills off --static-mcp none shell$/,
         );
         yield* called(`sbx --no-input stop ${target.name} --json`);
+        assert.equal((yield* calls).filter((call) => call.includes(" exec ")).length, 4);
+        assert.equal((yield* calls).filter((call) => call.includes(" create ")).length, 1);
         const before = (yield* calls).length;
         const [stopped] = yield* drivers.inventory(route);
         assert.deepInclude(stopped, { status: "stopped", connection: "lost" });
@@ -470,6 +482,67 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       assert.deepInclude(found, { status: "stopped", connection: "lost" });
       assert.equal(count(yield* since, `sbx --no-input stop ${target.name} --json`), 1);
       assert.equal(count(yield* since, "installed"), 1);
+    }),
+  );
+
+  it.effect("tries a first worker again in the same sandbox, and logs what came instead", () =>
+    Effect.gen(function* () {
+      const { start, write, calls } = yield* host();
+      yield* write("worker.mjs", WORKER);
+      yield* write("node.tar", "node");
+      yield* write("boot", bootOf("7"));
+      yield* write("says", `Hello ${KEY}${KEY} at 10.1.2.3 or 2001:db8::7\nHello again\n`);
+      const logged: unknown[] = [];
+      const logger = Logger.make(({ message }) => logged.push(message));
+      const { drivers, route, target } = yield* Effect.gen(function* () {
+        const drivers = yield* start;
+        const route = yield* routeTo(drivers, "sbx");
+        const target = yield* drivers.create(route, yield* provision("sbx"));
+        yield* drivers.channel(route, target);
+        return { drivers, route, target };
+      }).pipe(Effect.provide(Logger.layer([logger], { mergeWithExisting: false })));
+      const [row] = yield* drivers.inventory(route);
+      assert.deepInclude(row, { targetId: target.targetId, generation: 1, connection: "ready" });
+      const all = yield* calls;
+      assert.equal(all.filter((call) => call.includes(" create ")).length, 1);
+      assert.equal(all.filter((call) => call.includes(" exec ")).length, 3);
+      assert.equal(count(all, "installed"), 1);
+      assert.isFalse(all.some((call) => call.includes(" stop ")));
+      const said = "Hello … at … or …";
+      assert.deepEqual(logged[0], [
+        "A new sandbox's worker did not start, trying again",
+        {
+          targetId: target.targetId,
+          code: "unavailable",
+          reason: "protocol",
+          step: "start",
+          stdout: `${said}\n`,
+          stderr: said,
+        },
+      ]);
+    }),
+  );
+
+  it.effect("stops a new sandbox between two tries, and tries nothing after that", () =>
+    Effect.gen(function* () {
+      const { start, write, calls, called } = yield* host();
+      yield* write("worker.mjs", WORKER);
+      yield* write("boot", bootOf("7"));
+      yield* write("says", "Hello\n".repeat(9));
+      const drivers = yield* start;
+      const route = yield* routeTo(drivers, "sbx");
+      const target = yield* drivers.create(route, yield* provision("sbx"));
+      yield* called("released go 6 0");
+      yield* drivers.stop(route, target);
+      const tried = (all: readonly string[]) => all.filter((call) => call.includes(" exec "));
+      const before = tried(yield* calls).length;
+      const [row] = yield* drivers.inventory(route);
+      assert.deepInclude(row, { status: "stopped", connection: "lost" });
+      assert.equal((yield* failed(drivers.channel(route, target))).reason, "generation");
+      yield* Effect.sleep("1 second");
+      assert.equal(tried(yield* calls).length, before);
+      assert.isBelow(before, 4);
+      assert.equal(count(yield* calls, `sbx --no-input stop ${target.name} --json`), 1);
     }),
   );
 
@@ -706,6 +779,33 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       const [stopped] = yield* drivers.inventory(route);
       assert.deepInclude(stopped, { status: "stopping" });
       assert.equal((yield* calls).filter((call) => call.includes(" new ")).length, 1);
+    }),
+  );
+
+  it.effect("keeps what Boat prints as it makes its SSH key from the first workers", () =>
+    Effect.gen(function* () {
+      const { start, write, calls, called } = yield* host();
+      yield* write("worker.mjs", WORKER);
+      yield* write("boot", bootOf("7"));
+      const drivers = yield* start;
+      const route = yield* routeTo(drivers, "boat");
+      const input = yield* provision("boat");
+      const connected = Effect.fn(function* (operation: string) {
+        const operationId = ComputeOperationId.make(operation);
+        const target = yield* drivers.create(route, { ...input, operationId });
+        yield* drivers.channel(route, target);
+        return target.resourceId;
+      });
+      const first = yield* Effect.forkChild(connected("create-1"));
+      const steady = (id: string) =>
+        `boat --no-update ssh ${id} sudo -n sh -c 'modprobe tcp_bbr && sysctl -w net.ipv4.tcp_congestion_control=bbr'`;
+      yield* called(steady("bx_aaaaaaa2"));
+      assert.equal(yield* connected("create-2"), "bx_aaaaaaa3");
+      assert.equal(yield* Fiber.join(first), "bx_aaaaaaa2");
+      const all = yield* calls;
+      assert.equal(count(all, "installed"), 2);
+      assert.equal(all.filter((call) => call.includes("supervise")).length, 2);
+      assert.equal(count(all, steady("bx_aaaaaaa3")), 0);
     }),
   );
 

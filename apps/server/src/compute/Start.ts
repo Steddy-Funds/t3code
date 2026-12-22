@@ -88,6 +88,8 @@ export class ComputeStartFailure extends Schema.TaggedError<ComputeStartFailure>
         .map((key) => `${AMOUNT[key](inUse[key])} of ${AMOUNT[key](limit[key])} ${UNIT[key]}`);
       return `There is no room for another sandbox: ${missing.join(" and ")} are in use.`;
     }
+    if (this.start.problem?.reason === "no_answer" && this.start.targetName)
+      return "The new sandbox didn't answer, so it was stopped. Trying again makes another one.";
     return TEXT[this.start.problem?.reason ?? "other"];
   }
 }

@@ -8,6 +8,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 
 import * as ProcessRunner from "../../processRunner.ts";
 import { failure } from "../Core.ts";
@@ -108,6 +109,39 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
     return listing.sandboxes.map(rowOf);
   });
 
+  // One string: the CLI hands it to the sandbox's shell, as `boat ssh ID "cd repo && npm test"`.
+  const shell: SandboxProvider["shell"] = ({ resourceId }, script) => ({
+    command,
+    args: [
+      "--no-update",
+      "ssh",
+      resourceId,
+      `sudo -n sh -c '${script.replaceAll("'", `'\\''`)}'`,
+    ],
+  });
+
+  const first = yield* Semaphore.make(1);
+  let hasKey = false;
+  /**
+   * The first `boat ssh` on a machine makes its SSH key and says so on stdout, where the worker's
+   * frames belong. So the first one of this server comes here, where nobody reads that. `boat exec`
+   * needs no key and takes a second less.
+   */
+  const steadyLine = Effect.fnUntraced(function* (row: SandboxRow) {
+    const done = yield* Effect.gen(function* () {
+      if (hasKey) return false;
+      const { code } = yield* runner.run({ ...shell(row, STEADY_LINE), timeout: "20 seconds" });
+      return (hasKey = code === 0);
+    }).pipe(
+      first.withPermits(1),
+      Effect.orElseSucceed(() => false),
+    );
+    if (!done)
+      yield* boat(["exec", row.resourceId, "--", "sudo", "-n", "sh", "-c", STEADY_LINE]).pipe(
+        Effect.ignore,
+      );
+  });
+
   const provider: SandboxProvider = {
     label: "Boat",
     local: false,
@@ -191,24 +225,13 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
       );
       const [row] = rows;
       if (!row || rows.length > 1 || row.product !== product) return yield* lost;
-      yield* boat(["exec", row.resourceId, "--", "sudo", "-n", "sh", "-c", STEADY_LINE]).pipe(
-        Effect.ignore,
-      );
+      yield* steadyLine(row);
       return row;
     }),
     stop: ({ resourceId }) => boat(["stop", resourceId], "2 minutes").pipe(Effect.asVoid),
     put: (resourceId, from, to) =>
       boat(["files", "put", resourceId, from, to], "2 minutes").pipe(Effect.asVoid),
-    // One string: the CLI hands it to the sandbox's shell, as `boat ssh ID "cd repo && npm test"`.
-    shell: ({ resourceId }, script) => ({
-      command,
-      args: [
-        "--no-update",
-        "ssh",
-        resourceId,
-        `sudo -n sh -c '${script.replaceAll("'", `'\\''`)}'`,
-      ],
-    }),
+    shell,
   };
   return provider;
 });

@@ -50,7 +50,7 @@ const TICK = "15 seconds";
 const MINUTE_MS = 60_000;
 const AFTER_USER_MS = MINUTE_MS;
 // A thread that children keep waking ends turns all the time; one update covers several.
-const AFTER_TURN_MS = 3 * MINUTE_MS;
+const AFTER_TURN_MS = 5 * MINUTE_MS;
 const RETRY_MS = 10 * MINUTE_MS;
 // Longer than every writer timing out in turn.
 const LEASE_MS = 15 * MINUTE_MS;
@@ -344,9 +344,18 @@ export const make = Effect.gen(function* () {
     if (Option.isNone(newer)) return yield* artifacts.saved(threadId, artifact.revision);
     const now = yield* DateTime.now;
     yield* Effect.logInfo("Restored a thread record from Cloudflare", { threadId });
+    const { cursor } = newer.value.record;
     yield* artifacts.adopt({
       threadId,
       ...newer.value,
+      record: {
+        ...newer.value.record,
+        // The restored thread numbers its next turns from where the backup ended.
+        cursor: {
+          ...cursor,
+          runOrdinal: Math.min(cursor.runOrdinal, artifact.record?.cursor.runOrdinal ?? 0),
+        },
+      },
       dueAt: DateTime.toEpochMillis(now),
       now: iso(now),
     });
@@ -360,8 +369,17 @@ export const make = Effect.gen(function* () {
       if (Option.isSome(due)) yield* update(due.value);
     }
     for (const artifact of yield* artifacts.unwritten) {
-      yield* folder.write(yield* contentsOf(artifact));
-      yield* artifacts.written(artifact.threadId, artifact.revision);
+      // One folder that cannot be written must not hold up the others.
+      yield* contentsOf(artifact).pipe(
+        Effect.flatMap(folder.write),
+        Effect.andThen(artifacts.written(artifact.threadId, artifact.revision)),
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not write a thread record folder", {
+            threadId: artifact.threadId,
+            cause,
+          }),
+        ),
+      );
     }
     if (!(yield* cloudflare.connected)) return;
     for (const artifact of yield* artifacts.unsaved(now)) {

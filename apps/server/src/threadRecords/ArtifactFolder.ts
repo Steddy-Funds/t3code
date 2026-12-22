@@ -14,7 +14,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import type { ThreadArtifactNote } from "../persistence/ThreadArtifacts.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import type { ArtifactsRemote } from "./CloudflareArtifacts.ts";
-import { renderRecord } from "./threadRecordText.ts";
+import { EMPTY_RECORD, renderRecord } from "./threadRecordText.ts";
 
 const RECORD_FILE = "RECORD.md";
 const DATA_FILE = "record.json";
@@ -168,16 +168,14 @@ const make = Effect.gen(function* () {
         yield* fileSystem.writeFileString(path.join(notesDir, `${name}.md`), text);
       }
       yield* fileSystem.writeFileString(path.join(folder, DATA_FILE), data);
-      if (contents.record !== null) {
-        yield* fileSystem.writeFileString(
-          path.join(folder, RECORD_FILE),
-          renderRecord(
-            contents.title,
-            contents.record,
-            contents.notes.map(({ name }) => name),
-          ),
-        );
-      }
+      yield* fileSystem.writeFileString(
+        path.join(folder, RECORD_FILE),
+        renderRecord(
+          contents.title,
+          contents.record ?? EMPTY_RECORD,
+          contents.notes.map(({ name }) => name),
+        ),
+      );
       yield* commit(folder, contents.revision);
     },
     Effect.mapError((cause) =>

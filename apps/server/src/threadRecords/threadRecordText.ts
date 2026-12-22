@@ -56,7 +56,7 @@ const checkedQuote = (quote: string | null, entries: ReadonlyArray<RecordEntry>)
 const nextId = (prefix: string, rows: ReadonlyArray<{ readonly id: string }>) =>
   `${prefix}${rows.reduce((highest, { id }) => Math.max(highest, Number(id.slice(1)) || 0), 0) + 1}`;
 
-export const messageLabel = (index: number) => `m${index + 1}`;
+const messageLabel = (index: number) => `m${index + 1}`;
 
 /**
  * Merges what the writer returned. Asks and decisions are only ever added or updated here, so

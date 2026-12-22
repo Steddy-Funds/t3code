@@ -240,7 +240,7 @@ it.effect("reads each message once, falls back between writers and misses nothin
     );
     yield* sink.write({ events: [messageUpdatedEvent("report", report), ended] });
     yield* worker.observe(ended);
-    yield* TestClock.adjust("181 seconds");
+    yield* TestClock.adjust("301 seconds");
     yield* worker.tick();
     assert.include(seen[2], "PR 1175");
 
@@ -268,18 +268,28 @@ it.effect("pushes every revision and takes back a newer record after a database 
         .pipe(Effect.map(({ stdout }) => stdout.trim()));
     yield* git("init", "--bare", "-b", "main", remote);
     const now = "2026-11-12T10:00:00.000Z";
-    const record = (goal: string): ThreadRecord => ({ ...EMPTY_RECORD, goal });
+    const record = (goal: string, runOrdinal = 0): ThreadRecord => ({
+      ...EMPTY_RECORD,
+      goal,
+      cursor: { ...EMPTY_RECORD.cursor, runOrdinal },
+    });
     const worker = yield* ThreadRecordWorker.make.pipe(
       Effect.provide(outside(() => Effect.succeed(NO_CHANGES), remote)),
     );
-    const store = Effect.fnUntraced(function* (goal: string) {
-      const changed = { threadId, activity: 0, record: record(goal), changed: true, dueAt: null };
+    const store = Effect.fnUntraced(function* (goal: string, runOrdinal = 0) {
+      const changed = {
+        threadId,
+        activity: 0,
+        record: record(goal, runOrdinal),
+        changed: true,
+        dueAt: null,
+      };
       yield* artifacts.finish({ ...changed, now });
       yield* worker.tick();
     });
     yield* artifacts.setNote({ threadId, name: "design", text: "Tabs, no sidebar", now });
     yield* store("First");
-    yield* store("Second");
+    yield* store("Second", 9);
     assert.equal(
       yield* git("-C", remote, "log", "--format=%s"),
       "Record revision 3\nRecord revision 2",
@@ -289,9 +299,10 @@ it.effect("pushes every revision and takes back a newer record after a database 
     const backup = { threadId, record: record("Backup"), notes: [], revision: 0 };
     yield* artifacts.adopt({ ...backup, dueAt: Number.MAX_SAFE_INTEGER, now });
     yield* fileSystem.remove(path.dirname(yield* folder.recordPath(threadId)), { recursive: true });
-    yield* store("Backup");
+    yield* store("Backup", 4);
     const restored = Option.getOrThrow(yield* artifacts.get(threadId));
     assert.equal(restored.record?.goal, "Second");
+    assert.equal(restored.record?.cursor.runOrdinal, 4, "turns after the backup are still read");
     assert.deepEqual(yield* artifacts.notes(threadId), [
       { name: "design", text: "Tabs, no sidebar" },
     ]);

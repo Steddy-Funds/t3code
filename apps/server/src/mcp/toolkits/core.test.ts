@@ -1137,6 +1137,87 @@ it.effect("only the caller that prepared a pending upload can discard it", () =>
   );
 });
 
+it.effect(
+  "lets an agent read its own and its parents' thread records, and others with full access",
+  () => {
+    const parent = ThreadId.make("record-parent");
+    const child = ThreadId.make("record-child");
+    const other = ThreadId.make("record-other");
+    const shell = (id: ThreadId, runtimeMode: "auto" | "full-access" = "auto") =>
+      McpToolAccessTestkit.liveThreadShell(id, {
+        runtimeMode,
+        activeRunId: RunId.make(`run:${id}`),
+      });
+    return Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const call = (
+        name: string,
+        args: Record<string, unknown>,
+        caller: ThreadId,
+        subagent = false,
+      ) =>
+        server.callTool({ name, arguments: args }).pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, {
+            ...scope,
+            thread: { ...scope.thread!, threadId: caller, subagent },
+          }),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+      const secret = "ghp_abcdefghijklmnop1234567890";
+      const note = (text: string) => ({ name: "design", text });
+      expect((yield* call("t3_record_note", note(`Tabs ${secret}`), parent)).isError).toBe(false);
+      expect((yield* call("t3_record_note", note("Other"), other)).isError).toBe(false);
+      expect(declaredFailure(yield* call("t3_record_note", note("No"), child, true))).toMatchObject(
+        {
+          code: "invalid_request",
+        },
+      );
+
+      const inherited = yield* call("t3_record_read", { note: "design" }, child, true);
+      expect(inherited.structuredContent).toMatchObject({
+        threadId: parent,
+        text: "Tabs [redacted]",
+        cloudflare: "off",
+      });
+      const denied = { code: "capability_denied" };
+      expect(
+        declaredFailure(yield* call("t3_record_read", { threadId: other }, child, true)),
+      ).toMatchObject(denied);
+      expect(declaredFailure(yield* call("t3_record_list", {}, parent))).toMatchObject(denied);
+      const allowed = yield* call(
+        "t3_record_read",
+        { threadId: other, note: "design" },
+        fullAccessThreadId,
+      );
+      expect(allowed.structuredContent).toMatchObject({ threadId: other, text: "Other" });
+    }).pipe(
+      Effect.provide(
+        McpHttpServer.layerThreadRecordToolkit.pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provideMerge(
+            layerCoreSupport({
+              prefix: "t3-mcp-record-",
+              seedThreads: [
+                shell(parent),
+                shell(other),
+                {
+                  ...shell(child),
+                  lineage: {
+                    rootThreadId: parent,
+                    parentThreadId: parent,
+                    relationshipToParent: "subagent",
+                  },
+                },
+                shell(fullAccessThreadId, "full-access"),
+              ],
+            }),
+          ),
+        ),
+      ),
+    );
+  },
+);
+
 it.effect("replays an attachment send after the client loses the reply", () => {
   const turns: Array<McpToolkitSupport.ScriptedStartedTurn> = [];
   return Effect.gen(function* () {

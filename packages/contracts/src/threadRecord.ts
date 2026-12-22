@@ -95,7 +95,7 @@ export const ThreadRecordChanges = Schema.Struct({
 });
 export type ThreadRecordChanges = typeof ThreadRecordChanges.Type;
 
-export const THREAD_RECORD_NOTE_MAX_CHARS = 60_000;
+const THREAD_RECORD_NOTE_MAX_CHARS = 60_000;
 
 export const ThreadRecordNoteName = Schema.String.check(
   Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,59}$/),

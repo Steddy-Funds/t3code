@@ -23,6 +23,7 @@ import {
   PositiveInt,
   TrimmedNonEmptyString,
   type ComputeCommits,
+  type ComputeDispatchResult,
   type ComputeFailure,
   type ComputeJob,
   type ComputeJobResult,
@@ -88,7 +89,7 @@ const dispatchHelp: Record<Exclude<ComputeOperation["kind"], "terminal">, string
   write:
     "Write a workspace file. Use expectedDigest to reject a concurrent edit or null for a new file.",
   patch: "Apply a unified diff under cwd. Use a/ and b/ paths.",
-  exec: "Run a shell command and wait for it. Your later calls wait too, so set `detached` for anything longer than a few seconds: the command then runs beside your reads, Git and other commands, and compute_job shows its output and how it ended. After 2 minutes one that isn't detached goes on in the same way.",
+  exec: "Run a shell command and wait for it. Your later calls wait too, so set `detached` for anything longer than a few seconds: the command then runs beside your reads, Git and other commands, and compute_job shows its output and how it ended. One that isn't detached goes on in the same way after 2 minutes, and you get what it printed so far.",
   git: "Run Git with the given argument vector.",
   test: "Run a test command in the workspace and wait for it, as compute_exec does. For a long one, use compute_exec with `detached`.",
   service:
@@ -160,6 +161,15 @@ function shownJob({ job, output }: ComputeJobResult, chars = OUTPUT_CHARS) {
   };
 }
 
+/** What a call that waited says when the command isn't done. */
+const unfinished = (result: ComputeDispatchResult) =>
+  result.kind === "job" && result.job.state === "running" && result.output
+    ? {
+        ...result,
+        note: "It is not done and still runs. `output` is what it printed so far. Use compute_job with its jobId for the rest and for how it ended.",
+      }
+    : result;
+
 const listedRun = ({ runtime, ...run }: ComputeRunRecord) => ({
   ...Struct.pick(run, ["threadId", "runId", "startedAtMs", "endedAtMs", "outcome", "costMicros"]),
   ...(run.failureCode && { failureCode: run.failureCode }),
@@ -191,6 +201,7 @@ const dispatchTools = ops.map((schema) => {
       }).pipe(
         Effect.mapError(() => failure("invalid_request", "protocol")),
         Effect.flatMap((input) => service.dispatch(actor, input)),
+        Effect.map(unfinished),
       ),
     readOnlyKinds.has(kind.literal),
   );

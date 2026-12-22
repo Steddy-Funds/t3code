@@ -589,7 +589,9 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
               (operation.kind === "exec" && operation.detached);
             if (!background)
               yield* Deferred.await(job.finished).pipe(Effect.timeoutOption(FOREGROUND));
-            return { kind: "job", jobId: command.jobId, status: status(job) };
+            // Whoever waited gets what there is, also when it isn't done.
+            const output = !background || job.exit !== null;
+            return { kind: "job", jobId: command.jobId, status: status(job, output) };
           }
           const { operation } = command;
           if (options.account && (operation.kind === "write" || operation.kind === "patch"))

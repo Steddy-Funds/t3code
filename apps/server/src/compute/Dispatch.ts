@@ -299,9 +299,7 @@ export function dispatches(
       return {
         kind: "job",
         job,
-        ...(result.status.state === "exited" && result.status.output
-          ? { output: result.status.output }
-          : {}),
+        ...(result.status.output && { output: result.status.output }),
       };
     }
     if (!inlineReply(operation, result)) {

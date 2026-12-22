@@ -401,9 +401,15 @@ const makeLaptop = (
             }),
           ).pipe(Layer.provide(Layer.succeedContext(core)));
     const sandboxed = new Set<ThreadId>();
+    const working = new Set<ThreadId>();
     const layerHere = ThreadHandoff.layer.pipe(
       Layer.provideMerge(forwarding),
-      Layer.provide(layerStub({ bound: (id) => Effect.sync(() => sandboxed.has(id)) })),
+      Layer.provide(
+        layerStub({
+          bound: (id) => Effect.sync(() => sandboxed.has(id)),
+          working: (id) => Effect.sync(() => working.has(id)),
+        }),
+      ),
       Layer.provide(handoffGit),
       Layer.provide(
         Layer.mock(TaskFolders.TaskFolders)({
@@ -435,6 +441,7 @@ const makeLaptop = (
     const here = yield* Layer.build(layerHere);
     return {
       sandboxed,
+      working,
       links: Context.get(linking, PeerLinks.PeerLinks),
       sink: Context.get(core, EventSink.EventSinkV2),
       orchestrator: Context.get(core, Orchestrator.OrchestratorV2),
@@ -712,11 +719,13 @@ it.live("a thread whose subagents were stopped moves with their task and their w
       const child = (yield* a.orchestrator.getThreadProjection(threadId)).subagents[0]!
         .childThreadId!;
       a.sandboxed.add(child);
+      a.working.add(child);
       const childInSandbox = yield* a.handoff
         .start({ threadId, environmentId: box.environmentId })
         .pipe(Effect.flip);
-      expect(childInSandbox.message).toContain("Open its thread and return it to this machine");
-      a.sandboxed.delete(child);
+      expect(childInSandbox.message).toContain("is still at work in a sandbox");
+      // Once finished it stays bound, but no longer keeps its parent here.
+      a.working.delete(child);
       const own = path.join(root, "laptop-subagent");
       yield* git(laptopRepo, ["worktree", "add", "--quiet", "-b", "sub/bisect", own]);
       // Only the subagent branch uses LFS.

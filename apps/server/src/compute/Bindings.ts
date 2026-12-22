@@ -104,6 +104,11 @@ export function bindings(
   const bound = Effect.fn("ComputeService.bound")(function* (threadId: ThreadId) {
     return (yield* readBinding(store, threadId)).status.binding !== null;
   }, publicResult);
+  const working = Effect.fn("ComputeService.working")(function* (threadId: ThreadId) {
+    if (!(yield* bound(threadId))) return false;
+    const jobs = yield* store.jobs.forThread(threadId);
+    return jobs.length > 0 || (yield* store.runs.active(threadId)) !== null;
+  }, publicResult);
   const binding = Effect.fn("ComputeService.binding")(function* (
     actor: ComputeActor,
     { threadId }: ComputeThreadInput,
@@ -375,6 +380,7 @@ export function bindings(
 
   return {
     bound,
+    working,
     onBindingChange,
     binding,
     authority,

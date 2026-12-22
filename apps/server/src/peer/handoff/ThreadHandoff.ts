@@ -1,4 +1,5 @@
 import {
+  type ComputeFailure,
   CommandId,
   type EnvironmentId,
   isMovedThreadId,
@@ -594,23 +595,20 @@ const make = Effect.gen(function* () {
   const notFound = () =>
     new ThreadHandoffError({ reason: "not_found", message: "The thread was not found." });
 
-  const inSandbox = (threadId: ThreadId) =>
-    compute.bound(threadId).pipe(
-      Effect.mapError(
-        (cause) =>
-          new ThreadHandoffError({
-            reason: "failed",
-            message: "T3 Code couldn't check whether this thread works in a sandbox. Try again.",
-            cause,
-          }),
-      ),
-    );
+  const unknownSandbox = Effect.mapError(
+    (cause: ComputeFailure) =>
+      new ThreadHandoffError({
+        reason: "failed",
+        message: "T3 Code couldn't check whether this thread works in a sandbox. Try again.",
+        cause,
+      }),
+  );
 
   /** A move packs this machine's checkout, and work in a sandbox is not in it. */
   const refuseSandboxed = Effect.fn("ThreadHandoff.refuseSandboxed")(function* (
     threadId: ThreadId,
   ) {
-    if (yield* inSandbox(threadId)) {
+    if (yield* compute.bound(threadId).pipe(unknownSandbox)) {
       return yield* new ThreadHandoffError({
         reason: "refused",
         message:
@@ -621,10 +619,11 @@ const make = Effect.gen(function* () {
       .getThreadRecords(threadId, ["subagents"])
       .pipe(Effect.mapError(notFound));
     for (const { childThreadId, title } of subagents) {
-      if (childThreadId === null || !(yield* inSandbox(childThreadId))) continue;
+      if (childThreadId === null || !(yield* compute.working(childThreadId).pipe(unknownSandbox)))
+        continue;
       return yield* new ThreadHandoffError({
         reason: "refused",
-        message: `The subagent "${title ?? childThreadId}" works in a sandbox, and its files there would stay behind. Open its thread and return it to this machine first, then move this one.`,
+        message: `The subagent "${title ?? childThreadId}" is still at work in a sandbox. Wait until it and what it started there are done, or stop them, then move this thread.`,
       });
     }
   });

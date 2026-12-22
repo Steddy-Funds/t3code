@@ -14,6 +14,7 @@ export const layerUnbound = Layer.merge(
     session: () => Effect.succeed(null),
     service: () => Effect.succeed(null),
     bound: () => Effect.succeed(false),
+    working: () => Effect.succeed(false),
     onBindingChange: () => Effect.void,
   }),
   layerEmptyStore,

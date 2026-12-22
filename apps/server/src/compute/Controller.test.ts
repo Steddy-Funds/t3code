@@ -722,8 +722,10 @@ it.effect("creates an hourly sandbox with its reservation already paid", () =>
     });
     assert.lengthOf(yield* store.holds.forTarget(created.targetId), 1);
     assert.equal((yield* service.stop(owner, stop).pipe(Effect.flip)).code, "busy");
+    assert.isTrue(yield* service.working(otherId));
     const occurredAt = yield* DateTime.now;
     yield* recordAttempt(store, { ...attempt, status: "completed", completedAt: null }, occurredAt);
+    assert.isFalse(yield* service.working(otherId));
     yield* service.stop(owner, stop);
     assert.lengthOf(yield* store.holds.forTarget(created.targetId), 0);
     assert.deepEqual(yield* spent, [0, 1]);

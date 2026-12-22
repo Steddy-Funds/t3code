@@ -4250,6 +4250,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const runWasStopped = (threadId: ThreadId, runId: RunId) =>
     projectionStore.hasRunInterruptRequest(threadId, runId, { ignoreLoadPause: true });
 
+  /**
+   * Whether the run is the thread's latest and a load pause holds it or still owes its continuation.
+   * Interrupting only the run would let that work start later, so such an interrupt is a Stop.
+   */
+  const interruptsLoadPausedWork = Effect.fn("Orchestrator.interruptsLoadPausedWork")(function* (
+    command: RunInterruptCommand,
+  ) {
+    const { thread, runs } = yield* loadProjectionForCommand(command, ["runs"]);
+    const run = latestExecutedRun(runs);
+    if (run === null || run.id !== command.runId || thread.deletedAt !== null) return false;
+    if (thread.loadPause != null) return true;
+    if (run.status !== "interrupted" && !isActiveRun(run)) return false;
+    return yield* projectionStore.hasRunInterruptRequest(thread.id, run.id).pipe(
+      Effect.flatMap((interrupted) =>
+        interrupted
+          ? Effect.map(runWasStopped(thread.id, run.id), (stopped) => !stopped)
+          : Effect.succeed(false),
+      ),
+      mapDispatchError(command),
+    );
+  });
+
   const isUnreadSteer = (item: OrchestrationV2TurnItem) =>
     item.type === "user_message" &&
     item.status === "pending" &&
@@ -19262,6 +19284,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* dispatchSubagentStop(command, events, effects);
         break;
       case "run.interrupt":
+        if (command.holdQueue !== true && (yield* interruptsLoadPausedWork(command))) {
+          cancelUnsettledEffects = yield* dispatchThreadStop(
+            {
+              type: "thread.stop",
+              commandId: command.commandId,
+              threadId: command.threadId,
+              stopDelegatedTasks: false,
+              ...(command.reason === undefined ? {} : { reason: command.reason }),
+            },
+            events,
+            effects,
+          );
+          break;
+        }
         if (pendingRestartStop !== undefined) {
           yield* markStoppedRun({
             ...pendingRestartStop,

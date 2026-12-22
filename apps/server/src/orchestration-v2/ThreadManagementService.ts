@@ -50,7 +50,11 @@ import {
 } from "@t3tools/contracts";
 import { delegatedTaskProgress } from "@t3tools/provider-core/server/subagentProjection";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
-import { latestUnheldRun, runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
+import {
+  latestExecutedRun,
+  latestUnheldRun,
+  runRanAfter,
+} from "@t3tools/shared/orchestrationV2ThreadError";
 import { threadTranscriptHeader } from "@t3tools/shared/threadTranscript";
 import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 import { AgentScope } from "@t3tools/shared/AgentScope";
@@ -70,6 +74,7 @@ import * as Stream from "effect/Stream";
 
 import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
+import { isLoadPauseInterrupt } from "./LoadPausePolicy.ts";
 import { providerTurnCapabilities } from "./CommandPolicy.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -1802,6 +1807,37 @@ const make = Effect.gen(function* () {
     return { sequence: result.sequence };
   });
 
+  /** Ends what a load pause still owes an ended run; undefined when it owes that run nothing. */
+  const interruptLoadPausedRun = Effect.fn("ThreadManagementService.interruptLoadPausedRun")(
+    function* (
+      input: ThreadManagementInterruptInput,
+      target: ProjectionRecords<"runs">,
+      runId: RunId | undefined,
+    ) {
+      const run = latestExecutedRun(target.runs);
+      if (run === null || isActiveRun(run) || (runId !== undefined && runId !== run.id)) {
+        return undefined;
+      }
+      if (target.thread.loadPause == null) {
+        if (run.status !== "interrupted") return undefined;
+        const { turnItems } = yield* orchestrator.getThreadRecords(input.threadId, ["turnItems"], {
+          turnItemTypes: ["run_interrupt_request"],
+          turnItemRunIds: [run.id],
+        });
+        if (!turnItems.some(isLoadPauseInterrupt)) return undefined;
+      }
+      const dispatch = yield* orchestrator.dispatch({
+        type: "run.interrupt",
+        commandId: input.commandId,
+        threadId: input.threadId,
+        runId: run.id,
+        allowAlreadySettled: true,
+        ...(input.reason === undefined ? {} : { reason: input.reason }),
+      });
+      return { type: "interrupt_requested", run, dispatch } as const;
+    },
+  );
+
   const interruptThread: ThreadManagementServiceShape["interruptThread"] = Effect.fn(
     "ThreadManagementService.interruptThread",
   )(function* (input) {
@@ -1833,12 +1869,16 @@ const make = Effect.gen(function* () {
           runId: result.run.id,
         });
       }
+      const paused = yield* interruptLoadPausedRun(input, target, result.run.id);
+      if (paused !== undefined) return paused;
       return {
         type: "already_terminal",
         run: { ...result.run, status: result.run.status },
       } as const;
     }
     if (explicitRun !== undefined && isTerminalRunStatus(explicitRun.status)) {
+      const paused = yield* interruptLoadPausedRun(input, target, explicitRun.id);
+      if (paused !== undefined) return paused;
       return {
         type: "already_terminal",
         run: explicitRun as OrchestrationV2Run & {
@@ -1858,7 +1898,8 @@ const make = Effect.gen(function* () {
     const interruptibleRun = latestActiveRun(target);
     if (interruptibleRun === undefined) {
       if (input.runId === undefined) {
-        return { type: "no_active_run" } as const;
+        const paused = yield* interruptLoadPausedRun(input, target, undefined);
+        return paused ?? ({ type: "no_active_run" } as const);
       }
       return yield* new ThreadManagementThreadNotInterruptibleError({
         threadId: input.threadId,
@@ -2278,6 +2319,7 @@ const make = Effect.gen(function* () {
       hasStoppableRun ||
       hasPendingRecovery ||
       child.thread.limitRecovery?.autoResume === true ||
+      child.thread.loadPause != null ||
       (child.thread.pullRequests ?? []).some((link) => link.watch !== undefined) ||
       derivePendingBackgroundWork({
         latestRun,

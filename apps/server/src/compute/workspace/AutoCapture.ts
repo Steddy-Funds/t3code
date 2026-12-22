@@ -25,7 +25,7 @@ export const captureQuietly = Effect.fn("ComputeSnapshots.captureQuietly")(funct
   clientRequestId: string,
 ) {
   const input = { threadId, bindingRevision, clientRequestId };
-  return yield* capture({ kind: "thread", threadId }, input).pipe(
+  return yield* capture({ kind: "t3", threadId }, input).pipe(
     Effect.map((result) =>
       result.kind === "captured" && (result.snapshot.refsLeft || result.snapshot.leftOut)
         ? ("partly" as const)

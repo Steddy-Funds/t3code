@@ -164,7 +164,7 @@ export function moves(
     id: string,
     made: (target: ComputeSandboxTarget) => void,
   ) {
-    const actor = { kind: "thread", threadId } as const;
+    const actor = { kind: "t3", threadId } as const;
     while (true) {
       const found = yield* current(threadId, id);
       if (!found) return null;
@@ -229,7 +229,7 @@ export function moves(
     const others = yield* store.bindings.forTarget(target.targetId);
     if (others.some(({ value }) => value.binding?.workspaceId !== workspaceId)) return;
     yield* stop(
-      { kind: "thread", threadId },
+      { kind: "t3", threadId },
       { threadId, target: ref(target), clientRequestId: operationId() },
     );
   });

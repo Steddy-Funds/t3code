@@ -755,6 +755,9 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
   it.effect("takes over the sandbox of a create without an answer, or says there is none", () =>
     Effect.gen(function* () {
       const { start, calls, write } = yield* host();
+      // Without a worker T3 stops the sandbox, and the stand-in's list changes under this test.
+      yield* write("worker.mjs", WORKER);
+      yield* write("boot", bootOf("7"));
       yield* write("lost", "");
       const input = yield* provision("sbx");
       yield* Effect.gen(function* () {

@@ -189,8 +189,8 @@ export const registrations = Effect.fnUntraced(function* ({
           ),
         ),
       );
-  return yield* Effect.forEach(computeTools, ({ name, description, inputSchema, invoke }) =>
-    decodeTool({ name, description, inputSchema, ...toolMeta(name) }).pipe(
+  return yield* Effect.forEach(computeTools, ({ name, description, inputSchema, hints, invoke }) =>
+    decodeTool({ name, description, inputSchema, annotations: hints, ...toolMeta(name) }).pipe(
       Effect.orDie,
       Effect.map((tool) => ({
         tool,

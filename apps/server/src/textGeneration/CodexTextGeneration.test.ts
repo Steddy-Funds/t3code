@@ -30,6 +30,28 @@ const layerCodexTextGenerationTest = ServerConfig.ServerConfig.layerTest(process
   prefix: "t3code-codex-text-generation-test-",
 }).pipe(Layer.provideMerge(NodeServices.layer));
 
+const reviewGuideInput = {
+  cwd: process.cwd(),
+  projectCwd: process.cwd(),
+  number: 12,
+  title: "Review a change",
+  description: "",
+  baseBranch: "main",
+  baseCommit: "base",
+  settledReview: "",
+  readChange: Effect.succeed("+1\t$home = 1"),
+  modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+};
+
+const reviewGuideStop = {
+  title: "Home",
+  attention: null,
+  excerpts: [],
+  files: [],
+  notes: [],
+  questions: [],
+};
+
 interface FakeCodexInput {
   output: string;
   lifecyclePort?: number;
@@ -37,6 +59,8 @@ interface FakeCodexInput {
   forbidArg?: string;
   mcpServers?: ReadonlyArray<{ name: string; enabled: boolean }> | number;
   requiredCwd?: string;
+  forbiddenCwd?: string;
+  requirePrompt?: string;
   requireInstructions?: string;
   requireCanonicalOutputPath?: boolean;
   requireDaybreakOff?: boolean;
@@ -49,6 +73,8 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
     forbidArg: input.forbidArg ?? null,
     mcpServers: input.mcpServers ?? [],
     requiredCwd: input.requiredCwd ?? null,
+    forbiddenCwd: input.forbiddenCwd ?? null,
+    requirePrompt: input.requirePrompt ?? null,
     requireInstructions: input.requireInstructions ?? null,
     requireCanonicalOutputPath: input.requireCanonicalOutputPath ?? false,
     requireDaybreakOff: input.requireDaybreakOff ?? false,
@@ -98,7 +124,8 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         "    outputPath = args[index] ?? null;",
         "  }",
         "}",
-        "for await (const _ of process.stdin) {}",
+        'let prompt = "";',
+        "for await (const chunk of process.stdin) prompt += chunk;",
         "function fail(message, code) {",
         '  process.stderr.write(message + "\\n");',
         "  process.exit(code);",
@@ -126,6 +153,8 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         "}",
         'if (check.requireDaybreakOff && daybreak) fail("Daybreak is unavailable for this model", 15);',
         'if (check.requiredCwd !== null && process.cwd() !== check.requiredCwd) fail("cannot inspect checkout", 10);',
+        'if (check.forbiddenCwd !== null && process.cwd() === check.forbiddenCwd) fail("runs in the checkout", 17);',
+        'if (check.requirePrompt !== null && !prompt.includes(check.requirePrompt)) fail("missing in prompt: " + check.requirePrompt, 18);',
         "if (check.requireCanonicalOutputPath && outputPath !== null && NodeFS.realpathSync(outputPath) !== outputPath) {",
         '  fail("output path is not canonical: " + outputPath, 16);',
         "}",
@@ -341,6 +370,36 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
           expect(result.title).toBe("Hookless title");
         }),
     ),
+  );
+
+  it.effect("gives a review guide the change in its prompt, and no tools or checkout", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({ stops: [{ ...reviewGuideStop, summary: "Sets $\u2060home." }] }),
+        requireArg:
+          '--config features.shell_tool=false --config features.view_image=false --config features.multi_agent=false --config web_search="disabled"',
+        forbiddenCwd: process.cwd(),
+        requirePrompt: "<change>\n+1\t$\u2060home = 1\n</change>",
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const result = yield* textGeneration.generateReviewGuide(reviewGuideInput);
+          expect(result.stops[0]?.summary).toBe("Sets $home.");
+        }),
+    ),
+  );
+
+  it.effect.each(["0.146.0", null])(
+    "writes no review guide with a Codex whose tools can't all be turned off (%s)",
+    (cliProbeVersion) =>
+      withFakeCodexEnv(
+        { output: JSON.stringify({ stops: [] }), cliProbeVersion },
+        (textGeneration) =>
+          Effect.gen(function* () {
+            const error = yield* Effect.flip(textGeneration.generateReviewGuide(reviewGuideInput));
+            expect(error.detail).toContain("choose Claude as the review guide model");
+          }),
+      ),
   );
 
   it.effect.each([

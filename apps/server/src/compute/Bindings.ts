@@ -371,6 +371,10 @@ export function bindings(
       ...(names.length && { savedValues: names }),
       machines: mayAsk ? machines : machines.filter(({ access }) => access),
       ...(maySwitch && { maySwitch: true as const }),
+      ...(sandbox?.sample?.node &&
+        context.projects?.length && {
+          tools: { node: sandbox.sample.node, projects: context.projects },
+        }),
       ...(inherited &&
         inherited.entries.length && {
           startChanges: (yield* taskParent(store, threadId))

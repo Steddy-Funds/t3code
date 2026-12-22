@@ -25883,6 +25883,7 @@
   "16e73dea6ac14140": "Restaurar archivos",
   "1c1f6a7782fe141d": "Copiar el proyecto",
   "f39cd41fb306c90f": ["Copiar ", ["branch"]],
+  "d0fc55816c85150e": [["provider"], " · probablemente descargando una imagen nueva"],
   "fd9f22f821fc72e3": ["Nuevo sandbox listo · archivos de ", ["time"]],
   "10e1f71186a33649": "Nuevo sandbox listo · se perdió el trabajo sin guardar",
   "0b9356f3d96dddc2": "Nuevo sandbox listo · se perdió el trabajo del anterior",

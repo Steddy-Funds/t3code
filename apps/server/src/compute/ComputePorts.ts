@@ -22,6 +22,7 @@ import type {
   ComputeJobEvent,
   ComputeMachine,
   ComputeOperationId,
+  ComputeProjectTools,
   ComputeProvision,
   ComputeRawTarget,
   ComputeReturnResult,
@@ -415,5 +416,7 @@ export interface ComputeWorkspacePort {
     readonly instructions: string;
     readonly skillIndex: string;
     readonly skillDigest: ComputeDigest | null;
+    /** What the projects name for their commands. */
+    readonly projects?: ReadonlyArray<ComputeProjectTools>;
   }>;
 }

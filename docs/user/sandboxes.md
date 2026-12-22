@@ -58,7 +58,7 @@ Providers of a linked machine that you turned on in an earlier version follow th
 
 Threads that a linked machine starts here follow the same switch under **Used by**. Once an administrator allows the machine, those threads and their tasks can start in a sandbox as yours do, if the link gives them **Full access**. They use only this machine's own providers, count toward your spending limit, and don't share a sandbox with other threads. The switch gives them no access to a machine.
 
-When you turn the switch off or remove the link, no new sandbox starts, and the ones those threads have are saved and stopped as soon as nothing runs in them. Linking the machine again ends the old link too: threads from before then get no sandbox any more, new ones do once you allow the new link.
+When you turn the switch off or remove the link, no new sandbox starts, and the ones those threads have are saved and stopped as soon as nothing runs in them. Linking the machine again ends the old link too: threads from before then get no sandbox any more, new ones do once you allow the new link. To let one of those threads go on, give it access with **Sandbox…** in its menu, then choose a new sandbox for it: the one it had still stops.
 
 ## Start new threads in a sandbox
 

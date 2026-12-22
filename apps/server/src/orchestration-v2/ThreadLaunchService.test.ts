@@ -1606,7 +1606,8 @@ it.live("chooses a sandbox only for a thread that can work there", () => {
     compute: layerStub({
       startPlace: () =>
         readable ? Effect.succeed({ default: "sandbox" }) : Effect.fail(failure("unavailable")),
-      linkMayStart: (link) => Effect.succeed(link === "allowed"),
+      linkState: (link) =>
+        Effect.succeed(link === "allowed" || link === "ended" ? link : "not_allowed"),
     }),
     git: sandboxGit,
     folders,
@@ -1641,13 +1642,17 @@ it.live("chooses a sandbox only for a thread that can work there", () => {
       [{ initialMessage: undefined }, "message"],
       [{ reuseExistingThread: true }],
       [{ place: "sandbox", linkOrigin }, "link"],
-      [{ place: "sandbox", workflowRun: { workflowRunId: "run", stepId: "step" } }],
-    ] as ReadonlyArray<[object, ("folder" | "link" | "message")?]>)
+      [{ place: "sandbox", workflowRun: { workflowRunId: "run", stepId: "step" } }, "step"],
+    ] as ReadonlyArray<[object, ("folder" | "link" | "message" | "step")?]>)
       assert.deepEqual(yield* placeOf({ ...thread, ...change }), {
         place: "machine",
         ...(rule && { rule }),
-        ...(rule === "link" && { linkRefusal: linkRefusal(linkOrigin, "Workshop", "new") }),
+        ...(rule === "link" && { linkRefusal: linkRefusal(linkOrigin, "Workshop", "new", "not_allowed"),
+        }),
       });
+    const over = yield* placeOf({ ...thread, linkOrigin: { ...linkOrigin, sessionId: "ended" } });
+    assert.include(over.linkRefusal, "over a link that has ended");
+    assert.notInclude(over.linkRefusal, "administrator");
     for (const [change, reason] of [
       [{ modelSelection: claudeModelSelection }, "agent"],
       [{ runtimeMode: "approval-required" }, "access_mode"],

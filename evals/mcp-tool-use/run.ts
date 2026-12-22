@@ -634,12 +634,12 @@ const decodeMode = Schema.decodeUnknownOption(
   Schema.Struct({
     runtimeMode: Contracts.RuntimeMode,
     interactionMode: Contracts.ProviderInteractionMode,
-    own: Schema.Boolean,
+    ownModes: Schema.Boolean,
   }),
 );
 /**
  * `$computeFailure: {code}`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"` (a linked
- * machine) and `$sandboxStopped: {ended}`, with `$cutOff: true` if it had been sent, fail a call.
+ * machine, with `$linkEnded: true` once its link is over) and `$sandboxStopped: {ended}`, with `$cutOff: true` if it had been sent, fail a call.
  * `{"$parentUnsaved": ["path"]}` in a task summary lists parent files that need approval, and
  * `{"$noRoom": <quota>}` says that no other sandbox fits.
  */
@@ -648,7 +648,8 @@ const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unk
   if (typeof mock.$machineRefused === "string")
     return { mock, failed: machineRefused(mock.$machineRefused).message };
   if (typeof mock.$startedFrom === "string") {
-    const why = linkRefusal({ label: mock.$startedFrom }, "Workshop", "this");
+    const state = mock.$linkEnded === true ? "ended" : "not_allowed";
+    const why = linkRefusal({ label: mock.$startedFrom }, "Workshop", "this", state);
     return { mock, failed: `${why} Nothing was started.` };
   }
   if (isRecord(mock.$computeFailure)) {

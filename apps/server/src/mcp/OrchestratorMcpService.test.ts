@@ -3380,6 +3380,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       const scheduledTaskId = ScheduledTaskId.make("task:mcp-place");
       let ownSandbox: ThreadId | undefined;
       let mayCreate = true;
+      let linkState: "not_allowed" | "ended" = "not_allowed";
       const prepared: string[] = [];
       const layerTest = OrchestratorMcpService.layer.pipe(
         Layer.provide(
@@ -3389,7 +3390,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               Effect.sync(
                 () => ({ grants: mayCreate ? [{ scope: { kind: "create" } }] : [] }) as never,
               ),
-            linkMayStart: () => Effect.succeed(false),
+            linkState: () => Effect.sync(() => linkState),
             bringChildWork: (_, { childThreadId }) =>
               Effect.sync(() =>
                 childThreadId === ownSandbox ? { branch: "t3/look", uncommitted: 2 } : null,
@@ -3500,7 +3501,11 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             .pipe(Effect.map(({ threads }) => threads[0]!));
         const delegate = (
           caller: McpInvocationScope,
-          input: { readonly isolation?: "shared" | "worktree"; readonly place?: ComputeStartPlace },
+          input: {
+            readonly isolation?: "shared" | "worktree";
+            readonly place?: ComputeStartPlace;
+            readonly runtimeMode?: "auto";
+          },
         ) => service.delegateTask(caller, { task: "Look around.", mode: "async", ...input });
         const prompt = "Start work.";
         const fromParentCommit = { type: "worktree" as const, baseRef: "a".repeat(40) };
@@ -3666,6 +3671,19 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         );
         assert.include(barred.message, "This thread was started from Laptop, so");
         assert.include(barred.message, "An administrator can allow all threads from Laptop");
+        const narrow = yield* delegate(fromLink, {
+          isolation: "worktree",
+          place: "sandbox",
+          runtimeMode: "auto",
+        }).pipe(Effect.flip);
+        assert.match(narrow.message, /^This access mode .* was started from Laptop, so/);
+        linkState = "ended";
+        const over = yield* delegate(fromLink, { isolation: "worktree", place: "sandbox" }).pipe(
+          Effect.flip,
+        );
+        assert.include(over.message, "from Laptop over a link that has ended, so");
+        assert.notInclude(over.message, "administrator");
+        linkState = "not_allowed";
         const onMachine = yield* delegate(fromLink, { isolation: "worktree" });
         assert.equal(onMachine.place, "machine");
         assert.include(onMachine.placeReason, "started from Laptop");

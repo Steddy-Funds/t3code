@@ -23,7 +23,7 @@ import * as Schedule from "effect/Schedule";
 
 import { currentBudget } from "./Accounting.ts";
 import { administrator } from "./Administration.ts";
-import { allowance, isLinkAllowed, readChoices } from "./Allowance.ts";
+import { allowance, isLinkAllowed, linkState, readChoices } from "./Allowance.ts";
 import { stopTarget, type capacity } from "./Capacity.ts";
 import type { ComputeActor, ComputeLender, ComputeTransport } from "./ComputePorts.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
@@ -494,7 +494,7 @@ export function hub(
     return found;
   });
 
-  const mayStart = (link: string) => publicResult(isLinkAllowed(ports, link));
+  const stateOfLink = (link: string) => publicResult(linkState(ports, link));
 
   const allowLink = Effect.fn("ComputeHub.allowLink")(function* (
     actor: ComputeActor,
@@ -567,5 +567,5 @@ export function hub(
   );
 
   const lender: ComputeLender = { transport, older, lent };
-  return { lender, links, mayStart, allowLink, borrowerOf, waitsFor, stopLeft };
+  return { lender, links, linkState: stateOfLink, allowLink, borrowerOf, waitsFor, stopLeft };
 }

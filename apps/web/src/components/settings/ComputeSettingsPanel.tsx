@@ -489,7 +489,7 @@ function UsedBy({
   return (
     <SettingsSection
       title={<T>Used by</T>}
-      description={gt`Linked machines you turn on get sandboxes from the providers here that have Create without asking on. What they use counts under the limits above.`}
+      description={gt`Linked machines you turn on get sandboxes from the providers here that have Create without asking on. The threads they start here get one too, instead of working in the project’s folder. What they use counts under the limits above.`}
     >
       {links.map(({ link, name, allowed, running }) => {
         const control = (

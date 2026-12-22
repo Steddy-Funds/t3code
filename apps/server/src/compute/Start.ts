@@ -12,6 +12,7 @@ import {
   type ComputeStartProblem,
   type ComputeTargetRef,
   type ComputeThreadStart,
+  type ComputeThreadStartInput,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -52,6 +53,17 @@ const AMOUNT = {
   diskBytes: toGib,
 };
 const UNIT = { cpuMillicores: "CPUs", memoryBytes: "GB of memory", diskBytes: "GB of disk" };
+
+/** Why a thread in these modes gets no new sandbox, whatever else is in the way. */
+export const modeProblem = ({
+  runtimeMode,
+  interactionMode,
+}: Pick<ComputeThreadStartInput, "runtimeMode" | "interactionMode">): ComputeStartProblem | null =>
+  runtimeMode !== "full-access"
+    ? { reason: "access_mode" }
+    : interactionMode !== "default"
+      ? { reason: "interaction_mode" }
+      : null;
 
 // For apps that don't know the reasons. The others word them themselves.
 const TEXT: Record<ComputeStartProblem["reason"], string> = {

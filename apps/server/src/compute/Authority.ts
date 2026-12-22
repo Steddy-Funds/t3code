@@ -202,6 +202,7 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
     actor.kind === "t3" ? [...all] : scopeGrants(all, runtimeMode, interactionMode);
   // Whether the thread above is one of the user's own. A fork of such a thread is one too.
   let own = true;
+  let ownModes = true;
   for (const { thread, edge } of chain.reverse()) {
     if (edge) {
       const inherited = new Set(edge.inheritedGrantIds);
@@ -219,6 +220,7 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
         : [grant],
     );
     own = edge ? own && edge.fork === true && isLocal(thread) : ownPrimary(thread);
+    ownModes = own || edge === null;
     if (own) {
       // Only the right to create ends with the setting. A sandbox made by it stays usable.
       grants = grants.filter(
@@ -264,6 +266,7 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
     interactionMode,
     grants,
     own,
+    ownModes,
     policyRevision: Number.parseInt(revision.slice(0, 12), 16) + 1,
   } satisfies ComputeAuthority;
 }, publicResult);

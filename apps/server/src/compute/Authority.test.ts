@@ -606,13 +606,22 @@ it.effect("lets the threads of an allowed link make a sandbox here, and nothing 
       lineage: { rootThreadId: linked, parentThreadId: linked, relationshipToParent: "subagent" },
     });
     yield* store.delegations.insert(delegation(yield* resolve(linked), child, 1_000));
+    // A fork gets what its source has, and loses it with the source.
+    const fork = ThreadId.make("fork of linked");
+    const forked = yield* create(fork, linked, true, {
+      ...from("link"),
+      lineage: { rootThreadId: linked, parentThreadId: linked, relationshipToParent: "fork" },
+    });
+    yield* store.delegations.insert(delegation(yield* resolve(linked), forked, 1_000));
     const scopes = (id: ThreadId) =>
       resolve(id).pipe(Effect.map(({ grants }) => grants.map(({ scope }) => scope)));
     const create1 = { kind: "create" as const, adapterId: own, products: ["small"] };
     assert.deepEqual(yield* scopes(linked), [create1]);
     assert.deepEqual(yield* scopes(helper), [create1]);
+    assert.deepEqual(yield* scopes(fork), [create1]);
     assert.deepEqual(yield* scopes(stranger), []);
-    assert.isFalse((yield* resolve(linked)).own);
+    assert.deepInclude(yield* resolve(linked), { own: false, ownModes: true });
+    assert.isFalse((yield* resolve(helper)).ownModes);
 
     // Nobody else is offered what it makes, and it isn't offered what others make.
     const made = (threadId: ThreadId, issuer: string): ComputeGrant => ({
@@ -635,6 +644,7 @@ it.effect("lets the threads of an allowed link make a sandbox here, and nothing 
     yield* store.budget.replace(allowed([]), version);
     assert.deepEqual(yield* kinds(linked), ["sandbox"]);
     assert.deepEqual(yield* scopes(helper), []);
+    assert.deepEqual(yield* scopes(fork), []);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -782,11 +792,11 @@ it("tells an agent to stop where only the user can help, and what still fits whe
     /tell the user\.$/,
   );
   const barred = { code: "denied", reason: "grant" } as const;
-  const plan = { runtimeMode: "full-access", interactionMode: "plan", own: true } as const;
+  const plan = { runtimeMode: "full-access", interactionMode: "plan", ownModes: true } as const;
   // It can go on with what the mode allows, but not on this machine.
   assert.match(refusalText("compute_exec", barred, plan), /turn plan mode off.*Do what the mode/);
   assert.match(refusalText("create_compute", barred, plan), /turn plan mode off.*Stop here/);
-  assert.notInclude(refusalText("compute_exec", barred, { ...plan, own: false }), "The user can");
+  assert.notInclude(refusalText("compute_exec", barred, { ...plan, ownModes: false }), "The user can");
   assert.notInclude(refusalText("bind_compute", { code: "stale_binding" }), "Stop here");
   const withheld = refusalText("compute_write", { code: "denied", reason: "withheld" });
   assert.match(withheld, /T3 keeps files with names.*Use another name/);

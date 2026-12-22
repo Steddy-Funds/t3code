@@ -4,6 +4,7 @@ import {
   type ComputeAdapterId,
   type ComputeBudget,
   type ComputeCreateGrant,
+  type ComputeFailure,
   type ComputeProvider,
   type ComputeResources,
   type ComputeStartProblem,
@@ -14,6 +15,8 @@ import * as Effect from "effect/Effect";
 
 import { currentBudget, monthAt, quotaUse } from "./Accounting.ts";
 import { boatSize } from "./boat/BoatDriver.ts";
+import type { ComputeLinkState } from "./ComputePorts.ts";
+import type { ComputeStoreError } from "./ComputeStore.ts";
 import { isUnasked, linkOfIssuer, taskParent, type Store } from "./Core.ts";
 import { dimensions, LEAST, providerBudgets } from "./Placement.ts";
 import { takesNew, type ControllerPorts } from "./Routing.ts";
@@ -36,14 +39,20 @@ export const wantedBy = (store: Store, threadId: ThreadId) =>
 
 type Choosing = Pick<ControllerPorts, "store" | "providers" | "isIdle" | "lent">;
 
-/** Whether an administrator lets a linked machine use this one's providers, and its link still holds. */
-export const isLinkAllowed = Effect.fn("ComputeAllowance.isLinkAllowed")(function* (
+/** Whether an administrator lets a linked machine use this one's providers, while its link holds. */
+export const linkState = Effect.fn("ComputeAllowance.linkState")(function* (
   { store, linkName }: Pick<ControllerPorts, "store" | "linkName">,
   link: string,
-) {
+): Effect.fn.Return<ComputeLinkState, ComputeFailure | ComputeStoreError> {
+  if ((yield* linkName(link)) === null) return "ended";
   const links = (yield* currentBudget(store))?.value.links ?? [];
-  return links.includes(link) && (yield* linkName(link)) !== null;
+  return links.includes(link) ? "allowed" : "not_allowed";
 });
+
+export const isLinkAllowed = (
+  ports: Pick<ControllerPorts, "store" | "linkName">,
+  link: string,
+) => Effect.map(linkState(ports, link), (state) => state === "allowed");
 
 /** How the providers compare that a linked machine lends. One that doesn't answer comes last. */
 const compareLent = Effect.fnUntraced(function* (

@@ -637,6 +637,11 @@ const launchesThread = McpToolAccess.startsThreads(
               ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
             };
       const launches = yield* ThreadLaunch.ThreadLaunchService;
+      // A link's word for it, like `delegatedFrom`: nothing else may name a run.
+      const workflowRun =
+        linkOrigin === undefined || input.workflowRun === undefined
+          ? {}
+          : { workflowRun: input.workflowRun };
       const started: AgentThreadPlace = replaying
         ? { place: "machine" }
         : yield* agentThreadPlace(scope, launches, {
@@ -650,6 +655,7 @@ const launchesThread = McpToolAccess.startsThreads(
               input.place ?? (input.workspaceStrategy?.type === "root" ? "machine" : undefined),
             initialMessage,
             ...(linkOrigin === undefined ? {} : { linkOrigin }),
+            ...workflowRun,
           });
       // Reject unresolved base refs and blocked branch names before accepting a launch; worktree provisioning happens later.
       // A sandbox makes no branch here that could be taken already.
@@ -690,10 +696,7 @@ const launchesThread = McpToolAccess.startsThreads(
         ...(linkOrigin === undefined ? {} : { linkOrigin }),
         // Kept only alongside linkOrigin: thread.create drops it otherwise.
         ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
-        // A link's word for it, like `delegatedFrom`: nothing else may name a run.
-        ...(linkOrigin === undefined || input.workflowRun === undefined
-          ? {}
-          : { workflowRun: input.workflowRun }),
+        ...workflowRun,
       }).pipe(
         Effect.mapError((error) => {
           if (error._tag === "AttachmentClaimError") {

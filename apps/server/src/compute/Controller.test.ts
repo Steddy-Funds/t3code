@@ -4775,10 +4775,10 @@ it.effect.each(["right", "link"] as const)(
         Effect.fnUntraced(function* (service, pass) {
           yield* startWith(service).pipe(Effect.flip);
           assert.notInclude(hub.calls, "create");
-          assert.isFalse(yield* service.linkMayStart(link));
+          assert.equal(yield* service.linkState(link), "not_allowed");
           const [asks] = (yield* allow(service, true)).setup?.links ?? [];
           assert.deepInclude(asks, { link, running: 0 });
-          assert.isTrue(yield* service.linkMayStart(link));
+          assert.equal(yield* service.linkState(link), "allowed");
 
           yield* startWith(service);
           const { binding } = yield* service.binding(owner, { threadId });

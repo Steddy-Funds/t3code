@@ -7,7 +7,7 @@ import type {
 import * as DateTime from "effect/DateTime";
 
 import { LINK_CLIENT_NAME_PREFIX } from "../peer/PeerLinks.ts";
-import type { ComputeAuthority } from "./ComputePorts.ts";
+import type { ComputeAuthority, ComputeLinkState } from "./ComputePorts.ts";
 import { cannotStart, noStartsText } from "./Start.ts";
 
 /** Refused calls here leave the thread outside a sandbox, where its other tools still work. */
@@ -181,7 +181,7 @@ function explain(failure: Refused) {
   }
 }
 
-type Mode = Pick<ComputeAuthority, "runtimeMode" | "interactionMode" | "own">;
+type Mode = Pick<ComputeAuthority, "runtimeMode" | "interactionMode" | "ownModes">;
 
 const MODES: Record<Mode["runtimeMode"], string | null> = {
   "approval-required": "in Supervised mode, where it can only read in a sandbox",
@@ -192,12 +192,12 @@ const MODES: Record<Mode["runtimeMode"], string | null> = {
 };
 
 /** A narrow mode takes most rights away, and new ones from the thread's menu don't bring them back. */
-function narrowed({ runtimeMode, interactionMode, own }: Mode) {
+function narrowed({ runtimeMode, interactionMode, ownModes }: Mode) {
   const plan = interactionMode === "plan";
   const now = plan ? "in plan mode, where it can only read in a sandbox" : MODES[runtimeMode];
   if (!now) return null;
   const change = plan ? "turn plan mode off" : "switch it to Full access";
-  return `This thread is ${now}. ${own ? `The user can ${change} beside the message box.` : "It has that mode from the thread that started it."}`;
+  return `This thread is ${now}. ${ownModes ? `The user can ${change} beside the message box.` : "It has that mode from the thread that started it."}`;
 }
 
 function message(tool: string, failure: Refused, mode?: Mode) {
@@ -228,15 +228,22 @@ export const linkRefusal = (
   { label }: Pick<OrchestrationV2LinkOrigin, "label">,
   machine: string,
   who: "this" | "new",
+  state: Exclude<ComputeLinkState, "allowed">,
 ) => {
   const link = label.startsWith(LINK_CLIENT_NAME_PREFIX)
     ? label.slice(LINK_CLIENT_NAME_PREFIX.length)
     : label;
+  const from = state === "ended" ? `${link} over a link that has ended` : link;
   const why =
     who === "this"
-      ? `This thread was started from ${link}, so it can't use the sandboxes on ${machine}.`
-      : `Threads started from ${link} can't use the sandboxes on ${machine}.`;
-  return `${why} A thread started on ${machine} can. An administrator can allow all threads from ${link} under "Used by" in Settings, Compute on ${machine}. The user can also give a single thread access with Sandbox… in its menu.`;
+      ? `This thread was started from ${from}, so it can't use the sandboxes on ${machine}.`
+      : `Threads started from ${from} can't use the sandboxes on ${machine}.`;
+  // Allowing the machine helps only threads that come over the link it has now.
+  const allow =
+    state === "ended"
+      ? ""
+      : ` An administrator can allow all threads from ${link} under "Used by" in Settings, Compute on ${machine}.`;
+  return `${why} A thread started on ${machine} can.${allow} The user can also give a single thread access with Sandbox… in its menu.`;
 };
 
 const ENDED: Record<NonNullable<ComputeBindingStatus["ended"]>["reason"], string> = {

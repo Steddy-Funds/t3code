@@ -74,6 +74,7 @@ import type {
   ComputeChildWork,
   ComputeChildWorkInput,
   ComputeLender,
+  ComputeLinkState,
 } from "./ComputePorts.ts";
 import type { ComputeAdvice } from "./Advice.ts";
 import type { ComputeRunFileInput, ComputeRunsInput, ComputeRunSource } from "./Runs.ts";
@@ -212,8 +213,8 @@ export class ComputeService extends Context.Service<
     readonly startPlace: (
       ownOnly?: boolean,
     ) => Effect.Effect<ComputeThreadStart | null, ComputeFailure>;
-    /** Whether threads that came over a link may start in a sandbox. */
-    readonly linkMayStart: (link: string) => Effect.Effect<boolean, ComputeFailure>;
+    /** Only threads that came over an allowed link may start in a sandbox. */
+    readonly linkState: (link: string) => Effect.Effect<ComputeLinkState, ComputeFailure>;
     /**
      * Saves what a sandboxed thread's task starts from: that thread's files as they are now. Null
      * where the task starts from a commit or has files already.

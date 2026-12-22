@@ -82,7 +82,12 @@ export interface ComputeAuthority {
   readonly grants: ReadonlyArray<ComputeGrant>;
   /** One of the user's own threads: no delegated child, link, workflow step or guest's thread. */
   readonly own?: boolean;
+  /** Whether a person sets its modes, and not the thread that started it. */
+  readonly ownModes?: boolean;
 }
+
+/** Whether an administrator lets a link's threads and machine use what is here, or that it is over. */
+export type ComputeLinkState = "allowed" | "not_allowed" | "ended";
 
 export interface ComputePolicyPort {
   /** What the user calls the machine this server runs on. */

@@ -690,6 +690,9 @@ const boxToolkitLayer = (thread: BoxThread) => {
     Effect.map(ThreadLaunch.ThreadLaunchService, (real) =>
       ThreadLaunch.ThreadLaunchService.of({
         ...real,
+        // Sandboxes are the default there.
+        threadStart: () => Effect.succeed({ default: "sandbox" }),
+        placeOf: ({ place = "sandbox" }) => Effect.succeed({ place }),
         launch: (input) =>
           Ref.get(thread.runless).pipe(
             Effect.flatMap((runless) =>
@@ -1417,15 +1420,17 @@ it.effect("a task named only by environment inherits the parent's setup, within 
         interactionMode: "default",
       });
       expect(yield* Ref.get(thread.delegatedFrom)).toMatchObject({ autonomy: "on" });
-      expect(result.structuredContent).toMatchObject({ place: "machine" });
-
-      const sandboxed = yield* a.call("delegate_task", {
-        task: "Run the suite on the box.",
-        target: { environmentId: box.environmentId },
-        place: "sandbox",
-        clientRequestId: "sandboxed",
-      });
-      expect(JSON.stringify(sandboxed.content)).toContain("not in a sandbox");
+      // Where it runs is what the box says, and what was asked for reaches it.
+      expect(result.structuredContent).toMatchObject({ place: "sandbox" });
+      for (const place of ["machine", "sandbox"]) {
+        const named = yield* a.call("delegate_task", {
+          task: "Run the suite on the box.",
+          target: { environmentId: box.environmentId },
+          place,
+          clientRequestId: place,
+        });
+        expect(named.structuredContent).toMatchObject({ place });
+      }
 
       // Asking for more than the link allows is still refused there.
       const broader = yield* a.call("delegate_task", {

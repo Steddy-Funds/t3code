@@ -62,7 +62,7 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     ...bound,
     thisMachine: ports.policy.thisMachine,
     startPlace,
-    linkMayStart: lending.mayStart,
+    linkState: lending.linkState,
     startSandbox,
     dropSandbox,
     move,

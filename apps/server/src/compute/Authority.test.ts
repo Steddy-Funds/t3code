@@ -643,6 +643,13 @@ it.effect(
       }
       assert.isTrue(permitted("offered", "tools/list", "create_compute"));
       assert.isFalse(permitted("offered", "tools/list", "compute_exec"));
+      const listed = (name: string) =>
+        (["bound", "bound_root", "switched", "open", "offered"] as const).filter((access) =>
+          permitted(access, "tools/list", name),
+        );
+      assert.deepEqual(listed("switch_to_machine"), ["bound_root"]);
+      assert.deepEqual(listed("return_to_sandbox"), ["switched"]);
+      assert.isTrue(permitted("switched", "tools/list", "t3_thread_launch"));
       assert.isTrue(permitted("bound", "tools/call", "delegate_task"));
       assert.isFalse(names.has("compute_grant"));
     }),

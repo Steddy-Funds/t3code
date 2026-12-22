@@ -84,9 +84,7 @@ import { makeWorkers } from "./Workers.testkit.ts";
 import { workspaceAccess } from "./WorkspaceAccess.ts";
 
 const layer = ComputeStore.layer.pipe(Layer.provideMerge(Sqlite.layerMemory));
-type MachineCommits = Effect.Success<
-  ReturnType<ControllerPorts["workspaces"]["machineCommits"]>
->;
+type MachineCommits = Effect.Success<ReturnType<ControllerPorts["workspaces"]["machineCommits"]>>;
 const now = 1_000_000;
 const threadId = ThreadId.make("owner");
 const otherId = ThreadId.make("other");

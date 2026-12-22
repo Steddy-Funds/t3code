@@ -246,7 +246,8 @@ function cameBackText({ cameBack, binding }: ComputeSessionContext) {
 const switchProblems = {
   unsaved:
     "because not everything in this sandbox could be saved, and leaving would lose it. Finish or abort an unfinished merge or rebase. Commit what belongs to the project, let Git ignore what can be made again, and call switch_to_machine again if the work still needs the machine.",
-  no_answer: "because the sandbox did not answer. Try once more if the work still needs the machine.",
+  no_answer:
+    "because the sandbox did not answer. Try once more if the work still needs the machine.",
   denied: "because it no longer has full access. Tell the user what is left undone.",
   other: "because T3 could not take it out of the sandbox. Tell the user.",
 };

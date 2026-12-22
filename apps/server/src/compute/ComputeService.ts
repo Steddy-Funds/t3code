@@ -54,6 +54,7 @@ import type {
   ComputeThreadStart,
   ComputeUnbindInput,
   PreviewService,
+  EnvironmentId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";

@@ -292,12 +292,13 @@ export function computeReturnNote(
   resolve: M,
 ): string {
   const count = commits.length;
+  const goesOn = resolve(msg`The thread continues on ${{ machine }}.`);
   if (inOwnWorktree) {
     const note =
       count > 0
-        ? resolve(
+        ? `${goesOn} ${resolve(
             msg`${plural({ count }, { one: part`${{ count }} commit comes along to the thread’s worktree.`, other: part`${{ count }} commits come along to the thread’s worktree.` })}`,
-          )
+          )}`
         : resolve(msg`The thread continues in its worktree on ${{ machine }}.`);
     const replaced = (changes ? replaces?.either : replaces?.committed) ?? 0;
     if (replaced === 0) return note;
@@ -306,12 +307,12 @@ export function computeReturnNote(
     )}`;
   }
   if (count > 0)
-    return resolve(
+    return `${goesOn} ${resolve(
       msg`${plural({ count }, { one: part`${{ count }} commit comes along as ${{ branch }}, in a new worktree.`, other: part`${{ count }} commits come along as ${{ branch }}, in a new worktree.` })}`,
-    );
+    )}`;
   if (head !== base) return resolve(msg`The thread continues on ${{ branch }}, in a new worktree.`);
   return changes && uncommitted > 0
-    ? resolve(msg`The thread continues on ${{ machine }}.`)
+    ? goesOn
     : resolve(msg`The thread continues with its files on ${{ machine }}.`);
 }
 

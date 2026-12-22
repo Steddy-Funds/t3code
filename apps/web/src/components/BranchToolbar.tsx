@@ -1037,6 +1037,13 @@ export const BranchToolbar = memo(function BranchToolbar({
           environmentId={environmentId}
           cwd={activeProject.workspaceRoot}
           base={draftPlace.base}
+          taken={draftPlace.uncommitted}
+          disabled={envLocked}
+          onTake={
+            draftPlace.offer.takesUncommitted
+              ? (uncommitted) => setDraftThreadContext(draftId ?? threadRef, { uncommitted })
+              : undefined
+          }
         />
       ) : null}
       {!showGitControls || fromRun ? null : !showBranchControls ? (

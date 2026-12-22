@@ -1360,7 +1360,7 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
                 : committed
                   ? gt`The thread continues on ${{ branch: found.branch }}, in a new worktree.`
                   : changes && found.uncommitted > 0
-                    ? gt`The thread continues in a new worktree on ${{ machine }}.`
+                    ? gt`The thread continues on ${{ machine }}.`
                     : gt`The thread continues with its files on ${{ machine }}.`}
           </p>
           {found.uncommitted > 0 ? (

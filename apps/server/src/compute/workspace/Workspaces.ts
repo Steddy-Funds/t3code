@@ -59,7 +59,7 @@ import {
   type CommitImport,
 } from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
-import { importRevision, readAuthor } from "./Import.ts";
+import { importChanges, importRevision, readAuthor } from "./Import.ts";
 import { readInstructions } from "./Instructions.ts";
 import {
   baseBytes,
@@ -150,10 +150,11 @@ const make = Effect.gen(function* () {
     });
     if (result.kind !== "ack") return yield* failure("snapshot_mismatch", "protocol");
     const source = (yield* storage(store.workspaces.get(snapshot.workspaceId)))?.value;
-    const { startCommit, parentSnapshot } = source ?? {};
+    const { startCommit, parentSnapshot, changesFrom } = source ?? {};
     const origin = {
       ...(startCommit && { startCommit }),
       ...(parentSnapshot && { parentSnapshot }),
+      ...(changesFrom && { changesFrom }),
     };
     const lost = result.refsLost && { refsLost: result.refsLost };
     return { workspaceId, target, roots, revision, snapshotDigest, ...origin, ...lost };
@@ -171,6 +172,7 @@ const make = Effect.gen(function* () {
   const prepare = Effect.fn("ComputeWorkspaces.prepare")(function* (
     access: ComputeWorkspaceAccess,
     source: ComputeWorkspaceSource,
+    uncommitted?: boolean,
   ): Effect.fn.Return<ComputeWorkspace, ReturnType<typeof failure>> {
     const { threadId, workspaceId, target, roots, policyRevision } = access;
     if (source.kind === "worker") {
@@ -188,13 +190,16 @@ const make = Effect.gen(function* () {
     const { base, withheld } = yield* attempt(() =>
       importRevision(cwd, source.commit, blobs, source.branch),
     );
+    const entries = uncommitted
+      ? yield* attempt(() => importChanges(cwd, base.commit, blobs))
+      : [];
     const treeDigest = yield* attempt(() => blobs.put(baseBytes(base)));
     const content: ManifestContent = {
       workspaceId,
       revision: 1,
       policyRevision,
       bases: [{ root, commit: base.commit, treeDigest }],
-      entries: [],
+      entries,
       ...withheldFields([withheld]),
     };
     const snapshot: ComputeSnapshotManifest = {
@@ -204,7 +209,11 @@ const make = Effect.gen(function* () {
     };
     const workspace = yield* restore(access, snapshot);
     yield* written(yield* storage(store.snapshots.insert(snapshot)));
-    return base.commit ? { ...workspace, startCommit: base.commit } : workspace;
+    return {
+      ...workspace,
+      ...(base.commit && { startCommit: base.commit }),
+      ...(entries.length && { parentSnapshot: snapshot.digest, changesFrom: "machine" as const }),
+    };
   });
 
   const capture = Effect.fn("ComputeWorkspaces.capture")(function* (

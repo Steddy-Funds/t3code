@@ -1078,17 +1078,27 @@ export function NewTaskDraftScreen(props: {
       )}
       {uncommitted ? (
         <ComposerInlineControl
-          accessibilityLabel={computeUncommittedLabel(uncommitted.count, m)}
-          icon="exclamationmark.triangle"
-          label={computeUncommittedShortLabel(uncommitted.count, m)}
-          tone="warning"
+          accessibilityLabel={computeUncommittedLabel(uncommitted.count, m, flow.takesUncommitted)}
+          icon={flow.takesUncommitted ? "checkmark.circle" : "exclamationmark.triangle"}
+          label={computeUncommittedShortLabel(uncommitted.count, m, flow.takesUncommitted)}
+          {...(flow.takesUncommitted ? {} : { tone: "warning" as const })}
           showChevron={false}
-          onPress={() =>
+          onPress={() => {
+            const offered = flow.placeOffer?.takesUncommitted === true;
             Dialog.alert(
-              computeUncommittedLabel(uncommitted.count, m),
-              computeUncommittedDetail(uncommitted, m).join("\n"),
-            )
-          }
+              computeUncommittedLabel(uncommitted.count, m, flow.takesUncommitted),
+              computeUncommittedDetail(uncommitted, m, offered).join("\n"),
+              offered
+                ? [
+                    { text: gt`Cancel`, style: "cancel" },
+                    {
+                      text: flow.takesUncommitted ? gt`Leave them behind` : gt`Take them along`,
+                      onPress: () => flow.setTakesUncommitted(!flow.takesUncommitted),
+                    },
+                  ]
+                : undefined,
+            );
+          }}
         />
       ) : null}
     </View>

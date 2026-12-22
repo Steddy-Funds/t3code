@@ -238,6 +238,8 @@ export type ComputeThreadStartInput = typeof ComputeThreadStartInput.Type;
 export const ComputeThreadStart = Schema.Struct({
   default: ComputeStartPlace,
   problem: Schema.optionalKey(ComputeStartProblem),
+  /** The server can start one with the checkout's uncommitted changes. */
+  takesUncommitted: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ComputeThreadStart = typeof ComputeThreadStart.Type;
 

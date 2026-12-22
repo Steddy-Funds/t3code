@@ -84,7 +84,7 @@ export const returns = (
     const found = yield* bringCommits(actor, { ...bound, saved: true, push: false });
     if (found.problems.length) return { kind: "problems", commits: found };
     const commits = found.head !== found.base;
-    if (!commits && !(changes && snapshot.entries.length))
+    if (!commits && !(changes && found.uncommitted))
       return done(yield* leave(actor, { ...bound, clientRequestId }));
     // A branch can be checked out in one folder only.
     const free = commits && !(yield* workspaces.isCheckedOut(threadId, found.branch));

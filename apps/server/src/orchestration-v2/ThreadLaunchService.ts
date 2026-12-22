@@ -103,6 +103,8 @@ export type ThreadLaunchWorkspaceStrategy =
       readonly baseRef: string;
       readonly branch?: string | undefined;
       readonly startFromOrigin?: boolean | undefined;
+      /** A sandbox gets the uncommitted changes of the project's checkout. */
+      readonly uncommitted?: true | undefined;
       readonly repositories?: ReadonlyArray<{ readonly path: string }> | undefined;
       readonly discoveredOptional?: boolean | undefined;
     };

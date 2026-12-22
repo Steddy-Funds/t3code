@@ -256,6 +256,8 @@ export interface ComputeWorkspacePort {
   readonly prepare: (
     access: ComputeWorkspaceAccess,
     source: ComputeWorkspaceSource,
+    /** Whether what the project's checkout has beside that commit goes along. */
+    uncommitted?: boolean,
   ) => Result<ComputeWorkspace>;
   readonly capture: (
     access: ComputeWorkspaceAccess,

@@ -333,7 +333,7 @@ export function computeResourcesLabel(resources: ComputeResources, resolve: M): 
   );
 }
 
-/** The changed files that stay behind when a sandbox starts from `base`, the checked-out branch. */
+/** The changed files that a sandbox started from `base`, the checked-out branch, gets only if asked. */
 export function computeUncommitted(
   status: Pick<VcsStatusResult, "refName" | "workingTree"> | null,
   base: string | null,
@@ -347,39 +347,71 @@ export function computeUncommitted(
 
 export const computeUncommittedCount = (count: number) => (count > 99 ? "99+" : String(count));
 
-export const computeUncommittedLabel = (count: number, resolve: M) =>
+export const computeUncommittedLabel = (count: number, resolve: M, taken = false) =>
+  resolve(
+    taken
+      ? msg`${plural(
+          { count },
+          {
+            one: part`${{ count }} uncommitted change comes along`,
+            other: part`${{ shown: computeUncommittedCount(count) }} uncommitted changes come along`,
+          },
+        )}`
+      : msg`${plural(
+          { count },
+          {
+            one: part`${{ count }} uncommitted change stays behind`,
+            other: part`${{ shown: computeUncommittedCount(count) }} uncommitted changes stay behind`,
+          },
+        )}`,
+  );
+
+export const computeTakeUncommittedLabel = (count: number, resolve: M) =>
   resolve(
     msg`${plural(
       { count },
       {
-        one: part`${{ count }} uncommitted change stays behind`,
-        other: part`${{ shown: computeUncommittedCount(count) }} uncommitted changes stay behind`,
+        one: part`Take ${{ count }} uncommitted change along`,
+        other: part`Take ${{ shown: computeUncommittedCount(count) }} uncommitted changes along`,
       },
     )}`,
   );
 
 /** `computeUncommittedLabel` where a line is short. */
-export const computeUncommittedShortLabel = (count: number, resolve: M) =>
+export const computeUncommittedShortLabel = (count: number, resolve: M, taken = false) =>
   resolve(
-    msg`${plural(
-      { count },
-      {
-        one: part`${{ count }} stays behind`,
-        other: part`${{ shown: computeUncommittedCount(count) }} stay behind`,
-      },
-    )}`,
+    taken
+      ? msg`${plural(
+          { count },
+          {
+            one: part`${{ count }} comes along`,
+            other: part`${{ shown: computeUncommittedCount(count) }} come along`,
+          },
+        )}`
+      : msg`${plural(
+          { count },
+          {
+            one: part`${{ count }} stays behind`,
+            other: part`${{ shown: computeUncommittedCount(count) }} stay behind`,
+          },
+        )}`,
   );
 
-/** The files that stay behind, one a line, and what brings them along. */
+/** The files, one a line, and what of them can come along. */
 export const computeUncommittedDetail = (
   { count, paths }: { readonly count: number; readonly paths: readonly string[] },
   resolve: M,
+  offered = false,
 ): readonly string[] => [
   ...paths,
   ...(paths.length > 0 && count > paths.length
     ? [resolve(msg`and ${{ rest: count - paths.length }} more`)]
     : []),
-  resolve(msg("Commit them to bring them along.")),
+  resolve(
+    offered
+      ? msg("New files over 32 MB and files named like ones with logins stay here.")
+      : msg("Commit them to bring them along."),
+  ),
 ];
 
 /** What the thread's sandbox is doing. A binding alone never says that it still runs. */

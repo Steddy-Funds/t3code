@@ -77,6 +77,8 @@ const QueuedNewChat = Schema.Struct({
   repositories: Schema.optional(Schema.Array(Schema.String)),
   /** Where the thread runs; absent leaves it to the server. */
   place: Schema.optional(Schema.Literals(["sandbox", "machine"])),
+  /** A sandbox takes the checkout's uncommitted changes along. */
+  uncommitted: Schema.optional(Schema.Boolean),
   /** A pull request whose worktree the thread runs in, checked out at its head first. */
   pullRequestReference: Schema.optional(Schema.String),
   /** Context chips the first message carries, such as the pull request it is about. */
@@ -369,6 +371,7 @@ async function deliver(chat: QueuedNewChat) {
                     projectCwd: chat.projectCwd,
                     baseBranch: chat.branch ?? "HEAD",
                     ...(chat.startFromOrigin ? { startFromOrigin: true } : {}),
+                    ...(chat.uncommitted ? { uncommitted: true } : {}),
                     ...(chat.repositories === undefined
                       ? {}
                       : { repositories: chat.repositories.map((path) => ({ path })) }),

@@ -15,6 +15,7 @@ import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   ComposerContextRecord,
+  ComputeBindingStatus,
   DeviceOperationError,
   DeviceSummary,
   OrchestratorMcpTaskRole,

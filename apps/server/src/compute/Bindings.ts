@@ -57,11 +57,13 @@ import {
 type StartFromParent = Omit<ComputeBindInput, "source"> & {
   readonly parentSnapshot: ComputeDigest;
 };
+/** With the uncommitted changes of the project's checkout. Only the server's start of a thread asks. */
+type BindWithChanges = ComputeBindInput & { readonly uncommitted?: true };
 /** The step of a planned move that changes sandboxes. Its snapshot was begun at `quietSinceMs`. */
 type PlannedMove = Omit<ComputeReplaceInput, "acceptRecoveryGap"> & {
   readonly quietSinceMs: number;
 };
-type AnyBind = ComputeBindInput | ComputeReplaceInput | StartFromParent | PlannedMove;
+type AnyBind = BindWithChanges | ComputeReplaceInput | StartFromParent | PlannedMove;
 
 type Preparing = {
   readonly next: ComputeBinding;
@@ -304,7 +306,7 @@ export function bindings(
         inherited.entries.length && {
           startChanges: (yield* taskParent(store, threadId))
             ? ("parent" as const)
-            : ("run" as const),
+            : (workspace.changesFrom ?? ("run" as const)),
         }),
       ...(endedJobs.length && { endedJobs }),
       ...(yield* continuedNews(store, status)),
@@ -528,7 +530,7 @@ export function bindings(
         const access = workspaceAccess(ports, actor, authority, { ...next, revision }, "bind");
         const workspace =
           "source" in input
-            ? yield* ports.workspaces.prepare(access, input.source)
+            ? yield* ports.workspaces.prepare(access, input.source, "uncommitted" in input)
             : snapshot
               ? yield* ports.workspaces.restore(access, snapshot)
               : yield* failure("snapshot_mismatch", "digest");

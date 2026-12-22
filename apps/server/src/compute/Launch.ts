@@ -1,4 +1,9 @@
-import type { ComputeLeftOut, ComputeSessionContext, ThreadId } from "@t3tools/contracts";
+import type {
+  ComputeBindingStatus,
+  ComputeLeftOut,
+  ComputeSessionContext,
+  ThreadId,
+} from "@t3tools/contracts";
 import type * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { formatBytes } from "@t3tools/shared/formatBytes";
 import * as Clock from "effect/Clock";
@@ -63,6 +68,8 @@ export const threadInSandbox = (
 const startChangesText = {
   parent:
     "This sandbox started with all files of the thread that gave you the task, its uncommitted changes included, so `git status` lists those too. They are not yours: add only your own changes to a commit, by name.",
+  machine:
+    "This sandbox started with the uncommitted changes the user had on their machine, so `git status` lists those too. They are the user's. If your work needs them, commit them first, as a commit of their own, and say so in your reply. If not, leave them out of your commits. New files over 32 MB and files named like ones with logins stayed on their machine.",
   run: "This sandbox started with the files an earlier run started with, uncommitted changes included, so `git status` lists those too. If your work needs them, commit them first, as a commit of their own, and say so in your reply. If not, leave them out of your commits.",
 };
 

@@ -1,8 +1,14 @@
-import { failure } from "../Core.ts";
+// oxlint-disable effecttsgo/node-builtin-import -- It reads a checkout as Git names it.
+import type { ComputeSnapshotEntry } from "@t3tools/contracts";
+import * as NodeFSP from "node:fs/promises";
+
+import { failure, fingerprint } from "../Core.ts";
 import { exportBase } from "./Base.ts";
 import type { Blobs } from "./Blobs.ts";
-import { gitLine, type GitOptions } from "./Git.ts";
-import { headEntries, withheldPaths } from "./Tree.ts";
+import { isFailure } from "./Failure.ts";
+import { gitLine, gitRecords, type GitOptions } from "./Git.ts";
+import { checkSize } from "./Manifest.ts";
+import { headEntries, readRoot, saveChanges, withheldPaths, type LeafCache } from "./Tree.ts";
 
 const commitOf = async (options: GitOptions, name: string) => {
   const commit = await gitLine(["rev-parse", "-q", "--verify", `${name}^{commit}`], {
@@ -27,6 +33,45 @@ export async function importRevision(cwd: string, revision: string, blobs: Blobs
       : null);
   const base = await exportBase(options, commit, branch, blobs);
   return { base, withheld: withheldPaths((await headEntries(commit, options)).keys()) };
+}
+
+/**
+ * What a checkout has beside `commit`, which it must be on, as entries of a snapshot's first root.
+ * What a person would have to approve stays behind.
+ */
+export async function importChanges(folder: string, commit: string | null, blobs: Blobs) {
+  const cwd = await NodeFSP.realpath(folder);
+  const cache: LeafCache = new Map();
+  // Only the user's own settings tell which files Git ignores here or keeps in another form.
+  const own: GitOptions = { cwd, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" } };
+  const read = async () => {
+    const state = await readRoot(cwd, undefined, cache, { large: () => true });
+    const status = ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"];
+    const listed = new Set((await gitRecords(status, own)).map((record) => record.slice(3)));
+    const asked = new Set(state.changes.flatMap((c) => (c.exception ? [c.path] : [])));
+    const changes = state.changes.filter(({ path }) => listed.has(path) && !asked.has(path));
+    return { ...state, changes };
+  };
+  for (let tries = 1; ; tries++)
+    try {
+      const state = await read();
+      if (state.commit !== commit) throw failure("busy", "workspace");
+      const entries = state.changes.map(({ path, layer, value }): ComputeSnapshotEntry => ({
+        root: 0,
+        path,
+        layer,
+        value,
+        approval: "policy",
+      }));
+      checkSize({ entries }, []);
+      await saveChanges(cwd, undefined, state, blobs);
+      if (fingerprint((await read()).changes) !== fingerprint(state.changes))
+        throw failure("busy", "workspace");
+      return entries;
+    } catch (error) {
+      // Someone is still writing. Only two identical reads are the checkout at one time.
+      if (!isFailure(error) || error.code !== "busy" || tries === 3) throw error;
+    }
 }
 
 /** The name and email a commit in `cwd` would get, whichever config file sets them. */

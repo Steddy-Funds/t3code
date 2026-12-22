@@ -15,7 +15,7 @@ import type { CodePosition } from "@t3tools/contracts";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
 import { part, plural, useGT } from "gt-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 
 import {
   composerTspGhostOf,
@@ -83,7 +83,19 @@ export function useComposerTabCompletion(
 ) {
   const { editor, path } = options;
   const gt = useGT();
-  const [focused, setFocused] = useState(() => editor.isFocused);
+  // Outside a block focus decides nothing, so leaving the composer there renders nothing.
+  const focused = useSyncExternalStore(
+    (notify) => {
+      const { dom } = editor.view;
+      dom.addEventListener("focus", notify);
+      dom.addEventListener("blur", notify);
+      return () => {
+        dom.removeEventListener("focus", notify);
+        dom.removeEventListener("blur", notify);
+      };
+    },
+    () => path === null || editor.isFocused,
+  );
   const { current, tabCompletion, allowedForScopes } = usePredictionSession({
     ...options,
     paused: !focused,
@@ -269,23 +281,16 @@ export function useComposerTabCompletion(
     );
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focus and composition belong to the editable DOM, outside React
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- blur and composition belong to the editable DOM, outside React
   useEffect(() => {
     const dom = editor.view.dom;
-    const focus = () => setFocused(true);
-    const blur = () => {
-      cancel();
-      setFocused(false);
-    };
     const resume = () => change(null);
-    dom.addEventListener("focus", focus);
-    dom.addEventListener("blur", blur);
+    dom.addEventListener("blur", cancel);
     dom.addEventListener("compositionstart", cancel);
     dom.addEventListener("compositionend", resume);
     dom.addEventListener("keydown", keydown, true);
     return () => {
-      dom.removeEventListener("focus", focus);
-      dom.removeEventListener("blur", blur);
+      dom.removeEventListener("blur", cancel);
       dom.removeEventListener("compositionstart", cancel);
       dom.removeEventListener("compositionend", resume);
       dom.removeEventListener("keydown", keydown, true);

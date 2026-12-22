@@ -102,6 +102,7 @@ import {
   deliverContextHandoffs,
   isSlashCommandMessage,
   scheduledResponseContext,
+  typedLengthOf,
   withInlineContext,
 } from "./ContextHandoffDelivery.ts";
 import { isProviderCommand, outputInstructions } from "./runOutput.ts";
@@ -2142,6 +2143,12 @@ export const layer: Layer.Layer<
               ...(startsFromRun ? [SandboxTurnStart.FROM_RUN_NOTE] : []),
               ...(run.outputSchema === undefined ? [] : [outputInstructions(run.outputSchema)]),
             ].join("\n\n");
+      // A resumed run sends its own unsent message, which the person who resumed it did not type.
+      const typedLength =
+        providerMessage !== message &&
+        (providerMessage.createdBy !== "user" || providerMessage.scheduledTaskId !== undefined)
+          ? 0
+          : typedLengthOf(providerMessage, userText);
       // A scheduled side session can leave the last visible answer outside the conversation we resume.
       // An undelivered send stays in the retry handoff until a prompt reaches the provider.
       const earlierRuns = projection.runs.filter((source) => source.ordinal < followUp.ordinal);
@@ -3925,6 +3932,7 @@ export const layer: Layer.Layer<
           ...(message.senderThreadId === undefined
             ? {}
             : { senderThreadId: message.senderThreadId }),
+          ...(typedLength === undefined ? {} : { typedLength }),
         },
         modelSelection: run.modelSelection,
         runtimePolicy: resolvedRuntimePolicy,

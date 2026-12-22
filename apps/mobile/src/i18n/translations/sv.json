@@ -15426,7 +15426,7 @@
   "575aecafdb7dbe30": "Auto",
   "146383b2e0d8d552": "Endast Codex och Claude",
   "b819cb41cf8e4dc8": "Kräver en nyare Codex",
-  "d0affc656f713e9d": ["Kräver Codex ", ["version"], " eller senare"],
+  "b1f45641f8b84dda": ["Kräver ", ["agent"], " ", ["version"], " eller senare"],
   "a399d366309d62aa": "Kräver en API-nyckel eller en token",
   "bb5974dfb898bb6e": ["Inte i ", ["mode"]],
   "1c77d7322f52f372": "Inte i planläge",

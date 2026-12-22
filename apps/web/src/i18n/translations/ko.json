@@ -24412,7 +24412,7 @@
   ],
   "146383b2e0d8d552": "Codex와 Claude만 가능",
   "b819cb41cf8e4dc8": "더 최신 Codex 필요",
-  "d0affc656f713e9d": ["Codex ", ["version"], " 이상 필요"],
+  "b1f45641f8b84dda": [["agent"], " ", ["version"], " 이상 필요"],
   "a399d366309d62aa": "API 키 또는 토큰 필요",
   "bb5974dfb898bb6e": [["mode"], "에서는 불가"],
   "1c77d7322f52f372": "계획 모드에서는 불가",

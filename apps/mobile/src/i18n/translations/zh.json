@@ -14336,7 +14336,7 @@
   "575aecafdb7dbe30": "自动",
   "146383b2e0d8d552": "仅限 Codex 和 Claude",
   "b819cb41cf8e4dc8": "需要更新的 Codex",
-  "d0affc656f713e9d": ["需要 Codex ", ["version"], " 或更高版本"],
+  "b1f45641f8b84dda": ["需要 ", ["agent"], " ", ["version"], " 或更高版本"],
   "a399d366309d62aa": "需要 API 密钥或令牌",
   "bb5974dfb898bb6e": ["“", ["mode"], "”模式下不可用"],
   "1c77d7322f52f372": "计划模式下不可用",

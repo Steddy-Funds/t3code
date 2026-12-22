@@ -91,9 +91,7 @@ export interface ComputePolicyPort {
   /** Whether a turn is under way. In a store transaction no other can begin until that is over. */
   readonly inTurn: (threadId: ThreadId) => Result<boolean>;
   /** This machine first, then the linked ones. `mayAsk` says whether a person can give them. */
-  readonly machines: (
-    authority: ComputeAuthority,
-  ) => Result<{
+  readonly machines: (authority: ComputeAuthority) => Result<{
     readonly mayAsk: boolean;
     readonly machines: ReadonlyArray<ComputeMachine>;
     readonly projectId: ProjectId;

@@ -67,8 +67,7 @@ export function rawHost(
               { principal, server: fingerprint([session]), threadId: context.threadId },
               folder,
               command,
-            ) ??
-            Effect.fail(failure("unsupported_surface", "workspace"))
+            ) ?? Effect.fail(failure("unsupported_surface", "workspace"))
           );
         return exec?.request(request) ?? Effect.fail(failure("denied", "grant"));
       }),

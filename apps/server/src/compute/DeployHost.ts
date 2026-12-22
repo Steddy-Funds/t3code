@@ -10,6 +10,7 @@ import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import type * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
@@ -116,11 +117,17 @@ async function sync(path: string) {
   const file = await NodeFSP.open(path, "r");
   try {
     await file.sync();
-    return await file.stat();
   } finally {
     await file.close();
   }
 }
+
+/** The same for all files below a folder. One at a time, 5,000 of them take half a minute. */
+const syncAll = (folder: string) =>
+  new Promise<void>((done) => {
+    // A Mac's `sync` ignores the option. Its disk writes down the rest with the next single sync.
+    NodeChildProcess.execFile("sync", ["-f", folder], { timeout: 5 * 60_000 }, () => done());
+  }).then(() => sync(folder));
 
 async function unpack(file: string, folder: string) {
   const entries = await inspect(file);
@@ -133,10 +140,14 @@ async function unpack(file: string, folder: string) {
       const found = entries.get(below(name));
       if (!found || found.link || !("header" in entry)) return false;
       // No setuid, and no folder that its owner can't replace later.
-      entry.mode = ((entry.mode ?? 0o644) & 0o777) | (found.folder ? 0o700 : 0o400);
+      entry.mode = ((entry.mode ?? 0o644) & 0o777) | (found.folder ? 0o700 : 0);
       return true;
     },
   });
+  // On a disk that fills up, tar can end a file early and report success.
+  for (const [path, { folder: isFolder, link, size }] of entries)
+    if (!isFolder && !link && (await NodeFSP.lstat(NodePath.join(folder, path))).size !== size)
+      throw failure("no_capacity", "quota");
   // Links come last, so no file is ever written through one.
   const links = [...entries].flatMap(([path, { link }]) => (link ? [{ path, link }] : []));
   for (const { path, link } of links) {
@@ -152,16 +163,7 @@ async function unpack(file: string, folder: string) {
   const all = new Set<string>();
   for (const path of entries.keys())
     if (!ignored(path)) for (let at = path; at !== "."; at = NodePath.dirname(at)) all.add(at);
-  const left = entries.entries();
-  const settleFiles = async () => {
-    for (const [path, { folder: isFolder, link, size }] of left)
-      // On a disk that fills up, tar can end a file early and report success.
-      if (!link && (await sync(NodePath.join(folder, path))).size !== size && !isFolder)
-        throw failure("no_capacity", "quota");
-  };
-  // Two at once leave the rest of Node's four file threads to the server.
-  await Promise.all([settleFiles(), settleFiles()]);
-  await sync(folder);
+  await syncAll(folder);
   return all.size;
 }
 

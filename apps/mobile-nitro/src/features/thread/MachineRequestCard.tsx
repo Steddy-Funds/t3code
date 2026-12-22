@@ -44,9 +44,7 @@ export function MachineRequestCard(props: {
   }
   return (
     <RequestOutcome
-      icon={
-        display.kind === "pending-elsewhere" ? "lock" : display.allowed ? "checkmark" : "minus"
-      }
+      icon={display.kind === "pending-elsewhere" ? "lock" : display.allowed ? "checkmark" : "minus"}
       label={`${m(TITLE)} · ${display.label}`}
     />
   );

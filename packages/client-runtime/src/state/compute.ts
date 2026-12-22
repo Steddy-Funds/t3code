@@ -34,7 +34,7 @@ import {
   type EnvironmentUnaryRpcTag,
   isLostTransportCause,
 } from "../rpc/client.ts";
-import { threadInSandbox } from "../worktreeSetup.ts";
+import { ACTIVE_RUN, threadInSandbox } from "../worktreeSetup.ts";
 import { createCommandPermissions } from "./commandPermissions.ts";
 import { formatGiB } from "./machineFormat.ts";
 import {
@@ -507,7 +507,8 @@ export function computeActions(
 
 /**
  * Whether an open thread is in a sandbox or waits for one. Mounting it loads the thread's runs.
- * Nothing announces a binding, so each step of a start reads it again.
+ * Nothing announces a binding, so each step of a start reads it again, and so does the end of a
+ * turn, whose commits the server counts a few seconds later.
  */
 export const createOpenThreadSandboxedAtom = <E>(options: {
   readonly supported: (environmentId: EnvironmentId) => Atom.Atom<boolean>;
@@ -528,9 +529,27 @@ export const createOpenThreadSandboxedAtom = <E>(options: {
       return run?.place === "sandbox" ? `${run.id}:${run.status}` : null;
     });
     const reread = Atom.make((get) => get.subscribe(step, () => get.refresh(binding)));
+    const bound = Atom.make((get) =>
+      Option.exists(AsyncResult.value(get(binding)), (status) => status.binding !== null),
+    );
+    const turnEnded = Atom.make((get) => {
+      const run = get(runs).findLast(({ status }) => status !== "queued");
+      return run && !ACTIVE_RUN.has(run.status) ? run.id : null;
+    });
+    const rereadWork = Atom.make((get) =>
+      get(turnEnded) === null || !get(bound)
+        ? Effect.void
+        : Effect.forEach(
+            ["3 seconds", "7 seconds"] as const,
+            (wait) =>
+              Effect.sleep(wait).pipe(Effect.andThen(Effect.sync(() => get.refresh(binding)))),
+            { discard: true },
+          ),
+    );
     return Atom.make((get) => {
       if (!get(options.supported(ref.environmentId))) return false;
       get(reread);
+      get.subscribe(rereadWork, () => {});
       return threadInSandbox(Option.getOrNull(AsyncResult.value(get(binding))), get(runs));
     });
   });

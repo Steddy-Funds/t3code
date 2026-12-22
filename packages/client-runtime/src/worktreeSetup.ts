@@ -24,7 +24,12 @@ export function sandboxStartRun<
     : null;
 }
 
-const ACTIVE = new Set<SetupRun["status"]>(["preparing", "starting", "running", "waiting"]);
+export const ACTIVE_RUN = new Set<SetupRun["status"]>([
+  "preparing",
+  "starting",
+  "running",
+  "waiting",
+]);
 
 /**
  * Whether nothing of the thread is on its machine: it is in a sandbox, or its message waits for
@@ -39,7 +44,7 @@ export function threadInSandbox(
   const latest = runs.findLast((run) => run.status !== "queued");
   if (latest?.place !== "sandbox") return false;
   // One that returned to its machine has a later revision.
-  return ACTIVE.has(latest.status) || (latest.startedAt === null && status.revision === 0);
+  return ACTIVE_RUN.has(latest.status) || (latest.startedAt === null && status.revision === 0);
 }
 
 const SANDBOX_STAGES = (["fetch", "checkout", "agent"] as const).map((id) => ({
@@ -91,8 +96,10 @@ export function resolveVisibleWorktreeSetup(input: {
   /** User messages the client shows or has submitted, including optimistic and steering sends. */
   userMessages: ReadonlyArray<{ readonly id: string; readonly createdAt: string }>;
 }): WorktreeSetupSnapshot | null {
+  // One that began before the newest sandbox start was asked for is an earlier message's.
   const snapshot =
-    input.live && (!input.recorded || input.live.sequence >= input.recorded.sequence)
+    input.live &&
+    (!input.recorded || Date.parse(input.live.startedAt) >= Date.parse(input.recorded.startedAt))
       ? input.live
       : input.recorded;
   if (!snapshot) return null;

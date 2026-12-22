@@ -71,6 +71,20 @@ After a restart or a dropped connection, T3 Code reconnects to a sandbox that st
 
 Pages the agent serves on `localhost` in the sandbox open in the [built-in browser](./browser.md) of the desktop and mobile apps. When the agent restarts its server, open the page in a new tab.
 
+## Run one command in a sandbox
+
+Run a single command in a sandbox while the thread stays where it is, such as a long test run you don't want on your machine.
+
+1. In a thread, open the command palette and choose **Run a command in a sandbox…**. To use a shortcut, set one for it in **Settings → Keybindings**.
+2. Enter the command and choose where it runs: a sandbox the thread has access to, a new one, or a machine it may run commands on. A new sandbox shows its price first. It runs until its time is up, and the thread can use it again until then.
+3. Choose **Run**. The output appears in the conversation, with **Stop** beside it, and the exit code once the command has ended.
+
+In a sandbox, the command gets a copy of the thread's files as they are now, uncommitted changes included. Very large files, files that may hold credentials, and files Git ignores aren't copied. What the command changes stays in the sandbox. On a machine, it runs in a folder there, and nothing is copied.
+
+The command goes on when you close the window, and its result is there when you come back. A restart of T3 Code can end it, and the conversation then says how it ended. The agent hears with your next message which command you ran and how it ended, but not its output.
+
+This is on the web and desktop, for people who may work in the thread. The thread's own access and mode apply, so it doesn't work in Plan mode or **Supervised**.
+
 ## Let agents move themselves
 
 With **Create without asking** on, tell the agent in any thread with full access to do its work in a sandbox. It joins one that runs already and has room, in a folder of its own, or creates one within your spending limits. Then it goes on with the task there. Ask for a new sandbox if you want one for this thread alone. It starts from the project's current commit, so have it commit what it needs first.

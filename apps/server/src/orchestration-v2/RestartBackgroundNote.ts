@@ -328,14 +328,16 @@ export function pendingElsewhereCommands(input: {
   );
 }
 
-function elsewhereOutcome({ status, exitCode, elsewhere }: CommandItem): string {
+type ElsewhereCommand = Pick<CommandItem, "input" | "status" | "exitCode" | "elsewhere">;
+
+function elsewhereOutcome({ status, exitCode, elsewhere }: ElsewhereCommand): string {
   if (status === "cancelled") return "they stopped it";
   if (exitCode !== undefined) return `exit code ${exitCode}`;
   if (elsewhere?.failure?.code === "outcome_unknown") return "nobody knows how it ended";
   return elsewhere?.jobId === undefined ? "it did not start" : "it was cut off";
 }
 
-export function elsewhereCommandsNote(items: ReadonlyArray<CommandItem>): string {
+export function elsewhereCommandsNote(items: ReadonlyArray<ElsewhereCommand>): string {
   const omitted = items.length - MAX_NOTE_ENTRIES;
   return [
     "Note: the user ran these commands themselves, each in the place named. Files they changed there are not in your folder:",

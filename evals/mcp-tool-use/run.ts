@@ -116,6 +116,7 @@ import {
 import { transportFailure } from "../../apps/server/src/peer/PeerMcpClient.ts";
 import { proxyConfig } from "../shared/proxy.ts";
 import { changeRequestsCreatedBy } from "../../apps/server/src/orchestration-v2/PullRequestSyncReactor.ts";
+import { elsewhereCommandsNote } from "../../apps/server/src/orchestration-v2/RestartBackgroundNote.ts";
 import { type BackgroundWait, makeBackgroundWait } from "./backgroundWait.ts";
 import { DeviceExpect, gradeDevice } from "./device-grading.ts";
 import { FileLinksExpect, gradeFileLinks } from "./file-link-grading.ts";
@@ -457,6 +458,10 @@ export const McpToolUseCase = Schema.Struct({
     /** The thread just came back from a sandbox: T3 says so ahead of `prompt`. */
     returned: Schema.optional(
       Schema.Struct({ machine: Schema.String, branch: Schema.optionalKey(Schema.String) }),
+    ),
+    /** The user ran this command in a sandbox or on a machine: T3 says so ahead of `prompt`. */
+    ranElsewhere: Schema.optional(
+      Schema.Struct({ command: Schema.String, place: Schema.String, exitCode: Schema.Number }),
     ),
     /** The thread is a side chat's first turn: T3 puts the parent's digest ahead of `prompt`. */
     sideChat: Schema.optional(
@@ -1516,11 +1521,22 @@ export const buildMessages = (sample: Sample) => {
     testCase.promptContext === undefined
       ? testCase.prompt
       : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
-  const { returned } = testCase.setup;
+  const { returned, ranElsewhere } = testCase.setup;
   const returnedNote = returned ? `${returnedText(returned, base.environment.cwd)}\n\n` : "";
+  const elsewhereNote = ranElsewhere
+    ? `${elsewhereCommandsNote([
+        {
+          input: ranElsewhere.command,
+          status: ranElsewhere.exitCode === 0 ? "completed" : "failed",
+          exitCode: ranElsewhere.exitCode,
+          elsewhere: { place: ranElsewhere.place },
+        },
+      ])}\n\n`
+    : "";
   const scheduled = testCase.setup.precedingScheduledResponse;
   const prompt =
     returnedNote +
+    elsewhereNote +
     withInlineContext(
       sideChatContext ?? (scheduled === undefined ? "" : scheduledResponseContext(scheduled)),
       userText,

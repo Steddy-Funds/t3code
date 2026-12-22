@@ -13054,6 +13054,7 @@
   "1193d16f4eb0caf2": "Mover",
   "c93d97f6fb31d9f1": "Nenhum outro sandbox está pronto para este thread.",
   "86a08e8d5a67fad3": "Nenhum outro sandbox em execução está disponível para este thread. Um administrador precisa configurar um ou dar acesso.",
+  "08eee758a857280b": "Só a branch atual é levada, com seus últimos 100 commits. As outras branches e os stashes ficam para trás.",
   "98b33cb86baa13d8": "Perder as alterações feitas desde esse snapshot",
   "537ec701af9e7cd6": "Copiar conteúdo",
   "ed8a4521c09af687": "Só é possível mostrar os arquivos de texto do sandbox.",

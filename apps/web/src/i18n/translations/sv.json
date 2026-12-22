@@ -12956,6 +12956,7 @@
   "1193d16f4eb0caf2": "Flytta",
   "c93d97f6fb31d9f1": "Ingen annan sandlåda är redo för den här tråden.",
   "86a08e8d5a67fad3": "Ingen annan sandlåda som körs är tillgänglig för den här tråden. En administratör måste ställa in en eller ge den åtkomst.",
+  "08eee758a857280b": "Bara den aktuella grenen följer med, med sina senaste 100 commits. Andra grenar och stashar blir kvar.",
   "98b33cb86baa13d8": "Förlora ändringarna som gjorts sedan den ögonblicksbilden",
   "537ec701af9e7cd6": "Kopiera innehåll",
   "ed8a4521c09af687": "Bara sandlådans textfiler kan visas.",

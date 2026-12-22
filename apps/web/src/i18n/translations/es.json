@@ -13024,6 +13024,7 @@
   "1193d16f4eb0caf2": "Mover",
   "c93d97f6fb31d9f1": "No hay otro sandbox listo para este hilo.",
   "86a08e8d5a67fad3": "Este hilo no tiene disponible ningún otro sandbox en ejecución. Un administrador tiene que configurar uno o darle acceso.",
+  "08eee758a857280b": "Solo se traslada la rama actual, con sus últimos 100 commits. Las demás ramas y los stashes se quedan atrás.",
   "98b33cb86baa13d8": "Perder los cambios hechos desde esa instantánea",
   "537ec701af9e7cd6": "Copiar contenido",
   "ed8a4521c09af687": "Solo se pueden mostrar los archivos de texto del sandbox.",

@@ -13137,6 +13137,7 @@
   "1193d16f4eb0caf2": "Umziehen",
   "c93d97f6fb31d9f1": "Für diesen Thread ist keine andere Sandbox bereit.",
   "86a08e8d5a67fad3": "Für diesen Thread ist keine andere laufende Sandbox verfügbar. Ein Admin muss eine einrichten oder ihm Zugriff geben.",
+  "08eee758a857280b": "Nur der aktuelle Branch kommt mit, mit seinen letzten 100 Commits. Andere Branches und Stashes bleiben zurück.",
   "98b33cb86baa13d8": "Änderungen seit diesem Snapshot verlieren",
   "537ec701af9e7cd6": "Inhalt kopieren",
   "ed8a4521c09af687": "Nur Textdateien der Sandbox können angezeigt werden.",

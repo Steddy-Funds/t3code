@@ -1484,7 +1484,7 @@ it.effect("switches while a command writes, and keeps its save when no sandbox t
     const { onMachine } = yield* status;
 
     yield* switchTo(made, "sandbox", "back");
-    state.fail = true;
+    state.whileRestoring = Effect.fail(failure("unavailable", "workspace"));
     yield* start.pipe(Effect.flip);
     yield* service.dropSandbox(threadId);
     const stayed = yield* status;
@@ -1494,7 +1494,8 @@ it.effect("switches while a command writes, and keeps its save when no sandbox t
 
     // A restart can come before the commits do, so until then they count as missing.
     yield* switchTo(made, "sandbox", "again");
-    state.fail = false;
+    state.whileRestoring = Effect.void;
+    state.createdName = "third";
     state.refsLost = 1;
     state.onMachine = { head: "d".repeat(40), uncommitted: 0, ahead: null, pack: null };
     yield* start;

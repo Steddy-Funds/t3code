@@ -60,6 +60,7 @@ import {
   type ProviderInteractionMode,
   type ProviderOptionDescriptor,
   type ProviderOptionSelection,
+  isRuntimeModeAbove,
   ProviderRequestKind,
   RUNTIME_MODE_LABELS,
   type RuntimeMode,
@@ -3092,6 +3093,17 @@ const make = Effect.gen(function* () {
           (threadId === null) === (existing.threadId === null)
             ? existing.workspaceStrategy
             : yield* scheduledTaskWorkspaceStrategy(threadId !== null, existing.projectId);
+        // An edit that leaves where it runs keeps the stored mode, which its user may have raised.
+        const moved =
+          threadId === null &&
+          (existing.threadId !== null || (place ?? "machine") !== (existing.place ?? "machine"));
+        const { runtimeModeReason, ...start } = moved
+          ? yield* withinTaskLimit(
+              place ?? "machine",
+              existing,
+              yield* taskLimit(yield* loadProviders, existing.modelSelection),
+            )
+          : { ...existing, runtimeModeReason: undefined };
         const upsertInput: ScheduledTaskUpsertInput = {
           id: existing.id,
           requireExisting: true,
@@ -3117,8 +3129,8 @@ const make = Effect.gen(function* () {
           // Omitted keeps the stored mode, which may be one only Settings offers.
           ...(input.sendMode === undefined ? {} : { sendMode: input.sendMode }),
           ...(place && { place }),
-          modelSelection: existing.modelSelection,
-          runtimeMode: existing.runtimeMode,
+          modelSelection: start.modelSelection,
+          runtimeMode: start.runtimeMode,
           interactionMode: existing.interactionMode,
           createdBy: existing.createdBy,
           creationSource: existing.creationSource,
@@ -3130,7 +3142,10 @@ const make = Effect.gen(function* () {
               failure("orchestration_error", `Could not update scheduled task: ${error.message}`),
             ),
           );
-        return scheduledTaskSummary(task, false);
+        return {
+          ...scheduledTaskSummary(task, false),
+          ...(runtimeModeReason && { runtimeModeReason }),
+        };
       },
     ),
     deleteScheduledTask: Effect.fn("OrchestratorMcpService.deleteScheduledTask")(
@@ -3704,11 +3719,16 @@ const make = Effect.gen(function* () {
               { runtimeMode, modelSelection: target.modelSelection },
               limit,
             ));
-      // Below full access a thread has no part in another thread's sandbox.
-      if (start === undefined && sandboxed && child.runtimeMode !== runtimeMode)
+      // A provider may have no mode within the limit that works in a sandbox.
+      if (
+        start === undefined &&
+        sandboxed &&
+        child.runtimeMode !== runtimeMode &&
+        isRuntimeModeAbove("auto", child.runtimeMode)
+      )
         return yield* failure(
           "invalid_request",
-          `The user limits agents' tasks in sandboxes to ${RUNTIME_MODE_LABELS[limit.settings.agentTaskSandboxMode]}, and such a task can't share this sandbox. Omit isolation to give it one of its own. Nothing was started.`,
+          `The user limits agents' tasks in sandboxes to ${RUNTIME_MODE_LABELS[limit.settings.agentTaskSandboxMode]}, and this provider has no such mode. Nothing was started.`,
         );
       const started =
         start?.started ??

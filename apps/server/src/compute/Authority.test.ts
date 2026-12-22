@@ -482,6 +482,9 @@ it.effect("in Auto a thread has all of its own sandbox, and no machine or other 
       (yield* resolve(joined)).grants.map(({ scope }) => scope),
       [{ ...sandbox.scope, roots: ["/work-joined"] }],
     );
+    const beside = ThreadId.make("beside");
+    yield* create(beside, joined, true, { runtimeMode: "auto" });
+    assert.deepEqual((yield* resolve(beside)).grants, (yield* resolve(joined)).grants);
   }).pipe(Effect.provide(layer)),
 );
 

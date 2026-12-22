@@ -3380,6 +3380,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       let startReadable = true;
       let checked = 0;
       let scheduled: ScheduledTask | undefined;
+      let saved: ScheduledTaskUpsertInput | undefined;
       const scheduledTaskId = ScheduledTaskId.make("task:mcp-place");
       let ownSandbox: ThreadId | undefined;
       const prepared: string[] = [];
@@ -3445,6 +3446,11 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                 ...real,
                 list: () => Effect.succeed({ tasks: scheduled ? [scheduled] : [] }),
                 delete: (task: { readonly id: ScheduledTaskId }) => Effect.succeed(task),
+                upsert: (input: ScheduledTaskUpsertInput) =>
+                  Effect.sync(() => {
+                    saved = input;
+                    return { task: { ...scheduled!, ...input } as ScheduledTask };
+                  }),
               })),
             ),
           ),
@@ -3639,6 +3645,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           [yield* delegate(scope, { isolation: "worktree" }), inSandboxes],
           [yield* delegate(scope, {}), onMachine],
           [yield* delegate(sandboxed, {}), inSandboxes],
+          [yield* delegate(sandboxed, { isolation: "shared" }), inSandboxes],
         ] as const) {
           const threadId = "threadId" in made ? made.threadId : made.childThreadId!;
           assert.equal(
@@ -3647,8 +3654,23 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           );
           assert.include(made.runtimeModeReason, told);
         }
-        const besideLimited = yield* Effect.flip(delegate(sandboxed, { isolation: "shared" }));
-        assert.include(besideLimited.message, "Omit isolation");
+        // A schedule is held to the limit too when it leaves its thread or its sandbox.
+        for (const [task, change, mode] of [
+          [{ threadId: parentThreadId }, { bindToCurrentThread: false }, "auto-accept-edits"],
+          [own, { place: "machine" }, "auto-accept-edits"],
+          [own, { title: "Renamed" }, "full-access"],
+        ] as const) {
+          scheduled = {
+            ...task,
+            id: scheduledTaskId,
+            projectId,
+            modelSelection: { instanceId: codexInstanceId, model: "gpt-5.4" },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+          } as unknown as ScheduledTask;
+          yield* service.updateScheduledTask(scope, { scheduledTaskId, ...change });
+          assert.equal(saved?.runtimeMode, mode);
+        }
         yield* settings.updateSettings({
           agentTaskMachineMode: "full-access",
           agentTaskSandboxMode: "full-access",

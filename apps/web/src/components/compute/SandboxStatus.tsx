@@ -149,9 +149,7 @@ export function useSandboxBannerItem(
       ) : (
         row
       ),
-      ...(leftOut && connection === "stopped"
-        ? { description: computeLostLabel(leftOut, m) }
-        : {}),
+      ...(leftOut && connection === "stopped" ? { description: computeLostLabel(leftOut, m) } : {}),
       actions: <SandboxWaysOn threadRef={threadRef} status={status} binding={binding} />,
     };
   }

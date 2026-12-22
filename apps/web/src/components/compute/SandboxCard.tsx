@@ -131,10 +131,7 @@ function Cube({
   readonly children: ReactNode;
 }) {
   return (
-    <Popover
-      {...(open === undefined ? {} : { open })}
-      {...(onOpenChange ? { onOpenChange } : {})}
-    >
+    <Popover {...(open === undefined ? {} : { open })} {...(onOpenChange ? { onOpenChange } : {})}>
       <SharedTooltipTrigger
         render={
           <PopoverTrigger
@@ -189,11 +186,7 @@ function BoundCube({ threadRef, status, binding }: BoundProps) {
   return (
     <Cube
       tone={
-        attention || problem || left?.soon
-          ? "attention"
-          : connection === "ready"
-            ? "quiet"
-            : "grey"
+        attention || problem || left?.soon ? "attention" : connection === "ready" ? "quiet" : "grey"
       }
       label={gt`Sandbox: ${{ state }}`}
       hint={

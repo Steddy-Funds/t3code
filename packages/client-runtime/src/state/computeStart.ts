@@ -75,15 +75,19 @@ export function computeMostCost(
   const hours = Math.floor(minutes / 60);
   return minutes % 60 > 0
     ? hours === 0
-      ? resolve(msg`Up to ${{ price }} for ${plural(
-          { count: minutes },
-          { one: part`${{ count: minutes }} minute`, other: part`${{ count: minutes }} minutes` },
-        )}`)
+      ? resolve(
+          msg`Up to ${{ price }} for ${plural(
+            { count: minutes },
+            { one: part`${{ count: minutes }} minute`, other: part`${{ count: minutes }} minutes` },
+          )}`,
+        )
       : resolve(msg`Up to ${{ price }} for ${{ hours }} h ${{ minutes: minutes % 60 }} min`)
-    : resolve(msg`Up to ${{ price }} for ${plural(
-        { count: hours },
-        { one: part`${{ count: hours }} hour`, other: part`${{ count: hours }} hours` },
-      )}`);
+    : resolve(
+        msg`Up to ${{ price }} for ${plural(
+          { count: hours },
+          { one: part`${{ count: hours }} hour`, other: part`${{ count: hours }} hours` },
+        )}`,
+      );
 }
 
 /** A day the spending limits still cover, though they end at midnight after it. */

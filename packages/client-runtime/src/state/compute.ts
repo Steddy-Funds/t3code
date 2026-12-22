@@ -511,9 +511,7 @@ export function computeConnectionNote(
         title: resolve(msg("Sandbox ended")),
         detail: [
           endedDetail(status, time, resolve),
-          ...(leftOut
-            ? [computeLostLabel(leftOut, resolve)]
-            : []),
+          ...(leftOut ? [computeLostLabel(leftOut, resolve)] : []),
         ].join(" "),
       };
     case "unreachable":
@@ -605,9 +603,7 @@ export function computeSandboxRow(
       : resolve(msg("Sandbox ended · none of its files were saved"));
   const time = formatTime(savedAtMs);
   return continues
-    ? resolve(
-        msg`Sandbox ended · your next message starts a new one with the files of ${{ time }}`,
-      )
+    ? resolve(msg`Sandbox ended · your next message starts a new one with the files of ${{ time }}`)
     : resolve(msg`Sandbox ended · its files are saved up to ${{ time }}`);
 }
 

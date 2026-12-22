@@ -411,7 +411,6 @@ function SandboxWaysOn({ threadRef, status, binding }: BoundProps) {
   const { connection, continues, cannotContinue } = status;
   const gt = useGT();
   const { environmentId } = threadRef;
-  const machine = useSandboxHostName(environmentId)(environmentId);
   const allowed = useAtomValue(computeEnvironment.unbind.permissionAtom(environmentId));
   const admin = useAtomValue(computeAdminAtom(environmentId));
   const replaces = computeActions(binding, connection).has("replace");

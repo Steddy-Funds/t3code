@@ -117,11 +117,9 @@ export function computeSandboxChoice(
 }
 
 /**
- * Where a thread goes on from the sandbox it is in, and the request for it once there is nothing
- * left to answer. While that sandbox answers, everything in it comes along (`planned`), also to a
- * new one. Otherwise only the last snapshot is left, and `accepted` gives up what came after it.
- * One that is only reconnecting is waited for. With nothing picked, a new one is made only where no
- * running one is offered.
+ * The move or replacement for the chosen sandbox, once nothing is left to answer. While the current
+ * one answers, everything comes along (`planned`). Otherwise only the last save is left, and
+ * `accepted` gives up what came after it. A new one is chosen only where no running one is offered.
  */
 export function computeMoveChoice(
   binding: ComputeBinding,

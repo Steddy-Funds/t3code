@@ -655,7 +655,6 @@ function WaysOn({
   const { connection, continues, cannotContinue, targetName } = status;
   const { environmentId } = threadRef;
   const gt = useGT();
-  const machine = useSandboxHostName(environmentId)(environmentId);
   const admin = useAtomValue(computeAdminAtom(environmentId));
   const { copyToClipboard } = useCopyToClipboard({ target: NAME_TARGET });
   const actions = computeActions(binding, connection);

@@ -134,7 +134,6 @@ export function ReturnButton({
   ...button
 }: { readonly environmentId: EnvironmentId } & Omit<ButtonProps, "label">) {
   const gt = useGT();
-  const machine = useThreadMachineName(environmentId);
   return useAtomValue(computeEnvironment.unbind.permissionAtom(environmentId)) ? (
     <Button {...button} label={gt`Leave the sandbox…`} />
   ) : null;

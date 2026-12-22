@@ -146,7 +146,6 @@ export function ReturnFromSandbox({
 }: { readonly threadRef: ScopedThreadRef } & Pick<ButtonProps, "tone" | "compact" | "fullWidth">) {
   const m = useMessages();
   const { environmentId } = threadRef;
-  const machine = useThreadMachineName(environmentId);
   return useAtomValue(computeEnvironment.unbind.permissionAtom(environmentId)) ? (
     <SandboxSheetButton
       {...button}

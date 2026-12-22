@@ -3088,7 +3088,14 @@ it.effect("keeps an occupied metered lease charged through cancel, release and e
         .reason,
       "job",
     );
+    const site = { threadId, host: "example.com", port: 443 };
+    const hello = Stream.make(new TextEncoder().encode("hello"));
+    const visit = (actor: ComputeActor) =>
+      service.connect(actor, site, hello).pipe(Stream.decodeText(), Stream.mkString);
+    assert.equal(yield* visit(owner), "hello");
+    assert.equal((yield* visit(other).pipe(Effect.flip)).code, "denied");
     state.revoked = true;
+    assert.equal((yield* visit(owner).pipe(Effect.flip)).reason, "grant");
     assert.equal(
       (yield* service.job(owner, { threadId, jobId }).pipe(Effect.flip)).reason,
       "grant",

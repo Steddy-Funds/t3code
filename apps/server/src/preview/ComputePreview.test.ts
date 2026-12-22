@@ -58,6 +58,7 @@ import { presentAsChrome, ServerBrowserContexts } from "./ServerBrowserContexts.
 const live = NodePtyAdapter.layer.pipe(Layer.provideMerge(NodeServices.layer));
 
 const MIB = 1024 * 1024;
+const PUBLIC_HOST = "public.invalid";
 
 /** Serves HTTP and answers a WebSocket like a dev server's HMR socket; logs what it sees. */
 const SERVICE = `
@@ -213,6 +214,13 @@ const setup = Effect.gen(function* () {
       Layer.provide([
         Layer.succeed(ComputeService, {
           ...compute,
+          // No host on the internet answers in a test, so the sandbox itself does.
+          connect: (actor, input, outgoing) =>
+            input.host === PUBLIC_HOST
+              ? Stream.make(
+                  new TextEncoder().encode("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n"),
+                )
+              : compute.connect(actor, input, outgoing),
           bound: (id) =>
             binding.unreadable
               ? Effect.fail(failure("unavailable", "workspace"))
@@ -529,8 +537,18 @@ it.layer(live, { excludeTestServices: true })("sandbox previews", (it) => {
           .map(({ address }) => `http://${address}:${plain.port}/`),
       ];
       assert.equal(
-        yield* probe(service, [`http://127.0.0.1:${service.port}/`, ...refused]),
-        [`worker ${service.port}`, "no cookie", "reached", ...refused.map(() => "refused")].join(),
+        yield* probe(service, [
+          `http://127.0.0.1:${service.port}/`,
+          `http://${PUBLIC_HOST}/`,
+          ...refused,
+        ]),
+        [
+          `worker ${service.port}`,
+          "no cookie",
+          "reached",
+          "reached",
+          ...refused.map(() => "refused"),
+        ].join(),
       );
       assert.equal(yield* probe(foreign.service, []), `worker ${foreign.service.port},no cookie`);
       for (const decoy of [main, foreign.main, plain]) assert.equal(decoy.connections(), 0);
@@ -682,6 +700,9 @@ it.layer(live, { excludeTestServices: true })("sandbox previews", (it) => {
         const left = yield* takeClosed;
         assert.lengthOf(left, 1);
         assert.deepInclude(left[0], { tabId: inSandbox.tabId });
+        const late = manager.open({ threadId, url, runtime: "server", sandboxed: true });
+        assert.deepInclude(yield* late.pipe(Effect.flip), { reason: "moved" });
+        assert.lengthOf(yield* PubSub.takeUpTo(events, 1), 0);
         yield* openOnServer(threadId, url);
         const [again] = (yield* manager.list({ threadId })).sessions;
         assert.deepInclude(again, { tabId: own.tabId, sandboxed: false });

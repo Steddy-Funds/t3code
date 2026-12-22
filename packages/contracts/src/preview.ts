@@ -463,12 +463,17 @@ export class PreviewServiceError extends Schema.TaggedError<PreviewServiceError>
 /** `bound` comes from older servers, whose browser had no way into a sandbox. */
 export class PreviewSandboxedError extends Schema.TaggedError<PreviewSandboxedError>()(
   "PreviewSandboxedError",
-  { reason: Schema.Literals(["bound", "unknown"]) },
+  { reason: Schema.Literals(["bound", "moved", "unknown"]) },
 ) {
   override get message() {
-    return this.reason === "bound"
-      ? "This thread runs in a sandbox. Update T3 Code on its server to open pages here, or use the desktop or mobile app."
-      : "T3 Code can't tell whether this thread runs in a sandbox, so it opened no page. Try again.";
+    switch (this.reason) {
+      case "bound":
+        return "This thread runs in a sandbox. Update T3 Code on its server to open pages here, or use the desktop or mobile app.";
+      case "moved":
+        return "This thread moved into or out of a sandbox, so T3 Code opened no page. Try again.";
+      case "unknown":
+        return "T3 Code can't tell whether this thread runs in a sandbox, so it opened no page. Try again.";
+    }
   }
 }
 

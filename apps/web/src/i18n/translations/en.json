@@ -24959,7 +24959,7 @@
   "094f10000dc041fc": ["At most ", ["total"], ": ", ["hourly"], " an hour for ", ["duration"]],
   "aa11731d51928f83": "Create a sandbox",
   "a9f909a90c4ce91e": "The browser tab on the server was closed",
-  "d0dc7335c9fca2b4": "Open the page again to see it from the sandbox.",
+  "c84df9e010e1ebc5": "This thread now runs in a sandbox.",
   "537f89799a952b5b": ["Create for ", ["price"]],
   "26aee86fba60817a": "Kind of sandbox",
   "db26d851da457c37": "No other thread can use it until the time is up or you release it.",

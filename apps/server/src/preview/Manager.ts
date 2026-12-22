@@ -44,6 +44,8 @@ export class PreviewManager extends Context.Service<
       input: PreviewOpenInput & {
         readonly automationOwner?: string;
         readonly openerTabId?: string;
+        /** Opens nothing unless the thread is still in a sandbox, or still not, as given here. */
+        readonly sandboxed?: boolean;
         /** Runs before the `opened` event publishes, so subscribers find state keyed by the tab. */
         readonly beforePublish?: (snapshot: PreviewSessionSnapshot) => void;
       },
@@ -192,7 +194,7 @@ const sandboxNavStatus = (
     ...shown,
     description: service
       ? `This thread's sandbox runs no service this tab may open on port ${urlPort(url)}.`
-      : "This thread runs in a sandbox, so its tabs can't open localhost on your machine or on the T3 Code server. Run the server in the sandbox as a service and open its port.",
+      : "This thread runs in a sandbox, so its tabs can't open localhost on your machine or on the T3 Code server. Run the server in the sandbox as a service and open its port, with the preview tunnel turned on in this T3 Code server's settings.",
   };
 };
 
@@ -292,6 +294,8 @@ export const make = Effect.gen(function* PreviewManagerMake() {
       Effect.tapError(({ message }) => Effect.logWarning("binding unreadable", { message })),
       Effect.mapError(() => new PreviewSandboxedError({ reason: "unknown" })),
     );
+    if (input.sandboxed !== undefined && input.sandboxed !== sandboxed)
+      return yield* new PreviewSandboxedError({ reason: "moved" });
     const service = sandboxed && url ? yield* findService(input.threadId, url) : undefined;
     // Persisted client surfaces must not bind to a different tab after a server restart.
     const tabId = `${newPreviewTabId()}${runtime === "server" ? `_${serverEpoch}` : ""}`;

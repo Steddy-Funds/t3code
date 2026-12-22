@@ -16,7 +16,7 @@ interface Helper {
 }
 
 /**
- * Serves file operations from a second worker that runs as the job account. A job shares that
+ * Serves file operations and connections from a second worker that runs as the job account. A job shares that
  * account and may kill or freeze it, so it is started again whenever it ends or stops answering.
  */
 export const makeFileHelper = Effect.fn("ComputeWorker.fileHelper")(function* (options: {
@@ -56,15 +56,17 @@ export const makeFileHelper = Effect.fn("ComputeWorker.fileHelper")(function* (o
     Effect.forkScoped,
   );
 
-  return Effect.fn("ComputeWorker.files")(function* (
+  const running = Effect.suspend(() => Deferred.await(current)).pipe(
+    Effect.timeoutOrElse({
+      duration: PATIENCE,
+      orElse: () => Effect.fail(failure("unavailable", "channel")),
+    }),
+  );
+
+  const request = Effect.fn("ComputeWorker.files")(function* (
     message: Parameters<ComputeWorkerChannel["request"]>[0],
   ) {
-    const { channel, kill } = yield* Effect.suspend(() => Deferred.await(current)).pipe(
-      Effect.timeoutOrElse({
-        duration: PATIENCE,
-        orElse: () => Effect.fail(failure("unavailable", "channel")),
-      }),
-    );
+    const { channel, kill } = yield* running;
     const { command } = message;
     const changes =
       command.kind === "dispatch" && ["write", "patch"].includes(command.operation.kind);
@@ -78,4 +80,9 @@ export const makeFileHelper = Effect.fn("ComputeWorker.fileHelper")(function* (o
       ),
     );
   });
+
+  const tunnel: ComputeWorkerChannel["tunnel"] = (message, outgoing) =>
+    Stream.unwrap(running.pipe(Effect.map(({ channel }) => channel.tunnel(message, outgoing))));
+
+  return { request, tunnel };
 });

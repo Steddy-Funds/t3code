@@ -19,6 +19,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Socket from "effect/socket/Socket";
@@ -108,8 +109,8 @@ export class PreviewTunnel extends Context.Service<
       PreviewTunnelDisabledError | PreviewTunnelServiceError
     >;
     /**
-     * A SOCKS5 listener for the server's own browser: localhost is the sandbox of `threadId`, by
-     * the checks of `connectService`, and everything else reaches public addresses only.
+     * A SOCKS5 listener for the server's own browser. Everything goes out through the sandbox of
+     * `threadId`: localhost by the checks of `connectService`, and of the rest public addresses only.
      */
     readonly sandboxProxy: (
       threadId: ThreadId,
@@ -186,10 +187,18 @@ const make = Effect.gen(function* () {
     const actor = { kind: "thread", threadId } as const;
     const context = yield* Effect.context<never>();
     const runFork = Effect.runForkWith(context);
-    const carry = Effect.fnUntraced(function* (client: NodeNet.Socket, port: number) {
-      const turnedOff = yield* watchTurnedOff;
+    // On macOS each check runs a command, and a page can open dozens of connections at once.
+    const checks = yield* Semaphore.make(4);
+    const openLocal = Effect.fnUntraced(function* (port: number) {
       const service = yield* compute.service(actor, { threadId, port });
-      const open = service && (yield* connectService(actor, service));
+      return service && (yield* connectService(actor, service));
+    });
+    const carry = Effect.fnUntraced(function* (client: NodeNet.Socket, host: string, port: number) {
+      const local = loopbackUrl(`http://${NodeNet.isIPv6(host) ? `[${host}]` : host}/`) !== null;
+      const turnedOff = local ? yield* watchTurnedOff : Effect.never;
+      const open: Effect.Success<ReturnType<typeof connectService>> | null = local
+        ? yield* openLocal(port)
+        : (outgoing) => compute.connect(actor, { threadId, host, port }, outgoing);
       if (!open) return refuse(client, 2);
       client.write(socksReply(0));
       const outgoing = EffectNodeStream.fromReadable<Uint8Array, ComputeFailure>({
@@ -209,15 +218,15 @@ const make = Effect.gen(function* () {
     }, Effect.scoped);
     return yield* makePublicProxy({
       // Chromium can't sign in to a SOCKS5 proxy, and other users of this machine reach its loopback.
-      admits: (client) => Effect.runPromiseWith(context)(ownsConnection(client)),
-      intercept: (client, { host, port, rest }) => {
-        if (!loopbackUrl(`http://${NodeNet.isIPv6(host) ? `[${host}]` : host}/`)) return false;
+      admits: (client) => Effect.runPromiseWith(context)(checks.withPermit(ownsConnection(client))),
+      carry: (client, { host, port, rest }) => {
         client.pause();
         if (rest.length > 0) client.unshift(rest);
         runFork(
-          carry(client, port).pipe(Effect.catchCause(() => Effect.sync(() => refuse(client, 2)))),
+          carry(client, host, port).pipe(
+            Effect.catchCause(() => Effect.sync(() => refuse(client, 2))),
+          ),
         );
-        return true;
       },
     });
   });

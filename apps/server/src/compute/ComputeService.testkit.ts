@@ -72,6 +72,7 @@ const untouched: ComputeService["Service"] = {
   jobEvents: unexpectedStream,
   service: unexpected,
   tunnel: unexpectedStream,
+  connect: unexpectedStream,
   capture: unexpected,
   commits: unexpected,
   bringCommits: unexpected,

@@ -1,6 +1,6 @@
 // Entry point of the bundle a sandbox runs. As root it supervises: the pipe is its whole lifetime,
 // so when stdin closes every job is killed. With `files` it is that supervisor's helper, which
-// opens workspace files as the job account, where a planted link leads to nothing a job can't read.
+// opens workspace files and connections as the job account, so they reach only what a job can.
 // oxlint-disable effecttsgo/node-builtin-import -- This process runs alone in the sandbox, outside the server's services.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
@@ -90,7 +90,7 @@ const main = Effect.gen(function* () {
       target,
       environment,
       account,
-      files: yield* makeFileHelper({
+      helper: yield* makeFileHelper({
         target,
         // Jobs can read this process's environment.
         environment: { PATH: inherited.PATH ?? "", HOME: account.home },

@@ -156,6 +156,7 @@ it.effect("shares a pending preload with a send, retries failed loads, and clean
       instanceId: INSTANCE_ID,
       driver: DRIVER,
       hasNeedsOwnTurn: true,
+      computeV1: true,
       getCapabilities: () => Effect.succeed(CAPABILITIES),
       planSelectionTransition: () => Effect.succeed(turnScopedSelectionTransition()),
       loadModule: () => (++imports === 1 ? coldImport.promise : Promise.resolve()),
@@ -179,6 +180,9 @@ it.effect("shares a pending preload with a send, retries failed loads, and clean
             getCapabilities: () => Effect.succeed(CAPABILITIES),
             planSelectionTransition: () => Effect.succeed(turnScopedSelectionTransition()),
             needsOwnTurn: ({ text }) => Effect.succeed(text.startsWith("/skill")),
+            computeV1: true,
+            computeSignIn: Effect.succeed(false),
+            computeInstructions: Effect.succeed("Spend nothing."),
             openSession: () =>
               Effect.sync(() => {
                 openedLabels.push(dep.label);
@@ -260,6 +264,10 @@ it.effect("shares a pending preload with a send, retries failed loads, and clean
         providerThreadId: ProviderThreadId.make("pt-1"),
       }),
     );
+
+    assert.isTrue(adapter.computeV1);
+    assert.isFalse(yield* adapter.computeSignIn!);
+    assert.strictEqual(yield* adapter.computeInstructions!, "Spend nothing.");
 
     yield* Scope.close(ownerScope, Exit.void);
     assert.deepStrictEqual(finalized, ["attempt-1", "attempt-2"]);

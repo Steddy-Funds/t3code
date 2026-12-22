@@ -20,5 +20,6 @@ export const layerOnMachine = (methods: Partial<ThreadLaunchService["Service"]> 
     threadStart: () => Effect.succeed(null),
     startMachines: unexpected,
     chooseMachine: unexpected,
+    returnToMachine: unexpected,
     ...methods,
   });

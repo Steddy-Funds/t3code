@@ -705,7 +705,11 @@ const launchesThread = McpToolAccess.startsThreads(
             // The project's folder, when named, is a folder of this machine.
             place:
               input.place ??
-              (fromRun ? "sandbox" : input.workspaceStrategy?.type === "root" ? "machine" : undefined),
+              (fromRun
+                ? "sandbox"
+                : input.workspaceStrategy?.type === "root"
+                  ? "machine"
+                  : undefined),
             initialMessage,
             ...(linkOrigin === undefined ? {} : { linkOrigin }),
           });

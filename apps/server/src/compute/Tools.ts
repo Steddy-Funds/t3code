@@ -66,7 +66,8 @@ function tool<A>(name: string, description: string, parameters: Schema.Decoder<A
     const args = yield* decode(payload).pipe(
       Effect.mapError(() => failure("invalid_request", "protocol")),
     );
-    return yield* run(service, actor, { ...args, threadId: actor.threadId }, thread);
+    // Only a tool that reads other threads has a `threadId` to give. The rest refuse one.
+    return yield* run(service, actor, { threadId: actor.threadId, ...args }, thread);
   });
   return { name, description, inputSchema, invoke };
 }
@@ -102,6 +103,8 @@ function broughtOut(found: ComputeCommits) {
     ...(pushProblem ? { problems: [pushProblem.message] } : {}),
   };
 }
+
+const isNotFound = ({ code }: ComputeFailure) => code === "not_found";
 
 const listedRun = ({ runtime, ...run }: ComputeRunRecord) => ({
   ...Struct.pick(run, ["threadId", "runId", "startedAtMs", "endedAtMs", "outcome", "costMicros"]),
@@ -254,19 +257,35 @@ export const computeTools = [
   ),
   tool(
     "list_compute_runs",
-    `List what ran in sandboxes in this thread and in the threads that do a task for it, newest first, ${RUNS_AT_A_TIME} at a time: when, how it ended, with which harness, and what it cost. Runs on the user's machine are not in it. For older ones, pass the last \`startedAtMs\` as \`beforeMs\`. Use read_compute_run for one of them.`,
-    Schema.Struct({ beforeMs: Schema.optionalKey(NonNegativeInt) }),
+    `List what ran in sandboxes in this thread and in the threads that do a task for it, newest first, ${RUNS_AT_A_TIME} at a time: when, how it ended, with which harness, and what it cost. For another thread, pass its \`threadId\`: only a top-level thread with full access may. Runs on the user's machine are not in it. For older ones, pass the last \`startedAtMs\` as \`beforeMs\`. Use read_compute_run for one of them.`,
+    Schema.Struct({
+      threadId: Schema.optionalKey(ThreadId),
+      beforeMs: Schema.optionalKey(NonNegativeInt),
+    }),
     (s, a, i) => s.runs(a, i).pipe(Effect.map((runs) => ({ runs: runs.map(listedRun) }))),
   ),
   tool(
     "read_compute_run",
-    "Read how one run in a sandbox was set up and ended: the files, skills, instructions and permissions it started with, its jobs, outcome and cost. A run that was started again has several `attempts`, newest first. `removed` means that T3 Code no longer has it. `log` and `instructions` give only a size, since the user downloads them in the thread. For a run of another thread in that list, pass its `threadId` as `childThreadId`.",
+    "Read how one run in a sandbox was set up and ended: its `message` and model, the files, skills, instructions and permissions it started with, its jobs, outcome and cost. A run that was started again has several `attempts`, newest first. `removed` means that T3 Code no longer has it. `log` and `instructions` give only a size, since the user downloads them in the thread. For a run of another thread, pass that `threadId` too. To try a run again, give it to t3_thread_launch as `fromRun`.",
     Schema.Struct({
       runId: ComputeRunInput.fields.runId,
-      childThreadId: Schema.optionalKey(ThreadId),
+      threadId: Schema.optionalKey(ThreadId),
     }),
-    (s, a, { runId, threadId, childThreadId }) =>
-      s.run(a, { runId, threadId: childThreadId ?? threadId }),
+    Effect.fnUntraced(function* (s, a, input) {
+      const { attempts, ...run } = yield* s.run(a, input);
+      const request = yield* s
+        .runRequest(a, input)
+        .pipe(Effect.catchIf(isNotFound, () => Effect.succeed(null)));
+      return {
+        ...run,
+        ...(request && {
+          message: request.text,
+          ...(request.attachments && { attachments: request.attachments }),
+          modelSelection: request.modelSelection,
+        }),
+        attempts,
+      };
+    }),
   ),
   tool(
     "request_machine_access",

@@ -624,7 +624,9 @@ it.effect("a thread starts another from a run it may read, with that run's messa
         workspaceStrategy: { type: "root", fromRun: run("run:1") },
       });
       const repeated = launched[0]?.initialMessage?.text ?? "";
-      expect(repeated).toMatch(/^Fix the parser\n\n\(This thread starts from an earlier run\..+\)$/);
+      expect(repeated).toMatch(
+        /^Fix the parser\n\n\(This thread starts from an earlier run\..+\)$/,
+      );
 
       const changed = yield* launch(run("run:1"), { message: "Fix the lexer", modelSelection });
       expect(changed).not.toHaveProperty("attachmentsLeft");

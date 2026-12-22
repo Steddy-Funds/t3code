@@ -197,21 +197,22 @@ const make = Effect.gen(function* () {
         Effect.mapError(() => failure("unavailable", "storage")),
       );
 
-  const runRequest = Effect.fn("ComputePolicy.runRequest")(function* ({
-    threadId,
-    runId,
-  }: ComputeRunInput) {
-    const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], { runIds: [runId] });
-    const run = runs.find(({ id }) => id === runId);
-    const message =
-      run && (yield* threads.getMessagesById(threadId, [run.userMessageId])).get(run.userMessageId);
-    if (!run || !message) return yield* failure("not_found");
-    return {
-      text: message.text,
-      attachments: message.attachments.length,
-      modelSelection: run.modelSelection,
-    };
-  }, Effect.mapError((error) => (isFailure(error) ? error : failure("unavailable", "storage"))));
+  const runRequest = Effect.fn("ComputePolicy.runRequest")(
+    function* ({ threadId, runId }: ComputeRunInput) {
+      const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], { runIds: [runId] });
+      const run = runs.find(({ id }) => id === runId);
+      const message =
+        run &&
+        (yield* threads.getMessagesById(threadId, [run.userMessageId])).get(run.userMessageId);
+      if (!run || !message) return yield* failure("not_found");
+      return {
+        text: message.text,
+        attachments: message.attachments.length,
+        modelSelection: run.modelSelection,
+      };
+    },
+    Effect.mapError((error) => (isFailure(error) ? error : failure("unavailable", "storage"))),
+  );
 
   const mayHoldRaw = Effect.fn("ComputePolicy.mayHoldRaw")(function* (
     thread: OrchestrationV2AppThread,

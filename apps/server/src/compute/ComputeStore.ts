@@ -405,7 +405,7 @@ export const make = Effect.gen(function* () {
           ORDER BY json_extract(record_json, '$.startedAtMs') DESC LIMIT 1`),
       attempts: (threadId, runId) =>
         runs.select(sql`json_extract(record_json, '$.threadId') = ${threadId}
-          AND json_extract(record_json, '$.runId') = ${runId}
+          AND json_extract(record_json, '$.runId') = ${runId} AND ${inThread}
           ORDER BY json_extract(record_json, '$.startedAtMs') DESC`),
       family: (threadId, beforeMs, limit) =>
         runs.select(sql`json_extract(record_json, '$.threadId') IN (

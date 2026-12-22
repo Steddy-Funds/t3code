@@ -10,6 +10,7 @@ import {
   ComputeWorkspaceId,
   EnvironmentId,
   EventId,
+  GuestShareId,
   MessageId,
   ProjectId,
   ProviderInstanceId,
@@ -25,6 +26,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Result from "effect/Result";
 import * as TestClock from "effect/testing/TestClock";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- The scratch folder lives outside the test layers.
 import * as NodeFSP from "node:fs/promises";
@@ -39,11 +41,14 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import { delegation, effectiveAuthority } from "./Authority.ts";
 import { layerStub } from "./ComputeService.testkit.ts";
+import type { ComputeActor } from "./ComputePorts.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import { fingerprint, operationId, ref, sandboxScope } from "./Core.ts";
 import { authorizeOperation, rawTarget } from "./Policy.ts";
 import { rawHost } from "./RawHost.ts";
 import { refusal } from "./Refusals.ts";
+import type { ControllerPorts } from "./Routing.ts";
+import { runs } from "./Runs.ts";
 import { computeTools } from "./Tools.ts";
 
 const layer = EventSink.layer.pipe(
@@ -319,6 +324,75 @@ it.effect("a subagent, fork or side chat starts in its source's sandbox at its r
     yield* remove(owner);
     assert.deepEqual((yield* resolve(fork.id)).grants, []);
     assert.equal((yield* store.bindings.get(fork.id))?.value.binding?.state, "bound");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("only the user's own threads with full access read the runs of any thread", () =>
+  Effect.gen(function* () {
+    const { create, remove, store, threads } = yield* family;
+    const make = Effect.fnUntraced(function* (
+      name: string,
+      origin: Partial<OrchestrationV2AppThread> = {},
+      full = true,
+    ) {
+      const id = ThreadId.make(name);
+      yield* create(id, null, full, origin);
+      return id;
+    });
+    const unrelated = yield* make("unrelated");
+    const refused = [
+      child,
+      grandchild,
+      yield* make("narrower", {}, false),
+      yield* make("planning", { interactionMode: "plan" }),
+      yield* make("guest", {
+        guestShare: {
+          id: GuestShareId.make("share"),
+          host: "guest.example",
+          createdAt: "2026-01-01T00:00:00.000Z",
+          expiresAt: "2026-01-02T00:00:00.000Z",
+          guestName: null,
+          messages: [],
+        },
+      }),
+      yield* make("linked", {
+        linkOrigin: { sessionId: "link", label: "Laptop", access: "full-access" },
+      }),
+      yield* make("sent-here", {
+        delegatedFrom: {
+          environmentId: EnvironmentId.make("elsewhere"),
+          threadId: owner,
+          title: "Parent",
+        },
+      }),
+    ];
+    const { runs: list } = runs({
+      store,
+      policy: {
+        resolve: (actor: ComputeActor, id: ThreadId) =>
+          effectiveAuthority(store, threads, actor, id),
+      },
+    } as ControllerPorts);
+    const read = (threadId: ThreadId, from: ThreadId) =>
+      list({ kind: "thread", threadId }, { threadId: from }).pipe(Effect.result);
+    assert.isTrue(Result.isSuccess(yield* read(owner, unrelated)));
+    for (const id of refused) {
+      const result = yield* read(id, unrelated);
+      assert.equal(Result.isFailure(result) && result.failure.code, "denied", id);
+      // Its own stay readable.
+      assert.isTrue(Result.isSuccess(yield* read(id, id)), id);
+    }
+    const planning = list(
+      {
+        kind: "thread",
+        threadId: owner,
+        modeLimit: { runtimeMode: "full-access", interactionMode: "plan" },
+      },
+      { threadId: unrelated },
+    );
+    assert.equal((yield* Effect.flip(planning)).code, "denied");
+    yield* remove(owner);
+    assert.isTrue(Result.isFailure(yield* read(owner, unrelated)));
   }).pipe(Effect.provide(layer)),
 );
 

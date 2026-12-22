@@ -12,7 +12,7 @@ import type {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
-import type { ComputeActor } from "./ComputePorts.ts";
+import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
 import { failure, lineage, publicResult, required, sameTarget } from "./Core.ts";
 import type { ControllerPorts } from "./Routing.ts";
 
@@ -42,18 +42,32 @@ const importedCommit = ({ revision, bases }: ComputeSnapshotManifest) =>
 const reachedAgent = ({ outcome }: ComputeRunRecord) =>
   outcome !== "admitted" && outcome !== "denied";
 
+/** A child, a guest's thread, a linked server's or one with fewer rights is none. */
+const isOwnFull = (actor: ComputeActor, authority: ComputeAuthority) =>
+  actor.kind === "thread" &&
+  authority.own === true &&
+  authority.runtimeMode === "full-access" &&
+  authority.interactionMode === "default";
+
 /** What ran in sandboxes, for the people who operate the thread and for its own agents. */
 export function runs({ environmentId, store, policy, workspaces }: ControllerPorts) {
-  /** An agent reads the runs of its thread and of the threads that do a task for it. */
+  /**
+   * An agent reads the runs of its thread and of the threads that do a task for it. One of the
+   * user's own threads with full access reads those of every thread here.
+   */
   const mayRead = Effect.fnUntraced(function* (actor: ComputeActor, threadId: ThreadId) {
     if (actor.kind === "client") {
       if (!actor.scopes.includes("orchestration:operate"))
         return yield* failure("denied", "permission");
       return yield* policy.resolve(actor, threadId);
     }
-    if (!(yield* lineage(store, threadId, "fork")).has(actor.threadId))
+    const authority = yield* policy.resolve(actor, actor.threadId);
+    if (
+      !isOwnFull(actor, authority) &&
+      !(yield* lineage(store, threadId, "fork")).has(actor.threadId)
+    )
       return yield* failure("denied", "permission");
-    return yield* policy.resolve(actor, actor.threadId);
+    return authority;
   });
 
   const kept = (file: { readonly sizeBytes: number } | null): ComputeRunKept =>

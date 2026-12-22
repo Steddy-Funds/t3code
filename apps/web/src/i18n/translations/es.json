@@ -26014,6 +26014,7 @@
   "d4e24aeac2602b89": "Cómo instalarlo",
   "c29443cf02d905d6": "Obtener una clave",
   "efaff85d7c31ee42": "Quitar sin guardar",
+  "6834025c038f028b": "Quitar de todos modos",
   "c9f484bacc8c5dfb": "Ninguno se ejecuta, quitar",
   "a8bace16c3342056": "Detenerlos y quitar",
   "a4581b9283039748": "Dónde se inician los hilos nuevos sin sandbox.",
@@ -26045,8 +26046,16 @@
   ],
   "993fea416f9d8fb2": ["Ejecuta esto en ", ["machine"]],
   "65b2bd09ed92bcab": ["¿Quitar ", ["provider"], "?"],
-  "1994f9cb5ba76f42": [
-    "T3 Code no pudo ver que los sandboxes cuyo tiempo terminó se hayan detenido. Comprueba en ",
+  "60d36e899f66e0f4": [
+    ["provider"],
+    " todavía muestra ",
+    ["sandboxes"],
+    " en ejecución, aunque su tiempo terminó. Detenlo allí primero. Después de esto, T3 Code no podrá detenerlo."
+  ],
+  "fb6f816d50210e1a": [
+    "T3 Code no pudo ver que estos sandboxes se hayan detenido: ",
+    ["sandboxes"],
+    ". Comprueba en ",
     ["provider"],
     " que ninguno se ejecuta. Después de esto, T3 Code no podrá detenerlos."
   ],

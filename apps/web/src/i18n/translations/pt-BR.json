@@ -26017,6 +26017,7 @@
   "d4e24aeac2602b89": "Como instalar",
   "c29443cf02d905d6": "Obter uma chave",
   "efaff85d7c31ee42": "Remover sem salvar",
+  "6834025c038f028b": "Remover mesmo assim",
   "c9f484bacc8c5dfb": "Nenhum está rodando, remover",
   "a8bace16c3342056": "Pará-los e remover",
   "a4581b9283039748": "Onde novas threads começam sem um sandbox.",
@@ -26048,8 +26049,16 @@
   ],
   "993fea416f9d8fb2": ["Execute isto em ", ["machine"]],
   "65b2bd09ed92bcab": ["Remover ", ["provider"], "?"],
-  "1994f9cb5ba76f42": [
-    "O T3 Code não conseguiu ver que os sandboxes com tempo esgotado pararam. Verifique em ",
+  "60d36e899f66e0f4": [
+    ["provider"],
+    " ainda mostra ",
+    ["sandboxes"],
+    " em execução, embora o tempo tenha acabado. Pare-o lá primeiro. Depois disso, o T3 Code não poderá pará-lo."
+  ],
+  "fb6f816d50210e1a": [
+    "O T3 Code não conseguiu ver que estes sandboxes pararam: ",
+    ["sandboxes"],
+    ". Verifique em ",
     ["provider"],
     " se nenhum deles está rodando. Depois disso, o T3 Code não poderá pará-los."
   ],

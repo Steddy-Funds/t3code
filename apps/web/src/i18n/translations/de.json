@@ -26077,6 +26077,7 @@
   "d4e24aeac2602b89": "So installierst du es",
   "c29443cf02d905d6": "Schlüssel holen",
   "efaff85d7c31ee42": "Ohne Sichern entfernen",
+  "6834025c038f028b": "Trotzdem entfernen",
   "c9f484bacc8c5dfb": "Keine läuft, entfernen",
   "a8bace16c3342056": "Stoppen und entfernen",
   "a4581b9283039748": "Wo neue Threads ohne Sandbox starten.",
@@ -26108,8 +26109,16 @@
   ],
   "993fea416f9d8fb2": ["Führe dies auf ", ["machine"], " aus"],
   "65b2bd09ed92bcab": [["provider"], " entfernen?"],
-  "1994f9cb5ba76f42": [
-    "T3 Code konnte nicht sehen, dass die Sandboxes nach Ablauf ihrer Zeit gestoppt haben. Prüfe bei ",
+  "60d36e899f66e0f4": [
+    ["provider"],
+    " führt ",
+    ["sandboxes"],
+    " noch als laufend, obwohl die Zeit abgelaufen ist. Stoppe sie zuerst dort. Danach kann T3 Code sie nicht mehr stoppen."
+  ],
+  "fb6f816d50210e1a": [
+    "T3 Code konnte nicht sehen, dass diese Sandboxes gestoppt haben: ",
+    ["sandboxes"],
+    ". Prüfe bei ",
     ["provider"],
     ", dass keine davon läuft. Danach kann T3 Code sie nicht mehr stoppen."
   ],

@@ -11,11 +11,13 @@ import {
   type ComputeAdapter,
   type ComputeWorkerRequest,
 } from "@t3tools/contracts";
+import type * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
@@ -32,7 +34,10 @@ import { routes } from "./computeHttp.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./PeerLinks.testkit.ts";
 
-const box = descriptorOf("adapter-box", "Box", { computeAdapterV1: true });
+const box = descriptorOf("adapter-box", "Box", {
+  computeAdapterV1: true,
+  computePortsV1: true,
+});
 const { environmentId } = box;
 const adapter: ComputeAdapter = {
   adapterId: ComputeAdapterId.make(`boat:${environmentId}`),
@@ -86,7 +91,7 @@ const pair = Effect.gen(function* () {
                   : Effect.fail(failure("unsupported_surface"));
               },
               events: () => Stream.fail(failure("unsupported_surface")),
-              tunnel: () => Stream.fail(failure("unsupported_surface")),
+              tunnel: (_, outgoing) => outgoing,
             }),
         };
       }),
@@ -159,7 +164,7 @@ it.effect(
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.effect("runs a command on the peer itself until its grant ends, and opens no other tunnel", () =>
+it.effect("runs a command on the peer itself until its grant ends, and carries only its ports", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const { peer, calls, links, relay } = yield* pair;
@@ -210,10 +215,21 @@ it.effect("runs a command on the peer itself until its grant ends, and opens no 
       const old = yield* channel.request({ ...request, command: deliver }).pipe(Effect.flip);
       assert.equal(`${old.code} ${old.reason}`, "unsupported_surface protocol");
       const connect = { kind: "connect" as const, port: 5432 };
-      const early = yield* channel
-        .tunnel({ ...request, command: connect }, Stream.empty)
-        .pipe(Stream.runDrain, Effect.flip);
-      assert.equal(`${early.code} ${early.reason}`, "unsupported_surface protocol");
+      const outgoing = yield* Queue.make<Uint8Array, Cause.Done>();
+      yield* Queue.offer(outgoing, Uint8Array.of(1));
+      // Each answer comes before the next is sent, so neither way waits for the other to end.
+      const answers = yield* channel
+        .tunnel({ ...request, command: connect }, Stream.fromQueue(outgoing))
+        .pipe(
+          Stream.tap(([byte = 0]) =>
+            byte < 3 ? Queue.offer(outgoing, Uint8Array.of(byte + 1)) : Queue.end(outgoing),
+          ),
+          Stream.runCollect,
+        );
+      assert.deepEqual(
+        answers.map((bytes) => [...bytes]),
+        [[1], [2], [3]],
+      );
       const message = JSON.stringify(yield* Relay.rawEnvelope(authority, target, request));
       const tunnel = yield* HttpClientRequest.post(url + Relay.PEER_COMPUTE_PATH).pipe(
         HttpClientRequest.setHeader("authorization", `Bearer ${token}`),

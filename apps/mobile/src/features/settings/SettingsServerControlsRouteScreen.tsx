@@ -47,6 +47,13 @@ import {
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { AutoSettleSettingsRows } from "./ThreadSettingsSections";
 import {
+  SANDBOX_DOCKER_NOTE,
+  SANDBOX_DOCKER_TITLE,
+  SANDBOX_SIZE_NOTE,
+  SANDBOX_SIZE_TITLE,
+  sandboxSizeChoices,
+} from "@t3tools/client-runtime/state/compute";
+import {
   T3_TOOLS_TITLE,
   alwaysAllowedCount,
   projectToolApprovals,
@@ -66,6 +73,8 @@ const PAGE_TITLES: Record<SettingsPage, string | Msg> = {
 const PAGE_PROJECT_KEYS: Record<SettingsPage, readonly ProjectScopedServerSettingKey[]> = {
   threads: [
     "defaultThreadEnvMode",
+    "sandboxDocker",
+    "sandboxSize",
     "defaultRuntimeMode",
     "responseStreamingMode",
     "enableAgentBrowserAccess",
@@ -288,6 +297,9 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
       setPendingWrites((count) => count - 1);
     });
   };
+  const hasSandboxes = targets.some(
+    (target) => target.environment.serverConfig.environment.capabilities.computeV1 === true,
+  );
   const disabled = !canWriteSettings || pendingWrites > 0 || !hasConnectedSelection;
   const managed = (...keys: string[]) => managedSettingReason(targets, keys, m);
   // A locked row keeps its explanation and says who manages it.
@@ -392,6 +404,40 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     />
                   ))}
                 </SettingsSection>
+                {hasSandboxes ? (
+                  <>
+                    <SettingsSection title={gt`Sandboxes`}>
+                      <SettingsSwitchRow
+                        icon="cube"
+                        label={m(SANDBOX_DOCKER_TITLE)}
+                        subtitle={managedSubtitle("sandboxDocker", m(SANDBOX_DOCKER_NOTE))}
+                        value={uniform("sandboxDocker")}
+                        disabled={disabledFor("sandboxDocker")}
+                        onValueChange={(value) => write({ sandboxDocker: value })}
+                      />
+                    </SettingsSection>
+                    <SettingsSection
+                      title={m(SANDBOX_SIZE_TITLE)}
+                      footer={managed("sandboxSize") ?? m(SANDBOX_SIZE_NOTE)}
+                      trailing={
+                        pendingWrites === 0 && uniform("sandboxSize") === null ? (
+                          <MixedValuesLabel projectSelected={projectSelected} />
+                        ) : null
+                      }
+                    >
+                      {sandboxSizeChoices(m).map(({ size, label }, index) => (
+                        <SettingsChoiceRow
+                          key={size}
+                          label={label}
+                          selected={uniform("sandboxSize") === size}
+                          separated={index > 0}
+                          disabled={disabledFor("sandboxSize")}
+                          onPress={() => write({ sandboxSize: size })}
+                        />
+                      ))}
+                    </SettingsSection>
+                  </>
+                ) : null}
                 {permissionChoices(
                   "defaultRuntimeMode",
                   gt`Default permissions`,

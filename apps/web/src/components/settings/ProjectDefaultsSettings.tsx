@@ -1,4 +1,11 @@
 import {
+  SANDBOX_DOCKER_NOTE,
+  SANDBOX_DOCKER_TITLE,
+  SANDBOX_SIZE_NOTE,
+  SANDBOX_SIZE_TITLE,
+  sandboxSizeChoices,
+} from "@t3tools/client-runtime/state/compute";
+import {
   DEFAULT_SERVER_SETTINGS,
   type ModelSelection,
   type WorktreeSubmodules,
@@ -125,6 +132,9 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
   );
   const unavailable = connectedEnvironments.length === 0;
   const startsInSandbox = useStartsInSandbox(representative?.environmentId ?? null);
+  const hasSandboxes = connectedEnvironments.some(
+    ({ serverConfig }) => serverConfig?.environment.capabilities.computeV1 === true,
+  );
   const effective = target
     ? resolveProjectSettings(target.settings, null, null, null).settings
     : null;
@@ -372,6 +382,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
           {modelRow}
           {fallbackRow}
           {workspaceRow}
+          {hasSandboxes ? <SandboxRows /> : null}
         </>
       ) : category === "general" ? (
         <>
@@ -410,6 +421,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
             }
           />
           {workspaceRow}
+          {hasSandboxes ? <SandboxRows /> : null}
         </>
       ) : (
         <>
@@ -535,6 +547,84 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
         </>
       )}
     </SettingsSection>
+  );
+}
+
+function SandboxRows() {
+  const searchableSetting = useSearchableSetting();
+  const gt = useGT();
+  const m = useMessages();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const mixedDocker = useScopedSettingsMixed(["sandboxDocker"]);
+  const mixedSize = useScopedSettingsMixed(["sandboxSize"]);
+  const sizes = sandboxSizeChoices(m);
+
+  return (
+    <>
+      <SettingsRow
+        serverScoped
+        settingKeys={["sandboxDocker"]}
+        mixed={mixedDocker}
+        {...searchableSetting("sandbox-docker")}
+        description={m(SANDBOX_DOCKER_NOTE)}
+        resetAction={
+          settings.sandboxDocker ? (
+            <SettingResetButton
+              ariaLabel={gt`Reset Docker in sandboxes to default`}
+              onClick={() => updateSettings({ sandboxDocker: false })}
+            />
+          ) : null
+        }
+        control={
+          <Switch
+            aria-label={m(SANDBOX_DOCKER_TITLE)}
+            mixed={mixedDocker}
+            checked={mixedDocker ? false : settings.sandboxDocker}
+            onCheckedChange={(enabled) => updateSettings({ sandboxDocker: enabled })}
+          />
+        }
+      />
+      <SettingsRow
+        serverScoped
+        settingKeys={["sandboxSize"]}
+        mixed={mixedSize}
+        {...searchableSetting("sandbox-size")}
+        description={m(SANDBOX_SIZE_NOTE)}
+        resetAction={
+          settings.sandboxSize !== DEFAULT_SERVER_SETTINGS.sandboxSize ? (
+            <SettingResetButton
+              ariaLabel={gt`Reset sandbox size to default`}
+              onClick={() => updateSettings({ sandboxSize: DEFAULT_SERVER_SETTINGS.sandboxSize })}
+            />
+          ) : null
+        }
+        control={
+          <Select
+            value={mixedSize ? null : settings.sandboxSize}
+            onValueChange={(value) => {
+              if (value) updateSettings({ sandboxSize: value });
+            }}
+          >
+            <SelectTrigger size="sm" aria-label={m(SANDBOX_SIZE_TITLE)}>
+              <SelectValue>
+                {(value: string | null) =>
+                  sizes.find(({ size }) => size === value)?.label ??
+                  gt({ context: "values differ across targets" })`Mixed`
+                }
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
+              {sizes.map(({ size, label }) => (
+                <SelectItem key={size} value={size}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        }
+      />
+    </>
   );
 }
 

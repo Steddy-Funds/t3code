@@ -1,4 +1,5 @@
 import { idleCompactionModeLabel } from "@t3tools/client-runtime/contract-labels";
+import { sandboxSizeChoices } from "@t3tools/client-runtime/state/compute";
 import {
   DEFAULT_SERVER_SETTINGS,
   globalIdleCompaction,
@@ -104,6 +105,9 @@ function formatValue(
     }
     if (key === "worktreeSubmodules" && value in WORKTREE_SUBMODULES_LABELS) {
       return resolve(WORKTREE_SUBMODULES_LABELS[value as WorktreeSubmodules]);
+    }
+    if (key === "sandboxSize") {
+      return sandboxSizeChoices(resolve).find(({ size }) => size === value)?.label ?? value;
     }
     if (key === "pullRequestMergeMethod" && value in PULL_REQUEST_MERGE_METHOD_LABELS) {
       return resolve(

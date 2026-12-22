@@ -1,4 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { SANDBOX_DOCKER_TITLE, SANDBOX_SIZE_TITLE } from "@t3tools/client-runtime/state/compute";
 
 import { useAtomValue } from "@effect/atom-react";
 import { MachineStressedNotificationSetting, NotificationSettings } from "./NotificationSettings";
@@ -669,6 +670,12 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.defaultThreadEnvMode !== DEFAULT_UNIFIED_SETTINGS.defaultThreadEnvMode
       ? [gt`New thread mode`]
       : []),
+    ...(settings.sandboxDocker !== DEFAULT_UNIFIED_SETTINGS.sandboxDocker
+      ? [messages(SANDBOX_DOCKER_TITLE)]
+      : []),
+    ...(settings.sandboxSize !== DEFAULT_UNIFIED_SETTINGS.sandboxSize
+      ? [messages(SANDBOX_SIZE_TITLE)]
+      : []),
     ...(settings.newWorktreesStartFromOrigin !==
     DEFAULT_UNIFIED_SETTINGS.newWorktreesStartFromOrigin
       ? [gt`New worktrees start from remote`]
@@ -813,6 +820,8 @@ export function useSettingsRestore(onRestored?: () => void) {
       automaticGitFetchInterval: DEFAULT_UNIFIED_SETTINGS.automaticGitFetchInterval,
       providerHealthRefreshInterval: DEFAULT_UNIFIED_SETTINGS.providerHealthRefreshInterval,
       defaultThreadEnvMode: DEFAULT_UNIFIED_SETTINGS.defaultThreadEnvMode,
+      sandboxDocker: DEFAULT_UNIFIED_SETTINGS.sandboxDocker,
+      sandboxSize: DEFAULT_UNIFIED_SETTINGS.sandboxSize,
       newWorktreesStartFromOrigin: DEFAULT_UNIFIED_SETTINGS.newWorktreesStartFromOrigin,
       addProjectBaseDirectory: DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory,
       ghqCloneLayout: DEFAULT_UNIFIED_SETTINGS.ghqCloneLayout,

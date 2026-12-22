@@ -36,6 +36,7 @@ import type {
   EnvironmentId,
   ProviderInteractionMode,
   RuntimeMode,
+  SandboxSize,
   ScheduledTaskId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -82,6 +83,11 @@ export interface ComputeAuthority {
   readonly own?: boolean;
 }
 
+export interface ProjectSandbox {
+  readonly docker: boolean;
+  readonly size: SandboxSize;
+}
+
 export interface ComputePolicyPort {
   /** What the user calls the machine this server runs on. */
   readonly thisMachine: Effect.Effect<string>;
@@ -89,6 +95,8 @@ export interface ComputePolicyPort {
   readonly grantScope: (actor: ComputeActor, input: ComputeGrantInput) => Result<ComputeGrantScope>;
   /** Whether a turn is under way. In a store transaction no other can begin until that is over. */
   readonly inTurn: (threadId: ThreadId) => Result<boolean>;
+  /** What its project asks for the sandboxes T3 makes for it. */
+  readonly projectSandbox: (threadId: ThreadId) => Result<ProjectSandbox>;
   /** This machine first, then the linked ones. `mayAsk` says whether a person can give them. */
   readonly machines: (
     authority: ComputeAuthority,

@@ -1,16 +1,17 @@
-import type {
-  ComputeBindingStatus,
-  ComputeInventory,
-  ComputeLeftOut,
-  ComputeResources,
-  ComputeSandboxes,
-  ComputeSandboxStart,
-  ComputeStartPlace,
-  ComputeStartProblem,
-  ComputeThreadStart,
-  RuntimeMode,
-  WorktreeSetupSnapshot,
-  WorktreeSetupStageId,
+import {
+  type ComputeBindingStatus,
+  type ComputeInventory,
+  type ComputeLeftOut,
+  type ComputeResources,
+  type ComputeSandboxes,
+  type ComputeSandboxStart,
+  type ComputeStartPlace,
+  type ComputeStartProblem,
+  type ComputeThreadStart,
+  type RuntimeMode,
+  SANDBOX_SIZES,
+  type WorktreeSetupSnapshot,
+  type WorktreeSetupStageId,
 } from "@t3tools/contracts";
 import { type M, msg, part, plural } from "gt-i18n";
 
@@ -258,6 +259,24 @@ export function sandboxStartCopy(
                 ),
       });
     }
+    case "size":
+      return copy(resolve(msg("This project’s sandbox size doesn’t fit")), {
+        fix: "limits",
+        line: resolve(
+          msg(
+            "It is larger than the limits or any provider allow. Choose a smaller size in the project’s settings, or raise the limits.",
+          ),
+        ),
+      });
+    case "no_docker":
+      return copy(resolve(msg("No provider here can run Docker in a sandbox")), {
+        fix: "settings",
+        line: resolve(
+          msg(
+            "Turn off Docker in sandboxes in the project’s settings, or update T3 Code on the machine that runs the sandboxes.",
+          ),
+        ),
+      });
     case "spending_cap": {
       const { spend, limitsEndAtMs } = problem;
       return copy(resolve(msg("Spending limit reached")), {
@@ -469,8 +488,6 @@ export function computeActivityLabel(
     : resolve(msg`Idle ${{ hours: Math.floor(minutes / 60) }} h`);
 }
 
-const DEFAULT_SANDBOX = { cpuMillicores: 2000, memoryBytes: 4 * 1024 ** 3 };
-
 /** How many more sandboxes of the size a new thread gets fit into what is left of `limit`. */
 export const computeSandboxesLeft = (
   limit: Pick<ComputeResources, "cpuMillicores" | "memoryBytes">,
@@ -480,8 +497,8 @@ export const computeSandboxesLeft = (
     0,
     Math.floor(
       Math.min(
-        (limit.cpuMillicores - inUse.cpuMillicores) / DEFAULT_SANDBOX.cpuMillicores,
-        (limit.memoryBytes - inUse.memoryBytes) / DEFAULT_SANDBOX.memoryBytes,
+        (limit.cpuMillicores - inUse.cpuMillicores) / SANDBOX_SIZES.standard.cpuMillicores,
+        (limit.memoryBytes - inUse.memoryBytes) / SANDBOX_SIZES.standard.memoryBytes,
       ),
     ),
   );

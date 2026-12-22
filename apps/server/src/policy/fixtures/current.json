@@ -130,6 +130,8 @@
     "reviewGuideInstructions": { "value": "", "locked": true },
     "reviewGuideModelSelection": { "value": null, "locked": true },
     "reviewGuidesEnabled": { "value": false, "locked": true },
+    "sandboxDocker": { "value": false, "locked": true },
+    "sandboxSize": { "value": "standard", "locked": true },
     "secretProviders": { "value": {}, "locked": true },
     "servedSites": { "value": { "publicExposeCommand": [] }, "locked": true },
     "sidebarAutoSettleAfterDays": { "value": 7, "locked": true },

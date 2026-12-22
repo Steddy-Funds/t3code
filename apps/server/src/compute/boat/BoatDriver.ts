@@ -263,6 +263,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
 
   const provider: SandboxProvider = {
     label: "Boat",
+    docker: true,
     local: false,
     available: isInstalled(command).pipe(Effect.provideContext(services)),
     sizes: SIZES,

@@ -327,17 +327,17 @@ export function snapshots(ports: ControllerPorts) {
     }
     const { digest, leftOut } = saved.snapshot;
     if (!leftOut) return digest;
-    const unsavable = leftOut.files.find(
-      ({ reason }) => reason === "link" || reason === "repository",
-    );
-    return yield* parentUnsaved(
-      unsavable?.reason === "link"
-        ? failure("denied", "roots")
-        : unsavable
-          ? failure("unsupported_surface", "workspace")
-          : failure("approval_required", "workspace"),
-      leftOut.files.map(({ path }) => path),
-    );
+    const named = (...reasons: ReadonlyArray<(typeof leftOut.files)[number]["reason"]>) =>
+      leftOut.files.filter(({ reason }) => reasons.includes(reason)).map(({ path }) => path);
+    const [links, repositories] = [named("link"), named("repository")];
+    return yield* links.length
+      ? parentUnsaved(failure("denied", "roots"), links)
+      : repositories.length
+        ? parentUnsaved(failure("unsupported_surface", "workspace"), repositories)
+        : parentUnsaved(
+            failure("approval_required", "workspace"),
+            named("size", "hard_link", "name"),
+          );
   });
   const bringChildWork = childWork(ports, { lockOf, capture, bringCommits, readCommits });
   return { parentFiles, capture, commits, bringCommits, bringChildWork, snapshot };

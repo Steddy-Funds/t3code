@@ -81,6 +81,9 @@ export const ComputeReceipt = Schema.Struct({
   ),
   adapterId: Schema.optionalKey(ComputeAdapterId),
   product: Schema.optionalKey(TrimmedNonEmptyString),
+  docker: Schema.optionalKey(Schema.Literal(true)),
+  /** Asked for by the thread itself, so it gets Docker again when it goes on after this one. */
+  dockerAsked: Schema.optionalKey(Schema.Literal(true)),
   target: Schema.optionalKey(ComputeTargetRef),
   holdId: Schema.optionalKey(ComputeHoldId),
   jobId: Schema.optionalKey(ComputeJobId),

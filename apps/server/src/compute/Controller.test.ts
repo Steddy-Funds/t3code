@@ -513,11 +513,22 @@ const fixture = Effect.fn("compute.fixture")(function* (
         Effect.as(
           Effect.suspend(() => state.whileSaving),
           {
-            digest: fingerprint([access.workspaceId, state.leftOut, state.ownWithheld]),
+            digest: fingerprint([
+              access.workspaceId,
+              state.leftOut,
+              state.ownWithheld,
+              state.refsLeft,
+            ]),
             workspaceId: access.workspaceId,
             revision: ++state.revision,
             policyRevision: access.policyRevision,
-            bases: [{ root: access.roots[0]!, commit: null, treeDigest: (state.refsLeft ? "d" : "e").repeat(64) }],
+            bases: [
+              {
+                root: access.roots[0]!,
+                commit: null,
+                treeDigest: (state.refsLeft ? "d" : "e").repeat(64),
+              },
+            ],
             entries: [
               {
                 root: 0,
@@ -2283,7 +2294,8 @@ it.effect.each([
     else assert.notProperty(stayed, "move");
     if (told) assert.deepInclude(stayed.move?.problem, { ...problem });
     const made = creates();
-    if (yield* statusOf("box 2")) yield* eventually(Effect.map(statusOf("box 2"), (is) => is === "stopping"));
+    if (yield* statusOf("box 2"))
+      yield* eventually(Effect.map(statusOf("box 2"), (is) => is === "stopping"));
 
     breaks(false);
     if (what === "a spent cap") {

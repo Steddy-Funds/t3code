@@ -179,7 +179,7 @@ export function extension(ports: ControllerPorts, refusals: Refusals) {
     receipt: ComputeReceipt,
   ) {
     const paid = yield* store.transaction(pay(target, receipt));
-    if (!paid || "problem" in paid) return paid?.problem ?? null;
+    if (!paid || !("route" in paid)) return paid?.problem ?? null;
     const { untilMs, before, route } = paid;
     yield* transport(ports, target.environmentId)
       .extend(route, ref(target), untilMs)

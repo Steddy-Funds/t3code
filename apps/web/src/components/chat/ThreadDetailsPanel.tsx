@@ -33,7 +33,7 @@ import { ThreadServersPanel } from "./ThreadServersPanel";
 import { ThreadSitesPanel } from "./ThreadSitesPanel";
 import { ThreadDetailsResources } from "./ThreadDetailsResources";
 import { useOpenThreadSandboxed } from "../../state/compute";
-import { ThreadDetailsSandbox } from "../compute/SandboxStatus";
+import { ThreadDetailsSandbox } from "../compute/SandboxCard";
 import { ThreadDetailsCost } from "./ThreadDetailsCost";
 import {
   ThreadDetailsContext,

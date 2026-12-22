@@ -17,6 +17,7 @@ import {
   COMPUTE_MICROS,
   COMPUTE_STRATEGIES,
   COMPUTE_STRATEGY_LABELS,
+  computeClosesBrowser,
   computeCreatesUnasked,
   computeFirstSizes,
   computeNewProvider,
@@ -64,6 +65,7 @@ import { Switch } from "../ui/switch";
 import { AddComputeProviderDialog } from "./AddComputeProviderDialog";
 import { ComputeAmountInput, ComputeError, ComputeProviderIcon } from "./ComputeProviderFields";
 import { ComputeProviderRow } from "./ComputeProviderRow";
+import { DockerSetupNotes, DockerSetupProgress } from "./DockerSetup";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
@@ -247,7 +249,7 @@ function Providers({
   const gt = useGT();
   const m = useMessages();
   const searchable = useSearchableSetting()("sandboxes");
-  const { orderProviders, saveProvider } = useComputeProviderRequests(environmentId);
+  const { orderProviders, saveProvider, setUpProvider } = useComputeProviderRequests(environmentId);
   const { pending, error, send } = useSandboxRequest();
   const [adding, setAdding] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
@@ -273,6 +275,10 @@ function Providers({
   };
   const docker = setup?.kinds.find(({ provider }) => provider === "sbx");
   const installed = docker !== undefined && docker.problem === undefined;
+  const dockerSetup = setup?.docker;
+  const inProgress = dockerSetup?.state ?? null;
+  const offered = inProgress === null && (installed || Boolean(dockerSetup?.installer));
+  const startsInSandbox = setup?.budget?.policy.startInSandbox !== false;
   return (
     <SettingsSection
       id={searchable.id}
@@ -311,6 +317,14 @@ function Providers({
         </div>
       }
     >
+      {dockerSetup && inProgress ? (
+        <DockerSetupProgress
+          environmentId={environmentId}
+          machine={machine}
+          installer={dockerSetup.installer}
+          state={inProgress}
+        />
+      ) : null}
       {providers.length === 0 ? (
         <Empty size="compact">
           <EmptyMedia variant="icon">
@@ -322,18 +336,46 @@ function Providers({
             </EmptyTitle>
             <EmptyDescription>
               {gt`Threads run on ${{ machine }}.`}
-              {installed ? <> {gt`Docker Sandboxes is installed.`}</> : null}
+              {installed ? (
+                <> {gt`Docker Sandboxes is installed.`}</>
+              ) : dockerSetup?.installer === null ? (
+                <>
+                  {" "}
+                  {gt`Docker Sandboxes needs Ubuntu 24.04 or later, macOS 14 or later on Apple silicon, or Windows 11 on an Intel or AMD processor.`}
+                </>
+              ) : null}
             </EmptyDescription>
           </EmptyHeader>
+          {setup && offered ? (
+            <EmptyContent>
+              <div className="text-muted-foreground text-xs">
+                {dockerSetup ? (
+                  <DockerSetupNotes
+                    machine={machine}
+                    installer={dockerSetup.installer}
+                    installed={installed}
+                    startsInSandbox={startsInSandbox}
+                  />
+                ) : (
+                  <>
+                    {computeClosesBrowser(machine, m)}
+                    {startsInSandbox ? (
+                      <> {gt`Once it is on, new threads start in a sandbox.`}</>
+                    ) : null}
+                  </>
+                )}
+              </div>
+            </EmptyContent>
+          ) : null}
           {setup ? (
             <EmptyContent className="flex-row justify-center">
-              {installed ? (
+              {docker && offered ? (
                 <Button
                   size="sm"
                   disabled={pending}
                   onClick={() =>
                     void send(
-                      saveProvider(
+                      (dockerSetup ? setUpProvider : saveProvider)(
                         computeNewProvider(
                           docker,
                           {
@@ -350,12 +392,18 @@ function Providers({
                     )
                   }
                 >
-                  <T>Turn on</T>
+                  {pending ? (
+                    <T>Turning on…</T>
+                  ) : installed ? (
+                    <T>Turn on</T>
+                  ) : (
+                    <T>Install and turn on</T>
+                  )}
                 </Button>
               ) : null}
               <Button
                 size="sm"
-                variant={installed ? "outline" : "default"}
+                variant={offered ? "outline" : "default"}
                 onClick={() => setAdding(true)}
               >
                 <PlusIcon />

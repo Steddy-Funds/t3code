@@ -49,6 +49,11 @@ export interface SandboxProvider {
   readonly sizes: ReadonlyArray<ComputeSize>;
   /** Asks who is signed in and what may still be made. Fails if nothing can be made at all. */
   readonly check: Effect.Effect<ComputeProviderCheck, ComputeFailure>;
+  /**
+   * Changes the host's own setting, so that nothing in a sandbox opens pages in its browser. Only
+   * after a person asked for it: it holds for sandboxes T3 didn't make, too.
+   */
+  readonly closeBrowser?: Effect.Effect<void, ComputeFailure>;
   /** How many more sandboxes fit, after the last check. */
   readonly room: (check: ComputeProviderCheck | null) => number;
   /** The complete listing, or a failure. A partial one could pass for proof that a sandbox ended. */

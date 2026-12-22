@@ -5,19 +5,37 @@ import type {
   SDKMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { ComputeSessionContext } from "@t3tools/contracts";
+import { compareSemverVersions } from "@t3tools/shared/semver";
+import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
+import type { ChildProcessSpawner } from "effect/process";
 
-import type { harnessProfile, HarnessRefused } from "../../compute/HarnessProfile.ts";
-import { signsInElsewhere } from "../../compute/HarnessProfile.ts";
+import type { harnessProfile } from "../../compute/HarnessProfile.ts";
+import { HarnessRefused, harnessVersion, signsInElsewhere } from "../../compute/HarnessProfile.ts";
 import { computeInstructions, newsText } from "../../compute/Launch.ts";
 import { isBoundTool } from "../../compute/Tools.ts";
 import type { ClaudeAgentSdkQueryOptions } from "./ClaudeAdapter.ts";
-import type * as Effect from "effect/Effect";
 
 type Profile = Effect.Success<ReturnType<typeof harnessProfile>>;
 
 const SERVER = "t3-code";
 const TOOL_PREFIX = `mcp__${SERVER}__`;
+
+/** The first Claude Code that keeps every locked setting below. */
+export const FIRST_ISOLATED = "2.1.290";
+
+/** The installed version, if a sandbox session may start on it. */
+export const preflight = Effect.fn("ComputeClaude.preflight")(function* (
+  spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
+  binary: string,
+  profile: Pick<Profile, "cwd" | "env">,
+) {
+  const version = yield* harnessVersion(spawner, "claude", binary, profile);
+  if (compareSemverVersions(version, FIRST_ISOLATED) >= 0) return version;
+  return yield* new HarnessRefused({
+    detail: `This thread’s Claude Code is ${version}. A sandbox thread needs Claude Code ${FIRST_ISOLATED} or later. Update Claude Code on this server in Settings or with \`claude update\`, then send the message again.`,
+  });
+});
 
 const lockedSettings = {
   disableAllHooks: true,

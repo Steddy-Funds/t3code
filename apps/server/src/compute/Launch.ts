@@ -77,7 +77,7 @@ const startChangesText = {
 
 /** For a thread in a sandbox without Docker. */
 export const DOCKER_BY_USER =
-  "For work that needs Docker, tell the user to turn on Docker in sandboxes for this project in Settings, Threads, and then to choose Move to another sandbox under Sandbox… in this thread's menu. Until then, do the work that needs none.";
+  "For work that needs Docker, tell the user to turn on Docker in sandboxes for this project in Settings, Threads, and then to choose New sandbox… under Sandbox… in this thread's menu. Until then, do the work that needs none.";
 
 export function computeInstructions(context: ComputeSessionContext) {
   const {
@@ -299,6 +299,9 @@ const noSandbox = {
   not_allowed: "T3 may not make a sandbox without asking here",
   limits_ended: "The time that the user's limits allow sandboxes for is over",
   spending_cap: "The user's spending limit leaves nothing for another sandbox",
+  size: "The sandbox size of this project is larger than the limits or any provider allow",
+  provider_off: "The provider picked for this thread's sandboxes is switched off or removed",
+  provider_asks: "The provider picked for this thread's sandboxes creates none without asking",
 } satisfies Record<NoWayBack, string>;
 
 /** Said to an agent that leaves nothing behind which T3 can see. */
@@ -328,9 +331,18 @@ export const oneWayProblem = ({
     .filter(Boolean)
     .join(" ");
 
+const wayBack = {
+  not_allowed: "turn on Create without asking in the sandbox settings",
+  limits_ended: "change the limits in the sandbox settings",
+  spending_cap: "change the limits in the sandbox settings",
+  size: "choose a smaller size for the project or raise the limits",
+  provider_off: "turn that provider on or pick another for this thread",
+  provider_asks: "turn on Create without asking there or pick another provider for this thread",
+} satisfies Record<NoWayBack, string>;
+
 /** Why the agent that asked to go back stays. */
 export const noWayBackProblem = (why: NoWayBack) =>
-  `${noSandbox[why]}, so this thread can't go back to one by itself. Go on here. If the work needs a sandbox, tell the user, who can ${why === "not_allowed" ? "turn on Create without asking" : "change the limits"} in the sandbox settings.`;
+  `${noSandbox[why]}, so this thread can't go back to one by itself. Go on here. If the work needs a sandbox, tell the user, who can ${wayBack[why]}.`;
 
 const switchProblems = {
   unsaved:

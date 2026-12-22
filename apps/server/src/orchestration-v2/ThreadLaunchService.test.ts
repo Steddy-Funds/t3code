@@ -3,6 +3,7 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import {
   AuthSessionId,
   CommandId,
+  type ComputeAdapterId,
   type ComputeDigest,
   EventId,
   GitCommandError,
@@ -966,10 +967,12 @@ const layerStarts = (
   startSandbox: ComputeService["Service"]["startSandbox"],
   parentFiles: ComputeService["Service"]["parentFiles"] = () => Effect.succeed(null),
   runSource: ComputeService["Service"]["runSource"] = () => Effect.die("unexpected run"),
+  startPlace: ComputeService["Service"]["startPlace"] = () =>
+    Effect.succeed({ default: "sandbox" }),
 ) => {
   const dropSandbox = vi.fn(() => Effect.void);
   const layer = layerStub({
-    startPlace: () => Effect.succeed({ default: "sandbox" as const }),
+    startPlace,
     binding: (_, { threadId }) => Effect.succeed({ threadId, revision: 0, binding: null }),
     bound: () => Effect.succeed(false),
     parentFiles,
@@ -995,12 +998,21 @@ const awaitRunStatus = Effect.fn(function* (threadId: ThreadId, status: string) 
 
 it.effect("starts a thread in its sandbox, and again for the next message after a failure", () => {
   const sources: Array<unknown> = [];
-  const compute = layerStarts(({ source }) => {
-    sources.push(source);
-    return sources.length === 1
-      ? Effect.fail(cannotStart({ reason: "no_answer" }, { adapterName: "Docker Sandboxes" }))
-      : Effect.succeed({ adapterName: "Docker Sandboxes" });
-  });
+  const sandboxAdapterId = "adapter:docker" as ComputeAdapterId;
+  const picked: Array<unknown> = [];
+  const compute = layerStarts(
+    ({ source, only }) => {
+      sources.push(source);
+      picked.push(only);
+      return sources.length === 1
+        ? Effect.fail(cannotStart({ reason: "no_answer" }, { adapterName: "Docker Sandboxes" }))
+        : Effect.succeed({ adapterName: "Docker Sandboxes" });
+    },
+    undefined,
+    undefined,
+    // The picked provider itself says why it makes none, so that the reason has its name.
+    () => Effect.succeed(null),
+  );
   const harness = makeSandboxFixture({
     adapters: [{ ...codexAdapter, computeV1: true }],
     compute: compute.layer,
@@ -1014,7 +1026,7 @@ it.effect("starts a thread in its sandbox, and again for the next message after 
         command: "command:launch:sandbox",
         thread: "thread:launch:sandbox",
         message: "First message",
-        workspace: { type: "worktree", baseRef: "main" },
+        workspace: { type: "worktree", baseRef: "main", sandboxAdapterId },
       }),
       place: "sandbox",
     });
@@ -1051,6 +1063,7 @@ it.effect("starts a thread in its sandbox, and again for the next message after 
       { commit: "a".repeat(40), branch: "main" },
       { commit: "a".repeat(40), branch: "main" },
     ]);
+    assert.deepEqual(picked, [sandboxAdapterId, sandboxAdapterId]);
     assert.isNull(started.thread.worktreePath);
 
     // A commit is no branch, so the sandbox gets none that is called like it.
@@ -1059,7 +1072,12 @@ it.effect("starts a thread in its sandbox, and again for the next message after 
         command: "command:launch:commit",
         thread: "thread:launch:commit",
         message: "First message",
-        workspace: { type: "worktree", baseRef: "a".repeat(40), startFromOrigin: true },
+        workspace: {
+          type: "worktree",
+          baseRef: "a".repeat(40),
+          startFromOrigin: true,
+          sandboxAdapterId,
+        },
       }),
       place: "sandbox",
     });
@@ -1856,18 +1874,29 @@ it.effect(
   },
 );
 
-it.effect(
-  "makes no sandbox for an agent whose version it has to look up first and is too old",
-  () => {
+it.effect.each([
+  {
+    driver: "codex",
+    installed: "0.177.4",
+    needs: { agentName: "Codex", minimumVersion: "0.179.0" },
+  },
+  {
+    driver: "claudeAgent",
+    installed: "2.1.289",
+    needs: { agentName: "Claude Code", minimumVersion: "2.1.290" },
+  },
+])(
+  "makes no sandbox for a $driver whose version it has to look up first and is too old",
+  ({ driver, installed, needs }) => {
     const making = vi.fn(() => Effect.succeed({}));
     const provider = (installedVersion: string | null) =>
       ({ instanceId: modelSelection.instanceId, installedVersion, version: null }) as never;
     const harness = makeSandboxFixture({
-      adapters: [{ ...codexAdapter, computeV1: true }],
+      adapters: [{ ...codexAdapter, driver: ProviderDriverKind.make(driver), computeV1: true }],
       compute: layerStarts(making).layer,
       git: sandboxGit,
       providers: [provider(null)],
-      refreshedProviders: [provider("0.177.4")],
+      refreshedProviders: [provider(installed)],
     });
     return Effect.gen(function* () {
       const launches = yield* ThreadLaunch.ThreadLaunchService;
@@ -1881,10 +1910,10 @@ it.effect(
       });
       const { turnItems } = yield* awaitRunStatus(threadId, "failed");
       const item = turnItems.find(({ type }) => type === "error");
-      assert.equal(
-        item?.type === "error" && item.failure.sandbox?.problem?.reason,
-        "agent_version",
-      );
+      assert.deepEqual(item?.type === "error" && item.failure.sandbox?.problem, {
+        reason: "agent_version",
+        ...needs,
+      });
       expect(making).not.toHaveBeenCalled();
     }).pipe(Effect.provide(harness.layer));
   },

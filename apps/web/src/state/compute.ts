@@ -8,6 +8,7 @@ import {
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   type ComputeCaptureExceptions,
+  type ComputeEligibility,
   type ComputeThreadStart,
   type EnvironmentId,
   type OrchestrationV2Run,
@@ -21,11 +22,11 @@ import { createThreadDialog } from "../components/chat/threadOverlayRetention";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { randomUUID } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { useThreadShell } from "./entities";
+import { useQuietThreadShell, useThreadShell } from "./entities";
 import { useEnvironmentIdentities, useEnvironmentProviders } from "./environments";
 import { useLinkedEnvironments } from "./peerLinks";
 import { environmentSummaries } from "./presentation";
-import { useEnvironmentQueryData } from "./query";
+import { useEnvironmentQuery, useEnvironmentQueryData } from "./query";
 import { serverEnvironment } from "./server";
 import { environmentThreadDetails } from "./threads";
 
@@ -133,12 +134,34 @@ export function useNewThreadPlace(thread: ComputeNewThread | null): ComputeThrea
   return useEnvironmentQueryData(thread !== null && supported ? sandboxes.startAtom(thread) : null);
 }
 
-export const sandboxDialog = createThreadDialog<
+/**
+ * Where a new sandbox for a sandboxed thread can be made now. The server runs Git for each answer,
+ * so ask only while it is shown.
+ */
+export function useNewSandboxOffer({ environmentId, threadId }: ScopedThreadRef) {
+  const shell = useQuietThreadShell({ environmentId, threadId });
+  return useEnvironmentQuery(
+    shell &&
+      sandboxes.startAtom({
+        environmentId,
+        projectId: shell.projectId,
+        providerInstanceId: shell.modelSelection.instanceId,
+        runtimeMode: shell.runtimeMode,
+        interactionMode: shell.interactionMode,
+      }),
+  );
+}
+
+export type SandboxDialogStep =
+  | "new"
   | "move"
   | "return"
   | "commits"
+  | "access"
   | { readonly kind: "approve"; readonly exceptions: ComputeCaptureExceptions }
->("compute:dialog-thread");
+  | { readonly kind: "reserve"; readonly option: ComputeEligibility };
+
+export const sandboxDialog = createThreadDialog<SandboxDialogStep>("compute:dialog-thread");
 export const openSandboxDialog = sandboxDialog.open;
 
 /** Opens on a run of the thread. */

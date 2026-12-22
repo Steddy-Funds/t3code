@@ -241,7 +241,7 @@ function Return({ threadRef, status, binding, machine, request, go, onClose }: S
   );
 }
 
-/** Takes the cheapest sandbox that may be made without asking, as the web's dialog does first. */
+/** Makes one at the thread's own provider, else the cheapest that may be made without asking. */
 function NewSandbox({ threadRef, status, binding, request, onClose }: StepProps) {
   const { environmentId, threadId } = threadRef;
   const gt = useGT();
@@ -262,8 +262,10 @@ function NewSandbox({ threadRef, status, binding, request, onClose }: StepProps)
     useEnvironmentServerConfig(environmentId)?.settings,
     useThreadShell(threadRef),
   );
-  const [cheapest] = inventory.data ? newSandboxes(inventory.data, wanted) : [];
-  if (inventory.data !== null && cheapest === undefined)
+  const offers = inventory.data ? newSandboxes(inventory.data, wanted) : [];
+  const next =
+    offers.find(({ adapter }) => adapter.adapterId === status.pickedAdapterId) ?? offers[0];
+  if (inventory.data !== null && next === undefined)
     return (
       <>
         <Text className="text-sm text-foreground">
@@ -317,13 +319,13 @@ function NewSandbox({ threadRef, status, binding, request, onClose }: StepProps)
           </T>
         </Text>
       ) : null}
-      {cheapest ? (
+      {next ? (
         <Text className="text-sm text-foreground-muted">
           {[
-            computeProviderName(cheapest.adapter.provider, m, cheapest.adapter.name),
-            ...(cheapest.size ? [computeSizeLabel({ size: cheapest.size }, m)] : []),
-            ...(cheapest.hourlyMicros > 0
-              ? [computeCostLabel({ kind: "metered", hourlyMicros: cheapest.hourlyMicros }, m)]
+            computeProviderName(next.adapter.provider, m, next.adapter.name),
+            ...(next.size ? [computeSizeLabel({ size: next.size }, m)] : []),
+            ...(next.hourlyMicros > 0
+              ? [computeCostLabel({ kind: "metered", hourlyMicros: next.hourlyMicros }, m)]
               : []),
           ].join(" · ")}
         </Text>
@@ -340,17 +342,17 @@ function NewSandbox({ threadRef, status, binding, request, onClose }: StepProps)
             label={gt`Start new sandbox`}
             tone="primary"
             fullWidth
-            loading={request.pending || cheapest === undefined}
+            loading={request.pending || next === undefined}
             disabled={computeMoving(status)}
             onPress={() => {
-              if (cheapest === undefined) return;
+              if (next === undefined) return;
               void request.send(
                 move({
                   environmentId,
                   input: {
                     threadId,
                     bindingRevision: binding.revision,
-                    to: { kind: "new", adapterId: cheapest.adapter.adapterId },
+                    to: { kind: "new", adapterId: next.adapter.adapterId },
                     ...(leftOut ? { withoutFiles: leftOut } : {}),
                   },
                 }),

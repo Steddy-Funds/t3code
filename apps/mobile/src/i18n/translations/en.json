@@ -15205,7 +15205,7 @@
   "6d5c7dd4a5067865": "A message you send now waits a moment for it.",
   "123db36a7facd2a8": "Sandbox ended",
   "81988266c964a2e5": "This sandbox doesn’t answer",
-  "b3d5959f38959d97": "It may still be running. It has no snapshot of its files.",
+  "ef1f320b38dfa694": "It may still be running. None of its files are saved.",
   "732f4361f43b4ee6": ["It may still be running. Its files are saved up to ", ["time"], "."],
   "7d761d9c26b5742e": "Spending limits ended",
   "d341b987aa7f64d2": "No room for another sandbox",
@@ -15214,9 +15214,43 @@
   "902110bf15a5da4a": "Your next message starts a new one.",
   "a60092cb75f09de6": "Its files are saved.",
   "7ed80d7a0352d87d": "Your next message starts a new one. None of its files were saved.",
-  "2e323b126e2154e3": "It has no snapshot, so the changes made there are lost.",
+  "87fcd4ff16eb847e": "None of its files were saved.",
   "6493fb9c132a3d44": ["Your next message starts a new one with the files of ", ["time"], "."],
   "b9c7280c5641e79a": ["Its files are saved up to ", ["time"], ". Later changes are lost."],
+  "ad3f837a720c7cdd": "The sandbox doesn’t answer",
+  "ce82b8563ac6b165": "Sandbox ended · spending limits ended",
+  "c0bf57328bec3569": "Sandbox ended · no room for a new one right now",
+  "910a8dde637e0064": "The spending limits ended.",
+  "c3ef4d843c1b2116": "The spending limit is reached.",
+  "2f41961c4cc29027": "The provider picked for this thread is switched off or removed.",
+  "d023daf27ad7108c": [["provider"], ", picked for this thread, is switched off or removed."],
+  "8638f0282525a90b": "This thread can’t have a new one.",
+  "781a2676312853ca": [["row"], " · none of its files were saved"],
+  "01aac8d85409915b": [["row"], " · changes after ", ["time"], " are lost"],
+  "d5d3e5edf9bca8d7": "Sandbox ended · its provider is switched off or removed",
+  "527c9815aa870c0d": ["Next sandbox: ", ["sandbox"]],
+  "905bb67ff00ce3ee": "The picked provider is switched off or removed",
+  "83e401c9b32fed14": [["provider"], " is switched off or removed"],
+  "ae1a5cc22a134689": "This thread’s sandboxes are made there until you pick another.",
+  "4c7c059742f373f9": "The provider picked for this thread no longer creates sandboxes without asking.",
+  "5e4e9d19c50b5d99": [
+    ["provider"],
+    ", picked for this thread, no longer creates sandboxes without asking."
+  ],
+  "5dc679bfca283b9a": "Sandbox ended · its provider creates none without asking",
+  "3a35f445c0291a3c": "The picked provider creates none without asking",
+  "19ba2d9ff1ee84e0": [["provider"], " no longer creates sandboxes without asking"],
+  "1571cdbd139708bd": "Sandbox ended · spending limit reached",
+  "b1f02b4075307538": "Sandbox ended · its provider takes no new ones",
+  "e6ddb8a5ae0608e8": "Sandbox ended · this thread can’t have a new one",
+  "57c0851097293634": "Sandbox ended · your next message starts a new one",
+  "b7e784a1d85ea324": "Sandbox ended · your next message starts a new one without its changes",
+  "4cc8fddceaa79fea": "Sandbox ended · none of its files were saved",
+  "5a9c04be7755925c": [
+    "Sandbox ended · your next message starts a new one with the files of ",
+    ["time"]
+  ],
+  "d947726d10a549b7": ["Sandbox ended · its files are saved up to ", ["time"]],
   "1f817b97337cbb80": "T3 Code didn’t stop it.",
   "b9c9b7fe0602fb16": ["Stopped ", ["time"], " at its time limit."],
   "921fc5ec4c3fb92d": ["Stopped ", ["time"], " because nobody used it."],
@@ -15250,11 +15284,39 @@
   ],
   "2d5a8f8892eb78be": "That sandbox already holds another thread's files.",
   "ae2f6df44eb584eb": "New sandbox",
+  "04e197f161eedb0d": ["New sandbox · ", ["provider"]],
+  "a0491ce8042bddfc": [
+    "Up to ",
+    ["price"],
+    " for ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " minute"],
+        "other": [["count"], " minutes"]
+      }
+    ]
+  ],
+  "85745b37cee6e39b": ["Up to ", ["price"], " for ", ["hours"], " h ", ["minutes"], " min"],
+  "8a4d9fddae329a51": [
+    "Up to ",
+    ["price"],
+    " for ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hour"],
+        "other": [["count"], " hours"]
+      }
+    ]
+  ],
   "bd992b8d589981a8": "Supervised",
   "575aecafdb7dbe30": "Auto",
   "146383b2e0d8d552": "Only Codex and Claude",
   "b819cb41cf8e4dc8": "Needs a newer Codex",
-  "d0affc656f713e9d": ["Needs Codex ", ["version"], " or later"],
+  "b1f45641f8b84dda": ["Needs ", ["agent"], " ", ["version"], " or later"],
   "a399d366309d62aa": "Needs an API key or a token",
   "bb5974dfb898bb6e": ["Not in ", ["mode"]],
   "1c77d7322f52f372": "Not in Plan mode",
@@ -15699,6 +15761,11 @@
   "c41559fcf7726518": "Idle machines first",
   "fbaa14665a8dfcca": ["Sets the limit for everything to ", ["cap"], ", until ", ["day"]],
   "9a82e35c026be23f": ["Until ", ["day"], ", inside the ", ["cap"], " for everything"],
+  "5b88216163c13914": [
+    "Sandboxes on ",
+    ["machine"],
+    " can then no longer open pages in its browser, including those you make yourself."
+  ],
   "1b47646e9cbdde4c": "Small",
   "1385dbf1d12edecf": "Medium",
   "29d01a21b68f3db0": "Large",

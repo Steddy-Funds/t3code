@@ -22,6 +22,7 @@ import type {
   ComputeProviderCheck,
   ComputeProviderEntry,
   ComputeProviders,
+  ComputeSetup,
   EnvironmentId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -61,6 +62,7 @@ import {
   emptyKey,
   signInReady,
 } from "./ComputeProviderFields";
+import { DockerSetupNotes } from "./DockerSetup";
 import { SettingsRow } from "./settingsLayout";
 
 interface RowProps {
@@ -70,6 +72,13 @@ interface RowProps {
   readonly entry: ComputeProviderEntry;
 }
 type Setup = NonNullable<ComputeProviderEntry["setup"]>;
+
+/** What T3 Code's own set-up can put right. */
+const canSetUpAgain = (docker: ComputeSetup | undefined, state: ComputeProviderEntry["state"]) =>
+  docker !== undefined &&
+  (state === "signed_out" ||
+    state === "not_running" ||
+    (state === "not_installed" && docker.installer !== null));
 
 /** Changes one provider, a request at a time. */
 function useProviderChange(
@@ -83,10 +92,27 @@ function useProviderChange(
     computeProviderFailureCopy(failure, entry.provider, signInBy, compute, m),
   );
   const offered = computeOfferedSizes(entry, compute.setup?.kinds ?? []);
+  const docker =
+    entry.provider === "sbx" && entry.environmentId === environmentId
+      ? compute.setup?.docker
+      : undefined;
   return {
     ...request,
+    // A set-up saves the provider as it was at the press, so nothing else may change it meanwhile.
+    pending: request.pending || Boolean(docker?.state),
     requests,
     offered,
+    /** Where T3 Code sets this one up itself. */
+    docker,
+    setUpAgain: () => {
+      if (entry.setup)
+        void request.send(
+          requests.setUpProvider({
+            ...computeProviderChange(entry, entry.setup, offered, {}),
+            ...(entry.state === "not_installed" && { closeBrowser: true as const }),
+          }),
+        );
+    },
     save: (
       change: Parameters<typeof computeProviderChange>[3],
       onDone?: (saved: ComputeProviders) => void,
@@ -116,7 +142,7 @@ export function ComputeProviderRow({
   const gt = useGT();
   const m = useMessages();
   const panelId = useId();
-  const { pending, error, save } = useProviderChange(props);
+  const { pending, error, save, docker } = useProviderChange(props);
   const {
     attributes,
     listeners,
@@ -133,6 +159,7 @@ export function ComputeProviderRow({
     ? name
     : gt`${{ provider: name }} on ${{ machine: hostName(entry.environmentId) }}`;
   const trouble = computeProviderTrouble(entry, m);
+  const setsUpAgain = canSetUpAgain(docker, entry.state);
   const facts = (
     <>
       <ComputeProviderIcon
@@ -196,8 +223,11 @@ export function ComputeProviderRow({
         )}
         {setup ? (
           <>
-            {open || trouble === null ? null : entry.state === "signed_out" ||
-              entry.state === "needs_setting" ? (
+            {trouble === null || docker?.state || open ? null : setsUpAgain ? (
+              <Button size="xs" variant="outline" onClick={() => onOpenChange(true)}>
+                {entry.state === "signed_out" ? gt`Sign in` : gt`Set up again`}
+              </Button>
+            ) : entry.state === "signed_out" || entry.state === "needs_setting" ? (
               <Button size="xs" variant="outline" onClick={() => onOpenChange(true)}>
                 {entry.state === "needs_setting"
                   ? gt`Show command`
@@ -264,7 +294,7 @@ function ProviderEditor({
 }: RowProps & { readonly setup: Setup; readonly title: string; readonly own: boolean }) {
   const { compute, entry, machine } = props;
   const gt = useGT();
-  const { pending, error, save, offered } = useProviderChange(props);
+  const { pending, error, save, offered, docker, setUpAgain } = useProviderChange(props);
   const [removing, setRemoving] = useState(false);
   const limits = compute.setup?.budget?.policy;
   const kind = compute.setup?.kinds.find(({ provider }) => provider === entry.provider);
@@ -307,6 +337,35 @@ function ProviderEditor({
           }
         />
       ) : null}
+      {docker && docker.state === null && canSetUpAgain(docker, entry.state) ? (
+        <SettingsRow
+          title={
+            entry.state === "not_installed"
+              ? gt`Install it again`
+              : entry.state === "signed_out"
+                ? gt`Sign in to Docker`
+                : gt`Set up again`
+          }
+          status={
+            <DockerSetupNotes
+              machine={machine}
+              installer={docker.installer}
+              installed={entry.state !== "not_installed"}
+              startsInSandbox={false}
+              keepsBrowser={entry.state !== "not_installed"}
+            />
+          }
+          control={
+            <Button size="sm" disabled={pending} onClick={setUpAgain}>
+              {entry.state === "not_installed"
+                ? gt`Install`
+                : entry.state === "signed_out"
+                  ? gt`Sign in`
+                  : gt`Set up again`}
+            </Button>
+          }
+        />
+      ) : null}
       {own && kind?.accounts ? (
         <AccountRow {...props} setup={setup} machineAccount={kind.machineAccount} />
       ) : null}
@@ -340,7 +399,12 @@ function ProviderEditor({
       ) : null}
       <div className="flex flex-col items-start gap-2 px-3 pt-2 sm:px-4">
         <ComputeError>{error}</ComputeError>
-        <Button size="sm" variant="ghost-destructive" onClick={() => setRemoving(true)}>
+        <Button
+          size="sm"
+          variant="ghost-destructive"
+          disabled={pending}
+          onClick={() => setRemoving(true)}
+        >
           <T>Remove…</T>
         </Button>
       </div>

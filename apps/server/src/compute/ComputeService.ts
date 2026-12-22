@@ -46,6 +46,7 @@ import type {
   ComputeRunRecord,
   ComputeSandboxStart,
   ComputeSaveProviderInput,
+  ComputeSetUpProviderInput,
   ComputeSandboxes,
   ComputeSandboxTarget,
   ComputeSessionContext,
@@ -63,6 +64,7 @@ import type {
   ComputeUnbindInput,
   PreviewService,
   EnvironmentId,
+  SandboxSize,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -157,6 +159,9 @@ export class ComputeService extends Context.Service<
     ) => Stream.Stream<ComputeProviders, ComputeFailure>;
     readonly testProvider: Call<ComputeTestProviderInput, ComputeProviderCheck>;
     readonly saveProvider: Call<ComputeSaveProviderInput, ComputeProviders>;
+    /** Goes on by itself. `subscribeProviders` says how far it is and what it needs. */
+    readonly setUpProvider: Call<ComputeSetUpProviderInput, ComputeProviders>;
+    readonly cancelSetUp: (actor: ComputeActor) => Effect.Effect<ComputeProviders, ComputeFailure>;
     readonly removeProvider: Call<ComputeRemoveProviderInput, ComputeProviders>;
     readonly orderProviders: Call<ComputeOrderProvidersInput, ComputeProviders>;
     readonly inventory: (actor: ComputeActor) => Effect.Effect<ComputeInventory, ComputeFailure>;
@@ -274,7 +279,10 @@ export class ComputeService extends Context.Service<
     /** What this machine is called. */
     readonly thisMachine: Effect.Effect<string>;
     /** Where new threads start. Null where no sandbox can be made without asking. */
-    readonly startPlace: () => Effect.Effect<ComputeThreadStart | null, ComputeFailure>;
+    /** With the prices of a sandbox of that size. */
+    readonly startPlace: (
+      size?: SandboxSize,
+    ) => Effect.Effect<ComputeThreadStart | null, ComputeFailure>;
     /**
      * Saves what a sandboxed thread's task starts from: that thread's files as they are now. Null
      * where the task starts from a commit or has files already.

@@ -61,6 +61,8 @@ const untouched: ComputeService["Service"] = {
   subscribeProviders: unexpectedStream,
   testProvider: unexpected,
   saveProvider: unexpected,
+  setUpProvider: unexpected,
+  cancelSetUp: unexpected,
   removeProvider: unexpected,
   orderProviders: unexpected,
   inventory: unexpected,

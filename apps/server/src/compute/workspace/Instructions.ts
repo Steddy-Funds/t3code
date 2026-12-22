@@ -85,7 +85,9 @@ export const readInstructions = Effect.fn("ComputeWorkspaces.readInstructions")(
       ),
       Effect.catchIf(
         // The worker withholds it, or it links out of the root. The other files still count.
-        ({ code, reason }) => code === "not_found" || (code === "denied" && reason === "roots"),
+        ({ code, reason }) =>
+          code === "not_found" ||
+          (code === "denied" && (reason === "roots" || reason === "withheld")),
         () => Effect.succeed(null),
       ),
     );

@@ -712,7 +712,7 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
         [{ ...change, expectedDigest: null }, "request_conflict", "digest"],
         [{ ...change, encoding: "base64" }, "invalid_request", "protocol"],
         [{ ...change, path: `${fresh}/none/a.txt` }, "not_found", "workspace"],
-        [{ ...change, path: `${fresh}/.env` }, "denied", "roots"],
+        [{ ...change, path: `${fresh}/.env` }, "denied", "withheld"],
         [{ kind: "patch", cwd: fresh, patch: lines }, "request_conflict", "digest"],
       ] as const)
         assert.deepInclude(yield* Effect.flip(file(operation, [fresh])), { code, reason });

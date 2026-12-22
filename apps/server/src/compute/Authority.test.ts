@@ -621,6 +621,8 @@ it("tells an agent to stop where only the user can help, and what still fits whe
     /tell the user\.$/,
   );
   assert.notInclude(refusalText("bind_compute", { code: "stale_binding" }), "Stop here");
+  const withheld = refusalText("compute_write", { code: "denied", reason: "withheld" });
+  assert.match(withheld, /T3 keeps files with names.*Use another name/);
 });
 
 it.effect(

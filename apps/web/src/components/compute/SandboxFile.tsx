@@ -64,7 +64,8 @@ export default function SandboxFile({
       : null;
   // The sandbox gives out no folders, links or files named like credentials.
   const refused =
-    (error === null && data !== null) || (reason?.code === "denied" && reason.reason === "roots");
+    (error === null && data !== null) ||
+    (reason?.code === "denied" && (reason.reason === "roots" || reason.reason === "withheld"));
   return (
     <div className="@container/file-surface flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
       <div className={FILE_SURFACE_SUBHEADER_CLASS} data-surface-subheader>

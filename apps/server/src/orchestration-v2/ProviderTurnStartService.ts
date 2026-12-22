@@ -970,6 +970,8 @@ export const layer: Layer.Layer<
       captureStartingRun: (run: OrchestrationV2Run) => void,
     ) {
       const { runId, threadId } = input;
+      // Before the run: a thread that has left its sandbox marked what must not run here by then.
+      const computeBinding = yield* currentBinding(input.threadId);
       const projection = yield* projectionStore.getTurnStartContext(input.threadId, runId);
       const run = projection.runs.find((candidate) => candidate.id === runId);
       if (run === undefined) {
@@ -985,7 +987,6 @@ export const layer: Layer.Layer<
         (candidate) => candidate.id === run.providerThreadId,
       );
       const storedSessionId = storedProviderThread?.providerSessionId;
-      const computeBinding = yield* currentBinding(input.threadId);
       if (
         storedProviderThread &&
         (yield* waitForSandbox(
@@ -1210,6 +1211,7 @@ export const layer: Layer.Layer<
           readonly error: Error;
           readonly message?: string;
           readonly code?: string;
+          readonly class?: "provider_error" | "validation_error";
         }) {
           yield* writeBeforeStart({
             run,
@@ -1227,7 +1229,7 @@ export const layer: Layer.Layer<
               failure: makeProviderFailure({
                 cause: failed.error,
                 message: failed.message ?? startFailureMessage(failed.error),
-                class: "provider_error",
+                class: failed.class ?? "provider_error",
                 code: failed.code,
               }),
             },
@@ -1299,6 +1301,19 @@ export const layer: Layer.Layer<
           message: error.message,
         });
       });
+      if (run.heldForPerson && !computeBinding) {
+        const message =
+          "The thread returned to its machine before this message from another agent started, so it was not run. Send it yourself if the agent should do this here.";
+        yield* settleStartFailure({
+          signal: "left-sandbox",
+          title: "Message not run",
+          error: new Error(message),
+          message,
+          // The provider is fine, so what the user queued goes on.
+          class: "validation_error",
+        });
+        return;
+      }
       if (computeBinding && isSlashCommandMessage(providerMessage)) {
         const message =
           "Native provider commands are unavailable in a sandbox. Use a compute tool in this thread.";
@@ -1542,6 +1557,9 @@ export const layer: Layer.Layer<
         return;
       }
       const resolvedRuntimePolicy = resolvedPolicy.success;
+      // The thread returned to its machine meanwhile. Starting there takes that folder's lease.
+      if (computeBinding && !resolvedRuntimePolicy.compute)
+        return { worktreeSetup: startWithWorkspaceLease(input) };
       if (resolvedRuntimePolicy.compute?.binding.revision !== computeBinding?.revision) {
         yield* blockSandboxStart(
           "compute-binding-changed",

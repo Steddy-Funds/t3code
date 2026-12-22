@@ -35,10 +35,10 @@ export function resolvePath(roots: readonly string[], path: string, cwd = roots[
   const absolute = NodePath.resolve(cwd, path);
   if (
     !roots.some((root) => root !== "/" && inside(root, absolute)) ||
-    absolute.split(NodePath.sep).some(sensitiveName) ||
     /^\/(?:proc|dev|sys|run)(?:\/|$)/.test(absolute)
   )
     throw denied();
+  if (absolute.split(NodePath.sep).some(sensitiveName)) throw failure("denied", "withheld");
   return absolute;
 }
 

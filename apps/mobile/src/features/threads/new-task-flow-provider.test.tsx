@@ -489,7 +489,8 @@ it("saves the effort chosen in the picker over the previously remembered effort"
 
 it("takes a run again off its sandbox while the sandbox offer is unknown", async () => {
   using screen = setup();
-  const draftId = mocks.createDraft(screen.projects[0]);
+  const { environmentId, id: projectId } = screen.projects[0]!;
+  const draftId = mocks.createDraft({ environmentId, projectId });
   mocks.writeSettings(draftId, {
     workspaceSelection: {
       mode: "local",

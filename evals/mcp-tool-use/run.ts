@@ -72,7 +72,7 @@ import {
 } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
 import { failure } from "../../apps/server/src/compute/Core.ts";
 import { returnedText } from "../../apps/server/src/compute/Launch.ts";
-import { refusal } from "../../apps/server/src/compute/Refusals.ts";
+import { refusal, stoppedRefusal } from "../../apps/server/src/compute/Refusals.ts";
 import { cannotStart, parentUnsaved, withShared } from "../../apps/server/src/compute/Start.ts";
 import { computeTools } from "../../apps/server/src/compute/Tools.ts";
 import { userInstructionsText } from "../../apps/server/src/compute/workspace/Instructions.ts";
@@ -628,8 +628,10 @@ const sandboxTools: ReadonlyArray<ApiTool> = computeTools.map((tool) => ({
 }));
 const decodeComputeFailure = Schema.decodeUnknownOption(Contracts.ComputeFailure);
 const decodeComputeQuota = Schema.decodeUnknownOption(Contracts.ComputeQuotaUse);
+const decodeBindingStatus = Schema.decodeUnknownOption(Contracts.ComputeBindingStatus);
 /**
- * `{"$computeFailure": {"code": …}}` and `{"$machineRefused": "That thread"}` fail a call. A task
+ * `{"$computeFailure": {"code": …}}` and `{"$machineRefused": "That thread"}` fail a call, and so
+ * does `{"$sandboxStopped": {"ended": …}}`, the status of a thread whose sandbox has ended. A task
  * summary `{"$parentUnsaved": ["path"]}` says that these files of its parent need approval, and
  * `{"$noRoom": <quota>}` that no other sandbox fits.
  */
@@ -646,6 +648,13 @@ const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unk
     });
     return Option.isSome(failure)
       ? { mock, failed: JSON.stringify(refusal(name, failure.value)) }
+      : { mock };
+  }
+  if (isRecord(mock.$sandboxStopped)) {
+    const status = { threadId: "thread-1", revision: 1, binding: null, ...mock.$sandboxStopped };
+    const stopped = decodeBindingStatus(status);
+    return Option.isSome(stopped)
+      ? { mock, failed: JSON.stringify(stoppedRefusal(stopped.value)) }
       : { mock };
   }
   if (!isRecord(mock.summary)) return { mock };

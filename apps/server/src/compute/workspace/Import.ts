@@ -1,7 +1,7 @@
 import { failure } from "../Core.ts";
 import { exportBase } from "./Base.ts";
 import type { Blobs } from "./Blobs.ts";
-import { gitLine, type GitOptions } from "./Git.ts";
+import { gitLine, gitRecords, type GitOptions } from "./Git.ts";
 import { headEntries, withheldPaths } from "./Tree.ts";
 
 const commitOf = async (options: GitOptions, name: string) => {
@@ -27,6 +27,13 @@ export async function importRevision(cwd: string, revision: string, blobs: Blobs
       : null);
   const base = await exportBase(options, commit, branch, blobs);
   return { base, withheld: withheldPaths((await headEntries(commit, options)).keys()) };
+}
+
+export async function copyBytes(cwd: string) {
+  const files = await gitRecords(["ls-tree", "-rlz", "HEAD"], { cwd });
+  // `<mode> <type> <id> <size>\t<path>`, where a submodule has no size.
+  const sizes = files.map((file) => Number(/^\S+ \S+ \S+ +(\d+)\t/.exec(file)?.[1] ?? 0));
+  return 2 * sizes.reduce((sum, size) => sum + size, 0);
 }
 
 /** The name and email a commit in `cwd` would get, whichever config file sets them. */

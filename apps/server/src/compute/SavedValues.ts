@@ -3,6 +3,7 @@ import {
   type ComputeCommandOutput,
   type ComputeCommits,
   type ComputeDispatchResult,
+  type ComputeBehind,
   type ComputeLeftOut,
   type ComputeOperation,
 } from "@t3tools/contracts";
@@ -212,10 +213,28 @@ export function hideSavedValues(values: Values) {
       }),
     };
   };
-  /** Whatever can say which files a save left out. */
-  const leftOut = <A extends { readonly leftOut?: ComputeLeftOut }>(found: A): A =>
-    found.leftOut
-      ? { ...found, leftOut: { ...found.leftOut, files: found.leftOut.files.map(inPath) } }
-      : found;
+  const names = <A extends { readonly names: readonly string[] }>(some: A): A => ({
+    ...some,
+    names: some.names.map((name) => hide(name)),
+  });
+  /** Whatever can say which files a save left out, or a move left behind. */
+  const leftOut = <
+    A extends {
+      readonly leftOut?: ComputeLeftOut;
+      readonly behind?: ComputeBehind;
+      readonly ignored?: ComputeBehind["ignored"];
+    },
+  >(
+    found: A,
+  ): A => ({
+    ...found,
+    ...(found.leftOut && {
+      leftOut: { ...found.leftOut, files: found.leftOut.files.map(inPath) },
+    }),
+    ...(found.behind && {
+      behind: { ignored: names(found.behind.ignored), withheld: names(found.behind.withheld) },
+    }),
+    ...(found.ignored && { ignored: names(found.ignored) }),
+  });
   return { text: (text: string) => hide(text), inPath, result, commits, leftOut };
 }

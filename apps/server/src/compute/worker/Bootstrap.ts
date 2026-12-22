@@ -79,8 +79,11 @@ END
 export const start = (
   { targetId, generation }: ComputeTargetRef,
   owner: string,
-  docker: boolean,
-  local: boolean,
+  {
+    docker,
+    local,
+    ownMemoryBytes,
+  }: { readonly docker: boolean; readonly local: boolean; readonly ownMemoryBytes: number },
 ) => `umask 022
 mkdir -p -m 0700 ${STATE}
 echo ${owner} > ${STATE}/owner
@@ -96,11 +99,11 @@ echo $$ > ${WORKER_GROUP}/cgroup.procs
 [ "$(cat ${STATE}/owner)" = ${owner} ]
 echo 1 > /proc/sys/fs/protected_hardlinks
 echo 1 > /proc/sys/fs/protected_symlinks
-id t3-job > /dev/null 2>&1 ||
-  useradd --create-home --home-dir /home/t3-job --user-group --shell /bin/bash t3-job
 ${docker && !local ? CLOSE_CONTAINERS : ""}rm -rf ${ROOT}/worker ${ROOT}/node.part
 rm -f ${PARTS}*
-mkdir -p ${ROOT}/skills ${ROOT}/worker/node_modules ${ROOT}/node.part
+mkdir -p ${ROOT}/skills ${ROOT}/attachments ${ROOT}/worker/node_modules ${ROOT}/node.part
+# A thread is told the names of its own, and can't list those of the others.
+chmod 0711 ${ROOT}/skills ${ROOT}/attachments
 # Its headers are a third of the files' size, and node-gyp downloads its own.
 unpack_node() {
   tar "$@" --no-same-owner --strip-components=1 --exclude="node-v${NODE}-*/include" -C ${ROOT}/node.part
@@ -135,4 +138,4 @@ fi
 # A login shell may start from its own PATH.
 echo 'case ":$PATH:" in *:${NODE_BIN}:*) ;; *) PATH="$PATH:${NODE_BIN}" ;; esac' \\
   > /etc/profile.d/t3-compute.sh
-exec ${NODE_BIN}/node ${ROOT}/worker/node_modules/compute-worker.mjs supervise ${targetId} ${generation} "$image_path:${NODE_BIN}"${docker ? " docker" : ""}`;
+exec ${NODE_BIN}/node ${ROOT}/worker/node_modules/compute-worker.mjs supervise ${targetId} ${generation} "$image_path:${NODE_BIN}" ${ownMemoryBytes}${docker ? " docker" : ""}`;

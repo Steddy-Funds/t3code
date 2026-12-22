@@ -37,8 +37,8 @@ import {
 import type { ComputeStoreError } from "./ComputeStore.ts";
 import { parentUnsaved } from "./Start.ts";
 import type { ControllerPorts } from "./Routing.ts";
-import { ASKED, isTold, longestSave, RECLAIM, UNATTENDED } from "./workspace/AutoCapture.ts";
-import { captureExceptions, sortEntries, wasShown } from "./workspace/Manifest.ts";
+import { ASKED, EMPTY, isTold, longestSave, RECLAIM, UNATTENDED } from "./workspace/AutoCapture.ts";
+import { captureExceptions, contentDigest, sortEntries, wasShown } from "./workspace/Manifest.ts";
 import {
   checkBound,
   hidesFrom,
@@ -50,10 +50,11 @@ import {
 
 function summary(manifest: ComputeSnapshotManifest): ComputeSnapshotSummary {
   const { digest, workspaceId, revision, withheldCount, verifiedAtMs } = manifest;
-  const { refsLeft, leftOut } = manifest;
+  const { refsLeft, leftOut, behind } = manifest;
   return {
     ...(refsLeft && { refsLeft }),
     ...(leftOut && { leftOut }),
+    ...(behind && { behind }),
     digest,
     workspaceId,
     revision,
@@ -62,12 +63,6 @@ function summary(manifest: ComputeSnapshotManifest): ComputeSnapshotSummary {
     pathCount: manifest.entries.length,
   };
 }
-
-/** What was captured. The revision alone makes each manifest of an untouched workspace new. */
-const content = (manifest: ComputeSnapshotManifest) => {
-  const { bases, entries, withheld, withheldCount, leftOut } = manifest;
-  return fingerprint([bases, sortEntries(entries), withheld, withheldCount, leftOut]);
-};
 
 const files = (
   { bases, entries, withheld, withheldCount }: ComputeSnapshotManifest,
@@ -253,7 +248,7 @@ export function snapshots(ports: ControllerPorts) {
         return untold ? { ...rest, untold } : rest;
       return { ...rest, untold: { sinceMs: savedAtMs, leftOut } };
     };
-    if (actor.kind !== "client" && previous && content(previous) === content(result)) {
+    if (actor.kind !== "client" && previous && contentDigest(previous) === contentDigest(result)) {
       const { row, status } = yield* readBinding(store, threadId, bindingRevision);
       if (row) yield* store.bindings.replace({ ...saved(status), savedAtMs }, row.version);
       return { kind: "captured", snapshot: summary(previous) };
@@ -270,7 +265,7 @@ export function snapshots(ports: ControllerPorts) {
       )
     )
       return yield* failure("snapshot_mismatch", "workspace");
-    const reclaims = input.clientRequestId.startsWith(RECLAIM);
+    const reclaims = [RECLAIM, EMPTY].some((id) => input.clientRequestId.startsWith(id));
     const lost =
       previous && !asked && (reclaims || input.clientRequestId.startsWith(UNATTENDED))
         ? lostFiles(previous, result)
@@ -294,6 +289,7 @@ export function snapshots(ports: ControllerPorts) {
         if (
           !row ||
           status.binding?.state !== "bound" ||
+          status.binding.emptiedAtMs !== undefined ||
           binding.snapshotDigest !== status.binding.snapshotDigest
         )
           return yield* failure("stale_binding", "workspace");
@@ -312,7 +308,11 @@ export function snapshots(ports: ControllerPorts) {
         );
         yield* written(
           yield* store.bindings.replace(
-            { ...saved(status), savedAtMs, binding: { ...binding, snapshotDigest: result.digest } },
+            {
+              ...saved(status),
+              savedAtMs,
+              binding: { ...status.binding, snapshotDigest: result.digest },
+            },
             row.version,
           ),
         );
@@ -336,7 +336,14 @@ export function snapshots(ports: ControllerPorts) {
     const {
       status: { binding },
     } = yield* readBinding(store, input.threadId);
-    if (!binding || !sandboxScope(authority, binding.target, "capture"))
+    // The right to the sandbox ends with it. What the thread itself goes on with stays readable, and
+    // so does everything saved of one whose folder was cleared.
+    if (
+      !binding ||
+      (input.digest !== binding.snapshotDigest &&
+        binding.emptiedAtMs === undefined &&
+        !sandboxScope(authority, binding.target, "capture"))
+    )
       return yield* failure("denied", "grant");
     const { value } = yield* required(yield* store.snapshots.get(input.digest), "digest");
     if (value.workspaceId !== binding.workspaceId && input.digest !== binding.snapshotDigest)

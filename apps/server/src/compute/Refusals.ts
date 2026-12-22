@@ -8,6 +8,7 @@ import * as DateTime from "effect/DateTime";
 
 import { LINK_CLIENT_NAME_PREFIX } from "../peer/PeerLinks.ts";
 import type { ComputeAuthority } from "./ComputePorts.ts";
+import type { ComputeEndNotice } from "./ComputeService.ts";
 import { DOCKER_BY_USER } from "./Launch.ts";
 import { cannotStart, noStartsText } from "./Start.ts";
 
@@ -25,7 +26,7 @@ export const NOT_A_SANDBOX =
 
 type Refused = Pick<
   ComputeFailure,
-  "code" | "reason" | "quota" | "operationId" | "startsAgainAtMs"
+  "code" | "reason" | "quota" | "operationId" | "startsAgainAtMs" | "startsKept"
 >;
 
 /** Only the user can change what is in the way. */
@@ -66,7 +67,7 @@ function explain(failure: Refused) {
           );
         case "policy":
           return forAgent(
-            "Only a top-level thread with full access can get a machine. Do that part in such a thread, or tell the user.",
+            "Only a thread the user started, with full access and outside plan mode, can work on a machine itself. Go on without it, or tell the user what is left undone.",
           );
         case "provider":
           return forUser(
@@ -85,6 +86,14 @@ function explain(failure: Refused) {
         case "saved_value":
           return forAgent(
             "Nothing ran. `savedValues` takes names that get_compute_binding lists under savedValues now, and works only in a sandbox. If the command needs another login, tell the user which one: a person saves it for the project in its settings, under Saved values, and switches it on for agents there.",
+          );
+        case "narrower_task":
+          return forAgent(
+            "Nothing ran. This task has less access than the thread that started it, so its commands get none of the project's saved values. Do what needs none, and name what is left in your answer: the thread that started this task can run it.",
+          );
+        case "docker":
+          return forAgent(
+            "The sandbox of the thread that started this one has Docker, which makes commands root there. A thread with less access can't work in it. Say so in your answer.",
           );
         case "origin_gone":
           return forUser(
@@ -183,12 +192,14 @@ function explain(failure: Refused) {
                 "That folder holds another thread's files, and T3 does not replace them. To work on those files, bind with source kind `worker`. For files of its own, this thread needs another sandbox: see list_compute.",
               )
             : reason === "rate"
-              ? forUser(noStartsText(failure.startsAgainAtMs))
+              ? forAgent(
+                  `${noStartsText(failure)} Call list_compute again. If its \`new\` now names another provider, create one there. If not, stop here and tell the user. Do not do the work on this machine instead, unless they say so: ${NOT_A_SANDBOX}.`,
+                )
               : forAgent("Another change to the sandbox is under way. Try again in a moment.");
     case "not_found":
       if (reason === "link")
         return forAgent(
-          "No machine of that name is linked here with full access. get_compute_binding lists those this thread can ask for.",
+          "No machine of that name is linked here with full access. get_compute_binding lists those this thread can use.",
         );
       return forAgent("That does not exist, or no longer.");
     case "invalid_request":
@@ -223,7 +234,15 @@ function narrowed({ runtimeMode, interactionMode, own, elsewhere }: Mode) {
   return `This thread is ${now}. ${own ? `The user can ${change} beside the message box.` : "It has that mode from the thread that started it."}`;
 }
 
+const NO_SWITCH: Record<string, string> = {
+  switch_to_machine: "This thread already works on a machine.",
+  switch_to_sandbox:
+    "This thread did not come here from a sandbox, so there is none to go back to. Go on here.",
+};
+
 function message(tool: string, failure: Refused, mode?: Mode) {
+  const noSwitch = failure.reason === "workspace" && NO_SWITCH[tool];
+  if (noSwitch && failure.code === "invalid_request") return noSwitch;
   const byMode =
     mode && failure.code === "denied" && failure.reason === "grant" ? narrowed(mode) : null;
   const { what, stop } = byMode ? forUser(byMode) : explain(failure);
@@ -268,6 +287,37 @@ const ENDED: Record<NonNullable<ComputeBindingStatus["ended"]>["reason"], string
   settled: "was stopped because its threads were settled",
   stopped: "was stopped by a person or an agent",
   gone: "has ended, and T3 can't tell why",
+};
+
+const named = (names: ReadonlyArray<string>) => names.map((name) => `\`${name}\``).join(", ");
+
+/** With the result of a tool, before the thread's sandbox ends. `own` is one of the user's own threads. */
+export const endNoticeText = (
+  { endsAtMs, minutes, movesOn, docker, unsaved, withheld }: ComputeEndNotice,
+  own: boolean,
+) => {
+  const files = withheld?.length
+    ? `No save takes ${named(withheld)}, because of the names, so T3 leaves this thread where they are. Delete or let Git ignore what can be made again, and tell the user about the rest.`
+    : unsaved === "refs"
+      ? "Its other branches and stashes don't all fit in a save, so T3 leaves this thread where they are. Merge or delete those nobody needs, and tell the user about the rest."
+      : unsaved === "approval"
+        ? "Files here are in no save, so T3 leaves this thread where they are. Commit those that belong to the project, let Git ignore what can be made again, and tell the user about the rest."
+        : "";
+  const next = !movesOn
+    ? "Commit what is done. If work is left by then, tell the user what it is."
+    : own
+      ? "If work is left then, call switch_to_sandbox last, with what to do next: you go on in another sandbox with your files."
+      : "If work is left then, stop and tell the thread or user that gave you this task what it is. The next message to you goes on in another sandbox with your files.";
+  return [
+    `This sandbox ends in ${minutes === 1 ? "1 minute" : `${minutes} minutes`}, at ${DateTime.formatIso(DateTime.makeUnsafe(endsAtMs))}, and gets no more time. Finish the step you are on, and start nothing that takes longer.`,
+    docker
+      ? "Its Docker containers, images and volumes end with it: write what you need of their data to a file in the project."
+      : "",
+    files,
+    next,
+  ]
+    .filter(Boolean)
+    .join(" ");
 };
 
 /** For a call to a sandbox that has ended. One that was `cutOff` had already been sent there. */

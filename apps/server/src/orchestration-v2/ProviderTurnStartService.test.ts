@@ -87,6 +87,8 @@ function makeLocalCommandHarness(input: {
   readonly computeStore?: Layer.Layer<ComputeStore>;
   readonly attach?: ComputeService["Service"]["attach"];
   readonly sandboxStatus?: Partial<ComputeBindingStatus>;
+  readonly returned?: ComputeService["Service"]["returned"];
+  readonly settings?: Parameters<typeof ServerSettings.layerTest>[0];
   readonly attachments?: ReadonlyArray<ChatAttachment>;
   readonly history?: ReadonlyArray<OrchestrationV2TurnItem>;
   readonly manualContinuation?: boolean;
@@ -1012,16 +1014,24 @@ function makeLocalCommandHarness(input: {
     () => Effect.void,
   );
   let settled = false;
+  let relocated = false;
   const layer = ProviderTurnStart.layer.pipe(
     Layer.provide(input.computeStore ?? layerEmptyStore),
     Layer.provide(WorktreeSetupTracker.layer),
     Layer.provide(
       layerStub({
         ...(input.attach && { attach: input.attach }),
-        returned: () => Effect.succeed({ machine: "Workshop", branch: "t3/parser" }),
+        returned:
+          input.returned ?? (() => Effect.succeed({ machine: "Workshop", branch: "t3/parser" })),
+        applySwitch: () => Effect.succeed(null),
+        relocate: () =>
+          Effect.sync(() => {
+            relocated = true;
+          }),
+        returning: () => Effect.succeed(false),
         settled: () =>
           Effect.sync(() => {
-            settled = true;
+            settled = relocated;
           }),
         // Before that a move can still be under way.
         binding: (_, { threadId }) =>
@@ -1054,7 +1064,7 @@ function makeLocalCommandHarness(input: {
         layerWorktreeLocation(
           input.worktreesDir,
           input.agentReviewNotesEnabled === undefined
-            ? {}
+            ? input.settings
             : { agentReviewNotesEnabled: input.agentReviewNotesEnabled },
         ),
         layerNoTaskFolders,
@@ -1066,6 +1076,7 @@ function makeLocalCommandHarness(input: {
               pruneWorktrees: () => Effect.void,
               listLocalBranchNames: () => Effect.succeed(["feature/restore"]),
               createWorktree,
+              currentBranch: () => Effect.succeed("main"),
             })
           : Layer.succeed(GitWorkflow.GitWorkflowService, input.gitWorkflow),
         DelegateLaunches.layer.pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
@@ -1498,7 +1509,10 @@ const reportFile = (id: string): ChatAttachment => ({
 });
 
 const sandboxHarness = Effect.fn(function* (
-  input: Pick<Parameters<typeof makeLocalCommandHarness>[0], "attach" | "attachments" | "history">,
+  input: Pick<
+    Parameters<typeof makeLocalCommandHarness>[0],
+    "attach" | "attachments" | "history" | "previousTurn"
+  >,
 ) {
   const store = yield* ComputeStore;
   const harness = makeLocalCommandHarness({
@@ -1552,6 +1566,40 @@ effectIt.effect("puts the thread's earlier files in a new sandbox and names thos
   }).pipe(Effect.provide(layerEmptyStore)),
 );
 
+effectIt.effect.each([
+  { named: "its message", told: true },
+  { named: "a message that never got to the agent", told: true },
+  { named: "a message the agent got", told: false },
+])(
+  "tells the agent in the sandbox that its files are an earlier run's, named by $named: $told",
+  ({ named, told }) =>
+    Effect.gen(function* () {
+      const harness = yield* sandboxHarness(
+        named === "its message"
+          ? {}
+          : { previousTurn: { runStatus: "interrupted", turnStatus: "interrupted" } },
+      );
+      const projection = harness.projection();
+      const run = projection.runs[0]!;
+      const fromRun = { threadId: ThreadId.make("source"), runId: RunId.make("source") };
+      const messageId =
+        named === "its message" ? run.userMessageId : MessageId.make("earlier-message");
+      const asked = { type: "user_message", runId: run.id, messageId, fromRun };
+      harness.setProjection({
+        ...projection,
+        ...(named === "a message that never got to the agent" && { providerTurns: [] }),
+        turnItems: [...projection.turnItems, { ...asked, attachments: [] } as never],
+      });
+
+      yield* harness.start;
+
+      const prompt = harness.startTurn.mock.calls[0]?.[0].message.text ?? "";
+      expect(prompt).toContain("Look");
+      expect(prompt.includes("\n\n(This thread starts from an earlier run.")).toBe(told);
+      expect(harness.projection().messages.map(({ text }) => text)).toEqual(["Look"]);
+    }).pipe(Effect.provide(layerEmptyStore)),
+);
+
 effectIt.effect.each(["admitted", "denied", "ended"] as const)(
   "records a sandbox run before a session opens, unless it waits for a new one: %s",
   (outcome) =>
@@ -1602,6 +1650,59 @@ effectIt.effect.each(["admitted", "denied", "ended"] as const)(
       expect(run?.status === "preparing" && run.continuesSandbox).toBe(outcome === "ended");
       expect(run?.inSandbox).toBe(outcome === "ended" ? undefined : true);
       expect(atOpen).toBe(outcome === "admitted" ? "admitted" : null);
+    }).pipe(Effect.provide(layerEmptyStore)),
+);
+
+effectIt.effect.each([
+  [
+    "the commits it brought",
+    "worktree",
+    { branch: "t3/parser", start: { commit: "a".repeat(40), branch: "release" } },
+    { baseRef: "t3/parser~0", mergesInto: "release" },
+  ],
+  [
+    "the commit of its sandbox",
+    "worktree",
+    { start: { commit: "a".repeat(40), branch: "release" } },
+    { baseRef: "a".repeat(40), mergesInto: "release" },
+  ],
+  [
+    "a detached commit",
+    "worktree",
+    { start: { commit: "a".repeat(40) } },
+    { baseRef: "a".repeat(40) },
+  ],
+  ["no worktree", "local", { branch: "t3/parser" }, null],
+] as const)(
+  "a thread that left its sandbox starts from %s where new threads start in: %s",
+  ([, defaultThreadEnvMode, left, base]) =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text: "Go on with the parser",
+        promptedTurn: true,
+        settings: { defaultThreadEnvMode, newWorktreesStartFromOrigin: true },
+        returned: () =>
+          Effect.succeed({
+            machine: "Workshop",
+            ...left,
+            switched: { name: "Workshop", sinceMs: 0 },
+          }),
+      });
+      yield* harness.start;
+      const [run] = harness.projection().runs.slice(-1);
+      expect(run?.place).toBeUndefined();
+      if (base === null) {
+        expect(run?.status).not.toBe("preparing");
+        expect(harness.open).toHaveBeenCalled();
+      } else {
+        expect(run?.status).toBe("preparing");
+        expect(run?.workspacePreparation).toEqual({
+          type: "worktree",
+          startFromOrigin: false,
+          ...base,
+        });
+        expect(harness.open).not.toHaveBeenCalled();
+      }
     }).pipe(Effect.provide(layerEmptyStore)),
 );
 

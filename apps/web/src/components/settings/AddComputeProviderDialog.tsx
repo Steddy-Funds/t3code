@@ -4,6 +4,7 @@ import {
   COMPUTE_MICROS,
   type ComputeSignIn,
   computeCapNote,
+  computeClosesBrowser,
   computeFirstLimits,
   computeFirstSizes,
   computeNewProvider,
@@ -71,7 +72,6 @@ export function AddComputeProviderDialog({
   const { pending, error, send, clear } = useSandboxRequest((failure) =>
     provider ? computeProviderFailureCopy(failure, provider, signIn.by, { providers }, m) : null,
   );
-  const limits = budget?.policy;
   const kind = kinds.find((candidate) => candidate.provider === provider);
   const paid = kind?.sizes.some(({ hourlyMicros }) => hourlyMicros !== 0) ?? false;
   const missing = kinds.filter(({ problem }) => problem === "not_installed");
@@ -99,8 +99,8 @@ export function AddComputeProviderDialog({
   };
 
   const capMicros = paid && cap.trim() !== "" ? parseAmount(cap, COMPUTE_MICROS, 0) : null;
-  const capInvalid = paid && (cap.trim() === "" ? limits === undefined : capMicros === null);
-  const total = computeNewTotal(limits, capMicros, useNowMinuteMs());
+  const capInvalid = paid && (cap.trim() === "" ? budget === null : capMicros === null);
+  const total = computeNewTotal(budget ?? undefined, capMicros, useNowMinuteMs());
   const ready =
     kind !== undefined &&
     name.trim() !== "" &&
@@ -115,7 +115,7 @@ export function AddComputeProviderDialog({
         computeNewProvider(
           kind,
           { name, signIn, sizes, createWithoutAsking, capMicros, total },
-          limits !== undefined,
+          budget !== null,
           Date.now(),
         ),
       ),
@@ -276,7 +276,7 @@ export function AddComputeProviderDialog({
                 <SettingsRow
                   title={gt`Spend at most`}
                   status={
-                    limits ? computeCapNote(limits, total, formatLastDay, m) : gt`For 30 days`
+                    budget ? computeCapNote(budget, total, formatLastDay, m) : gt`For 30 days`
                   }
                   control={
                     <>
@@ -292,6 +292,11 @@ export function AddComputeProviderDialog({
                     </>
                   }
                 />
+              ) : null}
+              {kind.provider === "sbx" ? (
+                <p className="px-4 py-2 text-muted-foreground text-xs">
+                  {computeClosesBrowser(machine, m)}
+                </p>
               ) : null}
               {kind.accounts ? null : <ComputeError>{error}</ComputeError>}
             </SettingsGroup>

@@ -11,6 +11,7 @@ import { capacity, notStopping } from "./Capacity.ts";
 import { ComputeService } from "./ComputeService.ts";
 import { failure, fingerprint, publicResult, ref, updateReceipt, type Store } from "./Core.ts";
 import { dispatches } from "./Dispatch.ts";
+import type { Refusals } from "./Extension.ts";
 import { closeEnded, jobs, recordStatus } from "./Jobs.ts";
 import { machineAccess } from "./MachineAccess.ts";
 import { moves } from "./Moves.ts";
@@ -18,47 +19,67 @@ import { connectionOf } from "./Placement.ts";
 import { providers } from "./Providers.ts";
 import { reclaim, watchPreview, type Previews } from "./Reclaim.ts";
 import { refresh, type ControllerPorts } from "./Routing.ts";
+import { emptying } from "./Emptying.ts";
 import { runs } from "./Runs.ts";
+import { sharing, type Arrivals } from "./Sharing.ts";
 import { snapshots } from "./Snapshots.ts";
 import { starts } from "./Start.ts";
+import { switches } from "./Switch.ts";
 import { captureUnattended } from "./workspace/AutoCapture.ts";
 
-function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
+function makeAll(
+  ports: ControllerPorts,
+  previews: Previews = new Map(),
+  refusals: Refusals = new Map(),
+) {
   const running = jobs(ports);
   const { access, deliverCancel, notRunning, turnStopped } = running;
   const { job, cancel, terminal, jobEvents, tunnel, service } = running;
-  const { recoverCreate, discard, ...sandboxes } = capacity(ports, notRunning);
-  const { leave, startFromParent, moveTo, ...bound } = bindings(ports, notRunning);
+  const arrivals: Arrivals = new Map();
+  const { recoverCreate, discard, ...sandboxes } = capacity(ports, notRunning, arrivals);
   const saved = snapshots(ports);
-  const { makeRoom, stopUnused } = reclaim(ports, previews, saved.capture);
+  const { emptyLater, emptyUnused } = emptying(ports, saved.capture);
+  const { leave, startFromParent, moveTo, ...bound } = bindings(
+    ports,
+    notRunning,
+    emptyLater,
+    refusals,
+  );
+  const shared = sharing(ports, arrivals);
+  const { makeRoom, stopUnused } = reclaim(ports, previews, arrivals, saved.capture, refusals);
   const started = starts(
     ports,
     { ...sandboxes, recoverCreate, discard },
     { ...bound, leave, startFromParent },
     { makeRoom },
+    shared,
   );
   const { startPlace, startSandbox, dropSandbox } = started;
-  const { move, settled, resume } = moves(
+  const { resume, ...moving } = moves(
     ports,
     started,
     { moveTo },
     sandboxes,
     running,
     saved.capture,
+    emptyLater,
+    shared,
+    refusals,
   );
   const administered = administration(ports, deliverCancel, saved.capture);
+  const switched = switches(ports, { ...bound, leave }, moving, sandboxes, running, saved);
   const controller = ComputeService.of({
     ...administered,
     ...providers(ports, administered.stopSandbox, saved.capture),
     ...sandboxes,
-    ...advice(ports, sandboxes.list),
+    ...advice(ports, sandboxes.list, shared),
     ...bound,
     thisMachine: ports.policy.thisMachine,
     startPlace,
     startSandbox,
     dropSandbox,
-    move,
-    settled,
+    ...moving,
+    ...switched,
     turnStopped,
     ...saved,
     ...runs(ports),
@@ -76,11 +97,11 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     ...machineAccess(ports),
     ...dispatches(ports, access, deliverCancel),
   });
-  return { controller, resumeMoves: resume, stopUnused };
+  return { controller, resumeMoves: resume, stopUnused, emptyUnused };
 }
 
-export const makeController = (ports: ControllerPorts, previews?: Previews) =>
-  makeAll(ports, previews).controller;
+export const makeController = (ports: ControllerPorts, previews?: Previews, refusals?: Refusals) =>
+  makeAll(ports, previews, refusals).controller;
 
 // A crash can leave a preparation without its publication transaction. It ends as a failure would.
 // Nothing sent before it is still under way, so it no longer counts as running.
@@ -141,7 +162,10 @@ export const reconcile = Effect.fn("ComputeController.reconcile")(function* (
   yield* store.transaction(reconcileHolds(store));
   const active = yield* store.jobs.active();
   const bound = yield* store.bindings.active();
-  const used = active.length + bound.length + (yield* store.holds.active()).length > 0;
+  const holds = yield* store.holds.active();
+  // What has stopped is only settled once a listing says so.
+  const unsettled = yield* store.operations.unsettled();
+  const used = active.length + bound.length + holds.length + unsettled.length > 0;
   if (used)
     yield* refresh(ports, {
       namespace: fingerprint(["compute-monitor", ports.environmentId]),
@@ -176,7 +200,7 @@ export const layer = <E, R>(dependencies: Effect.Effect<ControllerPorts, E, R>) 
           }),
         ),
       );
-      const { controller, resumeMoves, stopUnused } = makeAll(ports);
+      const { controller, resumeMoves, stopUnused, emptyUnused } = makeAll(ports);
       yield* resumeMoves.pipe(
         Effect.catch((error) =>
           Effect.logWarning("Moves to other sandboxes not resumed", { code: error.code }),
@@ -200,6 +224,7 @@ export const layer = <E, R>(dependencies: Effect.Effect<ControllerPorts, E, R>) 
       );
       yield* captureUnattended(ports.store, controller.capture).pipe(Effect.forkScoped);
       yield* stopUnused.pipe(Effect.forkScoped);
+      yield* emptyUnused.pipe(Effect.forkScoped);
       return controller;
     }),
   );

@@ -1,7 +1,7 @@
 import {
   type ComputeBinding,
   type ComputeBindingStatus,
-  type ComputeBudgetPolicy,
+  type ComputeBudget,
   type ComputeCaptureExceptions,
   type ComputeEligibleTarget,
   ComputeFailure,
@@ -18,6 +18,7 @@ import {
   type ComputeSandboxRow,
   type ComputeSandboxTarget,
   type ComputeSaveProblem,
+  type ComputeStartProblem,
   type ComputeTargetRef,
   type ComputeThreadStartInput,
   type EnvironmentId,
@@ -289,6 +290,7 @@ export function createComputeEnvironmentAtoms<R, E>(
     unbind: command(WS_METHODS.computeUnbind),
     replace: command(WS_METHODS.computeReplace),
     move: command(WS_METHODS.computeMove),
+    switch: command(WS_METHODS.computeSwitch),
     capture: command(WS_METHODS.computeCapture),
     bringCommits: command(WS_METHODS.computeBringCommits),
     create: command(WS_METHODS.computeCreate),
@@ -368,7 +370,7 @@ const LEASE_DELAY_SECONDS = 20;
 /** The longest reservation the server takes at `nowMs`, and one that lasts until the sandbox stops. */
 export function computeLeaseSeconds(
   { cost, expiresAtMs }: Pick<ComputeEligibleTarget, "cost" | "expiresAtMs">,
-  policy: ComputeBudgetPolicy | undefined,
+  budget: Pick<ComputeBudget, "policy" | "monthlyFromMs"> | undefined,
   nowMs: number,
 ): { readonly max: number; readonly untilStop: number | null } {
   const until = (endMs: number) => Math.floor((endMs - nowMs) / 1000) - LEASE_DELAY_SECONDS;
@@ -376,8 +378,12 @@ export function computeLeaseSeconds(
   const limits =
     cost.kind === "included"
       ? [cost.maxTtlSeconds]
-      : policy
-        ? [policy.maxTtlSeconds, until(policy.endsAtMs)]
+      : budget
+        ? [
+            budget.policy.maxTtlSeconds,
+            // What runs on after a month counts in the next one.
+            ...(budget.monthlyFromMs === undefined ? [until(budget.policy.endsAtMs)] : []),
+          ]
         : [];
   return {
     max: Math.min(until(cost.validUntilMs), untilStop ?? Number.POSITIVE_INFINITY, ...limits),
@@ -401,6 +407,18 @@ export function computeCostLabel(
   }
 }
 
+/** A time of day, with its date unless that is today. */
+export const computeTimeLabel = (atMs: number) => {
+  const day = new Intl.DateTimeFormat(undefined, { dateStyle: "short" });
+  // oxlint-disable-next-line effecttsgo/global-date -- The reader's own day, outside any Effect.
+  const isToday = day.format(atMs) === day.format(Date.now());
+  return new Intl.DateTimeFormat(undefined, {
+    ...(!isToday && { month: "short", day: "numeric" }),
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(atMs);
+};
+
 /** A size in GB, without the zero of a whole one. */
 export const computeGiB = (bytes: number) => Number(formatGiB(bytes));
 
@@ -412,11 +430,9 @@ export function computeNoStartsLabel(
 ): string {
   if (againAtMs === undefined)
     return provider === null
-      ? resolve(msg("The provider’s plan has no starts left for now"))
-      : resolve(msg`${{ provider }}’s plan has no starts left for now`);
-  const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(
-    againAtMs,
-  );
+      ? resolve(msg("The provider’s plan allows no start right now"))
+      : resolve(msg`${{ provider }}’s plan allows no start right now`);
+  const time = computeTimeLabel(againAtMs);
   return provider === null
     ? resolve(msg`The provider’s plan has no starts left until ${{ time }}`)
     : resolve(msg`${{ provider }}’s plan has no starts left until ${{ time }}`);
@@ -511,10 +527,12 @@ export function computeNeedsAttention(
 }
 
 export function computeStateLabel(
-  { state }: Pick<ComputeBinding, "state">,
+  { state, emptiedAtMs }: Pick<ComputeBinding, "state" | "emptiedAtMs">,
   connection: ComputeConnection | undefined,
   resolve: M,
 ): string {
+  if (emptiedAtMs !== undefined && connection === "stopped")
+    return resolve(msg({ context: "sandbox state, its files were saved and deleted" })`Cleared`);
   if (connection === "stopped" && (state === "bound" || state === "blocked"))
     return resolve(msg({ context: "sandbox state" })`Ended`);
   switch (state) {
@@ -543,7 +561,7 @@ export function computeStateLabel(
  * writes a time in the reader's format.
  */
 export function computeConnectionNote(
-  { state }: Pick<ComputeBinding, "state">,
+  { state, emptiedAtMs }: Pick<ComputeBinding, "state" | "emptiedAtMs">,
   status: SandboxStatus,
   formatTime: (atMs: number) => string,
   resolve: M,
@@ -558,13 +576,18 @@ export function computeConnectionNote(
         detail: resolve(msg("A message you send now waits a moment for it.")),
       };
     case "stopped":
+      if (emptiedAtMs !== undefined)
+        return {
+          title: resolve(msg("This thread’s folder was cleared")),
+          detail: status.continues
+            ? resolve(msg("Its files are saved, and your next message goes on from them."))
+            : endedDetail(status, time, resolve),
+        };
       return {
         title: resolve(msg("Sandbox ended")),
         detail: [
           endedDetail(status, time, resolve),
-          ...(leftOut
-            ? [resolve(msg`Lost: ${{ files: computeLeftOutNames(leftOut, resolve) }}`)]
-            : []),
+          ...(leftOut ? [computeLostLabel(leftOut, resolve)] : []),
         ].join(" "),
       };
     case "unreachable":
@@ -572,7 +595,7 @@ export function computeConnectionNote(
         title: resolve(msg("This sandbox doesn’t answer")),
         detail: [
           time === null
-            ? resolve(msg("It may still be running. It has no snapshot of its files."))
+            ? resolve(msg("It may still be running. None of its files are saved."))
             : resolve(msg`It may still be running. Its files are saved up to ${{ time }}.`),
           ...(leftOut ? [computeLeftOutLabel(leftOut, resolve)] : []),
         ].join(" "),
@@ -582,16 +605,11 @@ export function computeConnectionNote(
   }
 }
 
-function endedDetail(
-  { continues, cannotContinue, changedSinceSave, leftOut }: SandboxStatus,
-  time: string | null,
-  resolve: M,
-): string {
-  switch (cannotContinue?.reason) {
-    case undefined:
-      break;
+/** Why no message makes the thread a new sandbox. */
+function blockedDetail({ reason, adapterName }: ComputeStartProblem, resolve: M): string {
+  switch (reason) {
     case "limits_ended":
-      return resolve(msg("Spending limits ended"));
+      return resolve(msg("The spending limits ended."));
     case "no_room":
       return resolve(
         msg("There is no room right now. T3 Code tries to make some when you send a message."),
@@ -601,12 +619,43 @@ function endedDetail(
     case "no_docker":
       return resolve(msg("No provider here can run Docker in a sandbox"));
     case "spending_cap":
-      return resolve(msg("Spending limit reached"));
+      return resolve(msg("The spending limit is reached."));
     case "emptying":
       return resolve(msg("The provider is being emptied and takes no new sandboxes."));
+    case "provider_off":
+      return adapterName === undefined
+        ? resolve(msg("The provider picked for this thread is switched off or removed."))
+        : resolve(
+            msg`${{ provider: adapterName }}, picked for this thread, is switched off or removed.`,
+          );
+    case "provider_asks":
+      return adapterName === undefined
+        ? resolve(
+            msg("The provider picked for this thread no longer creates sandboxes without asking."),
+          )
+        : resolve(
+            msg`${{ provider: adapterName }}, picked for this thread, no longer creates sandboxes without asking.`,
+          );
     default:
-      return resolve(msg("Not available for this thread"));
+      return resolve(msg("This thread can’t have a new one."));
   }
+}
+
+function endedDetail(
+  { continues, cannotContinue, ...status }: SandboxStatus,
+  time: string | null,
+  resolve: M,
+): string {
+  return cannotContinue
+    ? `${blockedDetail(cannotContinue, resolve)} ${savedDetail(status, time, resolve)}`
+    : savedDetail({ ...status, ...(continues && { continues }) }, time, resolve);
+}
+
+function savedDetail(
+  { continues, changedSinceSave, leftOut }: SandboxStatus,
+  time: string | null,
+  resolve: M,
+): string {
   if (!changedSinceSave)
     return continues
       ? resolve(msg("Your next message starts a new one."))
@@ -614,13 +663,66 @@ function endedDetail(
   if (time === null)
     return continues
       ? resolve(msg("Your next message starts a new one. None of its files were saved."))
-      : resolve(msg("It has no snapshot, so the changes made there are lost."));
+      : resolve(msg("None of its files were saved."));
   if (continues)
     return resolve(msg`Your next message starts a new one with the files of ${{ time }}.`);
   // `changedSinceSave` says no more than that then.
   return leftOut
     ? resolve(msg`Its files are saved up to ${{ time }}.`)
     : resolve(msg`Its files are saved up to ${{ time }}. Later changes are lost.`);
+}
+
+function blockedRow({ reason }: ComputeStartProblem, resolve: M): string {
+  switch (reason) {
+    case "limits_ended":
+      return resolve(msg("Sandbox ended · spending limits ended"));
+    case "no_room":
+      return resolve(msg("Sandbox ended · no room for a new one right now"));
+    case "spending_cap":
+      return resolve(msg("Sandbox ended · spending limit reached"));
+    case "emptying":
+      return resolve(msg("Sandbox ended · its provider takes no new ones"));
+    case "provider_off":
+      return resolve(msg("Sandbox ended · its provider is switched off or removed"));
+    case "provider_asks":
+      return resolve(msg("Sandbox ended · its provider creates none without asking"));
+    default:
+      return resolve(msg("Sandbox ended · this thread can’t have a new one"));
+  }
+}
+
+/**
+ * The line above the composer for a sandbox that ended or doesn't answer: what the next message
+ * does. Null while it runs, and while it reconnects.
+ */
+export function computeSandboxRow(
+  { state }: Pick<ComputeBinding, "state">,
+  { connection, continues, cannotContinue, savedAtMs, changedSinceSave }: SandboxStatus,
+  formatTime: (atMs: number) => string,
+  resolve: M,
+): string | null {
+  if (state === "bound" && connection === "unreachable")
+    return resolve(msg("The sandbox doesn’t answer"));
+  if (connection !== "stopped" || (state !== "bound" && state !== "blocked")) return null;
+  if (cannotContinue) {
+    const row = blockedRow(cannotContinue, resolve);
+    if (!changedSinceSave) return row;
+    return savedAtMs === undefined
+      ? resolve(msg`${{ row }} · none of its files were saved`)
+      : resolve(msg`${{ row }} · changes after ${{ time: formatTime(savedAtMs) }} are lost`);
+  }
+  if (!changedSinceSave)
+    return continues
+      ? resolve(msg("Sandbox ended · your next message starts a new one"))
+      : resolve(msg("Sandbox ended"));
+  if (savedAtMs === undefined)
+    return continues
+      ? resolve(msg("Sandbox ended · your next message starts a new one without its changes"))
+      : resolve(msg("Sandbox ended · none of its files were saved"));
+  const time = formatTime(savedAtMs);
+  return continues
+    ? resolve(msg`Sandbox ended · your next message starts a new one with the files of ${{ time }}`)
+    : resolve(msg`Sandbox ended · its files are saved up to ${{ time }}`);
 }
 
 /** Why the sandbox ended, or null when that isn't known. */
@@ -654,13 +756,41 @@ export const savedAtLabel = (atMs: number) =>
   }).format(atMs);
 
 const SOON_MS = 15 * 60_000;
+/** Work there would otherwise go on, so its end comes as a surprise. */
+const CUT_SHORT_MS = 60 * 60_000;
 
-/** How long a running sandbox still has, and whether that is short. Null for one without an end. */
+function cannotExtendDetail({ reason }: ComputeStartProblem, resolve: M): string {
+  switch (reason) {
+    case "spending_cap":
+      return resolve(msg("It can’t run longer because the spending limit is reached."));
+    case "limits_ended":
+      return resolve(msg("It can’t run longer because the spending limits end then."));
+    case "time_limit":
+      return resolve(
+        msg(
+          "It reaches its time limit then. Raise the limit in the sandbox settings, and it runs on.",
+        ),
+      );
+    case "signed_out":
+      return resolve(msg("It can’t run longer because its provider is signed out."));
+    default:
+      return resolve(msg("It can’t run longer."));
+  }
+}
+
+/**
+ * How long a running sandbox still has, whether that is short, and why it gets no more time. Null
+ * for one without an end.
+ */
 export function computeTimeLeft(
-  { connection, expiresAtMs }: Pick<ComputeBindingStatus, "connection" | "expiresAtMs">,
+  {
+    connection,
+    expiresAtMs,
+    cannotExtend,
+  }: Pick<ComputeBindingStatus, "connection" | "expiresAtMs" | "cannotExtend">,
   nowMs: number,
   resolve: M,
-): { readonly label: string; readonly soon: boolean } | null {
+): { readonly label: string; readonly soon: boolean; readonly reason: string | null } | null {
   if (connection !== "ready" || expiresAtMs === undefined) return null;
   const left = expiresAtMs - nowMs;
   const minutes = Math.max(1, Math.floor(left / 60_000));
@@ -670,7 +800,8 @@ export function computeTimeLeft(
       hours === 0
         ? resolve(msg`${{ minutes }} min left`)
         : resolve(msg`${{ hours }} h ${{ minutes: minutes % 60 }} min left`),
-    soon: left < SOON_MS,
+    soon: left < (cannotExtend ? CUT_SHORT_MS : SOON_MS),
+    reason: cannotExtend ? cannotExtendDetail(cannotExtend, resolve) : null,
   };
 }
 
@@ -762,12 +893,27 @@ export function computeLeftOutNames(
     .slice(0, limit)
     .map((file) => computeLeftOutFile(file, resolve))
     .join(", ");
-  const rest = count - Math.min(files.length, limit);
-  return rest > 0 ? resolve(msg`${{ named }} and ${{ rest }} more`) : named;
+  return andMore(named, count - Math.min(files.length, limit), resolve);
 }
+
+const andMore = (named: string, rest: number, resolve: M) =>
+  rest > 0 ? resolve(msg`${{ named }} and ${{ rest }} more`) : named;
+
+/** The first of these paths, a folder without its slash. */
+export const computePathNames = (
+  { count, names }: { readonly count: number; readonly names: readonly string[] },
+  resolve: M,
+) => {
+  const named = names.slice(0, 3).map((path) => path.replace(/\/$/, ""));
+  return andMore(named.join(", "), count - named.length, resolve);
+};
 
 export const computeLeftOutLabel = (leftOut: ComputeLeftOut, resolve: M) =>
   resolve(msg`Not saved: ${{ files: computeLeftOutNames(leftOut, resolve) }}`);
+
+/** The same files, once their sandbox has ended. */
+export const computeLostLabel = (leftOut: ComputeLeftOut, resolve: M) =>
+  resolve(msg`Lost: ${{ files: computeLeftOutNames(leftOut, resolve) }}`);
 
 /** Whether a person can have any of these saved too. */
 export const computeCanSaveToo = ({ files }: ComputeLeftOut) =>
@@ -877,7 +1023,7 @@ export function createThreadSandboxAtoms(options: {
     readonly environment: {
       readonly capabilities: Pick<
         ExecutionEnvironmentCapabilities,
-        "computeV1" | "computeSandboxRows"
+        "computeV1" | "computeSandboxRows" | "computeSwitch"
       >;
     };
   } | null>;
@@ -902,6 +1048,15 @@ export function createThreadSandboxAtoms(options: {
     Atom.make(
       (get) => get(supportedAtom(environmentId)) && get(compute.adminAtom(environmentId)),
     ).pipe(Atom.withLabel(`compute:admin:${environmentId}`)),
+  );
+
+  /** Whether this connection may switch threads there between their sandbox and the machine. */
+  const switchAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(
+      (get) =>
+        get(options.config(environmentId))?.environment.capabilities.computeSwitch === true &&
+        get(compute.switch.permissionAtom(environmentId)),
+    ).pipe(Atom.withLabel(`compute:switch-allowed:${environmentId}`)),
   );
 
   const seesRows = Atom.family((environmentId: EnvironmentId) =>
@@ -942,9 +1097,16 @@ export function createThreadSandboxAtoms(options: {
     if (ref === null) return Atom.make(false);
     const binding = bindingOf(ref);
     const runs = options.runs(ref);
+    // The next run of a thread that changes places carries that out.
+    const changes = Atom.make((get) =>
+      Option.exists(
+        AsyncResult.value(get(binding)),
+        ({ switching, onMachine }) => switching !== undefined || onMachine !== undefined,
+      ),
+    );
     const step = Atom.make((get) => {
       const run = get(runs).findLast(({ status }) => status !== "queued");
-      return run?.place === "sandbox" ? `${run.id}:${run.status}` : null;
+      return run?.place === "sandbox" || (run && get(changes)) ? `${run.id}:${run.status}` : null;
     });
     const reread = Atom.make((get) => get.subscribe(step, () => get.refresh(binding)));
     const bound = Atom.make((get) =>
@@ -989,6 +1151,7 @@ export function createThreadSandboxAtoms(options: {
   return {
     supportedAtom,
     adminAtom,
+    switchAtom,
     allAtom,
     /** Whether the thread works in a sandbox, as far as this client has heard. */
     sandboxedAtom,
@@ -1197,6 +1360,10 @@ export const computeUnsavedOf = (error: unknown) =>
 /** The sandboxes only a linked machine can stop, or null for any other error. */
 export const computeLinkedOf = (error: unknown) =>
   isComputeFailure(error) && error.linked?.length ? error.linked : null;
+
+/** The sandboxes past their time that only a person can say are gone, or null for any other error. */
+export const computeOverdueOf = (error: unknown) =>
+  isComputeFailure(error) && error.overdue?.length ? error.overdue : null;
 
 export function computeErrorCopy(error: unknown, resolve: M): string | null {
   return carriesComputeFailure(error) ? computeFailureCopy(error, resolve) : null;

@@ -24,12 +24,15 @@ import {
   type ComputeProvision,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
+import * as TestClock from "effect/testing/TestClock";
+import { ChildProcessSpawner } from "effect/process";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -64,13 +67,13 @@ const host = Effect.fn(function* () {
     (path) => Effect.promise(() => NodeFSP.rm(path, { recursive: true, force: true })),
   );
   const file = (name: string) => NodePath.join(folder, name);
+  // Whole at once, since a stand-in may be reading it to write it back.
   const write = (name: string, value: unknown) =>
-    Effect.promise(() =>
-      NodeFSP.writeFile(
-        file(name),
-        typeof value === "string" || Buffer.isBuffer(value) ? value : JSON.stringify(value),
-      ),
-    );
+    Effect.promise(async () => {
+      const whole = typeof value === "string" || Buffer.isBuffer(value);
+      await NodeFSP.writeFile(file(`${name}.new`), whole ? value : JSON.stringify(value));
+      await NodeFSP.rename(file(`${name}.new`), file(name));
+    });
   const script = (name: string, body: string) =>
     Effect.promise(() =>
       NodeFSP.writeFile(
@@ -89,8 +92,10 @@ const host = Effect.fn(function* () {
         state=running; [ -e asleep ] && state=stopped
         printf '[{"id":"sb-new","name":"%s","status":"%s","created_at":"2026-12-21T22:00:00Z"}]' "$5" $state > sbx.json
         [ ! -e lost ] ;;
-      stop) sed -i 's/running/stopped/' sbx.json ;;
-      settings) cat browser.json ;;
+      stop) [ -e stubborn ] || sed -i 's/running/stopped/' sbx.json ;;
+      settings)
+        [ "$3" != set ] || printf '{"key":"%s","value":%s}' "$4" "$5" > browser.json
+        cat browser.json ;;
       exec)
         [ -e boot ] || exit 125
         cat boot >&2
@@ -108,7 +113,9 @@ const host = Effect.fn(function* () {
   yield* script(
     "boat",
     `case "$3" in
-      list) cat boat.json ;;
+      list)
+        [ -e signedOut ] && cat signedOut && exit 1
+        cat boat.json ;;
       limits)
         printf '%s|%s|%s\n' "$BOAT_API_KEY" "$XDG_CONFIG_HOME" "$BOAT_ORG" >> accounts
         [ -e signedOut ] && cat signedOut && exit 1
@@ -126,6 +133,7 @@ const host = Effect.fn(function* () {
         echo '{"event":"created","id":"bx_aaaaaaa2"}'
         [ ! -e lost ] ;;
       stop) sed -i 's/"state":"[a-z]*"/"state":"stopping"/' boat.json ;;
+      extend) [ ! -e refusal ] || { cat refusal; exit 1; } ;;
       files)
         [ -e worker.mjs ] || exit 1
         [ -e cut ] && head -c 1000 "$6" > "home$(basename "$7")" && exit 0
@@ -357,7 +365,8 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         maxActiveSandboxes: 5,
         activeSandboxes: 2,
         machineTypes: [{ type: "large", available: false }],
-        planIncluded: { vmHoursRemaining: 12.5 },
+        planIncluded: { vmHoursRemaining: 12.5, periodEnd: "2100-01-01T00:00:00Z" },
+        last24hUsageSeconds: 25 * 3600,
         starts: { unlimited: false, day: { limit: 1408, used: 1400, remaining: 8 } },
       });
       const drivers = yield* start;
@@ -366,11 +375,25 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       const boatId = ComputeAdapterId.make(`boat:${environmentId}`);
       const tried = yield* drivers.test("boat", { by: "key", key: KEY });
       assert.deepInclude(tried, { account: KEY, canStart: 3, startsLeft: 8, hoursLeft: 12.5 });
+      const half = (yield* Clock.currentTimeMillis) + 12 * 3_600_000;
+      assert.closeTo(tried.hoursRunOutAtMs ?? 0, half, 60_000);
       assert.deepEqual(
         tried.sizes.flatMap((size) => (size.unavailable ? [size.product] : [])),
         ["large"],
       );
       assert.equal((yield* failed(drivers.check(adapterId))).code, "unsupported_surface");
+
+      const hours = Effect.fn(function* (vmHoursRemaining: number, more: Record<string, unknown>) {
+        const periodEnd = "2100-01-01T00:00:00Z";
+        const planIncluded = { vmHoursRemaining, periodEnd, ...more };
+        yield* write("limits.json", { nextStartDollars: 0, planIncluded, ...more });
+        const { hoursRunOutAtMs, hoursRenewAtMs } = yield* drivers.check(boatId);
+        return hoursRunOutAtMs ?? hoursRenewAtMs;
+      });
+      assert.equal(yield* hours(12, {}), Date.UTC(2100, 0, 1));
+      assert.isUndefined(yield* hours(12, { subscriptionCancelAtPeriodEnd: true }));
+      assert.isUndefined(yield* hours(12, { periodEnd: "2020-01-01T00:00:00Z" }));
+      assert.isUndefined(yield* hours(0, { last24hUsageSeconds: 3600 }));
 
       yield* drivers.use(id, "boat", { by: "key", key: KEY });
       const accounts = Effect.promise(async () =>
@@ -672,6 +695,14 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         reason: "provider",
       });
       assert.deepEqual(yield* calls, ["sbx --no-input settings get browser.enabled --json"]);
+      yield* drivers.closeBrowser("sbx");
+      yield* drivers.closeBrowser("sbx");
+      const all = yield* calls;
+      assert.lengthOf(
+        all.filter((call) => call === "sbx --no-input settings set browser.enabled false"),
+        1,
+      );
+      yield* drivers.test("sbx", { by: "machine" });
     }),
   );
 
@@ -714,6 +745,47 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       yield* start;
       yield* called(`sbx --no-input stop ${first.name} --json`, before);
       assert.isFalse((yield* calls).slice(before).some((call) => call.includes(" create ")));
+    }),
+  );
+
+  it.effect("asks a sandbox to stop for as long as the provider lists it as running", () =>
+    Effect.gen(function* () {
+      const { start, calls, called, write } = yield* host();
+      yield* write("stubborn", "");
+      const real = yield* Clock.Clock;
+      const clock: Clock.Clock = Object.assign(Object.create(real), {
+        sleep: (wait: Duration.Duration) =>
+          Duration.toMillis(wait) === 60_000 ? Effect.void : real.sleep(wait),
+      });
+      const drivers = yield* start.pipe(Effect.provideService(Clock.Clock, clock));
+      const route = yield* routeTo(drivers, "sbx");
+      const { name } = yield* drivers.create(route, yield* provision("sbx", { ttlSeconds: 1 }));
+      const stop = `sbx --no-input stop ${name} --json`;
+      yield* called(stop);
+      yield* called(stop, (yield* calls).indexOf(stop) + 1);
+    }),
+  );
+
+  it.effect("stops an extended sbx sandbox at its new deadline, which a restart keeps", () =>
+    Effect.gen(function* () {
+      const { start, called, write } = yield* host();
+      yield* write("worker.mjs", WORKER);
+      yield* write("boot", bootOf("7"));
+      yield* write("stubborn", "");
+      const drivers = yield* start;
+      const route = yield* routeTo(drivers, "sbx");
+      const target = yield* drivers.create(route, yield* provision("sbx", { ttlSeconds: 1 }));
+      const first = target.expiresAtMs ?? 0;
+      yield* drivers.extend(route, target, first + 1000);
+      yield* drivers.extend(route, target, first);
+      yield* called(`sbx --no-input stop ${target.name} --json`);
+      assert.isAtLeast(yield* Clock.currentTimeMillis, first + 500);
+      assert.deepEqual(yield* failed(drivers.extend(route, target, first + 60_000)), {
+        code: "budget_exceeded",
+        reason: "expired",
+      });
+      const [kept] = yield* (yield* start).inventory(route);
+      assert.equal(kept?.expiresAtMs, first + 1000);
     }),
   );
 
@@ -924,6 +996,42 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
     }),
   );
 
+  it.effect("extends a Boat sandbox, or leaves its end as it was when Boat refuses", () =>
+    Effect.gen(function* () {
+      const { start, calls, write } = yield* host();
+      const drivers = yield* start;
+      const route = yield* routeTo(drivers, "boat");
+      const target = yield* drivers.create(route, yield* provision("boat"));
+      const untilMs = (target.expiresAtMs ?? 0) + 3_600_000;
+      yield* drivers.extend(route, target, untilMs);
+      const extended = (yield* calls).filter((call) => call.includes(" extend "));
+      assert.equal(extended.length, 1);
+      assert.match(
+        extended[0]!,
+        /^boat --no-update --json extend bx_aaaaaaa2 --ttl 7(?:200|1\d\d)$/,
+      );
+      // It may have the time after these, so what was paid for it stays paid.
+      for (const lost of [`{"event":"error","status":502}`, "gone"]) {
+        yield* write("refusal", lost);
+        const error = yield* failed(drivers.extend(route, target, untilMs + 1000));
+        assert.equal(error.code, "outcome_unknown");
+      }
+      yield* write("refusal", `{"event":"error","status":402}`);
+      assert.deepEqual(yield* failed(drivers.extend(route, target, untilMs + 1000)), {
+        code: "unavailable",
+        reason: "quota",
+      });
+      const [listed] = yield* drivers.inventory(route);
+      yield* write("signedOut", `{"event":"error","status":401}`);
+      assert.deepEqual(yield* failed(drivers.extend(route, target, untilMs + 1000)), {
+        code: "unavailable",
+        reason: "signed_out",
+      });
+      assert.deepInclude(listed, { expiresAtMs: untilMs });
+      assert.deepInclude(listed?.cost, { validUntilMs: untilMs });
+    }),
+  );
+
   it.effect("finds a Boat sandbox by its label when the answer to its create is lost", () =>
     Effect.gen(function* () {
       const { start, calls, write } = yield* host();
@@ -974,6 +1082,63 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         [refusal(403), "unavailable", "quota", 1],
       ] as const)
         assert.deepEqual(yield* attempt(files), { error: { code, reason }, sent });
+    }),
+  );
+
+  it.effect("keeps the last starts of a Boat plan's day for what a person starts", () =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      const hoursAgo = [30, 5, 23, 1];
+      const madeAt = (hours: number) => now - hours * 3_600_000;
+      const sandboxes = hoursAgo.map((hours, at) => ({
+        ...boatRow(`aaaaaaa${at + 3}`, "stopped"),
+        createdAt: DateTime.formatIso(DateTime.makeUnsafe(madeAt(hours))),
+      }));
+      const attempt = Effect.fn(function* (
+        day: { readonly limit: number; readonly remaining: unknown },
+        changes: Partial<ComputeProvision> = { keepStarts: 100 },
+        plan: Record<string, unknown> = {},
+      ) {
+        const { start, write } = yield* host();
+        yield* write("limits.json", {
+          nextStartDollars: 0,
+          starts: { unlimited: false, day },
+          ...plan,
+        });
+        yield* write("boat.json", { sandboxes, pageInfo: lastPage });
+        const drivers = yield* start;
+        const route = yield* routeTo(drivers, "boat");
+        return yield* drivers.create(route, yield* provision("boat", changes)).pipe(
+          Effect.as("made"),
+          Effect.catch(({ code, reason, startsKept, startsAgainAtMs }) =>
+            Effect.succeed({ code, reason, startsKept, startsAgainAtMs }),
+          ),
+        );
+      });
+      const refused = { code: "busy", reason: "rate", startsKept: true } as const;
+      const kept = (startsAgainAtMs: number) => ({ ...refused, startsAgainAtMs });
+      const day = 24 * 3_600_000;
+      assert.deepEqual(yield* attempt({ limit: 1408, remaining: 99 }), kept(madeAt(5) + day));
+      const unknown = { ...refused, startsAgainAtMs: undefined };
+      assert.deepEqual(yield* attempt({ limit: 1408, remaining: 90 }), unknown);
+      // Boat names the first start that comes back, which is not one for a task.
+      const used = (freesAt: number) => ({
+        nextStartDollars: null,
+        startWindowFull: { freesAt: DateTime.formatIso(DateTime.makeUnsafe(freesAt)) },
+      });
+      assert.deepEqual(yield* attempt({ limit: 4, remaining: 0 }, undefined, used(now)), {
+        ...refused,
+        startsAgainAtMs: madeAt(1) + day,
+      });
+      assert.deepEqual(
+        yield* attempt({ limit: 1408, remaining: 0 }, undefined, used(now)),
+        unknown,
+      );
+      assert.deepEqual(yield* attempt({ limit: 40, remaining: 20 }), kept(madeAt(23) + day));
+      assert.equal(yield* attempt({ limit: 1408, remaining: 101 }), "made");
+      assert.equal(yield* attempt({ limit: 1408, remaining: 1 }, {}), "made");
+      const changed = { planIncluded: "none", last24hUsageSeconds: "1", canStart: "yes" };
+      assert.equal(yield* attempt({ limit: 1408, remaining: "many" }, undefined, changed), "made");
     }),
   );
 
@@ -1068,3 +1233,80 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       }),
   );
 });
+
+it.effect("asks one past its time to stop until the listing shows its end", () =>
+  Effect.gen(function* () {
+    const { start, list } = yield* host();
+    const at = 1_790_000_000_000;
+    yield* TestClock.setTime(at);
+    const adapterId = "boat:host";
+    const names = {
+      bx_aaaaaaa2: "stubborn",
+      bx_aaaaaaa3: "slow",
+      bx_aaaaaaa4: "broken",
+      bx_aaaaaaa5: "late",
+    };
+    const states: Record<string, string> = {
+      stubborn: "running",
+      slow: "running",
+      broken: "error",
+    };
+    const createdAt = "2026-12-20T10:00:00Z";
+    yield* list.write(
+      JSON.stringify({
+        sandboxes: Object.keys(names).map((resourceId) => ({
+          adapterId,
+          targetId: resourceId,
+          generation: 1,
+          resourceId,
+          createdAt,
+          product: "default",
+          expiresAtMs: at - 1,
+          cost: { kind: "unknown" },
+        })),
+        claims: [{ adapterId, name: "refused", expiresAtMs: at - 1 }],
+      }),
+    );
+    const calls: string[] = [];
+    const warnings: unknown[] = [];
+    const run: ProcessRunner.ProcessRunner["Service"]["run"] = ({ args }) =>
+      Effect.map(Clock.currentTimeMillis, (now) => {
+        const minute = (now - at) / 60_000;
+        const stops = Object.entries(names).find(([id]) => args.includes(id))?.[1];
+        calls.push(`${minute} ${stops ?? "list"}`);
+        if (stops === "slow") states.slow = "stopping";
+        const sandboxes = Object.entries(names).flatMap(([id, name]) =>
+          states[name] ? [{ id, name, state: states[name], type: "default", createdAt }] : [],
+        );
+        return {
+          stdout: JSON.stringify({ ok: true, type: "sandbox.list", sandboxes, pageInfo: lastPage }),
+          stderr: "",
+          code: ChildProcessSpawner.ExitCode(0),
+          timedOut: false,
+          stdoutTruncated: false,
+          stderrTruncated: false,
+          stdoutInvalidUtf8: false,
+          stderrInvalidUtf8: false,
+        };
+      });
+    yield* start.pipe(
+      Effect.provideService(ProcessRunner.ProcessRunner, { run }),
+      Effect.provide(Logger.layer([Logger.make(({ message }) => void warnings.push(message))])),
+    );
+    yield* TestClock.adjust("2 minutes");
+    states.late = "running";
+    yield* TestClock.adjust("5 minutes");
+    const asked = [
+      ["0 list", "0 stubborn", "0 slow"],
+      ["1 list", "1 stubborn"],
+      ["3 list", "3 stubborn", "3 late"],
+      ["7 list", "7 stubborn", "7 slow", "7 late"],
+    ].flat();
+    assert.deepEqual(calls, asked);
+    assert.lengthOf(warnings, asked.filter((call) => !call.endsWith("list")).length);
+    for (const id of ["stubborn", "slow", "late"]) states[id] = "stopped";
+    yield* TestClock.adjust("3 hours");
+    // A create that was refused may still turn up for an hour.
+    assert.deepEqual(calls.slice(asked.length), ["15 list", "30 list", "45 list", "60 list"]);
+  }).pipe(Effect.provide(live)),
+);

@@ -68,8 +68,9 @@ import {
   type SandboxStep,
   useThreadMachineName,
 } from "./SandboxSheet";
+import { SandboxSwitch, SwitchToMachine } from "./SandboxSwitch";
 
-/** Above the composer: the sandbox this thread runs in, and nothing on any other thread. */
+/** Above the composer: the sandbox this thread runs in or left, and nothing on any other thread. */
 export function ThreadSandboxBar({
   threadRef,
   startShown,
@@ -79,13 +80,19 @@ export function ThreadSandboxBar({
   readonly startShown: boolean;
 }) {
   const status = useThreadCompute(threadRef);
-  return status?.binding ? (
-    <BoundSandbox
-      threadRef={threadRef}
-      startShown={startShown}
-      status={status}
-      binding={status.binding}
-    />
+  if (status?.binding)
+    return (
+      <BoundSandbox
+        threadRef={threadRef}
+        startShown={startShown}
+        status={status}
+        binding={status.binding}
+      />
+    );
+  return !startShown && status?.onMachine ? (
+    <View className="px-4 pb-2">
+      <SandboxSwitch threadRef={threadRef} status={status} />
+    </View>
   ) : null;
 }
 
@@ -139,6 +146,7 @@ function BoundSandbox({
         <>
           <SandboxNote threadRef={threadRef} status={status} binding={binding} open={setStep} />
           <SandboxMove threadRef={threadRef} status={status} binding={binding} />
+          <SandboxSwitch threadRef={threadRef} status={status} />
         </>
       )}
       {expanded ? (
@@ -147,7 +155,7 @@ function BoundSandbox({
           status={status}
           binding={binding}
           host={host}
-          timeLeft={left?.label ?? null}
+          left={left}
           open={setStep}
         />
       ) : null}
@@ -211,7 +219,7 @@ function SandboxMove({
   const send = useAtomCommand(computeEnvironment.move, { reportFailure: false });
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const note = computeMoveNote(status, machine, m);
+  const note = computeMoveNote(status, machine, savedAtLabel, m);
   if (note === null) return null;
   const { move } = status;
   const moving = computeMoving(status);
@@ -252,7 +260,7 @@ function SandboxMove({
             />
           )}
           <Button
-            label={moving ? gt`Cancel` : gt`Dismiss`}
+            label={!moving ? gt`Dismiss` : move.why ? gt`Stay here` : gt`Cancel`}
             tone="text"
             size="compact"
             disabled={pending}
@@ -338,14 +346,14 @@ function SandboxDetails({
   status,
   binding,
   host,
-  timeLeft,
+  left,
   open,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly status: ComputeBindingStatus;
   readonly binding: ComputeBinding;
   readonly host: string;
-  readonly timeLeft: string | null;
+  readonly left: ReturnType<typeof computeTimeLeft>;
   readonly open: (step: SandboxStep) => void;
 }) {
   const gt = useGT();
@@ -382,7 +390,8 @@ function SandboxDetails({
           {root}
         </Text>
       ))}
-      {timeLeft ? <Text className="text-xs text-foreground-muted">{timeLeft}</Text> : null}
+      {left ? <Text className="text-xs text-foreground-muted">{left.label}</Text> : null}
+      {left?.reason ? <Text className="text-xs text-warning-foreground">{left.reason}</Text> : null}
       {connection === "ready" && saveProblem ? (
         <Text accessibilityLiveRegion="polite" className="text-xs text-warning-foreground">
           {computeSaveProblemLabel(saveProblem, savedAtMs, savedAtLabel, m)}
@@ -421,6 +430,7 @@ function SandboxDetails({
           )}
         </Text>
       ) : null}
+      <SwitchToMachine threadRef={{ environmentId, threadId }} status={status} />
       <SandboxActions
         threadRef={{ environmentId, threadId }}
         status={status}
@@ -500,7 +510,52 @@ function SandboxActions({
           size="compact"
           onPress={() => open("return")}
         />
+        <StaysButton threadRef={threadRef} status={status} binding={binding} />
       </View>
     </>
+  );
+}
+
+/** Keeps the thread in this sandbox until that ends, or lets T3 Code move it again. */
+function StaysButton({
+  threadRef: { environmentId, threadId },
+  status,
+  binding,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly status: ComputeBindingStatus;
+  readonly binding: ComputeBinding;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const { stays } = status;
+  const allowed = useAtomValue(computeEnvironment.move.permissionAtom(environmentId));
+  const send = useAtomCommand(computeEnvironment.move, { reportFailure: false });
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!allowed || stays === undefined || binding.state !== "bound" || computeMoving(status))
+    return null;
+  const change = async () => {
+    setPending(true);
+    setError(null);
+    const result = await send({
+      environmentId,
+      input: { threadId, bindingRevision: binding.revision, to: null, stays: !stays },
+    });
+    setPending(false);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
+      setError(computeErrorMessage(squashAtomCommandFailure(result), m));
+  };
+  return (
+    <View>
+      <Button
+        label={stays ? gt`Let T3 Code move this thread` : gt`Keep in this sandbox`}
+        tone="text"
+        size="compact"
+        disabled={pending}
+        onPress={() => void change()}
+      />
+      {error ? <Text className="pl-5 text-xs text-danger-foreground">{error}</Text> : null}
+    </View>
   );
 }

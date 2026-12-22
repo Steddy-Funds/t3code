@@ -60,7 +60,7 @@ export const mayUseMachine = (scope: McpInvocationScope, environmentId: Environm
 /** `what` starts the refusal, such as "This thread". */
 export const machineRefused = (what: string) =>
   refused(
-    `${what} runs on the machine, and you work in a sandbox. Call request_machine_access for that machine with access "run", or ask the user. Nothing was changed.`,
+    `${what} runs on the machine, and you work in a sandbox. Only a thread the user started, with full access, can have that. Tell the user. Nothing was changed.`,
   );
 
 /** Where an agent's new thread runs. A place it names but can't have is refused, never replaced. */
@@ -91,6 +91,10 @@ const agentThreadPlace = Effect.fn("mcp.agentThreadPlace")(function* (
   if (place === "sandbox") return { place };
   if (!mayUseMachine(scope, scope.environmentId))
     return yield* machineRefused(problem ? `${why(problem)} So the thread` : "That thread");
+  if (problem && !asked && isComputeBound(scope.compute))
+    return yield* refused(
+      `${why(problem)} Nothing was started. If the work needs the user's machine, name place "machine". Otherwise tell the user.`,
+    );
   // A folder or place that was named needs no reason.
   if (asked || rule === "folder") return { place };
   if (problem) return { place, placeReason: why(problem) };

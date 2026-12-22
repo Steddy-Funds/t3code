@@ -253,8 +253,12 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Keeps `savedValues` of a project and gives them to commands in its sandboxes. */
   savedValues: Schema.optionalKey(Schema.Boolean),
   computeAdapterV1: Schema.optionalKey(Schema.Boolean),
+  /** Takes the adapter command `extend`, which older servers can't read. */
+  computeExtendV1: Schema.optionalKey(Schema.Boolean),
   /** Serves `compute.subscribeSandboxes`; on older servers only administrators see all sandboxes. */
   computeSandboxRows: Schema.optionalKey(Schema.Boolean),
+  /** Serves `compute.switch`; an older server has no answer to it. */
+  computeSwitch: Schema.optionalKey(Schema.Boolean),
   /** Relays its linked machines' status to its clients (`peerLinks.subscribeMachine`). */
   linkedMachines: Schema.optionalKey(Schema.Boolean),
   /** Saves `machineResources.buckets` and releases claims; older servers drop bucket patches silently. */

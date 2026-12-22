@@ -3393,11 +3393,13 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       const scheduledTaskId = ScheduledTaskId.make("task:mcp-place");
       let ownSandbox: ThreadId | undefined;
       let mayCreate = true;
+      let inDocker = false;
       const prepared: string[] = [];
       const layerTest = OrchestratorMcpService.layer.pipe(
         Layer.provide(
           layerStub({
             bound: () => Effect.succeed(false),
+            hasDocker: () => Effect.sync(() => inDocker),
             authority: () =>
               Effect.sync(
                 () =>
@@ -3524,7 +3526,11 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             .pipe(Effect.map(({ threads }) => threads[0]!));
         const delegate = (
           caller: McpInvocationScope,
-          input: { readonly isolation?: "shared" | "worktree"; readonly place?: ComputeStartPlace },
+          input: {
+            readonly isolation?: "shared" | "worktree";
+            readonly place?: ComputeStartPlace;
+            readonly runtimeMode?: "auto";
+          },
         ) => service.delegateTask(caller, { task: "Look around.", mode: "async", ...input });
         const prompt = "Start work.";
         const fromParentCommit = { type: "worktree" as const, baseRef: "a".repeat(40) };
@@ -3575,13 +3581,21 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         assert.include(task, { status: "preparing", place: "sandbox" });
         const beside = yield* delegate(sandboxed, { isolation: "shared" });
         assert.isUndefined((yield* lastRun(beside.childThreadId!))?.workspacePreparation);
+        // With Docker a narrower one would become root beside its parent.
+        const narrower = { isolation: "shared", runtimeMode: "auto" } as const;
+        yield* delegate(sandboxed, narrower);
+        inDocker = true;
+        const root = yield* delegate(sandboxed, narrower).pipe(Effect.flip);
+        assert.include(root.message, "This sandbox has Docker");
+        yield* delegate(sandboxed, { isolation: "shared" });
+        inDocker = false;
         const helper: McpInvocationScope = { ...scope, compute: "bound" };
         for (const refused of [
           yield* Effect.flip(delegate(helper, { place: "machine" })),
           yield* Effect.flip(create(sandboxed, { prompt, place: "machine" })),
           yield* Effect.flip(delegate(sandboxed, { place: "machine" })),
         ])
-          assert.include(refused.message, "request_machine_access");
+          assert.include(refused.message, "with full access");
         assert.equal((yield* create(allowed, { prompt, place: "machine" })).place, "machine");
 
         // It may write to work in a sandbox and answer who wrote to it, and to no other thread.
@@ -3614,7 +3628,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         assert.equal((yield* lastRun(returned.threadId))?.place, "sandbox");
         for (const threadId of [other, returned.threadId, byDefault.threadId]) {
           const unasked = yield* send(sandboxed, threadId, `unasked:${threadId}`).pipe(Effect.flip);
-          assert.include(unasked.message, "request_machine_access");
+          assert.include(unasked.message, "with full access");
         }
         yield* send(allowed, returned.threadId, "with-access");
         // The user's tasks on the machine are not its to change or end either.
@@ -3642,7 +3656,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             yield* Effect.flip(ended),
             yield* Effect.flip(service.updateScheduledTask(caller, move)),
           ])
-            assert.include(refused.message, "request_machine_access");
+            assert.include(refused.message, "with full access");
         }
         yield* orchestrator.dispatch({
           type: "message.dispatch",
@@ -3765,7 +3779,9 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         assert.include(impossible.message, "submodules");
         const nowhere = yield* create(sandboxed, { prompt }).pipe(Effect.flip);
         assert.include(nowhere.message, "submodules");
-        assert.include(nowhere.message, "request_machine_access");
+        assert.include(nowhere.message, "with full access");
+        const unnamed = yield* create(allowed, { prompt }).pipe(Effect.flip);
+        assert.include(unnamed.message, 'name place "machine"');
 
         // Work from a linked machine may make none, and hears whose it is and what helps.
         mayCreate = false;

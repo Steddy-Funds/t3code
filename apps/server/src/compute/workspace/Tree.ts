@@ -45,6 +45,10 @@ export interface RootState {
   readonly changes: readonly Change[];
   /** Files that stay behind because of their names. Ignored files are not listed. */
   readonly withheld: readonly string[];
+  /** Those of them that were made or changed here, so nothing else has them. */
+  readonly ownWithheld: readonly string[];
+  /** What Git ignores, only at the top. A folder ends with a slash. */
+  readonly ignored: readonly string[];
   /** What the caller lets the read leave out. */
   readonly leftOut: readonly LeftFile[];
 }
@@ -153,6 +157,29 @@ export function withheldPaths(paths: Iterable<string>) {
   return found.sort();
 }
 
+/** Withheld files that are not just missing, as those of the commit are that a sandbox starts from. */
+async function madeHere(
+  withheld: readonly string[],
+  head: ReadonlyMap<string, Entry>,
+  index: ReadonlyMap<string, Entry>,
+  root: string,
+  options: GitOptions,
+) {
+  const asCommitted = withheld.filter((path) => {
+    const [before, now] = [head.get(path), index.get(path)];
+    return now?.skipped && now.object === before?.object && now.mode === before.mode;
+  });
+  const found = new Set(withheld);
+  for (const path of asCommitted) found.delete(path);
+  // Only whether it is there matters, not what is in it.
+  const requests = asCommitted.map((path) => ({ path, limit: -1 }));
+  if (requests.length)
+    await readFiles(root, options.user, requests, async ({ path }, { kind }) => {
+      if (kind !== "missing") found.add(path);
+    });
+  return [...found];
+}
+
 async function compare(
   root: string,
   options: GitOptions,
@@ -244,6 +271,13 @@ async function compare(
   for (const folder of closed) unreadable(folder);
   const paths = [...index.keys(), ...others];
   const withheld = withheldPaths([...head.keys(), ...paths]);
+  const ownWithheld = await madeHere(withheld, head, index, root, options);
+  const ignored = (
+    await gitRecords(
+      ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"],
+      options,
+    )
+  ).filter((path) => !path.slice(0, -1).includes("/") && validPath(path.replace(/\/$/, "")));
   const requests = paths.flatMap((path) => {
     if (namePolicy(path.replace(/\/$/, "")) === "withheld") return [];
     // A nested repository is listed as a folder and would lose its own history.
@@ -295,7 +329,7 @@ async function compare(
     a.path === b.path ? (a.layer < b.layer ? -1 : 1) : a.path < b.path ? -1 : 1,
   );
   const leftOut = [...left.values()];
-  return { git: tracked, branch, commit, changes, withheld, leftOut };
+  return { git: tracked, branch, commit, changes, withheld, ownWithheld, ignored, leftOut };
 }
 
 /** What differs from the base commit, split between the index and the worktree. */

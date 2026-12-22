@@ -3,11 +3,14 @@ import {
   type ComputeBindingStatus,
   type ComputeInventory,
   type ComputeLeftOut,
+  type ComputeMove,
   type ComputeResources,
   type ComputeSandboxes,
   type ComputeSandboxStart,
+  type ComputeStartChoice,
   type ComputeStartPlace,
   type ComputeStartProblem,
+  type ComputeSwitchProblem,
   type ComputeThreadStart,
   holdsSandboxSize,
   type NewThreadPlace,
@@ -25,33 +28,39 @@ import { worktreeSetupStageLabel } from "../contractLabels.ts";
 import {
   computeGiB,
   computeLeftOutNames,
+  computePathNames,
   computeNoStartsLabel,
   computeProviderName,
   computeSandboxItems,
+  computeTimeLabel,
   type ComputeSandboxItem,
   formatMicros,
 } from "./compute.ts";
+import { computeSizeLabel as productSizeLabel } from "./computeProviders.ts";
 
 /**
  * Where a new thread runs: the choice made for it, else the server's default. A worktree that was
- * picked for it is on the machine.
+ * picked for it is on the machine. With a provider picked it starts there or not at all, so the
+ * server is asked for that also where it can't, and says why.
  */
 export const computePlace = (
   start: ComputeThreadStart,
   chosen: ComputeStartPlace | undefined,
   worktreePicked: boolean,
+  providerPicked = false,
 ): ComputeStartPlace =>
-  start.problem !== undefined || worktreePicked ? "machine" : (chosen ?? start.default);
+  providerPicked && !worktreePicked
+    ? "sandbox"
+    : start.problem !== undefined || worktreePicked
+      ? "machine"
+      : (chosen ?? start.default);
 
-/** Why a thread that would start in a sandbox by default doesn't; undefined when it does. */
+/** Why a thread that would start in a sandbox doesn't; undefined when it does. */
 export const computePlaceBlocked = (
   start: ComputeThreadStart,
   chosen: ComputeStartPlace | undefined,
   worktreePicked: boolean,
-) =>
-  start.default === "sandbox" && chosen !== "machine" && !worktreePicked
-    ? start.problem
-    : undefined;
+) => ((chosen ?? start.default) === "sandbox" && !worktreePicked ? start.problem : undefined);
 
 /**
  * Where the threads of a scheduled task run, or undefined where there is no choice to show. A
@@ -68,7 +77,60 @@ export const scheduledTaskPlace = (
       ? undefined
       : (chosen ?? computePlace(start, undefined, checkoutPicked));
 
-export const computeNewSandboxLabel = (resolve: M) => resolve(msg("New sandbox"));
+/** Where a thread starts: T3 picks a running sandbox with room, or makes one. */
+export const computeSandboxLabel = (resolve: M) => resolve(msg("Sandbox"));
+
+/** The providers a new sandbox can be made at, where there is more than one to pick from. */
+export const computeStartChoices = ({ choices = [], problem }: ComputeThreadStart) =>
+  problem === undefined && choices.length > 1 ? choices : [];
+
+export const computeSandboxAtLabel = ({ name }: ComputeStartChoice, resolve: M) =>
+  resolve(msg({ context: "a sandbox at this provider" })`Sandbox · ${{ provider: name }}`);
+
+/** The most a new sandbox costs, or null where it is free. */
+export function computeMostCost(
+  { maxCostMicros, ttlSeconds }: Pick<ComputeStartChoice, "maxCostMicros" | "ttlSeconds">,
+  resolve: M,
+): string | null {
+  if (maxCostMicros === 0) return null;
+  const price = formatMicros(maxCostMicros);
+  // Limits that end soon leave a few seconds less than the time they say.
+  const minutes = Math.round(ttlSeconds / 60);
+  const hours = Math.floor(minutes / 60);
+  return minutes % 60 > 0
+    ? hours === 0
+      ? resolve(
+          msg`Up to ${{ price }} for ${plural(
+            { count: minutes },
+            { one: part`${{ count: minutes }} minute`, other: part`${{ count: minutes }} minutes` },
+          )}`,
+        )
+      : resolve(msg`Up to ${{ price }} for ${{ hours }} h ${{ minutes: minutes % 60 }} min`)
+    : resolve(
+        msg`Up to ${{ price }} for ${plural(
+          { count: hours },
+          { one: part`${{ count: hours }} hour`, other: part`${{ count: hours }} hours` },
+        )}`,
+      );
+}
+
+/** How large a new sandbox is and the most it costs, as far as either is known. */
+export const computeChoiceFacts = (choice: ComputeStartChoice, resolve: M) =>
+  [choice.size && productSizeLabel(choice, resolve), computeMostCost(choice, resolve)]
+    .filter(Boolean)
+    .join(" · ");
+
+export const computeChoiceLabel = (choice: ComputeStartChoice, resolve: M) =>
+  [choice.name, computeChoiceFacts(choice, resolve)].filter(Boolean).join(" · ");
+
+/** Where the next message makes a new sandbox, once that costs money or there was a choice. */
+export const computeNextLabel = (
+  { continues, next, pickedAdapterId, otherChoices }: ComputeBindingStatus,
+  resolve: M,
+): string | null =>
+  continues && next && (next.maxCostMicros > 0 || pickedAdapterId || otherChoices?.length)
+    ? resolve(msg`Next sandbox: ${{ sandbox: computeChoiceLabel(next, resolve) }}`)
+    : null;
 
 /** A day the spending limits still cover, though they end at midnight after it. */
 const lastDay = (endsAtMs: number) =>
@@ -87,7 +149,7 @@ export function runtimeModeName(mode: RuntimeMode, resolve: M): string {
   }
 }
 
-/** The short reason beside "New sandbox" where it can't be picked. */
+/** The short reason beside "Sandbox" where it can't be picked. */
 export function computePlaceReason(
   problem: ComputeStartProblem,
   runtimeMode: RuntimeMode,
@@ -122,6 +184,10 @@ export function computePlaceReason(
       return resolve(msg("The provider is being emptied"));
     case "host_version":
       return resolve(msg("The sandbox’s machine needs a newer T3 Code"));
+    case "provider_off":
+      return resolve(msg("The picked provider is switched off or removed"));
+    case "provider_asks":
+      return resolve(msg("The picked provider creates none without asking"));
     case "limits_ended":
       return problem.limitsEndAtMs === undefined
         ? resolve(msg("Spending limits ended"))
@@ -276,7 +342,7 @@ export function sandboxStartCopy(
     canRetry: true,
     ...rest,
   });
-  if (phase === "running") return copy(resolve(msg("Creating a sandbox")));
+  if (phase === "running") return copy(resolve(msg("Starting in a sandbox")));
   if (phase === "cancelled") return copy(resolve(msg("Sandbox cancelled")));
   const { problem } = sandbox;
   const provider = providerName(sandbox, resolve);
@@ -346,13 +412,41 @@ export function sandboxStartCopy(
         fix: "settings",
         line: resolve(msg("It takes no new sandboxes.")),
       });
+    case "provider_off":
+      return copy(
+        resolve(msg`${{ provider: problem.adapterName ?? provider }} is switched off or removed`),
+        {
+          fix: "settings",
+          line: resolve(msg("This thread’s sandboxes are made there until you pick another.")),
+        },
+      );
+    case "provider_asks":
+      return copy(
+        resolve(
+          msg`${{ provider: problem.adapterName ?? provider }} no longer creates sandboxes without asking`,
+        ),
+        {
+          fix: "settings",
+          line: resolve(msg("This thread’s sandboxes are made there until you pick another.")),
+        },
+      );
     case "signed_out":
       return copy(resolve(msg`${{ provider }} is signed out`), {
         fix: "settings",
         line: resolve(msg`Sign in to ${{ provider }} on ${{ machine }}.`),
       });
-    case "no_starts":
-      return copy(computeNoStartsLabel(provider, problem.startsAgainAtMs, resolve));
+    case "no_starts": {
+      const { startsAgainAtMs, startsKept } = problem;
+      if (!startsKept) return copy(computeNoStartsLabel(provider, startsAgainAtMs, resolve));
+      return copy(resolve(msg`${{ provider }}’s last starts today are kept for your own threads`), {
+        line:
+          startsAgainAtMs === undefined
+            ? resolve(msg`${{ provider }} doesn’t say when there are more.`)
+            : resolve(
+                msg`Tasks and schedules can start again by ${{ time: computeTimeLabel(startsAgainAtMs) }}.`,
+              ),
+      });
+    }
     case "not_running":
       return copy(resolve(msg`${{ provider }} isn’t running`), {
         line: resolve(msg`Start it on ${{ machine }}.`),
@@ -416,8 +510,13 @@ export function computeMoveNote(
     move,
     continued,
     leftOut,
-  }: Pick<ComputeBindingStatus, "binding" | "connection" | "move" | "continued" | "leftOut">,
+    expiresAtMs,
+  }: Pick<
+    ComputeBindingStatus,
+    "binding" | "connection" | "move" | "continued" | "leftOut" | "expiresAtMs"
+  >,
   machine: string,
+  formatTime: (atMs: number) => string,
   resolve: M,
 ): ComputeMoveNote | null {
   if (binding === null || (binding.state !== "replacing" && connection !== "ready")) return null;
@@ -426,24 +525,51 @@ export function computeMoveNote(
       ? {
           kind: "moved",
           title: resolve(msg("Moved to another sandbox")),
-          detail: continued.leftOut
-            ? resolve(
-                msg`Its files came along, except ${{ files: computeLeftOutNames(continued.leftOut, resolve) }}. Commands and terminals in the old one ended.`,
-              )
-            : resolve(msg("Its files came along. Commands and terminals in the old one ended.")),
+          detail: [
+            continued.why === "ends" && resolve(msg("The last one was about to end.")),
+            continued.why === "emptying" &&
+              resolve(msg("The provider of the last one is being emptied.")),
+            continued.leftOut
+              ? resolve(
+                  msg`Its files came along, except ${{ files: computeLeftOutNames(continued.leftOut, resolve) }}. Commands and terminals in the old one ended.`,
+                )
+              : resolve(msg("Its files came along. Commands and terminals in the old one ended.")),
+            continued.why &&
+              continued.ignored &&
+              resolve(
+                msg`Files Git ignores were left behind: ${{ files: computePathNames(continued.ignored, resolve) }}.`,
+              ),
+          ]
+            .filter(Boolean)
+            .join(" "),
         }
       : null;
-  if (move.problem !== undefined)
+  const ends =
+    move.why === "ends" && expiresAtMs !== undefined
+      ? resolve(msg`This one ends at ${{ time: formatTime(expiresAtMs) }}.`)
+      : null;
+  if (move.problem !== undefined) {
+    const problem = moveProblem(move, move.problem, leftOut, machine, resolve);
+    if (!ends)
+      return { kind: "failed", title: resolve(msg("The thread wasn’t moved")), detail: problem };
+    const held = move.unsaved !== undefined || move.withheld !== undefined;
     return {
       kind: "failed",
-      title: resolve(msg("The thread wasn’t moved")),
-      detail: moveProblem(move.problem, move.unsaved, leftOut, machine, resolve),
+      title: held
+        ? resolve(msg("T3 Code can’t move this thread to another sandbox"))
+        : resolve(msg("T3 Code found no other sandbox")),
+      detail: held
+        ? `${ends} ${problem}`
+        : `${problem} ${ends} ${resolve(msg("The files are saved, and a message after that goes on from them."))}`,
     };
+  }
   const moving = (detail: string): ComputeMoveNote => ({
     kind: "moving",
     title: resolve(msg("Moving to another sandbox")),
     detail,
   });
+  if (ends) return moving(ends);
+  if (move.why) return moving(resolve(msg("The provider of this one is being emptied.")));
   switch (move.stage) {
     case "waiting":
       return moving(resolve(msg("It saves the files once no turn is running.")));
@@ -455,14 +581,18 @@ export function computeMoveNote(
 }
 
 function moveProblem(
+  { unsaved, withheld }: Pick<ComputeMove, "unsaved" | "withheld">,
   problem: ComputeStartProblem,
-  unsaved: "approval" | "refs" | undefined,
   leftOut: ComputeLeftOut | undefined,
   machine: string,
   resolve: M,
 ): string {
   switch (problem.reason) {
     case "copy":
+      if (withheld?.length)
+        return resolve(
+          msg`It would leave behind ${{ files: computePathNames({ count: withheld.length, names: withheld }, resolve) }}.`,
+        );
       return unsaved === "approval"
         ? leftOut
           ? resolve(msg`It would leave behind ${{ files: computeLeftOutNames(leftOut, resolve) }}.`)
@@ -532,6 +662,8 @@ export function computeActivityLabel(
     : resolve(msg`Idle ${{ hours: Math.floor(minutes / 60) }} h`);
 }
 
+const DEFAULT_SANDBOX = { cpuMillicores: 4000, memoryBytes: 8 * 1024 ** 3 };
+
 /** How many more sandboxes of the size a new thread gets fit into what is left of `limit`. */
 export const computeSandboxesLeft = (
   limit: Pick<ComputeResources, "cpuMillicores" | "memoryBytes">,
@@ -541,8 +673,8 @@ export const computeSandboxesLeft = (
     0,
     Math.floor(
       Math.min(
-        (limit.cpuMillicores - inUse.cpuMillicores) / SANDBOX_SIZES.standard.cpuMillicores,
-        (limit.memoryBytes - inUse.memoryBytes) / SANDBOX_SIZES.standard.memoryBytes,
+        (limit.cpuMillicores - inUse.cpuMillicores) / DEFAULT_SANDBOX.cpuMillicores,
+        (limit.memoryBytes - inUse.memoryBytes) / DEFAULT_SANDBOX.memoryBytes,
       ),
     ),
   );
@@ -597,3 +729,151 @@ export const newSandboxes = (
       return [{ key: `new:${adapterId}`, adapter, hourlyMicros, ...(gets && { size: gets }) }];
     })
     .sort((a, b) => a.hourlyMicros - b.hourlyMicros);
+
+type SwitchStatus = Pick<
+  ComputeBindingStatus,
+  "connection" | "savedAtMs" | "changedSinceSave" | "leftOut" | "oneWay"
+>;
+
+/** What a switch to the machine means for the thread's sandbox, said before a person asks for it. */
+export function computeSwitchCost(
+  { connection, savedAtMs, changedSinceSave, leftOut, oneWay }: SwitchStatus,
+  machine: string,
+  formatTime: (atMs: number) => string,
+  resolve: M,
+): string {
+  const loses = connection === "stopped" && changedSinceSave;
+  return [
+    loses
+      ? resolve(msg`The next message runs on ${{ machine }}.`)
+      : resolve(
+          msg`The next message runs on ${{ machine }}. The sandbox is saved for when the thread goes back.`,
+        ),
+    loses ? lostWork({ savedAtMs, leftOut }, formatTime, resolve) : null,
+    oneWay ? resolve(NO_WAY_BACK) : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+const NO_WAY_BACK = msg("It can go back to a sandbox once Create without asking is on.");
+
+function lostWork(
+  {
+    savedAtMs,
+    leftOut,
+  }: { readonly savedAtMs?: number | undefined; readonly leftOut?: ComputeLeftOut | undefined },
+  formatTime: (atMs: number) => string,
+  resolve: M,
+): string {
+  if (savedAtMs === undefined)
+    return resolve(msg("Its sandbox ended before anything was saved, so its files are lost."));
+  const saved = resolve(
+    msg`Its sandbox ended and is saved up to ${{ time: formatTime(savedAtMs) }}. Later changes are lost.`,
+  );
+  return leftOut
+    ? `${saved} ${resolve(msg`Lost: ${{ files: computeLeftOutNames(leftOut, resolve) }}`)}`
+    : saved;
+}
+
+export interface ComputeSwitchNote {
+  readonly kind: "waiting" | "failed" | "machine";
+  readonly title: string;
+  readonly detail: string;
+}
+
+/**
+ * Where a thread that changes between its sandbox and the machine stands. Null on any other thread,
+ * and while it moves on to a linked machine, whose own banner tells that.
+ */
+export function computeSwitchNote(
+  {
+    binding,
+    switching,
+    onMachine,
+    oneWay,
+  }: Pick<ComputeBindingStatus, "binding" | "switching" | "onMachine" | "oneWay">,
+  machine: string,
+  formatTime: (atMs: number) => string,
+  resolve: M,
+): ComputeSwitchNote | null {
+  if (switching && !switching.onwardTo) {
+    if (switching.problem)
+      return {
+        kind: "failed",
+        title:
+          switching.to === "machine"
+            ? resolve(msg`The thread didn’t switch to ${{ machine }}`)
+            : resolve(msg("The thread didn’t go back to a sandbox")),
+        detail: switchProblem(switching.problem, resolve),
+      };
+    return switching.to === "machine"
+      ? {
+          kind: "waiting",
+          title: resolve(msg`Works on ${{ machine }} from the next message`),
+          detail: resolve(msg("Its sandbox is saved first, for when it goes back.")),
+        }
+      : {
+          kind: "waiting",
+          title: resolve(msg("Works in a sandbox again from the next message")),
+          detail: resolve(msg`Commits made on ${{ machine }} come along.`),
+        };
+  }
+  if (binding || !onMachine) return null;
+  const { savedAtMs, uncommitted = 0, withheldCount = 0, commitsLeft, lost } = onMachine;
+  const saved = lost
+    ? `${resolve(msg("Not in a sandbox."))} ${lostWork({ savedAtMs, leftOut: lost.leftOut }, formatTime, resolve)}`
+    : savedAtMs === undefined
+      ? resolve(msg("Not in a sandbox."))
+      : resolve(
+          msg`Not in a sandbox. Its last one is saved from ${{ time: formatTime(savedAtMs) }}.`,
+        );
+  const kept = commitsLeft
+    ? resolve(msg("Commits that didn’t fit in the project are back when it returns."))
+    : uncommitted > 0
+      ? resolve(
+          msg`${plural({ count: uncommitted }, { one: part`${{ count: uncommitted }} uncommitted file is back when it returns.`, other: part`${{ count: uncommitted }} uncommitted files are back when it returns.` })}`,
+        )
+      : null;
+  const withheld =
+    withheldCount > 0
+      ? resolve(
+          msg`${plural({ count: withheldCount }, { one: part`${{ count: withheldCount }} file with credentials was not saved.`, other: part`${{ count: withheldCount }} files with credentials were not saved.` })}`,
+        )
+      : null;
+  return {
+    kind: "machine",
+    title: resolve(msg`Works on ${{ machine: onMachine.name }}`),
+    detail: [saved, kept, withheld, oneWay ? resolve(NO_WAY_BACK) : null].filter(Boolean).join(" "),
+  };
+}
+
+function switchProblem(problem: ComputeSwitchProblem, resolve: M): string {
+  const why = switchProblemReason(problem, resolve);
+  return problem.jobsEnded
+    ? `${why} ${resolve(msg("Its commands and services there have ended."))}`
+    : why;
+}
+
+function switchProblemReason({ reason, children = [] }: ComputeSwitchProblem, resolve: M): string {
+  switch (reason) {
+    case "unsaved":
+      return resolve(msg("Not everything in its sandbox could be saved, so it stays there."));
+    case "no_answer":
+      return resolve(msg("Its sandbox didn’t answer, so nothing could be saved."));
+    case "denied":
+      return resolve(msg("Its agent can do that only with full access."));
+    case "children":
+      return resolve(
+        msg`Still at work in the same files: ${{ threads: children.join(", ") }}. What they change after the switch doesn’t come along.`,
+      );
+    case "one_way":
+      return resolve(
+        msg(
+          "Some of its work is in no commit, and it could not go back for it while Create without asking is off.",
+        ),
+      );
+    case "other":
+      return resolve(msg("It goes on in its sandbox."));
+  }
+}

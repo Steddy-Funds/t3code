@@ -11,13 +11,15 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
 import { observe } from "./Accounting.ts";
-import { nextSandbox } from "./Allowance.ts";
+import { nextSandbox, startProblem } from "./Allowance.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
-import { publicResult, readBinding, ref, sameTarget } from "./Core.ts";
+import { pickedProvider, publicResult, readBinding, ref, sameTarget } from "./Core.ts";
+import { STOP_AHEAD_MS } from "./Drivers.ts";
 import { inventoryView } from "./Placement.ts";
 import type { ControllerPorts } from "./Routing.ts";
-import { cannotStart } from "./Start.ts";
+import type { sharing, Shortage } from "./Sharing.ts";
+import { AMOUNT, cannotStart, UNIT } from "./Start.ts";
 
 const usd = (micros: number) => micros / 1_000_000;
 
@@ -28,6 +30,14 @@ const reasonOf = ({ shared, distinctThreads }: ComputeEligibility, current: bool
   return distinctThreads
     ? "This thread may use it. Other threads work there too."
     : "This thread may use it, and no thread works there now.";
+};
+
+const fullBecause = (why: Shortage) => {
+  if (!why.short) return "As many threads work there as it has room for.";
+  const amount = AMOUNT[why.short];
+  // Rounded down, since 1.97 isn't the 2 it needs.
+  const free = `${Math.floor(amount(why.free) * 10) / 10} of ${amount(why.total)} ${UNIT[why.short]}`;
+  return `Only ${free} are free there, and another thread needs ${amount(why.needs)}.`;
 };
 
 export interface ComputeAdvice {
@@ -45,6 +55,12 @@ export interface ComputeAdvice {
       readonly endsAtMs?: number;
     }
   >;
+  /** Those of its project that run, but have no room for it. */
+  readonly full?: ReadonlyArray<{
+    readonly name: string;
+    readonly provider: ComputeProvider;
+    readonly reason: string;
+  }>;
   /** Absent where the thread may not make one. */
   readonly new?:
     | { readonly problem: string }
@@ -68,6 +84,7 @@ export function advice(
     actor: ComputeActor,
     input: ComputeListInput,
   ) => Effect.Effect<ReadonlyArray<ComputeEligibility>, ComputeFailure>,
+  { full: fullOnes }: Pick<ReturnType<typeof sharing>, "full">,
 ) {
   const { store, policy } = ports;
   const advise = Effect.fn("ComputeService.advise")(function* (
@@ -76,10 +93,20 @@ export function advice(
   ): Effect.fn.Return<ComputeAdvice, ComputeFailure | ComputeStoreError> {
     const { threadId } = input;
     const listed = yield* list(actor, input);
+    const authority = yield* policy.resolve(actor, threadId);
     const now = yield* Clock.currentTimeMillis;
     const current = (yield* readBinding(store, threadId)).status.binding?.target;
     const { items } = inventoryView(yield* observe(store));
-    const sandboxes = listed.map((option) => {
+    const crowded = yield* fullOnes(authority, current);
+    const full = crowded.map(({ target: { name, provider }, why }) => ({
+      name,
+      provider,
+      reason: fullBecause(why),
+    }));
+    const withRoom = listed.filter(
+      ({ target }) => !crowded.some((other) => sameTarget(other.target, target)),
+    );
+    const sandboxes = withRoom.map((option) => {
       const { target, available, activeJobs, distinctThreads, roots, operations } = option;
       const { environmentId, provider, cost, sample, expiresAtMs } = target;
       const beside = items.filter(
@@ -99,23 +126,34 @@ export function advice(
           threadsOnHost: new Set(beside.flatMap((item) => item.threadIds)).size,
         }),
         hourlyUsd: cost.kind === "metered" ? usd(cost.hourlyMicros) : 0,
-        ...(expiresAtMs !== null && { endsAtMs: expiresAtMs }),
+        ...(expiresAtMs !== null && { endsAtMs: expiresAtMs - STOP_AHEAD_MS }),
         ...(option.shared && { shared: option.shared }),
         ...(target.docker && { docker: target.docker }),
         roots,
         operations,
       };
     });
-    const { grants } = yield* policy.resolve(actor, threadId);
-    const rights = grants.flatMap(({ scope }) => (scope.kind === "create" ? [scope] : []));
-    const next = yield* nextSandbox(ports, threadId, rights);
-    if (!next) return { sandboxes };
+    const picked = yield* pickedProvider(store, threadId);
+    const rights = authority.grants.flatMap(({ issuer, scope }) =>
+      scope.kind === "create" && (issuer !== "setting" || !picked || scope.adapterId === picked)
+        ? [scope]
+        : [],
+    );
+    // Only those T3 starts by itself are joined.
+    const next = yield* nextSandbox(ports, threadId, {
+      rights,
+      alone: true,
+      against: (adapter) =>
+        startProblem(ports, threadId, adapter).pipe(Effect.orElseSucceed(() => null)),
+    });
+    const running = { sandboxes, ...(full.length && { full }) };
+    if (!next) return running;
     if ("problem" in next)
-      return { sandboxes, new: { problem: cannotStart(next.problem).message } };
+      return { ...running, new: { problem: cannotStart(next.problem).message } };
     const { adapter, rate, plan, docker } = next;
     const { resources, ttlSeconds, maxCostMicros } = plan;
     return {
-      sandboxes,
+      ...running,
       new: {
         adapterId: adapter.adapterId,
         provider: adapter.provider,

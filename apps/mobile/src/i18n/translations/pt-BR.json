@@ -3781,6 +3781,7 @@
   "b3aad2dbbbd74823": "Não foi possível enviar a mensagem do convidado",
   "3bb3bdfb5d4897f5": "Não foi possível dispensar a mensagem do convidado",
   "a9c009ddc444e832": "Dispensar",
+  "d2643e3da0f25665": ["Mudar para ", ["machine"]],
   "07e1ec06abd2c4fd": "Enviar",
   "e99e4f88c2647948": "Envie ou dispense as mensagens pendentes do convidado na thread antes de criar um novo link.",
   "db30c2a1ad04dfa0": "Há mensagens do convidado aguardando",
@@ -3818,6 +3819,8 @@
   "ff8499f923b0d7d6": "Thread movida de",
   "f58539dda26ef3a3": "Thread movida",
   "bec2ae5558e973aa": "de outra máquina",
+  "994aa5ec8c25e5aa": ["Iniciada a partir de uma execução em ", ["title"]],
+  "2f6abd0f5ffbdab2": "Iniciada a partir de uma execução anterior",
   "50f167ba2a9765f4": "Transferência de contexto",
   "5ba1a795e4ccbb92": "Não foi possível mover a thread.",
   "f3ea92a83471df49": "A thread é movida com a conversa e o código, incluindo commits que você não enviou e alterações não commitadas. Esta cópia passa a ser somente leitura.",
@@ -7723,8 +7726,8 @@
   "aa6264e104264833": "Sem custo extra",
   "6d4ba75fa556904d": [["price"], " por hora"],
   "563850c207aad291": "Custo desconhecido",
-  "40b2764462ccfde8": "O plano do provedor não tem mais inicializações por enquanto",
-  "6e943b057aa27f4a": ["O plano do ", ["provider"], " não tem mais inicializações por enquanto"],
+  "6b8b195eb78e5a12": "O plano do provedor não permite nenhuma inicialização agora",
+  "6e08f19e9577bcc0": ["O plano do ", ["provider"], " não permite nenhuma inicialização agora"],
   "6d4b9f13541464a6": ["O plano do provedor não tem mais inicializações até ", ["time"]],
   "2bb698ac0cc15e41": ["O plano do ", ["provider"], " não tem mais inicializações até ", ["time"]],
   "2d2c2ccfd714000a": [
@@ -15350,6 +15353,8 @@
   "e0685fd9688a1419": ["Abrir a cópia de ", ["machine"]],
   "52a9e566676cab87": ["Executar em ", ["machine"]],
   "4613958e305723c0": ["mais ", ["more"]],
+  "d5cd0a448858056a": "Mudar mesmo assim",
+  "4e926eddedd6481b": "Voltar para um sandbox",
   "71b92dfc83a9577d": [["title"], " e mais ", ["others"]],
   "1a92f659204eb689": ["Arquivos salvos: ", ["time"]],
   "f90ab3275e5ea0c5": [
@@ -15363,6 +15368,8 @@
     ]
   ],
   "67ee306fdfd77cee": "Novo sandbox…",
+  "534ba647e778e2cb": "Permitir que o T3 Code mova esta thread",
+  "314fe7065041680b": "Manter neste sandbox",
   "57b19d739297b46b": ["Permitido em ", ["machine"]],
   "a32f5dc685d8f177": ["Permitido em ", ["machine"], " até ", ["time"]],
   "d33e80c428053b38": [["agent"], " pede para executar comandos em ", ["machine"]],
@@ -15428,15 +15435,18 @@
   ],
   "6c9406b241807a97": ["e mais ", ["rest"]],
   "7b3629da2f6dd16d": "Faça commit para levá-las junto.",
+  "8a9fc4a9a34e452f": "Limpa",
   "12a2866108b77a09": "Encerrado",
   "929a1ae45397cfb5": "Conectando",
   "f6575b6ed9c44295": "Sem resposta",
   "2fe205c0faf6753d": "Verificando",
   "e580e017cff4a0da": "Reconectando ao sandbox",
   "6d5c7dd4a5067865": "Uma mensagem enviada agora espera um momento pela conexão.",
+  "2128d4379cae7cfc": "A pasta desta thread foi limpa",
+  "d4db931e295c3be4": "Os arquivos dela estão salvos, e sua próxima mensagem continua a partir deles.",
   "123db36a7facd2a8": "O sandbox foi encerrado",
   "81988266c964a2e5": "Este sandbox não responde",
-  "b3d5959f38959d97": "Ele ainda pode estar em execução. Não há snapshot dos arquivos dele.",
+  "ef1f320b38dfa694": "Ele ainda pode estar em execução. Nenhum dos seus arquivos está salvo.",
   "732f4361f43b4ee6": [
     "Ele ainda pode estar em execução. Os arquivos dele estão salvos até ",
     ["time"],
@@ -15449,18 +15459,60 @@
   "902110bf15a5da4a": "Sua próxima mensagem inicia um novo.",
   "a60092cb75f09de6": "Os arquivos dele estão salvos.",
   "7ed80d7a0352d87d": "Sua próxima mensagem inicia um novo. Nenhum dos arquivos dele foi salvo.",
-  "2e323b126e2154e3": "Ele não tem snapshot, então as alterações feitas nele foram perdidas.",
+  "87fcd4ff16eb847e": "Nenhum dos seus arquivos foi salvo.",
   "6493fb9c132a3d44": ["Sua próxima mensagem inicia um novo com os arquivos de ", ["time"], "."],
   "b9c7280c5641e79a": [
     "Os arquivos dele estão salvos até ",
     ["time"],
     ". As alterações posteriores foram perdidas."
   ],
+  "ad3f837a720c7cdd": "O sandbox não responde",
+  "ce82b8563ac6b165": "O sandbox foi encerrado · os limites de gastos terminaram",
+  "c0bf57328bec3569": "O sandbox foi encerrado · sem espaço para um novo no momento",
+  "910a8dde637e0064": "Os limites de gastos terminaram.",
+  "c3ef4d843c1b2116": "O limite de gastos foi atingido.",
+  "2f41961c4cc29027": "O provedor escolhido para esta thread está desativado ou foi removido.",
+  "d023daf27ad7108c": [
+    ["provider"],
+    ", escolhido para esta thread, está desativado ou foi removido."
+  ],
+  "8638f0282525a90b": "Esta thread não pode ter um novo.",
+  "781a2676312853ca": [["row"], " · nenhum dos arquivos foi salvo"],
+  "01aac8d85409915b": [["row"], " · as alterações depois de ", ["time"], " foram perdidas"],
+  "d5d3e5edf9bca8d7": "O sandbox foi encerrado · o provedor está desativado ou foi removido",
+  "527c9815aa870c0d": ["Próximo sandbox: ", ["sandbox"]],
+  "905bb67ff00ce3ee": "O provedor escolhido está desativado ou foi removido",
+  "83e401c9b32fed14": [["provider"], " está desativado ou foi removido"],
+  "ae1a5cc22a134689": "Os sandboxes desta thread são criados lá até você escolher outro.",
+  "4c7c059742f373f9": "O provedor escolhido para esta thread não cria mais sandboxes sem perguntar.",
+  "5e4e9d19c50b5d99": [
+    ["provider"],
+    ", escolhido para esta thread, não cria mais sandboxes sem perguntar."
+  ],
+  "5dc679bfca283b9a": "O sandbox foi encerrado · o provedor não cria nenhum sem perguntar",
+  "3a35f445c0291a3c": "O provedor escolhido não cria nenhum sem perguntar",
+  "19ba2d9ff1ee84e0": [["provider"], " não cria mais sandboxes sem perguntar"],
+  "1571cdbd139708bd": "O sandbox foi encerrado · limite de gastos atingido",
+  "b1f02b4075307538": "O sandbox foi encerrado · o provedor dele não aceita novos",
+  "e6ddb8a5ae0608e8": "O sandbox foi encerrado · esta thread não pode ter um novo",
+  "57c0851097293634": "O sandbox foi encerrado · sua próxima mensagem inicia um novo",
+  "b7e784a1d85ea324": "O sandbox foi encerrado · sua próxima mensagem inicia um novo sem as alterações dele",
+  "4cc8fddceaa79fea": "O sandbox foi encerrado · nenhum dos seus arquivos foi salvo",
+  "5a9c04be7755925c": [
+    "O sandbox foi encerrado · sua próxima mensagem inicia um novo com os arquivos de ",
+    ["time"]
+  ],
+  "d947726d10a549b7": ["O sandbox foi encerrado · os arquivos dele estão salvos até ", ["time"]],
   "1f817b97337cbb80": "O T3 Code não o parou.",
   "b9c9b7fe0602fb16": ["Parado em ", ["time"], " ao atingir o limite de tempo."],
   "921fc5ec4c3fb92d": ["Parado em ", ["time"], " porque ninguém o usava."],
   "9b3f4da5650c4eca": ["Parado em ", ["time"], " no T3 Code."],
   "6f47c94508a62c91": ["Parado em ", ["time"], ", quando as threads dele foram concluídas."],
+  "b03cee2b5edecfd7": "Ele não pode continuar por mais tempo porque o limite de gastos foi atingido.",
+  "864c5656e0b9d1cc": "Ele não pode continuar por mais tempo porque os limites de gastos terminam nesse momento.",
+  "0ea28fe1f8764b5f": "Nesse momento, ele atinge o limite de tempo. Aumente o limite nas configurações de sandboxes e ele continuará funcionando.",
+  "a33c97f96246a133": "Ele não pode continuar por mais tempo porque o provedor está desconectado.",
+  "a7963ac9c686b3d4": "Ele não pode continuar por mais tempo.",
   "fa9c4fc3506bab15": ["Restam ", ["minutes"], " min"],
   "649ae71a167b27d1": ["Restam ", ["hours"], " h ", ["minutes"], " min"],
   "34875a61fa45e389": [
@@ -15488,7 +15540,33 @@
     "."
   ],
   "2d5a8f8892eb78be": "Esse sandbox já contém os arquivos de outra thread.",
-  "ae2f6df44eb584eb": "Novo sandbox",
+  "a0491ce8042bddfc": [
+    "Até ",
+    ["price"],
+    " por ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " minuto"],
+        "other": [["count"], " minutos"]
+      }
+    ]
+  ],
+  "85745b37cee6e39b": ["Até ", ["price"], " por ", ["hours"], " h ", ["minutes"], " min"],
+  "8a4d9fddae329a51": [
+    "Até ",
+    ["price"],
+    " por ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hora"],
+        "other": [["count"], " horas"]
+      }
+    ]
+  ],
   "bd992b8d589981a8": "Supervisionado",
   "575aecafdb7dbe30": "Auto",
   "146383b2e0d8d552": "Somente Codex e Claude",
@@ -15523,7 +15601,7 @@
   "10e1f71186a33649": "Novo sandbox pronto · o trabalho não salvo foi perdido",
   "0b9356f3d96dddc2": "Novo sandbox pronto · o trabalho do anterior foi perdido",
   "85084a869b90f29c": "Sandbox pronto",
-  "47791ef5f246e6a4": "Criando um sandbox",
+  "fb859805b81676bd": "Iniciando em um sandbox",
   "20da0db983614a70": "Sandbox cancelado",
   "b93d541398c19563": "O sandbox não foi criado",
   "aff058fc395d7d77": [
@@ -15553,6 +15631,17 @@
   "fa579b66cc044a65": ["Terminaram em ", ["day"], "."],
   "54cb42617a374258": [["provider"], " está desconectado"],
   "ccf58550e32a948e": ["Entre no ", ["provider"], " em ", ["machine"], "."],
+  "18df38bcaa1e2e2a": [
+    "Os últimos inícios de hoje do ",
+    ["provider"],
+    " ficam guardados para as suas próprias threads"
+  ],
+  "ace73a1bb8e254aa": [["provider"], " não informa quando haverá mais."],
+  "9871e7e2c4466030": [
+    "Tarefas, inclusive as agendadas, podem voltar a iniciar até ",
+    ["time"],
+    "."
+  ],
   "025a19ff3bac49c1": [["provider"], " não está em execução"],
   "7c9f325323cb5878": ["Inicie-o em ", ["machine"], "."],
   "c279957cf44f0ac5": "O novo sandbox não respondeu",
@@ -15582,6 +15671,60 @@
   "933b66a83d91e2cc": "Ocioso",
   "6520d0d272ea69a0": ["Ocioso há ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Ocioso há ", ["hours"], " h"],
+  "e62ff54c9be8630a": ["A próxima mensagem é executada em ", ["machine"], "."],
+  "23829f350745ecd0": [
+    "A próxima mensagem é executada em ",
+    ["machine"],
+    ". O sandbox é salvo para quando a thread voltar."
+  ],
+  "340ac18e6f9c4c5d": "Ela poderá voltar a um sandbox quando “Criar sem perguntar” estiver ativado.",
+  "649c16cb4d67199a": "O sandbox terminou antes de algo ser salvo, então os arquivos dele foram perdidos.",
+  "73f73242e2f31efc": [
+    "O sandbox terminou e está salvo até ",
+    ["time"],
+    ". As alterações posteriores foram perdidas."
+  ],
+  "edda36a31fc90429": ["A thread não mudou para ", ["machine"]],
+  "80ced7e823ef8b38": "A thread não voltou para um sandbox",
+  "8df9fc7ec6f9500f": ["Trabalha em ", ["machine"], " a partir da próxima mensagem"],
+  "c84df3f5749bd1a8": "Antes disso, o sandbox dela é salvo para quando ela voltar.",
+  "0ce719824c9d0744": "Volta a trabalhar em um sandbox a partir da próxima mensagem",
+  "315ba13f9f49b54d": ["Os commits feitos em ", ["machine"], " vão junto."],
+  "504e12b99abee704": "Fora de um sandbox.",
+  "5b1377e589e0c33f": ["Fora de um sandbox. O último está salvo (", ["time"], ")."],
+  "2baf655a673f4345": "Os commits que não couberam no projeto estarão de volta quando ela voltar.",
+  "95ebf89585271509": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " arquivo sem commit estará de volta quando ela voltar."],
+        "other": [["count"], " arquivos sem commit estarão de volta quando ela voltar."]
+      }
+    ]
+  ],
+  "95cf6add4bfc2a45": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " arquivo com credenciais não foi salvo."],
+        "other": [["count"], " arquivos com credenciais não foram salvos."]
+      }
+    ]
+  ],
+  "a52e46f0c5137e44": ["Trabalha em ", ["machine"]],
+  "87524c54c721f060": "Os comandos e serviços de lá foram encerrados.",
+  "e1112a9ef0314c66": "Não foi possível salvar tudo o que há no sandbox dela, então ela fica lá.",
+  "dccdd17eefdffb2e": "O sandbox dela não respondeu, então nada pôde ser salvo.",
+  "51c6a0d86077c393": "O agente dela só pode fazer isso com acesso total.",
+  "e8ef3e3386fe8a4d": [
+    "Ainda trabalhando nos mesmos arquivos: ",
+    ["threads"],
+    ". O que mudarem depois da troca não vem junto."
+  ],
+  "a1d53aa8aae62cfd": "Parte do trabalho não está em nenhum commit, e a thread não poderia voltar para buscá-lo enquanto “Criar sem perguntar” estiver desativado.",
+  "479225b77a549a30": "Ela continua no sandbox dela.",
   "0b9ef2fedfa06934": ["Fazer push de ", ["branch"], "…"],
   "01d6f43b17c2aeac": [
     [
@@ -15692,9 +15835,11 @@
   "cde0a1933c345337": ["Uso compartilhado até ", ["until"], ", no máximo ", ["price"]],
   "36b9ee9c264e76c4": ["Reservado por um thread até ", ["until"], ", no máximo ", ["price"]],
   "29bdcddd899ad270": ["Reservado por um thread até ", ["until"]],
+  "d8d73d1a96f8b7c2": ["Deveria ter parado: ", ["time"]],
   "6556a9510af2abd8": ["Para: ", ["time"]],
   "aa45e138e873a9ef": ["até ", ["until"], ", no máximo ", ["price"]],
   "9ce5b65e946b7361": ["até ", ["until"]],
+  "491c4a03e9244b54": ["Define o limite para tudo como ", ["cap"], " por mês"],
   "10c3638d0c60eb2d": "Sem sandbox",
   "b2f0b69f3005fa52": "Ele não pode ser iniciado de novo por aqui.",
   "16d131ad0de999e7": "Parar sandbox",
@@ -15704,9 +15849,17 @@
   "44e48f2bee56fafc": "O tamanho de sandbox deste projeto não cabe",
   "e7b988e6cd750bb2": "Nenhum provedor aqui pode executar o Docker em um sandbox",
   "facb8dffcc1c485d": "Movido para outro sandbox",
+  "26ec437b79348910": "O último estava prestes a terminar.",
+  "32c013da7a93c57c": "O provedor do último está sendo esvaziado.",
   "99b09728cd0f4bc6": "Os arquivos foram junto. Os comandos e terminais do anterior foram encerrados.",
+  "eea53b673636fee4": ["Os arquivos que o Git ignora ficaram para trás: ", ["files"], "."],
+  "baad8a47c742c320": ["Este termina às ", ["time"], "."],
   "fec2c48214bc50ec": "O thread não foi movido",
+  "2c05088f553d25bb": "O T3 Code não pode mover esta thread para outro sandbox",
+  "018ee478f52f53a8": "O T3 Code não encontrou outro sandbox",
+  "2dd313f3330bb002": "Os arquivos estão salvos, e uma mensagem depois disso continua a partir deles.",
   "745909c736991d53": "Movendo para outro sandbox",
+  "75ca32f2e99f77c6": "O provedor deste está sendo esvaziado.",
   "bc96be4ed92771e4": "Os arquivos são salvos assim que nenhum turno estiver em execução.",
   "56069298ddf2c497": "Criando o novo sandbox.",
   "53ad9a085c8e76d1": "Copiando os arquivos.",
@@ -15819,6 +15972,7 @@
   "e5cb24b0dea0bdb7": "Nada extra",
   "c56e785c4113d6ed": [["cost"], " pelo sandbox"],
   "7a2f3c01c674b630": "Log do agente",
+  "18c3e61535380907": ["Sandbox · ", ["provider"]],
   "f109cc3aef13d280": "Não é possível executar de novo: os arquivos foram removidos.",
   "a85b47a3f605095c": "Commits",
   "593f5f1cf0ed1a22": "Para criar um, primeiro adicione um provedor com “Criar sem perguntar” em Configurações → Computação.",
@@ -15829,6 +15983,7 @@
   "d909cc1335ca7bb0": "Branch",
   "232f6f5fc157165f": "Os hooks do Git não são executados.",
   "48c8ad7a92b2ad76": "Mover mesmo assim",
+  "b899a2f9c05830f8": "Ficar aqui",
   "185a4b1a24eabbac": "Incluir estes arquivos no snapshot?",
   "cd2411a45dc80342": "Incluir e criar snapshot",
   "f725a831ce861155": "Salvar também…",
@@ -15880,6 +16035,38 @@
   "94bc15c79340d20d": "Nenhum tamanho ativado",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " gastos"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " de ", ["cap"]],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": [["startsLeft"], " inicialização restante hoje"],
+        "other": [["startsLeft"], " inicializações restantes hoje"]
+      }
+    ]
+  ],
+  "d5cf3f6d1054309e": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " hora restante"],
+        "other": [["hours"], " horas restantes"]
+      }
+    ]
+  ],
+  "e5d2d6ed33e358d1": ["acabam por volta de ", ["day"], " no ritmo do último dia"],
+  "86d4ed6b56d243be": ["suficientes até chegarem novas em ", ["day"]],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [["overdue"], " sandbox passou do tempo"],
+        "other": [["overdue"], " sandboxes passaram do tempo"]
+      }
+    ]
+  ],
   "7e0ed517909cb10c": "Chave expirada ou revogada",
   "6ac112d1fd762a45": "Desconectado",
   "57a22d22bafcb893": "Sem resposta",
@@ -15899,6 +16086,20 @@
   "c41559fcf7726518": "Machines ociosas primeiro",
   "fbaa14665a8dfcca": ["Define o limite para tudo como ", ["cap"], ", até ", ["day"]],
   "9a82e35c026be23f": ["Até ", ["day"], ", dentro dos ", ["cap"], " para tudo"],
+  "135316d6c3975321": ["Recomeça em ", ["day"], ", dentro dos ", ["cap"], " por mês para tudo"],
+  "b4543fa388f7ce11": [
+    "Recomeça em ",
+    ["day"],
+    ", dentro dos ",
+    ["cap"],
+    " para tudo até ",
+    ["end"]
+  ],
+  "5b88216163c13914": [
+    "Os sandboxes em ",
+    ["machine"],
+    " não poderão mais abrir páginas no navegador dessa máquina, incluindo os que você mesmo criar."
+  ],
   "1b47646e9cbdde4c": "Pequeno",
   "1385dbf1d12edecf": "Médio",
   "29d01a21b68f3db0": "Grande",

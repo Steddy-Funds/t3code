@@ -94,7 +94,7 @@ export class WorktreeSetupTracker extends Context.Service<
     >;
     readonly retriesWorkspace: (threadId: ThreadId) => Effect.Effect<boolean>;
     readonly stopWorkspaceRetries: (threadId: ThreadId) => Effect.Effect<void>;
-    /** Asks for a waiting run's sandbox, or without a run for another try of the thread's own. */
+    /** Asks for the sandbox or worktree a run waits for, or without a run for another try of the thread's own sandbox. */
     readonly requestSandbox: (request: SandboxRequest) => Effect.Effect<void>;
     readonly sandboxRequests: Stream.Stream<SandboxRequest>;
     readonly get: (threadId: ThreadId) => Effect.Effect<WorktreeSetupSnapshot | null>;

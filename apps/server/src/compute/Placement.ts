@@ -14,6 +14,7 @@ import {
   type ComputeJob,
   type ComputeResourceRequest,
   type ComputeResources,
+  type ComputeSample,
   type ComputeSandboxes,
   type ComputeSandboxTarget,
   type ComputeTargetRef,
@@ -24,11 +25,9 @@ import * as Struct from "effect/Struct";
 import type { ComputeAuthority } from "./ComputePorts.ts";
 import type { ComputeQuote } from "./ComputeReceipt.ts";
 import { admits, failure, isFailure, isShared, sameTarget } from "./Core.ts";
+import { AVERAGE_OVER, LEAST } from "./Limits.ts";
 
 const maxAgeMs = 90_000;
-const GIB = 1024 ** 3;
-/** The least a thread can work with. */
-export const LEAST = { cpuMillicores: 1000, memoryBytes: 2 * GIB, diskBytes: GIB };
 export const dimensions = ["cpuMillicores", "memoryBytes", "diskBytes"] as const;
 
 export function mapResources(select: (key: keyof ComputeResources) => number): ComputeResources {
@@ -184,10 +183,31 @@ export const sandboxesView = ({
     })),
 });
 
-function availableResources(target: ComputeEligibleTarget, holds: readonly ComputeHold[]) {
+type Readings = Pick<ComputeSandboxTarget, "sample" | "recentlyFree">;
+
+/** What was free of late, once `sample` counts as well, the more the longer the last one is ago. */
+export function averageFree(
+  { sample: last, recentlyFree }: Readings & { sample: ComputeSample },
+  sample: ComputeSample,
+) {
+  const before = recentlyFree ?? last.available;
+  const weight = 1 - Math.exp((last.sampledAtMs - sample.sampledAtMs) / AVERAGE_OVER);
+  return mapResources((k) => Math.round(before[k] + (sample.available[k] - before[k]) * weight));
+}
+
+/** What a thread that joins others finds free. A disk doesn't empty itself again. */
+export const roomIn = ({ sample, recentlyFree }: Readings & { sample: ComputeSample }) => ({
+  ...(recentlyFree ?? sample.available),
+  diskBytes: sample.available.diskBytes,
+});
+
+function availableResources(
+  { total }: ComputeSample,
+  available: ComputeResources,
+  holds: readonly ComputeHold[],
+) {
   const reserved = sumHolds(holds);
   const waiting = sumHolds(holds.filter((h) => h.state === "held"));
-  const { total, available } = target.sample;
   // A consumed allocation may already be in measured usage. Enforce both ceilings independently.
   return mapResources((k) =>
     Math.max(0, Math.min(total[k] - reserved[k], available[k] - waiting[k])),
@@ -228,6 +248,10 @@ export const isOverOwnCap = (
   return own?.capMicros !== undefined && own.usedMicros + costMicros > own.capMicros;
 };
 
+/** What so many seconds cost. A part of a micro-dollar counts as a whole one. */
+export const costMicros = (hourlyMicros: number, seconds: number) =>
+  Number((BigInt(hourlyMicros) * BigInt(seconds) + 3599n) / 3600n);
+
 export function budgetQuote(
   budget: ComputeBudget | null,
   request: Pick<
@@ -238,7 +262,7 @@ export function budgetQuote(
   metered?: Extract<ComputeSandboxTarget["cost"], { kind: "metered" }>,
 ): ComputeQuote | ComputeFailure {
   if (!budget) return failure("budget_exceeded", "rate");
-  const { policy } = budget;
+  const { policy, monthlyFromMs } = budget;
   const rates = policy.rates.filter(
     (r) => r.adapterId === request.adapterId && r.product === request.product,
   );
@@ -257,14 +281,13 @@ export function budgetQuote(
     !Number.isSafeInteger(request.ttlSeconds) ||
     request.ttlSeconds <= 0 ||
     request.ttlSeconds > policy.maxTtlSeconds ||
-    validUntilMs > policy.endsAtMs ||
+    // What runs on after a month counts in the next one.
+    (monthlyFromMs === undefined && validUntilMs > policy.endsAtMs) ||
     (metered && validUntilMs > metered.validUntilMs)
   )
     return failure("budget_exceeded", "ttl");
   if (!fits(request.resources, policy.quota)) return failure("budget_exceeded", "quota");
-  const reservedMicros = Number(
-    (BigInt(rate.hourlyMicros) * BigInt(request.ttlSeconds) + 3599n) / 3600n,
-  );
+  const reservedMicros = costMicros(rate.hourlyMicros, request.ttlSeconds);
   const total = budget.reservedMicros + budget.committedMicros + reservedMicros;
   if (
     !Number.isSafeInteger(total) ||
@@ -350,7 +373,7 @@ function candidate(
     (exclusive && [...owners].some((owner) => owner !== authority.threadId))
   )
     return failure("no_capacity", "lease");
-  const free = eligible.sample.available;
+  const free = shared ? roomIn(eligible) : eligible.sample.available;
   if (shared && !fits(request.resources ?? LEAST, free)) return failure("no_capacity", "quota");
   const { reserved, activeJobs, distinctThreads } = item;
   const eligibility = (available: ComputeResources): ComputeEligibility => ({
@@ -379,7 +402,7 @@ function candidate(
         validUntilMs: own.expiresAtMs,
       },
     };
-  const available = availableResources(eligible, item.holds);
+  const available = availableResources(eligible.sample, free, item.holds);
   const quota = cost.kind === "included" ? cost.quota : budget?.policy.quota;
   const used = cost.kind === "included" ? item.reserved : sumHolds(observation.holds);
   const headroom = quota

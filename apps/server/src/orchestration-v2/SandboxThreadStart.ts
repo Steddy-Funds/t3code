@@ -1,6 +1,7 @@
 import {
   CommandId,
   isRuntimeModeAbove,
+  ComputeCommit,
   type ComputeRunInput,
   type ComputeSandboxStart,
   type ComputeStartPlace,
@@ -44,6 +45,7 @@ const FIRST_ISOLATED = new Map<string, { agentName: string; minimumVersion: stri
 ]);
 
 const isStartFailure = Schema.is(ComputeStartFailure);
+const isCommitId = Schema.is(ComputeCommit);
 
 const RUN_TEXT = {
   machine: "Only a new sandbox can start with the files of an earlier run.",
@@ -55,9 +57,13 @@ const RUN_TEXT = {
 /** Why a new thread can't start with what an earlier run started with. */
 export class SandboxRunError extends Schema.TaggedError<SandboxRunError>()("SandboxRunError", {
   reason: Schema.Literals(["machine", "project", "removed", "unread"]),
+  /** The commit those files were changes on, if the project still has it. */
+  commit: Schema.optional(Schema.String),
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
+    if (this.commit)
+      return `The files that run started with are no longer kept. They were changes on commit ${this.commit}, which the project still has.`;
     return RUN_TEXT[this.reason];
   }
 }
@@ -160,26 +166,33 @@ export const make = Effect.gen(function* () {
       : null;
   });
 
+  const threadProblem = Effect.fn("SandboxThreadStart.threadProblem")(function* (
+    input: ComputeThreadStartInput,
+  ) {
+    return (yield* agentProblem(input)) ?? (yield* projectProblem(input.projectId));
+  });
+
   /** Null where no thread can have a sandbox without someone being asked. */
   const threadStart = Effect.fn("SandboxThreadStart.threadStart")(function* (
     input: ComputeThreadStartInput,
   ) {
-    const place = yield* compute.startPlace();
-    if (!place) return null;
-    const problem =
-      (yield* agentProblem(input)) ?? (yield* projectProblem(input.projectId)) ?? place.problem;
     const { settings: saved, sources } = yield* settings.getSettings.pipe(
       Effect.map((all) => resolveProjectSettings(all, input.projectId)),
       Effect.mapError(() => failure("unavailable", "storage")),
     );
+    const place = yield* compute.startPlace({
+      size: saved.sandboxSize,
+      docker: saved.sandboxDocker,
+    });
+    if (!place) return null;
+    const problem = (yield* threadProblem(input)) ?? place.problem;
     const { newThreadPlace } = saved;
     const start: ComputeThreadStart = {
-      ...(newThreadPlace === "server"
-        ? { default: place.default }
-        : {
-            default: newThreadPlace,
-            setBy: sources.newThreadPlace === "project" ? "project" : "projects",
-          }),
+      ...place,
+      ...(newThreadPlace !== "server" && {
+        default: newThreadPlace,
+        setBy: sources.newThreadPlace === "project" ? "project" : "projects",
+      }),
       ...(problem && { problem }),
     };
     return start;
@@ -260,6 +273,8 @@ export const make = Effect.gen(function* () {
       return source(commitSha, branch);
     }
     const { baseRef, startFromOrigin } = strategy;
+    // Git would take it for the name of a branch, and the sandbox's branch would be called that.
+    if (isCommitId(baseRef)) return source((yield* commitOf(baseRef)).commitSha, null);
     const remote = yield* git
       .resolveWorktreeBaseRemote({ cwd, refName: baseRef })
       .pipe(Effect.orElseSucceed(() => null));
@@ -288,10 +303,11 @@ export const make = Effect.gen(function* () {
       if (!project || thread?.projectId !== projectId)
         return yield* new SandboxRunError({ reason: "project" });
       const source = yield* compute.runSource(run);
-      const kept =
-        !("commit" in source) ||
-        (yield* git.hasCommit({ cwd: project.workspaceRoot, refName: source.commit }));
-      return kept ? source : yield* new SandboxRunError({ reason: "removed" });
+      if ("snapshotDigest" in source) return source;
+      const commit = "commit" in source ? source.commit : source.removedFrom;
+      const kept = yield* git.hasCommit({ cwd: project.workspaceRoot, refName: commit });
+      if (kept && "commit" in source) return source;
+      return yield* new SandboxRunError({ reason: "removed", ...(kept && { commit }) });
     },
     Effect.mapError((cause) =>
       isSandboxRunError(cause)
@@ -323,9 +339,16 @@ export const make = Effect.gen(function* () {
     runId: RunId,
     releaseWorkspace: Effect.Effect<void>,
   ) {
-    const { binding, ended } = yield* compute
+    const { binding, ended, pickedAdapterId } = yield* compute
       .binding({ kind: "thread", threadId }, { threadId })
-      .pipe(Effect.orElseSucceed(() => ({ binding: null, ended: undefined })));
+      .pipe(
+        Effect.orElseSucceed(() => ({
+          binding: null,
+          ended: undefined,
+          pickedAdapterId: undefined,
+        })),
+      );
+    const only = strategy.type === "existing_worktree" ? undefined : strategy.sandboxAdapterId;
     const withMark = (start: ComputeSandboxStart): ComputeSandboxStart =>
       ended ? { continues: true, ...start } : start;
     const show = (start: ComputeSandboxStart) =>
@@ -351,7 +374,12 @@ export const make = Effect.gen(function* () {
       const project = Option.getOrUndefined(yield* projects.getById(projectId));
       if (!thread || !project) return yield* cannotStart({ reason: "other" });
       // A person can choose a sandbox where it isn't the default, and things change before a retry.
-      const start = yield* threadStart({ ...thread, projectId });
+      const input = { ...thread, projectId };
+      const start =
+        (pickedAdapterId ?? only)
+          ? // What is wrong with a picked provider is said, with its name, where it would make one.
+            { problem: yield* threadProblem(input) }
+          : yield* threadStart(input);
       if (!start || start.problem) return yield* cannotStart(start?.problem ?? { reason: "other" });
       const snapshotDigest = yield* compute.parentFiles(threadId);
       const fromCommit = readSource(strategy, project.workspaceRoot).pipe(
@@ -372,12 +400,14 @@ export const make = Effect.gen(function* () {
           : null;
       const starting = compute.startSandbox({
         threadId,
+        ...(only && { only }),
         source: snapshotDigest
           ? { snapshotDigest }
           : // One that worked in a sandbox goes on with what that one left.
             binding?.state === "bound"
             ? null
             : yield* fromRun ?? fromCommit,
+        fresh: fromRun !== null,
         onProgress: Effect.fnUntraced(function* (stage, sandbox) {
           yield* show(sandbox);
           if (stage === "create") return;

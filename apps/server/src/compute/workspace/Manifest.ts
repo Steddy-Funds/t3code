@@ -3,6 +3,7 @@ import {
   ComputeDigest,
   ComputeSnapshotManifest,
   NonNegativeInt,
+  type ComputeBehind,
   type ComputeCaptureExceptions,
   type ComputeLeftOut,
   type ComputeSnapshotEntry,
@@ -81,7 +82,7 @@ export const sortEntries = (entries: readonly ComputeSnapshotEntry[]) =>
 
 export const manifestBytes = (manifest: ManifestContent) => {
   const { workspaceId, revision, policyRevision, bases, entries } = manifest;
-  const { withheld, withheldCount, refsLeft, leftOut } = manifest;
+  const { withheld, withheldCount, refsLeft, leftOut, behind } = manifest;
   return bytes(
     encodeManifest({
       workspaceId,
@@ -93,13 +94,34 @@ export const manifestBytes = (manifest: ManifestContent) => {
       withheldCount,
       ...(refsLeft && { refsLeft }),
       ...(leftOut && { leftOut }),
+      ...(behind && { behind }),
     }),
   );
+};
+/** What was captured. The revision alone makes each manifest of an untouched workspace new. */
+export const contentDigest = (manifest: ManifestContent) => {
+  const { bases, entries, withheld, withheldCount, leftOut, behind } = manifest;
+  return fingerprint([bases, sortEntries(entries), withheld, withheldCount, leftOut, behind]);
 };
 /** Lists what each root leaves behind, by root index. */
 export function withheldFields(roots: readonly (readonly string[])[]) {
   const all = roots.flatMap((paths, root) => paths.map((path) => ({ root, path })));
   return { withheld: all.slice(0, 4096), withheldCount: all.length };
+}
+const names = (all: readonly string[]) => ({ count: all.length, names: all.slice(0, 20) });
+/** Names what only the sandbox has, if anything. */
+export function behindFields(
+  roots: readonly {
+    readonly ignored: readonly string[];
+    readonly ownWithheld: readonly string[];
+  }[],
+): { behind: ComputeBehind } {
+  return {
+    behind: {
+      ignored: names(roots.flatMap(({ ignored }) => ignored)),
+      withheld: names(roots.flatMap(({ ownWithheld }) => ownWithheld)),
+    },
+  };
 }
 /** Lists what a save leaves out, if anything. */
 export function leftOutFields(files: ComputeLeftOut["files"]): { leftOut?: ComputeLeftOut } {

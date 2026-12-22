@@ -3721,6 +3721,7 @@
   "b3aad2dbbbd74823": "Could not send guest message",
   "3bb3bdfb5d4897f5": "Could not dismiss guest message",
   "a9c009ddc444e832": "Dismiss",
+  "d2643e3da0f25665": ["Switch to ", ["machine"]],
   "07e1ec06abd2c4fd": "Send",
   "e99e4f88c2647948": "Send or dismiss pending guest messages in the thread before creating a new link.",
   "db30c2a1ad04dfa0": "Guest messages are waiting",
@@ -3758,6 +3759,8 @@
   "ff8499f923b0d7d6": "Thread moved from",
   "f58539dda26ef3a3": "Thread moved",
   "bec2ae5558e973aa": "from another machine",
+  "994aa5ec8c25e5aa": ["Started from a run in ", ["title"]],
+  "2f6abd0f5ffbdab2": "Started from an earlier run",
   "50f167ba2a9765f4": "Context handoff",
   "5ba1a795e4ccbb92": "Could not move the thread.",
   "f3ea92a83471df49": "The thread moves with its conversation and its code, including commits you have not pushed and uncommitted changes. This copy becomes read-only.",
@@ -7596,8 +7599,8 @@
   "aa6264e104264833": "No extra cost",
   "6d4ba75fa556904d": [["price"], " an hour"],
   "563850c207aad291": "Cost unknown",
-  "40b2764462ccfde8": "The provider’s plan has no starts left for now",
-  "6e943b057aa27f4a": [["provider"], "’s plan has no starts left for now"],
+  "6b8b195eb78e5a12": "The provider’s plan allows no start right now",
+  "6e08f19e9577bcc0": [["provider"], "’s plan allows no start right now"],
   "6d4b9f13541464a6": ["The provider’s plan has no starts left until ", ["time"]],
   "2bb698ac0cc15e41": [["provider"], "’s plan has no starts left until ", ["time"]],
   "2d2c2ccfd714000a": [["cpu"], " CPU · ", ["memory"], " GB memory · ", ["disk"], " GB disk"],
@@ -15114,6 +15117,8 @@
   "e0685fd9688a1419": ["Open ", ["machine"], "’s copy"],
   "52a9e566676cab87": ["Run on ", ["machine"]],
   "4613958e305723c0": [["more"], " more"],
+  "d5cd0a448858056a": "Switch anyway",
+  "4e926eddedd6481b": "Back to a sandbox",
   "71b92dfc83a9577d": [["title"], " and ", ["others"], " more"],
   "1a92f659204eb689": ["Files saved ", ["time"]],
   "f90ab3275e5ea0c5": [
@@ -15127,6 +15132,8 @@
     ]
   ],
   "67ee306fdfd77cee": "New sandbox…",
+  "534ba647e778e2cb": "Let T3 Code move this thread",
+  "314fe7065041680b": "Keep in this sandbox",
   "57b19d739297b46b": ["Allowed on ", ["machine"]],
   "a32f5dc685d8f177": ["Allowed on ", ["machine"], " until ", ["time"]],
   "d33e80c428053b38": [["agent"], " asks to run commands on ", ["machine"]],
@@ -15192,15 +15199,18 @@
   ],
   "6c9406b241807a97": ["and ", ["rest"], " more"],
   "7b3629da2f6dd16d": "Commit them to bring them along.",
+  "8a9fc4a9a34e452f": "Cleared",
   "12a2866108b77a09": "Ended",
   "929a1ae45397cfb5": "Connecting",
   "f6575b6ed9c44295": "No answer",
   "2fe205c0faf6753d": "Checking",
   "e580e017cff4a0da": "Reconnecting to the sandbox",
   "6d5c7dd4a5067865": "A message you send now waits a moment for it.",
+  "2128d4379cae7cfc": "This thread’s folder was cleared",
+  "d4db931e295c3be4": "Its files are saved, and your next message goes on from them.",
   "123db36a7facd2a8": "Sandbox ended",
   "81988266c964a2e5": "This sandbox doesn’t answer",
-  "b3d5959f38959d97": "It may still be running. It has no snapshot of its files.",
+  "ef1f320b38dfa694": "It may still be running. None of its files are saved.",
   "732f4361f43b4ee6": ["It may still be running. Its files are saved up to ", ["time"], "."],
   "7d761d9c26b5742e": "Spending limits ended",
   "d341b987aa7f64d2": "No room for another sandbox",
@@ -15209,14 +15219,53 @@
   "902110bf15a5da4a": "Your next message starts a new one.",
   "a60092cb75f09de6": "Its files are saved.",
   "7ed80d7a0352d87d": "Your next message starts a new one. None of its files were saved.",
-  "2e323b126e2154e3": "It has no snapshot, so the changes made there are lost.",
+  "87fcd4ff16eb847e": "None of its files were saved.",
   "6493fb9c132a3d44": ["Your next message starts a new one with the files of ", ["time"], "."],
   "b9c7280c5641e79a": ["Its files are saved up to ", ["time"], ". Later changes are lost."],
+  "ad3f837a720c7cdd": "The sandbox doesn’t answer",
+  "ce82b8563ac6b165": "Sandbox ended · spending limits ended",
+  "c0bf57328bec3569": "Sandbox ended · no room for a new one right now",
+  "910a8dde637e0064": "The spending limits ended.",
+  "c3ef4d843c1b2116": "The spending limit is reached.",
+  "2f41961c4cc29027": "The provider picked for this thread is switched off or removed.",
+  "d023daf27ad7108c": [["provider"], ", picked for this thread, is switched off or removed."],
+  "8638f0282525a90b": "This thread can’t have a new one.",
+  "781a2676312853ca": [["row"], " · none of its files were saved"],
+  "01aac8d85409915b": [["row"], " · changes after ", ["time"], " are lost"],
+  "d5d3e5edf9bca8d7": "Sandbox ended · its provider is switched off or removed",
+  "527c9815aa870c0d": ["Next sandbox: ", ["sandbox"]],
+  "905bb67ff00ce3ee": "The picked provider is switched off or removed",
+  "83e401c9b32fed14": [["provider"], " is switched off or removed"],
+  "ae1a5cc22a134689": "This thread’s sandboxes are made there until you pick another.",
+  "4c7c059742f373f9": "The provider picked for this thread no longer creates sandboxes without asking.",
+  "5e4e9d19c50b5d99": [
+    ["provider"],
+    ", picked for this thread, no longer creates sandboxes without asking."
+  ],
+  "5dc679bfca283b9a": "Sandbox ended · its provider creates none without asking",
+  "3a35f445c0291a3c": "The picked provider creates none without asking",
+  "19ba2d9ff1ee84e0": [["provider"], " no longer creates sandboxes without asking"],
+  "1571cdbd139708bd": "Sandbox ended · spending limit reached",
+  "b1f02b4075307538": "Sandbox ended · its provider takes no new ones",
+  "e6ddb8a5ae0608e8": "Sandbox ended · this thread can’t have a new one",
+  "57c0851097293634": "Sandbox ended · your next message starts a new one",
+  "b7e784a1d85ea324": "Sandbox ended · your next message starts a new one without its changes",
+  "4cc8fddceaa79fea": "Sandbox ended · none of its files were saved",
+  "5a9c04be7755925c": [
+    "Sandbox ended · your next message starts a new one with the files of ",
+    ["time"]
+  ],
+  "d947726d10a549b7": ["Sandbox ended · its files are saved up to ", ["time"]],
   "1f817b97337cbb80": "T3 Code didn’t stop it.",
   "b9c9b7fe0602fb16": ["Stopped ", ["time"], " at its time limit."],
   "921fc5ec4c3fb92d": ["Stopped ", ["time"], " because nobody used it."],
   "9b3f4da5650c4eca": ["Stopped ", ["time"], " in T3 Code."],
   "6f47c94508a62c91": ["Stopped ", ["time"], " when its threads were settled."],
+  "b03cee2b5edecfd7": "It can’t run longer because the spending limit is reached.",
+  "864c5656e0b9d1cc": "It can’t run longer because the spending limits end then.",
+  "0ea28fe1f8764b5f": "It reaches its time limit then. Raise the limit in the sandbox settings, and it runs on.",
+  "a33c97f96246a133": "It can’t run longer because its provider is signed out.",
+  "a7963ac9c686b3d4": "It can’t run longer.",
   "fa9c4fc3506bab15": [["minutes"], " min left"],
   "649ae71a167b27d1": [["hours"], " h ", ["minutes"], " min left"],
   "34875a61fa45e389": [
@@ -15244,7 +15293,33 @@
     "."
   ],
   "2d5a8f8892eb78be": "That sandbox already holds another thread's files.",
-  "ae2f6df44eb584eb": "New sandbox",
+  "a0491ce8042bddfc": [
+    "Up to ",
+    ["price"],
+    " for ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " minute"],
+        "other": [["count"], " minutes"]
+      }
+    ]
+  ],
+  "85745b37cee6e39b": ["Up to ", ["price"], " for ", ["hours"], " h ", ["minutes"], " min"],
+  "8a4d9fddae329a51": [
+    "Up to ",
+    ["price"],
+    " for ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hour"],
+        "other": [["count"], " hours"]
+      }
+    ]
+  ],
   "bd992b8d589981a8": "Supervised",
   "575aecafdb7dbe30": "Auto",
   "146383b2e0d8d552": "Only Codex and Claude",
@@ -15279,7 +15354,7 @@
   "10e1f71186a33649": "New sandbox ready · unsaved work is gone",
   "0b9356f3d96dddc2": "New sandbox ready · the old one’s work is gone",
   "85084a869b90f29c": "Sandbox ready",
-  "47791ef5f246e6a4": "Creating a sandbox",
+  "fb859805b81676bd": "Starting in a sandbox",
   "20da0db983614a70": "Sandbox cancelled",
   "b93d541398c19563": "The sandbox wasn’t created",
   "aff058fc395d7d77": [
@@ -15302,6 +15377,9 @@
   "fa579b66cc044a65": ["They ended on ", ["day"], "."],
   "54cb42617a374258": [["provider"], " is signed out"],
   "ccf58550e32a948e": ["Sign in to ", ["provider"], " on ", ["machine"], "."],
+  "18df38bcaa1e2e2a": [["provider"], "’s last starts today are kept for your own threads"],
+  "ace73a1bb8e254aa": [["provider"], " doesn’t say when there are more."],
+  "9871e7e2c4466030": ["Tasks and schedules can start again by ", ["time"], "."],
   "025a19ff3bac49c1": [["provider"], " isn’t running"],
   "7c9f325323cb5878": ["Start it on ", ["machine"], "."],
   "c279957cf44f0ac5": "The new sandbox didn’t answer",
@@ -15331,6 +15409,60 @@
   "933b66a83d91e2cc": "Idle",
   "6520d0d272ea69a0": ["Idle ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Idle ", ["hours"], " h"],
+  "e62ff54c9be8630a": ["The next message runs on ", ["machine"], "."],
+  "23829f350745ecd0": [
+    "The next message runs on ",
+    ["machine"],
+    ". The sandbox is saved for when the thread goes back."
+  ],
+  "340ac18e6f9c4c5d": "It can go back to a sandbox once Create without asking is on.",
+  "649c16cb4d67199a": "Its sandbox ended before anything was saved, so its files are lost.",
+  "73f73242e2f31efc": [
+    "Its sandbox ended and is saved up to ",
+    ["time"],
+    ". Later changes are lost."
+  ],
+  "edda36a31fc90429": ["The thread didn’t switch to ", ["machine"]],
+  "80ced7e823ef8b38": "The thread didn’t go back to a sandbox",
+  "8df9fc7ec6f9500f": ["Works on ", ["machine"], " from the next message"],
+  "c84df3f5749bd1a8": "Its sandbox is saved first, for when it goes back.",
+  "0ce719824c9d0744": "Works in a sandbox again from the next message",
+  "315ba13f9f49b54d": ["Commits made on ", ["machine"], " come along."],
+  "504e12b99abee704": "Not in a sandbox.",
+  "5b1377e589e0c33f": ["Not in a sandbox. Its last one is saved from ", ["time"], "."],
+  "2baf655a673f4345": "Commits that didn’t fit in the project are back when it returns.",
+  "95ebf89585271509": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uncommitted file is back when it returns."],
+        "other": [["count"], " uncommitted files are back when it returns."]
+      }
+    ]
+  ],
+  "95cf6add4bfc2a45": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " file with credentials was not saved."],
+        "other": [["count"], " files with credentials were not saved."]
+      }
+    ]
+  ],
+  "a52e46f0c5137e44": ["Works on ", ["machine"]],
+  "87524c54c721f060": "Its commands and services there have ended.",
+  "e1112a9ef0314c66": "Not everything in its sandbox could be saved, so it stays there.",
+  "dccdd17eefdffb2e": "Its sandbox didn’t answer, so nothing could be saved.",
+  "51c6a0d86077c393": "Its agent can do that only with full access.",
+  "e8ef3e3386fe8a4d": [
+    "Still at work in the same files: ",
+    ["threads"],
+    ". What they change after the switch doesn’t come along."
+  ],
+  "a1d53aa8aae62cfd": "Some of its work is in no commit, and it could not go back for it while Create without asking is off.",
+  "479225b77a549a30": "It goes on in its sandbox.",
   "0b9ef2fedfa06934": ["Push ", ["branch"], "…"],
   "01d6f43b17c2aeac": [
     [
@@ -15433,9 +15565,11 @@
   "cde0a1933c345337": ["Shared use until ", ["until"], ", up to ", ["price"]],
   "36b9ee9c264e76c4": ["Reserved by one thread until ", ["until"], ", up to ", ["price"]],
   "29bdcddd899ad270": ["Reserved by one thread until ", ["until"]],
+  "d8d73d1a96f8b7c2": ["Should have stopped at ", ["time"]],
   "6556a9510af2abd8": ["Stops at ", ["time"]],
   "aa45e138e873a9ef": ["until ", ["until"], ", up to ", ["price"]],
   "9ce5b65e946b7361": ["until ", ["until"]],
+  "491c4a03e9244b54": ["Sets the limit for everything to ", ["cap"], " a month"],
   "10c3638d0c60eb2d": "No sandbox",
   "b2f0b69f3005fa52": "It cannot be started again from here.",
   "16d131ad0de999e7": "Stop sandbox",
@@ -15445,9 +15579,17 @@
   "44e48f2bee56fafc": "This project’s sandbox size doesn’t fit",
   "e7b988e6cd750bb2": "No provider here can run Docker in a sandbox",
   "facb8dffcc1c485d": "Moved to another sandbox",
+  "26ec437b79348910": "The last one was about to end.",
+  "32c013da7a93c57c": "The provider of the last one is being emptied.",
   "99b09728cd0f4bc6": "Its files came along. Commands and terminals in the old one ended.",
+  "eea53b673636fee4": ["Files Git ignores were left behind: ", ["files"], "."],
+  "baad8a47c742c320": ["This one ends at ", ["time"], "."],
   "fec2c48214bc50ec": "The thread wasn’t moved",
+  "2c05088f553d25bb": "T3 Code can’t move this thread to another sandbox",
+  "018ee478f52f53a8": "T3 Code found no other sandbox",
+  "2dd313f3330bb002": "The files are saved, and a message after that goes on from them.",
   "745909c736991d53": "Moving to another sandbox",
+  "75ca32f2e99f77c6": "The provider of this one is being emptied.",
   "bc96be4ed92771e4": "It saves the files once no turn is running.",
   "56069298ddf2c497": "Creating the new sandbox.",
   "53ad9a085c8e76d1": "Copying the files.",
@@ -15560,6 +15702,7 @@
   "e5cb24b0dea0bdb7": "Nothing extra",
   "c56e785c4113d6ed": [["cost"], " for the sandbox"],
   "7a2f3c01c674b630": "Agent’s log",
+  "18c3e61535380907": ["Sandbox · ", ["provider"]],
   "f109cc3aef13d280": "Can’t run again: its files were removed.",
   "a85b47a3f605095c": "Commits",
   "593f5f1cf0ed1a22": "To create one, first add a provider with Create without asking in Settings → Compute.",
@@ -15570,6 +15713,7 @@
   "d909cc1335ca7bb0": "Branch",
   "232f6f5fc157165f": "Git hooks don’t run.",
   "48c8ad7a92b2ad76": "Move anyway",
+  "b899a2f9c05830f8": "Stay here",
   "185a4b1a24eabbac": "Include these files in the snapshot?",
   "cd2411a45dc80342": "Include and take snapshot",
   "f725a831ce861155": "Save too…",
@@ -15621,6 +15765,38 @@
   "94bc15c79340d20d": "No size turned on",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " spent"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " of ", ["cap"]],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": [["startsLeft"], " start left today"],
+        "other": [["startsLeft"], " starts left today"]
+      }
+    ]
+  ],
+  "d5cf3f6d1054309e": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " hour left"],
+        "other": [["hours"], " hours left"]
+      }
+    ]
+  ],
+  "e5d2d6ed33e358d1": ["used up around ", ["day"], " at the last day’s pace"],
+  "86d4ed6b56d243be": ["enough until new ones come on ", ["day"]],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [["overdue"], " sandbox is past its time"],
+        "other": [["overdue"], " sandboxes are past their time"]
+      }
+    ]
+  ],
   "7e0ed517909cb10c": "Key expired or revoked",
   "6ac112d1fd762a45": "Signed out",
   "57a22d22bafcb893": "No answer",
@@ -15640,6 +15816,26 @@
   "c41559fcf7726518": "Idle machines first",
   "fbaa14665a8dfcca": ["Sets the limit for everything to ", ["cap"], ", until ", ["day"]],
   "9a82e35c026be23f": ["Until ", ["day"], ", inside the ", ["cap"], " for everything"],
+  "135316d6c3975321": [
+    "Starts again ",
+    ["day"],
+    ", inside the ",
+    ["cap"],
+    " a month for everything"
+  ],
+  "b4543fa388f7ce11": [
+    "Starts again ",
+    ["day"],
+    ", inside the ",
+    ["cap"],
+    " for everything until ",
+    ["end"]
+  ],
+  "5b88216163c13914": [
+    "Sandboxes on ",
+    ["machine"],
+    " can then no longer open pages in its browser, including those you make yourself."
+  ],
   "1b47646e9cbdde4c": "Small",
   "1385dbf1d12edecf": "Medium",
   "29d01a21b68f3db0": "Large",

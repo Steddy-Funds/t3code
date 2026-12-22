@@ -1,6 +1,7 @@
 import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
 
 import {
+  isRuntimeModeAbove,
   CommandId,
   ProviderDriverKind,
   type RunId,
@@ -19,7 +20,6 @@ import {
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
   type OrchestrationV2TurnItem,
   OrchestratorMcpFailure,
-  SANDBOX_TASK_ISOLATION,
   type OrchestratorMcpCapabilitiesInput,
   type OrchestratorMcpCapabilitiesResult,
   type OrchestratorMcpModelOption,
@@ -3547,21 +3547,17 @@ const make = Effect.gen(function* () {
       ) {
         return yield* failure(
           "invalid_request",
-          "A task shares this thread's workspace or gets a sandbox of its own. Omit isolation or place.",
+          "A task shares this thread's workspace or gets files of its own in a sandbox. Omit isolation or place.",
         );
       }
       const isolation =
-        input.isolation ??
-        (input.place === "sandbox" || (sandboxed && input.place)
-          ? "worktree"
-          : sandboxed
-            ? SANDBOX_TASK_ISOLATION
-            : "shared");
+        input.isolation ?? (input.place === "sandbox" || sandboxed ? "worktree" : "shared");
       if (
         isComputeConfined(callerScope.compute) &&
         ((isolation === "worktree" && !sandboxed) ||
           (input.target?.environmentId !== undefined &&
-            input.target.environmentId !== callerScope.environmentId))
+            input.target.environmentId !== callerScope.environmentId &&
+            !(sandboxed && mayUseMachine(callerScope, input.target.environmentId))))
       ) {
         return yield* failure(
           "invalid_request",
@@ -3684,6 +3680,11 @@ const make = Effect.gen(function* () {
       }
       // A child in its parent's folder stays there. Only separate work gets the default.
       const limit = yield* taskLimit(providers, target.modelSelection);
+      const inDocker =
+        sandboxed &&
+        (yield* compute.hasDocker(parent.thread.id).pipe(Effect.orElseSucceed(() => false)));
+      const mayShare = (mode: RuntimeMode) =>
+        !inDocker || !isRuntimeModeAbove(parent.thread.runtimeMode, mode);
       const start =
         workspaceStrategy === undefined
           ? undefined
@@ -3707,7 +3708,7 @@ const make = Effect.gen(function* () {
                   : "This thread may not make a sandbox for a task.",
             ).pipe(
               Effect.mapError((error) =>
-                sandboxed
+                sandboxed && mayShare(runtimeMode)
                   ? failure(
                       error.code,
                       `${error.message} Isolation "shared" runs it in this sandbox.`,
@@ -3724,6 +3725,11 @@ const make = Effect.gen(function* () {
               { runtimeMode, modelSelection: target.modelSelection },
               limit,
             ));
+      if (!start && !isRetryOfAcceptedDelegation && !mayShare(child.runtimeMode))
+        return yield* failure(
+          "invalid_request",
+          "This sandbox has Docker, which makes commands root there, so a task with less access than this thread can't share it. Omit isolation to give it a sandbox of its own. Nothing was started.",
+        );
       const runtimeModeReason = isRetryOfAcceptedDelegation
         ? undefined
         : ((start?.started ?? ("runtimeModeReason" in child ? child : undefined))

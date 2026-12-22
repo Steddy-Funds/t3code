@@ -90,6 +90,13 @@ export const ComputeWorkspaceCommand = Schema.Union([
     head: ComputeCommit,
     pack: ComputeDigest,
   }),
+  // Deletes the workspace's folders, only while the snapshot with the content `saved` has all that is
+  // in them and Git doesn't ignore. `check` only asks. Null is for a copy that no thread worked in.
+  Schema.Struct({
+    kind: Schema.Literal("empty"),
+    saved: Schema.NullOr(ComputeDigest),
+    check: Schema.optionalKey(Schema.Literal(true)),
+  }),
   Schema.Struct({ kind: Schema.Literal("installSkills"), manifest: ComputeDigest }),
   // Puts a staged blob where jobs can read it, outside every root.
   Schema.Struct({
@@ -235,6 +242,8 @@ export const ComputeProvision = Schema.Struct({
   operationId: ComputeOperationId,
   validUntilMs: PositiveInt,
   policyRevision: PositiveInt,
+  /** Fails rather than use one of the plan's last starts of the day. A person's own has no such limit. */
+  keepStarts: Schema.optionalKey(NonNegativeInt),
 });
 export type ComputeProvision = typeof ComputeProvision.Type;
 
@@ -246,6 +255,11 @@ export const ComputeAdapterCommand = Schema.Union([
   /** What became of a create whose answer was lost. It never creates. */
   Schema.Struct({ kind: Schema.Literal("recover"), request: ComputeProvision }),
   Schema.Struct({ kind: Schema.Literal("stop"), target: ComputeTargetRef }),
+  Schema.Struct({
+    kind: Schema.Literal("extend"),
+    target: ComputeTargetRef,
+    validUntilMs: PositiveInt,
+  }),
   Schema.Struct({ kind: Schema.Literal("worker"), request: ComputeWorkerRequest }),
 ]);
 export type ComputeAdapterCommand = typeof ComputeAdapterCommand.Type;
@@ -286,6 +300,7 @@ export const ComputeAdapterResult = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("inventory"), targets: Schema.Array(ComputeSandboxTarget) }),
   Schema.Struct({ kind: Schema.Literal("created"), target: ComputeSandboxTarget }),
   Schema.Struct({ kind: Schema.Literal("stopping") }),
+  Schema.Struct({ kind: Schema.Literal("extended") }),
   Schema.Struct({ kind: Schema.Literal("worker"), result: ComputeWorkerResult }),
 ]);
 export type ComputeAdapterResult = typeof ComputeAdapterResult.Type;

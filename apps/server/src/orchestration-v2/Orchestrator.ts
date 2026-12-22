@@ -13,10 +13,10 @@ import type {
 import {
   latestExecutedRun,
   latestRootProviderFailure,
+  keepsNoneWaiting,
   orchestrationV2WorktreePending,
   runLacksWorkspace,
   runRanAfter,
-  stoppedSandboxStart,
   usageLimitBlockedRun,
 } from "@t3tools/shared/orchestrationV2ThreadError";
 import { isListedAppThread, sameThreadGroup, threadIssueKeysEqual } from "@t3tools/contracts";
@@ -160,6 +160,7 @@ import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as Struct from "effect/Struct";
 
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
@@ -1245,7 +1246,7 @@ function worktreeSetupPending(
   return projection.runs.some(
     (run) =>
       (run.status === "failed" || run.status === "interrupted") &&
-      !stoppedSandboxStart(run) &&
+      !keepsNoneWaiting(run) &&
       runLacksWorkspace(run, projection.thread.worktreePath),
   );
 }
@@ -3029,8 +3030,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const worktreeMissing =
         endedRunId !== undefined &&
         failedRun?.id === endedRunId &&
-        // A retry of the stopped start takes its turn back, and then lets the queue go.
-        (!stoppedSandboxStart(failedRun) ||
+        // A retry of the ended start takes its turn back, and then lets the queue go.
+        (!keepsNoneWaiting(failedRun) ||
           (yield* worktreeSetupTracker.retriesWorkspace(threadId))) &&
         runLacksWorkspace(failedRun, projection.thread.worktreePath);
       const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
@@ -9527,7 +9528,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       activeRun === undefined &&
       (dispatchMode.type === "queue_after_active" || dispatchMode.type === "start_immediately") &&
       (latestRun?.status === "failed" || latestRun?.status === "interrupted") &&
-      !stoppedSandboxStart(latestRun) &&
+      !keepsNoneWaiting(latestRun) &&
       runLacksWorkspace(latestRun, projection.thread.worktreePath)
         ? latestRun
         : undefined;
@@ -10335,6 +10336,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.context ? { context: command.context } : {}),
         attachments: command.attachments,
         ...(freshContext ? { freshContext: true } : {}),
+        // The run drops its `workspacePreparation` once the files are there; the message keeps this.
+        ...(run.workspacePreparation?.type === "root" && run.workspacePreparation.fromRun
+          ? { fromRun: run.workspacePreparation.fromRun }
+          : {}),
         ...(run.contextHandoffId === null ? modelSwitchSince(projection, modelSelection) : {}),
       };
       const preparationTurnItem: OrchestrationV2TurnItem | null =
@@ -15137,7 +15142,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...state.preparationItem,
           title: {
             worktree: "Preparing worktree",
-            sandbox: "Creating a sandbox",
+            sandbox: "Starting in a sandbox",
             setup: "Starting setup script",
           }[command.phase],
           updatedAt: now,
@@ -15339,6 +15344,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           "error",
           "run_interrupt_request",
           "run_interrupt_result",
+          "user_message",
         ],
         turnItemRunId: command.runId,
       },
@@ -15427,11 +15433,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     });
     const { place: earlierPlace, continuesSandbox, forSandbox, ...retried } = state.run;
     const place = command.place ?? earlierPlace;
+    const { workspacePreparation: preparation } = retried;
+    // Only a sandbox gets an earlier run's files, so on the machine nothing may say it has them.
+    const leavesRun = place !== "sandbox" && preparation?.type === "root" && preparation.fromRun;
+    if (leavesRun)
+      for (const item of projection.turnItems) {
+        if (item.type !== "user_message" || !item.fromRun) continue;
+        yield* emitEvent({
+          ...scope,
+          type: "turn-item.updated",
+          payload: { ...Struct.omit(item, ["fromRun"]), updatedAt: now },
+        });
+      }
     yield* emitEvent({
       ...scope,
       type: "run.updated",
       payload: {
         ...retried,
+        ...(leavesRun && { workspacePreparation: Struct.omit(preparation, ["fromRun"]) }),
         ...(place === "sandbox" && { place, ...(continuesSandbox && { continuesSandbox }) }),
         ...((place === "sandbox" ? forSandbox : command.forSandbox) && { forSandbox: true }),
         status: "preparing",

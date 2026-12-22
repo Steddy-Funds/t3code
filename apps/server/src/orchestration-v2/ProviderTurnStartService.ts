@@ -121,7 +121,12 @@ import {
 } from "@t3tools/provider-core/server/failure";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
-import { launchBinding, returnedText } from "../compute/Launch.ts";
+import {
+  launchBinding,
+  returnedText,
+  returnProblemText,
+  takenBackText,
+} from "../compute/Launch.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as SandboxTurnStart from "./SandboxTurnStart.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
@@ -525,7 +530,7 @@ export const layer: Layer.Layer<
     const providerAuth = yield* ProviderAuthService.ProviderAuthService;
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
     const currentBinding = yield* launchBinding;
-    const { waitForSandbox, waitForNext } = yield* SandboxTurnStart.make;
+    const { waitForWorkspace, waitForNext } = yield* SandboxTurnStart.make;
     const compute = yield* ComputeService;
     const computeStore = yield* ComputeStore;
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
@@ -1016,7 +1021,7 @@ export const layer: Layer.Layer<
       const storedSessionId = storedProviderThread?.providerSessionId;
       if (
         storedProviderThread &&
-        (yield* waitForSandbox(
+        (yield* waitForWorkspace(
           projection,
           run,
           computeBinding !== null,
@@ -2120,10 +2125,24 @@ export const layer: Layer.Layer<
         session,
       }).pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore));
       // Part of the user text, so every way a turn starts carries it, after the user's own words.
+      const namesRun = (item: OrchestrationV2TurnItem) =>
+        item.type === "user_message" && item.fromRun !== undefined;
+      // A turn stopped before the agent got its message told it nothing, so the next one does.
+      const startsFromRun =
+        computeBinding &&
+        (projection.turnItems.some((item) => item.runId === run.id && namesRun(item)) ||
+          (deliveredRunIds().size === 0 &&
+            (yield* projectionStore.getThreadRecords(threadId, ["turnItems"], {
+              turnItemTypes: ["user_message"],
+            })).turnItems.some(namesRun)));
       const userText =
-        run.outputSchema === undefined || goalCommand || isProviderCommand(providerMessage)
+        goalCommand || isProviderCommand(providerMessage)
           ? promptText
-          : `${promptText}\n\n${outputInstructions(run.outputSchema)}`;
+          : [
+              promptText,
+              ...(startsFromRun ? [SandboxTurnStart.FROM_RUN_NOTE] : []),
+              ...(run.outputSchema === undefined ? [] : [outputInstructions(run.outputSchema)]),
+            ].join("\n\n");
       // A resumed run sends its own unsent message, which the person who resumed it did not type.
       const typedLength =
         providerMessage !== message &&
@@ -2292,10 +2311,23 @@ export const layer: Layer.Layer<
         );
         const attempt = last && told(last);
         if (!attempt || !(yield* computeStore.runs.get(attempt.id))) return "";
-        return returnedText(yield* compute.returned(threadId), resolvedRuntimePolicy.cwd);
+        return returnedText(
+          yield* compute.returned(threadId),
+          resolvedRuntimePolicy.cwd,
+          projection.thread.worktreePath === null ? null : run.afterSandbox ? "new" : "own",
+        );
+      });
+      const stayedOnMachineNote = Effect.gen(function* () {
+        if (computeBinding) return "";
+        const { problem, takenBack } = yield* compute.returned(threadId);
+        const isNews = (news: { readonly atMs: number } | undefined) =>
+          news && !SandboxTurnStart.startedSince(projection.runs, run, news.atMs);
+        if (isNews(takenBack)) return takenBackText(takenBack);
+        return problem && isNews(problem) ? returnProblemText(problem) : "";
       });
       const turnContext = [
         yield* leftSandboxNote,
+        yield* stayedOnMachineNote,
         earlierAttachmentsNote,
         !compactionMessageIds().has(run.userMessageId) &&
         previousTurnInterruptedOnFailure({ run, runs: projection.runs, providerTurns })
@@ -3907,6 +3939,47 @@ export const layer: Layer.Layer<
       });
     });
 
+    const recordSwitch = Effect.fn("ProviderTurnStartService.recordSwitch")(
+      function* (
+        { threadId, runId }: { readonly threadId: ThreadId; readonly runId: RunId },
+        machine: string,
+      ) {
+        const now = yield* DateTime.now;
+        yield* eventSink.write({
+          events: [
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "turn-item.updated",
+              threadId,
+              runId,
+              occurredAt: now,
+              payload: {
+                id: idAllocator.derive.runSignalTurnItem({ runId, signal: "machine-switch" }),
+                threadId,
+                runId,
+                nodeId: null,
+                providerThreadId: null,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                // EventSink allocates the real position, after the run's existing items.
+                ordinal: 0,
+                status: "completed",
+                title: "Switched to the machine",
+                startedAt: now,
+                completedAt: now,
+                updatedAt: now,
+                type: "system_notice",
+                level: "info",
+                message: `Works on ${machine} from here, not in a sandbox`,
+              },
+            },
+          ],
+        });
+      },
+      Effect.catchCause((cause) => Effect.logWarning("Could not record a switch", { cause })),
+    );
+
     const startWithWorkspaceLease: ProviderTurnStartServiceV2Shape["start"] = Effect.fn(
       "ProviderTurnStartService.start",
     )(
@@ -3918,7 +3991,18 @@ export const layer: Layer.Layer<
         return yield* Effect.gen(function* () {
           // Storage cleanup removes worktrees under the same lease. Only startup
           // holds it; the provider turn runs after it is released.
-          const { thread } = yield* projectionStore.getThreadRecords(input.threadId, []);
+          const { thread, runs } = yield* projectionStore.getThreadRecords(
+            input.threadId,
+            ["runs"],
+            { runIds: [input.runId] },
+          );
+          // A turn that was stopped meanwhile leaves the thread where it is.
+          const switched =
+            runs[0]?.status === "starting" ? yield* compute.applySwitch(input.threadId) : null;
+          // What an agent asked for is in the timeline as the message it goes on with.
+          if (switched && !switched.asked) yield* recordSwitch(input, switched.machine);
+          // Nothing of the turn has run, so this is where its thread can still change sandboxes.
+          if (runs[0]?.status === "starting") yield* compute.relocate(input.threadId);
           const sandboxed = (yield* currentBinding(input.threadId)) !== null;
           let admission;
           if (input.launchSlot && isDelegatedAppThread(thread)) {

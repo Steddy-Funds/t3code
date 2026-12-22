@@ -34,6 +34,7 @@ import {
   openSandboxDialog,
   useSandboxHostName,
   useThreadAgentName,
+  useThreadCompute,
 } from "~/state/compute";
 import { useThreadShell } from "~/state/entities";
 import { useEnvironmentQueryData } from "~/state/query";
@@ -46,7 +47,7 @@ import {
   StageRow,
 } from "../chat/WorktreeSetupCard";
 import { Button } from "../ui/button";
-import { useSandboxTime } from "./SandboxStatus";
+import { OtherProviders, useSandboxTime } from "./SandboxStatus";
 
 const SHOWN_SANDBOXES = 3;
 
@@ -161,6 +162,7 @@ function SandboxNotStarted({ snapshot, sandbox, environmentId, onStartAgain }: C
   const threadRef: ScopedThreadRef = { environmentId, threadId: snapshot.threadId };
   const shell = useThreadShell(threadRef);
   const agent = useThreadAgentName(threadRef);
+  const status = useThreadCompute(threadRef);
   const { title, line, command, fix, canRetry } = sandboxStartCopy(
     { ...snapshot, sandbox },
     {
@@ -170,7 +172,7 @@ function SandboxNotStarted({ snapshot, sandbox, environmentId, onStartAgain }: C
     },
     m,
   );
-  const { problem } = sandbox;
+  const { problem, otherChoices } = sandbox;
   const noRoom = problem?.reason === "no_room";
   return (
     <>
@@ -213,6 +215,14 @@ function SandboxNotStarted({ snapshot, sandbox, environmentId, onStartAgain }: C
               <Button type="button" size="xs" onClick={() => onStartAgain()}>
                 <T>Try again</T>
               </Button>
+            ) : null}
+            {otherChoices && status ? (
+              <OtherProviders
+                threadRef={threadRef}
+                bindingRevision={status.revision}
+                choices={otherChoices}
+                onPicked={() => onStartAgain()}
+              />
             ) : null}
             {!sandbox.continues ? (
               <Button

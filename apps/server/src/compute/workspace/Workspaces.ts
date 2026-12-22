@@ -56,10 +56,11 @@ import {
   isRefused,
   skillIndex,
 } from "../skills/Bundle.ts";
+import { sandboxAttachmentPath } from "./Attach.ts";
 import { hashFile, openBlobs } from "./Blobs.ts";
-import { branchTip, countInBlobs, importCommits, savedCommits } from "./Commits.ts";
+import { branchTip, countInBlobs, exportCommits, importCommits, savedCommits } from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
-import { importRevision, readAuthor } from "./Import.ts";
+import { copyBytes, importRevision, readAuthor } from "./Import.ts";
 import { readInstructions } from "./Instructions.ts";
 import {
   baseBytes,
@@ -157,10 +158,11 @@ const make = Effect.gen(function* () {
     });
     if (result.kind !== "ack") return yield* failure("snapshot_mismatch", "protocol");
     const source = (yield* storage(store.workspaces.get(snapshot.workspaceId)))?.value;
-    const { startCommit, parentSnapshot, filledAtMs } = source ?? {};
+    const { startCommit, startBranch, parentSnapshot, filledAtMs } = source ?? {};
     const origin = {
       ...(filledAtMs !== undefined && { filledAtMs }),
       ...(startCommit && { startCommit }),
+      ...(startBranch && { startBranch }),
       ...(parentSnapshot && { parentSnapshot }),
     };
     const lost = result.refsLost && { refsLost: result.refsLost };
@@ -174,6 +176,11 @@ const make = Effect.gen(function* () {
     if (thread.worktreePath) return thread.worktreePath;
     const project = Option.getOrNull(yield* storage(projects.get(thread.projectId)));
     return project?.workspaceRoot ?? (yield* failure("not_found", "workspace"));
+  });
+
+  const projectBytes = Effect.fn("ComputeWorkspaces.projectBytes")(function* (threadId: ThreadId) {
+    const cwd = yield* projectFolder(threadId);
+    return yield* attempt(() => copyBytes(cwd));
   });
 
   const prepare = Effect.fn("ComputeWorkspaces.prepare")(function* (
@@ -213,7 +220,9 @@ const make = Effect.gen(function* () {
     };
     const workspace = yield* restore(access, snapshot);
     yield* written(yield* storage(store.snapshots.insert(snapshot)));
-    return { ...workspace, filledAtMs, ...(base.commit && { startCommit: base.commit }) };
+    if (!base.commit) return { ...workspace, filledAtMs };
+    const { commit: startCommit, branch: startBranch } = base;
+    return { ...workspace, filledAtMs, startCommit, ...(startBranch && { startBranch }) };
   });
 
   const savedValues = Effect.fn("ComputeWorkspaces.savedValues")(function* (threadId: ThreadId) {
@@ -418,6 +427,13 @@ const make = Effect.gen(function* () {
     return result.branch;
   });
 
+  const machineCommits: ComputeWorkspacePort["machineCommits"] = Effect.fn(
+    "ComputeWorkspaces.machineCommits",
+  )(function* (threadId, commits) {
+    const cwd = yield* projectFolder(threadId);
+    return yield* attempt(() => exportCommits({ cwd }, commits, blobs));
+  });
+
   const branchName = Effect.fn("ComputeWorkspaces.branchName")(function* (
     threadId: ThreadId,
     name?: string,
@@ -605,15 +621,16 @@ const make = Effect.gen(function* () {
     if (result.kind !== "ack") return yield* failure("snapshot_mismatch", "skill_bundle");
   });
 
-  // Files stay for the life of a sandbox, so each is asked about once.
+  // Files stay for the life of a sandbox, so each is asked about once for every account there.
   const attached = new Set<string>();
 
   const attachFile = Effect.fn("ComputeWorkspaces.attachFile")(function* (
     access: ComputeWorkspaceAccess,
     file: string,
+    name = path.basename(file),
   ) {
-    const name = path.basename(file);
-    const key = [access.target.targetId, access.target.generation, name].join("/");
+    const { targetId, generation } = access.target;
+    const key = [targetId, generation, ...access.roots, name].join("/");
     if (attached.has(key)) return;
     const { size } = yield* fileSystem
       .stat(file)
@@ -695,17 +712,33 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const attachRunFile = Effect.fn("ComputeWorkspaces.attachRunFile")(function* (
+    access: ComputeWorkspaceAccess,
+    run: ComputeRunRecord,
+    file: "log" | "instructions",
+  ) {
+    const found = yield* runFile(run, file);
+    if (!found) return yield* failure("not_found", "digest");
+    const extension = file === "log" ? "jsonl" : "md";
+    const name = `sandbox-run-${fingerprint(run.attemptId).slice(0, 16)}-${file}.${extension}`;
+    yield* attachFile(access, found.path, name);
+    return sandboxAttachmentPath(name);
+  });
+
   return ComputeWorkspaces.of({
     prepare,
     capture,
     commits,
     projectFolder,
+    copyBytes: projectBytes,
     receive,
+    machineCommits,
     branchName,
     branch,
     push,
     restore,
     attach,
+    attachRunFile,
     context,
     approvedSkills,
     skillDisabled,

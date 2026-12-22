@@ -36,6 +36,7 @@ import {
   updateReceipt,
   written,
 } from "./Core.ts";
+import { latestEnd } from "./Extension.ts";
 import { recordRefusal, recordStatus, type jobs } from "./Jobs.ts";
 import { fits, unreserved } from "./Placement.ts";
 import { authorizeOperation } from "./Policy.ts";
@@ -102,6 +103,11 @@ export function dispatches(
   ) {
     const { hold, target: live } = yield* verifyAccess(ports, authority, target, request.holdId);
     const { cost, sample } = live;
+    const create = (yield* store.operations.ofTarget(target.targetId)).find(
+      ({ value }) => value.verb === "create" && value.target && sameTarget(value.target, target),
+    )?.value;
+    // A job keeps its sandbox in use, which then gets more time, and it ends with that anyway.
+    const latest = (create && latestEnd((yield* store.budget.get(1))?.value, create)) ?? 0;
     if (cost.kind === "included" && sample && !request.holdId) {
       yield* reconcileHolds(store);
       const holds = (yield* store.holds.forTarget(target.targetId)).map((row) => row.value);
@@ -113,7 +119,7 @@ export function dispatches(
         cost.validUntilMs,
         live.expiresAtMs ?? cost.validUntilMs,
       );
-      return { resources, expiresAtMs };
+      return { resources, expiresAtMs: Math.max(expiresAtMs, latest) };
     }
     if (!hold) return yield* failure("no_capacity", "lease");
     const { holdId, operationId, resources, expiresAtMs } = hold.value;
@@ -127,7 +133,9 @@ export function dispatches(
     )
       return yield* failure("denied", "expired");
     yield* written(yield* store.holds.replace({ ...hold.value, state: "consumed" }, hold.version));
-    return { resources, expiresAtMs, holdId, quote };
+    const endsAtMs =
+      operationId === create?.operationId ? Math.max(expiresAtMs, latest) : expiresAtMs;
+    return { resources, expiresAtMs: endsAtMs, holdId, quote };
   });
 
   const dispatch = Effect.fn("ComputeService.dispatch")(function* (
@@ -149,11 +157,16 @@ export function dispatches(
     const readValues =
       actor.kind === "thread" ? ports.workspaces.savedValues(threadId) : Effect.succeed([]);
     let values = yield* readValues;
-    const environmentOf = Effect.fnUntraced(function* ({ foreign, orphaned }: ComputeAuthority) {
+    const environmentOf = Effect.fnUntraced(function* ({
+      foreign,
+      orphaned,
+      narrowed,
+    }: ComputeAuthority) {
       const environment: Record<string, string> = {};
       for (const name of new Set(savedValuesOf(operation))) {
         const saved = values.find((value) => value.name === name);
         if (orphaned) return yield* failure("denied", "origin_gone");
+        if (narrowed && !raw) return yield* failure("denied", "narrower_task");
         if (raw || foreign || !saved?.enabled) return yield* failure("denied", "saved_value");
         environment[name] = saved.value;
       }

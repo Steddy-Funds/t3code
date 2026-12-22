@@ -13,6 +13,7 @@ import {
   type ComputeHold,
   type ComputeProviderInstanceId,
   type ComputeSandboxPermission,
+  type ComputeSandboxTarget,
   type ComputeTargetRef,
   type EnvironmentId,
   type ThreadId,
@@ -28,6 +29,9 @@ import type { ComputeReceipt, ComputeReceiptKey } from "./ComputeReceipt.ts";
 import type { ComputeStore, ComputeStoreError, Stored } from "./ComputeStore.ts";
 
 export type Store = ComputeStore["Service"];
+
+/** How long a listing may still say `running` after a stop, before the stop has failed. */
+export const STOP_FAILED_MS = 5 * 60_000;
 
 export const failure = (code: ComputeFailureCode, reason?: ComputeFailureReason) =>
   new ComputeFailure({ code, ...(reason === undefined ? {} : { reason }) });
@@ -45,6 +49,17 @@ export const publicResult = <A, R>(
 
 export const written = (result: boolean) =>
   result ? Effect.void : Effect.fail(failure("busy", "storage"));
+
+/** The same sandbox with another end, and its price held until then. */
+export const endingAt = <A extends Pick<ComputeSandboxTarget, "expiresAtMs" | "cost">>(
+  sandbox: A,
+  expiresAtMs: number,
+) => ({
+  ...sandbox,
+  expiresAtMs,
+  cost:
+    sandbox.cost.kind === "unknown" ? sandbox.cost : { ...sandbox.cost, validUntilMs: expiresAtMs },
+});
 
 export const required = <A>(row: Stored<A> | null, reason?: ComputeFailureReason) =>
   row === null ? Effect.fail(failure("not_found", reason)) : Effect.succeed(row);
@@ -148,6 +163,12 @@ export const publicStatus = ({
   untold: _,
   ...status
 }: ComputeBindingStatus): ComputeBindingStatus => status;
+/**
+ * Where a thread works in a sandbox that T3 made. The home folder names the account that its
+ * commands run as, so no other thread there may have the same.
+ */
+export const threadRoot = (threadId: ThreadId) =>
+  `/home/t3-${fingerprint(threadId).slice(0, 8)}/project`;
 
 /** Begins the request id of every sandbox T3 makes for a thread by itself. */
 export const START = "start:";
@@ -157,8 +178,10 @@ export const askedForDocker = Effect.fn("ComputeController.askedForDocker")(func
   store: Store,
   threadId: ThreadId,
 ) {
-  const { binding } = (yield* readBinding(store, threadId)).status;
-  const made = binding ? yield* store.operations.ofTarget(binding.target.targetId) : [];
+  const { binding, onMachine } = (yield* readBinding(store, threadId)).status;
+  const left = onMachine?.workspaceId && (yield* store.workspaces.get(onMachine.workspaceId));
+  const { target } = binding ?? (left ? left.value : { target: null });
+  const made = target ? yield* store.operations.ofTarget(target.targetId) : [];
   return made.some(({ value }) => value.dockerAsked === true);
 });
 
@@ -185,6 +208,31 @@ export const lineage = Effect.fn("ComputeController.lineage")(function* (
     id = upTo === "fork" && edge?.fork ? undefined : edge?.parentThreadId;
   }
   return seen;
+});
+
+/**
+ * The provider a person picked for the thread. It has its own from the start, as its parent's was
+ * then, and only a person's press changes it.
+ */
+export const pickedProvider = Effect.fn("ComputeController.pickedProvider")(function* (
+  store: Store,
+  threadId: ThreadId,
+) {
+  return (yield* readBinding(store, threadId)).status.pickedAdapterId ?? null;
+});
+
+export const pickProvider = Effect.fn("ComputeController.pickProvider")(function* (
+  store: Store,
+  threadId: ThreadId,
+  pickedAdapterId: ComputeAdapterId,
+  revision?: number,
+) {
+  const { row, status } = yield* readBinding(store, threadId, revision);
+  const next: ComputeBindingStatus = { ...status, pickedAdapterId };
+  yield* written(
+    yield* row ? store.bindings.replace(next, row.version) : store.bindings.insert(next),
+  );
+  return next;
 });
 
 /** Whether T3 or an agent made a sandbox. Then each of its threads goes on in a new one by itself. */

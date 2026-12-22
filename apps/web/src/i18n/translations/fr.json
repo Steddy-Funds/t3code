@@ -3486,6 +3486,8 @@
       }
     ]
   ],
+  "94eb25cf803e7007": "Pas depuis un bac à sable",
+  "14c421ee1606635d": "Cela utiliserait les fichiers de la machine du fil, pas ceux de son bac à sable. Pour continuer, ramenez d’abord le fil sur cette machine. Les fichiers modifiés dans le bac à sable y restent.",
   "358f554bb09029ed": "Le serveur n’a pas pu lire ses données sur les bacs à sable.",
   "bb7a26ba59c29ef6": "Ce fil n’a pas accès à ce bac à sable. Un administrateur peut le lui accorder.",
   "c47c56aa549bbc9f": "Le lien avec cette machine a changé. Associez-la de nouveau dans Paramètres, Connexions.",

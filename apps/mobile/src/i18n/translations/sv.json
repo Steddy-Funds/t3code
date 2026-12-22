@@ -8122,6 +8122,8 @@
       }
     ]
   ],
+  "94eb25cf803e7007": "Inte från en sandlåda",
+  "14c421ee1606635d": "Då används filerna på trådens dator, inte de i dess sandlåda. Återför tråden dit först för att fortsätta. Filer som ändrats i sandlådan stannar i sandlådan.",
   "358f554bb09029ed": "Servern kunde inte läsa sina uppgifter om sandlådor.",
   "bb7a26ba59c29ef6": "Den här tråden har inte åtkomst till den sandlådan. En administratör kan ge den.",
   "c47c56aa549bbc9f": "Länken till den datorn har ändrats. Länka den igen i Inställningar, Anslutningar.",

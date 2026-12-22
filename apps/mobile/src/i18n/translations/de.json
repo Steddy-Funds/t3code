@@ -8215,6 +8215,8 @@
       }
     ]
   ],
+  "94eb25cf803e7007": "Nicht aus einer Sandbox",
+  "14c421ee1606635d": "Dabei würden die Dateien auf dem Rechner des Threads verwendet, nicht die in seiner Sandbox. Hol den Thread zuerst dorthin zurück, um fortzufahren. In der Sandbox geänderte Dateien bleiben in der Sandbox.",
   "358f554bb09029ed": "Der Server konnte seine Sandbox-Daten nicht lesen.",
   "bb7a26ba59c29ef6": "Dieser Thread hat keinen Zugriff auf diese Sandbox. Ein Admin kann ihn gewähren.",
   "c47c56aa549bbc9f": "Die Verknüpfung mit diesem Rechner hat sich geändert. Verknüpfe ihn unter Einstellungen, Verbindungen neu.",

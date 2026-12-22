@@ -8956,6 +8956,8 @@
       }
     ]
   ],
+  "94eb25cf803e7007": "Nie z piaskownicy",
+  "14c421ee1606635d": "Użyte zostałyby pliki z komputera wątku, a nie te z jego piaskownicy. Aby kontynuować, najpierw przywróć wątek na ten komputer. Pliki zmienione w piaskownicy zostają w piaskownicy.",
   "358f554bb09029ed": "Serwer nie mógł odczytać swoich danych o piaskownicach.",
   "bb7a26ba59c29ef6": "Ten wątek nie ma dostępu do tej piaskownicy. Administrator może go przyznać.",
   "c47c56aa549bbc9f": "Powiązanie z tym komputerem się zmieniło. Powiąż go ponownie w sekcji Ustawienia, Połączenia.",

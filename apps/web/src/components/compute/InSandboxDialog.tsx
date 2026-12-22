@@ -1,6 +1,6 @@
 import { RETURN_FROM_SANDBOX_FIRST } from "@t3tools/client-runtime/state/compute";
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { T, useMessages } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import type { ReactNode } from "react";
 
 import { openSandboxDialog } from "~/state/compute";
@@ -24,6 +24,7 @@ export function InSandboxDialog({
   readonly title: ReactNode;
   readonly onClose: () => void;
 }) {
+  const gt = useGT();
   const m = useMessages();
   return (
     <Dialog
@@ -48,7 +49,7 @@ export function InSandboxDialog({
               openSandboxDialog(threadRef);
             }}
           >
-            <T>Sandbox…</T>
+            {gt`Sandbox…`}
           </Button>
         </DialogFooter>
       </DialogPopup>

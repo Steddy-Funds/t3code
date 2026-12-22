@@ -8186,6 +8186,8 @@
       }
     ]
   ],
+  "94eb25cf803e7007": "Não a partir de um sandbox",
+  "14c421ee1606635d": "Isso usaria os arquivos da máquina da thread, não os do sandbox dela. Para continuar, primeiro devolva a thread a essa máquina. Os arquivos alterados no sandbox ficam no sandbox.",
   "358f554bb09029ed": "O servidor não conseguiu ler seus registros de sandboxes.",
   "bb7a26ba59c29ef6": "Este thread não tem acesso a esse sandbox. Um administrador pode concedê-lo.",
   "c47c56aa549bbc9f": "O vínculo com essa máquina mudou. Vincule-a novamente em Configurações, Conexões.",

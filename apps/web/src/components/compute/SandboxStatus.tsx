@@ -170,10 +170,11 @@ function BoundBadge({ threadRef, status, binding }: BoundProps) {
   const m = useMessages();
   const host = useSandboxHostName(threadRef.environmentId)(binding.environmentId);
   const attention = computeNeedsAttention(binding, status);
-  const state = computeStateLabel(binding, connection, m);
+  const problem = useSaveProblem(status);
+  const state =
+    problem && !attention ? m(COMPUTE_NOT_SAVED) : computeStateLabel(binding, connection, m);
   const note = computeConnectionNote(binding, status, useSandboxTime(), m);
   const left = computeTimeLeft(status, useNowMinuteMs(), m);
-  const problem = useSaveProblem(status);
   const place = gt`Runs in a sandbox: ${{ provider: computeProviderName(binding.provider, m, status.adapterName) }} on ${{ host }}`;
   return (
     <SharedTooltipTrigger
@@ -202,9 +203,7 @@ function BoundBadge({ threadRef, status, binding }: BoundProps) {
       <BoxIcon aria-hidden className="size-3" />
       {/* The row at the composer says the rest. */}
       {note === null && (attention || problem || left?.soon) ? (
-        <span className="max-sm:hidden">
-          {attention ? state : problem ? m(COMPUTE_NOT_SAVED) : left?.label}
-        </span>
+        <span className="max-sm:hidden">{attention || problem ? state : left?.label}</span>
       ) : null}
     </SharedTooltipTrigger>
   );

@@ -89,9 +89,9 @@ function BoundSandbox({
   const connection = status.connection;
   const host = useSandboxHostName(threadRef.environmentId, binding.environmentId);
   const sandbox = name ? computeShortName(name) : gt`Sandbox`;
-  const state = computeStateLabel(binding, connection, m);
   const left = computeTimeLeft(status, useNowMinuteMs(), m);
   const unsaved = connection === "ready" && status.saveProblem !== undefined;
+  const state = unsaved ? m(COMPUTE_NOT_SAVED) : computeStateLabel(binding, connection, m);
   const attention = computeNeedsAttention(binding, status) || unsaved || left?.soon === true;
   return (
     <View className="px-4 pb-2">
@@ -108,7 +108,7 @@ function BoundSandbox({
           tintColorClassName={attention ? "accent-warning-foreground" : "accent-foreground-muted"}
         />
         <Text className="min-w-0 flex-1 text-xs text-foreground-muted" numberOfLines={1}>
-          {sandbox} · {unsaved ? m(COMPUTE_NOT_SAVED) : left?.soon ? left.label : state}
+          {sandbox} · {left?.soon && !unsaved ? left.label : state}
         </Text>
         <SymbolView
           name={expanded ? "chevron.up" : "chevron.down"}

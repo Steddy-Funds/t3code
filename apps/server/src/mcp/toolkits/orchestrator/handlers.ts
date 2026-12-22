@@ -137,6 +137,7 @@ const handlers = {
         enabled,
         freshSession,
         bindToCurrentThread,
+        sendMode,
         place,
       }) =>
         Effect.gen(function* () {
@@ -151,6 +152,7 @@ const handlers = {
             enabled,
             freshSession,
             bindToCurrentThread,
+            sendMode,
             place,
           });
         }),

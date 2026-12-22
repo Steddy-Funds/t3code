@@ -1,4 +1,4 @@
-import { showsAgentBadge } from "@t3tools/client-runtime/state/thread-shelves";
+import { setSidebarDetailsItem } from "@t3tools/client-runtime/state/thread-shelves";
 import type { AgentTree } from "@t3tools/client-runtime/state/thread-relationships";
 import type { AgentLineageNode, AgentTreeSummary } from "@t3tools/client-runtime/state/threads";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -7,7 +7,7 @@ import { BotIcon } from "lucide-react";
 import { threadFamilies } from "../../state/threads";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
-import { useGT } from "gt-react";
+import { part as gtPart, plural, useGT } from "gt-react";
 import { useState, type MouseEvent } from "react";
 
 import { getClientSettings, updateClientSettings } from "../../hooks/useSettings";
@@ -18,7 +18,6 @@ import { ThreadPromotionButton } from "../ThreadPromotionButton";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { BurnRateValue } from "./SidebarBurnRate";
-import { setSidebarDetailsItem } from "./sidebarDetailsItems";
 
 const stopRowActivation = (event: MouseEvent<HTMLElement>) => event.stopPropagation();
 
@@ -27,8 +26,6 @@ function setFullLineage(on: boolean) {
     sidebarDetailsItems: setSidebarDetailsItem(getClientSettings(), "agentLineage", on),
   });
 }
-
-export { showsAgentBadge };
 
 export function SidebarAgentBadge(props: {
   threadRef: ScopedThreadRef;
@@ -46,8 +43,8 @@ export function SidebarAgentBadge(props: {
   // Lineage reads grey once every agent below the thread is idle.
   const active = !props.fullLineage || agents.descendantsLive > 0;
   const label = props.fullLineage
-    ? `${agents.live} of ${agents.size} agents working`
-    : `${agents.live} agents working`;
+    ? gt`${{ count: agents.live }} of ${{ total: agents.size }} agents working`
+    : gt`${plural({ count: agents.live }, { one: gtPart`${{ count: agents.live }} agent working`, other: gtPart`${{ count: agents.live }} agents working` })}`;
   return (
     <Tooltip open={open} onOpenChange={setOpen}>
       <TooltipTrigger

@@ -346,17 +346,25 @@ const make = Effect.gen(function* () {
     source: ComputeSkillSource,
   ) {
     const wanted = normalizeGitRemoteUrl(source.repository);
+    let unread = false;
     const linked = yield* linkedSkills([
       ...(yield* threadSkills(threadId)),
       ...(yield* providers.getProviders).flatMap((p) => p.skills),
     ]);
     const roots = (yield* storage(projects.list())).map((project) => project.workspaceRoot);
     for (const root of [...linked.keys(), ...roots]) {
-      const identity = yield* identities.resolve(root);
+      const identity = yield* identities.resolve(root).pipe(
+        Effect.catchTags({
+          RepositoryIdentityUnavailableError: () => {
+            unread = true;
+            return Effect.succeed(null);
+          },
+        }),
+      );
       if (identity && [identity.canonicalKey, identity.origin?.canonicalKey].includes(wanted))
         return root;
     }
-    return yield* failure("not_found", "skill_bundle");
+    return yield* failure(unread ? "unavailable" : "not_found", "skill_bundle");
   });
 
   const disabledSkills = Effect.fn("ComputeWorkspaces.disabledSkills")(function* (

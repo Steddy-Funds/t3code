@@ -9,6 +9,7 @@ import {
   type ShortcutModifierStateLike,
 } from "@t3tools/shared/keybindings";
 
+import type { MessageResolver } from "../i18n/messages";
 import {
   effectiveShortcutsForCommand,
   formatShortcutLabel,
@@ -229,7 +230,11 @@ function sameModifiers(left: KeybindingShortcut, right: KeybindingShortcut): boo
 }
 
 /** How many entries from `start` are one numbered series: `x.1`…`x.N` on one chord whose key is that number. */
-function seriesLength(picked: ReadonlyArray<PickedShortcut>, start: number): number {
+function seriesLength(
+  picked: ReadonlyArray<PickedShortcut>,
+  start: number,
+  resolve: MessageResolver,
+): number {
   const first = picked[start];
   const match = first ? NUMBERED_COMMAND.exec(first.command) : null;
   if (!first || !match || first.shortcut.key !== match[2]) return 1;
@@ -243,29 +248,32 @@ function seriesLength(picked: ReadonlyArray<PickedShortcut>, start: number): num
       next.command !== `${match[1]}.${number}` ||
       next.shortcut.key !== number ||
       !sameModifiers(next.shortcut, first.shortcut) ||
-      !commandLabel(next.command).endsWith(number)
+      !commandLabel(next.command, resolve).endsWith(number)
     ) {
       break;
     }
     length += 1;
   }
-  return length >= MIN_SERIES_LENGTH && commandLabel(first.command).endsWith(match[2]) ? length : 1;
+  return length >= MIN_SERIES_LENGTH && commandLabel(first.command, resolve).endsWith(match[2])
+    ? length
+    : 1;
 }
 
 function toEntries(
   picked: ReadonlyArray<PickedShortcut>,
   platform: string,
+  resolve: MessageResolver,
 ): ReadonlyArray<QuickReferenceEntry> {
   const entries: Array<QuickReferenceEntry> = [];
   for (let index = 0; index < picked.length;) {
     const first = picked[index];
     if (!first) break;
-    const length = seriesLength(picked, index);
+    const length = seriesLength(picked, index, resolve);
     const last = picked[index + length - 1] ?? first;
     const range = length > 1 ? `–${last.shortcut.key}` : "";
     entries.push({
       id: first.command,
-      label: `${commandLabel(first.command)}${range}`,
+      label: `${commandLabel(first.command, resolve)}${range}`,
       keys: `${formatShortcutLabel(first.shortcut, platform)}${range}`,
       dimmed: !first.matchesHeld,
     });
@@ -282,6 +290,7 @@ export function quickReferenceGroupsForModifiers(
   groups: ReadonlyArray<QuickReferenceCommandGroup>,
   held: ShortcutModifierStateLike,
   platform: string,
+  resolve: MessageResolver,
 ): ReadonlyArray<QuickReferenceGroup> {
   return groups.flatMap((group) => {
     const picked = group.commands.flatMap((command) => pickShortcut(command, held, platform) ?? []);
@@ -290,10 +299,12 @@ export function quickReferenceGroupsForModifiers(
       ...toEntries(
         picked.filter((entry) => entry.matchesHeld),
         platform,
+        resolve,
       ),
       ...toEntries(
         picked.filter((entry) => !entry.matchesHeld),
         platform,
+        resolve,
       ),
     ];
     return [{ id: group.id, title: group.title, entries }];

@@ -23,6 +23,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
+import { extractedTextPath } from "../../attachmentPaths.ts";
 import * as ServerConfig from "../../config.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
@@ -1160,7 +1161,8 @@ describe("ComputeWorkspaces context", () => {
         const file = "thread-a-report.docx";
         const content = Buffer.alloc(attachment.sizeBytes, "report");
         write(attachmentsDir, file, content);
-        write(attachmentsDir, `${file}.txt`, "the text");
+        const textFile = NodePath.basename(extractedTextPath(file));
+        write(attachmentsDir, textFile, "the text");
 
         // The first upload is lost half way, as when a capture clears what is being sent.
         let lost = false;
@@ -1175,7 +1177,7 @@ describe("ComputeWorkspaces context", () => {
         yield* workspaces.attach(access, attachment);
         const placed = NodePath.join(stateDir, "attachments", file);
         assert.isTrue(content.equals(NodeFS.readFileSync(placed)));
-        assert.strictEqual(text(stateDir, `attachments/${file}.txt`), "the text");
+        assert.strictEqual(text(stateDir, `attachments/${textFile}`), "the text");
         assert.strictEqual(NodeFS.statSync(placed).mode & 0o777, 0o444);
         assert.strictEqual(status(root), before);
 

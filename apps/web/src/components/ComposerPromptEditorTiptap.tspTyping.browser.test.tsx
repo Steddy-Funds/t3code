@@ -6,7 +6,7 @@ import { userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { act, fakeTimers, render } from "../../test/render";
 
-import { serializeEditorDoc } from "~/composer-rich-text-doc";
+import { serializeEditorDoc } from "@t3tools/client-runtime/composer-editor/rich-text-doc";
 import { loadComposerTspTyping } from "~/composer-tsp-typing";
 import { isMacPlatform } from "~/lib/utils";
 import {

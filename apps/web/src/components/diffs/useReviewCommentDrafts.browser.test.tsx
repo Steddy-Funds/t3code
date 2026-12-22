@@ -59,7 +59,7 @@ function live(hook: RefObject<Drafts | null>): Drafts {
 
 const texts = (hook: RefObject<Drafts | null>) =>
   live(hook).annotations.map((annotation) =>
-    annotation.kind === "comment" ? annotation.comment.text : `draft:${annotation.text}`,
+    annotation.kind === "comment" ? annotation.comment.text : `draft:${live(hook).draftText.get()}`,
   );
 
 describe("useReviewCommentDrafts", () => {

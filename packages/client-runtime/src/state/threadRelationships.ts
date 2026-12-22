@@ -1,7 +1,8 @@
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import { type M as MFunctionType, plural, part } from "gt-i18n";
 import {
   isOrchestrationV2WorkActive,
+  orchestrationV2SubagentDisplayStatus,
   type OrchestrationV2ThreadShell,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -34,7 +35,7 @@ export function resolveThreadWait(
       | ReadonlyArray<{ readonly kind: string; readonly taskId: string }>
       | undefined;
   },
-  resolve: MFunctionType = mFallback,
+  resolve: MFunctionType = mSource,
 ): { readonly reason: ThreadWaitReason; readonly label: string } {
   const tasks = thread.pendingBackgroundTasks ?? [];
   const agents = tasks.filter((task) => task.kind === "subagent").length;
@@ -77,6 +78,8 @@ export interface AgentTreeNode {
     readonly pendingBackgroundTasks?:
       | ReadonlyArray<{ readonly kind: string; readonly childThreadId?: string | undefined }>
       | undefined;
+    /** Set while a run holds its subagents, when they are not listed as background tasks. */
+    readonly runningSubagentCount?: number | undefined;
   };
 }
 
@@ -120,12 +123,18 @@ export function buildAgentTree<Node extends AgentTreeNode>(
     for (const child of children) {
       subtrees.push(build(child, awaitedChildIds.has(child.thread.id)));
     }
+    const runActive =
+      thread.activityRunStatus === "preparing" ||
+      thread.activityRunStatus === "starting" ||
+      thread.activityRunStatus === "running";
+    if (runActive) {
+      const known = subtrees.filter((subtree) => subtree.live > 0).length;
+      for (let missing = (thread.runningSubagentCount ?? 0) - known; missing > 0; missing -= 1) {
+        subtrees.push({ node: null, working: true, live: 1, size: 1, children: [] });
+      }
+    }
     const below = subtrees.reduce((sum, subtree) => sum + subtree.live, 0);
-    const running =
-      thread.blockedOnThreadWait !== true &&
-      (thread.activityRunStatus === "preparing" ||
-        thread.activityRunStatus === "starting" ||
-        thread.activityRunStatus === "running");
+    const running = runActive && thread.blockedOnThreadWait !== true;
     const working = running || (awaited && below === 0);
     return {
       node,
@@ -318,12 +327,12 @@ export function deriveThreadRelationshipGraph(input: {
         kind: "subagent",
         status:
           child === undefined
-            ? subagent.status
+            ? orchestrationV2SubagentDisplayStatus(subagent)
             : shellRelationshipStatus(
                 child,
                 child.latestRunId != null && !isOrchestrationV2WorkActive(subagent.status)
                   ? child.status
-                  : subagent.status,
+                  : orchestrationV2SubagentDisplayStatus(subagent),
               ),
       });
     }
@@ -333,7 +342,9 @@ export function deriveThreadRelationshipGraph(input: {
         sourceThreadId: transfer.sourceThreadId,
         targetThreadId: transfer.targetThreadId,
         kind: "transfer",
-        status: transfer.status,
+        // A fork's transfer stays pending until the fork's first turn starts, so the fork is idle, not queued.
+        status:
+          transfer.type === "fork" && transfer.status === "pending" ? "idle" : transfer.status,
       });
     }
   }

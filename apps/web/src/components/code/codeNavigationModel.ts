@@ -1,4 +1,3 @@
-import { m as resolveMessage } from "~/i18n/messages";
 import { msg } from "gt-react";
 import { isCodeIntelUnsupportedError } from "@t3tools/client-runtime/state/code-intel";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
@@ -13,6 +12,8 @@ import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+
+import type { MessageResolver } from "~/i18n/messages";
 
 import { fileExtension } from "./codeLanguages";
 
@@ -183,7 +184,10 @@ export type CodeIntelOutcome<A> =
 
 const isCodeIntelError = Schema.is(CodeIntelError);
 
-export function codeIntelOutcome<A>(result: AtomCommandResult<A, unknown>): CodeIntelOutcome<A> {
+export function codeIntelOutcome<A>(
+  result: AtomCommandResult<A, unknown>,
+  resolve: MessageResolver,
+): CodeIntelOutcome<A> {
   if (result._tag === "Success") return { _tag: "answer", value: result.value };
   if (Cause.hasInterruptsOnly(result.cause)) return { _tag: "interrupted" };
   const error = Option.getOrNull(Cause.findErrorOption(result.cause));
@@ -197,7 +201,7 @@ export function codeIntelOutcome<A>(result: AtomCommandResult<A, unknown>): Code
     message:
       squashed instanceof Error && squashed.message.trim() !== ""
         ? squashed.message
-        : resolveMessage(msg("The language server request failed")),
+        : resolve(msg("The language server request failed")),
   };
 }
 
@@ -217,6 +221,7 @@ export function codeIntelStep<A extends { readonly revision: string }>(
   outcome: CodeIntelOutcome<A>,
   shown: { readonly revision: string; readonly unsaved: boolean },
   retried: boolean,
+  resolve: MessageResolver,
 ): CodeIntelStep<A> {
   switch (outcome._tag) {
     case "answer":
@@ -231,7 +236,7 @@ export function codeIntelStep<A extends { readonly revision: string }>(
       return { _tag: "hint", message: outcome.message };
     case "failed":
       if (outcome.reason !== "stale_document") return outcome;
-      if (shown.unsaved) return { _tag: "hint", message: resolveMessage(msg("Save to navigate")) };
+      if (shown.unsaved) return { _tag: "hint", message: resolve(msg("Save to navigate")) };
       return retried ? outcome : { _tag: "reload" };
   }
 }

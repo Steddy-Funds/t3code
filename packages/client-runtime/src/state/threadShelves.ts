@@ -108,12 +108,7 @@ export function shortProjectDisplayNames(
 }
 
 // Ids are stored in client settings and mobile preferences, so never rename one.
-export const SIDEBAR_DETAILS_ITEMS = [
-  { id: "branch", defaultOn: true },
-  { id: "model", defaultOn: true },
-  { id: "machine", defaultOn: true },
-  { id: "agentLineage", defaultOn: false },
-] as const;
+const SIDEBAR_DETAILS_ITEMS = [{ id: "agentLineage", defaultOn: false }] as const;
 
 export type SidebarDetailsItem = (typeof SIDEBAR_DETAILS_ITEMS)[number];
 export type SidebarDetailsItemId = SidebarDetailsItem["id"];
@@ -128,6 +123,12 @@ export function resolveSidebarDetailsVisibility(settings: {
       settings.sidebarDetailsItems[item.id] ?? item.defaultOn,
     ]),
   ) as Record<SidebarDetailsItemId, boolean>;
+}
+
+export function showsFullAgentLineage(settings: {
+  readonly sidebarDetailsItems: Readonly<Record<string, boolean>>;
+}): boolean {
+  return resolveSidebarDetailsVisibility(settings).agentLineage;
 }
 
 /** Stores only changed items, so a later default change reaches everyone else. */

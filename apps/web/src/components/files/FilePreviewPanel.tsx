@@ -2,12 +2,13 @@ import { observeResize } from "~/lib/observeResize";
 
 import { nextReviewCommentId } from "../diffs/useReviewCommentDrafts";
 import { part as gtPart } from "gt-react";
-import { useDiffThemeName, useThemeEditorSurfaceCss } from "~/hooks/useDiffThemeName";
+import { useThemeEditorSurfaceCss } from "~/hooks/useDiffThemeName";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type FileTabMode, useRightPanelStore } from "~/rightPanelStore";
 import { DownloadIcon, CopyIcon, CheckIcon, Code2Icon, EyeIcon, Table2Icon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
-import { m, type MessageResolver } from "~/i18n/messages";
+import { shortcutLabelForCommand } from "~/keybindings";
+import { type MessageResolver } from "~/i18n/messages";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { namedClipboardTarget, useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { Spinner } from "~/components/ui/spinner";
@@ -33,7 +34,7 @@ import {
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import {
-  normalizeLineBreaks,
+  uniformLineEndings,
   VirtualizedFile,
   type File as FileInstance,
   type FileContents,
@@ -83,6 +84,7 @@ import { useClientSettings } from "~/hooks/useSettings";
 import { useTheme } from "~/hooks/useTheme";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { getLocalStorageItem, setLocalStorageItem, useLocalStorage } from "~/hooks/useLocalStorage";
+import { useDiffThemeName } from "~/lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 import { cn } from "~/lib/utils";
 import { requestWorkspaceFocus } from "~/lib/workspaceFocus";
@@ -151,6 +153,7 @@ import {
   resolveVisibleSelectionPlacement,
 } from "./FileSelectionToolbar";
 import LargeFilePreview from "./LargeFilePreview";
+import { countLineBreaks } from "./fullFileText";
 import { FULL_TEXT_MAX_BYTES } from "./largeTextProtocol";
 import { resolveCenteredFileLineScrollTop } from "./fileLineReveal";
 import { ReviewCommentBox } from "../diffs/ReviewCommentBox";
@@ -452,6 +455,7 @@ function WorkspacePdfSaveAction(props: {
   readonly resource: AssetResource;
   readonly name: string;
 }) {
+  const m = useMessages();
   const gt = useGT();
   const [saving, setSaving] = useState(false);
   const refreshAssetUrl = useAssetUrlRefresh(props.environmentId, props.resource);
@@ -1022,6 +1026,7 @@ function EditableFileSurface({
   onCodeEdit,
   editPrediction,
 }: EditableFileSurfaceProps) {
+  const messages = useMessages();
   const diffThemeName = useDiffThemeName(resolvedTheme);
   const themeCss = useThemeEditorSurfaceCss();
   const addReviewComment = useComposerDraftStore((store) => store.addReviewComment);
@@ -1046,7 +1051,10 @@ function EditableFileSurface({
     composerDraftTarget,
     onSend: onSendReviewComments,
     buildComment: ({ id, range, text, selectedText }) =>
-      withQuotedSelection(buildReviewThreadReply({ id, thread: range, text }), selectedText),
+      withQuotedSelection(
+        buildReviewThreadReply({ id, thread: range, text }, messages),
+        selectedText,
+      ),
     ownsComment: (comment) => threadSections.has(comment.sectionId),
   });
   const replyDraft = threadReplies.annotations.find((annotation) => annotation.kind === "draft");
@@ -1056,10 +1064,10 @@ function EditableFileSurface({
       : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a reply whose thread left the file (its lines changed) keeps its words in the composer's draft store
   useEffect(() => {
-    if (strandedReply) keepDraftWords(threadReplies, strandedReply.text);
+    if (strandedReply) keepDraftWords(threadReplies);
   }, [strandedReply, threadReplies]);
   const keepOpenReplyWords = useEffectEvent(() => {
-    if (replyDraft && !replyDraft.sending) keepDraftWords(threadReplies, replyDraft.text);
+    if (replyDraft && !replyDraft.sending) keepDraftWords(threadReplies);
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the file closes or another opens with a reply open; its words go to the composer's draft store
   useEffect(() => () => keepOpenReplyWords(), []);
@@ -1115,12 +1123,8 @@ function EditableFileSurface({
     // A reload from disk can remove the line a comment draft sits on; the draft would stay
     // hidden yet keep line selection and the comment button off for the whole file.
     // Lone CR breaks lines too, as the editor and resolveRevealLine count them.
-    const lineCount = contents.split(/\r\n|\r|\n/).length;
-    if (
-      comments.annotations.some(
-        (entry) => entry.kind === "draft" && entry.range.endLine > lineCount,
-      )
-    ) {
+    const openDraft = comments.annotations.find((entry) => entry.kind === "draft");
+    if (openDraft && openDraft.range.endLine > countLineBreaks(contents) + 1) {
       comments.cancel();
       setSelectedRange(null);
     }
@@ -1161,33 +1165,33 @@ function EditableFileSurface({
     },
   };
 
+  const editorBaseline = uniformLineEndings(externalFile.contents);
   const handleEditChange = ({
     file,
     editor,
     changes,
     lineAnnotations: movedLineAnnotations,
   }: EditorChangeEvent<"file", FileCommentAnnotationGroup, undefined>) => {
-    // The editor echoes a file reloaded from disk with one line ending for the whole file, so a
-    // mixed-EOL file is not an edit. It applies the reload as an undoable edit; undoing it would
-    // autosave the earlier contents over the file on disk, so the reload starts a new history.
-    if (
-      editedContents === null &&
-      normalizeLineBreaks(file.contents) === normalizeLineBreaks(externalFile.contents)
-    ) {
+    // The editor uses one line ending throughout. Undoing back to the loaded text must
+    // restore the original line endings, including mixed ones.
+    const atBaseline = file.contents === editorBaseline;
+    if (editedContents === null && atBaseline) {
+      // A reload is an undoable edit that would autosave the previous file over it.
       editor.getEditState()?.document?.clearHistory();
       onCodeEdit?.({ text: file.contents, changes });
       return;
     }
-    const echoed = file.contents === getProjectFileContents(environmentId, cwd, relativePath);
-    if (!echoed) {
-      setEditedContents(file.contents);
-      setProjectFileQueryData(environmentId, cwd, relativePath, file.contents);
-      changeFileSaveSession(saveTarget, file.contents);
+    const nextContents = atBaseline ? externalFile.contents : file.contents;
+    const unchanged = nextContents === getProjectFileContents(environmentId, cwd, relativePath);
+    if (!unchanged) {
+      setEditedContents(nextContents);
+      setProjectFileQueryData(environmentId, cwd, relativePath, nextContents);
+      changeFileSaveSession(saveTarget, nextContents);
     }
-    // An echo still moved the editor's document, which the server's copy follows.
+    // The editor's document moved even where nothing needs saving, and `changes` count in its
+    // text, not in the line endings the file is saved with.
     onCodeEdit?.({ text: file.contents, changes });
-    if (echoed) return;
-    if (!movedLineAnnotations) return;
+    if (unchanged || !movedLineAnnotations) return;
     for (const annotation of remapFileCommentAnnotations(movedLineAnnotations)) {
       for (const entry of annotation.metadata.entries) {
         // A thread places itself from the text each render; it has nothing to save.
@@ -1212,7 +1216,7 @@ function EditableFileSurface({
             startLine: entry.startLine,
             endLine: entry.endLine,
             text: entry.text,
-            contents: file.contents,
+            contents: nextContents,
           }),
         );
       }
@@ -1263,7 +1267,7 @@ function EditableFileSurface({
     const selections = editor.getViewState().selections;
     if (!hasNonCollapsedEditorSelection(selections)) return null;
     const text = currentContents();
-    const lineCount = text.split(/\r\n|\r|\n/).length;
+    const lineCount = countLineBreaks(text) + 1;
     const range = resolveEditorSelectedLineRange(selections, lineCount);
     if (!range) return null;
     const shadowRoot = scrollContainer.querySelector("diffs-container")?.shadowRoot;
@@ -1587,7 +1591,10 @@ function FilePreviewPanelContent({
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const hostEnvironmentId = useAtomValue(hostEnvironmentIdAtom);
   const remoteOpenState = useRemoteOpenState(environmentId);
-  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const canRevealInFileManager = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    (config) => config?.shellRevealInFileManager === true,
+  );
   const environmentHttpBaseUrl = useEnvironmentHttpBaseUrl(environmentId);
   const previewAvailable = usePreviewAvailable(threadRef);
   const createAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
@@ -1641,7 +1648,7 @@ function FilePreviewPanelContent({
   const fileManagerAction = fileManagerActionForPath({
     isFolder: relativePath === null || file.isNotFile,
     isSettled: file.data !== null || file.error !== null,
-    canReveal: serverConfig?.shellRevealInFileManager === true,
+    canReveal: canRevealInFileManager,
   });
   // Everything preview-related keys off previewPath; a folder has no preview.
   const previewPath = isFolder ? null : relativePath;
@@ -1770,7 +1777,7 @@ function FilePreviewPanelContent({
       toastManager.add({
         type: "error",
         title: gt`Could not copy file`,
-        description: error.message,
+        description: thrownErrorMessage(error, m) ?? error.message,
       }),
   });
   const isCopied = hasCopied && copiedPath === previewPath;
@@ -2089,7 +2096,10 @@ function FilePreviewPanelContent({
             remoteOpenState.mode !== "local-exec") ? (
             <OpenInPicker
               environmentId={environmentId}
-              keybindings={keybindings}
+              openFavoriteEditorShortcutLabel={shortcutLabelForCommand(
+                keybindings,
+                "editor.openFavorite",
+              )}
               availableEditors={availableEditors}
               enableShortcut={openInShortcutEnabled}
               openInCwd={absolutePath}
@@ -2119,6 +2129,12 @@ function FilePreviewPanelContent({
                     ? { path: relativePath, requestId: revealRequestId }
                     : null,
                 );
+                // The local flag resets on remount; settle the stored reveal so the choice sticks.
+                if (pressed && requestedPath !== null && attachment === undefined) {
+                  useRightPanelStore
+                    .getState()
+                    .settleFileReveal(threadRef, requestedPath, revealRequestId);
+                }
               }}
             >
               {rendered ? (
@@ -2525,6 +2541,7 @@ function LargeFileActions(props: {
   name: string;
   copyContents: RefObject<(() => Promise<string>) | null>;
 }) {
+  const m = useMessages();
   const gt = useGT();
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
   const { copyToClipboard, isCopied: hasCopied } = useCopyToClipboard<string>({
@@ -2534,7 +2551,7 @@ function LargeFileActions(props: {
       toastManager.add({
         type: "error",
         title: gt`Could not copy file`,
-        description: error.message,
+        description: thrownErrorMessage(error, m) ?? error.message,
       }),
   });
   const isCopied = hasCopied && copiedPath === props.absolutePath;
@@ -2614,6 +2631,7 @@ export function WorkspaceLargeTextPreview(props: {
   wordWrap: boolean;
   onQuoteSelection?: (selection: ReadOnlySourceQuoteSelection) => void;
 }) {
+  const m = useMessages();
   const isLocalFile = useAtomValue(clientHostEnvironmentAtom(props.environmentId));
   const resource = largeFileResource(props.threadRef, props.absolutePath, props.draftCwd);
   const gt = useGT();

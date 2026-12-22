@@ -28,9 +28,8 @@ import { computeAdminAtom, computeEnvironment, useThreadAgentName } from "../../
 import { useThreadShell } from "../../state/entities";
 import { environmentIdentitiesAtom } from "../../state/presentation";
 import { useEnvironmentQuery } from "../../state/query";
-import { useVisibleSecondClock } from "./use-visible-second-clock";
 import {
-  setupElapsed,
+  SetupElapsed,
   SetupHeaderLabel,
   StageRow,
   type WorktreeSetupCardProps,
@@ -49,7 +48,6 @@ export function SandboxStartCard({
   const gt = useGT();
   const m = useMessages();
   const running = snapshot.phase === "running";
-  const now = useVisibleSecondClock(running);
   const [busy, setBusy] = useState(false);
   const connected = useAtomValue(environmentIdentitiesAtom);
   const machine =
@@ -82,12 +80,7 @@ export function SandboxStartCard({
           active={running}
           failed={failed}
         />
-        <Text
-          className="text-2xs text-foreground-secondary"
-          style={{ fontVariant: ["tabular-nums"] }}
-        >
-          {setupElapsed(snapshot.startedAt, snapshot.endedAt, now, m)}
-        </Text>
+        <SetupElapsed startedAt={snapshot.startedAt} endedAt={snapshot.endedAt} live={running} />
       </View>
       {running ? (
         <View className="pt-1">
@@ -97,7 +90,7 @@ export function SandboxStartCard({
               stage={{ ...stage, detail: stage.detail ?? sandboxStageDetail(stage.id, sandbox, m) }}
               name={sandboxStageLabel(stage.id, snapshot, m)}
               scriptName={null}
-              now={now}
+              setupEndedAt={snapshot.endedAt}
               compact
             />
           ))}

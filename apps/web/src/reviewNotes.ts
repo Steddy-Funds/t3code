@@ -1,4 +1,3 @@
-import { m as resolveMessage } from "~/i18n/messages";
 import { msg } from "gt-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef, TurnItemId } from "@t3tools/contracts";
@@ -18,6 +17,7 @@ import {
 import { create } from "zustand";
 
 import { inferReviewCommentFenceLanguage, type ReviewCommentContext } from "./reviewCommentContext";
+import type { MessageResolver } from "./i18n/messages";
 import { useQuietThreadVisibleTurnItems } from "./state/entities";
 
 export interface ThreadReviewNotes extends ReviewThreads {
@@ -78,16 +78,15 @@ function buildThreadReviewNotes(rows: VisibleRows): ThreadReviewNotes {
 export { reviewNoteRangeLabel };
 
 /** A reply to `note`: a review comment in the note's section that quotes the noted lines. */
-export function buildReviewNoteReply(input: {
-  readonly id: string;
-  readonly note: ReviewNote;
-  readonly text: string;
-}): ReviewCommentContext {
+export function buildReviewNoteReply(
+  input: { readonly id: string; readonly note: ReviewNote; readonly text: string },
+  resolve: MessageResolver,
+): ReviewCommentContext {
   const { note } = input;
   return {
     id: input.id,
     sectionId: reviewNoteSectionId(note.id),
-    sectionTitle: resolveMessage(msg("Review note")),
+    sectionTitle: resolve(msg("Review note")),
     filePath: note.path,
     startIndex: note.startLine - 1,
     endIndex: note.endLine - 1,
@@ -99,16 +98,15 @@ export function buildReviewNoteReply(input: {
 }
 
 /** A follow-up in `thread`: a review comment in its section that quotes its lines. */
-export function buildReviewThreadReply(input: {
-  readonly id: string;
-  readonly thread: ReviewCommentThread;
-  readonly text: string;
-}): ReviewCommentContext {
+export function buildReviewThreadReply(
+  input: { readonly id: string; readonly thread: ReviewCommentThread; readonly text: string },
+  resolve: MessageResolver,
+): ReviewCommentContext {
   const { thread } = input;
   return {
     id: input.id,
     sectionId: thread.sectionId,
-    sectionTitle: resolveMessage(msg("Review thread")),
+    sectionTitle: resolve(msg("Review thread")),
     filePath: thread.path,
     startIndex: thread.startLine - 1,
     endIndex: Math.max(thread.startLine, thread.endLine) - 1,
@@ -120,14 +118,13 @@ export function buildReviewThreadReply(input: {
 }
 
 /** A reply under a note or in a thread the user opened. */
-export const buildReviewItemReply = (input: {
-  readonly id: string;
-  readonly item: ReviewItem;
-  readonly text: string;
-}): ReviewCommentContext =>
+export const buildReviewItemReply = (
+  input: { readonly id: string; readonly item: ReviewItem; readonly text: string },
+  resolve: MessageResolver,
+): ReviewCommentContext =>
   input.item.kind === "review_note"
-    ? buildReviewNoteReply({ id: input.id, note: input.item, text: input.text })
-    : buildReviewThreadReply({ id: input.id, thread: input.item, text: input.text });
+    ? buildReviewNoteReply({ id: input.id, note: input.item, text: input.text }, resolve)
+    : buildReviewThreadReply({ id: input.id, thread: input.item, text: input.text }, resolve);
 
 /** "Show in diff" asks the diff panel to bring this note into view once it shows the file. */
 export const useReviewNoteRevealStore = create<{

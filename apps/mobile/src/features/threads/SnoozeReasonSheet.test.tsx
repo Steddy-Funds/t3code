@@ -25,12 +25,17 @@ vi.mock("react-native-safe-area-context", () => ({
 vi.mock("@react-navigation/native", () => ({
   useNavigation: () => ({ goBack: mocks.goBack }),
 }));
-vi.mock("gt-react-native", () => ({
-  msg: (text: string) => text,
-  useGT: () => (text: string) => text,
-  useMessages: () => (text: string) => text,
-}));
+vi.mock("gt-react-native", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react-native")>();
+  return {
+    ...gt,
+    useGT: () => (text: string) => text,
+    useLocale: () => "en",
+    useMessages: () => gt.mSource,
+  };
+});
 vi.mock("../../components/ui/AppBar", () => ({ AppBar: () => null }));
+vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../components/ui/AppText", () => ({
   AppText: ({ children }: { children?: React.ReactNode }) =>
     React.createElement("span", null, children),
@@ -74,7 +79,12 @@ describe("SnoozeReasonSheet", () => {
       root.render(
         <SnoozeReasonSheet
           route={{
-            params: { environmentId, threadId, snoozeId },
+            params: {
+              environmentId,
+              threadId,
+              snoozeId,
+              snoozedUntil: "2099-01-01T09:00:00.000Z",
+            },
           }}
         />,
       );

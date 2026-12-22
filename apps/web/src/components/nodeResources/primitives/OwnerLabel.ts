@@ -1,5 +1,5 @@
-import { m as resolveMessage } from "~/i18n/messages";
-import { msg } from "gt-react";
+import type { MessageResolver } from "~/i18n/messages";
+import { mSource, msg } from "gt-react";
 import {
   PROVIDER_DISPLAY_NAMES,
   type MachineBucketId,
@@ -38,13 +38,17 @@ export const sharedText = (threadCount: number) =>
   `shared (${threadCount} ${threadCount === 1 ? "thread" : "threads"})`;
 
 /** What an owner chip says. Unresolvable ids fall back to a short id, never an empty label. */
-export function ownerLabel(owner: ProcessOwner, names: OwnerNames): OwnerLabel {
+export function ownerLabel(
+  owner: ProcessOwner,
+  names: OwnerNames,
+  resolve: MessageResolver = mSource,
+): OwnerLabel {
   switch (owner.type) {
     case "thread": {
       const text = threadName(owner.threadId, names);
       return owner.terminalId === undefined
         ? { kind: owner.type, text }
-        : { kind: owner.type, text, detail: resolveMessage(msg`${{ text }} · terminal`) };
+        : { kind: owner.type, text, detail: resolve(msg`${{ text }} · terminal`) };
     }
     case "shared":
       return {
@@ -56,14 +60,14 @@ export function ownerLabel(owner: ProcessOwner, names: OwnerNames): OwnerLabel {
       return { kind: owner.type, text: owner.label };
     case "claimed": {
       const text = threadName(owner.threadId, names);
-      return { kind: owner.type, text, detail: resolveMessage(msg`Claimed by ${{ text }}`) };
+      return { kind: owner.type, text, detail: resolve(msg`Claimed by ${{ text }}`) };
     }
     case "bucket": {
       const name = names.bucketName(owner.bucketId);
       return name === undefined
         ? {
             kind: owner.type,
-            text: resolveMessage(msg("deleted bucket")),
+            text: resolve(msg("deleted bucket")),
             detail: `bucket ${owner.bucketId}`,
           }
         : { kind: owner.type, text: name };
@@ -80,7 +84,7 @@ export function ownerLabel(owner: ProcessOwner, names: OwnerNames): OwnerLabel {
       return {
         kind: owner.type,
         text: "other",
-        detail: resolveMessage(msg("Not attributable to a thread or bucket")),
+        detail: resolve(msg("Not attributable to a thread or bucket")),
       };
   }
 }

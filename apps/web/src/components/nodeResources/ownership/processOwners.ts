@@ -1,5 +1,5 @@
-import { m as resolveMessage } from "~/i18n/messages";
-import { msg } from "gt-react";
+import type { MessageResolver } from "~/i18n/messages";
+import { mSource, msg } from "gt-react";
 import type { MachineProcessRow } from "@t3tools/client-runtime/state/machineProcessFrames";
 import type { MachineBucketId, ProcessOwner, ThreadId } from "@t3tools/contracts";
 
@@ -122,16 +122,16 @@ function addMeasured(
 
 export type ProcessGroupBy = "thread" | "bucket" | "provider";
 
-const NO_BUCKET: ProcessGroup = { id: "bucket:none", label: resolveMessage(msg("No bucket")) };
-
 /** Groups by owner: by thread (claims with their thread, then the other owners), or by bucket. */
 export function ownerGroupOf(
   by: Exclude<ProcessGroupBy, "provider">,
   names: OwnerNames,
+  resolve: MessageResolver = mSource,
 ): (row: MachineProcessRow) => ProcessGroup {
+  const noBucket: ProcessGroup = { id: "bucket:none", label: resolve(msg("No bucket")) };
   const groups = new Map<string, ProcessGroup>();
   return (row) => {
-    if (by === "bucket" && row.owner?.type !== "bucket") return NO_BUCKET;
+    if (by === "bucket" && row.owner?.type !== "bucket") return noBucket;
     const id = ownerKey(row.owner);
     const known = groups.get(id);
     if (known) return known;
@@ -140,14 +140,19 @@ export function ownerGroupOf(
       row.owner?.type === "claimed"
         ? { type: "thread" as const, threadId: row.owner.threadId }
         : (row.owner ?? { type: "other" as const });
-    const group = { id, label: ownerLabel(owner, names).text };
+    const group = { id, label: ownerLabel(owner, names, resolve).text };
     groups.set(id, group);
     return group;
   };
 }
 
 /** A case-insensitive match on name, command, PID, user, owner and the owner's ids. */
-export function processMatches(row: MachineProcessRow, query: string, names: OwnerNames): boolean {
+export function processMatches(
+  row: MachineProcessRow,
+  query: string,
+  names: OwnerNames,
+  resolve: MessageResolver = mSource,
+): boolean {
   const needle = query.trim().toLowerCase();
   if (needle.length === 0) return true;
   const haystack = [
@@ -155,7 +160,7 @@ export function processMatches(row: MachineProcessRow, query: string, names: Own
     row.command,
     String(row.pid),
     row.user,
-    row.owner ? ownerLabel(row.owner, names).text : "",
+    row.owner ? ownerLabel(row.owner, names, resolve).text : "",
     ownerThreadId(row.owner) ?? "",
     ownerBucketId(row.owner) ?? "",
   ];
@@ -166,6 +171,7 @@ export function processMatches(row: MachineProcessRow, query: string, names: Own
 export function ownersSummary(
   owners: ReadonlyArray<ProcessOwner | undefined>,
   names: OwnerNames,
+  resolve: MessageResolver = mSource,
 ): string | null {
   const distinct = new Map<string, ProcessOwner>();
   for (const owner of owners) {
@@ -173,7 +179,7 @@ export function ownersSummary(
   }
   const [first] = distinct.values();
   if (first === undefined) return null;
-  if (distinct.size === 1) return ownerLabel(first, names).text;
+  if (distinct.size === 1) return ownerLabel(first, names, resolve).text;
   const allThreads = [...distinct.values()].every((owner) => ownerThreadId(owner) !== null);
   return `${distinct.size} ${allThreads ? "threads" : "owners"}`;
 }

@@ -1,7 +1,8 @@
-import { m as resolveMessage } from "~/i18n/messages";
 import { msg } from "gt-react";
 import type { FileDiffMetadata } from "@pierre/diffs";
 import { findDiffMoves, type DiffMove, type DiffMoveFile } from "@t3tools/shared/diffMoves";
+
+import type { MessageResolver } from "~/i18n/messages";
 
 import { sbsLineIndex, type SbsDocument, type SbsLineRange, type SbsSide } from "./sbsModel";
 
@@ -97,16 +98,24 @@ function lineSpan(startLine: number, endLine: number): string {
   return startLine === endLine ? `L${startLine}` : `L${startLine}-${endLine}`;
 }
 
-const filesMoves = new WeakMap<ReadonlyArray<DiffMove>, Map<string, ReadonlyArray<SbsMove>>>();
+interface FilesMoves {
+  /** The labels are in its language. */
+  readonly resolve: MessageResolver;
+  readonly byFile: Map<string, ReadonlyArray<SbsMove>>;
+}
+
+const filesMoves = new WeakMap<ReadonlyArray<DiffMove>, FilesMoves>();
 
 /** One file's ends of the diff's moves, with the other file's path as `shownPath` gives it. */
 export function sbsMovesForFile(
   moves: ReadonlyArray<DiffMove>,
   filePath: string,
   shownPath: (path: string) => string,
+  resolve: MessageResolver,
 ): ReadonlyArray<SbsMove> {
-  let byFile = filesMoves.get(moves);
-  if (!byFile) filesMoves.set(moves, (byFile = new Map()));
+  let known = filesMoves.get(moves);
+  if (known?.resolve !== resolve) filesMoves.set(moves, (known = { resolve, byFile: new Map() }));
+  const { byFile } = known;
   const cached = byFile.get(filePath);
   if (cached) return cached;
   const result: SbsMove[] = [];
@@ -124,10 +133,10 @@ export function sbsMovesForFile(
         label: `→ ${target}`,
         place: placeOf(to, sameFile, shownPath),
         description: sameFile
-          ? resolveMessage(
+          ? resolve(
               msg`${{ size }} moved to ${{ lineSpan: lineSpan(to.startLine, to.endLine) }}, unchanged apart from indentation`,
             )
-          : resolveMessage(
+          : resolve(
               msg`${{ size }} moved to ${{ shownPath: shownPath(to.path) }} ${{ lineSpan: lineSpan(to.startLine, to.endLine) }}, unchanged apart from indentation`,
             ),
       });
@@ -139,13 +148,13 @@ export function sbsMovesForFile(
         startLine: to.startLine,
         endLine: to.endLine,
         counterpart: { filePath: from.path, sameFile, ...lineEnds(from) },
-        label: resolveMessage(msg`← from ${{ source }}`),
+        label: resolve(msg`← from ${{ source }}`),
         place: placeOf(from, sameFile, shownPath),
         description: sameFile
-          ? resolveMessage(
+          ? resolve(
               msg`${{ size }} moved here from ${{ lineSpan: lineSpan(from.startLine, from.endLine) }}, unchanged apart from indentation`,
             )
-          : resolveMessage(
+          : resolve(
               msg`${{ size }} moved here from ${{ shownPath: shownPath(from.path) }} ${{ lineSpan: lineSpan(from.startLine, from.endLine) }}, unchanged apart from indentation`,
             ),
       });

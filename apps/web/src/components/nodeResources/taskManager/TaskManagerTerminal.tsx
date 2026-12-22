@@ -41,7 +41,7 @@ export function TaskManagerTerminal({
     false,
     Schema.Boolean,
   );
-  const cwd = config?.homeDirectory ?? config?.cwd ?? null;
+  const cwd = config?.homeDirectory?.trim() || config?.cwd || null;
   if (config === null || cwd === null) return null;
   return (
     <MachineSection

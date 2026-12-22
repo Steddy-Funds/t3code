@@ -21,11 +21,10 @@ import {
   type DocToken,
 } from "@t3tools/shared/docDiff";
 import * as Haptics from "expo-haptics";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { Fragment, use, useState, type ReactNode } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
-import { m } from "../i18n/messages";
 import { copyTextWithHaptic } from "../lib/copyTextWithHaptic";
 import { themeColorWithAlpha } from "../lib/mobileTheme";
 import { useEnvironmentPresentation } from "../state/presentation";
@@ -1109,6 +1108,7 @@ export function DocDiffCodeBlock(props: {
 }) {
   const { code, rawMeta, fenceIndex, complete, dark, textStyle, onCiteText } = props;
   const gt = useGT();
+  const m = useMessages();
   const threadDocCtx = use(MobileThreadDocContext);
   const currentMessageId = use(MobileCurrentMessageIdContext);
   const [mode, setMode] = useState<DocDiffMode>("changes");

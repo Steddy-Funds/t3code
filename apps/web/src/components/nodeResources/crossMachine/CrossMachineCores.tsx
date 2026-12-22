@@ -1,10 +1,10 @@
-import { m as resolveMessage } from "~/i18n/messages";
-import { msg } from "gt-react";
+import type { MessageResolver } from "~/i18n/messages";
+import { msg, useMessages } from "gt-react";
 import { useAtomSubscribe } from "@effect/atom-react";
 import { decodeMachineHistory } from "@t3tools/client-runtime/state/machineHistory";
 import type { MachineStatusSnapshot } from "@t3tools/contracts";
 import { AsyncResult, type Atom } from "effect/reactivity";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 
@@ -19,8 +19,7 @@ import {
 } from "./crossMachineModel";
 
 export const CORE_HISTORY_MS = 300_000;
-// Each 18 px tall at the column's fixed width, matching the 20-cell layout.
-const CELL_ASPECT = 0.45;
+const CELL_ASPECT = 0.4;
 
 type SnapshotResult = AsyncResult.AsyncResult<MachineStatusSnapshot, unknown>;
 
@@ -31,10 +30,14 @@ type SnapshotResult = AsyncResult.AsyncResult<MachineStatusSnapshot, unknown>;
 export function CrossMachineCores({
   source,
   tickMs,
+  placeholder = null,
 }: {
   readonly source: Atom.Atom<SnapshotResult>;
   readonly tickMs: number;
+  /** Shown until a snapshot carries cores. */
+  readonly placeholder?: ReactNode;
 }) {
+  const m = useMessages();
   const ringRef = useRef<SeriesRing | null>(null);
   // A shared stream repeats its history on every snapshot; seed once per history.
   const seededRef = useRef<MachineStatusSnapshot["history"]>(undefined);
@@ -70,24 +73,24 @@ export function CrossMachineCores({
   });
   useAtomSubscribe(source, receive, { immediate: true });
 
-  if (ring === null) return <span />;
+  if (ring === null) return placeholder;
   return (
     <CellGrid
       ring={ring}
       columns={CORE_GRID_CELLS}
       aspect={CELL_ASPECT}
-      label={() => coresLabel(ring)}
+      label={() => coresLabel(ring, m)}
     />
   );
 }
 
-function coresLabel(ring: SeriesRing): string {
+function coresLabel(ring: SeriesRing, m: MessageResolver): string {
   let peak = Number.NaN;
   for (let column = 0; column < ring.columns; column++) {
     const value = ring.latest(column);
     if (!Number.isNaN(value) && !(value <= peak)) peak = value;
   }
   return Number.isNaN(peak)
-    ? resolveMessage(msg("Cores"))
-    : resolveMessage(msg`Cores, busiest ${{ value: Math.round(peak) }}%`);
+    ? m(msg("Cores"))
+    : m(msg`Cores, busiest ${{ value: Math.round(peak) }}%`);
 }

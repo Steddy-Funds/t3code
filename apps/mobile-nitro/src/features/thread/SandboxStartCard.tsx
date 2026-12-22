@@ -23,7 +23,6 @@ import { useState } from "react";
 import { type ColorValue, Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
-import { useSecondClock } from "../../lib/useSecondClock.ts";
 import { copyText } from "../../platform/native.ts";
 import { computeAdminAtom, computeEnvironment, useThreadAgentName } from "../../state/compute.ts";
 import { environmentPresentations } from "../../state/environments.ts";
@@ -32,7 +31,7 @@ import { environmentThreadShells } from "../../state/threads.ts";
 import { Button } from "../../ui/Button.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import {
-  setupElapsed,
+  SetupElapsed,
   SetupLabel,
   StageRow,
   type WorktreeSetupCardProps,
@@ -51,7 +50,6 @@ export function SandboxStartCard({
   const theme = useTheme();
   const m = useMessages();
   const running = snapshot.phase === "running";
-  const now = useSecondClock(running);
   const [busy, setBusy] = useState(false);
   const machine =
     useAtomValue(environmentPresentations.presentationAtom(environmentId))?.entry.target.label ??
@@ -73,7 +71,6 @@ export function SandboxStartCard({
   const { problem, continues = false } = sandbox;
   const noRoom = problem?.reason === "no_room";
   const failed = snapshot.phase === "failed";
-  const duration = setupElapsed(snapshot.startedAt, snapshot.endedAt, now, m);
   const startAgain = (place?: ComputeStartPlace) => {
     setBusy(true);
     void onStartAgain?.(place).finally(() => setBusy(false));
@@ -95,11 +92,7 @@ export function SandboxStartCard({
           color={failed ? theme.danger : running ? theme.muted : theme.secondary}
           running={running}
         />
-        {duration ? (
-          <Text fontSize={11} color={theme.secondary}>
-            {duration}
-          </Text>
-        ) : null}
+        <SetupElapsed startedAt={snapshot.startedAt} endedAt={snapshot.endedAt} live={running} />
       </View>
       <View layout={{ height: 1 }} style={{ background: theme.border }} />
       {running ? (
@@ -110,7 +103,7 @@ export function SandboxStartCard({
               stage={{ ...stage, detail: stage.detail ?? sandboxStageDetail(stage.id, sandbox, m) }}
               name={sandboxStageLabel(stage.id, snapshot, m)}
               scriptName={null}
-              now={now}
+              setupEndedAt={snapshot.endedAt}
               compact
             />
           ))}

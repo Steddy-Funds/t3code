@@ -35,7 +35,7 @@ import * as ServerSettings from "../../serverSettings.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import { buildCodexInitializeParams } from "../../provider/CodexProvider.ts";
-import { buildCodexTurnStartParams } from "./CodexAdapterV2.ts";
+import { buildCodexTurnStartParams } from "./CodexAdapter.ts";
 import * as ComputeCodex from "./ComputeCodex.ts";
 
 const threadId = ThreadId.make("isolated-thread");

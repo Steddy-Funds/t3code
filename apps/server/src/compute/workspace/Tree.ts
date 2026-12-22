@@ -47,7 +47,7 @@ const gitlink = "160000";
 const symlink = "120000";
 const linkLimit = 4096;
 
-export const unsupportedRoot = () => failure("unsupported_surface", "workspace");
+const unsupportedRoot = () => failure("unsupported_surface", "workspace");
 
 /** Reuses a hash only for a file that was already quiet when it was read. */
 export type LeafCache = Map<string, Leaf>;

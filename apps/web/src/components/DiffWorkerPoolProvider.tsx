@@ -4,9 +4,8 @@ import DiffsWorker from "@pierre/diffs/worker/worker.js?worker";
 import * as Schema from "effect/Schema";
 import { T } from "gt-react";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
-import { getDiffThemeName } from "../hooks/useDiffThemeName";
 import { getRenderedAppearance, subscribeRenderedAppearance } from "../hooks/useTheme";
-
+import { resolveDiffThemeName } from "../lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "../lib/syntaxHighlighting";
 import { subscribeToThemeSyntax } from "../themePalette";
 
@@ -36,7 +35,7 @@ let sharedWorkerPool:
   | undefined;
 
 function applyDiffWorkerTheme(pool: WorkerPoolManager) {
-  const themeName = getDiffThemeName(getRenderedAppearance());
+  const themeName = resolveDiffThemeName(getRenderedAppearance());
   let operation: DiffWorkerError["operation"] = "get-render-options";
   void (async () => {
     try {
@@ -50,10 +49,10 @@ function applyDiffWorkerTheme(pool: WorkerPoolManager) {
   })();
 }
 
-// The pool follows the rendered theme for as long as it lives, so it never depends on a
+// The pool follows the rendered appearance for as long as it lives, so it never depends on a
 // mounted provider to carry a theme change across.
 function createDiffWorkerPool(poolSize: number) {
-  const themeName = getDiffThemeName(getRenderedAppearance());
+  const themeName = resolveDiffThemeName(getRenderedAppearance());
   const pool = new WorkerPoolManager(
     {
       workerFactory: () => {

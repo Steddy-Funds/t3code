@@ -1,8 +1,9 @@
 import { useGT } from "gt-react";
-import { ChevronDownIcon } from "lucide-react";
+import { Columns3Icon } from "lucide-react";
 
 import { Button } from "~/components/ui/button";
 import { Menu, MenuCheckboxItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 
 export interface ColumnOption<Id extends string> {
   readonly id: Id;
@@ -34,10 +35,18 @@ export function ColumnsMenu<Id extends string>({
   };
   return (
     <Menu>
-      <MenuTrigger render={<Button variant="ghost" size="xs" />}>
-        {gt`Columns`}
-        <ChevronDownIcon />
-      </MenuTrigger>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <MenuTrigger
+              render={<Button variant="outline" size="icon-xs" aria-label={gt`Columns`} />}
+            >
+              <Columns3Icon />
+            </MenuTrigger>
+          }
+        />
+        <TooltipPopup side="top">{gt`Columns`}</TooltipPopup>
+      </Tooltip>
       <MenuPopup align="end">
         {columns.map((column) => {
           const visible = !hidden.has(column.id);

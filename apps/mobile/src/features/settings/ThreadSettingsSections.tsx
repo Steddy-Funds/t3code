@@ -1,6 +1,7 @@
 import { backgroundCompactionDescription } from "@t3tools/client-runtime/contract-labels";
 import { T, useGT, msg, useMessages } from "gt-react-native";
 import { Button } from "../../components/ui/Button";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import {
   type AgentFeedbackMode,
   AuthSettingsWriteScope,
@@ -13,15 +14,11 @@ import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScroll
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import type { ComponentProps } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
 import { supportsSharedSettingsSync } from "@t3tools/client-runtime/state/shared-settings";
-import {
-  SIDEBAR_DETAILS_ITEMS,
-  type SidebarDetailsItemId,
-} from "@t3tools/client-runtime/state/thread-shelves";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useEnvironments } from "../../state/environments";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
@@ -33,7 +30,7 @@ import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { planAutoSettleSettingsSync, type AutoSettleSettings } from "./autoSettleSettingsSync";
 import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
-import { useThreadListV2ShelfPreferences } from "../threads/use-thread-list-v2-shelf-preferences";
+import { useThreadListShelfPreferences } from "../threads/use-thread-list-shelf-preferences";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import {
   managedSettingReason,
@@ -49,6 +46,55 @@ export function SettingsLabsRouteScreen() {
   const preferences = useAtomValue(mobilePreferencesAtom);
   const boringSidebarEnabled =
     AsyncResult.isSuccess(preferences) && preferences.value.boringSidebarEnabled === true;
+
+  // Preference load errors resolve to empty preferences, so this only waits out the first read.
+  if (!AsyncResult.isSuccess(preferences))
+    return <SettingsScreen title={gt`Labs`}>{null}</SettingsScreen>;
+  if (preferences.value.labsWarningAccepted !== true) {
+    return (
+      <SettingsScreen title={gt`Labs`}>
+        <ScrollView
+          contentInsetAdjustmentBehavior="automatic"
+          className="flex-1"
+          contentContainerClassName="gap-9 px-8 pt-8 pb-6"
+        >
+          <View className="items-center gap-5">
+            <SymbolView name="flask" size={44} tintColorClassName="accent-warning-foreground" />
+            <Text className="text-center text-2xl font-t3-bold text-foreground">
+              {gt`Labs features are not stable`}
+            </Text>
+          </View>
+          <View className="gap-6">
+            <LabsWarningPoint
+              icon="hammer"
+              title={gt`Still being built`}
+              body={gt`Features here can change or go away in any update.`}
+            />
+            <LabsWarningPoint
+              icon="exclamationmark.triangle"
+              title={gt`Things can break`}
+              body={gt`Some act on your threads and machines, so expect rough edges.`}
+            />
+            <LabsWarningPoint
+              icon="slider.horizontal.3"
+              title={gt`You stay in control`}
+              body={gt`Turn on only what you want to try. You can turn any of them off here later.`}
+            />
+          </View>
+        </ScrollView>
+        <View className="px-6 pt-3" style={{ paddingBottom: Math.max(insets.bottom, 18) + 6 }}>
+          <Button
+            tone="primary"
+            fullWidth
+            label={gt`I understand`}
+            onPress={() => {
+              void savePreferences({ labsWarningAccepted: true });
+            }}
+          />
+        </View>
+      </SettingsScreen>
+    );
+  }
 
   return (
     <SettingsScreen title={gt`Labs`}>
@@ -69,6 +115,12 @@ export function SettingsLabsRouteScreen() {
                 void savePreferences({ boringSidebarEnabled: value });
               }}
             />
+            <SettingsSwitchRow
+              icon="paintbrush"
+              label={gt`Group color background`}
+              value={preferences.value.sidebarThreadGroupTint === true}
+              onValueChange={(value) => void savePreferences({ sidebarThreadGroupTint: value })}
+            />
           </SettingsSection>
           <Text className="px-2 text-sm text-foreground-muted">
             {gt`Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders.`}
@@ -79,7 +131,11 @@ export function SettingsLabsRouteScreen() {
           icon="square.grid.2x2"
           capability="threadGroups"
           setting="threadGroupsEnabled"
-          description={gt`Keep a machine's related threads together in the thread list, with threads from other projects and machines. Its agents can read and change groups. Turn it on for each machine. Create and edit groups on web or desktop.`}
+          description={
+            Platform.OS === "ios"
+              ? gt`Long-press a thread. Choose More → Add to group, or More → Group if already grouped. Forks and agent-started threads join automatically. Subagents stay separate.`
+              : gt`Long-press a thread. Under More (then Organize if shown), choose Add to group or Move to group. Forks and agent-started threads join automatically. Subagents stay separate.`
+          }
         />
         <MachineBetaSection
           title={gt`Fast worktree checkout`}
@@ -100,6 +156,22 @@ export function SettingsLabsRouteScreen() {
   );
 }
 
+function LabsWarningPoint(props: {
+  readonly icon: ComponentProps<typeof SymbolView>["name"];
+  readonly title: string;
+  readonly body: string;
+}) {
+  return (
+    <View className="flex-row gap-4">
+      <SymbolView name={props.icon} size={26} tintColorClassName="accent-primary-text" />
+      <View className="flex-1 gap-0.5">
+        <Text className="text-base font-t3-medium text-foreground">{props.title}</Text>
+        <Text className="text-base text-foreground-muted">{props.body}</Text>
+      </View>
+    </View>
+  );
+}
+
 const AUTO_SETTLE_DEFAULT_DAYS = DEFAULT_SERVER_SETTINGS.sidebarAutoSettleAfterDays ?? 7;
 
 /**
@@ -110,6 +182,7 @@ export function AutoSettleSettingsRows(props: {
   readonly write: (patch: ServerSettingsPatch) => void;
   readonly pending: boolean;
 }) {
+  const m = useMessages();
   const gt = useGT();
   const { selectedTargets, projectGroups, selectedProjectKey } = useSettingsEnvironmentFilter();
   const selectedProject = projectGroups.find((group) => group.key === selectedProjectKey);
@@ -159,7 +232,7 @@ export function AutoSettleSettingsRows(props: {
 
   const disabled = !canWriteSettings || props.pending;
   const disabledFor = (...keys: string[]) =>
-    disabled || managedSettingReason(displayTargets, keys) !== undefined;
+    disabled || managedSettingReason(displayTargets, keys, m) !== undefined;
   const afterDays = referenceSettings.sidebarAutoSettleAfterDays;
 
   return (
@@ -237,36 +310,8 @@ export function AutoSettleSettingsRows(props: {
   );
 }
 
-const CARD_DETAIL_META: Record<
-  SidebarDetailsItemId,
-  {
-    readonly icon: ComponentProps<typeof SettingsSwitchRow>["icon"];
-    readonly label: string | import("gt-react-native").Msg;
-    readonly subtitle?: string;
-  }
-> = {
-  branch: {
-    icon: "arrow.triangle.branch",
-    label: msg({ context: "thread card detail toggle" })`Branch`,
-  },
-  model: {
-    icon: "cpu",
-    label: msg({ context: "thread card detail toggle" })`Model`,
-  },
-  machine: {
-    icon: "desktopcomputer",
-    label: msg({ context: "thread card detail toggle" })`Machine`,
-  },
-  agentLineage: {
-    icon: "person.2",
-    label: msg({ context: "thread card detail toggle" })`Full agent lineage`,
-    subtitle: msg("Show agent counts even when descendants are idle."),
-  },
-};
-
 export function WorkingSectionSettings() {
   const gt = useGT();
-  const m = useMessages();
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const {
     loaded,
@@ -274,9 +319,9 @@ export function WorkingSectionSettings() {
     workingShelfEnabled,
     backgroundedShelfEnabled,
     snoozeReasonPromptEnabled,
-    threadCardDetails,
-    setCardDetail,
-  } = useThreadListV2ShelfPreferences();
+    agentLineage,
+    setAgentLineage,
+  } = useThreadListShelfPreferences();
 
   return (
     <View className="gap-6">
@@ -331,20 +376,14 @@ export function WorkingSectionSettings() {
         </Text>
       </View>
       <SettingsSection title={gt`Thread cards`}>
-        {SIDEBAR_DETAILS_ITEMS.map((item) => {
-          const meta = CARD_DETAIL_META[item.id];
-          return (
-            <SettingsSwitchRow
-              key={item.id}
-              icon={meta.icon}
-              label={m(meta.label)}
-              {...(meta.subtitle === undefined ? {} : { subtitle: m(meta.subtitle) })}
-              value={threadCardDetails[item.id]}
-              disabled={!loaded}
-              onValueChange={(value) => setCardDetail(item.id, value)}
-            />
-          );
-        })}
+        <SettingsSwitchRow
+          icon="person.2"
+          label={gt({ context: "thread card detail toggle" })`Full agent lineage`}
+          subtitle={gt`Show agent counts even when descendants are idle.`}
+          value={agentLineage}
+          disabled={!loaded}
+          onValueChange={setAgentLineage}
+        />
       </SettingsSection>
     </View>
   );

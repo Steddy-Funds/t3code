@@ -1,3 +1,4 @@
+import { mSource } from "gt-react";
 import { parseDiffFromFile } from "@pierre/diffs";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -285,6 +286,7 @@ describe("sbsVisibleMoveShapes", () => {
     sbsDiffMovesOf([{ filePath: "file.txt", fileDiff }]),
     "file.txt",
     (path) => path,
+    mSource,
   );
   const shapes = (scrollTop: { deletions: number; additions: number }, viewportHeight: number) =>
     sbsVisibleMoveShapes({
@@ -322,7 +324,7 @@ describe("sbsVisibleMoveShapes", () => {
       lineHeight: LINE_HEIGHT,
       moves: sbsMoveLayerOf(
         otherDocument,
-        sbsMovesForFile(diffMoves, "b.txt", (path) => path),
+        sbsMovesForFile(diffMoves, "b.txt", (path) => path, mSource),
       ),
     });
     expect(incoming.map((shape) => [shape.id, shape.kind])).toEqual([["additions:0", "wedge"]]);

@@ -4,7 +4,7 @@ import { publishedThemeDefinitions } from "./themePalette";
 import { GROVE_THEME } from "./themePalette";
 
 import { describe, expect, it, vi } from "vite-plus/test";
-import { converter } from "culori/fn";
+import { parseThemeColor, themeOklchToRgb } from "@t3tools/shared/themeColors";
 import { BUILT_IN_THEMES, MATERIAL_OCEAN_THEME } from "@t3tools/shared/themePalettes";
 
 import { CONTEXT_CHIP_ACCENTS, contextChipColorVariable } from "./lib/contextChipAccents";
@@ -41,6 +41,7 @@ import {
   toCanonicalThemeColor,
   THEME_FILE_VERSION,
   themeIdFromName,
+  withInstalledThemeId,
 } from "./themePalette";
 
 function asHex(value: string): string {
@@ -75,6 +76,43 @@ describe("theme files", () => {
   it("gives canonically equivalent names the same id", () => {
     expect(themeIdFromName("Cafe\u0301 Noir")).toBe(themeIdFromName("Caf\u00e9 Noir"));
     expect(themeIdFromName("\u30c6\u3099\u30de")).toBe(themeIdFromName("\u30c7\u30de"));
+  });
+
+  it("keeps names that differ only outside Latin script apart", () => {
+    expect(themeIdFromName("Caf\u00e9 Noir")).toBe("caf-noir");
+    expect(themeIdFromName("Tokyo \u591c")).toMatch(/^theme-[a-z0-9]+-tokyo$/);
+    expect(themeIdFromName("Tokyo \u591c")).not.toBe(themeIdFromName("Tokyo \u671d"));
+    expect(themeIdFromName("Tokyo Modern High Contrast Midnight Blue \u591c (1)")).toMatch(
+      /^[a-z0-9-]{1,48}(?<=-1)$/,
+    );
+  });
+
+  it("matches a renumbered id to the installed theme only by old id and name", () => {
+    const theme = (name: string, id?: string) =>
+      parseThemeFile({
+        version: THEME_FILE_VERSION,
+        ...(id ? { id } : {}),
+        name,
+        appearance: "dark",
+        colors: { accent: "#3366ff" },
+      });
+    const imported = theme("Tokyo \u591c");
+    const installed = theme("Tokyo \u591c", "tokyo");
+
+    expect(withInstalledThemeId(imported, [installed]).id).toBe("tokyo");
+    expect(withInstalledThemeId(imported, [theme("Tokyo \u671d", "tokyo")])).toBe(imported);
+    expect(withInstalledThemeId(imported, [theme("Tokyo \u591c", "studio")])).toBe(imported);
+    expect(withInstalledThemeId(imported, [installed, imported])).toBe(imported);
+
+    const explicit = theme("Tokyo \u591c", "nightfall");
+    expect(withInstalledThemeId(explicit, [installed])).toBe(explicit);
+    const latin = theme("Nightfall");
+    expect(withInstalledThemeId(latin, [theme("Nightfall", "studio-night"), latin])).toBe(latin);
+
+    const reserved = theme("Dark \u591c");
+    expect(withInstalledThemeId(reserved, [theme("Dark \u591c", "dark-vscode")]).id).toBe(
+      "dark-vscode",
+    );
   });
 
   it("derives readable, distinctive vivid palettes from exact seeds", () => {
@@ -379,16 +417,14 @@ describe("context chip colors", () => {
     },
   );
 
-  const toOklch = converter("oklch");
-  const toRgb = converter("rgb");
   // Surfaces stay unrounded, as CSS paints them; the chip is the 8-bit hex the solver returns.
   const paintedContrastRatio = (chip: string, surface: string, canvas: string) => {
     const channels = (value: string) => {
-      const rgb = toRgb(value)!;
-      return [rgb.r, rgb.g, rgb.b].map((channel) => Math.min(1, Math.max(0, channel)));
+      const rgb = themeOklchToRgb(parseThemeColor(value)!.color, false);
+      return [rgb.r, rgb.g, rgb.b].map((channel) => Math.min(1, Math.max(0, channel / 255)));
     };
     const back = channels(canvas);
-    const alpha = toRgb(surface)!.alpha ?? 1;
+    const alpha = parseThemeColor(surface)!.alpha;
     const painted = channels(surface).map(
       (channel, index) => back[index]! * (1 - alpha) + channel * alpha,
     );
@@ -425,9 +461,9 @@ describe("context chip colors", () => {
         ]) {
           expect(paintedContrastRatio(chip, surface, colors.canvas)).toBeGreaterThanOrEqual(5);
         }
-        const solved = toOklch(chip)!;
-        if ((solved.c ?? 0) > 0.04) {
-          const drift = Math.abs((((solved.h ?? 0) - toOklch(accent)!.h! + 540) % 360) - 180);
+        const solved = parseThemeColor(chip)!.color;
+        if (solved.C > 0.04) {
+          const drift = Math.abs(((solved.h - parseThemeColor(accent)!.color.h + 540) % 360) - 180);
           expect(drift).toBeLessThan(4);
         }
       }
@@ -500,7 +536,9 @@ describe("context chip colors", () => {
         contrastRatio(variables[contextChipColorVariable(kind)]!, colors.canvas),
       ).toBeGreaterThanOrEqual(5);
     }
-    expect(toOklch(variables[contextChipColorVariable("file")])!.c).toBeGreaterThan(0.08);
+    expect(parseThemeColor(variables[contextChipColorVariable("file")])!.color.C).toBeGreaterThan(
+      0.08,
+    );
   });
 });
 

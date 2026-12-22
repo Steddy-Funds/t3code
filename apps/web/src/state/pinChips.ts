@@ -58,15 +58,37 @@ const pinChipSettingsAtom = Atom.make((get): PinChipSettings => {
   };
 }).pipe(Atom.withLabel("pin-chips:settings"));
 
-/** The one chip list for this client: the sidebar's chips and the alert coordinator both read it. */
+/** Every environment's chips, for alerts; the sidebar reads them through `usePinChips`. */
 export const pinChipsAtom: Atom.Atom<ReadonlyArray<PinChip>> = createPinChipsAtom({
   threadShellsAtom: environmentThreadShells.quietThreadShellsAtom,
   hiddenThreadKeysAtom: environmentThreadShells.hiddenThreadKeysAtom,
   settingsAtom: pinChipSettingsAtom,
 });
 
+const excludedEnvironmentIdsAtom = externalStoreAtom(
+  "pin-chips:excluded-environments",
+  (listener) => useUiStateStore.subscribe(listener),
+  () => useUiStateStore.getState().sidebarExcludedEnvironmentIds,
+);
+
+const filteredPinChipsAtom = createPinChipsAtom({
+  threadShellsAtom: Atom.make((get) => {
+    const excluded = new Set(get(excludedEnvironmentIdsAtom));
+    return get(environmentThreadShells.quietThreadShellsAtom).filter(
+      (thread) => !excluded.has(thread.environmentId),
+    );
+  }),
+  hiddenThreadKeysAtom: environmentThreadShells.hiddenThreadKeysAtom,
+  settingsAtom: pinChipSettingsAtom,
+});
+
+/** The sidebar's chips: alerts cover every machine, the chips only those the list shows. */
+const sidebarPinChipsAtom = Atom.make((get) =>
+  get(get(excludedEnvironmentIdsAtom).length === 0 ? pinChipsAtom : filteredPinChipsAtom),
+);
+
 export function usePinChips(): ReadonlyArray<PinChip> {
-  return useAtomValue(pinChipsAtom);
+  return useAtomValue(sidebarPinChipsAtom);
 }
 
 export function readPinChips(): ReadonlyArray<PinChip> {

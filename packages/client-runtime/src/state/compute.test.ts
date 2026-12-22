@@ -11,7 +11,7 @@ import {
   ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
-import { mFallback } from "gt-i18n";
+import { mSource } from "gt-i18n";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -88,13 +88,13 @@ it.each([
 it("says an ended sandbox ended, what is saved, and what the next message does", () => {
   const stopped = { ...binding, snapshotDigest };
   expect([...computeActions(stopped, "stopped")]).toEqual(["unbind", "replace"]);
-  expect(computeStateLabel(stopped, "stopped", mFallback)).toBe("Ended");
+  expect(computeStateLabel(stopped, "stopped", mSource)).toBe("Ended");
   const detail = (status: Omit<Parameters<typeof computeConnectionNote>[1], "connection">) =>
     computeConnectionNote(
       stopped,
       { connection: "stopped", ...status },
       () => "Dec 22, 3:10 AM",
-      mFallback,
+      mSource,
     )?.detail;
   const lost = { savedAtMs: 1, changedSinceSave: true } as const;
   expect(detail({ savedAtMs: 1 })).toBe("Its files are saved.");
@@ -113,8 +113,8 @@ it("says an ended sandbox ended, what is saved, and what the next message does",
 });
 
 it("never calls a sandbox ready from its binding alone", () => {
-  expect(computeStateLabel(binding, undefined, mFallback)).toBe("Checking");
-  expect(computeStateLabel(binding, "ready", mFallback)).toBe("Ready");
+  expect(computeStateLabel(binding, undefined, mSource)).toBe("Checking");
+  expect(computeStateLabel(binding, "ready", mSource)).toBe("Ready");
 });
 
 const connect = Effect.fn(function* (environmentId: EnvironmentId, client: object) {
@@ -282,11 +282,11 @@ it("explains a sandbox reason under a service's own error, and leaves other erro
   expect(
     computeErrorCopy(
       new TerminalComputeError({ threadId: "t", code: "denied", reason: "generation" }),
-      mFallback,
+      mSource,
     ),
   ).toBe("That sandbox no longer exists.");
-  expect(computeErrorCopy(new ComputeFailure({ code: "not_found" }), mFallback)).toBe(
+  expect(computeErrorCopy(new ComputeFailure({ code: "not_found" }), mSource)).toBe(
     "That no longer exists.",
   );
-  expect(computeErrorCopy({ _tag: "ProjectError", code: "not_found" }, mFallback)).toBeNull();
+  expect(computeErrorCopy({ _tag: "ProjectError", code: "not_found" }, mSource)).toBeNull();
 });

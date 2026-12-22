@@ -18,6 +18,10 @@ const runtimeVersionPolicy =
 
 const personalTeamBundleIdentifier = repoEnv.T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID?.trim();
 const IOS_BUNDLE_IDENTIFIER_PATTERN = /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
+// Personal builds sign with the developer's own team when set; otherwise Xcode picks one.
+const personalTeamId = isIosPersonalTeamBuild
+  ? repoEnv.T3CODE_IOS_PERSONAL_TEAM_ID?.trim() || undefined
+  : undefined;
 
 // Compiled into the native project. Without a relay, Observe's native side could dispatch to
 // Expo's own ingest before observe.ts turns it off; `.invalid` never resolves (RFC 6761).
@@ -71,6 +75,22 @@ const RELEASE_ASSETS = {
   androidNotificationColor: "#FFFFFF",
 } as const;
 
+// The owner's personal-team builds are Akiva Bot, with his tree icon in every variant. Official
+// variants keep the T3 brand, so upstream merges stay clean.
+const AKIVA_BOT_ASSETS = {
+  appIcon: "../../assets/akiva-bot/akiva-bot-ios-1024.png",
+  iosIcon: "../../assets/akiva-bot/app-icon.icon",
+  // Transparent cutout, so the splash works on both the light and the dark background.
+  splashIcon: "./assets/akiva-bot-android-splash.png",
+  androidAdaptiveForeground: "./assets/akiva-bot-android-foreground.png",
+  androidAdaptiveBackgroundColor: "#F6F6F5",
+  androidAdaptiveBackgroundImage: "./assets/akiva-bot-android-background.png",
+  androidSplashIcon: "./assets/akiva-bot-android-splash.png",
+  androidMonochromeIcon: "./assets/akiva-bot-android-monochrome.png",
+  androidNotificationIcon: "./assets/akiva-bot-android-notification.png",
+  androidNotificationColor: "#E8481C",
+} as const;
+
 const VARIANT_CONFIG = {
   development: {
     appName: "T3 Code Dev",
@@ -111,7 +131,11 @@ function resolveAppVariant(value: string | undefined): AppVariant {
   }
 }
 
-const variant = VARIANT_CONFIG[APP_VARIANT];
+const variant = isIosPersonalTeamBuild
+  ? { ...VARIANT_CONFIG[APP_VARIANT], appName: "Akiva Bot", assets: AKIVA_BOT_ASSETS }
+  : VARIANT_CONFIG[APP_VARIANT];
+/** The name permission prompts use: the product, not the variant. */
+const productName = isIosPersonalTeamBuild ? "Akiva Bot" : "T3 Code";
 // Copied thread links open the app. app.t3.codes/.well-known lists every variant's identifiers.
 const HOSTED_APP_HOST = "app.t3.codes";
 const iosBundleIdentifier = isIosPersonalTeamBuild
@@ -233,12 +257,14 @@ const sharingPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
 
 // Match iOS PostScript names on Android so RN and the native composer share fonts before runtime loading.
 
+const microphonePermission = `Allow ${productName} to use your microphone for voice input and video recording.`;
+
 const config: ExpoConfig = {
   name: variant.appName,
   slug: "t3-code",
   platforms: ["ios", "android"],
   scheme: variant.scheme,
-  version: repoEnv.T3CODE_MOBILE_VERSION ?? "2.5.0",
+  version: repoEnv.T3CODE_MOBILE_VERSION ?? "2.6.2",
   runtimeVersion: {
     // Skip costly fingerprinting on dev launches; preview and production OTAs require matching native projects.
     policy: runtimeVersionPolicy,
@@ -258,7 +284,7 @@ const config: ExpoConfig = {
     requireFullScreen: process.env.T3_SHOWCASE_CAPTURE_BUILD === "1",
     bundleIdentifier: iosBundleIdentifier,
     // Avoid Personal Team fallback: it cannot sign App Groups, Apple sign-in or push entitlements.
-    appleTeamId: "ARK85ZXQ4Z",
+    appleTeamId: isIosPersonalTeamBuild ? personalTeamId : "ARK85ZXQ4Z",
     associatedDomains: [
       `applinks:${variant.relyingParty}`,
       `webcredentials:${variant.relyingParty}`,
@@ -276,12 +302,10 @@ const config: ExpoConfig = {
       NSAppTransportSecurity: {
         NSAllowsArbitraryLoads: true,
       },
-      NSLocalNetworkUsageDescription:
-        "Allow T3 Code to connect to T3 Code servers on your local network or tailnet.",
+      NSLocalNetworkUsageDescription: `Allow ${productName} to connect to T3 Code servers on your local network or tailnet.`,
       // Built with the iOS 27 SDK, only view controllers can hide or style the status bar.
       UIViewControllerBasedStatusBarAppearance: true,
-      NSPhotoLibraryAddUsageDescription:
-        "Allow T3 Code to save images and videos to your photo library.",
+      NSPhotoLibraryAddUsageDescription: `Allow ${productName} to save images and videos to your photo library.`,
       // System picture in picture needs background audio to start and survive outside the app.
       UIBackgroundModes: ["audio"],
       ITSAppUsesNonExemptEncryption: false,
@@ -329,6 +353,8 @@ const config: ExpoConfig = {
     favicon: variant.assets.appIcon,
   },
   plugins: [
+    // Mods run in reverse order: listed first, this strips what the plugins below add.
+    ...(isIosPersonalTeamBuild ? ["./plugins/withoutIosPersonalTeamCapabilities.cjs"] : []),
     "expo-asset",
     [
       "expo-font",
@@ -406,7 +432,7 @@ const config: ExpoConfig = {
     [
       "expo-audio",
       {
-        microphonePermission: "Allow T3 Code to use your microphone for voice input.",
+        microphonePermission,
         recordAudioAndroid: true,
         enableBackgroundPlayback: true,
         enableBackgroundRecording: false,
@@ -415,11 +441,10 @@ const config: ExpoConfig = {
     [
       "expo-camera",
       {
-        cameraPermission:
-          "Allow T3 Code to use your camera to scan pairing QR codes and take photos to attach.",
-        microphonePermission: false,
+        cameraPermission: `Allow ${productName} to use your camera to scan pairing QR codes and capture photos and videos to attach.`,
+        microphonePermission,
         barcodeScannerEnabled: true,
-        recordAudioAndroid: false,
+        recordAudioAndroid: true,
       },
     ],
     [
@@ -427,7 +452,7 @@ const config: ExpoConfig = {
       {
         photosPermission: false,
         // `false` makes this plugin add RECORD_AUDIO to blockedPermissions, breaking Android dictation.
-        microphonePermission: "Allow T3 Code to use your microphone for voice input.",
+        microphonePermission,
       },
     ],
     [
@@ -436,6 +461,17 @@ const config: ExpoConfig = {
         backgroundColor: "#ffffff",
         dark: {
           backgroundColor: "#0a0a0a",
+        },
+        // The welcome animation starts from this exact frame (WelcomeIntro). The legacy
+        // full-screen mode is the only way to fit it to the screen width.
+        ios: {
+          image: "./assets/splash/welcome-light.png",
+          resizeMode: "contain",
+          enableFullScreenImage_legacy: true,
+          dark: {
+            image: "./assets/splash/welcome-dark.png",
+            backgroundColor: "#000000",
+          },
         },
       },
     ],
@@ -475,7 +511,6 @@ const config: ExpoConfig = {
     "./plugins/withAndroidWindowDisplayMetrics.cjs",
     "./plugins/withAndroidTabletOrientation.cjs",
     "./plugins/withAndroidFreshLaunchIntent.cjs",
-    ...(isIosPersonalTeamBuild ? ["./plugins/withoutIosPersonalTeamCapabilities.cjs"] : []),
   ],
   extra: {
     appVariant: APP_VARIANT,

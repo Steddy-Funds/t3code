@@ -30,17 +30,26 @@ export type ReviewCommentAnnotation<TRange> =
       readonly quote: ReviewCommentContext;
       /** Shown above the box, because the comment will open with it quoted. */
       readonly selectedText: string | undefined;
-      readonly text: string;
       /** On its way to the agent; the box closes when the send settles. */
       readonly sending: boolean;
     }
   | { readonly kind: "comment"; readonly id: string; readonly comment: ReviewCommentContext };
+
+/**
+ * What is typed in the open box. It lives outside React state, so a keystroke renders the box
+ * and not the diff or file around it.
+ */
+export interface ReviewDraftText {
+  readonly get: () => string;
+  readonly subscribe: (listener: () => void) => () => void;
+}
 
 export interface ReviewCommentDrafts<TRange> {
   /** The comments this surface owns in the message draft, then the open box, if any. */
   readonly annotations: ReadonlyArray<ReviewCommentAnnotation<TRange>>;
   /** Opens the comment box on `range`. Does nothing where no comment can be built. */
   readonly beginComment: (range: TRange, selectedText?: string) => void;
+  readonly draftText: ReviewDraftText;
   readonly setDraftText: (text: string) => void;
   /** The lines under the open box moved, as an edit above them does. */
   readonly moveDraft: (range: TRange) => void;
@@ -58,7 +67,8 @@ export interface ReviewCommentDrafts<TRange> {
 }
 
 /** Settles a box whose lines are gone from view: its words go to the message, an empty one closes. */
-export function keepDraftWords<TRange>(drafts: ReviewCommentDrafts<TRange>, text: string) {
+export function keepDraftWords<TRange>(drafts: ReviewCommentDrafts<TRange>) {
+  const text = drafts.draftText.get();
   if (text.trim() === "") drafts.cancel();
   else drafts.addToMessage(text);
 }
@@ -141,8 +151,24 @@ interface OpenComment<TRange> {
   readonly rangeLabel: string;
   readonly quote: ReviewCommentContext;
   readonly selectedText: string | undefined;
-  readonly text: string;
   readonly sending: boolean;
+}
+
+function createDraftText(): ReviewDraftText & { readonly set: (text: string) => void } {
+  let text = "";
+  const listeners = new Set<() => void>();
+  return {
+    get: () => text,
+    set: (next) => {
+      if (next === text) return;
+      text = next;
+      for (const listener of listeners) listener();
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
 }
 
 /**
@@ -169,6 +195,7 @@ export function useReviewCommentDrafts<TRange = SelectedLineRange>({
     (store) => store.getComposerDraft(composerDraftTarget)?.reviewComments ?? EMPTY_REVIEW_COMMENTS,
   );
   const [open, setOpen] = useState<OpenComment<TRange> | null>(null);
+  const [draftText] = useState(createDraftText);
 
   const annotations: ReviewCommentAnnotation<TRange>[] = reviewComments
     .filter(ownsComment)
@@ -187,6 +214,7 @@ export function useReviewCommentDrafts<TRange = SelectedLineRange>({
       const id = nextReviewCommentId();
       const comment = buildComment({ id, range, text: "", selectedText });
       if (!comment) return;
+      draftText.set("");
       setOpen({
         id,
         range,
@@ -194,11 +222,11 @@ export function useReviewCommentDrafts<TRange = SelectedLineRange>({
         quote: comment,
         // A comment built from no words has text only when the surface quoted the selection.
         selectedText: comment.text === "" ? undefined : selectedText,
-        text: "",
         sending: false,
       });
     },
-    setDraftText: (text) => setOpen((current) => (current ? { ...current, text } : current)),
+    draftText,
+    setDraftText: draftText.set,
     moveDraft: (range) => {
       if (!open) return;
       const comment = buildComment({ id: open.id, range, text: "", selectedText: undefined });

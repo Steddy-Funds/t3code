@@ -14,6 +14,7 @@ import type {
 import { fileContentRevision } from "@t3tools/shared/fileContentRevision";
 import type { PostRenderPhase } from "@pierre/diffs";
 import type { AsyncResult, Atom } from "effect/reactivity";
+import { useMessages } from "gt-react";
 import { createContext, type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { useCodeNavigationStore } from "~/codeNavigationStore";
@@ -196,6 +197,7 @@ export interface CodeNavigationOptions {
  */
 export function useCodeNavigation(options: CodeNavigationOptions) {
   const { environmentId, cwd, threadRef, path, editable, intel } = options;
+  const messages = useMessages();
   const active = options.shown && path !== null && intel.supported;
   const canFollowLinks = active && intel.server !== null;
   const threadKey = codeNavigationThreadKey(threadRef);
@@ -345,7 +347,7 @@ export function useCodeNavigation(options: CodeNavigationOptions) {
     const askedText = currentText();
     const waiting = window.setTimeout(() => {
       if (requestRef.current.seq !== seq) return;
-      setPopup({ kind: "hint", anchor, message: waitingMessage(server) });
+      setPopup({ kind: "hint", anchor, message: waitingMessage(server, messages) });
       intel.refreshStatus();
     }, WAITING_HINT_DELAY_MS);
     const result = await executeAtomQuery(
@@ -359,7 +361,7 @@ export function useCodeNavigation(options: CodeNavigationOptions) {
     if (request.seq !== seq) return null;
     request.controller = null;
     if (server?.state !== "ready") intel.refreshStatus();
-    const outcome = codeIntelOutcome(result);
+    const outcome = codeIntelOutcome(result, messages);
     if (outcome._tag === "failed" && onFailure?.(outcome.reason)) return null;
     const step = codeIntelStep(
       outcome,
@@ -368,6 +370,7 @@ export function useCodeNavigation(options: CodeNavigationOptions) {
         unsaved: getUnsavedProjectFileQueryData(environmentId, cwd, path) !== null,
       },
       retried,
+      messages,
     );
     switch (step._tag) {
       case "use":
@@ -390,10 +393,12 @@ export function useCodeNavigation(options: CodeNavigationOptions) {
         }
         return ask(position, query, onFailure, true);
       case "failed": {
-        const message = codeIntelFailureMessage(step.reason, step.message, {
-          extension: fileExtension(path),
-          server,
-        });
+        const message = codeIntelFailureMessage(
+          step.reason,
+          step.message,
+          { extension: fileExtension(path), server },
+          messages,
+        );
         setPopup({ kind: "hint", anchor, message });
         return null;
       }
@@ -410,10 +415,12 @@ export function useCodeNavigation(options: CodeNavigationOptions) {
   // Without a language server for the file, usages are the project's whole-word text matches.
   const findTextMatches = async (position: CodePosition, word: string | null) => {
     if (path === null) return;
-    const unsupported = codeIntelFailureMessage("unsupported_language", "", {
-      extension: fileExtension(path),
-      server: null,
-    });
+    const unsupported = codeIntelFailureMessage(
+      "unsupported_language",
+      "",
+      { extension: fileExtension(path), server: null },
+      messages,
+    );
     if (word === null) return hint(position, unsupported);
     const seq = requestRef.current.seq;
     const result = await executeAtomQuery(

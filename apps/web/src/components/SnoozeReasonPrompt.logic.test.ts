@@ -1,4 +1,5 @@
 import { DEFAULT_SNOOZE_REASONS } from "@t3tools/contracts";
+import { mSource } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { GLINT_CHAIN_HOLD_MS, presentGlint } from "../lib/glint";
@@ -12,7 +13,7 @@ import {
 } from "./SnoozeReasonPrompt.logic";
 
 const reasons = DEFAULT_SNOOZE_REASONS;
-const request = { anchor: null, reasons };
+const request = { anchor: null, reasons, m: mSource };
 
 describe("promptSnoozeReasons", () => {
   it("offers the first four shown reasons, and the defaults when fewer than two are shown", () => {
@@ -48,20 +49,20 @@ describe("requestSnoozeReason", () => {
 describe("glintSnoozeReasonParams", () => {
   it("gives each reason its symbol, a tag for custom ones, and declines outside 2–4", () => {
     const custom = { id: "custom-1", label: "Meeting", shown: true };
-    expect(glintSnoozeReasonParams([...reasons.slice(0, 3), custom])?.options).toEqual([
+    expect(glintSnoozeReasonParams([...reasons.slice(0, 3), custom], mSource)?.options).toEqual([
       { id: "not-now", label: "Not now", symbol: "hand.raised" },
       { id: "later", label: "Later", symbol: "clock" },
       { id: "blocked-irl", label: "Blocked IRL", symbol: "figure.walk" },
       { id: "custom-1", label: "Meeting", symbol: "tag" },
     ]);
-    expect(glintSnoozeReasonParams(reasons)?.options.at(-1)?.symbol).toBe("ellipsis");
-    expect(glintSnoozeReasonParams([...reasons, custom])).toBeNull();
-    expect(glintSnoozeReasonParams(reasons.slice(0, 1))).toBeNull();
+    expect(glintSnoozeReasonParams(reasons, mSource)?.options.at(-1)?.symbol).toBe("ellipsis");
+    expect(glintSnoozeReasonParams([...reasons, custom], mSource)).toBeNull();
+    expect(glintSnoozeReasonParams(reasons.slice(0, 1), mSource)).toBeNull();
   });
 });
 
 describe("requestSnoozeReason through Glint", () => {
-  const anchored = { anchor: { x: 10, y: 20, width: 200, height: 30 }, reasons };
+  const anchored = { anchor: { x: 10, y: 20, width: 200, height: 30 }, reasons, m: mSource };
 
   function stubGlint(outcome: unknown) {
     const present = vi.fn(async (_input: unknown) => outcome);

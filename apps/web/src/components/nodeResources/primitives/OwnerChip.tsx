@@ -31,7 +31,7 @@ export function OwnerChip({
     <span
       data-owner-kind={label.kind}
       className={cn(
-        "inline-flex h-4.5 min-w-0 max-w-44 items-center gap-1 rounded-full bg-accent px-1.5 text-2xs leading-none",
+        "inline-flex h-4.5 min-w-0 max-w-[min(--spacing(44),100%)] items-center gap-1 rounded-full bg-accent px-1.5 text-2xs leading-none",
         quiet ? "text-muted-foreground" : "text-foreground",
         label.kind === "shared" && "italic",
         className,

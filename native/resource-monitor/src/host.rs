@@ -9,13 +9,13 @@ use sysinfo::{
     UpdateKind, Users,
 };
 
-use crate::collector::{
-    MAX_PROCESS_NAME_BYTES, matches_process_start_time, truncate_utf8, unix_time_ms,
-};
 use crate::gpu::{GpuError, Gpus};
-use crate::protocol::{
-    HostProcessAdded, HostProcessColumns, HostSampleEvent, HostSampleOptions, PROTOCOL_VERSION,
-    ProcessTableEntry,
+use crate::host_protocol::{
+    HostProcessAdded, HostProcessColumns, HostSampleEvent, HostSampleOptions,
+};
+use crate::{
+    MAX_PROCESS_NAME_BYTES, PROTOCOL_VERSION, ProcessTableEntry, matches_process_start_time,
+    truncate_utf8, unix_time_ms,
 };
 
 const MIN_HOST_INTERVAL_MS: u64 = 1_000;

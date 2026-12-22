@@ -1,22 +1,11 @@
 import { useGT } from "gt-react";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { useSyncExternalStore } from "react";
 
 import { DiffCommentAnnotation } from "./DiffCommentAnnotation";
 import type { ReviewCommentAnnotation, ReviewCommentDrafts } from "./useReviewCommentDrafts";
 
-/**
- * One annotation of `useReviewCommentDrafts`: the open box with Send and Add to message, or a
- * saved comment that can be removed. Review surfaces share it so they act the same.
- */
-export function ReviewCommentBox<TRange>({
-  environmentId,
-  projectId,
-  ownerKey,
-  annotation,
-  drafts,
-  onDismiss,
-  onQuote,
-}: {
+interface ReviewCommentBoxProps<TRange> {
   /** With an environment, the draft can be dictated; its project supplies vocabulary. */
   environmentId?: EnvironmentId | undefined;
   projectId?: ProjectId | null | undefined;
@@ -24,31 +13,48 @@ export function ReviewCommentBox<TRange>({
   annotation: ReviewCommentAnnotation<TRange>;
   drafts: Pick<
     ReviewCommentDrafts<TRange>,
-    "setDraftText" | "addToMessage" | "sendNow" | "cancel" | "removeComment"
+    "draftText" | "setDraftText" | "addToMessage" | "sendNow" | "cancel" | "removeComment"
   >;
   /** The box closed or the comment went: drop what the surface kept for it, like a selection. */
   onDismiss?: () => void;
   onQuote?: () => void;
+}
+
+/**
+ * One annotation of `useReviewCommentDrafts`: the open box with Send and Add to message, or a
+ * saved comment that can be removed. Review surfaces share it so they act the same.
+ */
+export function ReviewCommentBox<TRange>({ annotation, ...props }: ReviewCommentBoxProps<TRange>) {
+  if (annotation.kind === "draft") return <OpenCommentBox annotation={annotation} {...props} />;
+  const remove = () => {
+    props.onDismiss?.();
+    props.drafts.removeComment(annotation.id);
+  };
+  return (
+    <DiffCommentAnnotation
+      kind="comment"
+      rangeLabel={annotation.comment.rangeLabel}
+      text={annotation.comment.text}
+      onCancel={remove}
+      onComment={() => {}}
+      onDelete={remove}
+    />
+  );
+}
+
+function OpenCommentBox<TRange>({
+  environmentId,
+  projectId,
+  ownerKey,
+  annotation,
+  drafts,
+  onDismiss,
+  onQuote,
+}: ReviewCommentBoxProps<TRange> & {
+  annotation: Extract<ReviewCommentAnnotation<TRange>, { kind: "draft" }>;
 }) {
   const gt = useGT();
-
-  if (annotation.kind === "comment") {
-    const remove = () => {
-      onDismiss?.();
-      drafts.removeComment(annotation.id);
-    };
-    return (
-      <DiffCommentAnnotation
-        kind="comment"
-        rangeLabel={annotation.comment.rangeLabel}
-        text={annotation.comment.text}
-        onCancel={remove}
-        onComment={() => {}}
-        onDelete={remove}
-      />
-    );
-  }
-
+  const text = useSyncExternalStore(drafts.draftText.subscribe, drafts.draftText.get);
   const addToMessage = (text: string) => {
     onDismiss?.();
     drafts.addToMessage(text);
@@ -61,7 +67,7 @@ export function ReviewCommentBox<TRange>({
       ownerKey={ownerKey}
       kind="draft"
       rangeLabel={annotation.rangeLabel}
-      text={annotation.text}
+      text={text}
       quote={annotation.selectedText}
       pending={annotation.sending}
       onTextChange={drafts.setDraftText}
@@ -69,7 +75,7 @@ export function ReviewCommentBox<TRange>({
         onDismiss?.();
         drafts.cancel();
       }}
-      {...(onQuote && !annotation.text.trim()
+      {...(onQuote && !text.trim()
         ? {
             onComment: addToMessage,
             secondaryAction: {

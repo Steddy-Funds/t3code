@@ -1,7 +1,8 @@
-import { m as resolveMessage } from "~/i18n/messages";
 import { msg } from "gt-react";
 import type { ThemeEditorColors } from "@t3tools/shared/themePalettes";
 import type { CSSProperties, PointerEvent } from "react";
+
+import type { MessageResolver } from "~/i18n/messages";
 
 // Lucide Bot Message Square, ISC license: marks the count of comments sent to the agent.
 const AGENT_COMMENTS_ICON = encodeURIComponent(
@@ -9,9 +10,9 @@ const AGENT_COMMENTS_ICON = encodeURIComponent(
 );
 
 /** The tree row decoration for a file's comments sent to the agent; the CSS draws its icon. */
-export const agentCommentsDecoration = (count: number) => ({
+export const agentCommentsDecoration = (count: number, resolve: MessageResolver) => ({
   text: String(count),
-  title: resolveMessage(
+  title: resolve(
     msg`${{ count }} ${{ value: count === 1 ? "comment" : "comments" }} sent to the agent`,
   ),
 });

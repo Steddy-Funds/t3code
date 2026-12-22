@@ -2,6 +2,7 @@ import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
 import type { CodeSymbol } from "@t3tools/contracts";
 import { fileContentRevision } from "@t3tools/shared/fileContentRevision";
 
+import type { MessageResolver } from "~/i18n/messages";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { codeIntelEnvironment } from "~/state/codeIntel";
 
@@ -26,6 +27,7 @@ export type DocumentSymbolsAnswer =
  */
 export async function documentSymbolsFor(
   viewer: CodeViewer,
+  resolve: MessageResolver,
   signal?: AbortSignal,
   retried = false,
 ): Promise<DocumentSymbolsAnswer> {
@@ -44,9 +46,10 @@ export async function documentSymbolsFor(
   const shown = viewer.document();
   if (signal?.aborted || shown === null || shown.path !== asked.path) return { _tag: "none" };
   const step = codeIntelStep(
-    codeIntelOutcome(result),
+    codeIntelOutcome(result, resolve),
     { revision: fileContentRevision(shown.text), unsaved: shown.unsaved },
     retried,
+    resolve,
   );
   switch (step._tag) {
     case "use":
@@ -62,14 +65,16 @@ export async function documentSymbolsFor(
         getProjectFileQueryAtom(shown.environmentId, shown.cwd, shown.path),
         { refresh: true, reportFailure: false, reportDefect: false },
       );
-      return documentSymbolsFor(viewer, signal, true);
+      return documentSymbolsFor(viewer, resolve, signal, true);
     case "failed":
       return {
         _tag: "message",
-        message: codeIntelFailureMessage(step.reason, step.message, {
-          extension: fileExtension(shown.path),
-          server: null,
-        }),
+        message: codeIntelFailureMessage(
+          step.reason,
+          step.message,
+          { extension: fileExtension(shown.path), server: null },
+          resolve,
+        ),
       };
   }
 }

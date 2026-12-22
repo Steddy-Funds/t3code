@@ -1,4 +1,4 @@
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
 import type { CodeLocation, EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { fileContentRevision } from "@t3tools/shared/fileContentRevision";
@@ -149,6 +149,7 @@ export function useDiffCodeNavigation(
   loadWholeFiles?: FileDiffContentsLoader,
 ) {
   const gt = useGT();
+  const messages = useMessages();
 
   const [popup, setPopup] = useState<DiffNavigationPopup | null>(null);
   const request = useRef<{ seq: number; controller: AbortController | null }>({
@@ -196,7 +197,7 @@ export function useDiffCodeNavigation(
     const path = resolveDiffPathForWorkspace({ filePath, workspaceRoot: cwd, repositoryRoot });
     if (path === null) return hint(OUTSIDE_PROJECT);
     const waiting = window.setTimeout(() => {
-      if (isCurrent()) hint(waitingMessage(null));
+      if (isCurrent()) hint(waitingMessage(null, messages));
     }, WAITING_HINT_DELAY_MS);
     const revision = await activation.revision;
     if (!isCurrent()) return window.clearTimeout(waiting);
@@ -221,7 +222,7 @@ export function useDiffCodeNavigation(
     window.clearTimeout(waiting);
     if (!isCurrent()) return;
     request.current.controller = null;
-    const outcome = codeIntelOutcome(result);
+    const outcome = codeIntelOutcome(result, messages);
     switch (outcome._tag) {
       case "interrupted":
         return;
@@ -232,10 +233,12 @@ export function useDiffCodeNavigation(
       case "failed":
         if (outcome.reason === "stale_document") return notCurrent();
         return hint(
-          codeIntelFailureMessage(outcome.reason, outcome.message, {
-            extension: fileExtension(path),
-            server: null,
-          }),
+          codeIntelFailureMessage(
+            outcome.reason,
+            outcome.message,
+            { extension: fileExtension(path), server: null },
+            messages,
+          ),
         );
       case "answer": {
         const { locations } = outcome.value;

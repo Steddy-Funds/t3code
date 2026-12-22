@@ -1,4 +1,4 @@
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import {
   parseDiffFromFile,
   type FileDiffContentsLoader,
@@ -165,6 +165,7 @@ function Message({ children }: { children: ReactNode }) {
 
 export function SideBySideDiffPanel(props: SideBySideDiffPanelProps) {
   const gt = useGT();
+  const messages = useMessages();
 
   const {
     files,
@@ -275,7 +276,9 @@ export function SideBySideDiffPanel(props: SideBySideDiffPanelProps) {
     props.onSelectFile(target.fileKey);
   };
   const moves =
-    smartDiff && entry ? sbsMovesForFile(sbsDiffMovesOf(files), filePath, shownPath) : undefined;
+    smartDiff && entry
+      ? sbsMovesForFile(sbsDiffMovesOf(files), filePath, shownPath, messages)
+      : undefined;
   const moveDocument = (path: string) => {
     const file = files.find((candidate) => candidate.filePath === path);
     return file ? sbsDocumentOf(file.fileDiff) : null;

@@ -1,5 +1,4 @@
 import {
-  LINKED_MACHINE_MIN_INTERVAL_MS,
   type LinkedMachineFrame,
   type LinkedMachineStatus,
   type MachineStatusSnapshot,
@@ -17,6 +16,7 @@ import { environmentSession, sessionHasScope } from "~/state/session";
 
 import { capableMachinesAtom } from "../capableMachines";
 import { type LinkedMachine, linkedMachinesThrough } from "./crossMachineModel";
+import { FLEET_TICK_MS } from "./fleetTick";
 
 const sameMachines = (a: ReadonlyArray<LinkedMachine>, b: ReadonlyArray<LinkedMachine>) =>
   a.length === b.length &&
@@ -58,19 +58,15 @@ export const linkedMachinesAtom = Atom.make((get): ReadonlyArray<LinkedMachine> 
 type FrameResult = AsyncResult.AsyncResult<LinkedMachineFrame, unknown>;
 const NO_FRAME: Atom.Atom<FrameResult> = Atom.make(AsyncResult.initial());
 
-/** Linked reads are never closer together than this, so the core grid counts in it too. */
-export const linkedTickMs = (tickMs: number) => Math.max(tickMs, LINKED_MACHINE_MIN_INTERVAL_MS);
-
 /** Shared by the row and the view's ordering, so both read one stream per linked machine. */
 export function linkedMachineFrameAtom(
   machine: LinkedMachine,
-  tickMs: number,
   visible: boolean,
 ): Atom.Atom<FrameResult> {
   return visible
     ? machineResources.linkedMachine(machine.viaEnvironmentId, {
         environmentId: machine.environmentId,
-        intervalMs: linkedTickMs(tickMs),
+        intervalMs: FLEET_TICK_MS,
       })
     : NO_FRAME;
 }
@@ -80,6 +76,11 @@ export function linkedMachineStatus(result: FrameResult): LinkedMachineStatus | 
   const frame = Option.getOrNull(AsyncResult.value(result));
   return frame?.type === "status" ? frame.status : null;
 }
+
+/** The link itself failed, or the machine behind it did not answer. */
+export const linkedMachineUnreachable = (result: FrameResult): boolean =>
+  AsyncResult.isFailure(result) ||
+  Option.getOrNull(AsyncResult.value(result))?.type === "unavailable";
 
 const NO_SAMPLE: MachineStatusSnapshot = {
   sequence: 0,

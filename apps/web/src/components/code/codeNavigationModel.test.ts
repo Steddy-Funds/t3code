@@ -2,6 +2,7 @@ import { CodeIntelUnsupportedError } from "@t3tools/client-runtime/state/code-in
 import { CodeIntelError, type CodeLocation, type CodeRange } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
+import { mSource } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -422,21 +423,21 @@ describe("parseGoToLine", () => {
 
 describe("codeIntelOutcome", () => {
   it("passes a success through as the answer", () => {
-    expect(codeIntelOutcome(AsyncResult.success({ locations: [] }))).toEqual({
+    expect(codeIntelOutcome(AsyncResult.success({ locations: [] }), mSource)).toEqual({
       _tag: "answer",
       value: { locations: [] },
     });
   });
 
   it("reports an interrupt-only cause as interrupted", () => {
-    expect(codeIntelOutcome(AsyncResult.failure(Cause.interrupt()))).toEqual({
+    expect(codeIntelOutcome(AsyncResult.failure(Cause.interrupt()), mSource)).toEqual({
       _tag: "interrupted",
     });
   });
 
   it("reports an older server as unsupported", () => {
     expect(
-      codeIntelOutcome(AsyncResult.failure(Cause.fail(new CodeIntelUnsupportedError()))),
+      codeIntelOutcome(AsyncResult.failure(Cause.fail(new CodeIntelUnsupportedError())), mSource),
     ).toEqual({ _tag: "unsupported" });
   });
 
@@ -455,24 +456,30 @@ describe("codeIntelOutcome", () => {
         AsyncResult.failure(
           Cause.fail(new CodeIntelError({ reason, message: `because ${reason}` })),
         ),
+        mSource,
       ),
     ).toEqual({ _tag: "failed", reason, message: `because ${reason}` });
   });
 
   it("reports a defect's message", () => {
     expect(
-      codeIntelOutcome(AsyncResult.failure(Cause.die(new Error("language server crashed")))),
+      codeIntelOutcome(
+        AsyncResult.failure(Cause.die(new Error("language server crashed"))),
+        mSource,
+      ),
     ).toEqual({ _tag: "defect", message: "language server crashed" });
   });
 
   it("falls back to a fixed message for a defect with no usable message", () => {
     const fallback = { _tag: "defect", message: "The language server request failed" };
-    expect(codeIntelOutcome(AsyncResult.failure(Cause.die(new Error("  "))))).toEqual(fallback);
-    expect(codeIntelOutcome(AsyncResult.failure(Cause.die("a string")))).toEqual(fallback);
+    expect(codeIntelOutcome(AsyncResult.failure(Cause.die(new Error("  "))), mSource)).toEqual(
+      fallback,
+    );
+    expect(codeIntelOutcome(AsyncResult.failure(Cause.die("a string")), mSource)).toEqual(fallback);
   });
 
   it("treats an unrecognised typed error as a defect, not as failed or unsupported", () => {
-    const outcome = codeIntelOutcome(AsyncResult.failure(Cause.fail(new Error("boom"))));
+    const outcome = codeIntelOutcome(AsyncResult.failure(Cause.fail(new Error("boom"))), mSource);
     expect(outcome._tag).toBe("defect");
   });
 
@@ -481,7 +488,7 @@ describe("codeIntelOutcome", () => {
       Cause.interrupt(),
       Cause.fail(new CodeIntelError({ reason: "timeout", message: "slow" })),
     );
-    expect(codeIntelOutcome(AsyncResult.failure(mixed))).toEqual({
+    expect(codeIntelOutcome(AsyncResult.failure(mixed), mSource)).toEqual({
       _tag: "failed",
       reason: "timeout",
       message: "slow",
@@ -502,23 +509,28 @@ describe("codeIntelStep", () => {
   const saveToNavigate = { _tag: "hint", message: "Save to navigate" };
 
   it("uses an answer for the revision the viewer shows", () => {
-    expect(codeIntelStep(answer, clean, false)).toEqual({ _tag: "use", value: answer.value });
+    expect(codeIntelStep(answer, clean, false, mSource)).toEqual({
+      _tag: "use",
+      value: answer.value,
+    });
   });
 
   it("drops an answer for a revision the viewer no longer shows, retried or not", () => {
     const edited = { revision: "r2", unsaved: true };
-    expect(codeIntelStep(answer, edited, false)).toEqual({ _tag: "close" });
-    expect(codeIntelStep(answer, { ...edited, unsaved: false }, true)).toEqual({ _tag: "close" });
+    expect(codeIntelStep(answer, edited, false, mSource)).toEqual({ _tag: "close" });
+    expect(codeIntelStep(answer, { ...edited, unsaved: false }, true, mSource)).toEqual({
+      _tag: "close",
+    });
   });
 
   it("asks for a save while the server has not seen the buffer's edits, never reloading it", () => {
-    expect(codeIntelStep(stale, unsaved, false)).toEqual(saveToNavigate);
-    expect(codeIntelStep(stale, unsaved, true)).toEqual(saveToNavigate);
+    expect(codeIntelStep(stale, unsaved, false, mSource)).toEqual(saveToNavigate);
+    expect(codeIntelStep(stale, unsaved, true, mSource)).toEqual(saveToNavigate);
   });
 
   it("reloads a clean file that changed on disk once, then reports the failure", () => {
-    expect(codeIntelStep(stale, clean, false)).toEqual({ _tag: "reload" });
-    expect(codeIntelStep(stale, clean, true)).toEqual(stale);
+    expect(codeIntelStep(stale, clean, false, mSource)).toEqual({ _tag: "reload" });
+    expect(codeIntelStep(stale, clean, true, mSource)).toEqual(stale);
   });
 
   it("passes other failures through, whatever the buffer", () => {
@@ -527,7 +539,7 @@ describe("codeIntelStep", () => {
       reason: "timeout",
       message: "slow",
     };
-    expect(codeIntelStep(timeout, unsaved, false)).toEqual(timeout);
-    expect(codeIntelStep(timeout, clean, false)).toEqual(timeout);
+    expect(codeIntelStep(timeout, unsaved, false, mSource)).toEqual(timeout);
+    expect(codeIntelStep(timeout, clean, false, mSource)).toEqual(timeout);
   });
 });

@@ -8,10 +8,10 @@ import { RETURN_FROM_SANDBOX_FIRST } from "@t3tools/client-runtime/state/compute
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import * as Haptics from "expo-haptics";
-import { msg } from "gt-react-native";
+import { getMessages, msg } from "gt-react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
-import { m } from "../../i18n/messages";
+
 import { appAtomRegistry } from "../../state/atom-registry";
 import { confirmThreadSandboxed } from "../../state/compute";
 import { environmentProjects, projectEnvironment } from "../../state/projects";
@@ -33,6 +33,7 @@ export function canTurnThreadIntoProject(thread: EnvironmentThreadShell): boolea
 }
 
 export async function turnThreadIntoProject(thread: EnvironmentThreadShell): Promise<void> {
+  const m = await getMessages();
   const title = m(msg("Could not turn thread into a project"));
   if (!readEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope)) {
     Dialog.alert(title, m(msg("This connection cannot change threads.")));

@@ -11,7 +11,7 @@ import {
 import type { EditorView } from "@tiptap/pm/view";
 
 import { languageOfInfoString } from "~/composer-code-languages";
-import { markAsOwnUndoStep } from "~/composer-undo-grouping";
+import { markAsOwnUndoStep } from "@t3tools/client-runtime/composer-editor/undo-grouping";
 
 type TspTypingModule = typeof import("@t3tools/client-runtime/tsp-typing");
 type TspLanguage = import("@t3tools/client-runtime/tsp-typing").TspLanguage;

@@ -1,4 +1,4 @@
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { LineDiffRangeCache, type FileContents, type FileDiffMetadata } from "@pierre/diffs";
 import type { KeybindingCommand } from "@t3tools/contracts";
@@ -407,6 +407,7 @@ function groupRowsOf(layout: SbsLayout, model: SbsDocument, side: SbsSide) {
 
 export function SideBySideDiffView<T = unknown>(props: SideBySideDiffViewProps<T>) {
   const gt = useGT();
+  const messages = useMessages();
 
   const { fileDiff, collapseUnchanged, highlightMode } = props;
   const fontSize = useClientSettings((settings) => settings.fontSizeCode);
@@ -462,7 +463,7 @@ export function SideBySideDiffView<T = unknown>(props: SideBySideDiffViewProps<T
     additions: null,
   });
   const frame = useRef<number | null>(null);
-  // Each pane's scrollTop at its last scroll event: a sideways scroll leaves the other pane's.
+  // Each pane's scrollTop as last written or scrolled: a sideways scroll leaves the other pane's.
   const lastTop = useRef<Record<SbsSide, number>>({ deletions: 0, additions: 0 });
   const opened = useRef(false);
   const dragSide = useRef<SbsSide | null>(null);
@@ -533,6 +534,7 @@ export function SideBySideDiffView<T = unknown>(props: SideBySideDiffViewProps<T
     // Only a write that moved the pane comes back as a scroll event.
     if (element.scrollTop !== beforeTop || element.scrollLeft !== beforeLeft) {
       echo.current[side] = { top: element.scrollTop, left: element.scrollLeft };
+      lastTop.current[side] = element.scrollTop;
     }
   };
 
@@ -1403,7 +1405,7 @@ export function SideBySideDiffView<T = unknown>(props: SideBySideDiffViewProps<T
             statusLabel={
               highlightMode === "none"
                 ? gt`Highlighting is off`
-                : sbsDifferenceLabel(currentGroup, model.groupCount)
+                : sbsDifferenceLabel(currentGroup, model.groupCount, messages)
             }
             canStep={
               model.groupCount > 0 ||

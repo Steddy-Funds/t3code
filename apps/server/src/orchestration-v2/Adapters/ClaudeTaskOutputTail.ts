@@ -1,4 +1,5 @@
 import * as Deferred from "effect/Deferred";
+import { directoryCandidateNames } from "@t3tools/shared/directoryEntries";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -74,9 +75,10 @@ const locate = Effect.fn("ClaudeTaskOutputTail.locate")(function* (
   // Claude shortens long folder names, so the session can live under a name this cannot derive.
   // Searched once, not on every poll: each folder is a filesystem call on a busy server.
   if (expected === undefined || !(yield* exists(path.dirname(path.dirname(expected))))) {
-    const projects = yield* fileSystem
-      .readDirectory(input.root)
-      .pipe(Effect.orElseSucceed(() => []));
+    const projects = yield* fileSystem.readDirectoryEntries(input.root).pipe(
+      Effect.map(directoryCandidateNames),
+      Effect.orElseSucceed(() => []),
+    );
     // A shortened name keeps its start, so those folders go first and the cap cannot hide them.
     const start = input.projectFolder?.slice(0, SHORTENED_NAME_START);
     const startsAlike = (project: string) => start !== undefined && project.startsWith(start);

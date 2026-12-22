@@ -1,21 +1,18 @@
-import { useEffect, useState } from "react";
+import { useStore } from "zustand";
 
-import { observeResize } from "~/lib/observeResize";
+import { selectCanvasMeasurements, type ChatCanvasStore } from "./canvasStore";
 
 // Room for a readable conversation beside the docked editor.
 const COMPOSER_DOCK_MIN_WORKSPACE_PX = 1200;
 
-/** Whether the chat workspace holding `composerOverlay` is wide enough to dock the composer. */
-export function useComposerDockFits(composerOverlay: HTMLElement | null): boolean {
-  const [fits, setFits] = useState(false);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows the chat workspace's rendered width
-  useEffect(() => {
-    const workspace = composerOverlay?.parentElement;
-    if (!workspace) return;
-    return observeResize(workspace, (entries) => {
-      const width = entries.at(-1)?.contentRect.width ?? 0;
-      setFits(width >= COMPOSER_DOCK_MIN_WORKSPACE_PX);
-    });
-  }, [composerOverlay]);
-  return fits;
+/**
+ * Whether the chat canvas is wide enough to dock the composer. The canvas remembers its width with
+ * the right panel open and closed, so a thread switch that opens the panel knows it at once.
+ */
+export function useComposerDockFits(canvas: ChatCanvasStore, rightPanelOpen: boolean): boolean {
+  return useStore(
+    canvas,
+    (state) =>
+      selectCanvasMeasurements(state, rightPanelOpen).width >= COMPOSER_DOCK_MIN_WORKSPACE_PX,
+  );
 }

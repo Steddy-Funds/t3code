@@ -9,7 +9,6 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Stream from "effect/Stream";
 import { vi } from "vite-plus/test";
 
 import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
@@ -130,26 +129,18 @@ describe("ProcessDiagnostics", () => {
           ioSemantics: "storage",
         },
       ]);
-      const staleTelemetry = yield* Effect.service(ResourceTelemetry.ResourceTelemetry).pipe(
-        Effect.flatMap((telemetry) => telemetry.latest),
-        Effect.provide(layerTelemetryFor(snapshot)),
-      );
-      const layerTelemetry = Layer.succeed(
+      const layerTelemetry = Layer.effect(
         ResourceTelemetry.ResourceTelemetry,
-        ResourceTelemetry.ResourceTelemetry.of({
-          latest: Effect.succeed(staleTelemetry),
-          changes: Stream.empty,
-          subscribe: Effect.die("unused"),
-          readHistory: () => Effect.die("unused"),
+        Effect.map(Effect.service(ResourceTelemetry.ResourceTelemetry), (telemetry) => ({
+          ...telemetry,
           refresh: Effect.fail(
             new ResourceTelemetry.ResourceTelemetryRefreshFailed({
               operation: "refresh",
               cause: new Error("collector unavailable"),
             }),
           ),
-          retry: Effect.die("unused"),
-        }),
-      );
+        })),
+      ).pipe(Layer.provide(layerTelemetryFor(snapshot)));
       // The default test monitor has no hello, so the subtree rule applies.
       const layer = ProcessDiagnostics.layer.pipe(
         Layer.provide(Layer.merge(layerTelemetry, NativeTelemetryClient.layerTest())),

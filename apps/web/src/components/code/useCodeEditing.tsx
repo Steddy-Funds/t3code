@@ -14,10 +14,9 @@ import type {
   EnvironmentId,
 } from "@t3tools/contracts";
 import { fileContentRevision } from "@t3tools/shared/fileContentRevision";
-import { msg } from "gt-react";
+import { msg, useMessages } from "gt-react";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { m } from "~/i18n/messages";
 import { provideShortcutCapability } from "~/keybindings";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { registerCommands } from "~/shortcuts/dispatcher";
@@ -143,6 +142,7 @@ export interface CodeEditingOptions {
  */
 export function useCodeEditing(options: CodeEditingOptions) {
   const { environmentId, active, intel, buffer, view } = options;
+  const m = useMessages();
   const features = active ? intel.server?.features : undefined;
   const [list, setList] = useState<OpenList | null>(null);
   const [signature, setSignature] = useState<OpenSignature | null>(null);

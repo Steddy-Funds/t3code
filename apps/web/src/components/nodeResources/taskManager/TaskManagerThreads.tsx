@@ -29,6 +29,7 @@ export function TaskManagerThreads({
   const paused = threads.length - running;
   return (
     <MachineSection
+      flat
       title={gt`Threads on this machine`}
       detail={
         paused === 0 ? `${running} running` : gt`${{ running }} running, ${{ paused }} paused`

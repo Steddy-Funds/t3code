@@ -1,5 +1,5 @@
-import { m as resolveMessage } from "~/i18n/messages";
-import { msg } from "gt-react";
+import type { MessageResolver } from "~/i18n/messages";
+import { mSource, msg } from "gt-react";
 import {
   type BucketRule,
   MACHINE_BUCKET_MAX_RULES,
@@ -63,12 +63,15 @@ export function withField(
 }
 
 /** Why the rule can't be saved, or null when it can. */
-export function bucketRuleError(rule: BucketRule): string | null {
+export function bucketRuleError(
+  rule: BucketRule,
+  resolve: MessageResolver = mSource,
+): string | null {
   if (!isMatchRule(rule)) return null;
   const value = rule.value.trim();
-  if (value.length === 0) return resolveMessage(msg("Enter a value"));
+  if (value.length === 0) return resolve(msg("Enter a value"));
   if (value.length > MAX_RULE_VALUE_LENGTH)
-    return resolveMessage(msg`At most ${{ MAX_RULE_VALUE_LENGTH }} characters`);
+    return resolve(msg`At most ${{ MAX_RULE_VALUE_LENGTH }} characters`);
   return null;
 }
 
@@ -80,16 +83,18 @@ const ruleKey = (rule: BucketRule) =>
       : `pid:${rule.pid}:${rule.startTimeMs}`;
 
 /** The first problem with a bucket's rules as a whole, or null. Per-rule problems come first. */
-export function bucketRulesError(rules: ReadonlyArray<BucketRule>): string | null {
-  if (rules.length === 0) return resolveMessage(msg("Add a rule"));
-  if (rules.length > MAX_BUCKET_RULES)
-    return resolveMessage(msg`At most ${{ MAX_BUCKET_RULES }} rules`);
+export function bucketRulesError(
+  rules: ReadonlyArray<BucketRule>,
+  resolve: MessageResolver = mSource,
+): string | null {
+  if (rules.length === 0) return resolve(msg("Add a rule"));
+  if (rules.length > MAX_BUCKET_RULES) return resolve(msg`At most ${{ MAX_BUCKET_RULES }} rules`);
   for (const rule of rules) {
-    const error = bucketRuleError(rule);
+    const error = bucketRuleError(rule, resolve);
     if (error !== null) return error;
   }
   const keys = new Set(rules.map(ruleKey));
-  return keys.size === rules.length ? null : resolveMessage(msg("Remove the duplicate rule"));
+  return keys.size === rules.length ? null : resolve(msg("Remove the duplicate rule"));
 }
 
 /** Values are saved trimmed, so `exe = cargo ` and `exe = cargo` are one rule. */

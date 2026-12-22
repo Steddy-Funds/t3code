@@ -1,7 +1,7 @@
 import type { ThreadUsage, ThreadUsageScope } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { formatThreadUsageSummary } from "./threadUsageSummary";
+import { formatThreadCost, formatThreadUsageSummary } from "./threadUsageSummary";
 
 function makeScope(overrides: Partial<ThreadUsageScope> = {}): ThreadUsageScope {
   return {
@@ -109,5 +109,17 @@ describe("formatThreadUsageSummary", () => {
         }),
       )?.line,
     ).toBe("$0.12+ · 412K · 2 turns · 23m");
+  });
+});
+
+describe("formatThreadCost", () => {
+  it.each([
+    ["$1.42", {}],
+    ["$1.42+", { unpricedTurns: 2 }],
+    ["-", { unpricedTurns: 18 }],
+    ["-", { unmeasuredTurns: 18 }],
+    [null, { providerTurns: 0 }],
+  ])("reads %s for a thread with %o", (cost, thread) => {
+    expect(formatThreadCost(makeUsage({ thread: makeScope(thread) }))).toBe(cost);
   });
 });

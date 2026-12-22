@@ -340,7 +340,7 @@ const SCOPE_SOURCES: Readonly<Record<string, CodeScopeSource>> = {
 };
 
 /** `tsp/fileContext`'s sections; a server without them answers one section, or none. */
-export const toScopeSections = (context: unknown): Array<CodeScopeSection> => {
+const toScopeSections = (context: unknown): Array<CodeScopeSection> => {
   const sections = isRecord(context) && Array.isArray(context.sections) ? context.sections : [];
   return sections.flatMap((section: unknown) => {
     if (!isRecord(section)) return [];

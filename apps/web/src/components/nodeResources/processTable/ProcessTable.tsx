@@ -12,6 +12,7 @@ import {
 } from "react";
 
 import { Button } from "~/components/ui/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 
 import {
@@ -32,6 +33,8 @@ export interface ProcessColumn<Row> {
   /** Omitted for columns that can't sort. */
   readonly sortValue?: (row: Row) => number | string;
   readonly render: (row: Row) => ReactNode;
+  /** Shown after the name instead of in a track of its own, while there is room. */
+  readonly inName?: true;
   /** A group row's value for this column, such as summed CPU. */
   readonly total?: (rows: ReadonlyArray<Row>) => ReactNode;
 }
@@ -63,7 +66,7 @@ export function useProcessTableState(defaultSort: ProcessTableSort): ProcessTabl
 }
 
 const NAME_COLUMN_ID = "name";
-const NAME_TRACK = "minmax(12rem, 2fr)";
+const NAME_TRACK = "minmax(8rem, 3fr)";
 const KILL_TRACK = "2rem";
 const ROW_HEIGHT = 30;
 
@@ -83,6 +86,7 @@ export function ProcessTable<Row extends ProcessTableRow>({
   empty,
   className,
   pinned,
+  groupColor,
 }: {
   readonly rows: ReadonlyArray<Row>;
   /** Columns after the name, which always comes first. */
@@ -99,6 +103,8 @@ export function ProcessTable<Row extends ProcessTableRow>({
   readonly className?: string;
   /** Rows picked out and listed first, such as a focused thread's processes. */
   readonly pinned?: ((row: Row) => boolean) | undefined;
+  /** A CSS colour for a group's dot, by group id. */
+  readonly groupColor?: ((groupId: string) => string | undefined) | undefined;
 }) {
   const gt = useGT();
 
@@ -125,7 +131,7 @@ export function ProcessTable<Row extends ProcessTableRow>({
   });
   const gridTemplateColumns = [
     NAME_TRACK,
-    ...columns.map((column) => column.width),
+    ...columns.flatMap((column) => (column.inName ? [] : [column.width])),
     KILL_TRACK,
   ].join(" ");
   const toggle = (key: string) =>
@@ -142,11 +148,17 @@ export function ProcessTable<Row extends ProcessTableRow>({
     }));
 
   return (
-    <div className={cn("flex min-h-0 flex-col overflow-x-auto text-xs", className ?? "h-96")}>
-      <div className="flex min-h-0 min-w-3xl flex-1 flex-col">
+    <div
+      className={cn(
+        "@container/process-table flex min-h-0 flex-col overflow-x-auto text-xs",
+        className ?? "h-96",
+      )}
+    >
+      {/* The header's fixed tracks set the width, so only added columns make it scroll sideways. */}
+      <div className="flex min-h-0 w-full min-w-min flex-1 flex-col">
         <div
           role="row"
-          className="grid shrink-0 items-center gap-2 border-b px-2 py-1.5 text-muted-foreground"
+          className="grid shrink-0 items-center gap-2 border-b px-3 py-2 text-muted-foreground"
           style={{ gridTemplateColumns }}
         >
           <SortHeader
@@ -156,7 +168,7 @@ export function ProcessTable<Row extends ProcessTableRow>({
             onSort={() => sortBy(NAME_COLUMN_ID)}
           />
           {columns.map((column) =>
-            column.sortValue ? (
+            column.inName ? null : column.sortValue ? (
               <SortHeader
                 key={column.id}
                 label={column.label}
@@ -180,7 +192,7 @@ export function ProcessTable<Row extends ProcessTableRow>({
           </span>
         </div>
         {items.length === 0 ? (
-          <div className="px-2 py-3 text-muted-foreground">{empty}</div>
+          <div className="px-3 py-3 text-muted-foreground">{empty}</div>
         ) : (
           <LegendList<ProcessTableItem<Row>>
             data={items}
@@ -198,6 +210,7 @@ export function ProcessTable<Row extends ProcessTableRow>({
                   columns={columns}
                   gridTemplateColumns={gridTemplateColumns}
                   onToggle={toggle}
+                  color={groupColor?.(item.group.id)}
                 />
               ) : (
                 <ProcessRow
@@ -273,12 +286,13 @@ function ProcessRowView<Row extends ProcessTableRow>({
   const gt = useGT();
 
   const { row } = item;
+  const killLabel = gt`Kill ${{ name: row.name }} (PID ${{ pid: row.pid }})`;
   return (
     <div
       role="row"
       data-pinned={item.pinned || undefined}
       className={cn(
-        "group/process-row grid items-center gap-2 px-2 hover:bg-accent/50",
+        "grid items-center gap-2 border-b border-border/50 px-3 hover:bg-accent/50",
         item.pinned && "bg-primary/8",
       )}
       style={{ gridTemplateColumns, height: ROW_HEIGHT }}
@@ -290,30 +304,48 @@ function ProcessRowView<Row extends ProcessTableRow>({
         expandable={item.expandable}
         expanded={!item.collapsed}
         onToggle={() => onToggle(item.key)}
-      />
-      {columns.map((column) => (
-        <span
-          key={column.id}
-          role="cell"
-          className={cn("truncate tabular-nums", column.align === "end" && "text-end")}
-        >
-          {column.render(row)}
-        </span>
-      ))}
-      <span
-        role="cell"
-        className="flex justify-end opacity-0 group-hover/process-row:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100"
       >
-        {canKill ? (
-          <Button
-            size="icon-micro"
-            variant="ghost-destructive"
-            disabled={signaling}
-            aria-label={gt`Kill ${{ name: row.name }} (PID ${{ pid: row.pid }})`}
-            onClick={() => onKill(row)}
+        {columns.map((column) =>
+          column.inName ? (
+            <span key={column.id} className="min-w-0 flex-1 truncate @max-2xl/process-table:hidden">
+              {column.render(row)}
+            </span>
+          ) : null,
+        )}
+      </ProcessTreeName>
+      {columns.map((column) =>
+        column.inName ? null : (
+          <span
+            key={column.id}
+            role="cell"
+            className={cn("truncate tabular-nums", column.align === "end" && "text-end")}
           >
-            <XIcon />
-          </Button>
+            {column.align === "end" ? (
+              <bdi dir="ltr">{column.render(row)}</bdi>
+            ) : (
+              column.render(row)
+            )}
+          </span>
+        ),
+      )}
+      <span role="cell" className="flex justify-end">
+        {canKill ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  size="icon-micro"
+                  variant="ghost-destructive"
+                  disabled={signaling}
+                  aria-label={killLabel}
+                  onClick={() => onKill(row)}
+                >
+                  <XIcon />
+                </Button>
+              }
+            />
+            <TooltipPopup side="left">{killLabel}</TooltipPopup>
+          </Tooltip>
         ) : null}
       </span>
     </div>
@@ -325,38 +357,47 @@ function GroupRowView<Row extends ProcessTableRow>({
   columns,
   gridTemplateColumns,
   onToggle,
+  color,
 }: {
   readonly item: GroupItem<Row>;
   readonly columns: ReadonlyArray<ProcessColumn<Row>>;
   readonly gridTemplateColumns: string;
   readonly onToggle: (key: string) => void;
+  readonly color: string | undefined;
 }) {
+  // The name runs over the leading columns a group has no value for, such as its owner.
+  const cells = columns.filter((column) => !column.inName);
+  const firstTotal = cells.findIndex((column) => column.total !== undefined);
+  const spanned = firstTotal === -1 ? cells.length : firstTotal;
   return (
     <div
       role="row"
       data-pinned={item.pinned || undefined}
       className={cn(
-        "grid items-center gap-2 px-2 hover:bg-accent/50",
+        "grid items-center gap-2 border-b border-border/50 px-3 hover:bg-accent/50",
         item.pinned ? "bg-primary/8" : "bg-muted/30",
       )}
       style={{ gridTemplateColumns, height: ROW_HEIGHT }}
     >
-      <ProcessTreeName
-        name={item.group.label}
-        depth={0}
-        expandable
-        expanded={item.open}
-        onToggle={() => onToggle(item.group.id)}
-      >
-        <span className="shrink-0 text-muted-foreground tabular-nums">{item.rows.length}</span>
-      </ProcessTreeName>
-      {columns.map((column) => (
+      <div className="min-w-0" style={{ gridColumn: `span ${spanned + 1}` }}>
+        <ProcessTreeName
+          name={item.group.label}
+          depth={0}
+          expandable
+          expanded={item.open}
+          onToggle={() => onToggle(item.group.id)}
+          color={color}
+        >
+          <span className="shrink-0 text-muted-foreground tabular-nums">{item.rows.length}</span>
+        </ProcessTreeName>
+      </div>
+      {cells.slice(spanned).map((column) => (
         <span
           key={column.id}
           role="cell"
           className={cn("truncate tabular-nums", column.align === "end" && "text-end")}
         >
-          {column.total?.(item.rows)}
+          <bdi dir="ltr">{column.total?.(item.rows)}</bdi>
         </span>
       ))}
       <span role="cell" />

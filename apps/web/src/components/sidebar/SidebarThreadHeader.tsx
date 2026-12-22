@@ -1,6 +1,5 @@
 import { useGT } from "gt-react";
 import { CalendarClockIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
-import { HistoryIcon } from "lucide-react";
 import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -14,8 +13,7 @@ import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuItemLabel, MenuSeparator } from "../ui/menu";
-import { useSearchQueryHistoryStore } from "../../searchQueryHistoryStore";
+import { textDirection } from "~/textDirection";
 
 export interface SidebarThreadHeaderProps {
   hasProjects: boolean;
@@ -28,6 +26,7 @@ export interface SidebarThreadHeaderProps {
   searchInputRef: RefObject<HTMLInputElement | null>;
   searchQuery: string;
   onSearchQueryChange: (value: string) => void;
+  onSearchFocus: () => void;
   onSearchKeyDown: (event: ReactKeyboardEvent<HTMLInputElement>) => void;
   isSearching: boolean;
   searchResultCount: number;
@@ -52,6 +51,7 @@ export function SidebarThreadHeader({
   searchInputRef,
   searchQuery,
   onSearchQueryChange,
+  onSearchFocus,
   onSearchKeyDown,
   isSearching,
   searchResultCount,
@@ -64,16 +64,18 @@ export function SidebarThreadHeader({
 }: SidebarThreadHeaderProps) {
   const gt = useGT();
   const [searchOpened, setSearchOpened] = useState(false);
-  const fieldShown = searchBar || searchOpened || isSearching;
-  const history = useSearchQueryHistoryStore();
-  const resultsVisible = isSearching && searchResultCount > 0;
+  const resultsVisible = searchResultCount > 0;
+  const fieldShown = searchBar || searchOpened || isSearching || resultsVisible;
   // Shrinking results can remove the active option; never leave aria-activedescendant pointing at it.
-  const activeResultExists = resultsVisible && activeSearchResultIndex < searchResultCount;
+  const activeResultExists =
+    activeSearchResultIndex >= 0 && activeSearchResultIndex < searchResultCount;
   const newThreadLabel = newThreadShortcutLabel
     ? gt`New thread (${{ shortcut: newThreadShortcutLabel }})`
     : gt`New thread`;
   const closeSearch = () => {
     onClearSearch();
+    // Unmounting a focused field fires no blur, which would leave the recent searches open.
+    searchInputRef.current?.blur();
     setSearchOpened(false);
   };
 
@@ -86,8 +88,10 @@ export function SidebarThreadHeader({
         type="search"
         // Opened from its button, the field takes focus at once.
         autoFocus={!searchBar}
+        dir={textDirection(searchQuery) ?? "auto"}
         value={searchQuery}
         onChange={(event) => onSearchQueryChange(event.currentTarget.value)}
+        onFocus={onSearchFocus}
         onKeyDown={(event) => {
           if (!searchBar && event.key === "Escape" && !event.nativeEvent.isComposing) {
             event.preventDefault();
@@ -111,33 +115,6 @@ export function SidebarThreadHeader({
         }
         className="min-w-0 flex-1"
       />
-      {history.queries.length > 0 ? (
-        <Menu>
-          <MenuTrigger
-            render={
-              <Button size="icon-micro" variant="ghost-muted" aria-label={gt`Recent searches`} />
-            }
-          >
-            <HistoryIcon className="size-3" />
-          </MenuTrigger>
-          <MenuPopup align="end" finalFocus={searchInputRef}>
-            {history.queries.map((query) => (
-              <MenuItem key={query} onClick={() => onSearchQueryChange(query)}>
-                <MenuItemLabel>{query}</MenuItemLabel>
-              </MenuItem>
-            ))}
-            <MenuSeparator />
-            <MenuItem
-              onClick={() => {
-                onSearchQueryChange("");
-                history.clear();
-              }}
-            >
-              <MenuItemLabel>{gt`Clear search history`}</MenuItemLabel>
-            </MenuItem>
-          </MenuPopup>
-        </Menu>
-      ) : null}
       {isSearching || !searchBar ? (
         <Button
           type="button"

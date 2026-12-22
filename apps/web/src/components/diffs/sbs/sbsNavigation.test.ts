@@ -1,3 +1,4 @@
+import { mSource } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -89,6 +90,6 @@ describe("sbsDifferenceLabel", () => {
     { current: null, count: 0, label: "No differences" },
     { current: 0, count: 0, label: "No differences" },
   ])("reads $label", ({ current, count, label }) => {
-    expect(sbsDifferenceLabel(current, count)).toBe(label);
+    expect(sbsDifferenceLabel(current, count, mSource)).toBe(label);
   });
 });

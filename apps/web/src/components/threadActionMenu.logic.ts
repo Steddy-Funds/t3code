@@ -1,17 +1,17 @@
-import type {
-  ContextMenuItem,
-  PinTagDefinition,
-  PinTagSlug,
-  ThreadPriority,
-} from "@t3tools/contracts";
 import { NOT_FROM_SANDBOX } from "@t3tools/client-runtime/state/compute";
-import type { threadPromotionAction } from "@t3tools/client-runtime/state/threads";
-import type { ThreadPriorityChoice } from "@t3tools/client-runtime/state/loadPause";
-import type { KeybindingCommand, ThreadGroup } from "@t3tools/contracts";
+import type { ContextMenuItem, KeybindingCommand, ThreadGroup } from "@t3tools/contracts";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 
-import { m, type MessageResolver } from "../i18n/messages";
+import {
+  forkMenuItems,
+  type ForkThreadMenuId,
+  type ForkThreadMenuState,
+  withoutIcon,
+  withPinAs,
+} from "./threadMenuForkEntries";
+
+import type { MessageResolver } from "../i18n/messages";
 
 export type ThreadActionMenuId =
   | "find"
@@ -19,11 +19,7 @@ export type ThreadActionMenuId =
   | "new-thread-on-branch"
   | "turn-into-project"
   | "project-settings"
-  | "promote"
-  | "demote"
   | "pin"
-  | "pin-as"
-  | `pin-as:${string}`
   | "unpin"
   | "settle"
   | "unsettle"
@@ -33,14 +29,8 @@ export type ThreadActionMenuId =
   | "snooze"
   | `snooze:${string}`
   | "unsnooze"
-  | "background"
-  | "unbackground"
-  | "priority"
-  | "priority:low"
-  | "priority:normal"
-  | "priority:default"
-  | "resume-load-pause"
   | GroupMenuId
+  | ForkThreadMenuId
   | "rename"
   | "regenerate-title"
   | "mark-unread"
@@ -74,7 +64,7 @@ export function buildDraftActionMenuItems(
     readonly hasBranch: boolean;
     readonly hasProject: boolean;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): ReadonlyArray<ContextMenuItem<DraftActionMenuId>> {
   return [
     {
@@ -122,7 +112,7 @@ export function buildDraftActionMenuItems(
   ];
 }
 
-export interface ThreadActionMenuState {
+export interface ThreadActionMenuState extends ForkThreadMenuState {
   readonly canOperate: boolean;
   /** Settle, snooze and their undo stay available until the host denies the operate scope. */
   readonly canTriage?: boolean;
@@ -136,13 +126,10 @@ export interface ThreadActionMenuState {
   /** The groups this thread can join. */
   readonly groups?: ReadonlyArray<ThreadGroup>;
   readonly branch: string | null;
-  readonly promotion?: ReturnType<typeof threadPromotionAction>;
   readonly isPinned: boolean;
   readonly isSettled: boolean;
   readonly autoSettleEnabled: boolean;
   readonly isSnoozed: boolean;
-  /** Undefined while the Background threads setting is off: the menu offers neither action. */
-  readonly isBackgrounded?: boolean | undefined;
   readonly canSnoozeNow: boolean;
   readonly isRegeneratingTitle: boolean;
   /** Archive rejects attached providers, so disable it while running. */
@@ -157,8 +144,6 @@ export interface ThreadActionMenuState {
     readonly titleRegeneration: boolean;
   };
   readonly snoozePresets: ReadonlyArray<SnoozePreset>;
-  /** On nodes with pin classes, Pin becomes "Pin as" with the catalog in priority order. */
-  readonly pinTags?: PinTagMenuState | undefined;
   /** Guest links need their own grant, so the caller checks it instead of `canOperate`. */
   readonly canShareWithGuest?: boolean;
   /** The thread's machine offers links, this client may move threads, and no move is under way. */
@@ -170,12 +155,6 @@ export interface ThreadActionMenuState {
   readonly sandboxed?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
-  /** Undefined unless the server pauses for load and the lane is on. */
-  readonly priority?:
-    | { readonly choice: ThreadPriorityChoice; readonly effective: ThreadPriority }
-    | undefined;
-  /** The server load-paused this thread. */
-  readonly loadPaused?: boolean;
   /** Only for the open thread's menu: elsewhere these shortcuts would act on another thread. */
   readonly shortcutLabel?: (command: KeybindingCommand) => string | null;
 }
@@ -216,13 +195,19 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
 }
 
 /**
- * The server marks unread against the latest run's completion, and a stopped run never reads as
- * unread, so only a run that finished on its own can be marked unread.
+ * The server marks unread against the latest run's completion, but a stopped run and a scheduled
+ * check that said nothing never read as unread, so neither can be marked unread.
  */
 export function canMarkLatestRunUnread(
   run: { readonly status: string; readonly completedAt?: string | null } | null | undefined,
+  source?: { readonly latestRunQuiet?: boolean | undefined } | undefined,
 ): boolean {
-  return run?.completedAt != null && run.status !== "interrupted" && run.status !== "cancelled";
+  return (
+    run?.completedAt != null &&
+    run.status !== "interrupted" &&
+    run.status !== "cancelled" &&
+    source?.latestRunQuiet !== true
+  );
 }
 
 export function isThreadTriageAction(action: string): boolean {
@@ -235,50 +220,6 @@ export function isThreadTriageAction(action: string): boolean {
   );
 }
 
-export interface PinTagMenuState {
-  readonly options: ReadonlyArray<Pick<PinTagDefinition, "slug" | "label">>;
-  /** The pinned thread's class, checked in the menu; null when unpinned or several differ. */
-  readonly current: PinTagSlug | null;
-}
-
-const PIN_AS_PREFIX = "pin-as:";
-
-/** The class a "Pin as" choice names, or null for any other action. */
-export function pinAsTag(action: string): PinTagSlug | null {
-  return action.startsWith(PIN_AS_PREFIX) ? action.slice(PIN_AS_PREFIX.length) : null;
-}
-
-export function buildPinAsMenuItem<T extends string>(
-  pinTags: PinTagMenuState,
-  label: string,
-  idOf: (slug: PinTagSlug) => T,
-  parentId: T,
-): ContextMenuItem<T> {
-  return {
-    id: parentId,
-    label,
-    children: pinTags.options.map((option) => ({
-      id: idOf(option.slug),
-      label: option.label,
-      checked: option.slug === pinTags.current,
-    })),
-  };
-}
-
-/** Disables an item and its submenu together. */
-export function disableMenuItem<T extends string>(
-  item: ContextMenuItem<T>,
-  disabled: boolean,
-): ContextMenuItem<T> {
-  if (!disabled) return item;
-  return {
-    ...item,
-    disabled: true,
-    ...(item.children
-      ? { children: item.children.map((child) => ({ ...child, disabled: true })) }
-      : {}),
-  };
-}
 /** Lists the groups to join. With none to join, the entry opens the dialog for a new group. */
 export function buildGroupMenuItems(
   state: {
@@ -286,7 +227,7 @@ export function buildGroupMenuItems(
     readonly groups: ReadonlyArray<ThreadGroup>;
     readonly disabled?: boolean;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): ReadonlyArray<ContextMenuItem<GroupMenuId>> {
   const { grouped, groups } = state;
   const lock = state.disabled ? { disabled: true } : {};
@@ -381,11 +322,6 @@ function copyChildren(
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
   return [
     { id: "copy-thread-id", label: resolve(msg("Thread ID")), icon: "hash" },
-    {
-      id: "copy-thread",
-      label: resolve(msg({ context: "copy a link to the thread" })`Thread link`),
-      icon: "message-square",
-    },
     ...(branch
       ? [
           {
@@ -459,33 +395,20 @@ function lockForReadOnly(
  */
 export function buildSidebarThreadMenuItems(
   state: SidebarThreadMenuState,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
-  const unpin = {
-    id: "unpin" as const,
-    label: resolve(msg({ context: "verb, unpin the thread" })`Unpin`),
-  };
   const status: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
-    // On nodes with pin classes, Pin is "Pin as", which also changes a pinned thread's class.
     ...(state.supports.pinning
-      ? state.pinTags
-        ? [
-            buildPinAsMenuItem<ThreadActionMenuId>(
-              state.pinTags,
-              resolve(msg({ context: "submenu: pin the thread with a tag" })`Pin as`),
-              (slug) => `${PIN_AS_PREFIX}${slug}` as const,
-              "pin-as",
-            ),
-            ...(state.isPinned ? [unpin] : []),
-          ]
-        : [
-            state.isPinned
-              ? unpin
-              : {
-                  id: "pin" as const,
-                  label: resolve(msg({ context: "verb, pin the thread" })`Pin`),
-                },
-          ]
+      ? withPinAs(
+          state,
+          state.isPinned
+            ? {
+                id: "unpin" as const,
+                label: resolve(msg({ context: "verb, unpin the thread" })`Unpin`),
+              }
+            : { id: "pin" as const, label: resolve(msg({ context: "verb, pin the thread" })`Pin`) },
+          resolve,
+        )
       : []),
     ...(state.supports.snooze
       ? [
@@ -518,26 +441,10 @@ export function buildSidebarThreadMenuItems(
     ...(state.hasCompletedRun && !state.isRunning
       ? [{ id: "mark-unread" as const, label: resolve(msg("Mark unread")) }]
       : []),
-    // The backgrounded shelf and load pause keep their row actions.
-    ...(state.isBackgrounded === undefined
-      ? []
-      : [
-          state.isBackgrounded
-            ? { id: "unbackground" as const, label: resolve(msg("Bring to foreground")) }
-            : {
-                id: "background" as const,
-                label: resolve(msg({ context: "move the thread to the background" })`Background`),
-              },
-        ]),
-    ...(state.loadPaused
-      ? [{ id: "resume-load-pause" as const, label: resolve(msg("Resume now")) }]
-      : []),
-    ...(state.priority === undefined
-      ? []
-      : [withoutIcon(priorityMenuItem(state.priority, resolve))]),
+    ...forkMenuItems("status", state, resolve).map(withoutIcon),
   ];
   const organize: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
-    ...(state.promotion ? [state.promotion] : []),
+    ...forkMenuItems("organize", state, resolve).map(withoutIcon),
     ...(state.grouped !== undefined
       ? [
           {
@@ -579,6 +486,7 @@ export function buildSidebarThreadMenuItems(
           },
         ]
       : []),
+    ...forkMenuItems("hand-off", state, resolve).map(withoutIcon),
     ...(state.canShareWithGuest
       ? [{ id: "share-guest" as const, label: resolve(msg("Share with guest…")) }]
       : []),
@@ -629,9 +537,10 @@ export function buildSidebarThreadMenuItems(
         },
         handOff,
       ),
+      { id: "copy-thread", label: resolve(msg("Copy link")) },
       {
         id: "copy",
-        label: resolve(msg({ context: "submenu of things to copy" })`Copy`),
+        label: resolve(msg({ context: "submenu of other things to copy" })`Copy other`),
         children: copyChildren(state.branch, resolve).map(({ icon: _icon, ...child }) => child),
       },
     ],
@@ -656,7 +565,7 @@ export function buildSidebarThreadMenuItems(
 
 export function buildThreadActionMenuItems(
   state: ThreadActionMenuState,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
   const menuItems: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     // The way back leads a popped-out thread's menu.
@@ -690,25 +599,15 @@ export function buildThreadActionMenuItems(
           },
         ]
       : []),
-    ...(state.promotion ? [{ ...state.promotion, icon: "list-tree" }] : []),
+    ...forkMenuItems("organize", state, resolve),
     ...(state.supports.pinning
-      ? state.pinTags
-        ? [
-            buildPinAsMenuItem<ThreadActionMenuId>(
-              state.pinTags,
-              resolve(msg({ context: "submenu: pin the thread with a tag" })`Pin as`),
-              (slug) => `${PIN_AS_PREFIX}${slug}` as const,
-              "pin-as",
-            ),
-            ...(state.isPinned
-              ? [{ id: "unpin" as const, label: resolve(msg("Unpin thread")), icon: "pin-off" }]
-              : []),
-          ]
-        : [
-            state.isPinned
-              ? { id: "unpin" as const, label: resolve(msg("Unpin thread")), icon: "pin-off" }
-              : { id: "pin" as const, label: resolve(msg("Pin thread")), icon: "pin" },
-          ]
+      ? withPinAs(
+          state,
+          state.isPinned
+            ? { id: "unpin" as const, label: resolve(msg("Unpin thread")), icon: "pin-off" }
+            : { id: "pin" as const, label: resolve(msg("Pin thread")), icon: "pin" },
+          resolve,
+        )
       : []),
     ...(state.supports.settlement
       ? [
@@ -734,25 +633,7 @@ export function buildThreadActionMenuItems(
               },
         ]
       : []),
-    ...(state.isBackgrounded === undefined
-      ? []
-      : [
-          state.isBackgrounded
-            ? {
-                id: "unbackground" as const,
-                label: resolve(msg("Bring to foreground")),
-                icon: "sun",
-              }
-            : {
-                id: "background" as const,
-                label: resolve(msg({ context: "move the thread to the background" })`Background`),
-                icon: "moon",
-              },
-        ]),
-    ...(state.loadPaused
-      ? [{ id: "resume-load-pause" as const, label: resolve(msg("Resume now")), icon: "play" }]
-      : []),
-    ...(state.priority === undefined ? [] : [priorityMenuItem(state.priority, resolve)]),
+    ...forkMenuItems("status", state, resolve),
     ...(state.grouped !== undefined
       ? buildGroupMenuItems({ grouped: state.grouped, groups: state.groups ?? [] }, resolve)
       : []),
@@ -802,6 +683,7 @@ export function buildThreadActionMenuItems(
           },
         ]
       : []),
+    ...forkMenuItems("hand-off", state, resolve),
     ...(state.canUseSandbox
       ? [{ id: "sandbox" as const, label: resolve(msg("Sandbox…")), icon: "box" }]
       : []),
@@ -837,10 +719,15 @@ export function buildThreadActionMenuItems(
         ]
       : []),
     {
-      id: "copy",
-      label: resolve(msg({ context: "submenu of things to copy" })`Copy`),
-      icon: "copy",
+      id: "copy-thread",
+      label: resolve(msg("Copy link")),
+      icon: "message-square",
       separatorBefore: true,
+    },
+    {
+      id: "copy",
+      label: resolve(msg({ context: "submenu of other things to copy" })`Copy other`),
+      icon: "copy",
       children: copyChildren(state.branch, resolve),
     },
     { id: "project-settings", label: resolve(msg("Project settings")), icon: "settings" },
@@ -860,41 +747,4 @@ export function buildThreadActionMenuItems(
   ];
   const items = withShortcutDetails(menuItems, state.shortcutLabel);
   return state.canOperate ? items : lockForReadOnly(items, state.canTriage === true);
-}
-
-/** The sidebar row menu is text only. */
-function withoutIcon<T extends { readonly icon?: string }>({ icon: _icon, ...item }: T) {
-  return item;
-}
-
-function priorityMenuItem(
-  priority: NonNullable<ThreadActionMenuState["priority"]>,
-  resolve: MessageResolver,
-) {
-  return {
-    id: "priority" as const,
-    label:
-      priority.effective === "low"
-        ? resolve(msg("Priority: Low"))
-        : resolve(msg("Priority: Normal")),
-    icon: "gauge",
-    children: [
-      {
-        id: "priority:low" as const,
-        label: resolve(msg({ context: "thread priority" })`Low`),
-        checked: priority.choice === "low",
-      },
-      {
-        id: "priority:normal" as const,
-        label: resolve(msg({ context: "thread priority" })`Normal`),
-        checked: priority.choice === "normal",
-      },
-      {
-        id: "priority:default" as const,
-        label: resolve(msg("Default (low when backgrounded)")),
-        checked: priority.choice === "default",
-        separatorBefore: true,
-      },
-    ],
-  };
 }

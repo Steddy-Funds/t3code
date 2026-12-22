@@ -15,6 +15,7 @@ export function ProcessTreeName({
   expandable,
   expanded,
   onToggle,
+  color,
   children,
 }: {
   readonly name: string;
@@ -23,6 +24,8 @@ export function ProcessTreeName({
   readonly expandable: boolean;
   readonly expanded: boolean;
   readonly onToggle: () => void;
+  /** A CSS colour for a dot before the name, such as a group's owner. */
+  readonly color?: string | undefined;
   /** Shown after the name, such as a group's process count. */
   readonly children?: ReactNode;
 }) {
@@ -32,7 +35,7 @@ export function ProcessTreeName({
   return (
     <div
       className="flex min-w-0 items-center gap-1.5"
-      style={{ paddingLeft: `${Math.min(depth, MAX_INDENT) * 10}px` }}
+      style={{ paddingInlineStart: `${Math.min(depth, MAX_INDENT) * 10}px` }}
     >
       {expandable ? (
         <Button
@@ -45,11 +48,14 @@ export function ProcessTreeName({
           {expanded ? (
             <ChevronDownIcon className="size-3.5" />
           ) : (
-            <ChevronRightIcon className="size-3.5" />
+            <ChevronRightIcon className="size-3.5 rtl:rotate-180" />
           )}
         </Button>
       ) : (
         <span className="size-5 shrink-0" aria-hidden />
+      )}
+      {color === undefined ? null : (
+        <span aria-hidden className="size-1.5 shrink-0 rounded-xs" style={{ background: color }} />
       )}
       {command ? (
         <Tooltip>

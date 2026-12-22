@@ -24,7 +24,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EffectWorker from "./EffectWorker.ts";
@@ -34,7 +34,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ResourceCleanupService from "./ResourceCleanupService.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 class Unpaused extends Context.Service<
   Unpaused,
@@ -46,10 +46,10 @@ const modelSelection = { instanceId, model: "gpt-5.1-codex" };
 const adapter = {
   instanceId,
   driver: ProviderDriverKind.make("codex"),
-  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+  getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("Runs here never reach a provider"),
-} as ProviderAdapter.ProviderAdapterV2["Service"];
+} as ProviderAdapter.ProviderAdapter["Service"];
 const layerDatabase = SqlitePersistence.layerMemory;
 const layerUnpaused = Layer.effect(
   Unpaused,
@@ -556,6 +556,36 @@ it.effect("clearing a pause whose run already ended releases the queue now, idem
   }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
 );
 
+it.effect("a set while the run's sandbox is made is rejected; once it stands, it pauses", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = ThreadId.make("thread:load-pause-making-sandbox");
+    yield* createThread(threadId);
+    yield* userSend(threadId, "active", "start_immediately");
+    const [run] = (yield* orchestrator.getThreadProjection(threadId)).runs;
+    const become = (status: "preparing" | "starting") =>
+      Effect.gen(function* () {
+        yield* projections.apply({
+          id: EventId.make(`event:${threadId}:${status}`),
+          type: "run.updated",
+          threadId,
+          runId: run!.id,
+          occurredAt: yield* DateTime.now,
+          payload: { ...run!, status, place: "sandbox" },
+        });
+      });
+    yield* become("preparing");
+    assert.isTrue(Exit.isFailure(yield* Effect.exit(pause(threadId, run!.id))));
+    assert.deepEqual(yield* runState(threadId), ["active:preparing"]);
+
+    yield* become("starting");
+    yield* pause(threadId, run!.id, "episode:2");
+    const { thread } = yield* orchestrator.getThreadProjection(threadId);
+    assert.equal(thread.loadPause?.runId, run!.id);
+  }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
+);
+
 it.effect("a set for a run that already ended is rejected and leaves the thread unpaused", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -593,5 +623,248 @@ it.effect(
         (yield* outbox(archiveId)).find(({ type }) => type === "load-pause.cleanup"),
         { payload: { type: "load-pause.cleanup", containersPaused: containers } },
       );
+    }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
+);
+
+const stopThread = (threadId: ThreadId, how: "Stop" | "an agent's interrupt") =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const commandId = CommandId.make(`stop:${threadId}`);
+    yield* how === "Stop"
+      ? orchestrator.dispatch({
+          type: "thread.stop",
+          commandId,
+          threadId,
+          stopDelegatedTasks: false,
+        })
+      : threads.interruptThread({
+          projectId: ProjectId.make("project:load-pause"),
+          commandId,
+          threadId,
+        });
+  });
+
+it.effect.each([
+  ["Stop", "the continuation is not sent yet"],
+  ["Stop", "the continuation is queued"],
+  ["an agent's interrupt", "the continuation is not sent yet"],
+  ["an agent's interrupt", "the continuation is queued"],
+] as const)("%s after a resume, while %s, starts nothing and holds the queue", ([how, when]) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const threadId = ThreadId.make(`thread:load-pause-stop:${how}:${when}`);
+    yield* createThread(threadId);
+    yield* userSend(threadId, "active", "start_immediately");
+    const runId = yield* makeRunLive(threadId);
+    yield* userSend(threadId, "user follow-up", "queue_after_active");
+    yield* pause(threadId, runId);
+    yield* resume(threadId, "thread.load-pause.clear");
+    if (when === "the continuation is queued") {
+      assert.equal(yield* drainCleanup, 1);
+      yield* stopThread(threadId, how);
+    } else {
+      yield* stopThread(threadId, how);
+      assert.equal(yield* drainCleanup, 1);
+    }
+    yield* settleRun(threadId, runId, "interrupted");
+    yield* orchestrator.resumeQueuedRuns;
+    assert.deepEqual(yield* queueOrder(threadId), ["user follow-up"]);
+    assert.deepEqual(
+      (yield* runState(threadId)).filter((run) => !run.startsWith(CONTINUE_TEXT)),
+      ["active:interrupted", "user follow-up:queued:held"],
+    );
+    assert.isFalse(
+      (yield* runState(threadId)).some((run) =>
+        new RegExp(`^${CONTINUE_TEXT}:(queued|preparing|starting|running)`).test(run),
+      ),
+    );
+  }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
+);
+
+it.effect.each([
+  ["live", "the thread"],
+  ["ended", "the thread"],
+  ["ended", "its run"],
+  ["ended", "its run, following a restart"],
+  ["ended and resumed", "the thread"],
+] as const)(
+  "an agent's interrupt of a load-paused thread whose run is %s, naming %s, is a Stop",
+  ([state, named]) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+      const threadId = ThreadId.make(`thread:load-pause-interrupt:${state}:${named}`);
+      yield* createThread(threadId);
+      yield* userSend(threadId, "active", "start_immediately");
+      const runId = yield* makeRunLive(threadId);
+      yield* userSend(threadId, "user follow-up", "queue_after_active");
+      yield* pause(threadId, runId);
+      if (state !== "live") yield* settleRun(threadId, runId, "interrupted");
+      if (state === "ended and resumed") yield* resume(threadId, "thread.load-pause.clear");
+
+      const interrupted = yield* threads.interruptThread({
+        projectId: ProjectId.make("project:load-pause"),
+        commandId: CommandId.make(`interrupt:${threadId}`),
+        threadId,
+        reason: "Stopped by an agent",
+        ...(named === "the thread" ? {} : { runId }),
+        ...(named === "its run, following a restart" ? { followRestart: true } : {}),
+      });
+      assert.equal(interrupted.type, "interrupt_requested");
+      if (state === "live") yield* settleRun(threadId, runId, "interrupted");
+
+      const stopped = yield* orchestrator.getThreadProjection(threadId);
+      assert.isNull(stopped.thread.loadPause ?? null);
+      assert.deepEqual(
+        stopped.turnItems.flatMap((item) =>
+          item.type === "run_interrupt_request" ? [item.message] : [],
+        ),
+        ["Stopped by an agent"],
+      );
+      if (state !== "ended and resumed") {
+        assert.deepEqual(yield* outbox(yield* resume(threadId, "thread.load-pause.clear")), []);
+      }
+      assert.equal(yield* drainCleanup, 1);
+      assert.deepEqual(yield* Ref.get(yield* Unpaused), [containers]);
+      yield* orchestrator.resumeQueuedRuns;
+      assert.deepEqual(yield* runState(threadId), [
+        "active:interrupted",
+        "user follow-up:queued:held",
+      ]);
+    }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
+);
+
+it.effect("stopping a thread's delegated tasks ends the pause of a child whose run it ended", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const parentThreadId = ThreadId.make("thread:load-pause-parent");
+    yield* createThread(parentThreadId);
+    yield* userSend(parentThreadId, "active", "start_immediately");
+    const parentRunId = yield* makeRunLive(parentThreadId);
+    const parent = yield* orchestrator.getThreadProjection(parentThreadId);
+    yield* orchestrator.dispatch({
+      type: "delegated_task.request",
+      commandId: CommandId.make("delegate:load-pause"),
+      parentThreadId,
+      parentRunId,
+      parentNodeId: parent.runs.at(-1)!.rootNodeId!,
+      task: "review the diff",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      createdBy: "agent",
+      creationSource: "mcp",
+    });
+    const task = (yield* orchestrator.getThreadProjection(parentThreadId)).subagents[0]!;
+    const childThreadId = task.childThreadId!;
+    const childRunId = yield* makeRunLive(childThreadId);
+    yield* pause(childThreadId, childRunId);
+    yield* settleRun(childThreadId, childRunId, "interrupted");
+    // The pause's interrupt ended the task with the run; only the pause is left to stop.
+    yield* projections.apply({
+      id: EventId.make("event:load-pause-parent:task"),
+      type: "subagent.updated",
+      threadId: parentThreadId,
+      runId: parentRunId,
+      occurredAt: yield* DateTime.now,
+      payload: { ...task, status: "interrupted", completedAt: yield* DateTime.now },
+    });
+
+    yield* threads.stopDelegatedTasks({
+      threadId: parentThreadId,
+      commandId: CommandId.make("stop-tasks:load-pause"),
+    });
+    assert.isNull(
+      (yield* orchestrator.getThreadProjection(childThreadId)).thread.loadPause ?? null,
+    );
+    assert.deepEqual(yield* outbox(yield* resume(childThreadId, "thread.load-pause.clear")), []);
+  }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
+);
+
+it.effect("Force stop on a paused thread ends the pause, so its run is not continued", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const threadId = ThreadId.make("thread:load-pause-force-stop");
+    yield* createThread(threadId);
+    yield* userSend(threadId, "active", "start_immediately");
+    const runId = yield* makeRunLive(threadId);
+    const attempt = (yield* orchestrator.getThreadProjection(threadId)).attempts.at(-1)!;
+    const now = yield* DateTime.now;
+    yield* projections.apply({
+      id: EventId.make("event:load-pause-force-stop:attempt"),
+      type: "run-attempt.updated",
+      threadId,
+      runId,
+      occurredAt: now,
+      payload: { ...attempt, status: "running", startedAt: now },
+    });
+    yield* userSend(threadId, "user follow-up", "queue_after_active");
+    yield* pause(threadId, runId);
+
+    yield* threads.forceStopThread({ threadId, runId });
+    assert.isNull((yield* orchestrator.getThreadProjection(threadId)).thread.loadPause ?? null);
+    const cleared = yield* resume(threadId, "thread.load-pause.clear");
+    assert.deepEqual(yield* outbox(cleared), []);
+    assert.deepEqual(yield* runState(threadId), [
+      "active:interrupted",
+      "user follow-up:queued:held",
+    ]);
+  }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
+);
+
+it.effect(
+  "settling a paused thread ends the pause and unpauses its containers, and nothing starts later",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = ThreadId.make("thread:load-pause-settle");
+      const settle = (id: string) =>
+        orchestrator.dispatch({ type: "thread.settle", commandId: CommandId.make(id), threadId });
+      yield* createThread(threadId);
+      yield* userSend(threadId, "active", "start_immediately");
+      const runId = yield* makeRunLive(threadId);
+      yield* agentSend(threadId, "agent follow-up");
+      yield* pause(threadId, runId);
+
+      // As without a pause, a thread whose run has not ended cannot be settled.
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(settle("settle:load-pause:live"))));
+      yield* settleRun(threadId, runId, "interrupted");
+
+      yield* settle("settle:load-pause");
+      const settled = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(settled.thread.settledOverride, "settled");
+      assert.isNull(settled.thread.loadPause ?? null);
+      assert.deepEqual(
+        (yield* outbox(CommandId.make("settle:load-pause"))).filter(
+          ({ type }) => type === "load-pause.cleanup",
+        ),
+        [
+          {
+            type: "load-pause.cleanup",
+            payload: { type: "load-pause.cleanup", containersPaused: containers },
+          },
+        ],
+      );
+      // As without a pause, settling cancels the queued agent message.
+      const ended = ["active:interrupted", "agent follow-up:cancelled"];
+      assert.deepEqual(yield* runState(threadId), ended);
+
+      const clearId = yield* resume(threadId, "thread.load-pause.clear");
+      assert.deepEqual(yield* outbox(clearId), []);
+      yield* orchestrator.dispatch({
+        type: "thread.unsettle",
+        commandId: CommandId.make("unsettle:load-pause"),
+        threadId,
+        reason: "user",
+      });
+      assert.equal(yield* drainCleanup, 1);
+      yield* orchestrator.resumeQueuedRuns;
+      assert.deepEqual(yield* Ref.get(yield* Unpaused), [containers]);
+      assert.deepEqual(yield* runState(threadId), ended);
     }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
 );

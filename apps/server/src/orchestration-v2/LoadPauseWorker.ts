@@ -24,6 +24,7 @@ import * as Scheduler from "../scheduling/Scheduler.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import * as LoadPauseDocker from "./LoadPauseDocker.ts";
 import {
+  isMakingSandbox,
   LOAD_RESUME_GAP_MS,
   loadPauseContainers,
   loadPauseSetCommand,
@@ -138,7 +139,9 @@ export const make = Effect.gen(function* () {
       const shell = yield* projections.getThreadShell(threadId);
       // Only low-priority threads can be paused; the rest skip the reads below.
       if (shell === null || effectiveThreadPriority(shell) !== "low") continue;
-      const records = yield* projections.getThreadRecords(threadId, ["subagents"]);
+      const records = yield* projections.getThreadRecords(threadId, ["subagents", "runs"], {
+        runStatuses: ["preparing"],
+      });
       candidates.push({
         thread: shell,
         usage: totals,
@@ -148,6 +151,7 @@ export const make = Effect.gen(function* () {
         parentWaiting: yield* parentWaiting(shell),
         focusLease: focused.has(threadId),
         lastResumedAtMs: resumedAtMs.get(threadId),
+        makingSandbox: records.runs.some(isMakingSandbox),
       });
     }
     return candidates;

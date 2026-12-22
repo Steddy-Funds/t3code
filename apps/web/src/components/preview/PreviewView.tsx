@@ -302,11 +302,12 @@ export function PreviewView({
       return activeProfileId;
     }
     const port = loopbackWebPort(resolvedUrl);
-    // A tab belongs to one sandbox job. The server finds the job behind another port.
+    // A tab belongs to one sandbox job. The server finds the job behind another port, and decides
+    // from its own records when this client can't read whether the thread is in a sandbox.
     const needsSandboxTab =
       port !== null &&
       port !== snapshot?.service?.port &&
-      (await confirmThreadSandboxed(threadRef));
+      (await confirmThreadSandboxed(threadRef).catch(() => true));
     if (runtimeTabId && previewBridge && !needsSandboxTab) {
       await previewBridge.navigate(runtimeTabId, resolvedUrl);
       rememberPreviewUrl(threadRef, resolvedUrl);

@@ -38,6 +38,8 @@ import {
   type ComputeSandboxTarget,
   type ComputeSkillSource,
   type ComputeSnapshotEntry,
+  type ComputeTailnet,
+  type ComputeTailnetChoice,
   type ComputeWorkerRequest,
   type ComputeWorkerResult,
   type OrchestrationV2AppThread,
@@ -51,6 +53,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -268,6 +271,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
     inTurn: false,
     whileSaving: Effect.void as Effect.Effect<void, ComputeFailure>,
     whileRestoring: Effect.void,
+    whileJoining: Effect.void as Effect.Effect<void, ComputeFailure>,
+    whileLeaving: Effect.void as Effect.Effect<void, ComputeFailure>,
     whilePreparing: Effect.void as Effect.Effect<void>,
     copying: null as ((access: ComputeWorkspaceAccess) => Effect.Effect<void>) | null,
     /** What the worker says when a folder is to be deleted, or is only checked for that. */
@@ -312,6 +317,15 @@ const fixture = Effect.fn("compute.fixture")(function* (
       }),
     events: () => Stream.empty,
     tunnel: (_, outgoing) => outgoing,
+  };
+  const onTailnet = (
+    { targetId }: Pick<ComputeSandboxTarget, "targetId">,
+    next: ComputeTailnet | null,
+  ) => {
+    state.targets = state.targets.map(({ tailnet, ...row }) => {
+      const now = row.targetId === targetId ? next : tailnet;
+      return { ...row, ...(now && { tailnet: now }) };
+    });
   };
   const transport: ComputeTransport = {
     enrolled: (_, adapterId) =>
@@ -362,6 +376,19 @@ const fixture = Effect.fn("compute.fixture")(function* (
         if (runtimeMode !== "full-access" || interactionMode !== "default")
           return yield* failure("denied", "permission");
         if (state.providerRefuses) return yield* state.providerRefuses;
+      }),
+    join: (_, { target, level, name, key }) =>
+      Effect.gen(function* () {
+        assert.equal(Redacted.value(key), `a ${level} key`);
+        calls.push(`join ${level}`);
+        yield* state.whileJoining;
+        onTailnet(target, { level, name, state: "joined" });
+      }),
+    leave: (_, { targetId }) =>
+      Effect.gen(function* () {
+        calls.push("leave");
+        yield* state.whileLeaving;
+        onTailnet({ targetId }, null);
       }),
     channel: () =>
       Effect.gen(function* () {
@@ -416,6 +443,11 @@ const fixture = Effect.fn("compute.fixture")(function* (
         : Effect.succeed(worker);
     },
     verifyClient: () => Effect.void,
+    tailnet: {
+      saved: Effect.succeed(true),
+      save: () => Effect.void,
+      makeKey: (level) => Effect.succeed(Redacted.make(`a ${level} key`)),
+    },
     policy: {
       resolve: (actor, id) =>
         Effect.gen(function* () {
@@ -1272,6 +1304,99 @@ it.effect.each([
       yield* service.list(owner, { threadId });
       assert.equal(yield* start(thirdId), "box 2");
     }).pipe(Effect.provide(layer)),
+);
+
+const onTailnet = Effect.gen(function* () {
+  const made = yield* roomy;
+  const choose = (choice: ComputeTailnetChoice) =>
+    made.service.setTailnet(admin, { threadId, clientRequestId: `tailnet ${choice}`, choice });
+  const tailnetCalls = () => made.calls.filter((call) => /^(join|leave)/.test(call));
+  return { ...made, choose, tailnetCalls };
+});
+
+it.effect.each(["before", "after"] as const)(
+  "keeps unrelated threads out of a sandbox on the tailnet, chosen %s it starts",
+  (when) =>
+    Effect.gen(function* () {
+      const { service, start, choose, tailnetCalls } = yield* onTailnet;
+      if (when === "before") yield* choose("full");
+      yield* start(threadId);
+      if (when === "after") yield* choose("full");
+      // Nobody else gets in even before it joins.
+      assert.equal(yield* start(thirdId), "box 2");
+      const { tailnet } = (yield* service.session(owner, { threadId }))!;
+      assert.equal(tailnet?.current?.level, "full");
+      assert.deepEqual(tailnetCalls(), ["join full"]);
+      const { tailnet: off } = yield* choose("off");
+      assert.deepEqual(off, { choice: "off" });
+      assert.deepEqual(tailnetCalls(), ["join full", "leave"]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("makes no key for a sandbox that unrelated threads work in", () =>
+  Effect.gen(function* () {
+    const { start, choose, tailnetCalls } = yield* onTailnet;
+    yield* start(threadId);
+    assert.equal(yield* start(thirdId), "box 1");
+    assert.deepEqual((yield* choose("limited")).tailnet, { choice: "limited", problem: "shared" });
+    assert.deepEqual(tailnetCalls(), []);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([
+  ["auto", ["leave", "join limited"]],
+  ["approval-required", ["leave"]],
+  // It lowers what the sandbox of the thread above it gets.
+  ["a task's own choice", ["leave", "join limited"]],
+] as const)("takes a sandbox off a higher level before anything goes on: %s", ([why, expected]) =>
+  Effect.gen(function* () {
+    const { service, start, choose, state, store, calls, tailnetCalls } = yield* onTailnet;
+    yield* start(threadId);
+    yield* choose("full");
+    const task = why === "a task's own choice";
+    if (task) {
+      yield* store.delegations.insert({
+        threadId: otherId,
+        parentThreadId: threadId,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        inheritedGrantIds: [ComputeGrantId.make(`setting:${docker.adapterId}`)],
+        createdAtMs: now,
+      });
+      assert.equal(yield* start(otherId), "box 1");
+    } else state.runtimeMode = why;
+    const next = Effect.asVoid<unknown, ComputeFailure, never>(
+      task
+        ? service.setTailnet(admin, {
+            threadId: otherId,
+            clientRequestId: "less",
+            choice: "limited",
+          })
+        : service.session(owner, { threadId }),
+    );
+    calls.length = 0;
+    state.whileLeaving = Effect.fail(failure("unavailable", "provider"));
+    assert.equal((yield* Effect.flip(next)).code, "unavailable");
+    assert.deepEqual(tailnetCalls(), ["leave"]);
+    state.whileLeaving = Effect.void;
+    calls.length = 0;
+    yield* next;
+    assert.deepEqual(tailnetCalls(), [...expected]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("starts a turn without the tailnet when a join fails, and takes back a lost one", () =>
+  Effect.gen(function* () {
+    const { service, start, choose, state, tailnetCalls } = yield* onTailnet;
+    yield* start(threadId);
+    state.whileJoining = Effect.fail(failure("unavailable", "provider"));
+    const { tailnet } = yield* choose("limited");
+    assert.deepEqual(tailnet, { choice: "limited", problem: "unreachable" });
+    assert.isNotNull(yield* service.session(owner, { threadId }));
+    assert.deepEqual(tailnetCalls(), ["join limited", "leave"]);
+    state.whileJoining = Effect.void;
+    assert.equal((yield* choose("limited")).tailnet?.current?.state, "joined");
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect.each(["fails", "hangs"] as const)(

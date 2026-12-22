@@ -22,6 +22,7 @@ import { runs } from "./Runs.ts";
 import { sharing, type Arrivals } from "./Sharing.ts";
 import { snapshots } from "./Snapshots.ts";
 import { starts } from "./Start.ts";
+import { tailnets } from "./Tailnet.ts";
 import { captureUnattended } from "./workspace/AutoCapture.ts";
 
 function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
@@ -31,8 +32,14 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
   const arrivals: Arrivals = new Map();
   const { recoverCreate, discard, ...sandboxes } = capacity(ports, notRunning, arrivals);
   const saved = snapshots(ports);
+  const { choose, keep, tailnetClient, setTailnetClient, ...onTailnet } = tailnets(ports, arrivals);
   const { emptyLater, emptyUnused } = emptying(ports, saved.capture);
-  const { leave, startFromParent, moveTo, ...bound } = bindings(ports, notRunning, emptyLater);
+  const { leave, startFromParent, moveTo, ...bound } = bindings(
+    ports,
+    notRunning,
+    emptyLater,
+    onTailnet,
+  );
   const { makeRoom, stopUnused } = reclaim(ports, previews, arrivals, saved.capture);
   const started = starts(
     ports,
@@ -77,8 +84,14 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     service,
     ...machineAccess(ports),
     ...dispatches(ports, access, deliverCancel),
+    setTailnet: Effect.fn("ComputeService.setTailnet")(function* (actor, input) {
+      yield* choose(actor, input);
+      return yield* bound.binding(actor, input);
+    }),
+    tailnetClient,
+    setTailnetClient,
   });
-  return { controller, resumeMoves: resume, stopUnused, emptyUnused };
+  return { controller, resumeMoves: resume, stopUnused, emptyUnused, keepTailnets: keep };
 }
 
 export const makeController = (ports: ControllerPorts, previews?: Previews) =>
@@ -178,7 +191,7 @@ export const layer = <E, R>(dependencies: Effect.Effect<ControllerPorts, E, R>) 
           }),
         ),
       );
-      const { controller, resumeMoves, stopUnused, emptyUnused } = makeAll(ports);
+      const { controller, resumeMoves, stopUnused, emptyUnused, keepTailnets } = makeAll(ports);
       yield* resumeMoves.pipe(
         Effect.catch((error) =>
           Effect.logWarning("Moves to other sandboxes not resumed", { code: error.code }),
@@ -195,6 +208,12 @@ export const layer = <E, R>(dependencies: Effect.Effect<ControllerPorts, E, R>) 
         Effect.forkScoped,
       );
       yield* recoverCreates(ports).pipe(
+        Effect.ignore,
+        Effect.andThen(Effect.sleep("30 seconds")),
+        Effect.forever,
+        Effect.forkScoped,
+      );
+      yield* keepTailnets.pipe(
         Effect.ignore,
         Effect.andThen(Effect.sleep("30 seconds")),
         Effect.forever,

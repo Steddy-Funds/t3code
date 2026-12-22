@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Redacted from "effect/Redacted";
 
 import type {
   ComputeRoute,
@@ -46,7 +47,13 @@ export interface Receiver {
 const capabilityFor = (
   kind: Exclude<ComputePeerRequest["command"]["kind"], "enrollment">,
 ): ComputeAdapter["capabilities"][number] =>
-  kind === "worker" ? "channel" : kind === "recover" ? "create" : kind;
+  kind === "worker"
+    ? "channel"
+    : kind === "recover" || kind === "join"
+      ? "create"
+      : kind === "leave"
+        ? "stop"
+        : kind;
 
 const local = Effect.fn("ComputeReceiver.local")(function* (
   receiver: Receiver,
@@ -65,7 +72,7 @@ const local = Effect.fn("ComputeReceiver.local")(function* (
   const adapter = yield* receiver.drivers.enrolled(environmentId, adapterId);
   if (command.kind !== "enrollment" && !adapter.capabilities.includes(capabilityFor(command.kind)))
     return yield* failure("unsupported_surface", "provider");
-  if (command.kind === "create" || command.kind === "recover" || command.kind === "stop") {
+  if (command.kind !== "enrollment" && command.kind !== "inventory" && command.kind !== "worker") {
     if (runtimeMode !== "full-access" || interactionMode !== "default")
       return yield* failure("denied", "permission");
     if (
@@ -148,6 +155,15 @@ const dispatch = Effect.fn("ComputeReceiver.dispatch")(function* (
     case "stop": {
       yield* receiver.drivers.stop(route, command.target);
       return { kind: "stopping" };
+    }
+    case "join": {
+      const { key, ...input } = command.request;
+      yield* receiver.drivers.join(route, { ...input, key: Redacted.make(key) });
+      return { kind: "joined" };
+    }
+    case "leave": {
+      yield* receiver.drivers.leave(route, command.target);
+      return { kind: "left" };
     }
   }
 });

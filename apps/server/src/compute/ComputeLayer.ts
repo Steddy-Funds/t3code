@@ -12,6 +12,7 @@ import * as Drivers from "./Drivers.ts";
 import * as Policy from "./Policy.ts";
 import { ownMachine, rawHost } from "./RawHost.ts";
 import { makeSupervisor } from "./worker/Supervisor.ts";
+import * as TailnetKeys from "./TailnetKeys.ts";
 import * as Workspaces from "./workspace/Workspaces.ts";
 
 /** This server's controller. Its store is shared by everything that must know a thread is bound. */
@@ -31,6 +32,7 @@ export const layer = Controller.layer(
       machine: ownMachine(rawHost((yield* HostProcess.Platform) !== "win32", supervisor.channel)),
       drivers: yield* Drivers.ComputeDrivers,
       workspaces: yield* Workspaces.ComputeWorkspaces,
+      tailnet: yield* TailnetKeys.make,
       verifyClient: Policy.verifyClient(yield* AuthSessionRepository),
     };
   }),

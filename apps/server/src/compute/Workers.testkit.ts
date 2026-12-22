@@ -162,6 +162,8 @@ export const makeWorkers = Effect.gen(function* () {
     create: denied,
     recover: denied,
     stop: denied,
+    join: denied,
+    leave: denied,
     channel: (_, target) => {
       const worker = workers.find((candidate) => sameTarget(candidate.target, target));
       if (!worker || state.down.has(target.targetId))
@@ -191,6 +193,7 @@ export const makeWorkers = Effect.gen(function* () {
     drivers: transport,
     peers: { ...transport, raw: denied },
     machine: denied,
+    tailnet: { saved: Effect.succeed(false), save: denied, makeKey: denied },
     verifyClient: () => Effect.void,
     policy: {
       resolve: (actor, id) =>

@@ -41,6 +41,7 @@ import {
   ComputeSandboxTarget,
   ComputeStartPlace,
   ComputeStartProblem,
+  ComputeTailnetChoice,
   ComputeTargetRef,
 } from "./compute.ts";
 import {
@@ -188,6 +189,26 @@ export const ComputeConfigureAdapterInput = Schema.Struct({
 });
 export type ComputeConfigureAdapterInput = typeof ComputeConfigureAdapterInput.Type;
 
+/** Lets a thread's sandbox join the tailnet, also each later one, until it is set to `off`. */
+export const ComputeSetTailnetInput = Schema.Struct({ ...Request, choice: ComputeTailnetChoice });
+export type ComputeSetTailnetInput = typeof ComputeSetTailnetInput.Type;
+
+/** A Tailscale OAuth client that can make join keys. It only ever goes to the server. */
+export const ComputeTailnetCredentials = Schema.Struct({
+  id: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+  secret: TrimmedNonEmptyString.check(Schema.isMaxLength(1024)),
+});
+export type ComputeTailnetCredentials = typeof ComputeTailnetCredentials.Type;
+
+export const ComputeSetTailnetClientInput = Schema.Struct({
+  clientRequestId: ComputeClientRequestId,
+  client: Schema.NullOr(ComputeTailnetCredentials),
+});
+export type ComputeSetTailnetClientInput = typeof ComputeSetTailnetClientInput.Type;
+
+export const ComputeTailnetClient = Schema.Struct({ saved: Schema.Boolean });
+export type ComputeTailnetClient = typeof ComputeTailnetClient.Type;
+
 export const ComputeThreadStartInput = Schema.Struct({
   projectId: ProjectId,
   providerInstanceId: ProviderInstanceId,
@@ -308,6 +329,9 @@ export const COMPUTE_WS_METHODS = {
   computeRun: "compute.run",
   computeReplace: "compute.replace",
   computeMove: "compute.move",
+  computeSetTailnet: "compute.setTailnet",
+  computeTailnetClient: "compute.tailnetClient",
+  computeSetTailnetClient: "compute.setTailnetClient",
 } as const;
 
 const M = COMPUTE_WS_METHODS;
@@ -395,4 +419,15 @@ export const WsComputeRpcs = [
     error,
   }),
   Rpc.make(M.computeMove, { payload: ComputeMoveInput, success: ComputeBindingStatus, error }),
+  Rpc.make(M.computeSetTailnet, {
+    payload: ComputeSetTailnetInput,
+    success: ComputeBindingStatus,
+    error,
+  }),
+  Rpc.make(M.computeTailnetClient, { payload: Empty, success: ComputeTailnetClient, error }),
+  Rpc.make(M.computeSetTailnetClient, {
+    payload: ComputeSetTailnetClientInput,
+    success: ComputeTailnetClient,
+    error,
+  }),
 ] as const;

@@ -20,6 +20,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
@@ -249,6 +250,15 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
     stop: Effect.fn("PeerComputeRelay.stop")(function* (route, target) {
       const result = yield* call(envelope(route, { kind: "stop", target }), route.adapter.linkId);
       if (result.kind !== "stopping") return yield* failure("unavailable", "protocol");
+    }),
+    join: Effect.fn("PeerComputeRelay.join")(function* (route, { key, ...input }) {
+      const request = { ...input, key: Redacted.value(key) };
+      const result = yield* call(envelope(route, { kind: "join", request }), route.adapter.linkId);
+      if (result.kind !== "joined") return yield* failure("unavailable", "protocol");
+    }),
+    leave: Effect.fn("PeerComputeRelay.leave")(function* (route, target) {
+      const result = yield* call(envelope(route, { kind: "leave", target }), route.adapter.linkId);
+      if (result.kind !== "left") return yield* failure("unavailable", "protocol");
     }),
     channel: Effect.fn("PeerComputeRelay.channel")(function* (route, target) {
       const { linkId } = route.adapter;

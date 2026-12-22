@@ -23,6 +23,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
 
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -47,6 +48,10 @@ const boatRow = (id: string, state: string) => ({
   env: { TOKEN: KEY },
 });
 const lastPage = { nextCursor: null, hasMore: false, limit: 200 };
+
+/** Runs a script of T3 for a guest on this machine, with the folders and commands of the stand-in. */
+const inGuest = (script: string) => `cut -d' ' -f2 boot > boot_id
+        PATH="$PWD/bin:$PATH" sh -c "$(printf %s "${script}" | sed "s#/home/user/#$PWD/home#g; s#/var/lib/t3-compute#$PWD/guest#g; s#/proc/sys/kernel/random#$PWD#; s#^PATH=#&$PWD/bin:#; s#/opt/t3-tailnet#$PWD/opt#g; s#/run/t3-tailnet#$PWD/run#g; s#/sys/fs/cgroup/t3-tailnet#$PWD/group#g")"`;
 
 const host = Effect.fn(function* () {
   const folder = yield* Effect.acquireRelease(
@@ -83,6 +88,8 @@ const host = Effect.fn(function* () {
       settings) cat browser.json ;;
       exec)
         [ -e boot ] || exit 125
+        script="\${10}"
+        case "$script" in *t3-tailnet*) ${inGuest("$script")}; exit ;; esac
         cat boot >&2
         read -r line && echo "released $line" >> calls
         [ -e worker.mjs ] || exit 1
@@ -117,8 +124,7 @@ const host = Effect.fn(function* () {
             exec '${process.execPath}' worker.mjs "$4" "$line" ;;
         esac
         mkdir -p bin && printf '#!/bin/sh\nshift; exec "$@"\n' > bin/sudo && chmod +x bin/sudo
-cut -d' ' -f2 boot > boot_id
-        PATH="$PWD/bin:$PATH" sh -c "$(printf %s "$4" | sed "s#/home/user/#$PWD/home#g; s#/var/lib/t3-compute#$PWD/guest#g; s#/proc/sys/kernel/random#$PWD#")" ;;
+        ${inGuest("$4")} ;;
     esac`,
   );
   yield* write("limits.json", { canStart: true, nextStartDollars: 0 });
@@ -769,6 +775,122 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       yield* called("boat --no-update --json stop bx_aaaaaaa4");
       assert.equal((yield* calls).filter((call) => call.includes(" new ")).length, 1);
       assert.notInclude(yield* calls, "boat --no-update --json stop bx_aaaaaaa3");
+    }),
+  );
+
+  /** A sandbox with a ready worker, and what Tailscale's script needs in place of the real things. */
+  const reachable = Effect.fn(function* (provider: ComputeProvider) {
+    const parts = yield* host();
+    const { start, write, script, calls, folder } = parts;
+    yield* write("worker.mjs", WORKER);
+    yield* write("node.tar", "node");
+    yield* write("boot", bootOf("7"));
+    yield* Effect.promise(() => NodeFSP.mkdir(NodePath.join(folder, "bin"), { recursive: true }));
+    yield* script("bin/curl", '[ ! -e offline ] && touch "$7"');
+    yield* script("bin/sha256sum", "");
+    yield* script("bin/tar", 'cp bin/tailscale bin/tailscaled "$6"');
+    yield* script("bin/xargs", "");
+    yield* script("bin/setsid", 'exec "$@"');
+    yield* script("bin/timeout", 'shift; exec "$@"');
+    yield* script("bin/rmdir", 'rm -rf "$@"');
+    yield* script(
+      "bin/tailscaled",
+      `exec '${process.execPath}' -e 'require("node:net").createServer().listen(process.argv[1], () => process.kill(process.pid, "SIGKILL"))' "$PWD/run/tailscaled.sock"`,
+    );
+    yield* script(
+      "bin/tailscale",
+      `[ "$2" = up ] || exit 0
+      cat run/key > received
+      [ ! -e rejected ]`,
+    );
+    const drivers = yield* start;
+    const route = yield* routeTo(drivers, provider);
+    const target = yield* drivers.create(route, yield* provision(provider));
+    yield* drivers.channel(route, target);
+    const before = (yield* calls).length;
+    const since = calls.pipe(
+      Effect.map((all) =>
+        all
+          .slice(before)
+          .filter((call) => /^(?:bin.tailscale |\S+ .*(?:policy| stop ))/.test(call)),
+      ),
+    );
+    const tailnet = drivers.inventory(route).pipe(Effect.map(([row]) => row?.tailnet));
+    const names = Effect.promise(() => NodeFSP.readdir(folder));
+    return { ...parts, drivers, route, target, since, tailnet, names };
+  });
+  const JOIN_KEY = "tskey-auth-secret-value";
+  const joinAs = (target: { readonly targetId: ComputeTargetId; readonly generation: number }) => ({
+    target: ref(target),
+    level: "limited" as const,
+    name: "t3-abc",
+    key: Redacted.make(JOIN_KEY),
+  });
+
+  it.effect.each(["sbx", "boat"] as const)(
+    "joins a tailnet from %s, and signs out before it stops",
+    (provider) =>
+      Effect.gen(function* () {
+        const { drivers, route, target, since, tailnet, folder, names } =
+          yield* reachable(provider);
+        const socket = `bin/tailscale --socket=${folder}/run/tailscaled.sock`;
+        const up = `${socket} up --auth-key=file:${folder}/run/key --hostname=t3-abc --advertise-tags=tag:t3-sandbox --accept-dns=false --accept-routes=false --timeout=45s`;
+        const policy = (rule: string, host: string) =>
+          `sbx --no-input policy ${rule} network --sandbox ${target.name} ${host}`;
+        const rules =
+          provider === "boat"
+            ? []
+            : [
+                policy("deny", "100.64.0.0/10"),
+                policy("deny", "fd7a:115c:a1e0::/48"),
+                policy("deny", "**.ts.net"),
+                policy("allow", "*.tailscale.com"),
+              ];
+        yield* drivers.join(route, joinAs(target));
+        assert.deepEqual(yield* since, [...rules, up]);
+        assert.deepEqual(yield* tailnet, { level: "limited", name: "t3-abc", state: "joined" });
+
+        // Tailscale got the key, and nothing else has it: no argument, log or saved record.
+        const files = yield* Effect.promise(() =>
+          NodeFSP.readdir(folder, { recursive: true, withFileTypes: true }),
+        );
+        const holders = files
+          .filter((file) => file.isFile())
+          .map((file) => NodePath.join(file.parentPath, file.name))
+          .filter((path) => NodeFS.readFileSync(path, "utf8").includes(JOIN_KEY));
+        assert.deepEqual(holders, [NodePath.join(folder, "received")]);
+
+        yield* drivers.leave(route, target);
+        assert.deepEqual(yield* since, [...rules, up, `${socket} logout`]);
+        assert.isUndefined(yield* tailnet);
+        for (const name of ["run", "group"]) assert.notInclude(yield* names, name);
+
+        yield* drivers.join(route, joinAs(target));
+        yield* drivers.stop(route, target);
+        const [signedOut, stopped] = (yield* since).slice(-2);
+        assert.equal(signedOut, `${socket} logout`);
+        assert.match(stopped ?? "", / stop /);
+        assert.isUndefined(yield* tailnet);
+      }),
+  );
+
+  it.effect("leaves nothing of a join that failed, and says why it did", () =>
+    Effect.gen(function* () {
+      const { drivers, route, target, tailnet, write, names, folder } = yield* reachable("sbx");
+      yield* write("offline", "");
+      assert.deepEqual(yield* failed(drivers.join(route, joinAs(target))), {
+        code: "unavailable",
+        reason: "policy",
+      });
+      assert.notInclude(yield* names, "received");
+      yield* Effect.promise(() => NodeFSP.rm(NodePath.join(folder, "offline")));
+      yield* write("rejected", "");
+      assert.deepEqual(yield* failed(drivers.join(route, joinAs(target))), {
+        code: "denied",
+        reason: "permission",
+      });
+      assert.isUndefined(yield* tailnet);
+      for (const name of ["run", "group"]) assert.notInclude(yield* names, name);
     }),
   );
 

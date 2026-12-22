@@ -59,6 +59,8 @@ export interface SandboxProvider {
     from: string,
     to: string,
   ) => Effect.Effect<void, ComputeFailure>;
+  /** Lets Tailscale out, and closes the way to the tailnet through the host's own Tailscale. */
+  readonly openTailnet?: (row: SandboxRow) => Effect.Effect<void, ComputeFailure>;
   /** Runs `script` as root. It may start a stopped sandbox: see `BOOT_GUARD`. */
   readonly shell: (
     row: SandboxRow,

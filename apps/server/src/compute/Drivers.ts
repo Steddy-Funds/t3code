@@ -10,6 +10,7 @@ import {
   type ComputeFailure,
   type ComputeProvider,
   type ComputeSandboxTarget,
+  ComputeTailnet,
   type ComputeWorkerRequest,
   ComputeWorkspaceId,
   type EnvironmentId,
@@ -28,6 +29,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Redacted from "effect/Redacted";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -47,6 +49,7 @@ import { makeUpload } from "./Upload.ts";
 import { workerBundle, type WorkerBundle } from "./worker/Bundle.ts";
 import { connectWorker, frameStream } from "./worker/Host.ts";
 import { makeNodeCopy, type NodeCopy } from "./worker/NodeCopy.ts";
+import * as Tailnet from "./worker/Tailnet.ts";
 
 const KEEP_ENDED_MS = 7 * 24 * 60 * 60 * 1000;
 const CONNECTING_MS = 60_000;
@@ -66,6 +69,8 @@ const Managed = Schema.Struct({
   cost: ComputeReuseCost,
   /** The boot T3 first reached it in. Another one means that it stopped in between. */
   bootId: Schema.optionalKey(Schema.String),
+  /** Written before it joins, so that a stop always takes it off first. */
+  tailnet: Schema.optionalKey(ComputeTailnet),
 });
 type Managed = typeof Managed.Type;
 
@@ -200,6 +205,16 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     Effect.mapError(() => failure("outcome_unknown", "storage")),
   );
 
+  /** Whether that changed anything. */
+  const setTailnet = Effect.fnUntraced(function* (sandbox: Managed, next: ComputeTailnet | null) {
+    const current = managed.get(sandbox.targetId);
+    if (!current || !sameTarget(current, sandbox) || (!next && !current.tailnet)) return false;
+    const { tailnet: _, ...rest } = current;
+    managed.set(sandbox.targetId, { ...rest, ...(next && { tailnet: next }) });
+    yield* save;
+    return true;
+  });
+
   const instanceOf = Effect.fnUntraced(function* ({ adapterId }: Pick<Managed, "adapterId">) {
     const instance = instances.get(adapterId);
     if (!instance) return yield* failure("unsupported_surface", "provider");
@@ -218,9 +233,18 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     const session = sessions.get(sandbox.targetId);
     if (session?.fiber) yield* Fiber.interrupt(session.fiber);
   });
-  const halt = Effect.fn("ComputeDrivers.halt")(function* (sandbox: Managed) {
+  const halt: (sandbox: Managed) => Effect.Effect<void, ComputeFailure> = Effect.fn(
+    "ComputeDrivers.halt",
+  )(function* (sandbox) {
     const row = yield* find(sandbox);
-    if (row && row.status !== "stopped") yield* (yield* instanceOf(sandbox)).driver.stop(row);
+    if (!row || row.status === "stopped") return;
+    // Forgotten first: a script that finds the sandbox restarted stops it, which comes here again.
+    if (yield* setTailnet(sandbox, null).pipe(Effect.orElseSucceed(() => true)))
+      yield* execIn(sandbox, Tailnet.leave, { row }).pipe(
+        Effect.timeout("10 seconds"),
+        Effect.ignore,
+      );
+    yield* (yield* instanceOf(sandbox)).driver.stop(row);
   });
 
   const stopAgain = (sandbox: Managed) =>
@@ -311,14 +335,22 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     return { child, guest, answer };
   });
 
-  /** Runs a root script to its end, and fails if that does. */
+  /** Runs a root script to its end, with `input` for it to read. Returns its exit code. */
+  const execIn = Effect.fn("ComputeDrivers.execIn")(function* (
+    sandbox: Managed,
+    script: string,
+    { input, row }: { readonly input?: Uint8Array; readonly row?: SandboxRow } = {},
+  ) {
+    const { child, answer } = yield* enter(sandbox, script, row);
+    yield* answer(Stream.make(go(), ...(input ? [input] : [])));
+    return yield* child.exitCode;
+  }, Effect.scoped);
+
+  /** The same, and fails if the script does. */
   const runIn = Effect.fn("ComputeDrivers.runIn")(
     function* (sandbox: Managed, script: string) {
-      const { child, answer } = yield* enter(sandbox, script);
-      yield* answer(Stream.make(go()));
-      if ((yield* child.exitCode) !== 0) return yield* failure("unavailable", "provider");
+      if ((yield* execIn(sandbox, script)) !== 0) return yield* failure("unavailable", "provider");
     },
-    Effect.scoped,
     Effect.timeout("2 minutes"),
     Effect.mapError(() => failure("unavailable", "provider")),
   );
@@ -375,7 +407,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     );
     const known: Managed = { ...sandbox, bootId: guest.bootId };
     if (!sandbox.bootId) {
-      managed.set(targetId, known);
+      managed.set(targetId, { ...(managed.get(targetId) ?? sandbox), bootId: guest.bootId });
       yield* save;
     }
     const node = yield* nodeFor(sandbox, guest);
@@ -537,6 +569,15 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       : "connecting";
   });
 
+  /** Sandboxes with a join under way. One an earlier server began isn't among them. */
+  const joining = new Set<string>();
+  /** Takes a sandbox off the tailnet. One that ended is off already. */
+  const depart = Effect.fn("ComputeDrivers.depart")(function* (sandbox: Managed) {
+    const row = yield* find(sandbox);
+    if (row && !ENDED.has(row.status)) yield* runIn(sandbox, Tailnet.leave);
+    yield* setTailnet(sandbox, null);
+  });
+
   const supported = Effect.fn("ComputeDrivers.supported")(function* (
     { adapter }: Pick<ComputeRoute, "adapter">,
     capability: "inventory" | "create",
@@ -556,7 +597,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
 
   const targetOf = (
     { adapter: { environmentId, provider } }: ComputeRoute,
-    { targetId, generation, adapterId, resourceId, product, expiresAtMs, cost }: Managed,
+    { targetId, generation, adapterId, resourceId, product, expiresAtMs, cost, tailnet }: Managed,
     row: SandboxRow,
   ) =>
     ({
@@ -576,6 +617,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       expiresAtMs,
       sample: null,
       cost,
+      ...(tailnet && { tailnet }),
     }) satisfies ComputeSandboxTarget;
 
   /** From here on the sandbox is T3's own, until it ends. */
@@ -761,6 +803,44 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       const sandbox = yield* own(route, target);
       yield* close(sandbox);
       yield* halt(sandbox);
+    }),
+
+    join: Effect.fn("ComputeDrivers.join")(function* (route, { target, level, name, key }) {
+      yield* stored;
+      yield* supported(route, "create");
+      const sandbox = yield* own(route, target);
+      if (joining.has(sandbox.targetId)) return yield* failure("busy", "provider");
+      const tailnet: ComputeTailnet = { level, name, state: "joining" };
+      const mine = () => managed.get(sandbox.targetId)?.tailnet === tailnet;
+      joining.add(sandbox.targetId);
+      yield* Effect.gen(function* () {
+        const row = yield* find(sandbox);
+        if (!row || ENDED.has(row.status)) return yield* lost;
+        yield* setTailnet(sandbox, tailnet);
+        yield* (yield* instanceOf(sandbox)).driver.openTailnet?.(row) ?? Effect.void;
+        const code = yield* execIn(sandbox, Tailnet.join(level, name), {
+          input: new TextEncoder().encode(`${Redacted.value(key)}\n`),
+          row,
+        });
+        if (code === Tailnet.NOT_FETCHED) return yield* failure("unavailable", "policy");
+        if (code === Tailnet.NOT_ADMITTED) return yield* failure("denied", "permission");
+        if (code !== 0 || !mine()) return yield* failure("unavailable", "provider");
+        yield* setTailnet(sandbox, { ...tailnet, state: "joined" });
+      }).pipe(
+        Effect.timeout("2 minutes"),
+        Effect.mapError((error) =>
+          error._tag === "ComputeFailure" ? error : failure("unavailable", "provider"),
+        ),
+        // Also after a `leave` meanwhile, which may have come before the daemon started.
+        Effect.onError(() => depart(sandbox).pipe(Effect.ignore)),
+        Effect.ensuring(Effect.sync(() => joining.delete(sandbox.targetId))),
+      );
+    }),
+
+    leave: Effect.fn("ComputeDrivers.leave")(function* (route, target) {
+      yield* stored;
+      const sandbox = yield* own(route, target);
+      if (managed.get(sandbox.targetId)?.tailnet) yield* depart(sandbox);
     }),
 
     channel: Effect.fn("ComputeDrivers.channel")(function* (route, target) {

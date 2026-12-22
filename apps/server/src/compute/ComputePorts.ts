@@ -23,8 +23,11 @@ import type {
   ComputeRoots,
   ComputeRunRecord,
   ComputeSandboxTarget,
+  ComputeSetTailnetClientInput,
   ComputeSkillSource,
   ComputeSnapshotManifest,
+  ComputeTailnetJoin,
+  ComputeTailnetLevel,
   ComputeTargetRef,
   ComputeWorkerRequest,
   ComputeWorkerResult,
@@ -41,6 +44,7 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import type * as Effect from "effect/Effect";
+import type * as Redacted from "effect/Redacted";
 import type * as Stream from "effect/Stream";
 
 import type { JobUser } from "./workspace/Git.ts";
@@ -118,6 +122,18 @@ export interface ComputeWorkerChannel {
   readonly tunnel: (request: ComputeWorkerRequest, outgoing: Bytes) => Bytes;
 }
 
+export type ComputeJoin = Omit<ComputeTailnetJoin, "key"> & {
+  readonly key: Redacted.Redacted<ComputeTailnetJoin["key"]>;
+};
+
+/** Where join keys come from. Fails with `not_found` until a person saved the client for it. */
+export interface ComputeTailnetPort {
+  readonly saved: Result<boolean>;
+  readonly save: (client: ComputeSetTailnetClientInput["client"]) => Result<void>;
+  /** For one machine at this level, within five minutes. */
+  readonly makeKey: (level: ComputeTailnetLevel) => Result<ComputeJoin["key"]>;
+}
+
 export interface ComputeTransport {
   readonly enrolled: (
     environmentId: EnvironmentId,
@@ -132,6 +148,10 @@ export interface ComputeTransport {
   readonly recover: (route: ComputeRoute, input: ComputeProvision) => Result<ComputeSandboxTarget>;
   readonly stop: (route: ComputeRoute, target: ComputeTargetRef) => Result<void>;
   readonly channel: (route: ComputeRoute, target: ComputeTargetRef) => Result<ComputeWorkerChannel>;
+  /** Puts a running sandbox on the tailnet the key is for, in place of where it was. */
+  readonly join: (route: ComputeRoute, input: ComputeJoin) => Result<void>;
+  /** Succeeds only once it is off. A stop does the same first. */
+  readonly leave: (route: ComputeRoute, target: ComputeTargetRef) => Result<void>;
 }
 
 export interface ComputePeerPort extends ComputeTransport {

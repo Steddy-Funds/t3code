@@ -253,6 +253,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   computeAdapterV1: Schema.optionalKey(Schema.Boolean),
   /** Serves `compute.subscribeSandboxes`; on older servers only administrators see all sandboxes. */
   computeSandboxRows: Schema.optionalKey(Schema.Boolean),
+  /** Serves `compute.setTailnet` and the client it needs. */
+  computeTailnetV1: Schema.optionalKey(Schema.Boolean),
   /** Relays its linked machines' status to its clients (`peerLinks.subscribeMachine`). */
   linkedMachines: Schema.optionalKey(Schema.Boolean),
   /** Saves `machineResources.buckets` and releases claims; older servers drop bucket patches silently. */

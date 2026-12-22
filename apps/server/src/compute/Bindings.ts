@@ -43,6 +43,7 @@ import { readEnded } from "./Ended.ts";
 import { connectionOf } from "./Placement.ts";
 import { isQuiet } from "./Reclaim.ts";
 import { awaitConnection, refresh, type ControllerPorts } from "./Routing.ts";
+import type { Tailnets } from "./Tailnet.ts";
 import {
   checkBound,
   isGone,
@@ -78,8 +79,13 @@ type Preparing = {
 };
 
 /** The thread keeps its branch in another sandbox, without the work of this one. */
-const carried = ({ work }: ComputeBindingStatus): Pick<ComputeBindingStatus, "work"> =>
-  work ? { work: { ...work, newCommits: 0, uncommitted: 0 } } : {};
+const carried = ({
+  work,
+  tailnet,
+}: ComputeBindingStatus): Pick<ComputeBindingStatus, "work" | "tailnet"> => ({
+  ...(work && { work: { ...work, newCommits: 0, uncommitted: 0 } }),
+  ...(tailnet && { tailnet }),
+});
 
 /** T3 connects again and tries a save once more by itself, so a short fault is no news. */
 const lastingProblem = 15 * 60_000;
@@ -162,7 +168,13 @@ export const abandon = Effect.fn("ComputeController.abandon")(function* (
   const { binding } = status;
   if (row && binding && status.revision === receipt.binding.revision) {
     if (binding.state === "replacing")
-      yield* written(yield* store.bindings.replace(receipt.binding, row.version));
+      yield* written(
+        yield* store.bindings.replace(
+          // It may have been chosen since.
+          { ...receipt.binding, ...(status.tailnet && { tailnet: status.tailnet }) },
+          row.version,
+        ),
+      );
     if (binding.state === "preparing")
       yield* written(
         yield* store.bindings.replace(
@@ -182,6 +194,7 @@ export function bindings(
   ports: ControllerPorts,
   notRunning: ReturnType<typeof jobs>["notRunning"],
   emptyLater: (left: ComputeBinding, unused: true) => Effect.Effect<void>,
+  tailnets: Pick<Tailnets, "read" | "sync">,
 ) {
   const { store, policy } = ports;
   const listeners = new Set<(threadId: ThreadId) => Effect.Effect<void>>();
@@ -248,6 +261,7 @@ export function bindings(
       ...current,
       ...(lasts && { saveProblem }),
       ...(yield* continuedNews(store, status)),
+      ...(yield* tailnets.read(threadId, status.binding)),
       ...(connection && { connection }),
       ...ended,
       ...(saved && { savedAtMs: saved.atMs }),
@@ -284,6 +298,7 @@ export function bindings(
     yield* refresh(ports, authority, current.target);
     yield* awaitConnection(ports, authority, current.target);
     yield* verifyAccess(ports, authority, current.target);
+    yield* tailnets.sync(current.target);
     const access = workspaceAccess(ports, actor, authority, current, "bind");
     const context = yield* ports.workspaces.context(access, current, userInstructions);
     const live = yield* policy.resolve(actor, threadId);
@@ -307,6 +322,7 @@ export function bindings(
       ...(sandbox && { sandboxName: sandbox.name }),
       ...(host && { hostName: host.name }),
       machines: mayAsk ? machines : machines.filter(({ access }) => access),
+      ...(yield* tailnets.read(threadId, current)),
       ...(inherited &&
         inherited.entries.length && {
           startChanges: (yield* taskParent(store, threadId))
@@ -501,7 +517,8 @@ export function bindings(
       ...(snapshot?.leftOut && { leftOut: snapshot.leftOut }),
     };
     const result: ComputeBindingStatus = {
-      ...(snapshot && status.work ? { work: status.work } : carried(status)),
+      ...carried(status),
+      ...(snapshot && status.work && { work: status.work }),
       ...from,
       ...(continued && { continued }),
       threadId: next.threadId,

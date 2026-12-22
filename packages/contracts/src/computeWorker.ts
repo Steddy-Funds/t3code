@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 
 import {
   EnvironmentId,
@@ -25,6 +26,7 @@ import {
   ComputeRoots,
   ComputeSample,
   ComputeSandboxTarget,
+  ComputeTailnet,
   ComputeTargetRef,
   ComputeWorkspaceId,
 } from "./compute.ts";
@@ -243,6 +245,14 @@ export const ComputeProvision = Schema.Struct({
 });
 export type ComputeProvision = typeof ComputeProvision.Type;
 
+export const ComputeTailnetJoin = Schema.Struct({
+  target: ComputeTargetRef,
+  ...Struct.pick(ComputeTailnet.fields, ["level", "name"]),
+  /** Good for one join. It goes to the sandbox and is kept nowhere, not even in a receipt. */
+  key: Schema.String.check(Schema.isPattern(/^tskey-auth-[A-Za-z0-9-]{1,256}$/)),
+});
+export type ComputeTailnetJoin = typeof ComputeTailnetJoin.Type;
+
 // There is no start, wake, arbitrary URL or host command in the adapter protocol.
 export const ComputeAdapterCommand = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("enrollment") }),
@@ -251,6 +261,8 @@ export const ComputeAdapterCommand = Schema.Union([
   /** What became of a create whose answer was lost. It never creates. */
   Schema.Struct({ kind: Schema.Literal("recover"), request: ComputeProvision }),
   Schema.Struct({ kind: Schema.Literal("stop"), target: ComputeTargetRef }),
+  Schema.Struct({ kind: Schema.Literal("join"), request: ComputeTailnetJoin }),
+  Schema.Struct({ kind: Schema.Literal("leave"), target: ComputeTargetRef }),
   Schema.Struct({ kind: Schema.Literal("worker"), request: ComputeWorkerRequest }),
 ]);
 export type ComputeAdapterCommand = typeof ComputeAdapterCommand.Type;
@@ -291,6 +303,8 @@ export const ComputeAdapterResult = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("inventory"), targets: Schema.Array(ComputeSandboxTarget) }),
   Schema.Struct({ kind: Schema.Literal("created"), target: ComputeSandboxTarget }),
   Schema.Struct({ kind: Schema.Literal("stopping") }),
+  Schema.Struct({ kind: Schema.Literal("joined") }),
+  Schema.Struct({ kind: Schema.Literal("left") }),
   Schema.Struct({ kind: Schema.Literal("worker"), result: ComputeWorkerResult }),
 ]);
 export type ComputeAdapterResult = typeof ComputeAdapterResult.Type;

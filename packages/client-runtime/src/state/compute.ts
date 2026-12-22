@@ -149,6 +149,12 @@ export function createComputeEnvironmentAtoms<R, E>(
     staleTimeMs: 0,
     idleTtlMs: 0,
   });
+  const tailnetClient = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:tailnet-client",
+    tag: WS_METHODS.computeTailnetClient,
+    staleTimeMs: 0,
+    idleTtlMs: 0,
+  });
   // The server records no reads, so every one may carry the same request id.
   const readFile = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
     label: "compute:read-file",
@@ -196,6 +202,8 @@ export function createComputeEnvironmentAtoms<R, E>(
           // The streams resend only now and then, but start with the current state.
           registry.refresh(inventory({ environmentId, input: {} }));
           registry.refresh(rows({ environmentId, input: {} }));
+          if (tag === WS_METHODS.computeSetTailnetClient)
+            registry.refresh(tailnetClient({ environmentId, input: {} }));
           if (!("threadId" in input)) return;
           const target = { environmentId, input: { threadId: input.threadId as ThreadId } };
           registry.refresh(binding(target));
@@ -233,6 +241,7 @@ export function createComputeEnvironmentAtoms<R, E>(
     commits,
     readFile,
     inventory: (environmentId: EnvironmentId) => inventory({ environmentId, input: {} }),
+    tailnetClient: (environmentId: EnvironmentId) => tailnetClient({ environmentId, input: {} }),
     rows: (environmentId: EnvironmentId) => rows({ environmentId, input: {} }),
     rowsPermissionAtom: (environmentId: EnvironmentId) =>
       createCommandPermissions(runtime, WS_METHODS.computeSubscribeSandboxes).permissionAtom(
@@ -259,6 +268,8 @@ export function createComputeEnvironmentAtoms<R, E>(
     answerMachine: command(WS_METHODS.computeAnswerMachine),
     setBudget: command(WS_METHODS.computeSetBudget),
     configureAdapter: command(WS_METHODS.computeConfigureAdapter),
+    setTailnet: command(WS_METHODS.computeSetTailnet),
+    setTailnetClient: command(WS_METHODS.computeSetTailnetClient),
   };
 }
 
@@ -745,7 +756,7 @@ export function createThreadSandboxAtoms(options: {
     readonly environment: {
       readonly capabilities: Pick<
         ExecutionEnvironmentCapabilities,
-        "computeV1" | "computeSandboxRows"
+        "computeV1" | "computeSandboxRows" | "computeTailnetV1"
       >;
     };
   } | null>;
@@ -770,6 +781,16 @@ export function createThreadSandboxAtoms(options: {
     Atom.make(
       (get) => get(supportedAtom(environmentId)) && get(compute.adminAtom(environmentId)),
     ).pipe(Atom.withLabel(`compute:admin:${environmentId}`)),
+  );
+
+  /** Whether this connection decides which sandboxes there join the user's tailnet. */
+  const tailnetAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(
+      (get) =>
+        get(options.config(environmentId))?.environment.capabilities.computeTailnetV1 === true &&
+        get(adminAtom(environmentId)) &&
+        get(compute.setTailnet.permissionAtom(environmentId)),
+    ).pipe(Atom.withLabel(`compute:tailnet:${environmentId}`)),
   );
 
   const seesRows = Atom.family((environmentId: EnvironmentId) =>
@@ -857,6 +878,7 @@ export function createThreadSandboxAtoms(options: {
   return {
     supportedAtom,
     adminAtom,
+    tailnetAtom,
     allAtom,
     /** Whether the thread works in a sandbox, as far as this client has heard. */
     sandboxedAtom,

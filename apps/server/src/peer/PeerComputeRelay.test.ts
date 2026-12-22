@@ -16,6 +16,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
 import * as Stream from "effect/Stream";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
@@ -43,7 +44,7 @@ const adapter: ComputeAdapter = {
   instanceId: ComputeProviderInstanceId.make("boat"),
   enabled: true,
   revision: 1,
-  capabilities: ["inventory", "stop"],
+  capabilities: ["inventory", "create", "stop"],
 };
 
 const pair = Effect.gen(function* () {
@@ -62,16 +63,35 @@ const pair = Effect.gen(function* () {
       Effect.sync(() => {
         calls.push("stop");
       }).pipe(Effect.andThen(Deferred.await(finished))),
+    join: (_, { target, level, name, key }) =>
+      Effect.sync(() => {
+        calls.push(`join ${target.targetId} ${level} ${name} ${Redacted.value(key)}`);
+      }),
+    leave: (_, { targetId }) =>
+      Effect.sync(() => {
+        calls.push(`leave ${targetId}`);
+      }),
     channel: () => Effect.die("unexpected worker access"),
   };
+  const receipts: string[] = [];
   const peer = yield* servePeer(
     box,
     Layer.empty,
     routes(
       Effect.gen(function* () {
+        const store = yield* ComputeStore.ComputeStore;
         return {
           environmentId,
-          store: yield* ComputeStore.ComputeStore,
+          store: {
+            ...store,
+            operations: {
+              ...store.operations,
+              insert: (receipt) => {
+                receipts.push(receipt.verb);
+                return store.operations.insert(receipt);
+              },
+            },
+          },
           drivers,
           raw: () =>
             Effect.succeed({
@@ -101,6 +121,7 @@ const pair = Effect.gen(function* () {
   return {
     peer,
     calls,
+    receipts,
     finished,
     links: Context.get(ctx, PeerLinks.PeerLinks),
     relay: Context.get(ctx, Relay.PeerComputeRelay),
@@ -216,6 +237,32 @@ it.effect("runs a command on the peer itself until its grant ends, and never ope
       yield* TestClock.adjust(1);
       assert.equal((yield* channel.request(request).pipe(Effect.flip)).reason, "grant");
       assert.deepEqual(calls, ["inspect"]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("joins and leaves a tailnet on the peer, for an agent with full access only", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { peer, calls, receipts, links, relay } = yield* pair;
+      yield* linkTo(links, peer, "full-access");
+      const route = {
+        adapter: yield* relay.enrolled(environmentId, adapter.adapterId),
+        operationId: operationId(),
+        namespace: fingerprint(["agent"]),
+        runtimeMode: "full-access" as const,
+        interactionMode: "default" as const,
+      };
+      const target = { targetId: ComputeTargetId.make("worker"), generation: 1 };
+      const key = Redacted.make("tskey-auth-secret");
+      const join = { target, level: "limited" as const, name: "t3-worker", key };
+      const auto = { ...route, runtimeMode: "auto" as const };
+      assert.equal((yield* relay.join(auto, join).pipe(Effect.flip)).code, "denied");
+      assert.equal((yield* relay.leave(auto, target).pipe(Effect.flip)).code, "denied");
+      yield* relay.join(route, join);
+      yield* relay.leave(route, target);
+      assert.deepEqual(calls, ["join worker limited t3-worker tskey-auth-secret", "leave worker"]);
+      assert.deepEqual(receipts, []);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

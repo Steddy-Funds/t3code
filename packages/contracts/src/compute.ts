@@ -316,6 +316,33 @@ export const ComputeBudget = Schema.Struct({
 });
 export type ComputeBudget = typeof ComputeBudget.Type;
 
+/** `limited`: the user's own devices reach the sandbox. `full`: it also reaches what they allow. */
+export const ComputeTailnetLevel = Schema.Literals(["limited", "full"]);
+export type ComputeTailnetLevel = typeof ComputeTailnetLevel.Type;
+
+/** A sandbox as a machine of its own on the user's tailnet, under `name`. */
+export const ComputeTailnet = Schema.Struct({
+  level: ComputeTailnetLevel,
+  name: Schema.String.check(Schema.isPattern(/^t3-[a-z0-9]{1,32}$/)),
+  state: Schema.Literals(["joining", "joined"]),
+});
+export type ComputeTailnet = typeof ComputeTailnet.Type;
+
+export const ComputeTailnetChoice = Schema.Literals(["off", ...ComputeTailnetLevel.literals]);
+export type ComputeTailnetChoice = typeof ComputeTailnetChoice.Type;
+
+/** How a thread's sandbox stands to the user's tailnet. */
+export const ComputeThreadTailnet = Schema.Struct({
+  /** The most an administrator lets it have. The mode of each thread in it can lower that. */
+  choice: ComputeTailnetChoice,
+  current: Schema.optionalKey(ComputeTailnet),
+  /** Why it is not on it: `shared` with unrelated threads, or a `mode` that doesn't allow it. */
+  problem: Schema.optionalKey(
+    Schema.Literals(["not_set_up", "refused", "unreachable", "shared", "mode"]),
+  ),
+});
+export type ComputeThreadTailnet = typeof ComputeThreadTailnet.Type;
+
 export const ComputeSandboxTarget = Schema.Struct({
   ...ComputeTargetRef.fields,
   kind: Schema.Literal("sandbox"),
@@ -346,6 +373,7 @@ export const ComputeSandboxTarget = Schema.Struct({
   expiresAtMs: Schema.NullOr(PositiveInt),
   sample: Schema.NullOr(ComputeSample),
   cost: ComputeReuseCost,
+  tailnet: Schema.optionalKey(ComputeTailnet),
 });
 export type ComputeSandboxTarget = typeof ComputeSandboxTarget.Type;
 
@@ -634,6 +662,8 @@ export const ComputeBindingStatus = Schema.Struct({
   /** The thread went on here after its last sandbox ended. Its agent is told once. */
   continued: Schema.optionalKey(ComputeContinued),
   move: Schema.optionalKey(ComputeMove),
+  /** Absent for a thread that nobody chose anything for. */
+  tailnet: Schema.optionalKey(ComputeThreadTailnet),
   /** Only `compute.binding` returns what the sandbox is doing. `stopped` also covers one that is gone. */
   connection: Schema.optionalKey(
     Schema.Literals(["ready", "connecting", "stopped", "unreachable"]),
@@ -694,6 +724,7 @@ export const ComputeSessionContext = Schema.Struct({
   hostName: Schema.optionalKey(Id),
   /** Those the thread may use now, and those it may ask for. */
   machines: Schema.optionalKey(Schema.Array(ComputeMachine)),
+  tailnet: Schema.optionalKey(ComputeThreadTailnet),
   /** Set until the thread's first run in the new sandbox. */
   continued: Schema.optionalKey(ComputeContinued),
   /** Jobs that were cut off since the thread's last run, which its agent may still count on. */

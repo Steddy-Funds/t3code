@@ -10,7 +10,7 @@ import type { ComputeService } from "./ComputeService.ts";
 import { failure, operationId, publicResult, readBinding, taskParent } from "./Core.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { hideSavedValues } from "./SavedValues.ts";
-import { problemText } from "./workspace/Commits.ts";
+import { problemText, undoneText } from "./workspace/Commits.ts";
 import { checkBound, isGone, workspaceAccess } from "./WorkspaceAccess.ts";
 
 type Out = ReturnType<typeof commitsOut>;
@@ -62,15 +62,21 @@ export const childWork = (
     ) => {
       const [problem] = hide.commits(found).problems;
       const old = !fresh && found.savedAtMs !== undefined && last;
+      const notes = [
+        ...(old
+          ? [
+              `The child's sandbox has ended or does not answer, so this is what T3 last saved of it, at ${DateTime.formatIso(DateTime.makeUnsafe(old.atMs))}. What it changed after that is not in it.`,
+            ]
+          : []),
+        ...(found.undone ? [undoneText(found.undone)] : []),
+      ];
       return {
         ...(branch && { branch: hide.text(branch) }),
         ...(found.uncommitted && { uncommitted: found.uncommitted }),
         ...(problem && {
           problem: `The child has to change this before its commits can come: ${problemText(problem, hide.commits(found))}`,
         }),
-        ...(old && {
-          note: `The child's sandbox has ended or does not answer, so this is what T3 last saved of it, at ${DateTime.formatIso(DateTime.makeUnsafe(old.atMs))}. What it changed after that is not in it.`,
-        }),
+        ...(notes.length > 0 && { note: notes.join(" ") }),
       };
     };
     if (!parent.binding) {

@@ -21,6 +21,7 @@ import { files, inside, resolvePath, rootDirectory } from "../worker/Files.ts";
 import { placeAttachment } from "./Attach.ts";
 import { exportBase, refsBeside } from "./Base.ts";
 import { isMissing, openBlobs, workspaceFolder, type Blobs } from "./Blobs.ts";
+import { workspaceChanges } from "./Changes.ts";
 import { exportCommits, receiveCommits } from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
 import { indexOf, type JobUser } from "./Git.ts";
@@ -122,6 +123,14 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     };
   };
 
+  const checkOwn = async ({ roots, workspaceId }: ComputeWorkerContext) => {
+    for (const root of roots) {
+      const claim = await readRecord(claimPath(root), readClaim);
+      if (claim?.workspaceId !== workspaceId || !(await occupied(root)))
+        throw failure("not_found", "roots");
+    }
+  };
+
   const captureOnce = async (
     context: ComputeWorkerContext,
     command: Command<"capture">,
@@ -129,7 +138,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     blobs: Blobs,
   ): Promise<ComputeWorkerResult> => {
     const { roots } = context;
-    const { start = null, twoPacks = false, approved = [], leaveOut } = command;
+    const { start = null, twoPacks = false, approved = [], leaveOut, unmerged } = command;
     const approvals = new Map<string, Set<string>>();
     const keyOf = ({ root, path }: { readonly root: number; readonly path: string }) =>
       `${root}\0${path}`;
@@ -141,7 +150,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
       for (const [at, root] of roots.entries()) {
         const large = (path: string) =>
           leaveOut === "unapproved" && !approvals.has(keyOf({ root: at, path }));
-        const found = await readRoot(root, user, cache, leaveOut && { large });
+        const found = await readRoot(root, user, cache, leaveOut && { large, unmerged });
         const refs = found.git ? await refsBeside({ cwd: root, user }, found.commit, start) : [];
         result.push({ root, state: found, refs });
       }
@@ -193,6 +202,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
           base.pack &&
           base.commit === commit &&
           base.beside?.found === wanted &&
+          (!start || base.start === start) &&
           (twoPacks || !base.added),
       );
       const earlier = (twoPacks && previous.bases[at]?.pack) || null;
@@ -321,14 +331,15 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     return done();
   };
 
-  const run = async ({
-    context,
-    command,
-  }: ComputeGuestWorkspaceRequest): Promise<ComputeWorkerResult> => {
+  const run = async (
+    { context, command }: ComputeGuestWorkspaceRequest,
+    signal: AbortSignal,
+  ): Promise<ComputeWorkerResult> => {
     checkRoots(context.roots);
     switch (command.kind) {
       case "capture":
         return exclusive(async () => {
+          if (command.unreplaced) await checkOwn(context);
           for (const root of context.roots) await rootDirectory([root], root);
           return capture(context, command);
         });
@@ -344,6 +355,15 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
           if (command.kind === "commits") return exportCommits(repository, command, blobs);
           return { kind: "received", branch: await receiveCommits(repository, command, blobs) };
         });
+      case "changes": {
+        const [root, ...others] = context.roots;
+        if (!root || others.length) throw failure("unsupported_surface", "roots");
+        await rootDirectory([root], root);
+        await loadState(context);
+        // Not exclusive: a save can take minutes, and this only reads.
+        const changes = await workspaceChanges({ cwd: root, user, signal }, command.start);
+        return { kind: "changes", changes };
+      }
       case "restore":
         return exclusive(() => restore(context, command));
       case "installSkills":
@@ -377,7 +397,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     }
   };
 
-  const workspace: ComputeGuestWorkspace = (request) => attempt(() => run(request));
+  const workspace: ComputeGuestWorkspace = (request) => attempt((signal) => run(request, signal));
 
   /** Serves `skill` operations from the bundle installed for this workspace. */
   const skill = Effect.fn("GuestWorkspace.skill")(function* (

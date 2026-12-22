@@ -136,6 +136,7 @@ export function useNewThreadPlace(thread: ComputeNewThread | null): ComputeThrea
 export const sandboxDialog = createThreadDialog<
   | "move"
   | "return"
+  | "saved"
   | "commits"
   | { readonly kind: "approve"; readonly exceptions: ComputeCaptureExceptions }
 >("compute:dialog-thread");

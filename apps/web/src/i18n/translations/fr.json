@@ -12516,6 +12516,7 @@
   "2a318dcf1e4415f9": [["error"], " Cliquez pour réessayer."],
   "2610f6db57c5e312": ["Fichiers de ", ["projectName"]],
   "bb60a3700a8053c6": "D’autres résultats sont disponibles. Affinez votre recherche.",
+  "2f623f564fe8fe7d": "Un dossier contient plus de fichiers que ceux affichés.",
   "ffe1f2305d0a274d": "Chargement des fichiers…",
   "723d88a5fa7e2fdd": "Aucun fichier correspondant.",
   "4f35510f82831e79": "Explorateur de fichiers",
@@ -25392,6 +25393,7 @@
   "7d88f241238273b2": "Ce bac à sable n’a plus assez de CPU, de mémoire ou de disque libres.",
   "8eb23ae337df4f44": "Ce bac à sable s’arrête avant. Choisissez une durée plus courte.",
   "e9126b5898ae73a6": "Aucun bac à sable actif n’a de place.",
+  "94080c06096dcd23": "Un problème est survenu dans le bac à sable. Réessayez.",
   "14ed568fe04bc717": "Le bac à sable est injoignable.",
   "4ebc9c1e94089f19": "Cet agent ne peut pas tourner dans un bac à sable. Passez le fil à Codex ou Claude.",
   "98fb5afec156ce31": "Cela ne fonctionne pas dans un bac à sable.",
@@ -25407,6 +25409,7 @@
   "31c298ab0227d43d": "Quelque chose tourne encore dans le bac à sable. Arrêtez-le d’abord.",
   "42533f0c8982170a": "Des fils utilisent encore ce bac à sable.",
   "b0e6a3f41db36fc2": "Une autre modification du bac à sable est en cours. Réessayez dans un instant.",
+  "3dbcfd7ae32bab5a": "Impossible de lister les modifications : le commit de départ de ce fil n’a pas été enregistré avec ses fichiers.",
   "6275f3b4d0a1be3c": "Cela n’existe plus.",
   "ca525ade4402ab9c": "Le serveur a refusé ces valeurs.",
   "cf66581e95952b35": "Tant que ce fil est dans un sandbox, son navigateur ne fonctionne que dans les applications de bureau et mobile.",
@@ -25422,6 +25425,9 @@
   "1e49d200deca1618": "Ce fichier n’existe pas dans le bac à sable.",
   "0cb5783755999c85": "Ce fichier se trouve dans le bac à sable. Vous voyez son premier mégaoctet et ne pouvez pas le modifier ici.",
   "23651cfb1f57ec45": "Ce fichier se trouve dans le bac à sable. Vous ne pouvez pas le modifier ici.",
+  "0ad6e26fba455611": "Fichiers modifiés",
+  "203cce80de2f9441": "Rien n’a changé depuis le démarrage de ce bac à sable.",
+  "475244c6df9d6132": "Fichiers enregistrés",
   "a37b291e95377c9a": ["Impossible de lire les bacs à sable : ", ["reason"]],
   "171154da713a0ed3": [["spent"], " sur ", ["cap"], " dépensés ou réservés"],
   "00aa2be94be95913": ["CPU ", ["used"], " sur ", ["total"]],
@@ -25594,6 +25600,7 @@
   "1e11e4180f2a83a3": "Fournisseur",
   "1c073837192ba96e": "Tourne sur",
   "bfa5124be12107ff": "Dernier instantané",
+  "f09f5bf7aa96f709": "Afficher les fichiers",
   "ad2e74b35126a43b": "Prendre un instantané",
   "ea9701a295dd2604": "Passer à un autre bac à sable…",
   "8274649e8f0500ce": "Arrêter le bac à sable",
@@ -25733,6 +25740,7 @@
     "."
   ],
   "2d5a8f8892eb78be": "Ce bac à sable contient déjà les fichiers d’un autre fil.",
+  "bb23253eb8b9565a": "Une tâche de ce fil a laissé dans ce bac à sable des fichiers qui n’ont pas pu être enregistrés. Choisissez un autre bac à sable.",
   "ae2f6df44eb584eb": "Nouveau bac à sable",
   "146383b2e0d8d552": "Codex et Claude uniquement",
   "b819cb41cf8e4dc8": "Nécessite un Codex plus récent",
@@ -26032,6 +26040,11 @@
   "b3adaef0181ba1e9": "Gérer les bacs à sable",
   "c5d1815fceeb6de9": ["Bac à sable : ", ["state"]],
   "1a92f659204eb689": ["Fichiers enregistrés : ", ["time"]],
+  "55f1c79aeee5a68a": "Ce que le fil a modifié. Tous les autres fichiers sont identiques au commit dont il part.",
+  "ccec8ea1345d32db": "Rien n’est encore enregistré.",
+  "d96b5895f9db2e98": "Ceux-ci restent dans le bac à sable",
+  "217a52bd13c1d836": "Rien n’avait changé.",
+  "58a56cb3f0905132": "Afficher plus",
   "b640ef8bf9d50222": "Choisir un bac à sable…",
   "c64ef5b624fb8d22": "Jusqu’à son arrêt",
   "19df0160cfbbce63": "Démarrage",
@@ -26143,6 +26156,42 @@
   "8b49f164b0d03301": ["Lire des fichiers sur ", ["machine"]],
   "0628d7688f4e3ef4": ["Commit ", ["commit"]],
   "350b431c88cee2fc": ["Enregistrés : ", ["time"]],
+  "0581c1496edac18d": "Certaines modifications sont trop volumineuses pour être affichées.",
+  "862626c67f55eb9d": [
+    [
+      "withheld",
+      "plural",
+      {
+        "one": [
+          ["withheld"],
+          " fichier modifié contenant des identifiants reste dans le bac à sable."
+        ],
+        "other": [
+          ["withheld"],
+          " fichiers modifiés contenant des identifiants restent dans le bac à sable."
+        ]
+      }
+    ]
+  ],
+  "edd0fb457e1a0a89": [
+    [
+      "leftOut",
+      "plural",
+      {
+        "one": [
+          ["leftOut"],
+          " fichier n’est pas dans le dernier enregistrement et n’est donc pas comparé."
+        ],
+        "other": [
+          ["leftOut"],
+          " fichiers ne sont pas dans le dernier enregistrement et ne sont donc pas comparés."
+        ]
+      }
+    ]
+  ],
+  "7eb55519c77068a9": "Les fichiers contenant des identifiants ne sont pas dans le dernier enregistrement et ne sont donc pas comparés.",
+  "4d0f5ba31dba7824": [["path"], " (supprimé)"],
+  "7b735cdc1c24c6dd": [["path"], " (lien)"],
   "1d162d656bd3dbc8": [
     [
       "count",
@@ -26193,6 +26242,7 @@
   "6ccebdb1e3937eaf": "Plus de 2 Go ont changé.",
   "3a553710af340ba5": "L’enregistrement échoue à chaque fois.",
   "f154d53a81b76a58": "Sur le web ou l’ordinateur, le fil peut continuer dans un autre bac à sable avec ses fichiers enregistrés. Une fois revenu, il ne le pourra plus.",
+  "e9eae1e098996ec3": ["jusqu’à ", ["time"]],
   "c8d4315ff2c615c6": [
     [
       "count",

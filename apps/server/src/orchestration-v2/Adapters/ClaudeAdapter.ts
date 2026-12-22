@@ -20,7 +20,6 @@ import {
 } from "@t3tools/shared/toolActivity";
 import { field, text } from "../unknownField.ts";
 import { shouldPrepareBackgroundCompaction } from "../BackgroundCompaction.ts";
-import { INLINE_USER_HEADING } from "../ContextHandoffDelivery.ts";
 import { mergeWorkflowAgentMetadata, type WorkflowAgentMetadata } from "../workflowAgentAnswers.ts";
 import {
   initialWorkflowAgentTranscriptCursor,
@@ -49,6 +48,7 @@ import {
   parseUnusedClaudeCompaction,
 } from "./claudePreparedCompaction.ts";
 
+import { INLINE_USER_HEADING } from "@t3tools/provider-core/server/handoffBudget";
 import { splitAttachedContext } from "@t3tools/shared/composerContextReferences";
 import { breakFileReferences } from "@t3tools/shared/String";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";

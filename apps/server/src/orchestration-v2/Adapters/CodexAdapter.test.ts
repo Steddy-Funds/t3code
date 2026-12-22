@@ -3017,27 +3017,41 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
   it.effect.each([
     { list: "read", kept: "$HOME" },
     { list: "unreadable", kept: "$\u2060HOME" },
-  ])("starts no skill from attached context when the skill list is $list", ({ list, kept }) =>
-    Effect.gen(function* () {
-      const { thread, controller } = yield* openCodexHarness({
-        scenario: `codex-attached-skill-${list}`,
-        client: {
-          onRequest: (method, _params, _controller, fallback) =>
-            method !== "skills/list"
-              ? fallback()
-              : list === "read"
-                ? Effect.succeed({ data: [{ cwd: "/", errors: [], skills: [{ name: "deploy" }] }] })
-                : Effect.fail(new CodexError.CodexAppServerProcessExitedError({ code: 1, pid: 1 })),
-        },
-      });
-      const context = (name: string, variable: string) =>
-        `\n\n<t3_context version="1">\nx${name} "${name}" €\u2060deploy ${variable}\n</t3_context>`;
-      yield* thread.turn(`$deploy it${context("$deploy", "$HOME").replace("€\u2060", "€")}`);
-      const sent = controller.requests().find(({ method }) => method === "turn/start")?.params as {
-        readonly input: ReadonlyArray<{ readonly text?: string }>;
-      };
-      assert.equal(sent.input[0]?.text, `$deploy it${context("$\u2060deploy", kept)}`);
-    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  ])(
+    "starts no skill from earlier history or attached context when the skill list is $list",
+    ({ list, kept }) =>
+      Effect.gen(function* () {
+        const { thread, controller } = yield* openCodexHarness({
+          scenario: `codex-attached-skill-${list}`,
+          client: {
+            onRequest: (method, _params, _controller, fallback) =>
+              method !== "skills/list"
+                ? fallback()
+                : list === "read"
+                  ? Effect.succeed({
+                      data: [{ cwd: "/", errors: [], skills: [{ name: "deploy" }] }],
+                    })
+                  : Effect.fail(
+                      new CodexError.CodexAppServerProcessExitedError({ code: 1, pid: 1 }),
+                    ),
+          },
+        });
+        const context = (name: string, variable: string) =>
+          `\n\n<t3_context version="1">\nx${name} "${name}" €\u2060deploy ${variable}\n</t3_context>`;
+        const history = (name: string) => `They wrote ${name}.\n\nUser message:\n`;
+        yield* thread.turn(
+          `${history("$deploy")}$deploy it${context("$deploy", "$HOME").replace("€\u2060", "€")}`,
+          { inlineContextLength: history("$deploy").length },
+        );
+        const sent = controller.requests().find(({ method }) => method === "turn/start")
+          ?.params as {
+          readonly input: ReadonlyArray<{ readonly text?: string }>;
+        };
+        assert.equal(
+          sent.input[0]?.text,
+          `${history("$\u2060deploy")}$deploy it${context("$\u2060deploy", kept)}`,
+        );
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
   // regression: #45895 with no effort selected, Codex fell back to config.toml's effort (`none`)

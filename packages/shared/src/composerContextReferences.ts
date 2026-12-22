@@ -354,7 +354,7 @@ export function replaceComposerContextReferences(
 
 const CONTEXT_ENVELOPE_TAG = "t3_context";
 const CONTEXT_ENTRY_TAG = "context";
-const ATTACHED_CONTEXT = new RegExp(
+export const ATTACHED_CONTEXT = new RegExp(
   String.raw`\n\n(<(${CONTEXT_ENVELOPE_TAG}|${ASSISTANT_CITATIONS_TAG})(?: version="1")?>\n[^]*?\n</\2>)`,
   "g",
 );
@@ -371,6 +371,18 @@ export function splitAttachedContext(prompt: string): { text: string; attached: 
     return "";
   });
   return { text, attached: attached.join("\n\n") };
+}
+
+/** Rewrites the sender's words only: not that context, nor the history in the first `from` characters. */
+export function rewriteOwnText(prompt: string, rewrite: (text: string) => string, from = 0) {
+  const own = prompt.slice(from);
+  let result = prompt.slice(0, from);
+  let cursor = 0;
+  for (const { 0: attached, index } of own.matchAll(ATTACHED_CONTEXT)) {
+    result += rewrite(own.slice(cursor, index)) + attached;
+    cursor = index + attached.length;
+  }
+  return result + rewrite(own.slice(cursor));
 }
 
 function kindDisplayName(kind: ComposerContextKind): string {

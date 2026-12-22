@@ -16,6 +16,7 @@ import {
   parseComposerContextHref,
   projectComposerContextForProvider,
   restoreAttachmentOnlyBootstrapPrompt,
+  rewriteOwnText,
   sanitizeComposerContextLabel,
   stripAttachmentOnlyBootstrapPrompt,
   threadContextRecord,
@@ -538,6 +539,18 @@ describe("provider projection", () => {
     const crlf = `\`\`\`md\r\n${link}\r\n${link}\r\n\`\`\``;
     expect(projectComposerContextForProvider({ text: crlf, records: [] })).toBe(crlf);
   });
+});
+
+it("rewrites the sender's words only, not the history before them or what is attached", () => {
+  const history = '$a\n\n<t3_context version="1">\n$a\n\nUser message:\n';
+  const attached = '\n\n<t3_context version="1">\n$a\n</t3_context>';
+  expect(
+    rewriteOwnText(
+      `${history}$a${attached} $a`,
+      (text) => text.replaceAll("$a", "/a"),
+      history.length,
+    ),
+  ).toBe(`${history}/a${attached} /a`);
 });
 
 describe("threadContextsOutsideEnvironment", () => {

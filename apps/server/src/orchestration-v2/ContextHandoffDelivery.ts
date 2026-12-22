@@ -10,6 +10,7 @@ import { ContextHandoffBudgetError } from "@t3tools/provider-core/server/failure
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import {
+  INLINE_USER_HEADING,
   historyCost,
   renderHistory,
   selectHistory,
@@ -26,8 +27,6 @@ export const isSlashCommandMessage = (message: {
   readonly role: string;
   readonly text: string;
 }): boolean => message.role === "user" && SLASH_COMMAND.test(message.text);
-
-export const INLINE_USER_HEADING = "User message:\n";
 
 /** The provider prompt for a turn that carries inline context ahead of the user's text. */
 export const withInlineContext = (context: string, userText: string): string =>

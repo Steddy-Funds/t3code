@@ -4776,9 +4776,12 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         // Attached text is often code, so only a name that is a skill gets a word joiner.
         const withoutAttachedSkills = Effect.fn("CodexAdapter.withoutAttachedSkills")(function* (
           text: string,
+          historyLength = 0,
         ) {
-          const { attached } = splitAttachedContext(text);
-          if (attached.search(ATTACHED_SKILL) < 0) return text;
+          const history = text.slice(0, historyLength);
+          const message = text.slice(historyLength);
+          if ((history + splitAttachedContext(message).attached).search(ATTACHED_SKILL) < 0)
+            return text;
           const cwd = input.runtimePolicy.cwd;
           const names = yield* client
             .request("skills/list", cwd === null ? {} : { cwds: [cwd] })
@@ -4789,26 +4792,28 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               ),
               Effect.orElseSucceed(() => undefined),
             );
-          return replaceAttachedContext(
-            text,
-            (block) =>
-              `\n\n${block.replace(ATTACHED_SKILL, (match, sign: string, name: string) =>
-                names === undefined || names.includes(name.replace(/[:-]+$/, ""))
-                  ? `${sign}\u2060${name}`
-                  : match,
-              )}`,
+          const breakSkills = (part: string) =>
+            part.replace(ATTACHED_SKILL, (match, sign: string, name: string) =>
+              names === undefined || names.includes(name.replace(/[:-]+$/, ""))
+                ? `${sign}\u2060${name}`
+                : match,
+            );
+          return (
+            breakSkills(history) +
+            replaceAttachedContext(message, (block) => `\n\n${breakSkills(block)}`)
           );
         });
 
         const toCodexInput = Effect.fn("CodexAdapter.toCodexInput")(function* (
           message: ProviderAdapter.ProviderAdapterTurnMessage,
           model: string,
+          historyLength?: number,
         ) {
           const inputItems: Array<CodexSchema.V2TurnStartParams__UserInput> = [];
           const text = yield* providerMessageTextWithAttachmentPaths({
             text: compute
               ? message.text
-              : codexSkillMentionText(yield* withoutAttachedSkills(message.text)),
+              : codexSkillMentionText(yield* withoutAttachedSkills(message.text, historyLength)),
             attachments: message.attachments,
             agentPath: compute ? sandboxAttachmentPath : undefined,
             resolveExtractedTextPath: (path) =>
@@ -9358,6 +9363,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   : yield* toCodexInput(
                       withRestartGoalContext(turnInput.message, activeGoal),
                       turnInput.modelSelection.model,
+                      turnInput.inlineContextLength,
                     );
             }
             pendingTurn.hasPrompt = input.length > 0;
@@ -10212,7 +10218,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 return yield* activateGoal(
                   turnInput,
                   nativeThreadId,
-                  toCodexInput(turnInput.message, turnInput.modelSelection.model),
+                  toCodexInput(
+                    turnInput.message,
+                    turnInput.modelSelection.model,
+                    turnInput.inlineContextLength,
+                  ),
                 );
               }
               // Not in startNativeTurn: a retry would replay its captured, possibly stale title.
@@ -10222,7 +10232,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               yield* startNativeTurn(
                 turnInput,
                 turnInput.resume !== true
-                  ? yield* toCodexInput(turnInput.message, turnInput.modelSelection.model)
+                  ? yield* toCodexInput(
+                      turnInput.message,
+                      turnInput.modelSelection.model,
+                      turnInput.inlineContextLength,
+                    )
                   : [],
                 continuesRestartGoal,
               );

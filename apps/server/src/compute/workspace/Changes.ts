@@ -130,7 +130,9 @@ export const treeChanges = (options: GitOptions, start: string, tree: string) =>
 /** Runs in the sandbox, as the job's user. Writes nothing there. */
 export async function workspaceChanges(repository: GitOptions, from?: string) {
   const options = { ...repository, timeoutMs };
-  const start = from ?? (await gitLine(["rev-parse", "-q", "--verify", "HEAD^{commit}"], {
+  const start =
+    from ??
+    (await gitLine(["rev-parse", "-q", "--verify", "HEAD^{commit}"], {
       ...options,
       allow: [1, 128],
     }));

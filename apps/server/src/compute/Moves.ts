@@ -70,6 +70,14 @@ const wasShown = (left: ComputeLeftOut, shown: ComputeLeftOut | undefined) =>
     shown.files.some((file) => file.root === root && file.path === path),
   );
 
+/** Without its move, and with the pick the thread had before that one. */
+const takenBack = ({ move, ...status }: ComputeBindingStatus): ComputeBindingStatus => {
+  // A pick made since then stays.
+  if (move?.to.kind !== "new" || status.pickedAdapterId !== move.to.adapterId) return status;
+  const { pickedAdapterId: _, ...rest } = status;
+  return { ...rest, ...(move.pickedBefore && { pickedAdapterId: move.pickedBefore }) };
+};
+
 /**
  * Moves a thread to another sandbox while its own still runs. The new one is made and the files are
  * saved before anything ends. The thread changes over only if nothing happened since the snapshot,
@@ -301,8 +309,11 @@ export function moves(
       const picked = yield* store.transaction(
         Effect.gen(function* () {
           const { binding } = (yield* readBinding(store, threadId, bindingRevision)).status;
-          if (binding && !(yield* isGone(store, binding))) return null;
-          if (!(yield* pickedProvider(store, threadId))) return null;
+          // The next one is made there. A thread that never had one stays on its machine.
+          if (
+            binding ? !(yield* isGone(store, binding)) : !(yield* pickedProvider(store, threadId))
+          )
+            return null;
           if (!known) return yield* failure("denied", "grant");
           return yield* pickProvider(store, threadId, to.adapterId, bindingRevision);
         }),
@@ -315,9 +326,9 @@ export function moves(
           const { row, status } = yield* readBinding(store, threadId, bindingRevision);
           if (!row || !status.move) return { status, taken: false };
           if (status.binding?.state === "replacing") return yield* failure("busy", "workspace");
-          const { move: _, ...rest } = status;
-          yield* written(yield* store.bindings.replace(rest, row.version));
-          return { status: rest, taken: true };
+          const next = takenBack(status);
+          yield* written(yield* store.bindings.replace(next, row.version));
+          return { status: next, taken: true };
         }),
       );
       const fiber = taken && running.get(threadId);
@@ -343,11 +354,15 @@ export function moves(
         const { row, status } = yield* readBinding(store, threadId);
         if (!row || status.move?.clientRequestId === clientRequestId) return status;
         if (status.move && !status.move.problem) return yield* failure("busy", "workspace");
+        const pickedBefore = to.kind === "new" && takenBack(status).pickedAdapterId;
         const next: ComputeBindingStatus = {
           ...status,
+          // Kept even if the old sandbox ends before the new one is made.
+          ...(to.kind === "new" && { pickedAdapterId: to.adapterId }),
           move: {
             clientRequestId,
             to,
+            ...(pickedBefore && { pickedBefore }),
             requestedAtMs,
             ...(withoutFiles && { withoutFiles }),
             stage: "waiting",

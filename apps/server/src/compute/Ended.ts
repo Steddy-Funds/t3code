@@ -43,14 +43,12 @@ export const readEnded = Effect.fn("ComputeController.readEnded")(function* (
   const creator = receipts.find(({ verb }) => verb === "create");
   const next = creator && madeByThread(creator) ? yield* goesOn(ports, threadId) : null;
   if (!next) return { ended };
-  if (!("problem" in next)) return { ended, continues: true, next: choiceOf(next) };
-  const cannotContinue = next.problem;
-  const { reason } = cannotContinue;
-  // Those are the thread's own modes, which no other provider changes.
-  const picked =
-    reason === "access_mode" || reason === "interaction_mode"
-      ? null
-      : yield* pickedProvider(store, threadId);
-  const others = picked ? yield* otherChoices(ports, threadId, picked) : [];
-  return { ended, cannotContinue, ...(others.length && { otherChoices: others }) };
+  const fails = "problem" in next;
+  const here = fails ? yield* pickedProvider(store, threadId) : next.adapter.adapterId;
+  const others = yield* otherChoices(ports, threadId, here);
+  return {
+    ended,
+    ...(fails ? { cannotContinue: next.problem } : { continues: true, next: choiceOf(next) }),
+    ...(others.length && { otherChoices: others }),
+  };
 });

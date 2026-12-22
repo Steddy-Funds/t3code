@@ -2834,7 +2834,9 @@ export default function ChatView(props: ChatViewProps) {
   // Several models start from a branch each.
   const fromRun = multipleModelSelections === null ? draftThread?.fromRun : undefined;
   const pickedAdapterId =
-    activeWorktreePath === null && !fromRun ? draftThread?.sandboxAdapterId : undefined;
+    isLocalDraftThread && activeWorktreePath === null && !fromRun
+      ? draftThread?.sandboxAdapterId
+      : undefined;
   // The pick is sent also while the offer isn't there: without it the server may start elsewhere.
   const placeOffer = readOffer ?? (pickedAdapterId ? NO_START_OFFER : null);
   // A run's files are only in its sandbox, so where none can start the server says why.

@@ -957,10 +957,12 @@ const layerStarts = (
   startSandbox: ComputeService["Service"]["startSandbox"],
   parentFiles: ComputeService["Service"]["parentFiles"] = () => Effect.succeed(null),
   runSource: ComputeService["Service"]["runSource"] = () => Effect.die("unexpected run"),
+  startPlace: ComputeService["Service"]["startPlace"] = () =>
+    Effect.succeed({ default: "sandbox" }),
 ) => {
   const dropSandbox = vi.fn(() => Effect.void);
   const layer = layerStub({
-    startPlace: () => Effect.succeed({ default: "sandbox" as const }),
+    startPlace,
     binding: (_, { threadId }) => Effect.succeed({ threadId, revision: 0, binding: null }),
     bound: () => Effect.succeed(false),
     parentFiles,
@@ -988,13 +990,19 @@ it.effect("starts a thread in its sandbox, and again for the next message after 
   const sources: Array<unknown> = [];
   const sandboxAdapterId = "adapter:docker" as ComputeAdapterId;
   const picked: Array<unknown> = [];
-  const compute = layerStarts(({ source, only }) => {
-    sources.push(source);
-    picked.push(only);
-    return sources.length === 1
-      ? Effect.fail(cannotStart({ reason: "no_answer" }, { adapterName: "Docker Sandboxes" }))
-      : Effect.succeed({ adapterName: "Docker Sandboxes" });
-  });
+  const compute = layerStarts(
+    ({ source, only }) => {
+      sources.push(source);
+      picked.push(only);
+      return sources.length === 1
+        ? Effect.fail(cannotStart({ reason: "no_answer" }, { adapterName: "Docker Sandboxes" }))
+        : Effect.succeed({ adapterName: "Docker Sandboxes" });
+    },
+    undefined,
+    undefined,
+    // The picked provider itself says why it makes none, so that the reason has its name.
+    () => Effect.succeed(null),
+  );
   const harness = makeSandboxFixture({
     adapters: [{ ...codexAdapter, computeV1: true }],
     compute: compute.layer,

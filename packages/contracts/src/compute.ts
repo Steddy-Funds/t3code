@@ -207,6 +207,7 @@ export const ComputeStartProblem = Schema.Struct({
     "needs_setting",
     "copy",
     "provider_off",
+    "provider_asks",
     "other",
     // A stored thread must stay readable to an app that doesn't know a later reason.
   ]).pipe(Schema.catchDecoding(() => Effect.succeedSome("other" as const))),
@@ -224,7 +225,10 @@ export const ComputeStartProblem = Schema.Struct({
   startsAgainAtMs: Schema.optionalKey(NonNegativeInt),
   /** `needs_setting`: what to run on the machine. */
   command: Schema.optionalKey(Id),
-  /** `provider_off`: the picked provider, which was switched off or removed. */
+  /**
+   * The provider picked for the thread. `provider_off`: it was switched off or removed.
+   * `provider_asks`: it is on, but no longer makes sandboxes without someone being asked.
+   */
   adapterName: Schema.optionalKey(Id),
 });
 export type ComputeStartProblem = typeof ComputeStartProblem.Type;
@@ -660,6 +664,8 @@ export type ComputeMoveTo = typeof ComputeMoveTo.Type;
 export const ComputeMove = Schema.Struct({
   clientRequestId: Id,
   to: ComputeMoveTo,
+  /** To a `new` one: the thread's pick until then, which it gets back if the move is taken back. */
+  pickedBefore: Schema.optionalKey(ComputeAdapterId),
   requestedAtMs: NonNegativeInt,
   /** What the person who asked for the move was shown and gives up. */
   withoutFiles: Schema.optionalKey(ComputeLeftOut),
@@ -688,7 +694,10 @@ export const ComputeBindingStatus = Schema.Struct({
   /** The thread went on here after its last sandbox ended. Its agent is told once. */
   continued: Schema.optionalKey(ComputeContinued),
   move: Schema.optionalKey(ComputeMove),
-  /** The provider a person picked for the thread. T3 makes none of its sandboxes anywhere else. */
+  /**
+   * The provider a person picked for the thread. T3 makes none of its sandboxes anywhere else. A
+   * fork or child starts with its parent's.
+   */
   pickedAdapterId: Schema.optionalKey(ComputeAdapterId),
   /** Only `compute.binding` returns what the sandbox is doing. `stopped` also covers one that is gone. */
   connection: Schema.optionalKey(
@@ -717,7 +726,7 @@ export const ComputeBindingStatus = Schema.Struct({
   next: Schema.optionalKey(ComputeStartChoice),
   /** It would, but for this. A message sent now gives the failed start. */
   cannotContinue: Schema.optionalKey(ComputeStartProblem),
-  /** With `cannotContinue`: where else it could go on, once a person chooses it. */
+  /** Beside `next` or `cannotContinue`: where else it could go on, once a person chooses it. */
   otherChoices: Schema.optionalKey(Schema.Array(ComputeStartChoice)),
   /**
    * Not everything is saved: files may have changed after `savedAtMs`, or since the start where

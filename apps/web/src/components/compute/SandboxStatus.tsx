@@ -231,7 +231,7 @@ export function SandboxMoveActions({ threadRef, status, binding }: BoundProps) {
 }
 
 /**
- * Where else a thread can go on when the provider picked for it can't take it, each with its price.
+ * Where else a thread's next sandbox can be made, each provider with its price.
  * Whatever a person presses here is the thread's provider from then on.
  */
 export function OtherProviders({
@@ -322,20 +322,21 @@ function SandboxWaysOn({ threadRef, status, binding }: BoundProps) {
         ) : null}
       </>
     );
-  if (!allowed || (continues && !cannotContinue)) return null;
+  const others = status.otherChoices ? (
+    <OtherProviders
+      threadRef={threadRef}
+      bindingRevision={status.revision}
+      choices={status.otherChoices}
+    />
+  ) : null;
+  if (!allowed || (continues && !cannotContinue)) return others;
   return replaces && !cannotContinue ? (
     <Button size="xs" variant="ghost" onClick={() => openSandboxDialog(threadRef, "move")}>
       <T>Choose a sandbox…</T>
     </Button>
   ) : (
     <>
-      {status.otherChoices ? (
-        <OtherProviders
-          threadRef={threadRef}
-          bindingRevision={status.revision}
-          choices={status.otherChoices}
-        />
-      ) : null}
+      {others}
       <Button size="xs" variant="ghost" onClick={() => openSandboxDialog(threadRef, "return")}>
         {gt`Return to ${{ machine }}…`}
       </Button>

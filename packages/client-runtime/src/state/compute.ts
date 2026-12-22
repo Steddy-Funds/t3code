@@ -589,6 +589,14 @@ function blockedDetail({ reason, adapterName }: ComputeStartProblem, resolve: M)
         : resolve(
             msg`${{ provider: adapterName }}, picked for this thread, is switched off or removed.`,
           );
+    case "provider_asks":
+      return adapterName === undefined
+        ? resolve(
+            msg("The provider picked for this thread no longer creates sandboxes without asking."),
+          )
+        : resolve(
+            msg`${{ provider: adapterName }}, picked for this thread, no longer creates sandboxes without asking.`,
+          );
     default:
       return resolve(msg("This thread can’t have a new one."));
   }
@@ -637,6 +645,8 @@ function blockedRow({ reason }: ComputeStartProblem, resolve: M): string {
       return resolve(msg("Sandbox ended · its provider takes no new ones"));
     case "provider_off":
       return resolve(msg("Sandbox ended · its provider is switched off or removed"));
+    case "provider_asks":
+      return resolve(msg("Sandbox ended · its provider creates none without asking"));
     default:
       return resolve(msg("Sandbox ended · this thread can’t have a new one"));
   }

@@ -25696,6 +25696,14 @@
     ". Corrigez-la, ou supprimez-la pour que T3 Code ajoute celle de Docker, puis choisissez Vérifier à nouveau."
   ],
   "6bc04c43ab6319af": "Chaque bac à sable en est une. Si ce Mac est déjà une machine virtuelle, son hôte doit autoriser la virtualisation imbriquée. Choisissez ensuite Vérifier à nouveau.",
+  "4c7c059742f373f9": "Le fournisseur choisi pour ce fil ne crée plus de bacs à sable sans demander.",
+  "5e4e9d19c50b5d99": [
+    ["provider"],
+    ", choisi pour ce fil, ne crée plus de bacs à sable sans demander."
+  ],
+  "5dc679bfca283b9a": "Bac à sable terminé · son fournisseur n’en crée pas sans demander",
+  "3a35f445c0291a3c": "Le fournisseur choisi n’en crée pas sans demander",
+  "19ba2d9ff1ee84e0": [["provider"], " ne crée plus de bacs à sable sans demander"],
   "1571cdbd139708bd": "Bac à sable terminé · limite de dépenses atteinte",
   "b1f02b4075307538": "Bac à sable terminé · son fournisseur n’en accepte pas de nouveaux",
   "e6ddb8a5ae0608e8": "Bac à sable terminé · ce fil ne peut pas en avoir un nouveau",

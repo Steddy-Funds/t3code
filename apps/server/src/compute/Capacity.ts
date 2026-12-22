@@ -41,6 +41,7 @@ import {
   openThread,
   operationId,
   pickedProvider,
+  pickProvider,
   publicResult,
   readBinding,
   ref,
@@ -401,18 +402,17 @@ export function capacity(
         const authority = yield* policy.resolve(actor, threadId);
         const grant = createGrant(authority, input);
         if (!grant) return yield* failure("denied", "grant");
-        if (grant.issuer === "setting") {
+        const byPerson = actor.kind === "client";
+        if (!byPerson && grant.issuer === "setting") {
           // A person picked where this thread's sandboxes are made, and maybe what they cost.
           const picked = yield* pickedProvider(store, threadId);
-          const { move } = (yield* readBinding(store, threadId)).status;
-          const moving = move && !move.problem && move.to.kind === "new" ? move.to.adapterId : null;
-          if (picked && adapterId !== picked && adapterId !== moving)
-            return yield* failure("denied", "grant");
+          if (picked && adapterId !== picked) return yield* failure("denied", "grant");
         }
         const receipt = yield* newReceipt(authority.namespace, "create", input);
         const old = yield* replay(store, receipt);
         if (old?.target) return { existing: yield* getTarget(store, old.target) } as const;
         yield* openThread(store, threadId);
+        if (byPerson) yield* pickProvider(store, threadId, adapterId);
         const adapter = yield* getAdapter(store, adapterId, "create");
         const least: Partial<ComputeResources> = productSize(adapter.provider, product) ?? {};
         const resources = mapResources((key) => Math.max(input.resources[key], least[key] ?? 0));

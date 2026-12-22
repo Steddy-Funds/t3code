@@ -27295,6 +27295,14 @@
     ". Popraw je albo usuń, żeby T3 Code dodał źródło Dockera, a potem wybierz „Sprawdź ponownie”."
   ],
   "6bc04c43ab6319af": "Każda piaskownica jest maszyną wirtualną. Jeśli ten Mac sam jest maszyną wirtualną, jego host musi zezwalać na wirtualizację zagnieżdżoną. Potem wybierz „Sprawdź ponownie”.",
+  "4c7c059742f373f9": "Dostawca wybrany dla tego wątku nie tworzy już piaskownic bez pytania.",
+  "5e4e9d19c50b5d99": [
+    ["provider"],
+    ", wybrany dla tego wątku, nie tworzy już piaskownic bez pytania."
+  ],
+  "5dc679bfca283b9a": "Piaskownica zakończyła działanie · jej dostawca nie tworzy nowych bez pytania",
+  "3a35f445c0291a3c": "Wybrany dostawca nie tworzy piaskownic bez pytania",
+  "19ba2d9ff1ee84e0": [["provider"], " nie tworzy już piaskownic bez pytania"],
   "1571cdbd139708bd": "Piaskownica zakończyła działanie · osiągnięto limit wydatków",
   "b1f02b4075307538": "Piaskownica zakończyła działanie · jej dostawca nie przyjmuje nowych",
   "e6ddb8a5ae0608e8": "Piaskownica zakończyła działanie · ten wątek nie może dostać nowej",

@@ -628,8 +628,10 @@ function NewSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
   const choices = problem ? [] : (offer.data?.choices ?? []);
   const choiceAt = (id: ComputeAdapterId | null | undefined) =>
     choices.find(({ adapterId }) => adapterId === id);
+  const shown = chosenId ? undefined : (choiceAt(status.pickedAdapterId) ?? choices[0]);
   // One that is gone from the list isn't replaced by another, which may cost more.
-  const choice = chosenId ? choiceAt(chosenId) : (choiceAt(status.pickedAdapterId) ?? choices[0]);
+  if (shown) setChosenId(shown.adapterId);
+  const choice = shown ?? choiceAt(chosenId);
   const allowed = useAtomValue(computeEnvironment.move.permissionAtom(environmentId));
   const move = useAtomCommand(computeEnvironment.move, { reportFailure: false });
   const { pending, error, send } = useSandboxRequest();
@@ -687,7 +689,7 @@ function NewSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
           <T>Only this thread moves.</T>
         </p>
       ) : null}
-      {choices.length > 1 ? (
+      {choices.length > (choice ? 1 : 0) ? (
         <ProviderChoices choices={choices} value={choice?.adapterId} onChange={setChosenId} />
       ) : choice ? (
         <p>{computeChoiceLabel(choice, m)}</p>

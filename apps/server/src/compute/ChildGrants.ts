@@ -21,7 +21,8 @@ export const recordComputeChild = Effect.fn("ComputePolicy.recordChild")(functio
   const parent = yield* threads
     .findThread(parentId)
     .pipe(Effect.mapError(() => failure("unavailable", "storage")));
-  const current = (yield* store.bindings.get(parentId))?.value.binding;
+  const above = (yield* store.bindings.get(parentId))?.value;
+  const current = above?.binding;
   if ((!parent || parent.deletedAt) && !current) return;
   const authority = yield* effectiveAuthority(
     store,
@@ -40,7 +41,19 @@ export const recordComputeChild = Effect.fn("ComputePolicy.recordChild")(functio
   const grants = ownGrants(authority.grants, current?.target);
   const edge = delegation({ ...authority, grants }, child, yield* Clock.currentTimeMillis);
   yield* written(yield* store.delegations.insert(edge));
-  if (!current || separate) return;
+  const picked = above?.pickedAdapterId && { pickedAdapterId: above.pickedAdapterId };
+  if (!current || separate) {
+    if (picked)
+      yield* written(
+        yield* store.bindings.insert({
+          threadId: child.id,
+          revision: 0,
+          binding: null,
+          ...picked,
+        }),
+      );
+    return;
+  }
   const safe =
     current.state === "bound" &&
     child.projectId === parent?.projectId &&
@@ -54,6 +67,7 @@ export const recordComputeChild = Effect.fn("ComputePolicy.recordChild")(functio
   const status: ComputeBindingStatus = {
     threadId: child.id,
     revision: current.revision,
+    ...picked,
     binding: {
       ...current,
       threadId: child.id,

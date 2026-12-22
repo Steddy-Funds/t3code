@@ -352,8 +352,8 @@ export const ComputeMoveInput = Schema.Struct({
   /** 0 for a thread whose first sandbox was never made. */
   bindingRevision: NonNegativeInt,
   /**
-   * Null takes a move back, until its files are being copied. With `new`, a thread that a provider
-   * was picked for and that has no running sandbox moves its pick: its next one is made there.
+   * Null takes a move back, until its files are being copied. `new` also picks the provider for
+   * the thread. Without a running sandbox it does only that: the next one is made there.
    */
   to: Schema.NullOr(ComputeMoveTo),
   /** The `leftOut` a person was shown and gives up. The move fails if a save leaves out more. */

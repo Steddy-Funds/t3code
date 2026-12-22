@@ -25581,6 +25581,14 @@
     ". Corrija-a, ou remova-a para que o T3 Code adicione a do Docker, e escolha Verificar novamente."
   ],
   "6bc04c43ab6319af": "Cada sandbox é uma. Se este Mac já for uma máquina virtual, o host dela precisa permitir virtualização aninhada. Depois escolha Verificar novamente.",
+  "4c7c059742f373f9": "O provedor escolhido para esta thread não cria mais sandboxes sem perguntar.",
+  "5e4e9d19c50b5d99": [
+    ["provider"],
+    ", escolhido para esta thread, não cria mais sandboxes sem perguntar."
+  ],
+  "5dc679bfca283b9a": "O sandbox foi encerrado · o provedor não cria nenhum sem perguntar",
+  "3a35f445c0291a3c": "O provedor escolhido não cria nenhum sem perguntar",
+  "19ba2d9ff1ee84e0": [["provider"], " não cria mais sandboxes sem perguntar"],
   "1571cdbd139708bd": "O sandbox foi encerrado · limite de gastos atingido",
   "b1f02b4075307538": "O sandbox foi encerrado · o provedor dele não aceita novos",
   "e6ddb8a5ae0608e8": "O sandbox foi encerrado · esta thread não pode ter um novo",

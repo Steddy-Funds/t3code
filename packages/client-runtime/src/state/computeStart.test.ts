@@ -1,4 +1,5 @@
 import {
+  ComputeAdapterId,
   OrchestrationV2ProviderFailure,
   type OrchestrationV2Run,
   RunId,
@@ -16,6 +17,7 @@ import {
 } from "../worktreeSetup.ts";
 import {
   computeActivityLabel,
+  computeNextLabel,
   computePlace,
   scheduledTaskPlace,
   computeSandboxesLeft,
@@ -40,6 +42,27 @@ it("never drops a picked provider, also where no sandbox can start", () => {
   const blocked = { default: "machine", problem: { reason: "emptying" } } as const;
   expect(computePlace(blocked, "sandbox", false, true)).toBe("sandbox");
   expect(computePlace(blocked, "sandbox", true, true)).toBe("machine");
+});
+
+it("names the next sandbox where it costs money or a person can choose another", () => {
+  const choice = (maxCostMicros: number) => ({
+    adapterId: ComputeAdapterId.make("sbx:here"),
+    provider: "sbx" as const,
+    name: "Docker Sandboxes",
+    maxCostMicros,
+    ttlSeconds: 3600,
+  });
+  const status = {
+    threadId: ThreadId.make("thread"),
+    revision: 1,
+    binding: null,
+    continues: true,
+    next: choice(0),
+  };
+  expect(computeNextLabel(status, mSource)).toBeNull();
+  expect(computeNextLabel({ ...status, otherChoices: [choice(1)] }, mSource)).toBe(
+    "Next sandbox: Docker Sandboxes",
+  );
 });
 
 it("keeps a scheduled task in the sandbox chosen for it, also while none can start", () => {

@@ -3653,7 +3653,11 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         mayCreate = false;
         problem = undefined;
         const linked = ThreadId.make("thread:mcp-place-linked");
-        yield* open(linked, { sessionId: "link", label: "T3 Code · Laptop", access: "full-access" });
+        yield* open(linked, {
+          sessionId: "link",
+          label: "T3 Code · Laptop",
+          access: "full-access",
+        });
         yield* start(linked);
         const fromLink = { ...scope, thread: { ...scope.thread!, threadId: linked } };
         const barred = yield* delegate(fromLink, { isolation: "worktree", place: "sandbox" }).pipe(

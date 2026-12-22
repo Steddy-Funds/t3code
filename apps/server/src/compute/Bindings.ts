@@ -253,6 +253,14 @@ export function bindings(
     };
   }, publicResult);
 
+  const returned = Effect.fn("ComputeService.returned")(function* (threadId: ThreadId) {
+    const { work } = (yield* readBinding(store, threadId)).status;
+    return {
+      machine: yield* policy.thisMachine,
+      ...(work && work.branchState !== "none" && { branch: work.branch }),
+    };
+  }, publicResult);
+
   const attach = Effect.fn("ComputeService.attach")(function* (
     actor: ComputeActor,
     { threadId, attachment }: ComputeThreadInput & { readonly attachment: ChatAttachment },
@@ -534,6 +542,7 @@ export function bindings(
     authority,
     authorized,
     session,
+    returned,
     attach,
     bind: bindOrReplace,
     startFromParent: bindOrReplace,

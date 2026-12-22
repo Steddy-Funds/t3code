@@ -27,8 +27,8 @@ import { getAdapter, route, type ControllerPorts } from "./Routing.ts";
 import { captureQuietly } from "./workspace/AutoCapture.ts";
 
 const idleAfter = 60 * 60_000;
-/** A task is over once its run is. A later message goes on in a new sandbox. */
-const taskIdleAfter = 5 * 60_000;
+/** A task is over once its run is, and a sandbox has no work once its threads have left. */
+const doneIdleAfter = 5 * 60_000;
 /** Settling can be undone, so its sandbox stays that long. */
 const undoWithin = 60_000;
 const retryAfter = 5 * 60_000;
@@ -132,9 +132,9 @@ const settledSince = Effect.fn("ComputeReclaim.settledSince")(function* (
 
 /**
  * Stops sandboxes whose threads are all settled, and those nobody has used for an hour that cost
- * money or that T3 started by itself: a thread goes on in a new one. After a task it takes only
- * minutes. First comes a last snapshot of every workspace in them. One that can't be saved runs on
- * to its deadline.
+ * money or that T3 started by itself: a thread goes on in a new one. After a task, or once no thread
+ * works in it, it takes only minutes. First comes a last snapshot of every workspace in them. One
+ * that can't be saved runs on to its deadline.
  */
 export const stopUnused = Effect.fn("ComputeReclaim.stopUnused")(function* (
   ports: ControllerPorts,
@@ -143,6 +143,7 @@ export const stopUnused = Effect.fn("ComputeReclaim.stopUnused")(function* (
 ) {
   const { store } = ports;
   const lastUsed = new Map<string, number>();
+  const lastBound = new Map<string, number>();
   const retryAt = new Map<string, number>();
   const stopping = new Set<string>();
 
@@ -225,10 +226,15 @@ export const stopUnused = Effect.fn("ComputeReclaim.stopUnused")(function* (
   ) {
     const { targetId, cost } = target;
     const started = clientRequestId.startsWith(START);
-    const after = started && (yield* taskParent(store, creator)) ? taskIdleAfter : idleAfter;
     const key = fingerprint(ref(target));
+    const bound = (yield* store.bindings.forTarget(targetId)).length > 0;
+    if (bound || !lastBound.has(key)) lastBound.set(key, now);
+    const done = started && (!bound || (yield* taskParent(store, creator)) !== null);
+    const after = done ? doneIdleAfter : idleAfter;
     const settled = yield* settledSince(store, target, creator);
-    const quiet = yield* quietSince(target, now, after);
+    const unused = yield* quietSince(target, now, after);
+    // A thread that was idle for long before it left can still come back.
+    const quiet = bound ? unused : Math.max(unused, lastBound.get(key) ?? now);
     const reason: Reason | null =
       settled !== null && now - settled >= undoWithin && !(yield* inUse(store, target))
         ? "settled"

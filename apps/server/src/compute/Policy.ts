@@ -261,7 +261,14 @@ const make = Effect.gen(function* () {
     if (!target) return yield* failure("denied", "link");
     return { kind: "raw", target, roots: scope.roots, operations: scope.operations };
   });
-  return ComputePolicy.of({ resolve, grantScope, machines, authorize: authorizeOperation });
+  const thisMachine = Effect.map(own.getDescriptor, ({ label }) => label);
+  return ComputePolicy.of({
+    thisMachine,
+    resolve,
+    grantScope,
+    machines,
+    authorize: authorizeOperation,
+  });
 });
 
 export const layer = Layer.effect(ComputePolicy, make);

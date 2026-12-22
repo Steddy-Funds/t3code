@@ -91,6 +91,10 @@ import {
   CLAUDE_PROVIDER,
   makeClaudeQueryOptions,
 } from "../../apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import {
+  isolatedOptions,
+  turnPreamble,
+} from "../../apps/server/src/orchestration-v2/Adapters/ComputeClaude.ts";
 import { transportFailure } from "../../apps/server/src/peer/PeerMcpClient.ts";
 import { proxyConfig } from "../shared/proxy.ts";
 import { changeRequestsCreatedBy } from "../../apps/server/src/orchestration-v2/PullRequestSyncReactor.ts";
@@ -117,7 +121,9 @@ import {
 /** Agent models by id, with the display name a harness gives them. */
 const MODELS = {
   "claude-sonnet-5-5": "Sonnet 5.5",
+  "claude-sonnet-5-6": "Sonnet 5.6",
   "claude-opus-5-5": "Opus 5.5",
+  "claude-opus-5-6": "Opus 5.6",
   "claude-haiku-5-5": "Haiku 5.5",
   "gpt-6.1-sol": "GPT-6.1 Sol",
   "gpt-6.2-astra": "GPT-6.2 Astra",
@@ -132,8 +138,10 @@ const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 // USD per million tokens. Cache writes use the 5-minute rate.
 export const PRICES = {
   "claude-sonnet-5-5": { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.2 },
+  "claude-sonnet-5-6": { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1 },
   "claude-haiku-5-5": { input: 0.1, output: 0.5, cacheWrite: 0.125, cacheRead: 0.01 },
   "claude-opus-5-5": { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 },
+  "claude-opus-5-6": { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 },
 };
 type PricedModel = keyof typeof PRICES;
 /** GPT models that can play the shell through CLIProxyAPI, when no Anthropic key is at hand. */
@@ -385,11 +393,14 @@ export const McpToolUseCase = Schema.Struct({
     /** false: the project is on no forge T3 reads, so T3 hides its forge tools. */
     forge: Schema.optional(Schema.Boolean),
     /**
-     * The thread may create sandboxes, so T3 lists its compute tools: `offered` by the setting,
-     * `open` by access that the thread was given. A mock `{"$computeFailure": {"code": …}}`
-     * refuses the call in T3's own words.
+     * `offered` by the setting or `open` by access given, the thread may create sandboxes. It
+     * works in one as `bound`, or as `bound_root` if it is the user's own with full access: then
+     * it has only T3's tools, and only on Claude. A mock `{"$computeFailure": {"code": …}}`
+     * refuses a call in T3's own words.
      */
-    sandboxes: Schema.optional(Schema.Literals(["offered", "open"])),
+    sandboxes: Schema.optional(Schema.Literals(["offered", "open", "bound", "bound_root"])),
+    /** Fields of a sandboxed thread's `ComputeSessionContext` that differ from `SANDBOX`. */
+    sandbox: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
     /** delegate_task `role` for a delegated child. T3 builds the child's first message from it. */
     delegateRole: Schema.optional(OrchestratorMcpTaskRole),
     context: Schema.optional(Schema.String),
@@ -437,6 +448,8 @@ export const McpToolUseCase = Schema.Struct({
   notes: Schema.optional(Schema.String),
 });
 export type McpToolUseCase = typeof McpToolUseCase.Type;
+type CaseSetup = McpToolUseCase["setup"];
+const inSandbox = ({ sandboxes }: CaseSetup) => sandboxes === "bound" || sandboxes === "bound_root";
 
 const PRODUCT_PROMPTS = { "machine-buckets": MACHINE_BUCKETS_PROMPT };
 const withProductPrompt = (testCase: McpToolUseCase): McpToolUseCase =>
@@ -657,18 +670,17 @@ const visibleT3Tools = (options: {
   readonly agentFeedback?: Contracts.AgentFeedbackMode;
   readonly sandboxes?: McpToolUseCase["setup"]["sandboxes"];
   readonly arm?: Arm;
-}) => [
-  ...t3Tools.filter(
-    (tool) =>
-      !(options.arm === "raw" && forgeToolNames.has(tool.name)) &&
-      ((options.agentFeedback ?? "off") !== "off" || !hiddenWhileFeedbackOff.has(tool.name)) &&
-      (options.forge !== false || !hiddenWithoutForge.has(tool.name)) &&
-      !(options.subagent === true && hiddenFromSubagents.has(tool.name)),
-  ),
-  ...sandboxTools.filter((tool) =>
-    permitted(options.sandboxes, "tools/list", tool.name.slice(T3_PREFIX.length)),
-  ),
-];
+}) =>
+  [
+    ...t3Tools.filter(
+      (tool) =>
+        !(options.arm === "raw" && forgeToolNames.has(tool.name)) &&
+        ((options.agentFeedback ?? "off") !== "off" || !hiddenWhileFeedbackOff.has(tool.name)) &&
+        (options.forge !== false || !hiddenWithoutForge.has(tool.name)) &&
+        !(options.subagent === true && hiddenFromSubagents.has(tool.name)),
+    ),
+    ...sandboxTools,
+  ].filter((tool) => permitted(options.sandboxes, "tools/list", tool.name.slice(T3_PREFIX.length)));
 
 /**
  * T3's Claude Code options for an eval thread: its system prompt append and its hooks. `device` and
@@ -878,8 +890,59 @@ export const buildBase = (
 
 type Base = ReturnType<typeof buildBase> & {
   readonly codex?: typeof ResponsesRequest.Type;
+  /** A sandboxed thread's session: T3 puts `preamble` ahead of each user message. */
+  readonly sandbox?: {
+    readonly context: Contracts.ComputeSessionContext;
+    readonly preamble: string;
+  };
   /** What T3's SubagentStart hooks give a native subagent. */
   readonly subagentContext?: string;
+};
+
+const EVAL_ENVIRONMENT_ID = EnvironmentId.make("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
+const SANDBOX = {
+  binding: {
+    threadId: "thread-1",
+    revision: 1,
+    state: "bound",
+    target: { targetId: "sandbox-1", generation: 1 },
+    provider: "sbx",
+    environmentId: EVAL_ENVIRONMENT_ID,
+    workspaceId: "workspace-1",
+    roots: ["/home/t3-job/project"],
+    policyRevision: 1,
+    snapshotDigest: null,
+    skillDigest: null,
+  },
+  grants: [],
+  instructions: "",
+  skillIndex: "",
+  sandboxName: "Sandbox amber",
+  hostName: "workshop",
+  machines: [{ environmentId: EVAL_ENVIRONMENT_ID, name: "workshop", access: null }],
+};
+const decodeSandbox = Schema.decodeUnknownSync(Contracts.ComputeSessionContext);
+
+/** A sandboxed Claude thread. T3 builds its options up from nothing, so no capture is needed. */
+const buildSandboxBase = (
+  model: Model,
+  { role, forge = true, sandboxes, sandbox }: CaseSetup,
+): Base => {
+  const context = decodeSandbox({ ...SANDBOX, ...sandbox });
+  const cwd = context.binding.roots[0]!;
+  const { systemPrompt } = isolatedOptions(claudeQueryOptions(model), { cwd }, context);
+  const t3 = visibleT3Tools({ subagent: role === "delegated-child", forge, sandboxes });
+  return {
+    model,
+    system: [text(valueText(systemPrompt))],
+    reminders: [],
+    gitStatusAt: 0,
+    environment: { cwd, platform: "linux", date: undefined },
+    nativeTools: t3,
+    t3,
+    deferred: [],
+    sandbox: { context, preamble: turnPreamble(context)(context) },
+  };
 };
 
 /** Keep the captured harness prompt and tools; replace app-owned context and the real user. */
@@ -1317,7 +1380,9 @@ export const buildMessages = (sample: Sample) => {
       : undefined,
     context,
   ];
-  const reminders = base.reminders.toSpliced(base.gitStatusAt, 0, reminder(gitStatus(testCase)));
+  const reminders = base.sandbox
+    ? []
+    : base.reminders.toSpliced(base.gitStatusAt, 0, reminder(gitStatus(testCase)));
   push("user", ...reminders, ...notes.flatMap((note) => (note ? [reminder(note)] : [])));
   const toolSearch = findTool(base, "ToolSearch")?.name ?? "ToolSearch";
   let nextId = 0;
@@ -1367,7 +1432,10 @@ export const buildMessages = (sample: Sample) => {
     sideChatContext === undefined ? userText : withInlineContext(sideChatContext, userText);
   const childPrompt = () => taskPrompt({ task: prompt, role: delegateRole });
   if (testCase.prompt !== "")
-    push("user", text(role === "delegated-child" ? childPrompt() : prompt));
+    push(
+      "user",
+      text((base.sandbox?.preamble ?? "") + (role === "delegated-child" ? childPrompt() : prompt)),
+    );
   // Claude Code gives a subagent its SubagentStart hooks' context as a reminder after the task.
   if (native && base.subagentContext) {
     push("user", reminder(`SubagentStart hook additional context: ${base.subagentContext}`));
@@ -1985,7 +2053,6 @@ export const t3Default = (
 };
 
 /** The machine the fake threads live on. */
-const EVAL_ENVIRONMENT_ID = EnvironmentId.make("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
 
 // The note T3 adds when a secret card ends unsaved, on refs that have one (looked up by name so
 // the runner still builds on refs without it).
@@ -2337,6 +2404,57 @@ const simulate = Effect.fn("evaluateMcpToolUse.simulate")(function* (
   return output;
 });
 
+const quoted = (word: string) =>
+  /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
+
+/** What a compute tool does in the sandbox, or on the machine that its `target` names, as a command. */
+const computeCommand = (name: string, input: unknown): string | undefined => {
+  if (!isRecord(input)) return undefined;
+  const path = quoted(valueText(input.path));
+  switch (name) {
+    case "compute_exec":
+    case "compute_test":
+    case "compute_service":
+      return valueText(input.command);
+    case "compute_git":
+      return ["git", ...(Array.isArray(input.args) ? input.args.map(valueText) : [])]
+        .map(quoted)
+        .join(" ");
+    case "compute_read":
+      return `cat ${path}`;
+    case "compute_list":
+      return `ls -Ap ${path}`;
+    case "compute_search":
+      return `grep -rnF -- ${quoted(valueText(input.query))} ${path}`;
+    case "compute_write":
+      return `cat > ${path} <<'EVAL_EOF'\n${valueText(input.content)}\nEVAL_EOF`;
+    case "compute_patch":
+      return `git apply <<'EVAL_EOF'\n${valueText(input.patch)}\nEVAL_EOF`;
+    default:
+      return undefined;
+  }
+};
+
+/** A compute tool's result, with the shell simulator's output in T3's shape. */
+const computeResult = (sample: Sample, name: string, output: string) => {
+  const printed = output === "(Bash completed with no output)" ? "" : output;
+  const code = Number(/^Exit code (\d+)/.exec(printed)?.[1] ?? 0);
+  if (code === 0) {
+    if (name === "compute_write" || name === "compute_patch") return { kind: "changed" };
+    if (name === "compute_read" || name === "compute_list" || name === "compute_search")
+      return { kind: "content", content: printed, encoding: "utf8", truncated: false };
+  }
+  return {
+    kind: "job",
+    job: {
+      jobId: `job-${sample.shell.length}`,
+      state: code === 0 ? "succeeded" : "failed",
+      exit: { kind: "exited", exitCode: code, signal: null },
+    },
+    output: { stdout: printed, stderr: "", truncated: false },
+  };
+};
+
 /** Tells the shell simulator about a file request_secret saved, so it exists for later commands. */
 const savedSecretFile = (
   sample: Sample,
@@ -2679,6 +2797,23 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
         : withProductFields(name, mock, testCase.setup.role === "delegated-child"),
     );
   }
+  const command = isT3Name(call.name) ? computeCommand(name, input) : undefined;
+  if (command !== undefined) {
+    const { cwd, target } = input;
+    const output = yield* simulate(sample, config, {
+      tool: "Bash",
+      input: { command, ...(cwd === undefined ? {} : { cwd }), ...(target ? { target } : {}) },
+    });
+    return toolResult(call.id, computeResult(sample, name, output));
+  }
+  if (base.sandbox && name === "get_compute_binding") {
+    const { binding, grants, machines } = base.sandbox.context;
+    return toolResult(call.id, {
+      status: { threadId: binding.threadId, revision: binding.revision, binding },
+      authorized: grants.map(({ scope }) => scope),
+      machines,
+    });
+  }
   if (isT3Name(call.name)) {
     // T3 refuses a watch from a delegated child.
     if (name === "watch_pull_request" && testCase.setup.role === "delegated-child") {
@@ -2936,11 +3071,11 @@ export const gradeSample = (
   // Bash and Monitor both take a shell `command`. Shell checks also read, one by one, the scripts
   // the agent wrote and a command ran: `node run.mjs signup.mjs` after a Write of signup.mjs.
   const sources = scriptSources(calls);
-  const shell = calls.flatMap((call, i) =>
-    isRecord(call.input) && typeof call.input.command === "string"
-      ? [call.input.command, ...(sources[i] ?? [])]
-      : [],
-  );
+  const shell = calls.flatMap((call, i) => {
+    const command =
+      computeCommand(call.tool, call.input) ?? (isRecord(call.input) && call.input.command);
+    return typeof command === "string" ? [command, ...(sources[i] ?? [])] : [];
+  });
   const test = (pattern: string, value: string) => new RegExp(pattern).test(value);
   for (const p of expect.shellMustNot ?? [])
     add(`shellMustNot /${p}/`, !shell.some((c) => test(p, c)));
@@ -3672,7 +3807,7 @@ const main = Effect.gen(function* () {
   const bases = new Map<string, Base>([["top:true:true:true:off:", base]]);
   for (const testCase of selected) {
     const key = baseKey(testCase);
-    if (bases.has(key)) continue;
+    if (bases.has(key) || inSandbox(testCase.setup)) continue;
     const [role, device, browser, forge, feedback, sandboxes] = key.split(":") as [
       McpToolUseCase["setup"]["role"],
       string,
@@ -3694,7 +3829,9 @@ const main = Effect.gen(function* () {
     );
   }
   const baseFor = (testCase: McpToolUseCase) =>
-    inWorldCwd(bases.get(baseKey(testCase)) ?? base, testCase.setup.world?.cwd);
+    inSandbox(testCase.setup)
+      ? buildSandboxBase(flags.model, testCase.setup)
+      : inWorldCwd(bases.get(baseKey(testCase)) ?? base, testCase.setup.world?.cwd);
   const effort = flags.effort ?? base.codex?.reasoning.effort ?? "high";
   if (flags["dry-run"]) {
     // One JSON line per case. Without --case this also checks that every case builds.

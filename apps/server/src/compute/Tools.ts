@@ -140,12 +140,13 @@ const dispatchTools = ops.map((schema) => {
 export const computeTools = [
   tool(
     "get_compute_binding",
-    "Read this thread's binding, revision, roots and current permissions, and the machines it may use now or ask for. Revision zero means never bound.",
+    "Read this thread's binding, revision, roots and current permissions, the names of the saved values its commands can get, and the machines it may use now or ask for. Revision zero means never bound.",
     ComputeThreadInput.mapFields(Struct.omit(["threadId"])),
     (service, actor, input) =>
       Effect.all({
         status: service.binding(actor, input),
         authorized: service.authorized(actor, input),
+        savedValues: service.savedValues(actor, input),
         machines: service.machines(actor, input),
       }),
   ),

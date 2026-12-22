@@ -106,6 +106,29 @@ export function leftOutFields(files: ComputeLeftOut["files"]): { leftOut?: Compu
   const sorted = files.toSorted((a, b) => a.root - b.root || compareText(a.path, b.path));
   return { leftOut: { count: files.length, files: sorted.slice(0, 100) } };
 }
+/** The manifest without the files whose content `values` names, by digest, as holding a value. */
+export function withoutFiles(
+  manifest: ManifestContent,
+  values: ReadonlyMap<string, string>,
+): ManifestContent {
+  const { entries, leftOut } = manifest;
+  // Every state of a path goes, since an older one alone would look like the file as it is now.
+  const at = ({ root, path }: { readonly root: number; readonly path: string }) =>
+    `${root}\0${path}`;
+  const dropped = new Map<string, ComputeLeftOut["files"][number]>();
+  for (const entry of entries) {
+    const { root, path, value } = entry;
+    const savedValue = value.kind === "file" && values.get(value.digest);
+    if (savedValue) dropped.set(at(entry), { root, path, reason: "name", savedValue });
+  }
+  if (!dropped.size) return manifest;
+  const files = [...dropped.values(), ...(leftOut?.files ?? [])].slice(0, 100);
+  return {
+    ...manifest,
+    entries: entries.filter((entry) => !dropped.has(at(entry))),
+    leftOut: { count: dropped.size + (leftOut?.count ?? 0), files },
+  };
+}
 export const baseBytes = (base: WorkspaceBase) => bytes(encodeBase(base));
 export const readBase = (source: Uint8Array) =>
   decoded(() => decodeBase(Buffer.from(source).toString("utf8")));

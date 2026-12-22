@@ -2944,10 +2944,11 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
     return toolResult(call.id, computeResult(sample, name, output));
   }
   if (base.sandbox && name === "get_compute_binding") {
-    const { binding, grants, machines } = base.sandbox.context;
+    const { binding, grants, machines, savedValues = [] } = base.sandbox.context;
     return toolResult(call.id, {
       status: { threadId: binding.threadId, revision: binding.revision, binding },
       authorized: grants.map(({ scope }) => scope),
+      savedValues,
       machines,
     });
   }

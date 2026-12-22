@@ -440,6 +440,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
       keptBytes: () => Effect.sync(() => state.keptBytes),
       runFile: () => Effect.succeed({ path: "/run", sizeBytes: 1 }),
       skillDisabled: (id, name) => Effect.succeed(id === otherId && name === "off"),
+      savedValues: () => Effect.succeed([]),
       prepare: (access, source) =>
         state.fail
           ? Effect.fail(failure("unavailable", "workspace"))

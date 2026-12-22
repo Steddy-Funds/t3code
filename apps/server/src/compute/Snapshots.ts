@@ -326,7 +326,9 @@ export function snapshots(ports: ControllerPorts) {
       return yield* parentUnsaved(failure("approval_required", "workspace"), paths);
     }
     const { digest, leftOut } = saved.snapshot;
-    if (!leftOut) return digest;
+    // The task can name the saved value itself, so it needs no file that holds it.
+    if (!leftOut || leftOut.files.filter(({ savedValue }) => savedValue).length === leftOut.count)
+      return digest;
     const unsavable = leftOut.files.find(
       ({ reason }) => reason === "link" || reason === "repository",
     );

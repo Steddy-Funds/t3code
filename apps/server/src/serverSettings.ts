@@ -78,6 +78,12 @@ import {
   planMcpServerSecrets,
   redactMcpServerSecrets,
 } from "./mcpServerSecrets.ts";
+import {
+  materializeSavedValues,
+  planSavedValues,
+  redactSavedValues,
+  savedValueSecretNames,
+} from "./savedValueSecrets.ts";
 
 import {
   mapSettingsSecrets,
@@ -197,7 +203,7 @@ export function redactServerSettingsForClient(
         isSecretReference(value) ? SECRET_REDACTED : value,
       );
   return redactMcpServerSecrets({
-    ...shaped,
+    ...redactSavedValues(shaped),
     observability: mapObservabilityUrls(shaped.observability, redactConfiguredUrl),
     secretProviders: withoutUnknownSecretProviderConfigs(shaped),
     // Older clients decode only "cliproxy" sources and reject the whole settings payload otherwise.
@@ -1343,8 +1349,11 @@ const make = Effect.gen(function* () {
           Option.isSome(value) ? textDecoder.decode(value.value) : "",
         );
       }
-      const mcpSecrets = new Map<string, string>();
-      for (const secretName of mcpServerSecretNames(settings)) {
+      const namedSecrets = new Map<string, string>();
+      for (const secretName of [
+        ...mcpServerSecretNames(settings),
+        ...savedValueSecretNames(settings),
+      ]) {
         const value = yield* secretStore
           .get(secretName)
           .pipe(
@@ -1352,17 +1361,20 @@ const make = Effect.gen(function* () {
               (cause) => new ServerSettingsError({ settingsPath, operation: "read-secret", cause }),
             ),
           );
-        if (Option.isSome(value)) mcpSecrets.set(secretName, textDecoder.decode(value.value));
+        if (Option.isSome(value)) namedSecrets.set(secretName, textDecoder.decode(value.value));
       }
-      return materializeMcpServerSecrets(
-        mapSettingsSecrets(settings, (secret) => ({
-          value:
-            secret.sensitive && secret.redacted
-              ? (storedSecrets.get(secret.secretName) ?? "")
-              : secret.value,
-          redacted: secret.sensitive && secret.kind === "environment" && secret.redacted,
-        })),
-        mcpSecrets,
+      return materializeSavedValues(
+        materializeMcpServerSecrets(
+          mapSettingsSecrets(settings, (secret) => ({
+            value:
+              secret.sensitive && secret.redacted
+                ? (storedSecrets.get(secret.secretName) ?? "")
+                : secret.value,
+            redacted: secret.sensitive && secret.kind === "environment" && secret.redacted,
+          })),
+          namedSecrets,
+        ),
+        namedSecrets,
       );
     },
   );
@@ -1501,7 +1513,15 @@ const make = Effect.gen(function* () {
               : { kind: "remove", secretName: change.secretName, operation: "remove-secret" },
         );
       }
-      return { settings: mcp.settings, changes: kept };
+      const saved = planSavedValues(current, mcp.settings);
+      for (const change of saved.changes) {
+        kept.push(
+          change.kind === "write"
+            ? { ...change, value: textEncoder.encode(change.value) }
+            : { ...change, operation: "remove-secret" },
+        );
+      }
+      return { settings: saved.settings, changes: kept };
     });
 
   const rollbackSettingsSecretWrites = (

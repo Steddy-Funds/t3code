@@ -7,9 +7,13 @@ import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as Settings from "../serverSettings.ts";
 
 export function deletedProjectOverridePatch(entry: ProjectSettingsOverrides | undefined) {
-  // Keep cleanup policy for deleted threads; omitting providerInstances would preserve obsolete references in the merge.
+  // Keep cleanup policy for deleted threads; the merge would preserve the other two keys if they were omitted.
   return entry?.worktreeCleanup !== undefined
-    ? { worktreeCleanup: entry.worktreeCleanup, providerInstances: {} }
+    ? {
+        worktreeCleanup: entry.worktreeCleanup,
+        providerInstances: {},
+        ...(entry.savedValues && { savedValues: {} }),
+      }
     : null;
 }
 

@@ -265,6 +265,18 @@ export function bindings(
     return ownGrants(grants, binding?.target).map((g) => g.scope);
   }, publicResult);
 
+  const usableValues = Effect.fnUntraced(function* ({ threadId, foreign }: ComputeAuthority) {
+    if (foreign) return [];
+    const values = yield* ports.workspaces.savedValues(threadId);
+    return values.flatMap(({ name, enabled }) => (enabled ? [name] : []));
+  });
+  const savedValues = Effect.fn("ComputeService.savedValues")(function* (
+    actor: ComputeActor,
+    input: ComputeThreadInput,
+  ) {
+    return yield* usableValues(yield* authority(actor, input));
+  }, publicResult);
+
   const session = Effect.fn("ComputeService.session")(function* (
     actor: ComputeActor,
     { threadId, userInstructions }: Parameters<ComputeService["Service"]["session"]>[1],
@@ -294,11 +306,13 @@ export function bindings(
     const inherited =
       workspace?.parentSnapshot && (yield* store.snapshots.get(workspace.parentSnapshot))?.value;
     const { mayAsk, machines } = yield* policy.machines(live);
+    const names = yield* usableValues(live);
     const sandbox = (yield* store.targets.get(current.target.targetId))?.value;
     const host = machines.find(({ environmentId }) => environmentId === current.environmentId);
     return {
       ...(sandbox && { sandboxName: sandbox.name }),
       ...(host && { hostName: host.name }),
+      ...(names.length && { savedValues: names }),
       machines: mayAsk ? machines : machines.filter(({ access }) => access),
       ...(inherited &&
         inherited.entries.length && {
@@ -608,6 +622,7 @@ export function bindings(
     binding,
     authority,
     authorized,
+    savedValues,
     session,
     returned,
     attach,

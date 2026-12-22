@@ -296,7 +296,9 @@ function pickOverrideKeys(entry: ProjectSettingsOverrides | undefined, known: bo
   );
 }
 
-// Older clients omit providerInstances during whole-entry replacement; preserve it to avoid wiping overrides.
+// Older clients omit these keys during whole-entry replacement; preserve them to avoid wiping them.
+const KEPT_OVERRIDE_KEYS = ["providerInstances", "savedValues"] as const;
+
 function mergeProjectSettingsOverridesPatch(
   current: Readonly<Record<string, ProjectSettingsOverrides>>,
   patch: Readonly<Record<string, ProjectSettingsOverrides | null>>,
@@ -307,14 +309,16 @@ function mergeProjectSettingsOverridesPatch(
       next.delete(projectId);
       continue;
     }
-    const storedProviderInstances = current[projectId]?.providerInstances;
+    const stored = current[projectId];
     next.set(projectId, {
       // Preserve downgraded storage, but reject new unknown writes so clients can detect unsupported settings.
       ...pickOverrideKeys(current[projectId], false),
       ...pickOverrideKeys(entry, true),
-      ...(Object.hasOwn(entry, "providerInstances") || storedProviderInstances === undefined
-        ? {}
-        : { providerInstances: storedProviderInstances }),
+      ...Object.fromEntries(
+        KEPT_OVERRIDE_KEYS.flatMap((key) =>
+          Object.hasOwn(entry, key) || stored?.[key] === undefined ? [] : [[key, stored[key]]],
+        ),
+      ),
     });
   }
   return Object.fromEntries(next);

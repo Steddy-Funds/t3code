@@ -42,6 +42,8 @@ import type {
 import type * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
 
+import type { ComputeSavedValue } from "./SavedValues.ts";
+
 type Result<A> = Effect.Effect<A, ComputeFailure>;
 type Bytes = Stream.Stream<Uint8Array, ComputeFailure>;
 
@@ -80,6 +82,8 @@ export interface ComputeAuthority {
   readonly grants: ReadonlyArray<ComputeGrant>;
   /** One of the user's own threads: no delegated child, link, workflow step or guest's thread. */
   readonly own?: boolean;
+  /** Someone else can write in it, or in one it came from: a guest or another server. */
+  readonly foreign?: boolean;
 }
 
 export interface ComputePolicyPort {
@@ -221,6 +225,8 @@ export interface ComputeWorkspacePort {
     file: "log" | "instructions",
   ) => Result<{ readonly path: string; readonly sizeBytes: number } | null>;
   readonly skillDisabled: (threadId: ThreadId, name: string) => Result<boolean>;
+  /** Those of the thread's project, also the ones its agents may not use. */
+  readonly savedValues: (threadId: ThreadId) => Result<ReadonlyArray<ComputeSavedValue>>;
   readonly prepare: (
     access: ComputeWorkspaceAccess,
     source: ComputeWorkspaceSource,

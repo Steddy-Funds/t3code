@@ -85,6 +85,8 @@ export const ComputeFailureReason = Schema.Literals([
   /** Git still lists conflicts there, of a merge, rebase, cherry-pick or stash. */
   "merge",
   "submodule",
+  /** No saved value of that name may be used there. */
+  "saved_value",
 ]);
 export type ComputeFailureReason = typeof ComputeFailureReason.Type;
 
@@ -118,6 +120,8 @@ export const ComputeLeftOut = Schema.Struct({
        */
       reason: Schema.Literals(["size", "hard_link", "name", "link", "repository"]),
       sizeBytes: Schema.optionalKey(NonNegativeInt),
+      /** The saved value found in it. Nobody can have such a file saved, whatever `reason` says. */
+      savedValue: Schema.optionalKey(TrimmedNonEmptyString),
     }),
   ).check(Schema.isMaxLength(100)),
 });
@@ -698,6 +702,8 @@ export const ComputeSessionContext = Schema.Struct({
   /** Set if it is new since the thread's last run. */
   saveProblem: Schema.optionalKey(ComputeSaveProblem),
   savedAtMs: Schema.optionalKey(NonNegativeInt),
+  /** Names of the project's saved values that its commands may use. */
+  savedValues: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
 });
 export type ComputeSessionContext = typeof ComputeSessionContext.Type;
 

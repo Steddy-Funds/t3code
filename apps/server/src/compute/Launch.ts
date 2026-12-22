@@ -76,6 +76,7 @@ export function computeInstructions(context: ComputeSessionContext) {
     sandboxName,
     hostName,
     machines,
+    savedValues,
   } = context;
   const location = {
     provider: binding.provider,
@@ -88,6 +89,7 @@ export function computeInstructions(context: ComputeSessionContext) {
     roots: binding.roots,
     authorized: grants.map((grant) => grant.scope),
     machines,
+    savedValues,
   };
   return [
     "This thread works in a T3 sandbox. There is no sudo, apt or Docker in it: install packages with npm, pip and the like, into the project or the home folder. A move to another sandbox leaves behind what Git ignores, such as node_modules.",
@@ -99,6 +101,9 @@ export function computeInstructions(context: ComputeSessionContext) {
     "Work leaves the sandbox in three steps: commit (Git has the user's name and email if their machine has them, so set neither; if a commit fails without them, ask the user for both), call push_compute_commits, then open the pull request with pull_request_create. `git push`, `gh` and any other login do not work here.",
     machines?.length
       ? "`machines` below are the user's own, outside this sandbox. One with `access` is yours to use until it expires: pass its target to a compute tool. For another, call request_machine_access when the work needs what only that machine has, such as a login, `gh`, `orch` or Docker, and go on with the rest until the answer comes."
+      : "",
+    savedValues?.length
+      ? "`savedValues` below are the names of logins and keys the user saved for this project. A command that needs one gets it only if you name it in `savedValues` of compute_exec, compute_test or compute_service, as an environment variable of that name. Have the program read the variable: in `.npmrc`, for example, write `${NPM_TOKEN}` as it is. T3 shows `***` where a value would appear in what you read. It neither saves nor pushes a file that holds one, so put no value in a file of the project."
       : "",
     startChanges ? startChangesText[startChanges] : "",
     JSON.stringify(location),
@@ -124,9 +129,10 @@ const leftReasons = {
 };
 
 function leftList({ count, files }: ComputeLeftOut, roots: readonly string[]) {
-  const named = files.slice(0, 10).map(({ root, path, reason, sizeBytes }) => {
+  const named = files.slice(0, 10).map(({ root, path, reason, sizeBytes, savedValue }) => {
     const size = sizeBytes === undefined ? "" : ` (${formatBytes(sizeBytes)})`;
-    return `- ${roots[root] ?? "."}/${path}${size}: ${leftReasons[reason]}`;
+    const why = savedValue ? `it holds the saved value ${savedValue}` : leftReasons[reason];
+    return `- ${roots[root] ?? "."}/${path}${size}: ${why}`;
   });
   return [...named, ...(count > named.length ? [`- and ${count - named.length} more`] : [])].join(
     "\n",
@@ -137,7 +143,7 @@ function leftList({ count, files }: ComputeLeftOut, roots: readonly string[]) {
 function leftOutText({ leftOut, binding }: ComputeSessionContext) {
   if (!leftOut) return "";
   const has = (...reasons: ReadonlyArray<keyof typeof leftReasons>) =>
-    leftOut.files.some(({ reason }) => reasons.includes(reason));
+    leftOut.files.some(({ reason, savedValue }) => !savedValue && reasons.includes(reason));
   return [
     `T3 saves this sandbox after each turn, and these are not in the save. They are lost when the sandbox ends:\n${leftList(leftOut, binding.roots)}`,
     has("size", "hard_link", "name")
@@ -145,6 +151,9 @@ function leftOutText({ leftOut, binding }: ComputeSessionContext) {
       : "",
     has("link", "repository")
       ? "Nobody can have a link or repository like that saved. Let Git ignore it if it can be made again. If work in it would be lost, tell the user."
+      : "",
+    leftOut.files.some(({ savedValue }) => savedValue)
+      ? "Nobody can have a file saved that holds a saved value. Do not commit it either: T3 would refuse to push. Take the value out and have the program read the environment variable."
       : "",
   ]
     .filter(Boolean)

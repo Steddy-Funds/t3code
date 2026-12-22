@@ -13,6 +13,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
 import { failure, fingerprint } from "../Core.ts";
+import { findSavedValue, type ComputeSavedValue } from "../SavedValues.ts";
 import type { Blobs } from "./Blobs.ts";
 import {
   git,
@@ -155,6 +156,8 @@ export interface CommitImport {
   readonly apply: boolean;
   /** Returns the checked commits as a pack. */
   readonly packed?: boolean | undefined;
+  /** No commit may hold one of these. */
+  readonly values?: readonly ComputeSavedValue[];
   readonly received: {
     readonly head: string;
     readonly uncommitted: number;
@@ -276,7 +279,7 @@ export async function importCommits(
   input: CommitImport,
   blobs: Blobs,
 ): Promise<ComputeCommits & { readonly pack?: ComputeDigest }> {
-  const { cwd, scratch, start, branch, tip, apply, packed, received } = input;
+  const { cwd, scratch, start, branch, tip, apply, packed, received, values = [] } = input;
   const { uncommitted, ahead, packs, cut, changes } = received;
   let { head } = received;
   const project: GitOptions = { cwd };
@@ -362,9 +365,13 @@ export async function importCommits(
   for (const { commit } of files ?? []) changed.set(commit, (changed.get(commit) ?? 0) + 1);
   outcome.commits = commits.map((commit) => ({ ...commit, files: changed.get(commit.id) ?? 0 }));
   if (!files) return refuse("missing_content");
-  const report = (rule: ComputeCommitProblem["rule"], { commit, path }: Introduced) =>
-    problems.push({ rule, commit, ...(path ? { path } : {}) });
-  const small = new Map<string, Introduced[]>();
+  const report = (
+    rule: ComputeCommitProblem["rule"],
+    { commit, path }: Introduced,
+    savedValue?: string,
+  ) =>
+    problems.push({ rule, commit, ...(path ? { path } : {}), ...(savedValue && { savedValue }) });
+  const toRead = new Map<string, Introduced[]>();
   for (const file of files) {
     const { path, mode, before, object } = file;
     if (mode === gitlink || before.includes(gitlink) || path === ".gitmodules")
@@ -376,17 +383,25 @@ export async function importCommits(
       // The sandbox knows the IDs of files it never got. Naming one would publish that file.
       const size = sizes.get(object) ?? -1;
       if (size < 0) report("missing_content", file);
-      else if (size <= smallBlob) small.set(object, [...(small.get(object) ?? []), file]);
-      else if (mode === symlink) report("unsafe_link", file);
+      else if (size > smallBlob && mode === symlink) report("unsafe_link", file);
+      else if (size <= smallBlob || values.length)
+        toRead.set(object, [...(toRead.get(object) ?? []), file]);
     }
   }
   let known: Set<string> | null = null;
-  await gitBlobs([...small.keys()], view, async (id, _size, content) => {
+  await gitBlobs([...toRead.keys()], view, async (id, size, content) => {
     const chunks: Buffer[] = [];
-    for await (const bytes of content) chunks.push(bytes);
+    const kept = async function* () {
+      for await (const bytes of content) {
+        if (size <= smallBlob) chunks.push(bytes);
+        yield bytes;
+      }
+    };
+    const value = await findSavedValue(kept(), values);
     const text = Buffer.concat(chunks).toString("utf8");
-    for (const file of small.get(id) ?? []) {
-      if (file.mode === symlink) {
+    for (const file of toRead.get(id) ?? []) {
+      if (value) report("withheld_file", file, value);
+      else if (file.mode === symlink) {
         if (!safeLink(file.path ?? "", text)) report("unsafe_link", file);
       } else if (text.startsWith(lfsPointer)) {
         // The file behind a new pointer is only in the sandbox. A moved pointer's is not.
@@ -438,7 +453,7 @@ export async function importCommits(
 
 /** What is wrong and what to change, for whoever made the commits. */
 export function problemText(
-  { rule, commit, path, count: total }: ComputeCommitProblem,
+  { rule, commit, path, count: total, savedValue }: ComputeCommitProblem,
   { branch, base, commits }: Pick<ComputeCommits, "branch" | "base" | "commits">,
 ): string {
   const id = commit.slice(0, 12);
@@ -456,6 +471,8 @@ export function problemText(
     case "checked_out":
       return `Branch ${branch} is checked out in a folder on the user's machine, so T3 does not move it. The user has to switch that folder to another branch first.`;
     case "withheld_file":
+      if (savedValue)
+        return `${where} adds or changes ${file}, which holds the saved value ${savedValue}. T3 never takes one out of a sandbox. Have the program read it from the environment variable. ${rewrite}`;
       return `${where} adds or changes ${file}. Files with this name can hold credentials, so T3 never takes them out of a sandbox. Leave the file out. ${rewrite}`;
     case "missing_content":
       return `${where} contains ${file}, but its content is not in this sandbox, because the user's machine kept it back. Leave the file out. ${rewrite}`;

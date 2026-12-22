@@ -1,17 +1,21 @@
-import type {
-  ChatAttachment,
-  ComputeBinding,
-  ComputeCommitProblem,
-  ComputeCommits,
-  ComputeDigest,
-  ComputeRunRecord,
-  ComputeSkillBundle,
-  ComputeSkillSource,
-  ComputeSnapshotManifest,
-  ComputeWorkspace,
-  ComputeWorkspaceSource,
-  ServerProviderSkill,
-  ThreadId,
+import * as NodeFS from "node:fs";
+
+import {
+  isSavedValueLength,
+  savedValueNameProblem,
+  type ChatAttachment,
+  type ComputeBinding,
+  type ComputeCommitProblem,
+  type ComputeCommits,
+  type ComputeDigest,
+  type ComputeRunRecord,
+  type ComputeSkillBundle,
+  type ComputeSkillSource,
+  type ComputeSnapshotManifest,
+  type ComputeWorkspace,
+  type ComputeWorkspaceSource,
+  type ServerProviderSkill,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { applyThreadToolOverrides, isSkillDisabled } from "@t3tools/shared/agentTools";
 import { normalizeGitRemoteUrl } from "@t3tools/shared/git";
@@ -41,6 +45,7 @@ import type {
 } from "../ComputePorts.ts";
 import { ComputeStore } from "../ComputeStore.ts";
 import { failure, fingerprint, required, written } from "../Core.ts";
+import { findSavedValue } from "../SavedValues.ts";
 import {
   approvedSkills as buildApproved,
   buildSkillBundle,
@@ -61,6 +66,7 @@ import {
   readBase,
   readManifest,
   withheldFields,
+  withoutFiles,
   type ManifestContent,
 } from "./Manifest.ts";
 import { makePublish } from "./Publish.ts";
@@ -197,6 +203,42 @@ const make = Effect.gen(function* () {
     return base.commit ? { ...workspace, startCommit: base.commit } : workspace;
   });
 
+  const savedValues = Effect.fn("ComputeWorkspaces.savedValues")(function* (threadId: ThreadId) {
+    const { projectId } = yield* storage(projections.getThread(threadId));
+    const { projectSettingsOverrides } = yield* storage(settings.getSettings);
+    const saved = projectSettingsOverrides[projectId]?.savedValues ?? {};
+    return Object.entries(saved).flatMap(([name, { value, enabled }]) =>
+      savedValueNameProblem(name) || !isSavedValueLength(value) ? [] : [{ name, value, enabled }],
+    );
+  });
+
+  /** For each thread, the files of its last save that held none of these values. */
+  const searched = new Map<ThreadId, { readonly values: string; readonly files: Set<string> }>();
+  /** The worker can't know a project's values, so what holds one is taken out here. */
+  const withoutValues = Effect.fn("ComputeWorkspaces.withoutValues")(function* (
+    threadId: ThreadId,
+    manifest: ManifestContent,
+  ) {
+    const values = yield* savedValues(threadId);
+    if (!values.length) return manifest;
+    const key = fingerprint(values);
+    const before = searched.get(threadId);
+    const files = new Set<string>();
+    const found = new Map<string, string>();
+    yield* attempt(async () => {
+      for (const id of entryBlobs(manifest)) {
+        const value =
+          before?.values === key && before.files.has(id)
+            ? null
+            : await findSavedValue(NodeFS.createReadStream(blobs.path(id)), values);
+        if (value) found.set(id, value);
+        else files.add(id);
+      }
+    });
+    searched.set(threadId, { values: key, files });
+    return withoutFiles(manifest, found);
+  });
+
   const capture = Effect.fn("ComputeWorkspaces.capture")(function* (
     access: ComputeWorkspaceAccess,
     asked: ComputeCaptureRequest,
@@ -231,7 +273,10 @@ const make = Effect.gen(function* () {
         if (value.kind === "file" && (await blobs.size(value.digest)) !== value.sizeBytes)
           throw failure("snapshot_mismatch", "digest");
     });
-    return { ...manifest, digest: result.digest, verifiedAtMs: yield* Clock.currentTimeMillis };
+    const saved = yield* withoutValues(access.threadId, manifest);
+    const digest =
+      saved === manifest ? result.digest : yield* attempt(() => blobs.put(manifestBytes(saved)));
+    return { ...saved, digest, verifiedAtMs: yield* Clock.currentTimeMillis };
   });
 
   const commitsTo = Effect.fn("ComputeWorkspaces.commitsTo")(function* (
@@ -264,13 +309,17 @@ const make = Effect.gen(function* () {
     if (!head) return yield* failure("not_found", "workspace");
     if (expectedHead && expectedHead !== head) return yield* failure("busy", "workspace");
     if ("request" in from) yield* download(from, packs);
+    const values = yield* savedValues(threadId);
     const received = { ...result, head, changes: uncommitted ? result.changes : [] };
     const found = yield* Effect.scoped(
       fileSystem.makeTempDirectoryScoped({ directory: path.join(stateDir, "compute") }).pipe(
         storage,
         Effect.flatMap((scratch) =>
           attempt(() =>
-            importCommits({ cwd, scratch, start, branch, tip, apply, packed, received }, blobs),
+            importCommits(
+              { cwd, scratch, start, branch, tip, apply, packed, received, values },
+              blobs,
+            ),
           ),
         ),
       ),
@@ -596,6 +645,7 @@ const make = Effect.gen(function* () {
     context,
     approvedSkills,
     skillDisabled,
+    savedValues,
     keptBytes,
     runFile,
   });

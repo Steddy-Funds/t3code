@@ -43,6 +43,9 @@ export const readThread = Effect.fn("ComputePolicy.readThread")(function* (
 const isLocal = (thread: OrchestrationV2AppThread) =>
   !thread.linkOrigin && !thread.delegatedFrom && !thread.workflowRun && !thread.guestShare;
 
+const isForeign = (thread: OrchestrationV2AppThread) =>
+  Boolean(thread.linkOrigin || thread.delegatedFrom || thread.guestShare);
+
 /** A top-level thread of this server that is not a fork, whoever started it. */
 export const ownPrimary = (thread: OrchestrationV2AppThread) =>
   thread.lineage.parentThreadId === null &&
@@ -230,6 +233,7 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
     interactionMode,
     grants,
     own,
+    foreign: chain.some(({ thread }) => isForeign(thread)),
     policyRevision: Number.parseInt(revision.slice(0, 12), 16) + 1,
   } satisfies ComputeAuthority;
 }, publicResult);

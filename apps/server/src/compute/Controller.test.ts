@@ -417,13 +417,15 @@ const fixture = Effect.fn("compute.fixture")(function* (
           verifiedAtMs: now,
         }),
       restore: (access, manifest) =>
-        Effect.succeed({
-          workspaceId: access.workspaceId,
-          target: access.target,
-          roots,
-          revision: manifest.revision,
-          snapshotDigest: manifest.digest,
-        }),
+        state.fail
+          ? Effect.fail(failure("unavailable", "workspace"))
+          : Effect.succeed({
+              workspaceId: access.workspaceId,
+              target: access.target,
+              roots,
+              revision: manifest.revision,
+              snapshotDigest: manifest.digest,
+            }),
     },
   };
   return {
@@ -817,6 +819,8 @@ it.effect.each(["hourly", "free"] as const)("stops an unused %s sandbox", (price
     const run = runOf(threadId, { endedAtMs: now + 80 * minute, outcome: "succeeded" });
     yield* store.runs.insert({ ...run, target: ref(created) });
     assert.isFalse(yield* at(135));
+    const [idle] = (yield* service.inventory(admin)).items;
+    assert.equal(idle?.idleSinceMs, now + 80 * minute);
 
     reachable = false;
     assert.equal(tries, 0);
@@ -1278,15 +1282,6 @@ it.effect("seals a failed prepare and publishes only an approved verified recove
     const digest = result.snapshot.digest;
     const again = { threadId, bindingRevision: status.revision, clientRequestId: "unchanged" };
     assert.deepEqual(yield* service.capture(owner, again), result);
-    // Its sandbox stops. The snapshot is still there to read and to continue from.
-    state.targets = [{ ...docker, channelReady: false, connection: "lost" }, boat];
-    yield* service.list(owner, { threadId });
-    assert.equal((yield* service.binding(owner, { threadId })).connection, "stopped");
-    const page = yield* service.snapshot(owner, { threadId, digest, offset: 0, limit: 20 });
-    assert.equal(page.entries[0]?.value.kind, "deleted");
-    assert.equal(page.snapshot.withheldCount, 5000);
-    assert.lengthOf(page.withheld, 100);
-    assert.deepEqual(page.withheld[0], { root: 0, path: ".env.0" });
     const replace = {
       threadId,
       bindingRevision: status.revision,
@@ -1298,7 +1293,16 @@ it.effect("seals a failed prepare and publishes only an approved verified recove
       (yield* service.replace(owner, replace).pipe(Effect.flip)).code,
       "approval_required",
     );
-    const restored = yield* service.replace(admin, { ...replace, acceptRecoveryGap: true });
+    // Its sandbox stops. The snapshot is still there to read and to continue from.
+    state.targets = [{ ...docker, channelReady: false, connection: "lost" }, boat];
+    yield* service.list(owner, { threadId });
+    assert.equal((yield* service.binding(owner, { threadId })).connection, "stopped");
+    const page = yield* service.snapshot(owner, { threadId, digest, offset: 0, limit: 20 });
+    assert.equal(page.entries[0]?.value.kind, "deleted");
+    assert.equal(page.snapshot.withheldCount, 5000);
+    assert.lengthOf(page.withheld, 100);
+    assert.deepEqual(page.withheld[0], { root: 0, path: ".env.0" });
+    const restored = yield* service.replace(owner, replace);
     assert.equal(restored.binding?.target.targetId, boat.targetId);
     assert.notEqual(restored.binding?.workspaceId, status.binding?.workspaceId);
     assert.equal(restored.binding?.snapshotDigest, digest);
@@ -1308,6 +1312,50 @@ it.effect("seals a failed prepare and publishes only an approved verified recove
         .pipe(Effect.flip)).code,
       "stale_binding",
     );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("goes on in a new sandbox from the last snapshot once the old one is gone", () =>
+  Effect.gen(function* () {
+    const { service, state, store } = yield* fixture([docker, boat]);
+    const { revision: bindingRevision } = yield* service.bind(owner, bind);
+    const { revision } = yield* service.bind(other, { ...bind, threadId: otherId });
+    yield* service.capture(owner, { threadId, bindingRevision, clientRequestId: "last" });
+    const next = { threadId, bindingRevision, target: ref(boat) };
+    const go = (clientRequestId: string) => service.continueIn(owner, { ...next, clientRequestId });
+    assert.equal((yield* go("early").pipe(Effect.flip)).code, "busy");
+
+    const old = (yield* store.targets.get(docker.targetId))!;
+    const stopped = { ...old.value, status: "stopped" as const };
+    yield* store.targets.replace(stopped, old.version);
+    state.targets = [stopped, boat];
+    for (const { value, version } of yield* store.grants.forThread(threadId))
+      if (value.scope.kind === "sandbox" && value.scope.target.targetId === docker.targetId)
+        yield* store.grants.replace({ ...value, revokedAtMs: now }, version);
+    state.fail = true;
+    assert.equal((yield* go("lost").pipe(Effect.flip)).code, "unavailable");
+    const kept = yield* service.binding(owner, { threadId });
+    assert.deepInclude(kept.binding, { state: "bound", target: ref(docker) });
+    state.fail = false;
+    const { status, savedAtMs, withheldCount } = yield* go("now");
+    assert.deepInclude(status.binding, { state: "bound", target: ref(boat) });
+    assert.equal(status.binding?.snapshotDigest, kept.binding?.snapshotDigest);
+    assert.deepEqual([savedAtMs, withheldCount], [now, 5000]);
+
+    // Nothing was saved, so it starts from a commit again.
+    const unsaved = { ...next, threadId: otherId, bindingRevision: revision };
+    assert.deepInclude(
+      yield* service.continueIn(other, { ...unsaved, clientRequestId: "a" }).pipe(Effect.flip),
+      { code: "not_found", reason: "digest" },
+    );
+    const again = yield* service.bind(other, {
+      ...bind,
+      threadId: otherId,
+      expectedRevision: revision,
+      clientRequestId: "b",
+      target: ref(boat),
+    });
+    assert.deepInclude(again.binding, { state: "bound", target: ref(boat) });
   }).pipe(Effect.provide(layer)),
 );
 

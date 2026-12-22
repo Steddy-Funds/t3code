@@ -2,6 +2,7 @@ import type {
   ComputeBinding,
   ComputeBindingStatus,
   ComputeBindInput,
+  ComputeContinueInput,
   ComputeFailure,
   ComputeOperationId,
   ComputeReplaceInput,
@@ -35,7 +36,7 @@ import {
   written,
 } from "./Core.ts";
 import type { jobs } from "./Jobs.ts";
-import { connectionOf } from "./Placement.ts";
+import { connectionOf, hasEnded } from "./Placement.ts";
 import { stopOf } from "./Reclaim.ts";
 import { awaitConnection, refresh, type ControllerPorts } from "./Routing.ts";
 import {
@@ -173,6 +174,12 @@ export function bindings(
     };
   }, publicResult);
 
+  /** Whether the sandbox a thread is bound to is gone for good. Then nothing newer is left behind. */
+  const gone = Effect.fn("ComputeController.gone")(function* ({ target }: ComputeBinding) {
+    const row = yield* store.targets.get(target.targetId);
+    return !row || hasEnded(row.value, target, yield* Clock.currentTimeMillis);
+  });
+
   const prepare = Effect.fn("ComputeController.prepare")(function* (
     actor: ComputeActor,
     input: ComputeBindInput | ComputeReplaceInput,
@@ -192,6 +199,7 @@ export function bindings(
       replace ? input.bindingRevision : input.expectedRevision,
     );
     const prior = status.binding;
+    const over = prior !== null && (yield* gone(prior));
     let snapshot: ComputeSnapshotManifest | null = null;
     if (replace) {
       if (
@@ -200,7 +208,8 @@ export function bindings(
         sameTarget(prior.target, target)
       )
         return yield* failure("stale_binding", "workspace");
-      if (!sandboxScope(authority, prior.target, "replace"))
+      // The right to the old sandbox ended with it.
+      if (!over && !sandboxScope(authority, prior.target, "replace"))
         return yield* failure("denied", "grant");
       // Not the workspace's latest: a subagent in the same workspace saves its own snapshots.
       if (prior.snapshotDigest !== input.snapshotDigest)
@@ -209,11 +218,12 @@ export function bindings(
         .value;
       if (fingerprint(snapshot.bases.map((b) => b.root)) !== fingerprint(scope.roots))
         return yield* failure("snapshot_mismatch", "roots");
-      if (!input.acceptRecoveryGap || actor.kind !== "client")
+      if (!over && (!input.acceptRecoveryGap || actor.kind !== "client"))
         return yield* failure("approval_required", "recovery_gap");
     } else if (
       prior &&
-      (prior.state !== "blocked" || prior.snapshotDigest || !sameTarget(prior.target, target))
+      (prior.snapshotDigest ||
+        (!over && (prior.state !== "blocked" || !sameTarget(prior.target, target))))
     ) {
       return yield* failure("busy", "workspace");
     }
@@ -238,7 +248,7 @@ export function bindings(
       skillDigest: null,
     };
     const pending: ComputeBindingStatus =
-      replace && prior
+      prior && (replace || over)
         ? { ...status, binding: { ...prior, state: "replacing" } }
         : { threadId, revision, binding: next };
     yield* written(
@@ -250,7 +260,7 @@ export function bindings(
       yield* store.operations.insert({
         ...receipt,
         target,
-        binding: replace ? status : pending,
+        binding: replace || over ? status : pending,
         ...(actor.kind === "thread" && prior === null ? { ownMove: true } : {}),
       }),
     );
@@ -342,6 +352,23 @@ export function bindings(
     );
   }, publicResult);
 
+  const continueIn = Effect.fn("ComputeService.continueIn")(function* (
+    actor: ComputeActor,
+    input: ComputeContinueInput,
+  ) {
+    const { binding } = (yield* readBinding(store, input.threadId)).status;
+    if (!binding) return yield* failure("stale_binding", "workspace");
+    // A repeated request finds the thread already in its new sandbox.
+    if (!sameTarget(binding.target, input.target) && !(yield* gone(binding)))
+      return yield* failure("busy", "workspace");
+    const { snapshotDigest } = binding;
+    if (!snapshotDigest) return yield* failure("not_found", "digest");
+    const status = yield* bindOrReplace(actor, { ...input, snapshotDigest });
+    const { value } = yield* required(yield* store.snapshots.get(snapshotDigest), "digest");
+    const { verifiedAtMs: savedAtMs, withheld, withheldCount } = value;
+    return { status, savedAtMs, withheld, withheldCount };
+  }, publicResult);
+
   const unbind = Effect.fn("ComputeService.unbind")(function* (
     actor: ComputeActor,
     input: ComputeUnbindInput,
@@ -397,6 +424,7 @@ export function bindings(
     session,
     bind: bindOrReplace,
     replace: bindOrReplace,
+    continueIn,
     unbind,
   };
 }

@@ -29,6 +29,7 @@ import {
 } from "./Core.ts";
 import { requestCancel, type jobs } from "./Jobs.ts";
 import { inventoryView } from "./Placement.ts";
+import { idleSince } from "./Reclaim.ts";
 import { refresh, transport, type ControllerPorts } from "./Routing.ts";
 
 export function administration(
@@ -51,7 +52,14 @@ export function administration(
     return yield* store.transaction(
       Effect.gen(function* () {
         yield* reconcileHolds(store);
-        return inventoryView(yield* observe(store));
+        const view = inventoryView(yield* observe(store));
+        const items = yield* Effect.forEach(view.items, (item) =>
+          Effect.map(idleSince(store, item.target), (idleSinceMs) => ({
+            ...item,
+            ...(idleSinceMs && { idleSinceMs }),
+          })),
+        );
+        return { ...view, items };
       }),
     );
   }, publicResult);

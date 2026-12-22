@@ -201,6 +201,18 @@ export const ComputeReplaceInput = Schema.Struct({
 });
 export type ComputeReplaceInput = typeof ComputeReplaceInput.Type;
 
+/** Moves a thread whose sandbox is gone. Only the server asks for it. */
+export const ComputeContinueInput = Schema.Struct({ ...BoundRequest, target: ComputeTargetRef });
+export type ComputeContinueInput = typeof ComputeContinueInput.Type;
+export interface ComputeContinued {
+  readonly status: ComputeBindingStatus;
+  /** When the files were saved. */
+  readonly savedAtMs: number;
+  /** Files that were never saved because of their names. Ignored files are not listed. */
+  readonly withheld: ReadonlyArray<typeof ComputeWithheldFile.Type>;
+  readonly withheldCount: number;
+}
+
 export const ComputeRunInput = Schema.Struct({ threadId: ThreadId, attemptId: RunAttemptId });
 export type ComputeRunInput = typeof ComputeRunInput.Type;
 export const ComputeJobEventsInput = Schema.Struct({

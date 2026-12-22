@@ -324,7 +324,7 @@ it.effect("a parent's ended access or deletion takes nothing from its children",
 
 it.effect("lets full-access threads create without a grant only while the budget says so", () =>
   Effect.gen(function* () {
-    const { access, create, resolve, store } = yield* family;
+    const { access, create, remove, resolve, store } = yield* family;
     const adapterId = ComputeAdapterId.make("sbx:here");
     yield* store.adapters.insert({
       adapterId,
@@ -380,6 +380,24 @@ it.effect("lets full-access threads create without a grant only while the budget
       assert.deepEqual(yield* scopes(id), []);
       assert.isUndefined(yield* access(id));
     }
+    // A fork is a thread of its own, also once its source is gone. A side chat is not.
+    const lineage = {
+      rootThreadId: launched,
+      parentThreadId: launched,
+      relationshipToParent: "fork" as const,
+    };
+    const fork = ThreadId.make("fork");
+    const side = ThreadId.make("side");
+    const source = ThreadId.make("source");
+    yield* create(source, null, true, byAgent);
+    yield* setTo([]);
+    yield* create(fork, source, true, { lineage: { ...lineage, parentThreadId: source } });
+    yield* create(side, launched, true, { lineage: { ...lineage, sideChat: true } });
+    yield* setTo([adapterId]);
+    assert.deepEqual(yield* scopes(fork), [allowed]);
+    assert.deepEqual(yield* scopes(side), []);
+    yield* remove(source);
+    assert.deepEqual(yield* scopes(fork), [allowed]);
     // The owner's children were recorded before this, without it. A new child inherits it.
     assert.deepEqual(yield* scopes(child), [grant.scope]);
     const parent = yield* resolve(launched);

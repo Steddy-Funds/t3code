@@ -26,6 +26,8 @@ import type {
   ComputeOffloadInput,
   ComputePlaceInput,
   ComputeReleaseInput,
+  ComputeContinued,
+  ComputeContinueInput,
   ComputeReplaceInput,
   ComputeRevokeInput,
   ComputeRunInput,
@@ -117,6 +119,11 @@ export class ComputeService extends Context.Service<
     readonly snapshot: Call<ComputeSnapshotInput, ComputeSnapshotPage>;
     readonly offload: Call<ComputeOffloadInput, ComputeDispatchResult>;
     readonly replace: Call<ComputeReplaceInput, ComputeBindingStatus>;
+    /**
+     * Binds a thread whose sandbox is gone to another one, with its last snapshot. `busy` while the
+     * old one still runs. `not_found` without a snapshot: then `bind` from a commit.
+     */
+    readonly continueIn: Call<ComputeContinueInput, ComputeContinued>;
     readonly runRecord: Call<ComputeRunInput, ComputeRunRecord>;
   }
 >()("t3/compute/ComputeService") {}

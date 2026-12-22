@@ -45,6 +45,7 @@ const untouched: ComputeService["Service"] = {
   snapshot: unexpected,
   offload: unexpected,
   replace: unexpected,
+  continueIn: unexpected,
   runRecord: unexpected,
 };
 

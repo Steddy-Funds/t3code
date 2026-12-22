@@ -386,8 +386,14 @@ describe("ComputeWorkspaces", () => {
         const store = yield* ComputeStore.ComputeStore;
         const checkpointId = yield* addCheckpoint(project, "refs/t3/checkpoint");
         const revision = sandbox(dir, "work-a", { root: NodePath.join(dir, "from-revision") });
-        yield* workspaces.prepare(revision.access, { kind: "revision", commit: "HEAD" });
+        const chosen = { kind: "revision", commit: "HEAD", branch: "topic/chosen" } as const;
+        const invalid = yield* workspaces
+          .prepare(revision.access, { ...chosen, branch: "a..b" })
+          .pipe(Effect.flip);
+        assert.strictEqual(invalid.code, "denied");
+        yield* workspaces.prepare(revision.access, chosen);
         assert.strictEqual(git(revision.root, "rev-parse", "HEAD").trim(), commit);
+        assert.strictEqual(git(revision.root, "branch", "--show-current").trim(), chosen.branch);
         assert.strictEqual(text(revision.root, "run.sh"), "echo hi\n");
         assert.isFalse(exists(revision.root, "loose.md"));
         assert.isFalse(exists(revision.root, ".env"));

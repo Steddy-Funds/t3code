@@ -19,6 +19,7 @@ import {
   type ComputeGrant,
   type ComputeProcessOperation,
   type ComputeRawPeerRequest,
+  type ComputeSandboxPermission,
   type OrchestrationV2AppThread,
   type OrchestrationV2Run,
 } from "@t3tools/contracts";
@@ -531,8 +532,8 @@ it.effect("lets full-access threads create without a grant only while the budget
       },
     };
     yield* store.grants.insert(others);
-    const place = (id: ThreadId, operations: string[]) => ({
-      kind: "sandbox",
+    const place = (id: ThreadId, operations: ComputeSandboxPermission[]) => ({
+      kind: "sandbox" as const,
       target: ref(target),
       roots: [threadRoot(id)],
       operations,

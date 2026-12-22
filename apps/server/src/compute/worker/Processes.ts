@@ -151,7 +151,10 @@ bind "$0/shm" /dev/shm
 exec "$@"`;
 
 /** Starts a command as the job account, for good: no groups, and no way to gain privileges. */
-export const asAccount = ({ uid, gid, temporary }: JobAccount, command: Command): Command => [
+export const asAccount = (
+  { uid, gid, temporary }: JobAccount,
+  command: Readonly<Command>,
+): Command => [
   ...(temporary
     ? (["unshare", "--mount", "sh", "-c", OWN_TEMPORARY, temporary] as const)
     : ([] as const)),

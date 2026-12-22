@@ -995,7 +995,7 @@ it.effect.each(["free", "hourly"] as const)(
         target: ref(next),
         snapshotDigest: saved.snapshot.digest,
       });
-      assert.deepInclude(status.binding, { state: "bound", roots: binding.roots });
+      assert.deepInclude(status.binding, { state: "bound", roots: [own] });
       assert.equal(status.binding?.snapshotDigest, saved.snapshot.digest);
     }).pipe(Effect.provide(layer)),
 );
@@ -1835,7 +1835,7 @@ it.effect.each(["hourly", "free", "started", "task", "joined", "left"] as const)
       let reachable = true;
       let partly = false;
       let tries = 0;
-      yield* reclaim(ports, previews, (actor, input) => {
+      yield* reclaim(ports, previews, new Map(), (actor, input) => {
         tries++;
         if (!reachable) return Effect.fail(failure("unavailable", "channel"));
         return Effect.map(service.capture(actor, input), (result) =>

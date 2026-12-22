@@ -6,6 +6,7 @@ import type { ComputeTargetRef } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
+import { ChildProcessSpawner } from "effect/process";
 
 import { failure } from "../Core.ts";
 import { makeFileHelper } from "./FileHelper.ts";
@@ -72,11 +73,14 @@ const guarded = <A>(run: () => Promise<A>) =>
 export const makeAccounts = Effect.fn("ComputeWorker.accounts")(function* (options: {
   readonly target: ComputeTargetRef;
   readonly path: string;
+  /** Where this process, as root, looks for programs. */
+  readonly ownPath: string;
   readonly helper: readonly [string, ...string[]];
 }) {
-  const { target, path, helper } = options;
+  const { target, path, ownPath, helper } = options;
   yield* guarded(checkGuest);
   const scope = yield* Effect.scope;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const making = yield* Semaphore.make(1);
   const homes = new Map<string, JobHome>();
   return Effect.fn("ComputeWorker.account")(function* (roots: readonly string[]) {
@@ -92,9 +96,12 @@ export const makeAccounts = Effect.fn("ComputeWorker.accounts")(function* (optio
         const files = yield* makeFileHelper({
           target,
           // Jobs of the account can read this process's environment.
-          environment: { PATH: process.env.PATH ?? "", HOME: account.home },
+          environment: { PATH: ownPath, HOME: account.home },
           command: asAccount(account, helper),
-        }).pipe(Scope.provide(scope));
+        }).pipe(
+          Scope.provide(scope),
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        );
         const home = { account, files };
         homes.set(name, home);
         return home;

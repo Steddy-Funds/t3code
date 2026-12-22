@@ -1,7 +1,17 @@
 import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { awaitBound, createComputeEnvironmentAtoms } from "@t3tools/client-runtime/state/compute";
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import {
+  awaitBound,
+  type ComputePlaceOffer,
+  createComputeEnvironmentAtoms,
+} from "@t3tools/client-runtime/state/compute";
+import type {
+  EnvironmentId,
+  ProjectId,
+  ProviderInstanceId,
+  RuntimeMode,
+  ScopedThreadRef,
+} from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
@@ -54,4 +64,16 @@ export function useThreadCompute({ environmentId, threadId }: ScopedThreadRef) {
   return useEnvironmentQuery(
     supported ? computeEnvironment.binding({ environmentId, input: { threadId } }) : null,
   ).data;
+}
+
+/** Where a new thread like this one may run, or null where no sandbox is set up. */
+export function useNewThreadPlace(
+  _input: {
+    readonly environmentId: EnvironmentId;
+    readonly projectId: ProjectId;
+    readonly providerInstanceId: ProviderInstanceId;
+    readonly runtimeMode: RuntimeMode;
+  } | null,
+): ComputePlaceOffer | null {
+  return null;
 }

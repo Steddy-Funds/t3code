@@ -2764,7 +2764,7 @@ export default function ChatView(props: ChatViewProps) {
       : null,
   );
   const place = placeOffer
-    ? computePlace(placeOffer, draftThread?.place, activeWorktreePath)
+    ? computePlace(placeOffer, draftThread?.place, activeWorktreePath !== null)
     : undefined;
   // A sandbox starts from a base branch and leaves the checkout alone, as a new worktree does.
   const envMode: DraftThreadEnvMode =
@@ -2782,7 +2782,7 @@ export default function ChatView(props: ChatViewProps) {
       ? {
           offer: placeOffer,
           place,
-          blocked: computePlaceBlocked(placeOffer, draftThread?.place, activeWorktreePath),
+          blocked: computePlaceBlocked(placeOffer, draftThread?.place, activeWorktreePath !== null),
           base: activeThreadBranch,
         }
       : undefined;

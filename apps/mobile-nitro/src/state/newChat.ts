@@ -134,6 +134,20 @@ export function updateNewChat(patch: Partial<Omit<NewChatDraft, "threadId">>): v
   });
 }
 
+/** What the Workspace control offers. A sandbox starts from a base branch, as a worktree does. */
+export function chooseNewChatWorkspace(choice: "sandbox" | "local" | "worktree"): void {
+  const current = appAtomRegistry.get(newChatDraftAtom);
+  if (current === null) return;
+  const { pullRequestReference, ...rest } = current;
+  appAtomRegistry.set(newChatDraftAtom, {
+    ...rest,
+    // A pull request starts in a worktree on the machine.
+    ...(choice === "sandbox" || pullRequestReference === undefined ? {} : { pullRequestReference }),
+    place: choice === "sandbox" ? "sandbox" : "machine",
+    workspaceMode: choice === "sandbox" ? "worktree" : choice,
+  });
+}
+
 export function projectSettingsOf(config: ServerConfig | null, project: EnvironmentProject | null) {
   return resolveProjectSettings(
     config?.settings ?? DEFAULT_SERVER_SETTINGS,
@@ -205,8 +219,6 @@ export async function startNewChat(input: {
   readonly isGitRepo: boolean | null;
   /** A non-Git project folder whose tracked Git repositories can still get a worktree. */
   readonly tracksGitRepositories: boolean;
-  /** Where it runs; null on a server that offers no sandbox. */
-  readonly place: ComputePlace | null;
 }): Promise<{ readonly failure: string } | { readonly failure: null; readonly queued: boolean }> {
   const { draft, text } = input;
   if (draft.environmentId === null || draft.projectId === null) {
@@ -273,7 +285,7 @@ export async function startNewChat(input: {
     workspaceMode,
     branch,
     startFromOrigin,
-    ...(input.place === null ? {} : { place: input.place }),
+    ...(draft.place === null ? {} : { place: draft.place }),
     ...(workspaceMode === "worktree" && draft.repositories !== null
       ? { repositories: draft.repositories }
       : {}),

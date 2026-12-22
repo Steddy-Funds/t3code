@@ -286,9 +286,9 @@ export interface ComputePlaceOffer {
 export const computePlace = (
   offer: ComputePlaceOffer,
   chosen: ComputePlace | undefined,
-  worktreePath: string | null,
+  worktreePicked: boolean,
 ): ComputePlace =>
-  "code" in offer.sandbox || worktreePath !== null ? "machine" : (chosen ?? offer.default);
+  "code" in offer.sandbox || worktreePicked ? "machine" : (chosen ?? offer.default);
 
 export const computeNewSandboxLabel = (resolve: M) => resolve(msg("New sandbox"));
 
@@ -296,12 +296,9 @@ export const computeNewSandboxLabel = (resolve: M) => resolve(msg("New sandbox")
 export const computePlaceBlocked = (
   offer: ComputePlaceOffer,
   chosen: ComputePlace | undefined,
-  worktreePath: string | null,
+  worktreePicked: boolean,
 ) =>
-  "code" in offer.sandbox &&
-  offer.default === "sandbox" &&
-  chosen !== "machine" &&
-  worktreePath === null
+  "code" in offer.sandbox && offer.default === "sandbox" && chosen !== "machine" && !worktreePicked
     ? offer.sandbox
     : undefined;
 
@@ -335,6 +332,18 @@ export const computeUncommittedLabel = (count: number, resolve: M) =>
       {
         one: part`${{ count }} uncommitted change stays behind`,
         other: part`${{ shown: computeUncommittedCount(count) }} uncommitted changes stay behind`,
+      },
+    )}`,
+  );
+
+/** `computeUncommittedLabel` where a line is short. */
+export const computeUncommittedShortLabel = (count: number, resolve: M) =>
+  resolve(
+    msg`${plural(
+      { count },
+      {
+        one: part`${{ count }} stays behind`,
+        other: part`${{ shown: computeUncommittedCount(count) }} stay behind`,
       },
     )}`,
   );

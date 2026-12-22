@@ -107,9 +107,7 @@ const boundary = Effect.fn("ComputeTools.boundary")(function* (
     return { compute: grants.length ? "granted" : "restricted" };
   if (!grants.length) return {};
   if (grants.every(({ issuer }) => issuer === "setting")) return { compute: "offered" };
-  return isFull(authority) && !grants.some(isRaw)
-    ? { compute: "open" }
-    : { compute: "granted" };
+  return isFull(authority) && !grants.some(isRaw) ? { compute: "open" } : { compute: "granted" };
 }, publicResult);
 
 export const makeBoundary = Effect.gen(function* () {

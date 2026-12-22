@@ -140,10 +140,10 @@ function GrantRow({
           ? gt`Puts files in one folder, runs nothing`
           : gt`Puts files in one folder and runs one command there`
         : scope.operations.includes("exec")
-        ? gt`Runs commands on the whole machine`
-        : scope.operations.includes("write")
-          ? gt`Reads and changes files, runs nothing`
-          : gt`Reads files, runs nothing`;
+          ? gt`Runs commands on the whole machine`
+          : scope.operations.includes("write")
+            ? gt`Reads and changes files, runs nothing`
+            : gt`Reads files, runs nothing`;
   const confirmRevoke = async () => {
     const confirmed = await ensureLocalApi().dialogs.confirm(
       gt`Revoke access to ${{ name }}?\nEverything still running with this access stops, including in threads this one started. It can take a moment until that is confirmed.`,

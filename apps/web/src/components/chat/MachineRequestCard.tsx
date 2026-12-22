@@ -73,7 +73,7 @@ function PendingMachineRequest({
   const send = useAtomCommand(computeEnvironment.answerMachine, { reportFailure: false });
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { title, reach, then } = machineRequestCopy(request, agent, m);
+  const { title, reach, runs } = machineRequestCopy(request, agent, m);
   const answer = async (choice: "allow" | "decline") => {
     setPending(true);
     setError(null);
@@ -107,13 +107,13 @@ function PendingMachineRequest({
             </li>
           ))}
         </ul>
-        {then ? <p>{then.note}</p> : null}
-        {then?.command === undefined ? null : (
+        {runs ? <p>{runs.note}</p> : null}
+        {runs?.command === undefined ? null : (
           <pre
             dir="ltr"
             className="rounded-md bg-muted px-2 py-1.5 font-mono whitespace-pre-wrap wrap-anywhere text-foreground"
           >
-            {then.command}
+            {runs.command}
           </pre>
         )}
       </div>

@@ -68,7 +68,7 @@ function PendingMachineRequest({
   const mayAllow = useAtomValue(computeEnvironment.grant.permissionAtom(environmentId));
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { title, reach, then } = machineRequestCopy(request, agent, m);
+  const { title, reach, runs } = machineRequestCopy(request, agent, m);
   const answer = async (choice: "allow" | "decline") => {
     setPending(true);
     setError(null);
@@ -93,15 +93,15 @@ function PendingMachineRequest({
         </Text>
       </View>
       <RequestNote>{[reach, ...request.folders].join("\n")}</RequestNote>
-      {then ? <RequestNote>{then.note}</RequestNote> : null}
-      {then?.command === undefined ? null : (
+      {runs ? <RequestNote>{runs.note}</RequestNote> : null}
+      {runs?.command === undefined ? null : (
         <Text
           {...(monoFont === undefined ? {} : { font: monoFont })}
           fontSize={12}
           lineHeight={17}
           color={theme.foreground}
         >
-          {then.command}
+          {runs.command}
         </Text>
       )}
       <RequestError message={error} />

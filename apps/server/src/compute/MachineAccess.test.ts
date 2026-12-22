@@ -627,10 +627,7 @@ it.live("deploys in Auto to the one folder and with the one command an administr
     );
     yield* Effect.promise(() => NodeFSP.mkdir(NodePath.join(home, "own")));
     yield* Effect.promise(() => NodeFSP.writeFile(NodePath.join(home, "own", "file"), "mine"));
-    assert.equal(
-      yield* refusal(ask("taken", { folders: ["~/own"], deploy: {} })),
-      "busy roots",
-    );
+    assert.equal(yield* refusal(ask("taken", { folders: ["~/own"], deploy: {} })), "busy roots");
 
     yield* allow("once", "echo run >> ../runs; mkfifo ../ends; cat app.js");
     const runs = () => NodeFS.readFileSync(NodePath.join(home, "apps", "runs"), "utf8");
@@ -691,7 +688,10 @@ it.live("deploys in Auto to the one folder and with the one command an administr
       inheritedGrantIds: (yield* live).map(({ grantId }) => grantId),
       createdAtMs: 1,
     });
-    const { grants } = yield* service.authority({ kind: "t3", threadId: child }, { threadId: child });
+    const { grants } = yield* service.authority(
+      { kind: "t3", threadId: child },
+      { threadId: child },
+    );
     assert.deepEqual(
       grants.filter(({ scope }) => scope.kind === "raw"),
       [],

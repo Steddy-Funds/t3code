@@ -42,7 +42,7 @@ export function machineRequestDisplay(
   }
 }
 
-/** Who asks for what on which machine, and what a yes gives. `then` comes after the folders. */
+/** Who asks for what on which machine, and what a yes gives. `runs` comes after the folders. */
 export function machineRequestCopy(
   { access, deploy, machineName: machine }: ComputeMachineRequest,
   agent: string,
@@ -50,13 +50,13 @@ export function machineRequestCopy(
 ): {
   readonly title: string;
   readonly reach: string;
-  readonly then?: { readonly note: string; readonly command?: string };
+  readonly runs?: { readonly note: string; readonly command?: string };
 } {
   if (deploy)
     return {
       title: resolve(msg`${{ agent }} asks to put files on ${{ machine }}`),
       reach: resolve(msg("It can replace what is in this folder, as often as it needs:")),
-      then:
+      runs:
         deploy.command === undefined
           ? { note: resolve(msg("It can run nothing there.")) }
           : {

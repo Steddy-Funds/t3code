@@ -72,7 +72,7 @@ function PendingMachineRequest({
   const send = useAtomCommand(computeEnvironment.answerMachine, { reportFailure: false });
   const [busy, setBusy] = useState<"allow" | "decline" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { title, reach, then } = machineRequestCopy(request, agent, m);
+  const { title, reach, runs } = machineRequestCopy(request, agent, m);
   const answer = async (choice: "allow" | "decline") => {
     setBusy(choice);
     setError(null);
@@ -97,12 +97,10 @@ function PendingMachineRequest({
             {folder}
           </Text>
         ))}
-        {then ? (
-          <Text className="font-sans text-xs text-foreground-muted">{then.note}</Text>
-        ) : null}
-        {then?.command === undefined ? null : (
+        {runs ? <Text className="font-sans text-xs text-foreground-muted">{runs.note}</Text> : null}
+        {runs?.command === undefined ? null : (
           <Text className="font-mono text-xs text-foreground" selectable>
-            {then.command}
+            {runs.command}
           </Text>
         )}
       </View>

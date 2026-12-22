@@ -565,6 +565,7 @@ export function bindings(
     state: Preparing,
     workspace: ComputeWorkspace,
     skillDigest: string | null,
+    withUncommitted: boolean,
   ) {
     const { next, revision, receipt, snapshot, after, planned } = state;
     const live = yield* policy.resolve(actor, next.threadId);
@@ -596,6 +597,7 @@ export function bindings(
     const restored = machine !== undefined && machine.snapshotDigest === snapshot?.digest;
     const { startCommit: commit, startBranch: branch } = workspace;
     const first = !machine && !before && status.switching?.to === "sandbox" && commit;
+    const wasOn = status.switching?.wasOn;
     const result: ComputeBindingStatus = {
       ...(snapshot && status.work ? { work: status.work } : carried(status)),
       ...(machine && {
@@ -614,7 +616,16 @@ export function bindings(
           atMs: yield* Clock.currentTimeMillis,
           machine: yield* policy.thisMachine,
           branches: [],
-          started: { commit, ...(branch && { branch }) },
+          started: {
+            commit,
+            ...(branch && { branch }),
+            ...(wasOn && wasOn !== branch && { wasOn }),
+            ...(!withUncommitted
+              ? { uncommitted: "stayed" as const }
+              : workspace.changesFrom && {
+                  uncommitted: workspace.changesOwn ? ("own" as const) : ("shared" as const),
+                }),
+          },
         },
       }),
       ...(machine?.snapshotDigest && !restored && { onMachine: machine }),
@@ -681,7 +692,15 @@ export function bindings(
           "parentSnapshot" in input && !input.own
             ? { ...taken, parentSnapshot: input.parentSnapshot }
             : workspace;
-        return yield* store.transaction(publish(actor, state, filled, context.skillDigest));
+        return yield* store.transaction(
+          publish(
+            actor,
+            state,
+            filled,
+            context.skillDigest,
+            "uncommitted" in input && input.uncommitted !== undefined,
+          ),
+        );
       }, publicResult),
       (result, exit) => {
         if ("replayed" in result || Exit.isSuccess(exit)) return Effect.void;

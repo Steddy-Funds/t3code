@@ -138,6 +138,8 @@ export const make = Effect.gen(function* () {
 
   const projectProblem = Effect.fn("SandboxThreadStart.projectProblem")(function* (
     projectId: ProjectId,
+    /** The worktree it starts from, which can be on a branch that differs. */
+    worktree?: string | null,
   ) {
     const noRepository: ComputeStartProblem = { reason: "no_repository" };
     if (yield* managedFolders.isScratchProject(projectId)) return noRepository;
@@ -158,7 +160,7 @@ export const make = Effect.gen(function* () {
       .pipe(Effect.orElseSucceed(() => false));
     if (!committed) return { reason: "no_commit" } satisfies ComputeStartProblem;
     const modules = yield* fileSystem
-      .readFileString(path.join(cwd, ".gitmodules"))
+      .readFileString(path.join(worktree ?? cwd, ".gitmodules"))
       .pipe(Effect.orElseSucceed(() => ""));
     if (modules.includes("[submodule"))
       return { reason: "submodules" } satisfies ComputeStartProblem;

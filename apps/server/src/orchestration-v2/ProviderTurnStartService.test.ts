@@ -1369,7 +1369,18 @@ effectIt.effect.each([{ to: "a sandbox" }, { to: "this machine" }])(
             strength: "strong" as const,
           },
           nativeMetadata: { itemIdentityVersion: 2 as const },
+          pendingBackgroundTasks: [{ taskId: "server", description: "vp run dev" }] as never,
         })),
+        runs: [
+          {
+            ...run!,
+            id: RunId.make("earlier"),
+            ordinal: 1,
+            status: "completed",
+            startedAt: run!.requestedAt,
+          },
+          run!,
+        ],
         providerSessions: [{ id: into } as (typeof projection.providerSessions)[number]],
       });
       if (to === "a sandbox") {
@@ -1388,6 +1399,13 @@ effectIt.effect.each([{ to: "a sandbox" }, { to: "this machine" }])(
 
       expect(harness.detach.mock.calls.map(([call]) => call.providerSessionId)).toEqual([from]);
       expect(harness.open.mock.calls).toMatchObject([[{ providerSessionId: into }]]);
+      const ended = harness.events.filter(({ type }) => type === "run.background-work-cancelled");
+      const work = [{ label: "vp run dev (id server)", moved: true }];
+      expect(ended).toMatchObject(
+        to === "a sandbox"
+          ? [{ runId: "earlier", payload: { restartCancelledBackgroundWork: work } }]
+          : [],
+      );
       // A sandbox session starts with an empty profile, so it has nothing to resume.
       const [asked] = harness.open.mock.lastCall as unknown as [object];
       expect(Object.keys(asked).filter((key) => /^(resume|initial)/.test(key))).toEqual(

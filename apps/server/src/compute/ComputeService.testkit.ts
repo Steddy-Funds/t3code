@@ -99,6 +99,8 @@ const untouched: ComputeService["Service"] = {
   maySwitch: unexpected,
   stranded: unexpected,
   childrenAtWork: unexpected,
+  atWorkIn: unexpected,
+  ownWorktree: unexpected,
   returning: unexpected,
   settled: unexpected,
   turnStopped: unexpected,

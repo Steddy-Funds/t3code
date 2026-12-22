@@ -85,7 +85,7 @@ export const DOCKER_BY_USER =
 
 const stayedText = (stayed: ComputeLeftOut | undefined) =>
   stayed
-    ? `These uncommitted files of the user stayed on their machine, so this sandbox doesn't have them as they are there. If your work needs one, say so in your reply:\n${leftList(stayed, [])}`
+    ? `These uncommitted files stayed on the user's machine, so this sandbox doesn't have them as they are there. If your work needs one, say so in your reply:\n${leftList(stayed, [])}`
     : "";
 
 export function computeInstructions(context: ComputeSessionContext) {
@@ -278,6 +278,13 @@ function continuedText({ continued, binding, sandboxName, hostName }: ComputeSes
 
 const files = (count: number) => (count === 1 ? "1 changed file" : `${count} changed files`);
 
+const tookAlong = {
+  own: "The uncommitted changes of this thread's worktree came along.",
+  shared:
+    "The uncommitted changes of the worktree came along. T3 did not make it for this thread alone, so they can be someone else's: commit only your own, by name.",
+  stayed: "What was uncommitted in this thread's folder there stayed there.",
+};
+
 /** Said once, on the first turn in a sandbox after the thread worked on the machine. */
 function cameBackText({ cameBack, binding }: ComputeSessionContext) {
   if (!cameBack) return "";
@@ -285,9 +292,15 @@ function cameBackText({ cameBack, binding }: ComputeSessionContext) {
   if (started)
     return [
       `This thread moved from the user's machine ${machine} into a sandbox, and goes on here. Your files are in ${binding.roots.join(", ")}, wherever they were before, at commit ${started.commit}${started.branch ? ` on \`${started.branch}\`` : ""}.`,
-      `Uncommitted changes came along from a worktree of this thread's own. Those in the project's folder stayed on ${machine}. What Git ignores, such as node_modules, and what ran there are not here: install and start what you need. Nothing can be fetched here.`,
+      started.wasOn
+        ? `When you asked for the move, that folder was on \`${started.wasOn}\`. Check that this work belongs on the commit it has now, and tell the user if not.`
+        : "",
+      started.uncommitted ? tookAlong[started.uncommitted] : "",
+      `What Git ignores, such as node_modules, and what ran there are not here: install and start what you need. Nothing can be fetched here.`,
       "Compare `git status` and `git log` with what you remember before you go on.",
-    ].join(" ");
+    ]
+      .filter(Boolean)
+      .join(" ");
   return [
     `This thread worked on the user's machine ${machine} and is back in a sandbox, a new one. Your files are in ${binding.roots.join(", ")}.`,
     restored
@@ -311,6 +324,10 @@ function cameBackText({ cameBack, binding }: ComputeSessionContext) {
 /** What an agent can do about threads it started that work in the files it wants to leave. */
 export const childrenProblem = (children: ReadonlyArray<string>, tool: string) =>
   `Threads you started are still at work in the same files: ${children.map((title) => `"${title}"`).join(", ")}. What they change after you leave would not come along. Wait until they are done, or stop them with task_cancel, then call ${tool} again if you still need to.`;
+
+/** The same for its own subagents: they end with the session that the thread leaves. */
+export const subagentsProblem = (subagents: ReadonlyArray<string>) =>
+  `Subagents of yours still run here: ${subagents.map((label) => `"${label}"`).join(", ")}. They would end when this thread moves, with their work half done. Wait until they are done, or stop them, then call switch_to_sandbox again if you still need to.`;
 
 /** Why a switch was not asked for after all: nothing would have gone on in the other place. */
 export const notQueued =
@@ -395,7 +412,7 @@ export function takenBackText(takenBack: ComputeBindingStatus["takenBack"]) {
 /** Said once, on the first turn that stays on this machine although it was to go to a sandbox. */
 export const returnProblemText = ({ children = [], start }: ComputeSwitchProblem) =>
   start
-    ? `This thread did not go to a sandbox. ${cannotStart(start).message} ${STAYS_HERE}`
+    ? `This thread did not go to a sandbox. ${cannotStart(start).message} ${STAYS_HERE} Don't call switch_to_sandbox again unless the user asks for it or what stood in the way is gone: each try can cost what a sandbox costs.`
     : `This thread did not go to a sandbox and still works on this machine. ${childrenProblem(children, "switch_to_sandbox")}`;
 
 /**
@@ -422,7 +439,7 @@ export function lostText({ lost, savedAtMs }: Pick<ComputeOnMachine, "lost" | "s
 }
 
 function switchedText(
-  { uncommitted, withheldCount, docker, reason }: ComputeOnMachine,
+  { uncommitted, withheldCount, docker, reason, copiesStayed }: ComputeOnMachine,
   { branch, start, oneWay }: Returned,
   worktree: "own" | "new" | null,
 ) {
@@ -442,6 +459,10 @@ function switchedText(
     : worktree === "new" && start
       ? `It starts from ${start.commit}, the commit the sandbox started from.`
       : "";
+  const copies =
+    worktree === "own" && copiesStayed
+      ? `Uncommitted files here can be this thread's own from before it went into the sandbox, which had copies of them and worked on those. Git merges nothing over such a file. For each one, see \`git diff\`${branch ? ` and what \`${branch}\` has` : ""}: restore it if the later version is there, and keep it if not. One you don't know can be the user's.`
+      : "";
   return [
     uncommitted
       ? `${files(uncommitted)} there, in no commit, are saved${oneWay ? ", but you can't get them back by yourself: tell the user if this work needs them" : " and are back once you call switch_to_sandbox"}.`
@@ -453,7 +474,7 @@ function switchedText(
       ? "Docker containers, images and volumes of the sandbox did not come along, with any data in them."
       : "",
     worktree
-      ? `This is this thread's own worktree: change files here. ${commits} ${worktree === "new" ? target : ""}`.trim()
+      ? `This is this thread's own worktree: change files here. ${[copies, commits, worktree === "new" && target].filter(Boolean).join(" ")}`.trim()
       : `This is the project's folder, which can hold the user's own changes: leave those alone. If you will change files, first call t3_worktree_handoff with a new \`branch\`${base}: you go on in a worktree of your own${branch ? " with your commits" : ""}, and this folder stays as it is.${unknown} Only if the user wants the changes in this folder, make them here, and commit only your own, by name. ${target}`,
     oneWay
       ? `${noSandbox[oneWay]}, so you can't go back to one by yourself. Finish the task here.`

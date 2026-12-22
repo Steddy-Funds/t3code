@@ -711,7 +711,19 @@ const ComputeCameBack = Schema.Struct({
   atMs: NonNegativeInt,
   machine: Id,
   /** It never had a sandbox before, and began in this one with this commit. */
-  started: Schema.optionalKey(Schema.Struct({ commit: Id, branch: Schema.optionalKey(Id) })),
+  started: Schema.optionalKey(
+    Schema.Struct({
+      commit: Id,
+      branch: Schema.optionalKey(Id),
+      /** The branch its folder was on when its agent asked, where that is another one now. */
+      wasOn: Schema.optionalKey(Id),
+      /**
+       * `own`: those of its own worktree came along. `shared`: so did those of a worktree that others
+       * can use too. `stayed`: those of the project's folder didn't. Absent where there were none.
+       */
+      uncommitted: Schema.optionalKey(Schema.Literals(["own", "shared", "stayed"])),
+    }),
+  ),
   /** Branches with the commits made there. */
   branches: Schema.Array(Id),
   /** Changed files there that are in no commit, and stayed. */
@@ -785,6 +797,8 @@ export const ComputeSwitch = Schema.Struct({
   onwardTo: Schema.optionalKey(EnvironmentId),
   /** What a thread's first sandbox starts from, where its agent named something else than its folder. */
   base: Schema.optionalKey(Schema.Struct({ commit: Id, branch: Schema.optionalKey(Id) })),
+  /** Without `base`: the branch that folder was on then. */
+  wasOn: Schema.optionalKey(Id),
   /** A person let it go on although threads it started work in the files it leaves. */
   withChildren: Schema.optionalKey(Schema.Literal(true)),
   /** It failed, and the thread goes on where it was. */
@@ -811,6 +825,8 @@ export const ComputeOnMachine = Schema.Struct({
   docker: Schema.optionalKey(Schema.Literal(true)),
   /** Commits that are only in that save, because the project could not take them. */
   commitsLeft: Schema.optionalKey(Schema.Literal(true)),
+  /** The changes it took into the sandbox are still in its own worktree too, as they were then. */
+  copiesStayed: Schema.optionalKey(Schema.Literal(true)),
   /**
    * The sandbox had ended before, and what came after `savedAtMs` is gone. Without that time nothing
    * was ever saved.

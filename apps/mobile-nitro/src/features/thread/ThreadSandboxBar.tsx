@@ -98,7 +98,7 @@ export function ThreadSandboxBar({
         binding={status.binding}
       />
     );
-  return !startShown && status?.onMachine ? (
+  return !startShown && (status?.onMachine || status?.switching) ? (
     <View layout={{ paddingLeft: 4, paddingRight: 4, paddingBottom: 4 }}>
       <SandboxSwitch threadRef={threadRef} status={status} />
     </View>

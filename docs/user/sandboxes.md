@@ -70,7 +70,7 @@ An agent on the machine can give a child its own copy of the project. That copy 
 
 An agent in a sandbox gives each task it hands out a sandbox of its own too, with 1 CPU and 2 GB of memory or the size its project asks for, less where that doesn't fit. It starts with the agent's files as they are then, uncommitted changes included. The agent brings the work back as a branch in its own sandbox and merges it there. When there is no room for another sandbox, the agent hears what is in use, and can run the task in its own sandbox instead.
 
-If a sandbox can't be created, your message stays in the thread with the reason. Choose **Try again**, or run it on the machine. T3 Code never moves it there by itself. On the machine, messages that other agents had sent for the sandbox end as **Message not run**, except the one you choose to run there.
+If a sandbox can't be created, your message stays in the thread with the reason. Choose **Try again**, or run it on the machine. T3 Code never moves it there by itself, except a thread that worked on the machine and whose [agent asked for the sandbox](#let-agents-move-themselves). On the machine, messages that other agents had sent for the sandbox end as **Message not run**, except the one you choose to run there.
 
 Forks and child threads made before you turned on **Create without asking** aren't covered: give those access yourself. Turning it off stops new sandboxes, while existing ones run until they end. It stops by itself when the spending limits end.
 
@@ -107,10 +107,11 @@ Pages the agent serves on `localhost` in the sandbox open in the [built-in brows
 
 ## Let agents move themselves
 
-With **Create without asking** on, tell the agent in any thread in **Full access** or **Auto** to do its work in a sandbox. T3 Code creates one within your spending limits, and the agent goes on there by itself once its turn ends. Until then you can cancel. In **Full access**, an agent can also choose this by itself when much work is left that doesn't need your machine.
+With **Create without asking** on, tell the agent of a thread in **Full access** or **Auto** to do its work in a sandbox. Forks, and threads a linked machine started, can't move themselves. T3 Code creates one within your spending limits, and the agent goes on there by itself once its turn ends. Until then you can cancel. In **Full access**, an agent can also choose this by itself when much work is left that doesn't need your machine.
 
 - **The sandbox starts from the commit the thread's folder is on.** Nothing can be fetched there, so the agent hears how far that commit is behind the branch it follows, and can start from a newer one, such as `origin/main`. You can name the branch in your message.
-- **Uncommitted changes come along from a worktree of the thread's own,** and stay there too. In the project's folder they can be yours, so they stay there and the agent hears which ones. Files over 32 MB, files named as if they hold credentials, and files Git ignores stay on your machine either way.
+- **Uncommitted changes come along from the thread's worktree,** and stay there too. In the project's folder they can be yours, so they stay there and the agent hears which ones. If T3 Code didn't make the worktree for this thread alone, the agent also hears that changes there can be someone else's. Files over 32 MB, files named as if they hold credentials, and files Git ignores stay on your machine either way.
+- **What the agent still runs on your machine ends with the move,** such as a dev server. It hears which commands those are, and waits for its own subagents before it goes.
 - **Commits come back on a new branch.** If the thread's worktree already has an open pull request, commits made in the sandbox don't go to it.
 - **If no sandbox can start,** the thread stays on your machine. The agent goes on there if the sandbox was its own choice, and tells you why if you asked for one. If the sandbox fails to start after the turn ended, the thread goes on on your machine too, and the line above the message box says why.
 
@@ -220,12 +221,12 @@ Stop anything still running in the sandbox before you return.
 
 The thread's [permission mode](./permission-modes.md) sets the most it can do in a sandbox. Nothing there waits for your approval:
 
-| Mode                         | In its own sandbox           | On machines                                    |
-| ---------------------------- | ---------------------------- | ---------------------------------------------- |
+| Mode                         | In its own sandbox           | On machines                                                                                |
+| ---------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------ |
 | **Full access**              | Everything                   | What you allow, and your own threads can [switch there](#work-on-your-machine-for-a-while) |
-| **Auto**                     | Everything                   | Nothing, and the agent can't ask               |
-| **Auto-accept edits**        | Reads and changes files only | Nothing                                        |
-| **Supervised**, or plan mode | Reads only                   | Nothing                                        |
+| **Auto**                     | Everything                   | Nothing, and the agent can't ask                                                           |
+| **Auto-accept edits**        | Reads and changes files only | Nothing                                                                                    |
+| **Supervised**, or plan mode | Reads only                   | Nothing                                                                                    |
 
 Use **Auto** for work that needs no machine, such as running code you don't trust. Agents can start a task in **Auto** themselves, and a task never gets a higher mode than the thread that started it. A task below **Full access** that gets its own sandbox can't use the sandbox of the thread that started it. To hold every task an agent starts in a sandbox to **Auto**, set **Settings → Threads → Agents’ tasks in sandboxes**.
 

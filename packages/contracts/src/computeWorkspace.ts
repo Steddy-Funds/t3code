@@ -61,7 +61,7 @@ export const ComputeWorkspace = Schema.Struct({
   changesFrom: Schema.optionalKey(Schema.Literal("machine")),
   /** Those are the thread's own work, from a worktree of its own. */
   changesOwn: Schema.optionalKey(Schema.Literal(true)),
-  /** The thread's own worktree, if they were read there. Absent for the project's folder. */
+  /** The thread's own worktree, if they were read there. Absent for a folder others can use too. */
   changesFolder: Schema.optionalKey(Schema.String),
   /** Uncommitted changes there that it did not take along. */
   stayed: Schema.optionalKey(ComputeLeftOut),

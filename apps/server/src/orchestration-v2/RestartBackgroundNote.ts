@@ -151,11 +151,25 @@ export function restartCancelledBackgroundWorkNote(
   work: ReadonlyArray<Work>,
   cause: BackgroundWorkLossCause = "server_restart",
 ): string {
-  const omitted = work.length - MAX_NOTE_ENTRIES;
+  const said = (why: string, entries: ReadonlyArray<Work>) => {
+    const omitted = entries.length - MAX_NOTE_ENTRIES;
+    return entries.length === 0
+      ? []
+      : [
+          why,
+          ...entries.slice(0, MAX_NOTE_ENTRIES).map((entry) => `- ${entry.kind}: ${entry.label}`),
+          ...(omitted > 0 ? [`- and ${omitted} more`] : []),
+        ];
+  };
   return [
-    `Note: ${cause === "provider_exit" ? "the agent runtime process exited" : "the T3 server restarted"}, and this background work was cancelled before it finished. It will not report back on its own, so resume or restart what you still need and wait for its result:`,
-    ...work.slice(0, MAX_NOTE_ENTRIES).map((entry) => `- ${entry.kind}: ${entry.label}`),
-    ...(omitted > 0 ? [`- and ${omitted} more`] : []),
+    ...said(
+      `Note: ${cause === "provider_exit" ? "the agent runtime process exited" : "the T3 server restarted"}, and this background work was cancelled before it finished. It will not report back on its own, so resume or restart what you still need and wait for its result:`,
+      work.filter(({ moved }) => !moved),
+    ),
+    ...said(
+      "Note: this still ran on the user's machine when this thread moved into a sandbox, and ended with that. It will not report back, and what it changed there after your files were copied is only there. Start again here what you still need:",
+      work.filter(({ moved }) => moved),
+    ),
   ].join("\n");
 }
 
@@ -365,7 +379,8 @@ function isNoteSource(
  * waits on it. Most are dev servers and their watchdogs, so their note waits for the next
  * user message.
  */
-export function isAwaitedWork(work: Pick<Work, "kind" | "awaited">): boolean {
+export function isAwaitedWork(work: Pick<Work, "kind" | "awaited" | "moved">): boolean {
+  if (work.moved) return false;
   return work.awaited === true || (work.kind !== "shell" && work.kind !== "monitor");
 }
 

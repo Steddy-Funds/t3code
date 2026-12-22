@@ -209,6 +209,7 @@ const addThread = Effect.fn(function* (
   id = threadId,
   projectId = "project",
   worktreePath: string | null = null,
+  subagentOf: ThreadId | null = null,
 ) {
   yield* addProject(projectId, project);
   const store = yield* ProjectionStore.ProjectionStoreV2;
@@ -232,7 +233,11 @@ const addThread = Effect.fn(function* (
       branch: null,
       worktreePath,
       activeProviderThreadId: null,
-      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
+      lineage: {
+        parentThreadId: subagentOf,
+        relationshipToParent: subagentOf && "subagent",
+        rootThreadId: subagentOf ?? id,
+      },
       forkedFrom: null,
       createdAt: now,
       updatedAt: now,
@@ -1756,7 +1761,7 @@ describe("a return over files that came along", () => {
   /** Uncommitted files of the thread's own worktree went along, and the agent committed them. */
   const takenAlong = Effect.fn(function* (dir: string) {
     const project = NodePath.join(dir, "project");
-    const own = NodePath.join(dir, "own");
+    const own = NodePath.join((yield* ServerConfig.ServerConfig).worktreesDir, "app", "own");
     repository(project);
     git(project, "worktree", "add", "-q", "-b", "t3/own", own);
     yield* addThread(project, threadId, "project", own);
@@ -1827,7 +1832,7 @@ describe("a return over files that came along", () => {
     name: string,
     test: (
       taken: Effect.Success<ReturnType<typeof takenAlong>>,
-    ) => Effect.Effect<void, E, ComputeStore.ComputeStore>,
+    ) => Effect.Effect<void, E, Layer.Success<ReturnType<typeof layerMain>>>,
   ) =>
     it.effect(name, () =>
       Effect.gen(function* () {
@@ -1887,6 +1892,22 @@ describe("a return over files that came along", () => {
         input: `0 ${zero}\tsame.txt\n${[1, 2, 3].map((at) => `100644 ${id} ${at}\tsame.txt\n`).join("")}`,
       });
       assert.deepEqual(yield* taken.arrive, clash("same.txt"));
+    }),
+  );
+
+  over("takes only a worktree that T3 made for the thread alone as its own", (taken) =>
+    Effect.gen(function* () {
+      const { project, own, dir } = taken;
+      const { ownWorktree } = taken.workspaces;
+      const made = NodePath.join(dir, "by-the-user");
+      git(project, "worktree", "add", "-q", "-b", "mine", made);
+      const elsewhere = ThreadId.make("elsewhere");
+      yield* addThread(project, elsewhere, "project", made);
+      assert.isUndefined(yield* ownWorktree(elsewhere));
+      yield* addThread(project, ThreadId.make("child"), "project", own, threadId);
+      assert.strictEqual(yield* ownWorktree(threadId), own);
+      yield* addThread(project, ThreadId.make("neighbour"), "project", own);
+      assert.isUndefined(yield* ownWorktree(threadId));
     }),
   );
 

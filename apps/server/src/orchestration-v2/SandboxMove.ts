@@ -26,6 +26,9 @@ const TOO_MUCH =
 const BUSY =
   "Files in this worktree changed while T3 read them. Call again once nothing writes there.";
 
+const inUse = (title: string) =>
+  `Another thread, "${title}", is at work in this worktree too, and what it has half done would come along. Call again once it is done.`;
+
 const counted = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
 
 /** What a sandbox would start from for a thread that works on this machine, or why it can't. */
@@ -79,7 +82,7 @@ export const make = Effect.fnUntraced(function* ({
     const { thread, project } = place;
     const problem =
       (yield* agentProblem(thread)) ??
-      (yield* projectProblem(thread.projectId)) ??
+      (yield* projectProblem(thread.projectId, thread.worktreePath)) ??
       (yield* compute.startProblem(threadId));
     if (problem)
       return { problem: problem === "not_allowed" ? NOT_ALLOWED : cannotStart(problem).message };
@@ -100,6 +103,9 @@ export const make = Effect.fnUntraced(function* ({
     const { commit, branch } = source.value;
     const from = { commit, ...(branch && { branch }) };
     const read = Effect.gen(function* () {
+      const other =
+        own === null || baseRef !== undefined ? null : yield* compute.atWorkIn(threadId, own);
+      if (other) return { problem: inUse(other.title) };
       const { comes, stays } =
         own === null
           ? { comes: [], stays: yield* attempt(() => uncommittedFiles(cwd)) }
@@ -125,6 +131,9 @@ export const make = Effect.fnUntraced(function* ({
         starts: { ...from, ...divergence },
         ...(baseRef !== undefined && { base: from }),
         ownWorktree: own !== null,
+        ...(own !== null &&
+          comes.length &&
+          !(yield* compute.ownWorktree(threadId)) && { shared: true as const }),
         comes: comes.length,
         stays,
         commitsLeft,
@@ -134,7 +143,9 @@ export const make = Effect.fnUntraced(function* ({
       Effect.catch(({ code, reason }) =>
         Effect.succeed({
           problem:
-            reason === "merge"
+            reason === "submodule"
+              ? cannotStart({ reason: "submodules" }).message
+              : reason === "merge"
               ? UNMERGED
               : reason === "quota"
                 ? TOO_MUCH
@@ -152,7 +163,7 @@ export const make = Effect.fnUntraced(function* ({
     /** Why no sandbox can have the project of this thread. */
     projectProblem: Effect.fn("SandboxMove.projectProblem")(function* (threadId: ThreadId) {
       const place = yield* placeOf(threadId);
-      const problem = place && (yield* projectProblem(place.thread.projectId));
+      const problem = place && (yield* projectProblem(place.thread.projectId, place.thread.worktreePath));
       return problem ? cannotStart(problem).message : null;
     }),
   };

@@ -73,7 +73,6 @@ import type {
   ComputeThreadStart,
   ComputeUnbindInput,
   PreviewService,
-  EnvironmentId,
   SandboxSize,
   ThreadId,
 } from "@t3tools/contracts";
@@ -289,6 +288,13 @@ export class ComputeService extends Context.Service<
     readonly childrenAtWork: (
       threadId: ThreadId,
     ) => Effect.Effect<ReadonlyArray<string>, ComputeFailure>;
+    /** Another thread in a turn on this machine in `folder`. */
+    readonly atWorkIn: (
+      threadId: ThreadId,
+      folder: string,
+    ) => Effect.Effect<{ readonly title: string } | null, ComputeFailure>;
+    /** Its worktree, if nobody but the thread itself has changes there. */
+    readonly ownWorktree: (threadId: ThreadId) => Effect.Effect<string | undefined, ComputeFailure>;
     /** Whether the next turn waits for a sandbox to come back to. */
     readonly returning: (threadId: ThreadId) => Effect.Effect<boolean, ComputeFailure>;
     /**

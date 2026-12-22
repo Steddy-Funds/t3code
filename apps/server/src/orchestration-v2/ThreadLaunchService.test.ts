@@ -1678,9 +1678,11 @@ it.live.each([
         const first = yield* started(1);
         assert.equal(first.place, from);
 
-        const tools = yield* registrations({ propose: () => Effect.die("another machine") }).pipe(
-          Effect.provide(compute),
-        );
+        const tools = yield* registrations({
+          propose: () => Effect.die("another machine"),
+          checkMove: () => Effect.die("no first sandbox"),
+          projectProblem: () => Effect.succeed(null),
+        }).pipe(Effect.provide(compute));
         const answer = yield* tools
           .find(({ tool }) => tool.name === `switch_to_${to}`)!
           .handle({
@@ -1972,10 +1974,14 @@ it.live("says what a sandbox would start with, and refuses what would leave work
       const mine = yield* head(repo);
       const worktree = path.join(tmp, "own");
       yield* run(repo, "worktree", "add", "-q", "-b", "t3/own", worktree);
+      let alone = true;
+      let atWork: { readonly title: string } | null = null;
       const { layer } = makeSandboxFixture({
         workspaceRoot: repo,
         adapters: [{ ...codexAdapter, computeV1: true }],
         compute: layerStub({
+          ownWorktree: () => Effect.sync(() => (alone ? worktree : undefined)),
+          atWorkIn: () => Effect.sync(() => atWork as never),
           startPlace: () => Effect.succeed({ default: "machine" }),
           startProblem: () => Effect.succeed(null),
           bound: () => Effect.succeed(false),
@@ -2019,6 +2025,22 @@ it.live("says what a sandbox would start with, and refuses what would leave work
           comes: 1,
           stays: [".env.local"],
         });
+        assert.notProperty(yield* launches.checkMove(own.threadId), "shared");
+        // A pushed branch follows itself, and says nothing of how old the work is.
+        yield* run(repo, "update-ref", "refs/remotes/origin/t3/own", "t3/own");
+        yield* run(repo, "branch", "-q", "--set-upstream-to=origin/t3/own", "t3/own");
+        yield* run(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+        const pushed = yield* launches.checkMove(own.threadId);
+        assert.deepInclude("starts" in pushed ? pushed.starts : {}, {
+          follows: "origin/t3/own",
+          behind: 0,
+          base: { name: "origin/main", behind: 1 },
+        });
+        alone = false;
+        assert.deepInclude(yield* launches.checkMove(own.threadId), { shared: true, comes: 1 });
+        atWork = { title: "Next door" };
+        const taken = yield* launches.checkMove(own.threadId);
+        assert.match("problem" in taken ? taken.problem : "", /"Next door", is at work/);
         const lost = yield* launches.checkMove(own.threadId, "origin/main");
         assert.match(
           "problem" in lost ? lost.problem : "",

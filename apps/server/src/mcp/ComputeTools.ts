@@ -1,4 +1,5 @@
 import type { ComputeFailure, ComputeGrant, ThreadId } from "@t3tools/contracts";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -20,7 +21,9 @@ import {
   isDelegationTool,
   isListedTool,
   isRunTool,
+  isSwitchTool,
 } from "../compute/Tools.ts";
+import { runningWork } from "../orchestration-v2/RunningWork.ts";
 import type { ThreadLaunchService } from "../orchestration-v2/ThreadLaunchService.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import type { ThreadHandoff } from "../peer/handoff/ThreadHandoff.ts";
@@ -165,6 +168,8 @@ export const registrations = Effect.fnUntraced(function* ({
   Pick<ThreadLaunchService["Service"], "checkMove" | "projectProblem">) {
   const service = yield* ComputeService;
   const threads = yield* ThreadManagementService;
+  // Two calls at once would each leave a message for the next turn.
+  const switchLock = yield* KeyedLock.make<ThreadId>();
   const queue = (threadId: ThreadId) => (requestId: string, text: string, summary?: string) =>
     threads
       .dispatch({
@@ -223,24 +228,35 @@ export const registrations = Effect.fnUntraced(function* ({
                   return stoppedRefusal(status, error.code === "outcome_unknown");
                 }
               }
-              if (error.code !== "denied") return refusal(name, error);
+              const bound = current.thread?.computeRevision !== undefined;
+              if (error.code !== "denied") return refusal(name, error, undefined, bound);
               const mode = yield* service
                 .authority(actor, { threadId })
                 .pipe(Effect.orElseSucceed(() => undefined));
-              return refusal(name, error, mode && { ...mode, elsewhere });
+              return refusal(name, error, mode && { ...mode, elsewhere }, bound);
             });
-            return invoke(service, actor, payload, {
+            const invoked = invoke(service, actor, payload, {
               next: queue(threadId),
               checkMove: (baseRef) => checkMove(threadId, baseRef),
               projectProblem: projectProblem(threadId),
               withdraw: withdraw(threads, service, actor),
+              stillRuns: runningWork(threads, threadId).pipe(
+                Effect.catch((error) =>
+                  Effect.logWarning("Could not read what still runs", { threadId, error }).pipe(
+                    Effect.as([]),
+                  ),
+                ),
+              ),
               ask: (input) => askForMachine(threads, service, actor, input),
               move: (input) =>
                 propose(current, input).pipe(
                   Effect.as(null),
                   Effect.catch(({ message }) => Effect.succeed(message)),
                 ),
-            }).pipe(
+            });
+            return (
+              isSwitchTool(name) ? switchLock.withLock(threadId, invoked) : invoked
+            ).pipe(
               Effect.matchEffect({
                 onFailure: (error) =>
                   explain(error).pipe(

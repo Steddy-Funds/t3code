@@ -26,8 +26,8 @@ import {
   type ComputeCommits,
   type ComputeFailure,
   type ComputeRunRecord,
-  type ComputeSwitch,
   type EnvironmentId,
+  type OrchestrationV2RestartCancelledBackgroundWork,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -46,17 +46,20 @@ import {
   noWayBackText,
   notQueued,
   oneWayProblem,
+  subagentsProblem,
 } from "./Launch.ts";
 import { machineNamed } from "./MachineAccess.ts";
 import { NOT_A_SANDBOX, STAYS_HERE } from "./Refusals.ts";
 import { RUNS_AT_A_TIME, type ComputeRunOpened } from "./Runs.ts";
 import { cannotStart } from "./Start.ts";
+import type { SwitchOptions } from "./Switch.ts";
 import { switchRequestId } from "./SwitchMessage.ts";
 import { problemText } from "./workspace/Commits.ts";
 
 export type SandboxMove = Effect.Success<ReturnType<ThreadLaunchService["Service"]["checkMove"]>>;
 type Caller = Extract<ComputeActor, { kind: "thread" }>;
 type Service = ComputeService["Service"];
+type RunningWork = Pick<OrchestrationV2RestartCancelledBackgroundWork, "kind" | "label">;
 /** What a tool can do to its own thread. */
 interface Thread {
   /**
@@ -76,6 +79,8 @@ interface Thread {
   readonly projectProblem: Effect.Effect<string | null>;
   /** Takes back the switch it asked for, and the message it left for its next turn. */
   readonly withdraw: Effect.Effect<unknown, ComputeFailure>;
+  /** What its agent has running here beside the turn, which ends when the thread moves. */
+  readonly stillRuns: Effect.Effect<ReadonlyArray<RunningWork>>;
   /** Shows a request for a machine in the thread. */
   readonly ask: (input: ComputeAskMachineInput) => Effect.Effect<unknown, ComputeFailure>;
 }
@@ -195,8 +200,38 @@ const HAS_FILES =
 const NAMED_FILES = 10;
 export const HAPPENS_AT_END = "It happens when this turn ends. End it now, without further work.";
 const REPLACED = "This call replaces your earlier one in this turn.";
+const TAKEN_BACK = "Your earlier call in this turn no longer counts either.";
 const NOT_ITS_OWN =
-  "Only a thread the user started, with full access and outside plan mode, can move itself. Where a task runs is up to the thread that gave it.";
+  "Only a top-level thread with full access and outside plan mode can move itself. A fork can't, nor can a thread that another machine started.";
+
+/** The last call of a turn is the one that counts, also where it is refused. */
+const lastCounts = Effect.fn("ComputeTools.lastCounts")(function* <
+  A extends { readonly next: string } | { readonly problem: string },
+>(
+  service: Service,
+  actor: Caller,
+  { withdraw }: Thread,
+  call: Effect.Effect<A, ComputeFailure>,
+) {
+  const { switching } = yield* service.binding(actor, { threadId: actor.threadId });
+  if (!switching?.byAgent || switching.problem) return yield* call;
+  yield* withdraw;
+  const answer = yield* call;
+  return "problem" in answer
+    ? { ...answer, problem: `${TAKEN_BACK} ${answer.problem}` }
+    : { ...answer, next: `${REPLACED} ${answer.next}` };
+});
+
+/** Said of what still runs here: only its own agent can tell whether it writes in the folder. */
+const runningText = (running: ReadonlyArray<RunningWork>) =>
+  running.length
+    ? `These still run here and end when the thread moves: ${running
+        .slice(0, NAMED_FILES)
+        .map(({ label }) => `\`${label}\``)
+        .join(
+          ", ",
+        )}. Stop now what writes in this folder, and start again in the sandbox what you need there.`
+    : "";
 
 /**
  * Asks for the switch and queues what its agent goes on with, or says what holds it. Without that
@@ -207,15 +242,11 @@ const askSwitch = Effect.fn("ComputeTools.askSwitch")(function* (
   actor: Caller,
   input: Omit<ComputeSwitchInput, "bindingRevision">,
   say: (requestId: string) => Effect.Effect<boolean>,
-  base?: ComputeSwitch["base"],
+  from?: SwitchOptions,
 ) {
   const { threadId } = actor;
   const { revision: bindingRevision } = yield* service.binding(actor, { threadId });
-  const { switching } = yield* service.switchTo(
-    actor,
-    { ...input, bindingRevision },
-    base && { base },
-  );
+  const { switching } = yield* service.switchTo(actor, { ...input, bindingRevision }, from);
   if (!switching) return yield* failure("request_conflict", "workspace");
   const { problem, to } = switching;
   if (problem)
@@ -236,10 +267,10 @@ const askSwitch = Effect.fn("ComputeTools.askSwitch")(function* (
 
 /** What the agent has to know about the files its sandbox starts with, before its turn ends. */
 function startText(
-  { starts, ownWorktree, stays, commitsLeft }: Extract<SandboxMove, { starts: unknown }>,
+  { starts, ownWorktree, shared, stays, commitsLeft }: Extract<SandboxMove, { starts: unknown }>,
   baseRef: string | undefined,
 ) {
-  const { commit, follows, behind = 0, ahead = 0 } = starts;
+  const { commit, follows, behind = 0, ahead = 0, base } = starts;
   const apart = [behind && `${behind} behind`, ahead && `${ahead} ahead of`].filter(Boolean);
   const away = apart.join(" and ") || "level with";
   return [
@@ -247,10 +278,13 @@ function startText(
       ? "Commits made in the sandbox come back on a new branch, so a pull request that is open from this worktree's branch does not get them."
       : "",
     follows
-      ? `The sandbox starts from ${commit}, which is ${away} ${follows} as this machine last fetched it. Nothing can be fetched in the sandbox.`
+      ? `The sandbox starts from ${commit}, which is ${away} ${follows} as this machine last fetched it${base ? `, and ${base.behind} behind ${base.name}` : ""}. Nothing can be fetched in the sandbox.`
       : `The sandbox starts from ${commit}. Nothing can be fetched there.`,
     ahead && !ownWorktree && baseRef === undefined
       ? "The commits it is ahead can be the user's own."
+      : "",
+    shared
+      ? "Its uncommitted changes come along as copies. T3 did not make this worktree for this thread alone, so they can be the user's or another thread's: commit only your own, by name."
       : "",
     stays.length
       ? ownWorktree
@@ -265,15 +299,16 @@ function startText(
 
 /** Said last: after "end this turn now" nobody reads back to an exception. */
 function newerText(
-  { starts: { follows, behind }, ownWorktree }: Extract<SandboxMove, { starts: unknown }>,
+  { starts: { follows, behind, base }, ownWorktree }: Extract<SandboxMove, { starts: unknown }>,
   baseRef: string | undefined,
 ) {
-  if (!behind || baseRef === follows) return [];
+  const newer = behind ? follows : base?.name;
+  if (!newer || baseRef === newer) return [];
   const again = ownWorktree
     ? "fetch and merge it here, then call again"
-    : `call again with baseRef \`${follows}\``;
+    : `call again with baseRef \`${newer}\``;
   return [
-    `But first: if the work needs what is newer in ${follows}, or you can't tell, ${again} before you end this turn.`,
+    `But first: if the work needs what is newer in ${newer}, or you can't tell, ${again} before you end this turn.`,
   ];
 }
 
@@ -282,7 +317,7 @@ export function firstSandboxAnswer(
   move: Extract<SandboxMove, { starts: unknown }>,
   baseRef: string | undefined,
   asked: { readonly continues: boolean; readonly next: string },
-  replaces = false,
+  running: ReadonlyArray<RunningWork> = [],
 ) {
   const { starts, comes, stays } = move;
   return {
@@ -293,11 +328,13 @@ export function firstSandboxAnswer(
       staysHere: { uncommitted: stays.length, files: stays.slice(0, NAMED_FILES) },
     }),
     next: [
-      ...(replaces ? [REPLACED] : []),
       ...startText(move, baseRef),
+      runningText(running),
       asked.next,
       ...newerText(move, baseRef),
-    ].join(" "),
+    ]
+      .filter(Boolean)
+      .join(" "),
   };
 }
 
@@ -306,24 +343,107 @@ const firstSandbox = Effect.fn("ComputeTools.firstSandbox")(function* (
   service: Service,
   actor: Caller,
   { continuationPrompt, baseRef }: { continuationPrompt: string; baseRef?: string },
-  { next, checkMove, withdraw }: Thread,
+  { next, checkMove }: Thread,
+  running: ReadonlyArray<RunningWork>,
 ) {
   const { threadId } = actor;
   if (!(yield* service.maySwitch(threadId)))
     return { switched: false, problem: `${NOT_ITS_OWN} ${STAYS_HERE}` };
   const move = yield* checkMove(baseRef);
   if ("problem" in move) return { switched: false, problem: `${move.problem} ${STAYS_HERE}` };
-  const { switching } = yield* service.binding(actor, { threadId });
-  const replaces = switching?.to === "sandbox" && !switching.problem;
-  if (replaces) yield* withdraw;
+  const wasOn = move.starts.branch;
   const asked = yield* askSwitch(
     service,
     actor,
     { threadId, clientRequestId: operationId(), to: "sandbox" },
     (id) => next(id, continuationPrompt, "Switch to a sandbox"),
-    move.base,
+    move.base ? { base: move.base } : wasOn ? { wasOn } : {},
   );
-  return "problem" in asked ? asked : firstSandboxAnswer(move, baseRef, asked, replaces);
+  return "problem" in asked ? asked : firstSandboxAnswer(move, baseRef, asked, running);
+});
+
+/** Takes a thread out of its sandbox to a machine once the turn ends. */
+const toMachine = Effect.fn("ComputeTools.toMachine")(function* (
+  s: Service,
+  a: Caller,
+  input: {
+    readonly machine?: string;
+    readonly clientRequestId: ComputeSwitchInput["clientRequestId"];
+    readonly reason: string;
+    readonly continuationPrompt: string;
+  },
+  { next, move }: Thread,
+) {
+  const { threadId } = a;
+  const { clientRequestId, reason, continuationPrompt } = input;
+  if (!(yield* s.maySwitch(threadId))) return yield* failure("denied", "policy");
+  const machines = yield* s.machines(a, { threadId });
+  const [here] = machines;
+  const machine = input.machine ? machineNamed(machines, input.machine) : here;
+  if (!machine) return yield* failure("not_found", "link");
+  const children = yield* s.childrenAtWork(threadId);
+  if (children.length)
+    return { switched: false, problem: childrenProblem(children, "switch_to_machine") };
+  const left = yield* s.stranded(threadId);
+  if (left?.uncommitted || left?.commitsLeft)
+    return { switched: false, problem: oneWayProblem(left) };
+  const { environmentId, name } = machine;
+  if (environmentId !== here?.environmentId) {
+    const problem = yield* move({ environmentId, continuationPrompt, now: { reason } });
+    return problem
+      ? { switched: false, problem }
+      : {
+          machine: name,
+          next: HAPPENS_AT_END,
+        };
+  }
+  const asked = yield* askSwitch(
+    s,
+    a,
+    { threadId, clientRequestId, to: "machine", reason },
+    (id) => next(id, continuationPrompt, `Switch to ${name}`),
+  );
+  return {
+    ...("problem" in asked ? {} : { machine: name }),
+    ...asked,
+    ...(left && { back: noWayBackText(left.why) }),
+  };
+});
+
+/** Takes a thread from this machine into a sandbox once the turn ends. */
+const toSandbox = Effect.fn("ComputeTools.toSandbox")(function* (
+  s: Service,
+  a: Caller,
+  input: { readonly continuationPrompt: string; readonly baseRef?: string },
+  thread: Thread,
+) {
+  const { threadId } = a;
+  const { continuationPrompt, baseRef } = input;
+  const { binding, onMachine } = yield* s.binding(a, { threadId });
+  if (binding) return yield* failure("invalid_request", "workspace");
+  const children = yield* s.childrenAtWork(threadId);
+  if (children.length)
+    return { switched: false, problem: childrenProblem(children, "switch_to_sandbox") };
+  const running = yield* thread.stillRuns;
+  const subagents = running.filter(({ kind }) => kind === "subagent");
+  if (subagents.length)
+    return { switched: false, problem: subagentsProblem(subagents.map(({ label }) => label)) };
+  if (!onMachine) return yield* firstSandbox(s, a, input, thread, running);
+  if (baseRef !== undefined) return { switched: false, problem: HAS_FILES };
+  const { oneWay } = yield* s.returned(threadId);
+  if (oneWay) return { switched: false, problem: noWayBackProblem(oneWay) };
+  const problem = yield* s.startProblem(threadId);
+  if (problem && problem !== "not_allowed")
+    return { switched: false, problem: `${cannotStart(problem).message} ${STAYS_HERE}` };
+  const asked = yield* askSwitch(
+    s,
+    a,
+    { threadId, clientRequestId: operationId(), to: "sandbox" },
+    (id) => thread.next(id, continuationPrompt, "Back to a sandbox"),
+  );
+  return "problem" in asked || !running.length
+    ? asked
+    : { ...asked, next: `${runningText(running)} ${asked.next}` };
 });
 
 export const computeTools = [
@@ -368,7 +488,7 @@ export const computeTools = [
   ),
   tool(
     "create_compute",
-    `Create a new sandbox within the approved budget, when list_compute shows none with room, the user asked for a new one, or the work needs Docker and none there has it. This can incur charges. Pass the values that list_compute gives for \`new\`. Add \`docker: true\` only for work that needs Docker or Docker Compose: only this thread and its subagents can use such a sandbox, and a thread that already works in a sandbox can't get one this way. Then use bind_compute to work in its /home/t3-job/project; creating alone moves nothing. Reuse the request ID on retry. If it is refused and the answer names no smaller one that fits, stop and tell the user why: ${NOT_A_SANDBOX}.`,
+    `Create a new sandbox within the approved budget, when list_compute shows none with room, the user asked for a new one, or the work needs Docker and none there has it. This can incur charges. Pass the values that list_compute gives for \`new\`. Add \`docker: true\` only for work that needs Docker or Docker Compose: only this thread and its subagents can use such a sandbox, and a thread that already works in a sandbox can't get one this way. Then use bind_compute to work in its /home/t3-job/project; creating alone moves nothing. Reuse the request ID on retry. If it is refused and the answer names no smaller one that fits, go on where you are if you chose the sandbox yourself. If the user, their instructions or the project's setting wants this work in one, stop and tell them why: ${NOT_A_SANDBOX}.`,
     ComputeCreateInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.create(a, i),
   ),
@@ -516,75 +636,16 @@ export const computeTools = [
       reason: TrimmedNonEmptyString.check(Schema.isMaxLength(500)),
       continuationPrompt: TrimmedNonEmptyString,
     }),
-    Effect.fnUntraced(function* (s, a, input, { next, move }) {
-      const { threadId, clientRequestId, reason, continuationPrompt } = input;
-      if (!(yield* s.maySwitch(threadId))) return yield* failure("denied", "policy");
-      const machines = yield* s.machines(a, { threadId });
-      const [here] = machines;
-      const machine = input.machine ? machineNamed(machines, input.machine) : here;
-      if (!machine) return yield* failure("not_found", "link");
-      const children = yield* s.childrenAtWork(threadId);
-      if (children.length)
-        return { switched: false, problem: childrenProblem(children, "switch_to_machine") };
-      const left = yield* s.stranded(threadId);
-      if (left?.uncommitted || left?.commitsLeft)
-        return { switched: false, problem: oneWayProblem(left) };
-      const { environmentId, name } = machine;
-      if (environmentId !== here?.environmentId) {
-        const problem = yield* move({ environmentId, continuationPrompt, now: { reason } });
-        return problem
-          ? { switched: false, problem }
-          : {
-              machine: name,
-              next: HAPPENS_AT_END,
-            };
-      }
-      const asked = yield* askSwitch(
-        s,
-        a,
-        { threadId, clientRequestId, to: "machine", reason },
-        (id) => next(id, continuationPrompt, `Switch to ${name}`),
-      );
-      return {
-        ...("problem" in asked ? {} : { machine: name }),
-        ...asked,
-        ...(left && { back: noWayBackText(left.why) }),
-      };
-    }),
+    (s, a, input, thread) => lastCounts(s, a, thread, toMachine(s, a, input, thread)),
   ),
   tool(
     "switch_to_sandbox",
-    "Move this whole thread from the user's machine into a T3 sandbox, in this one call: T3 makes the sandbox, puts the project in it, and you go on there from your next turn. Call it first when the user, their instructions or the project's setting wants this work in a sandbox. You may also choose it yourself when much work is left that needs nothing on this machine. Don't when little is left, or when the work needs what only this machine has, such as a login, `gh`, `orch`, Docker, a service or the user's own files. The sandbox starts from the commit this thread's folder is on. `baseRef` names another branch or commit for a thread that never had a sandbox: one of a remote, such as `origin/main`, is fetched first. Leave it out unless the work belongs on another base than this folder's. Uncommitted changes in a worktree of this thread's own come along. In the project's folder they can be the user's own, so they stay there untouched. The result names the commit, how far it is behind and ahead of the branch it follows, and what stays. A thread that worked in a sandbox before gets the files that one had, uncommitted ones included, and the commits made on this machine since as a branch to merge: commit what you did here first. It is refused, and nothing is started, while a thread you started works in the same files here or when no sandbox can start. Call it last and end your turn. `continuationPrompt` is your next message there.",
+    "Move this whole thread from the user's machine into a T3 sandbox, in this one call: T3 makes the sandbox, puts the project in it, and you go on there from your next turn. Call it first when the user, their instructions or the project's setting wants this work in a sandbox. You may also choose it yourself when much work is left that needs nothing on this machine. Don't when little is left, or when the work needs what only this machine has, such as a login, `gh`, `orch`, Docker, a service or the user's own files. The sandbox starts from the commit this thread's folder is on. `baseRef` names another branch or commit for a thread that never had a sandbox: one of a remote, such as `origin/main`, is fetched first. Leave it out unless the work belongs on another base than this folder's. Uncommitted changes in this thread's worktree come along. In the project's folder they can be the user's own, so they stay there untouched. What you still have running here ends with the move. The result names the commit, how far it is behind and ahead of the branch it follows, and what stays. A thread that worked in a sandbox before gets the files that one had, uncommitted ones included, and the commits made on this machine since as a branch to merge: commit what you did here first. It is refused, and nothing is started, while a thread you started works in the same files here, while a subagent of yours still runs, or when no sandbox can start. Call it last and end your turn. `continuationPrompt` is your next message there.",
     Schema.Struct({
       continuationPrompt: TrimmedNonEmptyString,
       baseRef: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(500))),
     }),
-    Effect.fnUntraced(function* (s, a, input, thread) {
-      const { threadId, continuationPrompt, baseRef } = input;
-      const { binding, onMachine, switching } = yield* s.binding(a, { threadId });
-      if (binding) return yield* failure("invalid_request", "workspace");
-      const children = yield* s.childrenAtWork(threadId);
-      if (children.length)
-        return { switched: false, problem: childrenProblem(children, "switch_to_sandbox") };
-      if (!onMachine) return yield* firstSandbox(s, a, input, thread);
-      if (baseRef !== undefined) return { switched: false, problem: HAS_FILES };
-      const { oneWay } = yield* s.returned(threadId);
-      if (oneWay) return { switched: false, problem: noWayBackProblem(oneWay) };
-      const problem = yield* s.startProblem(threadId);
-      if (problem && problem !== "not_allowed")
-        return { switched: false, problem: `${cannotStart(problem).message} ${STAYS_HERE}` };
-      const replaces = switching?.to === "sandbox" && !switching.problem;
-      if (replaces) yield* thread.withdraw;
-      const asked = yield* askSwitch(
-        s,
-        a,
-        { threadId, clientRequestId: operationId(), to: "sandbox" },
-        (id) => thread.next(id, continuationPrompt, "Back to a sandbox"),
-      );
-      return "problem" in asked || !replaces
-        ? asked
-        : { ...asked, next: `${REPLACED} ${asked.next}` };
-    }),
+    (s, a, input, thread) => lastCounts(s, a, thread, toSandbox(s, a, input, thread)),
   ),
   tool(
     "request_machine_access",
@@ -609,6 +670,8 @@ const entry = new Set([
   "list_compute_runs",
   "read_compute_run",
 ]);
+export const isSwitchTool = (name: string) =>
+  name === "switch_to_sandbox" || name === "switch_to_machine";
 /** They only read, so they need no sandbox and no right to make one. */
 export const isRunTool = (name: string) =>
   name === "list_compute_runs" || name === "read_compute_run";

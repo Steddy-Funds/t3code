@@ -72,7 +72,7 @@ import {
   withInlineContext,
 } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
 import { failure } from "../../apps/server/src/compute/Core.ts";
-import { returnedText, takenBackText } from "../../apps/server/src/compute/Launch.ts";
+import { returnedText, subagentsProblem, takenBackText } from "../../apps/server/src/compute/Launch.ts";
 import {
   linkRefusal,
   refusal,
@@ -664,7 +664,8 @@ const decodeBindingStatus = Schema.decodeUnknownOption(Contracts.ComputeBindingS
 const decodeStartProblem = Schema.decodeUnknownOption(Contracts.ComputeStartProblem);
 /**
  * What switch_to_sandbox answers: `{"$firstSandbox": {"starts": …}}` with what
- * `ThreadLaunchService.checkMove` found, or `{"$cannotStart": {"reason": …}}`.
+ * `ThreadLaunchService.checkMove` found and the commands still `running`,
+ * `{"$cannotStart": {"reason": …}}`, or `{"$subagentsRun": ["label"]}`.
  */
 const decodeFirstSandbox = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -674,7 +675,10 @@ const decodeFirstSandbox = Schema.decodeUnknownOption(
       follows: Schema.optionalKey(Schema.String),
       behind: Schema.optionalKey(Schema.Number),
       ahead: Schema.optionalKey(Schema.Number),
+      base: Schema.optionalKey(Schema.Struct({ name: Schema.String, behind: Schema.Number })),
     }),
+    shared: Schema.optionalKey(Schema.Literal(true)),
+    running: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
     ownWorktree: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
     comes: Schema.Number.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
     stays: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
@@ -708,12 +712,16 @@ const sandboxWords = (
     const baseRef =
       isRecord(input) && typeof input.baseRef === "string" ? input.baseRef : undefined;
     return {
-      mock: firstSandboxAnswer({ ...move, stays: [...move.stays] }, baseRef, {
-        continues: true,
-        next: HAPPENS_AT_END,
-      }),
+      mock: firstSandboxAnswer(
+        { ...move, stays: [...move.stays] },
+        baseRef,
+        { continues: true, next: HAPPENS_AT_END },
+        move.running.map((label) => ({ kind: "shell" as const, label })),
+      ),
     };
   }
+  if (Array.isArray(mock.$subagentsRun))
+    return { mock: { switched: false, problem: subagentsProblem(mock.$subagentsRun.map(String)) } };
   const blocked = Option.getOrUndefined(decodeStartProblem(mock.$cannotStart));
   if (blocked)
     return {

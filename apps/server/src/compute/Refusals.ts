@@ -11,7 +11,7 @@ import type { ComputeAuthority } from "./ComputePorts.ts";
 import { DOCKER_BY_USER } from "./Launch.ts";
 import { cannotStart, noStartsText } from "./Start.ts";
 
-/** Refused calls here leave the thread outside a sandbox, where its other tools still work. */
+/** Refused calls here leave the thread where it is, where its other tools still work. */
 export const outside: ReadonlySet<string> = new Set([
   "list_compute",
   "place_compute",
@@ -25,6 +25,8 @@ export const NOT_A_SANDBOX =
 
 /** Said where a move into a sandbox did not happen. It ends only work that has to be in one. */
 export const STAYS_HERE = `This thread still works on this machine. If you chose the sandbox yourself, go on here. If the user, their instructions or the project's setting wants this work in one, stop and tell the user what stood in the way: ${NOT_A_SANDBOX}.`;
+const STAYS_IN_IT =
+  "This thread still works in its own sandbox. Do there what needs no other, and tell the user what stood in the way of the rest.";
 
 type Refused = Pick<
   ComputeFailure,
@@ -239,7 +241,7 @@ const NO_SWITCH: Record<string, string> = {
   switch_to_sandbox: "This thread already works in a sandbox. Go on here.",
 };
 
-function message(tool: string, failure: Refused, mode?: Mode) {
+function message(tool: string, failure: Refused, mode?: Mode, inSandbox = false) {
   const noSwitch = failure.reason === "workspace" && NO_SWITCH[tool];
   if (noSwitch && failure.code === "invalid_request") return noSwitch;
   const byMode =
@@ -249,18 +251,18 @@ function message(tool: string, failure: Refused, mode?: Mode) {
   if (tool === "offload_compute" && failure.code === "busy" && failure.reason === "job")
     return `${what} Then call again with the same clientRequestId and the same input.`;
   if (!stop) return what;
-  if (outside.has(tool)) return `${what} ${STAYS_HERE}`;
+  if (outside.has(tool)) return `${what} ${inSandbox ? STAYS_IN_IT : STAYS_HERE}`;
   return byMode
     ? `${what} Do what the mode allows, and tell the user what is left and why.`
     : `${what} Stop here and tell the user.`;
 }
 
 /** What an agent reads when its compute tool was refused: why, and what to do now. */
-export const refusal = (tool: string, failure: Refused, mode?: Mode) => ({
+export const refusal = (tool: string, failure: Refused, mode?: Mode, inSandbox?: boolean) => ({
   code: failure.code,
   reason: failure.reason,
   operationId: failure.operationId,
-  message: message(tool, failure, mode),
+  message: message(tool, failure, mode, inSandbox),
 });
 
 /**

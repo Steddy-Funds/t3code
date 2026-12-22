@@ -15225,8 +15225,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         payload: {
           ...state.preparationItem,
           status: "completed",
-          title: "Workspace ready",
-          output: "Workspace preparation completed.",
+          ...(command.place === "machine"
+            ? {
+                title: "No sandbox started",
+                output: "The sandbox did not start, so the turn runs on this machine.",
+              }
+            : { title: "Workspace ready", output: "Workspace preparation completed." }),
           exitCode: 0,
           completedAt: now,
           updatedAt: now,

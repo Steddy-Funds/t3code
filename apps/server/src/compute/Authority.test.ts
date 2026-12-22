@@ -1014,6 +1014,7 @@ it.effect(
   () => {
     let switching: ComputeSwitch | undefined;
     let queued: ReadonlyArray<string> = [];
+    let running: ReadonlyArray<{ readonly kind: "shell" | "subagent"; readonly label: string }> = [];
     const commit = "c".repeat(40);
     const status = () => ({
       threadId: child,
@@ -1042,6 +1043,7 @@ it.effect(
               switching = undefined;
               queued = [];
             }),
+            stillRuns: Effect.sync(() => running),
           },
         );
       });
@@ -1066,6 +1068,15 @@ it.effect(
       assert.match(JSON.stringify(going), /3 behind origin\/main.*baseRef `origin\/main`/);
       assert.match(JSON.stringify(yield* move("second", fits)), /replaces your earlier one/);
       assert.deepEqual(queued, ["second"]);
+
+      running = [{ kind: "shell", label: "vp run dev" }];
+      assert.match(JSON.stringify(yield* move("third", fits)), /end when the thread moves: `vp run dev`/);
+      running = [...running, { kind: "subagent", label: "Read the logs" }];
+      // The last call counts, also where it is refused.
+      const held = yield* move("fourth", fits);
+      assert.match(JSON.stringify(held), /earlier call .*no longer counts.*Read the logs/);
+      assert.isUndefined(switching);
+      assert.deepEqual(queued, []);
     }).pipe(
       Effect.provide(
         layerStub({
@@ -1074,7 +1085,7 @@ it.effect(
           maySwitch: () => Effect.succeed(true),
           switchTo: (_, { clientRequestId, to }) =>
             Effect.sync(() => {
-              switching = { clientRequestId, to: to!, requestedAtMs: 0 };
+              switching = { clientRequestId, to: to!, requestedAtMs: 0, byAgent: true };
               return status();
             }),
         }),
@@ -1099,6 +1110,7 @@ it.effect.each([{ connection: "stopped" }, { connection: "ready" }] as const)(
           checkMove: () => Effect.die("no first sandbox"),
           projectProblem: Effect.succeed(null),
           withdraw: Effect.void,
+          stillRuns: Effect.succeed([]),
         },
       );
       const { opened, attempts } = found as {
@@ -1137,6 +1149,7 @@ it.effect("takes a switch back when nothing could go on there", () => {
         checkMove: () => Effect.die("no first sandbox"),
         projectProblem: Effect.succeed(null),
         withdraw: Effect.void,
+        stillRuns: Effect.succeed([]),
       },
     );
     assert.deepEqual(answer, { switched: false, problem: notQueued });
@@ -1197,6 +1210,9 @@ it("tells an agent to stop where only the user can help, and what still fits whe
   assert.match(refusalText("compute_exec", barred, { ...auto, elsewhere: true }), /Full access/);
   assert.notInclude(refusalText("compute_exec", barred, auto), "Full access");
   assert.notInclude(refusalText("bind_compute", { code: "stale_binding" }), "Stop here");
+  const second = refusalText("create_compute", { ...refused, quota: full }, undefined, true);
+  assert.match(second, /still works in its own sandbox/);
+  assert.notInclude(second, "go on here");
   const withheld = refusalText("compute_write", { code: "denied", reason: "withheld" });
   assert.match(withheld, /T3 keeps files with names.*Use another name/);
 });

@@ -84,8 +84,12 @@ const asEntries = (changes: Awaited<ReturnType<typeof readChanges>>["changes"]) 
 /** Of a checkout's uncommitted files, those `importChanges` takes along and those it leaves. */
 export async function splitChanges(folder: string) {
   const cwd = await NodeFSP.realpath(folder);
-  const { changes, listed } = await readChanges(cwd);
+  const cache: LeafCache = new Map();
+  const { changes, listed } = await readChanges(cwd, cache);
   checkSize({ entries: asEntries(changes) }, []);
+  // Taking them along needs two reads that agree, and by then the sandbox is paid for.
+  if (fingerprint((await readChanges(cwd, cache)).changes) !== fingerprint(changes))
+    throw failure("busy", "workspace");
   const comes = new Set(changes.map(({ path }) => path));
   return { comes: [...comes], stays: [...listed].filter((path) => !comes.has(path)) };
 }
@@ -95,7 +99,8 @@ export const uncommittedFiles = async (folder: string) => [...(await changedPath
 
 /**
  * How far `commit` is from the branch it follows, by what this machine last fetched: `baseRef` where
- * that is one of a remote, else the upstream of `branch`, else the remote's default branch.
+ * that is one of a remote, else the upstream of `branch`, else the remote's default branch. That one
+ * is `base` where it has more than an upstream.
  */
 export async function readDivergence(
   cwd: string,
@@ -108,17 +113,24 @@ export async function readDivergence(
   const options: GitOptions = { cwd, allow: [1, 128] };
   const count = async (range: string[]) =>
     (await gitLine(["rev-list", "--count", ...range, "--"], options)) || "0";
-  const names = [
-    baseRef && `refs/remotes/${baseRef}`,
-    branch && `${branch}@{upstream}`,
-    "refs/remotes/origin/HEAD",
-  ];
-  for (const name of names) {
-    if (!name || !(await commitOf(options, name))) continue;
-    const follows = await gitLine(["rev-parse", "--abbrev-ref", name], options);
+  const nameOf = async (ref: string) =>
+    (await commitOf(options, ref)) && gitLine(["rev-parse", "--abbrev-ref", ref], options);
+  const behindOf = async (ref: string) => Number(await count([ref, `^${commit}`]));
+  const main = "refs/remotes/origin/HEAD";
+  const names = [baseRef && `refs/remotes/${baseRef}`, branch && `${branch}@{upstream}`, main];
+  for (const ref of names) {
+    const follows = ref && (await nameOf(ref));
     if (!follows) continue;
-    const behind = Number(await count([name, `^${commit}`]));
-    return { follows, behind, ahead: Number(await count([commit, `^${name}`])) };
+    const ahead = Number(await count([commit, `^${ref}`]));
+    // A branch that was pushed follows itself, however far the project has moved on.
+    const base = baseRef === undefined && ref !== main ? await nameOf(main) : null;
+    const behindBase = base && base !== follows ? await behindOf(main) : 0;
+    return {
+      follows,
+      behind: await behindOf(ref),
+      ahead,
+      ...(base && behindBase && { base: { name: base, behind: behindBase } }),
+    };
   }
   return null;
 }

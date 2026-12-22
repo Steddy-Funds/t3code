@@ -78,6 +78,12 @@ const rowOf = ({ id, name, state, type, createdAt, labels }: typeof Sandbox.Type
 
 const protocol = () => failure("unavailable", "protocol");
 
+/**
+ * On a long way, the few packets lost on some routes hold a connection to 0.5 MB/s with Linux's
+ * default. A connection keeps what was set when it opened, so this runs before the worker's.
+ */
+const STEADY_LINE = "modprobe tcp_bbr && sysctl -w net.ipv4.tcp_congestion_control=bbr";
+
 export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string) {
   const runner = yield* ProcessRunner.ProcessRunner;
   const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
@@ -184,7 +190,11 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
         Effect.mapError(() => lost),
       );
       const [row] = rows;
-      return row && rows.length === 1 && row.product === product ? row : yield* lost;
+      if (!row || rows.length > 1 || row.product !== product) return yield* lost;
+      yield* boat(["exec", row.resourceId, "--", "sudo", "-n", "sh", "-c", STEADY_LINE]).pipe(
+        Effect.ignore,
+      );
+      return row;
     }),
     stop: ({ resourceId }) => boat(["stop", resourceId], "2 minutes").pipe(Effect.asVoid),
     // One string: the CLI hands it to the sandbox's shell, as `boat ssh ID "cd repo && npm test"`.

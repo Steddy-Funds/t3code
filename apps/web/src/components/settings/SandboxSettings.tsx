@@ -3,6 +3,7 @@ import { computeProviderName, formatMicros } from "@t3tools/client-runtime/state
 import type {
   ComputeAdapter,
   ComputeBudget,
+  ComputeBudgetPolicy,
   ComputeInventory,
   ComputeProvider,
   EnvironmentId,
@@ -93,6 +94,7 @@ function AdministeredSandboxes({
     computeEnvironment.inventory(environmentId),
   );
   const budget = inventory?.budget;
+  const { revision: _, createWithoutAsking: __, ...limits } = budget?.policy ?? {};
   return (
     <FoldedSettingsSection
       id={id}
@@ -107,11 +109,16 @@ function AdministeredSandboxes({
         <>
           <SandboxHosts environmentId={environmentId} adapters={inventory.adapters} />
           <BudgetForm
-            // A saved or changed budget starts the form over.
-            key={budget?.policy.revision ?? 0}
+            // Saved or changed limits start the form over. The switches below keep what is typed.
+            key={JSON.stringify(limits)}
             environmentId={environmentId}
             adapters={inventory.adapters}
             budget={budget ?? null}
+          />
+          <CreateWithoutAsking
+            environmentId={environmentId}
+            adapters={inventory.adapters}
+            policy={budget?.policy ?? null}
           />
         </>
       ) : (
@@ -354,5 +361,90 @@ function BudgetForm({
         <T context="button, save spending limits">Save limits</T>
       </Button>
     </form>
+  );
+}
+
+/** Lets full-access threads create sandboxes and use them, for each provider that can create. */
+function CreateWithoutAsking({
+  environmentId,
+  adapters,
+  policy,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly adapters: readonly ComputeAdapter[];
+  readonly policy: ComputeBudgetPolicy | null;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const now = useNowMinuteMs();
+  const hostName = useSandboxHostName(environmentId);
+  const save = useAtomCommand(computeEnvironment.setBudget, { reportFailure: false });
+  const { pending, error, send } = useSandboxRequest();
+  const creating = adapters.filter(
+    ({ enabled, capabilities }) => enabled && capabilities.includes("create"),
+  );
+  if (creating.length === 0) return null;
+  const allowed = policy?.createWithoutAsking ?? [];
+  const ended = policy !== null && policy.endsAtMs <= now;
+  return (
+    <fieldset className="flex max-w-xl flex-col gap-3 px-3 py-3 text-sm sm:px-4">
+      <legend className="mb-1 font-medium">
+        <T>Create without asking</T>
+      </legend>
+      <p className="text-muted-foreground text-xs">
+        <T>
+          Threads with full access, and the threads they start, can create sandboxes and work in
+          them on their own, within the limits above.
+        </T>
+      </p>
+      {creating.map(({ adapterId, provider, environmentId: host }) => {
+        const on = allowed.includes(adapterId);
+        const priced = policy?.rates.some((rate) => rate.adapterId === adapterId) ?? false;
+        return (
+          <label key={adapterId} className="flex items-center gap-4">
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate">
+                {`${computeProviderName(provider, m)} · ${hostName(host)}`}
+              </span>
+              {ended || !priced ? (
+                <span className="text-muted-foreground text-xs">
+                  {ended
+                    ? gt`The spending limits have ended. Save a later date first.`
+                    : gt`Save a price for it first.`}
+                </span>
+              ) : null}
+            </span>
+            <Switch
+              size="sm"
+              checked={on}
+              disabled={policy === null || ended || pending || (!priced && !on)}
+              onCheckedChange={(next) => {
+                if (policy === null) return;
+                void send(
+                  save({
+                    environmentId,
+                    input: {
+                      expectedRevision: policy.revision,
+                      policy: {
+                        ...policy,
+                        revision: policy.revision + 1,
+                        createWithoutAsking: next
+                          ? [...allowed, adapterId]
+                          : allowed.filter((id) => id !== adapterId),
+                      },
+                    },
+                  }),
+                );
+              }}
+            />
+          </label>
+        );
+      })}
+      {error ? (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      ) : null}
+    </fieldset>
   );
 }

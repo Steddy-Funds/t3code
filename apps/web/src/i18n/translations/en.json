@@ -19944,6 +19944,8 @@
   "a774aa2c6c2279af": "Price an hour in dollars",
   "750281e013db36cf": ["Remove the price for ", ["product"]],
   "b9de7d14f4f74836": ["Price for ", ["sandbox"]],
+  "5254691684294cc0": "The spending limits have ended. Save a later date first.",
+  "71934d243cc4a326": "Save a price for it first.",
   "b25fcb75ef8734b7": [
     "You need administrator access to change this. Use the desktop app on",
     " ",
@@ -19966,6 +19968,8 @@
   "2fe4486059f4ce5a": "One sandbox at most",
   "f7ee9e475078ca3b": "Prices for new sandboxes, $ an hour",
   "44d7289e095e99dd": "Save limits",
+  "5f97429c78186aba": "Create without asking",
+  "eac9f4d410183ab7": "Threads with full access, and the threads they start, can create sandboxes and work in them on their own, within the limits above.",
   "7df42b68a7c35187": ["Reconnecting: ", ["error"]],
   "03c0131f9b8891fe": ["Connection failed: ", ["error"]],
   "217b8df0fc8e3f8c": "Clipboard API is unavailable while copying MCP URL.",

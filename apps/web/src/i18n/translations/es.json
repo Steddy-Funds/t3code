@@ -20192,6 +20192,8 @@
   "a774aa2c6c2279af": "Precio por hora en dólares",
   "750281e013db36cf": ["Quitar el precio de ", ["product"]],
   "b9de7d14f4f74836": ["Precio de ", ["sandbox"]],
+  "5254691684294cc0": "Los límites de gasto han vencido. Guarda primero una fecha posterior.",
+  "71934d243cc4a326": "Guarda primero un precio.",
   "b25fcb75ef8734b7": [
     "Necesitas acceso de administrador para cambiar esto. Usa la app de escritorio en ",
     {
@@ -20212,6 +20214,8 @@
   "2fe4486059f4ce5a": "Máximo por sandbox",
   "f7ee9e475078ca3b": "Precios de los sandboxes nuevos, $ por hora",
   "44d7289e095e99dd": "Guardar límites",
+  "5f97429c78186aba": "Crear sin preguntar",
+  "eac9f4d410183ab7": "Los hilos con acceso completo, y los hilos que inician, pueden crear sandboxes y trabajar en ellos por su cuenta, dentro de los límites de arriba.",
   "7df42b68a7c35187": ["Reconectando: ", ["error"]],
   "03c0131f9b8891fe": ["Falló la conexión: ", ["error"]],
   "217b8df0fc8e3f8c": "La API del portapapeles no está disponible al copiar la URL de MCP.",

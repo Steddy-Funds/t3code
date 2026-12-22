@@ -21,6 +21,8 @@ With administrator access:
 2. Right-click a thread and choose **Sandbox…**, then **Create a sandbox…**. The first time, give the thread access to create that kind of sandbox. You see the most it can cost before you confirm.
 3. The thread that creates a sandbox can work in its `/home/t3-job/project` folder until its access to create sandboxes ends. One billed by the hour is reserved for that thread and paid for until it ends. For other threads, folders or skills, give access yourself. Folders must be below `/home/t3-job`.
 
+To skip that access step, save a price for a kind of sandbox, then turn on **Create without asking** for its provider in the same settings. Every thread with full access on this T3 Code server, and the threads it starts, can then create sandboxes at your saved prices and work in them. Your spending cap and other limits still apply. Turning it off stops new sandboxes, while existing ones run until they end. It stops by itself when the spending limits end.
+
 If Docker Sandboxes can open a browser on the host, T3 Code creates nothing. Run this on that machine, then try again:
 
 ```bash
@@ -41,7 +43,7 @@ Pages the agent serves on `localhost` in the sandbox open in the [built-in brows
 
 ## Let agents move themselves
 
-An administrator can let threads create and use sandboxes without asking. Then tell the agent in any thread with full access to do its work in a sandbox. It creates one within your spending limits, moves its thread there, and goes on with the task. It starts from the project's current commit, so have it commit what it needs first.
+With **Create without asking** on, tell the agent in any thread with full access to do its work in a sandbox. It creates one within your spending limits, moves its thread there, and goes on with the task. It starts from the project's current commit, so have it commit what it needs first.
 
 If the move fails, the thread stays on your machine and the agent tells you why. To bring a thread back, select its badge.
 

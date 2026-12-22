@@ -20282,6 +20282,8 @@
   "a774aa2c6c2279af": "Prix par heure en dollars",
   "750281e013db36cf": ["Retirer le prix de ", ["product"]],
   "b9de7d14f4f74836": ["Prix de ", ["sandbox"]],
+  "5254691684294cc0": "Les limites de dépenses ont expiré. Enregistrez d’abord une date ultérieure.",
+  "71934d243cc4a326": "Enregistrez d’abord un prix.",
   "b25fcb75ef8734b7": [
     "Vous avez besoin d’un accès administrateur pour modifier ceci. Utilisez l’app de bureau sur ",
     {
@@ -20302,6 +20304,8 @@
   "2fe4486059f4ce5a": "Maximum par bac à sable",
   "f7ee9e475078ca3b": "Prix des nouveaux bacs à sable, $ par heure",
   "44d7289e095e99dd": "Enregistrer les limites",
+  "5f97429c78186aba": "Créer sans demander",
+  "eac9f4d410183ab7": "Les fils avec accès complet, et les fils qu’ils lancent, peuvent créer des bacs à sable et y travailler d’eux-mêmes, dans les limites ci-dessus.",
   "7df42b68a7c35187": ["Reconnexion : ", ["error"]],
   "03c0131f9b8891fe": ["Échec de la connexion : ", ["error"]],
   "217b8df0fc8e3f8c": "L’API Presse-papiers n’est pas disponible pour copier l’URL MCP.",

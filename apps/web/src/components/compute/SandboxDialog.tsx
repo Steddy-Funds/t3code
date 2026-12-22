@@ -5,7 +5,6 @@ import {
   computeApprovalFiles,
   computeLeftOutFile,
   computeMoving,
-  computeProviderName,
   computeTargetProvider,
   computeShortName,
   grantableTargets,

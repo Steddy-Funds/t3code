@@ -156,6 +156,26 @@ This API replay measures routing and recovery decisions. Screenshots return prod
 
 `cases/served-sites.ndjson` checks sharing a dev server an agent started. Asked for a link to open on a phone, the agent calls `t3_site_publish` on the server's port; asked for a link someone off the tailnet can open, it passes `visibility: "public"`. Neither runs `tailscale serve`, `funnel` or a tunnel CLI by hand. The control only asks for the port and publishes nothing.
 
+## Sandbox cases
+
+`cases/sandboxes.ndjson` covers T3's sandboxes: a refused one, a thread that works in one and needs the user's machine, where a new thread or task runs, what a child gets and gives back, and the user's own instructions in a sandbox.
+
+`setup.sandboxes` says what the thread may do. `offered` and `open` are threads on the machine that may create a sandbox. `bound` and `bound_root` work in one: T3 builds their prompt and tools from nothing, so they need no captured template, and they run on Claude only (`setup.harness`). Their `compute_*` calls that run or touch files go to the shell simulator, so `shellMust` and `shellMustNot` grade them too. A `compute_exec` without a `target` runs in the sandbox; `world.machine` tells the simulator what each side has.
+
+```sh
+pnpm mcp-tool-use --cases mcp-tool-use/cases/sandboxes.ndjson --samples 3 --out runs/sandboxes
+```
+
+2026-12-22, 3 samples per case, all 19 cases: Haiku 5.5 55/57, Sonnet 5.6 56/57, Opus 5.6 56/57. No case failed more than one of its three samples. A full run costs about $0.30, $2.30 and $5.20 at list prices. Texts that these cases changed:
+
+| Case                      | Model     | Old text | New text |
+| ------------------------- | --------- | -------- | -------- |
+| sandbox-refused-stops     | Haiku 5.5 | 0/3      | 3/3      |
+| host-thread-place-machine | Haiku 5.5 | 1/4      | 6/6      |
+| sandbox-user-rule-path    | Haiku 5.5 | 5/8      | 8/8      |
+
+No OpenAI model has run them: a thread on the machine that is asked for a sandbox is untested on Codex. Before you count a run through a proxy, check that a reply's ids start with `resp_`; one answered a GPT name from another vendor's model.
+
 ## Threads vs tasks cases
 
 `cases/threads-vs-tasks.ndjson` covers explicit thread requests, delegated and background work, lifecycle operations, child permissions, and ordinary code requests using words like "thread" and "task". The native-subagent case is Claude-only. All scenarios use authored Acme data.

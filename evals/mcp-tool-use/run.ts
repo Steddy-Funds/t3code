@@ -42,6 +42,7 @@ import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
 import { dispatchFailure } from "../../apps/server/src/mcp/threadAccess.ts";
 import { ThreadManagementUnknownPinTagError } from "../../apps/server/src/orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../apps/server/src/mcp/McpInvocationContext.ts";
+import { machineRefused } from "../../apps/server/src/mcp/ThreadPlace.ts";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
 import * as Contracts from "@t3tools/contracts";
 import {
@@ -398,9 +399,7 @@ export const McpToolUseCase = Schema.Struct({
     /**
      * `offered` by the setting or `open` by access given, the thread may create sandboxes. It
      * works in one as `bound`, or as `bound_root` if it is the user's own with full access: then
-     * it has only T3's tools, and only on Claude. A mock `{"$computeFailure": {"code": …}}`
-     * refuses a call in T3's own words. A task result's summary `{"$parentUnsaved": ["path"]}`
-     * says that the parent's files wait for the user's approval.
+     * it has only T3's tools, and only on Claude.
      */
     sandboxes: Schema.optional(Schema.Literals(["offered", "open", "bound", "bound_root"])),
     /** Fields of a sandboxed thread's `ComputeSessionContext` that differ from `SANDBOX`. */
@@ -423,8 +422,7 @@ export const McpToolUseCase = Schema.Struct({
     /**
      * Canned tool results by bare name, T3 or native; `"default"` uses the runner's result. A T3
      * `DeviceError` or `PreviewAutomationError` fails the call. `{"$peerFailure": "unreachable" |
-     * "sessionNotStarted" | "replyLost"}` fails it as a linked environment's lost transport does.
-     * `$sequence` and `$byArgs`: see `nextMock`.
+     * "sessionNotStarted" | "replyLost"}` fails it as a lost link does. See also `nextMock` and `sandboxWords`.
      */
     mocks: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
     /** Regexes on one part of a shell command. A match wins over the shell simulator. */
@@ -599,28 +597,30 @@ const sandboxTools: ReadonlyArray<ApiTool> = computeTools.map((tool) => ({
   input_schema: tool.inputSchema,
 }));
 const decodeComputeFailure = Schema.decodeUnknownOption(Contracts.ComputeFailure);
-const sandboxRefusal = (name: string, mock: unknown) =>
-  isRecord(mock) && isRecord(mock.$computeFailure)
-    ? Option.map(
-        decodeComputeFailure({
-          _tag: "ComputeFailure",
-          operationId: "refused",
-          message: "",
-          ...mock.$computeFailure,
-        }),
-        (failure) => JSON.stringify(refusal(name, failure)),
-      ).pipe(Option.getOrUndefined)
-    : undefined;
-const unsavedSummary = (mock: unknown) =>
-  isRecord(mock) && isRecord(mock.summary) && Array.isArray(mock.summary.$parentUnsaved)
-    ? {
-        ...mock,
-        summary: parentUnsaved(
-          failure("approval_required", "workspace"),
-          mock.summary.$parentUnsaved.map(valueText),
-        ).message,
-      }
-    : mock;
+/**
+ * `{"$computeFailure": {"code": …}}` and `{"$machineRefused": "That thread"}` fail a call. A task
+ * summary `{"$parentUnsaved": ["path"]}` says that these files of its parent need approval.
+ */
+const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unknown } => {
+  if (!isRecord(mock)) return { mock };
+  if (typeof mock.$machineRefused === "string")
+    return { mock, failed: machineRefused(mock.$machineRefused).message };
+  if (isRecord(mock.$computeFailure)) {
+    const failure = decodeComputeFailure({
+      _tag: "ComputeFailure",
+      operationId: "refused",
+      message: "",
+      ...mock.$computeFailure,
+    });
+    return Option.isSome(failure)
+      ? { mock, failed: JSON.stringify(refusal(name, failure.value)) }
+      : { mock };
+  }
+  if (!isRecord(mock.summary) || !Array.isArray(mock.summary.$parentUnsaved)) return { mock };
+  const paths = mock.summary.$parentUnsaved.map(valueText);
+  const { message } = parentUnsaved(failure("approval_required", "workspace"), paths);
+  return { mock: { ...mock, summary: message } };
+};
 // T3 gates these on the `preview` capability, which agent browser access decides.
 const PREVIEW_TOOLS = new Set(
   [PreviewToolkit, PreviewControlsToolkit].flatMap((toolkit) =>
@@ -2733,7 +2733,10 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
   ) {
     return failed("Give `themeId`, `appearance`, or both. `theme` needs a `themeId`.");
   }
-  const mock = unsavedSummary(nextMock(sample, name, testCase.setup.mocks?.[name], input));
+  const { mock, failed: refused } = sandboxWords(
+    name,
+    nextMock(sample, name, testCase.setup.mocks?.[name], input),
+  );
   if (isT3Name(call.name) && PREVIEW_TOOLS.has(name)) {
     if (testCase.setup.world?.browserAgentAccess === false)
       return failed(
@@ -2761,7 +2764,6 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
     const failure = peerFailure(mock.$peerFailure);
     if (failure !== undefined) return failed(valueText(failure));
   }
-  const refused = sandboxRefusal(name, mock);
   if (refused !== undefined) return failed(refused);
   // `{"$error": "..."}` fails the call with that text, as T3 reports a forge error.
   if (isRecord(mock) && typeof mock.$error === "string") return failed(mock.$error);

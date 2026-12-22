@@ -76,9 +76,11 @@ export function administration(
     const id = newAdapterId(input.instanceId, input.environmentId);
     const old = yield* replay(store, receipt);
     if (old) return (yield* required(yield* store.adapters.get(id), "provider")).value;
-    const enrolled = input.enabled
-      ? yield* transport(ports, input.environmentId).enrolled(input.environmentId, id)
-      : null;
+    // A machine that is to be emptied may hardly answer any more.
+    const enrolled =
+      input.enabled && !input.draining
+        ? yield* transport(ports, input.environmentId).enrolled(input.environmentId, id)
+        : null;
     yield* authenticate(actor);
     return yield* store.transaction(
       Effect.gen(function* () {
@@ -96,18 +98,24 @@ export function administration(
           (source.linkId === null) !== (input.environmentId === ports.environmentId)
         )
           return yield* failure("denied", "link");
+        if (input.draining && !(input.enabled && previous?.value.enabled))
+          return yield* failure("invalid_request", "provider");
+        const { draining: _, ...known } = source;
         const next: ComputeAdapter = {
-          ...source,
+          ...known,
           revision: input.expectedRevision + 1,
           enabled: input.enabled,
+          ...(input.draining && { draining: true }),
         };
         yield* written(
           previous
             ? yield* store.adapters.replace(next, previous.version)
             : yield* store.adapters.insert(next),
         );
-        for (const row of yield* store.targets.forAdapter(id)) {
-          const relinked = previous?.value.linkId !== source.linkId;
+        const relinked = previous?.value.linkId !== source.linkId;
+        // The work there goes on when only `draining` changes.
+        const same = previous?.value.enabled && input.enabled && !relinked;
+        for (const row of same ? [] : yield* store.targets.forAdapter(id)) {
           yield* written(
             yield* store.targets.replace(
               {

@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 
 import { nextSandbox } from "./Allowance.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
-import { fingerprint, lineage, sameTarget, type Store } from "./Core.ts";
+import { isMadeFor, sameTarget, type Store } from "./Core.ts";
 import { stopReason } from "./Reclaim.ts";
 
 /** How late the last answer of a sandbox can be that then ran to its end. */
@@ -39,10 +39,7 @@ export const readEnded = Effect.fn("ComputeController.readEnded")(function* (
   const ended = reasonOf(receipts, target, now);
   // One that a person made or chose is not replaced without them.
   const creator = receipts.find(({ verb }) => verb === "create");
-  const own =
-    creator?.threadId &&
-    creator.namespace === fingerprint(["thread", creator.threadId]) &&
-    (yield* lineage(store, threadId)).has(creator.threadId);
+  const own = creator && (yield* isMadeFor(store, threadId, creator));
   const next = own ? yield* nextSandbox(store, threadId) : null;
   if (!next) return { ended };
   return "problem" in next ? { ended, cannotContinue: next.problem } : { ended, continues: true };

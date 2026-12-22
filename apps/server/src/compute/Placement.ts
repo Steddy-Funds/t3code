@@ -257,19 +257,20 @@ function candidate(
   const operations = [...new Set(scopes.flatMap((scope) => scope.operations))];
   const scope = scopes.find((s) => s.operations.includes("bind")) ?? scopes[0];
   if (!scope || (exclusive && !operations.includes("lease"))) return failure("denied", "grant");
+  const adapter = observation.adapters.find(
+    (a) =>
+      a.enabled &&
+      a.adapterId === target.adapterId &&
+      a.provider === target.provider &&
+      a.environmentId === target.environmentId &&
+      a.capabilities.includes("channel"),
+  );
   if (
     target.status !== "running" ||
     !target.managed ||
     !target.channelReady ||
     !isFresh(target, now) ||
-    !observation.adapters.some(
-      (a) =>
-        a.enabled &&
-        a.adapterId === target.adapterId &&
-        a.provider === target.provider &&
-        a.environmentId === target.environmentId &&
-        a.capabilities.includes("channel"),
-    )
+    !adapter
   )
     return failure("no_capacity", "stale_sample");
   const { cost } = target;
@@ -282,6 +283,8 @@ function candidate(
     cost,
   };
   const { item, owners } = occupancy(observation, target);
+  if (adapter.draining && !owners.has(authority.threadId))
+    return failure("no_capacity", "provider");
   if (
     item.holds.some(
       (h) =>

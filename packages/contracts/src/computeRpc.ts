@@ -172,6 +172,8 @@ export const ComputeConfigureAdapterInput = Schema.Struct({
   provider: ComputeProvider,
   instanceId: ComputeProviderInstanceId,
   enabled: Schema.Boolean,
+  /** Only for one that is enabled. Asking again without it ends the draining. */
+  draining: Schema.optionalKey(Schema.Boolean),
 });
 export type ComputeConfigureAdapterInput = typeof ComputeConfigureAdapterInput.Type;
 

@@ -189,6 +189,11 @@ export const ComputeAdapter = Schema.Struct({
   revision: PositiveInt,
   name: Id,
   enabled: Schema.Boolean,
+  /**
+   * It takes nothing new. T3 saves and stops each quiet sandbox whose threads go on at another
+   * provider by themselves. The others run until their time is up.
+   */
+  draining: Schema.optionalKey(Schema.Boolean),
   capabilities: Schema.Array(Schema.Literals(["inventory", "channel", "create", "stop"])),
 });
 export type ComputeAdapter = typeof ComputeAdapter.Type;

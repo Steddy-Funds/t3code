@@ -15,7 +15,7 @@ import { closeEnded, jobs, recordStatus } from "./Jobs.ts";
 import { machineAccess } from "./MachineAccess.ts";
 import { moves } from "./Moves.ts";
 import { connectionOf } from "./Placement.ts";
-import { stopUnused, watchPreview, type Previews } from "./Reclaim.ts";
+import { reclaim, watchPreview, type Previews } from "./Reclaim.ts";
 import { refresh, type ControllerPorts } from "./Routing.ts";
 import { snapshots } from "./Snapshots.ts";
 import { starts } from "./Start.ts";
@@ -27,13 +27,15 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     running;
   const { recoverCreate, ...sandboxes } = capacity(ports, notRunning);
   const { leave, startFromParent, moveTo, ...bound } = bindings(ports, notRunning);
+  const saved = snapshots(ports);
+  const { makeRoom, stopUnused } = reclaim(ports, previews, saved.capture);
   const started = starts(
     ports,
     { ...sandboxes, recoverCreate },
     { ...bound, leave, startFromParent },
+    { makeRoom },
   );
   const { startPlace, startSandbox, dropSandbox } = started;
-  const saved = snapshots(ports);
   const { move, settled, resume } = moves(
     ports,
     started,
@@ -67,7 +69,7 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     ...machineAccess(ports),
     ...dispatches(ports, access, deliverCancel),
   });
-  return { controller, resumeMoves: resume };
+  return { controller, resumeMoves: resume, stopUnused };
 }
 
 export const makeController = (ports: ControllerPorts, previews?: Previews) =>
@@ -170,8 +172,7 @@ export const layer = <E, R>(dependencies: Effect.Effect<ControllerPorts, E, R>) 
           }),
         ),
       );
-      const previews: Previews = new Map();
-      const { controller, resumeMoves } = makeAll(ports, previews);
+      const { controller, resumeMoves, stopUnused } = makeAll(ports);
       yield* resumeMoves.pipe(
         Effect.catch((error) =>
           Effect.logWarning("Moves to other sandboxes not resumed", { code: error.code }),
@@ -194,7 +195,7 @@ export const layer = <E, R>(dependencies: Effect.Effect<ControllerPorts, E, R>) 
         Effect.forkScoped,
       );
       yield* captureUnattended(ports.store, controller.capture).pipe(Effect.forkScoped);
-      yield* stopUnused(ports, previews, controller.capture).pipe(Effect.forkScoped);
+      yield* stopUnused.pipe(Effect.forkScoped);
       return controller;
     }),
   );

@@ -159,6 +159,19 @@ export const lineage = Effect.fn("ComputeController.lineage")(function* (
   return seen;
 });
 
+/** Whether a thread, or one it works for, had a sandbox made for it. Then it goes on in a new one. */
+export const isMadeFor = Effect.fn("ComputeController.isMadeFor")(function* (
+  store: Store,
+  threadId: ThreadId,
+  { namespace, threadId: creator }: ComputeReceipt,
+) {
+  return (
+    creator != null &&
+    namespace === fingerprint(["thread", creator]) &&
+    (yield* lineage(store, threadId)).has(creator)
+  );
+});
+
 export const openThread = Effect.fn("ComputeController.openThread")(function* (
   store: Store,
   threadId: ThreadId,

@@ -5,6 +5,7 @@ import {
   type ComputeBudget,
   type ComputeDigest,
   type ComputeFailure,
+  type ComputeQuotaUse,
   ComputeSandboxStart,
   type ComputeSandboxTarget,
   type ComputeStartProblem,
@@ -37,6 +38,7 @@ import {
   updateReceipt,
 } from "./Core.ts";
 import { connectionOf, dimensions, hasEnded } from "./Placement.ts";
+import type { reclaim } from "./Reclaim.ts";
 import { awaitConnection, transport, type ControllerPorts } from "./Routing.ts";
 
 const toGib = (bytes: number) => Math.round((bytes / 1024 ** 3) * 10) / 10;
@@ -194,6 +196,7 @@ export function starts(
     continueIn,
     leave,
   }: Pick<ReturnType<typeof bindings>, "bind" | "startFromParent" | "continueIn" | "leave">,
+  { makeRoom }: Pick<ReturnType<typeof reclaim>, "makeRoom">,
 ) {
   const { store, policy } = ports;
   const actorOf = (threadId: ThreadId) => ({ kind: "thread", threadId }) as const;
@@ -289,50 +292,63 @@ export function starts(
     );
     if (!found) return yield* cannotStart({ reason: "other" }, start);
     let firstRefusal: ComputeStartFailure | null = null;
-    for (const { adapter, rate } of found.choices) {
-      if (stopped()) break;
-      const { provider, name: adapterName, adapterId } = adapter;
-      if (only && adapterId !== only) continue;
-      const here = { ...start, provider, adapterName };
-      yield* onProgress("create", here);
-      const no = (problem: ComputeStartProblem) => cannotStart(problem, here);
-      if (silent.has(adapterId)) {
-        firstRefusal ??= no({ reason: "no_answer" });
-        continue;
-      }
-      const allowed = yield* allowance(store, threadId, found.budget, adapter, rate).pipe(
-        Effect.mapError(() => no({ reason: "other" })),
-      );
-      if ("problem" in allowed) {
-        firstRefusal ??= no(allowed.problem);
-        continue;
-      }
-      const { plan } = allowed;
-      const earlier = yield* startReceipts(threadId).pipe(
-        Effect.mapError(() => no({ reason: "other" })),
-      );
-      // One that sleeps costs a moment here, where nothing is reserved yet.
-      const made = yield* transport(ports, adapter.environmentId)
-        .enrolled(adapter.environmentId, adapterId)
-        .pipe(
-          Effect.timeoutOrElse({
-            duration: "5 seconds",
-            orElse: () => Effect.fail(failure("unavailable", "link")),
-          }),
-          Effect.andThen(
-            create(actorOf(threadId), {
-              threadId,
-              clientRequestId: `${START}${earlier.length}`,
-              adapterId,
-              product: rate.product,
-              ...plan,
-            }),
-          ),
-          logged(threadId, "create"),
-          Effect.result,
+    let full: ComputeQuotaUse | undefined;
+    const tryAll = Effect.gen(function* () {
+      for (const { adapter, rate } of found.choices) {
+        if (stopped()) return null;
+        const { provider, name: adapterName, adapterId } = adapter;
+        if (only && adapterId !== only) continue;
+        const here = { ...start, provider, adapterName };
+        yield* onProgress("create", here);
+        const no = (problem: ComputeStartProblem) => cannotStart(problem, here);
+        if (silent.has(adapterId)) {
+          firstRefusal ??= no({ reason: "no_answer" });
+          continue;
+        }
+        const allowed = yield* allowance(store, threadId, found.budget, adapter, rate).pipe(
+          Effect.mapError(() => no({ reason: "other" })),
         );
-      if (Result.isSuccess(made)) return { target: made.success, start: here };
-      firstRefusal ??= no(createProblem(made.failure, adapter, found.budget, plan.maxCostMicros));
+        if ("problem" in allowed) {
+          full ??= allowed.problem.quota;
+          firstRefusal ??= no(allowed.problem);
+          continue;
+        }
+        const { plan } = allowed;
+        const earlier = yield* startReceipts(threadId).pipe(
+          Effect.mapError(() => no({ reason: "other" })),
+        );
+        // One that sleeps costs a moment here, where nothing is reserved yet.
+        const made = yield* transport(ports, adapter.environmentId)
+          .enrolled(adapter.environmentId, adapterId)
+          .pipe(
+            Effect.timeoutOrElse({
+              duration: "5 seconds",
+              orElse: () => Effect.fail(failure("unavailable", "link")),
+            }),
+            Effect.andThen(
+              create(actorOf(threadId), {
+                threadId,
+                clientRequestId: `${START}${earlier.length}`,
+                adapterId,
+                product: rate.product,
+                ...plan,
+              }),
+            ),
+            logged(threadId, "create"),
+            Effect.result,
+          );
+        if (Result.isSuccess(made)) return { target: made.success, start: here };
+        full ??= made.failure.quota;
+        firstRefusal ??= no(createProblem(made.failure, adapter, found.budget, plan.maxCostMicros));
+      }
+      return null;
+    });
+    const made = yield* tryAll;
+    if (made) return made;
+    if (full && !stopped() && (yield* makeRoom(threadId, full))) {
+      firstRefusal = null;
+      const again = yield* tryAll;
+      if (again) return again;
     }
     return yield* firstRefusal ?? cannotStart({ reason: "other" }, start);
   });

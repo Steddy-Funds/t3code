@@ -64,7 +64,7 @@ import { newsText } from "./Launch.ts";
 import { closeEnded, recordStatus } from "./Jobs.ts";
 import { authorizeOperation, rawTarget } from "./Policy.ts";
 import { ownMachine, rawHost } from "./RawHost.ts";
-import { stopUnused, type Previews } from "./Reclaim.ts";
+import { reclaim, type Previews } from "./Reclaim.ts";
 import { admitRun, recordAttempt } from "./records/RunRecords.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { applySettlement } from "./Settlement.ts";
@@ -78,6 +78,7 @@ const layer = ComputeStore.layer.pipe(Layer.provideMerge(Sqlite.layerMemory));
 const now = 1_000_000;
 const threadId = ThreadId.make("owner");
 const otherId = ThreadId.make("other");
+const thirdId = ThreadId.make("third");
 const owner: ComputeActor = { kind: "thread", threadId };
 const other: ComputeActor = { kind: "thread", threadId: otherId };
 const admin: ComputeActor = {
@@ -1132,8 +1133,8 @@ const movable = Effect.gen(function* () {
     policy: {
       ...nextBudget.policy,
       capMicros: 10,
-      endsAtMs: now + 600_000,
-      maxTtlSeconds: 300,
+      endsAtMs: now + 3_600_000,
+      maxTtlSeconds: 3000,
       quota: { cpuMillicores: 6000, memoryBytes: 12 * GIB, diskBytes: 100 * GIB },
       rates: [docker, boat].map(({ adapterId }) => ({ ...budget.policy.rates[0]!, adapterId })),
       createWithoutAsking: [docker.adapterId, boat.adapterId],
@@ -1258,6 +1259,102 @@ it.effect("takes a move back while it waits, and goes on with one after a restar
     yield* store.bindings.replace({ ...value, move: move! }, version);
     yield* eventually(Effect.map(status, ({ binding }) => binding?.provider === "boat")).pipe(
       Effect.provide(controllerLayer(Effect.succeed(ports))),
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+/** The background work of a controller, with a provider that keeps reporting its sandboxes. */
+const overTime = Effect.fnUntraced(function* (
+  { ports, state }: Pick<Effect.Success<typeof movable>, "ports" | "state">,
+  test: (
+    service: ComputeService["Service"],
+    pass: (minutes: number) => Effect.Effect<void>,
+  ) => Effect.Effect<void, unknown>,
+) {
+  const pass = Effect.fnUntraced(function* (minutes: number) {
+    for (let step = 0; step < minutes * 6; step++) {
+      const time = yield* Clock.currentTimeMillis;
+      const seen = { ...sample, sampledAtMs: time, receivedAtMs: time };
+      state.targets = state.targets.map((row) => ({ ...row, lastPingAtMs: time, sample: seen }));
+      yield* TestClock.adjust("10 seconds");
+    }
+  });
+  yield* Effect.flatMap(ComputeService, (service) => test(service, pass)).pipe(
+    Effect.provide(controllerLayer(Effect.succeed(ports))),
+  );
+});
+
+it.effect("makes room for a new thread by stopping one that has been quiet for a while", () =>
+  Effect.gen(function* () {
+    const made = yield* movable;
+    const { store, status, old, next } = made;
+    const row = (yield* store.budget.get(1))!;
+    const quota = { cpuMillicores: 2500, memoryBytes: 5 * GIB, diskBytes: 20 * GIB };
+    yield* store.budget.replace(
+      { ...row.value, policy: { ...row.value.policy, quota } },
+      row.version,
+    );
+    yield* overTime(
+      made,
+      Effect.fnUntraced(function* (service, pass) {
+        const start = service.startSandbox({
+          threadId: thirdId,
+          source: { commit: "a".repeat(40) },
+          onProgress: () => Effect.void,
+        });
+        yield* pass(4);
+        assert.equal((yield* start.pipe(Effect.flip)).start.problem?.reason, "no_room");
+        assert.equal(yield* old, "running");
+        yield* pass(2);
+        assert.equal((yield* start).targetName, "next");
+        assert.equal(yield* old, "stopping");
+        assert.equal(yield* next, "running");
+        assert.isNumber((yield* status).savedAtMs);
+      }),
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("empties a provider once its threads are quiet and can go on at another one", () =>
+  Effect.gen(function* () {
+    const made = yield* movable;
+    const { store, status, old } = made;
+    yield* overTime(
+      made,
+      Effect.fnUntraced(function* (service, pass) {
+        const drain = (draining: boolean, expectedRevision: number) =>
+          service.configureAdapter(admin, {
+            clientRequestId: `drain ${expectedRevision}`,
+            expectedRevision,
+            environmentId,
+            provider: "sbx",
+            instanceId: ComputeProviderInstanceId.make("sbx"),
+            enabled: true,
+            draining,
+          });
+        const useOnly = Effect.fnUntraced(function* (...adapters: ComputeSandboxTarget[]) {
+          const row = (yield* store.budget.get(1))!;
+          const createWithoutAsking = adapters.map(({ adapterId }) => adapterId);
+          const policy = { ...row.value.policy, createWithoutAsking };
+          yield* store.budget.replace({ ...row.value, policy }, row.version);
+        });
+        yield* pass(3);
+        yield* useOnly(docker);
+        const { revision } = yield* drain(true, 1);
+        yield* pass(3);
+        assert.equal(yield* old, "running");
+        yield* useOnly(docker, boat);
+        yield* pass(1);
+        assert.equal(yield* old, "stopping");
+        assert.isTrue((yield* status).continues);
+        const next = yield* service.startSandbox({
+          threadId,
+          source: null,
+          onProgress: () => Effect.void,
+        });
+        assert.equal(next.provider, "boat");
+        assert.notProperty(yield* drain(false, revision), "draining");
+      }),
     );
   }).pipe(Effect.provide(layer)),
 );
@@ -1396,7 +1493,7 @@ it.effect.each(["hourly", "free", "started", "task", "joined", "left"] as const)
       let reachable = true;
       let partly = false;
       let tries = 0;
-      yield* stopUnused(ports, previews, (actor, input) => {
+      yield* reclaim(ports, previews, (actor, input) => {
         tries++;
         if (!reachable) return Effect.fail(failure("unavailable", "channel"));
         return Effect.map(service.capture(actor, input), (result) =>
@@ -1404,7 +1501,7 @@ it.effect.each(["hourly", "free", "started", "task", "joined", "left"] as const)
             ? { ...result, snapshot: { ...result.snapshot, refsLeft: 1 } }
             : result,
         );
-      }).pipe(Effect.forkScoped);
+      }).stopUnused.pipe(Effect.forkScoped);
       const at = Effect.fnUntraced(function* (minutes: number) {
         for (let time = yield* Clock.currentTimeMillis; time < now + minutes * minute;) {
           const seen = { ...sample, sampledAtMs: time, receivedAtMs: time };

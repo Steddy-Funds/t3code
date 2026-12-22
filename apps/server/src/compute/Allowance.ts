@@ -12,6 +12,7 @@ import { quotaUse } from "./Accounting.ts";
 import { boatSize } from "./boat/BoatDriver.ts";
 import { taskParent, type Store } from "./Core.ts";
 import { dimensions, LEAST, providerRank } from "./Placement.ts";
+import { takesNew } from "./Routing.ts";
 
 const GIB = 1024 ** 3;
 const WANTED = { cpuMillicores: 2000, memoryBytes: 4 * GIB, diskBytes: 10 * GIB };
@@ -34,8 +35,7 @@ export const readChoices = Effect.fn("ComputeAllowance.readChoices")(function* (
     const [rate] = (budget?.policy.rates ?? [])
       .filter((rate) => rate.adapterId === adapterId)
       .sort((a, b) => a.hourlyMicros - b.hourlyMicros);
-    if (adapter?.enabled && adapter.capabilities.includes("create") && rate)
-      choices.push({ adapter, rate });
+    if (adapter && takesNew(adapter) && rate) choices.push({ adapter, rate });
   }
   choices.sort((a, b) => providerRank(a.adapter.provider) - providerRank(b.adapter.provider));
   return budget && choices.length ? { budget, choices } : null;

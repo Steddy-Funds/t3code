@@ -18,6 +18,7 @@ import {
   RunId,
   ThreadId,
   type ComputeAskMachineInput,
+  type ComputeFailure,
   type TurnItemId,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -28,10 +29,13 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- The scratch home lives outside the test layers.
+import * as NodeFS from "node:fs";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The scratch home lives outside the test layers.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- The scratch home lives outside the test layers.
 import * as NodePath from "node:path";
+import * as Tar from "tar";
 
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
@@ -49,11 +53,14 @@ import * as NodePtyAdapter from "../terminal/NodePtyAdapter.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import { makeController } from "./Controller.ts";
+import { digest } from "./Core.ts";
+import { deployHost } from "./DeployHost.ts";
 import { answerMachine, askForMachine } from "./MachineAccess.ts";
 import * as Policy from "./Policy.ts";
 import { ownMachine, rawHost } from "./RawHost.ts";
 import { makeWorkers } from "./Workers.testkit.ts";
 import { makeSupervisor } from "./worker/Supervisor.ts";
+import { send } from "./workspace/Transfer.ts";
 
 const threadId = ThreadId.make("thread:lead");
 const runId = RunId.make("run:lead");
@@ -166,14 +173,48 @@ const setup = Effect.gen(function* () {
       issuedAt,
       expiresAt: DateTime.add(issuedAt, { days: 1 }),
     });
-  const { ports } = yield* makeWorkers;
+  const { ports, threadId: worker } = yield* makeWorkers;
+  /** Runs before the files of a deploy are sent, and when the machine has unpacked them. */
+  const sending = {
+    first: Effect.void as Effect.Effect<void, ComputeFailure>,
+    unpacked: Effect.void as Effect.Effect<void, ComputeFailure>,
+  };
+  const own = ownMachine(
+    rawHost(true, supervisor.channel, deployHost(NodePath.join(home, "deploys"), home)),
+  );
+  const archive = NodePath.join(home, "built.tar");
   const service = makeController({
     ...ports,
     environmentId,
     store,
-    workspaces: { ...ports.workspaces, projectFolder: () => Effect.succeed(home) },
+    workspaces: {
+      ...ports.workspaces,
+      projectFolder: () => Effect.succeed(home),
+      pack: () =>
+        Effect.promise(async () => {
+          await NodeFSP.writeFile(NodePath.join(home, "app.js"), "built");
+          await Tar.create({ cwd: home, file: archive, portable: true }, ["app.js"]);
+          const bytes = await NodeFSP.readFile(archive);
+          return { digest: digest(bytes), sizeBytes: bytes.length };
+        }),
+      send: (to, packed) =>
+        sending.first.pipe(Effect.andThen(send(to, packed.digest, archive, packed.sizeBytes))),
+    },
     policy: yield* Policy.ComputePolicy,
-    machine: ownMachine(rawHost(true, supervisor.channel)),
+    machine: (...input) =>
+      Effect.map(own(...input), (channel) => ({
+        ...channel,
+        request: (request) =>
+          channel
+            .request(request)
+            .pipe(
+              Effect.tap(() =>
+                request.command.kind === "deliver" && request.command.step === "unpack"
+                  ? sending.unpacked
+                  : Effect.void,
+              ),
+            ),
+      })),
     verifyClient: Policy.verifyClient(sessions),
   });
   yield* threads.dispatch({
@@ -298,9 +339,28 @@ const setup = Effect.gen(function* () {
   const told = projections
     .getThreadProjection(threadId)
     .pipe(Effect.map(({ messages }) => messages.filter((m) => m.notification).map((m) => m.text)));
+  /** Puts the thread into a sandbox that it may use for everything. */
+  const enterSandbox = Effect.gen(function* () {
+    for (const { value } of yield* ports.store.adapters.all()) yield* store.adapters.insert(value);
+    yield* service.inventory(administrator);
+    const { grants } = yield* ports.policy.resolve({ kind: "t3", threadId: worker }, worker);
+    const [grant] = grants;
+    if (grant?.scope.kind !== "sandbox") return assert.fail();
+    yield* store.grants.insert({ ...grant, threadId });
+    const { revision } = yield* service.bind(administrator, {
+      threadId,
+      expectedRevision: 0,
+      clientRequestId: "enter",
+      target: grant.scope.target,
+      source: { kind: "worker" },
+    });
+    return revision;
+  });
   return {
     answer,
     ask,
+    enterSandbox,
+    sending,
     cards,
     home,
     live,
@@ -441,5 +501,76 @@ it.live("asks only for a machine and folders it could be given", () =>
     assert.equal((yield* projections.findThread(threadId))?.runtimeMode, "auto-accept-edits");
     assert.equal(yield* refusal({}), "denied policy");
     assert.deepEqual(yield* cards, []);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.live("deploys for the user's own thread while it has full access, and for no task of it", () =>
+  Effect.gen(function* () {
+    const { cards, enterSandbox, home, live, sending, service, store, threads } = yield* setup;
+    const bindingRevision = yield* enterSandbox;
+    const folder = NodePath.join(home, "apps", "notes");
+    const deploy = (machine = "workshop", to = folder) =>
+      service.deploy(agent, { threadId, bindingRevision, machine, path: "app.js", folder: to });
+    const refusal = (...input: Parameters<typeof deploy>) =>
+      deploy(...input).pipe(
+        Effect.flip,
+        Effect.map(({ code, reason }) => `${code} ${reason}`),
+      );
+    const rights = (yield* live).length;
+    const { sizeBytes: _, ...done } = yield* deploy();
+    assert.deepEqual(done, { machine: "Workshop", folder, files: 1 });
+    const read = () =>
+      Effect.promise(() => NodeFSP.readFile(NodePath.join(folder, "app.js"), "utf8"));
+    assert.equal(yield* read(), "built");
+    const both = yield* Effect.all([deploy(), deploy("workshop", "~/apps/notes")], {
+      concurrency: 2,
+    });
+    assert.deepEqual(
+      both.map(({ files, folder: at }) => [files, at]),
+      [
+        [1, folder],
+        [1, folder],
+      ],
+    );
+    assert.deepEqual(yield* cards, []);
+    assert.lengthOf(yield* live, rights);
+    assert.equal(yield* refusal("elsewhere"), "not_found link");
+    for (const to of [`${home}/.ssh/keys`, "~/.config/autostart", "~/Library/LaunchAgents"])
+      assert.equal(yield* refusal("workshop", to), "invalid_request roots");
+
+    // The user turns full access off while the files are on their way.
+    const mode = (runtimeMode: "auto" | "full-access", time = "once") =>
+      threads
+        .dispatch({
+          type: "thread.runtime-mode.set",
+          commandId: CommandId.make(`mode ${runtimeMode} ${time}`),
+          threadId,
+          runtimeMode,
+        })
+        .pipe(Effect.orDie, Effect.asVoid);
+    yield* Effect.promise(() => NodeFSP.writeFile(NodePath.join(folder, "app.js"), "the last"));
+    sending.unpacked = mode("auto");
+    assert.match(yield* refusal(), /^denied /);
+    assert.equal(yield* read(), "the last");
+    assert.deepEqual(NodeFS.readdirSync(NodePath.dirname(folder)), ["notes"]);
+    sending.unpacked = Effect.void;
+    yield* mode("full-access", "again");
+    yield* Effect.promise(() => NodeFSP.rm(folder, { recursive: true }));
+    sending.first = mode("auto", "again");
+    assert.match(yield* refusal(), /^denied /);
+    assert.isFalse(NodeFS.existsSync(folder));
+    sending.first = Effect.void;
+    yield* mode("full-access", "at last");
+
+    yield* store.delegations.insert({
+      threadId,
+      parentThreadId: ThreadId.make("parent"),
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      inheritedGrantIds: [],
+      createdAtMs: 1,
+    });
+    assert.match(yield* refusal(), /^denied /);
+    assert.isFalse(NodeFS.existsSync(folder));
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );

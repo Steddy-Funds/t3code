@@ -632,6 +632,8 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
             });
           return { kind: "ack" };
         }
+        case "deliver":
+          return yield* failure("unsupported_surface", "workspace");
         case "events":
         case "tunnel":
           return yield* failure("invalid_request", "protocol");

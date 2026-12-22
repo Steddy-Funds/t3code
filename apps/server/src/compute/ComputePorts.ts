@@ -38,6 +38,7 @@ import type {
   ProviderInteractionMode,
   RuntimeMode,
   ScheduledTaskId,
+  ProjectId,
   ThreadId,
 } from "@t3tools/contracts";
 import type * as Effect from "effect/Effect";
@@ -96,9 +97,13 @@ export interface ComputePolicyPort {
   readonly projectOf: (threadId: ThreadId) => Result<ProjectId | null>;
   readonly isSideChat: (threadId: ThreadId) => Result<boolean>;
   /** This machine first, then the linked ones. `mayAsk` says whether a person can give them. */
-  readonly machines: (
-    authority: ComputeAuthority,
-  ) => Result<{ readonly mayAsk: boolean; readonly machines: ReadonlyArray<ComputeMachine> }>;
+  readonly machines: (authority: ComputeAuthority) => Result<{
+    readonly mayAsk: boolean;
+    readonly machines: ReadonlyArray<ComputeMachine>;
+    readonly projectId: ProjectId;
+  }>;
+  /** The machine itself, as a grant names it. Null when it is not linked with full access now. */
+  readonly machineTarget: (environmentId: EnvironmentId) => Result<ComputeRawTarget | null>;
 }
 
 export interface ComputeRoute {
@@ -218,6 +223,11 @@ export interface ComputeChildWork {
   readonly note?: string;
 }
 
+export interface ComputeArchive {
+  readonly digest: ComputeDigest;
+  readonly sizeBytes: number;
+}
+
 export interface ComputeWorkspacePort {
   /** What a sandbox the thread creates may install. Null when this machine has no approved skills. */
   readonly approvedSkills: (threadId: ThreadId) => Effect.Effect<ComputeSkillSource | null>;
@@ -266,6 +276,12 @@ export interface ComputeWorkspacePort {
     access: ComputeWorkspaceAccess,
     snapshot: ComputeSnapshotManifest,
   ) => Result<ComputeWorkspace>;
+  /** Makes one archive of a folder or file in the sandbox and copies it here. It stays for an hour. */
+  readonly pack: (access: ComputeWorkspaceAccess, path: string) => Result<ComputeArchive>;
+  readonly send: (
+    to: Pick<ComputeWorkspaceAccess, "request">,
+    archive: ComputeArchive,
+  ) => Result<void>;
   /** Puts a file attached to a message where jobs can read it, under `sandboxAttachmentPath`. */
   readonly attach: (access: ComputeWorkspaceAccess, attachment: ChatAttachment) => Result<void>;
   readonly context: (

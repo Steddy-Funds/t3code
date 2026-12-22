@@ -4,6 +4,7 @@ import {
   ComputeBringCommitsInput,
   ComputeCaptureInput,
   ComputeCreateInput,
+  ComputeDeployInput,
   ComputeDispatchInput,
   ComputeFileOperation,
   ComputeJobInput,
@@ -273,6 +274,12 @@ export const computeTools = [
     "Ask the user for a machine outside the sandbox: the one T3 runs on, or a linked one by name. Use it when the work needs something only that machine has, such as a login, `gh`, `orch`, Docker or the user's own files. Say what for in one sentence: the user reads it on a card. `run` gives a shell as the user, `read` only the files in `folders`. Without `folders`, a shell on T3's machine starts in this project's folder. Ask for one hour or less unless the work is known to take longer. Returns at once, and the answer comes as a message.",
     ComputeAskMachineInput.mapFields(Struct.omit(["threadId"])),
     (_, __, i, { ask }) => ask(i),
+  ),
+  tool(
+    "compute_deploy",
+    "Put what you built in this sandbox on a machine of the user's: a folder's contents, or one file. Use it only for a machine that the user or your task named, by its name from get_compute_binding. `path` is in the sandbox, `folder` on the machine, by its full path or from its home folder, such as ~/apps/notes. The result has the full path. The folder then holds exactly these files. Deploying again replaces all of it, so anything the program writes must live somewhere else. A folder with other files in it is refused. If something in it was changed since the last time, or another project put it there, the old one stays beside it at `kept`: tell the user. Everything in `path` goes along, `.env`, keys and `.git` too. Build for that machine's system and leave out what it does not need. This starts nothing there.",
+    ComputeDeployInput.mapFields(Struct.omit(["threadId"])),
+    (s, a, i) => s.deploy(a, i),
   ),
   ...dispatchTools,
 ];

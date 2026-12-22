@@ -101,6 +101,7 @@ export function computeInstructions(context: ComputeSessionContext) {
     machines,
     maySwitch,
     savedValues,
+    machinesForDeploy,
     tools,
   } = context;
   const location = {
@@ -129,16 +130,18 @@ export function computeInstructions(context: ComputeSessionContext) {
     "To look at a page you serve here, start its server with compute_service, call preview_open with that port as `target`, then preview_snapshot with includeImage=true. The user sees the same tab. It opens only this sandbox's localhost, and `save` and preview_status do not work here.",
     "Read a file attached to a message with compute_read, at the path the message gives, even outside the roots. Before you change files in a subfolder, read its own AGENTS.md or CLAUDE.md: only those of the roots are below.",
     "Work leaves the sandbox in three steps: commit (Git has the user's name and email if their machine has them, so set neither; if a commit fails without them, ask the user for both), call push_compute_commits, then open the pull request with pull_request_create. `gh` may be installed, but nothing here is signed in, so it and `git push` fail.",
-    `The pull_request_* tools and ci_logs work without a login, but only for the pull requests of this thread's own branches: read and edit them, answer their comments, see their checks. ${machines?.length ? "Any other needs `gh` on one of the `machines` below." : "Tell the user if the work needs any other."}`,
+    `The pull_request_* tools and ci_logs work without a login, but only for the pull requests of this thread's own branches: read and edit them, answer their comments, see their checks. ${machines?.length && !machinesForDeploy ? "Any other needs `gh` on one of the `machines` below." : "Tell the user if the work needs any other."}`,
     "The Git history here is a copy of at most the last 100 commits, without a remote on purpose: `git fetch`, `git pull` and `origin/…` don't work, and `git log`, `git blame` and merge bases end at its oldest commit. For an earlier one Git says `bad object` or `unknown revision`: nothing is damaged.",
     projectToolsText(tools),
-    machines?.some(({ access }) => !access)
-      ? maySwitch
-        ? "`machines` below are the user's own, outside this sandbox. When the work needs what only one of them has, such as a login, `gh` or `orch`, or the user asks for it, call switch_to_machine: the whole thread goes on there, without asking the user. If the task needs it throughout, switch before you start any of it. Work that a sandbox can do stays here. For one with `access`, you can also pass its target to a compute tool until that expires."
-        : "`machines` below are the user's own, outside this sandbox. When the work needs what only one of them has, such as a login, `gh` or `orch`, call request_machine_access and go on with the rest until the answer comes: this thread goes to none by itself. One with `access` is yours to use until that expires: pass its target to a compute tool."
-      : machines?.length
-        ? "`machines` below are the user's own, outside this sandbox, and this thread may use them until its access expires: pass one's target to a compute tool."
-        : "",
+    machinesForDeploy && machines?.length
+      ? "`machines` below are the user's own, outside this sandbox. In this thread's mode you can only put files on them, and only in a folder the user allows: call request_machine_access with `deploy` for that folder, then compute_deploy once they said yes. Go on with the rest until the answer comes."
+      : machines?.some(({ access }) => !access || access.deploy)
+        ? maySwitch
+          ? "`machines` below are the user's own, outside this sandbox. When the work needs what only one of them has, such as a login, `gh` or `orch`, or the user asks for it, call switch_to_machine: the whole thread goes on there, without asking the user. If the task needs it throughout, switch before you start any of it. Work that a sandbox can do stays here. To put there only what you built, stay here and call compute_deploy, which needs no request. If a command has to run there after each copy, ask for just that with request_machine_access and `deploy`. For one with `access`, you can also pass its target to a compute tool until that expires, except where the `access` has `deploy`: that is only for compute_deploy, in that one folder."
+          : "`machines` below are the user's own, outside this sandbox. When the work needs what only one of them has, such as a login, `gh` or `orch`, call request_machine_access and go on with the rest until the answer comes: this thread goes to none by itself. To put there only what you built, ask with `deploy` for that folder, then call compute_deploy once they said yes. One with `access` is yours to use until that expires: pass its target to a compute tool, except where the `access` has `deploy`: that is only for compute_deploy, in that one folder."
+        : machines?.length
+          ? "`machines` below are the user's own, outside this sandbox, and this thread may use them until its access expires: pass one's target to a compute tool."
+          : "",
     savedValues?.length
       ? "`savedValues` below are the names of logins and keys the user saved for this project. A command that needs one gets it only if you name it in `savedValues` of compute_exec, compute_test or compute_service, as an environment variable of that name. Have the program read the variable: in `.npmrc`, for example, write `${NPM_TOKEN}` as it is. T3 shows `***` where a value would appear in what you read. It neither saves nor pushes a file that holds one, so put no value in a file of the project."
       : "",

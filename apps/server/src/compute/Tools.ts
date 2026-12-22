@@ -4,6 +4,7 @@ import {
   ComputeBringCommitsInput,
   ComputeCaptureInput,
   ComputeCreateInput,
+  ComputeDeployInput,
   ComputeDispatchInput,
   ComputeFileOperation,
   ComputeJobInput,
@@ -51,7 +52,7 @@ import {
   oneWayProblem,
 } from "./Launch.ts";
 import { machineNamed } from "./MachineAccess.ts";
-import { NOT_A_SANDBOX } from "./Refusals.ts";
+import { NOT_A_SANDBOX, notStarted } from "./Refusals.ts";
 import { RUNS_AT_A_TIME, type ComputeRunOpened } from "./Runs.ts";
 import { switchRequestId } from "./SwitchMessage.ts";
 import { problemText } from "./workspace/Commits.ts";
@@ -210,8 +211,7 @@ function shownJob({ job, output }: ComputeJobResult, chars: number) {
 }
 
 /** What a call that started a job says: its output, or how to follow it when it isn't done. */
-function started(result: ComputeDispatchResult) {
-  if (result.kind !== "job") return result;
+function startedJob<A extends Pick<ComputeJobResult, "job" | "output">>(result: A) {
   const { job, output } = result;
   if (job.state !== "running")
     return { ...result, ...(output && { output: lastOf(output, MAX_OUTPUT_CHARS) }) };
@@ -226,6 +226,8 @@ function started(result: ComputeDispatchResult) {
     note: "It is not done and still runs. `output` is what it printed so far. compute_job with its jobId shows the last part of its output again, with what came since, and how it ended.",
   };
 }
+const started = (result: ComputeDispatchResult) =>
+  result.kind === "job" ? startedJob(result) : result;
 
 const listedRun = ({ runtime, ...run }: ComputeRunRecord) => ({
   ...Struct.pick(run, ["threadId", "runId", "startedAtMs", "endedAtMs", "outcome", "costMicros"]),
@@ -557,9 +559,21 @@ export const computeTools = [
   ),
   tool(
     "request_machine_access",
-    "Ask the user for a machine outside the sandbox: the one T3 runs on, or a linked one by name. Use it when the work needs something only that machine has, such as a login, `gh`, `orch` or the user's own files. Say what for in one sentence: the user reads it on a card. `run` gives a shell as the user, `read` only the files in `folders`. Without `folders`, a shell on T3's machine starts in this project's folder. Ask for one hour or less unless the work is known to take longer. Returns at once, and the answer comes as a message.",
+    "Ask the user for a machine outside the sandbox: the one T3 runs on, or a linked one by name. Use it when the work needs something only that machine has, such as a login, `gh`, `orch` or the user's own files. If you have switch_to_machine, use that for such work, and ask here only with `deploy`. Say what for in one sentence: the user reads it on a card. `run` gives a shell as the user, `read` only the files in `folders`. Without `folders`, a shell on T3's machine starts in this project's folder. To put files on it with compute_deploy, most threads with full access need no request. Pass `deploy` when compute_deploy told you to ask, or when a command has to run there after each copy. It then names that one command, such as `docker compose up -d --build`, and `folders` the one folder to fill, with access `run`. It gives nothing else on that machine. The user reads the command, so keep it short. A program it leaves running goes on after the command, also with the next deploy, so let the command end the last one first, and send its output to a file outside that folder. Docker, systemd or launchd also keep an app running when T3 or the machine restarts. Ask for one hour or less unless the work is known to take longer. Returns at once, and the answer comes as a message.",
     ComputeAskMachineInput.mapFields(Struct.omit(["threadId"])),
     (_, __, i, { ask }) => ask(i),
+  ),
+  tool(
+    "compute_deploy",
+    "Put what you built in this sandbox on a machine of the user's: a folder's contents, or one file. Use it only for a machine that the user or your task named, by its name from get_compute_binding. `path` is in the sandbox, `folder` on the machine, by its full path or from its home folder, such as ~/apps/notes. The result has the full path. The folder then holds exactly these files. Deploying again replaces all of it, so anything the program writes must live somewhere else. A folder with other files in it is refused. If something in it was changed since the last time, or another project put it there, the old one stays beside it at `kept`: tell the user. Everything in `path` goes along, `.env`, keys and `.git` too. Build for that machine's system and leave out what it does not need. It starts nothing there, unless the user allowed a command for this folder: that then runs in it, and `job` and `output` say how it went. Supply the current bindingRevision, and a new clientRequestId for each new version you put there.",
+    ComputeDeployInput.mapFields(Struct.omit(["threadId"])),
+    (s, a, i) =>
+      s.deploy(a, i).pipe(
+        Effect.map(({ notStarted: why, job, ...done }) => ({
+          ...(job ? startedJob({ ...done, job }) : done),
+          ...(why && { notStarted: notStarted(why) }),
+        })),
+      ),
   ),
   ...dispatchTools,
 ];
@@ -586,7 +600,6 @@ export function isListedTool(access: McpComputeAccess, name: string) {
   if (access === "switched") return switched.has(name);
   if (name === "switch_to_sandbox") return false;
   if (name === "switch_to_machine") return access === "bound_root";
-  if (name === "request_machine_access") return access !== "bound_root";
   return access !== "offered" || entry.has(name);
 }
 const byName = new Map(computeTools.map((t) => [t.name, t]));

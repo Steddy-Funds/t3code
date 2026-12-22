@@ -242,6 +242,12 @@ const decodeAnswerMachine = Schema.decodeUnknownSync(Schema.toType(ComputeAnswer
 const decodeComputeGrant = Schema.decodeUnknownSync(Schema.toType(ComputeGrantInput));
 const decodeComputeCapture = Schema.decodeUnknownSync(Schema.toType(ComputeCaptureInput));
 
+/** What the holder of a grant can do, whatever `operations` says beside `deploy`. */
+const grantedOperations = (scope: Exclude<ComputeGrantInput["scope"], { kind: "create" }>) => {
+  if (scope.kind !== "raw" || !scope.deploy) return scope.operations;
+  return scope.deploy.command === undefined ? (["write"] as const) : (["write", "exec"] as const);
+};
+
 export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
@@ -254,7 +260,7 @@ export function clientRpcRequiredScopes(
           ...computeRpcScopes[WS_METHODS.computeGrant],
           ...(scope.kind === "create"
             ? [AuthOrchestrationOperateScope]
-            : scope.operations.flatMap((op) => computeOperationScopes[op])),
+            : grantedOperations(scope).flatMap((op) => computeOperationScopes[op])),
         ]),
       ];
     }

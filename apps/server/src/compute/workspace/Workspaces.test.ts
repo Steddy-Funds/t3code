@@ -4,8 +4,10 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
   ComputeAdapterId,
+  ComputeGrantId,
   ComputeTargetId,
   ComputeWorkspaceId,
+  EnvironmentId,
   EventId,
   MessageId,
   ProjectId,
@@ -16,16 +18,19 @@ import {
   type ComputeCommitProblem,
   type ComputeSkillSource,
   type ComputeSnapshotManifest,
+  type ComputeWorkerRequest,
   type ServerProvider,
   type ServerProviderSkill,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
+import * as Tar from "tar";
 
 import { extractedTextPath } from "../../attachmentPaths.ts";
 import * as ServerConfig from "../../config.ts";
@@ -38,7 +43,10 @@ import { ServerSettingsService } from "../../serverSettings.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import type { ComputeWorkspaceAccess } from "../ComputePorts.ts";
 import * as ComputeStore from "../ComputeStore.ts";
-import { failure, newReceipt } from "../Core.ts";
+import { digest, failure, fingerprint, newReceipt, operationId } from "../Core.ts";
+import { deployHost } from "../DeployHost.ts";
+import { rawTarget } from "../Policy.ts";
+import { ownMachine, rawHost } from "../RawHost.ts";
 import { hideSavedValues } from "../SavedValues.ts";
 import { files } from "../worker/Files.ts";
 import { openBlobs } from "./Blobs.ts";
@@ -2463,6 +2471,202 @@ describe("ComputeWorkspaces context", () => {
           assert.isFalse(state.sent.some(({ kind }) => kind === "installSkills"));
         }
       }).pipe(Effect.provide(layerMain(dir)));
+    }).pipe(Effect.scoped),
+  );
+});
+
+/** A machine with the right to fill `folder`, and no process it could start. */
+const machine = Effect.fn(function* (dir: string, folder: string) {
+  const environmentId = EnvironmentId.make("my-mac");
+  const target = rawTarget(environmentId, "link", "my-mac");
+  const open = ownMachine(
+    rawHost(
+      true,
+      () => ({
+        request: () => Effect.die("a delivery started a process"),
+        events: () => Stream.die("a delivery started a process"),
+        tunnel: () => Stream.die("a delivery started a process"),
+      }),
+      deployHost(NodePath.join(dir, "t3")),
+    ),
+  );
+  const scope = { kind: "raw" as const, target, roots: [folder], operations: ["exec" as const] };
+  const channel = yield* open(
+    {
+      threadId,
+      namespace: fingerprint(["owner"]),
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      policyRevision: 1,
+      grants: [
+        {
+          threadId,
+          grantId: ComputeGrantId.make("grant"),
+          issuer: "admin",
+          revision: 1,
+          expiresAtMs: 1,
+          revokedAtMs: null,
+          scope,
+        },
+      ],
+    },
+    target,
+  );
+  return (command: ComputeWorkerRequest["command"]) =>
+    channel.request({
+      version: 1,
+      operationId: operationId(),
+      target: { targetId: target.targetId, generation: 1 },
+      command,
+      context: {
+        threadId,
+        bindingRevision: 1,
+        policyRevision: 1,
+        workspaceId: ComputeWorkspaceId.make("work"),
+        roots: [folder],
+      },
+    });
+});
+
+describe("a delivery to a machine", () => {
+  it.live("fills its folder, replaces only what it put there and keeps what was changed", () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch;
+      const folder = NodePath.join(dir, "mac", "apps", "notes");
+      const request = yield* machine(dir, folder);
+      yield* Effect.gen(function* () {
+        const main = yield* ComputeWorkspaces;
+        const { access, root } = sandbox(dir, "work");
+        const step = { kind: "deliver" as const, folder };
+        const deliverFor = Effect.fn(function* (projectId: string) {
+          yield* request({ ...step, step: "check" });
+          const { digest } = yield* Effect.tap(main.pack(access, "dist"), (archive) =>
+            main.send({ request }, archive),
+          );
+          yield* request({
+            ...step,
+            step: "unpack",
+            digest,
+            projectId: ProjectId.make(projectId),
+          });
+          const result = yield* request({ ...step, step: "swap" });
+          return result.kind === "delivered" ? result : assert.fail();
+        });
+        const deliver = deliverFor("notes");
+        write(root, "dist/run.sh", "echo one\n");
+        NodeFS.chmodSync(NodePath.join(root, "dist/run.sh"), 0o755);
+        write(root, "dist/assets/large.bin", Buffer.alloc(500_000, 7));
+        write(root, "dist/gone.txt", "only in the first");
+        NodeFS.symlinkSync("assets/large.bin", NodePath.join(root, "dist/latest"));
+        write(root, "beside.txt", "not part of it");
+
+        assert.deepEqual(yield* deliver, { kind: "delivered", files: 4 });
+        assert.equal(text(folder, "run.sh"), "echo one\n");
+        assert.equal(NodeFS.statSync(NodePath.join(folder, "run.sh")).mode & 0o777, 0o755);
+        assert.equal(NodeFS.statSync(NodePath.join(folder, "latest")).size, 500_000);
+
+        NodeFS.rmSync(NodePath.join(root, "dist/gone.txt"));
+        write(root, "dist/run.sh", "echo two\n");
+        assert.deepEqual(yield* deliver, { kind: "delivered", files: 3 });
+        assert.equal(text(folder, "run.sh"), "echo two\n");
+        assert.deepEqual(NodeFS.readdirSync(NodePath.dirname(folder)), ["notes"]);
+        assert.isFalse(exists(folder, "gone.txt"));
+
+        write(folder, "notes.db", "the user's notes");
+        const { kept = [] } = yield* deliver;
+        assert.lengthOf(kept, 1);
+        assert.equal(text(kept[0]!, "notes.db"), "the user's notes");
+        assert.isFalse(exists(folder, "notes.db"));
+
+        // Nothing says that the last answer arrived, so its folder is named until something does.
+        const { kept: all = [] } = yield* deliverFor("another project");
+        assert.deepEqual(all.slice(0, 1), kept);
+        assert.lengthOf(all, 2);
+        assert.equal(text(all[1]!, "run.sh"), "echo two\n");
+        yield* request({ ...step, step: "discard", named: all });
+        assert.deepEqual(yield* deliverFor("another project"), { kind: "delivered", files: 3 });
+        for (const path of all) NodeFS.rmSync(path, { recursive: true });
+
+        // T3 stopped between moving the last delivery away and putting the new one there.
+        const beside = (name: string) => NodePath.join(NodePath.dirname(folder), name);
+        const claims = NodePath.join(dir, "t3", "compute", "deploys", "folders");
+        const [claim = ""] = NodeFS.readdirSync(claims);
+        const [staging, aside] = [beside(".t3-deploy-half"), beside("notes.before-crash")];
+        NodeFS.renameSync(folder, aside);
+        write(staging, "run.sh", "ec");
+        const before = JSON.parse(text(claims, claim)) as object;
+        write(claims, claim, JSON.stringify({ ...before, staging, aside }));
+        assert.deepEqual(yield* deliverFor("another project"), { kind: "delivered", files: 3 });
+        assert.deepEqual(NodeFS.readdirSync(NodePath.dirname(folder)), ["notes"]);
+
+        // Another folder than the one that was delivered, though it can get the same inode number.
+        NodeFS.rmSync(folder, { recursive: true });
+        write(folder, "own.txt", "the user's own");
+        const refused = yield* request({ ...step, step: "check" }).pipe(Effect.flip);
+        assert.equal(`${refused.code} ${refused.reason}`, "busy roots");
+        assert.deepEqual(NodeFS.readdirSync(folder), ["own.txt"]);
+      }).pipe(Effect.provide(layerMain(dir)));
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("refuses an archive that reaches out of the folder, and any other folder", () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch;
+      const home = NodePath.join(dir, "mac");
+      const folder = NodePath.join(home, "notes");
+      write(home, "secret/key", "private");
+      type Entry = Pick<Tar.HeaderData, "path" | "type" | "linkpath">;
+      const deliver = Effect.fn(function* (
+        entries: readonly Entry[],
+        to = folder,
+        granted = folder,
+      ) {
+        const request = yield* machine(dir, granted);
+        const content = Buffer.from("planted");
+        const bytes = Buffer.concat([
+          ...entries.flatMap((entry) => {
+            const { type = "File" } = entry;
+            const size = type === "File" ? content.length : 0;
+            const block = Buffer.alloc(512);
+            new Tar.Header({ mode: 0o644, ...entry, type, size }).encode(block);
+            return size ? [block, content, Buffer.alloc(512 - size)] : [block];
+          }),
+          Buffer.alloc(1024),
+        ]);
+        const id = digest(bytes);
+        const base64 = bytes.toString("base64");
+        yield* request({ kind: "stageBlob", digest: id, offset: 0, base64, final: true });
+        const { code, reason } = yield* request({
+          kind: "deliver",
+          step: "unpack",
+          folder: to,
+          digest: id,
+          projectId: ProjectId.make("notes"),
+        }).pipe(Effect.flip);
+        return `${code} ${reason}`;
+      });
+      const link = (path: string, linkpath: string): Entry => ({
+        path,
+        linkpath,
+        type: "SymbolicLink",
+      });
+      const outside = "denied workspace";
+      assert.equal(yield* deliver([{ path: "../planted" }]), outside);
+      assert.equal(yield* deliver([{ path: `${home}/planted` }]), outside);
+      assert.equal(yield* deliver([link("out", "../secret")]), outside);
+      assert.equal(yield* deliver([link("out", `${home}/secret/key`)]), outside);
+      assert.equal(yield* deliver([link("a", "../secret"), { path: "a/planted" }]), outside);
+      assert.equal(yield* deliver([link("x", "."), link("y", "x/../secret")]), outside);
+      assert.equal(
+        yield* deliver([{ path: "key", linkpath: `${home}/secret/key`, type: "Link" }]),
+        outside,
+      );
+      assert.equal(yield* deliver([{ path: "ok" }], NodePath.join(home, "secret")), "denied grant");
+      // Where T3 remembers which folders it may replace.
+      const own = NodePath.join(dir, "t3", "compute", "deploys", "more");
+      assert.equal(yield* deliver([{ path: "ok" }], own, own), "invalid_request roots");
+      assert.deepEqual(NodeFS.readdirSync(home), ["secret"]);
+      assert.deepEqual(NodeFS.readdirSync(NodePath.join(home, "secret")), ["key"]);
     }).pipe(Effect.scoped),
   );
 });

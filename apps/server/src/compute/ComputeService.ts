@@ -15,6 +15,8 @@ import type {
   ComputeCommitsInput,
   ComputeConfigureAdapterInput,
   ComputeCreateInput,
+  ComputeDeployInput,
+  ComputeDeployment,
   ComputeDispatchInput,
   ComputeDispatchResult,
   ComputeEligibility,
@@ -148,6 +150,8 @@ export class ComputeService extends Context.Service<
       chosen: ComputeStartAccess,
     ) => Effect.Effect<ComputeMachineRequest, ComputeFailure>;
     readonly isThisMachine: (environmentId: EnvironmentId) => boolean;
+    /** Fills a folder on a machine with what the thread's sandbox built. Asks nobody. */
+    readonly deploy: Call<ComputeDeployInput, ComputeDeployment>;
     readonly session: Call<
       ComputeThreadInput & {
         /** The user's own instructions for every project, from `readUserInstructions`. */

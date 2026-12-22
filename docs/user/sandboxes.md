@@ -156,7 +156,7 @@ T3 Code shows an agent `***` in place of the value, also after you replaced or r
 
 T3 Code saves the sandbox's files after each turn that changed something, and again in the last minutes before a sandbox ends. **Save now** in the sandbox's card saves them at once. The saved files are what lets a thread go on in another sandbox after its own has ended. If a save fails, the thread keeps the last good one.
 
-Files that hold credentials, such as `.env`, never leave the sandbox. Select **Files saved** in the card, or **Saved files** in the mobile apps, to see what the last save has and which files stay behind. Files Git ignores aren't saved either.
+Saves and commits leave out files that hold credentials, such as `.env`. Select **Files saved** in the card, or **Saved files** in the mobile apps, to see what the last save has and which files stay behind. Files Git ignores aren't saved either.
 
 Some files are left out, and everything else is saved without them. The card lists them under the time of the last save:
 
@@ -195,6 +195,19 @@ All commits stay behind if one of them holds a file such as `.env`, an added sav
 
 If the sandbox has ended, you can still bring the commits from its last saved files.
 
+## Put what an agent built on a machine
+
+Ask the agent, for example, "build the notes app and put it in `~/apps/notes` on my-mac". It builds in the sandbox, and T3 Code copies the result to that folder on the machine T3 Code runs on or a [linked one](./remote-access.md). Everything in the folder goes along, `.env`, `.git`, keys and [saved values](#give-commands-a-login-or-key) in its files too, so have the agent send only the finished build. A thread with **Full access** needs no approval for this, and nothing is started there. A thread that an agent started asks first while **Settings → Threads → Agents’ tasks on the machine** is below **Full access**. A task that reports back to its thread can only use a machine you gave that thread access to.
+
+In **Auto** and **Auto-accept edits**, the agent asks first. The request in the thread shows the machine, the folder, for how long, and the command the agent wants to run there after each copy, if any. An administrator can allow it. Until the time is up, the agent can then put new versions in that folder and run exactly that command, and nothing else on that machine. A different folder or command is a new request. The command, and whatever it starts, runs as the user T3 Code runs as and can reach everything that user can. The agent decides what is in the files it sends, so it also decides what commands such as `./start.sh`, `make` or `docker compose up` do. The command's output goes to the agent and into the thread. A thread with **Full access** asks in the same way when it only needs one command there. Only the thread that asked gets this access, not the tasks it hands out, and it rests while the thread is in **Supervised** or plan mode. End it early under **Access**.
+
+What the command starts keeps running until you stop it. When the time is up, or you stop the turn or revoke the access, only a command that is still running ends. If T3 Code runs as a service on Linux, stopping that service also ends what the command left running. Have the command start an app that should stay through Docker, systemd or launchd.
+
+- The folder ends up with exactly what was sent, so an app should save its own data somewhere else. If anything in it changed since the last time, or it came from another project, the old folder stays beside it with `.before-` and the time in its name, and the agent tells you. T3 Code doesn't delete those. What the approved command changed there by the time it ended counts as sent, so the next version replaces it. While it runs, nothing new goes into the folder.
+- T3 Code never replaces a folder that already has other files in it, and refuses common folders for logins and settings, such as `.ssh`, `.config` and `.local`, as well as `~/bin` and `~/Library/LaunchAgents`. It doesn't know every folder a program reads by itself, such as `~/.vim`. If the copy breaks off or the disk is full, the version you had stays. The machine needs room for both versions at once.
+- At most 2 GB go at once, and symbolic links may only lead to files inside the folder. Windows machines can't receive files yet.
+- Both machines need a version of T3 Code that can do this.
+
 ## Move or go back
 
 Select the cube in the header, or open **Sandbox…** from the thread's menu.
@@ -206,7 +219,7 @@ Select the cube in the header, or open **Sandbox…** from the thread's menu.
 - **What stays behind:** files Git ignores, files that hold credentials, files a save leaves out, which the dialog lists before you move, tags, and commits on no branch. The old sandbox stops after the move unless another thread works there, so copy what you need first. The current branch comes along with its last 100 commits, and so do the stashes and local branches that have commits of their own, up to 50 in all, 200 commits, and 32 MB. If they don't fit, the thread isn't moved while its sandbox runs. Have the agent merge or delete some first.
 - **Return to** your machine takes the work along. The commits come to the thread's own worktree, or to a new worktree if it has none, so your checkout doesn't change. Uncommitted files come along too and stay uncommitted, unless you turn that off. You can return once no turn is running, in this thread or in a subagent that works in the same files. Before you return, T3 Code names the files that stay in the sandbox, and says what is lost if you leave uncommitted files there. Uncommitted files that the thread took along from its own worktree are replaced there by its version if you haven't changed or staged them since, and the dialog says how many. T3 Code changes nothing in the thread's worktree and offers a new one instead if files you changed there are in the way, which it lists, if it is on another branch than when the thread left, if a merge, rebase, or similar isn't finished there, or if another thread is working in it. If the work can't come along, for example because commits [can't be brought out](#bring-commits-out) or the sandbox can't be saved, you can have the agent fix that first or return without the work. The dialog says what you would lose. If the sandbox doesn't answer, its last saved files come along. The dialog says when they were saved and that later changes are lost. If the sandbox answers again while the dialog is open, its files are saved again first. If nothing changed in the sandbox, the thread goes on with the files on your machine. Messages that other agents had queued for it end as **Message not run**. Send one yourself if the agent should do it on your machine. If the thread created a sandbox billed by the hour, that sandbox stays reserved for it. Any other reservation is given up, and what a sandbox billed by the hour cost isn't refunded. **Continue on another machine**, **Move to project** and **Turn into project** use the files on your machine, so they wait until the thread has returned.
 
-Files that Git ignores, that hold credentials, or that a save leaves out don't come along, and neither do other branches and stashes. If you need them, copy the folder before you return, while the sandbox still runs, on the machine that runs it. This works with Docker Sandboxes. **More → Copy sandbox name** in the card gives you the name, and the card shows its folders:
+Files that Git ignores, that hold credentials, or that a save leaves out don't come along, and neither do other branches and stashes. If you need them, have the agent [put them on a machine](#put-what-an-agent-built-on-a-machine), or copy the folder before you return, while the sandbox still runs, on the machine that runs it. This works with Docker Sandboxes. **More → Copy sandbox name** in the card gives you the name, and the card shows its folders:
 
 ```bash
 sbx cp <name>:/home/t3-job/project ./from-sandbox
@@ -216,14 +229,14 @@ Stop anything still running in the sandbox before you return.
 
 ## What a thread may do
 
-The thread's [permission mode](./permission-modes.md) sets the most it can do in a sandbox. Nothing there waits for your approval:
+The thread's [permission mode](./permission-modes.md) sets the most it can do in a sandbox. Nothing in the sandbox waits for your approval:
 
-| Mode                         | In its own sandbox           | On machines                                                                                |
-| ---------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------ |
-| **Full access**              | Everything                   | What you allow, and your own threads can [switch there](#work-on-your-machine-for-a-while) |
-| **Auto**                     | Everything                   | Nothing, and the agent can't ask                                                           |
-| **Auto-accept edits**        | Reads and changes files only | Nothing                                                                                    |
-| **Supervised**, or plan mode | Reads only                   | Nothing                                                                                    |
+| Mode                         | In its own sandbox           | On machines                                                                                                                                             |
+| ---------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Full access**              | Everything                   | What you allow, and your own threads can [switch there](#work-on-your-machine-for-a-while) and [put files there](#put-what-an-agent-built-on-a-machine) |
+| **Auto**                     | Everything                   | Only [files in a folder you allow](#put-what-an-agent-built-on-a-machine), and one command after each copy                                              |
+| **Auto-accept edits**        | Reads and changes files only | The same as in **Auto**                                                                                                                                 |
+| **Supervised**, or plan mode | Reads only                   | Nothing                                                                                                                                                 |
 
 Use **Auto** for work that needs no machine, such as running code you don't trust. Agents can start a task in **Auto** themselves, and a task never gets a higher mode than the thread that started it. A task below **Full access** that gets its own sandbox can't use the sandbox of the thread that started it. To hold every task an agent starts in a sandbox to **Auto**, set **Settings → Threads → Agents’ tasks in sandboxes**.
 
@@ -233,9 +246,9 @@ In a sandbox, an agent needs **Full access** to start or message separate thread
 
 If the sandbox runs on a linked machine, **Auto** needs a T3 Code version there that knows it. Otherwise the start fails and says to update that machine.
 
-Under **Access**, in the card's **More** menu, you choose what each thread may use and until when, and can revoke it at any time. Revoking also stops everything still running with that access, including in threads this one started. A job counts as running until the sandbox confirms that it ended. Containers it started with Docker aren't jobs: they run until the sandbox ends, and **Stop sandbox** ends it.
+Under **Access**, in the card's **More** menu, you choose what each thread may use and until when, and can revoke it at any time. Revoking also stops everything still running with that access, including in threads this one started. Only what the command of a deploy [has left running](#put-what-an-agent-built-on-a-machine) goes on. A job counts as running until the sandbox confirms that it ended. Containers it started with Docker aren't jobs: they run until the sandbox ends, and **Stop sandbox** ends it.
 
-A thread with full access [goes to the machine itself](#work-on-your-machine-for-a-while) when its work needs it. A request for access to a machine appears in the thread with the reason, the time, and whether it wants to read folders or run commands. An administrator can allow it for that long, 1 hour unless the agent asks for another time. The agent's own work stays in the sandbox, and only the calls it makes to the machine run there. End it early under **Access**.
+A thread with full access [goes to the machine itself](#work-on-your-machine-for-a-while) when its work needs it. A request for access to a machine appears in the thread with the reason, the time, and whether it wants to read folders, run commands or only [put files in one folder](#put-what-an-agent-built-on-a-machine). An administrator can allow it for that long, 1 hour unless the agent asks for another time. The agent's own work stays in the sandbox, and only the calls it makes to the machine run there. End it early under **Access**.
 
 A thread can also get access to a machine itself, this one or a linked one, without a sandbox. Reading and changing files there is limited to the folders you list and runs no commands. **Run commands** is different: commands run as the user T3 Code runs as and can reach everything that user can, whatever folders you list. If a command there leaves a background program that T3 Code can't find, the command still ends, and its output says that something may still be running. Threads it starts in **Full access** get the same access. They get none while **Settings → Threads → Agents’ tasks on the machine** is below **Full access**.
 

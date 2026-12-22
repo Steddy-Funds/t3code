@@ -100,7 +100,16 @@ const makeRoot = (account: JobAccount, roots: readonly string[], path: string) =
     catch: (error) => (isFailure(error) ? error : failure("denied", "roots")),
   });
 
-type ProcessCommand = Extract<ComputeWorkerCommand, { jobId: ComputeJobId; expiresAtMs: number }>;
+/**
+ * For a command that may leave programs running, which then stay: a stop ends only the command.
+ * `end` hears whether it was stopped, before anyone hears that it ended.
+ */
+export interface CommandHold {
+  readonly begin: Effect.Effect<void, ComputeFailure>;
+  readonly end: (stopped: boolean) => Effect.Effect<void>;
+}
+
+type ProcessCommand = Extract<ComputeWorkerCommand, { kind: "dispatch"; jobId: ComputeJobId }>;
 
 interface Job {
   readonly marker: string;
@@ -111,6 +120,7 @@ interface Job {
   readonly events: ComputeJobEvent[];
   readonly waiting: Set<() => void>;
   readonly finished: Deferred.Deferred<void>;
+  readonly hold: CommandHold | null;
   retained: number;
   dropped: boolean;
   sequence: number;
@@ -174,6 +184,10 @@ function commandOutput(job: Job, chars: number) {
     truncated: job.dropped || stdout.cut || stderr.cut,
   };
 }
+
+/** Nothing is left that a stop may end. */
+const isOver = ({ exit, hold, leader, stopping }: Job) =>
+  exit !== null || (hold !== null && leader !== null && !stopping);
 
 const status = (job: Job, chars = job.exit ? MAX_SENT_CHARS : 0): ComputeWorkerJobStatus => {
   const output =
@@ -281,14 +295,17 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     wake(job);
   });
   const stop = (job: Job) =>
-    job.exit ? Effect.void : stopProcesses(job).pipe(Effect.forkIn(scope), Effect.asVoid);
+    isOver(job) ? Effect.void : stopProcesses(job).pipe(Effect.forkIn(scope), Effect.asVoid);
 
   const settle = Effect.fn("ComputeWorker.settle")(function* (key: string, job: Job) {
     yield* waitFor(job, () => job.leader !== null || job.overdue);
     const { group } = job;
     let hiddenSince: number | null = null;
-    let gone = false;
-    while (!job.overdue) {
+    let gone = isOver(job);
+    // Only its last output is awaited. What it left running can keep the pipes open for good.
+    for (let tries = 0; gone && !job.closed && tries < 5; tries++)
+      yield* Effect.sleep("100 millis");
+    while (!gone && !job.overdue) {
       const live = yield* alive(job).pipe(Effect.option);
       const none = Option.isSome(live) && live.value.length === 0;
       // An open pipe means a descendant the scan can't see still holds it. A group misses none.
@@ -308,6 +325,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
       push(job, channel, `\nStopped: ${outOfMemoryText(outOfMemory)}\n`);
     }
     if (group) yield* Effect.promise(() => group.remove().catch(() => undefined));
+    if (job.hold) yield* job.hold.end(job.stopping);
     const { exitCode, signal } = job.leader ?? { exitCode: null, signal: null };
     job.exit = {
       kind: job.stopping ? "terminated" : "exited",
@@ -336,7 +354,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
 
   yield* Effect.addFinalizer(() =>
     Effect.forEach(
-      [...jobs.values()].filter((job) => !job.exit),
+      [...jobs.values()].filter((job) => !isOver(job)),
       (job) =>
         signalAll(job, "SIGKILL").pipe(Effect.repeat({ times: 3, schedule: Schedule.spaced(50) })),
       { concurrency: "unbounded", discard: true },
@@ -484,6 +502,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     key: string,
     request: ComputeWorkerRequest,
     command: ProcessCommand,
+    hold: CommandHold | null,
   ) {
     const { operation, jobId, expiresAtMs } = command;
     const requestDigest = fingerprint([request.context, command]);
@@ -508,6 +527,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
       events: [],
       waiting: new Set(),
       finished: yield* Deferred.make<void>(),
+      hold,
       retained: 0,
       dropped: false,
       sequence: 0,
@@ -522,7 +542,13 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
       exit: null,
     };
     jobs.set(key, job);
-    yield* start(job, command).pipe(
+    const begun = hold
+      ? Effect.andThen(
+          hold.begin,
+          Effect.tapError(start(job, command), () => hold.end(true)),
+        )
+      : start(job, command);
+    yield* begun.pipe(
       Effect.tapError(() =>
         Effect.promise(async () => {
           jobs.delete(key);
@@ -548,7 +574,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     if (bindingRevision < latest) return yield* failure("stale_binding", "workspace");
   });
 
-  const channel = (principal: string): ComputeWorkerChannel => {
+  const channel = (principal: string, hold: CommandHold | null = null): ComputeWorkerChannel => {
     const keyOf = (jobId: ComputeJobId) => fingerprint([principal, jobId]);
     const own = ({ context }: ComputeWorkerRequest, jobId: ComputeJobId) => {
       const job = jobs.get(keyOf(jobId));
@@ -594,7 +620,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
         }
         case "dispatch": {
           if ("jobId" in command) {
-            const job = yield* launch(keyOf(command.jobId), message, command);
+            const job = yield* launch(keyOf(command.jobId), message, command, hold);
             const { operation } = command;
             const background =
               operation.kind === "terminal" ||
@@ -653,6 +679,9 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
             });
           return { kind: "ack" };
         }
+        case "deliver":
+        case "start":
+          return yield* failure("unsupported_surface", "workspace");
         case "events":
         case "tunnel":
         case "connect":

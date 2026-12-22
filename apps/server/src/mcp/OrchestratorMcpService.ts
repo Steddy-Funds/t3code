@@ -1440,7 +1440,7 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
           : `${item.handoffStatus}, but the move failed: ${item.failure}`
       }`;
     case "machine_request":
-      return `Asked to ${MACHINE_LEVEL_TEXT[computeMachineLevel(item.request)]} on ${item.request.machineName}: ${item.machineStatus}.`;
+      return `Asked to ${item.request.deploy ? "put files" : MACHINE_LEVEL_TEXT[computeMachineLevel(item.request)]} on ${item.request.machineName}: ${item.machineStatus}.`;
     case "link_request":
       return item.linkStatus === "linked"
         ? `Linked ${item.linkedLabel ?? item.url ?? "an environment"} (${item.linkedAccess}).`

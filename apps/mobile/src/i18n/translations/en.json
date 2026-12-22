@@ -15335,6 +15335,21 @@
   ],
   "57b19d739297b46b": ["Allowed on ", ["machine"]],
   "a32f5dc685d8f177": ["Allowed on ", ["machine"], " until ", ["time"]],
+  "d57f8737cd361636": [["agent"], " asks to put files on ", ["machine"]],
+  "c7e769e4d55487e2": [
+    ["agent"],
+    " asks to put files on ",
+    ["machine"],
+    " and run a command there"
+  ],
+  "072a6bf82104ea84": "It can replace what is in this folder, as often as it needs:",
+  "7878de104e72eb90": "It can run nothing there.",
+  "deb83e7513bc9645": [
+    "Each time, this command then runs in that folder. It runs as the user T3 Code runs as on ",
+    ["machine"],
+    ", and it and what it starts reach everything that user can:"
+  ],
+  "1721bf64efa6321b": "The agent can change what the command does through the files it puts there, and reads its output. What the command starts keeps running until you stop it.",
   "d33e80c428053b38": [["agent"], " asks to run commands on ", ["machine"]],
   "21889300c6d5d2bd": [
     "Commands run as the user T3 Code runs as on ",
@@ -15375,6 +15390,7 @@
   ],
   "c7226e5e0f36916e": ["Only an administrator of ", ["machine"], " can allow this."],
   "150096d4e4d9e941": "This request is no longer open.",
+  "8691d06d110dedf3": "This thread's mode no longer allows this. Switch it back and try again.",
   "2df8816af84c97ae": "This thread is no longer in Full access. Switch it back and try again.",
   "a6015569ea3c515b": [
     [
@@ -15896,6 +15912,8 @@
   "b066d67b87703dff": "still running",
   "108bcb413c1b129a": "Create sandboxes",
   "2e996df5ebce8e2b": "Use another sandbox",
+  "43449437575e80d2": ["Put files on ", ["machine"]],
+  "fe227bd14ebc8435": ["Put files on ", ["machine"], " and run a command there"],
   "7eb938ecdb5dee8c": ["Run commands on ", ["machine"]],
   "33e48e039832e607": ["Read and change files on ", ["machine"]],
   "8b49f164b0d03301": ["Read files on ", ["machine"]],

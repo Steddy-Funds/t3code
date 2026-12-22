@@ -187,18 +187,38 @@ it.effect(
         // The peer answers at once and sends the result later, however long the provider takes.
         const { url, token } = yield* links.resolve(environmentId);
         const { adapter: _, ...rest } = stop;
-        const early = yield* HttpClientRequest.post(url + Relay.PEER_COMPUTE_PATH).pipe(
-          HttpClientRequest.setHeader("authorization", `Bearer ${token}`),
-          HttpClientRequest.bodyJsonUnsafe({
-            ...rest,
-            version: 1,
-            environmentId,
-            adapterId: adapter.adapterId,
-            command: { kind: "stop", target },
-          }),
-          HttpClient.execute,
-          Effect.provide(FetchHttpClient.layer),
-        );
+        const post = (command: object, more = {}) =>
+          HttpClientRequest.post(url + Relay.PEER_COMPUTE_PATH).pipe(
+            HttpClientRequest.setHeader("authorization", `Bearer ${token}`),
+            HttpClientRequest.bodyJsonUnsafe({
+              ...rest,
+              version: 1,
+              environmentId,
+              adapterId: adapter.adapterId,
+              command,
+              ...more,
+            }),
+            HttpClient.execute,
+            Effect.provide(FetchHttpClient.layer),
+          );
+        // A thread that may edit may have its sandbox packed. This adapter just has no worker.
+        const context = {
+          threadId: "thread",
+          bindingRevision: 1,
+          policyRevision: 1,
+          workspaceId: "workspace",
+          roots: ["/work"],
+        };
+        const command = { kind: "pack", path: "/work" };
+        const request = { version: 1, operationId: rest.operationId, target, context, command };
+        for (const [runtimeMode, refusal] of [
+          ["auto", "unsupported_surface"],
+          ["approval-required", "denied"],
+        ] as const) {
+          const packed = yield* post({ kind: "worker", request }, { runtimeMode });
+          assert.include(yield* packed.text, refusal);
+        }
+        const early = yield* post({ kind: "stop", target });
         assert.equal(early.status, 200);
         yield* Deferred.succeed(finished, undefined);
         assert.deepInclude(yield* early.json, { kind: "result", result: { kind: "stopping" } });
@@ -306,6 +326,30 @@ it.effect("runs a command on the peer itself until its grant ends, and never ope
         jobId,
         status: { state: "unknown" },
       });
+      // This peer has not said that it takes files, as an older version doesn't.
+      const deliver = { kind: "deliver" as const, step: "check" as const, folder: "/work" };
+      const old = yield* channel.request({ ...request, command: deliver }).pipe(Effect.flip);
+      assert.equal(`${old.code} ${old.reason}`, "unsupported_surface protocol");
+      // Nor that it holds to the right to fill one folder, which it could take for another one.
+      const deploys: ComputeAuthority = {
+        ...authority,
+        runtimeMode: "auto",
+        grants: authority.grants.map((grant) => ({
+          ...grant,
+          scope: {
+            kind: "raw",
+            target,
+            roots: ["/work"],
+            operations: ["read"],
+            deploy: { command: "make" },
+          },
+        })),
+      };
+      const filling = yield* relay.raw(deploys, target);
+      const refused = yield* filling.request(request).pipe(Effect.flip);
+      assert.equal(`${refused.code} ${refused.reason}`, "unsupported_surface protocol");
+      const packs = yield* relay.packs(environmentId, "auto").pipe(Effect.flip);
+      assert.equal(`${packs.code} ${packs.reason}`, "unsupported_surface protocol");
       const message = JSON.stringify(yield* Relay.rawEnvelope(authority, target, request));
       const tunnel = yield* HttpClientRequest.post(url + Relay.PEER_COMPUTE_PATH).pipe(
         HttpClientRequest.setHeader("authorization", `Bearer ${token}`),

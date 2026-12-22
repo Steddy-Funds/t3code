@@ -23,6 +23,7 @@ import { computeEnvironment, useThreadAgentName } from "../../state/compute.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { Button } from "../../ui/Button.tsx";
+import { useAppearanceTypography } from "../../ui/fonts.ts";
 import { useTheme } from "../../ui/theme.ts";
 import { Card, RequestError, RequestNote, RequestOutcome } from "./RequestCards.tsx";
 
@@ -56,6 +57,7 @@ function PendingMachineRequest({
   readonly item: MachineRequestItem;
 }) {
   const theme = useTheme();
+  const { monoFont } = useAppearanceTypography();
   const m = useMessages();
   const { request, threadId } = item;
   const server =
@@ -66,7 +68,7 @@ function PendingMachineRequest({
   const mayAllow = useAtomValue(computeEnvironment.grant.permissionAtom(environmentId));
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { title, reason, reach } = machineRequestCopy(request, agent, m);
+  const { title, reason, reach, runs } = machineRequestCopy(request, agent, m);
   const answer = async (choice: "allow" | "decline") => {
     setPending(true);
     setError(null);
@@ -78,7 +80,7 @@ function PendingMachineRequest({
     );
     setPending(false);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
-      setError(machineRequestFailureMessage(squashAtomCommandFailure(result), mNow));
+      setError(machineRequestFailureMessage(squashAtomCommandFailure(result), request, mNow));
   };
   return (
     <Card>
@@ -91,6 +93,18 @@ function PendingMachineRequest({
         </Text>
       </View>
       <RequestNote>{[reach, ...request.folders].join("\n")}</RequestNote>
+      {runs ? <RequestNote>{runs.note}</RequestNote> : null}
+      {runs?.command === undefined ? null : (
+        <Text
+          {...(monoFont === undefined ? {} : { font: monoFont })}
+          fontSize={12}
+          lineHeight={17}
+          color={theme.foreground}
+        >
+          {runs.command}
+        </Text>
+      )}
+      {runs?.after === undefined ? null : <RequestNote>{runs.after}</RequestNote>}
       <RequestError message={error} />
       {error === null && !mayAllow ? (
         <RequestNote>{machineRequestAdministratorLabel(server, m)}</RequestNote>

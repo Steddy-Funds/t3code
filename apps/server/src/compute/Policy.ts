@@ -4,7 +4,9 @@ import {
   WS_METHODS,
   clientRpcRequiredScopes,
   computeRawPermission,
+  computeRawPermissions,
   computeSandboxPermission,
+  isReadable,
   type ComputeFailure,
   type ComputeGrant,
   type ComputeGrantInput,
@@ -38,12 +40,14 @@ import {
   childrenAtWork,
   effectiveAuthority,
   inTurn,
+  mayEdit,
   ownPrimary,
   readThread,
 } from "./Authority.ts";
 import type { ComputeActor, ComputeAuthority, ComputePolicyPort } from "./ComputePorts.ts";
 import { ComputeStore } from "./ComputeStore.ts";
 import { admin, failure, fingerprint, isFailure, publicResult, sameTarget } from "./Core.ts";
+import { sensitiveName } from "./worker/Files.ts";
 import { getAdapter, getTarget } from "./Routing.ts";
 
 export class ComputePolicy extends Context.Service<ComputePolicy, ComputePolicyPort>()(
@@ -126,7 +130,7 @@ export const authorizeOperation = Effect.fn("ComputePolicy.authorize")(function*
       authority.runtimeMode === "full-access" &&
       authority.interactionMode === "default" &&
       rawPermission &&
-      scope.operations.includes(rawPermission)
+      computeRawPermissions(scope).includes(rawPermission)
     )
       return { grant, roots: scope.roots, raw: scope.target };
   }
@@ -149,6 +153,22 @@ export const validGrantRoot = (root: string) =>
           part.toLowerCase(),
         ),
     );
+
+/** For comparing names: a disk can take another case, or a letter like the long s, for the same. */
+export const foldedPath = (path: string) => path.normalize("NFKC").toLowerCase();
+/** A machine runs or reads some folders by itself, so files that land there act without a yes. */
+export const validDeployFolder = (folder: string) =>
+  validGrantRoot(folder) &&
+  isReadable(folder) &&
+  !foldedPath(folder)
+    .split("/")
+    .some((part) => sensitiveName(part)) &&
+  !/\/library\/launchagents(?:\/|$)/.test(foldedPath(folder));
+/** Only the machine knows where that is. */
+export const inHome = (folder: string) => folder.startsWith("~/");
+/** The same for a folder as an agent names it. */
+export const mayNameFolder = (folder: string) =>
+  validDeployFolder(inHome(folder) ? folder.slice(1) : folder);
 
 const make = Effect.gen(function* () {
   const store = yield* ComputeStore;
@@ -230,10 +250,14 @@ const make = Effect.gen(function* () {
 
   const mayHoldRaw = Effect.fn("ComputePolicy.mayHoldRaw")(function* (
     thread: OrchestrationV2AppThread,
+    deploy = false,
   ) {
+    const { runtimeMode, interactionMode } = thread;
     return (
       ownPrimary(thread) &&
-      rawProblem(thread) === null &&
+      (deploy
+        ? mayEdit(runtimeMode, interactionMode) && (!maxRuntime || maxRuntime === "full-access")
+        : rawProblem(thread) === null) &&
       !(yield* store.delegations.get(thread.id))
     );
   }, publicResult);
@@ -271,7 +295,14 @@ const make = Effect.gen(function* () {
       const access = authority.grants
         .flatMap(({ scope, expiresAtMs }) =>
           scope.kind === "raw" && sameTarget(scope.target, target)
-            ? [{ operations: scope.operations, folders: scope.roots, expiresAtMs }]
+            ? [
+                {
+                  operations: scope.operations,
+                  folders: scope.roots,
+                  expiresAtMs,
+                  ...(scope.deploy && { deploy: scope.deploy }),
+                },
+              ]
             : [],
         )
         .toSorted(
@@ -294,7 +325,13 @@ const make = Effect.gen(function* () {
         Effect.map(({ agentTaskMachineMode }) => agentTaskMachineMode !== "full-access"),
         Effect.orElseSucceed(() => true),
       ));
-    return { mayAsk, maySwitch: mayAsk && !held, machines: found };
+    return {
+      mayAsk,
+      maySwitch: mayAsk && !held,
+      mayAskToDeploy: yield* mayHoldRaw(thread, true),
+      machines: found,
+      projectId: thread.projectId,
+    };
   });
 
   const grantScope = Effect.fn("ComputePolicy.grantScope")(function* (
@@ -315,18 +352,22 @@ const make = Effect.gen(function* () {
       yield* getAdapter(store, scope.adapterId, "create").pipe(publicResult);
       return scope;
     }
-    if (!scope.roots.every(validGrantRoot) || new Set(scope.roots).size !== scope.roots.length)
+    const valid = scope.kind === "raw" && scope.deploy ? validDeployFolder : validGrantRoot;
+    if (!scope.roots.every(valid) || new Set(scope.roots).size !== scope.roots.length)
       return yield* failure("denied", "roots");
     if (scope.kind === "sandbox") {
       const target = yield* getTarget(store, scope.target).pipe(publicResult);
       if (target.status === "deleted") return yield* failure("denied", "generation");
       return scope;
     }
-    if (!(yield* mayHoldRaw(thread))) return yield* failure("denied", "permission");
+    const { deploy, roots, operations } = scope;
+    if (!(yield* mayHoldRaw(thread, deploy !== undefined)))
+      return yield* failure("denied", "permission");
     const target = yield* currentRaw(own, links, scope.environmentId);
     if (!target) return yield* failure("denied", "link");
-    return { kind: "raw", target, roots: scope.roots, operations: scope.operations };
+    return { kind: "raw", target, roots, operations, ...(deploy && { deploy }) };
   });
+  const machineTarget = (environmentId: EnvironmentId) => currentRaw(own, links, environmentId);
   const thisMachine = Effect.map(own.getDescriptor, ({ label }) => label);
   return ComputePolicy.of({
     thisMachine,
@@ -345,6 +386,7 @@ const make = Effect.gen(function* () {
     rawTargets,
     machineName,
     rawProblem,
+    machineTarget,
   });
 });
 

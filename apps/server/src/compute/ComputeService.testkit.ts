@@ -50,6 +50,7 @@ const untouched: ComputeService["Service"] = {
   startAccessProblem: () => null,
   startRequest: unexpected,
   isThisMachine: () => false,
+  deploy: unexpected,
   session: unexpected,
   returned: unexpected,
   attach: unexpected,

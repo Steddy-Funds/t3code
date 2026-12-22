@@ -20,7 +20,6 @@ import {
   resolveVisibleWorktreeSetup,
   sandboxStartRun,
 } from "../worktreeSetup.ts";
-import { computeMoveChoice } from "./computeChoice.ts";
 import {
   computeChoiceRows,
   computeMoveAnswer,

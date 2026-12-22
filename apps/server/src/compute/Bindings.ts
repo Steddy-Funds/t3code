@@ -119,6 +119,24 @@ const continuedNews = Effect.fn("ComputeController.continuedNews")(function* (
   return (lastRun?.startedAtMs ?? 0) < continued.atMs ? { continued } : {};
 });
 
+/** What the project tells or sets for its agents in `.claude` or `.codex`, which stays behind. */
+const agentFilesNews = Effect.fn("ComputeController.agentFilesNews")(function* (
+  store: Store,
+  { threadId, binding }: ComputeBindingStatus,
+) {
+  const files = Effect.fnUntraced(function* (digest: string | null | undefined) {
+    const snapshot = digest ? (yield* store.snapshots.get(digest))?.value : undefined;
+    return (snapshot?.withheld ?? []).flatMap(({ path }) =>
+      /(?:^|\/)\.(?:claude|codex)\//.test(path) ? [path] : [],
+    );
+  });
+  const now = yield* files(binding?.snapshotDigest);
+  if (!now.length) return {};
+  const known = yield* files((yield* store.runs.latest(threadId))?.value.snapshotDigest);
+  const added = now.filter((path) => !known.includes(path));
+  return added.length ? { agentFilesLeft: added } : {};
+});
+
 /** What the thread's agent has to do something about, or its next work may be lost. */
 const saveNews = Effect.fn("ComputeController.saveNews")(function* (
   store: Store,
@@ -309,6 +327,7 @@ export function bindings(
       ...(endedJobs.length && { endedJobs }),
       ...(yield* continuedNews(store, status)),
       ...(yield* saveNews(store, status)),
+      ...(yield* agentFilesNews(store, status)),
       binding: { ...current, policyRevision: live.policyRevision },
       grants: ownGrants(live.grants, current.target).map(({ grantId, revision, scope }) => ({
         grantId,

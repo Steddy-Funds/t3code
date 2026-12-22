@@ -17,13 +17,26 @@ export const sensitiveName = (name: string) =>
     name,
   );
 
+/**
+ * The parts of a path that T3 keeps back. A sandbox has the project's own Claude skills and commands
+ * as text. Nothing else in `.claude` goes there, and no change to them leaves it.
+ */
+export const sensitiveParts = (path: string, inSandbox: boolean) =>
+  path
+    .split("/")
+    .filter(
+      (part, at, parts) =>
+        sensitiveName(part) &&
+        !(inSandbox && part === ".claude" && /^(?:skills|commands)$/.test(parts[at + 1] ?? "")),
+    );
+
 /** Credential-shaped names that usually hold documentation or source. */
 export const reviewable =
   /^(?:\.env\.(?:example|sample|template|dist|defaults)|credentials\.(?:[cm]?[jt]sx?|py|go|rs|rb|java|kt|swift|mdx?|html|css))$/i;
 
 /** `jobRights`: the caller's own shell can reach these files, so refusing source protects nothing. */
-const withheld = (name: string, jobRights: boolean) =>
-  sensitiveName(name) && !(jobRights && reviewable.test(name));
+const withheld = (path: string, jobRights: boolean) =>
+  sensitiveParts(path, jobRights).some((part) => !(jobRights && reviewable.test(part)));
 
 export const inside = (root: string, absolute: string) =>
   absolute === root || absolute.startsWith(root + NodePath.sep);
@@ -51,13 +64,12 @@ export function resolvePath(
     /^\/(?:proc|dev|sys|run)(?:\/|$)/.test(absolute)
   )
     throw denied();
-  if (absolute.split(NodePath.sep).some((part) => withheld(part, jobRights)))
-    throw failure("denied", "withheld");
+  if (withheld(absolute.replaceAll(NodePath.sep, "/"), jobRights)) throw failure("denied", "withheld");
   return absolute;
 }
 
-export async function rootDirectory(roots: readonly string[], path: string) {
-  const absolute = resolvePath(roots, path);
+export async function rootDirectory(roots: readonly string[], path: string, jobRights = false) {
+  const absolute = resolvePath(roots, path, jobRights);
   if (
     (await NodeFSP.realpath(absolute)) !== absolute ||
     !(await NodeFSP.lstat(absolute)).isDirectory()
@@ -202,7 +214,7 @@ async function search(
   op: Extract<ComputeFileOperation, { kind: "search" }>,
   jobRights: boolean,
 ): Promise<ComputeFileResult> {
-  const start = await rootDirectory(roots, op.path);
+  const start = await rootDirectory(roots, op.path, jobRights);
   const stack = [start];
   const matches: Array<{ path: string; line: number; text: string }> = [];
   let count = 0;
@@ -294,7 +306,9 @@ async function run(
       return { kind: "changed", paths: [absolute] };
     }
     case "list": {
-      const path = await rootDirectory(roots, op.path);
+      // As for a read, a linked folder has to pass the same rules.
+      const named = await NodeFSP.realpath(resolvePath(roots, op.path, jobRights));
+      const path = await rootDirectory(roots, named, jobRights);
       const entries: Array<{ path: string; type: "file" | "directory" | "symlink" }> = [];
       for await (const entry of await NodeFSP.opendir(path)) {
         if (withheld(entry.name, jobRights)) continue;
@@ -312,7 +326,7 @@ async function run(
     case "patch":
       return {
         kind: "changed",
-        paths: await patch(roots, await rootDirectory(roots, op.cwd), op.patch, jobRights),
+        paths: await patch(roots, await rootDirectory(roots, op.cwd, jobRights), op.patch, jobRights),
       };
   }
 }

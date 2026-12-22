@@ -172,6 +172,8 @@ export const ComputeCommits = Schema.Struct({
   ciFiles: Schema.Array(Schema.String),
   /** Changed files that are in no commit. They stay in the sandbox. */
   uncommitted: NonNegativeInt,
+  /** Some of those, when the rest came along: T3 takes them out of no sandbox. */
+  kept: Schema.optionalKey(Schema.Array(Schema.String)),
   /** The thread's own name could not take these commits, so `branch` is the next one that can. */
   instead: Schema.optionalKey(
     Schema.Struct({

@@ -9,9 +9,9 @@ import { failure } from "../Core.ts";
 import { resolvePath } from "../worker/Files.ts";
 import { importBase, refsBeside } from "./Base.ts";
 import { isMissing, type Blobs } from "./Blobs.ts";
-import { bytesOf, git, gitBlobs, runTo, type GitOptions, type JobUser } from "./Git.ts";
+import { bytesOf, git, gitBlobs, objectSizes, runTo, type GitOptions, type JobUser } from "./Git.ts";
 import { sortEntries, type WorkspaceBase } from "./Manifest.ts";
-import { namePolicy, safeLink } from "./Policy.ts";
+import { mayLack, namePolicy, safeLink, sandboxPolicy } from "./Policy.ts";
 import { headEntries, indexEntries, readRoot } from "./Tree.ts";
 
 type Entry = ComputeSnapshotEntry;
@@ -70,14 +70,20 @@ async function skipWithheld(options: GitOptions, entries: readonly Entry[]) {
   const restored = new Set(entries.map(({ path }) => path));
   const skipped: string[] = [];
   const links = new Map<string, string[]>();
-  for (const [path, { mode, object }] of await indexEntries(options)) {
+  const index = [...(await indexEntries(options))];
+  const unsure = index.flatMap(([path, { object }]) => (mayLack(path) ? [object] : []));
+  const present = unsure.length
+    ? await objectSizes([], { ...options, input: `${unsure.join("\n")}\n` })
+    : null;
+  for (const [path, { mode, object }] of index) {
     if (restored.has(path)) continue;
-    if (namePolicy(path) === "withheld") skipped.push(path);
+    if (sandboxPolicy(path) === "withheld" || (mayLack(path) && !present?.has(object)))
+      skipped.push(path);
     else if (mode === "120000") links.set(object, [...(links.get(object) ?? []), path]);
   }
   await gitBlobs([...links.keys()], options, async (id, _size, content) => {
     const destination = (await bytesOf(content)).toString("utf8");
-    for (const path of links.get(id) ?? []) if (!safeLink(path, destination)) skipped.push(path);
+    for (const path of links.get(id) ?? []) if (!safeLink(path, destination, true)) skipped.push(path);
   });
   if (skipped.length)
     await git(["update-index", "-z", "--skip-worktree", "--stdin"], {

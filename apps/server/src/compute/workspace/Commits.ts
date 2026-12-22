@@ -26,7 +26,7 @@ import {
 } from "./Git.ts";
 import { readAuthor } from "./Import.ts";
 import { packsOf, readBase, sortEntries } from "./Manifest.ts";
-import { namePolicy, safeLink, validPath } from "./Policy.ts";
+import { mayLack, namePolicy, safeLink, sandboxPolicy, validPath } from "./Policy.ts";
 import { applyIndex } from "./Restore.ts";
 import { headEntries } from "./Tree.ts";
 
@@ -110,7 +110,7 @@ export async function exportCommits(
   });
   const changed = await gitRecords(["status", "--porcelain", "-z", "--no-renames"], options);
   const uncommitted = changed.filter(
-    (record) => namePolicy(record.slice(3).replace(/\/$/, "")) !== "withheld",
+    (record) => sandboxPolicy(record.slice(3).replace(/\/$/, "")) !== "withheld",
   ).length;
   if (!head || !(await descends(head, start, options)))
     return { kind: "commits", head, uncommitted, ahead: null, pack: null };
@@ -277,7 +277,11 @@ export async function importCommits(
   blobs: Blobs,
 ): Promise<ComputeCommits & { readonly pack?: ComputeDigest }> {
   const { cwd, scratch, start, branch, tip, apply, packed, received } = input;
-  const { uncommitted, ahead, packs, cut, changes } = received;
+  const { uncommitted, ahead, packs, cut } = received;
+  const changes = received.changes.filter(({ path }) => namePolicy(path) !== "withheld");
+  const kept = new Set(
+    received.changes.flatMap(({ path }) => (namePolicy(path) === "withheld" ? [path] : [])),
+  );
   let { head } = received;
   const project: GitOptions = { cwd };
   const problems: ComputeCommitProblem[] = [];
@@ -289,6 +293,7 @@ export async function importCommits(
     commits: [] as ComputeCommits["commits"],
     ciFiles: [] as readonly string[],
     uncommitted,
+    ...(kept.size && { kept: [...kept].slice(0, problemLimit) }),
     problems,
   };
   const refuse = (rule: ComputeCommitProblem["rule"], commit = head, total?: number) => ({
@@ -332,7 +337,7 @@ export async function importCommits(
     const made = await gitText(["rev-list", "--objects", head, `^${before}`], view);
     const ids = (made ?? "").replace(/ .*$/gm, "");
     for (const [id, size] of await objectSizes([], { ...view, input: ids })) sizes.set(id, size);
-    Object.assign(outcome, { head, uncommitted: 0, applied: tip === head });
+    Object.assign(outcome, { head, uncommitted: kept.size, applied: tip === head });
   }
   const range = [head, `^${start}`, ...(tip ? [`^${tip}`] : [])];
   const total = await count(range, view);
@@ -436,6 +441,9 @@ export async function importCommits(
   return { ...outcome, applied: true };
 }
 
+export const ownToolsStay =
+  "T3 never takes changes to a project's own Claude skills and commands out of a sandbox. Work on them belongs in a thread on the user's machine: tell the user which files these are.";
+
 /** What is wrong and what to change, for whoever made the commits. */
 export function problemText(
   { rule, commit, path, count: total }: ComputeCommitProblem,
@@ -456,6 +464,7 @@ export function problemText(
     case "checked_out":
       return `Branch ${branch} is checked out in a folder on the user's machine, so T3 does not move it. The user has to switch that folder to another branch first.`;
     case "withheld_file":
+      if (path && mayLack(path)) return `${where} adds or changes ${file}. ${ownToolsStay} Leave the file out. ${rewrite}`;
       return `${where} adds or changes ${file}. Files with this name can hold credentials, so T3 never takes them out of a sandbox. Leave the file out. ${rewrite}`;
     case "missing_content":
       return `${where} contains ${file}, but its content is not in this sandbox, because the user's machine kept it back. Leave the file out. ${rewrite}`;

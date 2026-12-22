@@ -111,9 +111,22 @@ export function computeInstructions(context: ComputeSessionContext) {
 
 /** What changed under the agent since its last turn, said once. */
 export const newsText = (context: ComputeSessionContext) =>
-  [continuedText(context), leftOutText(context), saveProblemText(context), endedJobsText(context)]
+  [
+    continuedText(context),
+    agentFilesText(context),
+    leftOutText(context),
+    saveProblemText(context),
+    endedJobsText(context),
+  ]
     .filter(Boolean)
     .join("\n\n");
+
+/** Said once for each file. */
+function agentFilesText({ agentFilesLeft: files }: ComputeSessionContext) {
+  if (!files?.length) return "";
+  const more = files.length > 10 ? ` and ${files.length - 10} more` : "";
+  return `The project sets up its agents with files that T3 keeps out of a sandbox, so their rules, agents, hooks, permissions and servers don't apply here: ${files.slice(0, 10).join(", ")}${more}. If the work depends on one, tell the user.`;
+}
 
 const leftReasons = {
   size: "a new file over 32 MB",

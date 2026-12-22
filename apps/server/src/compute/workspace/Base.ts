@@ -7,7 +7,7 @@ import { failure, fingerprint } from "../Core.ts";
 import { sizeLimit, type Blobs } from "./Blobs.ts";
 import { git, gitText, objectSizes, packedObjects, packObjects, type GitOptions } from "./Git.ts";
 import { packsOf, type WorkspaceBase } from "./Manifest.ts";
-import { namePolicy, validPath } from "./Policy.ts";
+import { mayLack, sandboxPolicy, validPath } from "./Policy.ts";
 import { headEntries } from "./Tree.ts";
 
 // Enough history for log, blame and local commits without shipping a whole repository.
@@ -62,15 +62,19 @@ const objectsOf = async (args: readonly string[], options: GitOptions) =>
     },
   );
 
-const isWithheld = (path: string | null) => Boolean(path) && namePolicy(path ?? "") === "withheld";
+const isWithheld = (path: string | null) => Boolean(path) && sandboxPolicy(path ?? "") === "withheld";
 
 /** The files of a commit that travel, and the names of those that don't. */
 async function contentOf(commit: string, options: GitOptions) {
   const required: string[] = [];
   const withheld: string[] = [];
-  for (const [path, { mode, object }] of await headEntries(commit, options))
-    if (mode === "160000") continue;
-    else if (!isWithheld(path)) required.push(object);
+  const files = [...(await headEntries(commit, options))].filter(([, { mode }]) => mode !== "160000");
+  const unsure = files.flatMap(([path, { object }]) => (mayLack(path) ? [object] : []));
+  const present = unsure.length
+    ? await objectSizes([], { ...options, input: `${unsure.join("\n")}\n` })
+    : null;
+  for (const [path, { object }] of files)
+    if (!isWithheld(path) && (!mayLack(path) || present?.has(object))) required.push(object);
     else if (validPath(path)) withheld.push(path);
   return { required, withheld };
 }

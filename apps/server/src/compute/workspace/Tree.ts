@@ -13,8 +13,9 @@ import { git, gitBlobs, gitLine, gitRecords, runTo, type GitOptions, type JobUse
 import {
   exceptionReason,
   largeFile,
-  namePolicy,
+  mayLack,
   safeLink,
+  sandboxPolicy,
   validPath,
   type ExceptionReason,
   type LeftReason,
@@ -143,11 +144,14 @@ async function repository(root: string, user: JobUser | undefined) {
   return present === 0;
 }
 
-export function withheldPaths(paths: Iterable<string>) {
+export function withheldPaths(
+  paths: Iterable<string>,
+  lacks: (path: string) => boolean = () => false,
+) {
   // Git lists a nested repository as a folder.
   const found = [...new Set(paths)]
     .map((path) => path.replace(/\/$/, ""))
-    .filter((path) => namePolicy(path) === "withheld");
+    .filter((path) => sandboxPolicy(path) === "withheld" || lacks(path));
   if (!found.every(validPath)) throw unsupportedRoot();
   return found.sort();
 }
@@ -178,9 +182,9 @@ async function compare(
     value: Value,
     file: { readonly hardLinked?: boolean; readonly tracked?: boolean } = {},
   ) => {
-    if (namePolicy(path) === "withheld") return;
+    if (sandboxPolicy(path) === "withheld") return;
     if (!validPath(path)) throw unsupportedRoot();
-    if (value.kind === "symlink" && !safeLink(path, value.destination)) {
+    if (value.kind === "symlink" && !safeLink(path, value.destination, true)) {
       if (!leaving) throw failure("denied", "roots");
       left.set(path, { path, reason: "link" });
       return;
@@ -196,7 +200,7 @@ async function compare(
     if (before?.mode === after?.mode && before?.object === after?.object) continue;
     if (before?.mode === gitlink || after?.mode === gitlink) throw submodule();
     if (!after) add(path, "index", { kind: "deleted" });
-    else if (namePolicy(path) !== "withheld")
+    else if (sandboxPolicy(path) !== "withheld")
       staged.set(after.object, [...(staged.get(after.object) ?? []), path]);
   }
   await gitBlobs([...staged.keys()], options, async (id, sizeBytes, content) => {
@@ -223,9 +227,12 @@ async function compare(
 
   const others = await gitRecords(["ls-files", "-z", "--others", "--exclude-standard"], options);
   const paths = [...index.keys(), ...others];
-  const withheld = withheldPaths([...head.keys(), ...paths]);
+  const withheld = withheldPaths(
+    [...head.keys(), ...paths],
+    (path) => mayLack(path) && index.get(path)?.skipped === true,
+  );
   const requests = paths.flatMap((path) => {
-    if (namePolicy(path.replace(/\/$/, "")) === "withheld") return [];
+    if (sandboxPolicy(path.replace(/\/$/, "")) === "withheld") return [];
     // A nested repository is listed as a folder and would lose its own history.
     if (path.endsWith("/")) {
       const folder = path.slice(0, -1);

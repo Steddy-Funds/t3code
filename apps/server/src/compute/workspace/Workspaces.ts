@@ -47,6 +47,7 @@ import {
   isRefused,
   skillIndex,
 } from "../skills/Bundle.ts";
+import { projectSkillIndex, projectSkills } from "../skills/Project.ts";
 import { hashFile, openBlobs } from "./Blobs.ts";
 import { branchTip, importCommits, savedCommits } from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
@@ -544,8 +545,11 @@ const make = Effect.gen(function* () {
       .join("\n\n");
     // A run record names these by digest, so the text has to outlive the worker.
     if (instructions) yield* attempt(() => blobs.put(Buffer.from(instructions, "utf8")));
-    if (!access.skills) return { instructions, skillIndex: "", skillDigest: null };
+    const own = yield* projectSkills(access);
+    if (!access.skills && !own.length) return { instructions, skillIndex: "", skillDigest: null };
     const disabled = yield* disabledSkills(access.threadId);
+    const ownIndex = projectSkillIndex(own, disabled);
+    if (!access.skills) return { instructions, skillIndex: ownIndex, skillDigest: null };
     const bundle = yield* skillBundle(
       access.threadId,
       access.skills,
@@ -554,7 +558,8 @@ const make = Effect.gen(function* () {
     );
     yield* installSkills(access, bundle);
     const index = yield* attempt(() => skillIndex(bundle, disabled, blobs));
-    return { instructions, skillIndex: index, skillDigest: bundle.digest };
+    const both = [index, ownIndex].filter(Boolean).join("\n\n");
+    return { instructions, skillIndex: both, skillDigest: bundle.digest };
   });
 
   const keptBytes = (snapshot: ComputeSnapshotManifest) =>

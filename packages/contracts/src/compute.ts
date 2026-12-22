@@ -684,6 +684,8 @@ export const ComputeSessionContext = Schema.Struct({
   hostName: Schema.optionalKey(Id),
   /** Those the thread may use now, and those it may ask for. */
   machines: Schema.optionalKey(Schema.Array(ComputeMachine)),
+  /** Agent settings of the project that T3 kept out of the sandbox since the thread's last run. */
+  agentFilesLeft: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Set until the thread's first run in the new sandbox. */
   continued: Schema.optionalKey(ComputeContinued),
   /** Jobs that were cut off since the thread's last run, which its agent may still count on. */

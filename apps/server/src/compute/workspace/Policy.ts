@@ -2,7 +2,7 @@
 import type { ComputeLeftOut } from "@t3tools/contracts";
 import * as NodePath from "node:path";
 
-import { reviewable, sensitiveName } from "../worker/Files.ts";
+import { reviewable, sensitiveParts } from "../worker/Files.ts";
 
 /** `withheld` never leaves its host. `exception` leaves only when a user approves that exact content. */
 export type PathPolicy = "policy" | "exception" | "withheld";
@@ -21,17 +21,26 @@ export const validPath = (path: string) =>
   !path.includes("\\") &&
   path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
 
-export function namePolicy(path: string): PathPolicy {
-  const sensitive = path.split("/").filter(sensitiveName);
+function policyOf(path: string, inSandbox: boolean): PathPolicy {
+  const sensitive = sensitiveParts(path, inSandbox);
   if (!sensitive.length) return "policy";
   return sensitive.every((part) => reviewable.test(part)) ? "exception" : "withheld";
 }
+
+/** For whatever comes to this machine from a sandbox, or is read here. */
+export const namePolicy = (path: string) => policyOf(path, false);
+
+/** For whatever goes into a sandbox, or from one to the next. */
+export const sandboxPolicy = (path: string) => policyOf(path, true);
+
+/** A sandbox filled before T3 let the file in can still lack its content. */
+export const mayLack = (path: string) => namePolicy(path) !== sandboxPolicy(path);
 
 export function exceptionReason(
   path: string,
   file: { readonly sizeBytes: number; readonly hardLinked?: boolean; readonly tracked?: boolean },
 ): ExceptionReason | null {
-  if (namePolicy(path) === "exception") return "name";
+  if (sandboxPolicy(path) === "exception") return "name";
   if (file.hardLinked) return "hard_link";
   return file.sizeBytes > largeFile && !file.tracked ? "size" : null;
 }
@@ -40,11 +49,15 @@ export function exceptionReason(
  * A link stays inside its root whatever its other links point at: it climbs only at the start, no
  * further than its own depth, and never reaches a withheld name.
  */
-export function safeLink(path: string, destination: string) {
+export function safeLink(path: string, destination: string, inSandbox = false) {
   if (NodePath.posix.isAbsolute(destination) || destination.includes("\0")) return false;
   const parts = destination.split("/").filter((part) => part !== "" && part !== ".");
   const climbs = parts.findIndex((part) => part !== "..");
   const up = climbs === -1 ? parts.length : climbs;
   const rest = parts.slice(up);
-  return up <= path.split("/").length - 1 && !rest.includes("..") && !rest.some(sensitiveName);
+  const folder = path.split("/").slice(0, -1);
+  if (up > folder.length || rest.includes("..")) return false;
+  // From inside `.claude/skills`, `../settings.json` names a withheld file without saying so.
+  const target = [...folder.slice(0, folder.length - up), ...rest].join("/");
+  return !sensitiveParts(rest.join("/"), inSandbox).length && policyOf(target, inSandbox) !== "withheld";
 }

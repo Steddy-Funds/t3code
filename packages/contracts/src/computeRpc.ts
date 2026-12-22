@@ -119,6 +119,11 @@ export type ComputeStopInput = typeof ComputeStopInput.Type;
 export const ComputeStopSandboxInput = Schema.Struct({
   clientRequestId: ComputeClientRequestId,
   target: ComputeTargetRef,
+  /**
+   * Without it, a sandbox with work that can't be saved runs on, and the request fails with the
+   * reason `unsaved`. Only a person who was told so may send it.
+   */
+  withoutSaving: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ComputeStopSandboxInput = typeof ComputeStopSandboxInput.Type;
 

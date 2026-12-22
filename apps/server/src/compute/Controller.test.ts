@@ -2468,6 +2468,16 @@ it.effect("starts a task from its parent's files, in a smaller sandbox", () =>
   }).pipe(Effect.provide(layer)),
 );
 
+const answersAt = Effect.fnUntraced(function* (
+  store: ComputeStore.ComputeStore["Service"],
+  time: number,
+) {
+  const row = yield* store.targets.get(docker.targetId);
+  if (!row) return assert.fail("expected the sandbox");
+  const seen = { ...sample, sampledAtMs: time, receivedAtMs: time };
+  yield* store.targets.replace({ ...row.value, lastPingAtMs: time, sample: seen }, row.version);
+});
+
 it.effect("saves a bound sandbox after a start and through its last minutes", () =>
   Effect.gen(function* () {
     const expiresAtMs = now + 60 * 60_000;
@@ -2482,10 +2492,7 @@ it.effect("saves a bound sandbox after a start and through its last minutes", ()
       return Effect.fail(answer);
     }).pipe(Effect.forkScoped);
     const at = Effect.fnUntraced(function* (time: number) {
-      const row = yield* store.targets.get(docker.targetId);
-      if (!row) return assert.fail("expected the sandbox");
-      const seen = { ...sample, sampledAtMs: time, receivedAtMs: time };
-      yield* store.targets.replace({ ...row.value, lastPingAtMs: time, sample: seen }, row.version);
+      yield* answersAt(store, time);
       yield* TestClock.setTime(time);
       return captured.length;
     });
@@ -2495,12 +2502,39 @@ it.effect("saves a bound sandbox after a start and through its last minutes", ()
     answer = failure("approval_required", "workspace");
     assert.equal(yield* at(now + 90_000), 3);
     assert.equal(yield* at(now + 120_000), 3);
-    assert.equal(yield* at(expiresAtMs - 4 * 60_000), 4);
-    assert.equal(yield* at(expiresAtMs - 3 * 60_000), 5);
+    // Early enough for the longest save there may be.
+    assert.equal(yield* at(expiresAtMs - 10 * 60_000), 4);
+    assert.equal(yield* at(expiresAtMs - 9 * 60_000), 4);
+    assert.equal(yield* at(expiresAtMs - 4 * 60_000), 5);
+    assert.equal(yield* at(expiresAtMs - 3 * 60_000), 6);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
-it.effect("stops a sandbox for a person, with the work of its threads saved where it can be", () =>
+it.effect("stops a sandbox for a person only once a long save is done", () =>
+  Effect.gen(function* () {
+    const { service, state, store, calls } = yield* fixture([docker]);
+    yield* service.bind(owner, bind);
+    let saves = 0;
+    state.whileSaving = Effect.suspend(() =>
+      ++saves === 1 ? Effect.sleep("4 minutes") : Effect.void,
+    );
+    const stop = yield* service
+      .stopSandbox(admin, { clientRequestId: "stop", target: ref(docker) })
+      .pipe(Effect.forkChild);
+    for (let passed = 0; passed < 230_000; passed += 10_000) {
+      yield* answersAt(store, yield* Clock.currentTimeMillis);
+      yield* TestClock.adjust("10 seconds");
+    }
+    assert.notInclude(calls, "stop");
+    yield* TestClock.adjust("10 seconds");
+    yield* Fiber.join(stop);
+    assert.include(calls, "stop");
+    // What the thread did during the first one is saved too.
+    assert.equal(saves, 2);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("asks a person before it stops a sandbox whose work can't be saved", () =>
   Effect.gen(function* () {
     const { ports, state, store, calls } = yield* fixture([docker]);
     const { capture } = ports.workspaces;
@@ -2530,6 +2564,7 @@ it.effect("stops a sandbox for a person, with the work of its threads saved wher
       service.stopSandbox(actor, {
         clientRequestId: id,
         target: { ...ref(docker), generation },
+        ...(id !== "asks" && { withoutSaving: true }),
       });
     const stops = () => calls.filter((call) => call === "stop").length;
 
@@ -2538,12 +2573,18 @@ it.effect("stops a sandbox for a person, with the work of its threads saved wher
       code: "unavailable",
       reason: "generation",
     });
-    state.providerRefuses = failure("denied", "provider");
-    const refused = yield* stop("refused").pipe(Effect.flip, Effect.forkChild);
+    const asks = yield* stop("asks").pipe(Effect.flip, Effect.forkChild);
     yield* Deferred.await(hangs);
+    const row = (yield* store.targets.get(docker.targetId))!;
+    yield* store.targets.replace({ ...row.value, channelReady: false }, row.version);
+    yield* TestClock.adjust("5 seconds");
+    const { code, reason, unsaved } = yield* Fiber.join(asks);
+    assert.deepEqual([code, reason], ["approval_required", "unsaved"]);
+    assert.deepEqual(unsaved, [{ threadId: otherId }]);
     assert.equal(stops(), 0);
-    yield* TestClock.adjust("2 minutes");
-    assert.equal((yield* Fiber.join(refused)).code, "denied");
+
+    state.providerRefuses = failure("denied", "provider");
+    assert.equal((yield* stop("refused").pipe(Effect.flip)).code, "denied");
     assert.equal((yield* store.targets.get(docker.targetId))?.value.status, "running");
     assert.lengthOf(yield* store.jobs.active(), 1);
 
@@ -2552,7 +2593,6 @@ it.effect("stops a sandbox for a person, with the work of its threads saved wher
       stop("first").pipe(Effect.forkChild),
       stop("second").pipe(Effect.forkChild),
     ]);
-    yield* TestClock.adjust("2 minutes");
     yield* Fiber.join(first);
     yield* Fiber.join(second);
     yield* stop("first");

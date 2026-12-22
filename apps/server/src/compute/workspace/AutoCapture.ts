@@ -1,15 +1,17 @@
-import type { ComputeBinding } from "@t3tools/contracts";
+import type { ComputeBinding, ComputeTargetRef } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 
 import type { ComputeService } from "../ComputeService.ts";
-import { publicResult, type Store } from "../Core.ts";
+import { publicResult, sameTarget, type Store } from "../Core.ts";
 import { liveTarget } from "../Routing.ts";
 
 type Capture = ComputeService["Service"]["capture"];
 
+/** No save may take longer. */
+const longestSave = 10 * 60_000;
 const lastMinutes = 5 * 60_000;
 
 /**
@@ -24,7 +26,7 @@ export const captureQuietly = Effect.fn("ComputeSnapshots.captureQuietly")(funct
 ) {
   const input = { threadId, bindingRevision, clientRequestId };
   return yield* capture({ kind: "thread", threadId }, input).pipe(
-    Effect.timeout("10 minutes"),
+    Effect.timeout(longestSave),
     Effect.map((result) =>
       result.kind === "captured" && result.snapshot.refsLeft
         ? ("partly" as const)
@@ -47,6 +49,43 @@ export const captureQuietly = Effect.fn("ComputeSnapshots.captureQuietly")(funct
 });
 
 /**
+ * Saves every workspace in a sandbox and answers with the threads whose work is not all saved. One
+ * that stops answering ends the wait.
+ */
+export const saveAll = Effect.fn("ComputeSnapshots.saveAll")(function* (
+  store: Store,
+  capture: Capture,
+  target: ComputeTargetRef,
+  clientRequestId: string,
+) {
+  const bound = (yield* store.bindings.forTarget(target.targetId)).flatMap(
+    ({ value: { binding } }) =>
+      binding?.state === "bound" && sameTarget(binding.target, target) ? [binding] : [],
+  );
+  const silent = liveTarget(store, target).pipe(
+    Effect.repeat(Schedule.spaced("5 seconds")),
+    Effect.ignore,
+    Effect.as("later" as const),
+  );
+  const results = yield* Effect.forEach(
+    bound,
+    (binding) =>
+      captureQuietly(capture, binding, clientRequestId).pipe(
+        Effect.raceFirst(silent),
+        Effect.map((result) => ({ binding, result })),
+      ),
+    { concurrency: "unbounded" },
+  );
+  const saved = new Set(
+    results.flatMap(({ binding, result }) => (result === "saved" ? [binding.workspaceId] : [])),
+  );
+  // A subagent that may not save shares its parent's workspace.
+  return results.flatMap(({ binding, result }) =>
+    result === "partly" || !saved.has(binding.workspaceId) ? [binding] : [],
+  );
+});
+
+/**
  * Saves bound threads through the last minutes of their sandbox, also in the middle of a turn, and
  * once after a start: the server may have stopped before a turn's own snapshot was done. T3 may
  * still be connecting to the sandbox then, so that one waits until it answers.
@@ -56,6 +95,7 @@ export const captureUnattended = Effect.fn("ComputeSnapshots.captureUnattended")
   capture: Capture,
 ) {
   const saved = new Set<string>();
+  const early = new Set<string>();
   const running = new Set<string>();
   const pass = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
@@ -66,8 +106,12 @@ export const captureUnattended = Effect.fn("ComputeSnapshots.captureUnattended")
         const target = yield* liveTarget(store, binding.target).pipe(Effect.option);
         if (target._tag === "None") return;
         const { expiresAtMs } = target.value.value;
-        const ending = expiresAtMs !== null && expiresAtMs - now <= lastMinutes;
-        if (running.has(threadId) || (!ending && saved.has(threadId))) return;
+        const left = expiresAtMs === null ? Infinity : expiresAtMs - now;
+        // The longest save has to be done in time too. The ones after it only add what is new.
+        const first = `${threadId} ${binding.target.targetId}`;
+        const starts = left <= longestSave && !early.has(first);
+        if (running.has(threadId) || (left > lastMinutes && !starts && saved.has(threadId))) return;
+        if (starts) early.add(first);
         running.add(threadId);
         // Not awaited: a sandbox that hangs must not use up another one's last minutes.
         yield* captureQuietly(capture, binding, `unattended:${now}`).pipe(

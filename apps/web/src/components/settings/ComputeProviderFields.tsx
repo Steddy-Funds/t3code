@@ -1,7 +1,15 @@
 import {
+  COMPUTE_EMPTY_KEY,
+  COMPUTE_INSTALL_PAGES,
+  COMPUTE_KEY_PAGES,
   COMPUTE_MICROS,
   type ComputeSignIn,
   type ComputeSizeChoice,
+  computeAmount,
+  computeAmountReading,
+  computeAmountText,
+  computeCheckLabel,
+  computeSignInReady,
   computeSizeLabel,
   computeSizeName,
   computeSizePrice,
@@ -9,22 +17,16 @@ import {
 import { computeProviderName } from "@t3tools/client-runtime/state/compute";
 import type { ComputeProvider, ComputeProviderCheck } from "@t3tools/contracts";
 import { BoxIcon, ContainerIcon, ExternalLinkIcon, SailboatIcon } from "lucide-react";
-import { part, plural, T, useGT, useMessages } from "gt-react";
-import { type ComponentProps, type ReactNode, useId } from "react";
+import { T, useGT, useMessages } from "gt-react";
+import { type ComponentProps, type ReactNode, useId, useState } from "react";
 
-import { parseAmount } from "../compute/sandbox.logic";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { DraftInput } from "../ui/draft-input";
 import { Input } from "../ui/input";
 import { Radio, RadioGroup } from "../ui/radio-group";
 import { SecretInput } from "./SecretInput";
-
-const KEY_PAGES: Partial<Record<ComputeProvider, string>> = { boat: "https://boat.dev/dashboard" };
-const INSTALL_PAGES: Partial<Record<ComputeProvider, string>> = {
-  sbx: "https://docs.docker.com/ai/sandboxes/get-started/",
-  boat: "https://docs.boat.dev/quickstart",
-};
 
 function PageLink({ href, children }: { readonly href: string; readonly children: ReactNode }) {
   return (
@@ -40,7 +42,7 @@ function PageLink({ href, children }: { readonly href: string; readonly children
 }
 
 export function ComputeInstallLink({ provider }: { readonly provider: ComputeProvider }) {
-  const page = INSTALL_PAGES[provider];
+  const page = COMPUTE_INSTALL_PAGES[provider];
   return page ? (
     <PageLink href={page}>
       <T>How to install</T>
@@ -55,10 +57,6 @@ export function ComputeProviderIcon({
   const Icon = provider === "sbx" ? ContainerIcon : provider === "boat" ? SailboatIcon : BoxIcon;
   return <Icon aria-hidden {...props} />;
 }
-
-export const emptyKey: ComputeSignIn = { by: "key", key: "" };
-export const signInReady = (signIn: ComputeSignIn) =>
-  signIn.by === "machine" || signIn.key.trim() !== "";
 
 /** The two ways to an account: a key, or the one this machine's own command is signed in to. */
 export function ComputeSignInField({
@@ -79,7 +77,7 @@ export function ComputeSignInField({
   const gt = useGT();
   const m = useMessages();
   const keyId = useId();
-  const keyPage = KEY_PAGES[provider];
+  const keyPage = COMPUTE_KEY_PAGES[provider];
   const field = (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
       <div className="flex min-w-0 flex-1 basis-56 items-center gap-2">
@@ -93,7 +91,7 @@ export function ComputeSignInField({
           value={value.by === "key" ? value.key : ""}
           onChange={(event) => onChange({ by: "key", key: event.currentTarget.value })}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && signInReady(value)) {
+            if (event.key === "Enter" && computeSignInReady(value)) {
               event.preventDefault();
               onSubmit();
             }
@@ -120,7 +118,7 @@ export function ComputeSignInField({
     <RadioGroup
       value={value.by}
       disabled={disabled}
-      onValueChange={(by) => onChange(by === "machine" ? { by: "machine" } : emptyKey)}
+      onValueChange={(by) => onChange(by === "machine" ? { by: "machine" } : COMPUTE_EMPTY_KEY)}
       aria-label={gt`Account`}
     >
       <div className="flex flex-col gap-2">
@@ -143,25 +141,10 @@ export function ComputeSignInField({
 
 /** What an account answered to a test. */
 export function ComputeCheckResult({ check }: { readonly check: ComputeProviderCheck }) {
-  const gt = useGT();
-  const { account, canStart, startsLeft, hoursLeft } = check;
-  const hours = hoursLeft === null ? null : Math.floor(hoursLeft);
+  const m = useMessages();
   return (
     <p role="status" className="text-sm text-success-foreground">
-      {[
-        account === undefined ? gt`It works` : gt`Signed in as ${{ account }}`,
-        canStart === null
-          ? null
-          : gt`${plural({ canStart }, { one: part`${{ canStart }} more sandbox can start`, other: part`${{ canStart }} more sandboxes can start` })}`,
-        startsLeft === undefined
-          ? null
-          : gt`${plural({ startsLeft }, { one: part`${{ startsLeft }} start left today`, other: part`${{ startsLeft }} starts left today` })}`,
-        hours === null
-          ? null
-          : gt`${plural({ hours }, { one: part`${{ hours }} hour left`, other: part`${{ hours }} hours left` })}`,
-      ]
-        .filter((line) => line !== null)
-        .join(" · ")}
+      {computeCheckLabel(check, m)}
     </p>
   );
 }
@@ -211,27 +194,69 @@ export function ComputeSizesField({
                 {computeSizePrice(hourlyMicros, m)}
               </span>
             ) : (
-              <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
-                $
-                <DraftInput
-                  size="sm"
-                  className="w-20"
-                  inputMode="decimal"
-                  disabled={disabled}
-                  aria-label={gt`Price of ${{ size: name }} an hour in dollars`}
-                  value={typedMicros === null ? "" : String(typedMicros / COMPUTE_MICROS)}
-                  onCommit={(text) => {
-                    const typed = parseAmount(text, COMPUTE_MICROS, 0);
-                    change(product, { typedMicros: typed, on: on && typed !== null });
-                  }}
-                />
-                <T>an hour</T>
-              </span>
+              <PriceInput
+                label={gt`Price of ${{ size: name }} an hour in dollars`}
+                micros={typedMicros}
+                disabled={disabled}
+                onCommit={(typed) =>
+                  change(product, { typedMicros: typed, on: on && typed !== null })
+                }
+              />
             )}
           </li>
         );
       })}
     </ul>
+  );
+}
+
+/** Saves as it loses focus, so a price with two readings waits for a yes. */
+function PriceInput({
+  label,
+  micros,
+  disabled,
+  onCommit,
+}: {
+  readonly label: string;
+  readonly micros: number | null;
+  readonly disabled: boolean;
+  readonly onCommit: (micros: number | null) => void;
+}) {
+  const m = useMessages();
+  const locale = useFormattingLocale();
+  const [unclear, setUnclear] = useState<string | null>(null);
+  const commit = (text: string) => {
+    setUnclear(null);
+    onCommit(computeAmount(text, locale, COMPUTE_MICROS, 0));
+  };
+  return (
+    <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
+      $
+      <DraftInput
+        size="sm"
+        className="w-20"
+        inputMode="decimal"
+        disabled={disabled}
+        aria-label={label}
+        value={
+          unclear ?? (micros === null ? "" : computeAmountText(micros / COMPUTE_MICROS, locale))
+        }
+        onCommit={(text) =>
+          computeAmountReading(text, locale, m) === null ? commit(text) : setUnclear(text)
+        }
+      />
+      <T>an hour</T>
+      {unclear === null ? null : (
+        <>
+          <span role="status" className="text-xs">
+            {computeAmountReading(unclear, locale, m)}
+          </span>
+          <Button size="xs" disabled={disabled} onClick={() => commit(unclear)}>
+            <T context="button, save a changed limit">Save</T>
+          </Button>
+        </>
+      )}
+    </span>
   );
 }
 
@@ -252,18 +277,27 @@ export function ComputeAmountInput({
   readonly disabled?: boolean;
   readonly onChange: (value: string) => void;
 }) {
+  const m = useMessages();
+  const reading = computeAmountReading(value, useFormattingLocale(), m);
   return (
-    <Input
-      size="sm"
-      className="w-18"
-      inputMode="decimal"
-      aria-label={label}
-      aria-invalid={invalid || undefined}
-      title={invalid ? reason : undefined}
-      disabled={disabled}
-      value={value}
-      onChange={(event) => onChange(event.currentTarget.value)}
-    />
+    <>
+      <Input
+        size="sm"
+        className="w-18"
+        inputMode="decimal"
+        aria-label={label}
+        aria-invalid={invalid || undefined}
+        title={invalid ? reason : undefined}
+        disabled={disabled}
+        value={value}
+        onChange={(event) => onChange(event.currentTarget.value)}
+      />
+      {reading ? (
+        <span role="status" className="text-xs text-muted-foreground">
+          {reading}
+        </span>
+      ) : null}
+    </>
   );
 }
 

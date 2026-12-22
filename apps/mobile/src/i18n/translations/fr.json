@@ -16416,6 +16416,7 @@
   "d442b19b5b1051d0": ["Resterait sur place : ", ["files"], "."],
   "03026405cab70e81": "Tout est enregistré maintenant. Vous pouvez réessayer.",
   "9543493432101abc": "Gratuit",
+  "2652b66160997e5d": "Configuration en cours",
   "94bc15c79340d20d": "Aucune taille activée",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " dépensés"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " sur ", ["cap"]],
@@ -16443,11 +16444,77 @@
     ["machine"],
     " ne pourront alors plus ouvrir de pages dans son navigateur, y compris ceux que vous créez vous-même."
   ],
+  "2c7ed4241d278fa7": "Docker Sandboxes n’y est pas encore configuré. Continuez sur le web ou l’application de bureau.",
   "1b47646e9cbdde4c": "Petit",
   "1385dbf1d12edecf": "Moyen",
   "29d01a21b68f3db0": "Grand",
   "fe5152e353840f46": "Très grand",
   "fd5b7317e3d19217": "Toute taille dans les limites",
+  "ed1815159dba0807": "Enregistrer",
+  "e3896bae7f8c267a": "Saisissez un montant",
+  "29acba70a10f0d09": "Saisissez un nombre supérieur à 0",
+  "151e72ceefa8aa93": [["provider"], " est ajouté."],
+  "39b7334e609de1f5": "Aucune puissance de calcul pour l’instant",
+  "9f474e86422d0d00": ["Les fils s’exécutent sur ", ["machine"], "."],
+  "fce902e315d66dac": "Docker Sandboxes est installé.",
+  "257b4a9584cc008f": "Une fois activé, les nouveaux fils démarrent dans un bac à sable.",
+  "930a95fff6bc3e5f": "T3 Code peut y installer Docker Sandboxes depuis le web ou l’application de bureau.",
+  "e0ba31a8b02bd1a8": "Activer",
+  "df0b1926f0b24578": "Ajouter un fournisseur",
+  "ba98f6a574e9b161": "Quel fournisseur utiliser",
+  "43727ec155766b43": "Démarrer les nouveaux fils dans un bac à sable",
+  "cc8f36aa90eb7829": "Activez d’abord « Créer sans demander » pour un fournisseur.",
+  "9afcb96d75abe0b7": [
+    "Mettez à jour T3 Code sur ",
+    ["machine"],
+    " pour utiliser les bacs à sable"
+  ],
+  "8c3ded6b0f8a0bd9": "Chargement des fournisseurs",
+  "828a0de8a580b620": "Impossible de charger les paramètres de calcul",
+  "d578d82dac66005c": [
+    "Utilisez l’app de bureau sur ",
+    ["machine"],
+    ", ou arrêtez-y T3 Code, exécutez ",
+    ["command"],
+    " dans un terminal et ouvrez le lien d’appairage affiché."
+  ],
+  "efaff85d7c31ee42": "Retirer sans enregistrer",
+  "a8bace16c3342056": "Les arrêter et retirer",
+  "9842e2fb725a4e46": "Calcul",
+  "187c57469e0353e5": "bacs à sable",
+  "50aa38e269f4cfd8": "clé API",
+  "504eb23b1e426794": "budget",
+  "22021fba6e19d589": "limite de dépenses",
+  "4dc26a53b5c2c929": "prix",
+  "a84e3ac5cdddba43": "Fournisseur",
+  "993fea416f9d8fb2": ["Exécutez ceci sur ", ["machine"]],
+  "43298722f2bdead2": "Connexion de cette machine",
+  "302e18f434e063ba": "Obtenir une clé",
+  "d0494b4567492de6": "Créer sans demander",
+  "980205896e8bbc74": "Tout fil en mode « Auto » ou « Accès complet » peut créer ces tailles, dans les limites.",
+  "9f3e919446555b1d": "Dépenser au plus, en dollars",
+  "d457710f6f112a21": "Pendant 30 jours",
+  "4a85326f9631445e": "Essai du compte…",
+  "a48b34d1adb829b6": "Ajout...",
+  "4ba472a56facdcf3": "Ce fournisseur a été retiré.",
+  "bb17337ea2e3faf6": "Collez la clé",
+  "f7d14c96c5d91e13": "Enregistrer",
+  "83d8b9f8fb73587d": "Tailles",
+  "86ce033cc7a09777": "Pas dans l’offre de ce compte",
+  "b28af8797e3e77da": ["Prix de ", ["size"], " par heure en dollars"],
+  "9cf75e036e699e58": ["Seul un administrateur de ", ["machine"], " peut modifier ceci."],
+  "dcca8e05bc50975d": "Comment l’installer",
+  "d253b9898166cedc": "Modifier",
+  "25399d867af4b902": "Tester",
+  "ecea0195303bda42": "Test en cours…",
+  "aeb26bf6fcbadb8b": "Remplacer la clé",
+  "a7d19562b84fd978": "Dépenser au plus",
+  "62c7b2b7b10819ab": "Pas de limite propre",
+  "402ae18a3ac33913": "Laissez vide pour ne pas fixer de limite propre.",
+  "65b2bd09ed92bcab": ["Retirer ", ["provider"], " ?"],
+  "dbc2cdfdaafc5a58": "La connexion a été interrompue avant la fin. L’opération a peut-être quand même pris effet.",
+  "f0d321812ac7d718": "Suppression…",
+  "ac0d4652dffb894c": "Retirer…",
   "f519495f9431e9ee": "Lire et modifier des fichiers",
   "a50810e722b2aefc": "Exécuter des commandes",
   "34fbbeab251021d0": [
@@ -16476,6 +16543,66 @@
       }
     ]
   ],
+  "c8378318a0bad9bb": ["Lu comme ", ["amount"], ", et non ", ["other"]],
+  "671f522bdabba151": "Dernier jour",
+  "f302dd6801b4f249": "Durée maximale",
+  "23b292c2d7668656": ["Limites pour tout sur ", ["machine"]],
+  "acbafc74a70c4e1c": [["spent"], " dépensés ou réservés"],
+  "64346e96037cbfd4": ["Terminé le ", ["day"], ". Aucun nouveau bac à sable."],
+  "58f46a36b3d8d908": "Utilisé au total",
+  "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " Go utilisés"],
+  "794c049bf3ac60c1": "Mémoire, Go",
+  "13b22287749dc4a5": "Disque, Go",
+  "f7efa7d50fb2de34": ["Pas installé sur ", ["machine"]],
+  "20fb9b2fa519d081": "Déjà ajouté",
+  "38ee56480b59a7aa": "Payé à l’heure",
+  "848b0328bfb7edd9": ["Gratuit, s’exécute sur ", ["machine"]],
+  "7bf4c70d50dee034": "Ça marche",
+  "69a884e0636c4ba8": ["Connecté en tant que ", ["account"]],
+  "f6c830ff4428355f": [
+    [
+      "canStart",
+      "plural",
+      {
+        "one": [["canStart"], " bac à sable de plus peut démarrer"],
+        "other": [["canStart"], " bacs à sable de plus peuvent démarrer"]
+      }
+    ]
+  ],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": [["startsLeft"], " démarrage restant aujourd’hui"],
+        "other": [["startsLeft"], " démarrages restants aujourd’hui"]
+      }
+    ]
+  ],
+  "d5cf3f6d1054309e": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " heure restante"],
+        "other": [["hours"], " heures restantes"]
+      }
+    ]
+  ],
+  "eb2e189946330783": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " bac à sable y est encore en cours d’exécution."],
+        "other": [["count"], " bacs à sable y sont encore en cours d’exécution."]
+      }
+    ]
+  ],
+  "7d59925d43e72a4e": ["Sa clé API est supprimée de ", ["machine"], "."],
+  "d89380afe4ef3998": "Vous pouvez l’ajouter à nouveau à tout moment.",
+  "f4fa03ae9deda09c": "Désactivé",
+  "94505880fdc31b8f": "Prêt",
   "6ab8ad23d0e3aee2": ["Pendant ", ["duration"], " à partir du démarrage"],
   "7f2708dbb3b11f9f": "Choisit une machine que ce fil peut utiliser",
   "648c8b91fbe776bf": "Il commence avec le fil, et la durée compte à partir de ce moment.",

@@ -28068,6 +28068,7 @@
   "31a0fca76981e5d3": "Docker Sandboxes wymaga Ubuntu 24.04 lub nowszego, macOS 14 lub nowszego na procesorze Apple albo Windows 11 na procesorze Intel lub AMD.",
   "4c89a9ddba480a85": "Rezerwacja się skończyła, więc wiadomości nie są tu wykonywane.",
   "257b4a9584cc008f": "Po włączeniu nowe wątki uruchamiają się w piaskownicy.",
+  "930a95fff6bc3e5f": "T3 Code może zainstalować tam Docker Sandboxes z wersji webowej lub komputerowej.",
   "18ed00f55215e6c6": "Jeszcze nie zapisano",
   "4929e8e54a447d3d": "Zapisz teraz",
   "ceb835e7cecd2eab": "Dostawca",
@@ -28509,6 +28510,9 @@
     ["machine"],
     " nie będą już mogły otwierać stron w jej przeglądarce, także te, które tworzysz samodzielnie."
   ],
+  "2c7ed4241d278fa7": "Docker Sandboxes nie jest tam jeszcze skonfigurowany. Kontynuuj w wersji webowej lub komputerowej.",
+  "dbc2cdfdaafc5a58": "Połączenie zerwało się, zanim to się zakończyło. Zmiana mogła mimo to wejść w życie.",
+  "94505880fdc31b8f": "Gotowy",
   "f519495f9431e9ee": "Odczyt i zmiana plików",
   "a50810e722b2aefc": "Uruchamianie poleceń",
   "8221aa7c2381772d": "Rozpocznij bez dostępu",
@@ -28540,6 +28544,8 @@
       }
     ]
   ],
+  "c8378318a0bad9bb": ["Odczytano jako ", ["amount"], ", nie ", ["other"]],
+  "f4fa03ae9deda09c": "Wyłączony",
   "6ab8ad23d0e3aee2": ["Na ", ["duration"], " od rozpoczęcia"],
   "805e6f047ba03724": ["Ten wątek miał się rozpocząć z dostępem do ", ["machine"]],
   "b28b88e1adafa241": "Nie ma go. Nadal możesz na to zezwolić.",

@@ -16344,6 +16344,7 @@
   "d442b19b5b1051d0": ["Se quedaría atrás: ", ["files"], "."],
   "03026405cab70e81": "Ahora está todo guardado. Puedes volver a intentarlo.",
   "9543493432101abc": "Gratis",
+  "2652b66160997e5d": "Configurándose",
   "94bc15c79340d20d": "Ningún tamaño activado",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " gastados"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " de ", ["cap"]],
@@ -16371,11 +16372,73 @@
     ["machine"],
     " ya no podrán abrir páginas en su navegador, incluidos los que crees tú."
   ],
+  "2c7ed4241d278fa7": "Docker Sandboxes aún no está configurado allí. Continúa en la web o el escritorio.",
   "1b47646e9cbdde4c": "Pequeño",
   "1385dbf1d12edecf": "Medio",
   "29d01a21b68f3db0": "Grande",
   "fe5152e353840f46": "Muy grande",
   "fd5b7317e3d19217": "Cualquier tamaño dentro de los límites",
+  "ed1815159dba0807": "Guardar",
+  "e3896bae7f8c267a": "Escribe un importe",
+  "29acba70a10f0d09": "Escribe un número mayor que 0",
+  "151e72ceefa8aa93": [["provider"], " se añadió."],
+  "39b7334e609de1f5": "Aún no hay cómputo",
+  "9f474e86422d0d00": ["Los hilos se ejecutan en ", ["machine"], "."],
+  "fce902e315d66dac": "Docker Sandboxes está instalado.",
+  "257b4a9584cc008f": "Cuando esté activado, los hilos nuevos se inician en un sandbox.",
+  "930a95fff6bc3e5f": "T3 Code puede instalar Docker Sandboxes allí desde la web o el escritorio.",
+  "e0ba31a8b02bd1a8": "Activar",
+  "df0b1926f0b24578": "Añadir proveedor",
+  "ba98f6a574e9b161": "Qué proveedor usar",
+  "43727ec155766b43": "Iniciar los hilos nuevos en un sandbox",
+  "cc8f36aa90eb7829": "Activa primero «Crear sin preguntar» en un proveedor.",
+  "9afcb96d75abe0b7": ["Actualiza T3 Code en ", ["machine"], " para usar sandboxes"],
+  "8c3ded6b0f8a0bd9": "Cargando proveedores",
+  "828a0de8a580b620": "No se pudo cargar la configuración de cómputo",
+  "d578d82dac66005c": [
+    "Usa la app de escritorio en ",
+    ["machine"],
+    ", o detén T3 Code allí, ejecuta ",
+    ["command"],
+    " en un terminal y abre el enlace de emparejamiento que muestra."
+  ],
+  "efaff85d7c31ee42": "Quitar sin guardar",
+  "a8bace16c3342056": "Detenerlos y quitar",
+  "9842e2fb725a4e46": "Cómputo",
+  "187c57469e0353e5": "sandboxes",
+  "50aa38e269f4cfd8": "clave de API",
+  "504eb23b1e426794": "presupuesto",
+  "22021fba6e19d589": "límite de gasto",
+  "4dc26a53b5c2c929": "precio",
+  "a84e3ac5cdddba43": "Proveedor",
+  "993fea416f9d8fb2": ["Ejecuta esto en ", ["machine"]],
+  "43298722f2bdead2": "Inicio de sesión de esta máquina",
+  "302e18f434e063ba": "Obtener una clave",
+  "d0494b4567492de6": "Crear sin preguntar",
+  "980205896e8bbc74": "Cualquier hilo en «Automático» o «Acceso completo» puede crear estos tamaños dentro de los límites.",
+  "9f3e919446555b1d": "Gastar como máximo, en dólares",
+  "d457710f6f112a21": "Durante 30 días",
+  "4a85326f9631445e": "Probando la cuenta…",
+  "a48b34d1adb829b6": "Añadiendo...",
+  "4ba472a56facdcf3": "Este proveedor se quitó.",
+  "bb17337ea2e3faf6": "Pega la clave",
+  "f7d14c96c5d91e13": "Guardar",
+  "83d8b9f8fb73587d": "Tamaños",
+  "86ce033cc7a09777": "No incluido en el plan de esta cuenta",
+  "b28af8797e3e77da": ["Precio de ", ["size"], " por hora en dólares"],
+  "9cf75e036e699e58": ["Solo un administrador de ", ["machine"], " puede cambiar esto."],
+  "dcca8e05bc50975d": "Cómo instalarlo",
+  "d253b9898166cedc": "Cambiar",
+  "25399d867af4b902": "Probar",
+  "ecea0195303bda42": "Probando…",
+  "aeb26bf6fcbadb8b": "Reemplazar la clave",
+  "a7d19562b84fd978": "Gastar como máximo",
+  "62c7b2b7b10819ab": "Sin límite propio",
+  "402ae18a3ac33913": "Déjalo vacío para no poner un límite propio.",
+  "65b2bd09ed92bcab": ["¿Quitar ", ["provider"], "?"],
+  "dbc2cdfdaafc5a58": "La conexión se cortó antes de que esto terminara. Puede que aun así haya surtido efecto.",
+  "f0d321812ac7d718": "Quitando…",
+  "ac0d4652dffb894c": "Quitar…",
   "f519495f9431e9ee": "Leer y cambiar archivos",
   "a50810e722b2aefc": "Ejecutar comandos",
   "34fbbeab251021d0": [
@@ -16404,6 +16467,66 @@
       }
     ]
   ],
+  "c8378318a0bad9bb": ["Se lee como ", ["amount"], ", no ", ["other"]],
+  "671f522bdabba151": "Último día",
+  "f302dd6801b4f249": "Ejecución más larga",
+  "23b292c2d7668656": ["Límites para todo en ", ["machine"]],
+  "acbafc74a70c4e1c": [["spent"], " gastados o reservados"],
+  "64346e96037cbfd4": ["Terminó el ", ["day"], ". No hay sandboxes nuevos."],
+  "58f46a36b3d8d908": "En uso en total",
+  "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " GB en uso"],
+  "794c049bf3ac60c1": "Memoria, GB",
+  "13b22287749dc4a5": "Disco, GB",
+  "f7efa7d50fb2de34": ["No está instalado en ", ["machine"]],
+  "20fb9b2fa519d081": "Ya añadido",
+  "38ee56480b59a7aa": "Se paga por hora",
+  "848b0328bfb7edd9": ["Gratis, se ejecuta en ", ["machine"]],
+  "7bf4c70d50dee034": "Funciona",
+  "69a884e0636c4ba8": ["Sesión iniciada como ", ["account"]],
+  "f6c830ff4428355f": [
+    [
+      "canStart",
+      "plural",
+      {
+        "one": ["Puede iniciarse ", ["canStart"], " sandbox más"],
+        "other": ["Pueden iniciarse ", ["canStart"], " sandboxes más"]
+      }
+    ]
+  ],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": ["Queda ", ["startsLeft"], " inicio hoy"],
+        "other": ["Quedan ", ["startsLeft"], " inicios hoy"]
+      }
+    ]
+  ],
+  "d5cf3f6d1054309e": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": ["Queda ", ["hours"], " hora"],
+        "other": ["Quedan ", ["hours"], " horas"]
+      }
+    ]
+  ],
+  "eb2e189946330783": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Todavía se ejecuta allí ", ["count"], " sandbox."],
+        "other": ["Todavía se ejecutan allí ", ["count"], " sandboxes."]
+      }
+    ]
+  ],
+  "7d59925d43e72a4e": ["Su clave de API se elimina de ", ["machine"], "."],
+  "d89380afe4ef3998": "Puedes volver a añadirlo cuando quieras.",
+  "f4fa03ae9deda09c": "Desactivado",
+  "94505880fdc31b8f": "Listo",
   "6ab8ad23d0e3aee2": ["Durante ", ["duration"], " desde el inicio"],
   "7f2708dbb3b11f9f": "Elige una máquina que este hilo puede usar",
   "648c8b91fbe776bf": "Empieza con el hilo, y el tiempo cuenta desde entonces.",

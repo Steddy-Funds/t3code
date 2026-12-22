@@ -3,11 +3,17 @@ import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import {
   computeErrorMessage,
   type ComputeNewThread,
+  computeRequestError,
   type ComputeNewThreadModes,
   createComputeEnvironmentAtoms,
   createThreadSandboxAtoms,
 } from "@t3tools/client-runtime/state/compute";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
+import {
+  type AtomCommand,
+  type AtomCommandResult,
+  runAtomCommand,
+} from "@t3tools/client-runtime/state/runtime";
 import type {
   ComputeStartMachines,
   ComputeThreadStart,
@@ -18,11 +24,13 @@ import type {
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
+import { useState } from "react";
 
 import { connectionAtomRuntime } from "../connection/runtime.ts";
 import { useMessages } from "../i18n/messages.ts";
 import { randomUUID } from "../platform/native.ts";
 import { environmentPresentations } from "./environments.ts";
+import { formatQueryError } from "./forge.ts";
 import { useOptionalAtomValue } from "./optionalAtom.ts";
 import { peerLinkEnvironment } from "./peerLinks.ts";
 import { appAtomRegistry } from "./registry.ts";
@@ -52,6 +60,66 @@ export const computeSwitchAtom = sandboxes.switchAtom;
 export const computeReturnAtom = sandboxes.returnAtom;
 export const readThreadSandboxed = sandboxes.read;
 export const confirmThreadSandboxed = sandboxes.confirm;
+
+/** Whether a machine's compute settings can be shown, as far as this app has heard. */
+export const useComputeProvidersSupported = (environmentId: EnvironmentId) =>
+  useAtomValue(sandboxes.providersSupportedAtom(environmentId));
+
+/** The providers of one machine, and their settings for an administrator of it. */
+export function useComputeProviders(environmentId: EnvironmentId) {
+  const m = useMessages();
+  const supported = useComputeProvidersSupported(environmentId);
+  const atom = computeEnvironment.providers(environmentId);
+  const result = useOptionalAtomValue(supported ? atom : null);
+  return {
+    data: result === null ? null : AsyncResult.getOrElse(result, () => null),
+    error: !supported
+      ? m(msg("Connect this environment to change its settings."))
+      : result?._tag === "Failure"
+        ? formatQueryError(result.cause)
+        : null,
+    refresh: () => appAtomRegistry.refresh(atom),
+  };
+}
+
+/** What the compute settings ask of one machine. The page that asks shows why a request failed. */
+export function computeProviderRequests(environmentId: EnvironmentId) {
+  const ask =
+    <I, A, E>(
+      command: AtomCommand<{ readonly environmentId: EnvironmentId; readonly input: I }, A, E>,
+    ) =>
+    (input: I) =>
+      runAtomCommand(appAtomRegistry, command, { environmentId, input }, { reportFailure: false });
+  return {
+    testProvider: ask(computeEnvironment.testProvider),
+    saveProvider: ask(computeEnvironment.saveProvider),
+    removeProvider: ask(computeEnvironment.removeProvider),
+    orderProviders: ask(computeEnvironment.orderProviders),
+    setBudget: ask(computeEnvironment.setBudget),
+  };
+}
+
+/** One request at a time, with the reason the last one failed. */
+export function useComputeRequest() {
+  const m = useMessages();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const send = async <A, E>(
+    request: Promise<AtomCommandResult<A, E>>,
+    onDone?: (value: A) => void,
+    /** Words the reasons the page knows more about. */
+    copy?: (error: unknown) => string | null,
+  ) => {
+    setPending(true);
+    setError(null);
+    const result = await request;
+    setPending(false);
+    if (result._tag === "Success") onDone?.(result.value);
+    else setError(computeRequestError(result, m, copy));
+    return result;
+  };
+  return { pending, error, send };
+}
 
 /** Names the machines sandboxes run on, which this app need not be connected to. */
 export function useSandboxHostName(environmentId: EnvironmentId) {

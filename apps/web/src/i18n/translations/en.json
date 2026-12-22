@@ -25933,6 +25933,7 @@
   "31a0fca76981e5d3": "Docker Sandboxes needs Ubuntu 24.04 or later, macOS 14 or later on Apple silicon, or Windows 11 on an Intel or AMD processor.",
   "4c89a9ddba480a85": "The reservation is over, so messages don’t run here.",
   "257b4a9584cc008f": "Once it is on, new threads start in a sandbox.",
+  "930a95fff6bc3e5f": "T3 Code can install Docker Sandboxes there from the web or desktop.",
   "18ed00f55215e6c6": "Not saved yet",
   "4929e8e54a447d3d": "Save now",
   "ceb835e7cecd2eab": "Provider",
@@ -26342,6 +26343,9 @@
     ["machine"],
     " can then no longer open pages in its browser, including those you make yourself."
   ],
+  "2c7ed4241d278fa7": "Docker Sandboxes isn’t set up there yet. Go on with it on the web or desktop.",
+  "dbc2cdfdaafc5a58": "The connection dropped before this finished. It may still have taken effect.",
+  "94505880fdc31b8f": "Ready",
   "f519495f9431e9ee": "Read and change files",
   "a50810e722b2aefc": "Run commands",
   "8221aa7c2381772d": "Start without access",
@@ -26369,6 +26373,8 @@
       }
     ]
   ],
+  "c8378318a0bad9bb": ["Read as ", ["amount"], ", not ", ["other"]],
+  "f4fa03ae9deda09c": "Off",
   "6ab8ad23d0e3aee2": ["For ", ["duration"], " from the start"],
   "805e6f047ba03724": ["This thread was to start with access to ", ["machine"]],
   "b28b88e1adafa241": "It doesn’t have it. You can still allow it.",

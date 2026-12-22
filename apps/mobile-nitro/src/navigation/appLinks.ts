@@ -105,6 +105,8 @@ export type SettingsLinkScreen =
         | "SourceControlProvider"
         | "VoiceModels"
         | "CloudVoice"
+        | "ComputeProvider"
+        | "ComputeProviderNew"
         | "ScheduledTask"
         | "ScheduledTaskBranch"
         | "ScheduledTaskThread"
@@ -140,6 +142,7 @@ const SETTINGS_PAGES: Readonly<Record<string, SettingsLinkScreen>> = {
   voice: { name: "Voice" },
   microphone: { name: "Voice" },
   "provider-accounts": { name: "Providers" },
+  compute: { name: "Compute" },
   "new-threads": { name: "ServerSettings", page: "threads" },
   "agent-behavior": { name: "ServerSettings", page: "threads" },
   "source-control": { name: "ServerSettings", page: "source-control" },

@@ -1,4 +1,4 @@
-import type { ComputeBudgetPolicy, ComputeGrant } from "@t3tools/contracts";
+import type { ComputeGrant } from "@t3tools/contracts";
 
 /** One path a line, as typed. */
 export const parseLines = (text: string): string[] => [
@@ -18,24 +18,14 @@ export function afterSubject(message: string, subject: string): string {
   return line(first) === line(subject) ? message.slice(first.length).trim() : message;
 }
 
-const HOUR_SECONDS = 3600;
-
 /** Ends on the hour, so asking again after a lost answer sends the same request. */
 export function grantExpiresAtMs(seconds: number, nowMs = Date.now()): number {
-  const hourMs = HOUR_SECONDS * 1000;
+  const hourMs = 3_600_000;
   return Math.ceil((nowMs + seconds * 1000) / hourMs) * hourMs;
 }
 
 export const isActiveGrant = (grant: ComputeGrant, nowMs: number) =>
   grant.revokedAtMs === null && grant.expiresAtMs > nowMs;
-
-/** An amount of `unit`s as typed, in the whole base units the server takes. Zero only if `min` is 0. */
-export function parseAmount(text: string, unit: number, min: 0 | 1 = 1): number | null {
-  const value = Number(text.trim().replace(",", "."));
-  if (text.trim() === "" || !Number.isFinite(value)) return null;
-  const amount = Math.round(value * unit);
-  return Number.isSafeInteger(amount) && amount >= min ? amount : null;
-}
 
 const pad = (value: number) => String(value).padStart(2, "0");
 
@@ -49,17 +39,4 @@ export function lastDayOf(endsAtMs: number): string {
 export function endOfDayMs(text: string): number | null {
   const [year, month, day] = text.split("-").map(Number);
   return year && month && day ? new Date(year, month - 1, day + 1).getTime() : null;
-}
-
-/** When the money counts from: a new period starts when the old one ended, and none in the future. */
-export function periodStartMs(
-  current: Pick<ComputeBudgetPolicy, "startsAtMs" | "endsAtMs"> | undefined,
-  nowMs: number,
-): number {
-  // On the hour, so a retry sends the same request.
-  const hourMs = HOUR_SECONDS * 1000;
-  const hour = Math.floor(nowMs / hourMs) * hourMs;
-  return current && nowMs < current.endsAtMs
-    ? Math.min(current.startsAtMs, hour)
-    : Math.max(current?.endsAtMs ?? 0, hour);
 }

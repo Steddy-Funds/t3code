@@ -49,7 +49,7 @@ import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
 import { Text, TextInput, View } from "nitro-ui-renderer";
 
-import { useFormattingLocale, useMessages } from "../../i18n/messages.ts";
+import { useMessages } from "../../i18n/messages.ts";
 import { useSecondClock } from "../../lib/useSecondClock.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import {
@@ -687,7 +687,6 @@ function ReserveFirst({
 }) {
   const theme = useTheme();
   const m = useMessages();
-  const locale = useFormattingLocale();
   const allowed = useAtomValue(computeEnvironment.lease.permissionAtom(environmentId));
   const [picked, setPicked] = useState(3600);
   const [sent, setSent] = useState<number | null>(null);
@@ -720,7 +719,7 @@ function ReserveFirst({
           price,
           choice === UNTIL_STOP && expiresAtMs !== null
             ? { until: savedAtLabel(expiresAtMs) }
-            : { duration: computeDurationLabel(seconds, locale, m) },
+            : { duration: computeDurationLabel(seconds, m) },
           m,
         )}. `
       : "";
@@ -732,14 +731,14 @@ function ReserveFirst({
             <Line>{m(msg({ context: "how long something is allowed or reserved" })`For`)}</Line>
           </View>
           <Text fontSize={14} fontWeight="medium" color={theme.primaryText}>
-            {computeDurationLabel(choice, locale, m)}
+            {computeDurationLabel(choice, m)}
           </Text>
           <Icon name="chevron.up.chevron.down" size={12} color={theme.chevron} />
           <MenuOverlay
             accessibilityTitle={m(msg("How long"))}
             items={durations.map((duration) => ({
               id: String(duration),
-              title: computeDurationLabel(duration, locale, m),
+              title: computeDurationLabel(duration, m),
               group: "",
               on: duration === choice,
             }))}

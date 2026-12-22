@@ -261,6 +261,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   computeJobOutput: Schema.optionalKey(Schema.Boolean),
   /** Serves `compute.subscribeSandboxes`; on older servers only administrators see all sandboxes. */
   computeSandboxRows: Schema.optionalKey(Schema.Boolean),
+  /** Serves `compute.subscribeProviders` and what the Compute settings send; `computeV1` came first. */
+  computeProviders: Schema.optionalKey(Schema.Boolean),
   /** Serves `compute.switch`; an older server has no answer to it. */
   computeSwitch: Schema.optionalKey(Schema.Boolean),
   /**

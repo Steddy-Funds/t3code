@@ -58,7 +58,6 @@ import { ListSection } from "../../components/ui/ListSection";
 import { Menu } from "../../components/ui/Menu";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SheetHeader } from "../../components/ui/SheetHeader";
-import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import {
   computeAdminAtom,
@@ -667,7 +666,6 @@ function ReserveFirst({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const locale = useFormattingLocale();
   const allowed = useAtomValue(computeEnvironment.lease.permissionAtom(environmentId));
   const lease = useAtomCommand(computeEnvironment.lease, { reportFailure: false });
   const [picked, setPicked] = useState(3600);
@@ -698,7 +696,7 @@ function ReserveFirst({
             accessibilityLabel={gt`How long`}
             actions={durations.map((duration) => ({
               id: String(duration),
-              title: computeDurationLabel(duration, locale, m),
+              title: computeDurationLabel(duration, m),
               state: duration === choice ? ("on" as const) : ("off" as const),
             }))}
             onPressAction={({ nativeEvent }) => {
@@ -708,7 +706,7 @@ function ReserveFirst({
           >
             <View className="flex-row items-center gap-1.5 py-2">
               <Text className="text-sm font-t3-medium text-primary-text">
-                {computeDurationLabel(choice, locale, m)}
+                {computeDurationLabel(choice, m)}
               </Text>
               <SymbolView
                 name={{ ios: "chevron.up.chevron.down", android: "keyboard_arrow_down" }}
@@ -727,7 +725,7 @@ function ReserveFirst({
               price,
               choice === UNTIL_STOP && expiresAtMs !== null
                 ? { until: savedAtLabel(expiresAtMs) }
-                : { duration: computeDurationLabel(seconds, locale, m) },
+                : { duration: computeDurationLabel(seconds, m) },
               m,
             )}
             {". "}

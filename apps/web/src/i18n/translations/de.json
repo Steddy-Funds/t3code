@@ -26385,6 +26385,7 @@
   "31a0fca76981e5d3": "Docker Sandboxes braucht Ubuntu 24.04 oder neuer, macOS 14 oder neuer auf Apple-Chips oder Windows 11 auf einem Intel- oder AMD-Prozessor.",
   "4c89a9ddba480a85": "Die Reservierung ist abgelaufen, deshalb werden Nachrichten hier nicht ausgeführt.",
   "257b4a9584cc008f": "Sobald es eingeschaltet ist, starten neue Threads in einer Sandbox.",
+  "930a95fff6bc3e5f": "T3 Code kann Docker Sandboxes dort über die Web- oder Desktop-App installieren.",
   "18ed00f55215e6c6": "Noch nicht gespeichert",
   "4929e8e54a447d3d": "Jetzt speichern",
   "ceb835e7cecd2eab": "Anbieter",
@@ -26803,6 +26804,9 @@
     ["machine"],
     " können dann keine Seiten mehr in dessen Browser öffnen, auch nicht die, die du selbst erstellst."
   ],
+  "2c7ed4241d278fa7": "Docker Sandboxes ist dort noch nicht eingerichtet. Mach in der Web- oder Desktop-App damit weiter.",
+  "dbc2cdfdaafc5a58": "Die Verbindung brach ab, bevor dies fertig war. Es kann trotzdem wirksam geworden sein.",
+  "94505880fdc31b8f": "Bereit",
   "f519495f9431e9ee": "Dateien lesen und ändern",
   "a50810e722b2aefc": "Befehle ausführen",
   "8221aa7c2381772d": "Ohne Zugriff starten",
@@ -26830,6 +26834,8 @@
       }
     ]
   ],
+  "c8378318a0bad9bb": ["Gelesen als ", ["amount"], ", nicht ", ["other"]],
+  "f4fa03ae9deda09c": "Aus",
   "6ab8ad23d0e3aee2": ["Für ", ["duration"], " ab dem Start"],
   "805e6f047ba03724": ["Dieser Thread sollte mit Zugriff auf ", ["machine"], " starten"],
   "b28b88e1adafa241": "Er hat ihn nicht. Du kannst ihn noch erlauben.",

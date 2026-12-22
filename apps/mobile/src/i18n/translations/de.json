@@ -16404,6 +16404,7 @@
   "d442b19b5b1051d0": ["Zurück bliebe: ", ["files"], "."],
   "03026405cab70e81": "Jetzt ist alles gesichert. Du kannst es erneut versuchen.",
   "9543493432101abc": "Kostenlos",
+  "2652b66160997e5d": "Wird eingerichtet",
   "94bc15c79340d20d": "Keine Größe eingeschaltet",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " ausgegeben"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " von ", ["cap"]],
@@ -16434,11 +16435,73 @@
     ["machine"],
     " können dann keine Seiten mehr in dessen Browser öffnen, auch nicht die, die du selbst erstellst."
   ],
+  "2c7ed4241d278fa7": "Docker Sandboxes ist dort noch nicht eingerichtet. Mach in der Web- oder Desktop-App damit weiter.",
   "1b47646e9cbdde4c": "Klein",
   "1385dbf1d12edecf": "Mittel",
   "29d01a21b68f3db0": "Groß",
   "fe5152e353840f46": "Sehr groß",
   "fd5b7317e3d19217": "Jede Größe innerhalb der Limits",
+  "ed1815159dba0807": "Speichern",
+  "e3896bae7f8c267a": "Gib einen Betrag ein",
+  "29acba70a10f0d09": "Gib eine Zahl über 0 ein",
+  "151e72ceefa8aa93": [["provider"], " ist hinzugefügt."],
+  "39b7334e609de1f5": "Noch keine Rechenleistung",
+  "9f474e86422d0d00": ["Threads laufen auf ", ["machine"], "."],
+  "fce902e315d66dac": "Docker Sandboxes ist installiert.",
+  "257b4a9584cc008f": "Sobald es eingeschaltet ist, starten neue Threads in einer Sandbox.",
+  "930a95fff6bc3e5f": "T3 Code kann Docker Sandboxes dort über die Web- oder Desktop-App installieren.",
+  "e0ba31a8b02bd1a8": "Aktivieren",
+  "df0b1926f0b24578": "Anbieter hinzufügen",
+  "ba98f6a574e9b161": "Welcher Anbieter genutzt wird",
+  "43727ec155766b43": "Neue Threads in einer Sandbox starten",
+  "cc8f36aa90eb7829": "Schalte zuerst bei einem Anbieter „Ohne Nachfrage erstellen“ ein.",
+  "9afcb96d75abe0b7": ["Aktualisiere T3 Code auf ", ["machine"], ", um Sandboxes zu nutzen"],
+  "8c3ded6b0f8a0bd9": "Anbieter werden geladen",
+  "828a0de8a580b620": "Einstellungen für Rechenleistung konnten nicht geladen werden",
+  "d578d82dac66005c": [
+    "Verwende die Desktop-App auf ",
+    ["machine"],
+    " oder beende T3 Code dort, führe ",
+    ["command"],
+    " in einem Terminal aus und öffne den ausgegebenen Kopplungslink."
+  ],
+  "efaff85d7c31ee42": "Ohne Sichern entfernen",
+  "a8bace16c3342056": "Stoppen und entfernen",
+  "9842e2fb725a4e46": "Rechenleistung",
+  "187c57469e0353e5": "sandboxes",
+  "50aa38e269f4cfd8": "API-Schlüssel",
+  "504eb23b1e426794": "budget",
+  "22021fba6e19d589": "ausgabenlimit",
+  "4dc26a53b5c2c929": "preis",
+  "a84e3ac5cdddba43": "Anbieter",
+  "993fea416f9d8fb2": ["Führe dies auf ", ["machine"], " aus"],
+  "43298722f2bdead2": "Anmeldung dieses Rechners",
+  "302e18f434e063ba": "Schlüssel holen",
+  "d0494b4567492de6": "Ohne Nachfrage erstellen",
+  "980205896e8bbc74": "Jeder Thread in „Auto“ oder „Vollzugriff“ darf diese Größen innerhalb der Limits erstellen.",
+  "9f3e919446555b1d": "Höchstens ausgeben, in Dollar",
+  "d457710f6f112a21": "Für 30 Tage",
+  "4a85326f9631445e": "Konto wird ausprobiert…",
+  "a48b34d1adb829b6": "Wird hinzugefügt...",
+  "4ba472a56facdcf3": "Dieser Anbieter wurde entfernt.",
+  "bb17337ea2e3faf6": "Schlüssel einfügen",
+  "f7d14c96c5d91e13": "Speichern",
+  "83d8b9f8fb73587d": "Größen",
+  "86ce033cc7a09777": "Nicht im Tarif dieses Kontos",
+  "b28af8797e3e77da": ["Preis von ", ["size"], " pro Stunde in Dollar"],
+  "9cf75e036e699e58": ["Das kann nur ein Administrator von ", ["machine"], " ändern."],
+  "dcca8e05bc50975d": "So wird es installiert",
+  "d253b9898166cedc": "Ändern",
+  "25399d867af4b902": "Testen",
+  "ecea0195303bda42": "Wird getestet…",
+  "aeb26bf6fcbadb8b": "Schlüssel ersetzen",
+  "a7d19562b84fd978": "Höchstens ausgeben",
+  "62c7b2b7b10819ab": "Kein eigenes Limit",
+  "402ae18a3ac33913": "Leer lassen, wenn es kein eigenes Limit geben soll.",
+  "65b2bd09ed92bcab": [["provider"], " entfernen?"],
+  "dbc2cdfdaafc5a58": "Die Verbindung brach ab, bevor dies fertig war. Es kann trotzdem wirksam geworden sein.",
+  "f0d321812ac7d718": "Wird entfernt…",
+  "ac0d4652dffb894c": "Entfernen…",
   "f519495f9431e9ee": "Dateien lesen und ändern",
   "a50810e722b2aefc": "Befehle ausführen",
   "34fbbeab251021d0": [
@@ -16467,6 +16530,66 @@
       }
     ]
   ],
+  "c8378318a0bad9bb": ["Gelesen als ", ["amount"], ", nicht ", ["other"]],
+  "671f522bdabba151": "Letzter Tag",
+  "f302dd6801b4f249": "Längste Laufzeit",
+  "23b292c2d7668656": ["Limits für alles auf ", ["machine"]],
+  "acbafc74a70c4e1c": [["spent"], " ausgegeben oder reserviert"],
+  "64346e96037cbfd4": ["Beendet am ", ["day"], ". Keine neuen Sandboxes."],
+  "58f46a36b3d8d908": "Zusammen in Verwendung",
+  "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " GB in Verwendung"],
+  "794c049bf3ac60c1": "Arbeitsspeicher, GB",
+  "13b22287749dc4a5": "Speicherplatz, GB",
+  "f7efa7d50fb2de34": ["Nicht installiert auf ", ["machine"]],
+  "20fb9b2fa519d081": "Bereits hinzugefügt",
+  "38ee56480b59a7aa": "Abrechnung pro Stunde",
+  "848b0328bfb7edd9": ["Kostenlos, läuft auf ", ["machine"]],
+  "7bf4c70d50dee034": "Funktioniert",
+  "69a884e0636c4ba8": ["Angemeldet als ", ["account"]],
+  "f6c830ff4428355f": [
+    [
+      "canStart",
+      "plural",
+      {
+        "one": [["canStart"], " weitere Sandbox kann starten"],
+        "other": [["canStart"], " weitere Sandboxes können starten"]
+      }
+    ]
+  ],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": ["Heute noch ", ["startsLeft"], " Start"],
+        "other": ["Heute noch ", ["startsLeft"], " Starts"]
+      }
+    ]
+  ],
+  "d5cf3f6d1054309e": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": ["Noch ", ["hours"], " Stunde"],
+        "other": ["Noch ", ["hours"], " Stunden"]
+      }
+    ]
+  ],
+  "eb2e189946330783": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Dort läuft noch ", ["count"], " Sandbox."],
+        "other": ["Dort laufen noch ", ["count"], " Sandboxes."]
+      }
+    ]
+  ],
+  "7d59925d43e72a4e": ["Der API-Schlüssel wird von ", ["machine"], " gelöscht."],
+  "d89380afe4ef3998": "Du kannst ihn jederzeit wieder hinzufügen.",
+  "f4fa03ae9deda09c": "Aus",
+  "94505880fdc31b8f": "Bereit",
   "6ab8ad23d0e3aee2": ["Für ", ["duration"], " ab dem Start"],
   "7f2708dbb3b11f9f": "Wählt einen Rechner, den dieser Thread nutzen darf",
   "648c8b91fbe776bf": "Er beginnt mit dem Thread, und die Zeit zählt ab dann.",

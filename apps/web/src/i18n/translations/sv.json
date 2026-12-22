@@ -26104,6 +26104,7 @@
   "31a0fca76981e5d3": "Docker Sandboxes kräver Ubuntu 24.04 eller senare, macOS 14 eller senare på Apple-chip eller Windows 11 på en Intel- eller AMD-processor.",
   "4c89a9ddba480a85": "Reservationen är slut, så meddelanden körs inte här.",
   "257b4a9584cc008f": "När det är på startar nya trådar i en sandlåda.",
+  "930a95fff6bc3e5f": "T3 Code kan installera Docker Sandboxes där från webben eller datorn.",
   "18ed00f55215e6c6": "Inte sparat än",
   "4929e8e54a447d3d": "Spara nu",
   "ceb835e7cecd2eab": "Leverantör",
@@ -26516,6 +26517,9 @@
     ["machine"],
     " kan då inte längre öppna sidor i dess webbläsare, inte heller de du skapar själv."
   ],
+  "2c7ed4241d278fa7": "Docker Sandboxes är inte konfigurerat där än. Fortsätt på webben eller datorn.",
+  "dbc2cdfdaafc5a58": "Anslutningen bröts innan det här blev klart. Det kan ändå ha fått effekt.",
+  "94505880fdc31b8f": "Redo",
   "f519495f9431e9ee": "Läsa och ändra filer",
   "a50810e722b2aefc": "Köra kommandon",
   "8221aa7c2381772d": "Starta utan åtkomst",
@@ -26543,6 +26547,8 @@
       }
     ]
   ],
+  "c8378318a0bad9bb": ["Läst som ", ["amount"], ", inte ", ["other"]],
+  "f4fa03ae9deda09c": "Av",
   "6ab8ad23d0e3aee2": ["I ", ["duration"], " från start"],
   "805e6f047ba03724": ["Den här tråden skulle starta med åtkomst till ", ["machine"]],
   "b28b88e1adafa241": "Den har den inte. Du kan fortfarande tillåta den.",

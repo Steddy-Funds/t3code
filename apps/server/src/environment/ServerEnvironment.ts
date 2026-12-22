@@ -338,6 +338,7 @@ export const make = Effect.gen(function* () {
       computeDeployGrantV1: true,
       computeJobOutput: true,
       computeSandboxRows: true,
+      computeProviders: true,
       computeSwitch: true,
       computeReturn: true,
       linkedMachines: true,

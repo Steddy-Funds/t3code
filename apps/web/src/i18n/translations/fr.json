@@ -26430,6 +26430,7 @@
   "31a0fca76981e5d3": "Docker Sandboxes nécessite Ubuntu 24.04 ou version ultérieure, macOS 14 ou version ultérieure sur puce Apple, ou Windows 11 sur un processeur Intel ou AMD.",
   "4c89a9ddba480a85": "La réservation est terminée, les messages ne s’exécutent donc plus ici.",
   "257b4a9584cc008f": "Une fois activé, les nouveaux fils démarrent dans un bac à sable.",
+  "930a95fff6bc3e5f": "T3 Code peut y installer Docker Sandboxes depuis le web ou l’application de bureau.",
   "18ed00f55215e6c6": "Pas encore enregistré",
   "4929e8e54a447d3d": "Enregistrer maintenant",
   "ceb835e7cecd2eab": "Fournisseur",
@@ -26855,6 +26856,9 @@
     ["machine"],
     " ne pourront alors plus ouvrir de pages dans son navigateur, y compris ceux que vous créez vous-même."
   ],
+  "2c7ed4241d278fa7": "Docker Sandboxes n’y est pas encore configuré. Continuez sur le web ou l’application de bureau.",
+  "dbc2cdfdaafc5a58": "La connexion a été interrompue avant la fin. L’opération a peut-être quand même pris effet.",
+  "94505880fdc31b8f": "Prêt",
   "f519495f9431e9ee": "Lire et modifier des fichiers",
   "a50810e722b2aefc": "Exécuter des commandes",
   "8221aa7c2381772d": "Démarrer sans accès",
@@ -26882,6 +26886,8 @@
       }
     ]
   ],
+  "c8378318a0bad9bb": ["Lu comme ", ["amount"], ", et non ", ["other"]],
+  "f4fa03ae9deda09c": "Désactivé",
   "6ab8ad23d0e3aee2": ["Pendant ", ["duration"], " à partir du démarrage"],
   "805e6f047ba03724": ["Ce fil devait démarrer avec un accès à ", ["machine"]],
   "b28b88e1adafa241": "Il ne l’a pas. Vous pouvez encore l’autoriser.",

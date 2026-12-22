@@ -72,8 +72,8 @@ export const confirmThreadSandboxed = sandboxes.confirm;
 export const readCanUseSandbox = (environmentId: EnvironmentId) =>
   appAtomRegistry.get(sandboxes.usableAtom(environmentId));
 
-export const useComputeSupported = (environmentId: EnvironmentId | null) =>
-  useAtomValue(sandboxes.supportedAtom(environmentId));
+export const useComputeProvidersSupported = (environmentId: EnvironmentId | null) =>
+  useAtomValue(sandboxes.providersSupportedAtom(environmentId));
 
 export const hasComputeSettingsAtom = Atom.make((get) =>
   get(environmentSummaries.identitiesAtom).some(({ environmentId }) =>

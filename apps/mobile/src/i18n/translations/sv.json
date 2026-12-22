@@ -16173,6 +16173,7 @@
   "d442b19b5b1051d0": ["Det här skulle lämnas kvar: ", ["files"], "."],
   "03026405cab70e81": "Nu är allt sparat. Du kan försöka igen.",
   "9543493432101abc": "Gratis",
+  "2652b66160997e5d": "Konfigureras",
   "94bc15c79340d20d": "Ingen storlek är på",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " använt"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " av ", ["cap"]],
@@ -16200,11 +16201,73 @@
     ["machine"],
     " kan då inte längre öppna sidor i dess webbläsare, inte heller de du skapar själv."
   ],
+  "2c7ed4241d278fa7": "Docker Sandboxes är inte konfigurerat där än. Fortsätt på webben eller datorn.",
   "1b47646e9cbdde4c": "Liten",
   "1385dbf1d12edecf": "Medel",
   "29d01a21b68f3db0": "Stor",
   "fe5152e353840f46": "Extra stor",
   "fd5b7317e3d19217": "Valfri storlek inom gränserna",
+  "ed1815159dba0807": "Spara",
+  "e3896bae7f8c267a": "Skriv ett belopp",
+  "29acba70a10f0d09": "Skriv ett tal över 0",
+  "151e72ceefa8aa93": [["provider"], " har lagts till."],
+  "39b7334e609de1f5": "Ingen beräkningskraft än",
+  "9f474e86422d0d00": ["Trådar körs på ", ["machine"], "."],
+  "fce902e315d66dac": "Docker Sandboxes är installerat.",
+  "257b4a9584cc008f": "När det är på startar nya trådar i en sandlåda.",
+  "930a95fff6bc3e5f": "T3 Code kan installera Docker Sandboxes där från webben eller datorn.",
+  "e0ba31a8b02bd1a8": "Aktivera",
+  "df0b1926f0b24578": "Lägg till leverantör",
+  "ba98f6a574e9b161": "Vilken leverantör som används",
+  "43727ec155766b43": "Starta nya trådar i en sandlåda",
+  "cc8f36aa90eb7829": "Slå först på ”Skapa utan att fråga” för en leverantör.",
+  "9afcb96d75abe0b7": ["Uppdatera T3 Code på ", ["machine"], " för att använda sandlådor"],
+  "8c3ded6b0f8a0bd9": "Läser in leverantörer",
+  "828a0de8a580b620": "Det gick inte att läsa in inställningarna för beräkningskraft",
+  "d578d82dac66005c": [
+    "Använd skrivbordsappen på ",
+    ["machine"],
+    ", eller stoppa T3 Code där, kör ",
+    ["command"],
+    " i en terminal och öppna parkopplingslänken som visas."
+  ],
+  "efaff85d7c31ee42": "Ta bort utan att spara",
+  "a8bace16c3342056": "Stoppa dem och ta bort",
+  "9842e2fb725a4e46": "Beräkningskraft",
+  "187c57469e0353e5": "sandlådor",
+  "50aa38e269f4cfd8": "API-nyckel",
+  "504eb23b1e426794": "budget",
+  "22021fba6e19d589": "utgiftsgräns",
+  "4dc26a53b5c2c929": "pris",
+  "a84e3ac5cdddba43": "Leverantör",
+  "993fea416f9d8fb2": ["Kör detta på ", ["machine"]],
+  "43298722f2bdead2": "Den här datorns inloggning",
+  "302e18f434e063ba": "Skaffa en nyckel",
+  "d0494b4567492de6": "Skapa utan att fråga",
+  "980205896e8bbc74": "Alla trådar i ”Auto” eller ”Full åtkomst” får skapa dessa storlekar inom gränserna.",
+  "9f3e919446555b1d": "Spendera högst, i dollar",
+  "d457710f6f112a21": "I 30 dagar",
+  "4a85326f9631445e": "Provar kontot…",
+  "a48b34d1adb829b6": "Lägger till...",
+  "4ba472a56facdcf3": "Den här leverantören har tagits bort.",
+  "bb17337ea2e3faf6": "Klistra in nyckeln",
+  "f7d14c96c5d91e13": "Spara",
+  "83d8b9f8fb73587d": "Storlekar",
+  "86ce033cc7a09777": "Ingår inte i kontots plan",
+  "b28af8797e3e77da": ["Pris för ", ["size"], " per timme i dollar"],
+  "9cf75e036e699e58": ["Bara en administratör för ", ["machine"], " kan ändra detta."],
+  "dcca8e05bc50975d": "Så installerar du",
+  "d253b9898166cedc": "Ändra",
+  "25399d867af4b902": "Testa",
+  "ecea0195303bda42": "Testar…",
+  "aeb26bf6fcbadb8b": "Ersätt nyckel",
+  "a7d19562b84fd978": "Spendera högst",
+  "62c7b2b7b10819ab": "Ingen egen gräns",
+  "402ae18a3ac33913": "Lämna tomt för ingen egen gräns.",
+  "65b2bd09ed92bcab": ["Ta bort ", ["provider"], "?"],
+  "dbc2cdfdaafc5a58": "Anslutningen bröts innan det här blev klart. Det kan ändå ha fått effekt.",
+  "f0d321812ac7d718": "Tar bort…",
+  "ac0d4652dffb894c": "Ta bort…",
   "f519495f9431e9ee": "Läsa och ändra filer",
   "a50810e722b2aefc": "Köra kommandon",
   "34fbbeab251021d0": [
@@ -16233,6 +16296,66 @@
       }
     ]
   ],
+  "c8378318a0bad9bb": ["Läst som ", ["amount"], ", inte ", ["other"]],
+  "671f522bdabba151": "Sista dagen",
+  "f302dd6801b4f249": "Längsta körtid",
+  "23b292c2d7668656": ["Gränser för allt på ", ["machine"]],
+  "acbafc74a70c4e1c": [["spent"], " använt eller reserverat"],
+  "64346e96037cbfd4": ["Slutade ", ["day"], ". Inga nya sandlådor."],
+  "58f46a36b3d8d908": "Används tillsammans",
+  "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " GB används"],
+  "794c049bf3ac60c1": "Minne, GB",
+  "13b22287749dc4a5": "Disk, GB",
+  "f7efa7d50fb2de34": ["Inte installerat på ", ["machine"]],
+  "20fb9b2fa519d081": "Redan tillagd",
+  "38ee56480b59a7aa": "Betalas per timme",
+  "848b0328bfb7edd9": ["Gratis, körs på ", ["machine"]],
+  "7bf4c70d50dee034": "Det fungerar",
+  "69a884e0636c4ba8": ["Inloggad som ", ["account"]],
+  "f6c830ff4428355f": [
+    [
+      "canStart",
+      "plural",
+      {
+        "one": [["canStart"], " sandlåda till kan starta"],
+        "other": [["canStart"], " sandlådor till kan starta"]
+      }
+    ]
+  ],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": [["startsLeft"], " start kvar i dag"],
+        "other": [["startsLeft"], " starter kvar i dag"]
+      }
+    ]
+  ],
+  "d5cf3f6d1054309e": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " timme kvar"],
+        "other": [["hours"], " timmar kvar"]
+      }
+    ]
+  ],
+  "eb2e189946330783": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " sandlåda körs fortfarande där."],
+        "other": [["count"], " sandlådor körs fortfarande där."]
+      }
+    ]
+  ],
+  "7d59925d43e72a4e": ["Dess API-nyckel raderas från ", ["machine"], "."],
+  "d89380afe4ef3998": "Du kan lägga till den igen när som helst.",
+  "f4fa03ae9deda09c": "Av",
+  "94505880fdc31b8f": "Redo",
   "6ab8ad23d0e3aee2": ["I ", ["duration"], " från start"],
   "7f2708dbb3b11f9f": "Väljer en dator som den här tråden får använda",
   "648c8b91fbe776bf": "Den börjar med tråden, och tiden räknas från då.",

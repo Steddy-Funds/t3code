@@ -16337,6 +16337,7 @@
   "d442b19b5b1051d0": ["Ficaria para trás: ", ["files"], "."],
   "03026405cab70e81": "Agora está tudo salvo. Você pode tentar de novo.",
   "9543493432101abc": "Grátis",
+  "2652b66160997e5d": "Em configuração",
   "94bc15c79340d20d": "Nenhum tamanho ativado",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " gastos"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " de ", ["cap"]],
@@ -16364,11 +16365,73 @@
     ["machine"],
     " não poderão mais abrir páginas no navegador dessa máquina, incluindo os que você mesmo criar."
   ],
+  "2c7ed4241d278fa7": "O Docker Sandboxes ainda não está configurado lá. Continue pela web ou pelo desktop.",
   "1b47646e9cbdde4c": "Pequeno",
   "1385dbf1d12edecf": "Médio",
   "29d01a21b68f3db0": "Grande",
   "fe5152e353840f46": "Extragrande",
   "fd5b7317e3d19217": "Qualquer tamanho dentro dos limites",
+  "ed1815159dba0807": "Salvar",
+  "e3896bae7f8c267a": "Digite um valor",
+  "29acba70a10f0d09": "Digite um número maior que 0",
+  "151e72ceefa8aa93": [["provider"], " foi adicionado."],
+  "39b7334e609de1f5": "Nenhuma computação ainda",
+  "9f474e86422d0d00": ["As threads rodam em ", ["machine"], "."],
+  "fce902e315d66dac": "O Docker Sandboxes está instalado.",
+  "257b4a9584cc008f": "Depois de ativado, as novas threads começam em um sandbox.",
+  "930a95fff6bc3e5f": "O T3 Code pode instalar o Docker Sandboxes lá pela web ou pelo desktop.",
+  "e0ba31a8b02bd1a8": "Ativar",
+  "df0b1926f0b24578": "Adicionar provedor",
+  "ba98f6a574e9b161": "Qual provedor usar",
+  "43727ec155766b43": "Iniciar novas threads em um sandbox",
+  "cc8f36aa90eb7829": "Ative primeiro “Criar sem perguntar” em um provedor.",
+  "9afcb96d75abe0b7": ["Atualize o T3 Code em ", ["machine"], " para usar sandboxes"],
+  "8c3ded6b0f8a0bd9": "Carregando provedores",
+  "828a0de8a580b620": "Não foi possível carregar as configurações de computação",
+  "d578d82dac66005c": [
+    "Use o app para desktop em ",
+    ["machine"],
+    " ou pare o T3 Code lá, execute ",
+    ["command"],
+    " em um terminal e abra o link de pareamento exibido."
+  ],
+  "efaff85d7c31ee42": "Remover sem salvar",
+  "a8bace16c3342056": "Pará-los e remover",
+  "9842e2fb725a4e46": "Computação",
+  "187c57469e0353e5": "sandboxes",
+  "50aa38e269f4cfd8": "chave de API",
+  "504eb23b1e426794": "orçamento",
+  "22021fba6e19d589": "limite de gastos",
+  "4dc26a53b5c2c929": "preço",
+  "a84e3ac5cdddba43": "Provedor",
+  "993fea416f9d8fb2": ["Execute isto em ", ["machine"]],
+  "43298722f2bdead2": "Login desta máquina",
+  "302e18f434e063ba": "Obter uma chave",
+  "d0494b4567492de6": "Criar sem perguntar",
+  "980205896e8bbc74": "Qualquer thread em “Auto” ou “Acesso total” pode criar esses tamanhos, dentro dos limites.",
+  "9f3e919446555b1d": "Gastar no máximo, em dólares",
+  "d457710f6f112a21": "Por 30 dias",
+  "4a85326f9631445e": "Testando a conta…",
+  "a48b34d1adb829b6": "Adicionando...",
+  "4ba472a56facdcf3": "Este provedor foi removido.",
+  "bb17337ea2e3faf6": "Cole a chave",
+  "f7d14c96c5d91e13": "Salvar",
+  "83d8b9f8fb73587d": "Tamanhos",
+  "86ce033cc7a09777": "Não incluído no plano desta conta",
+  "b28af8797e3e77da": ["Preço de ", ["size"], " por hora em dólares"],
+  "9cf75e036e699e58": ["Somente um administrador de ", ["machine"], " pode alterar isto."],
+  "dcca8e05bc50975d": "Como instalar",
+  "d253b9898166cedc": "Alterar",
+  "25399d867af4b902": "Testar",
+  "ecea0195303bda42": "Testando…",
+  "aeb26bf6fcbadb8b": "Substituir chave",
+  "a7d19562b84fd978": "Gastar no máximo",
+  "62c7b2b7b10819ab": "Sem limite próprio",
+  "402ae18a3ac33913": "Deixe em branco para não ter um limite próprio.",
+  "65b2bd09ed92bcab": ["Remover ", ["provider"], "?"],
+  "dbc2cdfdaafc5a58": "A conexão caiu antes de isto terminar. Mesmo assim, pode ter surtido efeito.",
+  "f0d321812ac7d718": "Removendo…",
+  "ac0d4652dffb894c": "Remover…",
   "f519495f9431e9ee": "Ler e alterar arquivos",
   "a50810e722b2aefc": "Executar comandos",
   "34fbbeab251021d0": [
@@ -16397,6 +16460,66 @@
       }
     ]
   ],
+  "c8378318a0bad9bb": ["Lido como ", ["amount"], ", não ", ["other"]],
+  "671f522bdabba151": "Último dia",
+  "f302dd6801b4f249": "Execução mais longa",
+  "23b292c2d7668656": ["Limites para tudo em ", ["machine"]],
+  "acbafc74a70c4e1c": [["spent"], " gastos ou reservados"],
+  "64346e96037cbfd4": ["Terminou em ", ["day"], ". Nenhum novo sandbox."],
+  "58f46a36b3d8d908": "Em uso no total",
+  "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " GB em uso"],
+  "794c049bf3ac60c1": "Memória, GB",
+  "13b22287749dc4a5": "Disco, GB",
+  "f7efa7d50fb2de34": ["Não instalado em ", ["machine"]],
+  "20fb9b2fa519d081": "Já adicionado",
+  "38ee56480b59a7aa": "Pago por hora",
+  "848b0328bfb7edd9": ["Grátis, roda em ", ["machine"]],
+  "7bf4c70d50dee034": "Funciona",
+  "69a884e0636c4ba8": ["Conectado como ", ["account"]],
+  "f6c830ff4428355f": [
+    [
+      "canStart",
+      "plural",
+      {
+        "one": ["Mais ", ["canStart"], " sandbox pode iniciar"],
+        "other": ["Mais ", ["canStart"], " sandboxes podem iniciar"]
+      }
+    ]
+  ],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": [["startsLeft"], " inicialização restante hoje"],
+        "other": [["startsLeft"], " inicializações restantes hoje"]
+      }
+    ]
+  ],
+  "d5cf3f6d1054309e": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " hora restante"],
+        "other": [["hours"], " horas restantes"]
+      }
+    ]
+  ],
+  "eb2e189946330783": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " sandbox ainda roda lá."],
+        "other": [["count"], " sandboxes ainda rodam lá."]
+      }
+    ]
+  ],
+  "7d59925d43e72a4e": ["A chave de API é excluída de ", ["machine"], "."],
+  "d89380afe4ef3998": "Você pode adicioná-lo novamente a qualquer momento.",
+  "f4fa03ae9deda09c": "Desativado",
+  "94505880fdc31b8f": "Pronto",
   "6ab8ad23d0e3aee2": ["Por ", ["duration"], " a partir do início"],
   "7f2708dbb3b11f9f": "Escolhe uma máquina que este thread pode usar",
   "648c8b91fbe776bf": "Começa com o thread, e o tempo conta a partir daí.",

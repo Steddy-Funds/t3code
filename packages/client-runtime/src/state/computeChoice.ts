@@ -15,7 +15,7 @@ import type {
   EnvironmentId,
   ReviewDiffPreviewResult,
 } from "@t3tools/contracts";
-import { type M, msg } from "gt-i18n";
+import { type M, msg, part, plural } from "gt-i18n";
 
 import {
   computeActions,
@@ -337,15 +337,18 @@ export const SANDBOX_DURATIONS = [1, 4, 8, 24, 72, 168].map((hours) => hours * H
 /** Among durations: as long as the sandbox itself lasts, which changes every second. */
 export const UNTIL_STOP = 0;
 
-export function computeDurationLabel(
-  seconds: number,
-  locale: string | undefined,
-  resolve: M,
-): string {
+/** In words of our own: on iOS, Hermes has no name for a day. */
+export function computeDurationLabel(seconds: number, resolve: M): string {
   if (seconds === UNTIL_STOP) return resolve(msg("Until it stops"));
   const days = seconds / (24 * HOUR_SECONDS);
-  const [value, unit] = Number.isInteger(days) ? [days, "day"] : [seconds / HOUR_SECONDS, "hour"];
-  return new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "long" }).format(value);
+  if (Number.isInteger(days))
+    return resolve(
+      msg`${plural({ days }, { one: part`${{ days }} day`, other: part`${{ days }} days` })}`,
+    );
+  const hours = Math.round((seconds / HOUR_SECONDS) * 10) / 10;
+  return resolve(
+    msg`${plural({ hours }, { one: part`${{ hours }} hour`, other: part`${{ hours }} hours` })}`,
+  );
 }
 
 /**

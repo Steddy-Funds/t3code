@@ -39,6 +39,15 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`urgent`,
     msg({ context: "settings search keyword" })`chips`,
   ],
+  SettingsCompute: [
+    msg({ context: "settings search keyword" })`sandboxes`,
+    "docker",
+    "boat",
+    msg({ context: "settings search keyword" })`API key`,
+    msg({ context: "settings search keyword" })`budget`,
+    msg({ context: "settings search keyword" })`spending limit`,
+    msg({ context: "settings search keyword" })`price`,
+  ],
   SettingsAppearance: [
     msg({ context: "settings search keyword" })`show usage consumed`,
     msg({ context: "settings search keyword" })`usage limits`,

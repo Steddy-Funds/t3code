@@ -1,3 +1,4 @@
+import { computeLastDay } from "@t3tools/client-runtime/state/compute-providers";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import { mSource, getLocale, msg } from "gt-react";
 
@@ -317,9 +318,8 @@ export function formatDayHeading(
   return formatter.format(date);
 }
 
-/** The last day before an end, such as "Dec 27". */
 export const formatLastDay = (endsAtMs: number): string =>
-  new Intl.DateTimeFormat(timestampLocale, { month: "short", day: "numeric" }).format(endsAtMs - 1);
+  computeLastDay(endsAtMs, Date.now(), timestampLocale);
 
 /** `timeZone` overrides the system's current zone. */
 export function formatUpcomingTimestamp(

@@ -26317,6 +26317,7 @@
   "31a0fca76981e5d3": "O Docker Sandboxes precisa do Ubuntu 24.04 ou posterior, do macOS 14 ou posterior em chip Apple, ou do Windows 11 em um processador Intel ou AMD.",
   "4c89a9ddba480a85": "A reserva terminou, então as mensagens não são executadas aqui.",
   "257b4a9584cc008f": "Depois de ativado, as novas threads começam em um sandbox.",
+  "930a95fff6bc3e5f": "O T3 Code pode instalar o Docker Sandboxes lá pela web ou pelo desktop.",
   "18ed00f55215e6c6": "Ainda não salvo",
   "4929e8e54a447d3d": "Salvar agora",
   "ceb835e7cecd2eab": "Provedor",
@@ -26729,6 +26730,9 @@
     ["machine"],
     " não poderão mais abrir páginas no navegador dessa máquina, incluindo os que você mesmo criar."
   ],
+  "2c7ed4241d278fa7": "O Docker Sandboxes ainda não está configurado lá. Continue pela web ou pelo desktop.",
+  "dbc2cdfdaafc5a58": "A conexão caiu antes de isto terminar. Mesmo assim, pode ter surtido efeito.",
+  "94505880fdc31b8f": "Pronto",
   "f519495f9431e9ee": "Ler e alterar arquivos",
   "a50810e722b2aefc": "Executar comandos",
   "8221aa7c2381772d": "Iniciar sem acesso",
@@ -26756,6 +26760,8 @@
       }
     ]
   ],
+  "c8378318a0bad9bb": ["Lido como ", ["amount"], ", não ", ["other"]],
+  "f4fa03ae9deda09c": "Desativado",
   "6ab8ad23d0e3aee2": ["Por ", ["duration"], " a partir do início"],
   "805e6f047ba03724": ["Este thread deveria iniciar com acesso a ", ["machine"]],
   "b28b88e1adafa241": "Ele não o tem. Você ainda pode permitir.",

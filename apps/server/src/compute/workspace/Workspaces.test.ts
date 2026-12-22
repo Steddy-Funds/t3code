@@ -1515,7 +1515,7 @@ const machine = Effect.fn(function* (dir: string, folder: string) {
         events: () => Stream.die("a delivery started a process"),
         tunnel: () => Stream.die("a delivery started a process"),
       }),
-      deployHost(dir),
+      deployHost(NodePath.join(dir, "t3")),
     ),
   );
   const scope = { kind: "raw" as const, target, roots: [folder], operations: ["exec" as const] };
@@ -1599,7 +1599,7 @@ describe("a delivery to a machine", () => {
 
         // T3 stopped between moving the last delivery away and putting the new one there.
         const beside = (name: string) => NodePath.join(NodePath.dirname(folder), name);
-        const claims = NodePath.join(dir, "compute", "deploys", "folders");
+        const claims = NodePath.join(dir, "t3", "compute", "deploys", "folders");
         const [claim = ""] = NodeFS.readdirSync(claims);
         const [staging, aside] = [beside(".t3-deploy-half"), beside("notes.before-crash")];
         NodeFS.rmSync(kept, { recursive: true });
@@ -1668,7 +1668,7 @@ describe("a delivery to a machine", () => {
       );
       assert.equal(yield* deliver([{ path: "ok" }], NodePath.join(home, "secret")), "denied grant");
       // Where T3 remembers which folders it may replace.
-      const own = NodePath.join(dir, "compute", "deploys", "more");
+      const own = NodePath.join(dir, "t3", "compute", "deploys", "more");
       assert.equal(
         yield* deliver([{ path: "ok" }], own, yield* machine(dir, own)),
         "invalid_request roots",

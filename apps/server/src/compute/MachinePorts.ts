@@ -218,14 +218,20 @@ export function machinePorts(ports: ControllerPorts) {
         Array.from({ length: WAITING }, () => Effect.forever(next)),
         { concurrency: "unbounded", discard: true },
       );
-    }).pipe(Effect.raceFirst(check().pipe(
+    }).pipe(
+      Effect.raceFirst(
+        check().pipe(
           // A machine that is away for a moment says nothing about the right to it.
           Effect.catchIf(
             ({ code }) => code === "unavailable",
             () => Effect.void,
           ),
           Effect.repeat(recheck),
-        )), Effect.scoped, Effect.ignore);
+        ),
+      ),
+      Effect.scoped,
+      Effect.ignore,
+    );
 
     const open = Effect.gen(function* () {
       const checked = yield* check();

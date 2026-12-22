@@ -20510,6 +20510,8 @@
     "?"
   ],
   "f2530ed70e92e765": "Polecenia nie będą już mogły jej używać. Unieważnij też klucz tam, gdzie go utworzono, bo piaskownica może nadal zawierać kopię.",
+  "c225bc736117ecf6": "T3 Code nadal ją ukrywa i pomija pliki, które ją zawierają, przy zapisywaniu i wypychaniu, dopóki piaskownica lub zapis może ją jeszcze zawierać.",
+  "ab7a5e8eb9bcd3eb": "To nie był sekret: przestań jej szukać",
   "0d5b3b39f92c04e4": "Usuń dostawcę",
   "7702fc857b2ebb7c": [
     "Nic nie odczytuje z ",
@@ -26939,6 +26941,7 @@
       }
     ]
   ],
+  "f9a62d8fc9b63faf": [["path"], " (zawiera ", ["name"], ", zapisaną wartość, którą usunięto lub zastąpiono)"],
   "9a13e448e4e4b034": [["path"], " (zawiera zapisaną wartość ", ["name"], ")"],
   "358f554bb09029ed": "Serwer nie mógł odczytać swoich danych o piaskownicach.",
   "bb7a26ba59c29ef6": "Ten wątek nie ma dostępu do tej piaskownicy. Administrator może go przyznać.",
@@ -27055,6 +27058,9 @@
   "8e052dbae6bb304d": "Jak długo",
   "a58f34fd5523a6b8": "Wstecz",
   "98c4241702fd8c7f": "Przez",
+  "f3024eaaddb25898": ["Jeśli ", ["name"], " nie było sekretem, T3 Code może przestać tego szukać."],
+  "3dd4560d15f789f2": ["Przestań szukać ", ["name"]],
+  "1de86ef630733882": "Przestań szukać",
   "7d460f67fb1fbbd8": ["Piaskownice, ", ["machine"]],
   "e6ff6b53d52bd4dd": "Wymaga dostępu administratora",
   "b02f9542743cf457": [["provider"], " na ", ["machine"]],
@@ -27478,6 +27484,8 @@
   ],
   "b43d810c3c1e3461": "Plik",
   "4f6a209486e62341": ["Jest w commicie ", ["commit"], "."],
+  "b26052a91a2c6c58": ["Zawiera ", ["name"], ", zapisaną wartość, którą usunięto lub zastąpiono."],
+  "a916d82866d15024": ["Zawiera zapisaną wartość ", ["name"], "."],
   "0b16064d86bd94d8": [["branch"], " ma inne commity"],
   "f81f53bc93592045": "Wybierz inną nazwę.",
   "38bb5aaf837a0719": [["branch"], " jest używana w checkoucie"],

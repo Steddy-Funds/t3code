@@ -2555,6 +2555,8 @@
   "7b91f1dff48bbdf3": ["Could not save the change to ", ["name"]],
   "3d82e47755a19e14": ["Remove ", ["name"], "?"],
   "e1fe752d0bed1cec": "Commands can no longer use it. Also revoke the key where it came from, since a sandbox can still hold a copy. You can add it again on the web or desktop.",
+  "6a8b45377cbe1a20": "T3 Code goes on hiding it, and keeps files that hold it out of saves and pushes, for as long as a sandbox or save can still have it.",
+  "9808798485d9eb72": "Remove, it wasn’t a secret",
   "8da524b4bb310141": "Remove",
   "6b790262919a7486": [
     [
@@ -7556,6 +7558,7 @@
       }
     ]
   ],
+  "f9a62d8fc9b63faf": [["path"], " (holds ", ["name"], ", a saved value that was removed or replaced)"],
   "9a13e448e4e4b034": [["path"], " (holds the saved value ", ["name"], ")"],
   "358f554bb09029ed": "The server couldn’t read its sandbox records.",
   "bb7a26ba59c29ef6": "This thread has no access to that sandbox. An admin can grant it.",

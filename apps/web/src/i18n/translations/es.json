@@ -19038,6 +19038,8 @@
     "?"
   ],
   "f2530ed70e92e765": "Los comandos ya no podrán usarlo. Revoca también la clave donde se creó, ya que un sandbox aún puede tener una copia.",
+  "c225bc736117ecf6": "T3 Code lo sigue ocultando y deja fuera de los guardados y los push los archivos que lo contienen, mientras un sandbox o un guardado aún pueda tenerlo.",
+  "ab7a5e8eb9bcd3eb": "No era un secreto: dejar de buscarlo",
   "0d5b3b39f92c04e4": "Quitar proveedor",
   "7702fc857b2ebb7c": [
     "Nada lee de ",
@@ -25227,6 +25229,7 @@
       }
     ]
   ],
+  "f9a62d8fc9b63faf": [["path"], " (contiene ", ["name"], ", un valor guardado que se quitó o reemplazó)"],
   "9a13e448e4e4b034": [["path"], " (contiene el valor guardado ", ["name"], ")"],
   "358f554bb09029ed": "El servidor no pudo leer sus registros de sandboxes.",
   "bb7a26ba59c29ef6": "Este hilo no tiene acceso a ese sandbox. Un administrador puede concederlo.",
@@ -25339,6 +25342,9 @@
   "8e052dbae6bb304d": "Cuánto tiempo",
   "a58f34fd5523a6b8": "Atrás",
   "98c4241702fd8c7f": "Durante",
+  "f3024eaaddb25898": ["Si ", ["name"], " no era un secreto, T3 Code puede dejar de buscarlo."],
+  "3dd4560d15f789f2": ["Dejar de buscar ", ["name"]],
+  "1de86ef630733882": "Dejar de buscarlo",
   "7d460f67fb1fbbd8": ["Sandboxes, ", ["machine"]],
   "e6ff6b53d52bd4dd": "Requiere acceso de administrador",
   "b02f9542743cf457": [["provider"], " en ", ["machine"]],
@@ -25751,6 +25757,8 @@
   ],
   "b43d810c3c1e3461": "Un archivo",
   "4f6a209486e62341": ["Está en el commit ", ["commit"], "."],
+  "b26052a91a2c6c58": ["Contiene ", ["name"], ", un valor guardado que se quitó o reemplazó."],
+  "a916d82866d15024": ["Contiene el valor guardado ", ["name"], "."],
   "0b16064d86bd94d8": [["branch"], " tiene otros commits"],
   "f81f53bc93592045": "Elige otro nombre.",
   "38bb5aaf837a0719": [["branch"], " está en uso en un checkout"],

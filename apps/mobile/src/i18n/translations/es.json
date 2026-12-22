@@ -2594,6 +2594,8 @@
   "7b91f1dff48bbdf3": ["No se pudo guardar el cambio en ", ["name"]],
   "3d82e47755a19e14": ["¿Quitar ", ["name"], "?"],
   "e1fe752d0bed1cec": "Los comandos ya no podrán usarlo. Revoca también la clave donde se creó, ya que un sandbox aún puede tener una copia. Puedes volver a añadirlo en la web o en el escritorio.",
+  "6a8b45377cbe1a20": "T3 Code lo sigue ocultando y deja fuera de los guardados y los push los archivos que lo contienen, mientras un sandbox o un guardado aún pueda tenerlo.",
+  "9808798485d9eb72": "Quitar, no era un secreto",
   "8da524b4bb310141": "Quitar",
   "6b790262919a7486": [
     [
@@ -7702,6 +7704,7 @@
       }
     ]
   ],
+  "f9a62d8fc9b63faf": [["path"], " (contiene ", ["name"], ", un valor guardado que se quitó o reemplazó)"],
   "9a13e448e4e4b034": [["path"], " (contiene el valor guardado ", ["name"], ")"],
   "358f554bb09029ed": "El servidor no pudo leer sus registros de sandboxes.",
   "bb7a26ba59c29ef6": "Este hilo no tiene acceso a ese sandbox. Un administrador puede concederlo.",

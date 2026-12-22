@@ -19139,6 +19139,8 @@
     " ?"
   ],
   "f2530ed70e92e765": "Les commandes ne pourront plus l’utiliser. Révoquez aussi la clé là où elle a été créée, car un bac à sable peut encore en contenir une copie.",
+  "c225bc736117ecf6": "T3 Code continue de la masquer et d’exclure des sauvegardes et des push les fichiers qui la contiennent, tant qu’un bac à sable ou une sauvegarde peut encore l’avoir.",
+  "ab7a5e8eb9bcd3eb": "Ce n’était pas un secret : ne plus la rechercher",
   "0d5b3b39f92c04e4": "Supprimer le fournisseur",
   "7702fc857b2ebb7c": [
     "Rien ne lit depuis ",
@@ -25335,6 +25337,7 @@
       }
     ]
   ],
+  "f9a62d8fc9b63faf": [["path"], " (contient ", ["name"], ", une valeur enregistrée qui a été supprimée ou remplacée)"],
   "9a13e448e4e4b034": [["path"], " (contient la valeur enregistrée ", ["name"], ")"],
   "358f554bb09029ed": "Le serveur n’a pas pu lire ses données sur les bacs à sable.",
   "bb7a26ba59c29ef6": "Ce fil n’a pas accès à ce bac à sable. Un administrateur peut le lui accorder.",
@@ -25447,6 +25450,9 @@
   "8e052dbae6bb304d": "Combien de temps",
   "a58f34fd5523a6b8": "Retour",
   "98c4241702fd8c7f": "Pendant",
+  "f3024eaaddb25898": ["Si ", ["name"], " n’était pas un secret, T3 Code peut cesser de la rechercher."],
+  "3dd4560d15f789f2": ["Ne plus rechercher ", ["name"]],
+  "1de86ef630733882": "Ne plus la rechercher",
   "7d460f67fb1fbbd8": ["Bacs à sable, ", ["machine"]],
   "e6ff6b53d52bd4dd": "Accès administrateur requis",
   "b02f9542743cf457": [["provider"], " sur ", ["machine"]],
@@ -25863,6 +25869,8 @@
   ],
   "b43d810c3c1e3461": "Un fichier",
   "4f6a209486e62341": ["Il se trouve dans le commit ", ["commit"], "."],
+  "b26052a91a2c6c58": ["Il contient ", ["name"], ", une valeur enregistrée qui a été supprimée ou remplacée."],
+  "a916d82866d15024": ["Il contient la valeur enregistrée ", ["name"], "."],
   "0b16064d86bd94d8": [["branch"], " contient d’autres commits"],
   "f81f53bc93592045": "Choisissez un autre nom.",
   "38bb5aaf837a0719": [["branch"], " est extraite dans un dossier"],

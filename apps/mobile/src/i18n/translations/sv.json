@@ -2572,6 +2572,8 @@
   "7b91f1dff48bbdf3": ["Kunde inte spara ändringen av ", ["name"]],
   "3d82e47755a19e14": ["Ta bort ", ["name"], "?"],
   "e1fe752d0bed1cec": "Kommandon kan inte längre använda det. Återkalla även nyckeln där den skapades, eftersom en sandlåda fortfarande kan ha en kopia. Du kan lägga till det igen på webben eller i datorappen.",
+  "6a8b45377cbe1a20": "T3 Code fortsätter att dölja det och utelämnar filer som innehåller det när arbetet sparas eller pushas, så länge en sandlåda eller en sparad version fortfarande kan ha det.",
+  "9808798485d9eb72": "Ta bort, ingen hemlighet",
   "8da524b4bb310141": "Ta bort",
   "6b790262919a7486": [
     [
@@ -7636,6 +7638,7 @@
       }
     ]
   ],
+  "f9a62d8fc9b63faf": [["path"], " (innehåller ", ["name"], ", ett sparat värde som togs bort eller ersattes)"],
   "9a13e448e4e4b034": [["path"], " (innehåller det sparade värdet ", ["name"], ")"],
   "358f554bb09029ed": "Servern kunde inte läsa sina uppgifter om sandlådor.",
   "bb7a26ba59c29ef6": "Den här tråden har inte åtkomst till den sandlådan. En administratör kan ge den.",

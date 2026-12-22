@@ -2700,6 +2700,8 @@
   "7b91f1dff48bbdf3": ["Nie udało się zapisać zmiany ", ["name"]],
   "3d82e47755a19e14": ["Usunąć ", ["name"], "?"],
   "e1fe752d0bed1cec": "Polecenia nie będą już mogły jej używać. Unieważnij też klucz tam, gdzie go utworzono, bo piaskownica może nadal zawierać kopię. Możesz dodać ją ponownie w przeglądarce lub aplikacji na komputerze.",
+  "6a8b45377cbe1a20": "T3 Code nadal ją ukrywa i pomija pliki, które ją zawierają, przy zapisywaniu i wypychaniu, dopóki piaskownica lub zapis może ją jeszcze zawierać.",
+  "9808798485d9eb72": "Usuń, to nie był sekret",
   "8da524b4bb310141": "Usuń",
   "6b790262919a7486": [
     [
@@ -8428,6 +8430,7 @@
       }
     ]
   ],
+  "f9a62d8fc9b63faf": [["path"], " (zawiera ", ["name"], ", zapisaną wartość, którą usunięto lub zastąpiono)"],
   "9a13e448e4e4b034": [["path"], " (zawiera zapisaną wartość ", ["name"], ")"],
   "358f554bb09029ed": "Serwer nie mógł odczytać swoich danych o piaskownicach.",
   "bb7a26ba59c29ef6": "Ten wątek nie ma dostępu do tej piaskownicy. Administrator może go przyznać.",

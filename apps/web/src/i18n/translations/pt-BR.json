@@ -19069,6 +19069,8 @@
     "?"
   ],
   "f2530ed70e92e765": "Os comandos não poderão mais usá-lo. Revogue também a chave onde ela foi criada, pois um sandbox ainda pode ter uma cópia.",
+  "c225bc736117ecf6": "O T3 Code continua a ocultá-lo e deixa os arquivos que o contêm fora dos salvamentos e pushes enquanto um sandbox ou salvamento ainda puder tê-lo.",
+  "ab7a5e8eb9bcd3eb": "Não era um segredo: parar de procurá-lo",
   "0d5b3b39f92c04e4": "Remover provedor",
   "7702fc857b2ebb7c": [
     "Nada lê de ",
@@ -25230,6 +25232,7 @@
       }
     ]
   ],
+  "f9a62d8fc9b63faf": [["path"], " (contém ", ["name"], ", um valor salvo que foi removido ou substituído)"],
   "9a13e448e4e4b034": [["path"], " (contém o valor salvo ", ["name"], ")"],
   "358f554bb09029ed": "O servidor não conseguiu ler seus registros de sandboxes.",
   "bb7a26ba59c29ef6": "Este thread não tem acesso a esse sandbox. Um administrador pode concedê-lo.",
@@ -25342,6 +25345,9 @@
   "8e052dbae6bb304d": "Por quanto tempo",
   "a58f34fd5523a6b8": "Voltar",
   "98c4241702fd8c7f": "Durante",
+  "f3024eaaddb25898": ["Se ", ["name"], " não era um segredo, o T3 Code pode parar de procurá-lo."],
+  "3dd4560d15f789f2": ["Parar de procurar ", ["name"]],
+  "1de86ef630733882": "Parar de procurá-lo",
   "7d460f67fb1fbbd8": ["Sandboxes, ", ["machine"]],
   "e6ff6b53d52bd4dd": "Requer acesso de administrador",
   "b02f9542743cf457": [["provider"], " em ", ["machine"]],
@@ -25754,6 +25760,8 @@
   ],
   "b43d810c3c1e3461": "Um arquivo",
   "4f6a209486e62341": ["Está no commit ", ["commit"], "."],
+  "b26052a91a2c6c58": ["Ele contém ", ["name"], ", um valor salvo que foi removido ou substituído."],
+  "a916d82866d15024": ["Ele contém o valor salvo ", ["name"], "."],
   "0b16064d86bd94d8": [["branch"], " tem outros commits"],
   "f81f53bc93592045": "Escolha outro nome.",
   "38bb5aaf837a0719": [["branch"], " está em uso em um checkout"],

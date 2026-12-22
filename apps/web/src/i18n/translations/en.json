@@ -18815,6 +18815,8 @@
     "?"
   ],
   "f2530ed70e92e765": "Commands can no longer use it. Also revoke the key where it came from, since a sandbox can still hold a copy.",
+  "c225bc736117ecf6": "T3 Code goes on hiding it, and keeps files that hold it out of saves and pushes, for as long as a sandbox or save can still have it.",
+  "ab7a5e8eb9bcd3eb": "It wasn’t a secret: stop looking for it",
   "0d5b3b39f92c04e4": "Remove provider",
   "7702fc857b2ebb7c": [
     "Nothing reads from ",
@@ -24905,6 +24907,7 @@
       }
     ]
   ],
+  "f9a62d8fc9b63faf": [["path"], " (holds ", ["name"], ", a saved value that was removed or replaced)"],
   "9a13e448e4e4b034": [["path"], " (holds the saved value ", ["name"], ")"],
   "358f554bb09029ed": "The server couldn’t read its sandbox records.",
   "bb7a26ba59c29ef6": "This thread has no access to that sandbox. An admin can grant it.",
@@ -25010,6 +25013,9 @@
   "8e052dbae6bb304d": "How long",
   "a58f34fd5523a6b8": "Back",
   "98c4241702fd8c7f": "For",
+  "f3024eaaddb25898": ["If ", ["name"], " wasn’t a secret, T3 Code can stop looking for it."],
+  "3dd4560d15f789f2": ["Stop looking for ", ["name"]],
+  "1de86ef630733882": "Stop looking for it",
   "7d460f67fb1fbbd8": ["Sandboxes, ", ["machine"]],
   "e6ff6b53d52bd4dd": "Needs administrator access",
   "b02f9542743cf457": [["provider"], " on ", ["machine"]],
@@ -25405,6 +25411,8 @@
   "fc54f84ccdcf7155": ["The earlier branch stays as it is. These commits go to ", ["branch"], "."],
   "b43d810c3c1e3461": "A file",
   "4f6a209486e62341": ["It is in commit ", ["commit"], "."],
+  "b26052a91a2c6c58": ["It holds ", ["name"], ", a saved value that was removed or replaced."],
+  "a916d82866d15024": ["It holds the saved value ", ["name"], "."],
   "0b16064d86bd94d8": [["branch"], " has other commits"],
   "f81f53bc93592045": "Choose another name.",
   "38bb5aaf837a0719": [["branch"], " is checked out"],

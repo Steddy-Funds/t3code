@@ -2607,6 +2607,8 @@
   "7b91f1dff48bbdf3": ["Impossible d’enregistrer la modification de ", ["name"]],
   "3d82e47755a19e14": ["Supprimer ", ["name"], " ?"],
   "e1fe752d0bed1cec": "Les commandes ne pourront plus l’utiliser. Révoquez aussi la clé là où elle a été créée, car un bac à sable peut encore en contenir une copie. Vous pourrez l’ajouter à nouveau sur le web ou l’application de bureau.",
+  "6a8b45377cbe1a20": "T3 Code continue de la masquer et d’exclure des sauvegardes et des push les fichiers qui la contiennent, tant qu’un bac à sable ou une sauvegarde peut encore l’avoir.",
+  "9808798485d9eb72": "Supprimer, pas un secret",
   "8da524b4bb310141": "Supprimer",
   "6b790262919a7486": [
     [
@@ -7753,6 +7755,7 @@
       }
     ]
   ],
+  "f9a62d8fc9b63faf": [["path"], " (contient ", ["name"], ", une valeur enregistrée qui a été supprimée ou remplacée)"],
   "9a13e448e4e4b034": [["path"], " (contient la valeur enregistrée ", ["name"], ")"],
   "358f554bb09029ed": "Le serveur n’a pas pu lire ses données sur les bacs à sable.",
   "bb7a26ba59c29ef6": "Ce fil n’a pas accès à ce bac à sable. Un administrateur peut le lui accorder.",

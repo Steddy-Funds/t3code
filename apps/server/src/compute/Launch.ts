@@ -157,11 +157,11 @@ function leftOutText({ leftOut, binding }: ComputeSessionContext) {
     has("link", "repository")
       ? "Nobody can have a link or repository like that saved. Let Git ignore it if it can be made again. If work in it would be lost, tell the user."
       : "",
-    leftOut.files.some(({ savedValue }) => savedValue)
+    leftOut.files.some(({ savedValue, savedValueRetired }) => savedValue && !savedValueRetired)
       ? "Nobody can have a file saved that holds a saved value. Do not commit it either: T3 would refuse to push. Take the value out and have the program read the environment variable."
       : "",
     leftOut.files.some(({ savedValueRetired }) => savedValueRetired)
-      ? "If a removed or replaced value is an ordinary word in this project and no secret, tell the user: where T3 lists the file, they can say that it wasn't a secret."
+      ? "Nobody can have a file saved either that holds a removed or replaced value, and T3 refuses to push it. Take that value out. If it is an ordinary word in this project and no secret, leave the file as it is and tell the user: where T3 lists the file, they can say that it wasn't a secret."
       : "",
   ]
     .filter(Boolean)

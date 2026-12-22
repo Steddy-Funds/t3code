@@ -18929,6 +18929,8 @@
     "?"
   ],
   "f2530ed70e92e765": "Kommandon kan inte längre använda det. Återkalla även nyckeln där den skapades, eftersom en sandlåda fortfarande kan ha en kopia.",
+  "c225bc736117ecf6": "T3 Code fortsätter att dölja det och utelämnar filer som innehåller det när arbetet sparas eller pushas, så länge en sandlåda eller en sparad version fortfarande kan ha det.",
+  "ab7a5e8eb9bcd3eb": "Det var ingen hemlighet: sluta leta efter det",
   "0d5b3b39f92c04e4": "Ta bort leverantör",
   "7702fc857b2ebb7c": [
     "Inget läser från ",
@@ -25044,6 +25046,7 @@
       }
     ]
   ],
+  "f9a62d8fc9b63faf": [["path"], " (innehåller ", ["name"], ", ett sparat värde som togs bort eller ersattes)"],
   "9a13e448e4e4b034": [["path"], " (innehåller det sparade värdet ", ["name"], ")"],
   "358f554bb09029ed": "Servern kunde inte läsa sina uppgifter om sandlådor.",
   "bb7a26ba59c29ef6": "Den här tråden har inte åtkomst till den sandlådan. En administratör kan ge den.",
@@ -25149,6 +25152,9 @@
   "8e052dbae6bb304d": "Hur länge",
   "a58f34fd5523a6b8": "Tillbaka",
   "98c4241702fd8c7f": "I",
+  "f3024eaaddb25898": ["Om ", ["name"], " inte var en hemlighet kan T3 Code sluta leta efter det."],
+  "3dd4560d15f789f2": ["Sluta leta efter ", ["name"]],
+  "1de86ef630733882": "Sluta leta efter det",
   "7d460f67fb1fbbd8": ["Sandlådor, ", ["machine"]],
   "e6ff6b53d52bd4dd": "Kräver administratörsåtkomst",
   "b02f9542743cf457": [["provider"], " på ", ["machine"]],
@@ -25561,6 +25567,8 @@
   ],
   "b43d810c3c1e3461": "En fil",
   "4f6a209486e62341": ["Den finns i commit ", ["commit"], "."],
+  "b26052a91a2c6c58": ["Den innehåller ", ["name"], ", ett sparat värde som togs bort eller ersattes."],
+  "a916d82866d15024": ["Den innehåller det sparade värdet ", ["name"], "."],
   "0b16064d86bd94d8": [["branch"], " har andra commits"],
   "f81f53bc93592045": "Välj ett annat namn.",
   "38bb5aaf837a0719": [["branch"], " är utcheckad"],

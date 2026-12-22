@@ -23,6 +23,8 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { nextMessageIds } from "../compute/SwitchMessage.ts";
+import { WORKSPACE_PREPARATION_INPUT } from "./WorkspacePreparation.ts";
 
 it.effect.each([
   "queued",
@@ -41,18 +43,28 @@ it.effect.each([
   "running-resume",
   "starting-agent",
   "starting-merged",
+  "queued-own-next",
+  "preparing-own-next",
+  "preparing-sandbox-own-next",
+  "starting-own-next",
 ] as const)("recovers $0 work after restart", (scenario) => {
   const status = scenario.startsWith("starting")
     ? "starting"
     : scenario.startsWith("running")
       ? "running"
-      : scenario === "preparing-sandbox"
+      : scenario.startsWith("preparing")
         ? "preparing"
-        : scenario;
+        : "queued";
+  // What an agent that changed places left itself to go on with.
+  const ownNext = scenario.endsWith("own-next");
+  const inSandbox = scenario.startsWith("preparing-sandbox");
   const ended = scenario === "preparing-sandbox" ? "failed" : "cancelled";
-  const resent = scenario === "starting-scheduled" || scenario === "running-delegated";
+  const resent =
+    scenario === "starting-scheduled" ||
+    scenario === "running-delegated" ||
+    (ownNext && status !== "queued");
   const terminalized =
-    status === "preparing" ||
+    (status === "preparing" && !ownNext) ||
     scenario === "starting-own-request" ||
     scenario === "starting-steered" ||
     scenario === "running-delegated-capped" ||
@@ -66,6 +78,9 @@ it.effect.each([
       ? DateTime.makeUnsafe("2026-11-01T19:34:40.403Z")
       : null;
   const threadId = ThreadId.make("thread_queued_restart");
+  const userMessageId = ownNext
+    ? nextMessageIds(threadId, "asked").messageId
+    : MessageId.make("message_queued_restart");
   const runId = RunId.make("run_queued_restart");
   const attemptId = RunAttemptId.make("attempt_queued_restart");
   const steeredAttemptId = RunAttemptId.make("attempt_queued_restart_steered");
@@ -108,8 +123,9 @@ it.effect.each([
         ]
       : [],
     providerSessions: [],
-    providerThreads:
-      scenario === "preparing-sandbox" ? [{ id: "provider-thread", driver: "codex" }] : [],
+    providerThreads: inSandbox
+      ? [{ id: "provider-thread", driver: "codex" }]
+      : [],
     providerTurns:
       scenario === "starting-steered"
         ? [
@@ -127,10 +143,10 @@ it.effect.each([
         startedAt,
         rootNodeId,
         activeAttemptId: attemptId,
-        userMessageId: MessageId.make("message_queued_restart"),
+        userMessageId,
         queuePosition: 1,
         providerInstanceId: ProviderInstanceId.make("codex"),
-        ...(scenario === "preparing-sandbox"
+        ...(inSandbox
           ? { place: "sandbox", providerThreadId: "provider-thread" }
           : {}),
         ...(scenario === "running-resume"
@@ -178,11 +194,12 @@ it.effect.each([
     ],
     subagents: [],
     messages:
-      status === "starting" || status === "running"
+      status === "starting" || status === "running" || ownNext
         ? [
             {
-              id: MessageId.make("message_queued_restart"),
-              ...(scenario.startsWith("running-delegated")
+              id: userMessageId,
+              ...(ownNext ? { notification: { kind: "test" } } : {}),
+              ...(ownNext || scenario.startsWith("running-delegated")
                 ? { createdBy: "agent", creationSource: "mcp" }
                 : scenario === "running-resume"
                   ? { createdBy: "agent", creationSource: "server" }
@@ -210,7 +227,18 @@ it.effect.each([
               status: "completed",
             },
           ]
-        : // A run that opens with two messages carries a queued agent message merged into its turn.
+        : ownNext && status === "preparing"
+          ? [
+              {
+                id: "item:wait",
+                type: "command_execution",
+                input: WORKSPACE_PREPARATION_INPUT,
+                runId,
+                nodeId: rootNodeId,
+                status: "running",
+              },
+            ]
+          : // A run that opens with two messages carries a queued agent message merged into its turn.
           ["message_queued_restart", "message_merged_restart"]
             .slice(0, scenario === "starting-merged" ? 2 : scenario === "starting-agent" ? 1 : 0)
             .map((messageId) => ({
@@ -281,6 +309,11 @@ it.effect.each([
     const command = committedInput;
     assert.isNotNull(command);
     if (command === null) return;
+    if (scenario === "queued-own-next") {
+      // Nothing was cut that would let it go later, so it isn't held.
+      assert.isEmpty(command.events.filter(({ type }) => type === "run.updated"));
+      return;
+    }
     const runEvent = command.events.find((event) => event.type === "run.updated");
     const attemptEvent = command.events.find((event) => event.type === "run-attempt.updated");
     const nodeEvent = command.events.find((event) => event.type === "node.updated");
@@ -293,6 +326,16 @@ it.effect.each([
       written.map((effect) => effect.request),
       resent ? [{ type: "provider-turn.start", runId }] : [],
     );
+    if (ownNext) {
+      assert.notProperty(runEvent?.payload, "workspacePreparation");
+      assert.notProperty(runEvent?.payload, "place");
+      // Its wait is over, once, and is no background work its agent hears it lost.
+      const items = command.events.filter(({ type }) => type === "turn-item.updated");
+      assert.deepEqual(
+        items.map(({ payload }) => "status" in payload && payload.status),
+        status === "preparing" ? ["cancelled"] : [],
+      );
+    }
     if (terminalized) {
       assert.equal(
         attemptEvent?.type === "run-attempt.updated" ? attemptEvent.payload.status : null,

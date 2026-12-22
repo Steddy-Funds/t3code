@@ -69,7 +69,7 @@ import {
   recoverPreparations,
 } from "./Controller.ts";
 import { failure, fingerprint, publicResult, ref } from "./Core.ts";
-import { newsText, returnedText, returnProblemText } from "./Launch.ts";
+import { newsText, returnedText, returnProblemText, takenBackText } from "./Launch.ts";
 import { closeEnded, recordStatus } from "./Jobs.ts";
 import { rawTarget } from "./Policy.ts";
 import { ownMachine, rawHost } from "./RawHost.ts";
@@ -257,6 +257,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     inTurn: false,
     children: [] as string[],
     committed: true,
+    uncommitted: 0,
     whileSaving: Effect.void as Effect.Effect<void, ComputeFailure>,
     whileRestoring: Effect.void as Effect.Effect<void, ComputeFailure>,
   };
@@ -524,7 +525,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
             applied,
             commits: [],
             ciFiles: [],
-            uncommitted: 0,
+            uncommitted: state.uncommitted,
             problems: [],
           };
         }),
@@ -1585,12 +1586,103 @@ it.effect.each(["unsaved", "no_answer", "denied"] as const)(
         newsText((yield* service.session(owner, { threadId }))!),
         "This thread did not switch to the machine",
       );
-      const again = switchTo(made, "machine", "again");
+      // Under its old id too: an agent that repeats its call asks anew.
+      const again = switchTo(made, "machine", "first");
       if (reason === "denied") return assert.equal((yield* again.pipe(Effect.flip)).code, "denied");
       state.whileSaving = Effect.void;
       yield* again;
       assert.isNotNull(yield* service.applySwitch(threadId));
       assert.isNull((yield* status).binding);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["machine", "sandbox"] as const)(
+  "tells an agent once that a person took back its switch to a %s",
+  (to) =>
+    Effect.gen(function* () {
+      const made = yield* movable;
+      const { service, status, store, binding } = made;
+      if (to === "sandbox") {
+        yield* switchTo(made, "machine", "there");
+        yield* service.applySwitch(threadId);
+      }
+      yield* switchTo(made, to, "asked");
+      const { revision: bindingRevision } = yield* status;
+      const taken = { threadId, bindingRevision, clientRequestId: "no", to: null };
+      yield* service.switchTo(admin, taken);
+      assert.isNull(yield* service.applySwitch(threadId));
+      assert.isFalse(yield* service.returning(threadId));
+      if (to === "sandbox") {
+        const { takenBack } = yield* service.returned(threadId);
+        assert.include(takenBackText(takenBack), "The user took back the return to a sandbox");
+        return;
+      }
+      const news = Effect.map(service.session(owner, { threadId }), (now) => newsText(now!));
+      assert.include(yield* news, "The user took back the switch to the machine");
+      yield* TestClock.adjust("1 second");
+      yield* store.runs.insert({
+        ...runOf(threadId),
+        attemptId: RunAttemptId.make("told"),
+        startedAtMs: yield* Clock.currentTimeMillis,
+        target: binding.target,
+      });
+      assert.notInclude(yield* news, "took back");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("keeps a sandbox the user made, which its thread leaves only with all committed", () =>
+  Effect.gen(function* () {
+    const { service, state, calls } = yield* fixture([docker]);
+    yield* service.bind(owner, bind);
+    const status = service.binding(owner, { threadId });
+    const leave = Effect.fnUntraced(function* (clientRequestId: string) {
+      const { revision: bindingRevision } = yield* status;
+      const asked = { threadId, bindingRevision, clientRequestId, reason: "Needs Docker" };
+      yield* service.switchTo(owner, { ...asked, to: "machine" });
+      return yield* service.applySwitch(threadId);
+    });
+    state.uncommitted = 2;
+    assert.deepEqual(yield* service.stranded(threadId), { uncommitted: 2, commitsLeft: false });
+    assert.isNull(yield* leave("early"));
+    assert.equal((yield* status).switching?.problem?.reason, "one_way");
+
+    state.uncommitted = 0;
+    assert.isNotNull(yield* leave("committed"));
+    assert.isNull((yield* status).binding);
+    assert.isTrue((yield* service.returned(threadId)).oneWay);
+    yield* TestClock.adjust("10 seconds");
+    assert.notInclude(calls, "stop");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["saved", "never saved"] as const)(
+  "says what went with a sandbox that had ended before the switch, %s",
+  (files) =>
+    Effect.gen(function* () {
+      const made = yield* movable;
+      const { service, state, store, binding } = made;
+      if (files === "saved") {
+        state.leftOut = [{ root: 0, path: "model.bin", reason: "size", sizeBytes: 48e6 }];
+        const save = { threadId, bindingRevision: binding.revision, clientRequestId: "save" };
+        yield* service.capture(owner, save);
+      }
+      yield* TestClock.adjust("1 second");
+      yield* store.runs.insert({
+        ...runOf(threadId),
+        attemptId: RunAttemptId.make("later"),
+        startedAtMs: now,
+        endedAtMs: yield* Clock.currentTimeMillis,
+        outcome: "succeeded",
+        target: binding.target,
+      });
+      state.targets = [];
+      yield* service.list(owner, { threadId });
+      yield* switchTo(made, "machine", "there");
+      assert.isNotNull(yield* service.applySwitch(threadId));
+      const news = returnedText(yield* service.returned(threadId), "/project", null);
+      if (files === "never saved") return assert.include(news, "nothing in it was ever saved");
+      assert.include(news, "Later changes are gone");
+      assert.include(news, "model.bin");
     }).pipe(Effect.provide(layer)),
 );
 

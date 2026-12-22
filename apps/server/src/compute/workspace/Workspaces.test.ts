@@ -477,7 +477,8 @@ describe("ComputeWorkspaces", () => {
           .prepare(revision.access, { ...chosen, branch: "a..b" })
           .pipe(Effect.flip);
         assert.strictEqual(invalid.code, "denied");
-        yield* workspaces.prepare(revision.access, chosen);
+        const { startCommit, startBranch } = yield* workspaces.prepare(revision.access, chosen);
+        assert.deepEqual([startCommit, startBranch], [commit, chosen.branch]);
         assert.strictEqual(git(revision.root, "rev-parse", "HEAD").trim(), commit);
         assert.strictEqual(git(revision.root, "branch", "--show-current").trim(), chosen.branch);
         assert.strictEqual(text(revision.root, "run.sh"), "echo hi\n");

@@ -1612,12 +1612,28 @@ effectIt.effect.each(["admitted", "denied", "ended"] as const)(
 );
 
 effectIt.effect.each([
-  ["the commits it brought", "worktree", "t3/parser", { baseRef: "t3/parser~0" }],
-  ["the project's branch", "worktree", undefined, { baseRef: "main", startFromOrigin: true }],
-  ["no worktree", "local", "t3/parser", null],
+  [
+    "the commits it brought",
+    "worktree",
+    { branch: "t3/parser", start: { commit: "a".repeat(40), branch: "release" } },
+    { baseRef: "t3/parser~0", mergesInto: "release" },
+  ],
+  [
+    "the commit of its sandbox",
+    "worktree",
+    { start: { commit: "a".repeat(40), branch: "release" } },
+    { baseRef: "a".repeat(40), mergesInto: "release" },
+  ],
+  [
+    "a detached commit",
+    "worktree",
+    { start: { commit: "a".repeat(40) } },
+    { baseRef: "a".repeat(40) },
+  ],
+  ["no worktree", "local", { branch: "t3/parser" }, null],
 ] as const)(
   "a thread that left its sandbox starts from %s where new threads start in: %s",
-  ([, defaultThreadEnvMode, branch, base]) =>
+  ([, defaultThreadEnvMode, left, base]) =>
     Effect.gen(function* () {
       const harness = makeLocalCommandHarness({
         text: "Go on with the parser",
@@ -1626,7 +1642,7 @@ effectIt.effect.each([
         returned: () =>
           Effect.succeed({
             machine: "Workshop",
-            ...(branch && { branch }),
+            ...left,
             switched: { name: "Workshop", sinceMs: 0 },
           }),
       });

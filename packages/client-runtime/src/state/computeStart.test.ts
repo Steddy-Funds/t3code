@@ -21,6 +21,7 @@ import {
   computePlace,
   scheduledTaskPlace,
   computeSandboxesLeft,
+  computeSwitchCost,
   computeSwitchNote,
   sandboxStartCopy,
 } from "./computeStart.ts";
@@ -126,6 +127,17 @@ it("counts how long a sandbox is idle in whole minutes", () => {
   expect(idle(60_000)).toBe("Idle 1 min");
 });
 
+it("says before a switch what an ended sandbox takes with it", () => {
+  const cost = (status: Parameters<typeof computeSwitchCost>[0]) =>
+    computeSwitchCost(status, "Workshop", String, mSource);
+  expect(cost({ connection: "connected", changedSinceSave: true })).toBe(
+    "The next message runs on Workshop. The sandbox is saved for when the thread goes back.",
+  );
+  expect(cost({ connection: "stopped", changedSinceSave: true })).toBe(
+    "The next message runs on Workshop. Its sandbox ended before anything was saved, so its files are lost.",
+  );
+});
+
 it("says that a thread works on the machine only while it does", () => {
   const onMachine = { name: "Workshop", sinceMs: 0, uncommitted: 1, withheldCount: 2 };
   const noteOf = (status: Pick<ComputeBindingStatus, "binding" | "switching">) =>
@@ -143,6 +155,17 @@ it("says that a thread works on the machine only while it does", () => {
     detail:
       "Still at work in the same files: Parser tests, Docs. What they change after the switch doesn’t come along.",
   });
+  const lost = { ...onMachine, uncommitted: 0, withheldCount: 0, savedAtMs: 7, lost: {} };
+  expect(
+    computeSwitchNote(
+      { binding: null, onMachine: lost, oneWay: true },
+      "Workshop",
+      (at) => `time ${at}`,
+      mSource,
+    )?.detail,
+  ).toBe(
+    "Not in a sandbox. Its sandbox ended and is saved up to time 7. Later changes are lost. It can go back to a sandbox once Create without asking is on.",
+  );
   // A sandbox that got other files leaves the saved ones for later.
   const binding = { state: "bound" } as ComputeBinding;
   expect(noteOf({ binding })).toBeNull();

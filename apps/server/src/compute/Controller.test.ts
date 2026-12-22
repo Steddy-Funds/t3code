@@ -434,6 +434,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
           verifiedAtMs: now,
         }),
       projectFolder: () => Effect.succeed("/src"),
+      project: () => Effect.succeed({ id: ProjectId.make("project"), title: "Project" }),
       branchName: (_threadId, name = state.title) => Effect.succeed(`t3/${name}`),
       branch: (_threadId, branch) =>
         Effect.succeed({
@@ -838,6 +839,8 @@ it.effect.each(["free", "hourly"] as const)(
       const advised = yield* service.advise(guest, { threadId: guestId });
       assert.deepInclude(advised.sandboxes[0], {
         shared: true,
+        project: "Project",
+        sameProject: true,
         readingAgeSeconds: 10,
         threads: 1,
         threadsOnHost: 1,

@@ -144,6 +144,12 @@ const make = Effect.gen(function* () {
     return { workspaceId, target, roots, revision, snapshotDigest, ...origin };
   });
 
+  const project = Effect.fn("ComputeWorkspaces.project")(function* (threadId: ThreadId) {
+    const { projectId } = yield* storage(projections.getThread(threadId));
+    const found = Option.getOrNull(yield* storage(projects.get(projectId)));
+    return found ? { id: projectId, title: found.title } : yield* failure("not_found", "workspace");
+  });
+
   const projectFolder = Effect.fn("ComputeWorkspaces.projectFolder")(function* (
     threadId: ThreadId,
   ) {
@@ -554,6 +560,7 @@ const make = Effect.gen(function* () {
     capture,
     commits,
     projectFolder,
+    project,
     receive,
     branchName,
     branch,

@@ -35,6 +35,7 @@ import type {
   ComputeWorkspaceId,
   ComputeWorkspaceSource,
   EnvironmentId,
+  ProjectId,
   ProviderInteractionMode,
   RuntimeMode,
   ScheduledTaskId,
@@ -224,6 +225,9 @@ export interface ComputeWorkspacePort {
   ) => Result<ComputeCommits & { readonly pack?: ComputeDigest }>;
   /** Where the thread works on this machine. */
   readonly projectFolder: (threadId: ThreadId) => Result<string>;
+  readonly project: (
+    threadId: ThreadId,
+  ) => Result<{ readonly id: ProjectId; readonly title: string }>;
   /** Gives checked commits to another sandbox. Returns their branch, or null if it had them. */
   readonly receive: (
     access: ComputeWorkspaceAccess,

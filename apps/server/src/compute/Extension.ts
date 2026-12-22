@@ -33,7 +33,7 @@ import { getAdapter, route, transport, type ControllerPorts } from "./Routing.ts
 
 const HOUR = 60 * 60_000;
 /** Counted from its start. */
-const LONGEST = 24 * HOUR;
+const LONGEST = 7 * 24 * HOUR;
 /** The hour it may be quiet, and the one that a new thread needs. */
 const LEFT_IN_USE = 2 * HOUR;
 const STEP = HOUR;

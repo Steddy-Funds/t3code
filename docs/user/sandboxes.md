@@ -71,7 +71,7 @@ Sandboxes made before this version, and folders you give access to yourself, wor
 
 ## When a sandbox ends
 
-A sandbox has a time limit. One that T3 Code started gets more time while it is in use, an hour at a time, until 24 hours after its start or the longest time you allow in **Settings → Environments → Sandboxes**. Each hour counts toward your spending cap before it is added.
+A sandbox has a time limit. One that T3 Code started gets more time while it is in use, an hour at a time, until 7 days after its start or the longest time you allow in **Settings → Environments → Sandboxes**. Each hour counts toward your spending cap before it is added.
 
 T3 Code also stops a sandbox when nobody has used it for 60 minutes, if it is billed by the hour or T3 Code started it for a thread by itself. A sandbox whose threads are all settled stops after 20 minutes, unless a thread comes back to it. The files, commits, local branches, and stashes are saved first. If they can't all be saved, the sandbox runs on until its time is up.
 

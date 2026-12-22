@@ -2390,96 +2390,103 @@ it.effect.each(["hourly", "free", "started", "task", "joined", "left"] as const)
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
-it.effect.each(["paid", "over the cap", "refused", "without an answer", "quiet"] as const)(
-  "gives a sandbox in use more time, up to a day and within the limits: %s",
-  (how) =>
-    Effect.gen(function* () {
-      const { ports, service, start, state, store, calls, requests } = yield* roomy;
-      const hour = 3_600_000;
-      const { policy } = nextBudget;
-      yield* service.setBudget(admin, {
-        ...nextBudget,
-        clientRequestId: "a day",
-        expectedRevision: 2,
-        policy: {
-          ...policy,
-          revision: 3,
-          // Four hours cost 8, and each one after that 2.
-          capMicros: how === "over the cap" ? 9 : 100,
-          endsAtMs: now + 72 * hour,
-          maxTtlSeconds: 48 * 3600,
-          quota: { cpuMillicores: 20_000, memoryBytes: 40 * GIB, diskBytes: 100 * GIB },
-        },
+it.effect.each([
+  "paid",
+  "allowed a day",
+  "over the cap",
+  "refused",
+  "without an answer",
+  "quiet",
+] as const)("gives a sandbox in use more time, up to a week and within the limits: %s", (how) =>
+  Effect.gen(function* () {
+    const { ports, service, start, state, store, calls, requests } = yield* roomy;
+    const hour = 3_600_000;
+    const longest = how === "allowed a day" ? 24 : 7 * 24;
+    const { policy } = nextBudget;
+    yield* service.setBudget(admin, {
+      ...nextBudget,
+      clientRequestId: "ten days",
+      expectedRevision: 2,
+      policy: {
+        ...policy,
+        revision: 3,
+        // Four hours cost 8, and each one after that 2.
+        capMicros: how === "over the cap" ? 9 : 1000,
+        endsAtMs: now + 240 * hour,
+        maxTtlSeconds: (how === "allowed a day" ? 24 : 240) * 3600,
+        quota: { cpuMillicores: 20_000, memoryBytes: 40 * GIB, diskBytes: 100 * GIB },
+      },
+    });
+    state.hourlyMicros = 1;
+    yield* start(threadId);
+    const { binding, revision: bindingRevision } = yield* service.binding(owner, { threadId });
+    const { target } = binding!;
+    const at = Effect.fnUntraced(function* (hours: number) {
+      yield* TestClock.setTime(now + hours * hour);
+      const { value } = (yield* store.targets.get(target.targetId))!;
+      const { committedMicros, reservedMicros } = (yield* store.budget.get(1))!.value;
+      return [(value.expiresAtMs! - now) / hour, committedMicros, reservedMicros];
+    });
+    const work = Effect.fnUntraced(function* (clientRequestId: string) {
+      const time = yield* Clock.currentTimeMillis;
+      const { value, version } = (yield* store.targets.get(target.targetId))!;
+      const seen = { ...sample, sampledAtMs: time, receivedAtMs: time };
+      const live = { ...value, channelReady: true, lastPingAtMs: time, sample: seen };
+      yield* store.targets.replace(live, version);
+      yield* service.dispatch(owner, {
+        threadId,
+        bindingRevision,
+        clientRequestId,
+        operation: { kind: "exec", cwd: ".", command: "build" },
       });
-      state.hourlyMicros = 1;
-      yield* start(threadId);
-      const { binding, revision: bindingRevision } = yield* service.binding(owner, { threadId });
-      const { target } = binding!;
-      const at = Effect.fnUntraced(function* (hours: number) {
-        yield* TestClock.setTime(now + hours * hour);
-        const { value } = (yield* store.targets.get(target.targetId))!;
-        const { committedMicros, reservedMicros } = (yield* store.budget.get(1))!.value;
-        return [(value.expiresAtMs! - now) / hour, committedMicros, reservedMicros];
-      });
-      const work = Effect.fnUntraced(function* (clientRequestId: string) {
-        const time = yield* Clock.currentTimeMillis;
-        const { value, version } = (yield* store.targets.get(target.targetId))!;
-        const seen = { ...sample, sampledAtMs: time, receivedAtMs: time };
-        const live = { ...value, channelReady: true, lastPingAtMs: time, sample: seen };
-        yield* store.targets.replace(live, version);
-        yield* service.dispatch(owner, {
-          threadId,
-          bindingRevision,
-          clientRequestId,
-          operation: { kind: "exec", cwd: ".", command: "build" },
-        });
-        const { command } = requests.at(-1)!;
-        assert.deepInclude(command, { kind: "dispatch", expiresAtMs: now + 24 * hour });
-      });
-      if (how !== "quiet") yield* work("first");
-      const refusals: Refusals = new Map();
-      yield* reclaim(
-        ports,
-        new Map(),
-        new Map(),
-        () => Effect.fail(failure("unavailable", "channel")),
-        refusals,
-      ).stopUnused.pipe(Effect.forkScoped);
-      const told = makeController(ports, undefined, refusals).binding(owner, { threadId });
-      const asked = () => calls.filter((call) => call.startsWith("extend"));
+      const { command } = requests.at(-1)!;
+      assert.deepInclude(command, { kind: "dispatch", expiresAtMs: now + longest * hour });
+    });
+    if (how !== "quiet") yield* work("first");
+    const refusals: Refusals = new Map();
+    yield* reclaim(
+      ports,
+      new Map(),
+      new Map(),
+      () => Effect.fail(failure("unavailable", "channel")),
+      refusals,
+    ).stopUnused.pipe(Effect.forkScoped);
+    const told = makeController(ports, undefined, refusals).binding(owner, { threadId });
+    const asked = () => calls.filter((call) => call.startsWith("extend"));
 
-      assert.deepEqual(yield* at(1.9), [4, 8, 0]);
+    assert.deepEqual(yield* at(1.9), [4, 8, 0]);
+    assert.lengthOf(asked(), 0);
+    if (how === "refused") state.providerRefuses = failure("unavailable", "quota");
+    if (how === "without an answer") state.unknown = true;
+    const after = yield* at(2.05);
+    const { cannotExtend } = yield* told;
+    const paid = how === "paid" || how === "allowed a day";
+    if (how === "quiet" || paid) assert.isUndefined(cannotExtend);
+    else assert.equal(cannotExtend?.reason, how === "over the cap" ? "spending_cap" : "other");
+    if (how === "quiet" || how === "over the cap") {
+      assert.deepEqual(after, [4, 8, 0]);
+      assert.deepEqual(yield* at(3.5), [4, 8, 0]);
       assert.lengthOf(asked(), 0);
-      if (how === "refused") state.providerRefuses = failure("unavailable", "quota");
-      if (how === "without an answer") state.unknown = true;
-      const after = yield* at(2.05);
-      const { cannotExtend } = yield* told;
-      if (how === "quiet" || how === "paid") assert.isUndefined(cannotExtend);
-      else assert.equal(cannotExtend?.reason, how === "over the cap" ? "spending_cap" : "other");
-      if (how === "quiet" || how === "over the cap") {
-        assert.deepEqual(after, [4, 8, 0]);
-        assert.deepEqual(yield* at(3.5), [4, 8, 0]);
-        assert.lengthOf(asked(), 0);
-        return;
-      }
-      if (how === "refused") {
-        assert.deepEqual(after, [4, 8, 0]);
-        assert.deepEqual(asked(), ["extend 5"]);
-        state.providerRefuses = null;
-      }
-      if (how === "without an answer") {
-        assert.deepEqual(after, [4, 10, 0]);
-        state.unknown = false;
-      }
-      assert.deepEqual(yield* at(2.2), [5, 10, 0]);
-      assert.lengthOf(asked(), how === "paid" ? 1 : 2);
-      assert.notProperty(yield* told, "cannotExtend");
-      if (how !== "paid") return;
-      assert.deepEqual(yield* at(4.5), [7, 14, 0]);
-      yield* work("after its first end");
-      assert.deepEqual(yield* at(23.9), [24, 48, 0]);
-      assert.equal(asked().at(-1), "extend 24");
-    }).pipe(Effect.scoped, Effect.provide(layer)),
+      return;
+    }
+    if (how === "refused") {
+      assert.deepEqual(after, [4, 8, 0]);
+      assert.deepEqual(asked(), ["extend 5"]);
+      state.providerRefuses = null;
+    }
+    if (how === "without an answer") {
+      assert.deepEqual(after, [4, 10, 0]);
+      state.unknown = false;
+    }
+    assert.deepEqual(yield* at(2.2), [5, 10, 0]);
+    assert.lengthOf(asked(), paid ? 1 : 2);
+    assert.notProperty(yield* told, "cannotExtend");
+    if (!paid) return;
+    assert.deepEqual(yield* at(4.5), [7, 14, 0]);
+    yield* work("after its first end");
+    assert.deepEqual(yield* at(longest - 0.1), [longest, 2 * longest, 0]);
+    assert.equal(asked().at(-1), `extend ${longest}`);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 it.effect("retains ambiguous create exposure across retries without a second provider call", () =>

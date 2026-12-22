@@ -4,10 +4,12 @@ import {
   type ComputeBudgetPolicy,
   type ComputeCaptureExceptions,
   type ComputeChanges,
+  type ComputeChangesInput,
   type ComputeEligibleTarget,
   ComputeFailure,
   ComputeFailureCode,
   ComputeFailureReason,
+  type ComputeFiles,
   type ComputeInventory,
   type ComputeLeftOut,
   type ComputeProvider,
@@ -20,6 +22,7 @@ import {
   type EnvironmentId,
   type ExecutionEnvironmentCapabilities,
   type OrchestrationV2Run,
+  type ProjectEntry,
   type ScopedThreadRef,
   type ThreadId,
   type VcsStatusResult,
@@ -45,6 +48,7 @@ import {
 import { ACTIVE_RUN, threadInSandbox } from "../worktreeSetup.ts";
 import { createCommandPermissions } from "./commandPermissions.ts";
 import { formatGiB } from "./machineFormat.ts";
+import { revisionedQuery } from "./revisionedQuery.ts";
 import {
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
@@ -167,6 +171,44 @@ export function createComputeEnvironmentAtoms<R, E>(
     staleTimeMs: 0,
     idleTtlMs: 0,
   });
+  /** The top folder and the `open` ones of a thread's sandbox as one tree. A new one is read. */
+  const folders = (
+    environmentId: EnvironmentId,
+    sandbox: ComputeChangesInput,
+    open: Iterable<string>,
+    revision: string,
+  ) => {
+    // A folder comes after the one it is in.
+    const reads = ["", ...[...open].sort()].map((path) => ({
+      path,
+      atom: revisionedQuery(files({ environmentId, input: { ...sandbox, path } }), revision),
+    }));
+    return Atom.readable(
+      (get) => {
+        const entries = new Map<string, ProjectEntry>();
+        const loading = new Set<string>();
+        let truncated = false;
+        let failure: Cause.Cause<unknown> | null = null;
+        let top: ComputeFiles | null = null;
+        for (const { path, atom } of reads) {
+          const result = get(atom);
+          // The folder it is in may no longer have it.
+          if (path !== "" && entries.get(path)?.kind !== "directory") continue;
+          if (result.waiting || AsyncResult.isInitial(result)) loading.add(path);
+          if (AsyncResult.isFailure(result)) failure ??= result.cause;
+          const found = AsyncResult.getOrElse(result, () => null);
+          truncated ||= found?.truncated === true;
+          for (const { name, kind } of found?.entries ?? []) {
+            const at = path === "" ? name : `${path}/${name}`;
+            entries.set(at, { path: at, kind: kind === "directory" ? kind : "file" });
+          }
+          if (path === "") top = found;
+        }
+        return { top, entries: [...entries.values()], loading, truncated, failure };
+      },
+      (refresh) => reads.forEach(({ atom }) => refresh(atom)),
+    );
+  };
   // Sandbox-wide data for administrators only, so nothing of it outlives the view.
   const inventory = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
     label: "compute:inventory",
@@ -237,6 +279,7 @@ export function createComputeEnvironmentAtoms<R, E>(
     run,
     commits,
     files,
+    folders,
     file,
     changes,
     inventory: (environmentId: EnvironmentId) => inventory({ environmentId, input: {} }),

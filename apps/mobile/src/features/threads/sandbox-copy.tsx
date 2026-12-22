@@ -10,8 +10,9 @@ import { View } from "react-native";
 import { AppBar } from "../../components/ui/AppBar";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { useOpenThreadSandboxed } from "../../state/compute";
+import { useOpenThreadSandboxed, useThreadCompute } from "../../state/compute";
 import { environmentIdentitiesAtom } from "../../state/presentation";
+import { SandboxChanges, SandboxFile, SandboxFiles } from "./sandbox-files";
 
 /** Open until the thread's last files or changes screen closes. */
 const hostCopyAtom = Atom.family((threadKey: string) =>
@@ -20,20 +21,28 @@ const hostCopyAtom = Atom.family((threadKey: string) =>
 
 interface ThreadScreenProps {
   readonly route: {
-    readonly params: { readonly environmentId: string; readonly threadId?: string };
+    readonly params: {
+      readonly environmentId: string;
+      readonly threadId?: string;
+      readonly path?: string[];
+      readonly line?: string;
+    };
   };
 }
 
+type SandboxedView = "files" | "file" | "changes";
+
 /**
  * A screen that reads the thread's files from its own machine. A sandboxed thread's are not there,
- * so it opens only after a tap.
+ * so its sandbox's `view` takes the screen's place until a tap opens it.
  */
 export function behindSandbox<Props extends ThreadScreenProps>(
   Screen: ComponentType<Props>,
   title: string | Msg,
+  view: SandboxedView,
 ) {
   return function BehindSandbox(props: Props) {
-    const { environmentId, threadId } = props.route.params;
+    const { environmentId, threadId, path = [], line } = props.route.params;
     return threadId === undefined ? (
       <Screen {...props} />
     ) : (
@@ -43,6 +52,9 @@ export function behindSandbox<Props extends ThreadScreenProps>(
           threadId: ThreadId.make(threadId),
         }}
         title={title}
+        view={view}
+        path={path.join("/")}
+        line={Number(line) || null}
       >
         <Screen {...props} />
       </HostCopy>
@@ -53,22 +65,41 @@ export function behindSandbox<Props extends ThreadScreenProps>(
 function HostCopy({
   threadRef,
   title,
+  view,
+  path,
+  line,
   children,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly title: string | Msg;
+  readonly view: SandboxedView;
+  readonly path: string;
+  readonly line: number | null;
   readonly children: ReactNode;
 }) {
   const gt = useGT();
   const m = useMessages();
   const navigation = useNavigation();
   const sandboxed = useOpenThreadSandboxed(threadRef);
+  const status = useThreadCompute(threadRef);
   const [shown, setShown] = useAtom(hostCopyAtom(scopedThreadKey(threadRef)));
   const machine =
     useAtomValue(environmentIdentitiesAtom).find(
       ({ environmentId }) => environmentId === threadRef.environmentId,
     )?.label ?? gt`This machine`;
   if (!sandboxed || shown) return children;
+  const hostCopy = { label: gt`Open ${{ machine }}’s copy`, open: () => setShown(true) };
+  // While it is being made, the sandbox has nothing to show.
+  if (status?.binding) {
+    const screen = { threadRef, status, binding: status.binding, hostCopy };
+    return view === "changes" ? (
+      <SandboxChanges {...screen} />
+    ) : view === "files" ? (
+      <SandboxFiles {...screen} />
+    ) : (
+      <SandboxFile {...screen} path={path} line={line} />
+    );
+  }
   const back = () => navigation.goBack();
   return (
     <View className="flex-1 bg-sheet">
@@ -79,8 +110,8 @@ function HostCopy({
             variant="plain"
             title={gt`This thread’s files are in its sandbox.`}
             detail={gt`${{ machine }}’s copy doesn’t have its changes.`}
-            actionLabel={gt`Open ${{ machine }}’s copy`}
-            onAction={() => setShown(true)}
+            actionLabel={hostCopy.label}
+            onAction={hostCopy.open}
           />
         </View>
       </ScreenContent>

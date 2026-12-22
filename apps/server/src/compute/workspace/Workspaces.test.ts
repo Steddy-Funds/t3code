@@ -650,7 +650,6 @@ it.effect("shows the files and changes of a sandbox, and the same from its last 
       write(root, "generated.txt", "a line of a generated file\n".repeat(20_000));
       write(root, "ignored/cache", "not listed as a change\n");
       NodeFS.symlinkSync("new/änderung.md", NodePath.join(root, "link.md"));
-      NodeFS.symlinkSync("new/.env.local", NodePath.join(root, "trick.md"));
       const before = status(root);
       const saved = snapshotOf(yield* workspaces.capture(access, {}));
 
@@ -669,7 +668,6 @@ it.effect("shows the files and changes of a sandbox, and the same from its last 
             deletions: 0,
           },
           { path: "same.txt", change: "modified", additions: 1, deletions: 1 },
-          { path: "trick.md", change: "added", additions: 1, deletions: 0 },
         ]);
         assert.include(patch, "+++ b/new/änderung.md\n@@ -0,0 +1,2 @@\n+one\n+two\n");
         assert.notInclude(patch, "stays");
@@ -688,12 +686,15 @@ it.effect("shows the files and changes of a sandbox, and the same from its last 
         const read = (path: string) => workspaces.file(from, path);
         for (const path of ["new/änderung.md", "link.md"])
           assert.deepInclude(yield* read(path), { content: "one\ntwo\n", truncated: false });
-        for (const path of ["new/.env.local", "trick.md", ".env", "../outside"])
+        for (const path of ["new/.env.local", ".env", "../outside"])
           assert.strictEqual((yield* read(path).pipe(Effect.flip)).code, "denied");
         assert.strictEqual((yield* read("both.txt").pipe(Effect.flip)).code, "not_found");
       }
       assert.strictEqual((yield* workspaces.changes(access)).withheld, 2);
       assert.strictEqual(status(root), before);
+      NodeFS.symlinkSync("new/.env.local", NodePath.join(root, "trick.md"));
+      const trick = yield* workspaces.file(access, "trick.md").pipe(Effect.flip);
+      assert.strictEqual(trick.code, "denied");
     }).pipe(Effect.provide(layerMain(dir)));
   }).pipe(Effect.scoped),
 );

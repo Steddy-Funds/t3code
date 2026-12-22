@@ -606,14 +606,20 @@ function NotFoundScreen() {
   );
 }
 
-const ThreadReviewBehindSandbox = behindSandbox(ReviewSheet, msg("Review changes"));
+const ThreadReviewBehindSandbox = behindSandbox(
+  ReviewSheet,
+  msg("Review changes"),
+  "changes",
+);
 const ThreadFilesBehindSandbox = behindSandbox(
   ThreadFilesTreeScreen,
   msg({ context: "screen title, workspace files" })`Files`,
+  "files",
 );
 const ThreadFileBehindSandbox = behindSandbox(
   ThreadFileScreen,
   msg({ context: "screen title, workspace files" })`Files`,
+  "file",
 );
 
 const RootStackConfig = createWorkspaceStackNavigator({

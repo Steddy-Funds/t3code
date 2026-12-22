@@ -47,7 +47,7 @@ A provider you add has **Create without asking** on, unless you turn it off. Whi
 
 With more than one provider, new sandboxes come from the first in the list that has room. Drag to change the order, or choose **Cheapest first** or **Most room first**.
 
-Your spending cap and other limits still apply. The settings show what is in use now. When a new sandbox doesn't fit, T3 Code first stops sandboxes it started that have been quiet for 5 minutes, the longest first. Their threads go on in a new sandbox with their files. To let threads create sandboxes but start on the machine, turn off **Start new threads in a sandbox**.
+Your spending cap and other limits still apply. The settings show what is in use now. When a new sandbox doesn't fit, T3 Code first stops sandboxes it started that have been quiet for 5 minutes, the longest first. Their threads go on in a new sandbox with their files. One whose threads could get no new sandbox now is left alone, as when only the kept starts are left. To let threads create sandboxes but start on the machine, turn off **Start new threads in a sandbox**.
 
 These still run on the machine: threads without a first message, threads that continue in a folder you name, workflow steps, and work a linked machine sends here. A scheduled task saved before you turned this on also stays where it ran, until you choose a sandbox for it. If a scheduled run can't get its sandbox, that run fails with the reason and isn't repeated.
 

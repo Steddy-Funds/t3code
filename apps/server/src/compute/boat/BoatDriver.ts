@@ -310,8 +310,9 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
       const none = noStartsOf(plan, rows, keep, yield* Clock.currentTimeMillis);
       const { maxActiveSandboxes: most, activeSandboxes } = plan;
       const full = typeof most === "number" && (activeSandboxes ?? 0) >= most;
-      if (!none && (full || plan.canStart === false)) return yield* failure("unavailable", "quota");
-      return none;
+      // Stopping one there frees a place.
+      if (!none && full) return yield* failure("unavailable", "quota");
+      return none ?? (plan.canStart === false ? {} : null);
     }),
     quote: Effect.fn("BoatDriver.quote")(function* (input, expiresAtMs) {
       const { product, resources, ttlSeconds, maxCostMicros, policyRevision } = input;

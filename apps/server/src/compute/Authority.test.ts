@@ -79,9 +79,9 @@ const by = {
   agent: { createdBy: "agent" },
   schedule: { createdBy: "user", scheduledTaskId: "task" },
 } as const;
-type Sent = readonly [status: string, by: keyof typeof by];
+type Sent = readonly [status: string, by: keyof typeof by, steeredBy?: keyof typeof by];
 
-it.effect.each<[boolean, string, "user" | "agent", boolean, ReadonlyArray<Sent>]>([
+it.effect.each<[boolean, string, "user" | "agent" | "system", boolean, ReadonlyArray<Sent>]>([
   [true, "a person's thread", "user", true, [["preparing", "person"]]],
   [
     true,
@@ -114,6 +114,19 @@ it.effect.each<[boolean, string, "user" | "agent", boolean, ReadonlyArray<Sent>]
       ["running", "agent"],
     ],
   ],
+  [true, "a person who writes into its turn", "agent", true, [["running", "agent", "person"]]],
+  [false, "an agent that writes into its turn", "agent", true, [["running", "agent", "agent"]]],
+  [
+    true,
+    "an imported thread that goes on by itself",
+    "system",
+    true,
+    [
+      ["completed", "person"],
+      ["running", "agent"],
+    ],
+  ],
+  [false, "one that T3 started", "system", true, [["running", "agent"]]],
   [false, "a schedule's thread", "user", true, [["preparing", "schedule"]]],
   [
     false,
@@ -149,17 +162,28 @@ it.effect.each<[boolean, string, "user" | "agent", boolean, ReadonlyArray<Sent>]
   [false, "a task or a linked machine's thread", "user", false, [["preparing", "agent"]]],
 ])("%s: a plan's kept starts are for %s", ([expected, , createdBy, own, sent]) =>
   Effect.gen(function* () {
-    const messages = sent.map(([, sender], at) => ({ id: `m${at}`, ...by[sender] }));
-    const runs = sent.map(([status], at) => ({ status, ordinal: at + 1, userMessageId: `m${at}` }));
+    const messages = sent.flatMap(([, sender, steeredBy], at) => [
+      { id: `m${at}`, runId: `r${at}`, ...by[sender] },
+      ...(steeredBy ? [{ id: `s${at}`, runId: `r${at}`, ...by[steeredBy] }] : []),
+    ]);
+    const runs = sent.map(([status], at) => ({
+      id: `r${at}`,
+      status,
+      ordinal: at + 1,
+      userMessageId: `m${at}`,
+    }));
     const getThreadRecords = (
       _: ThreadId,
       __: unknown,
-      filter?: { readonly messageIds?: ReadonlyArray<string> },
+      filter?: Partial<Record<"messageIds" | "messageRunIds", ReadonlyArray<string>>>,
     ) =>
       Effect.succeed({
         thread: { createdBy },
         runs,
-        messages: messages.filter(({ id }) => filter?.messageIds?.includes(id)),
+        messages: messages.filter(
+          ({ id, runId }) =>
+            filter?.messageIds?.includes(id) || filter?.messageRunIds?.includes(runId),
+        ),
       });
     const threads = { getThreadRecords } as unknown as Parameters<typeof isPersons>[0];
     assert.equal(yield* isPersons(threads, owner, own), expected);

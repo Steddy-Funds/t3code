@@ -246,7 +246,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     fail: false,
     refuses: null as ComputeFailure | null,
     providerRefuses: null as ComputeFailure | null,
-    persons: true,
+    persons: true as boolean | ThreadId,
     allowCreate: true,
     hourlyMicros: null as number | null,
     whileCreating: Effect.void,
@@ -440,7 +440,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
         }),
       grantScope: () => Effect.fail(failure("denied", "permission")),
       inTurn: () => Effect.sync(() => state.inTurn),
-      isPersons: () => Effect.sync(() => state.persons),
+      isPersons: (id) => Effect.sync(() => state.persons === true || state.persons === id),
       thisMachine: Effect.succeed("Workshop"),
       machines: () => Effect.succeed({ mayAsk: false, machines: [] }),
     },
@@ -1559,7 +1559,18 @@ it.effect("makes room for a new thread by stopping one that has been quiet for a
         made.state.persons = false;
         assert.equal((yield* start.pipe(Effect.flip)).start.problem?.reason, "no_room");
         assert.equal(yield* old, "running");
+        // The other thread would get no new one.
+        made.state.persons = thirdId;
+        assert.equal((yield* start.pipe(Effect.flip)).start.problem?.reason, "no_room");
+        assert.equal(yield* old, "running");
         made.state.persons = true;
+        const { silent } = made.added;
+        for (const { adapterId } of [docker, boat])
+          silent.set(adapterId, failure("unavailable", "signed_out"));
+        assert.equal((yield* start.pipe(Effect.flip)).start.problem?.reason, "no_room");
+        assert.equal(yield* old, "running");
+        // Only asking for a start tells whether there is one.
+        silent.set(boat.adapterId, failure("unavailable", "provider"));
         assert.equal((yield* start).targetName, "next");
         assert.equal(yield* old, "stopping");
         assert.equal(yield* next, "running");

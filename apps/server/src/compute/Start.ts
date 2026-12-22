@@ -22,7 +22,7 @@ import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
-import { allowance, capProblem, readChoices, startProblem } from "./Allowance.ts";
+import { allowance, capProblem, mayStart, readChoices } from "./Allowance.ts";
 import type { bindings } from "./Bindings.ts";
 import { CREATED_ROOT, type capacity } from "./Capacity.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
@@ -381,12 +381,8 @@ export function starts(
     });
     const made = yield* tryAll;
     if (made) return made;
-    // No thread loses its sandbox for a start that its provider would then refuse.
-    const possible = Effect.findFirst(fullFor, (adapter) =>
-      startProblem(ports, threadId, adapter).pipe(
-        Effect.match({ onFailure: () => false, onSuccess: (problem) => problem === null }),
-      ),
-    );
+    // No thread loses its sandbox for a start that is known to be refused.
+    const possible = Effect.findFirst(fullFor, (adapter) => mayStart(ports, threadId, adapter));
     if (full && !stopped() && Option.isSome(yield* possible) && (yield* makeRoom(threadId, full))) {
       firstRefusal = null;
       const again = yield* tryAll;

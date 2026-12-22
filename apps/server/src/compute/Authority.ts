@@ -150,7 +150,7 @@ const OPEN = new Set<OrchestrationV2Run["status"]>([
 
 /**
  * Whether what the thread needs now is for a person: one waits for an answer in it, or started it
- * themselves. `own` is its authority's.
+ * themselves, an imported one too. `own` is its authority's.
  */
 export const isPersons = Effect.fn("ComputePolicy.isPersons")(
   function* (
@@ -167,13 +167,23 @@ export const isPersons = Effect.fn("ComputePolicy.isPersons")(
     });
     const waiting = new Set(open.map((run) => run.userMessageId));
     if (messages.some((message) => waiting.has(message.id) && sentByPerson(message))) return true;
+    // Those sent into a run while it went on.
+    const steered = yield* threads.getThreadRecords(threadId, ["messages"], {
+      messageRunIds: open.map((run) => run.id),
+      messageRoles: ["user"],
+    });
+    if (steered.messages.some(sentByPerson)) return true;
     const queued = new Set(
       runs.filter((run) => run.status === "queued").map((run) => run.userMessageId),
     );
     const scheduled = messages.some(
       (message) => message.scheduledTaskId !== undefined && !queued.has(message.id),
     );
-    return own && thread.createdBy === "user" && !scheduled;
+    const opening = messages.find((message) => message.id === first?.userMessageId);
+    const theirs =
+      thread.createdBy === "user" ||
+      (thread.createdBy === "system" && opening !== undefined && sentByPerson(opening));
+    return own && theirs && !scheduled;
   },
   Effect.mapError(() => failure("unavailable", "storage")),
 );

@@ -8,9 +8,10 @@ import type {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 
-import { goesOn } from "./Allowance.ts";
+import { goesOn, mayStart, readChoices } from "./Allowance.ts";
 import { stopTarget } from "./Capacity.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeService } from "./ComputeService.ts";
@@ -285,6 +286,20 @@ export function reclaim(
     return true;
   });
 
+  /** Whether everyone there may get a start, which `goesOn` doesn't ask the providers. */
+  const allMayStart = Effect.fn("ComputeReclaim.allMayStart")(function* (
+    users: ReadonlyArray<ThreadId>,
+  ) {
+    const choices = (yield* readChoices(ports))?.choices ?? [];
+    for (const user of users) {
+      const found = yield* Effect.findFirst(choices, ({ adapter }) =>
+        mayStart(ports, user, adapter),
+      );
+      if (Option.isNone(found)) return false;
+    }
+    return true;
+  });
+
   /** Since when nobody has used it. */
   const quietSince = Effect.fn("ComputeReclaim.quietSince")(function* (
     target: ComputeSandboxTarget,
@@ -377,7 +392,7 @@ export function reclaim(
         )
           continue;
         const since = yield* quietSince(target, now, doneIdleAfter);
-        if (now - since >= doneIdleAfter) quiet.push({ target, receipt, since });
+        if (now - since >= doneIdleAfter) quiet.push({ target, receipt, users, since });
       }
       quiet.sort((a, b) => a.since - b.since);
       const used = { ...inUse };
@@ -385,6 +400,7 @@ export function reclaim(
       const chosen = [];
       for (const one of quiet) {
         if (fits()) break;
+        if (!(yield* allMayStart(one.users))) continue;
         chosen.push(one);
         for (const key of dimensions) used[key] -= one.receipt.quote?.resources[key] ?? 0;
       }

@@ -146,8 +146,8 @@ export const startProblem = Effect.fn("ComputeAllowance.startProblem")(
     { adapterId, environmentId, provider }: ComputeAdapter,
   ) {
     if (environmentId !== ports.environmentId) {
-      if (provider !== "sbx") return yield* failure("unavailable", "provider");
       yield* transport(ports, environmentId).enrolled(environmentId, adapterId);
+      if (provider !== "sbx") return yield* failure("unavailable", "provider");
       return null;
     }
     const keep = yield* keptStarts(ports.policy, threadId);
@@ -160,6 +160,18 @@ export const startProblem = Effect.fn("ComputeAllowance.startProblem")(
     orElse: () => Effect.fail(failure("unavailable", "provider")),
   }),
 );
+
+/** Whether a start may be possible there for the thread, also where only asking for one can tell. */
+export const mayStart = (ports: ControllerPorts, threadId: ThreadId, adapter: ComputeAdapter) =>
+  startProblem(ports, threadId, adapter).pipe(
+    Effect.match({
+      onSuccess: (problem) => problem === null,
+      onFailure: ({ code, reason }) =>
+        adapter.provider !== "sbx" &&
+        code === "unavailable" &&
+        (reason === "provider" || reason === "quota"),
+    }),
+  );
 
 /** The sandbox T3 would make for the thread now, or the first limit in the way. */
 export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (

@@ -1259,6 +1259,9 @@ it.effect.each(["fails", "hangs"] as const)(
       const third = yield* Effect.forkChild(start(thirdId));
       if (how === "hangs") {
         yield* eventually(Deferred.isDone(hanging));
+        const { binding } = yield* service.binding(owner, { threadId });
+        const stop = { threadId, target: ref(binding!.target), clientRequestId: "stop" };
+        assert.equal((yield* Effect.flip(service.stop(owner, stop))).code, "busy");
         yield* TestClock.adjust("5 minutes");
       }
       assert.equal(yield* Fiber.join(third), "own");
@@ -1267,6 +1270,45 @@ it.effect.each(["fails", "hangs"] as const)(
       assert.notEqual(connection, "stopped");
       assert.isUndefined(sharedWith);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("has threads that start together make no more sandboxes than they need", () =>
+  Effect.gen(function* () {
+    const { start, state, calls } = yield* roomy;
+    const made = () => calls.filter((call) => call === "create").length;
+    const creating = yield* Deferred.make<void>();
+    const answer = yield* Deferred.make<void>();
+    const { whileCreating } = state;
+    state.whileCreating = Deferred.succeed(creating, undefined).pipe(
+      Effect.andThen(Deferred.await(answer)),
+      Effect.andThen(whileCreating),
+    );
+    const first = yield* Effect.forkChild(start(threadId));
+    yield* Deferred.await(creating);
+    const given = yield* Effect.forkChild(start(thirdId));
+    yield* TestClock.adjust("1 second");
+    yield* Fiber.interrupt(given);
+    const next = yield* Effect.forkChild(start(fourthId));
+    yield* TestClock.adjust("1 second");
+    yield* Deferred.succeed(answer, undefined);
+    assert.equal(yield* Fiber.join(next), "box 1");
+    assert.equal(yield* Fiber.join(first), "box 1");
+
+    // One waits here until its time is up, and joins the sandbox that another makes meanwhile.
+    const hanging = yield* Deferred.make<void>();
+    state.whilePreparing = Effect.andThen(Deferred.succeed(hanging, undefined), Effect.never);
+    const late = yield* Effect.forkChild(start(ThreadId.make("late")));
+    yield* eventually(Deferred.isDone(hanging));
+    state.whilePreparing = Effect.void;
+    state.inTurn = true;
+    yield* TestClock.adjust("290 seconds");
+    const at = yield* Clock.currentTimeMillis;
+    state.createdSample = { ...state.createdSample, sampledAtMs: at, receivedAtMs: at };
+    assert.equal(yield* start(ThreadId.make("sixth")), "box 2");
+    yield* TestClock.adjust("10 seconds");
+    assert.equal(yield* Fiber.join(late), "box 2");
+    assert.equal(made(), 2);
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect("stops a start without waiting for its create, whose sandbox is then ended", () =>

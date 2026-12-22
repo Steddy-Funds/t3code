@@ -65,6 +65,7 @@ import {
   transport,
   type ControllerPorts,
 } from "./Routing.ts";
+import { isExpecting, type Arrivals } from "./Sharing.ts";
 
 /** What a thread may do in a sandbox it created. */
 const CREATED_OPERATIONS: ReadonlyArray<ComputeSandboxPermission> = [
@@ -130,6 +131,7 @@ export const stopTarget = Effect.fn("ComputeController.stopTarget")(function* (
 export function capacity(
   ports: ControllerPorts,
   notRunning: ReturnType<typeof jobs>["notRunning"],
+  arrivals: Arrivals = new Map(),
 ) {
   const { store, policy } = ports;
   const readHold = Effect.fn("ComputeController.readHold")(function* (
@@ -502,6 +504,7 @@ export function capacity(
   const stopAs = Effect.fnUntraced(function* (
     input: ComputeStopInput,
     allowed: Effect.Effect<Parameters<typeof route>[1], ComputeFailure>,
+    byPerson = false,
   ) {
     const { threadId, target } = input;
     yield* allowed;
@@ -536,6 +539,8 @@ export function capacity(
           (yield* store.jobs.forTarget(target.targetId)).some(
             ({ value: job }) => !over.has(job.jobId),
           ) ||
+          // After a person's stop they get another one.
+          (!byPerson && isExpecting(arrivals, target, threadId)) ||
           bound.length
         )
           return yield* failure("busy", "lease");
@@ -557,7 +562,7 @@ export function capacity(
       if (!sandboxScope(authority, input.target, "stop")) return yield* failure("denied", "grant");
       return authority;
     });
-    yield* stopAs(input, allowed);
+    yield* stopAs(input, allowed, actor.kind === "client");
   });
 
   /** T3 ends one it made for the thread by itself, whatever the thread may still do. */

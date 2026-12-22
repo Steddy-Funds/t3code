@@ -540,18 +540,31 @@ export function starts(
     return { ...here, ...filled };
   });
 
-  /** Null where it found none with room, or could not start there. Others work there, so it stays. */
-  const join = Effect.fn("ComputeStart.join")(
-    function* (input: ComputeStartInput, start: ComputeSandboxStart) {
-      const chosen = yield* choose(input.threadId).pipe(logged(input.threadId, "choose"));
-      if (!chosen) return null;
-      const { value: target } = yield* required(yield* store.targets.get(chosen.targetId));
-      return yield* enter(input, target, { ...start, provider: target.provider }).pipe(
-        Effect.timeout(JOINS_WITHIN),
+  /** Null where the thread has to make one. Others work in one it can't start in, so that stays. */
+  const join = Effect.fn("ComputeStart.join")(function* (
+    input: ComputeStartInput,
+    start: ComputeSandboxStart,
+  ) {
+    const { threadId } = input;
+    const failed: ComputeTargetRef[] = [];
+    while (true) {
+      const chosen = yield* choose(threadId, failed).pipe(
+        logged(threadId, "choose"),
+        Effect.orElseSucceed(() => null),
       );
-    },
-    (effect, { threadId }) => Effect.catch(effect, () => Effect.as(arrived(threadId), null)),
-  );
+      if (!chosen) return null;
+      const joined = yield* store.targets.get(chosen.targetId).pipe(
+        Effect.flatMap((row) => required(row)),
+        Effect.flatMap(({ value: target }) =>
+          enter(input, target, { ...start, provider: target.provider }),
+        ),
+        Effect.timeout(JOINS_WITHIN),
+        Effect.catch(() => Effect.as(arrived(threadId), null)),
+      );
+      if (joined) return joined;
+      failed.push(chosen);
+    }
+  });
 
   const startSandbox = Effect.fn("ComputeService.startSandbox")(
     function* (input: ComputeStartInput) {

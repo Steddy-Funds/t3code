@@ -29,8 +29,12 @@ const GIB = 1024 ** 3;
 /** The sandbox each thread is on its way to. It counts there from the choice until it is bound. */
 export type Arrivals = Map<ThreadId, ComputeTargetRef>;
 
-export const isExpecting = (arrivals: Arrivals, target: ComputeTargetRef) =>
-  [...arrivals.values()].some((other) => sameTarget(other, target));
+/** Whether a thread is on its way there, other than `besides`. */
+export const isExpecting = (arrivals: Arrivals, target: ComputeTargetRef, besides?: ThreadId) =>
+  [...arrivals].some(([threadId, to]) => threadId !== besides && sameTarget(to, target));
+
+/** Then a thread stops looking for a shared one, however many run. */
+const MOST_FAILED = 2;
 
 /** How many threads can work there. A sandbox reports a little less memory than it was made with. */
 const roomFor = ({ cpuMillicores, memoryBytes }: Omit<ComputeResources, "diskBytes">) =>
@@ -90,6 +94,7 @@ export function sharing({ store, policy }: ControllerPorts, arrivals: Arrivals) 
   const findRoom = Effect.fn("ComputeSharing.findRoom")(function* (
     threadId: ThreadId,
     project: ProjectId | null,
+    failed: ReadonlyArray<ComputeTargetRef>,
   ) {
     const authority = yield* policy.resolve({ kind: "thread", threadId }, threadId);
     const shared = authority.grants.flatMap((grant) =>
@@ -114,6 +119,7 @@ export function sharing({ store, policy }: ControllerPorts, arrivals: Arrivals) 
       const create = made.find((receipt) => receipt.target && sameTarget(receipt.target, target));
       if (
         !shared.some((other) => sameTarget(other, target)) ||
+        failed.some((other) => sameTarget(other, target)) ||
         !create?.threadId ||
         !create.clientRequestId.startsWith(START) ||
         (target.expiresAtMs !== null && target.expiresAtMs - now < LASTS_MS) ||
@@ -135,31 +141,43 @@ export function sharing({ store, policy }: ControllerPorts, arrivals: Arrivals) 
 
   /**
    * Where the thread goes, or null when it has to make a sandbox. Threads that start together wait
-   * for the one that makes theirs. Call `arrived` in the end, whatever became of it.
+   * for the one that makes theirs. Call `arrived` in the end, whatever became of it. `failed` are
+   * those it could not start in.
    */
-  const choose = Effect.fn("ComputeSharing.choose")(function* (threadId: ThreadId) {
+  const choose = Effect.fn("ComputeSharing.choose")(function* (
+    threadId: ThreadId,
+    failed: ReadonlyArray<ComputeTargetRef> = [],
+  ) {
+    const looks = failed.length < MOST_FAILED;
     const project = yield* policy.projectOf(threadId);
     while (true) {
       const choice = yield* choosing.withPermit(
         Effect.gen(function* () {
-          const target = yield* findRoom(threadId, project);
+          const target = looks ? yield* findRoom(threadId, project, failed) : null;
           if (target) {
             arrivals.set(threadId, target);
             return { target };
           }
           const other = [...opening.values()].find(
-            (one) => project !== null && one.project === project && one.expected < roomFor(WANTED),
+            (one) =>
+              looks &&
+              project !== null &&
+              one.project === project &&
+              one.expected < roomFor(WANTED),
           );
           if (other) {
             other.expected++;
-            return { wait: other.ready };
+            return { wait: other };
           }
           opening.set(threadId, { project, ready: yield* Deferred.make<void>(), expected: 1 });
           return { target: null };
         }),
       );
-      if (!choice.wait) return choice.target;
-      yield* Deferred.await(choice.wait);
+      const { wait } = choice;
+      if (!wait) return choice.target;
+      yield* Deferred.await(wait.ready).pipe(
+        Effect.onInterrupt(() => Effect.sync(() => void wait.expected--)),
+      );
     }
   }, publicResult);
 

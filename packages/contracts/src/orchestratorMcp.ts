@@ -61,7 +61,7 @@ import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 export const OrchestratorMcpPlace = Schema.optional(
   ComputeStartPlace.annotate({
     description:
-      "Where it runs: its own 'sandbox', or this 'machine'. A sandbox has none of this machine's Docker, services, logins or other folders: name 'machine' for work that needs them. Otherwise omit it for the user's default, unless the user names one.",
+      "Where it runs: a 'sandbox', or this 'machine'. A sandbox has none of this machine's Docker, services, logins or other folders: name 'machine' for work that needs them. Otherwise omit it for the user's default, unless the user names one.",
   }),
 );
 /** Older linked environments omit it. */
@@ -297,7 +297,7 @@ const OrchestratorMcpChildWork = Schema.Struct({
   note: Schema.optional(Schema.String),
 }).annotate({
   description:
-    "What an ended child leaves from its own sandbox. Its commits are on `branch` in your repository; no branch means it committed nothing new. `uncommitted` counts changed files that are not on it. `problem` says why its commits could not be brought. `note` says when it was last saved, if later changes may be missing.",
+    "What an ended child leaves from its work in a sandbox. Its commits are on `branch` in your repository; no branch means it committed nothing new. `uncommitted` counts changed files that are not on it. `problem` says why its commits could not be brought. `note` says when it was last saved, if later changes may be missing.",
 });
 
 export const OrchestratorMcpDelegateTaskResult = Schema.Struct({

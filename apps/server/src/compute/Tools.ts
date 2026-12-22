@@ -227,7 +227,7 @@ export const computeTools = [
   ),
   tool(
     "bring_child_work",
-    "Get the commits of a child thread that has its own sandbox. They become a branch of your repository, t3-child/<name>, and you merge it with Git. It works while the child runs and after its sandbox ended. For a finished child, task_status has already done it. `uncommitted` in the result counts the child's changed files that are not on the branch. To get those too, as one more commit, call again with `uncommitted: true`.",
+    "Get the commits of a child thread that works in a sandbox. They become a branch of your repository, t3-child/<name>, and you merge it with Git. It works while the child runs and after its sandbox ended. For a finished child, task_status has already done it. `uncommitted` in the result counts the child's changed files that are not on the branch. To get those too, as one more commit, call again with `uncommitted: true`.",
     Schema.Struct({
       childThreadId: ThreadId,
       uncommitted: Schema.optionalKey(Schema.Boolean),

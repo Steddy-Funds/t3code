@@ -1188,6 +1188,10 @@ it.effect("takes uncommitted changes to a sandbox and back, and writes over noth
       const source = { kind: "revision", commit: start } as const;
       const workspace = yield* workspaces.prepare(access, source, true);
       yield* store.workspaces.insert(workspace);
+      assert.deepEqual(workspace.stayed, {
+        count: 1,
+        files: [{ root: 0, path: ".env.local", reason: "name" }],
+      });
       assert.strictEqual(everything(project), before);
       assert.strictEqual(
         git(root, "status", "--porcelain"),
@@ -1225,6 +1229,16 @@ it.effect("takes uncommitted changes to a sandbox and back, and writes over noth
 
       git(project, "checkout", "-q", "--", "same.txt");
       NodeFS.rmSync(NodePath.join(project, "new.md"));
+      const nothing = { kind: "clash" as const, files: [], diverged: false };
+      git(project, "switch", "-q", "-c", "release");
+      const branch = { now: "release", before: "feature/work" };
+      assert.deepEqual(yield* back, { ...nothing, branch });
+      git(project, "switch", "-q", "feature/work");
+      git(project, "bisect", "start");
+      assert.deepEqual(yield* back, { ...nothing, unfinished: "bisect" });
+      git(project, "bisect", "reset");
+      assert.strictEqual(git(project, "rev-parse", "HEAD").trim(), start);
+
       assert.deepInclude(yield* back, { kind: "arrived", branch: "feature/work", commits: true });
       assert.strictEqual(git(project, "rev-parse", "HEAD").trim(), head);
       assert.strictEqual(
@@ -1235,6 +1249,26 @@ it.effect("takes uncommitted changes to a sandbox and back, and writes over noth
       assert.strictEqual(text(project, ".env.local"), "TOKEN=stays\n");
       // Asked again after an answer that got lost.
       assert.strictEqual((yield* back).kind, "arrived");
+
+      write(root, "Case.md", "one\n");
+      write(root, "case.md", "two\n");
+      const two = workspaces.arrive(project, yield* saved, { changes: true });
+      git(project, "config", "core.ignorecase", "true");
+      assert.deepEqual(yield* two, { ...nothing, files: ["case.md"] });
+      git(project, "config", "core.ignorecase", "false");
+      NodeFS.mkdirSync(NodePath.join(project, "Case.md/empty"), { recursive: true });
+      assert.strictEqual((yield* two).kind, "arrived");
+      assert.strictEqual(text(project, "Case.md"), "one\n");
+
+      for (let i = 0; i <= 100; i++) git(root, "commit", "-q", "--allow-empty", "-m", `${i}`);
+      const many = yield* saved;
+      assert.strictEqual(
+        (yield* workspaces.arrive(project, many, { changes: true })).kind,
+        "problems",
+      );
+      git(project, "fetch", "-q", root, "HEAD:refs/heads/t3/thread");
+      const brought = { changes: true, brought: "t3/thread" };
+      assert.strictEqual((yield* workspaces.arrive(project, many, brought)).kind, "arrived");
     }).pipe(Effect.provide(layerMain(dir)));
   }).pipe(Effect.scoped),
 );
@@ -1256,6 +1290,9 @@ it.effect("commits what is uncommitted in the sandbox before it brings the commi
       assert.strictEqual((yield* commit("f".repeat(40)).pipe(Effect.flip)).code, "busy");
       assert.strictEqual(git(root, "rev-parse", "HEAD").trim(), start);
 
+      const listed = yield* workspaces.commits(access, { ...asked, apply: false });
+      assert.deepEqual(listed.uncommittedFiles, ["run.sh", "same.txt", "one.md"]);
+
       const brought = yield* commit(start);
       assert.deepInclude(brought, { applied: true, uncommitted: 0, problems: [] });
       assert.strictEqual(git(root, "rev-parse", "HEAD").trim(), brought.head);
@@ -1265,6 +1302,11 @@ it.effect("commits what is uncommitted in the sandbox before it brings the commi
         ["A\tone.md", "M\trun.sh", "D\tsame.txt"],
       );
       assert.isTrue(exists(root, ".env.local"));
+
+      write(root, "short.md", "short\n");
+      git(root, "add", "short.md");
+      NodeFS.rmSync(NodePath.join(root, "short.md"));
+      assert.strictEqual((yield* commit(brought.head)).head, brought.head);
     }).pipe(Effect.provide(layerMain(dir)));
   }).pipe(Effect.scoped),
 );

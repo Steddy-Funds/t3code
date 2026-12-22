@@ -12,6 +12,8 @@ import {
   computeCommitsNotice,
   computeCommitsState,
   computeReturnClashTitle,
+  computeReturnFailure,
+  computeReturnLoss,
   computeReturnNote,
   type ComputeReturnRefusal,
   computeReturnState,
@@ -269,9 +271,10 @@ function ReturnWithWork({
   const page = useSandboxSnapshot(threadRef, binding.snapshotDigest);
   const [changes, setChanges] = useState(true);
   const [refused, setRefused] = useState<ComputeReturnRefusal | null>(null);
-  const { found, clash, stuck } = computeReturnState(
+  const { found, clash, next, newWorktree, canLeaveIt } = computeReturnState(
     AsyncResult.getOrElse(read, () => null),
     refused,
+    read._tag === "Failure",
   );
   const failure =
     found === null && read._tag === "Failure"
@@ -289,7 +292,7 @@ function ReturnWithWork({
           input: {
             ...input,
             changes,
-            ...(clash ? { newWorktree: true } : {}),
+            ...(newWorktree ? { newWorktree } : {}),
             ...(found?.savedAtMs === undefined ? {} : { fromLastSave: true }),
           },
         },
@@ -302,7 +305,14 @@ function ReturnWithWork({
         else onClose();
       },
     );
-    if (result._tag === "Failure" || navigation.isFocused()) return;
+    if (result._tag === "Failure") {
+      const failed = isAtomCommandInterrupted(result)
+        ? null
+        : computeReturnFailure(squashAtomCommandFailure(result));
+      if (failed) setRefused(failed);
+      return;
+    }
+    if (navigation.isFocused()) return;
     // The sheet was closed meanwhile.
     const { value } = result;
     if (value.kind === "clash")
@@ -318,13 +328,33 @@ function ReturnWithWork({
     }
   };
 
-  if (stuck || failure !== null)
+  const leave = canLeaveIt ? (
+    <Button
+      label={m(msg("Return without them"))}
+      fullWidth
+      disabled={pending}
+      onPress={() =>
+        void send(
+          runAtomCommand(
+            appAtomRegistry,
+            computeEnvironment.unbind,
+            { environmentId, input },
+            { reportFailure: false },
+          ),
+          onClose,
+        )
+      }
+    />
+  ) : null;
+
+  if (next === "see_why" || next === "read_again")
     return (
       <>
         <Line>{m(msg("The sandbox’s work can’t come along"))}</Line>
         {failure === null ? null : <Line color={theme.muted}>{failure}</Line>}
+        <ReturnLoss found={found} />
         <Footer error={error}>
-          {failure === null ? (
+          {next === "see_why" ? (
             <Button
               label={m(msg("See why"))}
               tone="primary"
@@ -341,22 +371,7 @@ function ReturnWithWork({
               onPress={refresh}
             />
           )}
-          <Button
-            label={m(msg("Return without them"))}
-            fullWidth
-            disabled={pending}
-            onPress={() =>
-              void send(
-                runAtomCommand(
-                  appAtomRegistry,
-                  computeEnvironment.unbind,
-                  { environmentId, input },
-                  { reportFailure: false },
-                ),
-                onClose,
-              )
-            }
-          />
+          {leave}
           {cancel}
         </Footer>
       </>
@@ -380,16 +395,7 @@ function ReturnWithWork({
               >
                 {computeReturnClashTitle(clash, m)}
               </Text>
-              {clash.files.length > 0 ? (
-                <Line small color={theme.warningForeground}>
-                  {[
-                    ...clash.files,
-                    ...(clash.count > clash.files.length
-                      ? [m(msg`and ${{ rest: clash.count - clash.files.length }} more`)]
-                      : []),
-                  ].join("\n")}
-                </Line>
-              ) : null}
+              <Files files={clash.files} count={clash.count} color={theme.warningForeground} />
               <Line color={theme.warningForeground}>
                 {m(msg("Nothing was changed. A new worktree keeps both."))}
               </Line>
@@ -403,7 +409,7 @@ function ReturnWithWork({
           <Line>
             {computeReturnNote(
               found,
-              { changes, inOwnWorktree: ownWorktree && clash === null },
+              { changes, inOwnWorktree: ownWorktree && !newWorktree },
               machine,
               m,
             )}
@@ -436,17 +442,62 @@ function ReturnWithWork({
           ) : null}
         </>
       )}
+      {canLeaveIt ? <ReturnLoss found={found} /> : null}
       <Footer error={error}>
         <Button
-          label={m(msg`Return to ${{ machine }}`)}
+          label={next === "try_again" ? m(msg("Try again")) : m(msg`Return to ${{ machine }}`)}
           tone="primary"
           fullWidth
           disabled={!allowed || pending || found === null}
           onPress={() => void bring()}
         />
+        {leave}
         {cancel}
       </Footer>
     </>
+  );
+}
+
+/** What `Return without them` gives up. */
+function ReturnLoss({ found }: { readonly found: ComputeCommits | null }) {
+  const theme = useTheme();
+  const m = useMessages();
+  const { title, lines } = computeReturnLoss(found, m);
+  return (
+    <View
+      layout={{ gap: 4, padding: 12 }}
+      style={{ background: theme.warningBackground, cornerRadius: 12 }}
+    >
+      <Text fontSize={14} fontWeight="bold" color={theme.warningForeground} numberOfLines={0}>
+        {title}
+      </Text>
+      {lines.map((line) => (
+        <Line key={line} color={theme.warningForeground}>
+          {line}
+        </Line>
+      ))}
+    </View>
+  );
+}
+
+/** The first of `count` files, by path. */
+function Files({
+  files,
+  count,
+  color,
+}: {
+  readonly files: readonly string[];
+  readonly count: number;
+  readonly color: ColorValue;
+}) {
+  const m = useMessages();
+  return files.length === 0 ? null : (
+    <Line small color={color}>
+      {[
+        ...files,
+        ...(count > files.length ? [m(msg`and ${{ rest: count - files.length }} more`)] : []),
+      ].join("\n")}
+    </Line>
   );
 }
 
@@ -762,6 +813,9 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
                 />
               )}
             </Field>
+          )}
+          {!takesMessage || blocked || !found.uncommittedFiles ? null : (
+            <Files files={found.uncommittedFiles} count={found.uncommitted} color={theme.muted} />
           )}
         </View>
       )}

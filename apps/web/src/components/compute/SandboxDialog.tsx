@@ -27,11 +27,17 @@ import {
 } from "@t3tools/client-runtime/state/compute-start";
 import {
   computeReturnClashTitle,
+  computeReturnFailure,
+  computeReturnLoss,
   computeReturnNote,
   type ComputeReturnRefusal,
   computeReturnState,
   computeStayedNotice,
 } from "@t3tools/client-runtime/state/compute-work";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import type {
   ComputeBinding,
   ComputeBindingStatus,
@@ -88,7 +94,7 @@ import {
   useSaveProblem,
 } from "./SandboxStatus";
 import { SandboxTargets } from "./SandboxTargets";
-import { Fact, SandboxName, SandboxView } from "./SandboxView";
+import { Fact, SandboxFiles, SandboxName, SandboxView } from "./SandboxView";
 import { useSandboxCapture, useSandboxRequest } from "./useSandboxRequest";
 
 type Step =
@@ -1216,8 +1222,13 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
   const [changes, setChanges] = useState(true);
   const [refused, setRefused] = useState<ComputeReturnRefusal | null>(null);
 
-  const { found, clash, stuck } = computeReturnState(query.data, refused);
-  const unread = found === null && query.error !== null;
+  const unread = query.error !== null;
+  const { found, clash, next, newWorktree, canLeaveIt } = computeReturnState(
+    query.data,
+    refused,
+    unread,
+  );
+  const loss = computeReturnLoss(found, m);
   const title = gt`Return to ${{ machine }}?`;
 
   const onReturned = (result: ComputeReturnResult) => {
@@ -1229,6 +1240,23 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
       );
     onClose();
   };
+  const bringBack = async () => {
+    const result = await send(
+      returnToMachine({
+        environmentId,
+        input: {
+          ...input,
+          changes,
+          ...(newWorktree && { newWorktree }),
+          ...(found?.savedAtMs !== undefined && { fromLastSave: true }),
+        },
+      }),
+      onReturned,
+    );
+    if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
+    const failed = computeReturnFailure(squashAtomCommandFailure(result));
+    if (failed) setRefused(failed);
+  };
 
   return (
     <SandboxView
@@ -1236,60 +1264,44 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
       error={error}
       onBack={() => go({ kind: "overview" })}
       footer={
-        stuck || unread ? (
-          <>
-            {found === null ? (
-              <Button variant="outline" size="sm" disabled={pending} onClick={query.refresh}>
-                <T>Try again</T>
-              </Button>
-            ) : null}
+        <>
+          {canLeaveIt ? (
             <Button
+              variant="outline"
               size="sm"
               disabled={pending}
               onClick={() => void send(unbind({ environmentId, input }), onClose)}
             >
               <T>Return without them</T>
             </Button>
-          </>
-        ) : (
-          <Button
-            size="sm"
-            disabled={!allowed || pending || found === null}
-            onClick={() =>
-              void send(
-                returnToMachine({
-                  environmentId,
-                  input: {
-                    ...input,
-                    changes,
-                    ...(clash && { newWorktree: true }),
-                    ...(found?.savedAtMs !== undefined && { fromLastSave: true }),
-                  },
-                }),
-                onReturned,
-              )
-            }
-          >
-            {pending ? <Spinner size="xs" /> : null}
-            {gt`Return to ${{ machine }}`}
-          </Button>
-        )
+          ) : null}
+          {next === "see_why" ? (
+            <Button size="sm" onClick={() => go({ kind: "commits" })}>
+              <T>See why</T>
+            </Button>
+          ) : next === "read_again" ? (
+            <Button size="sm" disabled={pending} onClick={query.refresh}>
+              <T>Try again</T>
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              disabled={!allowed || pending || found === null}
+              onClick={() => void bringBack()}
+            >
+              {pending ? <Spinner size="xs" /> : null}
+              {next === "try_again" ? gt`Try again` : gt`Return to ${{ machine }}`}
+            </Button>
+          )}
+        </>
       }
     >
-      {stuck || unread ? (
+      {next === "see_why" || next === "read_again" ? (
         <Alert variant="error">
           <AlertTitle>
             <T>The sandbox’s work can’t come along</T>
           </AlertTitle>
-          <AlertDescription>
-            {found === null ? (
-              query.error
-            ) : (
-              <Button variant="outline" size="xs" onClick={() => go({ kind: "commits" })}>
-                <T>See why</T>
-              </Button>
-            )}
-          </AlertDescription>
+          {found === null ? <AlertDescription>{query.error}</AlertDescription> : null}
         </Alert>
       ) : found === null ? (
         <div role="status" aria-label={gt`Loading commits`} className="flex flex-col gap-2">
@@ -1302,18 +1314,7 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
             <Alert variant="warning">
               <AlertTitle>{computeReturnClashTitle(clash, m)}</AlertTitle>
               <AlertDescription>
-                {clash.files.length ? (
-                  <ul className="flex max-h-40 flex-col gap-1 overflow-y-auto font-mono text-xs leading-5">
-                    {clash.files.map((path) => (
-                      <li key={path} className="wrap-anywhere">
-                        <Var>{path}</Var>
-                      </li>
-                    ))}
-                    {clash.count > clash.files.length ? (
-                      <li>{gt`and ${{ rest: clash.count - clash.files.length }} more`}</li>
-                    ) : null}
-                  </ul>
-                ) : null}
+                <SandboxFiles files={clash.files} count={clash.count} />
                 <T>Nothing was changed. A new worktree keeps both.</T>
               </AlertDescription>
             </Alert>
@@ -1326,7 +1327,7 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
           <p>
             {computeReturnNote(
               found,
-              { changes, inOwnWorktree: ownWorktree && clash === null },
+              { changes, inOwnWorktree: ownWorktree && !newWorktree },
               machine,
               m,
             )}
@@ -1361,6 +1362,16 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
           ) : null}
         </>
       )}
+      {canLeaveIt ? (
+        <Alert variant="warning">
+          <AlertTitle>{loss.title}</AlertTitle>
+          <AlertDescription>
+            {loss.lines.map((line) => (
+              <span key={line}>{line}</span>
+            ))}
+          </AlertDescription>
+        </Alert>
+      ) : null}
     </SandboxView>
   );
 }

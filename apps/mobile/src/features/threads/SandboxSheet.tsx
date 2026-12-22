@@ -12,6 +12,8 @@ import {
   computeCommitsNotice,
   computeCommitsState,
   computeReturnClashTitle,
+  computeReturnFailure,
+  computeReturnLoss,
   computeReturnNote,
   type ComputeReturnRefusal,
   computeReturnState,
@@ -215,7 +217,11 @@ function ReturnWithWork({
   const page = useSandboxSnapshot(threadRef, binding.snapshotDigest);
   const [changes, setChanges] = useState(true);
   const [refused, setRefused] = useState<ComputeReturnRefusal | null>(null);
-  const { found, clash, stuck } = computeReturnState(query.data, refused);
+  const { found, clash, next, newWorktree, canLeaveIt } = computeReturnState(
+    query.data,
+    refused,
+    query.error !== null,
+  );
 
   const bring = async () => {
     const result = await send(
@@ -224,27 +230,42 @@ function ReturnWithWork({
         input: {
           ...input,
           changes,
-          ...(clash ? { newWorktree: true } : {}),
+          ...(newWorktree ? { newWorktree } : {}),
           ...(found?.savedAtMs === undefined ? {} : { fromLastSave: true }),
         },
       }),
     );
-    if (result._tag === "Failure") return;
+    if (result._tag === "Failure") {
+      const failed = isAtomCommandInterrupted(result)
+        ? null
+        : computeReturnFailure(squashAtomCommandFailure(result));
+      if (failed) setRefused(failed);
+      return;
+    }
     if (result.value.kind !== "returned") return setRefused(result.value);
     onClose();
     const stayed = computeStayedNotice(result.value, m);
     if (stayed) Dialog.alert(stayed.title, stayed.detail);
   };
+  const leave = canLeaveIt ? (
+    <Button
+      label={gt`Return without them`}
+      fullWidth
+      disabled={pending}
+      onPress={() => void send(unbind({ environmentId, input }), onClose)}
+    />
+  ) : null;
 
-  if (stuck || (found === null && query.error !== null))
+  if (next === "see_why" || next === "read_again")
     return (
       <>
         <Text className="text-sm font-t3-bold text-foreground">
           <T>The sandbox’s work can’t come along</T>
         </Text>
         {found === null ? <Text className="text-sm text-foreground">{query.error}</Text> : null}
+        <ReturnLoss found={found} />
         <Footer error={error}>
-          {found === null ? (
+          {next === "read_again" ? (
             <Button
               label={gt`Try again`}
               tone="primary"
@@ -261,12 +282,7 @@ function ReturnWithWork({
               onPress={() => go("commits")}
             />
           )}
-          <Button
-            label={gt`Return without them`}
-            fullWidth
-            loading={pending}
-            onPress={() => void send(unbind({ environmentId, input }), onClose)}
-          />
+          {leave}
           <Button label={gt`Cancel`} fullWidth disabled={pending} onPress={onClose} />
         </Footer>
       </>
@@ -287,16 +303,7 @@ function ReturnWithWork({
               <Text className="text-sm font-t3-bold text-warning-foreground">
                 {computeReturnClashTitle(clash, m)}
               </Text>
-              {clash.files.length > 0 ? (
-                <Text className="font-mono text-xs text-warning-foreground">
-                  {[
-                    ...clash.files,
-                    ...(clash.count > clash.files.length
-                      ? [gt`and ${{ rest: clash.count - clash.files.length }} more`]
-                      : []),
-                  ].join("\n")}
-                </Text>
-              ) : null}
+              <Files files={clash.files} count={clash.count} color="text-warning-foreground" />
               <Text className="text-sm text-warning-foreground">
                 <T>Nothing was changed. A new worktree keeps both.</T>
               </Text>
@@ -310,7 +317,7 @@ function ReturnWithWork({
           <Text className="text-sm text-foreground">
             {computeReturnNote(
               found,
-              { changes, inOwnWorktree: ownWorktree && clash === null },
+              { changes, inOwnWorktree: ownWorktree && !newWorktree },
               machine,
               m,
             )}
@@ -340,18 +347,57 @@ function ReturnWithWork({
           ) : null}
         </>
       )}
+      {canLeaveIt ? <ReturnLoss found={found} /> : null}
       <Footer error={error}>
         <Button
-          label={gt`Return to ${{ machine }}`}
+          label={next === "try_again" ? gt`Try again` : gt`Return to ${{ machine }}`}
           tone="primary"
           fullWidth
           loading={pending}
           disabled={!allowed || found === null}
           onPress={() => void bring()}
         />
+        {leave}
         <Button label={gt`Cancel`} fullWidth disabled={pending} onPress={onClose} />
       </Footer>
     </>
+  );
+}
+
+/** What `Return without them` gives up. */
+function ReturnLoss({ found }: { readonly found: ComputeCommits | null }) {
+  const m = useMessages();
+  const { title, lines } = computeReturnLoss(found, m);
+  return (
+    <View className="gap-1 rounded-xl border border-warning-border bg-warning p-3">
+      <Text className="text-sm font-t3-bold text-warning-foreground">{title}</Text>
+      {lines.map((line) => (
+        <Text key={line} className="text-sm text-warning-foreground">
+          {line}
+        </Text>
+      ))}
+    </View>
+  );
+}
+
+/** The first of `count` files, by path. */
+function Files({
+  files,
+  count,
+  color,
+}: {
+  readonly files: readonly string[];
+  readonly count: number;
+  readonly color: string;
+}) {
+  const gt = useGT();
+  return files.length === 0 ? null : (
+    <Text className={`font-mono text-xs ${color}`}>
+      {[
+        ...files,
+        ...(count > files.length ? [gt`and ${{ rest: count - files.length }} more`] : []),
+      ].join("\n")}
+    </Text>
   );
 }
 
@@ -644,6 +690,13 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
               value={typedMessage}
               editable={!pending}
               onChangeText={setTypedMessage}
+            />
+          )}
+          {!takesMessage || blocked || !found.uncommittedFiles ? null : (
+            <Files
+              files={found.uncommittedFiles}
+              count={found.uncommitted}
+              color="text-foreground-muted"
             />
           )}
         </View>

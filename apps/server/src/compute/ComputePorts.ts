@@ -20,6 +20,7 @@ import type {
   ComputeOperationId,
   ComputeProvision,
   ComputeRawTarget,
+  ComputeReturnResult,
   ComputeRoots,
   ComputeRunRecord,
   ComputeSandboxTarget,
@@ -91,6 +92,11 @@ export interface ComputePolicyPort {
   readonly inTurn: (threadId: ThreadId) => Result<boolean>;
   /** The titles of the threads it started that are in a turn in the same files it works in. */
   readonly childrenAtWork: (threadId: ThreadId) => Result<ReadonlyArray<string>>;
+  /** Another thread in a turn on this machine in `folder`. `own` if this one started it. */
+  readonly atWorkIn: (
+    threadId: ThreadId,
+    folder: string,
+  ) => Result<{ readonly threadId: ThreadId; readonly title: string; readonly own: boolean } | null>;
   /** This machine first, then the linked ones. `mayAsk` says whether a person can give them. */
   readonly machines: (
     authority: ComputeAuthority,
@@ -241,7 +247,11 @@ export type ComputeArrival =
       readonly commits: boolean;
       readonly uncommitted: number;
     }
-  | { readonly kind: "clash"; readonly files: readonly string[]; readonly diverged: boolean }
+  | ({
+      readonly kind: "clash";
+      readonly files: readonly string[];
+      readonly diverged: boolean;
+    } & Pick<Extract<ComputeReturnResult, { readonly kind: "clash" }>, "branch" | "unfinished">)
   | { readonly kind: "problems"; readonly commits: ComputeCommits };
 
 export interface ComputeWorkspacePort {
@@ -277,7 +287,11 @@ export interface ComputeWorkspacePort {
   readonly arrive: (
     folder: string,
     snapshot: ComputeSnapshotManifest,
-    input: { readonly changes: boolean },
+    input: {
+      readonly changes: boolean;
+      /** The project's branch that the thread's earlier commits came to. */
+      readonly brought?: string;
+    },
   ) => Result<ComputeArrival>;
   /** Where the thread works on this machine. */
   readonly projectFolder: (threadId: ThreadId) => Result<string>;

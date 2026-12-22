@@ -11,6 +11,7 @@ import { formatBytes } from "@t3tools/shared/formatBytes";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import type { NoWayBack } from "./Allowance.ts";
 import type { ComputeService } from "./ComputeService.ts";
 import { ComputeStore } from "./ComputeStore.ts";
 import { failure, publicResult, sameTarget } from "./Core.ts";
@@ -72,13 +73,19 @@ const startChangesText = {
   parent:
     "This sandbox started with all files of the thread that gave you the task, its uncommitted changes included, so `git status` lists those too. They are not yours: add only your own changes to a commit, by name.",
   machine:
-    "This sandbox started with the uncommitted changes the user had on their machine, so `git status` lists those too. They are the user's. If your work needs them, commit them first, as a commit of their own, and say so in your reply. If not, leave them out of your commits. New files over 32 MB and files named like ones with logins stayed on their machine.",
+    "This sandbox started with the uncommitted changes the user had on their machine, so `git status` lists those too. They are the user's. If your work needs them, commit them first, as a commit of their own, and say so in your reply. If not, leave them out of your commits.",
   run: "This sandbox started with the files an earlier run started with, uncommitted changes included, so `git status` lists those too. If your work needs them, commit them first, as a commit of their own, and say so in your reply. If not, leave them out of your commits.",
 };
+
+const stayedText = (stayed: ComputeLeftOut | undefined) =>
+  stayed
+    ? `These uncommitted files of the user stayed on their machine, so this sandbox doesn't have them as they are there. If your work needs one, say so in your reply:\n${leftList(stayed, [])}`
+    : "";
 
 export function computeInstructions(context: ComputeSessionContext) {
   const {
     startChanges,
+    stayed,
     binding,
     grants,
     instructions,
@@ -113,6 +120,7 @@ export function computeInstructions(context: ComputeSessionContext) {
         ? "`machines` below are the user's own, outside this sandbox, and this thread may use them until its access expires: pass one's target to a compute tool."
         : "",
     startChanges ? startChangesText[startChanges] : "",
+    stayedText(stayed),
     JSON.stringify(location),
     instructions,
     skillIndex ? "Available skills\n" + skillIndex : "",
@@ -259,16 +267,28 @@ function cameBackText({ cameBack, binding }: ComputeSessionContext) {
 export const childrenProblem = (children: ReadonlyArray<string>, tool: string) =>
   `Threads you started are still at work in the same files: ${children.map((title) => `"${title}"`).join(", ")}. What they change after you leave would not come along. Wait until they are done, or stop them with task_cancel, then call ${tool} again if you still need to.`;
 
+const noSandbox = {
+  not_allowed: "T3 may not make a sandbox without asking here",
+  limits_ended: "The time that the user's limits allow sandboxes for is over",
+  spending_cap: "The user's spending limit leaves nothing for another sandbox",
+} satisfies Record<NoWayBack, string>;
+
+/** Said to an agent that leaves nothing behind which T3 can see. */
+export const noWayBackText = (why: NoWayBack) =>
+  `${noSandbox[why]}, so there is no way back by itself. Stashes and commits on other branches stay behind. If this work needs any, commit them on this branch before you end this turn.`;
+
 /** What an agent can do about work that it could not get back once it has left. */
 export const oneWayProblem = ({
+  why,
   uncommitted,
   commitsLeft,
 }: {
+  readonly why: NoWayBack;
   readonly uncommitted: number;
   readonly commitsLeft: boolean;
 }) =>
   [
-    "T3 may not make a sandbox without asking here, so this thread could not come back by itself for what it leaves.",
+    `${noSandbox[why]}, so this thread could not come back by itself for what it leaves.`,
     uncommitted
       ? `${files(uncommitted)} here ${uncommitted === 1 ? "is" : "are"} in no commit. Commit what belongs to the project and delete the rest.`
       : "",
@@ -281,8 +301,8 @@ export const oneWayProblem = ({
     .join(" ");
 
 /** Why the agent that asked to go back stays. */
-export const NO_WAY_BACK =
-  "T3 may not make a sandbox without asking here, so this thread can't go back to one by itself. Go on here. If the work needs a sandbox, tell the user, who can turn on Create without asking in the sandbox settings.";
+export const noWayBackProblem = (why: NoWayBack) =>
+  `${noSandbox[why]}, so this thread can't go back to one by itself. Go on here. If the work needs a sandbox, tell the user, who can ${why === "not_allowed" ? "turn on Create without asking" : "change the limits"} in the sandbox settings.`;
 
 const switchProblems = {
   unsaved:
@@ -345,7 +365,12 @@ function switchedText(
 ) {
   const from = branch ? afterSandbox(branch) : start?.commit;
   // Without `startFromOrigin: false`, a setting can start the worktree from an older pushed state.
-  const base = from ? `, baseRef \`${from}\` and startFromOrigin false` : "";
+  const base = from
+    ? `, baseRef \`${from}\` and startFromOrigin false`
+    : " and the `baseRef` this work belongs on";
+  const unknown = from
+    ? ""
+    : " T3 doesn't know what the sandbox started from, and this folder can have anything checked out, so ask the user for the base if nothing tells you.";
   const target = start?.branch
     ? `Its pull request goes into \`${start.branch}\`.`
     : "No base branch is recorded for it, so name one when you open its pull request.";
@@ -363,9 +388,9 @@ function switchedText(
       : "",
     worktree
       ? `This is this thread's own worktree: change files here. ${commits} ${worktree === "new" ? target : ""}`.trim()
-      : `This is the project's folder, which can hold the user's own changes: leave those alone. If you will change files, first call t3_worktree_handoff with a new \`branch\`${base}: you go on in a worktree of your own${branch ? " with your commits" : ""}, and this folder stays as it is. Only if the user wants the changes in this folder, make them here, and commit only your own, by name. ${target}`,
+      : `This is the project's folder, which can hold the user's own changes: leave those alone. If you will change files, first call t3_worktree_handoff with a new \`branch\`${base}: you go on in a worktree of your own${branch ? " with your commits" : ""}, and this folder stays as it is.${unknown} Only if the user wants the changes in this folder, make them here, and commit only your own, by name. ${target}`,
     oneWay
-      ? "T3 may not make a sandbox without asking here, so you can't go back to one by yourself. Finish the task here."
+      ? `${noSandbox[oneWay]}, so you can't go back to one by yourself. Finish the task here.`
       : reason
         ? "Finish the task here. Call switch_to_sandbox only when much work is left that needs nothing on this machine, and no thread you started is at work here."
         : "",

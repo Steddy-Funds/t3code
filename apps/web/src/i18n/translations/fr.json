@@ -25334,6 +25334,7 @@
   "7d88f241238273b2": "Ce bac à sable n’a plus assez de CPU, de mémoire ou de disque libres.",
   "8eb23ae337df4f44": "Ce bac à sable s’arrête avant. Choisissez une durée plus courte.",
   "e9126b5898ae73a6": "Aucun bac à sable actif n’a de place.",
+  "6589c488037af854": "Git n’a pas pu modifier le worktree du fil. Une partie du travail s’y trouve peut-être déjà.",
   "14ed568fe04bc717": "Le bac à sable est injoignable.",
   "4ebc9c1e94089f19": "Cet agent ne peut pas tourner dans un bac à sable. Passez le fil à Codex ou Claude.",
   "98fb5afec156ce31": "Cela ne fonctionne pas dans un bac à sable.",
@@ -25717,7 +25718,7 @@
     ]
   ],
   "6c9406b241807a97": ["et ", ["rest"], " de plus"],
-  "b14fb1a63ab7cb81": "Les nouveaux fichiers de plus de 32 Mo et ceux dont le nom évoque des identifiants restent ici.",
+  "9874524ff8e97104": "Restent ici : les nouveaux fichiers de plus de 32 Mo, ceux dont le nom évoque des identifiants, les liens physiques, les liens qui sortent du projet et les dépôts Git qu’il contient.",
   "7b3629da2f6dd16d": "Commitez-les pour les emporter.",
   "12a2866108b77a09": "Terminé",
   "929a1ae45397cfb5": "Connexion",
@@ -25927,6 +25928,21 @@
       }
     ]
   ],
+  "2367d8339a984e15": "Si vous revenez sans le travail du bac à sable, il est perdu",
+  "e6b7152efc124781": "On ne sait pas combien cela représente.",
+  "ff839a68d278b15b": "Le bac à sable n’a ni commits ni fichiers modifiés à perdre",
+  "482710c129d4d1c9": "Si vous revenez sans eux, ceci est perdu quand le bac à sable s’arrête",
+  "2c316ae29d4972f5": "Ses commits. On ne sait pas combien.",
+  "c7a5ce82a5328a00": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit"],
+        "other": [["count"], " commits"]
+      }
+    ]
+  ],
   "f90ab3275e5ea0c5": [
     [
       "count",
@@ -25936,6 +25952,25 @@
         "other": [["count"], " fichiers non commités"]
       }
     ]
+  ],
+  "71f59fa4b99e3b03": ["« ", ["title"], " » travaille dans le worktree du fil"],
+  "1df3b42363f35c4f": ["git ", ["command"], " n’est pas terminé dans le worktree du fil"],
+  "c448ad1f7e2b56a0": [
+    "Le worktree du fil n’est plus sur aucune branche. Il était sur ",
+    ["before"],
+    "."
+  ],
+  "2fdb706bc4adc1f5": [
+    "Le worktree du fil est maintenant sur ",
+    ["now"],
+    ". Il n’était sur aucune branche."
+  ],
+  "cbfadc34725ac43a": [
+    "Le worktree du fil est maintenant sur ",
+    ["now"],
+    ". Il était sur ",
+    ["before"],
+    "."
   ],
   "20bf98d0d72fad93": "Commits du bac à sable",
   "515e2f0c2463f4c6": [
@@ -26262,6 +26297,7 @@
   "2ae0552a98ff6f63": [["path"], " (dépôt Git)"],
   "e529ba0c9beace3e": [["named"], " et ", ["rest"], " autres"],
   "8399de6a2107ddae": ["Non enregistré : ", ["files"]],
+  "286ab4766c2af1ea": ["Resté sur ", ["machine"], " : ", ["files"]],
   "28f8d4235d16305e": "Un fichier volumineux est aussi enregistré lorsqu’il change plus tard. Tout autre fichier n’est enregistré que tel qu’il est maintenant.",
   "58f04cd10c2f65f4": "Non enregistré",
   "fa7a39a18dfb8a18": "Rien n’est encore enregistré.",

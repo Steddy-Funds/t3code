@@ -31,7 +31,14 @@ import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import { PeerLinks } from "../peer/PeerLinks.ts";
 import { AuthSessionRepository } from "../persistence/AuthSessions.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
-import { childrenAtWork, effectiveAuthority, inTurn, ownPrimary, readThread } from "./Authority.ts";
+import {
+  atWorkIn,
+  childrenAtWork,
+  effectiveAuthority,
+  inTurn,
+  ownPrimary,
+  readThread,
+} from "./Authority.ts";
 import type { ComputeActor, ComputeAuthority, ComputePolicyPort } from "./ComputePorts.ts";
 import { ComputeStore } from "./ComputeStore.ts";
 import { admin, failure, fingerprint, publicResult, sameTarget } from "./Core.ts";
@@ -270,6 +277,9 @@ const make = Effect.gen(function* () {
     inTurn: Effect.fn("ComputePolicy.inTurn")((threadId) => inTurn(threads, threadId)),
     childrenAtWork: Effect.fn("ComputePolicy.childrenAtWork")((threadId) =>
       childrenAtWork(store, threads, threadId),
+    ),
+    atWorkIn: Effect.fn("ComputePolicy.atWorkIn")((threadId, folder) =>
+      atWorkIn(store, threads, threadId, folder),
     ),
     machines,
   });

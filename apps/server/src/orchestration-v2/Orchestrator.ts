@@ -17,7 +17,6 @@ import {
   orchestrationV2WorktreePending,
   runLacksWorkspace,
   runRanAfter,
-  stoppedSandboxStart,
   usageLimitBlockedRun,
 } from "@t3tools/shared/orchestrationV2ThreadError";
 import { isListedAppThread, sameThreadGroup, threadIssueKeysEqual } from "@t3tools/contracts";
@@ -3030,8 +3029,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const worktreeMissing =
         endedRunId !== undefined &&
         failedRun?.id === endedRunId &&
-        // A retry of the stopped start takes its turn back, and then lets the queue go.
-        (!stoppedSandboxStart(failedRun) ||
+        // A retry of the ended start takes its turn back, and then lets the queue go.
+        (!keepsNoneWaiting(failedRun) ||
           (yield* worktreeSetupTracker.retriesWorkspace(threadId))) &&
         runLacksWorkspace(failedRun, projection.thread.worktreePath);
       const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);

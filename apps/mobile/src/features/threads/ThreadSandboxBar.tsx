@@ -17,6 +17,7 @@ import {
   computeProviderName,
   computeSaveProblemLabel,
   computeSharedLabel,
+  computeStayedLabel,
   computeShortName,
   computeStateLabel,
   computeTimeLeft,
@@ -395,6 +396,7 @@ function SandboxDetails({
   const reason = ended ? computeEndReason(ended, savedAtLabel, m) : null;
   const [other] = sharedWith;
   const sharer = useThreadShell(other ? { environmentId, threadId: other } : null);
+  const machine = useThreadMachineName(environmentId);
   const digest = binding.snapshotDigest;
   const { data: page } = useEnvironmentQuery(
     digest === null
@@ -430,6 +432,11 @@ function SandboxDetails({
           <Text className="text-xs text-warning-foreground">{computeLeftOutLabel(leftOut, m)}</Text>
           <SaveToo threadRef={{ environmentId, threadId }} status={status} binding={binding} />
         </>
+      ) : null}
+      {status.stayed ? (
+        <Text className="text-xs text-foreground-muted">
+          {computeStayedLabel(status.stayed, machine, m)}
+        </Text>
       ) : null}
       {other ? (
         <Text className="text-xs text-foreground-muted">

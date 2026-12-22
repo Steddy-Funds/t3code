@@ -264,10 +264,12 @@ const fixture = Effect.fn("compute.fixture")(function* (
     targets,
     inTurn: false,
     children: [] as string[],
+    atWork: null as Effect.Success<ReturnType<ControllerPorts["policy"]["atWorkIn"]>>,
     committed: true,
     uncommitted: 0,
     whileSaving: Effect.void as Effect.Effect<void, ComputeFailure>,
     whileRestoring: Effect.void as Effect.Effect<void, ComputeFailure>,
+    whileBringing: Effect.void as Effect.Effect<void, ComputeFailure>,
   };
   let changes = 1;
   const readFile = { kind: "dispatch", operation: { kind: "read", path: "file" } } as const;
@@ -447,6 +449,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
       grantScope: () => Effect.fail(failure("denied", "permission")),
       inTurn: () => Effect.sync(() => state.inTurn),
       childrenAtWork: () => Effect.sync(() => state.children),
+      atWorkIn: () => Effect.sync(() => state.atWork),
       thisMachine: Effect.succeed("Workshop"),
       machines: ({ runtimeMode }) =>
         Effect.succeed({ mayAsk: runtimeMode === "full-access", machines: [] }),
@@ -524,6 +527,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
         Effect.gen(function* () {
           if ("request" in from)
             yield* from.request({ kind: "commits", start: "a".repeat(40), tip: null });
+          if (apply) yield* state.whileBringing;
           const applied = apply && state.committed;
           if (applied) state.brought.push(branch);
           return {
@@ -1539,6 +1543,9 @@ it.effect("works on the machine from its second turn when the first had nothing 
     const news = returnedText(yield* service.returned(threadId), "/project", null);
     // Whatever the project's folder has checked out by then.
     assert.include(news, `baseRef \`${"a".repeat(40)}\` and startFromOrigin false`);
+    assert.notProperty(yield* service.returned(threadId), "oneWay");
+    yield* TestClock.adjust("1 hour");
+    assert.equal((yield* service.returned(threadId)).oneWay, "limits_ended");
   }).pipe(Effect.provide(layer)),
 );
 
@@ -1583,6 +1590,14 @@ it.effect("switches while a command writes, and keeps its save when no sandbox t
     const made = yield* movable;
     const { service, start, state, store, status, send } = made;
     yield* send("server");
+    state.stops = false;
+    yield* switchTo(made, "machine", "a command stays");
+    const held = yield* Effect.forkChild(service.applySwitch(threadId));
+    yield* TestClock.adjust("10 seconds");
+    assert.isNull(yield* Fiber.join(held));
+    assert.isTrue((yield* status).switching?.problem?.jobsEnded);
+
+    state.stops = true;
     let saves = 0;
     state.whileSaving = Effect.suspend(() =>
       ++saves === 1 ? Effect.fail(failure("busy", "workspace")) : Effect.void,
@@ -1696,14 +1711,21 @@ it.effect("keeps a sandbox the user made, which its thread leaves only with all 
       return yield* service.applySwitch(threadId);
     });
     state.uncommitted = 2;
-    assert.deepEqual(yield* service.stranded(threadId), { uncommitted: 2, commitsLeft: false });
+    const why = "not_allowed";
+    const left = { why, uncommitted: 2, commitsLeft: false };
+    assert.deepEqual(yield* service.stranded(threadId), left);
     assert.isNull(yield* leave("early"));
     assert.equal((yield* status).switching?.problem?.reason, "one_way");
 
     state.uncommitted = 0;
+    state.whileBringing = Effect.fail(failure("busy", "workspace"));
+    assert.isNull(yield* leave("not brought"));
+    assert.equal((yield* status).switching?.problem?.reason, "one_way");
+
+    state.whileBringing = Effect.void;
     assert.isNotNull(yield* leave("committed"));
     assert.isNull((yield* status).binding);
-    assert.isTrue((yield* service.returned(threadId)).oneWay);
+    assert.equal((yield* service.returned(threadId)).oneWay, why);
     yield* TestClock.adjust("10 seconds");
     assert.notInclude(calls, "stop");
   }).pipe(Effect.provide(layer)),
@@ -2775,8 +2797,33 @@ it.effect("returns with the work, or stays in the sandbox while anything is in i
     assert.equal((yield* service.binding(owner, { threadId })).binding?.state, "bound");
     assert.deepEqual([...used, ...made], []);
 
-    // The branch has newer commits in one of those files, so a new branch takes the work.
+    state.arrival = { kind: "arrived", branch: "t3/own", commits: true, uncommitted: 2 };
+    state.atWork = { threadId: otherId, title: "Fork", own: false };
+    assert.deepEqual(yield* service.returnToMachine(admin, input, places), {
+      kind: "clash",
+      files: [],
+      count: 0,
+      thread: { threadId: otherId, title: "Fork" },
+    });
+    state.atWork = { ...state.atWork, own: true };
+    const child = yield* service.returnToMachine(admin, input, places).pipe(Effect.flip);
+    assert.deepInclude(child, { code: "busy", reason: "job" });
+    state.atWork = null;
+    assert.deepEqual(used, []);
+
+    // A turn that begins while the files arrive.
     const beside = { ...input, newWorktree: true } as const;
+    const late: ComputeReturnPlaces = {
+      ...places,
+      use: () => Effect.sync(() => void (state.inTurn = true)),
+    };
+    const begun = yield* service.returnToMachine(admin, input, late).pipe(Effect.flip);
+    assert.deepInclude(begun, { code: "busy", reason: "job" });
+    assert.equal((yield* service.binding(owner, { threadId })).binding?.state, "bound");
+    state.inTurn = false;
+    state.arrival = { kind: "clash", files, diverged: false };
+
+    // The branch has newer commits in one of those files, so a new branch takes the work.
     const returned = yield* service.returnToMachine(admin, beside, places);
     assert.deepInclude(returned, {
       kind: "returned",
@@ -2788,6 +2835,12 @@ it.effect("returns with the work, or stays in the sandbox while anything is in i
     assert.deepInclude(yield* service.returned(threadId), {
       cameAlong: { commits: true, uncommitted: 2 },
     });
+    // Asked again after an answer that got lost.
+    assert.deepInclude(yield* service.returnToMachine(admin, beside, places), {
+      kind: "returned",
+      withheldCount: 5000,
+    });
+    assert.lengthOf(used, 1);
   }).pipe(Effect.provide(layer)),
 );
 

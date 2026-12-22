@@ -54,6 +54,12 @@ export const ComputeWorkspace = Schema.Struct({
   parentSnapshot: Schema.optionalKey(ComputeDigest),
   /** What is changed in `parentSnapshot` came from the project's checkout. */
   changesFrom: Schema.optionalKey(Schema.Literal("machine")),
+  /** Uncommitted changes there that it did not take along. */
+  stayed: Schema.optionalKey(ComputeLeftOut),
+  /** Where the thread was on this machine when it went into a sandbox. */
+  machineFolder: Schema.optionalKey(
+    Schema.Struct({ path: Schema.String, branch: Schema.NullOr(Schema.String) }),
+  ),
   /** Other branches and stashes that its restore did not bring back. */
   refsLost: Schema.optionalKey(NonNegativeInt),
 });
@@ -176,6 +182,8 @@ export const ComputeCommits = Schema.Struct({
   ciFiles: Schema.Array(Schema.String),
   /** Changed files that are in no commit. They stay in the sandbox. */
   uncommitted: NonNegativeInt,
+  /** The first 50 of them that a commit would take. */
+  uncommittedFiles: Schema.optionalKey(Schema.Array(Schema.String)),
   /** The thread's own name could not take these commits, so `branch` is the next one that can. */
   instead: Schema.optionalKey(
     Schema.Struct({

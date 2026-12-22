@@ -58,7 +58,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Skeleton } from "../ui/skeleton";
 import { Spinner } from "../ui/spinner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import { SandboxView } from "./SandboxView";
+import { SandboxFiles, SandboxView } from "./SandboxView";
 import { useSandboxRequest } from "./useSandboxRequest";
 
 /** What a sandboxed thread has to bring out, where other threads commit and push. */
@@ -428,6 +428,9 @@ export function SandboxCommits({
               readOnly={pending}
               onChange={(event) => setTypedMessage(event.currentTarget.value)}
             />
+          )}
+          {blocked || !commits || !found.uncommittedFiles ? null : (
+            <SandboxFiles files={found.uncommittedFiles} count={found.uncommitted} />
           )}
         </div>
       )}

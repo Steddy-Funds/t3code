@@ -127,6 +127,9 @@ export function commitsOut(
     }: ComputeBringRequest,
   ) {
     const bound = { threadId, bindingRevision };
+    // It would take what the agent has half done, and move `HEAD` under it.
+    if (message !== undefined && (yield* policy.inTurn(threadId)))
+      return yield* failure("busy", "job");
     const { status } = yield* readBinding(store, threadId, bindingRevision);
     const own = yield* ownBranch(threadId, status.work, name);
     const typed = branch === undefined || branch === own ? undefined : branch;

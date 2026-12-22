@@ -43,6 +43,28 @@ export function Fact({
   );
 }
 
+/** The first files of `count`. */
+export function SandboxFiles({
+  files,
+  count,
+}: {
+  readonly files: readonly string[];
+  readonly count: number;
+}) {
+  const gt = useGT();
+  if (files.length === 0) return null;
+  return (
+    <ul className="flex max-h-40 flex-col gap-1 overflow-y-auto font-mono text-xs leading-5">
+      {files.map((path) => (
+        <li key={path} className="wrap-anywhere">
+          <Var>{path}</Var>
+        </li>
+      ))}
+      {count > files.length ? <li>{gt`and ${{ rest: count - files.length }} more`}</li> : null}
+    </ul>
+  );
+}
+
 const focus = (node: HTMLElement | null) => node?.focus();
 
 /** One step of the sandbox dialog. A step opened from another takes the focus its button lost. */

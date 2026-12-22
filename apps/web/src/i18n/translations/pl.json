@@ -26940,6 +26940,7 @@
   "7d88f241238273b2": "Ta piaskownica ma za mało wolnego CPU, pamięci lub dysku.",
   "8eb23ae337df4f44": "Ta piaskownica zatrzyma się wcześniej. Wybierz krótszy czas.",
   "e9126b5898ae73a6": "Żadna działająca piaskownica nie ma miejsca.",
+  "6589c488037af854": "Git nie mógł zmienić worktree wątku. Część pracy może już w nim być.",
   "14ed568fe04bc717": "Nie można połączyć się z piaskownicą.",
   "4ebc9c1e94089f19": "Ten agent nie może działać w piaskownicy. Przełącz wątek na Codex lub Claude.",
   "98fb5afec156ce31": "To nie działa w piaskownicy.",
@@ -27355,7 +27356,7 @@
     ]
   ],
   "6c9406b241807a97": ["i jeszcze ", ["rest"]],
-  "b14fb1a63ab7cb81": "Nowe pliki większe niż 32 MB i pliki, których nazwa wskazuje na dane logowania, zostają tutaj.",
+  "9874524ff8e97104": "Tutaj zostają: nowe pliki większe niż 32 MB, pliki, których nazwa wskazuje na dane logowania, twarde dowiązania, dowiązania poza projekt i repozytoria Git w jego wnętrzu.",
   "7b3629da2f6dd16d": "Zacommituj je, aby je zabrać.",
   "12a2866108b77a09": "Zakończona",
   "929a1ae45397cfb5": "Łączenie",
@@ -27558,6 +27559,23 @@
       }
     ]
   ],
+  "2367d8339a984e15": "Jeśli wrócisz bez pracy z piaskownicy, przepadnie ona",
+  "e6b7152efc124781": "Nie wiadomo, ile tego jest.",
+  "ff839a68d278b15b": "W piaskownicy nie ma commitów ani zmienionych plików, które mogłyby przepaść",
+  "482710c129d4d1c9": "Jeśli wrócisz bez nich, to przepadnie, gdy piaskownica się zatrzyma",
+  "2c316ae29d4972f5": "Jej commity. Nie wiadomo ile.",
+  "c7a5ce82a5328a00": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit"],
+        "few": [["count"], " commity"],
+        "many": [["count"], " commitów"],
+        "other": [["count"], " commita"]
+      }
+    ]
+  ],
   "f90ab3275e5ea0c5": [
     [
       "count",
@@ -27569,6 +27587,25 @@
         "many": [["count"], " niezacommitowanych plików"]
       }
     ]
+  ],
+  "71f59fa4b99e3b03": ["„", ["title"], "” pracuje w worktree wątku"],
+  "1df3b42363f35c4f": ["git ", ["command"], " nie zostało dokończone w worktree wątku"],
+  "c448ad1f7e2b56a0": [
+    "Worktree wątku nie jest teraz na żadnej gałęzi. Wcześniej: ",
+    ["before"],
+    "."
+  ],
+  "2fdb706bc4adc1f5": [
+    "Worktree wątku jest teraz na gałęzi ",
+    ["now"],
+    ". Wcześniej nie był na żadnej."
+  ],
+  "cbfadc34725ac43a": [
+    "Worktree wątku jest teraz na gałęzi ",
+    ["now"],
+    ". Wcześniej: ",
+    ["before"],
+    "."
   ],
   "20bf98d0d72fad93": "Commity z piaskownicy",
   "515e2f0c2463f4c6": [
@@ -27921,6 +27958,7 @@
   "2ae0552a98ff6f63": [["path"], " (repozytorium Git)"],
   "e529ba0c9beace3e": [["named"], " i jeszcze ", ["rest"]],
   "8399de6a2107ddae": ["Niezapisane: ", ["files"]],
+  "286ab4766c2af1ea": ["Zostało na ", ["machine"], ": ", ["files"]],
   "28f8d4235d16305e": "Duży plik jest zapisywany także po późniejszych zmianach. Każdy inny plik jest zapisywany tylko w obecnej postaci.",
   "58f04cd10c2f65f4": "Niezapisane",
   "fa7a39a18dfb8a18": "Nic jeszcze nie zapisano.",

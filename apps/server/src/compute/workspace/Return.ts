@@ -110,6 +110,17 @@ export async function arrive(
   };
   const clashes: string[] = [];
   for (const path of touched) if (!(await isFree(path))) clashes.push(path);
+  const ignoresCase = ["config", "--type=bool", "core.ignorecase"];
+  if ((await gitLine(ignoresCase, { ...own, allow: [1] })) === "true") {
+    // Of two files whose names differ only in case, such a disk keeps the last one.
+    const seen = new Set<string>();
+    for (const [path, { kind }] of wanted) {
+      if (kind === "deleted") continue;
+      const name = path.normalize("NFC").toLowerCase();
+      if (seen.has(name) && !clashes.includes(path)) clashes.push(path);
+      seen.add(name);
+    }
+  }
   if (clashes.length) return clashes.sort();
   if (behind) {
     const merge = ["merge", "-q", "--ff-only", "--no-autostash", "--no-verify-signatures", head];

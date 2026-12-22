@@ -7,6 +7,7 @@ import {
   computeEndReason,
   computeFailureCopy,
   computeLeftOutLabel,
+  computeStayedLabel,
   computeMoving,
   computeNeedsAttention,
   computeProviderName,
@@ -482,7 +483,8 @@ function SandboxSection({ threadRef, status, binding }: BoundProps) {
   const { environmentId } = threadRef;
   const [other] = sharedWith;
   const sharer = useThreadShell(other ? { environmentId, threadId: other } : null);
-  const host = useSandboxHostName(threadRef.environmentId)(binding.environmentId);
+  const hostName = useSandboxHostName(threadRef.environmentId);
+  const host = hostName(binding.environmentId);
   return (
     <ThreadDetailsSection
       headingId="thread-details-sandbox-heading"
@@ -527,6 +529,11 @@ function SandboxSection({ threadRef, status, binding }: BoundProps) {
               {computeLeftOutLabel(leftOut, m)}
             </span>
             <SaveToo threadRef={threadRef} status={status} binding={binding} />
+          </span>
+        ) : null}
+        {status.stayed ? (
+          <span className="text-muted-foreground wrap-anywhere">
+            {computeStayedLabel(status.stayed, hostName(threadRef.environmentId), m)}
           </span>
         ) : null}
         {other ? (

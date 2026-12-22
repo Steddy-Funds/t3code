@@ -75,6 +75,7 @@ import type {
   ComputeReturnPlaces,
 } from "./ComputePorts.ts";
 import type { ComputeAdvice } from "./Advice.ts";
+import type { NoWayBack } from "./Allowance.ts";
 import type { ComputeRunFileInput, ComputeRunsInput, ComputeRunSource } from "./Runs.ts";
 import type { ComputeStartFailure, ComputeStartInput } from "./Start.ts";
 
@@ -115,8 +116,8 @@ export class ComputeService extends Context.Service<
         readonly switched?: ComputeOnMachine;
         /** What its sandbox started from: the project's commit, and the branch that was picked. */
         readonly start?: { readonly commit: string; readonly branch?: string };
-        /** T3 may not make a sandbox for it to go back to. */
-        readonly oneWay?: true;
+        /** Why T3 can't make a sandbox for it to go back to. */
+        readonly oneWay?: NoWayBack;
         /** Set where a person took back the switch it asked for last. */
         readonly takenBack?: ComputeBindingStatus["takenBack"];
         /** Why the way back that was asked for last did not happen. */
@@ -217,13 +218,15 @@ export class ComputeService extends Context.Service<
     /** Whether the thread's agent may ask for a switch: the user's own, with full access. */
     readonly maySwitch: (threadId: ThreadId) => Effect.Effect<boolean, ComputeFailure>;
     /**
-     * What an agent that switches would leave for good, where T3 may not make a sandbox to come back
-     * to. Null where it may.
+     * What an agent that switches would leave for good, where T3 can't make a sandbox to come back
+     * to. Null where it can.
      */
-    readonly stranded: (
-      threadId: ThreadId,
-    ) => Effect.Effect<
-      { readonly uncommitted: number; readonly commitsLeft: boolean } | null,
+    readonly stranded: (threadId: ThreadId) => Effect.Effect<
+      {
+        readonly why: NoWayBack;
+        readonly uncommitted: number;
+        readonly commitsLeft: boolean;
+      } | null,
       ComputeFailure
     >;
     /**

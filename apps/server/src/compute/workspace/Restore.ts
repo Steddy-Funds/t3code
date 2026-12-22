@@ -98,6 +98,13 @@ async function skipWithheld(options: GitOptions, entries: readonly Entry[]) {
     });
 }
 
+/** Git knows no empty folders, so there can be one where a file has to go. */
+async function removeEmpty(folder: string) {
+  for (const entry of await NodeFSP.readdir(folder, { withFileTypes: true }))
+    if (entry.isDirectory()) await removeEmpty(NodePath.join(folder, entry.name));
+  await NodeFSP.rmdir(folder);
+}
+
 export async function applyWorktree(tree: string, entries: readonly Content[], blobs: Blobs) {
   for (const { path, value } of entries.toSorted(byDepth)) {
     if (value.kind !== "deleted") continue;
@@ -121,7 +128,9 @@ export async function applyWorktree(tree: string, entries: readonly Content[], b
     const parent = NodePath.dirname(absolute);
     await NodeFSP.mkdir(parent, { recursive: true });
     if ((await NodeFSP.realpath(parent)) !== parent) throw failure("denied", "roots");
-    await NodeFSP.rm(absolute, { force: true });
+    const inTheWay = await NodeFSP.lstat(absolute).catch(() => null);
+    if (inTheWay?.isDirectory()) await removeEmpty(absolute);
+    else await NodeFSP.rm(absolute, { force: true });
     if (value.kind === "symlink") {
       await NodeFSP.symlink(value.destination, absolute);
       continue;

@@ -16,6 +16,7 @@ import {
   computeProviderName,
   computeSaveProblemLabel,
   computeSharedLabel,
+  computeStayedLabel,
   computeShortName,
   computeStateLabel,
   computeTimeLeft,
@@ -408,6 +409,7 @@ function SandboxDetails({
     other ? environmentThreadShells.threadShellAtom({ environmentId, threadId: other }) : null,
   );
   const host = useSandboxHostName(environmentId)(binding.environmentId);
+  const machine = useThreadMachineName(environmentId);
   const digest = binding.snapshotDigest;
   const snapshot = useOptionalAtomValue(
     digest === null
@@ -446,6 +448,9 @@ function SandboxDetails({
           </View>
           <SaveToo threadRef={{ environmentId, threadId }} status={status} binding={binding} />
         </View>
+      ) : null}
+      {status.stayed ? (
+        <Detail color={theme.muted}>{computeStayedLabel(status.stayed, machine, m)}</Detail>
       ) : null}
       {other ? (
         <Detail color={theme.muted}>

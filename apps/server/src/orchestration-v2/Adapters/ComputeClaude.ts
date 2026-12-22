@@ -62,6 +62,8 @@ export function isolatedOptions(
   const { title, effort, thinking, resumeSessionAt, pathToClaudeCodeExecutable, onElicitation } =
     options;
   const server = options.mcpServers?.[SERVER];
+  // Turns on Claude in Chrome, which drives a browser on this machine.
+  const { CLAUDE_CODE_ENABLE_CFC: _, ...env } = options.env ?? {};
   return {
     ...(options.resume === undefined
       ? { sessionId: options.sessionId }
@@ -76,7 +78,7 @@ export function isolatedOptions(
     includePartialMessages: true,
     cwd,
     // Tool search is a built-in tool, so the sandbox tools load in full instead.
-    env: { ...options.env, ENABLE_TOOL_SEARCH: "false" },
+    env: { ...env, ENABLE_TOOL_SEARCH: "false" },
     mcpServers: server === undefined ? {} : { [SERVER]: server },
     strictMcpConfig: true,
     tools: [],

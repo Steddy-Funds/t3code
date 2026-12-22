@@ -3695,7 +3695,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
-  it.effect.each(["before", "during"] as const)(
+  it.effect.each(["before", "during", "after a move in"] as const)(
     "surfaces a user MCP server that fails to start %s the turn, with a sign-in when it needs one",
     (timing) =>
       Effect.gen(function* () {
@@ -3749,14 +3749,23 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             },
           },
         ];
-        const preamble = codexReplayPreamble({
-          nativeThreadId,
-          nativeTurnId,
-          prompt: "use example_mcp",
-        });
+        const text = "use example_mcp";
+        const preamble = codexReplayPreamble({ nativeThreadId, nativeTurnId, prompt: text });
         const turnStart = preamble.findIndex(
           (entry) => entry.type === "expect_outbound" && entry.label === "turn/start",
         );
+        const params = yield* CodexAdapterV2.buildCodexTurnStartParams({
+          nativeThreadId,
+          codexInput: [{ type: "text", text }],
+          runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+          modelSelection: CODEX_TEST_MODEL_SELECTION,
+          hasT3Mcp: true,
+        });
+        preamble[turnStart] = {
+          type: "expect_outbound",
+          label: "turn/start",
+          frame: { id: 3, method: "turn/start", params },
+        };
         const transcript = makeCodexReplayTranscript({
           scenario: "codex-mcp-startup-failed",
           entries: [
@@ -3777,13 +3786,23 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           ],
         });
         const harness = yield* makeCodexReplayHarness(transcript);
+        yield* (yield* McpProviderSessions.McpProviderSessions).set({
+          environmentId: EnvironmentId.make("environment-mcp-startup"),
+          threadId: harness.threadId,
+          providerSessionId: "provider-session-mcp-startup",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          endpoint: "http://127.0.0.1:43123/mcp",
+          authorizationHeader: "Bearer secret-codex-token",
+          browserToolsAvailable: true,
+          inSandbox: Effect.succeed(timing === "after a move in"),
+        });
         yield* harness.runtime.startTurn(
           makeCodexTestTurnInput({
             threadId: harness.threadId,
             providerThread: harness.providerThread,
             now: yield* DateTime.now,
             attemptId: RunAttemptId.make("mcp-startup-failed-attempt"),
-            text: "use example_mcp",
+            text,
           }),
         );
         yield* harness.firstTerminal;
@@ -3792,10 +3811,15 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             ? [[event.turnItem.title, event.turnItem.mcpSignIn?.server ?? null]]
             : [],
         );
-        assert.deepEqual(notices, [
-          ["MCP server example_mcp failed to start", null],
-          ["MCP server login_mcp failed to start", "login_mcp"],
-        ]);
+        assert.deepEqual(
+          notices,
+          timing === "after a move in"
+            ? []
+            : [
+                ["MCP server example_mcp failed to start", null],
+                ["MCP server login_mcp failed to start", "login_mcp"],
+              ],
+        );
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 

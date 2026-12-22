@@ -20,6 +20,8 @@ export const isFullCommit = (text: string) => /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.
 
 const HOUR_SECONDS = 3600;
 export const SANDBOX_DURATIONS = [1, 4, 8, 24, 72, 168].map((hours) => hours * HOUR_SECONDS);
+/** Among durations: as long as the sandbox itself lasts, which changes every second. */
+export const UNTIL_STOP = 0;
 
 /** Ends on the hour, so asking again after a lost answer sends the same request. */
 export function grantExpiresAtMs(seconds: number, nowMs = Date.now()): number {

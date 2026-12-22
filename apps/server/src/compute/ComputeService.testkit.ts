@@ -1,5 +1,7 @@
+import type { ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 
 import * as Sqlite from "../persistence/Sqlite.ts";
 import { ComputeService } from "./ComputeService.ts";
@@ -7,17 +9,61 @@ import * as ComputeStore from "./ComputeStore.ts";
 
 export const layerEmptyStore = ComputeStore.layer.pipe(Layer.provide(Sqlite.layerMemory));
 
-/** A server where no thread is bound to a sandbox. */
-export const layerUnbound = Layer.merge(
-  Layer.mock(ComputeService)({
-    binding: (_, { threadId }) => Effect.succeed({ threadId, revision: 0, binding: null }),
-    session: () => Effect.succeed(null),
-    service: () => Effect.succeed(null),
-    bound: () => Effect.succeed(false),
-    onBindingChange: () => Effect.void,
-  }),
-  layerEmptyStore,
-);
+const unexpected = () => Effect.die("unexpected compute call");
+const unexpectedStream = () => Stream.die("unexpected compute call");
+const untouched: ComputeService["Service"] = {
+  binding: unexpected,
+  bound: unexpected,
+  working: unexpected,
+  onBindingChange: unexpected,
+  authority: unexpected,
+  authorized: unexpected,
+  session: unexpected,
+  list: unexpected,
+  place: unexpected,
+  bind: unexpected,
+  unbind: unexpected,
+  grant: unexpected,
+  grants: unexpected,
+  revoke: unexpected,
+  setBudget: unexpected,
+  configureAdapter: unexpected,
+  inventory: unexpected,
+  subscribeInventory: unexpectedStream,
+  create: unexpected,
+  lease: unexpected,
+  release: unexpected,
+  stop: unexpected,
+  dispatch: unexpected,
+  job: unexpected,
+  cancel: unexpected,
+  terminal: unexpected,
+  jobEvents: unexpectedStream,
+  service: unexpected,
+  tunnel: unexpectedStream,
+  capture: unexpected,
+  snapshot: unexpected,
+  offload: unexpected,
+  replace: unexpected,
+  runRecord: unexpected,
+};
 
 /** A compute service with only the given methods, for tests of what calls it. */
-export const layerStub = Layer.mock(ComputeService);
+export const layerStub = (methods: Partial<ComputeService["Service"]>) =>
+  Layer.succeed(ComputeService, { ...untouched, ...methods });
+
+/** A server where only the given threads count as bound to a sandbox. */
+export const layerBound = (sandboxed: ReadonlySet<ThreadId>) =>
+  Layer.merge(
+    layerStub({
+      binding: (_, { threadId }) => Effect.succeed({ threadId, revision: 0, binding: null }),
+      session: () => Effect.succeed(null),
+      service: () => Effect.succeed(null),
+      bound: (threadId) => Effect.sync(() => sandboxed.has(threadId)),
+      working: () => Effect.succeed(false),
+      onBindingChange: () => Effect.void,
+    }),
+    layerEmptyStore,
+  );
+
+export const layerUnbound = layerBound(new Set());

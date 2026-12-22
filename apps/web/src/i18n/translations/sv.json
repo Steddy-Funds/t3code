@@ -3402,11 +3402,33 @@
   "6d4ba75fa556904d": [["price"], " per timme"],
   "563850c207aad291": "Okänd kostnad",
   "2d2c2ccfd714000a": [["cpu"], " CPU · ", ["memory"], " GB minne · ", ["disk"], " GB disk"],
+  "b8e1f75281f96cc0": "Stoppad",
   "0fe5d3853d3ecbba": "Förbereder",
   "595d9869a41b4e95": "Redo",
+  "929a1ae45397cfb5": "Ansluter",
+  "f6575b6ed9c44295": "Inget svar",
+  "2fe205c0faf6753d": "Kontrollerar",
   "a1bd9d4d442fff07": "Blockerad",
   "935239d77b9d9be1": "Flyttar",
   "d94d6e2ab602c9ae": "Avslutar",
+  "e580e017cff4a0da": "Återansluter till sandlådan",
+  "6d5c7dd4a5067865": "Ett meddelande du skickar nu väntar en stund på anslutningen.",
+  "3cc49072f87c5799": "Den här sandlådan har stoppats",
+  "2e323b126e2154e3": "Den har ingen ögonblicksbild, så ändringarna som gjordes där är förlorade.",
+  "98c4f9f5e2c52a34": "Den senaste ögonblicksbilden har dess filer. Senare ändringar är förlorade.",
+  "b9c7280c5641e79a": [
+    "Dess filer är sparade fram till ",
+    ["time"],
+    ". Senare ändringar är förlorade."
+  ],
+  "81988266c964a2e5": "Den här sandlådan svarar inte",
+  "b3d5959f38959d97": "Den kanske fortfarande körs. Det finns ingen ögonblicksbild av dess filer.",
+  "535707b298837657": "Den kanske fortfarande körs. Den senaste ögonblicksbilden har dess filer.",
+  "732f4361f43b4ee6": [
+    "Den kanske fortfarande körs. Dess filer är sparade fram till ",
+    ["time"],
+    "."
+  ],
   "dc5e6321a4f44ff9": [
     ["count"],
     " filer med inloggningsuppgifter lämnas kvar: ",
@@ -3425,6 +3447,8 @@
       }
     ]
   ],
+  "94eb25cf803e7007": "Inte från en sandlåda",
+  "14c421ee1606635d": "Då används filerna på trådens dator, inte de i dess sandlåda. Återför tråden dit först för att fortsätta. Filer som ändrats i sandlådan stannar i sandlådan.",
   "358f554bb09029ed": "Servern kunde inte läsa sina uppgifter om sandlådor.",
   "bb7a26ba59c29ef6": "Den här tråden har inte åtkomst till den sandlådan. En administratör kan ge den.",
   "c47c56aa549bbc9f": "Länken till den datorn har ändrats. Länka den igen i Inställningar, Anslutningar.",
@@ -12928,6 +12952,11 @@
   "eeab50854085cc43": "Flytta till en annan sandlåda",
   "a24ebe6d3068cc24": ["Tillbaka till ", ["machine"], "?"],
   "556e58b8567a34ff": ["Tillbaka till ", ["machine"]],
+  "375363f10c25d4ae": [
+    "Tråden fortsätter med sina filer på ",
+    ["machine"],
+    ". Ändringar som gjorts i sandlådan följer inte med."
+  ],
   "c957b01f1d42b921": [
     "Tråden fortsätter med sina filer på ",
     ["machine"],
@@ -13006,8 +13035,10 @@
   "52090fd4fcc62bc6": "Okänd",
   "8eedbdc840fa6dc1": ["Reservera ", ["sandbox"]],
   "a753a8b0d716ad3e": "Den här tråden får inte reservera den sandlådan. En administratör kan tillåta det.",
+  "04278b7bc6735998": "Den sandlådan stoppas strax.",
   "880193816d293bca": "Reservera utan extra kostnad",
   "71cc7c1572b9a52d": ["Reservera för ", ["price"]],
+  "528118b3d676901f": ["Högst ", ["total"], ": ", ["hourly"], " per timme till ", ["until"]],
   "094f10000dc041fc": ["Högst ", ["total"], ": ", ["hourly"], " per timme i ", ["duration"]],
   "aa11731d51928f83": "Skapa en sandlåda",
   "83415d81aad5dbb9": "Skapar…",
@@ -13032,6 +13063,7 @@
   "1ab8d563622ed34e": "Det här är huvuddatorns kopia. Trådens ändringar finns i dess sandlåda.",
   "5e21f3a8755f865d": "Hantera",
   "bca1d5056c6db56d": [["resources"], " ledigt"],
+  "c64ef5b624fb8d22": "Tills den stoppas",
   "8e052dbae6bb304d": "Hur länge",
   "a58f34fd5523a6b8": "Tillbaka",
   "98c4241702fd8c7f": "I",

@@ -202,6 +202,7 @@ export const ComputeSandboxTarget = Schema.Struct({
     "deleted",
   ]),
   channelReady: Schema.Boolean,
+  /** What the machine that runs it knows of the worker there. `lost` is final for a generation. */
   connection: Schema.optionalKey(Schema.Literals(["ready", "connecting", "unreachable", "lost"])),
   managed: Schema.Boolean,
   lastPingAtMs: Schema.NullOr(NonNegativeInt),
@@ -409,6 +410,10 @@ export const ComputeBindingStatus = Schema.Struct({
   threadId: ThreadId,
   revision: NonNegativeInt,
   binding: Schema.NullOr(ComputeBinding),
+  /** Only `compute.binding` returns what the sandbox is doing. `stopped` also covers one that is gone. */
+  connection: Schema.optionalKey(
+    Schema.Literals(["ready", "connecting", "stopped", "unreachable"]),
+  ),
   /** Only `compute.binding` returns the target's name and this thread's open reservations. */
   targetName: Schema.optionalKey(Id),
   holds: Schema.optionalKey(Schema.Array(ComputeHold)),
@@ -487,6 +492,7 @@ export const ComputeInventoryItem = Schema.Struct({
   reserved: ComputeResources,
   activeJobs: NonNegativeInt,
   distinctThreads: NonNegativeInt,
+  threadIds: Schema.Array(ThreadId),
   holds: Schema.Array(ComputeHold),
 });
 export type ComputeInventoryItem = typeof ComputeInventoryItem.Type;

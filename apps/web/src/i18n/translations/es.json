@@ -3434,11 +3434,33 @@
     ["disk"],
     " GB de disco"
   ],
+  "b8e1f75281f96cc0": "Detenido",
   "0fe5d3853d3ecbba": "Preparando",
   "595d9869a41b4e95": "Listo",
+  "929a1ae45397cfb5": "Conectando",
+  "f6575b6ed9c44295": "Sin respuesta",
+  "2fe205c0faf6753d": "Comprobando",
   "a1bd9d4d442fff07": "Bloqueado",
   "935239d77b9d9be1": "Moviendo",
   "d94d6e2ab602c9ae": "Finalizando",
+  "e580e017cff4a0da": "Reconectando con el sandbox",
+  "6d5c7dd4a5067865": "Si envías un mensaje ahora, esperará un momento a que se conecte.",
+  "3cc49072f87c5799": "Este sandbox se detuvo",
+  "2e323b126e2154e3": "No tiene ninguna instantánea, así que los cambios hechos allí se han perdido.",
+  "98c4f9f5e2c52a34": "Su última instantánea contiene sus archivos. Los cambios posteriores se han perdido.",
+  "b9c7280c5641e79a": [
+    "Sus archivos están guardados hasta ",
+    ["time"],
+    ". Los cambios posteriores se han perdido."
+  ],
+  "81988266c964a2e5": "Este sandbox no responde",
+  "b3d5959f38959d97": "Puede que siga en marcha. No hay ninguna instantánea de sus archivos.",
+  "535707b298837657": "Puede que siga en marcha. Su última instantánea contiene sus archivos.",
+  "732f4361f43b4ee6": [
+    "Puede que siga en marcha. Sus archivos están guardados hasta ",
+    ["time"],
+    "."
+  ],
   "dc5e6321a4f44ff9": [
     ["count"],
     " archivos con credenciales no se copian: ",
@@ -3457,6 +3479,8 @@
       }
     ]
   ],
+  "94eb25cf803e7007": "No desde un sandbox",
+  "14c421ee1606635d": "Esto usaría los archivos del equipo del hilo, no los de su sandbox. Para continuar, devuelve primero el hilo a ese equipo. Los archivos modificados en el sandbox se quedan en el sandbox.",
   "358f554bb09029ed": "El servidor no pudo leer sus registros de sandboxes.",
   "bb7a26ba59c29ef6": "Este hilo no tiene acceso a ese sandbox. Un administrador puede concederlo.",
   "c47c56aa549bbc9f": "El vínculo con esa máquina cambió. Vuelve a vincularla en Ajustes, Conexiones.",
@@ -12996,6 +13020,11 @@
   "eeab50854085cc43": "Mover a otro sandbox",
   "a24ebe6d3068cc24": ["¿Volver a ", ["machine"], "?"],
   "556e58b8567a34ff": ["Volver a ", ["machine"]],
+  "375363f10c25d4ae": [
+    "El hilo continúa con sus archivos en ",
+    ["machine"],
+    ". Los cambios hechos en el sandbox no se trasladan."
+  ],
   "c957b01f1d42b921": [
     "El hilo continúa con sus archivos en ",
     ["machine"],
@@ -13074,8 +13103,10 @@
   "52090fd4fcc62bc6": "Desconocido",
   "8eedbdc840fa6dc1": ["Reservar ", ["sandbox"]],
   "a753a8b0d716ad3e": "Este hilo no puede reservar ese sandbox. Un administrador puede permitirlo.",
+  "04278b7bc6735998": "Ese sandbox está a punto de detenerse.",
   "880193816d293bca": "Reservar sin coste adicional",
   "71cc7c1572b9a52d": ["Reservar por ", ["price"]],
+  "528118b3d676901f": ["Como máximo ", ["total"], ": ", ["hourly"], " por hora hasta ", ["until"]],
   "094f10000dc041fc": [
     "Como máximo ",
     ["total"],
@@ -13107,6 +13138,7 @@
   "1ab8d563622ed34e": "Esta es la copia de la máquina principal. Los cambios del hilo están en su sandbox.",
   "5e21f3a8755f865d": "Gestionar",
   "bca1d5056c6db56d": [["resources"], " libres"],
+  "c64ef5b624fb8d22": "Hasta que se detenga",
   "8e052dbae6bb304d": "Cuánto tiempo",
   "a58f34fd5523a6b8": "Atrás",
   "98c4241702fd8c7f": "Durante",

@@ -6841,6 +6841,10 @@ const makeHostClaudeAdapterV2 = Effect.fn("makeHostClaudeAdapterV2")(function* (
   },
 ) {
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+  const inSandbox = (threadId: ThreadId) =>
+    mcpSessions
+      .read(threadId)
+      .pipe(Effect.flatMap((session) => session?.inSandbox ?? Effect.succeed(false)));
   const gatewaySignInRequired = (threadId: ThreadId, server: string) =>
     mcpSessions
       .read(threadId)
@@ -10459,6 +10463,8 @@ const makeHostClaudeAdapterV2 = Effect.fn("makeHostClaudeAdapterV2")(function* (
           context: ActiveClaudeTurnContext,
         ) {
           if (!liveQuery.checkMcpSignIns) return;
+          // This turn moved the thread away from the servers Claude would ask about.
+          if (yield* inSandbox(context.input.threadId)) return;
           const statuses = yield* liveQuery.query.mcpServerStatus.pipe(
             Effect.timeoutOrElse({
               duration: "2 seconds",

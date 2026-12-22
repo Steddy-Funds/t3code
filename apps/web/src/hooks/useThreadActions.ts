@@ -10,6 +10,7 @@ import {
   scopeThreadRef,
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
+import { RETURN_FROM_SANDBOX_FIRST } from "@t3tools/client-runtime/state/compute";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
@@ -40,6 +41,7 @@ import {
   pinOrderKeysAbove,
 } from "../components/Sidebar.logic";
 import { useComposerDraftStore } from "../composerDraftStore";
+import { confirmThreadSandboxed } from "../state/compute";
 import { environmentSession, readEnvironmentScope } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentServerConfigsAtom } from "../state/server";
@@ -1337,10 +1339,12 @@ export function useThreadActions() {
     markThreadUnread,
     setThreadAutoSettle,
     setThreadBackgrounded,
-    turnThreadIntoProject: (target: ScopedThreadRef) =>
-      createProjectFromThread({
-        environmentId: target.environmentId,
-        input: { threadId: target.threadId },
-      }),
+    turnThreadIntoProject: async (target: ScopedThreadRef) =>
+      (await confirmThreadSandboxed(target).catch(() => false))
+        ? AsyncResult.failure(Cause.fail(new Error(m(RETURN_FROM_SANDBOX_FIRST))))
+        : createProjectFromThread({
+            environmentId: target.environmentId,
+            input: { threadId: target.threadId },
+          }),
   };
 }

@@ -16,7 +16,10 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
-import { layerUnbound } from "../compute/ComputeService.testkit.ts";
+import type { ComputeService } from "../compute/ComputeService.ts";
+import { layerStub, layerUnbound } from "../compute/ComputeService.testkit.ts";
+import { failure } from "../compute/Core.ts";
+import { sandboxBinding } from "../compute/workspace/Workspaces.testkit.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProjectStore from "./ProjectStore.ts";
@@ -76,6 +79,7 @@ const supportedRuntimeModesByInstance = new Map<ProviderInstanceId, ReadonlyArra
 ]);
 const providerInstanceFor = (instanceId: ProviderInstanceId) =>
   ({
+    driverKind: "codex",
     snapshot: {
       getSnapshot: Effect.succeed({
         supportedRuntimeModes: supportedRuntimeModesByInstance.get(instanceId),
@@ -100,9 +104,10 @@ const layerWorkspaceFoldersTest = Layer.mock(WorkspaceFolders.WorkspaceFolders)(
 const layerWithPolicy = (
   policy?: ManagedPolicySummary,
   layerWorkspaceFolders: Layer.Layer<WorkspaceFolders.WorkspaceFolders> = layerWorkspaceFoldersTest,
+  layerCompute: Layer.Layer<ComputeService, Layer.Error<typeof layerUnbound>> = layerUnbound,
 ) =>
   RuntimePolicy.layerFromProjectStore.pipe(
-    Layer.provide(layerUnbound),
+    Layer.provide(layerCompute),
     Layer.provide(ServerSettings.layerTest({}, policy)),
     Layer.provide(layerWorkspaceFolders),
     Layer.provide(
@@ -250,6 +255,43 @@ it.layer(
       const allowed = yield* resolve("auto-accept-edits");
       assert.equal(allowed.runtimeMode, "auto-accept-edits");
       assert.equal(allowed.maxRuntimeMode, "auto-accept-edits");
+    }),
+  );
+});
+
+it.layer(Layer.empty)("RuntimePolicyV2 in a sandbox", (it) => {
+  it.effect("asks for the sandbox only when a turn starts, and says plainly why it cannot", () =>
+    Effect.gen(function* () {
+      let error = failure("unavailable", "generation");
+      let snapshotDigest: string | null = "d".repeat(64);
+      const layerCompute = layerStub({
+        bound: () => Effect.succeed(true),
+        session: () => Effect.fail(error),
+        binding: (_, { threadId }) =>
+          Effect.succeed({
+            ...sandboxBinding(threadId),
+            binding: { ...sandboxBinding(threadId).binding, snapshotDigest },
+          }),
+      });
+      const thread = makeThread({ now: yield* DateTime.now, worktreePath: "/work" });
+      const { resolve } = yield* RuntimePolicy.RuntimePolicyV2.pipe(
+        Effect.provide(layerWithPolicy(undefined, undefined, layerCompute)),
+      );
+
+      const accepted = yield* resolve({ thread, modelSelection });
+      assert.deepEqual([accepted.cwd, accepted.compute], [null, undefined]);
+
+      const start = resolve({ thread, modelSelection, openSandbox: true }).pipe(
+        Effect.flip,
+        Effect.map(({ message }) => message),
+      );
+      assert.include(yield* start, "has stopped");
+      assert.include(yield* start, "move the thread to another sandbox");
+      snapshotDigest = null;
+      assert.notInclude(yield* start, "another sandbox");
+      error = failure("unavailable", "channel");
+      assert.include(yield* start, "can’t reach");
+      assert.notMatch(yield* start, /unavailable|channel|binding/);
     }),
   );
 });

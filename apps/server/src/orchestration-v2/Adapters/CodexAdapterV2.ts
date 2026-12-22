@@ -2460,6 +2460,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   // The elicitation handler shows T3 Code's own requests and passes on the person's answer to each.
   yield* mcpSessions.showsApprovalRequests(adapterOptions.instanceId);
+  const inSandbox = (threadId: ThreadId) =>
+    mcpSessions
+      .read(threadId)
+      .pipe(Effect.flatMap((session) => session?.inSandbox ?? Effect.succeed(false)));
   const gatewaySignInRequired = (threadId: ThreadId, server: string) =>
     mcpSessions
       .read(threadId)
@@ -3193,6 +3197,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             if (nativeThreadId == null) return;
             const failures = mcpStartupFailures.get(nativeThreadId);
             if (failures === undefined) return;
+            // This turn moved the thread away from the servers that failed.
+            if (yield* inSandbox(context.projectionThreadId)) return;
             mcpStartupFailures.delete(nativeThreadId);
             const shown = shownMcpStartupFailures.get(nativeThreadId) ?? new Map<string, string>();
             shownMcpStartupFailures.set(nativeThreadId, shown);

@@ -416,6 +416,7 @@ import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEn
 import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
+import { useSandboxBannerItem } from "./compute/SandboxStatus";
 import { ComposerSurface } from "./chat/ComposerSurface";
 import { ComposerQuickTray } from "./chat/ComposerQuickTray";
 import { useDockedEditorFill } from "./chat/useDockedEditorFill";
@@ -1481,6 +1482,7 @@ export default function ChatView(props: ChatViewProps) {
           changeProject: !activeThread?.worktreePath && activeProject?.isScratch !== true,
           canMove:
             canMoveWorkspace &&
+            !sandboxed &&
             canOperateThread &&
             activeThreadShell?.archivedAt === null &&
             activeThreadShell.lineage.relationshipToParent !== "subagent" &&
@@ -3169,7 +3171,9 @@ export default function ChatView(props: ChatViewProps) {
         })
       : null;
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
+  const sandboxBannerItem = useSandboxBannerItem(sandboxed ? activeThreadRef : null);
   const composerBannerItems = (() => {
+    const sandboxItems = sandboxBannerItem === null ? [] : [sandboxBannerItem];
     const handoffItems = threadHandoffBannerItem === null ? [] : [threadHandoffBannerItem];
     const fallbackSelection = draftFallback?.selection;
     const defaultSelection =
@@ -3254,6 +3258,7 @@ export default function ChatView(props: ChatViewProps) {
         ...heldSendItems,
         ...systemComposerBannerItems,
         ...handoffItems,
+        ...sandboxItems,
       ];
     }
     return [
@@ -3267,6 +3272,7 @@ export default function ChatView(props: ChatViewProps) {
       ...heldSendItems,
       ...systemComposerBannerItems,
       ...handoffItems,
+      ...sandboxItems,
       branchMismatchBannerItem(
         {
           mismatchKey: activeBranchMismatchKey,

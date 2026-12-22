@@ -39,6 +39,8 @@ What a sandbox may reach on your computer and local network is decided by your D
 
 A badge in the header shows that the thread is in a sandbox, and the thread details show its provider, machine, folders, and last snapshot. Select the badge to change anything. Phones and tablets show the sandbox above the composer, and you change it on the web or desktop.
 
+After a restart or a dropped connection, T3 Code reconnects to a sandbox that still runs, and a message you send meanwhile waits a moment for it. A sandbox that stopped isn't started again. The thread then says so above the composer, with the time of the last snapshot, and you choose to [move to another sandbox or go back](#move-or-go-back). Changes made after that snapshot are lost.
+
 Pages the agent serves on `localhost` in the sandbox open in the [built-in browser](./browser.md) of the desktop and mobile apps. When the agent restarts its server, open the page in a new tab.
 
 ## Let agents move themselves
@@ -67,7 +69,7 @@ Snapshots don't support submodules with content, repositories inside the project
 ## Move or go back
 
 - **Move to another sandbox** continues from the last snapshot. Changes made after it are lost, so take a new snapshot first if the sandbox still responds. The other sandbox needs the same folders. You can create it in the same dialog, and one billed by the hour asks you to reserve it first. Only the current branch comes along, with its last 100 commits. Other branches, stashes, and commits on no branch stay behind, so have the agent merge what you need first.
-- **Return to** your machine continues with the files there. Files changed in the sandbox stay in the sandbox. If the thread created a sandbox billed by the hour, that sandbox stays reserved for it. Any other reservation is given up, and what a sandbox billed by the hour cost isn't refunded.
+- **Return to** your machine continues with the files there. Files changed in the sandbox stay in the sandbox. If the thread created a sandbox billed by the hour, that sandbox stays reserved for it. Any other reservation is given up, and what a sandbox billed by the hour cost isn't refunded. **Continue on another machine**, **Move to project** and **Turn into project** use the files on your machine, so they wait until the thread has returned.
 
 A sandbox isn't signed in to your Git server, so the agent can't push from it. Bring over what you want to keep while the sandbox still runs:
 

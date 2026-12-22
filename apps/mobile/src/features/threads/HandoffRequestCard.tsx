@@ -6,6 +6,7 @@ import {
   type HandoffRequestItem,
   handoffRequestTarget,
 } from "@t3tools/client-runtime/handoff-request";
+import { RETURN_FROM_SANDBOX_FIRST } from "@t3tools/client-runtime/state/compute";
 import {
   linkRequestFailureMessage,
   type LinkableMachine,
@@ -34,6 +35,7 @@ import { scopedThreadKey } from "../../lib/scopedEntities";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { peerLinkEnvironment, useLinkableMachines } from "../../state/peerLinks";
 import { mintPairingCodeOn } from "../../state/peerPairingCode";
+import { useThreadSandboxed } from "../../state/compute";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";
 import { threadHandoffEnvironment, useCanMoveThreads } from "../../state/threadHandoff";
@@ -78,6 +80,10 @@ function PendingHandoffRequest(props: {
   const m = useMessages();
   const { item } = props;
   const canMove = useCanMoveThreads(props.environmentId);
+  const sandboxed = useThreadSandboxed({
+    environmentId: props.environmentId,
+    threadId: item.threadId,
+  });
   const targets = useEnvironmentQuery(
     threadHandoffEnvironment.options({
       environmentId: props.environmentId,
@@ -101,12 +107,13 @@ function PendingHandoffRequest(props: {
   const outboxWaiting = useQueuedThreadKeys().has(
     scopedThreadKey(props.environmentId, item.threadId),
   );
-  const options = targets.data?.options ?? [];
+  const options = sandboxed ? [] : (targets.data?.options ?? []);
   // Machines this client is connected to that the thread's environment has no link to yet.
   // Linking is changed on this thread's machine too, which this session may not be allowed to.
   const mayLinkHere = useAtomValue(peerLinkEnvironment.link.permissionAtom(props.environmentId));
   const linkable = handoffLinkCandidates(useLinkableMachines(props.environmentId, true)).filter(
     (machine) =>
+      !sandboxed &&
       targets.data !== null &&
       mayLinkHere &&
       !options.some((option) => option.environmentId === machine.environmentId),
@@ -210,13 +217,15 @@ function PendingHandoffRequest(props: {
           <T>Move this thread to another machine?</T>
         </Text>
         <Text className="font-sans text-xs text-foreground-muted">
-          {outboxWaiting
-            ? gt`A message is still waiting to send from this device. Send or discard it first.`
-            : targets.data === null
-              ? (targets.error ?? gt`Asking linked machines…`)
-              : options.length === 0 && linkable.length === 0
-                ? gt`This machine has no linked machines.`
-                : gt`It moves with its conversation and its code, uncommitted changes included. This copy becomes read-only.`}
+          {sandboxed
+            ? m(RETURN_FROM_SANDBOX_FIRST)
+            : outboxWaiting
+              ? gt`A message is still waiting to send from this device. Send or discard it first.`
+              : targets.data === null
+                ? (targets.error ?? gt`Asking linked machines…`)
+                : options.length === 0 && linkable.length === 0
+                  ? gt`This machine has no linked machines.`
+                  : gt`It moves with its conversation and its code, uncommitted changes included. This copy becomes read-only.`}
         </Text>
       </View>
       {error !== null ? (

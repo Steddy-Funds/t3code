@@ -1,5 +1,11 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
+  computeActions,
+  type ComputeConnection,
+  computeConnection,
+  computeConnectionNote,
   computeFailureCopy,
+  computeNeedsAttention,
   computeProviderName,
   computeShortName,
   computeStateLabel,
@@ -8,14 +14,20 @@ import type { ComputeBinding, ComputeBindingStatus, ScopedThreadRef } from "@t3t
 import { isHostPath, workspaceRelativeFilePath } from "@t3tools/shared/path";
 import { T, useGT, useMessages } from "gt-react";
 import { BoxIcon } from "lucide-react";
-import { lazy, type ReactNode } from "react";
+import { lazy, type ReactNode, useEffect } from "react";
 
+import { useClientSettings } from "~/hooks/useSettings";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {
+  computeEnvironment,
   openSandboxDialog,
   useSandboxHostName,
   useThreadCompute,
   useThreadSandboxed,
 } from "~/state/compute";
+import { useEnvironmentQueryData } from "~/state/query";
+import { formatDateTimeTimestamp } from "~/timestampFormat";
+import type { ComposerBannerStackItem } from "../chat/ComposerBannerStack";
 import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
 import { useProjectFileQuery } from "../files/projectFilesQueryState";
 import { Alert, AlertDescription } from "../ui/alert";
@@ -28,27 +40,93 @@ const SandboxFile = lazy(() => import("./SandboxFile"));
 
 interface BoundProps {
   readonly threadRef: ScopedThreadRef;
+  readonly status: ComputeBindingStatus;
   readonly binding: ComputeBinding;
-  readonly name: ComputeBindingStatus["targetName"];
 }
 
-const needsAttention = (binding: ComputeBinding) =>
-  binding.state !== "bound" || binding.failure !== undefined;
+interface StateProps {
+  readonly binding: ComputeBinding;
+  readonly connection: ComputeConnection | undefined;
+}
+
+export function SandboxState({ binding, connection }: StateProps) {
+  const m = useMessages();
+  const variant = computeNeedsAttention(binding, connection)
+    ? "warning"
+    : connection === "ready"
+      ? "success"
+      : "secondary";
+  return (
+    <Badge variant={variant} size="sm">
+      {computeStateLabel(binding, connection, m)}
+    </Badge>
+  );
+}
+
+/** The snapshot's times and counts, or null without one or while it loads. */
+export const useSandboxSnapshot = (
+  { environmentId, threadId }: ScopedThreadRef,
+  digest: ComputeBinding["snapshotDigest"],
+) =>
+  useEnvironmentQueryData(
+    digest === null
+      ? null
+      : computeEnvironment.snapshot({
+          environmentId,
+          input: { threadId, digest, offset: 0, limit: 1 },
+        }),
+  );
+
+type NoteProps = StateProps & Pick<BoundProps, "threadRef">;
+
+function useSandboxNote({ threadRef, binding, connection }: NoteProps) {
+  const m = useMessages();
+  const format = useClientSettings((settings) => settings.timestampFormat);
+  const page = useSandboxSnapshot(threadRef, binding.snapshotDigest);
+  return computeConnectionNote(
+    binding,
+    connection,
+    page && formatDateTimeTimestamp(new Date(page.snapshot.verifiedAtMs).toISOString(), format),
+    m,
+  );
+}
+
+const SandboxSaved = (props: NoteProps) => useSandboxNote(props)?.detail;
+
+/** What happened to a sandbox that is not ready, and what is saved of it. */
+export function SandboxNote(props: NoteProps) {
+  const { binding } = props;
+  const m = useMessages();
+  const note = useSandboxNote(props);
+  return note ? (
+    <div role="status" className="flex flex-col gap-0.5">
+      <span className="font-medium">{note.title}</span>
+      <span className="text-muted-foreground">{note.detail}</span>
+    </div>
+  ) : binding.failure ? (
+    <p role="status" className="text-error-foreground">
+      {computeFailureCopy(binding.failure, m)}
+    </p>
+  ) : null;
+}
 
 /** The header's mark on a thread that runs in a sandbox, and nothing on any other thread. */
 export function SandboxBadge({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const status = useThreadCompute(threadRef);
   return status?.binding ? (
-    <BoundBadge threadRef={threadRef} binding={status.binding} name={status.targetName} />
+    <BoundBadge threadRef={threadRef} status={status} binding={status.binding} />
   ) : null;
 }
 
-function BoundBadge({ threadRef, binding, name }: BoundProps) {
+function BoundBadge({ threadRef, status, binding }: BoundProps) {
+  const name = status.targetName;
+  const connection = computeConnection(status);
   const gt = useGT();
   const m = useMessages();
   const host = useSandboxHostName(threadRef.environmentId)(binding.environmentId);
-  const attention = needsAttention(binding);
-  const state = computeStateLabel(binding.state, m);
+  const attention = computeNeedsAttention(binding, connection);
+  const state = computeStateLabel(binding, connection, m);
+  const note = computeConnectionNote(binding, connection, null, m);
   const place = gt`Runs in a sandbox: ${{ provider: computeProviderName(binding.provider, m) }} on ${{ host }}`;
   return (
     <SharedTooltipTrigger
@@ -60,11 +138,13 @@ function BoundBadge({ threadRef, binding, name }: BoundProps) {
         />
       }
       label={
-        binding.failure
-          ? computeFailureCopy(binding.failure, m)
-          : name
-            ? `${place} · ${name}`
-            : place
+        note
+          ? note.title
+          : binding.failure
+            ? computeFailureCopy(binding.failure, m)
+            : name
+              ? `${place} · ${name}`
+              : place
       }
     >
       <BoxIcon aria-hidden className="size-3" />
@@ -72,6 +152,68 @@ function BoundBadge({ threadRef, binding, name }: BoundProps) {
       {attention ? <span>· {state}</span> : null}
     </SharedTooltipTrigger>
   );
+}
+
+/** At the composer: what happened to a sandbox that is not ready, and the ways on. */
+export function useSandboxBannerItem(
+  threadRef: ScopedThreadRef | null,
+): ComposerBannerStackItem | null {
+  const m = useMessages();
+  const environmentId = threadRef?.environmentId ?? null;
+  const threadId = threadRef?.threadId ?? null;
+  const status = useEnvironmentQueryData(
+    environmentId === null || threadId === null
+      ? null
+      : computeEnvironment.binding({ environmentId, input: { threadId } }),
+  );
+  const connection = status ? computeConnection(status) : undefined;
+  const connecting = connection === "connecting";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the server again until the sandbox answers, which nothing announces
+  useEffect(() => {
+    if (!connecting || environmentId === null || threadId === null) return;
+    const timer = setInterval(
+      () =>
+        appAtomRegistry.refresh(computeEnvironment.binding({ environmentId, input: { threadId } })),
+      3000,
+    );
+    return () => clearInterval(timer);
+  }, [connecting, environmentId, threadId]);
+  const binding = status?.binding;
+  const note = binding ? computeConnectionNote(binding, connection, null, m) : null;
+  if (threadRef === null || !binding || note === null) return null;
+  return {
+    id: `sandbox:${threadRef.threadId}:${connection}`,
+    variant: connecting ? "info" : "warning",
+    icon: <BoxIcon />,
+    title: note.title,
+    description: <SandboxSaved threadRef={threadRef} binding={binding} connection={connection} />,
+    ...(connecting
+      ? {}
+      : {
+          actions: (
+            <SandboxWaysOn threadRef={threadRef} binding={binding} connection={connection} />
+          ),
+        }),
+  };
+}
+
+function SandboxWaysOn({ threadRef, binding, connection }: NoteProps) {
+  const gt = useGT();
+  const { environmentId } = threadRef;
+  const machine = useSandboxHostName(environmentId)(environmentId);
+  const allowed = useAtomValue(computeEnvironment.unbind.permissionAtom(environmentId));
+  return allowed ? (
+    <>
+      {computeActions(binding, connection).has("replace") ? (
+        <Button size="xs" variant="ghost" onClick={() => openSandboxDialog(threadRef, "move")}>
+          <T>Move to another sandbox…</T>
+        </Button>
+      ) : null}
+      <Button size="xs" variant="ghost" onClick={() => openSandboxDialog(threadRef, "return")}>
+        {gt`Return to ${{ machine }}…`}
+      </Button>
+    </>
+  ) : null;
 }
 
 /** Above the files and changes of a sandboxed thread, which are read from its own machine. */
@@ -134,11 +276,13 @@ export function SandboxFileOr({
 export function ThreadDetailsSandbox({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const status = useThreadCompute(threadRef);
   return status?.binding ? (
-    <SandboxSection threadRef={threadRef} binding={status.binding} name={status.targetName} />
+    <SandboxSection threadRef={threadRef} status={status} binding={status.binding} />
   ) : null;
 }
 
-function SandboxSection({ threadRef, binding, name }: BoundProps) {
+function SandboxSection({ threadRef, status, binding }: BoundProps) {
+  const name = status.targetName;
+  const connection = computeConnection(status);
   const gt = useGT();
   const m = useMessages();
   const host = useSandboxHostName(threadRef.environmentId)(binding.environmentId);
@@ -157,9 +301,7 @@ function SandboxSection({ threadRef, binding, name }: BoundProps) {
           <span className="flex min-w-0 font-medium">
             {name ? <SandboxName name={name} /> : gt`Sandbox`}
           </span>
-          <Badge variant={needsAttention(binding) ? "warning" : "success"} size="sm">
-            {computeStateLabel(binding.state, m)}
-          </Badge>
+          <SandboxState binding={binding} connection={connection} />
         </span>
         <span className="text-muted-foreground wrap-anywhere">
           {computeProviderName(binding.provider, m)} · {host}
@@ -169,11 +311,7 @@ function SandboxSection({ threadRef, binding, name }: BoundProps) {
             {root}
           </span>
         ))}
-        {binding.failure ? (
-          <p role="status" className="text-error-foreground">
-            {computeFailureCopy(binding.failure, m)}
-          </p>
-        ) : null}
+        <SandboxNote threadRef={threadRef} binding={binding} connection={connection} />
       </div>
     </ThreadDetailsSection>
   );

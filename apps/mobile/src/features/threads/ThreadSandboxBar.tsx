@@ -1,6 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  type ComputeConnection,
+  computeConnection,
+  computeConnectionNote,
   computeFailureCopy,
+  computeNeedsAttention,
   computeProviderName,
   computeShortName,
   computeStateLabel,
@@ -22,22 +26,24 @@ import { useEnvironmentQuery } from "../../state/query";
 export function ThreadSandboxBar({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const status = useThreadCompute(threadRef);
   return status?.binding ? (
-    <BoundSandbox threadRef={threadRef} binding={status.binding} name={status.targetName} />
+    <BoundSandbox threadRef={threadRef} status={status} binding={status.binding} />
   ) : null;
 }
 
 function BoundSandbox({
   threadRef,
+  status,
   binding,
-  name,
 }: {
   readonly threadRef: ScopedThreadRef;
+  readonly status: ComputeBindingStatus;
   readonly binding: ComputeBinding;
-  readonly name: ComputeBindingStatus["targetName"];
 }) {
   const gt = useGT();
   const m = useMessages();
   const [expanded, setExpanded] = useState(false);
+  const name = status.targetName;
+  const connection = computeConnection(status);
   const linked = useLinkedEnvironments(threadRef.environmentId);
   const connected = useAtomValue(environmentIdentitiesAtom);
   const host =
@@ -45,8 +51,8 @@ function BoundSandbox({
     linked.get(binding.environmentId) ??
     gt`Another machine`;
   const sandbox = name ? computeShortName(name) : gt`Sandbox`;
-  const state = computeStateLabel(binding.state, m);
-  const attention = binding.state !== "bound" || binding.failure !== undefined;
+  const state = computeStateLabel(binding, connection, m);
+  const attention = computeNeedsAttention(binding, connection);
   return (
     <View className="px-4 pb-2">
       <Pressable
@@ -70,11 +76,58 @@ function BoundSandbox({
           tintColorClassName="accent-icon-subtle"
         />
       </Pressable>
+      <SandboxNote threadRef={threadRef} binding={binding} connection={connection} />
       {expanded ? (
         <SandboxDetails threadRef={threadRef} binding={binding} name={name} host={host} />
       ) : null}
     </View>
   );
+}
+
+/** What happened to a sandbox that is not ready, and what is saved of it. */
+function SandboxNote({
+  threadRef: { environmentId, threadId },
+  binding,
+  connection,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly binding: ComputeBinding;
+  readonly connection: ComputeConnection | undefined;
+}) {
+  const m = useMessages();
+  const digest = binding.snapshotDigest;
+  const lost = connection === "stopped" || connection === "unreachable";
+  const { data: page } = useEnvironmentQuery(
+    digest === null || !lost
+      ? null
+      : computeEnvironment.snapshot({
+          environmentId,
+          input: { threadId, digest, offset: 0, limit: 1 },
+        }),
+  );
+  const note = computeConnectionNote(
+    binding,
+    connection,
+    page &&
+      new Date(page.snapshot.verifiedAtMs).toLocaleString(undefined, {
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      }),
+    m,
+  );
+  return note ? (
+    <View accessibilityLiveRegion="polite" className="gap-0.5 pl-5 pb-1">
+      <Text className="text-xs text-foreground">{note.title}</Text>
+      <Text className="text-xs text-foreground-muted">{note.detail}</Text>
+      {lost ? (
+        <Text className="text-xs text-foreground-muted">
+          <T>To go on, move or return the thread in T3 Code on the web or desktop.</T>
+        </Text>
+      ) : null}
+    </View>
+  ) : null;
 }
 
 function SandboxDetails({

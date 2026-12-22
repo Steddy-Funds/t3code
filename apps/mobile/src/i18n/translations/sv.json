@@ -4119,6 +4119,7 @@
   ],
   "62f99ca5873199c0": [["open"], " öppna · ", ["linked"], " länkade"],
   "5737875718619901": "Sandlåda",
+  "e931ec9567b4b466": "Flytta eller återför tråden i T3 Code på webben eller datorn för att fortsätta.",
   "0cbf17448762f387": "En annan dator",
   "b1cb2a570a595749": "Ändra det här i T3 Code på webben eller datorn.",
   "db2eeccf47a34fa3": "Stoppa agenten?",
@@ -8099,11 +8100,33 @@
   "6d4ba75fa556904d": [["price"], " per timme"],
   "563850c207aad291": "Okänd kostnad",
   "2d2c2ccfd714000a": [["cpu"], " CPU · ", ["memory"], " GB minne · ", ["disk"], " GB disk"],
+  "b8e1f75281f96cc0": "Stoppad",
   "0fe5d3853d3ecbba": "Förbereder",
   "595d9869a41b4e95": "Redo",
+  "929a1ae45397cfb5": "Ansluter",
+  "f6575b6ed9c44295": "Inget svar",
+  "2fe205c0faf6753d": "Kontrollerar",
   "a1bd9d4d442fff07": "Blockerad",
   "935239d77b9d9be1": "Flyttar",
   "d94d6e2ab602c9ae": "Avslutar",
+  "e580e017cff4a0da": "Återansluter till sandlådan",
+  "6d5c7dd4a5067865": "Ett meddelande du skickar nu väntar en stund på anslutningen.",
+  "3cc49072f87c5799": "Den här sandlådan har stoppats",
+  "2e323b126e2154e3": "Den har ingen ögonblicksbild, så ändringarna som gjordes där är förlorade.",
+  "98c4f9f5e2c52a34": "Den senaste ögonblicksbilden har dess filer. Senare ändringar är förlorade.",
+  "b9c7280c5641e79a": [
+    "Dess filer är sparade fram till ",
+    ["time"],
+    ". Senare ändringar är förlorade."
+  ],
+  "81988266c964a2e5": "Den här sandlådan svarar inte",
+  "b3d5959f38959d97": "Den kanske fortfarande körs. Det finns ingen ögonblicksbild av dess filer.",
+  "535707b298837657": "Den kanske fortfarande körs. Den senaste ögonblicksbilden har dess filer.",
+  "732f4361f43b4ee6": [
+    "Den kanske fortfarande körs. Dess filer är sparade fram till ",
+    ["time"],
+    "."
+  ],
   "dc5e6321a4f44ff9": [
     ["count"],
     " filer med inloggningsuppgifter lämnas kvar: ",
@@ -8122,6 +8145,8 @@
       }
     ]
   ],
+  "94eb25cf803e7007": "Inte från en sandlåda",
+  "14c421ee1606635d": "Då används filerna på trådens dator, inte de i dess sandlåda. Återför tråden dit först för att fortsätta. Filer som ändrats i sandlådan stannar i sandlådan.",
   "358f554bb09029ed": "Servern kunde inte läsa sina uppgifter om sandlådor.",
   "bb7a26ba59c29ef6": "Den här tråden har inte åtkomst till den sandlådan. En administratör kan ge den.",
   "c47c56aa549bbc9f": "Länken till den datorn har ändrats. Länka den igen i Inställningar, Anslutningar.",
@@ -13617,6 +13642,7 @@
   "41205c2f80ac7c09": "Kunde inte återuppta tråden",
   "d775066d1e25943a": "Kunde inte återställa utkastet",
   "8318d17680f00a82": ["Körs i en sandlåda: ", ["sandbox"], ", ", ["state"]],
+  "6c0f803ddd9a0880": "Flytta eller återför tråden i T3 Code på webben eller datorn för att fortsätta.",
   "b3cf4633c23a10f5": "Ändra det här i T3 Code på webben eller datorn.",
   "b3a0aff5ace8c2c3": "Could not stop site",
   "dda20172492be5c8": "Could not dismiss site",

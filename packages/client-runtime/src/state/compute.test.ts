@@ -26,8 +26,11 @@ import { EnvironmentSupervisor } from "../connection/supervisor.ts";
 import {
   awaitBound,
   computeActions,
+  computeConnectionNote,
   computeCostMicros,
   computeErrorCopy,
+  computeLeaseSeconds,
+  computeStateLabel,
   createComputeEnvironmentAtoms,
   createComputeRequestIds,
   formatMicros,
@@ -74,7 +77,24 @@ it.each([
   ["blocked with a snapshot", { state: "blocked", snapshotDigest }, ["unbind", "replace"]],
   ["still moving", { state: "replacing", snapshotDigest }, ["unbind"]],
 ] as const)("offers what the server accepts for a binding %s", (_name, patch, actions) => {
-  expect([...computeActions({ ...binding, ...patch })]).toEqual(actions);
+  expect([...computeActions({ ...binding, ...patch }, "ready")]).toEqual(actions);
+});
+
+it("says a stopped sandbox stopped, what is saved, and offers no new snapshot", () => {
+  const stopped = { ...binding, snapshotDigest };
+  expect([...computeActions(stopped, "stopped")]).toEqual(["unbind", "replace"]);
+  expect(computeStateLabel(stopped, "stopped", mFallback)).toBe("Stopped");
+  expect(computeConnectionNote(stopped, "stopped", "Dec 22, 3:10 AM", mFallback)?.detail).toBe(
+    "Its files are saved up to Dec 22, 3:10 AM. Later changes are lost.",
+  );
+  expect(computeConnectionNote(binding, "stopped", null, mFallback)?.detail).toContain(
+    "no snapshot",
+  );
+});
+
+it("never calls a sandbox ready from its binding alone", () => {
+  expect(computeStateLabel(binding, undefined, mFallback)).toBe("Checking");
+  expect(computeStateLabel(binding, "ready", mFallback)).toBe("Ready");
 });
 
 const connect = Effect.fn(function* (environmentId: EnvironmentId, client: object) {
@@ -163,6 +183,21 @@ it("never shows a small price as free, and rounds a stay up as the server charge
   expect(formatMicros(400)).toContain("0.0004");
   expect(formatMicros(0)).toContain("0.00");
   expect(computeCostMicros(1_000_000, 1)).toBe(278);
+});
+
+it("reserves a sandbox until it stops, also when the server answers late", () => {
+  const minute = 60_000;
+  const expiresAtMs = 42 * minute;
+  const cost = {
+    kind: "metered" as const,
+    rateRevision: 1,
+    hourlyMicros: 500_000,
+    validUntilMs: expiresAtMs,
+  };
+  const { max, untilStop } = computeLeaseSeconds({ expiresAtMs, cost }, undefined, 0);
+  expect(max).toBe(untilStop);
+  expect(15_000 + max * 1000).toBeLessThanOrEqual(expiresAtMs);
+  expect(max * 1000).toBeGreaterThan(expiresAtMs - minute / 2);
 });
 
 it("explains a sandbox reason under a service's own error, and leaves other errors alone", () => {

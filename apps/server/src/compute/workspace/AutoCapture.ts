@@ -1,4 +1,5 @@
 import type { ComputeBinding } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
@@ -11,21 +12,37 @@ type Capture = ComputeService["Service"]["capture"];
 
 const lastMinutes = 5 * 60_000;
 
-/** A snapshot nobody asked for. Whatever goes wrong, the thread keeps its last good one. */
+/**
+ * A snapshot nobody asked for. Whatever goes wrong, the thread keeps its last good one. Answers
+ * whether a later try can go better by itself: it can once the sandbox answers again.
+ */
 export const captureQuietly = Effect.fn("ComputeSnapshots.captureQuietly")(function* (
   capture: Capture,
   { threadId, revision: bindingRevision }: ComputeBinding,
   clientRequestId: string,
 ) {
-  yield* capture({ kind: "thread", threadId }, { threadId, bindingRevision, clientRequestId }).pipe(
+  const input = { threadId, bindingRevision, clientRequestId };
+  return yield* capture({ kind: "thread", threadId }, input).pipe(
     Effect.timeout("10 minutes"),
-    Effect.catchCause((cause) => Effect.logInfo("Sandbox snapshot skipped", { threadId, cause })),
+    Effect.as(false),
+    Effect.catchCause((cause) =>
+      Effect.logInfo("Sandbox snapshot skipped", { threadId, cause }).pipe(
+        Effect.as(
+          cause.reasons.some(
+            (reason) =>
+              Cause.isFailReason(reason) &&
+              (reason.error._tag !== "ComputeFailure" || reason.error.code === "unavailable"),
+          ),
+        ),
+      ),
+    ),
   );
 });
 
 /**
  * Saves bound threads through the last minutes of their sandbox, also in the middle of a turn, and
- * once after a start: the server may have stopped before a turn's own snapshot was done.
+ * once after a start: the server may have stopped before a turn's own snapshot was done. T3 may
+ * still be connecting to the sandbox then, so that one waits until it answers.
  */
 export const captureUnattended = Effect.fn("ComputeSnapshots.captureUnattended")(function* (
   store: Store,
@@ -44,10 +61,10 @@ export const captureUnattended = Effect.fn("ComputeSnapshots.captureUnattended")
         const { expiresAtMs } = target.value.value;
         const ending = expiresAtMs !== null && expiresAtMs - now <= lastMinutes;
         if (running.has(threadId) || (!ending && saved.has(threadId))) return;
-        saved.add(threadId);
         running.add(threadId);
         // Not awaited: a sandbox that hangs must not use up another one's last minutes.
         yield* captureQuietly(capture, binding, `unattended:${now}`).pipe(
+          Effect.tap((again) => Effect.sync(() => again || saved.add(threadId))),
           Effect.ensuring(Effect.sync(() => running.delete(threadId))),
           Effect.forkChild,
         );

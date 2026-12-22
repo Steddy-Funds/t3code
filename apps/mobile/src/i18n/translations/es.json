@@ -4161,6 +4161,7 @@
   ],
   "62f99ca5873199c0": [["open"], " abiertas · ", ["linked"], " vinculadas"],
   "5737875718619901": "Sandbox",
+  "e931ec9567b4b466": "Para continuar, mueve o devuelve el hilo en T3 Code en la web o en el escritorio.",
   "0cbf17448762f387": "Otra máquina",
   "b1cb2a570a595749": "Cámbialo en T3 Code en la web o en el escritorio.",
   "db2eeccf47a34fa3": "¿Detener el agente?",
@@ -8188,11 +8189,33 @@
     ["disk"],
     " GB de disco"
   ],
+  "b8e1f75281f96cc0": "Detenido",
   "0fe5d3853d3ecbba": "Preparando",
   "595d9869a41b4e95": "Listo",
+  "929a1ae45397cfb5": "Conectando",
+  "f6575b6ed9c44295": "Sin respuesta",
+  "2fe205c0faf6753d": "Comprobando",
   "a1bd9d4d442fff07": "Bloqueado",
   "935239d77b9d9be1": "Moviendo",
   "d94d6e2ab602c9ae": "Finalizando",
+  "e580e017cff4a0da": "Reconectando con el sandbox",
+  "6d5c7dd4a5067865": "Si envías un mensaje ahora, esperará un momento a que se conecte.",
+  "3cc49072f87c5799": "Este sandbox se detuvo",
+  "2e323b126e2154e3": "No tiene ninguna instantánea, así que los cambios hechos allí se han perdido.",
+  "98c4f9f5e2c52a34": "Su última instantánea contiene sus archivos. Los cambios posteriores se han perdido.",
+  "b9c7280c5641e79a": [
+    "Sus archivos están guardados hasta ",
+    ["time"],
+    ". Los cambios posteriores se han perdido."
+  ],
+  "81988266c964a2e5": "Este sandbox no responde",
+  "b3d5959f38959d97": "Puede que siga en marcha. No hay ninguna instantánea de sus archivos.",
+  "535707b298837657": "Puede que siga en marcha. Su última instantánea contiene sus archivos.",
+  "732f4361f43b4ee6": [
+    "Puede que siga en marcha. Sus archivos están guardados hasta ",
+    ["time"],
+    "."
+  ],
   "dc5e6321a4f44ff9": [
     ["count"],
     " archivos con credenciales no se copian: ",
@@ -8211,6 +8234,8 @@
       }
     ]
   ],
+  "94eb25cf803e7007": "No desde un sandbox",
+  "14c421ee1606635d": "Esto usaría los archivos del equipo del hilo, no los de su sandbox. Para continuar, devuelve primero el hilo a ese equipo. Los archivos modificados en el sandbox se quedan en el sandbox.",
   "358f554bb09029ed": "El servidor no pudo leer sus registros de sandboxes.",
   "bb7a26ba59c29ef6": "Este hilo no tiene acceso a ese sandbox. Un administrador puede concederlo.",
   "c47c56aa549bbc9f": "El vínculo con esa máquina cambió. Vuelve a vincularla en Ajustes, Conexiones.",
@@ -13756,6 +13781,7 @@
   "41205c2f80ac7c09": "No se pudo reanudar el hilo",
   "d775066d1e25943a": "No se pudo restaurar el borrador",
   "8318d17680f00a82": ["Se ejecuta en un sandbox: ", ["sandbox"], ", ", ["state"]],
+  "6c0f803ddd9a0880": "Para continuar, mueve o devuelve el hilo en T3 Code en la web o en el escritorio.",
   "b3cf4633c23a10f5": "Cámbialo en T3 Code en la web o en el escritorio.",
   "b3a0aff5ace8c2c3": "Could not stop site",
   "dda20172492be5c8": "Could not dismiss site",

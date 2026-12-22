@@ -3420,11 +3420,33 @@
     ["disk"],
     " GB de disco"
   ],
+  "b8e1f75281f96cc0": "Parado",
   "0fe5d3853d3ecbba": "Preparando",
   "595d9869a41b4e95": "Pronto",
+  "929a1ae45397cfb5": "Conectando",
+  "f6575b6ed9c44295": "Sem resposta",
+  "2fe205c0faf6753d": "Verificando",
   "a1bd9d4d442fff07": "Bloqueado",
   "935239d77b9d9be1": "Movendo",
   "d94d6e2ab602c9ae": "Finalizando",
+  "e580e017cff4a0da": "Reconectando ao sandbox",
+  "6d5c7dd4a5067865": "Uma mensagem enviada agora espera um momento pela conexão.",
+  "3cc49072f87c5799": "Este sandbox parou",
+  "2e323b126e2154e3": "Ele não tem snapshot, então as alterações feitas nele foram perdidas.",
+  "98c4f9f5e2c52a34": "O último snapshot tem os arquivos dele. As alterações posteriores foram perdidas.",
+  "b9c7280c5641e79a": [
+    "Os arquivos dele estão salvos até ",
+    ["time"],
+    ". As alterações posteriores foram perdidas."
+  ],
+  "81988266c964a2e5": "Este sandbox não responde",
+  "b3d5959f38959d97": "Ele ainda pode estar em execução. Não há snapshot dos arquivos dele.",
+  "535707b298837657": "Ele ainda pode estar em execução. O último snapshot tem os arquivos dele.",
+  "732f4361f43b4ee6": [
+    "Ele ainda pode estar em execução. Os arquivos dele estão salvos até ",
+    ["time"],
+    "."
+  ],
   "dc5e6321a4f44ff9": [
     ["count"],
     " arquivos com credenciais não são copiados: ",
@@ -3442,6 +3464,8 @@
       }
     ]
   ],
+  "94eb25cf803e7007": "Não a partir de um sandbox",
+  "14c421ee1606635d": "Isso usaria os arquivos da máquina da thread, não os do sandbox dela. Para continuar, primeiro devolva a thread a essa máquina. Os arquivos alterados no sandbox ficam no sandbox.",
   "358f554bb09029ed": "O servidor não conseguiu ler seus registros de sandboxes.",
   "bb7a26ba59c29ef6": "Este thread não tem acesso a esse sandbox. Um administrador pode concedê-lo.",
   "c47c56aa549bbc9f": "O vínculo com essa máquina mudou. Vincule-a novamente em Configurações, Conexões.",
@@ -13026,6 +13050,11 @@
   "eeab50854085cc43": "Mover para outro sandbox",
   "a24ebe6d3068cc24": ["Voltar para ", ["machine"], "?"],
   "556e58b8567a34ff": ["Voltar para ", ["machine"]],
+  "375363f10c25d4ae": [
+    "A thread continua com os arquivos dela em ",
+    ["machine"],
+    ". As alterações feitas no sandbox não vão junto."
+  ],
   "c957b01f1d42b921": [
     "O thread continua com seus arquivos em ",
     ["machine"],
@@ -13104,8 +13133,10 @@
   "52090fd4fcc62bc6": "Desconhecido",
   "8eedbdc840fa6dc1": ["Reservar ", ["sandbox"]],
   "a753a8b0d716ad3e": "Este thread não pode reservar esse sandbox. Um administrador pode permitir.",
+  "04278b7bc6735998": "Esse sandbox está prestes a parar.",
   "880193816d293bca": "Reservar sem custo extra",
   "71cc7c1572b9a52d": ["Reservar por ", ["price"]],
+  "528118b3d676901f": ["No máximo ", ["total"], ": ", ["hourly"], " por hora até ", ["until"]],
   "094f10000dc041fc": [
     "No máximo ",
     ["total"],
@@ -13137,6 +13168,7 @@
   "1ab8d563622ed34e": "Esta é a cópia da máquina principal. As alterações do thread estão no sandbox dele.",
   "5e21f3a8755f865d": "Gerenciar",
   "bca1d5056c6db56d": [["resources"], " livres"],
+  "c64ef5b624fb8d22": "Até parar",
   "8e052dbae6bb304d": "Por quanto tempo",
   "a58f34fd5523a6b8": "Voltar",
   "98c4241702fd8c7f": "Durante",

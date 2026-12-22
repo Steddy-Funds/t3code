@@ -1,6 +1,8 @@
 import {
   type ComputeBinding,
   type ComputeBindingStatus,
+  type ComputeBudgetPolicy,
+  type ComputeEligibleTarget,
   ComputeFailure,
   ComputeFailureCode,
   ComputeFailureReason,
@@ -48,7 +50,7 @@ const carriesComputeFailure = Schema.is(
 const requestKey = (...parts: readonly unknown[]) => JSON.stringify(parts);
 
 /** The first attempt may have been applied, so only the same request id is safe to send again. */
-function computeOutcomeUnknown(cause: Cause.Cause<unknown>): boolean {
+export function computeOutcomeUnknown(cause: Cause.Cause<unknown>): boolean {
   if (isLostTransportCause(cause)) return true;
   const error = Option.getOrUndefined(Cause.findErrorOption(cause));
   return (
@@ -226,6 +228,29 @@ export function computeCostMicros(hourlyMicros: number, ttlSeconds: number): num
   return Math.ceil((hourlyMicros * ttlSeconds) / 3600);
 }
 
+// The server counts from the moment every provider has listed its sandboxes, up to 15 seconds later.
+const LEASE_DELAY_SECONDS = 20;
+
+/** The longest reservation the server takes at `nowMs`, and one that lasts until the sandbox stops. */
+export function computeLeaseSeconds(
+  { cost, expiresAtMs }: Pick<ComputeEligibleTarget, "cost" | "expiresAtMs">,
+  policy: ComputeBudgetPolicy | undefined,
+  nowMs: number,
+): { readonly max: number; readonly untilStop: number | null } {
+  const until = (endMs: number) => Math.floor((endMs - nowMs) / 1000) - LEASE_DELAY_SECONDS;
+  const untilStop = expiresAtMs === null ? null : until(expiresAtMs);
+  const limits =
+    cost.kind === "included"
+      ? [cost.maxTtlSeconds]
+      : policy
+        ? [policy.maxTtlSeconds, until(policy.endsAtMs)]
+        : [];
+  return {
+    max: Math.min(until(cost.validUntilMs), untilStop ?? Number.POSITIVE_INFINITY, ...limits),
+    untilStop,
+  };
+}
+
 export function computeCostLabel(cost: ComputeReuseCost, resolve: M): string {
   switch (cost.kind) {
     case "included":
@@ -243,18 +268,94 @@ export function computeResourcesLabel(resources: ComputeResources, resolve: M): 
   );
 }
 
-export function computeStateLabel(state: ComputeBinding["state"], resolve: M): string {
+export type ComputeConnection = "ready" | "connecting" | "stopped" | "unreachable";
+
+/** What the thread's sandbox is doing. A binding alone never says that it still runs. */
+export const computeConnection = (
+  status: ComputeBindingStatus & { readonly connection?: ComputeConnection },
+) => status.connection;
+
+export const computeNeedsAttention = (
+  binding: ComputeBinding,
+  connection: ComputeConnection | undefined,
+) =>
+  binding.state !== "bound" ||
+  binding.failure !== undefined ||
+  (connection !== undefined && connection !== "ready");
+
+export function computeStateLabel(
+  { state }: Pick<ComputeBinding, "state">,
+  connection: ComputeConnection | undefined,
+  resolve: M,
+): string {
+  if (connection === "stopped" && (state === "bound" || state === "blocked"))
+    return resolve(msg({ context: "sandbox state" })`Stopped`);
   switch (state) {
     case "preparing":
       return resolve(msg({ context: "sandbox state" })`Preparing`);
     case "bound":
-      return resolve(msg({ context: "sandbox state" })`Ready`);
+      switch (connection) {
+        case "ready":
+          return resolve(msg({ context: "sandbox state" })`Ready`);
+        case "connecting":
+          return resolve(msg({ context: "sandbox state" })`Connecting`);
+        case "unreachable":
+          return resolve(msg({ context: "sandbox state" })`No answer`);
+        default:
+          return resolve(msg({ context: "sandbox state, not known yet" })`Checking`);
+      }
     case "blocked":
       return resolve(msg({ context: "sandbox state" })`Blocked`);
     case "replacing":
       return resolve(msg({ context: "sandbox state, moving to another one" })`Moving`);
     case "draining":
       return resolve(msg({ context: "sandbox state, finishing its last work" })`Finishing`);
+  }
+}
+
+/**
+ * What happened to a sandbox that is not ready, and up to when its files are saved. `savedAt` is
+ * the last snapshot's time in the reader's format, or null while it is unknown.
+ */
+export function computeConnectionNote(
+  { state, snapshotDigest }: Pick<ComputeBinding, "state" | "snapshotDigest">,
+  connection: ComputeConnection | undefined,
+  savedAt: string | null,
+  resolve: M,
+): { readonly title: string; readonly detail: string } | null {
+  if (state !== "bound" && !(state === "blocked" && connection === "stopped")) return null;
+  switch (connection) {
+    case "connecting":
+      return {
+        title: resolve(msg("Reconnecting to the sandbox")),
+        detail: resolve(msg("A message you send now waits a moment for it.")),
+      };
+    case "stopped":
+      return {
+        title: resolve(msg("This sandbox stopped")),
+        detail:
+          snapshotDigest === null
+            ? resolve(msg("It has no snapshot, so the changes made there are lost."))
+            : savedAt === null
+              ? resolve(msg("Its last snapshot has its files. Later changes are lost."))
+              : resolve(
+                  msg`Its files are saved up to ${{ time: savedAt }}. Later changes are lost.`,
+                ),
+      };
+    case "unreachable":
+      return {
+        title: resolve(msg("This sandbox doesn’t answer")),
+        detail:
+          snapshotDigest === null
+            ? resolve(msg("It may still be running. It has no snapshot of its files."))
+            : savedAt === null
+              ? resolve(msg("It may still be running. Its last snapshot has its files."))
+              : resolve(
+                  msg`It may still be running. Its files are saved up to ${{ time: savedAt }}.`,
+                ),
+      };
+    default:
+      return null;
   }
 }
 
@@ -280,9 +381,12 @@ export function computeWithheldLabel(count: number, paths: readonly string[], re
 export type ComputeAction = "capture" | "replace" | "unbind";
 
 /** What the server accepts for this binding; anything else is refused there with `stale_binding`. */
-export function computeActions(binding: ComputeBinding): ReadonlySet<ComputeAction> {
+export function computeActions(
+  binding: ComputeBinding,
+  connection: ComputeConnection | undefined,
+): ReadonlySet<ComputeAction> {
   const actions = new Set<ComputeAction>(["unbind"]);
-  if (binding.state === "bound") actions.add("capture");
+  if (binding.state === "bound" && (connection ?? "ready") === "ready") actions.add("capture");
   if ((binding.state === "bound" || binding.state === "blocked") && binding.snapshotDigest !== null)
     actions.add("replace");
   return actions;
@@ -305,6 +409,14 @@ export const awaitBound = <E>(
     ),
   );
 };
+
+/** Beside a menu entry that would take the server's folder, and not the sandbox's files. */
+export const NOT_FROM_SANDBOX = msg("Not from a sandbox");
+
+/** Where such an action was opened anyway. */
+export const RETURN_FROM_SANDBOX_FIRST = msg(
+  "This would use the files on the thread’s machine, not the ones in its sandbox. To go ahead, return the thread there first. Files changed in the sandbox stay in the sandbox.",
+);
 
 /** Sandboxes an administrator could still approve: running, managed and reporting. */
 export function grantableTargets(

@@ -151,6 +151,7 @@ import { RpcGroup, RpcSerialization, RpcServer } from "effect/rpc";
 
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import { ComputeService } from "./compute/ComputeService.ts";
+import { computeHandlers } from "./wsHandlers/compute.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
@@ -2039,11 +2040,6 @@ export const layerWsRpc = (
     Effect.gen(function* () {
       const currentSessionId = currentSession.sessionId;
       const compute = yield* ComputeService;
-      const computeActor = {
-        kind: "client",
-        sessionId: currentSessionId,
-        scopes: currentSession.scopes,
-      } as const;
       const sql = yield* SqlClient.SqlClient;
       const threadManagement = yield* ThreadManagementService.ThreadManagementService;
       const intakeContext = yield* Effect.context<
@@ -2716,33 +2712,11 @@ export const layerWsRpc = (
       );
 
       const handlers = ServerWsRpcGroup.of({
-        [WS_METHODS.computeBinding]: (input) => compute.binding(computeActor, input),
-        [WS_METHODS.computeList]: (input) => compute.list(computeActor, input),
-        [WS_METHODS.computePlace]: (input) => compute.place(computeActor, input),
-        [WS_METHODS.computeBind]: (input) => compute.bind(computeActor, input),
-        [WS_METHODS.computeUnbind]: (input) => compute.unbind(computeActor, input),
-        [WS_METHODS.computeGrant]: (input) => compute.grant(computeActor, input),
-        [WS_METHODS.computeGrants]: (input) => compute.grants(computeActor, input),
-        [WS_METHODS.computeRevoke]: (input) => compute.revoke(computeActor, input),
-        [WS_METHODS.computeSetBudget]: (input) => compute.setBudget(computeActor, input),
-        [WS_METHODS.computeConfigureAdapter]: (input) =>
-          compute.configureAdapter(computeActor, input),
-        [WS_METHODS.computeInventory]: () => compute.inventory(computeActor),
-        [WS_METHODS.computeSubscribeInventory]: () => compute.subscribeInventory(computeActor),
-        [WS_METHODS.computeCreate]: (input) => compute.create(computeActor, input),
-        [WS_METHODS.computeLease]: (input) => compute.lease(computeActor, input),
-        [WS_METHODS.computeRelease]: (input) => compute.release(computeActor, input),
-        [WS_METHODS.computeStop]: (input) => compute.stop(computeActor, input),
-        [WS_METHODS.computeDispatch]: (input) => compute.dispatch(computeActor, input),
-        [WS_METHODS.computeJob]: (input) => compute.job(computeActor, input),
-        [WS_METHODS.computeCancel]: (input) => compute.cancel(computeActor, input),
-        [WS_METHODS.computeTerminal]: (input) => compute.terminal(computeActor, input),
-        [WS_METHODS.computeJobEvents]: (input) => compute.jobEvents(computeActor, input),
-        [WS_METHODS.computeCapture]: (input) => compute.capture(computeActor, input),
-        [WS_METHODS.computeSnapshot]: (input) => compute.snapshot(computeActor, input),
-        [WS_METHODS.computeOffload]: (input) => compute.offload(computeActor, input),
-        [WS_METHODS.computeReplace]: (input) => compute.replace(computeActor, input),
-        [WS_METHODS.computeRunRecord]: (input) => compute.runRecord(computeActor, input),
+        ...computeHandlers(compute, {
+          kind: "client",
+          sessionId: currentSessionId,
+          scopes: currentSession.scopes,
+        }),
         [WS_METHODS.issuesList]: (input) => issues.list(input),
         [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
         [WS_METHODS.issuesComments]: (input) => issues.comments(input),

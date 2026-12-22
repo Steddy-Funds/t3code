@@ -50,6 +50,34 @@ export function unreserved(
   return mapResources((k) => total[k] - others[k]);
 }
 
+/** Nothing runs in this generation of the sandbox any more, and nothing will again. */
+export function hasEnded(
+  target: ComputeSandboxTarget,
+  { generation }: ComputeTargetRef,
+  now: number,
+) {
+  return (
+    target.generation > generation ||
+    target.status === "stopped" ||
+    target.status === "deleted" ||
+    target.connection === "lost" ||
+    (target.expiresAtMs !== null && target.expiresAtMs <= now)
+  );
+}
+
+export function connectionOf(
+  target: ComputeSandboxTarget | undefined,
+  bound: ComputeTargetRef,
+  now: number,
+): NonNullable<ComputeBindingStatus["connection"]> {
+  if (!target || target.status === "stopping" || hasEnded(target, bound, now)) return "stopped";
+  if (target.status === "running" && target.channelReady && isFresh(target, now)) return "ready";
+  // A worker that answers but whose measurements are missing or late is one more look away.
+  return target.connection === "connecting" || target.connection === "ready"
+    ? "connecting"
+    : "unreachable";
+}
+
 export function fits(request: ComputeResources, capacity: ComputeResources) {
   return dimensions.every(
     (k) => Number.isSafeInteger(request[k]) && request[k] > 0 && request[k] <= capacity[k],
@@ -106,6 +134,7 @@ function occupancy(observation: Observation, target: ComputeSandboxTarget) {
       !observation.adapters.some((a) => a.adapterId === target.adapterId && a.enabled),
     activeJobs: jobs.length,
     distinctThreads: owners.size,
+    threadIds: [...owners],
     holds,
     reserved: sumHolds(holds),
   };

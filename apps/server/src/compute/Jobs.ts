@@ -36,6 +36,7 @@ import {
   written,
   type Store,
 } from "./Core.ts";
+import { hasEnded } from "./Placement.ts";
 import { channel, type ControllerPorts } from "./Routing.ts";
 
 type JobScope = Exclude<ComputeGrantScope, { kind: "create" }>;
@@ -146,14 +147,7 @@ export const closeEnded = Effect.fn("ComputeController.closeEnded")(function* (s
     if (value.target) used.set(fingerprint(ref(value.target)), ref(value.target));
   for (const target of used.values()) {
     const current = (yield* store.targets.get(target.targetId))?.value;
-    if (
-      current &&
-      (current.generation > target.generation ||
-        current.status === "stopped" ||
-        current.status === "deleted" ||
-        (current.expiresAtMs !== null && current.expiresAtMs <= now))
-    )
-      yield* close(closeTarget(store, target));
+    if (current && hasEnded(current, target, now)) yield* close(closeTarget(store, target));
   }
 });
 
@@ -289,9 +283,15 @@ export function jobs(ports: ControllerPorts) {
       .pipe(Effect.tapError(() => recordStatus(store, jobId, { state: "unknown" })));
     if (result.kind !== "job" || result.jobId !== jobId)
       return yield* failure("unavailable", "protocol");
-    // The worker ends its jobs at their deadline, and one that restarted has none left.
+    // A new worker in a sandbox starts only after everything of the earlier one ended, and any
+    // worker ends its jobs at their deadline. A start that was cut off can still be on its way.
+    const now = yield* Clock.currentTimeMillis;
     const over =
-      result.status.state === "unknown" && job.expiresAtMs <= (yield* Clock.currentTimeMillis);
+      result.status.state === "unknown" &&
+      (job.expiresAtMs <= now ||
+        (grant.scope.kind === "sandbox" &&
+          job.state !== "dispatching" &&
+          now - job.startedAtMs > 60_000));
     const status = over ? yield* terminated : result.status;
     return {
       job: yield* recordStatus(store, jobId, status),

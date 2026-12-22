@@ -1,6 +1,6 @@
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Schedule from "effect/Schedule";
 
 import { reconcileHolds } from "./Accounting.ts";
 import { administration } from "./Administration.ts";
@@ -10,6 +10,7 @@ import { ComputeService } from "./ComputeService.ts";
 import { failure, fingerprint, publicResult, updateReceipt, type Store } from "./Core.ts";
 import { dispatches } from "./Dispatch.ts";
 import { closeEnded, jobs, recordStatus } from "./Jobs.ts";
+import { connectionOf } from "./Placement.ts";
 import { refresh, type ControllerPorts } from "./Routing.ts";
 import { snapshots } from "./Snapshots.ts";
 import { captureUnattended } from "./workspace/AutoCapture.ts";
@@ -53,28 +54,44 @@ export const recoverPreparations = Effect.fn("ComputeController.recoverPreparati
   }
   for (const { value: job } of yield* store.jobs.active())
     if (job.state === "dispatching") yield* recordStatus(store, job.jobId, { state: "unknown" });
+  // The lines to the sandboxes ended with the server that held them.
+  for (const { value: adapter } of yield* store.adapters.all())
+    for (const { value, version } of yield* store.targets.forAdapter(adapter.adapterId))
+      if (adapter.enabled && value.channelReady)
+        yield* store.targets.replace(
+          { ...value, channelReady: false, connection: "connecting" },
+          version,
+        );
 }, publicResult);
 
+/** Answers whether a sandbox in use is still connecting, so that the next look comes soon. */
 export const reconcile = Effect.fn("ComputeController.reconcile")(function* (
   ports: ControllerPorts,
 ) {
   const { store } = ports;
   const { settle } = jobs(ports);
   yield* store.transaction(reconcileHolds(store));
-  yield* closeEnded(store);
   const active = yield* store.jobs.active();
-  const used = [...active, ...(yield* store.bindings.active()), ...(yield* store.holds.active())];
-  if (!used.length) return;
-  yield* refresh(ports, {
-    namespace: fingerprint(["compute-monitor", ports.environmentId]),
-    runtimeMode: "approval-required",
-    interactionMode: "plan",
-  });
+  const bound = yield* store.bindings.active();
+  const used = active.length + bound.length + (yield* store.holds.active()).length > 0;
+  if (used)
+    yield* refresh(ports, {
+      namespace: fingerprint(["compute-monitor", ports.environmentId]),
+      runtimeMode: "approval-required",
+      interactionMode: "plan",
+    });
+  yield* closeEnded(store);
   yield* Effect.forEach(
     active,
     ({ value: { jobId } }) => settle(jobId).pipe(Effect.timeout("15 seconds"), Effect.ignore),
     { discard: true, concurrency: 4 },
   );
+  const now = yield* Clock.currentTimeMillis;
+  for (const { binding } of bound.map((row) => row.value)) {
+    const target = binding && (yield* store.targets.get(binding.target.targetId))?.value;
+    if (target && connectionOf(target, binding.target, now) === "connecting") return true;
+  }
+  return false;
 }, publicResult);
 
 export const layer = <E, R>(dependencies: Effect.Effect<ControllerPorts, E, R>) =>
@@ -94,9 +111,12 @@ export const layer = <E, R>(dependencies: Effect.Effect<ControllerPorts, E, R>) 
       const controller = makeController(ports);
       yield* reconcile(ports).pipe(
         Effect.catch((error) =>
-          Effect.logWarning("Compute reconciliation deferred", { code: error.code }),
+          Effect.logWarning("Compute reconciliation deferred", { code: error.code }).pipe(
+            Effect.as(false),
+          ),
         ),
-        Effect.repeat(Schedule.spaced("30 seconds")),
+        Effect.flatMap((connecting) => Effect.sleep(connecting ? "2 seconds" : "30 seconds")),
+        Effect.forever,
         Effect.forkScoped,
       );
       yield* captureUnattended(ports.store, controller.capture).pipe(Effect.forkScoped);

@@ -49,7 +49,7 @@ export const agentThreadPlace = Effect.fn("mcp.agentThreadPlace")(function* (
   const { place, rule, problem, linkRefusal } = onlyMachine
     ? { place: "machine" as const }
     : yield* launches.placeOf(input);
-  const obstacle = onlyMachine ?? linkRefusal ?? (rule && rule !== "link" && OBSTACLES[rule]);
+  const obstacle = onlyMachine ?? linkRefusal ?? (rule && rule !== "link" ? OBSTACLES[rule] : undefined);
   const threadStart = launches
     .threadStart({ ...input, providerInstanceId: input.modelSelection.instanceId })
     .pipe(Effect.orElseSucceed(() => null));

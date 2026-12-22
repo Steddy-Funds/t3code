@@ -638,9 +638,8 @@ const decodeMode = Schema.decodeUnknownOption(
   }),
 );
 /**
- * `{"$computeFailure": {"code": …}}` and `{"$machineRefused": "That thread"}` fail a call. So does
- * `{"$sandboxStopped": {"ended": …}, "$cutOff": true}`, for a call its ended sandbox had been sent,
- * and `{"$startedFrom": "Laptop"}`, for a sandbox that work from that linked machine can't have.
+ * `$computeFailure: {code}`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"` (a linked
+ * machine) and `$sandboxStopped: {ended}`, with `$cutOff: true` if it had been sent, fail a call.
  * `{"$parentUnsaved": ["path"]}` in a task summary lists parent files that need approval, and
  * `{"$noRoom": <quota>}` says that no other sandbox fits.
  */

@@ -26,6 +26,7 @@ import * as ProviderContinuationRequests from "@t3tools/provider-core/server/Pro
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import { layerEmptyStore, layerUnbound } from "../src/compute/ComputeService.testkit.ts";
 import type { ComputeService } from "../src/compute/ComputeService.ts";
+import type { ComputeStore } from "../src/compute/ComputeStore.ts";
 import * as CheckpointStore from "../src/checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../src/config.ts";
 import * as McpSessionRegistryTestkit from "../src/mcp/McpSessionRegistry.testkit.ts";
@@ -230,6 +231,8 @@ export interface ProviderReplayLayerOptions {
   /** For turns in a sandbox, whose policy the scenario's workspace can't give. */
   readonly sandbox?: {
     readonly compute: Layer.Layer<ComputeService>;
+    /** Where the turns read what the thread is bound to. Empty unless given. */
+    readonly store?: Layer.Layer<ComputeStore>;
     readonly resolve: RuntimePolicy.RuntimePolicyV2Shape["resolve"];
   };
 }
@@ -424,7 +427,7 @@ export function layerWithRegistry<Error>(
       Layer.provide(
         options.sandbox === undefined
           ? layerUnbound
-          : Layer.merge(options.sandbox.compute, layerEmptyStore),
+          : Layer.merge(options.sandbox.compute, options.sandbox.store ?? layerEmptyStore),
       ),
     ),
     RuntimeLayer.layerEventSink,

@@ -20,6 +20,7 @@ import {
 } from "../worktreeSetup.ts";
 import {
   computeActivityLabel,
+  computeMostCost,
   computeNextLabel,
   computePlace,
   scheduledTaskPlace,
@@ -68,6 +69,14 @@ it("names the next sandbox where it costs money or a person can choose another",
   expect(computeNextLabel(status, mSource)).toBeNull();
   expect(computeNextLabel({ ...status, otherChoices: [choice(1)] }, mSource)).toBe(
     "Next sandbox: Docker Sandboxes",
+  );
+});
+
+it("prices only the first hours of a sandbox that runs on while it is in use", () => {
+  const choice = { maxCostMicros: 400_000, ttlSeconds: 4 * 3600 };
+  expect(computeMostCost(choice, mSource)).toBe("Up to $0.40 for 4 hours");
+  expect(computeMostCost({ ...choice, runsOn: true }, mSource)).toBe(
+    "Up to $0.40 for the first 4 hours, more while in use",
   );
 });
 

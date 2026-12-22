@@ -25307,6 +25307,20 @@
   "0cbf17448762f387": "Otra máquina",
   "5737875718619901": "Sandbox",
   "18c3e61535380907": ["Sandbox · ", ["provider"]],
+  "ae1304fa0f16efbb": [
+    "Hasta ",
+    ["price"],
+    " por las primeras ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hora"],
+        "other": [["count"], " horas"]
+      }
+    ],
+    ", más mientras se use"
+  ],
   "ed8a4521c09af687": "Solo se pueden mostrar los archivos de texto del sandbox.",
   "1e49d200deca1618": "Ese archivo no existe en el sandbox.",
   "0cb5783755999c85": "Este archivo está en el sandbox. Ves su primer megabyte y no puedes editarlo aquí.",

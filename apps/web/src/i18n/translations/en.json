@@ -24985,6 +24985,20 @@
   "0cbf17448762f387": "Another machine",
   "5737875718619901": "Sandbox",
   "18c3e61535380907": ["Sandbox · ", ["provider"]],
+  "ae1304fa0f16efbb": [
+    "Up to ",
+    ["price"],
+    " for the first ",
+    [
+      "count",
+      "plural",
+      {
+        "one": "hour",
+        "other": [["count"], " hours"]
+      }
+    ],
+    ", more while in use"
+  ],
   "ed8a4521c09af687": "Only its text files can be shown.",
   "1e49d200deca1618": "The sandbox has no such file.",
   "0cb5783755999c85": "This file is in the sandbox. You see its first megabyte and can’t edit it here.",

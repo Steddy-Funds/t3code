@@ -17143,6 +17143,22 @@
   "c56e785c4113d6ed": [["cost"], " za piaskownicę"],
   "7a2f3c01c674b630": "Dziennik agenta",
   "18c3e61535380907": ["Piaskownica · ", ["provider"]],
+  "ae1304fa0f16efbb": [
+    "Do ",
+    ["price"],
+    " za pierwsze ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " godzinę"],
+        "few": [["count"], " godziny"],
+        "many": [["count"], " godzin"],
+        "other": [["count"], " godziny"]
+      }
+    ],
+    ", więcej przy dalszym użyciu"
+  ],
   "f109cc3aef13d280": "Nie można uruchomić ponownie: pliki zostały usunięte.",
   "a85b47a3f605095c": "Commity",
   "593f5f1cf0ed1a22": "Aby ją utworzyć, najpierw dodaj dostawcę z opcją „Tworzenie bez pytania” w Ustawienia → Moc obliczeniowa.",

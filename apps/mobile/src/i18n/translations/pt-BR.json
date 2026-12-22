@@ -15963,6 +15963,20 @@
   "c56e785c4113d6ed": [["cost"], " pelo sandbox"],
   "7a2f3c01c674b630": "Log do agente",
   "18c3e61535380907": ["Sandbox · ", ["provider"]],
+  "ae1304fa0f16efbb": [
+    "Até ",
+    ["price"],
+    " pelas primeiras ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hora"],
+        "other": [["count"], " horas"]
+      }
+    ],
+    ", mais enquanto estiver em uso"
+  ],
   "f109cc3aef13d280": "Não é possível executar de novo: os arquivos foram removidos.",
   "a85b47a3f605095c": "Commits",
   "593f5f1cf0ed1a22": "Para criar um, primeiro adicione um provedor com “Criar sem perguntar” em Configurações → Computação.",

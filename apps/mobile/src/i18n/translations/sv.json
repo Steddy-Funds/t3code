@@ -15818,6 +15818,20 @@
   "c56e785c4113d6ed": [["cost"], " för sandlådan"],
   "7a2f3c01c674b630": "Agentens logg",
   "18c3e61535380907": ["Sandlåda · ", ["provider"]],
+  "ae1304fa0f16efbb": [
+    "Upp till ",
+    ["price"],
+    " för de första ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " timme"],
+        "other": [["count"], " timmar"]
+      }
+    ],
+    ", mer så länge den används"
+  ],
   "f109cc3aef13d280": "Kan inte köras igen: filerna har tagits bort.",
   "a85b47a3f605095c": "Commits",
   "593f5f1cf0ed1a22": "För att skapa en behöver du först lägga till en leverantör med ”Skapa utan att fråga” i Inställningar → Beräkningskraft.",

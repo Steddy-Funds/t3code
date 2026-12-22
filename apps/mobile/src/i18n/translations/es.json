@@ -15973,6 +15973,20 @@
   "c56e785c4113d6ed": [["cost"], " por el sandbox"],
   "7a2f3c01c674b630": "Registro del agente",
   "18c3e61535380907": ["Sandbox · ", ["provider"]],
+  "ae1304fa0f16efbb": [
+    "Hasta ",
+    ["price"],
+    " por las primeras ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hora"],
+        "other": [["count"], " horas"]
+      }
+    ],
+    ", más mientras se use"
+  ],
   "f109cc3aef13d280": "No se puede volver a ejecutar: se eliminaron sus archivos.",
   "a85b47a3f605095c": "Commits",
   "593f5f1cf0ed1a22": "Para crear uno, primero añade un proveedor con «Crear sin preguntar» en Ajustes → Cómputo.",

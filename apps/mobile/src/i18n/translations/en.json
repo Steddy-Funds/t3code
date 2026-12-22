@@ -15693,6 +15693,20 @@
   "c56e785c4113d6ed": [["cost"], " for the sandbox"],
   "7a2f3c01c674b630": "Agent’s log",
   "18c3e61535380907": ["Sandbox · ", ["provider"]],
+  "ae1304fa0f16efbb": [
+    "Up to ",
+    ["price"],
+    " for the first ",
+    [
+      "count",
+      "plural",
+      {
+        "one": "hour",
+        "other": [["count"], " hours"]
+      }
+    ],
+    ", more while in use"
+  ],
   "f109cc3aef13d280": "Can’t run again: its files were removed.",
   "a85b47a3f605095c": "Commits",
   "593f5f1cf0ed1a22": "To create one, first add a provider with Create without asking in Settings → Compute.",

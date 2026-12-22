@@ -25124,6 +25124,20 @@
   "0cbf17448762f387": "En annan dator",
   "5737875718619901": "Sandlåda",
   "18c3e61535380907": ["Sandlåda · ", ["provider"]],
+  "ae1304fa0f16efbb": [
+    "Upp till ",
+    ["price"],
+    " för de första ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " timme"],
+        "other": [["count"], " timmar"]
+      }
+    ],
+    ", mer så länge den används"
+  ],
   "ed8a4521c09af687": "Bara sandlådans textfiler kan visas.",
   "1e49d200deca1618": "Filen finns inte i sandlådan.",
   "0cb5783755999c85": "Filen finns i sandlådan. Du ser dess första megabyte och kan inte redigera den här.",

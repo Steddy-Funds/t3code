@@ -85,9 +85,13 @@ export const computeStartChoices = ({ choices = [], problem }: ComputeThreadStar
 export const computeSandboxAtLabel = ({ name }: ComputeStartChoice, resolve: M) =>
   resolve(msg({ context: "a sandbox at this provider" })`Sandbox · ${{ provider: name }}`);
 
-/** The most a new sandbox costs, or null where it is free. */
+/** The most a new sandbox costs in its first hours, or null where it is free. */
 export function computeMostCost(
-  { maxCostMicros, ttlSeconds }: Pick<ComputeStartChoice, "maxCostMicros" | "ttlSeconds">,
+  {
+    maxCostMicros,
+    ttlSeconds,
+    runsOn,
+  }: Pick<ComputeStartChoice, "maxCostMicros" | "ttlSeconds" | "runsOn">,
   resolve: M,
 ): string | null {
   if (maxCostMicros === 0) return null;
@@ -95,6 +99,13 @@ export function computeMostCost(
   // Limits that end soon leave a few seconds less than the time they say.
   const minutes = Math.round(ttlSeconds / 60);
   const hours = Math.floor(minutes / 60);
+  if (runsOn)
+    return resolve(
+      msg`Up to ${{ price }} for the first ${plural(
+        { count: hours },
+        { one: "hour", other: part`${{ count: hours }} hours` },
+      )}, more while in use`,
+    );
   return minutes % 60 > 0
     ? hours === 0
       ? resolve(

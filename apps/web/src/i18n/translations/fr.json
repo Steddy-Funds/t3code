@@ -25420,6 +25420,20 @@
   "0cbf17448762f387": "Une autre machine",
   "5737875718619901": "Bac à sable",
   "18c3e61535380907": ["Bac à sable · ", ["provider"]],
+  "ae1304fa0f16efbb": [
+    "Jusqu’à ",
+    ["price"],
+    " pour les premières ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " heure"],
+        "other": [["count"], " heures"]
+      }
+    ],
+    ", plus tant qu’il est utilisé"
+  ],
   "ed8a4521c09af687": "Seuls les fichiers texte du bac à sable peuvent être affichés.",
   "1e49d200deca1618": "Ce fichier n’existe pas dans le bac à sable.",
   "0cb5783755999c85": "Ce fichier se trouve dans le bac à sable. Vous voyez son premier mégaoctet et ne pouvez pas le modifier ici.",

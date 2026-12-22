@@ -16034,6 +16034,20 @@
   "c56e785c4113d6ed": [["cost"], " für die Sandbox"],
   "7a2f3c01c674b630": "Protokoll des Agenten",
   "18c3e61535380907": ["Sandbox · ", ["provider"]],
+  "ae1304fa0f16efbb": [
+    "Bis zu ",
+    ["price"],
+    " für die ersten ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Stunde"],
+        "other": [["count"], " Stunden"]
+      }
+    ],
+    ", mehr bei weiterer Nutzung"
+  ],
   "f109cc3aef13d280": "Erneut ausführen geht nicht: Die Dateien wurden entfernt.",
   "a85b47a3f605095c": "Commits",
   "593f5f1cf0ed1a22": "Um eine zu erstellen, füge zuerst unter Einstellungen → Rechenleistung einen Anbieter mit „Ohne Nachfrage erstellen“ hinzu.",

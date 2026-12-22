@@ -16039,6 +16039,20 @@
   "c56e785c4113d6ed": [["cost"], " pour le bac à sable"],
   "7a2f3c01c674b630": "Journal de l’agent",
   "18c3e61535380907": ["Bac à sable · ", ["provider"]],
+  "ae1304fa0f16efbb": [
+    "Jusqu’à ",
+    ["price"],
+    " pour les premières ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " heure"],
+        "other": [["count"], " heures"]
+      }
+    ],
+    ", plus tant qu’il est utilisé"
+  ],
   "f109cc3aef13d280": "Impossible de relancer : ses fichiers ont été supprimés.",
   "a85b47a3f605095c": "Commits",
   "593f5f1cf0ed1a22": "Pour en créer un, ajoutez d’abord un fournisseur avec « Créer sans demander » dans Paramètres → Calcul.",

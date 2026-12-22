@@ -282,6 +282,8 @@ export const ComputeStartChoice = Schema.Struct({
   name: Id,
   maxCostMicros: NonNegativeInt,
   ttlSeconds: PositiveInt,
+  /** While it is in use it gets more time after `ttlSeconds`, and costs more then. */
+  runsOn: Schema.optionalKey(Schema.Literal(true)),
   /** What it gets, as far as limits leave room. */
   size: Schema.optionalKey(Schema.Struct({ cpuMillicores: PositiveInt, memoryBytes: PositiveInt })),
 });

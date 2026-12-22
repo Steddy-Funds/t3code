@@ -27019,6 +27019,22 @@
   "0cbf17448762f387": "Inny komputer",
   "5737875718619901": "Piaskownica",
   "18c3e61535380907": ["Piaskownica · ", ["provider"]],
+  "ae1304fa0f16efbb": [
+    "Do ",
+    ["price"],
+    " za pierwsze ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " godzinę"],
+        "few": [["count"], " godziny"],
+        "many": [["count"], " godzin"],
+        "other": [["count"], " godziny"]
+      }
+    ],
+    ", więcej przy dalszym użyciu"
+  ],
   "ed8a4521c09af687": "Można wyświetlić tylko pliki tekstowe z piaskownicy.",
   "1e49d200deca1618": "W piaskownicy nie ma takiego pliku.",
   "0cb5783755999c85": "Ten plik jest w piaskownicy. Widzisz jego pierwszy megabajt i nie możesz go tu edytować.",

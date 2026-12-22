@@ -33,6 +33,7 @@ import {
   written,
 } from "./Core.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
+import { parentUnsaved } from "./Start.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { captureExceptions, sortEntries } from "./workspace/Manifest.ts";
 import {
@@ -112,7 +113,7 @@ export function snapshots(ports: ControllerPorts) {
     return lock;
   };
   const { commits, bringCommits, noteWork, readCommits } = commitsOut(ports, lockOf);
-  const capture = Effect.fnUntraced(function* (actor: ComputeActor, input: ComputeCaptureInput) {
+  const saveFiles = Effect.fnUntraced(function* (actor: ComputeActor, input: ComputeCaptureInput) {
     const { binding } = (yield* readBinding(store, input.threadId)).status;
     if (!binding) return yield* captureOnce(actor, input);
     const exit = yield* Effect.exit(
@@ -127,6 +128,12 @@ export function snapshots(ports: ControllerPorts) {
       );
     return yield* exit;
   }, publicResult);
+  const capture = Effect.fnUntraced(function* (actor: ComputeActor, input: ComputeCaptureInput) {
+    const result = yield* saveFiles(actor, input);
+    if (result.kind === "approval" && actor.kind !== "client")
+      return yield* failure("approval_required", "workspace");
+    return result;
+  });
   const captureOnce = Effect.fn("ComputeService.capture")(function* (
     actor: ComputeActor,
     input: ComputeCaptureInput,
@@ -167,10 +174,7 @@ export function snapshots(ports: ControllerPorts) {
         result = yield* request();
       }
     }
-    if ("paths" in result) {
-      if (actor.kind !== "client") return yield* failure("approval_required", "workspace");
-      return { kind: "approval", exceptions: result };
-    }
+    if ("paths" in result) return { kind: "approval", exceptions: result };
     if (actor.kind !== "client" && previous && content(previous) === content(result))
       return { kind: "captured", snapshot: summary(previous) };
     if (
@@ -257,14 +261,14 @@ export function snapshots(ports: ControllerPorts) {
     if (value.threadId !== input.threadId) return yield* failure("denied", "permission");
     return value;
   }, publicResult);
-  const parentFiles = Effect.fn("ComputeService.parentFiles")(function* (threadId: ThreadId) {
+  const saveParent = Effect.fnUntraced(function* (threadId: ThreadId) {
     const parentId = yield* taskParent(store, threadId);
     if (!parentId || (yield* readBinding(store, threadId)).status.binding) return null;
     const { status } = yield* readBinding(store, parentId);
     if (!status.binding) return null;
     if (yield* isGone(store, status.binding))
-      return status.binding.snapshotDigest ?? (yield* failure("not_found", "digest"));
-    const saved = yield* capture(
+      return { digest: status.binding.snapshotDigest ?? (yield* failure("not_found", "digest")) };
+    return yield* saveFiles(
       { kind: "thread", threadId: parentId },
       {
         threadId: parentId,
@@ -272,9 +276,19 @@ export function snapshots(ports: ControllerPorts) {
         clientRequestId: operationId(),
       },
     );
-    if (saved.kind !== "captured") return yield* failure("approval_required", "workspace");
-    return saved.snapshot.digest;
   }, publicResult);
+  const parentFiles = Effect.fn("ComputeService.parentFiles")(function* (threadId: ThreadId) {
+    const saved = yield* saveParent(threadId).pipe(
+      Effect.tapError(({ code, reason }) =>
+        Effect.logWarning("Could not save the parent's files", { threadId, code, reason }),
+      ),
+      Effect.mapError((error) => parentUnsaved(error)),
+    );
+    if (!saved || "digest" in saved) return saved?.digest ?? null;
+    if (saved.kind === "captured") return saved.snapshot.digest;
+    const paths = saved.exceptions.paths.map(({ path }) => path);
+    return yield* parentUnsaved(failure("approval_required", "workspace"), paths);
+  });
   const bringChildWork = childWork(ports, { lockOf, capture, bringCommits, readCommits });
   return { parentFiles, capture, commits, bringCommits, bringChildWork, snapshot, runRecord };
 }

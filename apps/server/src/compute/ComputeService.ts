@@ -166,7 +166,7 @@ export class ComputeService extends Context.Service<
      */
     readonly parentFiles: (
       threadId: ThreadId,
-    ) => Effect.Effect<ComputeDigest | null, ComputeFailure>;
+    ) => Effect.Effect<ComputeDigest | null, ComputeStartFailure>;
     /**
      * Makes a thread its own sandbox and binds it: from its last snapshot if an earlier one ended,
      * else from the source. Asked again, it uses the one that is there. Interrupting it, or a

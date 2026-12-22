@@ -492,6 +492,7 @@ it.layer(live, { excludeTestServices: true })("sandbox previews", (it) => {
           }),
           Stream.filter((title) => title.startsWith("worker ")),
           Stream.runHead,
+          Effect.timeout("20 seconds"),
         );
         return Option.getOrThrow(title);
       }, Effect.scoped);

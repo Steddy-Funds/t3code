@@ -13042,6 +13042,129 @@
   "32960d3c4af89549": "Använd färdigheter från ett repo",
   "866cecc561d501f9": "Commit, hela hashen",
   "ba0d621ecf6c2e7c": "Färdigheter och filerna de behöver, en per rad",
+  "0b9ef2fedfa06934": ["Pusha ", ["branch"], "…"],
+  "01d6f43b17c2aeac": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Hämta ", ["count"], " commit…"],
+        "other": ["Hämta ", ["count"], " commits…"]
+      }
+    ]
+  ],
+  "b3e5255081c0d998": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Pusha ", ["count"], " commit…"],
+        "other": ["Pusha ", ["count"], " commits…"]
+      }
+    ]
+  ],
+  "f90ab3275e5ea0c5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ocommittad fil"],
+        "other": [["count"], " ocommittade filer"]
+      }
+    ]
+  ],
+  "20bf98d0d72fad93": "Commits från sandlådan",
+  "515e2f0c2463f4c6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit från sandlådan"],
+        "other": [["count"], " commits från sandlådan"]
+      }
+    ]
+  ],
+  "6a9b0023221920d3": "Läser in commits",
+  "a58daaf61fb23163": ["Hämta till ", ["machine"]],
+  "d7d8811687d95cf2": ["Pusha till ", ["remote"]],
+  "e7aee7c51246bf39": ["Från filerna som sparades ", ["time"]],
+  "4aac3df10e042338": "Allt är pushat.",
+  "0767caf4e3351687": ["Allt finns på ", ["machine"], "."],
+  "dfa4280847af3996": "Sandlådan har inga nya commits.",
+  "a85b47a3f605095c": "Commits",
+  "7b41e8631090473c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ocommittad fil blir kvar i sandlådan"],
+        "other": [["count"], " ocommittade filer blir kvar i sandlådan"]
+      }
+    ]
+  ],
+  "240350cb4788fb61": ["Det gick inte att pusha ", ["branch"]],
+  "e33bd2957b95b10e": ["Det gick inte att hämta ", ["branch"]],
+  "8edf502f870f3691": "Be om en pull request",
+  "873a5052f9f4472c": "Öppna i en worktree",
+  "222755476f7e0bc8": [["branch"], " pushad"],
+  "62e56510442c59bc": [["branch"], " finns på ", ["machine"]],
+  "d5628089e372e490": [["git"], " nekade pushen"],
+  "67033087f8728b3e": [["machine"], " kan inte logga in på ", ["git"]],
+  "0341be39c8ae60a0": [["machine"], " når inte ", ["git"]],
+  "0bfb7a6de9751845": ["Grenen finns på ", ["machine"], "."],
+  "b74b9d4e24645978": "De här commitsen ersätter redan hämtade",
+  "deca23a29e5f35ef": "Trådens gren är utcheckad",
+  "fc54f84ccdcf7155": [
+    "Den tidigare grenen lämnas som den är. De här commitsen hamnar i ",
+    ["branch"],
+    "."
+  ],
+  "b43d810c3c1e3461": "En fil",
+  "4f6a209486e62341": ["Den finns i commit ", ["commit"], "."],
+  "0b16064d86bd94d8": [["branch"], " har andra commits"],
+  "f81f53bc93592045": "Välj ett annat namn.",
+  "38bb5aaf837a0719": [["branch"], " är utcheckad"],
+  "3fcd0106ae7013c0": "Fler än 100 commits",
+  "832bb49782821898": [["count"], " commits"],
+  "e78f15ca1f099ae8": "Högst 100 åt gången.",
+  "ae35d955f05b7424": "Be agenten slå ihop dem",
+  "421195a8ef8c5cf3": "Ändringar i submoduler kan inte hämtas",
+  "009ec8347c5e1e51": "Be agenten ångra det",
+  "e12208045c0e9010": "Nya LFS-filer kan inte hämtas",
+  "43930697f52876b0": "De här commitsen kan inte hämtas",
+  "4c93797b1f24ef99": "De bygger inte längre på den commit som sandlådan startade från.",
+  "f6627b01b1ddb97f": "Gits egen kontroll nekar dem.",
+  "4528bd231a5c0cee": "Be agenten göra om dem",
+  "1d942e60f0d7ba72": [["file"], " kan inte lämna sandlådan"],
+  "8c7776a79b30ed03": "Be agenten ta bort den",
+  "e6fe3975ce75accd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Och ", ["count"], " till av samma slag."],
+        "other": ["Och ", ["count"], " till av samma slag."]
+      }
+    ]
+  ],
+  "331f1df296094ced": "Be agenten committa",
+  "ce1c953e4161d880": "Be om en pull request",
+  "8e6085787a409721": "Det gick inte att läsa commitsen",
+  "057a3b6e8e2a5bcc": "Stäng",
+  "5da7502a46c1d75d": "Hämtar",
+  "0fbd6d01c7d5c1d6": "Pushar",
+  "d909cc1335ca7bb0": "Gren",
+  "232f6f5fc157165f": "Git-hookar körs inte.",
+  "0d77317043269532": "Öppna inställningar",
+  "e0685fd9688a1419": ["Öppna kopian på ", ["machine"]],
+  "edc384b3e5fab116": [
+    "Det här är filerna på ",
+    ["machine"],
+    ". Den här trådens filer finns i dess sandlåda."
+  ],
+  "d95c0ec500affcbd": "Dölj",
+  "a6659f0381292ed3": "Den här trådens filer finns i dess sandlåda.",
+  "0c4d5cb2ebc1f038": "Filen finns inte i sandlådan.",
   "1985556666eb4e8a": "Kör i en sandlåda",
   "c2e60f56d82c0c52": "Ingen sandlåda körs.",
   "7e7c36c9d3a8ee40": "Ingen sandlåda som körs är tillgänglig för den här tråden. En administratör måste ställa in en eller ge den åtkomst.",
@@ -13067,6 +13190,16 @@
   "eeab50854085cc43": "Flytta till en annan sandlåda",
   "a24ebe6d3068cc24": ["Tillbaka till ", ["machine"], "?"],
   "556e58b8567a34ff": ["Tillbaka till ", ["machine"]],
+  "cfa35781c247be99": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit blir kvar i sandlådan."],
+        "other": [["count"], " commits blir kvar i sandlådan."]
+      }
+    ]
+  ],
   "375363f10c25d4ae": [
     "Tråden fortsätter med sina filer på ",
     ["machine"],
@@ -13084,7 +13217,6 @@
   "6449dae5aecc19fd": "Stoppa…",
   "27b769c70e767413": "Skapa en sandlåda…",
   "7b5c76d217b7e4da": "För att skapa en behöver du först slå på en leverantör och spara utgiftsgränser.",
-  "0d77317043269532": "Öppna inställningar",
   "fbef88b9aac20aa4": "Mappar",
   "9e3146a978674bd9": "Släpp",
   "3fb1e5934faa3b86": "Status",
@@ -13104,6 +13236,8 @@
   "86a08e8d5a67fad3": "Ingen annan sandlåda som körs är tillgänglig för den här tråden. En administratör måste ställa in en eller ge den åtkomst.",
   "08eee758a857280b": "Bara den aktuella grenen följer med, med sina senaste 100 commits. Andra grenar och stashar blir kvar.",
   "98b33cb86baa13d8": "Förlora ändringarna som gjorts sedan den ögonblicksbilden",
+  "d8c3e5c650d93e02": "Pusha dem först",
+  "f5be9300a44952d7": "Hämta dem först",
   "537ec701af9e7cd6": "Kopiera innehåll",
   "ed8a4521c09af687": "Bara sandlådans textfiler kan visas.",
   "1e49d200deca1618": "Filen finns inte i sandlådan.",
@@ -13186,7 +13320,6 @@
   "da9fc3b3f4c44b57": ["Körs i en sandlåda: ", ["provider"], " på ", ["host"]],
   "c5d1815fceeb6de9": ["Sandlåda: ", ["state"]],
   "b640ef8bf9d50222": "Välj en sandlåda…",
-  "a2f9a0558c324178": "Den här trådens filer finns i dess sandlåda. De här är huvuddatorns.",
   "5e21f3a8755f865d": "Hantera",
   "bca1d5056c6db56d": [["resources"], " ledigt"],
   "c64ef5b624fb8d22": "Tills den stoppas",

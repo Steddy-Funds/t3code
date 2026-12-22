@@ -13140,6 +13140,129 @@
   "32960d3c4af89549": "Usar skills de um repositório",
   "866cecc561d501f9": "Commit, o hash completo",
   "ba0d621ecf6c2e7c": "Skills e os arquivos de que precisam, um por linha",
+  "0b9ef2fedfa06934": ["Fazer push de ", ["branch"], "…"],
+  "01d6f43b17c2aeac": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Trazer ", ["count"], " commit…"],
+        "other": ["Trazer ", ["count"], " commits…"]
+      }
+    ]
+  ],
+  "b3e5255081c0d998": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Fazer push de ", ["count"], " commit…"],
+        "other": ["Fazer push de ", ["count"], " commits…"]
+      }
+    ]
+  ],
+  "f90ab3275e5ea0c5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " arquivo sem commit"],
+        "other": [["count"], " arquivos sem commit"]
+      }
+    ]
+  ],
+  "20bf98d0d72fad93": "Commits do sandbox",
+  "515e2f0c2463f4c6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit do sandbox"],
+        "other": [["count"], " commits do sandbox"]
+      }
+    ]
+  ],
+  "6a9b0023221920d3": "Carregando commits",
+  "a58daaf61fb23163": ["Trazer para ", ["machine"]],
+  "d7d8811687d95cf2": ["Fazer push para ", ["remote"]],
+  "e7aee7c51246bf39": ["Dos arquivos salvos em ", ["time"]],
+  "4aac3df10e042338": "Tudo já foi enviado.",
+  "0767caf4e3351687": ["Tudo está em ", ["machine"], "."],
+  "dfa4280847af3996": "O sandbox não tem commits novos.",
+  "a85b47a3f605095c": "Commits",
+  "7b41e8631090473c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " arquivo sem commit fica no sandbox"],
+        "other": [["count"], " arquivos sem commit ficam no sandbox"]
+      }
+    ]
+  ],
+  "240350cb4788fb61": ["Não foi possível fazer push de ", ["branch"]],
+  "e33bd2957b95b10e": ["Não foi possível trazer ", ["branch"]],
+  "8edf502f870f3691": "Pedir um pull request",
+  "873a5052f9f4472c": "Abrir em um worktree",
+  "222755476f7e0bc8": ["Push de ", ["branch"], " feito"],
+  "62e56510442c59bc": [["branch"], " está em ", ["machine"]],
+  "d5628089e372e490": [["git"], " recusou o push"],
+  "67033087f8728b3e": [["machine"], " não consegue entrar em ", ["git"]],
+  "0341be39c8ae60a0": [["machine"], " não consegue acessar ", ["git"]],
+  "0bfb7a6de9751845": ["A branch está em ", ["machine"], "."],
+  "b74b9d4e24645978": "Estes commits substituem outros já trazidos",
+  "deca23a29e5f35ef": "A branch da thread está em uso em um checkout",
+  "fc54f84ccdcf7155": [
+    "A branch anterior fica como está. Estes commits vão para ",
+    ["branch"],
+    "."
+  ],
+  "b43d810c3c1e3461": "Um arquivo",
+  "4f6a209486e62341": ["Está no commit ", ["commit"], "."],
+  "0b16064d86bd94d8": [["branch"], " tem outros commits"],
+  "f81f53bc93592045": "Escolha outro nome.",
+  "38bb5aaf837a0719": [["branch"], " está em uso em um checkout"],
+  "3fcd0106ae7013c0": "Mais de 100 commits",
+  "832bb49782821898": [["count"], " commits"],
+  "e78f15ca1f099ae8": "No máximo 100 de cada vez.",
+  "ae35d955f05b7424": "Pedir ao agente para juntá-los",
+  "421195a8ef8c5cf3": "Mudanças em submódulos não podem ser trazidas",
+  "009ec8347c5e1e51": "Pedir ao agente para desfazer",
+  "e12208045c0e9010": "Novos arquivos LFS não podem ser trazidos",
+  "43930697f52876b0": "Estes commits não podem ser trazidos",
+  "4c93797b1f24ef99": "Eles não partem mais do commit em que o sandbox começou.",
+  "f6627b01b1ddb97f": "A verificação do próprio Git os recusa.",
+  "4528bd231a5c0cee": "Pedir ao agente para refazê-los",
+  "1d942e60f0d7ba72": [["file"], " não pode sair do sandbox"],
+  "8c7776a79b30ed03": "Pedir ao agente para retirá-lo",
+  "e6fe3975ce75accd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["E mais ", ["count"], " como este."],
+        "other": ["E mais ", ["count"], " como este."]
+      }
+    ]
+  ],
+  "331f1df296094ced": "Pedir ao agente para fazer commit",
+  "ce1c953e4161d880": "Pedir um pull request",
+  "8e6085787a409721": "Não foi possível ler os commits",
+  "057a3b6e8e2a5bcc": "Fechar",
+  "5da7502a46c1d75d": "Trazendo",
+  "0fbd6d01c7d5c1d6": "Fazendo push",
+  "d909cc1335ca7bb0": "Branch",
+  "232f6f5fc157165f": "Os hooks do Git não são executados.",
+  "0d77317043269532": "Abrir configurações",
+  "e0685fd9688a1419": ["Abrir a cópia de ", ["machine"]],
+  "edc384b3e5fab116": [
+    "Estes são os arquivos de ",
+    ["machine"],
+    ". Os desta thread estão no sandbox dela."
+  ],
+  "d95c0ec500affcbd": "Ocultar",
+  "a6659f0381292ed3": "Os arquivos desta thread estão no sandbox dela.",
+  "0c4d5cb2ebc1f038": "O sandbox não tem esse arquivo.",
   "1985556666eb4e8a": "Executar em um sandbox",
   "c2e60f56d82c0c52": "Nenhum sandbox está em execução.",
   "7e7c36c9d3a8ee40": "Nenhum sandbox em execução está disponível para este thread. Um administrador precisa configurar um ou dar acesso.",
@@ -13165,6 +13288,16 @@
   "eeab50854085cc43": "Mover para outro sandbox",
   "a24ebe6d3068cc24": ["Voltar para ", ["machine"], "?"],
   "556e58b8567a34ff": ["Voltar para ", ["machine"]],
+  "cfa35781c247be99": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit fica no sandbox."],
+        "other": [["count"], " commits ficam no sandbox."]
+      }
+    ]
+  ],
   "375363f10c25d4ae": [
     "A thread continua com os arquivos dela em ",
     ["machine"],
@@ -13182,7 +13315,6 @@
   "6449dae5aecc19fd": "Parar…",
   "27b769c70e767413": "Criar um sandbox…",
   "7b5c76d217b7e4da": "Para criar um, primeiro ative um provedor e salve os limites de gastos.",
-  "0d77317043269532": "Abrir configurações",
   "fbef88b9aac20aa4": "Pastas",
   "9e3146a978674bd9": "Liberar",
   "3fb1e5934faa3b86": "Status",
@@ -13202,6 +13334,8 @@
   "86a08e8d5a67fad3": "Nenhum outro sandbox em execução está disponível para este thread. Um administrador precisa configurar um ou dar acesso.",
   "08eee758a857280b": "Só a branch atual é levada, com seus últimos 100 commits. As outras branches e os stashes ficam para trás.",
   "98b33cb86baa13d8": "Perder as alterações feitas desde esse snapshot",
+  "d8c3e5c650d93e02": "Fazer push antes",
+  "f5be9300a44952d7": "Trazê-los antes",
   "537ec701af9e7cd6": "Copiar conteúdo",
   "ed8a4521c09af687": "Só é possível mostrar os arquivos de texto do sandbox.",
   "1e49d200deca1618": "Esse arquivo não existe no sandbox.",
@@ -13291,7 +13425,6 @@
   "da9fc3b3f4c44b57": ["Roda em um sandbox: ", ["provider"], " em ", ["host"]],
   "c5d1815fceeb6de9": ["Sandbox: ", ["state"]],
   "b640ef8bf9d50222": "Escolher um sandbox…",
-  "a2f9a0558c324178": "Os arquivos desta thread estão no sandbox dela. Estes são os da máquina principal.",
   "5e21f3a8755f865d": "Gerenciar",
   "bca1d5056c6db56d": [["resources"], " livres"],
   "c64ef5b624fb8d22": "Até parar",

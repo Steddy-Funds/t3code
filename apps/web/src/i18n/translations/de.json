@@ -13227,6 +13227,129 @@
   "32960d3c4af89549": "Skills aus einem Repository verwenden",
   "866cecc561d501f9": "Commit, der vollständige Hash",
   "ba0d621ecf6c2e7c": "Skills und die Dateien, die sie brauchen, eine Angabe pro Zeile",
+  "0b9ef2fedfa06934": [["branch"], " pushen…"],
+  "01d6f43b17c2aeac": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Commit holen…"],
+        "other": [["count"], " Commits holen…"]
+      }
+    ]
+  ],
+  "b3e5255081c0d998": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Commit pushen…"],
+        "other": [["count"], " Commits pushen…"]
+      }
+    ]
+  ],
+  "f90ab3275e5ea0c5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " nicht committete Datei"],
+        "other": [["count"], " nicht committete Dateien"]
+      }
+    ]
+  ],
+  "20bf98d0d72fad93": "Commits aus der Sandbox",
+  "515e2f0c2463f4c6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Commit aus der Sandbox"],
+        "other": [["count"], " Commits aus der Sandbox"]
+      }
+    ]
+  ],
+  "6a9b0023221920d3": "Commits werden geladen",
+  "a58daaf61fb23163": ["Auf ", ["machine"], " holen"],
+  "d7d8811687d95cf2": ["Nach ", ["remote"], " pushen"],
+  "e7aee7c51246bf39": ["Aus den Dateien, gespeichert am ", ["time"]],
+  "4aac3df10e042338": "Alles ist gepusht.",
+  "0767caf4e3351687": ["Alles ist auf ", ["machine"], "."],
+  "dfa4280847af3996": "Die Sandbox hat keine neuen Commits.",
+  "a85b47a3f605095c": "Commits",
+  "7b41e8631090473c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " nicht committete Datei bleibt in der Sandbox"],
+        "other": [["count"], " nicht committete Dateien bleiben in der Sandbox"]
+      }
+    ]
+  ],
+  "240350cb4788fb61": [["branch"], " konnte nicht gepusht werden"],
+  "e33bd2957b95b10e": [["branch"], " konnte nicht geholt werden"],
+  "8edf502f870f3691": "Um Pull Request bitten",
+  "873a5052f9f4472c": "In einem Worktree öffnen",
+  "222755476f7e0bc8": [["branch"], " gepusht"],
+  "62e56510442c59bc": [["branch"], " ist auf ", ["machine"]],
+  "d5628089e372e490": [["git"], " hat den Push abgelehnt"],
+  "67033087f8728b3e": [["machine"], " kann sich bei ", ["git"], " nicht anmelden"],
+  "0341be39c8ae60a0": [["machine"], " kann ", ["git"], " nicht erreichen"],
+  "0bfb7a6de9751845": ["Der Branch ist auf ", ["machine"], "."],
+  "b74b9d4e24645978": "Diese Commits ersetzen bereits geholte",
+  "deca23a29e5f35ef": "Der Branch des Threads ist ausgecheckt",
+  "fc54f84ccdcf7155": [
+    "Der frühere Branch bleibt, wie er ist. Diese Commits gehen nach ",
+    ["branch"],
+    "."
+  ],
+  "b43d810c3c1e3461": "Eine Datei",
+  "4f6a209486e62341": ["Sie steckt in Commit ", ["commit"], "."],
+  "0b16064d86bd94d8": [["branch"], " hat andere Commits"],
+  "f81f53bc93592045": "Wähle einen anderen Namen.",
+  "38bb5aaf837a0719": [["branch"], " ist ausgecheckt"],
+  "3fcd0106ae7013c0": "Mehr als 100 Commits",
+  "832bb49782821898": [["count"], " Commits"],
+  "e78f15ca1f099ae8": "Höchstens 100 gehen auf einmal.",
+  "ae35d955f05b7424": "Agent bitten, sie zusammenzufassen",
+  "421195a8ef8c5cf3": "Submodul-Änderungen können nicht geholt werden",
+  "009ec8347c5e1e51": "Agent bitten, das rückgängig zu machen",
+  "e12208045c0e9010": "Neue LFS-Dateien können nicht geholt werden",
+  "43930697f52876b0": "Diese Commits können nicht geholt werden",
+  "4c93797b1f24ef99": "Sie bauen nicht mehr auf dem Commit auf, mit dem die Sandbox begann.",
+  "f6627b01b1ddb97f": "Die Prüfung von Git lehnt sie ab.",
+  "4528bd231a5c0cee": "Agent bitten, sie neu zu erstellen",
+  "1d942e60f0d7ba72": [["file"], " kann die Sandbox nicht verlassen"],
+  "8c7776a79b30ed03": "Agent bitten, sie zu entfernen",
+  "e6fe3975ce75accd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Und ", ["count"], " weiteres Problem dieser Art."],
+        "other": ["Und ", ["count"], " weitere Probleme dieser Art."]
+      }
+    ]
+  ],
+  "331f1df296094ced": "Agent bitten, zu committen",
+  "ce1c953e4161d880": "Um Pull Request bitten",
+  "8e6085787a409721": "Commits konnten nicht gelesen werden",
+  "057a3b6e8e2a5bcc": "Schließen",
+  "5da7502a46c1d75d": "Wird geholt",
+  "0fbd6d01c7d5c1d6": "Wird gepusht",
+  "d909cc1335ca7bb0": "Branch",
+  "232f6f5fc157165f": "Git-Hooks laufen nicht.",
+  "0d77317043269532": "Einstellungen öffnen",
+  "e0685fd9688a1419": ["Kopie auf ", ["machine"], " öffnen"],
+  "edc384b3e5fab116": [
+    "Das sind die Dateien auf ",
+    ["machine"],
+    ". Die dieses Threads sind in seiner Sandbox."
+  ],
+  "d95c0ec500affcbd": "Ausblenden",
+  "a6659f0381292ed3": "Die Dateien dieses Threads sind in seiner Sandbox.",
+  "0c4d5cb2ebc1f038": "Diese Datei gibt es in der Sandbox nicht.",
   "1985556666eb4e8a": "In einer Sandbox ausführen",
   "c2e60f56d82c0c52": "Es läuft keine Sandbox.",
   "7e7c36c9d3a8ee40": "Für diesen Thread ist keine laufende Sandbox verfügbar. Ein Admin muss eine einrichten oder ihm Zugriff geben.",
@@ -13252,6 +13375,16 @@
   "eeab50854085cc43": "In eine andere Sandbox umziehen",
   "a24ebe6d3068cc24": ["Zurück zu ", ["machine"], "?"],
   "556e58b8567a34ff": ["Zurück zu ", ["machine"]],
+  "cfa35781c247be99": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Commit bleibt in der Sandbox."],
+        "other": [["count"], " Commits bleiben in der Sandbox."]
+      }
+    ]
+  ],
   "375363f10c25d4ae": [
     "Der Thread macht mit seinen Dateien auf ",
     ["machine"],
@@ -13269,7 +13402,6 @@
   "6449dae5aecc19fd": "Stoppen…",
   "27b769c70e767413": "Sandbox erstellen…",
   "7b5c76d217b7e4da": "Um eine zu erstellen, aktiviere zuerst einen Anbieter und speichere Ausgabenlimits.",
-  "0d77317043269532": "Einstellungen öffnen",
   "fbef88b9aac20aa4": "Ordner",
   "9e3146a978674bd9": "Freigeben",
   "3fb1e5934faa3b86": "Status",
@@ -13289,6 +13421,8 @@
   "86a08e8d5a67fad3": "Für diesen Thread ist keine andere laufende Sandbox verfügbar. Ein Admin muss eine einrichten oder ihm Zugriff geben.",
   "08eee758a857280b": "Nur der aktuelle Branch kommt mit, mit seinen letzten 100 Commits. Andere Branches und Stashes bleiben zurück.",
   "98b33cb86baa13d8": "Änderungen seit diesem Snapshot verlieren",
+  "d8c3e5c650d93e02": "Zuerst pushen",
+  "f5be9300a44952d7": "Zuerst holen",
   "537ec701af9e7cd6": "Inhalt kopieren",
   "ed8a4521c09af687": "Nur Textdateien der Sandbox können angezeigt werden.",
   "1e49d200deca1618": "Diese Datei gibt es in der Sandbox nicht.",
@@ -13371,7 +13505,6 @@
   "da9fc3b3f4c44b57": ["Läuft in einer Sandbox: ", ["provider"], " auf ", ["host"]],
   "c5d1815fceeb6de9": ["Sandbox: ", ["state"]],
   "b640ef8bf9d50222": "Sandbox auswählen…",
-  "a2f9a0558c324178": "Die Dateien dieses Threads sind in seiner Sandbox. Das hier sind die des Hauptrechners.",
   "5e21f3a8755f865d": "Verwalten",
   "bca1d5056c6db56d": [["resources"], " frei"],
   "c64ef5b624fb8d22": "Bis sie endet",

@@ -530,7 +530,10 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
           file({ kind: "write", path: `${linked}/a`, content: "x", encoding: "utf8" }, [linked]),
           run({ kind: "exec", command: "pwd", cwd: linked, detached: false }, { roots: [linked] }),
         ])
-          assert.deepInclude(yield* Effect.flip(refused), { code: "denied", reason: "roots" });
+          assert.deepInclude(yield* Effect.flip(Effect.asVoid(refused)), {
+            code: "denied",
+            reason: "roots",
+          });
       }
       assert.equal(yield* output("ls -d /tmp/project /tmp/nowhere 2>/dev/null"), "");
 

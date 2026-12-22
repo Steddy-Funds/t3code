@@ -116,7 +116,7 @@ export const makeAccounts = Effect.fn("ComputeWorker.accounts")(function* (optio
           Scope.provide(scope),
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         );
-        const home = { account, files };
+        const home = { account, helper: files };
         homes.set(name, home);
         return home;
       }),

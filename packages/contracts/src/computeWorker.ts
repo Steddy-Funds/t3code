@@ -172,6 +172,11 @@ export const ComputeWorkerCommand = Schema.Union([
     /** Kept folders that the agent has heard of. Any other is named again next time. */
     named: Schema.optionalKey(Schema.Array(ComputePath)),
   }),
+  Schema.Struct({
+    kind: Schema.Literal("connect"),
+    host: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
+    port: PortSchema,
+  }),
   ComputeWorkspaceCommand,
 ]);
 export type ComputeWorkerCommand = typeof ComputeWorkerCommand.Type;

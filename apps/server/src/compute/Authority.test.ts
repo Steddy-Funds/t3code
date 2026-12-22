@@ -1112,7 +1112,8 @@ it.effect(
         "create_threads",
         "schedule_task",
         "t3_thread_handoff",
-        "preview_open",
+        "preview_status",
+        "preview_act",
         "device_open",
         "request_secret",
         "link_pull_request",
@@ -1140,6 +1141,8 @@ it.effect(
         "pull_request_update",
         "pull_request_respond",
         "ci_logs",
+        "preview_open",
+        "preview_snapshot",
       ]) {
         assert.isTrue(permitted("bound", "tools/call", name));
         assert.isFalse(permitted("restricted", "tools/call", name));

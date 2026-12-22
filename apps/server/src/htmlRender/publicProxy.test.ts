@@ -6,7 +6,8 @@ import * as NodeOS from "node:os";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { publicProxy } from "./publicProxy.ts";
 
-const OWN_PUBLIC_IPV4 = "198.51.100.7";
+const OWN_PUBLIC_IPV4 = "8.20.247.7";
+const OWN_PUBLIC_IPV6 = "2a00:1450:4001:81b::7";
 
 const connectThrough = (proxyPort: number, target: Buffer) =>
   Effect.callback<{ readonly code: number; readonly socket: NodeNet.Socket }>((resume) => {
@@ -68,12 +69,16 @@ describe("publicProxy", () => {
         ipv4Target("10.1.2.3", 80),
         ipv4Target("169.254.169.254", 80),
         ipv4Target("198.18.0.1", 80),
+        ipv4Target("168.63.129.16", 80),
+        ipv4Target("192.0.0.8", 80),
         domainTarget("localhost", 80),
         ipv6Target("64:ff9b::7f00:1", 80),
         ipv6Target("64:ff9b::a00:1", 80),
         ipv6Target("2002:7f00:1::1", 80),
         ipv6Target("2001::1", 80),
         ipv6Target("::7f00:1", 80),
+        ipv6Target("::ffff:0:7f00:1", 80),
+        ipv6Target("fec0::1", 80),
       ]) {
         const { code, socket } = yield* connectThrough(port, target);
         socket.destroy();
@@ -85,7 +90,7 @@ describe("publicProxy", () => {
     }),
   );
 
-  it.effect("refuses every address this machine holds, even a public one", () =>
+  it.effect("refuses every address of this machine's networks, even a public one", () =>
     Effect.gen(function* () {
       const interfaces: ReturnType<typeof NodeOS.networkInterfaces> = {
         ...NodeOS.networkInterfaces(),
@@ -97,6 +102,15 @@ describe("publicProxy", () => {
             mac: "00:00:00:00:00:00",
             internal: false,
             cidr: `${OWN_PUBLIC_IPV4}/24`,
+          },
+          {
+            address: OWN_PUBLIC_IPV6,
+            netmask: "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+            family: "IPv6",
+            mac: "00:00:00:00:00:00",
+            internal: false,
+            cidr: `${OWN_PUBLIC_IPV6}/128`,
+            scopeid: 0,
           },
         ],
       };
@@ -115,7 +129,12 @@ describe("publicProxy", () => {
               ipv6Target(`64:ff9b::${toHexPair(entry.address)}`, 80),
             ],
       );
-      for (const target of targets) {
+      const neighbours = [
+        ipv4Target("8.20.247.99", 80),
+        ipv6Target("2a00:1450:4001:81b::99", 80),
+        ipv6Target(`64:ff9b::${toHexPair("8.20.247.99")}`, 80),
+      ];
+      for (const target of [...targets, ...neighbours]) {
         const { code, socket } = yield* connectThrough(port, target);
         socket.destroy();
         expect(code).toBe(2);

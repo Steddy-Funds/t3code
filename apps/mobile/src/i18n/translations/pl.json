@@ -294,6 +294,7 @@
   "4cf9eaf8ed18f1b3": "Ten wątek działa teraz w piaskownicy",
   "8704f39d281db71e": "Otwórz stronę ponownie, aby wczytać ją stamtąd.",
   "b55a46e7bc8068f6": [["environment"], " nie udostępnia swojego localhostu"],
+  "c7c97ea02df4e108": "Tunel podglądu jest tam wyłączony.",
   "82bcca755b3375da": "Tunel podglądu jest tam wyłączony, więc jego lokalne serwery otwierają się tylko w przesyłanej przeglądarce.",
   "02149a5e94cf92b9": "To urządzenie nie może otwierać stron localhost",
   "01e9eeba94f16e47": [["reason"], " Nadal możesz używać przesyłanej przeglądarki dla tej karty."],

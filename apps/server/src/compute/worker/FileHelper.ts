@@ -16,7 +16,7 @@ interface Helper {
 }
 
 /**
- * Serves file operations from a second worker that runs as the job account. A job shares that
+ * Serves file operations and connections from a second worker that runs as the job account. A job shares that
  * account and may kill or freeze it, so it is started again whenever it ends or stops answering.
  */
 export const makeFileHelper = Effect.fn("ComputeWorker.fileHelper")(function* (options: {
@@ -56,26 +56,48 @@ export const makeFileHelper = Effect.fn("ComputeWorker.fileHelper")(function* (o
     Effect.forkScoped,
   );
 
-  return Effect.fn("ComputeWorker.files")(function* (
-    message: Parameters<ComputeWorkerChannel["request"]>[0],
-  ) {
-    const { channel, kill } = yield* Effect.suspend(() => Deferred.await(current)).pipe(
-      Effect.timeoutOrElse({
-        duration: PATIENCE,
-        orElse: () => Effect.fail(failure("unavailable", "channel")),
-      }),
-    );
-    const { command } = message;
-    const changes =
-      command.kind === "dispatch" && ["write", "patch"].includes(command.operation.kind);
-    return yield* channel.request(message).pipe(
+  const answered = <A, E, R>(answer: Effect.Effect<A, E, R>, { kill }: Helper) =>
+    answer.pipe(
       Effect.timeoutOrElse({
         duration: PATIENCE,
         orElse: () => kill.pipe(Effect.andThen(Effect.fail(failure("unavailable", "channel")))),
       }),
+    );
+
+  const running = Effect.suspend(() => Deferred.await(current)).pipe(
+    Effect.timeoutOrElse({
+      duration: PATIENCE,
+      orElse: () => Effect.fail(failure("unavailable", "channel")),
+    }),
+  );
+
+  const request = Effect.fn("ComputeWorker.files")(function* (
+    message: Parameters<ComputeWorkerChannel["request"]>[0],
+  ) {
+    const helper = yield* running;
+    const { command } = message;
+    const changes =
+      command.kind === "dispatch" && ["write", "patch"].includes(command.operation.kind);
+    return yield* answered(helper.channel.request(message), helper).pipe(
       Effect.mapError((error) =>
         changes && error.code === "unavailable" ? failure("outcome_unknown", "workspace") : error,
       ),
     );
   });
+
+  const tunnel: ComputeWorkerChannel["tunnel"] = (message, outgoing) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const helper = yield* running;
+        const connected = yield* Deferred.make<void>();
+        return helper.channel.tunnel(message, outgoing).pipe(
+          Stream.tap(() => Deferred.succeed(connected, undefined)),
+          Stream.interruptWhen(
+            answered(Deferred.await(connected), helper).pipe(Effect.andThen(Effect.never)),
+          ),
+        );
+      }),
+    );
+
+  return { request, tunnel };
 });

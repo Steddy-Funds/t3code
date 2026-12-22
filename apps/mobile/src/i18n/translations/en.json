@@ -278,6 +278,7 @@
   "4cf9eaf8ed18f1b3": "This thread now works in a sandbox",
   "8704f39d281db71e": "Open the page again to load it from there.",
   "b55a46e7bc8068f6": [["environment"], " doesn't share its localhost"],
+  "c7c97ea02df4e108": "The preview tunnel is off there.",
   "82bcca755b3375da": "The preview tunnel is off there, so its local servers only open in the streamed browser.",
   "02149a5e94cf92b9": "This device can't open localhost pages",
   "01e9eeba94f16e47": [["reason"], " You can still use the streamed browser for this tab."],

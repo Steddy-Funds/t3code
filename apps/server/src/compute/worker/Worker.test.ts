@@ -459,7 +459,7 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
     }),
   );
 
-  it.effect("tunnels only to the reserved port of the running service", () =>
+  it.effect("tunnels only to the reserved port of the running service and to public hosts", () =>
     Effect.gen(function* () {
       const { channel, message, root, run } = yield* worker;
       const port = yield* freePort;
@@ -480,6 +480,10 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       assert.equal(bytes.subarray(0, 4).toString(), "ping");
       assert.equal(bytes.length, 3_000_004);
       assert.deepInclude(yield* open(port + 1).pipe(Effect.flip), { code: "denied" });
+      for (const host of ["127.0.0.1", "::1", "localhost", "169.254.169.254", "10.0.0.1"]) {
+        const visit = channel.tunnel(message({ kind: "connect", host, port }), Stream.never);
+        assert.deepInclude(yield* visit.pipe(Stream.runDrain, Effect.flip), { code: "denied" });
+      }
       const taken = yield* run({ kind: "service", command: serve, cwd: root, port }).pipe(
         Effect.flip,
       );
@@ -546,26 +550,32 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       );
       const main = NodePath.join(import.meta.dirname, "main.ts");
       const start = `echo $$ > ${root}/pid; exec ${process.execPath} ${main} files target-a 1`;
-      const request = yield* makeFileHelper({
+      const { request, tunnel } = yield* makeFileHelper({
         target,
         command: ["sh", "-c", start],
         environment: { PATH: "/usr/bin:/bin" },
       });
-      const { message } = client(
-        { request, events: () => Stream.empty, tunnel: () => Stream.empty },
-        root,
-      );
+      const { message } = client({ request, events: () => Stream.empty, tunnel }, root);
       const list = message({ kind: "dispatch", operation: { kind: "list", path: root } });
       const pid = () =>
         Effect.promise(async () => Number(await NodeFSP.readFile(`${root}/pid`, "utf8")));
       assert.equal((yield* request(list)).kind, "entries");
-      const first = yield* pid();
-      process.kill(first, "SIGSTOP");
-      const stuck = yield* request(list).pipe(Effect.flip, Effect.forkScoped);
-      yield* TestClock.adjust("15 seconds");
-      assert.equal((yield* Fiber.join(stuck)).code, "unavailable");
-      while ((yield* pid()) === first) yield* TestClock.adjust("10 millis");
-      assert.equal((yield* request(list)).kind, "entries");
+      const local = message({ kind: "connect", host: "127.0.0.1", port: 80 });
+      const visit = tunnel(local, Stream.never).pipe(Stream.runDrain, Effect.flip);
+      assert.deepInclude(yield* visit, { code: "denied", reason: "permission" });
+      const connecting = tunnel(
+        message({ kind: "connect", host: "127.0.0.1", port: 80 }),
+        Stream.never,
+      );
+      for (const call of [request(list), connecting.pipe(Stream.runDrain)]) {
+        const first = yield* pid();
+        process.kill(first, "SIGSTOP");
+        const stuck = yield* call.pipe(Effect.flip, Effect.forkScoped);
+        yield* TestClock.adjust("15 seconds");
+        assert.equal((yield* Fiber.join(stuck)).code, "unavailable");
+        while ((yield* pid()) === first) yield* TestClock.adjust("10 millis");
+        assert.equal((yield* request(list)).kind, "entries");
+      }
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
   );
 

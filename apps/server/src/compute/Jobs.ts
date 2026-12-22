@@ -226,9 +226,9 @@ export function jobs(ports: ControllerPorts) {
     return { authority: { ...authority, namespace: receipt.namespace }, job, scope };
   }, publicResult);
 
-  const connect = (
+  const send = (
     authority: ComputeAuthority,
-    job: ComputeJob,
+    job: Pick<ComputeJob, "threadId" | "target" | "bindingRevision" | "workspaceId">,
     scope: JobScope,
     command: ComputeWorkerCommand,
   ) => {
@@ -273,7 +273,7 @@ export function jobs(ports: ControllerPorts) {
       grantId && isShared({ grantId })
         ? (yield* store.workspaces.get(job.workspaceId))?.value.roots
         : undefined;
-    const { connection, request } = yield* connect(
+    const { connection, request } = yield* send(
       {
         threadId: job.threadId,
         namespace: receipt.namespace,
@@ -388,7 +388,7 @@ export function jobs(ports: ControllerPorts) {
   ) {
     const { authority, job, scope } = yield* access(actor, input, previewPort);
     if (complete(job)) return yield* failure("unavailable", "job");
-    const { connection, request } = yield* connect(authority, job, scope, command);
+    const { connection, request } = yield* send(authority, job, scope, command);
     const recheck = Effect.fn("ComputeController.recheckJob")(function* () {
       const live = yield* access(actor, input, previewPort);
       if (complete(live.job) || fingerprint(live.scope) !== fingerprint(scope))
@@ -495,6 +495,43 @@ export function jobs(ports: ControllerPorts) {
       }),
     );
 
+  const bindingAccess = Effect.fn("ComputeController.bindingAccess")(function* (
+    actor: ComputeActor,
+    threadId: ThreadId,
+  ) {
+    const authority = yield* policy.resolve(actor, threadId);
+    const { binding, revision: bindingRevision } = (yield* readBinding(store, threadId)).status;
+    if (!binding) return yield* failure("stale_binding", "workspace");
+    const { target, workspaceId } = binding;
+    for (const { scope } of authority.grants)
+      if (
+        scope.kind === "sandbox" &&
+        sameTarget(scope.target, target) &&
+        scope.operations.includes("preview")
+      )
+        return { authority, scope, place: { threadId, target, workspaceId, bindingRevision } };
+    return yield* failure("denied", "grant");
+  }, publicResult);
+
+  const connect: ComputeService["Service"]["connect"] = (
+    actor,
+    { threadId, host, port },
+    outgoing,
+  ) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const { authority, scope, place } = yield* bindingAccess(actor, threadId);
+        const command = { kind: "connect", host, port } as const;
+        const { connection, request } = yield* send(authority, place, scope, command);
+        const recheck = Effect.fn("ComputeController.recheckBinding")(function* () {
+          const live = yield* bindingAccess(actor, threadId);
+          if (fingerprint([live.scope, live.place]) !== fingerprint([scope, place]))
+            return yield* failure("denied", "grant");
+        });
+        return connection.tunnel(request, outgoing).pipe(revokeIdle(recheck));
+      }),
+    );
+
   const service = Effect.fn("ComputeService.service")(function* (
     actor: ComputeActor,
     { threadId, port, tabJobId }: Parameters<ComputeService["Service"]["service"]>[1],
@@ -534,6 +571,7 @@ export function jobs(ports: ControllerPorts) {
     terminal,
     jobEvents,
     tunnel,
+    connect,
     job: inspect,
     cancel,
   };

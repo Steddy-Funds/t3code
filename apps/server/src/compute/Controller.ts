@@ -29,7 +29,7 @@ import { captureUnattended } from "./workspace/AutoCapture.ts";
 function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
   const running = jobs(ports);
   const { access, deliverCancel, notRunning, turnStopped } = running;
-  const { job, cancel, terminal, jobEvents, tunnel, service } = running;
+  const { job, cancel, terminal, jobEvents, tunnel, connect, service } = running;
   const arrivals: Arrivals = new Map();
   const { recoverCreate, discard, ...sandboxes } = capacity(ports, notRunning, arrivals);
   const saved = snapshots(ports);
@@ -81,6 +81,7 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
           Effect.as(watchPreview(previews, input.serviceJobId), tunnel(actor, input, outgoing)),
         ),
       ),
+    connect,
     service,
     ...machineAccess(ports),
     ...dispatches(ports, access, deliverCancel),

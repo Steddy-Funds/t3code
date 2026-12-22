@@ -44,7 +44,7 @@ const adapter: ComputeAdapter = {
   instanceId: ComputeProviderInstanceId.make("boat"),
   enabled: true,
   revision: 1,
-  capabilities: ["inventory", "create", "stop"],
+  capabilities: ["inventory", "channel", "create", "stop"],
 };
 const made: ComputeSandboxTarget = {
   kind: "sandbox",
@@ -87,7 +87,13 @@ const pair = Effect.gen(function* () {
         : Effect.sync(() => {
             calls.push("stop");
           }).pipe(Effect.andThen(Deferred.await(finished))),
-    channel: () => Effect.die("unexpected worker access"),
+    channel: () =>
+      Effect.succeed({
+        request: () => Effect.die("unexpected worker access"),
+        events: () => Stream.die("unexpected worker access"),
+        tunnel: (_request, outgoing) =>
+          Stream.concat(Stream.make(new TextEncoder().encode("connected ")), outgoing),
+      }),
   };
   const peer = yield* servePeer(
     box,
@@ -155,6 +161,29 @@ it.effect(
         assert.deepEqual(calls, ["list"]);
         const stop = { ...route, operationId: operationId() };
         const target = { targetId: ComputeTargetId.make("worker"), generation: 1 };
+        const sandbox = yield* relay.channel(route, target);
+        const visit = (host: string) =>
+          sandbox
+            .tunnel(
+              {
+                version: 1,
+                operationId: operationId(),
+                target,
+                context: {
+                  threadId: ThreadId.make("thread"),
+                  bindingRevision: 1,
+                  policyRevision: 1,
+                  workspaceId: ComputeWorkspaceId.make("workspace"),
+                  roots: ["/work"],
+                },
+                command: { kind: "connect", host, port: 443 },
+              },
+              Stream.make(new TextEncoder().encode("hello")),
+            )
+            .pipe(Stream.decodeText, Stream.mkString);
+        assert.equal(yield* visit("example.com"), "connected hello");
+        // A peer turns down what it can't read, as an older one does with the whole command.
+        assert.equal((yield* visit("").pipe(Effect.flip)).code, "unsupported_surface");
         // The peer answers at once and sends the result later, however long the provider takes.
         const { url, token } = yield* links.resolve(environmentId);
         const { adapter: _, ...rest } = stop;

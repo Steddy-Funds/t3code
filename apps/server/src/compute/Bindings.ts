@@ -668,7 +668,8 @@ export function bindings(
           .transaction(abandon(store, receipt.operationId, error))
           .pipe(Effect.flatMap((over) => (over && fills ? emptyLater(next, true) : Effect.void)));
       },
-    );
+      // Again once it is over, since a failed bind leaves the thread unbound.
+    ).pipe(announce(input.threadId));
   }, publicResult);
 
   const leave = Effect.fn("ComputeController.leave")(function* (

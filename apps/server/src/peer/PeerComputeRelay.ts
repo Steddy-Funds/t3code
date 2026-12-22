@@ -152,6 +152,9 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
         Effect.mapError(() => failure("unavailable", "link")),
       );
     if (response.status === 401 || response.status === 403) return yield* failure("denied", "link");
+    // An older server doesn't know every kind of tunnel.
+    if (outgoing && response.status === 400)
+      return yield* failure("unsupported_surface", "protocol");
     if (response.status !== 200 || response.headers[CORRELATION_HEADER] !== fingerprint(message))
       return yield* failure("unavailable", "protocol");
     const expiry = Option.flatMap(

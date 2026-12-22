@@ -124,9 +124,9 @@ vi.mock("../../state/threads", async () => {
   return { environmentThreadShells: { environmentThreadsAtom: () => threads } };
 });
 vi.mock("../../state/compute", async () => {
-  const { Atom } = await import("effect/reactivity");
-  const admin = Atom.make(false);
-  return { computeAdminAtom: () => admin, computeEnvironment: {} };
+  const { AsyncResult, Atom } = await import("effect/reactivity");
+  const none = Atom.make(AsyncResult.initial());
+  return { allSandboxesAtom: () => none, computeEnvironment: {} };
 });
 vi.mock("../../state/entities", () => ({ useQuietThreadShellSelector: () => null }));
 vi.mock("../../state/tokenBurnRates", () => ({ useEnvironmentBurnRate: () => 0 }));

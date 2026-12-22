@@ -2813,15 +2813,28 @@ it.effect("returns with the work, or stays in the sandbox while anything is in i
 
     // A turn that begins while the files arrive.
     const beside = { ...input, newWorktree: true } as const;
-    const late: ComputeReturnPlaces = {
-      ...places,
-      use: () => Effect.sync(() => void (state.inTurn = true)),
-    };
-    const begun = yield* service.returnToMachine(admin, input, late).pipe(Effect.flip);
-    assert.deepInclude(begun, { code: "busy", reason: "job" });
-    assert.equal((yield* service.binding(owner, { threadId })).binding?.state, "bound");
-    state.inTurn = false;
+    for (const begin of [
+      () => void (state.inTurn = true),
+      () => void (state.children = ["Subagent"]),
+    ]) {
+      const late: ComputeReturnPlaces = { ...places, use: () => Effect.sync(begin) };
+      const begun = yield* service.returnToMachine(admin, input, late).pipe(Effect.flip);
+      assert.deepInclude(begun, { code: "busy", reason: "job" });
+      assert.equal((yield* service.binding(owner, { threadId })).binding?.state, "bound");
+      state.inTurn = false;
+      state.children = [];
+    }
     state.arrival = { kind: "clash", files, diverged: false };
+    const full: ComputeReturnPlaces = {
+      ...places,
+      create: (_, fill) => fill({ path: "/full", branch: null }),
+    };
+    assert.deepEqual(yield* service.returnToMachine(admin, beside, full), {
+      kind: "clash",
+      files: files.slice(0, 50),
+      count: 60,
+      inNewWorktree: true,
+    });
 
     // The branch has newer commits in one of those files, so a new branch takes the work.
     const returned = yield* service.returnToMachine(admin, beside, places);
@@ -2876,6 +2889,9 @@ it.effect("goes on in a new sandbox from the last snapshot once the old one is g
     assert.equal((yield* service.bringCommits(owner, work).pipe(Effect.flip)).code, "unavailable");
     assert.equal((yield* service.bringCommits(admin, work)).savedAtMs, now);
     const commit = { ...work, expectedHead: "b".repeat(40), message: "Mine" };
+    state.children = ["Subagent"];
+    assert.equal((yield* service.bringCommits(admin, commit).pipe(Effect.flip)).code, "busy");
+    state.children = [];
     assert.equal(
       (yield* service.bringCommits(admin, commit).pipe(Effect.flip)).code,
       "unavailable",

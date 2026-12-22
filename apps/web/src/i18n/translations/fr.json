@@ -25939,6 +25939,7 @@
       }
     ]
   ],
+  "2bb2cedd9b9f7fb5": "Les fichiers ignorés par Git, les autres branches et les stashs sont perdus quand le bac à sable s’arrête.",
   "18beeb53ddd1833a": "Cette connexion ne peut pas modifier la gestion de versions, le travail du bac à sable ne peut donc pas suivre.",
   "d16295b74aca1bcc": "Le bac à sable répond à nouveau, ses fichiers sont donc d’abord réenregistrés.",
   "14f76841d51a6017": [
@@ -25968,6 +25969,16 @@
       {
         "one": [["count"], " fichier non commité"],
         "other": [["count"], " fichiers non commités"]
+      }
+    ]
+  ],
+  "1af2cdba0b9ce106": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fichier ne peut pas aller dans un nouveau worktree"],
+        "other": [["count"], " fichiers ne peuvent pas aller dans un nouveau worktree"]
       }
     ]
   ],

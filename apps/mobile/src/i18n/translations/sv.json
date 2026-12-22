@@ -15777,6 +15777,16 @@
       }
     ]
   ],
+  "1af2cdba0b9ce106": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil kan inte läggas i en ny worktree"],
+        "other": [["count"], " filer kan inte läggas i en ny worktree"]
+      }
+    ]
+  ],
   "f17df72edbff1dd4": "Committa…",
   "0b9ef2fedfa06934": ["Pusha ", ["branch"], "…"],
   "01d6f43b17c2aeac": [
@@ -15799,6 +15809,7 @@
       }
     ]
   ],
+  "2bb2cedd9b9f7fb5": "Filer som Git ignorerar, andra grenar och stashar går förlorade när sandlådan stoppas.",
   "18beeb53ddd1833a": "Den här anslutningen kan inte ändra versionshanteringen, så sandlådans arbete kan inte följa med.",
   "d16295b74aca1bcc": "Sandlådan svarar igen, så dess filer sparas på nytt först.",
   "14f76841d51a6017": [

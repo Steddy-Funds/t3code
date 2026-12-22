@@ -54,6 +54,8 @@ export const ComputeWorkspace = Schema.Struct({
   parentSnapshot: Schema.optionalKey(ComputeDigest),
   /** What is changed in `parentSnapshot` came from the project's checkout. */
   changesFrom: Schema.optionalKey(Schema.Literal("machine")),
+  /** The thread's own worktree, if they were read there. Absent for the project's folder. */
+  changesFolder: Schema.optionalKey(Schema.String),
   /** Uncommitted changes there that it did not take along. */
   stayed: Schema.optionalKey(ComputeLeftOut),
   /** Where the thread was on this machine when it went into a sandbox. */

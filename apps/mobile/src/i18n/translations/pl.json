@@ -17120,6 +17120,18 @@
       }
     ]
   ],
+  "1af2cdba0b9ce106": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " plik nie może trafić do nowego worktree"],
+        "few": [["count"], " pliki nie mogą trafić do nowego worktree"],
+        "many": [["count"], " plików nie może trafić do nowego worktree"],
+        "other": [["count"], " pliku nie może trafić do nowego worktree"]
+      }
+    ]
+  ],
   "f17df72edbff1dd4": "Zacommituj…",
   "0b9ef2fedfa06934": ["Wypchnij ", ["branch"], "…"],
   "01d6f43b17c2aeac": [
@@ -17146,6 +17158,7 @@
       }
     ]
   ],
+  "2bb2cedd9b9f7fb5": "Pliki ignorowane przez Git, inne gałęzie i stashe przepadną, gdy piaskownica się zatrzyma.",
   "18beeb53ddd1833a": "To połączenie nie może zmieniać kontroli wersji, więc pracy z piaskownicy nie da się zabrać.",
   "d16295b74aca1bcc": "Piaskownica znów odpowiada, więc jej pliki zostaną najpierw ponownie zapisane.",
   "14f76841d51a6017": [

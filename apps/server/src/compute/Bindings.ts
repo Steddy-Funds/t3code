@@ -639,10 +639,12 @@ export function bindings(
     )
       return yield* failure("busy", "job");
   });
+  /** A child at work there too would go on in files the thread no longer has. */
+  const anyoneAtWork = Effect.fnUntraced(function* (threadId: ThreadId) {
+    return (yield* policy.inTurn(threadId)) || (yield* policy.childrenAtWork(threadId)).length > 0;
+  });
   const mayLeave = Effect.fn("ComputeController.mayLeave")(function* (threadId: ThreadId) {
-    // A child at work there too would go on in files the thread no longer has.
-    if ((yield* policy.inTurn(threadId)) || (yield* policy.childrenAtWork(threadId)).length)
-      return yield* failure("busy", "job");
+    if (yield* anyoneAtWork(threadId)) return yield* failure("busy", "job");
     yield* checkIdle(threadId, yield* notRunning(yield* store.jobs.forThread(threadId)));
   });
 
@@ -681,7 +683,7 @@ export function bindings(
           if (switched && status.switching?.clientRequestId !== switched.id)
             return yield* failure("stale_binding", "workspace");
           if (arrived) {
-            if (yield* policy.inTurn(threadId)) return yield* failure("busy", "job");
+            if (yield* anyoneAtWork(threadId)) return yield* failure("busy", "job");
             const last = (yield* store.runs.latest(threadId))?.value.attemptId;
             if (status.binding.snapshotDigest !== arrived.digest || last !== arrived.attemptId)
               return yield* failure("busy", "workspace");

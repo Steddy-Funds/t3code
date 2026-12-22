@@ -1266,7 +1266,27 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
     if (outdated) readAgain();
   }, [outdated]);
   const lost = changes ? 0 : (found?.uncommitted ?? 0);
-  const loss = computeReturnLoss(found, m);
+  const savedAt =
+    found?.savedAtMs === undefined
+      ? undefined
+      : formatDayAwareTimestamp(
+          new Date(found.savedAtMs).toISOString(),
+          format,
+          undefined,
+          undefined,
+          m,
+        );
+  const loss = computeReturnLoss(
+    found,
+    {
+      leftOut: status.leftOut,
+      withheldCount: page?.snapshot.withheldCount,
+      withheld: page?.withheld.map(({ path }) => path),
+      savedAt,
+      changedSinceSave: status.changedSinceSave,
+    },
+    m,
+  );
   const title = gt`Return to ${{ machine }}?`;
 
   const onReturned = (result: ComputeReturnResult) => {
@@ -1353,29 +1373,21 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
               <AlertTitle>{computeReturnClashTitle(clash, m)}</AlertTitle>
               <AlertDescription>
                 <SandboxFiles files={clash.files} count={clash.count} />
-                <T>Nothing was changed. A new worktree keeps both.</T>
+                {clash.inNewWorktree ? null : (
+                  <T>Nothing was changed. A new worktree keeps both.</T>
+                )}
               </AlertDescription>
             </Alert>
           ) : null}
-          {found.savedAtMs !== undefined ? (
+          {savedAt !== undefined && !canLeaveIt ? (
             <p
               className={
                 status.changedSinceSave ? "text-warning-foreground" : "text-muted-foreground"
               }
             >
-              {computeLastSaveLabel(
-                formatDayAwareTimestamp(
-                  new Date(found.savedAtMs).toISOString(),
-                  format,
-                  undefined,
-                  undefined,
-                  m,
-                ),
-                status,
-                m,
-              )}
+              {computeLastSaveLabel(savedAt, status, m)}
             </p>
-          ) : hadLastSave && status.connection === "ready" ? (
+          ) : savedAt === undefined && hadLastSave && status.connection === "ready" ? (
             <p role="status">{m(COMPUTE_NEW_SAVE)}</p>
           ) : null}
           <p>
@@ -1402,14 +1414,16 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
           {lost > 0 ? (
             <p className="text-warning-foreground">{computeUncommittedLostLabel(lost, m)}</p>
           ) : null}
-          <p className="text-muted-foreground">
-            <T>
-              Files Git ignores, other branches and stashes don’t come along. They are lost when the
-              sandbox stops.
-            </T>
-            {page ? <Withheld page={page} /> : null}
-          </p>
-          {status.leftOut ? (
+          {canLeaveIt ? null : (
+            <p className="text-muted-foreground">
+              <T>
+                Files Git ignores, other branches and stashes don’t come along. They are lost when
+                the sandbox stops.
+              </T>
+              {page ? <Withheld page={page} /> : null}
+            </p>
+          )}
+          {status.leftOut && !canLeaveIt ? (
             <div className="flex flex-col gap-1">
               <p>
                 <T>These files don’t come along either:</T>

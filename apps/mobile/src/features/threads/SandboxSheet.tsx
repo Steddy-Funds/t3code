@@ -263,7 +263,9 @@ function ReturnWithWork({
     const { value } = result;
     if (value.kind === "clash")
       tellIfClosed(
-        gt`Nothing was changed. A new worktree keeps both.`,
+        value.inNewWorktree
+          ? value.files.join("\n")
+          : gt`Nothing was changed. A new worktree keeps both.`,
         computeReturnClashTitle(value, m),
       );
     else if (value.kind === "problems") tellIfClosed(gt`The sandbox’s work can’t come along`);
@@ -295,7 +297,7 @@ function ReturnWithWork({
           <T>The sandbox’s work can’t come along</T>
         </Text>
         {found === null ? <Text className="text-sm text-foreground">{query.error}</Text> : null}
-        <ReturnLoss found={found} />
+        <ReturnLoss found={found} status={status} page={page} />
         <Footer error={error}>
           {next === "read_again" ? (
             <Button
@@ -336,21 +338,25 @@ function ReturnWithWork({
                 {computeReturnClashTitle(clash, m)}
               </Text>
               <Files files={clash.files} count={clash.count} color="text-warning-foreground" />
-              <Text className="text-sm text-warning-foreground">
-                <T>Nothing was changed. A new worktree keeps both.</T>
-              </Text>
+              {clash.inNewWorktree ? null : (
+                <Text className="text-sm text-warning-foreground">
+                  <T>Nothing was changed. A new worktree keeps both.</T>
+                </Text>
+              )}
             </View>
           ) : null}
           {found.savedAtMs !== undefined ? (
-            <Text
-              className={
-                status.changedSinceSave
-                  ? "text-sm text-warning-foreground"
-                  : "text-sm text-foreground-muted"
-              }
-            >
-              {computeLastSaveLabel(savedAtLabel(found.savedAtMs), status, m)}
-            </Text>
+            canLeaveIt ? null : (
+              <Text
+                className={
+                  status.changedSinceSave
+                    ? "text-sm text-warning-foreground"
+                    : "text-sm text-foreground-muted"
+                }
+              >
+                {computeLastSaveLabel(savedAtLabel(found.savedAtMs), status, m)}
+              </Text>
+            )
           ) : hadLastSave && connection === "ready" ? (
             <Text accessibilityLiveRegion="polite" className="text-sm text-foreground">
               {m(COMPUTE_NEW_SAVE)}
@@ -380,24 +386,28 @@ function ReturnWithWork({
               {computeUncommittedLostLabel(lost, m)}
             </Text>
           ) : null}
-          <Text className="text-sm text-foreground-muted">
-            <T>
-              Files Git ignores, other branches and stashes don’t come along. They are lost when the
-              sandbox stops.
-            </T>
-          </Text>
-          <Withheld page={page} />
-          {leftOut ? (
-            <LeftOutFiles
-              title={gt`These files don’t come along either:`}
-              leftOut={leftOut}
-              roots={binding.roots}
-            />
-          ) : null}
+          {canLeaveIt ? null : (
+            <>
+              <Text className="text-sm text-foreground-muted">
+                <T>
+                  Files Git ignores, other branches and stashes don’t come along. They are lost when
+                  the sandbox stops.
+                </T>
+              </Text>
+              <Withheld page={page} />
+              {leftOut ? (
+                <LeftOutFiles
+                  title={gt`These files don’t come along either:`}
+                  leftOut={leftOut}
+                  roots={binding.roots}
+                />
+              ) : null}
+            </>
+          )}
         </>
       )}
       {denied ? <Text className="text-sm text-foreground">{m(COMPUTE_RETURN_DENIED)}</Text> : null}
-      {canLeaveIt ? <ReturnLoss found={found} /> : null}
+      {canLeaveIt ? <ReturnLoss found={found} status={status} page={page} /> : null}
       <Footer error={error}>
         <Button
           label={next === "try_again" ? gt`Try again` : gt`Return to ${{ machine }}`}
@@ -415,9 +425,27 @@ function ReturnWithWork({
 }
 
 /** What `Return without them` gives up. */
-function ReturnLoss({ found }: { readonly found: ComputeCommits | null }) {
+function ReturnLoss({
+  found,
+  status: { leftOut, changedSinceSave },
+  page,
+}: {
+  readonly found: ComputeCommits | null;
+  readonly status: ComputeBindingStatus;
+  readonly page: ComputeSnapshotPage | null;
+}) {
   const m = useMessages();
-  const { title, lines } = computeReturnLoss(found, m);
+  const { title, lines } = computeReturnLoss(
+    found,
+    {
+      leftOut,
+      withheldCount: page?.snapshot.withheldCount,
+      withheld: page?.withheld.map(({ path }) => path),
+      savedAt: found?.savedAtMs === undefined ? undefined : savedAtLabel(found.savedAtMs),
+      changedSinceSave,
+    },
+    m,
+  );
   return (
     <View className="gap-1 rounded-xl border border-warning-border bg-warning p-3">
       <Text className="text-sm font-t3-bold text-warning-foreground">{title}</Text>

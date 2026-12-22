@@ -1169,9 +1169,12 @@ it.effect("takes uncommitted changes to a sandbox and back, and writes over noth
   Effect.gen(function* () {
     const dir = yield* scratch;
     yield* Effect.gen(function* () {
+      const main = NodePath.join(dir, "main");
       const project = NodePath.join(dir, "project");
-      repository(project);
-      yield* addThread(project);
+      repository(main);
+      git(main, "switch", "-q", "-c", "main");
+      git(main, "worktree", "add", "-q", project, "feature/work");
+      yield* addThread(main, threadId, "project", project);
       const workspaces = yield* ComputeWorkspaces;
       const store = yield* ComputeStore.ComputeStore;
       const start = git(project, "rev-parse", "HEAD").trim();
@@ -1279,9 +1282,11 @@ it.effect("takes uncommitted changes to a sandbox and back, and writes over noth
 describe("a return over files that came along", () => {
   /** Uncommitted files of the thread's own worktree went along, and the agent committed them. */
   const takenAlong = Effect.fn(function* (dir: string) {
-    const own = NodePath.join(dir, "project");
-    repository(own);
-    yield* addThread(own, threadId, "project", own);
+    const project = NodePath.join(dir, "project");
+    const own = NodePath.join(dir, "own");
+    repository(project);
+    git(project, "worktree", "add", "-q", "-b", "t3/own", own);
+    yield* addThread(project, threadId, "project", own);
     const workspaces = yield* ComputeWorkspaces;
     const store = yield* ComputeStore.ComputeStore;
     const start = git(own, "rev-parse", "HEAD").trim();
@@ -1297,9 +1302,11 @@ describe("a return over files that came along", () => {
     const workspace = yield* workspaces.prepare(access, source, true);
     yield* store.workspaces.insert(workspace);
     write(root, "run.sh", "echo from there\n");
-    write(root, "both.txt", "from there\r\n");
+    write(root, "both.txt", "from there\n");
+    // The commit also says that these files have other line ends from now on.
+    write(root, ".gitattributes", "*.txt text eol=lf\n");
     write(root, "loose.md", "loose there\n");
-    git(root, "add", "-A", "--", "run.sh", "both.txt", "loose.md", "gone.txt");
+    git(root, "add", "-A", "--", ".gitattributes", "run.sh", "both.txt", "loose.md", "gone.txt");
     git(root, "commit", "-qm", "one");
     write(root, "run.sh", "echo from there, again\n");
     write(root, "left.md", "left there\n");
@@ -1320,7 +1327,7 @@ describe("a return over files that came along", () => {
       assert.strictEqual(git(own, "rev-parse", "HEAD"), git(root, "rev-parse", "HEAD"));
       assert.strictEqual(git(own, "status", "--porcelain"), " M run.sh\n?? left.md\n");
       assert.strictEqual(text(own, "run.sh"), "echo from there, again\n");
-      assert.strictEqual(text(own, "both.txt"), "from there\r\n");
+      assert.strictEqual(text(own, "both.txt"), "from there\n");
       assert.strictEqual(text(own, "loose.md"), "loose there\n");
       assert.strictEqual(text(own, "left.md"), "left there\n");
       assert.isFalse(exists(own, "gone.txt"));
@@ -1329,7 +1336,19 @@ describe("a return over files that came along", () => {
       [status(own), ...["run.sh", "both.txt", "loose.md"].map((file) => text(own, file))].join(
         "\n",
       );
-    return { own, state, store, workspace, arrive, replaces, arrived };
+    return {
+      dir,
+      project,
+      own,
+      state,
+      store,
+      workspaces,
+      workspace,
+      snapshot,
+      arrive,
+      replaces,
+      arrived,
+    };
   });
   const over = <E>(
     name: string,
@@ -1371,22 +1390,69 @@ describe("a return over files that came along", () => {
     }),
   );
 
-  over("replaces nothing without a record of what came along", ({ store, ...taken }) =>
+  over("keeps what is staged where the file is the sandbox's already", ({ own, ...taken }) =>
     Effect.gen(function* () {
-      const { parentSnapshot: _, ...workspace } = taken.workspace;
-      yield* store.workspaces.replace(workspace, 1);
+      assert.strictEqual((yield* taken.arrive).kind, "arrived");
+      const clash = (file: string) => ({ kind: "clash" as const, files: [file], diverged: false });
+      write(own, "left.md", "only staged\n");
+      git(own, "add", "left.md");
+      write(own, "left.md", "left there\n");
       const before = taken.state();
-      assert.isUndefined(yield* taken.replaces);
-      const files = ["both.txt", "gone.txt", "left.md", "loose.md", "run.sh"];
-      assert.deepEqual(yield* taken.arrive, { kind: "clash", files, diverged: false });
+      assert.deepEqual(yield* taken.arrive, clash("left.md"));
       assert.strictEqual(taken.state(), before);
+      git(own, "add", "left.md");
+      assert.strictEqual((yield* taken.arrive).kind, "arrived");
+      git(own, "rm", "-q", "--cached", "run.sh");
+      assert.deepEqual(yield* taken.arrive, clash("run.sh"));
+      git(own, "reset", "-q");
+
+      // As after a stash that didn't fit: no merge is under way.
+      const id = git(own, "rev-parse", "HEAD:same.txt").trim();
+      const zero = "0".repeat(id.length);
+      NodeChildProcess.execFileSync("git", ["update-index", "--index-info"], {
+        cwd: own,
+        input: `0 ${zero}\tsame.txt\n${[1, 2, 3].map((at) => `100644 ${id} ${at}\tsame.txt\n`).join("")}`,
+      });
+      assert.deepEqual(yield* taken.arrive, clash("same.txt"));
+    }),
+  );
+
+  over("replaces nothing in another folder than the changes came from", ({ project, ...taken }) =>
+    Effect.gen(function* () {
+      const { store, workspaces, workspace, snapshot, own } = taken;
+      assert.strictEqual(workspace.changesFolder, own);
+      const files = ["both.txt", "gone.txt", "left.md", "loose.md", "run.sh"];
+      const clash = { kind: "clash" as const, files, diverged: false };
+      for (const file of ["run.sh", "both.txt", "loose.md", "left.md"])
+        write(project, file, text(own, file));
+      NodeFS.rmSync(NodePath.join(project, "gone.txt"));
+      const before = status(project);
+      const there = yield* workspaces.arrive(project, snapshot, { changes: true });
+      assert.deepEqual(there, clash);
+      assert.strictEqual(status(project), before);
+
+      // Another sandbox of this thread keeps the record. A thread that starts from its files doesn't.
+      const restored = (id: string) => {
+        const root = NodePath.join(taken.dir, id);
+        return workspaces.restore(sandbox(taken.dir, `state-${id}`, { root }).access, snapshot);
+      };
+      assert.notProperty(yield* restored("work-b"), "changesFolder");
+      yield* store.bindings.insert({ threadId, revision: 1, binding: bindingOf(threadId) });
+      assert.strictEqual((yield* restored("work-c")).changesFolder, own);
+
+      const { changesFolder: _, ...elsewhere } = workspace;
+      yield* store.workspaces.replace(elsewhere, 1);
+      const mine = taken.state();
+      assert.isUndefined(yield* taken.replaces);
+      assert.deepEqual(yield* taken.arrive, clash);
+      assert.strictEqual(taken.state(), mine);
     }),
   );
 
   over("goes on where it was cut off", ({ own, ...taken }) =>
     Effect.gen(function* () {
       // Git has the files and the index by then, and can't move `HEAD`.
-      const lock = NodePath.join(own, ".git/HEAD.lock");
+      const lock = NodePath.join(git(own, "rev-parse", "--absolute-git-dir").trim(), "HEAD.lock");
       NodeFS.writeFileSync(lock, "");
       assert.strictEqual((yield* Effect.flip(taken.arrive)).reason, "folder");
       assert.strictEqual(text(own, "both.txt"), "from there\r\n");

@@ -51,6 +51,7 @@ import * as ThreadViewers from "../../orchestration-v2/ThreadViewers.ts";
 import * as PreviewBrowser from "../../preview/PreviewBrowser.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 import * as McpHttpServer from "../McpHttpServer.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
 import * as McpToolAccessTestkit from "../McpToolAccess.testkit.ts";
@@ -114,7 +115,7 @@ interface CoreSupportOptions {
   readonly adapterRegistry?: Layer.Layer<ProviderAdapterRegistry.ProviderAdapterRegistryV2>;
   readonly prefix?: string;
   readonly seedThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
-  readonly settings?: Parameters<typeof McpToolkitSupport.makeMcpTestBaseLayer>[0]["settings"];
+  readonly settings?: Parameters<typeof ServerSettings.layerTest>[0];
   readonly wrapThreads?: (
     real: ThreadManagement.ThreadManagementService["Service"],
   ) => Partial<ThreadManagement.ThreadManagementService["Service"]>;

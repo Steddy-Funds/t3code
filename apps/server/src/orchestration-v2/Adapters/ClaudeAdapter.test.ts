@@ -4068,13 +4068,14 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
-  it.effect("keeps a goal's attached context in its block without opening files", () =>
+  it.effect("keeps a goal's attached context in its block, where it names no file or skill", () =>
     Effect.gen(function* () {
       const h = yield* makeClaudeHarness({ modelSelection: CLAUDE_TEST_RESTART_MODEL_SELECTION });
-      yield* h.startTurn(`/goal Ship @c.md\n\n${attachedContext}`);
+      const attached = attachedContext.replace("@a.md", "@a.md and $deploy");
+      yield* h.startTurn(`/goal Ship @c.md\n\n${attached}`);
       assert.equal(
         h.claude.offers()[0]?.message.content,
-        `/goal Ship @c.md\n\n${attachedContext.replace("@", "@\u2060")}`,
+        `/goal Ship @c.md\n\n${attached.replace(/[@$]/g, "$&\u2060")}`,
       );
     }).pipe(Effect.provide(layerAdapterTest)),
   );

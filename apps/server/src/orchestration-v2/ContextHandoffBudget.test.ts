@@ -30,7 +30,11 @@ import {
   historicalMessage,
 } from "@t3tools/provider-core/server/handoffBudget";
 import { projectContextHandoffForWire } from "./WireProjection.ts";
-import { deliverContextHandoffs } from "./ContextHandoffDelivery.ts";
+import {
+  deliverContextHandoffs,
+  messageTextForProvider,
+  typedLengthOf,
+} from "./ContextHandoffDelivery.ts";
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const decodeHandoff = Schema.decodeUnknownSync(OrchestrationV2ContextHandoff);
@@ -846,4 +850,24 @@ describe("handoff delivery", () => {
       assert.notMatch(result.context, /(?:^|\s)\/(?:goal|swarm|teamwork)\b/u);
     }),
   );
+
+  it("leaves only what a person typed in their message able to start anything", () => {
+    const sent = (createdBy: "user" | "agent", text: string, typedLength?: number) => {
+      const context = {
+        version: 1 as const,
+        records: [],
+        ...(typedLength === undefined ? {} : { typedLength }),
+      };
+      const provided = messageTextForProvider(
+        { createdBy, creationSource: "web", text, context },
+        { reviewReplies: false },
+      );
+      return [provided, typedLengthOf({ text, context }, provided)];
+    };
+    const reply = "Run $deploy or /ship?\nNo, $review";
+    assert.deepEqual(sent("user", reply, 7), ["Run $\u2060deploy or /\u2060ship?\nNo, $review", 7]);
+    assert.deepEqual(sent("user", reply), [reply, undefined]);
+    assert.deepEqual(sent("agent", reply, 0), [reply, 0]);
+    assert.deepEqual(sent("user", "/goal run $deploy", 0), ["/goal run $\u2060deploy", 0]);
+  });
 });

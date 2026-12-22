@@ -113,10 +113,15 @@ describe("thread links", () => {
 describe("link round trips", () => {
   it("names no file or skill in the opener's name, and copies without a trace", () => {
     const search = (prompt: string) => new URL(buildNewThreadLink({ prompt })).search;
-    const opened = parseThreadLinkPrompt(search("Read @a.md, then $deploy"));
+    const opened = parseThreadLinkPrompt(
+      search("/plan: read @a.md in /tmp/a, $(pwd), then $deploy，/ship，"),
+    );
     expect(opened).toEqual({
       ok: true,
-      value: { text: "Read @\u2060a.md, then $\u2060deploy", hiddenCharacters: 0 },
+      value: {
+        text: "/\u2060plan: read @\u2060a.md in /tmp/a, $(pwd), then $\u2060deploy，/\u2060ship，",
+        hiddenCharacters: 0,
+      },
     });
     expect(parseThreadLinkPrompt(search((opened.ok && opened.value?.text) || ""))).toEqual(opened);
   });

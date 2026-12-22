@@ -550,6 +550,8 @@ function codexSkillMentionText(text: string): string {
 
 // Codex starts a skill wherever its name stands, in the middle of a word too.
 const ATTACHED_SKILL = /(\p{Sc})([\w:-]+)/gu;
+// In a link the target names the skill, so any name can stand here.
+const ATTACHED_SKILL_LINK = /(?<=\[)\p{Sc}(?=[\w:-]+\]\s*\()/gu;
 
 const BACKGROUND_COMMAND_DETAIL_COMMAND_MAX_LENGTH = 200;
 const BACKGROUND_COMMAND_DETAIL_OUTPUT_TAIL_MAX_LENGTH = 1_000;
@@ -4773,6 +4775,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           Effect.orElseSucceed(() => 0),
         );
 
+        let lastSkillNames: ReadonlyArray<string> | undefined;
+        let skillNamesFailed = false;
         // Attached text is often code, so only a name that is a skill gets a word joiner.
         const withoutAttachedSkills = Effect.fn("CodexAdapter.withoutAttachedSkills")(function* (
           text: string,
@@ -4790,14 +4794,23 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               Effect.map(({ data }) =>
                 data.flatMap(({ skills }) => skills.map(({ name }) => name)),
               ),
-              Effect.orElseSucceed(() => undefined),
+              Effect.tap((names) => Effect.sync(() => (lastSkillNames = names))),
+              Effect.catch((cause) => {
+                if (skillNamesFailed) return Effect.succeed(lastSkillNames);
+                skillNamesFailed = true;
+                return Effect.logWarning("orchestration-v2.codex-skill-names-failed", {
+                  error: cause._tag,
+                }).pipe(Effect.as(lastSkillNames));
+              }),
             );
           const breakSkills = (part: string) =>
-            part.replace(ATTACHED_SKILL, (match, sign: string, name: string) =>
-              names === undefined || names.includes(name.replace(/[:-]+$/, ""))
-                ? `${sign}\u2060${name}`
-                : match,
-            );
+            part
+              .replace(ATTACHED_SKILL, (match, sign: string, name: string) =>
+                names === undefined || names.includes(name.replace(/[:-]+$/, ""))
+                  ? `${sign}\u2060${name}`
+                  : match,
+              )
+              .replace(ATTACHED_SKILL_LINK, "$&\u2060");
           return (
             breakSkills(history) +
             replaceAttachedContext(message, (block) => `\n\n${breakSkills(block)}`)
@@ -4810,10 +4823,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           historyLength?: number,
         ) {
           const inputItems: Array<CodexSchema.V2TurnStartParams__UserInput> = [];
+          const ownSkills = yield* withoutAttachedSkills(message.text, historyLength);
           const text = yield* providerMessageTextWithAttachmentPaths({
-            text: compute
-              ? message.text
-              : codexSkillMentionText(yield* withoutAttachedSkills(message.text, historyLength)),
+            text: compute ? ownSkills : codexSkillMentionText(ownSkills),
             attachments: message.attachments,
             agentPath: compute ? sandboxAttachmentPath : undefined,
             resolveExtractedTextPath: (path) =>
@@ -10188,7 +10200,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               if (compute)
                 return yield* startNativeTurn(
                   turnInput,
-                  yield* toCodexInput(turnInput.message, turnInput.modelSelection.model),
+                  yield* toCodexInput(
+                    turnInput.message,
+                    turnInput.modelSelection.model,
+                    turnInput.inlineContextLength,
+                  ),
                 );
               const continuesRestartGoal =
                 nativeThreadId != null && (yield* continuesRestartLoad(turnInput, nativeThreadId));

@@ -50,7 +50,7 @@ import {
 
 import { INLINE_USER_HEADING } from "@t3tools/provider-core/server/handoffBudget";
 import { splitAttachedContext } from "@t3tools/shared/composerContextReferences";
-import { breakFileReferences } from "@t3tools/shared/String";
+import { breakFileReferences, breakMentions } from "@t3tools/shared/String";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { viewedImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import { pastedUrl } from "@t3tools/shared/oauthCallback";
@@ -3654,7 +3654,7 @@ const splitClaudePrompt = (prompt: string, typedFrom = 0) => {
   const { text, attached } = splitAttachedContext(prompt.slice(typedFrom));
   // Claude runs `/goal` only when it opens the prompt, so a goal stays one block.
   return parseGoalCommand({ text: prompt }) !== null && attached !== ""
-    ? { text: `${text}\n\n${breakFileReferences(attached)}`, attached: [] }
+    ? { text: `${text}\n\n${breakMentions(attached)}`, attached: [] }
     : {
         text: prompt.slice(0, typedFrom) + text,
         attached: attached === "" ? [] : [{ type: "text" as const, text: attached }],
@@ -16817,9 +16817,10 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
             }
             // A skill expands only from a `/name` block, which Claude Code holds for a turn of its own,
             // so a steer naming one would sit unread until this turn ends. Declining runs it next.
-            if (hasClaudeSkillMention(turnInput.message.text)) {
+            const { text: ownText } = splitAttachedContext(turnInput.message.text);
+            if (hasClaudeSkillMention(ownText)) {
               const skills = yield* userInvocableSkills(currentTurn.input.runtimePolicy.cwd);
-              if (planClaudeSkillDispatch(turnInput.message.text, skills) !== undefined) {
+              if (planClaudeSkillDispatch(ownText, skills) !== undefined) {
                 return yield* new ProviderAdapter.ProviderAdapterSteerDeclinedError({
                   driver: CLAUDE_PROVIDER,
                   providerThreadId: turnInput.providerThread.id,

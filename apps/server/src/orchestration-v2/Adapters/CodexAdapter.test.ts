@@ -3036,11 +3036,11 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
                     ),
           },
         });
-        const context = (name: string, variable: string) =>
-          `\n\n<t3_context version="1">\nx${name} "${name}" €\u2060deploy ${variable}\n</t3_context>`;
+        const context = (name: string, variable: string, link: string) =>
+          `\n\n<t3_context version="1">\nx${name} "${name}" €\u2060deploy ${variable} [${link}](~/a/SKILL.md)\n</t3_context>`;
         const history = (name: string) => `They wrote ${name}.\n\nUser message:\n`;
         yield* thread.turn(
-          `${history("$deploy")}$deploy it${context("$deploy", "$HOME").replace("€\u2060", "€")}`,
+          `${history("$deploy")}$deploy it${context("$deploy", "$HOME", "$x").replace("€\u2060", "€")}`,
           { inlineContextLength: history("$deploy").length },
         );
         const sent = controller.requests().find(({ method }) => method === "turn/start")
@@ -3049,7 +3049,7 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
         };
         assert.equal(
           sent.input[0]?.text,
-          `${history("$\u2060deploy")}$deploy it${context("$\u2060deploy", kept)}`,
+          `${history("$\u2060deploy")}$deploy it${context("$\u2060deploy", kept, "$\u2060x")}`,
         );
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );

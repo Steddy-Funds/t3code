@@ -550,7 +550,8 @@ export function bindings(
         );
         return store.transaction(abandon(store, receipt.operationId, error));
       },
-    );
+      // Again once it is over, since a failed bind leaves the thread unbound.
+    ).pipe(announce(input.threadId));
   }, publicResult);
 
   const leave = Effect.fn("ComputeController.leave")(function* (

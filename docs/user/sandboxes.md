@@ -69,7 +69,7 @@ A cube in the header shows that the thread is in a sandbox, and the thread detai
 
 After a restart or a dropped connection, T3 Code reconnects to a sandbox that still runs, and a message you send meanwhile waits a moment for it. A sandbox that stopped isn't started again: see [When a sandbox ends](#when-a-sandbox-ends).
 
-Pages the agent serves on `localhost` in the sandbox open in the [built-in browser](./browser.md). In the desktop and mobile apps, open the page in a new tab after the agent restarts its server.
+Pages the agent serves on `localhost` in the sandbox open in the [built-in browser](./browser.md), as long as the [preview tunnel](./remote-access.md) is on. In the desktop and mobile apps, open the page in a new tab after the agent restarts its server.
 
 Ask the agent to look at its page, and it opens the page in the browser on the T3 Code server and sees it as you do, in a tab of the same thread. It can open only what its own sandbox serves. It can't click, type or upload there, and it can't send you the picture, so look at the tab yourself.
 

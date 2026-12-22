@@ -467,7 +467,7 @@ export class PreviewSandboxedError extends Schema.TaggedError<PreviewSandboxedEr
 ) {
   override get message() {
     return this.reason === "bound"
-      ? "This thread runs in a sandbox, so the browser on the T3 Code server can't open pages for it. Use the desktop or mobile app."
+      ? "This thread runs in a sandbox. Update T3 Code on its server to open pages here, or use the desktop or mobile app."
       : "T3 Code can't tell whether this thread runs in a sandbox, so it opened no page. Try again.";
   }
 }

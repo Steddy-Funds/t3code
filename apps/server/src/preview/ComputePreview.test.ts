@@ -57,6 +57,8 @@ import { presentAsChrome, ServerBrowserContexts } from "./ServerBrowserContexts.
 
 const live = NodePtyAdapter.layer.pipe(Layer.provideMerge(NodeServices.layer));
 
+const MIB = 1024 * 1024;
+
 /** Serves HTTP and answers a WebSocket like a dev server's HMR socket; logs what it sees. */
 const SERVICE = `
 import { createHash } from "node:crypto";
@@ -69,9 +71,20 @@ const PROBE = \`<script type="module">
   const urls = new URL(location).searchParams.getAll("url");
   document.title = ["SERVED", cookie || "no cookie", ...(await Promise.all(urls.map(reach)))].join();
 </script>\`;
+const FLOOD = \`<script>
+  const popups = Array.from({ length: 20 }, () => open("about:blank"));
+  setInterval(() => (document.title = popups.filter((popup) => !popup.closed).length + " open"), 100);
+  location = "/endless";
+</script>\`;
 const frame = (text) => Buffer.concat([Buffer.from([0x81, text.length]), Buffer.from(text)]);
 createServer((request, response) => {
   if (request.url.startsWith("/probe")) return response.end(PROBE.replaceAll("SERVED", served));
+  if (request.url === "/flood") return response.end(FLOOD);
+  if (request.url === "/endless") {
+    response.writeHead(200, { "content-disposition": "attachment" });
+    const writing = setInterval(() => response.write(Buffer.alloc(${MIB / 4})), 50);
+    return response.on("close", () => (clearInterval(writing), console.log("download closed")));
+  }
   if (request.url !== "/stream") return response.end(served + " as " + request.headers.host);
   response.write("first");
   response.on("close", () => console.log("stream closed"));
@@ -596,11 +609,38 @@ it.layer(live, { excludeTestServices: true })("sandbox previews", (it) => {
     }),
   );
 
+  it.effect("ends a page's popups and downloads at their limits, without a click", () =>
+    Effect.gen(function* () {
+      const { services, manager, service, logged } = yield* setup;
+      yield* Layer.build(serverBrowser).pipe(
+        Effect.provide(services),
+        Effect.provideService(ServerBrowser.DownloadMaxBytes, MIB),
+      );
+      const { threadId, port } = service;
+      const events = yield* manager.subscribeEvents;
+      const url = `http://localhost:${port}/flood`;
+      yield* manager.open({ threadId, url, runtime: "server" });
+      yield* logged("download closed").pipe(Effect.timeout("20 seconds"));
+      yield* Stream.fromSubscription(events).pipe(
+        Stream.takeUntil(
+          (event) =>
+            event.type === "navigated" &&
+            event.snapshot.navStatus._tag !== "Idle" &&
+            event.snapshot.navStatus.title === "16 open",
+        ),
+        Stream.runDrain,
+        Effect.timeout("20 seconds"),
+      );
+      const { sessions } = yield* manager.list({ threadId });
+      assert.lengthOf(sessions, 17);
+    }),
+  );
+
   it.effect(
     "closes a thread's tabs in the server's browser when it enters or leaves a sandbox",
     () =>
       Effect.gen(function* () {
-        const { compute, client, bind, binding, manager } = yield* setup;
+        const { compute, client, bind, binding, manager, state } = yield* setup;
         const threadId = ThreadId.make("bound later");
         const other = ThreadId.make("never bound");
         const url = "https://example.com/";
@@ -609,6 +649,14 @@ it.layer(live, { excludeTestServices: true })("sandbox previews", (it) => {
         const before = yield* openOnServer(threadId, "http://localhost:3000/");
         const kept = yield* openOnServer(other, url);
         const own = yield* manager.open({ threadId, url: "http://localhost:3000/" });
+        const stays = ThreadId.make("failed to bind");
+        const here = yield* manager.open({ threadId: stays, url: "http://localhost:3000/" });
+        state.preparing = Effect.fail(failure("unavailable", "workspace"));
+        yield* bind(stays, { kind: "thread", threadId: stays }).pipe(Effect.flip);
+        state.preparing = Effect.void;
+        const [unmoved] = (yield* manager.list({ threadId: stays })).sessions;
+        assert.deepInclude(unmoved, { tabId: here.tabId, sandboxed: false });
+        assert.deepInclude(unmoved?.navStatus, { url: "http://localhost:3000/" });
         const events = yield* manager.subscribeEvents;
 
         const { revision } = yield* bind(threadId);

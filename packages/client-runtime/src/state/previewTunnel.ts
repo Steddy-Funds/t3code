@@ -45,14 +45,18 @@ export function localPreviewEvent(event: PreviewEvent): PreviewEvent {
   }
 }
 
-/** The sandbox job behind `url`'s port, where one of the thread's tabs already shows it. */
+/**
+ * The sandbox job behind `url`'s port, where one of the thread's tabs already shows it. Not a tab of
+ * the server's browser: it follows the port, so the job it was opened with may have ended.
+ */
 export function sandboxServiceAt(
   sessions: ReadonlyArray<PreviewSessionSnapshot>,
   url: string,
 ): PreviewService | undefined {
   const { port, protocol } = new URL(url);
   const wanted = Number(port || (protocol === "https:" ? 443 : 80));
-  return sessions.find(({ service }) => service?.port === wanted)?.service;
+  return sessions.find(({ runtime, service }) => runtime !== "server" && service?.port === wanted)
+    ?.service;
 }
 
 /**

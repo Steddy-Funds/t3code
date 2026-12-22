@@ -184,13 +184,11 @@ const make = Effect.gen(function* () {
     "PreviewTunnel.sandboxProxy",
   )(function* (threadId) {
     const actor = { kind: "thread", threadId } as const;
-    const runFork = Effect.runForkWith(yield* Effect.context<never>());
+    const context = yield* Effect.context<never>();
+    const runFork = Effect.runForkWith(context);
     const carry = Effect.fnUntraced(function* (client: NodeNet.Socket, port: number) {
       const turnedOff = yield* watchTurnedOff;
-      // Chromium can't sign in to a SOCKS5 proxy, and other users of this machine reach its loopback.
-      const service = (yield* ownsConnection(client))
-        ? yield* compute.service(actor, { threadId, port })
-        : null;
+      const service = yield* compute.service(actor, { threadId, port });
       const open = service && (yield* connectService(actor, service));
       if (!open) return refuse(client, 2);
       client.write(socksReply(0));
@@ -209,14 +207,18 @@ const make = Effect.gen(function* () {
       );
       client.destroySoon();
     }, Effect.scoped);
-    return yield* makePublicProxy((client, { host, port, rest }) => {
-      if (!loopbackUrl(`http://${NodeNet.isIPv6(host) ? `[${host}]` : host}/`)) return false;
-      client.pause();
-      if (rest.length > 0) client.unshift(rest);
-      runFork(
-        carry(client, port).pipe(Effect.catchCause(() => Effect.sync(() => refuse(client, 2)))),
-      );
-      return true;
+    return yield* makePublicProxy({
+      // Chromium can't sign in to a SOCKS5 proxy, and other users of this machine reach its loopback.
+      admits: (client) => Effect.runPromiseWith(context)(ownsConnection(client)),
+      intercept: (client, { host, port, rest }) => {
+        if (!loopbackUrl(`http://${NodeNet.isIPv6(host) ? `[${host}]` : host}/`)) return false;
+        client.pause();
+        if (rest.length > 0) client.unshift(rest);
+        runFork(
+          carry(client, port).pipe(Effect.catchCause(() => Effect.sync(() => refuse(client, 2)))),
+        );
+        return true;
+      },
     });
   });
 

@@ -8,7 +8,9 @@ import {
   AuthTerminalOperateScope,
   type AuthEnvironmentScope,
   type ManagedPolicySummary,
+  ThreadId,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeNet from "node:net";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -109,6 +111,7 @@ const serveTunnel = (options?: {
       port: Number(origin.port),
       auth,
       settings,
+      sandboxProxy: Context.get(services, PreviewTunnel.PreviewTunnel).sandboxProxy,
       ticketFor,
     };
   });
@@ -272,4 +275,25 @@ it.effect("closes an open tunnel when the setting turns it off", () =>
     yield* tunnel.settings.updateSettings({ enablePreviewTunnel: false });
     yield* Effect.promise(() => Promise.all([clientClosed, upstreamClosed.promise]));
   }),
+);
+
+it.effect("answers no other user of this machine on a sandbox's proxy, whatever they ask for", () =>
+  Effect.gen(function* () {
+    const { sandboxProxy } = yield* serveTunnel();
+    const { port } = yield* sandboxProxy(ThreadId.make("sandboxed"));
+    const answer = yield* Effect.callback<Buffer>((resume) => {
+      let received = Buffer.alloc(0);
+      const client = NodeNet.connect(port, "127.0.0.1", () => client.write(Buffer.from([5, 1, 0])));
+      client.on("error", () => {});
+      client.on("data", (chunk) => {
+        received = Buffer.concat([received, chunk]);
+        client.destroy();
+      });
+      client.on("close", () => resume(Effect.succeed(received)));
+    });
+    expect(answer).toHaveLength(0);
+  }).pipe(
+    Effect.provideService(HostProcess.Platform, "linux"),
+    Effect.provideService(HostProcess.UserId, -1),
+  ),
 );

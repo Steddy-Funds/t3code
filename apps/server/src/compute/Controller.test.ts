@@ -641,14 +641,21 @@ it.effect("shows sandboxes without their money, and asks a provider once for all
     const [[seen]] = yield* pages;
     assert.deepEqual(calls, ["inventory", "inventory"]);
     const { targetId, generation, environmentId, provider, name, status, lastPingAtMs } = docker;
+    const { sample } = docker;
     assert.deepEqual(seen?.items, [
       {
         stale: false,
         activeJobs: 0,
         threadIds: [threadId],
         target: {
-          ...{ targetId, generation, environmentId, provider, name, status, lastPingAtMs },
-          sample: docker.sample,
+          targetId,
+          generation,
+          environmentId,
+          provider,
+          name,
+          status,
+          lastPingAtMs,
+          sample,
         },
         emptying: false,
       },

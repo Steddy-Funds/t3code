@@ -1,8 +1,9 @@
 // oxlint-disable effecttsgo/global-timers, effecttsgo/global-date -- The timer that ages an unreachable server's sandboxes, in an atom outside an Effect runtime.
 import type {
   ComputeBudget,
+  ComputeHold,
   ComputeInventory,
-  ComputeInventoryItem,
+  ComputeSandboxes,
   ComputeSandboxTarget,
   EnvironmentId,
 } from "@t3tools/contracts";
@@ -15,8 +16,10 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import {
   computeCostLabel,
   computeErrorMessage,
+  computeSandboxItems,
+  type ComputeSandboxItem,
   computeShortName,
-  emptiedAdapters,
+  computeThreadsLabel,
   formatMicros,
 } from "./compute.ts";
 import type { ClusterSource } from "./machineCluster.ts";
@@ -29,14 +32,16 @@ const READING_HOLDS_MS = 90_000;
 const AWAY_REFRESH_MS = 60_000;
 
 /** A sandbox as a row of the machines view. */
-export interface FleetSandbox extends Pick<ComputeInventoryItem, "target" | "holds" | "threadIds"> {
+export interface FleetSandbox extends Pick<
+  ComputeSandboxItem,
+  "target" | "threadIds" | "activeJobs" | "emptying"
+> {
+  /** None too where this connection may not hear of them. */
+  readonly holds: readonly ComputeHold[];
   /** What it adds to the cluster's total while it runs; its id also keys the row. */
   readonly source: ClusterSource;
   /** The server that manages it, whose threads use it. */
   readonly environmentId: EnvironmentId;
-  readonly activeJobs: number;
-  /** Its provider takes nothing new, and it is stopped once it is quiet. */
-  readonly emptying: boolean;
   readonly state: "running" | "idle" | "shared" | "reserved" | "silent" | "starting" | "ended";
   /** How long ago it last reported; null when it never did. */
   readonly seenAgeMs: number | null;
@@ -49,75 +54,75 @@ export interface SandboxFleet {
   readonly errors: ReadonlyArray<{ readonly label: string; readonly error: unknown }>;
 }
 
-const listed = ({ target, holds, activeJobs }: ComputeInventoryItem) =>
+const listed = ({ target, holds = [], activeJobs }: ComputeSandboxItem) =>
   target.status !== "deleted" &&
   (target.status !== "stopped" || holds.length > 0 || activeJobs > 0);
 
-function stateOf(item: ComputeInventoryItem, silent: boolean): FleetSandbox["state"] {
-  const { target, holds, activeJobs, distinctThreads, idleSinceMs } = item;
+function stateOf(item: ComputeSandboxItem, silent: boolean): FleetSandbox["state"] {
+  const { target, holds = [], activeJobs, threadIds, idleSinceMs } = item;
   if (target.status === "starting") return "starting";
   if (target.status !== "running" && target.status !== "unknown") return "ended";
   if (silent || target.status === "unknown") return "silent";
-  if (idleSinceMs !== undefined || (activeJobs === 0 && distinctThreads === 0)) return "idle";
-  if (distinctThreads > 1) return "shared";
+  if (idleSinceMs !== undefined || (activeJobs === 0 && threadIds.length === 0)) return "idle";
+  if (threadIds.length > 1) return "shared";
   return holds.some(({ kind }) => kind === "exclusive") ? "reserved" : "running";
 }
 
 /** `awayMs`: how long the server that manages them hasn't answered, null while it does. */
 function fleetSandboxes(
   environmentId: EnvironmentId,
-  inventory: ComputeInventory,
+  seen: ComputeInventory | ComputeSandboxes,
   receivedAtMs: number,
   awayMs: number | null,
 ): ReadonlyArray<FleetSandbox> {
-  const emptied = emptiedAdapters(inventory);
-  return inventory.items.filter(listed).map((item): FleetSandbox => {
-    const { target, holds, threadIds, activeJobs } = item;
-    const state = stateOf(item, item.stale || awayMs !== null);
-    const { sample, lastPingAtMs } = target;
-    const ageMs = (atMs: number) => Math.max(0, inventory.observedAtMs - atMs);
-    return {
-      target,
-      holds,
-      threadIds,
-      activeJobs,
-      environmentId,
-      emptying: state !== "ended" && emptied.has(target.adapterId),
-      state,
-      seenAgeMs: lastPingAtMs === null ? null : ageMs(lastPingAtMs) + (awayMs ?? 0),
-      source: {
-        id: `${environmentId}/${target.targetId}`,
-        label: computeShortName(target.name),
-        state: state === "silent" ? "unreachable" : "reachable",
-        // Docker's sandboxes run on the host's own cores and memory; any other has a machine of its own.
-        sharesHostId: target.provider === "sbx" ? target.environmentId : null,
-        reading: {
-          receivedAtMs,
-          sampleAgeMs: sample === null ? 0 : ageMs(sample.receivedAtMs),
-          holdsMs: READING_HOLDS_MS,
-          totals: sample && {
-            cpuUtilization: 1 - sample.available.cpuMillicores / sample.total.cpuMillicores,
-            cpuCount: sample.total.cpuMillicores / 1000,
-            memoryTotalBytes: sample.total.memoryBytes,
-            memoryAvailableBytes: sample.available.memoryBytes,
+  return computeSandboxItems(seen)
+    .filter(listed)
+    .map((item): FleetSandbox => {
+      const { target, holds = [], threadIds, activeJobs } = item;
+      const state = stateOf(item, item.stale || awayMs !== null);
+      const { sample, lastPingAtMs } = target;
+      const ageMs = (atMs: number) => Math.max(0, seen.observedAtMs - atMs);
+      return {
+        target,
+        holds,
+        threadIds,
+        activeJobs,
+        environmentId,
+        emptying: state !== "ended" && item.emptying,
+        state,
+        seenAgeMs: lastPingAtMs === null ? null : ageMs(lastPingAtMs) + (awayMs ?? 0),
+        source: {
+          id: `${environmentId}/${target.targetId}`,
+          label: computeShortName(target.name),
+          state: state === "silent" ? "unreachable" : "reachable",
+          // Docker's sandboxes run on the host's own cores and memory; any other has a machine of its own.
+          sharesHostId: target.provider === "sbx" ? target.environmentId : null,
+          reading: {
+            receivedAtMs,
+            sampleAgeMs: sample === null ? 0 : ageMs(sample.receivedAtMs),
+            holdsMs: READING_HOLDS_MS,
+            totals: sample && {
+              cpuUtilization: 1 - sample.available.cpuMillicores / sample.total.cpuMillicores,
+              cpuCount: sample.total.cpuMillicores / 1000,
+              memoryTotalBytes: sample.total.memoryBytes,
+              memoryAvailableBytes: sample.available.memoryBytes,
+            },
           },
         },
-      },
-    };
-  });
+      };
+    });
 }
 
-/** The sandboxes of every server this connection administers, in the order of the servers. */
+/** The sandboxes of every server where this connection may see them, in the order of the servers. */
 export function createSandboxFleetAtom(options: {
   readonly serversAtom: Atom.Atom<
     ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly label: string }>
   >;
-  /** Whether to ask a server at all: it answers administrators only, and asks its providers. */
-  readonly asks: (environmentId: EnvironmentId) => Atom.Atom<boolean>;
   readonly unreachable: (environmentId: EnvironmentId) => Atom.Atom<boolean>;
-  readonly inventory: (
+  /** Read only while someone looks: the server asks its providers for it. */
+  readonly sandboxes: (
     environmentId: EnvironmentId,
-  ) => Atom.Atom<AsyncResult.AsyncResult<ComputeInventory, unknown>>;
+  ) => Atom.Atom<AsyncResult.AsyncResult<ComputeInventory | ComputeSandboxes, unknown>>;
 }): Atom.Atom<SandboxFleet> {
   return Atom.make((get): SandboxFleet => {
     const sandboxes: FleetSandbox[] = [];
@@ -125,8 +130,7 @@ export function createSandboxFleetAtom(options: {
     const errors: SandboxFleet["errors"][number][] = [];
     let refreshInMs = Number.POSITIVE_INFINITY;
     for (const { environmentId, label } of get(options.serversAtom)) {
-      if (!get(options.asks(environmentId))) continue;
-      const result = get(options.inventory(environmentId));
+      const result = get(options.sandboxes(environmentId));
       const last = AsyncResult.isFailure(result)
         ? Option.getOrNull(result.previousSuccess)
         : AsyncResult.isSuccess(result)
@@ -144,7 +148,7 @@ export function createSandboxFleetAtom(options: {
       if (awayMs !== null && own.length > 0)
         refreshInMs = Math.min(refreshInMs, AWAY_REFRESH_MS - (awayMs % AWAY_REFRESH_MS));
       sandboxes.push(...own);
-      const { budget } = last.value;
+      const budget = "budget" in last.value ? last.value.budget : null;
       if (budget !== null && own.length > 0) budgets.push({ label, budget });
     }
     if (Number.isFinite(refreshInMs)) {
@@ -207,7 +211,7 @@ export function fleetSandboxLabel(sandbox: FleetSandbox, host: string, resolve: 
         ? null
         : resolve(msg`seen ${{ age: formatAge(seenAgeMs) }} ago`)
       : source.sharesHostId === null
-        ? computeCostLabel(target.cost, resolve)
+        ? target.cost && computeCostLabel(target.cost, resolve)
         : resolve(
             msg({
               context: "a sandbox that uses this machine's cores and memory",
@@ -224,17 +228,23 @@ export function fleetSandboxLabel(sandbox: FleetSandbox, host: string, resolve: 
           ),
         ]
       : []),
-    ...(about === null ? [] : [about]),
+    ...(about ? [about] : []),
   ].join(" · ");
 }
 
-/** The threads and jobs in it. */
-export function fleetSandboxUse({ threadIds, activeJobs }: FleetSandbox, resolve: M): string {
+/** The threads and jobs in it. `title`: that of the first thread, where it is to be named. */
+export function fleetSandboxUse(
+  { threadIds, activeJobs }: FleetSandbox,
+  resolve: M,
+  title?: string,
+): string {
   const threads = threadIds.length;
   return [
-    resolve(
-      msg`${plural({ count: threads }, { one: part`${{ count: threads }} thread`, other: part`${{ count: threads }} threads` })}`,
-    ),
+    title === undefined
+      ? resolve(
+          msg`${plural({ count: threads }, { one: part`${{ count: threads }} thread`, other: part`${{ count: threads }} threads` })}`,
+        )
+      : computeThreadsLabel(title, threads, resolve),
     ...(activeJobs > 0
       ? [
           resolve(
@@ -330,7 +340,7 @@ export function fleetSandboxDetails(
           : resolve(msg`Reserved by one thread until ${{ until }}`),
     );
   }
-  if (expiresAtMs !== null) lines.push(resolve(msg`Stops at ${{ time: time(expiresAtMs) }}`));
+  if (expiresAtMs) lines.push(resolve(msg`Stops at ${{ time: time(expiresAtMs) }}`));
   return lines;
 }
 

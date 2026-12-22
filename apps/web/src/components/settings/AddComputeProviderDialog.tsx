@@ -74,8 +74,7 @@ export function AddComputeProviderDialog({
     Boolean(docker?.installer) &&
     !providers.some((entry) => entry.provider === "sbx" && entry.environmentId === environmentId);
   const canAdd = (option: (typeof kinds)[number]) =>
-    (option.problem === undefined || installs(option)) &&
-    !(option.provider === "sbx" && settingUp);
+    (option.problem === undefined || installs(option)) && !(option.provider === "sbx" && settingUp);
   const [provider, setProvider] = useState<ComputeProvider | undefined>(
     () => (kinds.find(({ problem }) => problem === undefined) ?? kinds.find(canAdd))?.provider,
   );
@@ -132,14 +131,11 @@ export function AddComputeProviderDialog({
       void send(setUpProvider(save), onClose);
       return;
     }
-    void send(
-      saveProvider(save),
-      (saved) => {
-        const added = saved.providers.find(({ adapterId }) => !known.has(adapterId));
-        if (kind.accounts && added?.setup?.check) setCheck(added.setup.check);
-        else onClose();
-      },
-    );
+    void send(saveProvider(save), (saved) => {
+      const added = saved.providers.find(({ adapterId }) => !known.has(adapterId));
+      if (kind.accounts && added?.setup?.check) setCheck(added.setup.check);
+      else onClose();
+    });
   };
   const title = kind ? computeProviderName(kind.provider, m) : "";
 
@@ -203,11 +199,11 @@ export function AddComputeProviderDialog({
                             ? gt`Free. T3 Code installs it on ${{ machine }}.`
                             : option.problem === "not_installed"
                               ? gt`Not installed on ${{ machine }}`
-                          : option.problem === "added"
-                            ? gt`Already added`
-                            : option.sizes.some(({ hourlyMicros }) => hourlyMicros !== 0)
-                              ? gt`Paid by the hour`
-                              : gt`Free, runs on ${{ machine }}`}
+                              : option.problem === "added"
+                                ? gt`Already added`
+                                : option.sizes.some(({ hourlyMicros }) => hourlyMicros !== 0)
+                                  ? gt`Paid by the hour`
+                                  : gt`Free, runs on ${{ machine }}`}
                       </span>
                     </span>
                     <RadioPrimitive.Indicator
@@ -350,7 +346,13 @@ export function AddComputeProviderDialog({
                 </Button>
               ) : (
                 <Button size="sm" disabled={!ready || pending} onClick={add}>
-                  {!pending ? (kind && installs(kind) ? gt`Install and add` : gt`Add`) : kind?.accounts ? gt`Trying the account…` : gt`Adding...`}
+                  {!pending
+                    ? kind && installs(kind)
+                      ? gt`Install and add`
+                      : gt`Add`
+                    : kind?.accounts
+                      ? gt`Trying the account…`
+                      : gt`Adding...`}
                 </Button>
               )}
             </>

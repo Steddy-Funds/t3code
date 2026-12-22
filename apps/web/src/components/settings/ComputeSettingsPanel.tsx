@@ -331,10 +331,7 @@ function Providers({
             <EmptyDescription>
               {gt`Threads run on ${{ machine }}.`}
               {installed ? (
-                <>
-                  {" "}
-                  {gt`Docker Sandboxes is installed.`}
-                </>
+                <> {gt`Docker Sandboxes is installed.`}</>
               ) : dockerSetup?.installer === null ? (
                 <>
                   {" "}
@@ -344,12 +341,14 @@ function Providers({
             </EmptyDescription>
           </EmptyHeader>
           {setup && offered ? (
-            <EmptyContent className="text-muted-foreground text-xs">
-              <DockerSetupNotes
-                machine={machine}
-                installer={installed ? null : (dockerSetup?.installer ?? null)}
-                startsInSandbox={startsInSandbox}
-              />
+            <EmptyContent>
+              <div className="text-muted-foreground text-xs">
+                <DockerSetupNotes
+                  machine={machine}
+                  installer={installed ? null : (dockerSetup?.installer ?? null)}
+                  startsInSandbox={startsInSandbox}
+                />
+              </div>
             </EmptyContent>
           ) : null}
           {setup ? (

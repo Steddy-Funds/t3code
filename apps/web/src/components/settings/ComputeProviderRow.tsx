@@ -221,8 +221,7 @@ export function ComputeProviderRow({
               <Button size="xs" variant="outline" onClick={() => onOpenChange(true)}>
                 {gt`Set up again`}
               </Button>
-            ) : entry.state === "signed_out" ||
-              entry.state === "needs_setting" ? (
+            ) : entry.state === "signed_out" || entry.state === "needs_setting" ? (
               <Button size="xs" variant="outline" onClick={() => onOpenChange(true)}>
                 {entry.state === "needs_setting"
                   ? gt`Show command`

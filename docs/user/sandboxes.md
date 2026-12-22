@@ -2,7 +2,7 @@
 
 Let a thread work in a sandbox instead of on your machine. The agent's commands, its file changes, and the thread's terminals run in the sandbox, while the conversation stays in T3 Code. Once you let T3 Code [create sandboxes without asking](#start-new-threads-in-a-sandbox), new threads start in one of their own. Until then, you choose it thread by thread.
 
-Codex and Claude threads can run in a sandbox. Sandboxes come from [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/) or Boat, and the provider's CLI must be installed on the machine that runs T3 Code. Codex must be version 0.179.0 or later. A sandbox thread calls the same model endpoint as the provider's other threads, and it follows your own `AGENTS.md` or `CLAUDE.md` for every project as well as the project's. The MCP servers and hooks in your Codex and Claude settings don't apply to it.
+Codex and Claude threads can run in a sandbox. Sandboxes come from [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/) or Boat. T3 Code can install Docker Sandboxes for you. For Boat, its CLI must be installed on the machine that runs T3 Code. Codex must be version 0.179.0 or later. A sandbox thread calls the same model endpoint as the provider's other threads, and it follows your own `AGENTS.md` or `CLAUDE.md` for every project as well as the project's. The MCP servers and hooks in your Codex and Claude settings don't apply to it.
 
 ## Set up a sandbox
 
@@ -17,7 +17,7 @@ Links from `t3 pair` or **Settings → Sharing & access** don't give administrat
 
 With administrator access:
 
-1. In **Settings → Compute**, choose **Turn on** if the page says that Docker Sandboxes is installed. It is free and needs no account. New threads then [start in a sandbox](#start-new-threads-in-a-sandbox). For anything else choose **Add provider**. For Boat, paste an API key, or use the account its CLI is signed in to on that machine. T3 Code tries the account before it adds the provider. You can add several Boat accounts, each with its own name, sizes and spending limit.
+1. In **Settings → Compute**, choose **Install and turn on**, or **Turn on** if Docker Sandboxes is already installed. It is free and needs a [Docker account](#install-docker-sandboxes). New threads then [start in a sandbox](#start-new-threads-in-a-sandbox). For anything else choose **Add provider**. For Boat, paste an API key, or use the account its CLI is signed in to on that machine. T3 Code tries the account before it adds the provider. You can add several Boat accounts, each with its own name, sizes and spending limit.
 2. To put a thread you already have into a sandbox, right-click it and choose **Use a sandbox…**, then **Create a sandbox…**. The first time, give the thread access to create that kind of sandbox. You see the most it can cost before you confirm.
 3. The thread that creates a sandbox can work in its `/home/t3-job/project` folder until its access to create sandboxes ends. One billed by the hour is reserved for that thread and paid for until it ends. With [**Create without asking**](#start-new-threads-in-a-sandbox) on, other threads can work in it too. Otherwise, and for other folders or skills, give access yourself. Folders must be below `/home/t3-job`.
 
@@ -25,13 +25,26 @@ The first provider also sets limits for everything on that machine: $10 for 30 d
 
 A Boat key is kept on the machine that runs T3 Code and isn't shown again. When it expires, the provider's row says **Key expired or revoked**. Choose **Replace key** there.
 
+### Install Docker Sandboxes
+
+T3 Code installs Docker Sandboxes on the machine it runs on, with Docker's own packages. That works on Ubuntu 24.04 or later, macOS 14 or later on Apple silicon, and Windows 11 on an Intel or AMD processor. The page says what it installs before you start, and the installation goes on if you leave it.
+
+Some steps only you can do. T3 Code then stops, names the step, and goes on from there when you choose **Check again**:
+
+- **Sign in to Docker.** Open the sign-in page and compare the code. You can do this in any browser, also when T3 Code runs on another machine. Signing in accepts Docker's Subscription Service Agreement.
+- **Enter an administrator's password** on Ubuntu, unless your user there can run `sudo` without one. T3 Code shows the command to run in a terminal on that machine.
+- **Install Homebrew** on a Mac, or **winget** on Windows, if it is missing.
+- **Turn on virtualization**, if the machine has it off. Each sandbox is a virtual machine.
+
+If a download is cut off, choose **Try again**. Docker Sandboxes is added as a provider only when everything works.
+
 Turning on Docker Sandboxes also stops sandboxes from opening pages in the browser of that machine, including those you make yourself. If you allow it again later, T3 Code creates nothing. Run this on that machine, then choose **Check again**:
 
 ```bash
 sbx settings set browser.enabled false
 ```
 
-What a sandbox may reach on your computer and local network is decided by your Docker Sandboxes network policy, not by T3 Code. T3 Code creates sandboxes without any MCP server. If you load one yourself with `sbx mcp load`, jobs in that sandbox can use its tools, and a local one runs on your computer, outside the sandbox.
+What a sandbox may reach on your computer and local network is decided by your Docker Sandboxes network policy, not by T3 Code. If you have none yet, T3 Code sets Docker's `balanced` policy when it turns Docker Sandboxes on. T3 Code creates sandboxes without any MCP server. If you load one yourself with `sbx mcp load`, jobs in that sandbox can use its tools, and a local one runs on your computer, outside the sandbox.
 
 ## Start new threads in a sandbox
 

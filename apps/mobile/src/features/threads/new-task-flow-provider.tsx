@@ -626,7 +626,8 @@ export function NewTaskFlowProvider(
       : undefined;
   const uncommitted =
     place === "sandbox" && !fromRun
-      ? computeUncommitted(projectGitStatus.data, selectedBranchName) : null;
+      ? computeUncommitted(projectGitStatus.data, selectedBranchName)
+      : null;
 
   const setPrompt = (value: string) => {
     if (!selectedProjectDraftKey) {

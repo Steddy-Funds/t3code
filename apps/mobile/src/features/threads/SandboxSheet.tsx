@@ -308,12 +308,7 @@ function NewSandbox({ threadRef, status, binding, request, onClose }: StepProps)
           {[
             computeProviderName(cheapest.adapter.provider, m, cheapest.adapter.name),
             ...(cheapest.hourlyMicros > 0
-              ? [
-                  computeCostLabel(
-                    { kind: "metered", hourlyMicros: cheapest.hourlyMicros },
-                    m,
-                  ),
-                ]
+              ? [computeCostLabel({ kind: "metered", hourlyMicros: cheapest.hourlyMicros }, m)]
               : []),
           ].join(" · ")}
         </Text>
@@ -533,9 +528,7 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
           <>
             {remote === null ? null : (
               <Button
-                label={
-                  found.pushProblem ? gt`Try again` : gt`Push to ${{ git: gitHost(remote) }}`
-                }
+                label={found.pushProblem ? gt`Try again` : gt`Push to ${{ git: gitHost(remote) }}`}
                 tone="primary"
                 fullWidth
                 loading={pending && pushing}
@@ -601,11 +594,7 @@ function Notice({
         </Text>
       ) : null}
       {request ? (
-        <Button
-          label={request.label}
-          size="compact"
-          onPress={() => ask(request.prompt)}
-        />
+        <Button label={request.label} size="compact" onPress={() => ask(request.prompt)} />
       ) : null}
     </View>
   );

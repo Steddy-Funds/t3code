@@ -202,8 +202,7 @@ function RunFile({
         });
       }
       const response = await fetch(url, { signal });
-      if (!response.ok)
-        throw new Error(gt`The file could not be loaded. Reconnect and try again.`);
+      if (!response.ok) throw new Error(gt`The file could not be loaded. Reconnect and try again.`);
       setText(await response.text());
     });
     if (signal.aborted) return;
@@ -289,9 +288,7 @@ function RunAgain({
       },
     });
     onClose();
-    navigation.dispatch(
-      StackActions.push("Thread", { draft: { draftId, title: gt`New thread` } }),
-    );
+    navigation.dispatch(StackActions.push("Thread", { draft: { draftId, title: gt`New thread` } }));
   };
   return (
     <View className="gap-1.5">

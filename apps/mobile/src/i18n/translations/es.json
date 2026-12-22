@@ -70,6 +70,9 @@
   "a2b6a9bf7a33afb7": "Cambiar la carpeta del proyecto",
   "e7bd97e7e42f893c": "Elegir una carpeta de trabajo",
   "84b2622c626d0b01": "Trabajo del subagente",
+  "20bf98d0d72fad93": "Commits del sandbox",
+  "0bf04a4362e635ce": "¿Continuar en un nuevo sandbox?",
+  "a24ebe6d3068cc24": ["¿Volver a ", ["machine"], "?"],
   "8e13d7c081a05ceb": "Editar grupo",
   "b66171431b1948db": "Organizar hilos",
   "39727ba5f67a4a40": ["Hilo en ", ["label"]],
@@ -3907,8 +3910,62 @@
   ],
   "62f99ca5873199c0": [["open"], " abiertas · ", ["linked"], " vinculadas"],
   "5737875718619901": "Sandbox",
+  "4c43b68c424d1ff1": ["Volver a ", ["machine"], "…"],
+  "cfa35781c247be99": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit se queda en el sandbox."],
+        "other": [["count"], " commits se quedan en el sandbox."]
+      }
+    ]
+  ],
+  "5cfa3261268ae98a": "Hacer push primero",
+  "e3b48a8f55e6018f": "Traerlos primero",
+  "375363f10c25d4ae": [
+    "El hilo continúa con sus archivos en ",
+    ["machine"],
+    ". Los cambios hechos en el sandbox no se trasladan."
+  ],
+  "c957b01f1d42b921": [
+    "El hilo continúa con sus archivos en ",
+    ["machine"],
+    ". Los archivos cambiados en el sandbox se quedan en el sandbox."
+  ],
+  "556e58b8567a34ff": ["Volver a ", ["machine"]],
+  "14caa0c330bbffaf": "Para crear uno, primero activa un proveedor y guarda los límites de gasto.",
+  "b24ac369bafb3a7e": "El hilo se mueve en cuanto no haya ningún turno en curso, con sus archivos, commits, ramas y stashes. Los comandos y terminales en ejecución terminan.",
+  "9791b1b2b9a47c2d": "Los archivos que Git ignora y los que contienen credenciales no se trasladan. Este sandbox sigue en marcha mientras otros hilos lo usen.",
+  "64e0bdb81f3a158b": "Los archivos que Git ignora y los que contienen credenciales no se trasladan. Se pierden cuando este sandbox se detiene tras el traslado.",
+  "7fe1f1465058661e": "Iniciar nuevo sandbox",
+  "abb04a985c76807e": "Cerrar",
+  "222755476f7e0bc8": ["Push de ", ["branch"], " hecho"],
+  "62e56510442c59bc": [["branch"], " está en ", ["machine"]],
+  "8edf502f870f3691": "Pedir un pull request",
+  "6a9b0023221920d3": "Cargando commits",
+  "5d9574c16431d5ae": "No se pudieron leer los commits",
+  "183f730e10aa2148": ["De los últimos archivos guardados (", ["time"], ")"],
+  "4aac3df10e042338": "Todo está subido.",
+  "0767caf4e3351687": ["Todo está en ", ["machine"], "."],
+  "dfa4280847af3996": "El sandbox no tiene commits nuevos.",
+  "7f2de02e7965c285": "Rama",
+  "7b41e8631090473c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archivo sin commit se queda en el sandbox"],
+        "other": [["count"], " archivos sin commit se quedan en el sandbox"]
+      }
+    ]
+  ],
+  "f6bcf32068b8e7ed": "Pedir al agente que haga commit",
+  "fb7b2f994a80ade7": "Los hooks de Git no se ejecutan.",
+  "8681280df55ea9d4": ["Hacer push a ", ["git"]],
+  "a58daaf61fb23163": ["Traer a ", ["machine"]],
+  "5b2584dcf83dcdf5": "Inicia sesión en Git en Ajustes, en la web o el escritorio.",
   "0cbf17448762f387": "Otra máquina",
-  "b1cb2a570a595749": "Cámbialo en T3 Code en la web o en el escritorio.",
   "e24e37b097fc521a": ["Abrir en ", ["editor"]],
   "6e1ce29c65b7790b": [
     [
@@ -15225,7 +15282,6 @@
   ],
   "00f16de54bca6811": "Shows this thread's agents",
   "8318d17680f00a82": ["Se ejecuta en un sandbox: ", ["sandbox"], ", ", ["state"]],
-  "b3cf4633c23a10f5": "Cámbialo en T3 Code en la web o en el escritorio.",
   "92f67a0fb7be7d44": "Show older threads",
   "06eaa31e4413f4f0": "Abrir el hilo principal",
   "6f85c9695b17c08a": "Open agents",
@@ -15274,11 +15330,20 @@
   "759755bea6d644e7": ["La copia de ", ["machine"], " no tiene sus cambios."],
   "e0685fd9688a1419": ["Abrir la copia de ", ["machine"]],
   "52a9e566676cab87": ["Ejecutar en ", ["machine"]],
-  "09a369936c59b5bf": ["Vuelve a ", ["machine"], " desde la web o el escritorio."],
   "4613958e305723c0": [["more"], " más"],
   "71b92dfc83a9577d": [["title"], " y ", ["others"], " más"],
-  "e931ec9567b4b466": "Para continuar, mueve o devuelve el hilo en T3 Code en la web o en el escritorio.",
   "1a92f659204eb689": ["Archivos guardados: ", ["time"]],
+  "f90ab3275e5ea0c5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archivo sin commit"],
+        "other": [["count"], " archivos sin commit"]
+      }
+    ]
+  ],
+  "67ee306fdfd77cee": "Nuevo sandbox…",
   "57b19d739297b46b": ["Permitido en ", ["machine"]],
   "a32f5dc685d8f177": ["Permitido en ", ["machine"], " hasta ", ["time"]],
   "d33e80c428053b38": [["agent"], " pide ejecutar comandos en ", ["machine"]],
@@ -15483,7 +15548,66 @@
   "933b66a83d91e2cc": "Inactivo",
   "6520d0d272ea69a0": ["Inactivo ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Inactivo ", ["hours"], " h"],
-  "6c0f803ddd9a0880": "Para continuar, mueve o devuelve el hilo en T3 Code en la web o en el escritorio.",
+  "0b9ef2fedfa06934": ["Hacer push de ", ["branch"], "…"],
+  "01d6f43b17c2aeac": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Traer ", ["count"], " commit…"],
+        "other": ["Traer ", ["count"], " commits…"]
+      }
+    ]
+  ],
+  "b3e5255081c0d998": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Hacer push de ", ["count"], " commit…"],
+        "other": ["Hacer push de ", ["count"], " commits…"]
+      }
+    ]
+  ],
+  "d5628089e372e490": [["git"], " rechazó el push"],
+  "67033087f8728b3e": [["machine"], " no puede iniciar sesión en ", ["git"]],
+  "0341be39c8ae60a0": [["machine"], " no puede conectarse con ", ["git"]],
+  "0bfb7a6de9751845": ["La rama está en ", ["machine"], "."],
+  "b74b9d4e24645978": "Estos commits sustituyen a otros ya traídos",
+  "deca23a29e5f35ef": "La rama del hilo está en uso en un checkout",
+  "fc54f84ccdcf7155": [
+    "La rama anterior se queda como está. Estos commits van a ",
+    ["branch"],
+    "."
+  ],
+  "b43d810c3c1e3461": "Un archivo",
+  "0b16064d86bd94d8": [["branch"], " tiene otros commits"],
+  "f81f53bc93592045": "Elige otro nombre.",
+  "38bb5aaf837a0719": [["branch"], " está en uso en un checkout"],
+  "3fcd0106ae7013c0": "Más de 100 commits",
+  "832bb49782821898": [["count"], " commits"],
+  "e78f15ca1f099ae8": "Como máximo van 100 a la vez.",
+  "ae35d955f05b7424": "Pedir al agente que los combine",
+  "421195a8ef8c5cf3": "Los cambios de submódulos no se pueden traer",
+  "009ec8347c5e1e51": "Pedir al agente que lo deshaga",
+  "e12208045c0e9010": "Los archivos LFS nuevos no se pueden traer",
+  "43930697f52876b0": "Estos commits no se pueden traer",
+  "4c93797b1f24ef99": "Ya no parten del commit con el que empezó el sandbox.",
+  "f6627b01b1ddb97f": "La comprobación de Git los rechaza.",
+  "4528bd231a5c0cee": "Pedir al agente que los rehaga",
+  "1d942e60f0d7ba72": [["file"], " no puede salir del sandbox"],
+  "4f6a209486e62341": ["Está en el commit ", ["commit"], "."],
+  "8c7776a79b30ed03": "Pedir al agente que lo quite",
+  "e6fe3975ce75accd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Y ", ["count"], " más como este."],
+        "other": ["Y ", ["count"], " más como este."]
+      }
+    ]
+  ],
   "478c57c99bcac1a1": "Preparación del sandbox",
   "19df0160cfbbce63": "Iniciando",
   "a21501dbf35f2d7b": "En ejecución",
@@ -15562,8 +15686,11 @@
   "c514b8f9d01cc139": "Detalles de la ejecución",
   "b3244829b8a473a6": "No se pudo cargar la ejecución.",
   "673d55913b71fbaf": "No se puede volver a ejecutar: se eliminaron sus archivos.",
-  "2cbf61ed8ee0a398": "Vuelve a ejecutarla en la web o el escritorio.",
+  "9eed094df25366fa": "Volver a ejecutar en un nuevo sandbox…",
   "151a025ec193075e": ["Intento anterior, ", ["time"]],
+  "276f30a02e23e13f": "Guardar",
+  "625af5f859fca461": "Mostrar",
+  "9313fea9a6aa4268": "Ocultar",
   "bf8a7a623a901bfd": "No se inició",
   "8e87a705b94895b2": "En ejecución",
   "abf353ad9fc0ef97": "Desconocido",
@@ -15649,7 +15776,13 @@
   "c56e785c4113d6ed": [["cost"], " por el sandbox"],
   "7a2f3c01c674b630": "Registro del agente",
   "f109cc3aef13d280": "No se puede volver a ejecutar: se eliminaron sus archivos.",
-  "eef178581e5989d8": "Vuelve a ejecutarla en la web o el escritorio.",
+  "a85b47a3f605095c": "Commits",
+  "7b5c76d217b7e4da": "Para crear uno, primero activa un proveedor y guarda los límites de gasto.",
+  "163a524159ca36fa": "El hilo se mueve en cuanto no haya ningún turno en curso, con sus archivos, commits, ramas y stashes. Los comandos y terminales en ejecución terminan.",
+  "3f569994b3adf505": "Los archivos que Git ignora y los que contienen credenciales no se trasladan. Este sandbox sigue en marcha mientras otros hilos lo usen.",
+  "334c7e4f8021db21": "Los archivos que Git ignora y los que contienen credenciales no se trasladan. Se pierden cuando este sandbox se detiene tras el traslado.",
+  "d909cc1335ca7bb0": "Rama",
+  "232f6f5fc157165f": "Los hooks de Git no se ejecutan.",
   "48c8ad7a92b2ad76": "Mover de todos modos",
   "185a4b1a24eabbac": "¿Incluir estos archivos en la instantánea?",
   "cd2411a45dc80342": "Incluir y crear instantánea",

@@ -1,5 +1,5 @@
 import { pullRequestComposerContext } from "@t3tools/client-runtime/pull-request-agent-tasks";
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
@@ -92,6 +92,7 @@ vi.mock("./threads.ts", () => ({
 import * as drafts from "./composerDrafts.ts";
 import {
   beginNewChatFromPullRequest,
+  beginNewChatFromRun,
   newChatDraftAtom,
   newChatSent,
   pendingTasksAtom,
@@ -235,4 +236,37 @@ it("holds an incoming share until the sent draft is reset, and releases it when 
   const failing = sendNewChat(sent.threadId, () => Promise.reject(new Error("disk full")));
   await newChatSent(sent.threadId);
   await expect(failing).rejects.toThrow("disk full");
+});
+
+it("runs a sandbox run again from its files until another workspace is chosen", async () => {
+  const fromRun = {
+    threadId: ThreadId.make("first"),
+    runId: RunId.make("run"),
+    files: { savedAtMs: 1 },
+  };
+  const begin = () =>
+    beginNewChatFromRun({
+      environmentId: EnvironmentId.make("env"),
+      projectId: ProjectId.make("project"),
+      again: {
+        prompt: "Fix the build",
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+        runtimeMode: "full-access",
+        fromRun,
+      },
+    });
+  await begin();
+  await send();
+  expect(enqueueNewChat.mock.calls[0]?.[0]).toMatchObject({
+    workspaceMode: "local",
+    branch: null,
+    place: "sandbox",
+    fromRun,
+  });
+
+  await begin();
+  updateNewChat({ baseBranch: "release" });
+  await send();
+  expect(enqueueNewChat.mock.calls[1]?.[0]).not.toHaveProperty("fromRun");
+  expect(enqueueNewChat.mock.calls[1]?.[0]).not.toHaveProperty("place");
 });

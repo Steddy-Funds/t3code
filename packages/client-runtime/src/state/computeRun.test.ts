@@ -1,9 +1,9 @@
-import { ComputeRunAttempt } from "@t3tools/contracts";
+import { ComputeRunAttempt, ProviderInstanceId } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { mSource } from "gt-i18n";
 import { expect, it } from "vite-plus/test";
 
-import { computeRunRows } from "./computeRun.ts";
+import { computeRunAgain, computeRunRows } from "./computeRun.ts";
 
 const digest = "a".repeat(64);
 const commit = "3ac9017".padEnd(40, "0");
@@ -84,4 +84,22 @@ it("tells a run by its record, and leaves out what the record doesn't hold", () 
     file: undefined,
   });
   expect(shown).not.toHaveProperty("Instructions");
+});
+
+it("runs again with the run's own permissions, and only while its files are kept", () => {
+  const run = {
+    message: "Fix the build",
+    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+  };
+  const { threadId, runId } = attempt;
+  expect(computeRunAgain(threadId, attempt, run)).toBeNull();
+  const kept = Schema.decodeSync(ComputeRunAttempt)({
+    ...Schema.encodeSync(ComputeRunAttempt)(attempt),
+    files: { kind: "commit", commit },
+  });
+  expect(computeRunAgain(threadId, kept, run)).toMatchObject({
+    prompt: "Fix the build",
+    runtimeMode: "full-access",
+    fromRun: { threadId, runId, files: { commit } },
+  });
 });

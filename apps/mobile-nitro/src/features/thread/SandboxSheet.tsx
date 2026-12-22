@@ -75,9 +75,7 @@ export function useThreadMachineName(environmentId: EnvironmentId) {
 
 /** Puts a request to the agent below what the composer holds, to read before it is sent. */
 export function askAgent(threadRef: ScopedThreadRef, prompt: string) {
-  const text = readComposerDraft(
-    `${threadRef.environmentId}:${threadRef.threadId}`,
-  ).text.trimEnd();
+  const text = readComposerDraft(`${threadRef.environmentId}:${threadRef.threadId}`).text.trimEnd();
   if (text.endsWith(prompt)) return;
   queueComposerDraft(threadRef, text === "" ? prompt : `${text}\n\n${prompt}`, "append");
 }
@@ -577,9 +575,7 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
         {settled || remote === null ? null : (
           <Button
             label={
-              found.pushProblem
-                ? m(msg("Try again"))
-                : m(msg`Push to ${{ git: gitHost(remote) }}`)
+              found.pushProblem ? m(msg("Try again")) : m(msg`Push to ${{ git: gitHost(remote) }}`)
             }
             tone="primary"
             fullWidth

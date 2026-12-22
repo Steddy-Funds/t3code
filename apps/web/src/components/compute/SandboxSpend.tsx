@@ -30,12 +30,7 @@ import { formatDateTimeTimestamp } from "~/timestampFormat";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import {
-  isActiveGrant,
-  parseAmount,
-  SANDBOX_DURATIONS,
-  UNTIL_STOP,
-} from "./sandbox.logic";
+import { isActiveGrant, parseAmount, SANDBOX_DURATIONS, UNTIL_STOP } from "./sandbox.logic";
 import { DurationField, SandboxView, useDurationLabel } from "./SandboxView";
 import { useSandboxRequest } from "./useSandboxRequest";
 

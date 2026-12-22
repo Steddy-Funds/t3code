@@ -259,10 +259,7 @@ function RunFile({
         </Text>
       ) : null}
       {text === null ? null : (
-        <View
-          layout={{ padding: 12 }}
-          style={{ background: theme.groupedCard, cornerRadius: 12 }}
-        >
+        <View layout={{ padding: 12 }} style={{ background: theme.groupedCard, cornerRadius: 12 }}>
           <Text fontSize={12} lineHeight={17} color={theme.foreground} numberOfLines={0}>
             {text}
           </Text>

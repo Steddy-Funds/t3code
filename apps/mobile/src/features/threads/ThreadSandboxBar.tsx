@@ -398,11 +398,7 @@ function SandboxDetails({
           )}
         </Text>
       ) : null}
-      <SandboxActions
-        threadRef={{ environmentId, threadId }}
-        status={status}
-        binding={binding}
-      />
+      <SandboxActions threadRef={{ environmentId, threadId }} status={status} binding={binding} />
     </View>
   );
 }

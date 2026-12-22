@@ -335,9 +335,7 @@ export function SandboxCommits({
         )
       }
     >
-      {notice ? (
-        <Notice notice={notice} threadRef={threadRef} ask={ask} onClose={onClose} />
-      ) : null}
+      {notice ? <Notice notice={notice} threadRef={threadRef} ask={ask} onClose={onClose} /> : null}
       {found.savedAtMs === undefined ? null : (
         <p className="text-muted-foreground">
           {gt`From the last saved files (${{ time: formatDayAwareTimestamp(new Date(found.savedAtMs).toISOString(), format, undefined, undefined, m) }})`}

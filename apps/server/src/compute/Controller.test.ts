@@ -2580,7 +2580,10 @@ it.effect("moves a thread without ending what its fork runs in the same folder",
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("deletes what a moved thread leaves in a sandbox that another one keeps", () =>
+it.effect.each([
+  "moved",
+  "switched to the machine",
+] as const)("deletes what a thread leaves in a sandbox that another one keeps: %s", (how) =>
   Effect.gen(function* () {
     const made = yield* movable;
     const { store, status, binding, old, requests } = made;
@@ -2590,14 +2593,19 @@ it.effect("deletes what a moved thread leaves in a sandbox that another one keep
     yield* overTime(
       made,
       Effect.fnUntraced(function* (service, pass) {
-        yield* service.move(admin, {
-          threadId,
-          bindingRevision: binding.revision,
-          clientRequestId: "move",
-          to: { kind: "new", adapterId: boat.adapterId },
-        });
+        if (how === "moved")
+          yield* service.move(admin, {
+            threadId,
+            bindingRevision: binding.revision,
+            clientRequestId: "move",
+            to: { kind: "new", adapterId: boat.adapterId },
+          });
+        else {
+          yield* switchTo({ ...made, service }, "machine", "there");
+          assert.isNotNull(yield* service.applySwitch(threadId));
+        }
         yield* pass(2);
-        assert.equal((yield* status).binding?.provider, "boat");
+        assert.equal((yield* status).binding?.provider, how === "moved" ? "boat" : undefined);
         assert.equal(yield* old, "running");
         const emptied = requests.flatMap(({ command, context, target }) =>
           command.kind === "empty" ? [{ target, workspaceId: context.workspaceId }] : [],
@@ -3844,7 +3852,9 @@ it.effect.each(["hourly", "free", "started", "told", "task", "joined", "left"] a
       };
       let lost = price === "hourly" ? [threadId] : [];
       const keepAll = () => Effect.sync(() => lost);
-      yield* reclaim(ports, previews, new Map(), capture, keepAll).stopUnused.pipe(Effect.forkScoped);
+      yield* reclaim(ports, previews, new Map(), capture, keepAll).stopUnused.pipe(
+        Effect.forkScoped,
+      );
       const at = Effect.fnUntraced(function* (minutes: number) {
         for (let time = yield* Clock.currentTimeMillis; time < now + minutes * minute;) {
           const seen = { ...sample, sampledAtMs: time, receivedAtMs: time };
@@ -4630,6 +4640,7 @@ it.effect.each([
           new Map(),
           new Map(),
           () => Effect.fail(failure("unavailable", "channel")),
+          () => Effect.succeed([]),
           refusals,
         ).stopUnused,
     ).pipe(Effect.forkScoped);
@@ -4735,8 +4746,12 @@ it.effect.each(["free", "into the next month"] as const)(
         clientRequestId: "build",
         operation: { kind: "exec", cwd: ".", command: "build" },
       });
-      yield* reclaim(ports, new Map(), new Map(), () =>
-        Effect.fail(failure("unavailable", "channel")),
+      yield* reclaim(
+        ports,
+        new Map(),
+        new Map(),
+        () => Effect.fail(failure("unavailable", "channel")),
+        () => Effect.succeed([]),
       ).stopUnused.pipe(Effect.forkScoped);
       const at = Effect.fnUntraced(function* (hours: number) {
         const time = Math.round(from + hours * hour);

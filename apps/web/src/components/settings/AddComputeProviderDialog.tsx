@@ -314,7 +314,7 @@ export function AddComputeProviderDialog({
                       machine={machine}
                       installer={docker.installer}
                       installed={!installs(kind)}
-                      startsInSandbox={createWithoutAsking && limits?.startInSandbox !== false}
+                      startsInSandbox={createWithoutAsking && budget?.policy.startInSandbox !== false}
                     />
                   ) : (
                     computeClosesBrowser(machine, m)

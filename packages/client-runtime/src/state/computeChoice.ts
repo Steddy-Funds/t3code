@@ -30,12 +30,7 @@ import {
   sameComputeTarget,
 } from "./compute.ts";
 import { computeSizeLabel } from "./computeProviders.ts";
-import {
-  computeNewSandboxLabel,
-  isNewSandbox,
-  newSandboxes,
-  type NewSandbox,
-} from "./computeStart.ts";
+import { isNewSandbox, newSandboxes, type NewSandbox } from "./computeStart.ts";
 
 type Request<Input> = Omit<Input, "clientRequestId">;
 
@@ -215,7 +210,7 @@ export function computeChoiceRows(
   return [
     ...fresh.map(({ key, adapter, hourlyMicros, size }) => ({
       value: key,
-      name: computeNewSandboxLabel(resolve),
+      name: resolve(msg("New sandbox")),
       detail: [
         computeCostLabel(
           hourlyMicros === 0 ? { kind: "included" } : { kind: "metered", hourlyMicros },

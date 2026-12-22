@@ -393,11 +393,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     let plain = account
       ? asAccount(
           account,
-          inFolder(cwd, [
-            "env",
-            `PATH=${account.home}/.local/bin:${account.path}`,
-            ...wanted,
-          ]),
+          inFolder(cwd, ["env", `PATH=${account.home}/.local/bin:${account.path}`, ...wanted]),
         )
       : wanted;
     const startsIn = account ? "/" : cwd;

@@ -2712,7 +2712,7 @@ export const layerWsRpc = (
       );
 
       const handlers = ServerWsRpcGroup.of({
-        ...computeHandlers(compute, {
+        ...computeHandlers(compute, threadManagement, {
           kind: "client",
           sessionId: currentSessionId,
           scopes: currentSession.scopes,

@@ -1,4 +1,5 @@
 import {
+  ComputeAskMachineInput,
   ComputeBindInput,
   ComputeBringCommitsInput,
   ComputeCaptureInput,
@@ -35,13 +36,18 @@ import { problemText } from "./workspace/Commits.ts";
 
 type Caller = Extract<ComputeActor, { kind: "thread" }>;
 type Service = ComputeService["Service"];
-/** Queues the thread's next message. Says whether it could. */
-type Continue = (requestId: string, text: string) => Effect.Effect<boolean>;
+/** What a tool can do to its own thread. */
+interface Thread {
+  /** Queues the thread's next message. Says whether it could. */
+  readonly next: (requestId: string, text: string) => Effect.Effect<boolean>;
+  /** Shows a request for a machine in the thread. */
+  readonly ask: (input: ComputeAskMachineInput) => Effect.Effect<unknown, ComputeFailure>;
+}
 type Run<A> = (
   service: Service,
   actor: Caller,
   input: A & { threadId: ThreadId },
-  next: Continue,
+  thread: Thread,
 ) => Effect.Effect<unknown, ComputeFailure>;
 
 function tool<A>(name: string, description: string, parameters: Schema.Decoder<A>, run: Run<A>) {
@@ -52,12 +58,12 @@ function tool<A>(name: string, description: string, parameters: Schema.Decoder<A
     service: Service,
     actor: Caller,
     payload: unknown,
-    next: Continue,
+    thread: Thread,
   ) {
     const args = yield* decode(payload).pipe(
       Effect.mapError(() => failure("invalid_request", "protocol")),
     );
-    return yield* run(service, actor, { ...args, threadId: actor.threadId }, next);
+    return yield* run(service, actor, { ...args, threadId: actor.threadId }, thread);
   });
   return { name, description, inputSchema, invoke };
 }
@@ -129,12 +135,13 @@ const dispatchTools = ops.map((schema) => {
 export const computeTools = [
   tool(
     "get_compute_binding",
-    "Read this thread's binding, revision, roots and current permissions. Revision zero means never bound.",
+    "Read this thread's binding, revision, roots and current permissions, and the machines it may use now or ask for. Revision zero means never bound.",
     ComputeThreadInput.mapFields(Struct.omit(["threadId"])),
     (service, actor, input) =>
       Effect.all({
         status: service.binding(actor, input),
         authorized: service.authorized(actor, input),
+        machines: service.machines(actor, input),
       }),
   ),
   tool(
@@ -156,7 +163,7 @@ export const computeTools = [
       ...Struct.omit(ComputeBindInput.fields, ["threadId"]),
       continuationPrompt: Schema.optionalKey(TrimmedNonEmptyString),
     }),
-    Effect.fnUntraced(function* (s, a, { continuationPrompt, ...input }, next) {
+    Effect.fnUntraced(function* (s, a, { continuationPrompt, ...input }, { next }) {
       const status = yield* s.bind(a, input);
       if (continuationPrompt === undefined) return status;
       return { ...status, continues: yield* next(input.clientRequestId, continuationPrompt) };
@@ -236,6 +243,12 @@ export const computeTools = [
     "Read the workspace, skills, policy and outcome recorded for this thread's run.",
     ComputeRunInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.runRecord(a, i),
+  ),
+  tool(
+    "request_machine_access",
+    "Ask the user for a machine outside the sandbox: the one T3 runs on, or a linked one by name. Use it when the work needs something only that machine has, such as a login, `gh`, `orch`, Docker or the user's own files. Say what for in one sentence: the user reads it on a card. `run` gives a shell as the user, `read` only the files in `folders`. Ask for one hour or less unless the work is known to take longer. Returns at once, and the answer comes as a message.",
+    ComputeAskMachineInput.mapFields(Struct.omit(["threadId"])),
+    (_, __, i, { ask }) => ask(i),
   ),
   ...dispatchTools,
 ];

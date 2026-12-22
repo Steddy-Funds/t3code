@@ -67,6 +67,11 @@ const FOREGROUND = "2 minutes";
 const ENVIRONMENT =
   /^(?:PATH|HOME|USER|LOGNAME|SHELL|LANG|LC_[A-Z]+|TZ|TMPDIR|(?:https?|no|all)_proxy|(?:HTTPS?|NO|ALL)_PROXY|SSL_CERT_(?:FILE|DIR)|NODE_EXTRA_CA_CERTS|NODE_USE_ENV_PROXY|REQUESTS_CA_BUNDLE|CURL_CA_BUNDLE)$/;
 
+// A command on the user's own machine also finds what their tools there use: the session, the
+// Docker context and the SSH agent. A sandbox can have these too, and its jobs must not see them.
+const MACHINE_ENVIRONMENT =
+  /^(?:XDG_[A-Z_]+|DBUS_SESSION_BUS_ADDRESS|SSH_AUTH_SOCK|DOCKER_(?:HOST|CONTEXT|CONFIG))$/;
+
 const exec = NodeUtil.promisify(NodeChildProcess.execFile);
 // `realpath -m` also resolves a link that leads nowhere yet.
 const MAKE_ROOT = '[ "$(realpath -m -- "$0")" = "$0" ] && mkdir -p -- "$0"';
@@ -173,6 +178,8 @@ const status = (job: Job): ComputeWorkerJobStatus =>
 export interface SupervisorOptions {
   readonly target: ComputeTargetRef | null;
   readonly environment: NodeJS.ProcessEnv;
+  /** Tells each job its thread under this name, as T3 tells an agent that runs here. */
+  readonly threadVariable?: string;
   /** Runs every job as this account, and allows only roots below its home. */
   readonly account?: JobAccount;
   /** Serves file operations instead of this process, which may hold more rights than a job. */
@@ -199,7 +206,10 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
   const jobs = new Map<string, Job>();
   const bindings = new Map<ThreadId, number>();
   const environment = Object.fromEntries(
-    Object.entries(options.environment).filter(([name]) => ENVIRONMENT.test(name)),
+    Object.entries(options.environment).filter(
+      ([name]) =>
+        ENVIRONMENT.test(name) || (options.target === null && MACHINE_ENVIRONMENT.test(name)),
+    ),
   );
 
   const push = (job: Job, channel: "stdout" | "stderr" | "pty", text: string) => {
@@ -386,6 +396,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     const env = {
       ...environment,
       [JOB_MARKER]: job.marker,
+      ...(options.threadVariable && { [options.threadVariable]: job.context.threadId }),
       ...(operation.kind === "git" ? { GIT_TERMINAL_PROMPT: "0" } : {}),
       ...(operation.kind === "service" ? { PORT: String(operation.port) } : {}),
     };

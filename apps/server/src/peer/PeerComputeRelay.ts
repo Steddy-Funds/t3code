@@ -63,7 +63,7 @@ function envelope(route: ComputeRoute, command: ComputeAdapterCommand): ComputeP
   };
 }
 
-const rawEnvelope = Effect.fn("PeerComputeRelay.rawEnvelope")(function* (
+export const rawEnvelope = Effect.fn("PeerComputeRelay.rawEnvelope")(function* (
   authority: ComputeAuthority,
   target: ComputeRawTarget,
   request: ComputeWorkerRequest,

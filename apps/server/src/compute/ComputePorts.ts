@@ -17,6 +17,7 @@ import type {
   ComputeGrantScope,
   ComputeInlineOperation,
   ComputeJobEvent,
+  ComputeMachine,
   ComputeOperation,
   ComputeOperationId,
   ComputeProvision,
@@ -78,6 +79,10 @@ export interface ComputeAuthority {
 export interface ComputePolicyPort {
   readonly resolve: (actor: ComputeActor, threadId: ThreadId) => Result<ComputeAuthority>;
   readonly grantScope: (actor: ComputeActor, input: ComputeGrantInput) => Result<ComputeGrantScope>;
+  /** This machine first, then the linked ones. `mayAsk` says whether a person can give them. */
+  readonly machines: (
+    authority: ComputeAuthority,
+  ) => Result<{ readonly mayAsk: boolean; readonly machines: ReadonlyArray<ComputeMachine> }>;
   readonly authorize: (
     authority: ComputeAuthority,
     target: ComputeTargetRef,

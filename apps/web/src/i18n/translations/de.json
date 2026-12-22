@@ -25822,6 +25822,7 @@
   "d8c3e5c650d93e02": "Zuerst pushen",
   "f5be9300a44952d7": "Zuerst holen",
   "29bdcddd899ad270": ["Von einem Thread reserviert bis ", ["until"]],
+  "d8d73d1a96f8b7c2": ["Hätte um ", ["time"], " stoppen sollen"],
   "04278b7bc6735998": "Diese Sandbox endet gleich.",
   "528118b3d676901f": ["Höchstens ", ["total"], ": ", ["hourly"], " pro Stunde bis ", ["until"]],
   "478c57c99bcac1a1": "Sandbox-Einrichtung",
@@ -26076,6 +26077,7 @@
   "d4e24aeac2602b89": "So installierst du es",
   "c29443cf02d905d6": "Schlüssel holen",
   "efaff85d7c31ee42": "Ohne Sichern entfernen",
+  "c9f484bacc8c5dfb": "Keine läuft, entfernen",
   "a8bace16c3342056": "Stoppen und entfernen",
   "a4581b9283039748": "Wo neue Threads ohne Sandbox starten.",
   "83d8b9f8fb73587d": "Größen",
@@ -26099,8 +26101,18 @@
   "1715c10ed87db238": "pro Stunde",
   "aeb26bf6fcbadb8b": "Schlüssel ersetzen",
   "7a1900b7ac10f58e": [["label"], " öffnen"],
+  "326f4fc4becb25ed": [
+    "T3 Code bittet ",
+    ["provider"],
+    " weiter um den Stopp. Bis dahin kann das mehr kosten als dein Limit."
+  ],
   "993fea416f9d8fb2": ["Führe dies auf ", ["machine"], " aus"],
   "65b2bd09ed92bcab": [["provider"], " entfernen?"],
+  "1994f9cb5ba76f42": [
+    "T3 Code konnte nicht sehen, dass die Sandboxes nach Ablauf ihrer Zeit gestoppt haben. Prüfe bei ",
+    ["provider"],
+    ", dass keine davon läuft. Danach kann T3 Code sie nicht mehr stoppen."
+  ],
   "eb2e189946330783": [
     [
       "count",
@@ -26154,6 +26166,16 @@
   "94bc15c79340d20d": "Keine Größe eingeschaltet",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " ausgegeben"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " von ", ["cap"]],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [["overdue"], " Sandbox ist über ihre Zeit"],
+        "other": [["overdue"], " Sandboxes sind über ihre Zeit"]
+      }
+    ]
+  ],
   "7e0ed517909cb10c": "Schlüssel abgelaufen oder widerrufen",
   "6ac112d1fd762a45": "Abgemeldet",
   "57a22d22bafcb893": "Keine Antwort",

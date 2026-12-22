@@ -166,10 +166,10 @@ interface HarnessOptions {
   readonly reject?: (command: OrchestrationCommand) => string | null;
   readonly projects?: ReadonlyArray<OrchestrationProjectShell>;
   readonly pullRequests?: Partial<PullRequestService.PullRequestService["Service"]>;
+  readonly compute?: Partial<ComputeService["Service"]>;
   readonly git?: Partial<GitManager.GitManager["Service"]>;
   /** Makes the caller a thread in a sandbox, with its commits out on this branch or not at all. */
   readonly sandboxBranch?: string | null;
-  readonly compute?: Partial<ComputeService["Service"]>;
   readonly managedPolicy?: Parameters<typeof ServerSettings.layerTest>[1];
 }
 

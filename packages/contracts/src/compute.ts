@@ -316,6 +316,18 @@ export const ComputeBudget = Schema.Struct({
 });
 export type ComputeBudget = typeof ComputeBudget.Type;
 
+/** `limited`: the user's own devices reach the sandbox. `full`: it also reaches what they allow. */
+export const ComputeTailnetLevel = Schema.Literals(["limited", "full"]);
+export type ComputeTailnetLevel = typeof ComputeTailnetLevel.Type;
+
+/** A sandbox as a machine of its own on the user's tailnet, under `name`. */
+export const ComputeTailnet = Schema.Struct({
+  level: ComputeTailnetLevel,
+  name: Schema.String.check(Schema.isPattern(/^t3-[a-z0-9]{1,32}$/)),
+  state: Schema.Literals(["joining", "joined"]),
+});
+export type ComputeTailnet = typeof ComputeTailnet.Type;
+
 export const ComputeSandboxTarget = Schema.Struct({
   ...ComputeTargetRef.fields,
   kind: Schema.Literal("sandbox"),
@@ -341,6 +353,7 @@ export const ComputeSandboxTarget = Schema.Struct({
   expiresAtMs: Schema.NullOr(PositiveInt),
   sample: Schema.NullOr(ComputeSample),
   cost: ComputeReuseCost,
+  tailnet: Schema.optionalKey(ComputeTailnet),
 });
 export type ComputeSandboxTarget = typeof ComputeSandboxTarget.Type;
 

@@ -342,6 +342,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
           return yield* failure("denied", "permission");
         if (state.providerRefuses) return yield* state.providerRefuses;
       }),
+    join: () => Effect.die("unexpected join"),
+    leave: () => Effect.die("unexpected leave"),
     channel: () =>
       Effect.gen(function* () {
         calls.push("channel");

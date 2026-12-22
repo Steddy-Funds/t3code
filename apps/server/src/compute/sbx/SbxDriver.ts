@@ -123,6 +123,17 @@ export const makeSbx = Effect.fn("SbxDriver.make")(function* (command: string) {
     }),
     // `stop` and `exec` know a sandbox only by name.
     stop: ({ name }) => sbx(["stop", name, "--json"], "2 minutes").pipe(Effect.asVoid),
+    openTailnet: ({ name }) =>
+      Effect.forEach(
+        [
+          ["deny", "100.64.0.0/10"],
+          ["deny", "fd7a:115c:a1e0::/48"],
+          ["deny", "**.ts.net"],
+          ["allow", "*.tailscale.com"],
+        ] as const,
+        ([decision, host]) => sbx(["policy", decision, "network", "--sandbox", name, host]),
+        { discard: true },
+      ).pipe(Effect.mapError(() => failure("denied", "policy"))),
     shell: ({ name }, script) => ({
       command,
       args: ["--no-input", "exec", "-i", "-u", "root", "--no-progress", name, "sh", "-c", script],

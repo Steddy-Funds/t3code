@@ -162,6 +162,8 @@ export const makeWorkers = Effect.gen(function* () {
     create: denied,
     recover: denied,
     stop: denied,
+    join: denied,
+    leave: denied,
     channel: (_, target) => {
       const worker = workers.find((candidate) => sameTarget(candidate.target, target));
       if (!worker || state.down.has(target.targetId))

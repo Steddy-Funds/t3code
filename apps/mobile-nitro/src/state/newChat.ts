@@ -3,6 +3,7 @@ import { managedRuntimeModeDenial } from "@t3tools/client-runtime/contract-label
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
 import {
   CommandId,
+  type ComputeStartPlace,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
@@ -49,6 +50,8 @@ export type NewChatDraft = {
   readonly startFromOrigin: boolean | null;
   /** Tracked repositories the new worktree takes, by path; null leaves the choice to the server. */
   readonly repositories: ReadonlyArray<string> | null;
+  /** null follows the server's default place for a new thread. */
+  readonly place: ComputeStartPlace | null;
   /** A pull request the thread starts from, in its own worktree at the PR's head. */
   readonly pullRequestReference?: string;
 };
@@ -61,6 +64,7 @@ const freshDraft = (previous?: NewChatDraft): NewChatDraft => ({
   baseBranch: null,
   startFromOrigin: null,
   repositories: null,
+  place: null,
 });
 
 /** Points the draft at another project; its branch and repository picks belonged to the old one. */
@@ -127,6 +131,20 @@ export function updateNewChat(patch: Partial<Omit<NewChatDraft, "threadId">>): v
     ...rest,
     ...(sameProject && pullRequestReference !== undefined ? { pullRequestReference } : {}),
     ...patch,
+  });
+}
+
+/** What the Workspace control offers. A sandbox starts from a base branch, as a worktree does. */
+export function chooseNewChatWorkspace(choice: "sandbox" | "local" | "worktree"): void {
+  const current = appAtomRegistry.get(newChatDraftAtom);
+  if (current === null) return;
+  const { pullRequestReference, ...rest } = current;
+  appAtomRegistry.set(newChatDraftAtom, {
+    ...rest,
+    // A pull request starts in a worktree on the machine.
+    ...(choice === "sandbox" || pullRequestReference === undefined ? {} : { pullRequestReference }),
+    place: choice === "sandbox" ? "sandbox" : "machine",
+    workspaceMode: choice === "sandbox" ? "worktree" : choice,
   });
 }
 
@@ -267,6 +285,7 @@ export async function startNewChat(input: {
     workspaceMode,
     branch,
     startFromOrigin,
+    ...(draft.place === null ? {} : { place: draft.place }),
     ...(workspaceMode === "worktree" && draft.repositories !== null
       ? { repositories: draft.repositories }
       : {}),

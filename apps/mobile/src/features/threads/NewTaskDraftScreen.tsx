@@ -1,5 +1,15 @@
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import {
+  computeNewSandboxLabel,
+  computePlaceReason,
+} from "@t3tools/client-runtime/state/compute-start";
+import {
+  computeUncommittedDetail,
+  computeUncommittedLabel,
+  computeUncommittedShortLabel,
+} from "@t3tools/client-runtime/state/compute";
+import { Menu } from "../../components/ui/Menu";
 import { DraftEnvironmentControl } from "./DraftEnvironmentControl";
 import { NativeScrollEdgeEffectsContext } from "../../native/NativeScrollViewMarker";
 import { DraftThreadHeader } from "./DraftThreadHeader";
@@ -933,29 +943,100 @@ export function NewTaskDraftScreen(props: {
 
   const startsNewWorktree = flow.workspaceMode === "worktree";
   const offersRepositoryChoice =
-    startsNewWorktree && (flow.worktreeRepositoryChoices?.length ?? 0) > 0;
+    startsNewWorktree &&
+    flow.place !== "sandbox" &&
+    (flow.worktreeRepositoryChoices?.length ?? 0) > 0;
+  const { placeOffer, uncommitted } = flow;
+  const inSandbox = flow.place === "sandbox";
   const workspaceControls = (
     <View className="flex-row flex-wrap items-center gap-x-1 px-2">
-      <ComposerInlineControl
-        accessibilityHint={
-          flow.workspaceMode === "local"
-            ? gt`Switches to a new worktree`
-            : gt`Switches to the current checkout`
-        }
-        accessibilityLabel={workspaceLabel}
-        disabled={isComposerInteractionLocked || !(flow.isGitRepo || flow.tracksGitRepositories)}
-        renderIcon={(size) => (
-          <NewTaskWorkspaceIcon
-            workspaceMode={flow.workspaceMode}
-            worktreePath={flow.selectedWorktreePath}
-            size={size}
+      {placeOffer === null ? (
+        <ComposerInlineControl
+          accessibilityHint={
+            flow.workspaceMode === "local"
+              ? gt`Switches to a new worktree`
+              : gt`Switches to the current checkout`
+          }
+          accessibilityLabel={workspaceLabel}
+          disabled={isComposerInteractionLocked || !(flow.isGitRepo || flow.tracksGitRepositories)}
+          renderIcon={(size) => (
+            <NewTaskWorkspaceIcon
+              workspaceMode={flow.workspaceMode}
+              worktreePath={flow.selectedWorktreePath}
+              size={size}
+            />
+          )}
+          label={workspaceLabel}
+          maxWidth="100%"
+          onPress={() =>
+            flow.setWorkspaceMode(flow.workspaceMode === "local" ? "worktree" : "local")
+          }
+          showChevron={false}
+        />
+      ) : (
+        <Menu
+          actions={[
+            {
+              id: "sandbox",
+              title: computeNewSandboxLabel(m),
+              image: "cube",
+              state: inSandbox ? "on" : "off",
+              ...(placeOffer.problem
+                ? {
+                    subtitle: computePlaceReason(placeOffer.problem, flow.runtimeMode, m),
+                    attributes: { disabled: true },
+                  }
+                : {}),
+            },
+            {
+              id: "local",
+              title: gt`Current checkout`,
+              image: "folder",
+              state: flow.workspaceMode === "local" ? "on" : "off",
+            },
+            {
+              id: "worktree",
+              title: gt`New worktree`,
+              image: "arrow.triangle.branch",
+              state: startsNewWorktree && !inSandbox ? "on" : "off",
+            },
+          ]}
+          onPressAction={({ nativeEvent: { event } }) => {
+            if (event === "sandbox" || event === "local" || event === "worktree")
+              flow.setWorkspaceMode(event);
+          }}
+        >
+          <ComposerInlineControl
+            accessibilityLabel={gt`Workspace: ${{ workspace: inSandbox ? computeNewSandboxLabel(m) : workspaceLabel }}`}
+            disabled={isComposerInteractionLocked}
+            {...(inSandbox
+              ? { icon: "cube" as const }
+              : {
+                  renderIcon: (size: number) => (
+                    <NewTaskWorkspaceIcon
+                      workspaceMode={flow.workspaceMode}
+                      worktreePath={flow.selectedWorktreePath}
+                      size={size}
+                    />
+                  ),
+                })}
+            label={inSandbox ? computeNewSandboxLabel(m) : workspaceLabel}
+            maxWidth="100%"
+            {...(flow.placeBlocked
+              ? {
+                  suffix: (
+                    <SymbolView
+                      name="info.circle"
+                      size={13}
+                      tintColorClassName="accent-icon-muted"
+                      type="monochrome"
+                    />
+                  ),
+                }
+              : {})}
           />
-        )}
-        label={workspaceLabel}
-        maxWidth="100%"
-        onPress={() => flow.setWorkspaceMode(flow.workspaceMode === "local" ? "worktree" : "local")}
-        showChevron={false}
-      />
+        </Menu>
+      )}
 
       {offersRepositoryChoice ? (
         <View className="min-w-0 shrink">
@@ -998,6 +1079,21 @@ export function NewTaskDraftScreen(props: {
           />
         </View>
       )}
+      {uncommitted ? (
+        <ComposerInlineControl
+          accessibilityLabel={computeUncommittedLabel(uncommitted.count, m)}
+          icon="exclamationmark.triangle"
+          label={computeUncommittedShortLabel(uncommitted.count, m)}
+          tone="warning"
+          showChevron={false}
+          onPress={() =>
+            Dialog.alert(
+              computeUncommittedLabel(uncommitted.count, m),
+              computeUncommittedDetail(uncommitted, m).join("\n"),
+            )
+          }
+        />
+      ) : null}
     </View>
   );
 

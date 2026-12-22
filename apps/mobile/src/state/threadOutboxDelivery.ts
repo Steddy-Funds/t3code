@@ -556,6 +556,9 @@ export const restoreRejectedQueuedMessage = Effect.fn("ThreadOutbox.restoreRejec
                 branch: queuedMessage.creation.branch,
                 worktreePath: queuedMessage.creation.worktreePath,
                 pullRequestReference: queuedMessage.creation.pullRequestReference,
+                ...(queuedMessage.creation.place !== undefined
+                  ? { place: queuedMessage.creation.place }
+                  : {}),
                 ...(queuedMessage.creation.startFromOrigin !== undefined
                   ? { startFromOrigin: queuedMessage.creation.startFromOrigin }
                   : {}),
@@ -1233,6 +1236,7 @@ export function createThreadOutboxDelivery(): {
         branch: workspace.branch,
         worktreePath: workspace.worktreePath,
         startFromOrigin: workspace.startFromOrigin ?? false,
+        ...(workspace.place === undefined ? {} : { place: workspace.place }),
         ...(workspace.repositories === undefined
           ? {}
           : { worktreeRepositories: workspace.repositories }),

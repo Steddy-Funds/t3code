@@ -125,13 +125,17 @@ function headerLabel(snapshot: WorktreeSetupSnapshot, resolve: MessageResolver):
   }
 }
 
-function SetupHeaderRow({ snapshot }: { snapshot: WorktreeSetupSnapshot }) {
-  const m = useMessages();
+export function SetupHeaderRow({
+  snapshot,
+  label: text,
+}: {
+  snapshot: WorktreeSetupSnapshot;
+  label: string;
+}) {
   const running = snapshot.phase === "running";
   const failed = snapshot.phase === "failed";
   const finishedWithFailedStage =
     snapshot.phase === "done" && snapshot.stages.some((stage) => stage.status === "failed");
-  const text = headerLabel(snapshot, m);
   const tone = failed
     ? "text-destructive-foreground"
     : finishedWithFailedStage
@@ -160,21 +164,18 @@ function SetupHeaderRow({ snapshot }: { snapshot: WorktreeSetupSnapshot }) {
   );
 }
 
-function StageRow({
+export function StageRow({
   stage,
+  label,
   setupRunning,
   setupEndedAt,
-  scriptName,
 }: {
   stage: WorktreeSetupStage;
+  label: string;
   setupRunning: boolean;
   setupEndedAt: string | null;
-  scriptName: string | null;
 }) {
   const gt = useGT();
-  const m = useMessages();
-  const label =
-    stage.id === "setup-script" && scriptName ? scriptName : worktreeSetupStageLabel(stage.id, m);
   const running = stage.status === "running";
   const trailing =
     stage.status === "pending"
@@ -296,15 +297,19 @@ function SetupDetails({ snapshot }: { snapshot: WorktreeSetupSnapshot }) {
   );
 }
 
-function CollapsedSummaryRow({ snapshot }: { snapshot: WorktreeSetupSnapshot }) {
-  const m = useMessages();
+export function CollapsedSummaryRow({
+  snapshot,
+  label,
+}: {
+  snapshot: WorktreeSetupSnapshot;
+  label: string;
+}) {
   const status: WorktreeSetupStage["status"] =
     snapshot.phase === "failed" || snapshot.phase === "cancelled"
       ? "failed"
       : snapshot.stages.some((stage) => stage.id === "setup-script" && stage.status === "failed")
         ? "failed"
         : "done";
-  const label = headerLabel(snapshot, m);
   return (
     <WorkLogRow
       data-worktree-setup-stage="summary"
@@ -324,6 +329,23 @@ function CollapsedSummaryRow({ snapshot }: { snapshot: WorktreeSetupSnapshot }) 
   );
 }
 
+export function SetupActions({ children }: { children: ReactNode }) {
+  return (
+    <div className="mt-0.5 ml-[calc(--spacing(6)+2px-(--spacing(2)-1px))] flex flex-wrap items-center gap-0.5">
+      {children}
+    </div>
+  );
+}
+
+export function SetupDetailsButton({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  return (
+    <Button type="button" size="xs" variant="ghost-muted" aria-expanded={open} onClick={onToggle}>
+      {open ? <ChevronDownIcon aria-hidden /> : <ChevronRightIcon aria-hidden />}
+      <T>Details</T>
+    </Button>
+  );
+}
+
 export function WorktreeSetupCard({
   snapshot,
   onCancel,
@@ -334,7 +356,9 @@ export function WorktreeSetupCard({
   embedded?: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const running = snapshot.phase === "running";
+  const label = headerLabel(snapshot, m);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const setupStage = snapshot.stages.find((stage) => stage.id === "setup-script");
   const showTerminal = onOpenTerminal && setupStage && setupStage.status !== "pending";
@@ -347,9 +371,9 @@ export function WorktreeSetupCard({
 
   return (
     <section aria-label={gt`Worktree setup`} data-worktree-setup-phase={snapshot.phase}>
-      {showHeader ? <SetupHeaderRow snapshot={snapshot} /> : null}
+      {showHeader ? <SetupHeaderRow snapshot={snapshot} label={label} /> : null}
       {collapsed ? (
-        <CollapsedSummaryRow snapshot={snapshot} />
+        <CollapsedSummaryRow snapshot={snapshot} label={label} />
       ) : (
         <div className={showHeader ? "pt-1.5" : undefined}>
           {snapshot.stages.map((stage) => (
@@ -358,7 +382,10 @@ export function WorktreeSetupCard({
                 stage={stage}
                 setupRunning={running}
                 setupEndedAt={snapshot.endedAt}
-                scriptName={snapshot.setupScript?.name ?? null}
+                label={
+                  (stage.id === "setup-script" ? snapshot.setupScript?.name : undefined) ??
+                  worktreeSetupStageLabel(stage.id, m)
+                }
               />
               {stage.id === "setup-script" && showTail ? (
                 <OutputTail lines={stage.tail} failed={stage.status === "failed"} />
@@ -372,17 +399,8 @@ export function WorktreeSetupCard({
         <p className="mt-1 ml-8 text-xs text-muted-foreground">{snapshot.error}</p>
       ) : null}
 
-      <div className="mt-0.5 ml-[calc(--spacing(6)+2px-(--spacing(2)-1px))] flex flex-wrap items-center gap-0.5">
-        <Button
-          type="button"
-          size="xs"
-          variant="ghost-muted"
-          aria-expanded={detailsOpen}
-          onClick={() => setDetailsOpen((open) => !open)}
-        >
-          {detailsOpen ? <ChevronDownIcon aria-hidden /> : <ChevronRightIcon aria-hidden />}
-          <T>Details</T>
-        </Button>
+      <SetupActions>
+        <SetupDetailsButton open={detailsOpen} onToggle={() => setDetailsOpen((open) => !open)} />
         {showTerminal ? (
           <Button type="button" size="xs" variant="ghost-muted" onClick={onOpenTerminal}>
             <TerminalIcon aria-hidden />
@@ -401,7 +419,7 @@ export function WorktreeSetupCard({
             <T>Cancel</T>
           </Button>
         ) : null}
-      </div>
+      </SetupActions>
       {detailsOpen ? <SetupDetails snapshot={snapshot} /> : null}
     </section>
   );

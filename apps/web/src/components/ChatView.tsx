@@ -313,7 +313,8 @@ import { type TerminalContextDraft } from "../lib/terminalContext";
 import { collectInlineContextIds } from "../lib/composerContextReferences";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
-import { useThreadSandboxed } from "../state/compute";
+import { computePlace, computePlaceBlocked } from "@t3tools/client-runtime/state/compute-start";
+import { useNewThreadPlace, useThreadSandboxed } from "../state/compute";
 import { useEnvironmentQuery, useEnvironmentQueryRefresh } from "../state/query";
 import { filesystemEnvironment } from "../state/filesystem";
 import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
@@ -2006,6 +2007,7 @@ export default function ChatView(props: ChatViewProps) {
     begin: beginWorktreeSetup,
     cancel: cancelWorktreeSetup,
     retryPreparation: onRetryWorkspacePreparationStable,
+    startAgain: onStartAgain,
     openSetupTerminal: onOpenWorktreeSetupTerminal,
   } = useWorktreeSetup({
     routeThreadRef,
@@ -2752,13 +2754,41 @@ export default function ChatView(props: ChatViewProps) {
       setPendingServerThreadBranchEntry({ threadId: pendingBranchThreadId, branch });
     }
   };
-  const envMode: DraftThreadEnvMode = canOverrideServerThreadEnvMode
-    ? (pendingServerThreadEnvMode ?? draftThread?.envMode ?? derivedEnvMode)
-    : derivedEnvMode;
+  const placeOffer = useNewThreadPlace(
+    isLocalDraftThread && draftThread && activeProviderInstanceId !== null
+      ? {
+          environmentId,
+          projectId: draftThread.projectId,
+          providerInstanceId: activeProviderInstanceId,
+          runtimeMode,
+          interactionMode: DEFAULT_INTERACTION_MODE,
+        }
+      : null,
+  );
+  const place = placeOffer
+    ? computePlace(placeOffer, draftThread?.place, activeWorktreePath !== null)
+    : undefined;
+  // A sandbox starts from a base branch and leaves the checkout alone, as a new worktree does.
+  const envMode: DraftThreadEnvMode =
+    place === "sandbox"
+      ? "worktree"
+      : canOverrideServerThreadEnvMode
+        ? (pendingServerThreadEnvMode ?? draftThread?.envMode ?? derivedEnvMode)
+        : derivedEnvMode;
   const activeThreadBranch =
     canOverrideServerThreadEnvMode && pendingServerThreadBranchEntryForThread !== null
       ? pendingServerThreadBranchEntryForThread.branch
       : (activeThread?.branch ?? null);
+  const draftPlace =
+    placeOffer && place
+      ? {
+          offer: placeOffer,
+          place,
+          runtimeMode,
+          blocked: computePlaceBlocked(placeOffer, draftThread?.place, activeWorktreePath !== null),
+          base: activeThreadBranch,
+        }
+      : undefined;
   const startFromOrigin = isLocalDraftThread
     ? (draftThread?.startFromOrigin ?? false)
     : canOverrideServerThreadEnvMode
@@ -3618,6 +3648,8 @@ export default function ChatView(props: ChatViewProps) {
     runtimeMode,
     sendEnvMode,
     worktreeRepositories,
+    // With several models the server decides for each: not every agent works in a sandbox.
+    place: multipleModelSelections !== null && place ? draftThread?.place : place,
     startFromOrigin,
     localCheckoutBranchMismatch,
     logicalProjectEnvironments,
@@ -4469,6 +4501,7 @@ export default function ChatView(props: ChatViewProps) {
                   onCancelWorktreeSetup={onCancelWorktreeSetupStable}
                   retryableWorkspacePreparationRunIds={retryableWorkspacePreparationRunIds}
                   onRetryWorkspacePreparation={onRetryWorkspacePreparationStable}
+                  onStartAgain={onStartAgain}
                   {...(draftId
                     ? { onWorktreeSetupWorkLocally: onWorktreeSetupWorkLocallyStable }
                     : {})}
@@ -4672,6 +4705,7 @@ export default function ChatView(props: ChatViewProps) {
                                   startFromOrigin={startFromOrigin}
                                   onStartFromOriginChange={onStartFromOriginChange}
                                   envMode={envMode}
+                                  draftPlace={draftPlace}
                                   {...(canOverrideServerThreadEnvMode
                                     ? {
                                         activeThreadBranchOverride: activeThreadBranch,
@@ -4807,6 +4841,7 @@ export default function ChatView(props: ChatViewProps) {
                     : {})}
                   onEnvModeChange={onEnvModeChangeStable}
                   envMode={envMode}
+                  draftPlace={draftPlace}
                   {...(canOverrideServerThreadEnvMode
                     ? {
                         activeThreadBranchOverride: activeThreadBranch,

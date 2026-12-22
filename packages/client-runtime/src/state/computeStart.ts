@@ -1,0 +1,317 @@
+import type {
+  ComputeInventory,
+  ComputeInventoryItem,
+  ComputeResources,
+  ComputeSandboxStart,
+  ComputeStartPlace,
+  ComputeStartProblem,
+  ComputeThreadStart,
+  RuntimeMode,
+  WorktreeSetupSnapshot,
+  WorktreeSetupStageId,
+} from "@t3tools/contracts";
+import { type M, msg, part, plural } from "gt-i18n";
+
+import { worktreeSetupStageLabel } from "../contractLabels.ts";
+import { computeGiB, computeProviderName, formatMicros } from "./compute.ts";
+
+/**
+ * Where a new thread runs: the choice made for it, else the server's default. A worktree that was
+ * picked for it is on the machine.
+ */
+export const computePlace = (
+  start: ComputeThreadStart,
+  chosen: ComputeStartPlace | undefined,
+  worktreePicked: boolean,
+): ComputeStartPlace =>
+  start.problem !== undefined || worktreePicked ? "machine" : (chosen ?? start.default);
+
+/** Why a thread that would start in a sandbox by default doesn't; undefined when it does. */
+export const computePlaceBlocked = (
+  start: ComputeThreadStart,
+  chosen: ComputeStartPlace | undefined,
+  worktreePicked: boolean,
+) =>
+  start.default === "sandbox" && chosen !== "machine" && !worktreePicked
+    ? start.problem
+    : undefined;
+
+export const computeNewSandboxLabel = (resolve: M) => resolve(msg("New sandbox"));
+
+/** A day the spending limits still cover, though they end at midnight after it. */
+const lastDay = (endsAtMs: number) =>
+  new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(endsAtMs - 1);
+
+function runtimeModeName(mode: RuntimeMode, resolve: M): string {
+  switch (mode) {
+    case "approval-required":
+      return resolve(msg({ context: "permission mode, agent asks before acting" })`Supervised`);
+    case "auto-accept-edits":
+      return resolve(msg("Auto-accept edits"));
+    case "auto":
+      return resolve(msg({ context: "permission mode, provider approves routine actions" })`Auto`);
+    case "full-access":
+      return resolve(msg("Full access"));
+  }
+}
+
+/** The short reason beside "New sandbox" where it can't be picked. */
+export function computePlaceReason(
+  problem: ComputeStartProblem,
+  runtimeMode: RuntimeMode,
+  resolve: M,
+): string {
+  switch (problem.reason) {
+    case "agent":
+      return resolve(msg("Only Codex and Claude"));
+    case "agent_version":
+      return problem.minimumVersion === undefined
+        ? resolve(msg("Needs a newer Codex"))
+        : resolve(msg`Needs Codex ${{ version: problem.minimumVersion }} or later`);
+    case "agent_login":
+      return resolve(msg("Needs an API key or token for Claude"));
+    case "access_mode":
+      return resolve(msg`Not in ${{ mode: runtimeModeName(runtimeMode, resolve) }}`);
+    case "interaction_mode":
+      return resolve(msg("Not in Plan mode"));
+    case "no_repository":
+      return resolve(msg("Needs a Git repository"));
+    case "no_commit":
+      return resolve(msg("Needs a first commit"));
+    case "submodules":
+      return resolve(msg("Not with Git submodules"));
+    case "limits_ended":
+      return problem.limitsEndAtMs === undefined
+        ? resolve(msg("Spending limits ended"))
+        : resolve(msg`Spending limits ended ${{ day: lastDay(problem.limitsEndAtMs) }}`);
+    default:
+      return resolve(msg("Not available for this thread"));
+  }
+}
+
+/** CPU and memory, for a line that has room for no more. */
+export const computeSizeLabel = (resources: ComputeResources, resolve: M) =>
+  resolve(
+    msg`${{ cpu: Number((resources.cpuMillicores / 1000).toFixed(1)) }} CPU · ${{ memory: computeGiB(resources.memoryBytes) }} GB`,
+  );
+
+const providerName = ({ provider, adapterName }: ComputeSandboxStart, resolve: M) =>
+  provider === undefined
+    ? (adapterName ?? resolve(msg("The sandbox provider")))
+    : computeProviderName(provider, resolve, adapterName);
+
+/** The stages a sandbox reuses from a worktree's setup, named for what they do here. */
+export function sandboxStageLabel(
+  id: WorktreeSetupStageId,
+  { baseRef, sandbox }: Pick<WorktreeSetupSnapshot, "baseRef" | "sandbox">,
+  resolve: M,
+): string {
+  switch (id) {
+    case "fetch":
+      return resolve(msg("Create sandbox"));
+    case "checkout":
+      if (sandbox?.restoredAtMs !== undefined) return resolve(msg("Restore files"));
+      return baseRef === null
+        ? resolve(msg("Copy the project"))
+        : resolve(msg`Copy ${{ branch: baseRef }}`);
+    default:
+      return worktreeSetupStageLabel(id, resolve);
+  }
+}
+
+/** What stands beside a stage: the provider, or the commit that is copied. */
+export function sandboxStageDetail(
+  id: WorktreeSetupStageId,
+  sandbox: ComputeSandboxStart,
+  resolve: M,
+): string | null {
+  if (id === "fetch" && sandbox.provider !== undefined) return providerName(sandbox, resolve);
+  return id === "checkout" ? (sandbox.commit?.slice(0, 8) ?? null) : null;
+}
+
+/** `savedAt`: the time of the files it was given, in the reader's format. */
+export const sandboxReadyLabel = (savedAt: string | null, resolve: M) =>
+  savedAt === null
+    ? resolve(msg("Sandbox ready"))
+    : resolve(msg`New sandbox ready · files of ${{ time: savedAt }}`);
+
+export interface SandboxStartCopy {
+  readonly title: string;
+  readonly line: string | null;
+  /** What to run on the machine. */
+  readonly command: string | null;
+  /** Where an administrator can put it right. Nobody else can. */
+  readonly fix: "limits" | "settings" | null;
+  readonly canRetry: boolean;
+}
+
+/** What the card of a sandbox start says while it runs, or when there is no sandbox. */
+export function sandboxStartCopy(
+  {
+    phase,
+    baseRef,
+    error,
+    sandbox,
+  }: Pick<WorktreeSetupSnapshot, "phase" | "baseRef" | "error"> & {
+    readonly sandbox: ComputeSandboxStart;
+  },
+  {
+    machine,
+    agent,
+    runtimeMode,
+  }: { readonly machine: string; readonly agent: string; readonly runtimeMode: RuntimeMode },
+  resolve: M,
+): SandboxStartCopy {
+  const copy = (title: string, rest: Partial<SandboxStartCopy> = {}): SandboxStartCopy => ({
+    title,
+    line: null,
+    command: null,
+    fix: null,
+    canRetry: true,
+    ...rest,
+  });
+  if (phase === "running") return copy(resolve(msg("Creating a sandbox")));
+  if (phase === "cancelled") return copy(resolve(msg("Sandbox cancelled")));
+  const { problem } = sandbox;
+  const provider = providerName(sandbox, resolve);
+  if (problem === undefined || problem.reason === "other")
+    return copy(resolve(msg("The sandbox wasn’t created")), { line: error });
+  switch (problem.reason) {
+    case "no_room": {
+      const { quota } = problem;
+      const diskOnly =
+        quota !== undefined &&
+        quota.inUse.cpuMillicores + quota.asked.cpuMillicores <= quota.limit.cpuMillicores &&
+        quota.inUse.memoryBytes + quota.asked.memoryBytes <= quota.limit.memoryBytes;
+      return copy(resolve(msg("No room for another sandbox")), {
+        fix: "limits",
+        line:
+          quota === undefined
+            ? null
+            : diskOnly
+              ? resolve(
+                  msg`${{ machine }} allows ${{ disk: computeGiB(quota.limit.diskBytes) }} GB of disk for all sandboxes together.`,
+                )
+              : resolve(
+                  msg`${{ machine }} allows ${{ cpu: quota.limit.cpuMillicores / 1000 }} CPU and ${{ memory: computeGiB(quota.limit.memoryBytes) }} GB for all sandboxes together.`,
+                ),
+      });
+    }
+    case "spending_cap": {
+      const { spend, limitsEndAtMs } = problem;
+      return copy(resolve(msg("Spending limit reached")), {
+        fix: "limits",
+        line:
+          spend === undefined || limitsEndAtMs === undefined
+            ? null
+            : resolve(
+                msg`${{ used: formatMicros(spend.usedMicros) }} of ${{ limit: formatMicros(spend.limitMicros) }} is spent or reserved until ${{ day: lastDay(limitsEndAtMs) }}.`,
+              ),
+      });
+    }
+    case "limits_ended":
+      return copy(resolve(msg("Spending limits ended")), {
+        fix: "limits",
+        line:
+          problem.limitsEndAtMs === undefined
+            ? null
+            : resolve(msg`They ended on ${{ day: lastDay(problem.limitsEndAtMs) }}.`),
+      });
+    case "signed_out":
+      return copy(resolve(msg`${{ provider }} is signed out`), {
+        fix: "settings",
+        line: resolve(msg`Sign in to ${{ provider }} on ${{ machine }}.`),
+      });
+    case "not_running":
+      return copy(resolve(msg`${{ provider }} isn’t running`), {
+        line: resolve(msg`Start it on ${{ machine }}.`),
+      });
+    case "no_answer":
+      return copy(resolve(msg`${{ provider }} didn’t answer`));
+    case "needs_setting":
+      return copy(resolve(msg`${{ provider }} needs a setting`), {
+        line: resolve(msg`Run this on ${{ machine }}:`),
+        command: problem.command ?? null,
+      });
+    case "copy":
+      return copy(
+        sandbox.restoredAtMs !== undefined
+          ? resolve(msg("Couldn’t restore the files"))
+          : baseRef === null
+            ? resolve(msg("Couldn’t copy the project"))
+            : resolve(msg`Couldn’t copy ${{ branch: baseRef }}`),
+        { line: error },
+      );
+    case "agent":
+      return copy(resolve(msg`${{ agent }} can’t run in a sandbox`), {
+        line: resolve(msg("Only Codex and Claude can.")),
+        canRetry: false,
+      });
+    case "agent_login":
+      return copy(resolve(msg`${{ agent }} can’t run in a sandbox`), {
+        line: resolve(
+          msg(
+            "Its sign-in is in the Mac’s Keychain, which a sandbox can’t use. Add an API key or a token to it in Settings.",
+          ),
+        ),
+      });
+    default:
+      return copy(resolve(msg("The sandbox wasn’t created")), {
+        line: computePlaceReason(problem, runtimeMode, resolve),
+      });
+  }
+}
+
+export const computeAdministratorLabel = (machine: string, resolve: M) =>
+  resolve(msg`An administrator of ${{ machine }} can change this.`);
+
+/** For everyone who may not see whose sandboxes take the room. */
+export const computeUsedUpLabel = (sandboxes: number, resolve: M) =>
+  resolve(
+    msg`${plural(
+      { sandboxes },
+      {
+        one: part`${{ sandboxes }} sandbox uses it all.`,
+        other: part`${{ sandboxes }} sandboxes use it all.`,
+      },
+    )}`,
+  );
+
+/** The sandboxes that take up the room, longest idle first and the working ones last. */
+export const computeRoomTakers = ({ items }: ComputeInventory): readonly ComputeInventoryItem[] =>
+  items
+    .filter(({ target }) => target.managed && !["stopped", "deleted"].includes(target.status))
+    .sort(
+      (a, b) =>
+        (a.idleSinceMs ?? Number.POSITIVE_INFINITY) - (b.idleSinceMs ?? Number.POSITIVE_INFINITY),
+    );
+
+/** "Working", or how long nothing has run there. */
+export function computeActivityLabel(
+  { idleSinceMs }: Pick<ComputeInventoryItem, "idleSinceMs">,
+  nowMs: number,
+  resolve: M,
+): string {
+  if (idleSinceMs === undefined) return resolve(msg({ context: "sandbox activity" })`Working`);
+  const minutes = Math.max(1, Math.floor((nowMs - idleSinceMs) / 60_000));
+  return minutes < 60
+    ? resolve(msg`Idle ${{ minutes }} min`)
+    : resolve(msg`Idle ${{ hours: Math.floor(minutes / 60) }} h`);
+}
+
+const DEFAULT_SANDBOX = { cpuMillicores: 2000, memoryBytes: 4 * 1024 ** 3 };
+
+/** How many more sandboxes of the size a new thread gets fit into what is left of `limit`. */
+export const computeSandboxesLeft = (
+  limit: Pick<ComputeResources, "cpuMillicores" | "memoryBytes">,
+  inUse: Pick<ComputeResources, "cpuMillicores" | "memoryBytes">,
+): number =>
+  Math.max(
+    0,
+    Math.floor(
+      Math.min(
+        (limit.cpuMillicores - inUse.cpuMillicores) / DEFAULT_SANDBOX.cpuMillicores,
+        (limit.memoryBytes - inUse.memoryBytes) / DEFAULT_SANDBOX.memoryBytes,
+      ),
+    ),
+  );

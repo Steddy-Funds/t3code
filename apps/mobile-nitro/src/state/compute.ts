@@ -1,7 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { awaitBound, createComputeEnvironmentAtoms } from "@t3tools/client-runtime/state/compute";
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import type {
+  ComputeThreadStart,
+  ComputeThreadStartInput,
+  EnvironmentId,
+  ScopedThreadRef,
+} from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
@@ -60,3 +65,29 @@ export function useThreadCompute({ environmentId, threadId }: ScopedThreadRef) {
   );
   return status === null ? null : AsyncResult.getOrElse(status, () => null);
 }
+
+const threadStartAtom = ({
+  environmentId,
+  ...input
+}: ComputeThreadStartInput & { readonly environmentId: EnvironmentId }) =>
+  computeEnvironment.threadStart({ environmentId, input });
+
+/** Where a new thread like this one may run, or null where no sandbox can be made for it. */
+export function useNewThreadPlace(
+  thread: (ComputeThreadStartInput & { readonly environmentId: EnvironmentId }) | null,
+): ComputeThreadStart | null {
+  const supported = useOptionalAtomValue(
+    thread === null ? null : computeSupportedAtom(thread.environmentId),
+  );
+  const start = useOptionalAtomValue(thread !== null && supported ? threadStartAtom(thread) : null);
+  return start === null ? null : AsyncResult.getOrElse(start, () => null);
+}
+
+/** When a sandbox's files were saved, or when it stopped. */
+export const savedAtLabel = (atMs: number) =>
+  new Date(atMs).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });

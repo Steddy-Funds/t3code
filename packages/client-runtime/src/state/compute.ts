@@ -13,6 +13,7 @@ import {
   type ComputeTargetRef,
   type EnvironmentId,
   type ThreadId,
+  type VcsStatusResult,
   WS_METHODS,
 } from "@t3tools/contracts";
 import { type M, msg, part, plural } from "gt-i18n";
@@ -98,6 +99,12 @@ export function createComputeEnvironmentAtoms<R, E>(
     staleTimeMs: 5_000,
     refreshIntervalMs: 20_000,
   });
+  const threadStart = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:thread-start",
+    tag: WS_METHODS.computeThreadStart,
+    staleTimeMs: 5_000,
+    refreshIntervalMs: 60_000,
+  });
   const targets = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
     label: "compute:targets",
     tag: WS_METHODS.computeList,
@@ -176,6 +183,7 @@ export function createComputeEnvironmentAtoms<R, E>(
 
   return {
     binding,
+    threadStart,
     targets,
     grants,
     snapshot,
@@ -208,10 +216,20 @@ export const sameComputeTarget = (a: ComputeTargetRef, b: ComputeTargetRef) =>
 export const computeShortName = (name: string): string =>
   name.replace(/^(t3-[0-9a-f]{8})[0-9a-f]{24}$/, "$1");
 
-export function computeProviderName(provider: ComputeProvider, resolve: M): string {
-  return provider === "sbx"
-    ? resolve(msg({ context: "product name" })`Docker Sandboxes`)
-    : resolve(msg({ context: "product name" })`Boat`);
+/** A kind this client doesn't know goes by its adapter's name. */
+export function computeProviderName(
+  provider: ComputeProvider,
+  resolve: M,
+  adapterName: string = provider,
+): string {
+  switch (provider) {
+    case "sbx":
+      return resolve(msg({ context: "product name" })`Docker Sandboxes`);
+    case "boat":
+      return resolve(msg({ context: "product name" })`Boat`);
+    default:
+      return adapterName;
+  }
 }
 
 /** Whole micros of a dollar; amounts under a cent keep their digits so none reads as free. */
@@ -262,26 +280,77 @@ export function computeCostLabel(cost: ComputeReuseCost, resolve: M): string {
   }
 }
 
+/** A size in GB, without the zero of a whole one. */
+export const computeGiB = (bytes: number) => Number(formatGiB(bytes));
+
 export function computeResourcesLabel(resources: ComputeResources, resolve: M): string {
   return resolve(
-    msg`${{ cpu: Number((resources.cpuMillicores / 1000).toFixed(1)) }} CPU · ${{ memory: formatGiB(resources.memoryBytes) }} GB memory · ${{ disk: formatGiB(resources.diskBytes) }} GB disk`,
+    msg`${{ cpu: Number((resources.cpuMillicores / 1000).toFixed(1)) }} CPU · ${{ memory: computeGiB(resources.memoryBytes) }} GB memory · ${{ disk: computeGiB(resources.diskBytes) }} GB disk`,
   );
 }
 
-export type ComputeConnection = "ready" | "connecting" | "stopped" | "unreachable";
+/** The changed files that stay behind when a sandbox starts from `base`, the checked-out branch. */
+export function computeUncommitted(
+  status: Pick<VcsStatusResult, "refName" | "workingTree"> | null,
+  base: string | null,
+): { readonly count: number; readonly paths: readonly string[] } | null {
+  if (status === null || (base !== null && base !== status.refName)) return null;
+  const { files, fileCount = files.length } = status.workingTree;
+  return fileCount === 0
+    ? null
+    : { count: fileCount, paths: files.slice(0, 8).map(({ path }) => path) };
+}
+
+export const computeUncommittedCount = (count: number) => (count > 99 ? "99+" : String(count));
+
+export const computeUncommittedLabel = (count: number, resolve: M) =>
+  resolve(
+    msg`${plural(
+      { count },
+      {
+        one: part`${{ count }} uncommitted change stays behind`,
+        other: part`${{ shown: computeUncommittedCount(count) }} uncommitted changes stay behind`,
+      },
+    )}`,
+  );
+
+/** `computeUncommittedLabel` where a line is short. */
+export const computeUncommittedShortLabel = (count: number, resolve: M) =>
+  resolve(
+    msg`${plural(
+      { count },
+      {
+        one: part`${{ count }} stays behind`,
+        other: part`${{ shown: computeUncommittedCount(count) }} stay behind`,
+      },
+    )}`,
+  );
+
+/** The files that stay behind, one a line, and what brings them along. */
+export const computeUncommittedDetail = (
+  { count, paths }: { readonly count: number; readonly paths: readonly string[] },
+  resolve: M,
+): readonly string[] => [
+  ...paths,
+  ...(paths.length > 0 && count > paths.length
+    ? [resolve(msg`and ${{ rest: count - paths.length }} more`)]
+    : []),
+  resolve(msg("Commit them to bring them along.")),
+];
 
 /** What the thread's sandbox is doing. A binding alone never says that it still runs. */
-export const computeConnection = (
-  status: ComputeBindingStatus & { readonly connection?: ComputeConnection },
-) => status.connection;
+export type ComputeConnection = NonNullable<ComputeBindingStatus["connection"]>;
 
-export const computeNeedsAttention = (
-  binding: ComputeBinding,
-  connection: ComputeConnection | undefined,
-) =>
-  binding.state !== "bound" ||
-  binding.failure !== undefined ||
-  (connection !== undefined && connection !== "ready");
+type SandboxStatus = Pick<ComputeBindingStatus, "connection" | "continues" | "stoppedByT3">;
+
+/** Whether a person should look: not while it reconnects, nor after an end that saved every file. */
+export function computeNeedsAttention(
+  { state, failure }: Pick<ComputeBinding, "state" | "failure">,
+  { connection, stoppedByT3 }: SandboxStatus,
+): boolean {
+  if (connection === "stopped") return stoppedByT3 === undefined;
+  return state !== "bound" || failure !== undefined || connection === "unreachable";
+}
 
 export function computeStateLabel(
   { state }: Pick<ComputeBinding, "state">,
@@ -289,7 +358,7 @@ export function computeStateLabel(
   resolve: M,
 ): string {
   if (connection === "stopped" && (state === "bound" || state === "blocked"))
-    return resolve(msg({ context: "sandbox state" })`Stopped`);
+    return resolve(msg({ context: "sandbox state" })`Ended`);
   switch (state) {
     case "preparing":
       return resolve(msg({ context: "sandbox state" })`Preparing`);
@@ -319,7 +388,7 @@ export function computeStateLabel(
  */
 export function computeConnectionNote(
   { state, snapshotDigest }: Pick<ComputeBinding, "state" | "snapshotDigest">,
-  connection: ComputeConnection | undefined,
+  { connection, continues = false, stoppedByT3 }: SandboxStatus,
   savedAt: string | null,
   resolve: M,
 ): { readonly title: string; readonly detail: string } | null {
@@ -330,18 +399,33 @@ export function computeConnectionNote(
         title: resolve(msg("Reconnecting to the sandbox")),
         detail: resolve(msg("A message you send now waits a moment for it.")),
       };
-    case "stopped":
-      return {
-        title: resolve(msg("This sandbox stopped")),
-        detail:
+    case "stopped": {
+      const title = resolve(msg("Sandbox ended"));
+      if (continues) {
+        const detail =
           snapshotDigest === null
-            ? resolve(msg("It has no snapshot, so the changes made there are lost."))
+            ? resolve(msg("Your next message starts a new one. None of its files were saved."))
+            : stoppedByT3 !== undefined
+              ? resolve(msg("Your next message starts a new one."))
+              : savedAt === null
+                ? resolve(msg("Your next message starts a new one with its last saved files."))
+                : resolve(
+                    msg`Your next message starts a new one with the files of ${{ time: savedAt }}.`,
+                  );
+        return { title, detail };
+      }
+      const detail =
+        snapshotDigest === null
+          ? resolve(msg("It has no snapshot, so the changes made there are lost."))
+          : stoppedByT3 !== undefined
+            ? resolve(msg("Its files are saved."))
             : savedAt === null
               ? resolve(msg("Its last snapshot has its files. Later changes are lost."))
               : resolve(
                   msg`Its files are saved up to ${{ time: savedAt }}. Later changes are lost.`,
-                ),
-      };
+                );
+      return { title, detail };
+    }
     case "unreachable":
       return {
         title: resolve(msg("This sandbox doesn’t answer")),
@@ -358,6 +442,20 @@ export function computeConnectionNote(
       return null;
   }
 }
+
+/** Why T3 Code ended a sandbox itself. */
+export function computeStopReason(
+  stopped: NonNullable<ComputeBindingStatus["stoppedByT3"]>,
+  time: string,
+  resolve: M,
+): string {
+  return stopped.reason === "idle"
+    ? resolve(msg`Stopped ${{ time }} because nobody used it.`)
+    : resolve(msg`Stopped ${{ time }} when its threads were settled.`);
+}
+
+/** For a thread whose sandbox got none of the machine's skills. */
+export const NO_SANDBOX_SKILLS = msg("No skills in this sandbox");
 
 /** Files a snapshot leaves behind for their credential names. Git status does not miss them. */
 export function computeWithheldLabel(count: number, paths: readonly string[], resolve: M): string {
@@ -434,7 +532,7 @@ export function grantableTargets(
 
 /** Why a sandbox request failed and what to do next, in the active language. */
 export function computeFailureCopy(
-  { code, reason }: Pick<ComputeFailure, "code" | "reason">,
+  { code, reason, quota }: Pick<ComputeFailure, "code" | "reason" | "quota">,
   resolve: M,
 ): string {
   if (reason === "storage" && (code === "unavailable" || code === "unsupported_surface"))
@@ -508,7 +606,11 @@ export function computeFailureCopy(
         case "ttl":
           return resolve(msg("The spending limits don't cover that time."));
         case "quota":
-          return resolve(msg("That is more CPU, memory or disk than the budget allows."));
+          return quota === undefined
+            ? resolve(msg("That is more CPU, memory or disk than the budget allows."))
+            : resolve(
+                msg`No room for it. All sandboxes together may use ${{ limit: computeResourcesLabel(quota.limit, resolve) }}, and ${{ inUse: computeResourcesLabel(quota.inUse, resolve) }} is in use. This one needs ${{ asked: computeResourcesLabel(quota.asked, resolve) }}.`,
+              );
         default:
           return resolve(msg("That would pass the spending cap."));
       }

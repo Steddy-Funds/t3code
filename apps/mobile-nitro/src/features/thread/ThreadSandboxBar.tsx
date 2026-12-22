@@ -1,15 +1,15 @@
 import { useAtomValue } from "@effect/atom-react";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import {
-  type ComputeConnection,
-  computeConnection,
   computeConnectionNote,
   computeFailureCopy,
   computeNeedsAttention,
   computeProviderName,
   computeShortName,
   computeStateLabel,
+  computeStopReason,
   computeWithheldLabel,
+  NO_SANDBOX_SKILLS,
 } from "@t3tools/client-runtime/state/compute";
 import type {
   ComputeBinding,
@@ -23,7 +23,7 @@ import { useState } from "react";
 import { type ColorValue, Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
-import { computeEnvironment, useThreadCompute } from "../../state/compute.ts";
+import { computeEnvironment, savedAtLabel, useThreadCompute } from "../../state/compute.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { useOptionalAtomValue } from "../../state/optionalAtom.ts";
 import { peerLinkEnvironment } from "../../state/peerLinks.ts";
@@ -68,8 +68,8 @@ function BoundSandbox({
   const m = useMessages();
   const [expanded, setExpanded] = useState(false);
   const name = status.targetName;
-  const connection = computeConnection(status);
-  const attention = computeNeedsAttention(binding, connection);
+  const connection = status.connection;
+  const attention = computeNeedsAttention(binding, status);
   return (
     <View layout={{ gap: 4, paddingLeft: 4, paddingRight: 4, paddingBottom: 4 }}>
       <Pressable
@@ -92,8 +92,8 @@ function BoundSandbox({
         </Text>
         <Icon name={expanded ? "chevron.up" : "chevron.down"} size={10} color={theme.muted} />
       </Pressable>
-      <SandboxNote threadRef={threadRef} binding={binding} connection={connection} />
-      {expanded ? <SandboxDetails threadRef={threadRef} binding={binding} name={name} /> : null}
+      <SandboxNote threadRef={threadRef} status={status} binding={binding} />
+      {expanded ? <SandboxDetails threadRef={threadRef} status={status} binding={binding} /> : null}
     </View>
   );
 }
@@ -101,13 +101,14 @@ function BoundSandbox({
 /** What happened to a sandbox that is not ready, and what is saved of it. */
 function SandboxNote({
   threadRef: { environmentId, threadId },
+  status,
   binding,
-  connection,
 }: {
   readonly threadRef: ScopedThreadRef;
+  readonly status: ComputeBindingStatus;
   readonly binding: ComputeBinding;
-  readonly connection: ComputeConnection | undefined;
 }) {
+  const { connection, continues = false } = status;
   const theme = useTheme();
   const m = useMessages();
   const digest = binding.snapshotDigest;
@@ -123,21 +124,15 @@ function SandboxNote({
   const page = snapshot === null ? null : AsyncResult.getOrElse(snapshot, () => null);
   const note = computeConnectionNote(
     binding,
-    connection,
-    page &&
-      new Date(page.snapshot.verifiedAtMs).toLocaleString(undefined, {
-        month: "short",
-        day: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-      }),
+    status,
+    page && savedAtLabel(page.snapshot.verifiedAtMs),
     m,
   );
   return note ? (
     <View layout={{ gap: 2, paddingLeft: 20 }}>
       <Detail color={theme.foreground}>{note.title}</Detail>
       <Detail color={theme.muted}>{note.detail}</Detail>
-      {lost ? (
+      {lost && !continues ? (
         <Detail color={theme.muted}>
           {m(msg("To go on, move or return the thread in T3 Code on the web or desktop."))}
         </Detail>
@@ -148,15 +143,16 @@ function SandboxNote({
 
 function SandboxDetails({
   threadRef: { environmentId, threadId },
+  status,
   binding,
-  name,
 }: {
   readonly threadRef: ScopedThreadRef;
+  readonly status: ComputeBindingStatus;
   readonly binding: ComputeBinding;
-  readonly name: ComputeBindingStatus["targetName"];
 }) {
   const theme = useTheme();
   const m = useMessages();
+  const { targetName: name, stoppedByT3 } = status;
   const host = useHostLabel(environmentId, binding.environmentId) ?? m(msg("Another machine"));
   const digest = binding.snapshotDigest;
   const snapshot = useOptionalAtomValue(
@@ -171,12 +167,22 @@ function SandboxDetails({
   return (
     <View layout={{ gap: 4, paddingLeft: 20 }}>
       {name ? <Detail color={theme.muted}>{name}</Detail> : null}
-      <Detail color={theme.muted}>{`${computeProviderName(binding.provider, m)} · ${host}`}</Detail>
+      <Detail
+        color={theme.muted}
+      >{`${computeProviderName(binding.provider, m, status.adapterName)} · ${host}`}</Detail>
       {binding.roots.map((root) => (
         <Detail key={root} color={theme.muted}>
           {root}
         </Detail>
       ))}
+      {stoppedByT3 ? (
+        <Detail color={theme.muted}>
+          {computeStopReason(stoppedByT3, savedAtLabel(stoppedByT3.atMs), m)}
+        </Detail>
+      ) : null}
+      {binding.state === "bound" && binding.skillDigest === null ? (
+        <Detail color={theme.muted}>{m(NO_SANDBOX_SKILLS)}</Detail>
+      ) : null}
       {binding.failure ? (
         <Detail color={theme.danger}>{computeFailureCopy(binding.failure, m)}</Detail>
       ) : null}

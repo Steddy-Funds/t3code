@@ -4,6 +4,8 @@ import { awaitBound, createComputeEnvironmentAtoms } from "@t3tools/client-runti
 import { sessionDeniesScope } from "@t3tools/client-runtime/state/session";
 import {
   AuthComputeAdminScope,
+  type ComputeThreadStart,
+  type ComputeThreadStartInput,
   type EnvironmentId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
@@ -119,6 +121,24 @@ export function useThreadCompute({ environmentId, threadId }: ScopedThreadRef) {
   return useEnvironmentQueryData(
     supported ? computeEnvironment.binding({ environmentId, input: { threadId } }) : null,
   );
+}
+
+const threadStartAtom = ({
+  environmentId,
+  ...input
+}: ComputeThreadStartInput & { readonly environmentId: EnvironmentId }) =>
+  computeEnvironment.threadStart({ environmentId, input });
+
+const unsupportedAtom = Atom.make(false);
+
+/** Where a new thread like this one may run, or null where no sandbox can be made for it. */
+export function useNewThreadPlace(
+  thread: (ComputeThreadStartInput & { readonly environmentId: EnvironmentId }) | null,
+): ComputeThreadStart | null {
+  const supported = useAtomValue(
+    thread === null ? unsupportedAtom : computeSupportedAtom(thread.environmentId),
+  );
+  return useEnvironmentQueryData(thread !== null && supported ? threadStartAtom(thread) : null);
 }
 
 export const sandboxDialog = createThreadDialog<"move" | "return">("compute:dialog-thread");

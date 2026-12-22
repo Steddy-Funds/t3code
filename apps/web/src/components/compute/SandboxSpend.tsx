@@ -4,7 +4,6 @@ import {
   computeLeaseSeconds,
   computeOutcomeUnknown,
   computeProviderName,
-  computeResourcesLabel,
   computeShortName,
   formatMicros,
 } from "@t3tools/client-runtime/state/compute";
@@ -199,7 +198,7 @@ export function CreateSandboxForm({
           {
             rate,
             value: `${rate.adapterId}:${rate.product}`,
-            label: `${rate.product} · ${computeProviderName(adapter.provider, m)} · ${hostName(adapter.environmentId)}`,
+            label: `${rate.product} · ${computeProviderName(adapter.provider, m, adapter.name)} · ${hostName(adapter.environmentId)}`,
           },
         ]
       : [];
@@ -210,12 +209,16 @@ export function CreateSandboxForm({
   const diskBytes = parseAmount(disk, GIB);
   const resources =
     cpuMillicores && memoryBytes && diskBytes ? { cpuMillicores, memoryBytes, diskBytes } : null;
+  const inUse = inventory?.inUse;
   const overQuota =
     resources !== null &&
     policy !== undefined &&
-    (resources.cpuMillicores > policy.quota.cpuMillicores ||
-      resources.memoryBytes > policy.quota.memoryBytes ||
-      resources.diskBytes > policy.quota.diskBytes);
+    inUse !== undefined &&
+    (inUse.cpuMillicores + resources.cpuMillicores > policy.quota.cpuMillicores ||
+      inUse.memoryBytes + resources.memoryBytes > policy.quota.memoryBytes ||
+      inUse.diskBytes + resources.diskBytes > policy.quota.diskBytes)
+      ? { asked: resources, inUse, limit: policy.quota, sandboxes: 0 }
+      : undefined;
   const price = chosen ? computeCostMicros(chosen.rate.hourlyMicros, seconds) : 0;
   const allowed =
     chosen !== undefined &&
@@ -239,7 +242,7 @@ export function CreateSandboxForm({
       footer={
         <Button
           size="sm"
-          disabled={!allowed || resources === null || overQuota || pending}
+          disabled={!allowed || resources === null || overQuota !== undefined || pending}
           onClick={() => {
             if (chosen === undefined || resources === null) return;
             void send(
@@ -293,7 +296,10 @@ export function CreateSandboxForm({
           </div>
           {overQuota ? (
             <p role="alert" className="text-destructive">
-              {gt`The budget allows up to ${{ resources: computeResourcesLabel(policy.quota, m) }}.`}
+              {computeFailureCopy(
+                { code: "budget_exceeded", reason: "quota", quota: overQuota },
+                m,
+              )}
             </p>
           ) : null}
           <DurationField value={seconds} onChange={setSeconds} maxSeconds={policy.maxTtlSeconds} />

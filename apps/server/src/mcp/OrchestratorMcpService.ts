@@ -3539,15 +3539,21 @@ const make = Effect.gen(function* () {
       if (input.target !== undefined && environmentId !== undefined) {
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
+        if (input.place === "sandbox")
+          return yield* failure(
+            "invalid_request",
+            "A task for a linked machine runs on that machine, not in a sandbox. Omit place. Nothing was started.",
+          );
         // The task's child runs as an ordinary thread there; this thread keeps the task.
         const { taskId } = yield* remoteDelegation.delegate(scope, {
           ...input,
           ...(title === undefined ? {} : { title }),
           target: { ...input.target, environmentId },
         });
-        return yield* input.mode === "wait"
+        const task = yield* input.mode === "wait"
           ? awaitTask(scope, taskId, taskId, input.timeoutMs)
           : readTask(scope, taskId, false, true);
+        return { ...task, place: "machine" as const };
       }
       const { scope, parent } = yield* loadThreadCaller(callerScope, "delegate_task");
       if (

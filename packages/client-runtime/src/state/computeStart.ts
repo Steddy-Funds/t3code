@@ -95,6 +95,8 @@ export function computePlaceReason(
       return resolve(msg("Needs a first commit"));
     case "submodules":
       return resolve(msg("Not with Git submodules"));
+    case "repositories":
+      return resolve(msg("Not with several repositories"));
     case "subfolder":
       return resolve(msg("Only a repository’s top folder"));
     case "limits_ended":

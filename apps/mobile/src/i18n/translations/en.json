@@ -15267,5 +15267,6 @@
   "b2f0b69f3005fa52": "It cannot be started again from here.",
   "0a4b085e95686882": "Stopping ends what these threads run in it. Their files are saved first where possible, which can take two minutes.",
   "16d131ad0de999e7": "Stop sandbox",
-  "2de369b3318ad385": ["Stop ", ["sandbox"], "?"]
+  "2de369b3318ad385": ["Stop ", ["sandbox"], "?"],
+  "ecbe1d22c00cc6cf": "Not with several repositories"
 }

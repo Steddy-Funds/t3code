@@ -15518,5 +15518,6 @@
   "b2f0b69f3005fa52": "Ele não pode ser iniciado de novo por aqui.",
   "0a4b085e95686882": "Parar encerra o que estes threads executam nele. Os arquivos deles são salvos antes, se possível, o que pode levar dois minutos.",
   "16d131ad0de999e7": "Parar sandbox",
-  "2de369b3318ad385": ["Parar ", ["sandbox"], "?"]
+  "2de369b3318ad385": ["Parar ", ["sandbox"], "?"],
+  "ecbe1d22c00cc6cf": "Não com vários repositórios"
 }

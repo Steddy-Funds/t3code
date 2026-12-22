@@ -15381,5 +15381,6 @@
   "b2f0b69f3005fa52": "Den kan inte startas igen härifrån.",
   "0a4b085e95686882": "När den stoppas avslutas det som de här trådarna kör i den. Deras filer sparas först om det går, vilket kan ta två minuter.",
   "16d131ad0de999e7": "Stoppa sandlådan",
-  "2de369b3318ad385": ["Stoppa ", ["sandbox"], "?"]
+  "2de369b3318ad385": ["Stoppa ", ["sandbox"], "?"],
+  "ecbe1d22c00cc6cf": "Inte med flera repon"
 }

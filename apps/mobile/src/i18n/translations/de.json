@@ -15579,5 +15579,6 @@
   "b2f0b69f3005fa52": "Von hier aus lässt sie sich nicht wieder starten.",
   "0a4b085e95686882": "Das Stoppen beendet, was diese Threads darin ausführen. Ihre Dateien werden vorher nach Möglichkeit gespeichert, das kann zwei Minuten dauern.",
   "16d131ad0de999e7": "Sandbox stoppen",
-  "2de369b3318ad385": [["sandbox"], " stoppen?"]
+  "2de369b3318ad385": [["sandbox"], " stoppen?"],
+  "ecbe1d22c00cc6cf": "Nicht mit mehreren Repositorys"
 }

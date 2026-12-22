@@ -62,7 +62,7 @@ import {
 import { failure, fingerprint, ref } from "./Core.ts";
 import { newsText } from "./Launch.ts";
 import { closeEnded, recordStatus } from "./Jobs.ts";
-import { authorizeOperation, rawTarget } from "./Policy.ts";
+import { rawTarget } from "./Policy.ts";
 import { ownMachine, rawHost } from "./RawHost.ts";
 import { stopUnused, type Previews } from "./Reclaim.ts";
 import { admitRun, recordAttempt } from "./records/RunRecords.ts";
@@ -393,7 +393,6 @@ const fixture = Effect.fn("compute.fixture")(function* (
       grantScope: () => Effect.fail(failure("denied", "permission")),
       thisMachine: Effect.succeed("Workshop"),
       machines: () => Effect.succeed({ mayAsk: false, machines: [] }),
-      authorize: authorizeOperation,
     },
     workspaces: {
       approvedSkills: () => Effect.sync(() => state.skills),

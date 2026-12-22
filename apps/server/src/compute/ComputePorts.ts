@@ -18,7 +18,6 @@ import type {
   ComputeInlineOperation,
   ComputeJobEvent,
   ComputeMachine,
-  ComputeOperation,
   ComputeOperationId,
   ComputeProvision,
   ComputeRawTarget,
@@ -88,14 +87,6 @@ export interface ComputePolicyPort {
   readonly machines: (
     authority: ComputeAuthority,
   ) => Result<{ readonly mayAsk: boolean; readonly machines: ReadonlyArray<ComputeMachine> }>;
-  readonly authorize: (
-    authority: ComputeAuthority,
-    target: ComputeTargetRef,
-    operation: ComputeOperation,
-  ) => Result<{
-    readonly roots: ComputeRoots;
-    readonly raw: ComputeRawTarget | null;
-  }>;
 }
 
 export interface ComputeRoute {

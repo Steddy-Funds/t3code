@@ -23,6 +23,7 @@ import {
   sandboxScope,
 } from "./Core.ts";
 import { hasEnded } from "./Placement.ts";
+import { authorizeOperation } from "./Policy.ts";
 import { channel, liveTarget, type ControllerPorts } from "./Routing.ts";
 
 export const verifyAccess = Effect.fn("ComputeController.verifyAccess")(function* (
@@ -119,7 +120,7 @@ export function workspaceAccess(
       )
         return yield* failure("denied", "skill_bundle");
       if (command.kind === "dispatch") {
-        const allowed = yield* ports.policy.authorize(live, target, command.operation);
+        const allowed = yield* authorizeOperation(live, target, command.operation);
         if (allowed.raw || !roots.every((root) => allowed.roots.includes(root)))
           return yield* failure("denied", "roots");
       }

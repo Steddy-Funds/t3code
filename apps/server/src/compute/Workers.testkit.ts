@@ -209,10 +209,6 @@ export const makeWorkers = Effect.gen(function* () {
       grantScope: denied,
       thisMachine: Effect.succeed("Workshop"),
       machines: () => Effect.succeed({ mayAsk: false, machines: [] }),
-      authorize: (authority) =>
-        authority.grants.length
-          ? Effect.succeed({ raw: null, roots: [root] })
-          : Effect.fail(failure("denied", "grant")),
     },
     workspaces: {
       approvedSkills: () => Effect.succeed(null),

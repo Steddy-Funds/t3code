@@ -270,6 +270,12 @@ export interface ComputeWorkspacePort {
   ) => Result<ComputeWorkspace>;
   /** Puts a file attached to a message where jobs can read it, under `sandboxAttachmentPath`. */
   readonly attach: (access: ComputeWorkspaceAccess, attachment: ChatAttachment) => Result<void>;
+  /** Puts what a run left there too. Returns where jobs find it. */
+  readonly attachRunFile: (
+    access: ComputeWorkspaceAccess,
+    run: ComputeRunRecord,
+    file: "log" | "instructions",
+  ) => Result<string>;
   readonly context: (
     access: ComputeWorkspaceAccess,
     binding: ComputeBinding,

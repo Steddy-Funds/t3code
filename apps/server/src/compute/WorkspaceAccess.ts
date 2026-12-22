@@ -17,6 +17,7 @@ import type { ComputeActor, ComputeAuthority, ComputeWorkspaceAccess } from "./C
 import {
   failure,
   fingerprint,
+  lineage,
   openThread,
   operationId,
   publicResult,
@@ -76,6 +77,27 @@ export const isTaken = Effect.fn("ComputeController.isTaken")(function* (
       sameTarget(binding.target, target) &&
       binding.roots.some((root) => roots.includes(root)),
   );
+});
+
+/**
+ * Whether a thread that does no task for this one works in its sandbox, in a folder of its own. It
+ * runs commands as the same account, so it can read every file there.
+ */
+export const isAmongOthers = Effect.fn("ComputeController.isAmongOthers")(function* (
+  store: Store,
+  { threadId, target, workspaceId }: ComputeBinding,
+) {
+  const others = (yield* store.bindings.forTarget(target.targetId)).flatMap(
+    ({ value: { binding } }) =>
+      binding !== null &&
+      binding.state !== "blocked" &&
+      binding.workspaceId !== workspaceId &&
+      sameTarget(binding.target, target)
+        ? [binding.threadId]
+        : [],
+  );
+  const families = yield* Effect.forEach(others, (other) => lineage(store, other, "fork"));
+  return families.some((family) => !family.has(threadId));
 });
 
 export const checkBound = Effect.fn("ComputeController.checkBound")(function* (

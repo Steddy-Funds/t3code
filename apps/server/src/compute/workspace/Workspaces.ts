@@ -47,6 +47,7 @@ import {
   isRefused,
   skillIndex,
 } from "../skills/Bundle.ts";
+import { sandboxAttachmentPath } from "./Attach.ts";
 import { hashFile, openBlobs } from "./Blobs.ts";
 import { branchTip, importCommits, savedCommits } from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
@@ -499,8 +500,8 @@ const make = Effect.gen(function* () {
   const attachFile = Effect.fn("ComputeWorkspaces.attachFile")(function* (
     access: ComputeWorkspaceAccess,
     file: string,
+    name = path.basename(file),
   ) {
-    const name = path.basename(file);
     const key = [access.target.targetId, access.target.generation, name].join("/");
     if (attached.has(key)) return;
     const { size } = yield* fileSystem
@@ -582,6 +583,19 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const attachRunFile = Effect.fn("ComputeWorkspaces.attachRunFile")(function* (
+    access: ComputeWorkspaceAccess,
+    run: ComputeRunRecord,
+    file: "log" | "instructions",
+  ) {
+    const found = yield* runFile(run, file);
+    if (!found) return yield* failure("not_found", "digest");
+    const extension = file === "log" ? "jsonl" : "md";
+    const name = `sandbox-run-${fingerprint(run.attemptId).slice(0, 16)}-${file}.${extension}`;
+    yield* attachFile(access, found.path, name);
+    return sandboxAttachmentPath(name);
+  });
+
   return ComputeWorkspaces.of({
     prepare,
     capture,
@@ -593,6 +607,7 @@ const make = Effect.gen(function* () {
     push,
     restore,
     attach,
+    attachRunFile,
     context,
     approvedSkills,
     skillDisabled,

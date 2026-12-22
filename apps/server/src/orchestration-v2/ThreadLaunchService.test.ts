@@ -1056,9 +1056,7 @@ it.effect("starts a thread with what a run started with, or says before it that 
     },
     undefined,
     () =>
-      kept
-        ? Effect.succeed({ snapshotDigest: digest })
-        : Effect.fail(failure("not_found", "digest")),
+      Effect.succeed(kept ? { snapshotDigest: digest } : { removedFrom: "b".repeat(40) }),
   );
   const harness = makeSandboxFixture({
     adapters: [{ ...codexAdapter, computeV1: true }],
@@ -1099,6 +1097,7 @@ it.effect("starts a thread with what a run started with, or says before it that 
       refused.map(({ reason }) => reason),
       ["machine", "project", "removed"],
     );
+    assert.include(refused[2]?.message, "b".repeat(40));
     // Kept when it was checked, and gone when the sandbox was made.
     const late = yield* launches.launch({
       ...launchInput({

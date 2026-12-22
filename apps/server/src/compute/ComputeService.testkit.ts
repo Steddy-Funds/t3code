@@ -90,6 +90,7 @@ const untouched: ComputeService["Service"] = {
   runs: unexpected,
   runRequest: unexpected,
   runSource: unexpected,
+  openRunFile: unexpected,
   runFile: unexpected,
 };
 

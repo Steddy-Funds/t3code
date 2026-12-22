@@ -230,6 +230,7 @@ export const makeWorkers = Effect.gen(function* () {
       prepare: ({ workspaceId, target }) =>
         Effect.succeed({ workspaceId, target, roots: [root], revision: 1, snapshotDigest: null }),
       attach: () => Effect.void,
+      attachRunFile: () => Effect.succeed("/attached"),
       context: () => Effect.succeed({ instructions: "", skillIndex: "", skillDigest: null }),
       capture: ({ workspaceId, policyRevision }) =>
         Effect.succeed({

@@ -14,6 +14,7 @@ import {
   ComputeJobId,
   ComputeOperationId,
   ComputeTargetId,
+  ComputeWorkspaceId,
   EnvironmentId,
   EventId,
   NodeId,
@@ -244,6 +245,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     refuses: null as ComputeFailure | null,
     providerRefuses: null as ComputeFailure | null,
     allowCreate: true,
+    own: false,
     hourlyMicros: null as number | null,
     whileCreating: Effect.void,
     createdName: "created",
@@ -429,6 +431,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
             interactionMode: "default" as const,
             policyRevision: state.changing ? ++changes : 1,
             grants: state.revoked ? [] : live,
+            own: state.own,
           };
         }),
       grantScope: () => Effect.fail(failure("denied", "permission")),
@@ -461,6 +464,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
               snapshotDigest: null,
             }),
       attach: () => Effect.void,
+      attachRunFile: () => Effect.succeed("/attached"),
       context: () => Effect.succeed({ instructions: "", skillIndex: "", skillDigest: null }),
       capture: (access) =>
         Effect.as(
@@ -3471,6 +3475,40 @@ it.effect(
       assert.equal((yield* service.runRequest(other, run)).text, "Build it");
       assert.lengthOf(yield* service.runs(other, { threadId: otherId }), 1);
       assert.lengthOf(yield* service.runs(other, { threadId: otherId, beforeMs: now }), 0);
+
+      // Only one of the user's own threads opens what a run left, where nobody else can read it.
+      const open = { ...run, attemptId, file: "instructions" as const };
+      assert.deepEqual(yield* service.openRunFile(owner, open), { problem: "rights" });
+      assert.deepEqual(yield* service.openRunFile(admin, open), { problem: "rights" });
+      state.own = true;
+      assert.deepEqual(yield* service.openRunFile(owner, open), { path: "/attached" });
+      assert.deepEqual(yield* service.openRunFile(other, open), { path: "/run" });
+      assert.deepEqual(yield* service.openRunFile(owner, { ...open, file: "log" }), {
+        problem: "running",
+      });
+      const joins = (id: ThreadId) =>
+        store.bindings.insert({
+          threadId: id,
+          revision: 1,
+          binding: {
+            ...context.binding,
+            threadId: id,
+            workspaceId: ComputeWorkspaceId.make(id),
+          },
+        });
+      const task = ThreadId.make("task");
+      yield* store.delegations.insert({
+        threadId: task,
+        parentThreadId: threadId,
+        inheritedGrantIds: [],
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        createdAtMs: now,
+      });
+      yield* joins(task);
+      assert.deepEqual(yield* service.openRunFile(owner, open), { path: "/attached" });
+      yield* joins(ThreadId.make("stranger"));
+      assert.deepEqual(yield* service.openRunFile(owner, open), { problem: "shared" });
     }).pipe(Effect.provide(layer)),
 );
 

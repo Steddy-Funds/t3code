@@ -20,6 +20,7 @@ import {
   ComputeInlineOperation,
   type ComputeOperation,
   NonNegativeInt,
+  RunAttemptId,
   TrimmedNonEmptyString,
   type ComputeCommits,
   type ComputeFailure,
@@ -34,7 +35,7 @@ import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeService } from "./ComputeService.ts";
 import { failure } from "./Core.ts";
 import { NOT_A_SANDBOX } from "./Refusals.ts";
-import { RUNS_AT_A_TIME } from "./Runs.ts";
+import { RUNS_AT_A_TIME, type ComputeRunOpened } from "./Runs.ts";
 import { problemText } from "./workspace/Commits.ts";
 
 type Caller = Extract<ComputeActor, { kind: "thread" }>;
@@ -104,6 +105,14 @@ function broughtOut(found: ComputeCommits) {
   };
 }
 
+const NOT_OPENED: Record<Extract<ComputeRunOpened, { problem: string }>["problem"], string> = {
+  rights:
+    "Only a top-level thread with full access can open it. The user can save it from the run in its thread.",
+  running: "That run still goes on. Its log can be opened once it has ended.",
+  removed: "T3 Code no longer has it.",
+  shared:
+    "Another thread works in this sandbox and could read it too, and it may hold a key. The user can save it from the run in its thread, or ask a thread with a sandbox of its own.",
+};
 const isNotFound = ({ code }: ComputeFailure) => code === "not_found";
 
 const listedRun = ({ runtime, ...run }: ComputeRunRecord) => ({
@@ -266,13 +275,25 @@ export const computeTools = [
   ),
   tool(
     "read_compute_run",
-    "Read how one run in a sandbox was set up and ended: its `message` and model, the files, skills, instructions and permissions it started with, its jobs, outcome and cost. A run that was started again has several `attempts`, newest first. `removed` means that T3 Code no longer has it. `log` and `instructions` give only a size, since the user downloads them in the thread. For a run of another thread, pass that `threadId` too. To try a run again, give it to t3_thread_launch as `fromRun`.",
+    "Read how one run in a sandbox was set up and ended: its `message` and model, the files, skills, instructions and permissions it started with, its jobs, outcome and cost. A run that was started again has several `attempts`, newest first. `removed` means that T3 Code no longer has it. `log` and `instructions` give a size. Name them in `open` to get their paths, and search a log there instead of reading all of it: it has one JSON message a line, and may hold keys a command printed, so don't repeat those. It opens those of the newest attempt unless you pass another `attemptId`. For a run of another thread, pass that `threadId` too. To try a run again, give it to t3_thread_launch as `fromRun`.",
     Schema.Struct({
       runId: ComputeRunInput.fields.runId,
       threadId: Schema.optionalKey(ThreadId),
+      open: Schema.optionalKey(Schema.Array(Schema.Literals(["log", "instructions"]))),
+      attemptId: Schema.optionalKey(RunAttemptId),
     }),
-    Effect.fnUntraced(function* (s, a, input) {
+    Effect.fnUntraced(function* (s, a, { open = [], ...input }) {
       const { attempts, ...run } = yield* s.run(a, input);
+      const attemptId = input.attemptId ?? attempts[0]?.attemptId;
+      const files = attemptId ? [...new Set(open)].map((file) => ({ attemptId, file })) : [];
+      const opened = yield* Effect.forEach(files, ({ attemptId, file }) =>
+        s.openRunFile(a, { ...input, attemptId, file }).pipe(
+          Effect.map((found) => ({
+            file,
+            ...("problem" in found ? { problem: NOT_OPENED[found.problem] } : found),
+          })),
+        ),
+      );
       const request = yield* s
         .runRequest(a, input)
         .pipe(Effect.catchIf(isNotFound, () => Effect.succeed(null)));
@@ -283,6 +304,7 @@ export const computeTools = [
           ...(request.attachments && { attachments: request.attachments }),
           modelSelection: request.modelSelection,
         }),
+        ...(opened.length && { opened }),
         attempts,
       };
     }),

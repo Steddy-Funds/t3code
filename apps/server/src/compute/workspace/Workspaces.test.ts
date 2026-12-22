@@ -1515,7 +1515,7 @@ const machine = Effect.fn(function* (dir: string, folder: string) {
         events: () => Stream.die("a delivery started a process"),
         tunnel: () => Stream.die("a delivery started a process"),
       }),
-      deployHost(NodePath.join(dir, "deploys")),
+      deployHost(dir),
     ),
   );
   const scope = { kind: "raw" as const, target, roots: [folder], operations: ["exec" as const] };
@@ -1597,11 +1597,25 @@ describe("a delivery to a machine", () => {
         assert.equal(text(kept, "notes.db"), "the user's notes");
         assert.isFalse(exists(folder, "notes.db"));
 
-        // The same name, but another folder than the one that was delivered.
+        // T3 stopped between moving the last delivery away and putting the new one there.
+        const beside = (name: string) => NodePath.join(NodePath.dirname(folder), name);
+        const claims = NodePath.join(dir, "compute", "deploys", "folders");
+        const [claim = ""] = NodeFS.readdirSync(claims);
+        const [staging, aside] = [beside(".t3-deploy-half"), beside("notes.before-crash")];
+        NodeFS.rmSync(kept, { recursive: true });
+        NodeFS.renameSync(folder, aside);
+        write(staging, "run.sh", "ec");
+        const before = JSON.parse(text(claims, claim)) as object;
+        write(claims, claim, JSON.stringify({ ...before, staging, aside }));
+        assert.deepEqual(yield* deliver, { kind: "delivered", files: 3 });
+        assert.deepEqual(NodeFS.readdirSync(NodePath.dirname(folder)), ["notes"]);
+
+        // Another folder than the one that was delivered, though it can get the same inode number.
         NodeFS.rmSync(folder, { recursive: true });
-        write(NodePath.dirname(folder), "mine/own.txt", "the user's own");
-        NodeFS.renameSync(NodePath.join(NodePath.dirname(folder), "mine"), folder);
-        const refused = yield* deliver.pipe(Effect.flip);
+        write(folder, "own.txt", "the user's own");
+        const refused = yield* main
+          .send({ request }, yield* main.pack(access, "dist"))
+          .pipe(Effect.flip);
         assert.equal(`${refused.code} ${refused.reason}`, "busy roots");
         assert.deepEqual(NodeFS.readdirSync(folder), ["own.txt"]);
       }).pipe(Effect.provide(layerMain(dir)));
@@ -1616,7 +1630,7 @@ describe("a delivery to a machine", () => {
       write(home, "secret/key", "private");
       const request = yield* machine(dir, folder);
       type Entry = Pick<Tar.HeaderData, "path" | "type" | "linkpath">;
-      const deliver = Effect.fn(function* (entries: readonly Entry[], to = folder) {
+      const deliver = Effect.fn(function* (entries: readonly Entry[], to = folder, by = request) {
         const content = Buffer.from("planted");
         const bytes = Buffer.concat([
           ...entries.flatMap((entry) => {
@@ -1630,8 +1644,8 @@ describe("a delivery to a machine", () => {
         ]);
         const id = digest(bytes);
         const base64 = bytes.toString("base64");
-        yield* request({ kind: "stageBlob", digest: id, offset: 0, base64, final: true });
-        const { code, reason } = yield* request({ kind: "deliver", digest: id, folder: to }).pipe(
+        yield* by({ kind: "stageBlob", digest: id, offset: 0, base64, final: true });
+        const { code, reason } = yield* by({ kind: "deliver", digest: id, folder: to }).pipe(
           Effect.flip,
         );
         return `${code} ${reason}`;
@@ -1653,6 +1667,12 @@ describe("a delivery to a machine", () => {
         outside,
       );
       assert.equal(yield* deliver([{ path: "ok" }], NodePath.join(home, "secret")), "denied grant");
+      // Where T3 remembers which folders it may replace.
+      const own = NodePath.join(dir, "compute", "deploys", "more");
+      assert.equal(
+        yield* deliver([{ path: "ok" }], own, yield* machine(dir, own)),
+        "invalid_request roots",
+      );
       assert.deepEqual(NodeFS.readdirSync(home), ["secret"]);
       assert.deepEqual(NodeFS.readdirSync(NodePath.join(home, "secret")), ["key"]);
     }).pipe(Effect.scoped),

@@ -51,17 +51,19 @@ export function rawHost(
       request: (request) => {
         if (!allows(request)) return Effect.fail(failure("denied", "grant"));
         const { context, command } = request;
+        const [folder] = context.roots;
         if (command.kind === "dispatch" && !("jobId" in command)) {
           if (command.operation.kind === "skill") return Effect.fail(failure("denied", "grant"));
           return files(context.roots, command.operation);
         }
         if (
-          command.kind === "fetchBlob" ||
-          command.kind === "stageBlob" ||
-          command.kind === "deliver"
+          folder !== undefined &&
+          (command.kind === "fetchBlob" ||
+            command.kind === "stageBlob" ||
+            command.kind === "deliver")
         )
           return (
-            deploy?.(principal, command) ?? Effect.fail(failure("unsupported_surface", "workspace"))
+            deploy?.(principal, folder, command) ?? Effect.fail(failure("unsupported_surface", "workspace"))
           );
         return exec?.request(request) ?? Effect.fail(failure("denied", "grant"));
       },

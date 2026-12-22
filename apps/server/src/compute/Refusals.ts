@@ -201,8 +201,14 @@ function explainDeploy({ code, reason }: Refused) {
       );
     case "invalid_request roots":
       return forAgent(
-        "Name the folder on the machine by its full path, without symbolic links in it. Folders that hold logins, such as .ssh, are refused.",
+        "Name the folder on the machine by its full path, without symbolic links in it. Folders that hold logins, such as .ssh, and T3's own are refused.",
       );
+    case "invalid_request workspace":
+      return forAgent(
+        "Nothing was changed on the machine. Its disk takes upper and lower case for the same, and two names in there differ only in that. Rename one and call again.",
+      );
+    case "snapshot_mismatch digest":
+      return forAgent("The copy did not arrive whole, so nothing was changed. Call again.");
     case "invalid_request quota":
       return forAgent(
         "That is over 2 GB or 200,000 files. Deploy only what the machine needs to run it.",

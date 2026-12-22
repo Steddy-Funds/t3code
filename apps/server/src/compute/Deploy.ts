@@ -9,10 +9,10 @@ import type {
 import { ComputeGrantId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import type * as Semaphore from "effect/Semaphore";
+import * as Semaphore from "effect/Semaphore";
 
 import type { ComputeActor } from "./ComputePorts.ts";
-import { failure, openThread, operationId, publicResult, ref } from "./Core.ts";
+import { failure, fingerprint, openThread, operationId, publicResult, ref } from "./Core.ts";
 import { machineNamed } from "./MachineAccess.ts";
 import { validGrantRoot } from "./Policy.ts";
 import { rawChannel, type ControllerPorts } from "./Routing.ts";
@@ -37,6 +37,13 @@ export function deployments(
   lockOf: (id: ComputeWorkspaceId) => Semaphore.Semaphore,
 ) {
   const { store, policy, workspaces } = ports;
+  const turns = new Map<string, Semaphore.Semaphore>();
+  /** Two at once to one folder: the later call packs after the first is there, so it wins. */
+  const turnOf = (key: string) => {
+    const turn = turns.get(key) ?? Semaphore.makeUnsafe(1);
+    turns.set(key, turn);
+    return turn;
+  };
 
   /**
    * The right to fill this one folder on that machine, and no more. It comes from access a person
@@ -78,12 +85,11 @@ export function deployments(
     return { channel: yield* rawChannel(ports, only, target), authority, target, atMs: now };
   });
 
-  const deploy = Effect.fn("ComputeService.deploy")(function* (
+  const copy = Effect.fn("ComputeController.deliver")(function* (
     actor: ComputeActor,
     input: ComputeDeployInput,
   ) {
     const { threadId, bindingRevision, path, folder } = input;
-    if (!validGrantRoot(folder)) return yield* failure("invalid_request", "roots");
     const authority = yield* policy.resolve(actor, threadId);
     const binding = yield* checkBound(ports, authority, bindingRevision);
     let right = yield* rightTo(actor, input);
@@ -128,6 +134,17 @@ export function deployments(
       sizeBytes: packed.sizeBytes,
       ...(kept && { kept }),
     } satisfies ComputeDeployment;
+  });
+
+  const deploy = Effect.fn("ComputeService.deploy")(function* (
+    actor: ComputeActor,
+    input: ComputeDeployInput,
+  ) {
+    const { threadId, folder } = input;
+    if (!validGrantRoot(folder)) return yield* failure("invalid_request", "roots");
+    const { target } = yield* rightTo(actor, input);
+    const turn = turnOf(fingerprint([threadId, target.targetId, folder]));
+    return yield* turn.withPermit(copy(actor, input));
   }, publicResult);
   return { deploy };
 }

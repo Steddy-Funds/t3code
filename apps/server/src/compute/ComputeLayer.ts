@@ -9,7 +9,7 @@ import { AuthSessionRepository } from "../persistence/AuthSessions.ts";
 import { AGENT_THREAD_ENV } from "../preview/PortScanner.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import * as Controller from "./Controller.ts";
-import { deployHost, deploysDirectory } from "./DeployHost.ts";
+import { deployHost } from "./DeployHost.ts";
 import * as Drivers from "./Drivers.ts";
 import * as Policy from "./Policy.ts";
 import { ownMachine, rawHost } from "./RawHost.ts";
@@ -34,7 +34,7 @@ export const layer = Controller.layer(
         rawHost(
           (yield* HostProcess.Platform) !== "win32",
           supervisor.channel,
-          deployHost(deploysDirectory(yield* ServerConfig)),
+          deployHost((yield* ServerConfig).stateDir),
         ),
       ),
       drivers: yield* Drivers.ComputeDrivers,

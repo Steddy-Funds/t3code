@@ -5,6 +5,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as NodeCrypto from "node:crypto";
+import type * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as Tar from "tar";
@@ -13,15 +14,11 @@ import { digest, failure, fingerprint, isFailure } from "./Core.ts";
 import { inside } from "./worker/Files.ts";
 import { isMissing, openBlobs, sizeLimit } from "./workspace/Blobs.ts";
 
-/** One for both ways in, from this server's threads and from a linked one's. */
-export const deploysDirectory = ({ stateDir }: { readonly stateDir: string }) =>
-  NodePath.join(stateDir, "compute", "deploys");
-
 const entryLimit = 200_000;
 const DAY = 24 * 60 * 60_000;
 
-/** What a delivery left at a path. A folder with another inode there is somebody else's. */
-const Delivery = Schema.Struct({ inode: Schema.String, content: Schema.String });
+/** What a delivery left at a path. A folder with another identity there is somebody else's. */
+const Delivery = Schema.Struct({ identity: Schema.String, content: Schema.String });
 type Delivery = typeof Delivery.Type;
 const Claim = Schema.Struct({
   folder: Schema.String,
@@ -29,6 +26,8 @@ const Claim = Schema.Struct({
   deliveries: Schema.Array(Delivery),
   /** Removed next time if a crash left it. */
   staging: Schema.NullOr(Schema.String),
+  /** Where the last delivery is while the new one takes its place. */
+  aside: Schema.NullOr(Schema.String),
 });
 type Claim = typeof Claim.Type;
 const readClaim = Schema.decodeUnknownSync(Schema.fromJsonString(Claim));
@@ -36,12 +35,12 @@ const readClaim = Schema.decodeUnknownSync(Schema.fromJsonString(Claim));
 const codeOf = (error: unknown) =>
   error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "";
 
+const isFull = (error: unknown) => ["ENOSPC", "EDQUOT"].includes(codeOf(error));
+
 function explained(error: unknown) {
   if (isFailure(error)) return error;
+  if (isFull(error)) return failure("no_capacity", "quota");
   switch (codeOf(error)) {
-    case "ENOSPC":
-    case "EDQUOT":
-      return failure("no_capacity", "quota");
     case "EACCES":
     case "EPERM":
     case "EROFS":
@@ -121,7 +120,11 @@ async function unpack(file: string, folder: string) {
     const real = await NodeFSP.realpath(NodePath.join(folder, path)).catch(() => null);
     if (!real || !inside(folder, real)) throw unsafe();
   }
+  return [...entries].filter(([path, entry]) => !entry.folder && !ignored(path)).length;
 }
+
+// Finder leaves one in each folder that is looked at.
+const ignored = (path: string) => NodePath.basename(path) === ".DS_Store";
 
 /** Tells whether anyone changed something in a folder since, without reading its files. */
 async function contentOf(folder: string) {
@@ -129,8 +132,7 @@ async function contentOf(folder: string) {
   let count = 0;
   const walk = async (at: string) => {
     for (const name of (await NodeFSP.readdir(NodePath.join(folder, at))).sort()) {
-      // Finder leaves one in each folder that is looked at.
-      if (name === ".DS_Store") continue;
+      if (ignored(name)) continue;
       const path = at ? `${at}/${name}` : name;
       const absolute = NodePath.join(folder, path);
       const stats = await NodeFSP.lstat(absolute);
@@ -148,37 +150,51 @@ async function contentOf(folder: string) {
   return { digest: fingerprint(found), files: count };
 }
 
-const inodeOf = async (path: string) => String((await NodeFSP.lstat(path, { bigint: true })).ino);
-
-/** The delivery a new one would replace, or null for a free path. Anyone's files are refused. */
-async function replaceable(folder: string, deliveries: readonly Delivery[]) {
-  const stats = await NodeFSP.lstat(folder).catch((error: unknown) => {
+const found = (path: string) =>
+  NodeFSP.lstat(path, { bigint: true }).catch((error: unknown) => {
     if (isMissing(error)) return null;
     throw error;
   });
+
+/** With its birth, because a file system gives the number of a deleted folder to the next one. */
+const identityOf = ({ ino, birthtimeNs }: NodeFS.BigIntStats) => `${ino}-${birthtimeNs}`;
+
+/** The delivery a new one would replace, or null for a free path. Anyone's files are refused. */
+async function replaceable(folder: string, deliveries: readonly Delivery[]) {
+  const stats = await found(folder);
   if (!stats) return null;
   if (!stats.isDirectory()) throw failure("busy", "roots");
-  const inode = await inodeOf(folder);
-  const known = deliveries.find((delivery) => delivery.inode === inode);
+  const known = deliveries.find(({ identity }) => identity === identityOf(stats));
   if (!known && (await NodeFSP.readdir(folder)).length) throw failure("busy", "roots");
   return known ?? null;
 }
 
 /** Refuses a path that leads through a link, so that the folder is where its name says. */
-async function openParent(folder: string) {
-  const parent = NodePath.dirname(folder);
-  let existing = parent;
+async function checkParent(folder: string) {
+  let existing = NodePath.dirname(folder);
   for (;;) {
     const real = await NodeFSP.realpath(existing).catch((error: unknown) => {
       if (isMissing(error)) return null;
       throw error;
     });
     if (real !== null && real !== existing) throw failure("invalid_request", "roots");
-    if (real !== null) break;
+    if (real !== null) return;
     existing = NodePath.dirname(existing);
   }
-  await NodeFSP.mkdir(parent, { recursive: true });
-  if ((await NodeFSP.realpath(parent)) !== parent) throw failure("invalid_request", "roots");
+}
+
+/** Files that a failed extraction still writes can appear while this removes them. */
+const remove = (path: string) =>
+  NodeFSP.rm(path, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
+
+/** Removes what a delivery replaced, or keeps it beside the folder if anything in it changed. */
+async function settle(aside: string, content: string | undefined, staging: string) {
+  const now = await contentOf(aside).catch(() => null);
+  if (now?.digest !== content) return aside;
+  // Under the name that is removed next time, so that a crash leaves no half of it as if kept.
+  await NodeFSP.rename(aside, staging);
+  await remove(staging);
+  return undefined;
 }
 
 /** By folder, for every caller in this process. A caller that gave up leaves its work running. */
@@ -198,17 +214,18 @@ type DeployCommand = Extract<ComputeWorkerCommand, { kind: "fetchBlob" | "stageB
 
 /**
  * Takes files for this machine. It replaces only a folder that is empty or that it put there
- * itself, which it remembers in `directory` and not in the folder, where anyone could claim so.
+ * itself, which it remembers in T3's own state and not in the folder, where anyone could claim so.
  */
-export function deployHost(directory: string) {
+export function deployHost(stateDir: string) {
+  const directory = NodePath.join(stateDir, "compute", "deploys");
   const staged = NodePath.join(directory, "staged");
   const claimPath = (folder: string) =>
     NodePath.join(directory, "folders", `${digest(folder)}.json`);
-  const claimOf = async (folder: string) => {
+  const claimOf = async (folder: string): Promise<Claim> => {
     try {
       return readClaim(await NodeFSP.readFile(claimPath(folder), "utf8"));
     } catch (error) {
-      if (isMissing(error)) return null;
+      if (isMissing(error)) return { folder, deliveries: [], staging: null, aside: null };
       throw error;
     }
   };
@@ -219,45 +236,60 @@ export function deployHost(directory: string) {
     await NodeFSP.rename(`${path}.part`, path);
   };
 
+  /** Refuses a folder that can't be filled. It changes nothing, so it can come before the copy. */
+  const check = async (folder: string, deliveries: readonly Delivery[]) => {
+    await NodeFSP.mkdir(directory, { recursive: true, mode: 0o700 });
+    if (inside(await NodeFSP.realpath(stateDir), folder)) throw failure("invalid_request", "roots");
+    await checkParent(folder);
+    return replaceable(folder, deliveries);
+  };
+
+  /** Puts right what a crash left of the last delivery. Returns where it keeps changed files. */
+  const recover = async ({ folder, deliveries, staging, aside }: Claim) => {
+    if (staging) await remove(staging);
+    if (!aside || !staging || !(await found(aside))) return undefined;
+    const there = await found(folder);
+    if (!there) await NodeFSP.rename(aside, folder);
+    else if (deliveries.at(-1)?.identity === identityOf(there))
+      return settle(aside, deliveries[0]?.content, staging);
+    return undefined;
+  };
+
   const deliver = async (folder: string, archive: string) => {
-    const claim = await claimOf(folder);
-    const known = claim?.deliveries ?? [];
-    if (claim?.staging) await NodeFSP.rm(claim.staging, { recursive: true, force: true });
-    await openParent(folder);
-    await replaceable(folder, known);
-    const staging = NodePath.join(
-      NodePath.dirname(folder),
-      `.t3-deploy-${NodeCrypto.randomUUID()}`,
-    );
-    await writeClaim({ folder, deliveries: known, staging });
+    const before = await claimOf(folder);
+    const { deliveries } = before;
+    let kept = await recover(before);
+    await check(folder, deliveries);
+    const parent = NodePath.dirname(folder);
+    await NodeFSP.mkdir(parent, { recursive: true });
+    const staging = NodePath.join(parent, `.t3-deploy-${NodeCrypto.randomUUID()}`);
+    await writeClaim({ folder, deliveries, staging, aside: null });
     try {
       await NodeFSP.mkdir(staging, { mode: 0o755 });
-      await unpack(archive, staging);
+      const sent = await unpack(archive, staging);
       const { digest: content, files } = await contentOf(staging);
-      const made = { inode: await inodeOf(staging), content };
+      // A disk that takes `Read.me` and `read.me` for one file keeps only the last of them.
+      if (files !== sent) throw failure("invalid_request", "workspace");
+      const made = { identity: identityOf(await NodeFSP.lstat(staging, { bigint: true })), content };
       // Unpacking can take minutes, so what is there now decides.
-      await openParent(folder);
-      const last = await replaceable(folder, known);
-      await writeClaim({ folder, deliveries: last ? [last, made] : [made], staging });
+      const last = await check(folder, deliveries);
       const stamp = DateTime.formatIso(DateTime.nowUnsafe()).replace(/[:.]/g, "-");
-      const aside = `${folder}.before-${stamp}`;
-      if (last) await NodeFSP.rename(folder, aside);
+      const aside = last && `${folder}.before-${stamp}`;
+      await writeClaim({ folder, deliveries: last ? [last, made] : [made], staging, aside });
+      if (aside) await NodeFSP.rename(folder, aside);
       try {
         await NodeFSP.rename(staging, folder);
       } catch (error) {
-        if (last) await NodeFSP.rename(aside, folder);
+        if (aside) await NodeFSP.rename(aside, folder);
         throw ["ENOTEMPTY", "EEXIST", "ENOTDIR"].includes(codeOf(error))
           ? failure("busy", "roots")
           : error;
       }
-      await writeClaim({ folder, deliveries: [made], staging: null }).catch(() => undefined);
-      if (!last) return { files };
-      const now = await contentOf(aside).catch(() => null);
-      if (now?.digest !== last.content) return { files, kept: aside };
-      await NodeFSP.rm(aside, { recursive: true, force: true }).catch(() => undefined);
-      return { files };
+      if (aside) kept = (await settle(aside, last.content, staging).catch(() => aside)) ?? kept;
+      await writeClaim({ folder, deliveries: [made], staging, aside: null }).catch(() => undefined);
+      return { files, ...(kept && { kept }) };
     } finally {
-      await NodeFSP.rm(staging, { recursive: true, force: true });
+      await remove(staging);
     }
   };
 
@@ -266,18 +298,22 @@ export function deployHost(directory: string) {
     for (const name of await NodeFSP.readdir(staged).catch(() => [])) {
       const store = NodePath.join(staged, name);
       const stats = await NodeFSP.stat(store).catch(() => null);
-      if (stats && stats.mtimeMs < beforeMs)
-        await NodeFSP.rm(store, { recursive: true, force: true });
+      if (stats && stats.mtimeMs < beforeMs) await remove(store);
     }
   };
 
   const run = async (
     principal: ComputeDigest,
+    folder: string,
     command: DeployCommand,
     nowMs: number,
   ): Promise<ComputeWorkerResult> => {
-    if (command.kind === "fetchBlob") await clearOld(nowMs - DAY);
-    const blobs = await openBlobs(NodePath.join(staged, principal));
+    if (command.kind === "fetchBlob") {
+      await clearOld(nowMs - DAY);
+      await check(folder, (await claimOf(folder)).deliveries);
+    }
+    const store = NodePath.join(staged, fingerprint([principal, folder]));
+    const blobs = await openBlobs(store);
     const { digest: id } = command;
     switch (command.kind) {
       case "fetchBlob": {
@@ -287,26 +323,37 @@ export function deployHost(directory: string) {
       }
       case "stageBlob": {
         const { offset, base64, final } = command;
-        await blobs.stage(id, offset, Buffer.from(base64, "base64"), final);
+        await blobs.stage(id, offset, Buffer.from(base64, "base64"), final).catch(async (error) => {
+          if (isFull(error)) await remove(store);
+          throw error;
+        });
         return { kind: "ack" };
       }
-      case "deliver":
-        return inTurn(command.folder, async () => {
-          if ((await blobs.size(id)) === null) throw failure("snapshot_mismatch", "digest");
-          const delivered = await deliver(command.folder, blobs.path(id));
-          await NodeFSP.rm(blobs.path(id), { force: true });
-          return { kind: "delivered", ...delivered };
+      case "deliver": {
+        // Taken at once: a call repeated after a lost answer sends its own while this one works.
+        const archive = `${blobs.path(id)}.${NodeCrypto.randomUUID()}`;
+        await NodeFSP.rename(blobs.path(id), archive).catch((error: unknown) => {
+          throw isMissing(error) ? failure("snapshot_mismatch", "digest") : error;
         });
+        return inTurn(folder, async () => {
+          try {
+            return { kind: "delivered", ...(await deliver(folder, archive)) };
+          } finally {
+            await remove(archive);
+          }
+        });
+      }
     }
   };
 
   return Effect.fn("DeployHost.request")(function* (
     principal: ComputeDigest,
+    folder: string,
     command: DeployCommand,
   ) {
     const now = yield* Clock.currentTimeMillis;
     return yield* Effect.tryPromise({
-      try: () => run(principal, command, now),
+      try: () => run(principal, folder, command, now),
       catch: explained,
     });
   });

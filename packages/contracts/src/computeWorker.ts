@@ -341,11 +341,17 @@ export const ComputeRawPeerRequest = Schema.Struct({
         case "terminal":
         case "cancel":
         case "inspect":
+          return scope.operations.includes("exec");
+        // Files go to one folder, named from the first piece on.
         case "fetchBlob":
         case "stageBlob":
-          return scope.operations.includes("exec");
+          return scope.operations.includes("exec") && context.roots.length === 1;
         case "deliver":
-          return scope.operations.includes("exec") && context.roots.includes(command.folder);
+          return (
+            scope.operations.includes("exec") &&
+            context.roots.length === 1 &&
+            context.roots[0] === command.folder
+          );
         default:
           return false;
       }

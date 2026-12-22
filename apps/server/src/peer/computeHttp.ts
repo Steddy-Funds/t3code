@@ -21,7 +21,7 @@ import * as Stream from "effect/Stream";
 import { EnvironmentAuth } from "../auth/EnvironmentAuth.ts";
 import { ComputeStore } from "../compute/ComputeStore.ts";
 import { failure, fingerprint } from "../compute/Core.ts";
-import { deployHost, deploysDirectory } from "../compute/DeployHost.ts";
+import { deployHost } from "../compute/DeployHost.ts";
 import { ComputeDrivers } from "../compute/Drivers.ts";
 import { rawHost } from "../compute/RawHost.ts";
 import { makeSupervisor } from "../compute/worker/Supervisor.ts";
@@ -160,7 +160,7 @@ export const layer = routes(
       raw: rawHost(
         processJobs,
         supervisor.channel,
-        deployHost(deploysDirectory(yield* ServerConfig)),
+        deployHost((yield* ServerConfig).stateDir),
       ),
     };
   }),

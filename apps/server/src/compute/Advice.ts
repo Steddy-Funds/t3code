@@ -56,6 +56,9 @@ export interface ComputeAdvice {
         readonly ttlSeconds: number;
         readonly hourlyUsd: number;
         readonly maxCostMicros: number;
+        /** Part of `maxCostMicros`: the start itself costs money. */
+        readonly startUsd?: number;
+        readonly note?: string;
       };
 }
 
@@ -123,6 +126,10 @@ export function advice(
         ttlSeconds,
         hourlyUsd: usd(rate.hourlyMicros),
         maxCostMicros,
+        ...("startMicros" in next && {
+          startUsd: usd(next.startMicros),
+          note: "The provider's plan has no included start left, so starting this one costs `startUsd` beyond its hours. The user allows that. Where a sandbox above has room, use it instead.",
+        }),
       },
     };
   }, publicResult);

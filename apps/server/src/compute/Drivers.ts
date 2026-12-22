@@ -709,7 +709,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       return found.flat();
     }),
 
-    create: Effect.fn("ComputeDrivers.create")(function* (route, input) {
+    create: Effect.fn("ComputeDrivers.create")(function* (route, input, pay) {
       const { adapterId } = route.adapter;
       yield* stored;
       const provider = yield* supported(route, "create");
@@ -726,19 +726,23 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       let sent = false;
       creating.add(mark);
       const row = yield* provider
-        .create(input, ttlSeconds, (name) =>
-          Effect.gen(function* () {
-            // An earlier create with this mark may still be under way at the provider.
-            if (claims.has(name)) return yield* failure("request_conflict", "idempotency");
-            const claim: Claim = { adapterId, name, expiresAtMs };
-            claims.set(name, claim);
-            yield* save.pipe(
-              Effect.tapError(() => Effect.sync(() => claims.delete(name))),
-              Effect.mapError(() => noStorage),
-            );
-            yield* expireClaim(claim);
-            sent = true;
-          }),
+        .create(
+          input,
+          ttlSeconds,
+          (name) =>
+            Effect.gen(function* () {
+              // An earlier create with this mark may still be under way at the provider.
+              if (claims.has(name)) return yield* failure("request_conflict", "idempotency");
+              const claim: Claim = { adapterId, name, expiresAtMs };
+              claims.set(name, claim);
+              yield* save.pipe(
+                Effect.tapError(() => Effect.sync(() => claims.delete(name))),
+                Effect.mapError(() => noStorage),
+              );
+              yield* expireClaim(claim);
+              sent = true;
+            }),
+          pay,
         )
         .pipe(
           // Alone, `unavailable` reads as a lost answer and would keep the money reserved.

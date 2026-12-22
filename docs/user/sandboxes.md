@@ -31,6 +31,10 @@ A Boat plan includes a number of starts a day and hours a month. The provider's 
 
 When 100 starts of the day are left, T3 Code keeps them for threads you start yourself, also when the agent goes on or creates a sandbox there. Agents' tasks, threads that agents or schedules start and threads of linked machines use the next provider in your list. If none has a start, they fail with the reason, and with the time of the next start where the provider tells. Write in such a thread and it starts again, with one of the kept starts. On a plan with fewer than 200 starts a day, half of them are kept.
 
+Once a plan has no starts left, new sandboxes there wait until it has some again. If you have money in your Boat wallet, you can let T3 Code pay for more: open the provider in **Settings → Compute** and turn on **Use extra starts that cost money**. Set the most for one start, since Boat's price rises with how many you use, and the most for a calendar month (UTC). The page shows what this month's have cost.
+
+T3 Code still uses starts that a plan includes first, those of your other providers too, and stops quiet sandboxes first if there is no room. The price counts toward your spending limits with the sandbox's hours. T3 Code pays only from the wallet: if Boat would put the start on an invoice, or doesn't say what it costs, nothing starts. It never changes your billing settings at Boat. When something else uses the same Boat account at the same moment, it can take the last included start, and Boat then takes the price of one start from your wallet.
+
 If Docker Sandboxes can open a browser on the host, T3 Code creates nothing. Run this on that machine, then choose **Check again**:
 
 ```bash

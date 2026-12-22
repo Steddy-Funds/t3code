@@ -4,6 +4,7 @@ import {
   type ComputeBudget,
   type ComputeCaptureExceptions,
   type ComputeEligibleTarget,
+  type ComputeExtraStart,
   ComputeFailure,
   ComputeFailureCode,
   ComputeFailureReason,
@@ -432,6 +433,28 @@ export function computeNoStartsLabel(
   return provider === null
     ? resolve(msg`The provider’s plan has no starts left until ${{ time }}`)
     : resolve(msg`${{ provider }}’s plan has no starts left until ${{ time }}`);
+}
+
+/** What a start past the plan costs, and which limit is in its way. */
+export function computeExtraStartLabel(
+  { micros, limit }: ComputeExtraStart,
+  resolve: M,
+): string {
+  const price = formatMicros(micros);
+  if (limit === undefined) return resolve(msg`The next start costs ${{ price }}.`);
+  const [used, most] = [formatMicros(limit.usedMicros), formatMicros(limit.limitMicros)];
+  switch (limit.kind) {
+    case "price":
+      return resolve(msg`The next start costs ${{ price }}, and the most for one is ${{ most }}.`);
+    case "month":
+      return resolve(
+        msg`The next start costs ${{ price }}. This month ${{ used }} of ${{ most }} for extra starts is spent.`,
+      );
+    case "spending":
+      return resolve(
+        msg`The next start costs ${{ price }}. ${{ used }} of ${{ most }} is spent or reserved.`,
+      );
+  }
 }
 
 export function computeResourcesLabel(resources: ComputeResources, resolve: M): string {
@@ -1030,7 +1053,8 @@ export function computeFailureCopy(
     reason,
     quota,
     startsAgainAtMs,
-  }: Pick<ComputeFailure, "code" | "reason" | "quota" | "startsAgainAtMs">,
+    extraStart,
+  }: Pick<ComputeFailure, "code" | "reason" | "quota" | "startsAgainAtMs" | "extraStart">,
   resolve: M,
 ): string {
   if (reason === "storage" && (code === "unavailable" || code === "unsupported_surface"))
@@ -1130,7 +1154,9 @@ export function computeFailureCopy(
           : reason === "roots"
             ? resolve(msg("That sandbox already holds another thread's files."))
             : reason === "rate"
-              ? computeNoStartsLabel(null, startsAgainAtMs, resolve)
+              ? extraStart
+                ? computeExtraStartLabel(extraStart, resolve)
+                : computeNoStartsLabel(null, startsAgainAtMs, resolve)
               : resolve(msg("Another sandbox change is in progress. Try again in a moment."));
     case "not_found":
       return resolve(msg("That no longer exists."));

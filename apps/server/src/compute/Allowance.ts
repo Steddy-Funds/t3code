@@ -15,6 +15,7 @@ import { boatSize } from "./boat/BoatDriver.ts";
 import { failure, taskParent, type Store } from "./Core.ts";
 import { dimensions, LEAST, providerBudgets } from "./Placement.ts";
 import { takesNew, transport, type ControllerPorts } from "./Routing.ts";
+import type { NoStarts } from "./SandboxProvider.ts";
 
 const GIB = 1024 ** 3;
 const WANTED = { cpuMillicores: 2000, memoryBytes: 4 * GIB, diskBytes: 10 * GIB };
@@ -107,6 +108,44 @@ export const capProblem = (
   return over(own.usedMicros, own.capMicros, renewalOf(own) ?? policy.endsAtMs);
 };
 
+/** Whether a provider has starts past its plan that T3 can pay for. */
+export const sellsStarts = (provider: ComputeProvider) => provider === "boat";
+
+/** What those have cost this month, with what is still reserved for them. */
+export const extraStartsSpent = Effect.fn("ComputeAllowance.extraStartsSpent")(function* (
+  store: Store,
+  adapterId: ComputeAdapterId,
+) {
+  const { startsAtMs } = monthAt(0, yield* Clock.currentTimeMillis);
+  const paid = yield* store.operations.paidStarts(adapterId, startsAtMs);
+  return paid.reduce((sum, { value }) => sum + (value.quote?.start?.micros ?? 0), 0);
+});
+
+/** Holds the price of a start against what an administrator allows, and leaves it out if that is none. */
+export const limitExtraStart = Effect.fn("ComputeAllowance.limitExtraStart")(function* (
+  store: Store,
+  adapterId: ComputeAdapterId,
+  { extraStart, ...none }: NoStarts,
+) {
+  const budget = (yield* currentBudget(store))?.value;
+  const limits = budget?.providers?.find((one) => one.adapterId === adapterId)?.extraStarts;
+  if (!extraStart || !budget || !limits) return none;
+  const { micros } = extraStart;
+  const over = (kind: "price" | "month", usedMicros: number, limitMicros: number) =>
+    usedMicros + micros > limitMicros ? { kind, usedMicros, limitMicros } : null;
+  const spend = capProblem(budget, adapterId, micros)?.spend;
+  const limit =
+    over("price", 0, limits.maxMicros) ??
+    over("month", yield* extraStartsSpent(store, adapterId), limits.capMicros) ??
+    (spend && { kind: "spending" as const, ...spend });
+  const limited: NoStarts = { ...none, extraStart: { micros, ...(limit && { limit }) } };
+  return limited;
+});
+
+/** The price of a start that a request gets which allows for it. */
+export const priceOf = (none: NoStarts | null | undefined) =>
+  none?.extraStart?.limit ? undefined : none?.extraStart?.micros;
+
 /** What T3 would make for the thread now, or which limit is in the way. */
 export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
   store: Store,
@@ -147,8 +186,9 @@ export const allowance = Effect.fn("ComputeAllowance.allowance")(function* (
 });
 
 /**
- * What the provider's plan has against a start for the thread now, null if nothing. Fails when that
- * can't be told, as for Boat on a linked machine, which only says so when asked for a start.
+ * What the provider's plan has against a start for the thread now, null if nothing. One that can be
+ * paid for has a `priceOf`. Fails when that can't be told, as for Boat on a linked machine, which only
+ * says so when asked for a start.
  */
 export const startProblem = Effect.fn("ComputeAllowance.startProblem")(
   function* (
@@ -163,7 +203,10 @@ export const startProblem = Effect.fn("ComputeAllowance.startProblem")(
     }
     const keep = yield* keptStarts(ports.policy, threadId);
     const none = yield* ports.providers.noStarts(adapterId, keep);
-    const problem: ComputeStartProblem | null = none && { reason: "no_starts", ...none };
+    const problem: ComputeStartProblem | null = none && {
+      reason: "no_starts",
+      ...(yield* limitExtraStart(ports.store, adapterId, none)),
+    };
     return problem;
   },
   Effect.timeoutOrElse({
@@ -176,7 +219,7 @@ export const startProblem = Effect.fn("ComputeAllowance.startProblem")(
 export const mayStart = (ports: ControllerPorts, threadId: ThreadId, adapter: ComputeAdapter) =>
   startProblem(ports, threadId, adapter).pipe(
     Effect.match({
-      onSuccess: (problem) => problem === null,
+      onSuccess: (problem) => problem === null || priceOf(problem) !== undefined,
       onFailure: ({ code, reason }) =>
         adapter.provider !== "sbx" &&
         code === "unavailable" &&
@@ -184,7 +227,10 @@ export const mayStart = (ports: ControllerPorts, threadId: ThreadId, adapter: Co
     }),
   );
 
-/** The sandbox T3 would make for the thread now, or the first limit in the way. */
+/**
+ * The sandbox T3 would make for the thread now, or the first limit in the way. A start that costs
+ * money comes after every provider with one that doesn't.
+ */
 export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
   ports: Pick<ControllerPorts, "store" | "providers">,
   threadId: ThreadId,
@@ -196,13 +242,22 @@ export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
   if (!found || (yield* Clock.currentTimeMillis) < found.budget.policy.startsAtMs) return null;
   if (!found.choices.length) return { problem: { reason: "emptying" } as const };
   let first: ComputeStartProblem | null = null;
+  const paid = [];
   for (const { adapter, rate } of found.choices) {
     const allowed = yield* allowance(ports.store, threadId, found.budget, adapter, rate);
     const problem = "plan" in allowed ? against && (yield* against(adapter)) : allowed.problem;
     if ("plan" in allowed && !problem) return { adapter, rate, plan: allowed.plan };
+    const startMicros = priceOf(problem);
+    if ("plan" in allowed && startMicros !== undefined) {
+      const maxCostMicros = allowed.plan.maxCostMicros + startMicros;
+      const overCap = capProblem(found.budget, adapter.adapterId, maxCostMicros);
+      if (overCap) first ??= overCap;
+      else paid.push({ adapter, rate, plan: { ...allowed.plan, maxCostMicros }, startMicros });
+      continue;
+    }
     first ??= problem ?? null;
   }
-  return first && { problem: first };
+  return paid[0] ?? (first && { problem: first });
 });
 
 /** Where a thread whose sandbox ends goes on by itself, or why it can't. Null if nobody planned it. */

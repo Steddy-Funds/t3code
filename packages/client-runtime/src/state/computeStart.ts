@@ -16,6 +16,7 @@ import { type M, msg, part, plural } from "gt-i18n";
 
 import { worktreeSetupStageLabel } from "../contractLabels.ts";
 import {
+  computeExtraStartLabel,
   computeGiB,
   computeLeftOutNames,
   computeNoStartsLabel,
@@ -288,7 +289,12 @@ export function sandboxStartCopy(
         line: resolve(msg`Sign in to ${{ provider }} on ${{ machine }}.`),
       });
     case "no_starts": {
-      const { startsAgainAtMs, startsKept } = problem;
+      const { startsAgainAtMs, startsKept, extraStart } = problem;
+      if (extraStart)
+        return copy(computeNoStartsLabel(provider, startsAgainAtMs, resolve), {
+          fix: extraStart.limit?.kind === "spending" ? "limits" : "settings",
+          line: computeExtraStartLabel(extraStart, resolve),
+        });
       if (!startsKept) return copy(computeNoStartsLabel(provider, startsAgainAtMs, resolve));
       return copy(resolve(msg`${{ provider }}’s last starts today are kept for your own threads`), {
         line:

@@ -1,5 +1,6 @@
 import type {
   ComputeBudget,
+  ComputeExtraStartLimits,
   ComputeProvider,
   ComputeProviderCheck,
   ComputeProviderEntry,
@@ -37,6 +38,12 @@ export const computeFirstLimits = (nowMs: number): NonNullable<ComputeProviderSa
   maxTtlSeconds: 4 * 3600,
   quota: { cpuMillicores: 8000, memoryBytes: 16 * 1024 ** 3, diskBytes: 80 * 1024 ** 3 },
 });
+
+/** What starts past a provider's plan may cost when they are turned on. */
+export const COMPUTE_FIRST_EXTRA_STARTS: ComputeExtraStartLimits = {
+  maxMicros: 50_000,
+  capMicros: 10 * COMPUTE_MICROS,
+};
 
 /** The limits for everything, which end for good or start again every month. */
 type Limits = Pick<ComputeBudget, "policy" | "monthlyFromMs">;
@@ -183,7 +190,13 @@ export function computeProviderChange(
   change: Partial<
     Pick<
       ComputeProviderSave,
-      "name" | "enabled" | "account" | "sizes" | "createWithoutAsking" | "monthlyFromMs"
+      | "name"
+      | "enabled"
+      | "account"
+      | "sizes"
+      | "createWithoutAsking"
+      | "monthlyFromMs"
+      | "extraStarts"
     >
   > & {
     readonly capMicros?: number | null;
@@ -273,7 +286,7 @@ export const computeStartsInSandbox = (compute: ComputeProviders) =>
 
 /** What is left of an account's plan, or null where it has none. */
 export function computePlanLeft(
-  { startsLeft, hoursLeft, hoursRunOutAtMs, hoursRenewAtMs }: ComputeProviderCheck,
+  { startsLeft, extraStartMicros, hoursLeft, hoursRunOutAtMs, hoursRenewAtMs }: ComputeProviderCheck,
   formatDay: (atMs: number) => string,
   resolve: M,
 ): string | null {
@@ -284,6 +297,9 @@ export function computePlanLeft(
       : resolve(
           msg`${plural({ startsLeft }, { one: part`${{ startsLeft }} start left today`, other: part`${{ startsLeft }} starts left today` })}`,
         ),
+    extraStartMicros === undefined
+      ? null
+      : resolve(msg`the next start costs ${{ price: formatMicros(extraStartMicros) }}`),
     hours === null
       ? null
       : resolve(

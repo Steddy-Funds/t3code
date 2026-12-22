@@ -38,8 +38,11 @@ export interface SandboxRow {
   readonly claim: string | null;
 }
 
-/** When the plan has a start again, if that is known. */
-export type NoStarts = Pick<ComputeStartProblem, "startsAgainAtMs" | "startsKept">;
+/** When the plan has a start again, if that is known, and what one costs until then. */
+export type NoStarts = Pick<ComputeStartProblem, "startsAgainAtMs" | "startsKept" | "extraStart">;
+
+/** Reserves the price of an `extraStart`, or fails where it may not be paid. */
+export type PayStart = (none: NoStarts) => Effect.Effect<void, ComputeFailure>;
 
 export interface SandboxProvider {
   readonly label: string;
@@ -66,12 +69,14 @@ export interface SandboxProvider {
   readonly mark: (operationId: ComputeOperationId) => string;
   /**
    * `claim` must succeed before anything is sent, with a mark that no other sandbox has and that
-   * the listing reports. A sandbox whose create gets no answer is found by it.
+   * the listing reports. A sandbox whose create gets no answer is found by it. `pay` is called
+   * before that for a start the plan doesn't include. Without it there is none.
    */
   readonly create: (
     input: ComputeProvision,
     ttlSeconds: number,
     claim: (mark: string) => Effect.Effect<void, ComputeFailure>,
+    pay?: PayStart,
   ) => Effect.Effect<SandboxRow, ComputeFailure>;
   readonly stop: (row: SandboxRow) => Effect.Effect<void, ComputeFailure>;
   /** Copies a file of this host to the sandbox, faster than the worker's connection. Wakes none. */

@@ -21,6 +21,7 @@ import {
   ComputeCommit,
   ComputeDigest,
   ComputeEligibility,
+  ComputeExtraStartLimits,
   ComputeFailure,
   ComputeGrant,
   ComputeGrantId,
@@ -240,6 +241,8 @@ export const ComputeSaveProviderInput = Schema.Struct({
    * unchanged.
    */
   monthlyFromMs: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
+  /** Null: only starts its plan includes. Absent: unchanged. */
+  extraStarts: Schema.optionalKey(Schema.NullOr(ComputeExtraStartLimits)),
   /**
    * A new total for everything, saved in the same step. Only with a person's yes to these two
    * values, and only while the budget is still the one they saw.

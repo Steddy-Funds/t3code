@@ -1481,6 +1481,7 @@ export default function ChatView(props: ChatViewProps) {
           changeProject: !activeThread?.worktreePath && activeProject?.isScratch !== true,
           canMove:
             canMoveWorkspace &&
+            !sandboxed &&
             canOperateThread &&
             activeThreadShell?.archivedAt === null &&
             activeThreadShell.lineage.relationshipToParent !== "subagent" &&

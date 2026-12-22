@@ -39,12 +39,16 @@ const threadSandboxedAtom = Atom.family((threadKey: string) =>
   }).pipe(Atom.withLabel(`nitro-compute:sandboxed:${threadKey}`)),
 );
 
-/** Whether the thread works in a sandbox, after the server's first answer. Rejects when none comes. */
+/** Whether the thread works in a sandbox, as far as this app has heard. */
+export const readThreadSandboxed = (threadRef: ScopedThreadRef) =>
+  appAtomRegistry.get(threadSandboxedAtom(scopedThreadKey(threadRef)));
+
+/** `readThreadSandboxed`, after the server's first answer. Rejects when none comes. */
 export const confirmThreadSandboxed = async ({ environmentId, threadId }: ScopedThreadRef) =>
   appAtomRegistry.get(computeSupportedAtom(environmentId)) &&
   awaitBound(appAtomRegistry, computeEnvironment.binding({ environmentId, input: { threadId } }));
 
-/** Whether the thread works in a sandbox, as far as this app has heard. False without a thread. */
+/** `readThreadSandboxed`, kept current. False without a thread. */
 export const useThreadSandboxed = (threadRef: ScopedThreadRef | null) =>
   useAtomValue(threadSandboxedAtom(threadRef === null ? "" : scopedThreadKey(threadRef)));
 

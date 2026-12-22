@@ -61,6 +61,7 @@ import {
   openNewChatWithDraft,
   openTabDetail,
 } from "../../navigation/rootNavigation.ts";
+import { useThreadSandboxed } from "../../state/compute.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { beginNewChat, newChatDraftAtom, selectNewChatProject } from "../../state/newChat.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -371,7 +372,9 @@ function CommandPaletteContent() {
   const shareWithGuestAllowed =
     activeThreadRef !== null &&
     canShareWithGuest(guestSharePermitted, activeServerConfig ?? undefined);
-  const canMoveWorkspace = useCanMoveThreadWorkspace(activeThreadRef?.environmentId ?? null);
+  const sandboxed = useThreadSandboxed(activeThreadRef);
+  const canMoveWorkspace =
+    useCanMoveThreadWorkspace(activeThreadRef?.environmentId ?? null) && !sandboxed;
 
   const contentMatchByKey = useMemo(
     () =>

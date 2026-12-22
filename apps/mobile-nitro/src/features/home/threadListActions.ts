@@ -1,5 +1,6 @@
 import { threadDeletionMessage } from "@t3tools/client-runtime/state/threads";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { RETURN_FROM_SANDBOX_FIRST } from "@t3tools/client-runtime/state/compute";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -19,6 +20,7 @@ import { AsyncResult } from "effect/reactivity";
 import { msg, part, plural } from "gt-i18n";
 
 import { m } from "../../i18n/messages.ts";
+import { confirmThreadSandboxed } from "../../state/compute.ts";
 import { readPreferences } from "../../state/preferences.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -753,6 +755,11 @@ export function markThreadUnread(thread: Thread) {
 export async function turnThreadIntoProject(thread: Thread) {
   const title = m(msg("Could not turn thread into a project"));
   if (!checkPermission(thread, title)) return;
+  const threadRef = { environmentId: thread.environmentId, threadId: thread.id };
+  if (await confirmThreadSandboxed(threadRef).catch(() => false)) {
+    alert(title, m(RETURN_FROM_SANDBOX_FIRST));
+    return;
+  }
   impactHaptic();
   const result = await runAtomCommand(
     appAtomRegistry,

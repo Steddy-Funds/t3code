@@ -4,6 +4,7 @@ import type {
   PinTagSlug,
   ThreadPriority,
 } from "@t3tools/contracts";
+import { NOT_FROM_SANDBOX } from "@t3tools/client-runtime/state/compute";
 import type { threadPromotionAction } from "@t3tools/client-runtime/state/threads";
 import type { ThreadPriorityChoice } from "@t3tools/client-runtime/state/loadPause";
 import type { KeybindingCommand, ThreadGroup } from "@t3tools/contracts";
@@ -165,6 +166,8 @@ export interface ThreadActionMenuState {
   readonly canMoveWorkspace?: boolean;
   /** The server runs threads in sandboxes and this client may read and change where. */
   readonly canUseSandbox?: boolean;
+  /** The thread works in a sandbox, so this machine's folder lacks its files. */
+  readonly sandboxed?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
   /** Undefined unless the server pauses for load and the lane is on. */
@@ -342,6 +345,15 @@ function withShortcutDetails(
     const label = command ? shortcutLabel(command) : null;
     return label ? { ...item, detail: label } : item;
   });
+}
+
+function hostFolderAction(
+  state: Pick<ThreadActionMenuState, "sandboxed" | "isRunning">,
+  resolve: MessageResolver,
+) {
+  return state.sandboxed
+    ? { disabled: true, detail: resolve(NOT_FROM_SANDBOX) }
+    : { disabled: state.isRunning };
 }
 
 function snoozeChildren(
@@ -542,7 +554,7 @@ export function buildSidebarThreadMenuItems(
           {
             id: "move-workspace" as const,
             label: resolve(msg("Move to project…")),
-            disabled: state.isRunning,
+            ...hostFolderAction(state, resolve),
           },
         ]
       : []),
@@ -551,7 +563,7 @@ export function buildSidebarThreadMenuItems(
           {
             id: "turn-into-project" as const,
             label: resolve(msg("Turn into project")),
-            disabled: state.isRunning,
+            ...hostFolderAction(state, resolve),
           },
         ]
       : []),
@@ -563,7 +575,7 @@ export function buildSidebarThreadMenuItems(
             id: "continue-elsewhere" as const,
             label: resolve(msg("Continue on another machine…")),
             // A move waits for nothing: the server refuses one while a turn runs.
-            disabled: state.isRunning,
+            ...hostFolderAction(state, resolve),
           },
         ]
       : []),
@@ -775,7 +787,7 @@ export function buildThreadActionMenuItems(
             id: "move-workspace" as const,
             label: resolve(msg("Move to project…")),
             icon: "folder",
-            disabled: state.isRunning,
+            ...hostFolderAction(state, resolve),
           },
         ]
       : []),
@@ -786,7 +798,7 @@ export function buildThreadActionMenuItems(
             label: resolve(msg("Continue on another machine…")),
             icon: "monitor-up",
             // A move waits for nothing: the server refuses one while a turn runs.
-            disabled: state.isRunning,
+            ...hostFolderAction(state, resolve),
           },
         ]
       : []),
@@ -799,7 +811,7 @@ export function buildThreadActionMenuItems(
             id: "turn-into-project" as const,
             label: resolve(msg("Turn into project")),
             icon: "folder-plus",
-            disabled: state.isRunning,
+            ...hostFolderAction(state, resolve),
           },
         ]
       : []),

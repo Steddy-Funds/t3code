@@ -8059,6 +8059,8 @@
       }
     ]
   ],
+  "94eb25cf803e7007": "Not from a sandbox",
+  "14c421ee1606635d": "This would use the files on the thread’s machine, not the ones in its sandbox. To go ahead, return the thread there first. Files changed in the sandbox stay in the sandbox.",
   "358f554bb09029ed": "The server couldn’t read its sandbox records.",
   "bb7a26ba59c29ef6": "This thread has no access to that sandbox. An admin can grant it.",
   "c47c56aa549bbc9f": "The link to that machine changed. Link it again in Settings, Connections.",

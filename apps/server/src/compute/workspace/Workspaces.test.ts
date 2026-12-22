@@ -1407,10 +1407,12 @@ describe("ComputeWorkspaces context", () => {
     Effect.gen(function* () {
       const dir = yield* scratch;
       yield* Effect.gen(function* () {
-        const { root } = yield* startedFrom(dir, undefined, addOwnSkills("unused"));
+        const { root, workspace } = yield* startedFrom(dir, undefined, addOwnSkills("unused"));
         // Its worker doesn't know the content this test's sandbox was filled with.
         const { access } = sandbox(dir, "work-old", { root });
         const workspaces = yield* ComputeWorkspaces;
+        const store = yield* ComputeStore.ComputeStore;
+        yield* store.workspaces.insert({ ...workspace, workspaceId: access.workspaceId });
         neverHad(root, skillFile);
         write(root, "one.md", "one\n");
         const saved = snapshotOf(yield* workspaces.capture(access, {}));

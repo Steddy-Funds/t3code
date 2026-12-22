@@ -143,6 +143,21 @@ export const objectSizes = async (args: readonly string[], options: GitOptions) 
   return sizes;
 };
 
+/** Which of these files are here. In a repository known to lack some, `cat-file` fails on the first. */
+export const presentFiles = async (ids: readonly string[], options: GitOptions) => {
+  if (!ids.length) return new Set<string>();
+  const args = [
+    "rev-list",
+    "--objects",
+    "--no-walk",
+    "--ignore-missing",
+    "--missing=allow-any",
+    "--stdin",
+  ];
+  const found = await gitText(args, { ...options, input: `${ids.join("\n")}\n` });
+  return new Set((found ?? "").split("\n").map((line) => line.trimEnd()));
+};
+
 interface Frames {
   readonly line: () => Promise<string>;
   /** Must be read to its end before the next call. */

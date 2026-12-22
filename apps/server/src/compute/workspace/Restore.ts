@@ -13,7 +13,7 @@ import {
   bytesOf,
   git,
   gitBlobs,
-  objectSizes,
+  presentFiles,
   runTo,
   type GitOptions,
   type JobUser,
@@ -80,12 +80,10 @@ async function skipWithheld(options: GitOptions, entries: readonly Entry[]) {
   const links = new Map<string, string[]>();
   const index = [...(await indexEntries(options))];
   const unsure = index.flatMap(([path, { object }]) => (mayLack(path) ? [object] : []));
-  const present = unsure.length
-    ? await objectSizes([], { ...options, input: `${unsure.join("\n")}\n` })
-    : null;
+  const here = await presentFiles(unsure, options);
   for (const [path, { mode, object }] of index) {
     if (restored.has(path)) continue;
-    if (sandboxPolicy(path) === "withheld" || (mayLack(path) && !present?.has(object)))
+    if (sandboxPolicy(path) === "withheld" || (mayLack(path) && !here.has(object)))
       skipped.push(path);
     else if (mode === "120000") links.set(object, [...(links.get(object) ?? []), path]);
   }

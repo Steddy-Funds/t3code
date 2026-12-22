@@ -5,7 +5,15 @@ import * as NodePath from "node:path";
 
 import { failure, fingerprint } from "../Core.ts";
 import { sizeLimit, type Blobs } from "./Blobs.ts";
-import { git, gitText, objectSizes, packedObjects, packObjects, type GitOptions } from "./Git.ts";
+import {
+  git,
+  gitText,
+  objectSizes,
+  packedObjects,
+  packObjects,
+  presentFiles,
+  type GitOptions,
+} from "./Git.ts";
 import { packsOf, type WorkspaceBase } from "./Manifest.ts";
 import { mayLack, sandboxPolicy, validPath } from "./Policy.ts";
 import { headEntries } from "./Tree.ts";
@@ -73,11 +81,9 @@ async function contentOf(commit: string, options: GitOptions) {
     ([, { mode }]) => mode !== "160000",
   );
   const unsure = files.flatMap(([path, { object }]) => (mayLack(path) ? [object] : []));
-  const present = unsure.length
-    ? await objectSizes([], { ...options, input: `${unsure.join("\n")}\n` })
-    : null;
+  const here = await presentFiles(unsure, options);
   for (const [path, { object }] of files)
-    if (!isWithheld(path) && (!mayLack(path) || present?.has(object))) required.push(object);
+    if (!isWithheld(path) && (!mayLack(path) || here.has(object))) required.push(object);
     else if (validPath(path)) withheld.push(path);
   return { required, withheld };
 }

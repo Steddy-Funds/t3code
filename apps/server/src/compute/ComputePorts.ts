@@ -135,6 +135,8 @@ export interface ComputeTransport {
 }
 
 export interface ComputePeerPort extends ComputeTransport {
+  /** The id of the link to a machine now, which linking again changes. Null once it has ended. */
+  readonly linkId: (environmentId: EnvironmentId) => Result<string | null>;
   readonly raw: (
     authority: ComputeAuthority,
     target: ComputeRawTarget,
@@ -149,6 +151,8 @@ export interface ComputePeerPort extends ComputeTransport {
 /** Lends this machine's own providers to one linked machine, named by its link. */
 export interface ComputeLender {
   readonly transport: (link: string) => ComputeTransport;
+  /** The providers by their own ids, which machines added in an earlier version. */
+  readonly older: (link: string) => ComputeTransport;
   readonly lent: (link: string, moved?: ComputeMovedSpending) => Result<ComputeLentProviders>;
 }
 

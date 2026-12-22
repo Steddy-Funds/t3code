@@ -9,6 +9,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
+import { MCP_CLIENT_SUBJECT } from "../auth/EnvironmentAuth.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import * as PeerComputeRelay from "../peer/PeerComputeRelay.ts";
 import { LINK_CLIENT_NAME_PREFIX } from "../peer/PeerLinks.ts";
@@ -100,6 +101,16 @@ export const layer = Controller.layer(
               ? null
               : (client.label?.replace(LINK_CLIENT_NAME_PREFIX, "") ?? link),
         });
+      }),
+      openLinks: Effect.gen(function* () {
+        const active = yield* sessions
+          .listActive({ now: yield* DateTime.now })
+          .pipe(Effect.mapError(() => failure("unavailable", "storage")));
+        return active.flatMap(({ sessionId, subject, client }) =>
+          subject === MCP_CLIENT_SUBJECT && client.label?.startsWith(LINK_CLIENT_NAME_PREFIX)
+            ? [sessionId]
+            : [],
+        );
       }),
       machine: ownMachine(rawHost((yield* HostProcess.Platform) !== "win32", supervisor.channel)),
       drivers,

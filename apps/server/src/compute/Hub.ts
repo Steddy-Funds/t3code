@@ -6,6 +6,7 @@ import {
   ComputeProviderInstanceId,
   type ComputeAdapter,
   type ComputeAllowLinkInput,
+  type ComputeDigest,
   ComputeFailure,
   type ComputeLentProviders,
   type ComputeMovedSpending,
@@ -48,6 +49,12 @@ const LEAST_SECONDS = 60;
 const modes = { runtimeMode: "full-access", interactionMode: "default" } as const;
 const running = ["starting", "running", "unknown"];
 
+/** Who asks, and whose requests and sandboxes are theirs. */
+interface Borrower {
+  readonly link: string;
+  readonly namespace: ComputeDigest;
+}
+
 const refusalOf = ({ reason, quota }: ComputeStartProblem) =>
   quota
     ? new ComputeFailure({ code: "budget_exceeded", reason: "quota", quota })
@@ -67,6 +74,8 @@ export function hub(
   const heard = new Map<string, number>();
   /** Those without unsaved work, as the machine said last. */
   const saved = new Map<string, ComputeTargetRef>();
+  /** Those entered since the machine's last list. Its next one may have been made before that. */
+  const entered = new Set<string>();
   const creating = new Map<ComputeOperationId, Fiber.Fiber<ComputeSandboxTarget, ComputeFailure>>();
 
   const isSaved = (target: ComputeTargetRef) => {
@@ -76,13 +85,27 @@ export function hub(
   const isAllowed = Effect.fnUntraced(function* (link: string) {
     return (yield* currentBudget(store))?.value.links?.includes(link) ?? false;
   });
-  const namespaceOf = (link: string) => fingerprint(["lent", link]);
+  const enter = (target: ComputeTargetRef) => {
+    saved.delete(target.targetId);
+    entered.add(target.targetId);
+  };
 
-  /** A sandbox made for a link, and its row. Nobody hears of another machine's. */
-  const owned = Effect.fn("ComputeHub.owned")(function* (link: string, target: ComputeTargetRef) {
-    const receipts = yield* store.operations.ofTarget(target.targetId);
+  /** The linked machine a sandbox was made for, or null if it was made for nobody else. */
+  const madeFor = Effect.fnUntraced(function* ({ targetId }: Pick<ComputeTargetRef, "targetId">) {
+    for (const { value } of yield* store.operations.ofTarget(targetId)) {
+      const { verb, link, threadId, namespace } = value;
+      if (verb === "create" && link !== undefined && threadId === null) return { link, namespace };
+    }
+    return null;
+  });
+
+  /** A sandbox made for a machine, and its row. Nobody hears of another one's. */
+  const owned = Effect.fn("ComputeHub.owned")(function* (
+    { namespace }: Borrower,
+    target: ComputeTargetRef,
+  ) {
     const row = yield* store.targets.get(target.targetId);
-    if (!row || !receipts.some(({ value }) => value.verb === "create" && value.link === link))
+    if (!row || (yield* madeFor(target))?.namespace !== namespace)
       return yield* failure("not_found", "provider");
     if (!sameTarget(row.value, target)) return yield* failure("stale_binding", "generation");
     return row;
@@ -103,24 +126,25 @@ export function hub(
 
   /** Every sandbox made for a linked machine that may still run. */
   const made = Effect.fn("ComputeHub.made")(function* () {
-    const found: { readonly link: string; readonly target: ComputeSandboxTarget }[] = [];
+    const found: (Borrower & { readonly target: ComputeSandboxTarget })[] = [];
     for (const { value } of yield* store.operations.provisions(yield* Clock.currentTimeMillis)) {
-      const { link } = value;
+      const { link, namespace } = value;
       const target = value.target && (yield* store.targets.get(value.target.targetId))?.value;
-      if (link !== undefined && target && target.status !== "deleted") found.push({ link, target });
+      if (link !== undefined && target && target.status !== "deleted")
+        found.push({ link, namespace, target });
     }
     return found;
   });
 
   /** The requests for one create, each to the next provider. Only the last can have made something. */
   const attempts = Effect.fn("ComputeHub.attempts")(function* (
-    link: string,
+    { namespace }: Borrower,
     id: ComputeOperationId,
   ) {
     const found: ComputeReceipt[] = [];
     while (true) {
       const receipt = (yield* store.operations.byRequest({
-        namespace: namespaceOf(link),
+        namespace,
         threadId: null,
         verb: "create",
         clientRequestId: `${id}:${found.length}`,
@@ -131,14 +155,21 @@ export function hub(
   });
 
   const make = Effect.fn("ComputeHub.make")(function* (
-    link: string,
+    from: Borrower,
     id: ComputeOperationId,
     { resources, ttlSeconds, validUntilMs }: ComputeProvision,
+    only?: Pick<ComputeProvision, "adapterId" | "product">,
   ) {
-    const found = yield* readChoices(ports);
+    const { link, namespace } = from;
+    const found = yield* readChoices(
+      ports,
+      only && [{ kind: "create", adapterId: only.adapterId, products: [only.product] }],
+    );
+    const lends = found?.budget.policy.createWithoutAsking;
     // Another machine's sandboxes are not ours to lend.
     const own = (found?.choices ?? []).filter(
-      ({ adapter }) => adapter.environmentId === environmentId,
+      ({ adapter }) =>
+        adapter.environmentId === environmentId && lends?.includes(adapter.adapterId),
     );
     let first: ComputeFailure | null = null;
     let count = 0;
@@ -154,7 +185,7 @@ export function hub(
       if (seconds < LEAST_SECONDS) return yield* failure("budget_exceeded", "expired");
       const request = { ...allowed.plan, ...rate, ttlSeconds: seconds };
       const receipt: ComputeReceipt = {
-        ...(yield* newReceipt(namespaceOf(link), "create", {
+        ...(yield* newReceipt(namespace, "create", {
           ...request,
           clientRequestId: `${id}:${count}`,
         })),
@@ -165,13 +196,9 @@ export function hub(
           Effect.gen(function* () {
             if (!(yield* isAllowed(link))) return yield* failure("denied", "grant");
             // It was asked for before, or given up while it was on its way.
-            if ((yield* attempts(link, id)).length !== count)
+            if ((yield* attempts(from, id)).length !== count)
               return yield* failure("outcome_unknown", "idempotency");
-            return yield* reserveCreate(
-              receipt,
-              { ...modes, namespace: receipt.namespace },
-              request,
-            );
+            return yield* reserveCreate(receipt, { ...modes, namespace }, request);
           }),
         )
         .pipe(
@@ -194,49 +221,59 @@ export function hub(
     return yield* first ?? failure("no_capacity", "provider");
   }, publicResult);
 
-  const create: (link: string) => ComputeTransport["create"] = (link) =>
-    Effect.fn("ComputeHub.create")(function* (asked, request) {
-      if (!(yield* isAllowed(link))) return yield* failure("denied", "grant");
-      const id = asked.operationId;
-      // Once asked for it runs to its end, since the machine asks again after a lost answer.
-      const fiber = yield* make(link, id, request).pipe(
-        Effect.ensuring(Effect.sync(() => creating.delete(id))),
-        Effect.forkDetach,
-      );
-      creating.set(id, fiber);
-      return yield* lentTarget(yield* Fiber.join(fiber), true);
-    }, publicResult);
+  const create = Effect.fn("ComputeHub.create")(function* (
+    from: Borrower,
+    id: ComputeOperationId,
+    request: ComputeProvision,
+    only?: Pick<ComputeProvision, "adapterId" | "product">,
+  ) {
+    if (!(yield* isAllowed(from.link))) return yield* failure("denied", "grant");
+    // Once asked for it runs to its end, since the machine asks again after a lost answer.
+    const fiber = yield* make(from, id, request, only).pipe(
+      Effect.ensuring(Effect.sync(() => creating.delete(id))),
+      Effect.forkDetach,
+    );
+    creating.set(id, fiber);
+    return yield* Fiber.join(fiber);
+  });
 
-  const recover: (link: string) => ComputeTransport["recover"] = (link) =>
-    Effect.fn("ComputeHub.recover")(function* ({ operationId: id }, _request) {
-      const under = creating.get(id);
-      if (under) return yield* lentTarget(yield* Fiber.join(under), yield* isAllowed(link));
-      const last = (yield* attempts(link, id)).at(-1);
-      if (!last) {
-        // The request itself may still be on its way, and nobody would wait for its sandbox.
-        const receipt = yield* newReceipt(namespaceOf(link), "create", {
-          clientRequestId: `${id}:0`,
-        });
-        const error = failure("not_found", "provider");
-        yield* written(
-          yield* store.operations.insert({ ...receipt, link, state: "failed", failure: error }),
-        );
-        return yield* error;
-      }
-      const target = yield* recoverCreate(last.operationId);
-      if (!target) return yield* failure("not_found", "provider");
-      return yield* lentTarget(target, yield* isAllowed(link));
-    }, publicResult);
+  /** `unknown` looks for one that this machine has no request of. */
+  const recover = Effect.fn("ComputeHub.recover")(function* (
+    { link, ...from }: Borrower,
+    id: ComputeOperationId,
+    unknown: Effect.Effect<ComputeSandboxTarget, ComputeFailure>,
+  ) {
+    const under = creating.get(id);
+    if (under) return yield* Fiber.join(under);
+    const last = (yield* attempts({ link, ...from }, id)).at(-1);
+    if (!last)
+      return yield* unknown.pipe(
+        Effect.tapError(
+          Effect.fnUntraced(function* (error) {
+            if (error.code !== "not_found") return;
+            // The request itself may still be on its way, and nobody would wait for its sandbox.
+            const receipt = yield* newReceipt(from.namespace, "create", {
+              clientRequestId: `${id}:0`,
+            });
+            yield* written(
+              yield* store.operations.insert({ ...receipt, link, state: "failed", failure: error }),
+            );
+          }),
+        ),
+      );
+    const target = yield* recoverCreate(last.operationId);
+    return target ?? (yield* failure("not_found", "provider"));
+  });
 
   const stop = Effect.fn("ComputeHub.stop")(function* (
-    link: string,
+    from: Borrower,
     target: ComputeTargetRef,
     clientRequestId: string,
   ) {
-    const receipt = yield* newReceipt(namespaceOf(link), "stop", { clientRequestId });
+    const receipt = yield* newReceipt(from.namespace, "stop", { clientRequestId });
     const sent = yield* store.transaction(
       Effect.gen(function* () {
-        const { value, version } = yield* owned(link, target);
+        const { value, version } = yield* owned(from, target);
         if (!running.includes(value.status)) return null;
         const adapter = yield* getAdapter(store, value.adapterId, "stop");
         const stopping = { ...value, status: "stopping" as const, channelReady: false };
@@ -255,8 +292,12 @@ export function hub(
     if (sent) yield* stopTarget(ports, sent, ref(target));
   }, publicResult);
 
+  const hear = (link: string) =>
+    Effect.map(Clock.currentTimeMillis, (now) => void heard.set(link, now));
+
   const transport = (link: string): ComputeTransport => {
-    const heardNow = Effect.map(Clock.currentTimeMillis, (now) => void heard.set(link, now));
+    const from: Borrower = { link, namespace: fingerprint(["lent", link]) };
+    const heardNow = hear(link);
     const enrolled: ComputeAdapter = {
       adapterId,
       environmentId,
@@ -275,32 +316,91 @@ export function hub(
           : Effect.fail(failure("not_found", "provider")),
       inventory: Effect.fn("ComputeHub.inventory")(function* (asked, nowSaved) {
         yield* heardNow;
-        const mine = Effect.map(made(), (all) => all.filter((one) => one.link === link));
+        const mine = Effect.map(made(), (all) =>
+          all.filter((one) => one.namespace === from.namespace),
+        );
         const before = yield* mine;
+        if (nowSaved)
+          for (const { target } of before) {
+            const wasEntered = entered.delete(target.targetId);
+            if (!wasEntered && nowSaved.some((one) => sameTarget(one, target)))
+              saved.set(target.targetId, ref(target));
+            else saved.delete(target.targetId);
+          }
         const perAdapter = new Map(before.map(({ target }) => [target.adapterId, target]));
         yield* Effect.forEach(perAdapter.values(), (target) => refresh(ports, asked, target), {
           concurrency: 4,
           discard: true,
         });
-        if (nowSaved)
-          for (const { target } of before) {
-            if (nowSaved.some((one) => sameTarget(one, target)))
-              saved.set(target.targetId, ref(target));
-            else saved.delete(target.targetId);
-          }
         const allowed = yield* isAllowed(link);
         return yield* Effect.forEach(yield* mine, ({ target }) => lentTarget(target, allowed));
       }, publicResult),
-      create: create(link),
-      recover: recover(link),
-      stop: (asked, target) => stop(link, target, asked.operationId),
+      create: Effect.fn("ComputeHub.lend")(function* (asked, request) {
+        return yield* lentTarget(yield* create(from, asked.operationId, request), true);
+      }, publicResult),
+      recover: Effect.fn("ComputeHub.findLent")(function* ({ operationId: id }) {
+        const none = Effect.fail(failure("not_found", "provider"));
+        return yield* lentTarget(yield* recover(from, id, none), yield* isAllowed(link));
+      }, publicResult),
+      stop: (asked, target) => stop(from, target, asked.operationId),
       channel: Effect.fn("ComputeHub.channel")(function* (asked, target) {
         yield* heardNow;
-        const { value } = yield* owned(link, target);
-        // Its next list says again whether all is saved.
-        saved.delete(target.targetId);
+        const { value } = yield* owned(from, target);
+        enter(target);
         const adapter = yield* getAdapter(store, value.adapterId, "channel");
         return yield* drivers.channel({ ...asked, adapter }, target);
+      }, publicResult),
+    };
+  };
+
+  /**
+   * One of this machine's providers by its own id, as machines of an earlier version still use it.
+   * What it makes counts here too, and only for a machine that may create here. What runs since
+   * before that goes on to its end.
+   */
+  const older = (link: string): ComputeTransport => {
+    const from: Borrower = { link, namespace: fingerprint(["lent by its own id", link]) };
+    /** Whether it was made for this machine. Another one's isn't found. */
+    const isMine = Effect.fnUntraced(function* (target: ComputeTargetRef) {
+      const owner = yield* madeFor(target);
+      if (owner && owner.namespace !== from.namespace)
+        return yield* failure("not_found", "provider");
+      return owner !== null;
+    });
+    return {
+      enrolled: drivers.enrolled,
+      inventory: Effect.fn("ComputeHub.olderInventory")(function* (asked) {
+        yield* hear(link);
+        const allowed = yield* isAllowed(link);
+        const seen: ComputeSandboxTarget[] = [];
+        for (const target of yield* drivers.inventory(asked)) {
+          const owner = yield* madeFor(target);
+          if (!owner) seen.push(target);
+          else if (owner.namespace === from.namespace)
+            seen.push(allowed ? target : { ...target, leaving: true });
+        }
+        return seen;
+      }, publicResult),
+      create: Effect.fn("ComputeHub.olderCreate")(function* (asked, request) {
+        yield* hear(link);
+        const { adapterId } = asked.adapter;
+        return yield* create(from, asked.operationId, request, {
+          adapterId,
+          product: request.product,
+        });
+      }, publicResult),
+      recover: Effect.fn("ComputeHub.olderRecover")(function* (asked, request) {
+        return yield* recover(from, asked.operationId, drivers.recover(asked, request));
+      }, publicResult),
+      stop: Effect.fn("ComputeHub.olderStop")(function* (asked, target) {
+        yield* (yield* isMine(target))
+          ? stop(from, target, asked.operationId)
+          : drivers.stop(asked, target);
+      }, publicResult),
+      channel: Effect.fn("ComputeHub.olderChannel")(function* (asked, target) {
+        yield* hear(link);
+        if (yield* isMine(target)) enter(target);
+        return yield* drivers.channel(asked, target);
       }, publicResult),
     };
   };
@@ -333,7 +433,7 @@ export function hub(
   });
 
   const lent: ComputeLender["lent"] = Effect.fn("ComputeHub.lent")(function* (link, moved) {
-    heard.set(link, yield* Clock.currentTimeMillis);
+    yield* hear(link);
     if (moved?.length) yield* store.transaction(count(link, moved));
     const budget = (yield* currentBudget(store))?.value;
     const allowed = yield* isAllowed(link);
@@ -372,12 +472,16 @@ export function hub(
     return answer;
   }, publicResult);
 
-  /** The machines that may create here, and those that would like to. */
+  /** The linked machines, and whether they may create here. */
   const links = Effect.fn("ComputeHub.links")(function* () {
     const allowed = (yield* currentBudget(store))?.value.links ?? [];
     const all = yield* made();
+    const lends = (yield* store.adapters.all()).some(
+      ({ value }) => value.environmentId === environmentId && !value.removed,
+    );
+    const open = lends ? yield* ports.openLinks : [];
     const found = [];
-    for (const link of new Set([...allowed, ...heard.keys(), ...all.map((one) => one.link)])) {
+    for (const link of new Set([...allowed, ...open, ...all.map((one) => one.link)])) {
       const name = yield* ports.linkName(link);
       const mine = all.filter((one) => one.link === link && running.includes(one.target.status));
       if (name !== null)
@@ -412,24 +516,26 @@ export function hub(
     );
   }, publicResult);
 
-  /** The machine that may have unsaved work in a sandbox made for it. Only that one can save it. */
-  const waitsFor = Effect.fn("ComputeHub.waitsFor")(function* (target: ComputeTargetRef) {
-    const receipts = yield* store.operations.ofTarget(target.targetId);
-    const link = receipts.find(({ value }) => value.link !== undefined)?.value.link;
-    return link === undefined || isSaved(target) ? null : yield* ports.linkName(link);
+  const borrowerOf = Effect.fn("ComputeHub.borrowerOf")(function* (target: ComputeTargetRef) {
+    const owner = yield* madeFor(target);
+    return owner && (yield* ports.linkName(owner.link));
   });
+  /** The machine that may have unsaved work in a sandbox made for it. Only that one can save it. */
+  const waitsFor = (target: ComputeTargetRef) =>
+    isSaved(target) ? Effect.succeed(null) : borrowerOf(target);
 
   /** Ends what nobody comes back for: at once when the link has ended, or after an hour of silence. */
   const stopLeft = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
-    for (const { link, target } of yield* made()) {
+    for (const { target, ...from } of yield* made()) {
+      const { link } = from;
       if (!running.includes(target.status)) continue;
       // After a start of this server the hour begins anew.
       if (!heard.has(link)) heard.set(link, now);
       const ended = (yield* ports.linkName(link)) === null;
       const silent = now - (heard.get(link) ?? now) >= silentAfter && isSaved(target);
       if (!ended && !silent) continue;
-      yield* stop(link, target, `${ended ? "ended" : "silent"}:${fingerprint(ref(target))}`).pipe(
+      yield* stop(from, target, `${ended ? "ended" : "silent"}:${fingerprint(ref(target))}`).pipe(
         Effect.catch(({ code }) =>
           Effect.logWarning("Sandbox of a linked machine not stopped", {
             targetId: target.targetId,
@@ -446,6 +552,6 @@ export function hub(
     Effect.repeat(Schedule.spaced("30 seconds")),
   );
 
-  const lender: ComputeLender = { transport, lent };
-  return { lender, links, allowLink, waitsFor, stopLeft };
+  const lender: ComputeLender = { transport, older, lent };
+  return { lender, links, allowLink, borrowerOf, waitsFor, stopLeft };
 }

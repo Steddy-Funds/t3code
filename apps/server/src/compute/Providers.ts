@@ -52,13 +52,24 @@ import {
 } from "./Core.ts";
 import type { hub } from "./Hub.ts";
 import { providerBudgets } from "./Placement.ts";
-import { refreshAdapter, transport, type ControllerPorts } from "./Routing.ts";
+import {
+  isUnlinked,
+  refreshAdapter,
+  relinked,
+  transport,
+  type ControllerPorts,
+} from "./Routing.ts";
 import { CLOSE_BROWSER } from "./sbx/SbxDriver.ts";
 
 /** So that several open pages ask the providers no more often than one. */
 export const recent = 25_000;
 /** Where only a linked machine makes sandboxes, whose limits count, this one's own never end. */
 const WITHOUT_LIMITS_MS = 100 * 365 * 24 * 60 * 60_000;
+/** What an app gives a first provider. An older one gives nothing where such limits are there. */
+const FIRST = {
+  maxTtlSeconds: 4 * 3600,
+  quota: { cpuMillicores: 8000, memoryBytes: 16 * 1024 ** 3, diskBytes: 80 * 1024 ** 3 },
+};
 
 export const stateOf = (
   { code, reason }: ComputeFailure,
@@ -78,6 +89,7 @@ export function providers(
 ) {
   const { store, providers: local, environmentId } = ports;
   const isOwn = (adapter: ComputeAdapter) => adapter.environmentId === environmentId;
+  const unlinked = (adapter: ComputeAdapter) => isUnlinked(ports, adapter);
   const added = Effect.map(store.adapters.all(), (rows) =>
     rows.map((row) => row.value).filter((adapter) => !adapter.removed),
   );
@@ -102,9 +114,12 @@ export function providers(
    * machines are listed apart: only there is it known whether their work is saved.
    */
   const runningAt = Effect.fn("ComputeProviders.runningAt")(function* (
-    adapterId: ComputeAdapterId,
+    adapter: ComputeAdapter,
     gone: ReadonlySet<ComputeTargetId> = new Set(),
   ) {
+    // Nothing of them can be reached any more, and what counts on the other machine is stopped there.
+    if (yield* unlinked(adapter)) return { targets: [], linked: [], count: 0 };
+    const { adapterId } = adapter;
     const now = yield* Clock.currentTimeMillis;
     const lent = new Set<ComputeTargetId>();
     const linked: ComputeLinkedSandbox[] = [];
@@ -140,7 +155,7 @@ export function providers(
     namespace: string,
   ) {
     const gone = new Set<ComputeTargetId>();
-    if (!isOwn(adapter)) return gone;
+    if (!isOwn(adapter) && !(yield* unlinked(adapter))) return gone;
     const now = yield* Clock.currentTimeMillis;
     const lent = yield* store.operations.lent(adapter.adapterId, now);
     const modes = { runtimeMode: "full-access", interactionMode: "default" } as const;
@@ -180,19 +195,25 @@ export function providers(
   ) {
     const { adapterId, provider, name, account = { by: "machine" }, revision } = adapter;
     const isMachine = provider === COMPUTE_MACHINE;
-    const lent = isMachine ? yield* ports.lent(adapter) : null;
+    const answer = isOwn(adapter) ? null : yield* ports.lent(adapter);
+    const lent = isMachine ? answer : null;
     const checked = isMachine
       ? Result.succeed(null)
       : yield* checkOf(adapter, recent).pipe(Effect.result);
     const check = Result.isSuccess(checked) ? checked.success : null;
     const startsAgainAtMs = check?.startsAgainAtMs;
-    const lentState = !lent ? "no_answer" : lent.allowed ? "ready" : "not_allowed";
     const ownState = Result.isFailure(checked)
       ? stateOf(checked.failure, adapter)
       : startsAgainAtMs === undefined
         ? "ready"
         : "no_starts";
-    const state = isMachine ? lentState : ownState;
+    const state = (yield* unlinked(adapter))
+      ? "not_linked"
+      : answer?.allowed === false
+        ? "not_allowed"
+        : isMachine && !answer
+          ? "no_answer"
+          : ownState;
     const accountName = check?.account ?? account.name;
     const own = budget && providerBudgets(budget, [adapter]).find((o) => o.adapterId === adapterId);
     const renewsAtMs = own ? renewalOf(own) : null;
@@ -205,7 +226,7 @@ export function providers(
       state,
       ...(typeof startsAgainAtMs === "number" && { startsAgainAtMs }),
       ...(state === "needs_setting" && { command: CLOSE_BROWSER }),
-      running: (yield* runningAt(adapterId)).count,
+      running: (yield* runningAt(adapter)).count,
       ...(lent && { lent }),
       ...(forAdmin && {
         setup: {
@@ -259,9 +280,24 @@ export function providers(
     );
   });
 
+  /** A cap of nothing says that a linked machine counts it already. */
+  const removedSpending = Effect.fn("ComputeProviders.removedSpending")(function* (
+    budget: ComputeBudget | null,
+  ) {
+    return (yield* store.adapters.all()).flatMap(({ value }) => {
+      const { adapterId, provider, name, removed } = value;
+      const spent = budget?.providers?.find((one) => one.adapterId === adapterId);
+      return removed && isOwn(value) && spent && spent.usedMicros > 0 && spent.capMicros !== 0
+        ? [{ adapterId, provider, name, usedMicros: spent.usedMicros }]
+        : [];
+    });
+  });
+
   const read = Effect.fn("ComputeProviders.read")(function* (forAdmin: boolean) {
     const observedAtMs = yield* Clock.currentTimeMillis;
-    const adapters = yield* added;
+    const adapters = yield* Effect.forEach(yield* added, (one) => relinked(ports, one), {
+      concurrency: 8,
+    });
     const budget = (yield* currentBudget(store))?.value ?? null;
     const order = budget && providerBudgets(budget, adapters).map((one) => one.adapterId);
     const sorted = order
@@ -279,6 +315,7 @@ export function providers(
           budget,
           inUse: (yield* quotaUse(store, observedAtMs)).inUse,
           kinds: yield* kindsOf(entries),
+          removed: yield* removedSpending(budget),
           links: yield* lending.links(),
         },
       }),
@@ -377,13 +414,17 @@ export function providers(
     /** What the providers it replaces have spent here, and what may still be due for them. */
     const spending = Effect.gen(function* () {
       const budget = (yield* currentBudget(store))?.value;
-      const all = yield* added;
-      const known = budget ? providerBudgets(budget, all) : [];
+      const all = (yield* store.adapters.all()).map((row) => row.value);
+      const known = budget ? providerBudgets(budget, yield* added) : [];
       return yield* Effect.forEach(replaces, (id) => {
         const adapter = all.find((one) => one.adapterId === id);
-        if (!adapter || !isOwn(adapter) || !budget)
-          return Effect.fail(failure("not_found", "provider"));
         const entry = known.find((one) => one.adapterId === id);
+        // One of the machine itself, as an earlier version added them, or one that only has spent.
+        const mayReplace =
+          adapter?.environmentId === machine
+            ? adapter.provider !== COMPUTE_MACHINE && !adapter.removed
+            : adapter && isOwn(adapter) && (!adapter.removed || entry);
+        if (!mayReplace || !budget) return Effect.fail(failure("not_found", "provider"));
         // It names the period too, since the same provider spends anew in the next one.
         const from = entry?.countsFromMs ?? budget.policy.startsAtMs;
         const moved = {
@@ -418,6 +459,7 @@ export function providers(
       );
       for (const { adapterId: id } of now) {
         const { value, version } = yield* required(yield* store.adapters.get(id), "provider");
+        if (value.removed) continue;
         yield* written(
           yield* store.adapters.replace(
             { ...value, revision: value.revision + 1, off: true },
@@ -524,7 +566,7 @@ export function providers(
       if (existing && (!before || before !== check?.account)) {
         const gone = yield* lookAt(existing.value, namespace);
         nothingRuns = Effect.gen(function* () {
-          const running = yield* runningAt(existing.value.adapterId, gone);
+          const running = yield* runningAt(existing.value, gone);
           if (running.count > 0) return yield* isRunning(running);
         });
         yield* nothingRuns;
@@ -574,11 +616,15 @@ export function providers(
         const now = yield* Clock.currentTimeMillis;
         const known = budget?.value.policy;
         // Without a price the ones there were counted for nothing, as with only a linked machine.
-        const renewed = limits && !known?.rates.length;
+        const standIn = known && known.maxTtlSeconds < 60 ? known : null;
+        const first = limits
+          ? Struct.omit(limits, ["monthlyFromMs"])
+          : standIn && { ...Struct.pick(standIn, ["capMicros", "endsAtMs"]), ...FIRST };
+        const renewed = first && !known?.rates.length;
         const before: Omit<ComputeBudget["policy"], "revision"> | undefined = renewed
           ? {
               ...known,
-              ...Struct.omit(limits, ["monthlyFromMs"]),
+              ...first,
               startsAtMs: known && now < known.endsAtMs ? known.startsAtMs : now,
               rates: [],
             }
@@ -607,7 +653,7 @@ export function providers(
             : yield* withPolicy(
                 budget?.value,
                 policy,
-                renewed ? (limits.monthlyFromMs ?? null) : undefined,
+                renewed ? (limits?.monthlyFromMs ?? null) : undefined,
               );
         const spent = { ...changed, policy: budget?.value.policy ?? policy };
         const hadMonth = budget?.value.providers?.find(
@@ -653,7 +699,7 @@ export function providers(
     const { value } = yield* current;
     const gone = yield* lookAt(value, namespace);
     const toStop = Effect.gen(function* () {
-      const running = yield* runningAt(adapterId, gone);
+      const running = yield* runningAt(value, gone);
       if (running.count > (stopRunning ? running.targets.length : 0))
         return yield* isRunning(running);
       return running.targets;
@@ -667,7 +713,7 @@ export function providers(
       Effect.gen(function* () {
         if (yield* replay(store, receipt)) return;
         const row = yield* current;
-        const running = yield* runningAt(adapterId, gone);
+        const running = yield* runningAt(row.value, gone);
         if (running.count > 0) return yield* isRunning(running);
         const { account: _, off: _off, draining: _draining, ...rest } = row.value;
         yield* written(
@@ -691,8 +737,10 @@ export function providers(
             },
             // What it spent stays part of the total, so its entry stays too.
             providers: providerBudgets(budget.value, [row.value, ...(yield* added)]).map((one) => {
-              const { capMicros: _cap, monthlyFromMs: _month, ...counted } = one;
-              return one.adapterId === adapterId ? counted : one;
+              const { capMicros, monthlyFromMs: _month, ...counted } = one;
+              if (one.adapterId !== adapterId) return one;
+              // Or it would be offered to a linked machine that counts it already.
+              return capMicros === 0 ? { ...counted, capMicros } : counted;
             }),
           });
         }

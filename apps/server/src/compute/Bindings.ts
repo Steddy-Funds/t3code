@@ -97,7 +97,7 @@ export const lastSave = Effect.fn("ComputeController.lastSave")(function* (
 });
 
 /** Whether files may have changed since the last save, or it could not take everything. */
-export const hasChanged = Effect.fn("ComputeController.hasChanged")(function* (
+const hasChanged = Effect.fn("ComputeController.hasChanged")(function* (
   store: Store,
   { threadId, target }: Pick<ComputeBinding, "threadId" | "target">,
   saved: Effect.Success<ReturnType<typeof lastSave>>,

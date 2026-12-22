@@ -20,6 +20,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
+import * as Struct from "effect/Struct";
 
 import { currentBudget, monthAt, observe, reconcileHolds } from "./Accounting.ts";
 import { isSaved, lastSave } from "./Bindings.ts";
@@ -120,6 +121,7 @@ export const withPolicy = Effect.fn("ComputeController.withPolicy")(function* (
   const committedMicros = rollover ? 0 : (rest.committedMicros ?? 0);
   if (policy.capMicros < reservedMicros + committedMicros)
     return yield* failure("budget_exceeded", "cap");
+  const movedStart = policy.startsAtMs !== budget?.policy.startsAtMs;
   const next: ComputeBudget = {
     ...rest,
     // What linked machines had spent counts in its own period only.
@@ -129,9 +131,14 @@ export const withPolicy = Effect.fn("ComputeController.withPolicy")(function* (
     committedMicros,
     ...(monthlyFromMs !== undefined && { monthlyFromMs }),
     ...(providers && {
-      providers: providers.map((one) =>
-        rollover && one.monthlyFromMs === undefined ? { ...one, usedMicros: 0 } : one,
-      ),
+      providers: providers.map((one) => {
+        if (rollover && one.monthlyFromMs === undefined)
+          return { ...Struct.omit(one, ["countsFromMs"]), usedMicros: 0 };
+        // Another start with the same spending isn't another period.
+        return movedStart && !rollover && budget
+          ? { countsFromMs: budget.policy.startsAtMs, ...one }
+          : one;
+      }),
     }),
   };
   return next;
@@ -175,7 +182,7 @@ export function administration(
   ports: ControllerPorts,
   deliverCancel: ReturnType<typeof jobs>["deliverCancel"],
   capture: ComputeService["Service"]["capture"],
-  waitsFor: ReturnType<typeof hub>["waitsFor"],
+  { waitsFor, borrowerOf }: Pick<ReturnType<typeof hub>, "waitsFor" | "borrowerOf">,
 ) {
   const { store, policy } = ports;
   const authenticate = (actor: ComputeActor) => administrator(ports, actor);
@@ -199,7 +206,7 @@ export function administration(
     yield* allowed;
     yield* asked;
     yield* allowed;
-    return yield* store.transaction(
+    const view = yield* store.transaction(
       Effect.gen(function* () {
         yield* reconcileHolds(store);
         const view = inventoryView(yield* observe(store));
@@ -212,6 +219,12 @@ export function administration(
         return { ...view, items };
       }),
     );
+    const items = yield* Effect.forEach(view.items, (item) =>
+      item.target.status === "deleted"
+        ? Effect.succeed(item)
+        : Effect.map(borrowerOf(item.target), (usedBy) => ({ ...item, ...(usedBy && { usedBy }) })),
+    );
+    return { ...view, items };
   }, publicResult);
 
   const inventory = (actor: ComputeActor) => look(authenticate(actor), askProviders);
@@ -429,12 +442,17 @@ export function administration(
       return ["starting", "running", "unknown"].includes(row.value.status) ? row : null;
     });
     const save = Effect.gen(function* () {
-      if (!input.withoutSaving && (yield* waitsFor(target)) !== null)
+      const machine = input.withoutSaving ? null : yield* waitsFor(target);
+      if (machine !== null) {
+        const { name } = (yield* required(yield* store.targets.get(target.targetId), "provider"))
+          .value;
         return yield* new ComputeFailure({
           code: "approval_required",
           reason: "unsaved",
           unsaved: [],
+          linked: [{ machine, name }],
         });
+      }
       const unsaved = yield* unsavedWork(store, capture, target, clientRequestId, withoutSaving);
       if (!unsaved.every(({ threadId }) => withoutSaving.includes(threadId)))
         return yield* new ComputeFailure({ code: "approval_required", reason: "unsaved", unsaved });

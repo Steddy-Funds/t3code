@@ -95,6 +95,7 @@ const pair = Effect.gen(function* () {
       ...drivers,
       enrolled: () => Effect.succeed({ ...adapter, adapterId: lentAdapterId(environmentId) }),
     }),
+    older: () => drivers,
     lent: (link) => Effect.succeed({ link, allowed: false, providers: [] }),
   };
   const peer = yield* servePeer(
@@ -107,7 +108,6 @@ const pair = Effect.gen(function* () {
         return {
           environmentId,
           store,
-          drivers,
           lender,
           raw: () =>
             Effect.succeed({
@@ -217,6 +217,9 @@ it.effect(
         assert.deepEqual(calls, ["list", "stop", "create"]);
         assert.lengthOf(yield* store.operations.lent(adapter.adapterId, 0), 1);
         yield* links.unlink(environmentId);
+        // Nothing is there for this machine any more, which isn't the same as no answer.
+        assert.isNull(yield* relay.linkId(environmentId));
+        assert.deepEqual(yield* relay.inventory(route), []);
         yield* linkTo(links, peer, "full-access");
         assert.equal((yield* relay.inventory(route).pipe(Effect.flip)).code, "denied");
         assert.deepEqual(calls, ["list", "stop", "create"]);
@@ -320,6 +323,11 @@ it.effect("lets an ordinary link use what the machine lends, and discover no oth
         Effect.provide(FetchHttpClient.layer),
       );
       assert.equal(refused.status, 403);
+      assert.deepEqual(calls, ["list"]);
+      const [session] = yield* peer.linkedSessions;
+      yield* peer.auth.revokeSession(session!.sessionId);
+      assert.deepEqual(yield* relay.inventory(route), []);
+      assert.isNull(yield* relay.linkId(environmentId));
       assert.deepEqual(calls, ["list"]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),

@@ -41,7 +41,7 @@ import {
 } from "./Core.ts";
 import { connectionOf, dimensions, hasEnded } from "./Placement.ts";
 import type { reclaim } from "./Reclaim.ts";
-import { awaitConnection, transport, type ControllerPorts } from "./Routing.ts";
+import { awaitConnection, relinked, transport, type ControllerPorts } from "./Routing.ts";
 import { CLOSE_BROWSER } from "./sbx/SbxDriver.ts";
 import { isTaken } from "./WorkspaceAccess.ts";
 
@@ -75,6 +75,7 @@ const TEXT: Record<ComputeStartProblem["reason"], string> = {
   no_answer: "The sandbox provider didn't answer.",
   needs_setting: "The sandbox provider needs a setting.",
   not_allowed: "That machine doesn't let this one use its sandbox providers.",
+  not_lent: "That machine has no sandbox provider that may be used without asking.",
   copy: "The project couldn't be copied to the sandbox.",
   other: "The sandbox wasn't created.",
 };
@@ -173,17 +174,17 @@ const logged =
 
 const createProblem = (
   error: ComputeFailure,
-  { provider, adapterId }: ComputeAdapter,
+  { provider, adapterId, linkId }: ComputeAdapter,
   budget: ComputeBudget,
   costMicros: number,
 ): ComputeStartProblem => {
   const { code, reason, quota, startsAgainAtMs } = error;
   if (quota) return { reason: "no_room", quota };
-  if (provider === COMPUTE_MACHINE) {
-    if (code === "budget_exceeded")
-      return { reason: reason === "cap" ? "spending_cap" : "limits_ended" };
+  if (provider === COMPUTE_MACHINE && code === "budget_exceeded")
+    return { reason: reason === "cap" ? "spending_cap" : "limits_ended" };
+  if (linkId !== null) {
     if (code === "denied" && reason === "grant") return { reason: "not_allowed" };
-    if (code === "no_capacity" && reason === "provider") return { reason: "emptying" };
+    if (code === "no_capacity" && reason === "provider") return { reason: "not_lent" };
   }
   const overCap = reason === "cap" ? capProblem(budget, adapterId, costMicros) : null;
   if (overCap) return overCap;
@@ -353,9 +354,10 @@ export function starts(
           Effect.mapError(() => no({ reason: "other" })),
         );
         // One that sleeps costs a moment here, where nothing is reserved yet.
-        const made = yield* transport(ports, adapter.environmentId)
-          .enrolled(adapter.environmentId, adapterId)
-          .pipe(
+        const made = yield* relinked(ports, adapter).pipe(
+            Effect.andThen(
+              transport(ports, adapter.environmentId).enrolled(adapter.environmentId, adapterId),
+            ),
             Effect.timeoutOrElse({
               duration: "5 seconds",
               orElse: () => Effect.fail(failure("unavailable", "link")),

@@ -38,6 +38,9 @@ import { PeerLinks } from "./PeerLinks.ts";
 export const PEER_COMPUTE_PATH = "/api/peer/compute";
 export const TUNNEL_HEADER = "t3-compute-tunnel";
 export const CORRELATION_HEADER = "t3-compute-request";
+/** With a 401 of T3 Code itself, not of something on the way to it. */
+export const LINK_ENDED_HEADER = "t3-compute-link-ended";
+
 export class PeerComputeRelay extends Context.Service<PeerComputeRelay, ComputePeerPort>()(
   "t3/peer/PeerComputeRelay",
 ) {}
@@ -103,6 +106,29 @@ const matches = (frame: ComputeWorkerFrame, request: ComputeWorkerRequest) =>
   sameTarget(frame.target, request.target);
 
 function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
+  /** Links that are kept here but that their machine has ended. */
+  const ended = new Set<string>();
+  const linkId = Effect.fn("PeerComputeRelay.linkId")(function* (environmentId: EnvironmentId) {
+    if (!links.current) return yield* failure("unavailable", "link");
+    const current = yield* links
+      .current(environmentId)
+      .pipe(Effect.mapError(() => failure("unavailable", "link")));
+    if (!current || ended.has(current.incarnation)) return null;
+    const isOver = DateTime.isLessThanOrEqualTo(current.link.expiresAt, yield* DateTime.now);
+    return isOver ? null : current.incarnation;
+  });
+  /** What holds for a sandbox there once the link is over, instead of the error. */
+  const orUnlinked =
+    <A>(environmentId: EnvironmentId, over: Effect.Effect<A, ComputeFailure>) =>
+    (call: Effect.Effect<A, ComputeFailure>) =>
+      call.pipe(
+        Effect.catch((error) =>
+          linkId(environmentId).pipe(
+            Effect.orElseSucceed(() => ""),
+            Effect.flatMap((now) => (now === null ? over : Effect.fail(error))),
+          ),
+        ),
+      );
   const resolve = Effect.fn("PeerComputeRelay.resolve")(function* (
     environmentId: EnvironmentId,
     linkId?: string | null,
@@ -149,6 +175,7 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
         Effect.timeout("30 seconds"),
         Effect.mapError(() => failure("unavailable", "link")),
       );
+    if (response.status === 401 && response.headers[LINK_ENDED_HEADER]) ended.add(peer.incarnation);
     if (response.status === 401 || response.status === 403) return yield* failure("denied", "link");
     if (response.status !== 200 || response.headers[CORRELATION_HEADER] !== fingerprint(message))
       return yield* failure("unavailable", "protocol");
@@ -208,6 +235,7 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
     );
 
   const port: ComputePeerPort = {
+    linkId,
     enrolled: Effect.fn("PeerComputeRelay.enrolled")(function* (environmentId, adapterId) {
       const peer = yield* resolve(environmentId, undefined, adapterId);
       const result = yield* call(
@@ -232,15 +260,19 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
         return yield* failure("unavailable", "protocol");
       return { ...result.adapter, linkId: peer.incarnation };
     }),
-    inventory: Effect.fn("PeerComputeRelay.inventory")(function* (route, saved) {
-      const lends = route.adapter.provider === COMPUTE_MACHINE;
-      const result = yield* call(
-        envelope(route, { kind: "inventory", ...(lends && saved && { saved }) }),
-        route.adapter.linkId,
-      );
-      if (result.kind !== "inventory") return yield* failure("unavailable", "protocol");
-      return result.targets;
-    }),
+    inventory: Effect.fn("PeerComputeRelay.inventory")(
+      function* (route, saved) {
+        const lends = route.adapter.provider === COMPUTE_MACHINE;
+        const result = yield* call(
+          envelope(route, { kind: "inventory", ...(lends && saved && { saved }) }),
+          route.adapter.linkId,
+        );
+        if (result.kind !== "inventory") return yield* failure("unavailable", "protocol");
+        return result.targets;
+      },
+      (effect, { adapter }) =>
+        effect.pipe(orUnlinked(adapter.environmentId, Effect.succeed([]))),
+    ),
     create: Effect.fn("PeerComputeRelay.create")(function* (route, request) {
       const result = yield* call(
         envelope(route, { kind: "create", request }),
@@ -249,14 +281,23 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
       if (result.kind !== "created") return yield* failure("unavailable", "protocol");
       return result.target;
     }),
-    recover: Effect.fn("PeerComputeRelay.recover")(function* (route, request) {
-      const result = yield* call(
-        envelope(route, { kind: "recover", request }),
-        route.adapter.linkId,
-      );
-      if (result.kind !== "created") return yield* failure("unavailable", "protocol");
-      return result.target;
-    }),
+    recover: Effect.fn("PeerComputeRelay.recover")(
+      function* (route, request) {
+        const result = yield* call(
+          envelope(route, { kind: "recover", request }),
+          route.adapter.linkId,
+        );
+        if (result.kind !== "created") return yield* failure("unavailable", "protocol");
+        return result.target;
+      },
+      // What counts on the other machine is stopped there. What counts here may still cost.
+      (effect, { adapter }) =>
+        adapter.provider === COMPUTE_MACHINE
+          ? effect.pipe(
+              orUnlinked(adapter.environmentId, Effect.fail(failure("not_found", "provider"))),
+            )
+          : effect,
+    ),
     stop: Effect.fn("PeerComputeRelay.stop")(function* (route, target) {
       const result = yield* call(envelope(route, { kind: "stop", target }), route.adapter.linkId);
       if (result.kind !== "stopping") return yield* failure("unavailable", "protocol");

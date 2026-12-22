@@ -18,18 +18,22 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
-import { EnvironmentAuth } from "../auth/EnvironmentAuth.ts";
+import { EnvironmentAuth, isServerAuthCredentialError } from "../auth/EnvironmentAuth.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
 import { ComputeStore } from "../compute/ComputeStore.ts";
 import { failure, fingerprint } from "../compute/Core.ts";
-import { ComputeDrivers } from "../compute/Drivers.ts";
 import { rawHost } from "../compute/RawHost.ts";
 import { makeSupervisor } from "../compute/worker/Supervisor.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { LINK_EXPIRES_AT_HEADER } from "../mcp/McpInvocationContext.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { isLent, receive, receiveWorker, type Receiver } from "./ComputeReceiver.ts";
-import { CORRELATION_HEADER, PEER_COMPUTE_PATH, TUNNEL_HEADER } from "./PeerComputeRelay.ts";
+import {
+  CORRELATION_HEADER,
+  LINK_ENDED_HEADER,
+  PEER_COMPUTE_PATH,
+  TUNNEL_HEADER,
+} from "./PeerComputeRelay.ts";
 import { LINK_CLIENT_NAME_PREFIX } from "./PeerLinks.ts";
 
 const decode = Schema.decodeUnknownEffect(ComputePeerMessage);
@@ -55,10 +59,13 @@ const layerRoutes = (receiver: Receiver) =>
       )
         return refuse(403);
       const auth = yield* EnvironmentAuth;
-      const verify = auth
-        .authenticateMcpClient(request)
-        .pipe(Effect.mapError(() => failure("denied", "link")));
-      const caller = yield* verify;
+      const signedIn = auth.authenticateMcpClient(request);
+      const verify = signedIn.pipe(Effect.mapError(() => failure("denied", "link")));
+      const caller = yield* signedIn.pipe(
+        Effect.catchIf(isServerAuthCredentialError, () => Effect.succeed(null)),
+        Effect.mapError(() => failure("denied", "link")),
+      );
+      if (!caller) return HttpServerResponse.setHeader(refuse(401), LINK_ENDED_HEADER, "true");
       if (!caller.peerLink) return refuse(403);
       const tunnel = request.headers[TUNNEL_HEADER];
       const message: ComputePeerMessage =
@@ -164,7 +171,6 @@ export const layer = routes(
     return {
       environmentId: yield* (yield* ServerEnvironment).getEnvironmentId,
       store: yield* ComputeStore,
-      drivers: yield* ComputeDrivers,
       lender: (yield* ComputeService).lender,
       raw: rawHost(processJobs, supervisor.channel),
     };

@@ -170,12 +170,13 @@ export const sandboxesView = ({
       status === "stopped" ? activeJobs > 0 : status !== "deleted",
     )
     .map((item) => ({
-      ...Struct.pick(item, ["stale", "activeJobs", "threadIds", "idleSinceMs"]),
+      ...Struct.pick(item, ["stale", "activeJobs", "threadIds", "idleSinceMs", "usedBy"]),
       target: Struct.pick(item.target, [
         "targetId",
         "generation",
         "environmentId",
         "provider",
+        "via",
         "name",
         "status",
         "lastPingAtMs",

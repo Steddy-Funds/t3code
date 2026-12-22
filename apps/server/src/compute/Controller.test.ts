@@ -74,7 +74,15 @@ import {
   recoverCreates,
   recoverPreparations,
 } from "./Controller.ts";
-import { failure, fingerprint, newReceipt, operationId, publicResult, ref } from "./Core.ts";
+import {
+  failure,
+  fingerprint,
+  lentAdapterId,
+  newReceipt,
+  operationId,
+  publicResult,
+  ref,
+} from "./Core.ts";
 import { newsText } from "./Launch.ts";
 import { closeEnded, recordStatus } from "./Jobs.ts";
 import { rawTarget } from "./Policy.ts";
@@ -398,8 +406,10 @@ const fixture = Effect.fn("compute.fixture")(function* (
     isIdle: (id) => Effect.sync(() => added.idle.has(id)),
     lent: () => Effect.succeed(null),
     linkName: () => Effect.succeed(null),
+    openLinks: Effect.succeed([]),
     peers: {
       ...transport,
+      linkId: () => Effect.succeed("link"),
       raw: () => Effect.die("no machine is linked"),
       lent: () => Effect.die("no machine is linked"),
     },
@@ -4223,22 +4233,44 @@ const lending = Effect.fn("compute.lending")(function* () {
   });
   const link = "link";
   const names = new Map([[link, "Laptop"]]);
-  const reach = { down: false };
+  const reach: { down: boolean; link: string | null } = { down: false, link };
   const stores = yield* Layer.build(
     Layer.fresh(ComputeStore.layer.pipe(Layer.provide(Sqlite.layerMemory))),
   );
   const store = Context.get(stores, ComputeStore.ComputeStore);
   const own = EnvironmentId.make("laptop");
   const portsWith = ({ lender }: ComputeService["Service"]): ControllerPorts => {
-    const there = lender.transport(link);
-    const over = <A>(call: Effect.Effect<A, ComputeFailure>) =>
-      Effect.suspend(() => (reach.down ? Effect.fail(failure("unavailable", "link")) : call));
+    const over = <A>(
+      call: (there: ReturnType<typeof lender.transport>, link: string) => Effect.Effect<A, ComputeFailure>,
+      { provider, linkId }: Partial<ComputeAdapter> = {},
+    ) =>
+      Effect.suspend(() =>
+        reach.down || reach.link === null || (linkId && linkId !== reach.link)
+          ? Effect.fail(failure("unavailable", "link"))
+          : call(
+              provider === undefined || provider === COMPUTE_MACHINE
+                ? lender.transport(reach.link)
+                : lender.older(reach.link),
+              reach.link,
+            ),
+      );
     const peers: ControllerPorts["peers"] = {
-      ...there,
-      enrolled: (...asked) =>
-        over(Effect.map(there.enrolled(...asked), (found) => ({ ...found, linkId: link }))),
-      inventory: (...asked) => over(there.inventory(...asked)),
-      lent: (_, moved) => over(lender.lent(link, moved)),
+      linkId: () => Effect.sync(() => reach.link),
+      enrolled: (id, adapterId) =>
+        over(
+          (there, linkId) =>
+            Effect.map(there.enrolled(id, adapterId), (found) => ({ ...found, linkId })),
+          adapterId === lentAdapterId(id) ? {} : { provider: "sbx" },
+        ),
+      inventory: (route, saved) =>
+        reach.link === null
+          ? Effect.succeed([])
+          : over((there) => there.inventory(route, saved), route.adapter),
+      create: (route, asked) => over((there) => there.create(route, asked), route.adapter),
+      recover: (route, asked) => over((there) => there.recover(route, asked), route.adapter),
+      stop: (route, target) => over((there) => there.stop(route, target), route.adapter),
+      channel: (route, target) => over((there) => there.channel(route, target), route.adapter),
+      lent: (_, moved) => over((_there, linkId) => lender.lent(linkId, moved)),
       raw: () => Effect.die("nothing runs on the machine itself"),
     };
     return {
@@ -4257,6 +4289,7 @@ const lending = Effect.fn("compute.lending")(function* () {
   const ports: ControllerPorts = {
     ...hub.ports,
     linkName: (id) => Effect.sync(() => names.get(id) ?? null),
+    openLinks: Effect.sync(() => [...names.keys()]),
   };
   const save: ComputeSaveProviderInput = {
     clientRequestId: "use",
@@ -4339,6 +4372,7 @@ it.effect("lends its providers to a linked machine that a person allows, and to 
         assert.deepInclude(yield* service.stopSandbox(admin, stop).pipe(Effect.flip), {
           reason: "unsaved",
           unsaved: [],
+          linked: [{ machine: "Laptop", name: (yield* kept)?.name }],
         });
         const lent = (yield* hub.store.targets.get(target.targetId))!.value;
         const provider = (yield* hub.store.adapters.get(lent.adapterId))!.value;
@@ -4377,7 +4411,7 @@ it.effect("lends its providers to a linked machine that a person allows, and to 
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
-it.effect.each(["saved", "not saved", "never answered"] as const)(
+it.effect.each(["saved", "not saved", "saved before it went on", "never answered"] as const)(
   "stops the sandbox of a linked machine silent for an hour only if its work is saved: %s",
   (work) =>
     Effect.gen(function* () {
@@ -4418,13 +4452,26 @@ it.effect.each(["saved", "not saved", "never answered"] as const)(
           const { binding, revision: bindingRevision } = yield* spoke.binding(owner, { threadId });
           const bound = { threadId, bindingRevision };
           yield* spoke.capture(owner, { ...bound, clientRequestId: "save" });
+          const exec = { kind: "exec", cwd: binding?.roots[0] ?? "", command: "true" } as const;
           if (work === "not saved")
-            yield* spoke.dispatch(owner, {
-              ...bound,
-              clientRequestId: "write",
-              operation: { kind: "exec", cwd: binding?.roots[0] ?? "", command: "true" },
-            });
+            yield* spoke.dispatch(owner, { ...bound, clientRequestId: "write", operation: exec });
+          const [lent] = (yield* spokePorts.store.adapters.all()).map((row) => row.value);
+          const send = spokePorts.peers.inventory(
+            {
+              adapter: lent!,
+              operationId: operationId(),
+              namespace: "a",
+              runtimeMode: "full-access",
+              interactionMode: "default",
+            },
+            [binding!.target],
+          );
           yield* reconcile(spokePorts);
+          yield* reconcile(spokePorts);
+          if (work === "saved before it went on") {
+            yield* spoke.dispatch(owner, { ...bound, clientRequestId: "write", operation: exec });
+            yield* send;
+          }
           yield* pass(58);
           assert.notInclude(hub.calls, "stop");
           yield* pass(4);
@@ -4482,4 +4529,148 @@ it.effect("moves a machine's own spending to the one that lends, all at once or 
       capMicros: 0,
     });
   }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("moves what a removed provider spent, once also after the limits begin anew", () =>
+  Effect.gen(function* () {
+    const { hub, ports, portsWith, store, own, link, reach, save, spent } = yield* lending();
+    const { adapterId } = { adapterId: ComputeAdapterId.make(`boat:${own}`) };
+    yield* store.adapters.insert({ ...adapter("boat"), adapterId, environmentId: own });
+    yield* store.budget.insert({
+      policy: {
+        ...budget.policy,
+        capMicros: 50,
+        rates: [{ adapterId, product: "small", hourlyMicros: 60 }],
+      },
+      reservedMicros: 0,
+      committedMicros: 4,
+      providers: [{ adapterId, usedMicros: 4 }],
+    });
+    const service = makeController(ports);
+    const lentPorts = portsWith(service);
+    const spoke = makeController(lentPorts);
+    yield* service.allowLink(admin, { clientRequestId: "allow", link, allowed: true });
+    const removed = yield* spoke.removeProvider(admin, {
+      clientRequestId: "remove",
+      adapterId,
+      expectedRevision: 1,
+      stopRunning: false,
+    });
+    assert.deepEqual(removed.setup?.removed, [
+      { adapterId, provider: "boat", name: adapter("boat").name, usedMicros: 4 },
+    ]);
+    const lost = makeController({
+      ...lentPorts,
+      peers: {
+        ...lentPorts.peers,
+        lent: (...asked) =>
+          lentPorts.peers
+            .lent(...asked)
+            .pipe(Effect.andThen(Effect.fail(failure("unavailable", "link")))),
+      },
+    });
+    const move = { ...save, replaces: [adapterId] };
+    assert.equal((yield* lost.saveProvider(admin, move).pipe(Effect.flip)).reason, "link");
+    assert.isFalse(reach.down);
+    const { policy } = (yield* store.budget.get(1))!.value;
+    yield* TestClock.adjust("1 hour");
+    yield* spoke.setBudget(admin, {
+      clientRequestId: "monthly",
+      expectedRevision: policy.revision,
+      monthlyFromMs: now + 3_600_000,
+      policy: {
+        ...policy,
+        revision: policy.revision + 1,
+        startsAtMs: now + 3_600_000,
+        endsAtMs: monthAt(now + 3_600_000, now + 3_600_000).endsAtMs,
+      },
+    });
+    const moved = yield* spoke.saveProvider(admin, { ...move, clientRequestId: "again" });
+    assert.equal(yield* spent(hub.store), 4);
+    assert.deepEqual(moved.setup?.removed, []);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("counts what a machine makes at a provider it linked in an earlier version", () =>
+  Effect.gen(function* () {
+    const { hub, ports, portsWith, store, link, spent } = yield* lending();
+    const before = { ...docker, targetId: ComputeTargetId.make("before") };
+    hub.state.targets = [before];
+    yield* store.adapters.insert({ ...adapter("sbx"), linkId: link });
+    yield* store.budget.insert({ ...budget, policy: nextBudget.policy });
+    const service = makeController(ports);
+    const spoke = makeController(portsWith(service));
+    assert.equal((yield* startWith(spoke).pipe(Effect.flip)).start.problem?.reason, "not_allowed");
+    assert.notInclude(hub.calls, "create");
+    const allowed = { clientRequestId: "allow", link, allowed: true };
+    yield* service.allowLink(admin, allowed);
+    yield* startWith(spoke);
+    assert.equal(yield* spent(hub.store), 8);
+    const { setup } = yield* service.allowLink(admin, { ...allowed, clientRequestId: "again" });
+    assert.deepEqual(setup?.links, [{ link, name: "Laptop", allowed: true, running: 1 }]);
+
+    const route = {
+      adapter: adapter("sbx"),
+      operationId: operationId(),
+      namespace: "a",
+      runtimeMode: "full-access" as const,
+      interactionMode: "default" as const,
+    };
+    const made = (yield* spoke.binding(owner, { threadId })).binding!.target;
+    const seen = (of: ComputeTransport) =>
+      Effect.map(of.inventory(route), (all) => all.map((one) => one.targetId));
+    const { lender } = service;
+    assert.sameMembers(yield* seen(lender.older(link)), [before.targetId, made.targetId]);
+    assert.deepEqual(yield* seen(lender.older("other")), [before.targetId]);
+    assert.deepEqual(
+      yield* lender
+        .transport(link)
+        .inventory({ ...route, adapter: { ...route.adapter, adapterId: lentAdapterId(environmentId) } }),
+      [],
+    );
+    const refused = yield* lender.older("other").stop(route, made).pipe(Effect.flip);
+    assert.equal(refused.code, "not_found");
+    assert.notInclude(hub.calls, "stop");
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect.each(["ended", "made again"] as const)(
+  "lets go of a machine's sandboxes and its provider once the link is %s",
+  (what) =>
+    Effect.gen(function* () {
+      const { hub, ports, portsWith, store, link, names, reach, save } = yield* lending();
+      const service = makeController(ports);
+      const spokePorts = portsWith(service);
+      const spoke = makeController(spokePorts);
+      yield* spoke.saveProvider(admin, save);
+      yield* service.allowLink(admin, { clientRequestId: "allow", link, allowed: true });
+      yield* startWith(spoke);
+      assert.equal((yield* spoke.binding(owner, { threadId })).connection, "ready");
+
+      names.delete(link);
+      reach.link = what === "ended" ? null : "link again";
+      if (reach.link) names.set(reach.link, "Laptop");
+      yield* reconcile(spokePorts);
+      assert.equal((yield* spoke.binding(owner, { threadId })).connection, "stopped");
+      const { value: row } = (yield* store.adapters.all())[0]!;
+      if (what === "made again") {
+        assert.equal(row.linkId, "link again");
+        const second = { clientRequestId: "again", link: "link again", allowed: true };
+        yield* service.allowLink(admin, second);
+        hub.state.createdName = "second";
+        yield* spoke.startSandbox({
+          threadId: ThreadId.make("second"),
+          source: { commit: "a".repeat(40), branch: "main" },
+          onProgress: () => Effect.void,
+        });
+        return;
+      }
+      const left = yield* spoke.removeProvider(admin, {
+        clientRequestId: "remove",
+        adapterId: row.adapterId,
+        expectedRevision: row.revision,
+        stopRunning: false,
+      });
+      assert.deepEqual(left.providers, []);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
 );

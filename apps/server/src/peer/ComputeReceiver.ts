@@ -15,7 +15,6 @@ import * as Result from "effect/Result";
 
 import type {
   ComputeLender,
-  ComputeTransport,
   ComputeWorkerChannel,
 } from "../compute/ComputePorts.ts";
 import type { ComputeReceipt } from "../compute/ComputeReceipt.ts";
@@ -39,7 +38,6 @@ import { takesNew } from "../compute/Routing.ts";
 export interface Receiver {
   readonly environmentId: EnvironmentId;
   readonly store: Store;
-  readonly drivers: ComputeTransport;
   readonly lender: ComputeLender;
   readonly raw: (
     session: string,
@@ -73,7 +71,8 @@ const local = Effect.fn("ComputeReceiver.local")(function* (
     command,
   } = message;
   if (receiver.environmentId !== environmentId) return yield* failure("denied", "link");
-  const drivers = isLent(receiver, message) ? receiver.lender.transport(session) : receiver.drivers;
+  const { lender } = receiver;
+  const drivers = isLent(receiver, message) ? lender.transport(session) : lender.older(session);
   const adapter = yield* drivers.enrolled(environmentId, adapterId);
   if (
     command.kind !== "enrollment" &&

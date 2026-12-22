@@ -25500,6 +25500,12 @@
   "349a0ac3761b5717": "Bacs à sable en cours de démarrage",
   "ee4780e75f6d2869": ["Réservé jusqu’au ", ["until"], " pour ", ["price"], " au plus"],
   "4c43b68c424d1ff1": ["Revenir à ", ["machine"], "…"],
+  "23829f350745ecd0": [
+    "Le prochain message s’exécute sur ",
+    ["machine"],
+    ". Le bac à sable est enregistré pour le retour du fil."
+  ],
+  "d2643e3da0f25665": ["Passer sur ", ["machine"]],
   "ef8f29ce4aab3c52": [
     [
       "count",
@@ -25751,6 +25757,39 @@
   "933b66a83d91e2cc": "Inactif",
   "6520d0d272ea69a0": ["Inactif depuis ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Inactif depuis ", ["hours"], " h"],
+  "edda36a31fc90429": ["Le fil n’est pas passé sur ", ["machine"]],
+  "8df9fc7ec6f9500f": ["Travaille sur ", ["machine"], " à partir du prochain message"],
+  "c84df3f5749bd1a8": "Son bac à sable est d’abord enregistré, pour son retour.",
+  "0ce719824c9d0744": "Travaille de nouveau dans un bac à sable à partir du prochain message",
+  "315ba13f9f49b54d": ["Les commits faits sur ", ["machine"], " suivent."],
+  "504e12b99abee704": "Pas dans un bac à sable.",
+  "5b1377e589e0c33f": ["Pas dans un bac à sable. Le dernier est enregistré (", ["time"], ")."],
+  "2baf655a673f4345": "Les commits qui n’ont pas pu entrer dans le projet seront de nouveau là à son retour.",
+  "95ebf89585271509": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fichier non commité sera de nouveau là à son retour."],
+        "other": [["count"], " fichiers non commités seront de nouveau là à son retour."]
+      }
+    ]
+  ],
+  "95cf6add4bfc2a45": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fichier contenant des identifiants n’a pas été enregistré."],
+        "other": [["count"], " fichiers contenant des identifiants n’ont pas été enregistrés."]
+      }
+    ]
+  ],
+  "a52e46f0c5137e44": ["Travaille sur ", ["machine"]],
+  "e1112a9ef0314c66": "Tout le contenu de son bac à sable n’a pas pu être enregistré, il y reste donc.",
+  "dccdd17eefdffb2e": "Son bac à sable n’a pas répondu, rien n’a donc pu être enregistré.",
+  "51c6a0d86077c393": "Son agent ne peut le faire qu’avec un accès complet.",
+  "479225b77a549a30": "Il continue dans son bac à sable.",
   "02f2e77507c17fc2": "Accès à la machine",
   "034c7e16b16c6e4f": "Cet agent",
   "93bd3e7a9f0be2ca": "Création d’un bac à sable",
@@ -26082,6 +26121,7 @@
   "f109cc3aef13d280": "Impossible de relancer : ses fichiers ont été supprimés.",
   "9fa2c77d640bbcc3": "Relancer dans un nouveau bac à sable…",
   "cf90ee426e291357": "Ouvrir Machines",
+  "bd945c4cad615bee": ["Travaille sur ", ["machine"], ", pas dans un bac à sable"],
   "be85f674c63b8fd6": ["Perdu : ", ["files"]],
   "aeb62cf21902c7d7": ["Ses fichiers sont enregistrés jusqu’au ", ["time"], "."],
   "8302ebb1e6910d34": [["path"], " (lien physique)"],
@@ -26128,5 +26168,6 @@
   "a64356a7bd1f1a4d": "Non enregistrés, ceux-ci ne suivent donc pas non plus :",
   "9ebdff3b117e9934": "Absents de l’instantané, ceux-ci sont donc aussi perdus :",
   "48d0946c736b25b0": "Enregistrer aussi…",
-  "75d13466f5e7b20b": "Déplacer quand même"
+  "75d13466f5e7b20b": "Déplacer quand même",
+  "c94700b2a9565533": "Revenir dans un bac à sable"
 }

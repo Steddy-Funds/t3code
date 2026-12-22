@@ -50,8 +50,9 @@ import { useThreadShell } from "../../state/entities";
 import { environmentIdentitiesAtom } from "../../state/presentation";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { SandboxSwitch, SwitchToMachine } from "./SandboxSwitch";
 
-/** Above the composer: the sandbox this thread runs in, and nothing on any other thread. */
+/** Above the composer: the sandbox this thread runs in or left, and nothing on any other thread. */
 export function ThreadSandboxBar({
   threadRef,
   startShown,
@@ -61,13 +62,19 @@ export function ThreadSandboxBar({
   readonly startShown: boolean;
 }) {
   const status = useThreadCompute(threadRef);
-  return status?.binding ? (
-    <BoundSandbox
-      threadRef={threadRef}
-      startShown={startShown}
-      status={status}
-      binding={status.binding}
-    />
+  if (status?.binding)
+    return (
+      <BoundSandbox
+        threadRef={threadRef}
+        startShown={startShown}
+        status={status}
+        binding={status.binding}
+      />
+    );
+  return !startShown && status?.onMachine ? (
+    <View className="px-4 pb-2">
+      <SandboxSwitch threadRef={threadRef} status={status} />
+    </View>
   ) : null;
 }
 
@@ -120,6 +127,7 @@ function BoundSandbox({
         <>
           <SandboxNote status={status} binding={binding} />
           <SandboxMove threadRef={threadRef} status={status} binding={binding} />
+          <SandboxSwitch threadRef={threadRef} status={status} />
         </>
       )}
       {expanded ? (
@@ -387,6 +395,7 @@ function SandboxDetails({
           )}
         </Text>
       ) : null}
+      <SwitchToMachine threadRef={{ environmentId, threadId }} status={status} />
       <Text className="text-xs text-foreground-muted">
         <T>Change this in T3 Code on the web or desktop.</T>
       </Text>

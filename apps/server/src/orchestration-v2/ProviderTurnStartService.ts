@@ -3899,6 +3899,47 @@ export const layer: Layer.Layer<
       });
     });
 
+    const recordSwitch = Effect.fn("ProviderTurnStartService.recordSwitch")(
+      function* (
+        { threadId, runId }: { readonly threadId: ThreadId; readonly runId: RunId },
+        machine: string,
+      ) {
+        const now = yield* DateTime.now;
+        yield* eventSink.write({
+          events: [
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "turn-item.updated",
+              threadId,
+              runId,
+              occurredAt: now,
+              payload: {
+                id: idAllocator.derive.runSignalTurnItem({ runId, signal: "machine-switch" }),
+                threadId,
+                runId,
+                nodeId: null,
+                providerThreadId: null,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                // EventSink allocates the real position, after the run's existing items.
+                ordinal: 0,
+                status: "completed",
+                title: "Switched to the machine",
+                startedAt: now,
+                completedAt: now,
+                updatedAt: now,
+                type: "system_notice",
+                level: "info",
+                message: `Works on ${machine} from here, not in a sandbox`,
+              },
+            },
+          ],
+        });
+      },
+      Effect.catchCause((cause) => Effect.logWarning("Could not record a switch", { cause })),
+    );
+
     const startWithWorkspaceLease: ProviderTurnStartServiceV2Shape["start"] = Effect.fn(
       "ProviderTurnStartService.start",
     )(
@@ -3911,6 +3952,9 @@ export const layer: Layer.Layer<
           // Storage cleanup removes worktrees under the same lease. Only startup
           // holds it; the provider turn runs after it is released.
           const { thread } = yield* projectionStore.getThreadRecords(input.threadId, []);
+          const switched = yield* compute.applySwitch(input.threadId);
+          // What an agent asked for is in the timeline as the message it goes on with.
+          if (switched && !switched.asked) yield* recordSwitch(input, switched.machine);
           const sandboxed = (yield* currentBinding(input.threadId)) !== null;
           let admission;
           if (input.launchSlot && isDelegatedAppThread(thread)) {

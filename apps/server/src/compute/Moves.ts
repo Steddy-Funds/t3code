@@ -327,7 +327,11 @@ export function moves(
           return yield* failure("busy", "roots");
         const { row, status } = yield* readBinding(store, threadId);
         if (!row || status.move?.clientRequestId === clientRequestId) return status;
-        if (status.move && !status.move.problem) return yield* failure("busy", "workspace");
+        if (
+          (status.move && !status.move.problem) ||
+          (status.switching && !status.switching.problem)
+        )
+          return yield* failure("busy", "workspace");
         const next: ComputeBindingStatus = {
           ...status,
           move: {

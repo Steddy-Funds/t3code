@@ -16,16 +16,22 @@ import {
   computeTimeLeft,
   NO_SANDBOX_SKILLS,
 } from "@t3tools/client-runtime/state/compute";
-import { computeMoveNote, computeMoveWithout } from "@t3tools/client-runtime/state/compute-start";
+import {
+  computeMoveNote,
+  computeMoveWithout,
+  computeSwitchNote,
+} from "@t3tools/client-runtime/state/compute-start";
 import type {
   ComputeBinding,
   ComputeBindingStatus,
   ComputeCaptureExceptions,
   ComputeMoveTo,
+  ComputeOnMachine,
+  ComputeSwitchInput,
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
-import { BoxIcon } from "lucide-react";
+import { BoxIcon, MonitorIcon } from "lucide-react";
 
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
 import { useClientSettings } from "~/hooks/useSettings";
@@ -156,12 +162,25 @@ export function SandboxNote({ status, binding }: Pick<BoundProps, "status" | "bi
   ) : null;
 }
 
-/** The header's mark on a thread that runs in a sandbox, and nothing on any other thread. */
+/** The header's mark on a thread that runs in a sandbox or left it, and nothing on any other. */
 export function SandboxBadge({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const status = useThreadCompute(threadRef);
-  return status?.binding ? (
-    <BoundBadge threadRef={threadRef} status={status} binding={status.binding} />
-  ) : null;
+  if (status?.binding)
+    return <BoundBadge threadRef={threadRef} status={status} binding={status.binding} />;
+  return status?.onMachine ? <MachineBadge onMachine={status.onMachine} /> : null;
+}
+
+function MachineBadge({ onMachine: { name } }: { readonly onMachine: ComputeOnMachine }) {
+  const gt = useGT();
+  const label = gt`Works on ${{ machine: name }}, not in a sandbox`;
+  return (
+    <SharedTooltipTrigger
+      render={<Badge variant="warning" size="sm" role="img" aria-label={label} />}
+      label={label}
+    >
+      <MonitorIcon aria-hidden className="size-3" />
+    </SharedTooltipTrigger>
+  );
 }
 
 function BoundBadge({ threadRef, status, binding }: BoundProps) {
@@ -209,23 +228,29 @@ function BoundBadge({ threadRef, status, binding }: BoundProps) {
   );
 }
 
-/** At the composer: what happened to a sandbox that is not ready, or how a move goes, and the ways on. */
+/**
+ * At the composer: what happened to a sandbox that is not ready, how a move or a switch goes, or that
+ * the thread works on the machine, and the ways on.
+ */
 export function useSandboxBannerItem(
   threadRef: ScopedThreadRef | null,
 ): ComposerBannerStackItem | null {
   const m = useMessages();
   const formatTime = useSandboxTime();
   const hostName = useSandboxHostName(threadRef?.environmentId ?? null);
-  const status = useEnvironmentQueryData(
-    threadRef === null
-      ? null
-      : computeEnvironment.binding({
-          environmentId: threadRef.environmentId,
-          input: { threadId: threadRef.threadId },
-        }),
-  );
-  if (threadRef === null || !status?.binding) return null;
+  const status = useThreadCompute(threadRef);
+  if (threadRef === null || status === null) return null;
   const { binding, connection } = status;
+  const change = computeSwitchNote(status, hostName(threadRef.environmentId), formatTime, m);
+  const changeItem: ComposerBannerStackItem | null = change && {
+    id: `sandbox:${threadRef.threadId}:switch:${change.kind}`,
+    variant: change.kind === "failed" ? "warning" : change.kind === "waiting" ? "info" : "default",
+    icon: change.kind === "machine" ? <MonitorIcon /> : <BoxIcon />,
+    title: change.title,
+    description: change.detail,
+    actions: <SandboxSwitchActions threadRef={threadRef} status={status} />,
+  };
+  if (binding === null) return changeItem;
   const note = computeConnectionNote(binding, status, formatTime, m);
   if (note !== null) {
     const connecting = connection === "connecting";
@@ -243,6 +268,7 @@ export function useSandboxBannerItem(
     };
   }
   const move = computeMoveNote(status, hostName(threadRef.environmentId), m);
+  if (changeItem !== null && move?.kind !== "moving") return changeItem;
   if (move === null) return null;
   return {
     id: `sandbox:${threadRef.threadId}:${move.kind}`,
@@ -307,6 +333,55 @@ export function SandboxMoveActions({ threadRef, status, binding }: BoundProps) {
   );
 }
 
+/** Switches the thread between its sandbox and the machine with its next turn. */
+export function useSandboxSwitch(
+  { environmentId, threadId }: ScopedThreadRef,
+  { revision }: Pick<ComputeBindingStatus, "revision">,
+) {
+  const allowed = useAtomValue(computeEnvironment.switch.permissionAtom(environmentId));
+  const change = useAtomCommand(computeEnvironment.switch, { reportFailure: false });
+  const { pending, error, send } = useSandboxRequest();
+  const switchTo = (to: ComputeSwitchInput["to"], onDone?: () => void) =>
+    void send(
+      change({ environmentId, input: { threadId, bindingRevision: revision, to } }),
+      onDone,
+    );
+  return { allowed, pending, error, switchTo };
+}
+
+/** Takes a switch back, tries one that failed again, or ends the work on the machine. */
+export function SandboxSwitchActions({
+  threadRef,
+  status,
+}: Pick<BoundProps, "threadRef" | "status">) {
+  const { allowed, pending, error, switchTo } = useSandboxSwitch(threadRef, status);
+  const { switching, onMachine } = status;
+  if (!allowed || (!switching && !onMachine)) return null;
+  return (
+    <>
+      {error ? (
+        <span role="alert" className="text-destructive text-xs">
+          {error}
+        </span>
+      ) : null}
+      {switching?.problem ? (
+        <Button size="xs" variant="ghost" disabled={pending} onClick={() => switchTo(switching.to)}>
+          <T>Try again</T>
+        </Button>
+      ) : null}
+      {switching ? (
+        <Button size="xs" variant="ghost" disabled={pending} onClick={() => switchTo(null)}>
+          {switching.problem ? <T>Dismiss</T> : <T>Cancel</T>}
+        </Button>
+      ) : (
+        <Button size="xs" variant="outline" disabled={pending} onClick={() => switchTo("sandbox")}>
+          <T>Back to a sandbox</T>
+        </Button>
+      )}
+    </>
+  );
+}
+
 function SandboxWaysOn({ threadRef, status, binding }: BoundProps) {
   const { connection, continues, cannotContinue } = status;
   const gt = useGT();
@@ -327,11 +402,31 @@ function SandboxWaysOn({ threadRef, status, binding }: BoundProps) {
   ) : null;
 }
 
-/** Thread details: where the thread runs. Absent while it runs on its own machine. */
+/** Thread details: where the thread runs. Absent on one that has always run on its own machine. */
 export function ThreadDetailsSandbox({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const status = useThreadCompute(threadRef);
-  return status?.binding ? (
-    <SandboxSection threadRef={threadRef} status={status} binding={status.binding} />
+  if (status?.binding)
+    return <SandboxSection threadRef={threadRef} status={status} binding={status.binding} />;
+  return status?.onMachine ? <MachineSection threadRef={threadRef} status={status} /> : null;
+}
+
+function MachineSection({ threadRef, status }: Pick<BoundProps, "threadRef" | "status">) {
+  const gt = useGT();
+  const m = useMessages();
+  const formatTime = useSandboxTime();
+  const machine = useSandboxHostName(threadRef.environmentId)(threadRef.environmentId);
+  const note = computeSwitchNote(status, machine, formatTime, m);
+  return note ? (
+    <ThreadDetailsSection headingId="thread-details-sandbox-heading" title={gt`Sandbox`}>
+      <div className="flex flex-col items-start gap-1 px-2.5 text-xs">
+        <span className="font-medium wrap-anywhere">{note.title}</span>
+        <span className="text-muted-foreground wrap-anywhere">{note.detail}</span>
+        {status.onMachine?.reason ? (
+          <span className="text-muted-foreground wrap-anywhere">{status.onMachine.reason}</span>
+        ) : null}
+        <SandboxSwitchActions threadRef={threadRef} status={status} />
+      </div>
+    </ThreadDetailsSection>
   ) : null;
 }
 

@@ -416,9 +416,11 @@ export const McpToolUseCase = Schema.Struct({
     /**
      * `offered` by the setting or `open` by access given, the thread may create sandboxes. It
      * works in one as `bound`, or as `bound_root` if it is the user's own with full access: then
-     * it has only T3's tools, and only on Claude.
+     * it has only T3's tools, and only on Claude. `switched` left its sandbox for the machine.
      */
-    sandboxes: Schema.optional(Schema.Literals(["offered", "open", "bound", "bound_root"])),
+    sandboxes: Schema.optional(
+      Schema.Literals(["offered", "open", "bound", "bound_root", "switched"]),
+    ),
     /** Fields of a sandboxed thread's `ComputeSessionContext` that differ from `SANDBOX`. */
     sandbox: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
     /** What a sandboxed thread gets of the user's own instruction files. */
@@ -461,6 +463,7 @@ export const McpToolUseCase = Schema.Struct({
         machine: Schema.String,
         branch: Schema.optionalKey(Schema.String),
         cameAlong: ComputeBindingStatus.fields.cameAlong,
+        switched: Schema.optionalKey(Contracts.ComputeOnMachine),
       }),
     ),
     /** The thread is a side chat's first turn: T3 puts the parent's digest ahead of `prompt`. */

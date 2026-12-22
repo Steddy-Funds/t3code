@@ -16,6 +16,7 @@ import {
   ComputeRunInput,
   ComputeSnapshotInput,
   ComputeStopInput,
+  ComputeSwitchInput,
   ComputeThreadInput,
   ComputeInlineOperation,
   type ComputeOperation,
@@ -24,15 +25,18 @@ import {
   type ComputeCommits,
   type ComputeFailure,
   type ComputeRunRecord,
+  type EnvironmentId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
+import type { McpComputeAccess } from "../mcp/McpInvocationContext.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeService } from "./ComputeService.ts";
 import { failure } from "./Core.ts";
+import { machineNamed } from "./MachineAccess.ts";
 import { NOT_A_SANDBOX } from "./Refusals.ts";
 import { RUNS_AT_A_TIME } from "./Runs.ts";
 import { problemText } from "./workspace/Commits.ts";
@@ -41,8 +45,17 @@ type Caller = Extract<ComputeActor, { kind: "thread" }>;
 type Service = ComputeService["Service"];
 /** What a tool can do to its own thread. */
 interface Thread {
-  /** Queues the thread's next message. Says whether it could. */
-  readonly next: (requestId: string, text: string) => Effect.Effect<boolean>;
+  /**
+   * Queues the thread's next message, which the user sees as `summary` where one is given. Says
+   * whether it could.
+   */
+  readonly next: (requestId: string, text: string, summary?: string) => Effect.Effect<boolean>;
+  /** Moves the thread to a linked machine once the turn ends, or says why it can't. */
+  readonly move: (input: {
+    readonly environmentId: EnvironmentId;
+    readonly continuationPrompt: string;
+    readonly now: { readonly reason: string };
+  }) => Effect.Effect<string | null>;
   /** Shows a request for a machine in the thread. */
   readonly ask: (input: ComputeAskMachineInput) => Effect.Effect<unknown, ComputeFailure>;
 }
@@ -269,6 +282,52 @@ export const computeTools = [
       s.run(a, { runId, threadId: childThreadId ?? threadId }),
   ),
   tool(
+    "switch_to_machine",
+    "Take this whole thread out of its sandbox to one of the user's machines: the one T3 runs on, or a linked one by name from get_compute_binding. No approval is needed. From the next turn on you work there in the project's folder, as the user, with your normal tools and the user's logins. Do it when the work needs what only that machine has, such as a login, `gh`, `orch`, Docker, a service or the user's own files, or when the user asks for that machine. Never do it to get around a refusal or a failure in the sandbox, or for what the sandbox can do. Commit first: commits come along as a branch of the project. Uncommitted work is saved and is there again once you call return_to_sandbox. Commands in the sandbox end. Call it last and end your turn. `reason` says in one sentence what for, and `continuationPrompt` is your next message there.",
+    Schema.Struct({
+      machine: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
+      clientRequestId: ComputeSwitchInput.fields.clientRequestId,
+      reason: TrimmedNonEmptyString.check(Schema.isMaxLength(500)),
+      continuationPrompt: TrimmedNonEmptyString,
+    }),
+    Effect.fnUntraced(function* (s, a, input, { next, move }) {
+      const { threadId, clientRequestId, reason, continuationPrompt } = input;
+      if (!(yield* s.maySwitch(threadId))) return yield* failure("denied", "policy");
+      const machines = yield* s.machines(a, { threadId });
+      const [here] = machines;
+      const machine = input.machine ? machineNamed(machines, input.machine) : here;
+      if (!machine) return yield* failure("not_found", "link");
+      const { environmentId, name } = machine;
+      const then = "It happens when this turn ends. End it now, without further work.";
+      if (environmentId !== here?.environmentId) {
+        const problem = yield* move({ environmentId, continuationPrompt, now: { reason } });
+        return problem ? { switched: false, problem } : { machine: name, next: then };
+      }
+      const { revision: bindingRevision } = yield* s.binding(a, { threadId });
+      yield* s.switchTo(a, { threadId, bindingRevision, clientRequestId, to: "machine", reason });
+      const continues = yield* next(clientRequestId, continuationPrompt, `Switch to ${name}`);
+      return { machine: name, continues, next: then };
+    }),
+  ),
+  tool(
+    "return_to_sandbox",
+    "Take this thread back from the user's machine to a sandbox, once what needed the machine is done. The new sandbox has the files your last one had, uncommitted ones included, and the commits you made on the machine as a branch to merge. So commit what you did here first: uncommitted changes in the project's folder stay in it. Call it last and end your turn. `continuationPrompt` is your next message there. If no work is left, finish your reply instead.",
+    Schema.Struct({
+      clientRequestId: ComputeSwitchInput.fields.clientRequestId,
+      continuationPrompt: TrimmedNonEmptyString,
+    }),
+    Effect.fnUntraced(function* (s, a, input, { next }) {
+      const { threadId, clientRequestId, continuationPrompt } = input;
+      const { revision: bindingRevision } = yield* s.binding(a, { threadId });
+      yield* s.switchTo(a, { threadId, bindingRevision, clientRequestId, to: "sandbox" });
+      const continues = yield* next(clientRequestId, continuationPrompt, "Back to a sandbox");
+      return {
+        continues,
+        next: "It happens when this turn ends. End it now, without further work.",
+      };
+    }),
+  ),
+  tool(
     "request_machine_access",
     "Ask the user for a machine outside the sandbox: the one T3 runs on, or a linked one by name. Use it when the work needs something only that machine has, such as a login, `gh`, `orch`, Docker or the user's own files. Say what for in one sentence: the user reads it on a card. `run` gives a shell as the user, `read` only the files in `folders`. Without `folders`, a shell on T3's machine starts in this project's folder. Ask for one hour or less unless the work is known to take longer. Returns at once, and the answer comes as a message.",
     ComputeAskMachineInput.mapFields(Struct.omit(["threadId"])),
@@ -290,7 +349,15 @@ const entry = new Set([
   "list_compute_runs",
   "read_compute_run",
 ]);
-export const isEntryTool = (name: string) => entry.has(name);
+const switched = new Set(["return_to_sandbox", "list_compute_runs", "read_compute_run"]);
+/** Of the compute tools a thread may call, those that are of use to it where it is. */
+export function isListedTool(access: McpComputeAccess, name: string) {
+  if (access === "switched") return switched.has(name);
+  if (name === "return_to_sandbox") return false;
+  if (name === "switch_to_machine") return access === "bound_root";
+  if (name === "request_machine_access") return access !== "bound_root";
+  return access !== "offered" || entry.has(name);
+}
 const byName = new Map(computeTools.map((t) => [t.name, t]));
 export const isComputeTool = (name: string) => byName.has(name);
 const delegation = new Set(["delegate_task", "task_status", "task_cancel", "t3_submit_output"]);

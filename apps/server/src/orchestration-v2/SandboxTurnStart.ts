@@ -82,8 +82,17 @@ export const make = Effect.gen(function* () {
     return true;
   });
 
+  /** Where the turn runs if a person gives the sandbox up for this machine. */
+  const onMachine = ({ worktreePath, branch }: Projection["thread"]) =>
+    worktreePath
+      ? { type: "existing_worktree" as const, worktreePath, ...(branch && { branch }) }
+      : { type: "root" as const };
+
   return {
-    /** For the first message after a person stopped the thread's sandbox while it was made. */
+    /**
+     * For the first message after a person stopped the thread's sandbox while it was made, and for
+     * a thread that goes back to one from the machine.
+     */
     waitForSandbox: Effect.fn("SandboxTurnStart.waitForSandbox")(function* (
       projection: Projection,
       run: OrchestrationV2Run,
@@ -91,6 +100,10 @@ export const make = Effect.gen(function* () {
       driver: Driver,
     ) {
       if (bound || isPrepared(projection, run)) return false;
+      if (yield* compute.returning(run.threadId))
+        return yield* wait(projection, run, driver, {
+          workspacePreparation: onMachine(projection.thread),
+        });
       const earlier = latestExecutedRun(projection.runs.filter(({ id }) => id !== run.id));
       // Once its sandbox had ended and no binding is left, a person took the thread back here.
       if (!earlier?.workspacePreparation || earlier.continuesSandbox) return false;
@@ -105,17 +118,14 @@ export const make = Effect.gen(function* () {
       driver: Driver,
     ) {
       if (run.restartContinuationOfRunId || isPrepared(projection, run)) return false;
-      const { id: threadId, worktreePath, branch } = projection.thread;
+      const { id: threadId } = projection.thread;
       const { continues, cannotContinue } = yield* compute
         .binding({ kind: "thread", threadId }, { threadId })
         .pipe(Effect.orElseSucceed((): Partial<ComputeBindingStatus> => ({})));
       if (!continues && !cannotContinue) return false;
       return yield* wait(projection, run, driver, {
         continuesSandbox: true,
-        // Where the turn runs if a person gives the sandbox up for this machine.
-        workspacePreparation: worktreePath
-          ? { type: "existing_worktree", worktreePath, ...(branch && { branch }) }
-          : { type: "root" },
+        workspacePreparation: onMachine(projection.thread),
       });
     }),
   };

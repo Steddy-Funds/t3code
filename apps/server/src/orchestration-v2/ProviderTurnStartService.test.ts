@@ -1019,6 +1019,8 @@ function makeLocalCommandHarness(input: {
       layerStub({
         ...(input.attach && { attach: input.attach }),
         returned: () => Effect.succeed({ machine: "Workshop", branch: "t3/parser" }),
+        applySwitch: () => Effect.succeed(null),
+        returning: () => Effect.succeed(false),
         settled: () =>
           Effect.sync(() => {
             settled = true;

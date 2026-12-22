@@ -53,6 +53,7 @@ import {
   branchTip,
   checkedOut,
   descends,
+  exportCommits,
   importCommits,
   isCheckedOut,
   savedCommits,
@@ -369,6 +370,13 @@ const make = Effect.gen(function* () {
     return result.branch;
   });
 
+  const machineCommits: ComputeWorkspacePort["machineCommits"] = Effect.fn(
+    "ComputeWorkspaces.machineCommits",
+  )(function* (threadId, commits) {
+    const cwd = yield* projectFolder(threadId);
+    return yield* attempt(() => exportCommits({ cwd }, commits, blobs));
+  });
+
   const branchName = Effect.fn("ComputeWorkspaces.branchName")(function* (
     threadId: ThreadId,
     name?: string,
@@ -656,6 +664,7 @@ const make = Effect.gen(function* () {
     arrive: arriveIn,
     projectFolder,
     receive,
+    machineCommits,
     branchName,
     branch,
     isCheckedOut: isBranchCheckedOut,

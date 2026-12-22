@@ -62,7 +62,7 @@ export const returns = (
     ) {
       // First, so that a return that ends here goes on in this folder when it is asked for again.
       yield* places.use(folder);
-      return done(yield* leave(actor, { ...bound, clientRequestId }, cameAlong), folder);
+      return done(yield* leave(actor, { ...bound, clientRequestId }, { cameAlong }), folder);
     });
 
     if (places.own && !newWorktree) {

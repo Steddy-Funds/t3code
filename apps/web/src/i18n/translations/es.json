@@ -25392,6 +25392,12 @@
   "349a0ac3761b5717": "Sandboxes que se están iniciando",
   "ee4780e75f6d2869": ["Reservado hasta ", ["until"], " por un máximo de ", ["price"]],
   "4c43b68c424d1ff1": ["Volver a ", ["machine"], "…"],
+  "23829f350745ecd0": [
+    "El siguiente mensaje se ejecuta en ",
+    ["machine"],
+    ". El sandbox se guarda para cuando el hilo vuelva."
+  ],
+  "d2643e3da0f25665": ["Cambiar a ", ["machine"]],
   "ef8f29ce4aab3c52": [
     [
       "count",
@@ -25639,6 +25645,39 @@
   "933b66a83d91e2cc": "Inactivo",
   "6520d0d272ea69a0": ["Inactivo ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Inactivo ", ["hours"], " h"],
+  "edda36a31fc90429": ["El hilo no cambió a ", ["machine"]],
+  "8df9fc7ec6f9500f": ["Trabaja en ", ["machine"], " a partir del siguiente mensaje"],
+  "c84df3f5749bd1a8": "Antes se guarda su sandbox, para cuando vuelva.",
+  "0ce719824c9d0744": "Vuelve a trabajar en un sandbox a partir del siguiente mensaje",
+  "315ba13f9f49b54d": ["Los commits hechos en ", ["machine"], " vienen con él."],
+  "504e12b99abee704": "No está en un sandbox.",
+  "5b1377e589e0c33f": ["No está en un sandbox. El último está guardado (", ["time"], ")."],
+  "2baf655a673f4345": "Los commits que no cupieron en el proyecto estarán de nuevo cuando vuelva.",
+  "95ebf89585271509": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archivo sin commit estará de nuevo cuando vuelva."],
+        "other": [["count"], " archivos sin commit estarán de nuevo cuando vuelva."]
+      }
+    ]
+  ],
+  "95cf6add4bfc2a45": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["No se guardó ", ["count"], " archivo con credenciales."],
+        "other": ["No se guardaron ", ["count"], " archivos con credenciales."]
+      }
+    ]
+  ],
+  "a52e46f0c5137e44": ["Trabaja en ", ["machine"]],
+  "e1112a9ef0314c66": "No se pudo guardar todo lo que hay en su sandbox, así que se queda ahí.",
+  "dccdd17eefdffb2e": "Su sandbox no respondió, así que no se pudo guardar nada.",
+  "51c6a0d86077c393": "Su agente solo puede hacerlo con acceso completo.",
+  "479225b77a549a30": "Sigue en su sandbox.",
   "02f2e77507c17fc2": "Acceso al equipo",
   "034c7e16b16c6e4f": "Este agente",
   "93bd3e7a9f0be2ca": "Creando un sandbox",
@@ -25970,6 +26009,7 @@
   "f109cc3aef13d280": "No se puede volver a ejecutar: se eliminaron sus archivos.",
   "9fa2c77d640bbcc3": "Volver a ejecutar en un nuevo sandbox…",
   "cf90ee426e291357": "Abrir Machines",
+  "bd945c4cad615bee": ["Trabaja en ", ["machine"], ", no en un sandbox"],
   "be85f674c63b8fd6": ["Perdido: ", ["files"]],
   "aeb62cf21902c7d7": ["Sus archivos están guardados hasta ", ["time"], "."],
   "8302ebb1e6910d34": [["path"], " (enlace duro)"],
@@ -26016,5 +26056,6 @@
   "a64356a7bd1f1a4d": "Sin guardar, así que estos tampoco se trasladan:",
   "9ebdff3b117e9934": "No están en la instantánea, así que también se pierden:",
   "48d0946c736b25b0": "Guardar también…",
-  "75d13466f5e7b20b": "Mover de todos modos"
+  "75d13466f5e7b20b": "Mover de todos modos",
+  "c94700b2a9565533": "Volver a un sandbox"
 }

@@ -21,6 +21,7 @@ import { refresh, type ControllerPorts } from "./Routing.ts";
 import { runs } from "./Runs.ts";
 import { snapshots } from "./Snapshots.ts";
 import { starts } from "./Start.ts";
+import { switches } from "./Switch.ts";
 import { captureUnattended } from "./workspace/AutoCapture.ts";
 
 function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
@@ -46,6 +47,7 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     running,
     saved.capture,
   );
+  const switched = switches(ports, { leave }, { settled }, sandboxes, running, saved);
   const controller = ComputeService.of({
     ...administration(ports, deliverCancel, saved.capture),
     ...sandboxes,
@@ -56,6 +58,7 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     dropSandbox,
     move,
     settled,
+    ...switched,
     turnStopped,
     ...saved,
     returnToMachine: returns(ports, { leave, mayLeave }, saved),

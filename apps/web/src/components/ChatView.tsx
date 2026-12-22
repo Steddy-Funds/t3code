@@ -3269,7 +3269,7 @@ export default function ChatView(props: ChatViewProps) {
   });
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
   const sandboxBannerItem = useSandboxBannerItem(
-    sandboxed && !sandboxStartShown ? activeThreadRef : null,
+    isServerThread && !sandboxStartShown ? activeThreadRef : null,
   );
   const composerBannerItems = (() => {
     const sandboxItems = sandboxBannerItem === null ? [] : [sandboxBannerItem];

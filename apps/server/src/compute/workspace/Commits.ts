@@ -96,15 +96,19 @@ export const descends = async (commit: string, from: string, options: GitOptions
   null;
 
 /**
- * Runs in the sandbox. Packs what the commits after `start` and `tip` add, without uncommitted
+ * Runs where the commits are. Packs what those after `start` and `tip` add, without uncommitted
  * changes and without the content of files T3 never copies.
  */
 export async function exportCommits(
   options: GitOptions,
-  { start, tip }: { readonly start: string; readonly tip: string | null },
+  {
+    start,
+    tip,
+    from = "HEAD",
+  }: { readonly start: string; readonly tip: string | null; readonly from?: string },
   blobs: Blobs,
 ): Promise<Extract<ComputeWorkerResult, { kind: "commits" }>> {
-  const head = await gitLine(["rev-parse", "-q", "--verify", "HEAD^{commit}"], {
+  const head = await gitLine(["rev-parse", "-q", "--verify", `${from}^{commit}`], {
     ...options,
     allow: [1],
   });

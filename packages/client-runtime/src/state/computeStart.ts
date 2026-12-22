@@ -7,6 +7,7 @@ import type {
   ComputeSandboxStart,
   ComputeStartPlace,
   ComputeStartProblem,
+  ComputeSwitchProblem,
   ComputeThreadStart,
   RuntimeMode,
   WorktreeSetupSnapshot,
@@ -474,3 +475,83 @@ export const computeSandboxesLeft = (
       ),
     ),
   );
+
+export interface ComputeSwitchNote {
+  readonly kind: "waiting" | "failed" | "machine";
+  readonly title: string;
+  readonly detail: string;
+}
+
+/**
+ * Where a thread that changes between its sandbox and the machine stands. Null on any other thread,
+ * and while it moves on to a linked machine, whose own banner tells that.
+ */
+export function computeSwitchNote(
+  {
+    binding,
+    switching,
+    onMachine,
+  }: Pick<ComputeBindingStatus, "binding" | "switching" | "onMachine">,
+  machine: string,
+  formatTime: (atMs: number) => string,
+  resolve: M,
+): ComputeSwitchNote | null {
+  if (switching && !switching.onwardTo) {
+    if (switching.problem)
+      return {
+        kind: "failed",
+        title: resolve(msg`The thread didn’t switch to ${{ machine }}`),
+        detail: switchProblem(switching.problem.reason, resolve),
+      };
+    return switching.to === "machine"
+      ? {
+          kind: "waiting",
+          title: resolve(msg`Works on ${{ machine }} from the next message`),
+          detail: resolve(msg("Its sandbox is saved first, for when it goes back.")),
+        }
+      : {
+          kind: "waiting",
+          title: resolve(msg("Works in a sandbox again from the next message")),
+          detail: resolve(msg`Commits made on ${{ machine }} come along.`),
+        };
+  }
+  if (binding || !onMachine) return null;
+  const { savedAtMs, uncommitted = 0, withheldCount = 0, commitsLeft } = onMachine;
+  const saved =
+    savedAtMs === undefined
+      ? resolve(msg("Not in a sandbox."))
+      : resolve(
+          msg`Not in a sandbox. Its last one is saved from ${{ time: formatTime(savedAtMs) }}.`,
+        );
+  const kept = commitsLeft
+    ? resolve(msg("Commits that didn’t fit in the project are back when it returns."))
+    : uncommitted > 0
+      ? resolve(
+          msg`${plural({ count: uncommitted }, { one: part`${{ count: uncommitted }} uncommitted file is back when it returns.`, other: part`${{ count: uncommitted }} uncommitted files are back when it returns.` })}`,
+        )
+      : null;
+  const lost =
+    withheldCount > 0
+      ? resolve(
+          msg`${plural({ count: withheldCount }, { one: part`${{ count: withheldCount }} file with credentials was not saved.`, other: part`${{ count: withheldCount }} files with credentials were not saved.` })}`,
+        )
+      : null;
+  return {
+    kind: "machine",
+    title: resolve(msg`Works on ${{ machine: onMachine.name }}`),
+    detail: [saved, kept, lost].filter(Boolean).join(" "),
+  };
+}
+
+function switchProblem(reason: ComputeSwitchProblem["reason"], resolve: M): string {
+  switch (reason) {
+    case "unsaved":
+      return resolve(msg("Not everything in its sandbox could be saved, so it stays there."));
+    case "no_answer":
+      return resolve(msg("Its sandbox didn’t answer, so nothing could be saved."));
+    case "denied":
+      return resolve(msg("Its agent can do that only with full access."));
+    case "other":
+      return resolve(msg("It goes on in its sandbox."));
+  }
+}

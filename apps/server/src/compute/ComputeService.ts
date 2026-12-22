@@ -30,6 +30,7 @@ import type {
   ComputeListInput,
   ComputeMachine,
   ComputeMachineRequest,
+  ComputeOnMachine,
   ComputeOffloadInput,
   ComputePlaceInput,
   ComputeReleaseInput,
@@ -50,11 +51,13 @@ import type {
   ComputeSnapshotPage,
   ComputeStopInput,
   ComputeStopSandboxInput,
+  ComputeSwitchInput,
   ComputeTerminalInput,
   ComputeThreadInput,
   ComputeThreadStart,
   ComputeUnbindInput,
   PreviewService,
+  EnvironmentId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -109,6 +112,8 @@ export class ComputeService extends Context.Service<
       Pick<ComputeBindingStatus, "cameAlong"> & {
         readonly machine: string;
         readonly branch?: string;
+        /** Set where it switched, and can go back to what it left. */
+        readonly switched?: ComputeOnMachine;
       },
       ComputeFailure
     >;
@@ -195,6 +200,29 @@ export class ComputeService extends Context.Service<
     readonly replace: Call<ComputeReplaceInput, ComputeBindingStatus>;
     /** Asks for a move, which goes on by itself, also after a restart, or takes one back. */
     readonly move: Call<ComputeMoveInput, ComputeBindingStatus>;
+    /** Asks for a change between the sandbox and the machine at the next turn, or takes it back. */
+    readonly switchTo: (
+      actor: ComputeActor,
+      input: ComputeSwitchInput,
+      /** Set where the thread moves on to a linked machine. */
+      onwardTo?: EnvironmentId,
+    ) => Effect.Effect<ComputeBindingStatus, ComputeFailure>;
+    /** Whether the thread's agent may ask for a switch: the user's own, with full access. */
+    readonly maySwitch: (threadId: ThreadId) => Effect.Effect<boolean, ComputeFailure>;
+    /**
+     * Before a turn starts, or as a move to a linked machine begins: takes the thread to this
+     * machine if it has to go there now. A turn that starts instead of the move calls that off.
+     * `asked`: the thread's agent did, not a person.
+     */
+    readonly applySwitch: (
+      threadId: ThreadId,
+      onward?: boolean,
+    ) => Effect.Effect<
+      { readonly machine: string; readonly asked: boolean } | null,
+      ComputeFailure
+    >;
+    /** Whether the next turn waits for a sandbox to come back to. */
+    readonly returning: (threadId: ThreadId) => Effect.Effect<boolean, ComputeFailure>;
     /** Waits while the thread changes sandboxes. A turn that began meanwhile would be refused. */
     readonly settled: (threadId: ThreadId) => Effect.Effect<void, ComputeFailure>;
     /** Stops the commands a stopped turn waited for. What it left in the background goes on. */

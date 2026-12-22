@@ -3892,6 +3892,7 @@
   "b3aad2dbbbd74823": "Nie udało się wysłać wiadomości gościa",
   "3bb3bdfb5d4897f5": "Nie udało się odrzucić wiadomości gościa",
   "a9c009ddc444e832": "Zamknij",
+  "d2643e3da0f25665": ["Przełącz na ", ["machine"]],
   "07e1ec06abd2c4fd": "Wyślij",
   "e99e4f88c2647948": "Wyślij lub odrzuć oczekujące wiadomości gości w wątku przed utworzeniem nowego linku.",
   "db30c2a1ad04dfa0": "Wiadomości gości czekają",
@@ -16413,6 +16414,7 @@
   "52a9e566676cab87": ["Uruchom na ", ["machine"]],
   "09a369936c59b5bf": ["Wróć na ", ["machine"], " w przeglądarce lub aplikacji na komputer."],
   "4613958e305723c0": ["jeszcze ", ["more"]],
+  "4e926eddedd6481b": "Wróć do piaskownicy",
   "71b92dfc83a9577d": [["title"], " i jeszcze ", ["others"]],
   "e931ec9567b4b466": "Aby kontynuować, przenieś lub przywróć wątek w T3 Code w przeglądarce lub na komputerze.",
   "1a92f659204eb689": ["Pliki zapisane: ", ["time"]],
@@ -16619,6 +16621,43 @@
   "933b66a83d91e2cc": "Bezczynna",
   "6520d0d272ea69a0": ["Bezczynna ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Bezczynna ", ["hours"], " godz."],
+  "edda36a31fc90429": ["Wątek nie przełączył się na ", ["machine"]],
+  "8df9fc7ec6f9500f": ["Od następnej wiadomości pracuje na ", ["machine"]],
+  "c84df3f5749bd1a8": "Najpierw jego piaskownica zostanie zapisana na czas powrotu.",
+  "0ce719824c9d0744": "Od następnej wiadomości znów pracuje w piaskownicy",
+  "315ba13f9f49b54d": ["Commity utworzone na ", ["machine"], " przejdą razem z nim."],
+  "504e12b99abee704": "Nie pracuje w piaskownicy.",
+  "5b1377e589e0c33f": ["Nie pracuje w piaskownicy. Ostatnia jest zapisana (", ["time"], ")."],
+  "2baf655a673f4345": "Commity, których nie udało się dodać do projektu, wrócą razem z nim do piaskownicy.",
+  "95ebf89585271509": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " niezacommitowany plik będzie znów dostępny po powrocie."],
+        "other": [["count"], " niezacommitowanego pliku będzie znów dostępne po powrocie."],
+        "few": [["count"], " niezacommitowane pliki będą znów dostępne po powrocie."],
+        "many": [["count"], " niezacommitowanych plików będzie znów dostępnych po powrocie."]
+      }
+    ]
+  ],
+  "95cf6add4bfc2a45": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Nie zapisano ", ["count"], " pliku z danymi logowania."],
+        "other": ["Nie zapisano ", ["count"], " pliku z danymi logowania."],
+        "few": ["Nie zapisano ", ["count"], " plików z danymi logowania."],
+        "many": ["Nie zapisano ", ["count"], " plików z danymi logowania."]
+      }
+    ]
+  ],
+  "a52e46f0c5137e44": ["Pracuje na ", ["machine"]],
+  "e1112a9ef0314c66": "Nie udało się zapisać wszystkiego z jego piaskownicy, więc w niej zostaje.",
+  "dccdd17eefdffb2e": "Jego piaskownica nie odpowiedziała, więc nic nie udało się zapisać.",
+  "51c6a0d86077c393": "Jego agent może to zrobić tylko z pełnym dostępem.",
+  "479225b77a549a30": "Pracuje dalej w swojej piaskownicy.",
   "6c0f803ddd9a0880": "Aby kontynuować, przenieś lub przywróć wątek w T3 Code w przeglądarce lub na komputerze.",
   "478c57c99bcac1a1": "Przygotowanie piaskownicy",
   "19df0160cfbbce63": "Uruchamianie",

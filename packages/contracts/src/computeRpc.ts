@@ -42,6 +42,7 @@ import {
   ComputeSandboxTarget,
   ComputeStartPlace,
   ComputeStartProblem,
+  ComputeSwitch,
   ComputeTargetRef,
 } from "./compute.ts";
 import {
@@ -295,6 +296,18 @@ export const ComputeMoveInput = Schema.Struct({
 });
 export type ComputeMoveInput = typeof ComputeMoveInput.Type;
 
+/**
+ * Moves the thread between its sandbox and the machine it belongs to, when its next turn starts. The
+ * sandbox is saved first, and the thread stays in it if that fails.
+ */
+export const ComputeSwitchInput = Schema.Struct({
+  ...BoundRequest,
+  /** Null takes the switch back, or removes one that failed. */
+  to: Schema.NullOr(ComputeSwitch.fields.to),
+  reason: ComputeSwitch.fields.reason,
+});
+export type ComputeSwitchInput = typeof ComputeSwitchInput.Type;
+
 export const ComputeCommitsInput = Schema.Struct({
   threadId: ThreadId,
   bindingRevision: PositiveInt,
@@ -352,6 +365,7 @@ export const COMPUTE_WS_METHODS = {
   computeRun: "compute.run",
   computeReplace: "compute.replace",
   computeMove: "compute.move",
+  computeSwitch: "compute.switch",
 } as const;
 
 const M = COMPUTE_WS_METHODS;
@@ -440,4 +454,5 @@ export const WsComputeRpcs = [
     error,
   }),
   Rpc.make(M.computeMove, { payload: ComputeMoveInput, success: ComputeBindingStatus, error }),
+  Rpc.make(M.computeSwitch, { payload: ComputeSwitchInput, success: ComputeBindingStatus, error }),
 ] as const;

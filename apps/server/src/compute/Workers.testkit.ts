@@ -216,6 +216,7 @@ export const makeWorkers = Effect.gen(function* () {
       receive: () => Effect.succeed(null),
       arrive: denied,
       isCheckedOut: () => Effect.succeed(false),
+      machineCommits: () => Effect.succeed({ head: null, uncommitted: 0, ahead: null, pack: null }),
       commits: () => Effect.fail(failure("unsupported_surface", "workspace")),
       projectFolder: () => Effect.succeed(root),
       branchName: () => Effect.succeed("t3/thread"),

@@ -67,6 +67,7 @@ import {
   SandboxState,
   SaveToo,
   useSandboxSnapshot,
+  useSandboxSwitch,
   useSaveProblem,
 } from "./SandboxStatus";
 import { SandboxTargets } from "./SandboxTargets";
@@ -695,13 +696,14 @@ function CurrentSandbox({ threadRef, status, binding, go, onClose }: BoundProps)
   const actions = computeActions(binding, connection);
   const moving = computeMoving(status);
   const note = computeMoveNote(status, hostName(environmentId), m);
+  const change = useSandboxSwitch(threadRef, status);
   // A sandbox that never got ready holds no work yet, so the same one can be tried again.
   const retry =
     binding.state === "blocked" && binding.snapshotDigest === null && connection !== "stopped";
   return (
     <SandboxView
       title={status.targetName ? computeShortName(status.targetName) : gt`Sandbox`}
-      error={capture.error}
+      error={capture.error ?? change.error}
       footer={
         <>
           {admin ? (
@@ -797,6 +799,21 @@ function CurrentSandbox({ threadRef, status, binding, go, onClose }: BoundProps)
           </Button>
           <Button variant="outline" size="sm" onClick={() => go({ kind: "return" })}>
             {gt`Return to ${{ machine: hostName(environmentId) }}…`}
+          </Button>
+        </div>
+      ) : null}
+      {change.allowed && binding.state === "bound" && !moving && !status.switching ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="min-w-0 flex-1 text-muted-foreground">
+            {gt`The next message runs on ${{ machine: hostName(environmentId) }}. The sandbox is saved for when the thread goes back.`}
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={change.pending}
+            onClick={() => change.switchTo("machine", onClose)}
+          >
+            {gt`Switch to ${{ machine: hostName(environmentId) }}`}
           </Button>
         </div>
       ) : null}

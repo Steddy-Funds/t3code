@@ -150,6 +150,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.computeSnapshot]: "compute",
   [WS_METHODS.computeReplace]: "compute",
   [WS_METHODS.computeMove]: "compute",
+  [WS_METHODS.computeSwitch]: "compute",
   [WS_METHODS.computeRun]: "compute",
   [WS_METHODS.serverReportClientActivity]: "server",
   [WS_METHODS.workflowsSubscribe]: "workflows",

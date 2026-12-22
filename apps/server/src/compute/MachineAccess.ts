@@ -7,6 +7,7 @@ import {
   type ComputeAskMachineInput,
   type ComputeFailure,
   type ComputeGrant,
+  type ComputeMachine,
   type ComputeMachineRequest,
   type ComputeRawPermission,
   type ComputeThreadInput,
@@ -38,6 +39,16 @@ const OPERATIONS: Record<ComputeMachineRequest["access"], readonly ComputeRawPer
   run: ["read", "write", "exec"],
 };
 
+/** The one machine of that name or id. */
+export function machineNamed(machines: readonly ComputeMachine[], name: string) {
+  const wanted = name.toLowerCase();
+  const named = machines.filter(
+    (machine) =>
+      machine.environmentId.toLowerCase() === wanted || machine.name.toLowerCase() === wanted,
+  );
+  return named.length === 1 ? named[0] : undefined;
+}
+
 export function machineAccess({ environmentId, policy, store, workspaces }: ControllerPorts) {
   const machines = Effect.fn("ComputeService.machines")(function* (
     actor: ComputeActor,
@@ -59,12 +70,7 @@ export function machineAccess({ environmentId, policy, store, workspaces }: Cont
   ) {
     const found = yield* policy.machines(yield* policy.resolve(actor, input.threadId));
     if (!found.mayAsk) return yield* failure("denied", "policy");
-    const wanted = (input.machine ?? environmentId).toLowerCase();
-    const named = found.machines.filter(
-      (machine) =>
-        machine.environmentId.toLowerCase() === wanted || machine.name.toLowerCase() === wanted,
-    );
-    const machine = named.length === 1 ? named[0] : undefined;
+    const machine = machineNamed(found.machines, input.machine ?? environmentId);
     if (!machine) return yield* failure("not_found", "link");
     const folders =
       input.folders ??

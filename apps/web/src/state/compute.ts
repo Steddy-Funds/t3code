@@ -128,10 +128,15 @@ export const useOpenThreadSandboxed = (threadRef: ScopedThreadRef | null) =>
   useAtomValue(sandboxes.openSandboxedAtom(threadRef));
 
 /** The thread's sandbox status, or null where sandboxes are unsupported or it is still loading. */
-export function useThreadCompute({ environmentId, threadId }: ScopedThreadRef) {
-  const supported = useAtomValue(sandboxes.supportedAtom(environmentId));
+export function useThreadCompute(threadRef: ScopedThreadRef | null) {
+  const supported = useAtomValue(sandboxes.supportedAtom(threadRef?.environmentId ?? null));
   return useEnvironmentQueryData(
-    supported ? computeEnvironment.binding({ environmentId, input: { threadId } }) : null,
+    threadRef !== null && supported
+      ? computeEnvironment.binding({
+          environmentId: threadRef.environmentId,
+          input: { threadId: threadRef.threadId },
+        })
+      : null,
   );
 }
 

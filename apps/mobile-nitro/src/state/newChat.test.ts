@@ -25,7 +25,7 @@ const photo = {
   name: "photo.png",
   mimeType: "image/png",
   sizeBytes: 10,
-  kind: "image",
+  kind: "image" as const,
   width: 1,
   height: 1,
   thumbnailPath: "",

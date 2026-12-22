@@ -156,7 +156,10 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
     }
     own = edge ? own && edge.fork === true && isLocal(thread) : ownPrimary(thread);
     if (own) {
-      grants = grants.filter(({ issuer }) => issuer !== "setting");
+      // Only the right to create ends with the setting. A sandbox made by it stays usable.
+      grants = grants.filter(
+        ({ issuer, scope }) => issuer !== "setting" || scope.kind !== "create",
+      );
       grants.push(...(yield* createWithoutAsking(store, thread.id, now)));
     }
     grants = scopeGrants(grants, runtimeMode, interactionMode);

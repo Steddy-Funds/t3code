@@ -27,7 +27,7 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { FIRST_ISOLATED } from "./Adapters/ComputeCodex.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import type { ThreadLaunchWorkspaceStrategy } from "./ThreadLaunchService.ts";
+import type { ThreadLaunchInput, ThreadLaunchWorkspaceStrategy } from "./ThreadLaunchService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 
 const isStartFailure = Schema.is(ComputeStartFailure);
@@ -96,7 +96,9 @@ export const make = Effect.gen(function* () {
     const realPath = (folder: string) =>
       fileSystem.realPath(folder).pipe(Effect.orElseSucceed(() => path.resolve(folder)));
     // The sandbox gets the whole repository, and its agent would start above the project's folder.
-    if (root === null || (yield* realPath(root)) !== (yield* realPath(cwd))) return noRepository;
+    if (root === null) return noRepository;
+    if ((yield* realPath(root)) !== (yield* realPath(cwd)))
+      return { reason: "subfolder" } satisfies ComputeStartProblem;
     const committed = yield* git
       .hasCommit({ cwd, refName: "HEAD" })
       .pipe(Effect.orElseSucceed(() => false));
@@ -121,19 +123,42 @@ export const make = Effect.gen(function* () {
     return start;
   });
 
-  /** Where a thread that a person starts in an app runs. An older app names no place. */
-  const placeOf = Effect.fn("SandboxThreadStart.placeOf")(function* (
-    input: ComputeThreadStartInput & { readonly place?: ComputeStartPlace | undefined },
-    strategy: ThreadLaunchWorkspaceStrategy,
-  ) {
-    if (input.place) return input.place;
-    if (strategy.type === "existing_worktree") return "machine";
-    if (strategy.type === "worktree" && strategy.repositories?.length) return "machine";
-    const start = yield* threadStart(input).pipe(
+  /** Where a new thread runs, and why not in a sandbox where that is the default. */
+  const placeOf = Effect.fn("SandboxThreadStart.placeOf")(function* ({
+    place,
+    initialMessage,
+    reuseExistingThread,
+    workspaceStrategy: strategy,
+    modelSelection,
+    ...input
+  }: Pick<
+    ThreadLaunchInput,
+    "projectId" | "modelSelection" | "runtimeMode" | "interactionMode" | "workspaceStrategy"
+  > & {
+    readonly place?: ComputeStartPlace | undefined;
+    readonly initialMessage?: object | undefined;
+    readonly reuseExistingThread?: boolean | undefined;
+  }) {
+    const machine: { place: ComputeStartPlace; problem?: ComputeStartProblem } = {
+      place: "machine",
+    };
+    // Without a message there is no turn yet that could wait for a sandbox.
+    if (!initialMessage) return machine;
+    if (place) return { ...machine, place };
+    // A thread that exists stays where it is.
+    if (reuseExistingThread || strategy.type === "existing_worktree") return machine;
+    if (strategy.type === "worktree" && strategy.repositories?.length) return machine;
+    const start = yield* threadStart({
+      ...input,
+      providerInstanceId: modelSelection.instanceId,
+    }).pipe(
       Effect.tapError((cause) => Effect.logWarning("Could not read the sandbox default", cause)),
       Effect.orElseSucceed(() => null),
     );
-    return start && !start.problem ? start.default : "machine";
+    if (start?.default !== "sandbox") return machine;
+    return start.problem
+      ? { ...machine, problem: start.problem }
+      : { ...machine, place: start.default };
   });
 
   /** Read once, so that a branch that moves meanwhile can't change what the thread gets. */

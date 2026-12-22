@@ -220,6 +220,8 @@ export interface ComputeWorkspacePort {
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
     input: ComputeCommitsRequest,
   ) => Result<ComputeCommits & { readonly pack?: ComputeDigest }>;
+  /** Where the thread works on this machine. */
+  readonly projectFolder: (threadId: ThreadId) => Result<string>;
   /** Gives checked commits to another sandbox. Returns their branch, or null if it had them. */
   readonly receive: (
     access: ComputeWorkspaceAccess,

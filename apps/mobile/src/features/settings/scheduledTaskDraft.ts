@@ -1,5 +1,6 @@
 import { isWebhookDedupeTemplate, scheduledTaskThreadMode } from "@t3tools/contracts";
 import type {
+  ComputeStartPlace,
   ModelSelection,
   ServerConfig,
   ProjectId,
@@ -219,6 +220,8 @@ export type ScheduledTaskDraft = {
   readonly modelSelectionIsExplicit: boolean;
   readonly schedule: ScheduleDraft;
   readonly threadMode: ScheduledTaskThreadMode;
+  /** Undefined: the server's default. */
+  readonly place?: ComputeStartPlace | undefined;
   readonly workspace: Workspace;
   readonly baseRef: string;
   readonly checkoutPath: string;
@@ -251,6 +254,7 @@ function draftSignature(draft: ScheduledTaskDraft): string {
     draft.schedule.filters.map(({ path, op, value }) => [path, op, value]),
     draft.schedule.load,
     draft.threadMode,
+    draft.place,
     draft.workspace,
     draft.baseRef,
     draft.checkoutPath,
@@ -343,6 +347,7 @@ export function editDraft(task: ScheduledTask): ScheduledTaskDraft {
     modelSelectionIsExplicit: true,
     schedule: scheduleDraftForTask(task),
     threadMode: scheduledTaskThreadMode(task),
+    place: task.place ?? "machine",
     ...workspaceDraft(task.workspaceStrategy),
     enabled: task.enabled,
     runtimeMode: task.runtimeMode,

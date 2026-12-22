@@ -17,6 +17,7 @@ import {
 import {
   computeActivityLabel,
   computePlace,
+  scheduledTaskPlace,
   computeSandboxesLeft,
   sandboxStartCopy,
 } from "./computeStart.ts";
@@ -33,6 +34,16 @@ it("starts a thread where it was told to, and on the machine when a sandbox is n
   expect(computePlace({ ...start, problem: { reason: "agent" } }, "sandbox", false)).toBe(
     "machine",
   );
+});
+
+it("keeps a scheduled task in the sandbox chosen for it, also while none can start", () => {
+  const blocked = { default: "sandbox", problem: { reason: "limits_ended" } } as const;
+  expect(scheduledTaskPlace(blocked, "sandbox", false)).toBe("sandbox");
+  expect(scheduledTaskPlace(null, "sandbox", false)).toBe("sandbox");
+  expect(scheduledTaskPlace(blocked, undefined, false)).toBe("machine");
+  expect(scheduledTaskPlace({ default: "sandbox" }, undefined, false)).toBe("sandbox");
+  expect(scheduledTaskPlace({ default: "sandbox" }, "machine", false)).toBe("machine");
+  expect(scheduledTaskPlace(null, "machine", false)).toBeUndefined();
 });
 
 it("counts the default sandboxes that fit by whichever runs out first", () => {

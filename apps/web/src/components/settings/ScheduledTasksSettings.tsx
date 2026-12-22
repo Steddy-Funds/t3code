@@ -46,6 +46,11 @@ import {
   nextLocalHour,
   scheduleTimeZoneLabel,
 } from "@t3tools/client-runtime/scheduled-task-time-zone";
+import {
+  computeNewSandboxLabel,
+  computePlaceReason,
+  scheduledTaskPlace,
+} from "@t3tools/client-runtime/state/compute-start";
 import { scheduledTaskWorktreeBaseRef } from "@t3tools/client-runtime/scheduled-task-worktree";
 import {
   DEFAULT_LOAD_SCHEDULE_DRAFT,
@@ -106,6 +111,8 @@ import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/qu
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { threadFamilies } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { SandboxItemContent } from "../BranchToolbarSandbox";
+import { useNewThreadPlace } from "../../state/compute";
 import { WorktreeBaseBranchPicker } from "../WorktreeBaseBranchPicker";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { PageEmptyState, PageEmptyTile, PageEmptyTiles } from "../PageEmptyState";
@@ -1882,20 +1889,6 @@ function ScheduledTaskEditorForm({
     : task;
   const selectedProjectId = draft.projectId || projects[0]?.id || "";
   const selectedProject = projects.find((project) => project.id === selectedProjectId);
-  const automaticBaseRef =
-    draft.workspaceMode === "worktree" && !trimAsciiWhitespace(draft.baseRef);
-  const automaticBaseRefs = usePaginatedBranches({
-    environmentId,
-    cwd: automaticBaseRef ? (selectedProject?.workspaceRoot ?? null) : null,
-    query: "",
-  });
-  const worktreeBaseRef = scheduledTaskWorktreeBaseRef(draft.baseRef, automaticBaseRefs.refs);
-  // Until the project's refs load, the automatic base would save as `main`. A failed lookup falls back to it.
-  const automaticBaseRefLoading =
-    automaticBaseRef &&
-    selectedProject !== undefined &&
-    automaticBaseRefs.data === null &&
-    automaticBaseRefs.error === null;
   const instanceEntries = providerInstanceEntriesFor(
     providers,
     settings,
@@ -1912,6 +1905,41 @@ function ScheduledTaskEditorForm({
   const activeInstanceId =
     activeSelection?.instanceId ?? firstInstance?.instanceId ?? ("" as ProviderInstanceId);
   const activeModel = activeSelection?.model ?? "";
+  // Tasks have no mode picker; a mode above the administrator's ceiling would fail every run.
+  const runtimeMode =
+    clampManagedRuntimeMode(environment?.serverConfig?.managedPolicy, draft.runtimeMode) ??
+    draft.runtimeMode;
+  const placeOffer = useNewThreadPlace(
+    connected && !draft.threadId && selectedProject && activeSelection
+      ? {
+          environmentId,
+          projectId: selectedProject.id,
+          providerInstanceId: activeSelection.instanceId,
+          runtimeMode,
+          interactionMode: draft.interactionMode,
+        }
+      : null,
+  );
+  // Runs in a thread that exists stay where it is.
+  const place = draft.threadId
+    ? undefined
+    : scheduledTaskPlace(placeOffer, draft.place, draft.workspaceMode === "existing_worktree");
+  const inSandbox = place === "sandbox";
+  // A sandbox starts from a base branch, as a new worktree does.
+  const workspaceMode = inSandbox ? "worktree" : draft.workspaceMode;
+  const automaticBaseRef = workspaceMode === "worktree" && !trimAsciiWhitespace(draft.baseRef);
+  const automaticBaseRefs = usePaginatedBranches({
+    environmentId,
+    cwd: automaticBaseRef ? (selectedProject?.workspaceRoot ?? null) : null,
+    query: "",
+  });
+  const worktreeBaseRef = scheduledTaskWorktreeBaseRef(draft.baseRef, automaticBaseRefs.refs);
+  // Until the project's refs load, the automatic base would save as `main`. A failed lookup falls back to it.
+  const automaticBaseRefLoading =
+    automaticBaseRef &&
+    selectedProject !== undefined &&
+    automaticBaseRefs.data === null &&
+    automaticBaseRefs.error === null;
   const boundThread = useScheduledTaskThread(
     environmentId,
     draft.threadId ? (draft.threadId as ThreadId) : null,
@@ -1996,14 +2024,14 @@ function ScheduledTaskEditorForm({
       );
       return;
     }
-    if (draft.workspaceMode === "existing_worktree" && !draft.existingWorktreePath.trim()) {
+    if (workspaceMode === "existing_worktree" && !draft.existingWorktreePath.trim()) {
       reportFailure(gt`Checkout path is required`, gt`Enter the path of the checkout to run in.`);
       return;
     }
     const workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy =
-      draft.workspaceMode === "root"
+      workspaceMode === "root"
         ? { type: "root" }
-        : draft.workspaceMode === "existing_worktree"
+        : workspaceMode === "existing_worktree"
           ? { type: "existing_worktree", worktreePath: draft.existingWorktreePath.trim() }
           : {
               type: "worktree",
@@ -2021,11 +2049,9 @@ function ScheduledTaskEditorForm({
       ...(draft.threadId === "" && draft.savedThreadId !== "" ? { unbindThread: true } : {}),
       ...(offersThreadModes ? { threadMode: draft.threadMode } : {}),
       workspaceStrategy,
+      ...(place && { place }),
       modelSelection: selection,
-      // Tasks have no mode picker; a mode above the administrator's ceiling would fail every run.
-      runtimeMode:
-        clampManagedRuntimeMode(environment?.serverConfig?.managedPolicy, draft.runtimeMode) ??
-        draft.runtimeMode,
+      runtimeMode,
       interactionMode: draft.interactionMode,
       ...(offersGateScripts ? { gateScript: draft.gateScript.trim() || null } : {}),
       creationSource: "web",
@@ -2082,6 +2108,7 @@ function ScheduledTaskEditorForm({
                     : {}),
                   projectId: defaultScheduledTaskProjectId(projectsOn(next.environmentId), scope),
                   modelSelection: null,
+                  place: undefined,
                   baseRef: "",
                   startFromOrigin: true,
                   existingWorktreePath: "",
@@ -2211,15 +2238,32 @@ function ScheduledTaskEditorForm({
 
             <Field label={gt`Workspace`} htmlFor="scheduled-task-workspace">
               <Select
-                value={draft.workspaceMode}
+                value={inSandbox ? "sandbox" : draft.workspaceMode}
                 onValueChange={(value) =>
-                  setDraft((current) => ({ ...current, workspaceMode: value as WorkspaceMode }))
+                  setDraft((current) =>
+                    value === "sandbox"
+                      ? { ...current, place: value }
+                      : { ...current, place: "machine", workspaceMode: value as WorkspaceMode },
+                  )
                 }
               >
                 <SelectTrigger size="sm" id="scheduled-task-workspace">
-                  <SelectValue>{messages(WORKSPACE_MODE_LABELS[draft.workspaceMode])}</SelectValue>
+                  <SelectValue>
+                    {inSandbox
+                      ? computeNewSandboxLabel(messages)
+                      : messages(WORKSPACE_MODE_LABELS[draft.workspaceMode])}
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectPopup>
+                  {placeOffer || inSandbox ? (
+                    <SelectItem
+                      value="sandbox"
+                      label={computeNewSandboxLabel(messages)}
+                      disabled={placeOffer?.problem !== undefined}
+                    >
+                      <SandboxItemContent problem={placeOffer?.problem} runtimeMode={runtimeMode} />
+                    </SelectItem>
+                  ) : null}
                   <SelectItem value="worktree">
                     <T>Create a new worktree</T>
                   </SelectItem>
@@ -2231,10 +2275,15 @@ function ScheduledTaskEditorForm({
                   </SelectItem>
                 </SelectPopup>
               </Select>
+              {inSandbox && placeOffer?.problem ? (
+                <p className="text-sm text-muted-foreground">
+                  {computePlaceReason(placeOffer.problem, runtimeMode, messages)}
+                </p>
+              ) : null}
             </Field>
           </div>
 
-          {draft.workspaceMode === "worktree" ? (
+          {workspaceMode === "worktree" ? (
             <Field label={gt`Base branch`} htmlFor="scheduled-task-base-ref">
               <WorktreeBaseBranchPicker
                 key={`${environmentId}:${selectedProjectId}`}
@@ -2251,7 +2300,7 @@ function ScheduledTaskEditorForm({
               />
             </Field>
           ) : null}
-          {draft.workspaceMode === "existing_worktree" ? (
+          {workspaceMode === "existing_worktree" ? (
             <Field label={gt`Checkout path`} htmlFor="scheduled-task-checkout">
               <Input
                 id="scheduled-task-checkout"

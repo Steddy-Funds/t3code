@@ -38,7 +38,7 @@ const OPERATIONS: Record<ComputeMachineRequest["access"], readonly ComputeRawPer
   run: ["read", "write", "exec"],
 };
 
-export function machineAccess({ environmentId, policy, store }: ControllerPorts) {
+export function machineAccess({ environmentId, policy, store, workspaces }: ControllerPorts) {
   const machines = Effect.fn("ComputeService.machines")(function* (
     actor: ComputeActor,
     { threadId }: ComputeThreadInput,
@@ -46,6 +46,12 @@ export function machineAccess({ environmentId, policy, store }: ControllerPorts)
     const found = yield* policy.machines(yield* policy.resolve(actor, threadId));
     return found.mayAsk ? found.machines : found.machines.filter(({ access }) => access);
   }, publicResult);
+
+  /** The project's folder, or the user's home where access can't be given to that one. */
+  const startFolder = Effect.fn("ComputeService.startFolder")(function* (threadId: ThreadId) {
+    const project = yield* workspaces.projectFolder(threadId).pipe(Effect.orElseSucceed(() => ""));
+    return validGrantRoot(project) ? project : yield* HostProcess.HomeDirectory;
+  });
 
   const machineRequest = Effect.fn("ComputeService.machineRequest")(function* (
     actor: ComputeActor,
@@ -63,7 +69,7 @@ export function machineAccess({ environmentId, policy, store }: ControllerPorts)
     const folders =
       input.folders ??
       (input.access === "run" && machine.environmentId === environmentId
-        ? [yield* HostProcess.HomeDirectory]
+        ? [yield* startFolder(input.threadId)]
         : []);
     if (!folders.length || !folders.every(validGrantRoot))
       return yield* failure("invalid_request", "roots");

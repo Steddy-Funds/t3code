@@ -524,7 +524,10 @@ const RunContextSelector = memo(function RunContextSelector({
                   value="sandbox"
                   closeOnClick
                 >
-                  <SandboxItemContent {...draftPlace} />
+                  <SandboxItemContent
+                    problem={draftPlace.offer.problem}
+                    runtimeMode={draftPlace.runtimeMode}
+                  />
                 </MenuRadioItem>
               ) : null}
               <MenuRadioItem

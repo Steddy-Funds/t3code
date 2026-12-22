@@ -34,16 +34,22 @@ export interface DraftPlace {
   readonly base: string | null;
 }
 
-export function SandboxItemContent({ offer, runtimeMode }: DraftPlace) {
+export function SandboxItemContent({
+  problem,
+  runtimeMode,
+}: {
+  readonly problem: ComputeStartProblem | undefined;
+  readonly runtimeMode: RuntimeMode;
+}) {
   const m = useMessages();
   return (
     <span className="flex min-w-0 items-start gap-1.5">
       <BoxIcon className="mt-1 size-3 shrink-0" />
       <span className="flex min-w-0 flex-col">
         <span>{computeNewSandboxLabel(m)}</span>
-        {offer.problem ? (
+        {problem ? (
           <span className="text-muted-foreground text-xs wrap-anywhere">
-            {computePlaceReason(offer.problem, runtimeMode, m)}
+            {computePlaceReason(problem, runtimeMode, m)}
           </span>
         ) : null}
       </span>

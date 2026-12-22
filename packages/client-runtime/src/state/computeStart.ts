@@ -36,6 +36,21 @@ export const computePlaceBlocked = (
     ? start.problem
     : undefined;
 
+/**
+ * Where the threads of a scheduled task run, or undefined where there is no choice to show. A
+ * sandbox stays chosen while it can't start: that can change before the next run.
+ */
+export const scheduledTaskPlace = (
+  start: ComputeThreadStart | null,
+  chosen: ComputeStartPlace | undefined,
+  checkoutPicked: boolean,
+): ComputeStartPlace | undefined =>
+  chosen === "sandbox"
+    ? chosen
+    : start === null
+      ? undefined
+      : (chosen ?? computePlace(start, undefined, checkoutPicked));
+
 export const computeNewSandboxLabel = (resolve: M) => resolve(msg("New sandbox"));
 
 /** A day the spending limits still cover, though they end at midnight after it. */

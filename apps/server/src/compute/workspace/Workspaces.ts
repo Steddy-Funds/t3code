@@ -548,6 +548,7 @@ const make = Effect.gen(function* () {
     prepare,
     capture,
     commits,
+    projectFolder,
     receive,
     branchName,
     branch,

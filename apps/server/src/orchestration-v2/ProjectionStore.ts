@@ -10854,7 +10854,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               (
                 SELECT card.payload_json
                 FROM orchestration_v2_projection_turn_items card
-                  INDEXED BY orchestration_v2_projection_turn_items_waiting_card_idx
+                  INDEXED BY orchestration_v2_projection_turn_items_thread_type_idx
                 WHERE card.thread_id = t.thread_id
                   AND card.type IN ('link_request', 'machine_request') AND card.status = 'waiting'
                   -- cardStillAsks: a later completed run has moved past the card.
@@ -11323,7 +11323,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               )
               AND NOT EXISTS (
                 SELECT 1 FROM orchestration_v2_projection_turn_items card
-                  INDEXED BY orchestration_v2_projection_turn_items_waiting_card_idx
+                  INDEXED BY orchestration_v2_projection_turn_items_thread_type_idx
                 WHERE card.thread_id = t.thread_id
                   AND card.type IN ('link_request', 'machine_request') AND card.status = 'waiting'
                   -- cardStillAsks: once the user writes or a later run completes after the
@@ -11343,7 +11343,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                       AND json_extract(message.payload_json, '$.scheduledTaskId') IS NULL
                       AND NOT ${isIdleCompactionMessage("message")}
                       AND message.updated_at > COALESCE(
-                        json_extract(link.payload_json, '$.startedAt'), link.updated_at
+                        json_extract(card.payload_json, '$.startedAt'), card.updated_at
                       )
                   )
               )
@@ -11950,7 +11950,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         SELECT request.thread_id FROM orchestration_v2_projection_runtime_requests request
         WHERE request.status = 'pending'
       )
-      -- Same predicates as the shell's pending item and card reads, for their partial indexes.
+      -- Same predicates as the shell's pending item read and migration 072, for their partial indexes.
       OR t.thread_id IN (
         SELECT item.thread_id
         FROM orchestration_v2_projection_turn_items item ${PENDING_ITEMS_INDEX}
@@ -11958,8 +11958,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           AND item.status NOT IN ('completed', 'interrupted', 'failed', 'cancelled')
       )
       OR t.thread_id IN (
-        SELECT card.thread_id FROM orchestration_v2_projection_turn_items card
-        WHERE card.type IN ('link_request', 'machine_request') AND card.status = 'waiting'
+        SELECT link_request.thread_id FROM orchestration_v2_projection_turn_items link_request
+        WHERE link_request.type = 'link_request' AND link_request.status = 'waiting'
+      )
+      -- By thread, since no index starts with this type.
+      OR EXISTS (
+        SELECT 1 FROM orchestration_v2_projection_turn_items machine_request
+          INDEXED BY orchestration_v2_projection_turn_items_thread_type_idx
+        WHERE machine_request.thread_id = t.thread_id
+          AND machine_request.type = 'machine_request' AND machine_request.status = 'waiting'
       )
       -- A provider-native subagent's live runless root turn, as runlessWorkShellColumn reads it.
       OR t.thread_id IN (

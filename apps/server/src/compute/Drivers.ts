@@ -580,7 +580,9 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
         .pipe(
           // Alone, `unavailable` reads as a lost answer and would keep the money reserved.
           Effect.mapError((error) =>
-            !sent && error.code === "unavailable" ? failure("unavailable", "quota") : error,
+            !sent && error.code === "unavailable" && error.reason !== "signed_out"
+              ? failure("unavailable", "quota")
+              : error,
           ),
         );
       const targetId = ComputeTargetId.make(fingerprint([adapterId, row.resourceId]));

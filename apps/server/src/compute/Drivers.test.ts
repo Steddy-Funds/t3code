@@ -83,7 +83,9 @@ const host = Effect.fn(function* () {
     "boat",
     `case "$3" in
       list) cat boat.json ;;
-      limits) cat limits.json ;;
+      limits)
+        [ -e signedOut ] && cat signedOut && exit 1
+        cat limits.json ;;
       new)
         [ -e refusal ] && cat refusal && exit 1
         [ -e nowhere ] && exit 1
@@ -629,6 +631,8 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       for (const [files, code, reason, sent] of [
         [{ "limits.json": { nextStartDollars: 0.03 } }, "budget_exceeded", "cap", 0],
         [{ "boat.json": "not signed in" }, "unavailable", "quota", 0],
+        [{ signedOut: refusal(401).refusal }, "unavailable", "signed_out", 0],
+        [refusal(401), "unavailable", "signed_out", 1],
         [refusal(429), "busy", "rate", 1],
         [refusal(403), "unavailable", "quota", 1],
       ] as const)

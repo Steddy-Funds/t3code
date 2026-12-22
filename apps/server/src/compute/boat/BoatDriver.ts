@@ -11,7 +11,7 @@ import * as Schema from "effect/Schema";
 
 import * as ProcessRunner from "../../processRunner.ts";
 import { failure } from "../Core.ts";
-import { runCli, sandboxName, type SandboxProvider, type SandboxRow } from "../SandboxProvider.ts";
+import { sandboxName, type SandboxProvider, type SandboxRow } from "../SandboxProvider.ts";
 
 const LABEL = "t3Operation";
 const GIB = 1024 ** 3;
@@ -74,8 +74,19 @@ const protocol = () => failure("unavailable", "protocol");
 export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string) {
   const runner = yield* ProcessRunner.ProcessRunner;
   const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
-  const boat = (args: ReadonlyArray<string>, timeout?: "2 minutes") =>
-    runCli(runner, command, ["--no-update", "--json", ...args], timeout);
+  const boat = Effect.fnUntraced(function* (args: ReadonlyArray<string>, timeout?: "2 minutes") {
+    const { code, stdout } = yield* runner
+      .run({
+        command,
+        args: ["--no-update", "--json", ...args],
+        timeout: timeout ?? "10 seconds",
+      })
+      .pipe(Effect.mapError(() => failure("unavailable", "provider")));
+    if (code === 0) return stdout;
+    const refusal = yield* readRefusal(stdout.trim()).pipe(Effect.option);
+    const signedOut = Option.isSome(refusal) && refusal.value.status === 401;
+    return yield* failure("unavailable", signedOut ? "signed_out" : "provider");
+  });
 
   const list = Effect.gen(function* () {
     const text = yield* boat(["list", "--all"]);
@@ -151,6 +162,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
         : Option.none();
       if (Option.isSome(refusal)) {
         const { status } = refusal.value;
+        if (status === 401) return yield* failure("unavailable", "signed_out");
         if (status === 429) return yield* failure("busy", "rate");
         if (status >= 400 && status < 500 && status !== 408 && status !== 409)
           return yield* failure("unavailable", "quota");

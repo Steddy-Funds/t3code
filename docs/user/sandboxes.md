@@ -73,9 +73,16 @@ Pages the agent serves on `localhost` in the sandbox open in the [built-in brows
 
 ## Let agents move themselves
 
-With **Create without asking** on, tell the agent in any thread with full access to do its work in a sandbox. It joins one that runs already and has room, in a folder of its own, or creates one within your spending limits. Then it goes on with the task there. Ask for a new sandbox if you want one for this thread alone. It starts from the project's current commit, so have it commit what it needs first.
+With **Create without asking** on, tell the agent in any of your own threads with full access to do its work in a sandbox. T3 Code creates one within your spending limits, and the agent goes on there by itself once its turn ends. Until then you can cancel. An agent can also choose this by itself when much work is left that doesn't need your machine.
 
-If the move fails, the thread stays on your machine and the agent tells you why. To bring a thread back, select the cube in its header.
+- **The sandbox starts from the commit the thread's folder is on.** Nothing can be fetched there, so the agent hears how far that commit is behind the branch it follows, and can start from a newer one, such as `origin/main`. You can name the branch in your message.
+- **Uncommitted changes come along from a worktree of the thread's own,** and stay there too. In the project's folder they can be yours, so they stay there and the agent hears which ones. Files over 32 MB, files named as if they hold credentials, and files Git ignores stay on your machine either way.
+- **Commits come back on a new branch.** If the thread's worktree already has an open pull request, commits made in the sandbox don't go to it.
+- **If no sandbox can start,** the thread stays on your machine. The agent goes on there if the sandbox was its own choice, and tells you why if you asked for one. If the sandbox fails to start after the turn ended, the thread goes on on your machine too, and the line above the message box says why.
+
+When its work is done and nothing waits for you, an agent in a sandbox can settle its own thread, so that the sandbox can stop. To bring a thread back, select the cube in its header, or let it [go to your machine](#work-on-your-machine-for-a-while).
+
+To move into a sandbox that runs already, name it in your message, or [move the thread yourself](#move-a-thread-into-a-sandbox).
 
 ## Work on your machine for a while
 

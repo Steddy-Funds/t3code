@@ -1,6 +1,7 @@
 import {
   type ComputeBinding,
   type ComputeBindingStatus,
+  type ComputeSwitchProblem,
   OrchestrationV2ProviderFailure,
   type OrchestrationV2Run,
   RunId,
@@ -166,6 +167,27 @@ it("says that a thread works on the machine only while it does", () => {
   ).toBe(
     "Not in a sandbox. Its sandbox ended and is saved up to time 7. Later changes are lost. It can go back to a sandbox once Create without asking is on.",
   );
+  const first = (problem?: ComputeSwitchProblem) =>
+    computeSwitchNote(
+      {
+        binding: null,
+        switching: {
+          clientRequestId: "asked",
+          requestedAtMs: 0,
+          to: "sandbox",
+          ...(problem && { problem }),
+        },
+      },
+      "Workshop",
+      String,
+      mSource,
+    );
+  expect(first()?.title).toBe("Works in a sandbox from the next message");
+  expect(first({ reason: "other", atMs: 0, start: { reason: "limits_ended" } })).toMatchObject({
+    kind: "failed",
+    title: "The thread didn’t go to a sandbox",
+    detail: expect.stringMatching(/ · Works on Workshop$/),
+  });
   // A sandbox that got other files leaves the saved ones for later.
   const binding = { state: "bound" } as ComputeBinding;
   expect(noteOf({ binding })).toBeNull();

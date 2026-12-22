@@ -439,9 +439,9 @@ const makeLaptop = (
                 },
               }),
             })),
-          switchTo: (_, { threadId }, onwardTo) =>
+          switchTo: (_, { threadId }, options) =>
             Effect.sync(() => {
-              sandbox.onwardTo = onwardTo;
+              sandbox.onwardTo = options?.onwardTo;
               return { threadId, revision: 1, binding: null };
             }),
           applySwitch: (id) =>

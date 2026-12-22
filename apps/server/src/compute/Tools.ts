@@ -165,6 +165,8 @@ const dispatchTools = ops.map((schema) => {
 const HAS_FILES =
   "This thread worked in a sandbox before and goes on with the files that one had, so it takes no `baseRef`. Call again without it, and merge what the work needs there.";
 const NAMED_FILES = 10;
+export const HAPPENS_AT_END =
+  "It happens when this turn ends. End it now, without further work.";
 const REPLACED = "This call replaces your earlier one in this turn.";
 const NOT_ITS_OWN =
   "Only a thread the user started, with full access and outside plan mode, can move itself. Where a task runs is up to the thread that gave it.";
@@ -193,7 +195,7 @@ const askSwitch = Effect.fn("ComputeTools.askSwitch")(function* (
     };
   return {
     continues: yield* say(switchRequestId(switching)),
-    next: "It happens when this turn ends. End it now, without further work.",
+    next: HAPPENS_AT_END,
   };
 });
 
@@ -232,6 +234,25 @@ function startText(
   ].filter(Boolean);
 }
 
+/** What the agent hears once its thread's first sandbox is on the way. */
+export function firstSandboxAnswer(
+  move: Extract<SandboxMove, { starts: unknown }>,
+  baseRef: string | undefined,
+  asked: { readonly continues: boolean; readonly next: string },
+  replaces = false,
+) {
+  const { starts, comes, stays } = move;
+  return {
+    continues: asked.continues,
+    starts,
+    ...(comes && { comesAlong: { uncommitted: comes } }),
+    ...(stays.length && {
+      staysHere: { uncommitted: stays.length, files: stays.slice(0, NAMED_FILES) },
+    }),
+    next: [...(replaces ? [REPLACED] : []), ...startText(move, baseRef), asked.next].join(" "),
+  };
+}
+
 /** Moves a thread that never had a sandbox from this machine into one. */
 const firstSandbox = Effect.fn("ComputeTools.firstSandbox")(function* (
   service: Service,
@@ -254,17 +275,7 @@ const firstSandbox = Effect.fn("ComputeTools.firstSandbox")(function* (
     (id) => next(id, continuationPrompt, "Switch to a sandbox"),
     move.base,
   );
-  if ("problem" in asked) return asked;
-  const { starts, comes, stays } = move;
-  return {
-    continues: asked.continues,
-    starts,
-    ...(comes && { comesAlong: { uncommitted: comes } }),
-    ...(stays.length && {
-      staysHere: { uncommitted: stays.length, files: stays.slice(0, NAMED_FILES) },
-    }),
-    next: [...(replaces ? [REPLACED] : []), ...startText(move, baseRef), asked.next].join(" "),
-  };
+  return "problem" in asked ? asked : firstSandboxAnswer(move, baseRef, asked, replaces);
 });
 
 export const computeTools = [
@@ -429,7 +440,7 @@ export const computeTools = [
           ? { switched: false, problem }
           : {
               machine: name,
-              next: "It happens when this turn ends. End it now, without further work.",
+              next: HAPPENS_AT_END,
             };
       }
       const asked = yield* askSwitch(

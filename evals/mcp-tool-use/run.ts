@@ -73,9 +73,13 @@ import {
 } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
 import { failure } from "../../apps/server/src/compute/Core.ts";
 import { returnedText, takenBackText } from "../../apps/server/src/compute/Launch.ts";
-import { refusal, stoppedRefusal } from "../../apps/server/src/compute/Refusals.ts";
+import { refusal, STAYS_HERE, stoppedRefusal } from "../../apps/server/src/compute/Refusals.ts";
 import { cannotStart, parentUnsaved, withShared } from "../../apps/server/src/compute/Start.ts";
-import { computeTools } from "../../apps/server/src/compute/Tools.ts";
+import {
+  computeTools,
+  firstSandboxAnswer,
+  HAPPENS_AT_END,
+} from "../../apps/server/src/compute/Tools.ts";
 import { userInstructionsText } from "../../apps/server/src/compute/workspace/Instructions.ts";
 import { permitted, toolMeta } from "../../apps/server/src/mcp/ComputeTools.ts";
 import { AttachmentToolkit } from "../../apps/server/src/mcp/toolkits/attachment/tools.ts";
@@ -649,6 +653,23 @@ const sandboxTools: ReadonlyArray<ApiTool> = computeTools.map((tool) => ({
 const decodeComputeFailure = Schema.decodeUnknownOption(Contracts.ComputeFailure);
 const decodeComputeQuota = Schema.decodeUnknownOption(Contracts.ComputeQuotaUse);
 const decodeBindingStatus = Schema.decodeUnknownOption(Contracts.ComputeBindingStatus);
+const decodeStartProblem = Schema.decodeUnknownOption(Contracts.ComputeStartProblem);
+/** What `ThreadLaunchService.checkMove` finds, as far as a case says it. */
+const decodeFirstSandbox = Schema.decodeUnknownOption(
+  Schema.Struct({
+    starts: Schema.Struct({
+      commit: Schema.String,
+      branch: Schema.optionalKey(Schema.String),
+      follows: Schema.optionalKey(Schema.String),
+      behind: Schema.optionalKey(Schema.Number),
+      ahead: Schema.optionalKey(Schema.Number),
+    }),
+    ownWorktree: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+    comes: Schema.Number.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
+    stays: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+    commitsLeft: Schema.Number.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
+  }),
+);
 /** `$mode` beside a `$computeFailure`: the thread's modes, which the refusal can name. */
 const decodeMode = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -661,12 +682,31 @@ const decodeMode = Schema.decodeUnknownOption(
  * `{"$computeFailure": {"code": …}}` and `{"$machineRefused": "That thread"}` fail a call. So does
  * `{"$sandboxStopped": {"ended": …}, "$cutOff": true}`, for a call its ended sandbox had been sent.
  * `{"$parentUnsaved": ["path"]}` in a task summary lists parent files that need approval, and
- * `{"$noRoom": <quota>}` says that no other sandbox fits.
+ * `{"$noRoom": <quota>}` says that no other sandbox fits. For switch_to_sandbox,
+ * `{"$firstSandbox": {"starts": …}}` is a move that will happen, `{"$cannotStart": {"reason": …}}`
+ * one that can't.
  */
-const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unknown } => {
+const sandboxWords = (
+  name: string,
+  mock: unknown,
+  input: unknown,
+): { failed?: string; mock: unknown } => {
   if (!isRecord(mock)) return { mock };
   if (typeof mock.$machineRefused === "string")
     return { mock, failed: machineRefused(mock.$machineRefused).message };
+  const move = Option.getOrUndefined(decodeFirstSandbox(mock.$firstSandbox));
+  if (move) {
+    const baseRef =
+      isRecord(input) && typeof input.baseRef === "string" ? input.baseRef : undefined;
+    return {
+      mock: firstSandboxAnswer(move, baseRef, { continues: true, next: HAPPENS_AT_END }),
+    };
+  }
+  const blocked = Option.getOrUndefined(decodeStartProblem(mock.$cannotStart));
+  if (blocked)
+    return {
+      mock: { switched: false, problem: `${cannotStart(blocked).message} ${STAYS_HERE}` },
+    };
   if (isRecord(mock.$computeFailure)) {
     const failure = decodeComputeFailure({
       _tag: "ComputeFailure",
@@ -2852,6 +2892,7 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
   const { mock, failed: refused } = sandboxWords(
     name,
     nextMock(sample, name, testCase.setup.mocks?.[name], input),
+    input,
   );
   if (isT3Name(call.name) && PREVIEW_TOOLS.has(name)) {
     if (testCase.setup.world?.browserAgentAccess === false)
@@ -3899,7 +3940,10 @@ const main = Effect.gen(function* () {
         Effect.gen(function* () {
           const toolCalls = yield* Effect.forEach(turn.toolCalls ?? [], (call) =>
             call.resultFile === undefined
-              ? Effect.succeed(call)
+              ? Effect.succeed({
+                  ...call,
+                  result: sandboxWords(call.tool, call.result, call.input).mock,
+                })
               : fs
                   .readFileString(path.resolve(import.meta.dirname, "../..", call.resultFile))
                   .pipe(Effect.map((result) => ({ ...call, result }))),

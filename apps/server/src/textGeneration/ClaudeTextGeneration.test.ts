@@ -124,6 +124,7 @@ const reviewGuideInput = {
   baseBranch: "main",
   baseCommit: "base",
   settledReview: "",
+  readChange: Effect.die("Claude reads the checkout itself"),
   modelSelection: createModelSelection(
     ProviderInstanceId.make("claudeAgent"),
     SYNTHETIC_CLAUDE_CAPABLE_MODEL,

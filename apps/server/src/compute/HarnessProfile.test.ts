@@ -3,7 +3,11 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as Scope from "effect/Scope";
+import * as TestClock from "effect/testing/TestClock";
 import { parse } from "smol-toml";
 
 import { signInEnvironment } from "../orchestration-v2/Adapters/ComputeClaude.ts";
@@ -51,7 +55,17 @@ it.effect.each(harnesses)(
       const now = yield* Clock.currentTimeMillis;
       const raw = login("first", now + HOUR);
       const { fs, home, name, file } = yield* mainLogin(provider, raw);
-      const { profile, env } = yield* harnessProfile(fs, provider, {}, home);
+      let removals = 0;
+      // The first removal finds the harness still writing.
+      const slow: FileSystem.FileSystem = {
+        ...fs,
+        remove: (path, options) =>
+          Effect.suspend(() => fs.remove(path, ++removals === 1 ? {} : options)),
+      };
+      const scope = yield* Scope.make();
+      const { profile, env } = yield* harnessProfile(slow, provider, {}, home).pipe(
+        Scope.provide(scope),
+      );
       const copy = `${profile}/${name}`;
       const held = yield* fs.readFileString(copy);
       assert.notInclude(held, "first-refresh");
@@ -65,6 +79,11 @@ it.effect.each(harnesses)(
       yield* fs.rename(`${copy}.new`, copy);
       yield* fs.remove(copy);
       assert.equal(yield* fs.readFileString(file), raw);
+
+      const closing = yield* Effect.forkChild(Scope.close(scope, Exit.void));
+      while (!closing.pollUnsafe()) yield* TestClock.adjust("1 second");
+      yield* Fiber.join(closing);
+      assert.isFalse(yield* fs.exists(profile));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 

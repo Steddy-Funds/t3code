@@ -5,6 +5,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- The adapter factory accepts a file system without an Effect Path layer.
 import * as NodePath from "node:path";
@@ -248,6 +249,17 @@ export const canSignIn = Effect.fn("Compute.canSignIn")(
   Effect.orElseSucceed(() => false),
 );
 
+/** The harness may still write there for a moment after its end, which mustn't fail the next turn. */
+const privateHome = (fs: FileSystem.FileSystem) =>
+  Effect.acquireRelease(fs.makeTempDirectory({ prefix: "t3-isolated-" }), (home) =>
+    fs.remove(home, { recursive: true, force: true }).pipe(
+      Effect.retry({ times: 20, schedule: Schedule.spaced("250 millis") }),
+      Effect.catch((error) =>
+        Effect.logWarning("Could not remove a sandbox session's private folder", { error }),
+      ),
+    ),
+  );
+
 // One disposable profile per harness. Beyond the model route, no settings, instructions, plugins, homes, session stores
 // or provider tokens go to the worker.
 export const harnessProfile = Effect.fn("Compute.harnessProfile")(
@@ -262,7 +274,7 @@ export const harnessProfile = Effect.fn("Compute.harnessProfile")(
   ) {
     if ((yield* HostProcess.Platform) === "win32") return yield* readsHost();
     for (const file of managed[provider]) if (yield* fs.exists(file)) return yield* readsHost();
-    const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-isolated-" });
+    const home = yield* privateHome(fs);
     const cwd = NodePath.join(home, "workspace");
     const env = harnessEnvironment(source, home, provider, route.variables);
     const folder = homeFolder[provider];

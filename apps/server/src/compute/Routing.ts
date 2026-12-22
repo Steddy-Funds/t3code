@@ -12,6 +12,7 @@ import {
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
+import { settleEnded } from "./Accounting.ts";
 import type {
   ComputeActor,
   ComputeAuthority,
@@ -246,6 +247,7 @@ export const refresh = Effect.fn("ComputeController.refresh")(function* (
     concurrency: 4,
     discard: true,
   });
+  yield* settleEnded(store);
 }, publicResult);
 
 /** Gives a sandbox T3 is connecting to, after a start or a dropped line, a moment to answer. */

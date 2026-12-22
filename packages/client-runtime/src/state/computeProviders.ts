@@ -1,4 +1,5 @@
 import type {
+  ComputeBudgetPolicy,
   ComputeProvider,
   ComputeProviderEntry,
   ComputeProviders,
@@ -20,6 +21,7 @@ import {
 export const COMPUTE_MICROS = 1_000_000;
 
 type Setup = NonNullable<ComputeProviderEntry["setup"]>;
+type Kind = NonNullable<ComputeProviders["setup"]>["kinds"][number];
 export type ComputeProviderSave = Omit<ComputeSaveProviderInput, "clientRequestId">;
 
 /** A new sign-in on its way to the server, which never gives a key back. */
@@ -32,6 +34,37 @@ export const computeFirstLimits = (nowMs: number): NonNullable<ComputeProviderSa
   maxTtlSeconds: 4 * 3600,
   quota: { cpuMillicores: 8000, memoryBytes: 16 * 1024 ** 3, diskBytes: 80 * 1024 ** 3 },
 });
+
+/** The limit for everything that a provider's own limit needs, while the one there is too low or over. */
+export function computeNewTotal(
+  policy: ComputeBudgetPolicy | undefined,
+  capMicros: number | null,
+  nowMs: number,
+): ComputeProviderSave["total"] {
+  if (!policy || capMicros === null) return undefined;
+  const ended = policy.endsAtMs <= nowMs;
+  if (!ended && capMicros <= policy.capMicros) return undefined;
+  return {
+    expectedRevision: policy.revision,
+    capMicros: Math.max(policy.capMicros, capMicros),
+    endsAtMs: ended ? computeFirstLimits(nowMs).endsAtMs : policy.endsAtMs,
+  };
+}
+
+/** Beside a provider's own limit: what everything may spend, or will once this is saved. */
+export const computeCapNote = (
+  policy: ComputeBudgetPolicy,
+  total: ComputeProviderSave["total"],
+  formatDay: (endsAtMs: number) => string,
+  resolve: M,
+): string =>
+  total
+    ? resolve(
+        msg`Sets the limit for everything to ${{ cap: formatMicros(total.capMicros) }}, until ${{ day: formatDay(total.endsAtMs) }}`,
+      )
+    : resolve(
+        msg`Until ${{ day: formatDay(policy.endsAtMs) }}, inside the ${{ cap: formatMicros(policy.capMicros) }} for everything`,
+      );
 
 /** A size on offer, whether new sandboxes may have it, and the price typed for it. */
 export interface ComputeSizeChoice extends ComputeSize {
@@ -71,10 +104,37 @@ export const computeChosenSizes = (
     on ? [{ product, ...(typedMicros !== null && { hourlyMicros: typedMicros }) }] : [],
   );
 
+/** A new provider, as the server takes it. The first one brings the limits for everything. */
+export function computeNewProvider(
+  kind: Pick<Kind, "provider" | "accounts">,
+  input: Pick<ComputeProviderSave, "name" | "createWithoutAsking" | "total"> & {
+    readonly sizes: readonly ComputeSizeChoice[];
+    readonly signIn: ComputeSignIn;
+    readonly capMicros: number | null;
+  },
+  hasLimits: boolean,
+  nowMs: number,
+): ComputeProviderSave {
+  const { name, createWithoutAsking, sizes, signIn, capMicros, total } = input;
+  const first = computeFirstLimits(nowMs);
+  return {
+    expectedRevision: 0,
+    provider: kind.provider,
+    name: name.trim(),
+    enabled: true,
+    ...(kind.accounts && { account: signIn }),
+    sizes: computeChosenSizes(sizes),
+    createWithoutAsking,
+    ...(capMicros !== null && { capMicros }),
+    ...(total && { total }),
+    ...(!hasLimits && { limits: { ...first, capMicros: capMicros ?? first.capMicros } }),
+  };
+}
+
 /** What a provider offers: as it last said, or as its kind does while it doesn't answer. */
 export const computeOfferedSizes = (
   { provider, setup }: ComputeProviderEntry,
-  kinds: NonNullable<ComputeProviders["setup"]>["kinds"],
+  kinds: readonly Kind[],
 ): readonly ComputeSize[] =>
   setup?.check?.sizes ?? kinds.find((kind) => kind.provider === provider)?.sizes ?? [];
 
@@ -85,9 +145,12 @@ export function computeProviderChange(
   offered: readonly ComputeSize[],
   change: Partial<
     Pick<ComputeProviderSave, "name" | "enabled" | "account" | "sizes" | "createWithoutAsking">
-  > & { readonly capMicros?: number | null },
+  > & {
+    readonly capMicros?: number | null;
+    readonly total?: ComputeProviderSave["total"] | undefined;
+  },
 ): ComputeProviderSave {
-  const { capMicros = setup.capMicros ?? null, ...rest } = change;
+  const { capMicros = setup.capMicros ?? null, total, ...rest } = change;
   return {
     adapterId: entry.adapterId,
     expectedRevision: setup.revision,
@@ -97,6 +160,7 @@ export function computeProviderChange(
     sizes: computeChosenSizes(computeSizeChoices(offered, setup.sizes)),
     createWithoutAsking: setup.createWithoutAsking,
     ...(capMicros !== null && { capMicros }),
+    ...(total && { total }),
     ...rest,
   };
 }
@@ -159,6 +223,13 @@ export function computeProviderCost(
     ? resolve(msg`${{ price }} · ${{ spent }} spent`)
     : resolve(msg`${{ price }} · ${{ spent }} of ${{ cap: formatMicros(capMicros) }}`);
 }
+
+/** Whether a provider may give new threads a sandbox unasked, which starting them in one needs. */
+export const computeCreatesUnasked = ({ providers }: Pick<ComputeProviders, "providers">) =>
+  providers.some(({ enabled, setup }) => enabled && setup?.createWithoutAsking);
+
+export const computeStartsInSandbox = (compute: ComputeProviders) =>
+  computeCreatesUnasked(compute) && compute.setup?.budget?.policy.startInSandbox !== false;
 
 /** What is wrong with a provider, or null. */
 export function computeProviderTrouble(

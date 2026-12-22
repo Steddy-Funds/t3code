@@ -268,7 +268,7 @@ export function capacity(
   });
 
   /**
-   * Gives the thread what the provider made for it, with the money it reserved already spent.
+   * Gives the thread what the provider made for it. Its money stays reserved until it has stopped.
    * Without a thread it is a linked machine's, whose own server gives it to one.
    */
   const recordCreated = Effect.fn("ComputeController.recordCreated")(function* (
@@ -297,7 +297,6 @@ export function capacity(
             return yield* failure("request_conflict", "generation");
           yield* recordTarget(store, adapter, target, now);
           yield* getTarget(store, target);
-          yield* charge(store, adapter.adapterId, maxCostMicros, "commit");
           // Revoked or switched off while the provider was creating: nothing more comes from it.
           const grant =
             owner &&
@@ -326,7 +325,7 @@ export function capacity(
                 revokedAtMs: null,
               }),
             );
-            // The create paid for the whole sandbox until its end, so its reservation costs nothing more.
+            // The create pays for the whole sandbox until its end, so its reservation costs nothing more.
             if (target.cost.kind === "metered")
               yield* written(
                 yield* store.holds.insert({
@@ -343,14 +342,18 @@ export function capacity(
                 }),
               );
           }
-          yield* updateReceipt(store, operationId, { state: "succeeded", target: ref(target) });
+          yield* updateReceipt(store, operationId, {
+            state: "succeeded",
+            target: ref(target),
+            ...(maxCostMicros > 0 && { unsettled: true }),
+          });
         }),
       )
       .pipe(Effect.catch(() => unknownOutcome(store, operationId)));
     return target;
   });
 
-  /** Frees the quota and the money of a create that made nothing. One that has ended is paid for. */
+  /** Frees the quota and the money of a create that made nothing. One that has ended counts in full. */
   const createFailed = Effect.fn("ComputeController.createFailed")(function* (
     { operationId, adapterId, maxCostMicros }: ComputeProvision,
     error: ComputeFailure,

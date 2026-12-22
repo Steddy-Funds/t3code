@@ -24,7 +24,7 @@ import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
 import { quotaUse } from "./Accounting.ts";
-import { administrator, checkPolicy } from "./Administration.ts";
+import { administrator, withPolicy } from "./Administration.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeService } from "./ComputeService.ts";
@@ -44,7 +44,7 @@ import {
 } from "./Core.ts";
 import type { hub } from "./Hub.ts";
 import { providerBudgets } from "./Placement.ts";
-import { transport, type ControllerPorts } from "./Routing.ts";
+import { refresh, transport, type ControllerPorts } from "./Routing.ts";
 import { CLOSE_BROWSER } from "./sbx/SbxDriver.ts";
 
 /** So that several open pages ask the providers no more often than one. */
@@ -86,6 +86,10 @@ export function providers(
     ).length;
     return { targets, unanswered, count: targets.length + unanswered };
   });
+  const isUnsettled = (adapterId: ComputeAdapterId) =>
+    Effect.map(store.operations.unsettled(), (rows) =>
+      rows.some(({ value }) => value.adapterId === adapterId),
+    );
 
   const checkOf = (adapter: ComputeAdapter, maxAgeMs?: number) =>
     isOwn(adapter)
@@ -386,7 +390,7 @@ export function providers(
     actor: ComputeActor,
     input: ComputeSaveProviderInput,
   ) {
-    const { account: given, provider, name, enabled, capMicros, limits } = input;
+    const { account: given, provider, name, enabled, capMicros, limits, total } = input;
     const namespace = yield* administrator(ports, actor);
     // The key stays out of the record of the request, its digest too.
     const request = { ...input, account: given && { by: given.by } };
@@ -425,7 +429,11 @@ export function providers(
           adapterId: user,
         });
       // Another account doesn't list what runs under this one, which would then count as gone.
-      if (existing && (yield* runningAt(existing.value.adapterId)).count > 0) {
+      if (
+        existing &&
+        ((yield* runningAt(existing.value.adapterId)).count > 0 ||
+          (yield* isUnsettled(existing.value.adapterId)))
+      ) {
         const before = yield* accountName(existing.value);
         if (!before || before !== check?.account) return yield* failure("busy", "running");
       }
@@ -470,12 +478,24 @@ export function providers(
         // Without a price the ones there were counted for nothing, as with only a linked machine.
         const renewed = limits && !known?.rates.length;
         const before: Omit<ComputeBudget["policy"], "revision"> | undefined = renewed
-          ? { ...known, ...limits, startsAtMs: known?.startsAtMs ?? now, rates: [] }
+          ? {
+              ...known,
+              ...limits,
+              startsAtMs: known && now < known.endsAtMs ? known.startsAtMs : now,
+              rates: [],
+            }
           : known;
         if (!before) return yield* failure("invalid_request", "policy");
+        if (total && budget?.value.policy.revision !== total.expectedRevision)
+          return yield* failure("request_conflict", "policy");
         const others = (before.createWithoutAsking ?? []).filter((id) => id !== adapterId);
         const policy: ComputeBudget["policy"] = {
           ...before,
+          ...(total && {
+            capMicros: total.capMicros,
+            endsAtMs: total.endsAtMs,
+            startsAtMs: now >= before.endsAtMs ? now : before.startsAtMs,
+          }),
           revision: (budget?.value.policy.revision ?? 0) + 1,
           rates: [
             ...before.rates.filter((rate) => rate.adapterId !== adapterId),
@@ -483,14 +503,14 @@ export function providers(
           ],
           createWithoutAsking: input.createWithoutAsking ? [...others, adapterId] : others,
         };
-        if (renewed) yield* checkPolicy(policy);
-        const { reservedMicros = 0, committedMicros = 0, ...rest } = budget?.value ?? {};
-        if (reservedMicros + committedMicros > policy.capMicros)
-          return yield* failure("budget_exceeded", "cap");
-        const spent = { ...rest, policy, reservedMicros, committedMicros };
+        const changed =
+          budget && !total && !renewed
+            ? { ...budget.value, policy }
+            : yield* withPolicy(budget?.value, policy);
+        const spent = { ...changed, policy: budget?.value.policy ?? policy };
         yield* replaceBudget(budget, {
-          ...spent,
-          providers: providerBudgets(budget?.value ?? spent, yield* added).map((one) => {
+          ...changed,
+          providers: providerBudgets(spent, yield* added).map((one) => {
             if (one.adapterId !== adapterId) return one;
             const { usedMicros } = one;
             return { adapterId, usedMicros, ...(capMicros !== undefined && { capMicros }) };
@@ -548,6 +568,13 @@ export function providers(
         return yield* new ComputeFailure({ code: "approval_required", reason: "unsaved", unsaved });
       if (failures[0]) return yield* failures[0];
     }
+    // The last listing it is asked for. What that doesn't show as stopped counts in full.
+    if (yield* isUnsettled(adapterId))
+      yield* refresh(ports, {
+        namespace,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+      });
     yield* store.transaction(
       Effect.gen(function* () {
         if (yield* replay(store, receipt)) return;

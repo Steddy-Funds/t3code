@@ -8,6 +8,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { assert, it } from "@effect/vitest";
 import {
   ComputeAdapterId,
@@ -137,11 +138,11 @@ cut -d' ' -f2 boot > boot_id
   yield* Effect.promise(() => NodeFSP.writeFile(file("calls"), ""));
 
   /** Builds the drivers again on the same state folder, as a restarted server would. */
-  const startWith = (added: ReadonlyArray<ComputeAdapter>) =>
+  const startWith = (added: ReadonlyArray<ComputeAdapter>, boat = file("boat")) =>
     make({
       environmentId,
       sbx: file("sbx"),
-      boat: file("boat"),
+      boat,
       added,
       worker: new TextEncoder().encode("worker"),
       node: () => Effect.succeed(file("node.tar")),
@@ -314,6 +315,22 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
     }),
   );
 
+  it.effect("sees a provider's command as soon as it is installed", () =>
+    Effect.gen(function* () {
+      const { startWith, folder } = yield* host();
+      const command = "boat-installed-later";
+      const installed = Effect.gen(function* () {
+        const drivers = yield* startWith([], command);
+        const look = Effect.map(drivers.kinds, ([, boat]) => boat?.installed);
+        const before = yield* look;
+        yield* Effect.promise(() =>
+          NodeFSP.copyFile(NodePath.join(folder, "boat"), NodePath.join(folder, command)),
+        );
+        return [before, yield* look];
+      }).pipe(Effect.provideService(HostProcess.Environment, { PATH: folder }));
+      assert.deepEqual(yield* installed, [false, true]);
+    }),
+  );
   it.effect("keeps two Boat accounts apart, each with its own key and folder", () =>
     Effect.gen(function* () {
       const { start, startWith, write, calls, folder, stateDir } = yield* host();

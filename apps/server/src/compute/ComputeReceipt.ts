@@ -70,6 +70,8 @@ export const ComputeReceipt = Schema.Struct({
   createdAtMs: NonNegativeInt,
   updatedAtMs: NonNegativeInt,
   quote: Schema.optionalKey(ComputeQuote),
+  /** The money of its quote is still reserved, until what it was used for has verifiably ended. */
+  unsettled: Schema.optionalKey(Schema.Literal(true)),
   peerSession: Schema.optionalKey(ComputeDigest),
   /** The linked machine that a sandbox of this one's own providers is made for. */
   link: Schema.optionalKey(TrimmedNonEmptyString),

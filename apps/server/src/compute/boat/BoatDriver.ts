@@ -1,7 +1,6 @@
 // Boat, through its CLI, as the account that `env` names, or else as the CLI's own. `boat new` sends its request once, without an idempotency key, so
 // a create carries our operation ID as a label: a lost answer is looked up by it, never sent again.
 import type { ComputeProviderCheck, ComputeSandboxTarget, ComputeSize } from "@t3tools/contracts";
-import { isCommandAvailable } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -11,7 +10,12 @@ import * as Schema from "effect/Schema";
 
 import * as ProcessRunner from "../../processRunner.ts";
 import { failure } from "../Core.ts";
-import { sandboxName, type SandboxProvider, type SandboxRow } from "../SandboxProvider.ts";
+import {
+  isInstalled,
+  sandboxName,
+  type SandboxProvider,
+  type SandboxRow,
+} from "../SandboxProvider.ts";
 
 const LABEL = "t3Operation";
 const GIB = 1024 ** 3;
@@ -182,7 +186,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
   const provider: SandboxProvider = {
     label: "Boat",
     local: false,
-    available: isCommandAvailable(command).pipe(Effect.provideContext(services)),
+    available: isInstalled(command).pipe(Effect.provideContext(services)),
     sizes: SIZES,
     check,
     room: (checked) => checked?.canStart ?? 0,

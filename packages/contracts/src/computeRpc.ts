@@ -237,6 +237,17 @@ export const ComputeSaveProviderInput = Schema.Struct({
   createWithoutAsking: Schema.Boolean,
   capMicros: Schema.optionalKey(NonNegativeInt),
   /**
+   * A new total for everything, saved in the same step. Only with a person's yes to these two
+   * values, and only while the budget is still the one they saw.
+   */
+  total: Schema.optionalKey(
+    Schema.Struct({
+      expectedRevision: PositiveInt,
+      capMicros: NonNegativeInt,
+      endsAtMs: PositiveInt,
+    }),
+  ),
+  /**
    * The limits for everything, needed for the first provider with a price. Ignored after that. A
    * linked machine has its own.
    */

@@ -1,11 +1,13 @@
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
-import { computeProviderName, formatMicros } from "@t3tools/client-runtime/state/compute";
+import { computeProviderName } from "@t3tools/client-runtime/state/compute";
 import {
   COMPUTE_MICROS,
   type ComputeSignIn,
-  computeChosenSizes,
+  computeCapNote,
   computeFirstLimits,
   computeFirstSizes,
+  computeNewProvider,
+  computeNewTotal,
   computeProviderFailureCopy,
   computeProviderNewName,
 } from "@t3tools/client-runtime/state/compute-providers";
@@ -19,6 +21,7 @@ import { CheckIcon } from "lucide-react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
+import { useNowMinuteMs } from "~/hooks/useNowMinute";
 import { useComputeProviderRequests } from "~/state/computeProviders";
 import { formatLastDay } from "~/timestampFormat";
 import { parseAmount } from "../compute/sandbox.logic";
@@ -89,11 +92,8 @@ export function AddComputeProviderDialog({
   };
 
   const capMicros = paid && cap.trim() !== "" ? parseAmount(cap, COMPUTE_MICROS, 0) : null;
-  const capInvalid =
-    paid &&
-    (cap.trim() === ""
-      ? limits === undefined
-      : capMicros === null || (limits !== undefined && capMicros > limits.capMicros));
+  const capInvalid = paid && (cap.trim() === "" ? limits === undefined : capMicros === null);
+  const total = computeNewTotal(limits, capMicros, useNowMinuteMs());
   const ready =
     kind !== undefined &&
     name.trim() !== "" &&
@@ -103,19 +103,15 @@ export function AddComputeProviderDialog({
   const add = () => {
     if (!kind || !ready || pending) return;
     const known = new Set(providers.map(({ adapterId }) => adapterId));
-    const first = limits ? null : computeFirstLimits(Date.now());
     void send(
-      saveProvider({
-        expectedRevision: 0,
-        provider: kind.provider,
-        name: name.trim(),
-        enabled: true,
-        ...(kind.accounts && { account: signIn }),
-        sizes: computeChosenSizes(sizes),
-        createWithoutAsking,
-        ...(capMicros !== null && { capMicros }),
-        ...(first && { limits: { ...first, capMicros: capMicros ?? first.capMicros } }),
-      }),
+      saveProvider(
+        computeNewProvider(
+          kind,
+          { name, signIn, sizes, createWithoutAsking, capMicros, total },
+          limits !== undefined,
+          Date.now(),
+        ),
+      ),
       (saved) => {
         const added = saved.providers.find(({ adapterId }) => !known.has(adapterId));
         if (kind.accounts && added?.setup?.check) setCheck(added.setup.check);
@@ -248,9 +244,7 @@ export function AddComputeProviderDialog({
                 <SettingsRow
                   title={gt`Spend at most`}
                   status={
-                    limits
-                      ? gt`Until ${{ day: formatLastDay(limits.endsAtMs) }}, inside the ${{ cap: formatMicros(limits.capMicros) }} for everything`
-                      : gt`For 30 days`
+                    limits ? computeCapNote(limits, total, formatLastDay, m) : gt`For 30 days`
                   }
                   control={
                     <>
@@ -259,11 +253,7 @@ export function AddComputeProviderDialog({
                         label={gt`Spend at most, in dollars`}
                         value={cap}
                         invalid={capInvalid}
-                        reason={
-                          limits
-                            ? gt`At most ${{ cap: formatMicros(limits.capMicros) }}, the limit for everything`
-                            : gt`Type an amount`
-                        }
+                        reason={gt`Type an amount`}
                         disabled={pending}
                         onChange={setCap}
                       />

@@ -6,9 +6,7 @@ import {
   createThreadSandboxAtoms,
 } from "@t3tools/client-runtime/state/compute";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
-import { sessionDeniesScope } from "@t3tools/client-runtime/state/session";
 import {
-  AuthComputeAdminScope,
   type ComputeCaptureExceptions,
   type ComputeThreadStart,
   type EnvironmentId,
@@ -29,7 +27,6 @@ import { useLinkedEnvironments } from "./peerLinks";
 import { environmentSummaries } from "./presentation";
 import { useEnvironmentQueryData } from "./query";
 import { serverEnvironment } from "./server";
-import { environmentSession } from "./session";
 import { environmentThreadDetails } from "./threads";
 
 export const computeEnvironment = createComputeEnvironmentAtoms(connectionAtomRuntime, {
@@ -77,25 +74,14 @@ const canUseSandboxAtom = Atom.family((environmentId: EnvironmentId) =>
 export const readCanUseSandbox = (environmentId: EnvironmentId) =>
   appAtomRegistry.get(canUseSandboxAtom(environmentId));
 
-/** The servers with sandbox settings: to change, or to read there that an administrator can. */
-export const sandboxSettingsEnvironmentIdsAtom = Atom.make((get) =>
-  get(environmentSummaries.identitiesAtom).flatMap(({ environmentId }) =>
-    get(sandboxes.supportedAtom(environmentId)) &&
-    (get(computeEnvironment.setBudget.permissionAtom(environmentId)) ||
-      sessionDeniesScope(
-        get(environmentSession.sessionStateAtom(environmentId)),
-        AuthComputeAdminScope,
-      ))
-      ? [environmentId]
-      : [],
-  ),
-).pipe(Atom.withLabel("compute:settings-environments"));
+export const useComputeSupported = (environmentId: EnvironmentId | null) =>
+  useAtomValue(sandboxes.supportedAtom(environmentId));
 
-/** The first server's section is the one the settings search opens. */
-export const useSandboxSettingsId = (environmentId: EnvironmentId) =>
-  useAtomValue(sandboxSettingsEnvironmentIdsAtom)[0] === environmentId
-    ? "sandboxes"
-    : `sandboxes-${environmentId}`;
+export const hasComputeSettingsAtom = Atom.make((get) =>
+  get(environmentSummaries.identitiesAtom).some(({ environmentId }) =>
+    get(sandboxes.supportedAtom(environmentId)),
+  ),
+).pipe(Atom.withLabel("compute:has-settings"));
 
 /** Names the machine a sandbox runs on, which this client need not be connected to. */
 export function useSandboxHostName(environmentId: EnvironmentId | null) {

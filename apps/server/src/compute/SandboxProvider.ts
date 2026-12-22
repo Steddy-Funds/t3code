@@ -9,11 +9,18 @@ import type {
   ComputeSandboxTarget,
   ComputeSize,
 } from "@t3tools/contracts";
+import { CommandResolutionCache, isCommandAvailable } from "@t3tools/shared/shell";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 
 import type * as ProcessRunner from "../processRunner.ts";
 import { failure, fingerprint } from "./Core.ts";
+
+/** Looks each time, since a person installs the command and then asks again. */
+export const isInstalled = (command: string) =>
+  Effect.suspend(() =>
+    isCommandAvailable(command).pipe(Effect.provideService(CommandResolutionCache, new Map())),
+  );
 
 /** What a person sees in the provider's own listing, on every provider alike. */
 export const sandboxName = (operationId: ComputeOperationId) =>

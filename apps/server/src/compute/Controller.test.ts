@@ -868,7 +868,7 @@ it.effect("requires a grant and priced budget, rounds up, and replays one explic
         .reason,
       "cap",
     );
-    assert.equal((yield* store.budget.get(1))?.value.committedMicros, 1);
+    assert.equal((yield* store.budget.get(1))?.value.reservedMicros, 1);
     assert.deepEqual(calls, ["create"]);
     yield* revokeCreate(store);
     state.targets = [first];
@@ -1027,8 +1027,8 @@ it.effect.each(["made", "made, but ended", "made, but given up", "never made"] a
       yield* recoverCreates(ports);
       assert.lengthOf(yield* store.operations.pending(), 0);
       assert.deepInclude((yield* store.budget.get(1))?.value, {
-        reservedMicros: 0,
-        committedMicros: outcome === "never made" ? 0 : 1,
+        reservedMicros: outcome === "made" || outcome === "made, but given up" ? 1 : 0,
+        committedMicros: outcome === "made, but ended" ? 1 : 0,
       });
       assert.equal(calls.includes("stop"), outcome === "made, but given up");
       if (outcome === "made, but given up") state.createdName = "created next";
@@ -1619,11 +1619,31 @@ it.effect("uses providers in the user's order, each within its own spending limi
     state.hourlyMicros = 60;
     assert.equal((yield* start).provider, "boat");
     const after = (yield* store.budget.get(1))!.value;
-    assert.isAbove(after.committedMicros, 0);
+    assert.isAbove(after.reservedMicros, 0);
     assert.deepEqual(after.providers, [
-      { adapterId: boat.adapterId, usedMicros: after.committedMicros, capMicros: 500 },
+      { adapterId: boat.adapterId, usedMicros: after.reservedMicros, capMicros: 500 },
       { adapterId: docker.adapterId, usedMicros: 0 },
     ]);
+
+    const raise = (expectedRevision: number) =>
+      save("boat", {
+        capMicros: 2000,
+        total: { expectedRevision, capMicros: 3000, endsAtMs: after.policy.endsAtMs + 1 },
+      });
+    assert.equal(
+      (yield* raise(after.policy.revision - 1).pipe(Effect.flip)).code,
+      "request_conflict",
+    );
+    assert.deepEqual((yield* store.budget.get(1))!.value, after);
+    yield* raise(after.policy.revision);
+    const raised = (yield* store.budget.get(1))!.value;
+    assert.equal(raised.committedMicros, after.committedMicros);
+    assert.deepInclude(raised.policy, {
+      capMicros: 3000,
+      startsAtMs: after.policy.startsAtMs,
+      endsAtMs: after.policy.endsAtMs + 1,
+    });
+    assert.equal(raised.providers?.[0]?.capMicros, 2000);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -1812,7 +1832,7 @@ it.effect("leaves its earlier sandbox to the fork that works there", () =>
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("creates an hourly sandbox with its reservation already paid", () =>
+it.effect("creates an hourly sandbox whose reservation costs nothing more", () =>
   Effect.gen(function* () {
     const { service, state, store } = yield* fixture([]);
     yield* service.setBudget(admin, budget);
@@ -1825,8 +1845,8 @@ it.effect("creates an hourly sandbox with its reservation already paid", () =>
       row?.value.reservedMicros,
       row?.value.committedMicros,
     ]);
-    assert.deepEqual(yield* spent, [0, 1]);
-    // Settling gives back what costs nothing to reserve again. This sandbox is paid for.
+    assert.deepEqual(yield* spent, [1, 0]);
+    // Settling gives back what costs nothing to reserve again. This sandbox goes on costing money.
     yield* store.transaction(applySettlement(store, { threadId, sequence: 1, settledAtMs: now }));
     yield* store.transaction(applySettlement(store, { threadId, sequence: 2, settledAtMs: null }));
     // The cap is used up, and the thread's own sandbox is still there to choose.
@@ -1904,7 +1924,7 @@ it.effect("creates an hourly sandbox with its reservation already paid", () =>
     assert.isFalse(yield* service.working(otherId));
     yield* service.stop(owner, stop);
     assert.lengthOf(yield* store.holds.forTarget(created.targetId), 0);
-    assert.deepEqual(yield* spent, [0, 1]);
+    assert.deepEqual(yield* spent, [1, 0]);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -2065,6 +2085,138 @@ it.effect.each(["hourly", "free", "started", "task", "joined", "left"] as const)
       assert.isNotNull(status.binding?.snapshotDigest);
       assert.lengthOf(yield* store.jobs.forTarget(created.targetId), 0);
     }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+/** Limits that let one sandbox of an hour cost 36,000 micro-dollars, 10 for each second. */
+const hourly = {
+  ...budget,
+  policy: {
+    ...budget.policy,
+    capMicros: 40_000,
+    endsAtMs: now + 7_200_000,
+    maxTtlSeconds: 3600,
+    rates: [{ adapterId: docker.adapterId, product: "small", hourlyMicros: 36_000 }],
+  },
+};
+const anHour = { ...create, ttlSeconds: 3600, maxCostMicros: 36_000 };
+
+it.effect.each(["stopped", "gone", "no answer", "restarted", "never listed"] as const)(
+  "counts only the time that a sandbox ran, once the provider shows its end: %s",
+  (how) =>
+    Effect.gen(function* () {
+      const { ports, service, state, store } = yield* fixture([]);
+      yield* service.setBudget(admin, hourly);
+      state.hourlyMicros = 36_000;
+      const created = yield* service.create(owner, anHour);
+      const spent = Effect.map(store.budget.get(1), (row) => [
+        row?.value.reservedMicros,
+        row?.value.committedMicros,
+        row?.value.providers?.find((one) => one.adapterId === docker.adapterId)?.usedMicros,
+      ]);
+      const whole = [36_000, 0, 36_000];
+      assert.deepEqual(yield* spent, whole);
+
+      yield* TestClock.setTime(now + 200_000);
+      if (how === "no answer") state.providerRefuses = failure("unavailable", "provider");
+      const stop = { threadId, clientRequestId: "stop", target: ref(created) };
+      yield* service.stop(owner, stop).pipe(Effect.exit);
+      state.providerRefuses = null;
+      // Neither the provider's answer, nor a listing that fails or still shows it, is proof.
+      assert.deepEqual(yield* spent, whole);
+      yield* reconcile(ports);
+      assert.deepEqual(yield* spent, whole);
+      state.unlisted = true;
+      yield* reconcile(ports);
+      assert.deepEqual(yield* spent, whole);
+      const second = { ...anHour, clientRequestId: "second" };
+      assert.equal((yield* service.create(owner, second).pipe(Effect.flip)).reason, "cap");
+      if (how === "restarted") yield* recoverPreparations(store);
+      if (how === "never listed") {
+        yield* TestClock.setTime(now + 3_599_999);
+        yield* reconcile(ports);
+        assert.deepEqual(yield* spent, whole);
+        yield* TestClock.setTime(now + 3_600_000);
+        yield* reconcile(ports);
+        assert.deepEqual(yield* spent, [0, 36_000, 36_000]);
+        return;
+      }
+
+      yield* TestClock.setTime(now + 300_001);
+      state.unlisted = false;
+      state.targets = how === "gone" ? [] : [{ ...created, status: "stopped" }];
+      yield* reconcile(ports);
+      // 301 seconds: one that has begun counts as a whole one.
+      assert.deepEqual(yield* spent, [0, 3010, 3010]);
+      yield* TestClock.setTime(now + 900_000);
+      yield* reconcile(ports);
+      assert.deepEqual(yield* spent, [0, 3010, 3010]);
+      state.createdName = "second";
+      yield* service.create(owner, second);
+      assert.deepEqual(yield* spent, [36_000, 3010, 39_010]);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("leaves a sandbox alone that was counted in full before", () =>
+  Effect.gen(function* () {
+    const { ports, service, state, store } = yield* fixture([]);
+    yield* service.setBudget(admin, hourly);
+    state.hourlyMicros = 36_000;
+    const created = yield* service.create(owner, anHour);
+    const [receipt] = yield* store.operations.unsettled();
+    if (!receipt) return assert.fail("a create must be settled later");
+    const { unsettled: _, ...earlier } = receipt.value;
+    yield* store.operations.replace(earlier, receipt.version);
+    const row = (yield* store.budget.get(1))!;
+    const counted = { ...row.value, reservedMicros: 0, committedMicros: 36_000 };
+    yield* store.budget.replace(counted, row.version);
+    yield* TestClock.setTime(now + 300_000);
+    state.targets = [{ ...created, status: "stopped" }];
+    yield* reconcile(ports);
+    assert.deepEqual((yield* store.budget.get(1))?.value, counted);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("counts a reservation of its own until its work is over", () =>
+  Effect.gen(function* () {
+    const until = now + 3_600_000;
+    const { service, store } = yield* fixture([
+      {
+        ...docker,
+        cost: { kind: "metered", rateRevision: 1, hourlyMicros: 36_000, validUntilMs: until },
+      },
+    ]);
+    yield* service.setBudget(admin, hourly);
+    const spent = Effect.map(store.budget.get(1), (row) => [
+      row?.value.reservedMicros,
+      row?.value.committedMicros,
+    ]);
+    const lease = yield* service.lease(owner, {
+      threadId,
+      target: ref(docker),
+      clientRequestId: "dedicated",
+      ttlSeconds: 3600,
+      maxCostMicros: 36_000,
+    });
+    const { revision } = yield* service.bind(owner, { ...bind, holdId: lease.holdId });
+    const { holdId } = lease;
+    const started = yield* service.dispatch(owner, {
+      threadId,
+      bindingRevision: revision,
+      clientRequestId: "start",
+      holdId,
+      operation: { kind: "exec", cwd: "/src", command: "check", detached: true },
+    });
+    if (started.kind !== "job") return assert.fail("a command must have a tracked job");
+    yield* TestClock.setTime(now + 60_000);
+    yield* recordStatus(store, started.job.jobId, { state: "exited", exit: terminated });
+    yield* service.inventory(admin);
+    // The thread still has the sandbox to itself.
+    assert.deepEqual(yield* spent, [36_000, 0]);
+    yield* TestClock.setTime(now + 100_000);
+    yield* service.release(owner, { threadId, holdId, clientRequestId: "release" });
+    yield* service.inventory(admin);
+    assert.deepEqual(yield* spent, [0, 1000]);
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect("retains ambiguous create exposure across retries without a second provider call", () =>
@@ -3288,6 +3440,7 @@ it.effect("keeps an occupied metered lease charged through cancel, release and e
     const statusExited = { state: "exited" as const, exit: terminated };
     assert.equal((yield* recordStatus(store, jobId, statusExited)).state, "cancelled");
     yield* recordStatus(store, jobId, statusExited);
+    yield* service.inventory(admin);
     assert.equal((yield* store.budget.get(1))?.value.committedMicros, 1);
     assert.equal((yield* store.budget.get(1))?.value.reservedMicros, 0);
     assert.equal((yield* store.holds.get(lease.holdId))?.value.state, "released");

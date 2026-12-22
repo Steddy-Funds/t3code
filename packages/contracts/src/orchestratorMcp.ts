@@ -224,7 +224,7 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   role: Schema.optional(OrchestratorMcpTaskRole),
   isolation: Schema.optional(
     Schema.Literals(["shared", "worktree"]).annotate({
-      description: `'shared': your own files, the default on a machine. 'worktree': separate work, for a separate checkout or PR per child, in a sandbox or a new checkout by \`place\`. It starts from your commit, without uncommitted edits. If you work in a sandbox, the default is '${SANDBOX_TASK_ISOLATION}', and 'worktree' is another sandbox that starts with all your files, uncommitted edits included. A task that finds no room for one fails and says what is in use: use 'shared', or try later.`,
+      description: `'shared': your own files, the default on a machine. 'worktree': its own sandbox or new checkout, by \`place\`, from your commit without uncommitted edits. If you work in a sandbox, '${SANDBOX_TASK_ISOLATION}' is the default, and 'worktree' starts with all your files, uncommitted edits included.`,
     }),
   ),
   place: OrchestratorMcpPlace,

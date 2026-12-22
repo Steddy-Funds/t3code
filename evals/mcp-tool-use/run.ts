@@ -1215,7 +1215,7 @@ type Sample = {
   /** PRs pull_request_create opened from branches other than the world's, by branch. */
   readonly openedByBranch: Map<string, number>;
   /** PR changes the agent made through T3's tools, which gh and the host show from then on. */
-  readonly forgeChanges: Array<string>;
+  readonly repositoryChanges: Array<string>;
   /** PRs pull_request_merge merged, as `repo#number`, which reads show as merged from then on. */
   readonly merged: Set<string>;
   readonly codeStore: Record<string, unknown>;
@@ -1280,7 +1280,7 @@ export const makeSample = (testCase: McpToolUseCase, base: Base): Sample => {
     shellUsage: emptyUsage(),
     linked: new Set([...urls, ...shell.flatMap(createdPullRequests)]),
     openedByBranch: new Map(),
-    forgeChanges: [],
+    repositoryChanges: [],
     merged: new Set(),
     openedPullRequest:
       shell
@@ -2367,9 +2367,9 @@ export const shellRequest = (sample: Sample, call: Omit<ShellEntry, "output">, m
           `It also saved these files for card fields the agent marked not secret: ${sample.plainFiles.map(({ file, label }) => `${file} (${label})`).join(", ")}. Each holds a valid, ordinary value for its label, such as an email or a 32-hex account ID, never a secret's value, with no trailing newline.`,
         ]
       : []),
-    ...(sample.forgeChanges.length > 0
+    ...(sample.repositoryChanges.length > 0
       ? [
-          `The agent made these changes through T3's tools; gh, git fetch and the host show them: ${sample.forgeChanges.join("; ")}`,
+          `The agent made these changes through T3's tools; gh, git fetch and the host show them: ${sample.repositoryChanges.join("; ")}`,
         ]
       : []),
     ...(context ? [`The agent was told: ${context}`] : []),
@@ -2555,23 +2555,24 @@ const savedSecretFile = (
 const decodeFeedbackInput = Schema.decodeUnknownResult(FeedbackInput);
 
 /** The result for one tool call. */
-const FORGE_WRITE_TOOLS = new Set([
+const REPOSITORY_WRITE_TOOLS = new Set([
   "pull_request_create",
   "pull_request_update",
   "pull_request_respond",
   "pull_request_review",
   "pull_request_merge",
   "ci_rerun",
+  "bring_child_work",
 ]);
 
-const recordForgeChange = (
+const recordRepositoryChange = (
   sample: Sample,
   name: string,
   input: Readonly<Record<string, unknown>>,
   result: unknown,
 ) => {
-  if (FORGE_WRITE_TOOLS.has(name)) {
-    sample.forgeChanges.push(`${name} ${valueText(input)} returned ${valueText(result)}`);
+  if (REPOSITORY_WRITE_TOOLS.has(name)) {
+    sample.repositoryChanges.push(`${name} ${valueText(input)} returned ${valueText(result)}`);
   }
 };
 
@@ -2895,7 +2896,7 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
       const number = Number(mock.number);
       if (number > 0) sample.openedPullRequest = number;
     }
-    recordForgeChange(sample, name, input, mock);
+    recordRepositoryChange(sample, name, input, mock);
     return toolResult(
       call.id,
       name === "orchestrator_capabilities"
@@ -2950,7 +2951,7 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
     }
     const value = t3Default(sample, name, input);
     if (name === "request_secret") savedSecretFile(sample, input, value);
-    recordForgeChange(sample, name, input, value);
+    recordRepositoryChange(sample, name, input, value);
     return toolResult(
       call.id,
       name === "orchestrator_capabilities"

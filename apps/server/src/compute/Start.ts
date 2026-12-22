@@ -586,20 +586,16 @@ export function starts(
       }),
     ).pipe(
       Effect.catchTags({
-        ComputeStartFailure: (error) =>
-          Effect.gen(function* () {
-            // Elsewhere its files would be just as impossible to copy.
-            if (!only || error.start.problem?.reason === "copy") return yield* error;
-            const others = yield* otherChoices(ports, threadId, only).pipe(
-              Effect.orElseSucceed(() => []),
-            );
-            return yield* others.length
-              ? new ComputeStartFailure({
-                  ...error,
-                  start: { ...error.start, otherChoices: others },
-                })
-              : error;
-          }),
+        ComputeStartFailure: Effect.fn("ComputeStart.offerOthers")(function* (error) {
+          // Elsewhere its files would be just as impossible to copy.
+          if (!only || error.start.problem?.reason === "copy") return yield* error;
+          const others = yield* otherChoices(ports, threadId, only).pipe(
+            Effect.orElseSucceed(() => []),
+          );
+          return yield* others.length
+            ? new ComputeStartFailure({ ...error, start: { ...error.start, otherChoices: others } })
+            : error;
+        }),
       }),
     );
   });

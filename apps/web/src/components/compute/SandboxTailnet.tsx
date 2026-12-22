@@ -7,8 +7,7 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { type M, msg } from "gt-i18n";
-import { T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { computeEnvironment, computeTailnetAtom } from "~/state/compute";
@@ -23,16 +22,16 @@ import { useSandboxRequest } from "./useSandboxRequest";
 const isComputeFailure = Schema.is(ComputeFailure);
 
 const LEVELS = {
-  off: { name: msg("Off"), what: null },
+  off: { name: msg({ context: "how much of a tailnet a sandbox gets" })`Off`, what: null },
   limited: {
-    name: msg("Limited"),
-    what: msg("Your own devices open its pages. It can't reach any of them."),
+    name: msg({ context: "how much of a tailnet a sandbox gets" })`Limited`,
+    what: msg("Devices on your tailnet open its pages. It can't reach any of them."),
   },
   full: {
-    name: msg("Full"),
-    what: msg("Your own devices open its pages, and it reaches every machine on your tailnet."),
+    name: msg({ context: "how much of a tailnet a sandbox gets" })`Full`,
+    what: msg("Devices on your tailnet open its pages, and it can reach all of them."),
   },
-} satisfies Record<ComputeTailnetChoice, { name: string; what: string | null }>;
+} satisfies Record<ComputeTailnetChoice, { name: unknown; what: string | null }>;
 
 const PROBLEMS = {
   not_set_up: msg("Not joined. First save a Tailscale client in Settings, under Sandboxes."),
@@ -48,12 +47,15 @@ const PROBLEMS = {
   ),
 } satisfies Record<NonNullable<ComputeThreadTailnet["problem"]>, string>;
 
-function tailnetNote({ choice, current, problem }: ComputeThreadTailnet, m: M) {
+const LOWERED = msg(
+  "Limited for now, because of the mode or the setting of a thread in this sandbox.",
+);
+
+/** Why it has less than was chosen. */
+function lessBecause({ choice, current, problem }: ComputeThreadTailnet) {
   if (current?.state === "joined")
-    return choice === "full" && current.level === "limited"
-      ? m(msg("Limited for now, because of the mode or the setting of a thread in this sandbox."))
-      : null;
-  return problem ? m(PROBLEMS[problem]) : null;
+    return choice === "full" && current.level === "limited" ? LOWERED : null;
+  return problem ? PROBLEMS[problem] : null;
 }
 
 /** Whether the thread's sandbox is a machine on the user's tailnet, for an administrator to change. */
@@ -76,7 +78,7 @@ export function SandboxTailnet({
     label: m(LEVELS[value].name),
   }));
   const { what } = LEVELS[choice];
-  const note = tailnetNote(tailnet, m);
+  const note = lessBecause(tailnet);
   return (
     <div className="flex flex-col gap-1.5">
       <label className="flex items-center justify-between gap-3">
@@ -110,7 +112,7 @@ export function SandboxTailnet({
       ) : null}
       {note ? (
         <p role="status" className="text-warning-foreground text-xs">
-          {note}
+          {m(note)}
         </p>
       ) : null}
       {error ? (

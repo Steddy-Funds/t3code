@@ -36,11 +36,12 @@ import {
   written,
 } from "./Core.ts";
 import type { jobs } from "./Jobs.ts";
-import { connectionOf, hasEnded } from "./Placement.ts";
+import { connectionOf } from "./Placement.ts";
 import { stopOf } from "./Reclaim.ts";
 import { awaitConnection, refresh, type ControllerPorts } from "./Routing.ts";
 import {
   checkBound,
+  isGone,
   matchesWorkspace,
   verifyAccess,
   workspaceAccess,
@@ -174,12 +175,6 @@ export function bindings(
     };
   }, publicResult);
 
-  /** Whether the sandbox a thread is bound to is gone for good. Then nothing newer is left behind. */
-  const gone = Effect.fn("ComputeController.gone")(function* ({ target }: ComputeBinding) {
-    const row = yield* store.targets.get(target.targetId);
-    return !row || hasEnded(row.value, target, yield* Clock.currentTimeMillis);
-  });
-
   const prepare = Effect.fn("ComputeController.prepare")(function* (
     actor: ComputeActor,
     input: ComputeBindInput | ComputeReplaceInput,
@@ -199,7 +194,7 @@ export function bindings(
       replace ? input.bindingRevision : input.expectedRevision,
     );
     const prior = status.binding;
-    const over = prior !== null && (yield* gone(prior));
+    const over = prior !== null && (yield* isGone(store, prior));
     let snapshot: ComputeSnapshotManifest | null = null;
     if (replace) {
       if (
@@ -359,7 +354,7 @@ export function bindings(
     const { binding } = (yield* readBinding(store, input.threadId)).status;
     if (!binding) return yield* failure("stale_binding", "workspace");
     // A repeated request finds the thread already in its new sandbox.
-    if (!sameTarget(binding.target, input.target) && !(yield* gone(binding)))
+    if (!sameTarget(binding.target, input.target) && !(yield* isGone(store, binding)))
       return yield* failure("busy", "workspace");
     const { snapshotDigest } = binding;
     if (!snapshotDigest) return yield* failure("not_found", "digest");

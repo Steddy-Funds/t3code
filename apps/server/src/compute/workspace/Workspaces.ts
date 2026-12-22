@@ -1,6 +1,8 @@
 import type {
   ComputeBinding,
   ComputeCaptureInput,
+  ComputeCommitProblem,
+  ComputeCommits,
   ComputeDigest,
   ComputeSkillBundle,
   ComputeSkillSource,
@@ -28,7 +30,11 @@ import { ProjectStoreV2 } from "../../orchestration-v2/ProjectStore.ts";
 import { RepositoryIdentityResolver } from "../../project/RepositoryIdentityResolver.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
-import type { ComputeWorkspaceAccess, ComputeWorkspacePort } from "../ComputePorts.ts";
+import type {
+  ComputeCommitsRequest,
+  ComputeWorkspaceAccess,
+  ComputeWorkspacePort,
+} from "../ComputePorts.ts";
 import { ComputeStore } from "../ComputeStore.ts";
 import { failure, fingerprint, required, written } from "../Core.ts";
 import {
@@ -38,6 +44,7 @@ import {
   skillIndex,
 } from "../skills/Bundle.ts";
 import { openBlobs } from "./Blobs.ts";
+import { branchTip, importCommits, savedCommits } from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
 import { importCheckpoint, importRevision, readAuthor } from "./Import.ts";
 import { readInstructions } from "./Instructions.ts";
@@ -53,6 +60,9 @@ import {
 } from "./Manifest.ts";
 import { removeUnused } from "./Retention.ts";
 import { makeTransfer } from "./Transfer.ts";
+
+const isTaken = (rule: ComputeCommitProblem["rule"]) =>
+  rule === "diverged" || rule === "checked_out";
 
 export class ComputeWorkspaces extends Context.Service<ComputeWorkspaces, ComputeWorkspacePort>()(
   "t3/compute/workspace/Workspaces/ComputeWorkspaces",
@@ -120,7 +130,10 @@ const make = Effect.gen(function* () {
       author,
     });
     if (result.kind !== "ack") return yield* failure("snapshot_mismatch", "protocol");
-    return { workspaceId, target, roots, revision, snapshotDigest };
+    const source = (yield* storage(store.workspaces.get(snapshot.workspaceId)))?.value;
+    const { startCommit } = source ?? {};
+    const origin = startCommit ? { startCommit } : {};
+    return { workspaceId, target, roots, revision, snapshotDigest, ...origin };
   });
 
   const projectFolder = Effect.fn("ComputeWorkspaces.projectFolder")(function* (
@@ -192,7 +205,7 @@ const make = Effect.gen(function* () {
     };
     const workspace = yield* restore(access, snapshot);
     yield* written(yield* storage(store.snapshots.insert(snapshot)));
-    return workspace;
+    return base.commit ? { ...workspace, startCommit: base.commit } : workspace;
   });
 
   const capture = Effect.fn("ComputeWorkspaces.capture")(function* (
@@ -228,6 +241,61 @@ const make = Effect.gen(function* () {
           throw failure("snapshot_mismatch", "digest");
     });
     return { ...manifest, digest: result.digest, verifiedAtMs: yield* Clock.currentTimeMillis };
+  });
+
+  const commitsTo = Effect.fn("ComputeWorkspaces.commitsTo")(function* (
+    branch: string,
+    from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
+    { threadId, apply, expectedHead }: ComputeCommitsRequest,
+  ) {
+    const { value: workspace } = yield* required(
+      yield* storage(store.workspaces.get(from.workspaceId)),
+      "workspace",
+    );
+    const start = workspace.startCommit;
+    // It was filled by its worker, so nothing here says where its history belongs.
+    if (!start) return yield* failure("unsupported_surface", "workspace");
+    const cwd = yield* projectFolder(threadId);
+    const tip = yield* attempt(() => branchTip(cwd, branch));
+    const result =
+      "request" in from
+        ? yield* from.request({ kind: "commits", start, tip })
+        : yield* attempt(() => savedCommits(from, blobs));
+    if (result.kind !== "commits") return yield* failure("snapshot_mismatch", "protocol");
+    const { head, pack } = result;
+    if (!head) return yield* failure("not_found", "workspace");
+    if (expectedHead && expectedHead !== head) return yield* failure("busy", "workspace");
+    if (pack && "request" in from) yield* download(from, [pack]);
+    const received = { ...result, head };
+    const found = yield* Effect.scoped(
+      fs.makeTempDirectoryScoped({ directory: path.join(stateDir, "compute") }).pipe(
+        storage,
+        Effect.flatMap((scratch) =>
+          attempt(() =>
+            importCommits({ cwd, scratch, start, branch, tip, apply, received }, blobs),
+          ),
+        ),
+      ),
+    );
+    return "request" in from ? found : { ...found, savedAtMs: from.verifiedAtMs };
+  });
+
+  const commits = Effect.fn("ComputeWorkspaces.commits")(function* (
+    from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
+    input: ComputeCommitsRequest,
+  ) {
+    const own = `t3/${fingerprint(input.threadId).slice(0, 12)}`;
+    const first = yield* commitsTo(input.branch ?? own, from, input);
+    const taken = ({ problems: [problem] }: ComputeCommits) =>
+      problem && isTaken(problem.rule) ? problem.rule : null;
+    const reason = input.branch ? null : taken(first);
+    if (!reason) return first;
+    for (let at = 2; at < 100; at++) {
+      const branch = `${own}-${at}`;
+      const next = yield* commitsTo(branch, from, input);
+      if (!taken(next)) return { ...next, instead: { branch, reason } };
+    }
+    return first;
   });
 
   /** Checkouts this machine's agents load skills from, with the names of those skills. */
@@ -386,6 +454,7 @@ const make = Effect.gen(function* () {
   return ComputeWorkspaces.of({
     prepare,
     capture,
+    commits,
     restore,
     context,
     approvedSkills,

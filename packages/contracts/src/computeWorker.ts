@@ -11,6 +11,7 @@ import {
 import {
   ComputeAdapter,
   ComputeAdapterId,
+  ComputeCommit,
   ComputeCreateRequest,
   ComputeDigest,
   ComputeExitProof,
@@ -59,6 +60,12 @@ export const ComputeWorkspaceCommand = Schema.Union([
     author: Schema.optionalKey(
       Schema.Struct({ name: Schema.optionalKey(Author), email: Schema.optionalKey(Author) }),
     ),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("commits"),
+    start: ComputeCommit,
+    /** Commits of this one are left out too, if it is known there. */
+    tip: Schema.NullOr(ComputeCommit),
   }),
   Schema.Struct({ kind: Schema.Literal("installSkills"), manifest: ComputeDigest }),
   Schema.Struct({
@@ -145,6 +152,14 @@ export const ComputeWorkerResult = Schema.Union([
   }),
   Schema.Struct({ kind: Schema.Literal("manifest"), digest: ComputeDigest }),
   Schema.Struct({ kind: Schema.Literal("approval"), exceptions: ComputeCaptureExceptions }),
+  Schema.Struct({
+    kind: Schema.Literal("commits"),
+    head: Schema.NullOr(ComputeCommit),
+    uncommitted: NonNegativeInt,
+    /** How many commits come after `start` and `tip`. Null when `head` does not build on `start`. */
+    ahead: Schema.NullOr(NonNegativeInt),
+    pack: Schema.NullOr(ComputeDigest),
+  }),
   Schema.Struct({
     kind: Schema.Literal("blob"),
     digest: ComputeDigest,

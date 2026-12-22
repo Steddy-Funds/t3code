@@ -20,6 +20,7 @@ import { installSkills, skillFolder } from "../skills/Install.ts";
 import { files, inside, resolvePath, rootDirectory } from "../worker/Files.ts";
 import { exportBase } from "./Base.ts";
 import { isMissing, openBlobs, type Blobs } from "./Blobs.ts";
+import { exportCommits } from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
 import type { JobUser } from "./Git.ts";
 import {
@@ -284,6 +285,15 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
         return exclusive(async () => {
           for (const root of context.roots) await rootDirectory([root], root);
           return capture(context, command);
+        });
+      case "commits":
+        return exclusive(async () => {
+          const [root, ...others] = context.roots;
+          if (!root || others.length) throw failure("unsupported_surface", "roots");
+          await rootDirectory([root], root);
+          await loadState(context);
+          const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
+          return exportCommits({ cwd: root, user: await ownerOf(root) }, command, blobs);
         });
       case "restore":
         return exclusive(() => restore(context, command));

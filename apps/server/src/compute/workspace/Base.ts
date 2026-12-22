@@ -5,7 +5,7 @@ import * as NodePath from "node:path";
 
 import { failure } from "../Core.ts";
 import type { Blobs } from "./Blobs.ts";
-import { git, gitText, gitTo, type GitOptions } from "./Git.ts";
+import { git, gitText, gitTo, objectSizes, type GitOptions } from "./Git.ts";
 import type { WorkspaceBase } from "./Manifest.ts";
 import { namePolicy } from "./Policy.ts";
 import { headEntries } from "./Tree.ts";
@@ -20,8 +20,8 @@ async function isGrafted(id: string, options: GitOptions) {
 }
 
 /**
- * Packs a commit with recent history. Objects that only exist under withheld names stay behind, so a
- * committed credential never travels. Their IDs do, which keeps every commit ID intact.
+ * Packs a commit with recent history. Files that only exist under withheld names stay behind, so a
+ * committed credential never travels. Their names and IDs do, which keeps every commit ID intact.
  */
 export async function exportBase(
   options: GitOptions,
@@ -56,16 +56,23 @@ export async function exportBase(
     options,
   );
   const objects: string[] = [];
+  const hidden: string[] = [];
   for (const line of (listed ?? "").split("\n")) {
     const at = line.indexOf(" ");
     const id = at === -1 ? line : line.slice(0, at);
     if (!id) continue;
     const path = at === -1 ? "" : line.slice(at + 1);
-    if (path && namePolicy(path) === "withheld" && !required.has(id)) continue;
+    if (path && namePolicy(path) === "withheld" && !required.has(id)) {
+      hidden.push(id);
+      continue;
+    }
     objects.push(id);
     required.delete(id);
   }
   if (required.size) throw failure("snapshot_mismatch", "workspace");
+  // Git can't read a commit without the listing of every folder in it.
+  for (const [id, size] of await objectSizes([], { ...options, input: `${hidden.join("\n")}\n` }))
+    if (size < 0) objects.push(id);
   const pack = await blobs.create(async (temporary) => {
     await gitTo(
       ["pack-objects", "--stdout", "--threads=1", "--delta-base-offset", "-q"],

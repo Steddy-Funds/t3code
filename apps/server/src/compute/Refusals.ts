@@ -282,8 +282,10 @@ export const linkRefusal = (
   return `${why} A thread started on ${machine} can. The user can also give a single thread access with Sandbox… in its menu.`;
 };
 
+const BY_ITSELF =
+  "T3 gives a sandbox more time by itself while an agent works or a command runs in it (a service alone doesn't count)";
 const runsOnIf = (what: string) =>
-  `T3 gives a sandbox in use more time by itself, so this one runs on if the user ${what} in Settings, Compute, before it ends.`;
+  `${BY_ITSELF}, so this one runs on if the user ${what} in Settings, Compute, before it ends.`;
 const LATER_COMMANDS =
   "A command that already runs still stops at the old end. One started after the change can run longer.";
 
@@ -298,7 +300,7 @@ function noMoreTime({ reason }: ComputeStartProblem) {
     case "signed_out":
       return `T3 is signed out at its provider. ${runsOnIf("signs in there again")}`;
     default:
-      return "Raising a limit in Settings, Compute, doesn't help: it reaches 7 days, the most for any sandbox, or its provider refused more time, or the access the user gave ends then. T3 gives a sandbox in use more time by itself, and asks a provider that refused again.";
+      return `Raising a limit in Settings, Compute, doesn't help: it reaches 7 days, the most for any sandbox, or its provider refused more time, or the access the user gave ends then. ${BY_ITSELF}, and asks a provider that refused again.`;
   }
 }
 

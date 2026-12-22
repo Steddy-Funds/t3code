@@ -1,0 +1,493 @@
+import { useSortable } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { formatMicros } from "@t3tools/client-runtime/state/compute";
+import {
+  COMPUTE_MICROS,
+  type ComputeSignIn,
+  computeChosenSizes,
+  computeOfferedSizes,
+  computeProviderChange,
+  computeProviderCost,
+  computeProviderFailureCopy,
+  computeProviderTitle,
+  computeProviderTrouble,
+  computeSizeChoices,
+} from "@t3tools/client-runtime/state/compute-providers";
+import type {
+  ComputeProviderCheck,
+  ComputeProviderEntry,
+  ComputeProviders,
+  EnvironmentId,
+} from "@t3tools/contracts";
+import { ChevronDownIcon, GripVerticalIcon } from "lucide-react";
+import { part, plural, T, useGT, useMessages } from "gt-react";
+import { useId, useState } from "react";
+
+import { cn } from "~/lib/utils";
+import { useComputeProviderRequests } from "~/state/computeProvidersStandIn";
+import { formatLastDay } from "~/timestampFormat";
+import { parseAmount } from "../compute/sandbox.logic";
+import { useSandboxRequest } from "../compute/useSandboxRequest";
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "../ui/alert-dialog";
+import { MessageCopyButton } from "../chat/MessageCopyButton";
+import { Button } from "../ui/button";
+import { DraftInput } from "../ui/draft-input";
+import { Switch } from "../ui/switch";
+import {
+  ComputeAmountInput,
+  ComputeError,
+  ComputeProviderIcon,
+  ComputeSignInField,
+  ComputeSizesField,
+  ComputeCheckResult,
+  emptyKey,
+  signInReady,
+} from "./ComputeProviderFields";
+import { SettingsRow } from "./settingsLayout";
+
+interface RowProps {
+  readonly environmentId: EnvironmentId;
+  readonly machine: string;
+  readonly compute: ComputeProviders;
+  readonly entry: ComputeProviderEntry;
+}
+type Setup = NonNullable<ComputeProviderEntry["setup"]>;
+
+/** Changes one provider, a request at a time. */
+function useProviderChange({ environmentId, compute, entry }: Omit<RowProps, "machine">) {
+  const m = useMessages();
+  const requests = useComputeProviderRequests(environmentId);
+  const request = useSandboxRequest((failure) =>
+    computeProviderFailureCopy(failure, entry.provider, compute, m),
+  );
+  const offered = computeOfferedSizes(entry, compute.setup?.kinds ?? []);
+  return {
+    ...request,
+    requests,
+    offered,
+    save: (
+      change: Parameters<typeof computeProviderChange>[3],
+      onDone?: (saved: ComputeProviders) => void,
+    ) => {
+      if (entry.setup)
+        void request.send(
+          requests.saveProvider(computeProviderChange(entry, entry.setup, offered, change)),
+          onDone,
+        );
+    },
+  };
+}
+
+/** One provider in the list. Opened, it shows its own settings in place. */
+export function ComputeProviderRow({
+  sortable,
+  open,
+  onOpenChange,
+  ...props
+}: RowProps & {
+  readonly sortable: boolean;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+}) {
+  const { entry } = props;
+  const { setup } = entry;
+  const gt = useGT();
+  const m = useMessages();
+  const panelId = useId();
+  const { pending, error, save } = useProviderChange(props);
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    setActivatorNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: entry.adapterId, disabled: !sortable });
+  const title = computeProviderTitle(entry, m);
+  const trouble = computeProviderTrouble(entry, m);
+  const facts = (
+    <>
+      <ComputeProviderIcon
+        provider={entry.provider}
+        className="size-4 shrink-0 text-muted-foreground"
+      />
+      <span className="min-w-0 flex-1 truncate text-sm font-medium" title={title}>
+        {title}
+      </span>
+      {trouble ? (
+        <span className="min-w-0 flex-[2] truncate text-sm text-destructive">{trouble}</span>
+      ) : (
+        <span className="flex min-w-0 flex-[2] flex-wrap gap-x-4 text-sm text-muted-foreground">
+          {setup ? (
+            <span className="min-w-0 flex-[2] truncate">{computeProviderCost(setup, m)}</span>
+          ) : null}
+          <span className="flex-1 truncate">
+            {entry.running > 0 ? gt`${{ count: entry.running }} running` : null}
+          </span>
+        </span>
+      )}
+    </>
+  );
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      className={cn(
+        "border-b border-border/50 last:border-b-0",
+        isDragging && "relative z-10 bg-background shadow-md",
+      )}
+    >
+      <div className="flex min-h-12 items-center gap-2 px-3 py-2 sm:px-4">
+        {sortable ? (
+          <button
+            ref={setActivatorNodeRef}
+            type="button"
+            className="flex size-6 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing"
+            aria-label={gt`Reorder ${{ label: title }}`}
+            {...attributes}
+            {...listeners}
+          >
+            <GripVerticalIcon aria-hidden className="size-4" />
+          </button>
+        ) : null}
+        {setup ? (
+          <button
+            type="button"
+            className="flex min-w-0 flex-1 items-center gap-2 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-expanded={open}
+            aria-controls={open ? panelId : undefined}
+            onClick={() => onOpenChange(!open)}
+          >
+            {facts}
+          </button>
+        ) : (
+          <div className="flex min-w-0 flex-1 items-center gap-2">{facts}</div>
+        )}
+        {setup ? (
+          <>
+            {entry.state === "signed_out" && !open ? (
+              <Button size="xs" variant="outline" onClick={() => onOpenChange(true)}>
+                <T>Sign in</T>
+              </Button>
+            ) : null}
+            <Switch
+              aria-label={title}
+              checked={entry.enabled}
+              disabled={pending}
+              onCheckedChange={(enabled) => save({ enabled })}
+            />
+            <Button
+              size="icon-xs"
+              variant="ghost-muted"
+              aria-label={open ? gt`Close ${{ label: title }}` : gt`Open ${{ label: title }}`}
+              onClick={() => onOpenChange(!open)}
+            >
+              <ChevronDownIcon className={cn("transition-transform", !open && "-rotate-90")} />
+            </Button>
+          </>
+        ) : null}
+      </div>
+      {error ? (
+        <div className="px-4 pb-2">
+          <ComputeError>{error}</ComputeError>
+        </div>
+      ) : null}
+      {setup && open ? (
+        <div id={panelId} className="px-1 pb-3 sm:ps-8">
+          <ProviderEditor {...props} setup={setup} title={title} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ProviderEditor({
+  setup,
+  title,
+  ...props
+}: RowProps & { readonly setup: Setup; readonly title: string }) {
+  const { compute, entry, machine } = props;
+  const gt = useGT();
+  const { pending, error, save, send, requests, offered } = useProviderChange(props);
+  const [removing, setRemoving] = useState(false);
+  const limits = compute.setup?.budget?.policy;
+  const kind = compute.setup?.kinds.find(({ provider }) => provider === entry.provider);
+  const paid = offered.some(({ hourlyMicros }) => hourlyMicros !== 0);
+  return (
+    <>
+      <SettingsRow
+        title={gt`Name`}
+        control={
+          <DraftInput
+            size="sm"
+            className="w-full @min-[32rem]/settings-row:w-56"
+            aria-label={gt`Name`}
+            disabled={pending}
+            value={entry.name}
+            onCommit={(name) => {
+              if (name.trim() !== "") save({ name: name.trim() });
+            }}
+          />
+        }
+      />
+      {entry.command ? (
+        <SettingsRow
+          title={gt`Run this on ${{ machine }}`}
+          status={
+            <code className="rounded-md border bg-code px-2 py-1 font-mono wrap-anywhere select-text">
+              {entry.command}
+            </code>
+          }
+          control={
+            <MessageCopyButton
+              text={entry.command}
+              label={gt`Copy command`}
+              size="icon-xs"
+              variant="ghost"
+            />
+          }
+        />
+      ) : null}
+      {kind?.accounts ? (
+        <AccountRow {...props} setup={setup} machineAccount={kind.machineAccount} />
+      ) : null}
+      <SettingsRow title={gt`Sizes`}>
+        <ComputeSizesField
+          sizes={computeSizeChoices(offered, setup.sizes)}
+          disabled={pending}
+          onChange={(sizes) => save({ sizes: computeChosenSizes(sizes) })}
+        />
+      </SettingsRow>
+      <SettingsRow
+        title={gt`Create without asking`}
+        description={gt`Any thread with full access may create these sizes, inside the limits.`}
+        control={
+          <Switch
+            aria-label={gt`Create without asking`}
+            checked={setup.createWithoutAsking}
+            disabled={pending}
+            onCheckedChange={(createWithoutAsking) => save({ createWithoutAsking })}
+          />
+        }
+      />
+      {paid && limits ? (
+        <CapRow
+          key={setup.capMicros}
+          capMicros={setup.capMicros ?? null}
+          limitMicros={limits.capMicros}
+          status={gt`Until ${{ day: formatLastDay(limits.endsAtMs) }}, inside the ${{ cap: formatMicros(limits.capMicros) }} for everything`}
+          pending={pending}
+          onSave={(capMicros) => save({ capMicros })}
+        />
+      ) : null}
+      <div className="flex flex-col items-start gap-2 px-3 pt-2 sm:px-4">
+        <ComputeError>{error}</ComputeError>
+        <Button size="sm" variant="ghost-destructive" onClick={() => setRemoving(true)}>
+          <T>Remove…</T>
+        </Button>
+      </div>
+      <AlertDialog open={removing} onOpenChange={setRemoving}>
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{gt`Remove ${{ provider: title }}?`}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {entry.running > 0
+                ? gt`${plural({ count: entry.running }, { one: part`${{ count: entry.running }} sandbox still runs there.`, other: part`${{ count: entry.running }} sandboxes still run there.` })}`
+                : setup.account?.by === "key"
+                  ? gt`Its API key is deleted from ${{ machine }}.`
+                  : gt`You can add it again at any time.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              <T>Cancel</T>
+            </AlertDialogClose>
+            <Button
+              variant="destructive"
+              disabled={pending}
+              onClick={() => {
+                setRemoving(false);
+                void send(
+                  requests.removeProvider({
+                    adapterId: entry.adapterId,
+                    expectedRevision: setup.revision,
+                    stopRunning: entry.running > 0,
+                  }),
+                );
+              }}
+            >
+              {entry.running > 0 ? gt`Stop them and remove` : gt`Remove`}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
+    </>
+  );
+}
+
+/** Who the provider is signed in as, a test of it, and the way to another key or account. */
+function AccountRow({
+  setup: { account = { by: "machine" } },
+  machineAccount,
+  ...props
+}: RowProps & { readonly setup: Setup; readonly machineAccount: string | undefined }) {
+  const { entry } = props;
+  const gt = useGT();
+  const { pending, error, save, send, requests, clear } = useProviderChange(props);
+  const signedOut = entry.state === "signed_out";
+  const [signIn, setSignIn] = useState<ComputeSignIn | null>(signedOut ? emptyKey : null);
+  const [check, setCheck] = useState<ComputeProviderCheck | null>(null);
+  const start = (next: ComputeSignIn | null) => {
+    setSignIn(next);
+    setCheck(null);
+    clear();
+  };
+  const submit = () => {
+    if (!signIn || pending) return;
+    save({ account: signIn }, ({ providers }) => {
+      setSignIn(null);
+      setCheck(
+        providers.find(({ adapterId }) => adapterId === entry.adapterId)?.setup?.check ?? null,
+      );
+    });
+  };
+  return (
+    <SettingsRow
+      title={gt`Account`}
+      status={
+        signedOut ? (
+          <span className="text-destructive">
+            {account.name ? gt`${{ account: account.name }} is signed out` : gt`Signed out`}
+          </span>
+        ) : (
+          [account.name, account.by === "key" ? gt`API key saved` : gt`This machine's sign-in`]
+            .filter(Boolean)
+            .join(" · ")
+        )
+      }
+      control={
+        signIn === null ? (
+          <>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={pending}
+              onClick={() => {
+                setCheck(null);
+                void send(requests.testProvider({ adapterId: entry.adapterId }), setCheck);
+              }}
+            >
+              {pending ? gt`Testing…` : gt({ context: "button, try an account" })`Test`}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={pending}
+              onClick={() => start(account.by === "key" ? emptyKey : { by: "machine" })}
+            >
+              {account.by === "key" ? gt`Replace` : gt`Change`}
+            </Button>
+          </>
+        ) : null
+      }
+    >
+      {signIn || check || error ? (
+        <div className="flex flex-col gap-3 pt-2 pb-2">
+          {signIn ? (
+            <ComputeSignInField
+              provider={entry.provider}
+              machineAccount={machineAccount}
+              value={signIn}
+              disabled={pending}
+              onChange={(next) => {
+                setSignIn(next);
+                clear();
+              }}
+              onSubmit={submit}
+            />
+          ) : null}
+          <ComputeError>{error}</ComputeError>
+          {check ? <ComputeCheckResult check={check} /> : null}
+          {signIn ? (
+            <div className="flex gap-2">
+              <Button size="sm" disabled={pending || !signInReady(signIn)} onClick={submit}>
+                {pending
+                  ? gt`Trying the account…`
+                  : gt({ context: "button, save an API key or account" })`Save`}
+              </Button>
+              {signedOut ? null : (
+                <Button
+                  size="sm"
+                  variant="ghost-muted"
+                  disabled={pending}
+                  onClick={() => start(null)}
+                >
+                  <T>Cancel</T>
+                </Button>
+              )}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </SettingsRow>
+  );
+}
+
+function CapRow({
+  capMicros,
+  limitMicros,
+  status,
+  pending,
+  onSave,
+}: {
+  readonly capMicros: number | null;
+  readonly limitMicros: number;
+  readonly status: string;
+  readonly pending: boolean;
+  readonly onSave: (capMicros: number | null) => void;
+}) {
+  const gt = useGT();
+  const saved = capMicros === null ? "" : String(capMicros / COMPUTE_MICROS);
+  const [draft, setDraft] = useState(saved);
+  const none = draft.trim() === "";
+  const next = none ? null : parseAmount(draft, COMPUTE_MICROS, 0);
+  const invalid = !none && (next === null || next > limitMicros);
+  return (
+    <SettingsRow
+      title={gt`Spend at most`}
+      status={status}
+      control={
+        <form
+          className="flex items-center gap-2 text-sm"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!invalid && !pending) onSave(next);
+          }}
+        >
+          $
+          <ComputeAmountInput
+            label={gt`Spend at most, in dollars`}
+            value={draft}
+            invalid={invalid}
+            reason={gt`At most ${{ cap: formatMicros(limitMicros) }}, the limit for everything`}
+            onChange={setDraft}
+          />
+          {draft !== saved ? (
+            <Button type="submit" size="xs" disabled={invalid || pending}>
+              <T context="button, save a changed limit">Save</T>
+            </Button>
+          ) : null}
+        </form>
+      }
+    />
+  );
+}

@@ -903,7 +903,7 @@ it.effect("an MCP fork is held to the user's limit for agents' tasks", () => {
 it.effect.each([
   ["approval-required", ["approval-required", "full-access"]],
   ["full-access", ["approval-required"]],
-] as const)("with a limit of %s, a thread's own agent mode is refused to %j", ([limit, refused]) => {
+] as const)("a limit of %s refuses a thread's own agent mode to %j", ([limit, refused]) => {
   const agentThreadId = ThreadId.make("agent-thread");
   const fullThreadId = ThreadId.make("full-agent-thread");
   const picks: Array<unknown> = [];

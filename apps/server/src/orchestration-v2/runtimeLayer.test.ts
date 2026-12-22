@@ -410,7 +410,7 @@ const layerTest = Layer.mergeAll(
   Layer.provide(layerProjectServiceTest),
   Layer.provide(McpSessionRegistryTestkit.layer),
   Layer.provide(McpProviderSessions.layer),
-  Layer.provide(SqlitePersistence.layerMemory),
+  Layer.provideMerge(SqlitePersistence.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),
   Layer.provideMerge(ServerSettings.layerTest()),
@@ -4035,10 +4035,11 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       const store = yield* ComputeStore.make;
       const place = Effect.fnUntraced(function* (where: "sandbox" | "machine") {
         const row = yield* store.bindings.get(threadId);
-        const binding = where === "sandbox" ? sandboxBinding(threadId) : null;
-        const status = { threadId, revision: (row?.value.revision ?? 0) + 1, binding };
-        if (row) yield* store.bindings.replace(status, row.version);
-        else yield* store.bindings.insert(status);
+        const revision = (row?.value.revision ?? 0) + 1;
+        const binding = where === "sandbox" ? { ...sandboxBinding(threadId), revision } : null;
+        const status = { threadId, revision, binding };
+        const { insert, replace } = store.bindings;
+        assert.isTrue(yield* row ? replace(status, row.version) : insert(status));
       });
       yield* send("active", "user", true);
       yield* send("agent", "agent", false, { senderThreadId });
@@ -4114,7 +4115,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       yield* place("sandbox");
       yield* end("next", "completed");
       yield* Queue.take(startedRunIds);
-      assert.deepEqual(yield* holdOf("late"), waits);
+      assert.isFalse((yield* runFor("late")).queueHeld);
     }),
   );
 

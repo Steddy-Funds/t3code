@@ -14,9 +14,9 @@ import { ComputeService } from "./ComputeService.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import { failure } from "./Core.ts";
 
-// Fresh, or a test's own database would share its migrations with this one and stay without tables.
-export const layerEmptyStore = ComputeStore.layer.pipe(
-  Layer.provide(Layer.fresh(Sqlite.layerMemory)),
+// Fresh, or a test's own database and store would be shared with these.
+export const layerEmptyStore = Layer.fresh(
+  ComputeStore.layer.pipe(Layer.provide(Sqlite.layerMemory)),
 );
 
 export const sandboxBinding = (threadId: ThreadId): ComputeBinding => ({

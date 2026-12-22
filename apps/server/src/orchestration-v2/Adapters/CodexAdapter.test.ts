@@ -3027,7 +3027,7 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
               ? fallback()
               : list === "read"
                 ? Effect.succeed({ data: [{ cwd: "/", errors: [], skills: [{ name: "deploy" }] }] })
-                : Effect.succeed({}),
+                : Effect.fail(new CodexError.CodexAppServerProcessExitedError({ code: 1, pid: 1 })),
         },
       });
       const context = (name: string, variable: string) =>

@@ -735,7 +735,10 @@ describe("ServedSites", () => {
         const compute = yield* ComputeService.pipe(
           Effect.provide(
             layerStub({
-              job: () => (allowed ? Effect.succeed(null as never) : Effect.fail(failure("denied"))),
+              job: () =>
+                Effect.suspend(() =>
+                  allowed ? Effect.succeed(null as never) : Effect.fail(failure("denied")),
+                ),
               service: () => Effect.succeed(service),
               tunnel: (_actor, _service, outgoing) =>
                 allowed ? outgoing : Stream.fail(failure("denied")),

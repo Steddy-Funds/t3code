@@ -63,7 +63,7 @@ T3 Code takes the next smaller size, 4 CPU and 8 GB and then 2 CPU and 4 GB, in 
 - **Your spending cap.** The first hours of the larger one would cost more than half of what is left.
 - **No price.** On Boat the sizes are the kinds `large`, `default` and `small`, and each costs twice as much an hour as the next. T3 Code uses those with a price in the settings.
 
-Docker Sandboxes gives a sandbox no more CPU than your machine has, and at most half of its memory. A sandbox an agent creates itself has 2 CPU and 4 GB, because T3 Code sends no other project thread there.
+Docker Sandboxes gives a sandbox no more CPU than your machine has, and at most half of its memory. A sandbox an agent creates itself has 2 CPU and 4 GB, because T3 Code sends only that agent's own tasks there, and no other thread of the project.
 
 A new thread joins a running sandbox when T3 Code started that one for the same project, it lasts at least another hour, and 1 CPU, 2 GB of memory, and disk for the project's copy plus 3 GB are free. For CPU and memory, the average of the last 5 minutes counts, so a short install doesn't send the next thread elsewhere. T3 Code fills the fullest one first, so that few run. When one is full, agents see why.
 
@@ -75,7 +75,7 @@ Some things are shared:
 - **Ports.** When two dev servers want the same port, the second one can't start there. The agent picks another. Commands of one thread can reach a server that another one runs.
 - **What runs.** Commands can list the other threads' processes with their command lines, and see the sandbox's load.
 
-Put code you don't trust in a sandbox without other threads: ask the agent for a new one. T3 Code sends no other thread there, but you or an agent can still choose it for one.
+Put code you don't trust in a sandbox without other threads: ask the agent for a new one. T3 Code sends no thread there except the tasks that agent hands out, but you or an agent can still choose it for one.
 
 Sandboxes made before this version, and folders you give access to yourself, work as before: commands there can read and change the files of every thread in them.
 

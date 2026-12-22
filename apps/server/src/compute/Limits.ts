@@ -30,6 +30,12 @@ export const retryAfter = 5 * MINUTE;
 
 /** One that ends sooner takes no new thread, which would soon have to go on in another. */
 export const LASTS = HOUR;
+/** A thread leaves one that ends within `LASTS` for one that runs, and this late also for a new one. */
+export const NEW_BEFORE_END = 30 * MINUTE;
+/** What is left when the agent in a sandbox that gets no more time hears of its end. */
+export const END_NOTICES = [30 * MINUTE, 10 * MINUTE];
+/** After T3 could not move a thread by itself. */
+export const MOVE_AGAIN_AFTER = 10 * MINUTE;
 
 /** What T3 makes for a thread, so that others can join it. */
 export const SHARED_SIZE = { cpuMillicores: 4000, memoryBytes: 8 * GIB, diskBytes: 10 * GIB };

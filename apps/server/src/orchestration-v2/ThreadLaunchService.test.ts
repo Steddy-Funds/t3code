@@ -1706,6 +1706,7 @@ it.live("says what a sandbox would start with, and refuses what would leave work
         });
 
         const own = yield* thread("own", { type: "existing_worktree", worktreePath: worktree });
+        yield* commit(worktree, "the thread's own");
         yield* fileSystem.writeFileString(path.join(worktree, "new.md"), "new\n");
         yield* fileSystem.writeFileString(path.join(worktree, ".env.local"), "TOKEN=stays\n");
         assert.deepInclude(yield* launches.checkMove(own.threadId), {

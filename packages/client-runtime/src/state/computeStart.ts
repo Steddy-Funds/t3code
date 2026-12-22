@@ -617,21 +617,6 @@ export function computeActivityLabel(
     : resolve(msg`Idle ${{ hours: Math.floor(minutes / 60) }} h`);
 }
 
-/** How many more sandboxes of the size a new thread gets fit into what is left of `limit`. */
-export const computeSandboxesLeft = (
-  limit: Pick<ComputeResources, "cpuMillicores" | "memoryBytes">,
-  inUse: Pick<ComputeResources, "cpuMillicores" | "memoryBytes">,
-): number =>
-  Math.max(
-    0,
-    Math.floor(
-      Math.min(
-        (limit.cpuMillicores - inUse.cpuMillicores) / SANDBOX_SIZES.standard.cpuMillicores,
-        (limit.memoryBytes - inUse.memoryBytes) / SANDBOX_SIZES.standard.memoryBytes,
-      ),
-    ),
-  );
-
 /** Whether new sandboxes can be made at a provider: not at one switched off or being emptied. */
 export const takesNew = ({ enabled, draining, off, capabilities }: ComputeAdapter) =>
   enabled && !draining && !off && capabilities.includes("create");
@@ -652,7 +637,9 @@ export function sandboxWanted(
 /** A new sandbox at one provider, which T3 makes without a grant. */
 export interface NewSandbox {
   readonly key: string;
-  readonly adapter: ComputeAdapter;
+  /** Without its machine where only the server's offer is known. */
+  readonly adapter: Pick<ComputeAdapter, "adapterId" | "provider" | "name"> &
+    Partial<Pick<ComputeAdapter, "environmentId">>;
   readonly hourlyMicros: number;
   /** Absent where only the server knows. */
   readonly size?: Pick<ComputeResources, "cpuMillicores" | "memoryBytes">;
@@ -661,12 +648,24 @@ export interface NewSandbox {
 /** Whether what a person picked is one of `newSandboxes`. */
 export const isNewSandbox = (key: string) => key.startsWith("new:");
 
-/** With the product T3 takes at each provider: the cheapest that holds what the thread wants. */
+/**
+ * With the product T3 takes at each provider: the cheapest that holds what the thread wants. Who may
+ * not read the inventory gets them from the server's offer for the thread.
+ */
 export const newSandboxes = (
-  { adapters, budget, sizes }: ComputeInventory,
+  seen: ComputeInventory | ComputeThreadStart,
   { size, isTask }: ReturnType<typeof sandboxWanted>,
-): readonly NewSandbox[] =>
-  (budget?.policy.createWithoutAsking ?? [])
+): readonly NewSandbox[] => {
+  if (!("adapters" in seen))
+    return (seen.problem ? [] : (seen.choices ?? [])).map((choice) => ({
+      key: `new:${choice.adapterId}`,
+      adapter: choice,
+      // The server rounds the cost of the whole time up.
+      hourlyMicros: Math.floor((choice.maxCostMicros * 3600) / choice.ttlSeconds),
+      ...(choice.size && { size: choice.size }),
+    }));
+  const { adapters, budget, sizes } = seen;
+  return (budget?.policy.createWithoutAsking ?? [])
     .flatMap((adapterId): NewSandbox[] => {
       const adapter = adapters.find((candidate) => candidate.adapterId === adapterId);
       const products = (budget?.policy.rates ?? [])
@@ -685,6 +684,7 @@ export const newSandboxes = (
       return [{ key: `new:${adapterId}`, adapter, hourlyMicros, ...(gets && { size: gets }) }];
     })
     .sort((a, b) => a.hourlyMicros - b.hourlyMicros);
+};
 
 type SwitchStatus = Pick<
   ComputeBindingStatus,

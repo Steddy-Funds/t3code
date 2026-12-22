@@ -16132,6 +16132,8 @@
   "89fd0463e36ccf8e": "Los comandos y cambios de archivos del agente y las terminales de este hilo pasan al sandbox. La conversación se queda aquí.",
   "6e5a9f37b20607ca": "Carpetas",
   "61293d1ce81a6d8c": "Usar este sandbox",
+  "d1801683ffd775f0": "Reconectando con el sandbox. El hilo podrá cambiar cuando responda.",
+  "3d8642d7573b6041": "Reconectando con el sandbox. El hilo podrá cambiar cuando responda.",
   "151a025ec193075e": ["Intento anterior, ", ["time"]],
   "edc384b3e5fab116": [
     "Estos son los archivos de ",

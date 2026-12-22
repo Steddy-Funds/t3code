@@ -17316,6 +17316,8 @@
   "89fd0463e36ccf8e": "Polecenia i zmiany plików agenta oraz terminale tego wątku przenoszą się do piaskownicy. Rozmowa zostaje tutaj.",
   "6e5a9f37b20607ca": "Foldery",
   "61293d1ce81a6d8c": "Użyj tej piaskownicy",
+  "d1801683ffd775f0": "Ponowne łączenie z piaskownicą. Wątek będzie można przenieść, gdy odpowie.",
+  "3d8642d7573b6041": "Ponowne łączenie z piaskownicą. Wątek będzie można przenieść, gdy odpowie.",
   "151a025ec193075e": ["Wcześniejsza próba, ", ["time"]],
   "edc384b3e5fab116": ["To pliki z ", ["machine"], ". Pliki tego wątku są w jego piaskownicy."],
   "276f30a02e23e13f": "Zapisz",

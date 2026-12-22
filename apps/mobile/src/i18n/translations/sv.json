@@ -15958,6 +15958,8 @@
   "89fd0463e36ccf8e": "Agentens kommandon och filändringar och den här trådens terminaler flyttas till sandlådan. Konversationen stannar här.",
   "6e5a9f37b20607ca": "Mappar",
   "61293d1ce81a6d8c": "Använd den här sandlådan",
+  "d1801683ffd775f0": "Återansluter till sandlådan. Tråden kan flytta när den svarar.",
+  "3d8642d7573b6041": "Återansluter till sandlådan. Tråden kan flytta när den svarar.",
   "151a025ec193075e": ["Tidigare försök, ", ["time"]],
   "edc384b3e5fab116": [
     "Det här är filerna på ",

@@ -107,6 +107,26 @@ export function useThreadComputeFailure({ environmentId, threadId }: ScopedThrea
   };
 }
 
+/**
+ * Where a new sandbox for a sandboxed thread can be made now. The server runs Git for each answer,
+ * so ask only while it is shown.
+ */
+export function useNewSandboxOffer(threadRef: ScopedThreadRef | null) {
+  const shell = useOptionalAtomValue(
+    threadRef && environmentThreadShells.quietThreadShellAtom(threadRef),
+  );
+  return useOptionalAtomValue(
+    shell &&
+      sandboxes.startAtom({
+        environmentId: shell.environmentId,
+        projectId: shell.projectId,
+        providerInstanceId: shell.modelSelection.instanceId,
+        runtimeMode: shell.runtimeMode,
+        interactionMode: shell.interactionMode,
+      }),
+  );
+}
+
 /** Where a new thread like this one may run, or null where no sandbox can be made for it. */
 export function useNewThreadPlace(thread: ComputeNewThread | null): ComputeThreadStart | null {
   const supported = useAtomValue(sandboxes.supportedAtom(thread?.environmentId ?? null));

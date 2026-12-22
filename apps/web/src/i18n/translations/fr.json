@@ -13239,7 +13239,7 @@
   "6a9b0023221920d3": "Chargement des commits",
   "a58daaf61fb23163": ["Récupérer sur ", ["machine"]],
   "d7d8811687d95cf2": ["Pousser vers ", ["remote"]],
-  "e7aee7c51246bf39": ["D’après les fichiers enregistrés le ", ["time"]],
+  "183f730e10aa2148": ["D’après les derniers fichiers enregistrés (", ["time"], ")"],
   "4aac3df10e042338": "Tout est poussé.",
   "0767caf4e3351687": ["Tout est sur ", ["machine"], "."],
   "dfa4280847af3996": "Le bac à sable n’a pas de nouveaux commits.",

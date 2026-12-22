@@ -13272,7 +13272,7 @@
   "6a9b0023221920d3": "Commits werden geladen",
   "a58daaf61fb23163": ["Auf ", ["machine"], " holen"],
   "d7d8811687d95cf2": ["Nach ", ["remote"], " pushen"],
-  "e7aee7c51246bf39": ["Aus den Dateien, gespeichert am ", ["time"]],
+  "183f730e10aa2148": ["Aus den zuletzt gespeicherten Dateien (", ["time"], ")"],
   "4aac3df10e042338": "Alles ist gepusht.",
   "0767caf4e3351687": ["Alles ist auf ", ["machine"], "."],
   "dfa4280847af3996": "Die Sandbox hat keine neuen Commits.",

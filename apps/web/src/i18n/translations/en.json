@@ -12936,7 +12936,7 @@
   "6a9b0023221920d3": "Loading commits",
   "a58daaf61fb23163": ["Bring to ", ["machine"]],
   "d7d8811687d95cf2": ["Push to ", ["remote"]],
-  "e7aee7c51246bf39": ["From the files saved at ", ["time"]],
+  "183f730e10aa2148": ["From the last saved files (", ["time"], ")"],
   "4aac3df10e042338": "Everything is pushed.",
   "0767caf4e3351687": ["Everything is on ", ["machine"], "."],
   "dfa4280847af3996": "The sandbox has no new commits.",

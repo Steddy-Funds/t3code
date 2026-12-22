@@ -14199,7 +14199,7 @@
   "6a9b0023221920d3": "Wczytywanie commitów",
   "a58daaf61fb23163": ["Pobierz na ", ["machine"]],
   "d7d8811687d95cf2": ["Wypchnij do ", ["remote"]],
-  "e7aee7c51246bf39": ["Z plików zapisanych ", ["time"]],
+  "183f730e10aa2148": ["Z ostatnio zapisanych plików (", ["time"], ")"],
   "4aac3df10e042338": "Wszystko jest wypchnięte.",
   "0767caf4e3351687": ["Wszystko jest na ", ["machine"], "."],
   "dfa4280847af3996": "W piaskownicy nie ma nowych commitów.",

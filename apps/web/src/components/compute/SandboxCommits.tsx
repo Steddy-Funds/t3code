@@ -32,7 +32,7 @@ import {
 import { useQuietThreadShell } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { formatDateTimeTimestamp } from "~/timestampFormat";
+import { formatDayAwareTimestamp } from "~/timestampFormat";
 import { ThreadDetailsControl } from "../chat/ThreadDetailsControl";
 import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
@@ -84,34 +84,37 @@ export function SandboxWork({ threadRef }: { readonly threadRef: ScopedThreadRef
         </span>
       </ThreadDetailsControl>
     );
-  if (uncommitted > 0)
-    return (
-      <WorkRow
-        icon={<GitCommitHorizontalIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />}
-        action={
-          <Button
-            variant="outline"
-            size="xs"
-            onClick={() => writeHandoffToComposer(threadRef, { prompt: COMMIT_PROMPT })}
-          >
-            <T>Ask the agent to commit</T>
-          </Button>
-        }
-      >
-        {gt`${plural({ count: uncommitted }, { one: part`${{ count: uncommitted }} uncommitted file`, other: part`${{ count: uncommitted }} uncommitted files` })}`}
-      </WorkRow>
-    );
-  return branchState === "none" ? null : (
-    <WorkRow
-      icon={<GitBranchIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />}
-      action={
-        branchState === "pushed" ? (
-          <AskForPullRequest threadRef={threadRef} branch={branch} />
-        ) : null
-      }
-    >
-      <Var>{branch}</Var>
-    </WorkRow>
+  return (
+    <>
+      {branchState === "none" ? null : (
+        <WorkRow
+          icon={<GitBranchIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />}
+          action={
+            branchState === "pushed" ? (
+              <AskForPullRequest threadRef={threadRef} branch={branch} />
+            ) : null
+          }
+        >
+          <Var>{branch}</Var>
+        </WorkRow>
+      )}
+      {uncommitted === 0 ? null : (
+        <WorkRow
+          icon={<GitCommitHorizontalIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />}
+          action={
+            <Button
+              variant="outline"
+              size="xs"
+              onClick={() => writeHandoffToComposer(threadRef, { prompt: COMMIT_PROMPT })}
+            >
+              <T>Ask the agent to commit</T>
+            </Button>
+          }
+        >
+          {gt`${plural({ count: uncommitted }, { one: part`${{ count: uncommitted }} uncommitted file`, other: part`${{ count: uncommitted }} uncommitted files` })}`}
+        </WorkRow>
+      )}
+    </>
   );
 }
 
@@ -294,7 +297,7 @@ export function SandboxCommits({
         ) : (
           <>
             <Button variant="outline" size="sm" onClick={onClose}>
-              <T>Cancel</T>
+              {found.applied ? <T context="button that closes the dialog">Close</T> : <T>Cancel</T>}
             </Button>
             {found.applied ? null : (
               <Button
@@ -345,7 +348,7 @@ export function SandboxCommits({
       />
       {found.savedAtMs === undefined ? null : (
         <p className="text-muted-foreground">
-          {gt`From the files saved at ${{ time: formatDateTimeTimestamp(new Date(found.savedAtMs).toISOString(), format) }}`}
+          {gt`From the last saved files (${{ time: formatDayAwareTimestamp(new Date(found.savedAtMs).toISOString(), format, undefined, undefined, m) }})`}
         </p>
       )}
       {settled ? (

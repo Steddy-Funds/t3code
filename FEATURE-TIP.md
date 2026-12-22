@@ -114,6 +114,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | Cluster card on Machines and the phone's All machines: a tile per CPU core, memory as blocks (built on #62, #119)                                                               | none | v0.1.17 |
 | One row for machines and sandboxes; AWS workers behind a button that turns red on trouble (built on #62, #135)                                                                  | none | v0.1.17 |
 | Pin class editor, pin sounds, reminders and the opening prompt on long press in the phone app (built on #127, #128, #130)                                                       | none | v0.1.17 |
+| Threads in sandboxes (Docker Sandboxes, Boat): default start, own sandbox per child, going on in a new one, commits out, machine access, rows in Machines (off until an administrator allows it) | #146 | 233ff01 |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

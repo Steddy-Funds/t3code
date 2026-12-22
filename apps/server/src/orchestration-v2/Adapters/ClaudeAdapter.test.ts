@@ -4061,7 +4061,9 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
       assert.deepEqual(steered?.message.content, [attached, { type: "text", text: typed }]);
       const [first, last, ...rest] = [withFile?.message.content ?? []].flat();
       assert.deepEqual(first, attached);
-      assert.isTrue(typeof last === "object" && last.type === "text" && last.text.startsWith(typed));
+      assert.isTrue(
+        typeof last === "object" && last.type === "text" && last.text.startsWith(typed),
+      );
       assert.isEmpty(rest);
     }).pipe(Effect.provide(layerAdapterTest)),
   );

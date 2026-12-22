@@ -38,9 +38,7 @@ import {
   hasClaudeManagedMcpConfig,
   makeClaudeEnvironment,
 } from "../provider/Drivers/ClaudeHome.ts";
-import {
-  honorsClaudeComposedMark,
-} from "../provider/Drivers/ClaudeSkillDispatch.ts";
+import { honorsClaudeComposedMark } from "../provider/Drivers/ClaudeSkillDispatch.ts";
 import { readClaudeUserSettings } from "../provider/Drivers/ClaudeSkills.ts";
 import { readClaudeLaunchArgSettings } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import { resolveAttachmentPath } from "../attachmentStore.ts";

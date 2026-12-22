@@ -2343,7 +2343,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
                 id: "sizes",
                 header: "Sizes",
                 question: "Which sizes?",
-                options: [{ label: "Small", description: "" }],
+                options: [{ label: "Small", description: "S" }],
                 multiSelect: true,
               },
               {

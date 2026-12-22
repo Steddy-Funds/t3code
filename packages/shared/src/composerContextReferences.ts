@@ -16,7 +16,10 @@ import type { Nodes } from "mdast";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 
-import { ASSISTANT_CITATIONS_TAG, expandAssistantCitationsForProvider } from "./assistantCitations.ts";
+import {
+  ASSISTANT_CITATIONS_TAG,
+  expandAssistantCitationsForProvider,
+} from "./assistantCitations.ts";
 import { graphemeCutIndex, trimCutPrefix } from "./String.ts";
 import { replaceThreadLinks, threadLinkCandidates, threadLinkLabelText } from "./threadLinks.ts";
 

@@ -123,6 +123,11 @@ vi.mock("../../state/threads", async () => {
   const threads = Atom.make(() => harness.threads);
   return { environmentThreadShells: { environmentThreadsAtom: () => threads } };
 });
+vi.mock("../../state/compute", async () => {
+  const { Atom } = await import("effect/reactivity");
+  const admin = Atom.make(false);
+  return { computeAdminAtom: () => admin, computeEnvironment: {} };
+});
 vi.mock("../../state/entities", () => ({ useQuietThreadShellSelector: () => null }));
 vi.mock("../../state/tokenBurnRates", () => ({ useEnvironmentBurnRate: () => 0 }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => harness.release }));

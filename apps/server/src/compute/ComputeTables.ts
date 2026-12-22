@@ -156,4 +156,9 @@ export const ensureComputeTables = Effect.gen(function* () {
       attempt_id TEXT AS (json_extract(record_json, '$.attemptId')) NOT NULL UNIQUE
     )
   `;
+  yield* sql`
+    CREATE INDEX IF NOT EXISTS compute_runs_active
+    ON compute_runs (json_extract(record_json, '$.threadId'))
+    WHERE json_extract(record_json, '$.endedAtMs') IS NULL
+  `;
 });

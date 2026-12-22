@@ -418,7 +418,14 @@ export type ComputeBindingStatus = typeof ComputeBindingStatus.Type;
 
 export const ComputeSessionContext = Schema.Struct({
   binding: ComputeBinding,
-  authorized: Schema.Array(ComputeGrantScope),
+  /** What the thread may do now, at the revisions a run is admitted with. */
+  grants: Schema.Array(
+    Schema.Struct({
+      grantId: ComputeGrantId,
+      revision: PositiveInt,
+      scope: ComputeGrantScope,
+    }),
+  ),
   instructions: Schema.String.check(Schema.isMaxLength(262144)),
   skillIndex: Schema.String.check(Schema.isMaxLength(262144)),
 });

@@ -1,17 +1,19 @@
-import type {
-  CheckpointId,
-  ComputeFailureCode,
-  ComputeGrant,
-  ComputeJobId,
-  ComputeRunRecord,
-  ComputeSessionContext,
-  OrchestrationV2RunAttempt,
-  ProviderInteractionMode,
-  RunAttemptId,
-  RuntimeMode,
+import {
+  ComputeRunStart,
+  type CheckpointId,
+  type ComputeFailureCode,
+  type ComputeJobId,
+  type ComputeRunRecord,
+  type ComputeSessionContext,
+  type OrchestrationV2RunAttempt,
+  type ProviderInteractionMode,
+  type RunAttemptId,
+  type RuntimeMode,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Struct from "effect/Struct";
 
 import {
   digest,
@@ -23,12 +25,14 @@ import {
   type Store,
 } from "../Core.ts";
 
+const startFields = Struct.keys(ComputeRunStart.fields);
+const asStart = (value: ComputeRunStart): ComputeRunStart => Struct.pick(value, startFields);
+
 export interface RunAdmission {
   readonly attempt: Pick<OrchestrationV2RunAttempt, "id" | "runId">;
   readonly binding: ComputeSessionContext["binding"];
   /** Null when the start was refused before the worker's instructions were read. */
   readonly context: ComputeSessionContext | null;
-  readonly grants: ReadonlyArray<ComputeGrant>;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   readonly runtime: Omit<ComputeRunRecord["runtime"], "provider">;
@@ -37,15 +41,17 @@ export interface RunAdmission {
 }
 
 /**
- * Fixes what an attempt starts from, by immutable reference. A retry of the same attempt keeps the
- * first record, so a later policy or skill change can never rewrite it.
+ * Fixes what an attempt starts from, by immutable reference. A retry with the same setup changes
+ * nothing. After a server restart the same attempt can start again with another setup, which is
+ * added beside the first and never replaces it.
  */
 export const admitRun = Effect.fn("ComputeRuns.admit")(function* (
   store: Store,
   input: RunAdmission,
 ) {
-  const { attempt, binding, context, grants, runtimeMode, interactionMode, denied } = input;
-  if (yield* store.runs.get(attempt.id)) return;
+  const { attempt, binding, context, runtimeMode, interactionMode, startedAtMs, denied } = input;
+  const existing = yield* store.runs.get(attempt.id);
+  if (existing && (denied || existing.value.endedAtMs !== null)) return;
   const { threadId, workspaceId, target, policyRevision, skillDigest } = binding;
   const { value: workspace } = yield* required(
     yield* store.workspaces.get(workspaceId),
@@ -55,18 +61,12 @@ export const admitRun = Effect.fn("ComputeRuns.admit")(function* (
     ? (yield* required(yield* store.skillBundles.get(skillDigest), "skill_bundle")).value
     : null;
   const instructions = context?.instructions ?? "";
-  const scopes = grants.map(({ grantId, revision, scope }) => ({ grantId, revision, scope }));
-  scopes.sort((a, b) => (a.grantId < b.grantId ? -1 : 1));
-  const record: ComputeRunRecord = {
-    threadId,
-    runId: attempt.runId,
-    attemptId: attempt.id,
+  const scopes = (context?.grants ?? []).toSorted((a, b) => (a.grantId < b.grantId ? -1 : 1));
+  const start: ComputeRunStart = {
     target,
     bindingRevision: binding.revision,
     workspaceId,
     workspaceRevision: workspace.revision,
-    // The run's own, once captured. The snapshot names the one its workspace came from.
-    checkpointId: null,
     snapshotDigest: binding.snapshotDigest,
     instructionsDigest: instructions ? digest(instructions) : null,
     skills: bundle && {
@@ -83,14 +83,33 @@ export const admitRun = Effect.fn("ComputeRuns.admit")(function* (
       grantRevisions: scopes.map(({ grantId, revision }) => ({ grantId, revision })),
       digest: fingerprint({ policyRevision, runtimeMode, interactionMode, scopes }),
     },
-    jobs: [],
-    startedAtMs: input.startedAtMs,
-    endedAtMs: denied ? input.startedAtMs : null,
-    costMicros: denied ? 0 : null,
-    outcome: denied ? "denied" : "admitted",
-    ...(denied ? { failureCode: denied } : {}),
+    startedAtMs,
   };
-  yield* written(yield* store.runs.insert(record));
+  if (existing) {
+    const { value, version } = existing;
+    const restarts = value.restarts ?? [];
+    const latest = asStart(restarts.at(-1) ?? value);
+    if (fingerprint(latest) === fingerprint(asStart({ ...start, startedAtMs: latest.startedAtMs })))
+      return;
+    return yield* written(
+      yield* store.runs.replace({ ...value, restarts: [...restarts, start] }, version),
+    );
+  }
+  yield* written(
+    yield* store.runs.insert({
+      ...start,
+      threadId,
+      runId: attempt.runId,
+      attemptId: attempt.id,
+      // The run's own, once captured. The snapshot names the one its workspace came from.
+      checkpointId: null,
+      jobs: [],
+      endedAtMs: denied ? startedAtMs : null,
+      costMicros: denied ? 0 : null,
+      outcome: denied ? "denied" : "admitted",
+      ...(denied ? { failureCode: denied } : {}),
+    }),
+  );
 }, publicResult);
 
 type Progress = Partial<
@@ -113,14 +132,17 @@ const updateRun = Effect.fn("ComputeRuns.update")(function* (
   return yield* failure("busy", "storage");
 });
 
+/** Names a job in the record of the run whose agent started it, if one is under way. */
 export const addRunJob = Effect.fn("ComputeRuns.addJob")(function* (
   store: Store,
-  attemptId: RunAttemptId,
+  threadId: ThreadId,
   jobId: ComputeJobId,
 ) {
-  yield* updateRun(store, attemptId, ({ jobs }) =>
-    jobs.includes(jobId) ? null : { jobs: [...jobs, jobId] },
-  );
+  const run = yield* store.runs.active(threadId);
+  if (run)
+    yield* updateRun(store, run.value.attemptId, ({ jobs }) =>
+      jobs.includes(jobId) ? null : { jobs: [...jobs, jobId] },
+    );
 }, publicResult);
 
 export const setRunCheckpoint = Effect.fn("ComputeRuns.setCheckpoint")(function* (

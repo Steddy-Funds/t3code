@@ -33,7 +33,7 @@ export const verifyLaunch = Effect.fn("Compute.verifyLaunch")(function* (
 });
 
 export function computeInstructions(context: ComputeSessionContext) {
-  const { binding, authorized, instructions, skillIndex } = context;
+  const { binding, grants, instructions, skillIndex } = context;
   const location = {
     provider: binding.provider,
     host: binding.environmentId,
@@ -41,7 +41,7 @@ export function computeInstructions(context: ComputeSessionContext) {
     bindingRevision: binding.revision,
     workspaceId: binding.workspaceId,
     roots: binding.roots,
-    authorized,
+    authorized: grants.map((grant) => grant.scope),
   };
   return [
     "Use T3 compute tools for every workspace operation. A target override applies to one call. Keep the same clientRequestId on retry.",

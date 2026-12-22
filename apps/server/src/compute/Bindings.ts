@@ -109,7 +109,7 @@ export function bindings(ports: ControllerPorts) {
       return yield* failure("stale_binding", "policy");
     return {
       binding: { ...current, policyRevision: live.policyRevision },
-      authorized: live.grants.map((g) => g.scope),
+      grants: live.grants.map(({ grantId, revision, scope }) => ({ grantId, revision, scope })),
       instructions: context.instructions,
       skillIndex: context.skillIndex,
     };

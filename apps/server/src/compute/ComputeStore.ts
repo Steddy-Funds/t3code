@@ -110,7 +110,10 @@ export class ComputeStore extends Context.Service<
       readonly latest: (workspaceId: ComputeWorkspaceId) => Read<ComputeSnapshotManifest>;
     };
     readonly skillBundles: Immutable<ComputeDigest, ComputeSkillBundle>;
-    readonly runs: Mutable<RunAttemptId, ComputeRunRecord>;
+    readonly runs: Mutable<RunAttemptId, ComputeRunRecord> & {
+      /** The thread's newest run that has not ended. */
+      readonly active: (threadId: ThreadId) => Read<ComputeRunRecord>;
+    };
   }
 >()("t3/compute/ComputeStore") {}
 
@@ -212,7 +215,7 @@ export const make = Effect.gen(function* () {
   const skills = table("compute_skill_bundles", "digest", ComputeSkillBundle, (b) => b.digest);
   // What an attempt was admitted with is fixed; only its progress may change.
   const admitted = (json: string | Statement.Fragment) => sql`json_remove(${json},
-    '$.jobs', '$.endedAtMs', '$.costMicros', '$.outcome', '$.failureCode', '$.checkpointId')`;
+    '$.jobs', '$.endedAtMs', '$.costMicros', '$.outcome', '$.failureCode', '$.checkpointId', '$.restarts')`;
   const runs = table(
     "compute_runs",
     "attempt_id",
@@ -297,7 +300,12 @@ export const make = Effect.gen(function* () {
       latest: (id) => snapshots.one(sql`workspace_id = ${id} ORDER BY revision DESC LIMIT 1`),
     },
     skillBundles: skills.immutable,
-    runs: runs.mutable,
+    runs: {
+      ...runs.mutable,
+      active: (id) =>
+        runs.one(sql`json_extract(record_json, '$.threadId') = ${id} AND json_extract(record_json, '$.endedAtMs') IS NULL
+          ORDER BY json_extract(record_json, '$.startedAtMs') DESC LIMIT 1`),
+    },
   });
 });
 

@@ -130,15 +130,12 @@ export const ComputeSkillBundle = Schema.Struct({
 });
 export type ComputeSkillBundle = typeof ComputeSkillBundle.Type;
 
-export const ComputeRunRecord = Schema.Struct({
-  threadId: ThreadId,
-  runId: RunId,
-  attemptId: RunAttemptId,
+/** What one start of a run ran with, by immutable reference. */
+export const ComputeRunStart = Schema.Struct({
   target: ComputeTargetRef,
   bindingRevision: PositiveInt,
   workspaceId: ComputeWorkspaceId,
   workspaceRevision: PositiveInt,
-  checkpointId: Schema.NullOr(CheckpointId),
   snapshotDigest: Schema.NullOr(ComputeDigest),
   instructionsDigest: Schema.NullOr(ComputeDigest),
   skills: Schema.NullOr(Schema.Struct({ ...ComputeSkillSource.fields, digest: ComputeDigest })),
@@ -156,8 +153,19 @@ export const ComputeRunRecord = Schema.Struct({
     grantRevisions: Schema.Array(Schema.Struct({ grantId: ComputeGrantId, revision: PositiveInt })),
     digest: ComputeDigest,
   }),
-  jobs: Schema.Array(ComputeJobId),
   startedAtMs: NonNegativeInt,
+});
+export type ComputeRunStart = typeof ComputeRunStart.Type;
+
+export const ComputeRunRecord = Schema.Struct({
+  ...ComputeRunStart.fields,
+  threadId: ThreadId,
+  runId: RunId,
+  attemptId: RunAttemptId,
+  checkpointId: Schema.NullOr(CheckpointId),
+  jobs: Schema.Array(ComputeJobId),
+  /** Later starts of the same attempt with a different setup, after a server restart. */
+  restarts: Schema.optionalKey(Schema.Array(ComputeRunStart)),
   endedAtMs: Schema.NullOr(NonNegativeInt),
   costMicros: Schema.NullOr(NonNegativeInt),
   outcome: Schema.Literals([

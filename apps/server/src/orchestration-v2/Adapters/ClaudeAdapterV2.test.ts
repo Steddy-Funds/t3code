@@ -1499,7 +1499,7 @@ describe("ClaudeAdapterV2 sandbox threads", () => {
       snapshotDigest: null,
       skillDigest: null,
     },
-    authorized: [],
+    grants: [],
     instructions: "guest instructions",
     skillIndex: "guest skill index",
   };

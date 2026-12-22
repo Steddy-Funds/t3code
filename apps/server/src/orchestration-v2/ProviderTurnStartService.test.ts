@@ -1,4 +1,5 @@
 import { layerEmptyStore } from "../compute/ComputeService.testkit.ts";
+import { ComputeStore } from "../compute/ComputeStore.ts";
 import * as BackgroundCompactionService from "./BackgroundCompactionService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, vi } from "vite-plus/test";
@@ -6,7 +7,11 @@ import { it as effectIt } from "@effect/vitest";
 import {
   CheckpointScopeId,
   ComposerContextId,
+  type ComputeBinding,
+  ComputeTargetId,
+  ComputeWorkspaceId,
   ContextHandoffId,
+  EnvironmentId,
   ContextTransferId,
   MessageId,
   NodeId,
@@ -39,6 +44,7 @@ import { layerNoTaskFolders } from "./ProviderTurnStartService.testkit.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
 import * as EventSink from "./EventSink.ts";
@@ -70,6 +76,7 @@ function makeLocalCommandHarness(input: {
   readonly text: string;
   readonly context?: OrchestrationV2ThreadProjection["messages"][number]["context"];
   readonly agentReviewNotesEnabled?: boolean;
+  readonly computeStore?: Layer.Layer<ComputeStore>;
   readonly manualContinuation?: boolean;
   readonly nativeResumeUnsupported?: boolean;
   readonly steeringRestart?: boolean;
@@ -979,7 +986,7 @@ function makeLocalCommandHarness(input: {
     ),
   );
   const layer = ProviderTurnStart.layer.pipe(
-    Layer.provide(layerEmptyStore),
+    Layer.provide(input.computeStore ?? layerEmptyStore),
     Layer.provide(
       Layer.mergeAll(
         Layer.mock(ContextHandoffService.ContextHandoffServiceV2)({
@@ -1069,6 +1076,9 @@ function makeLocalCommandHarness(input: {
           runStarted: () => Effect.void,
           turnCompleted: () => Effect.void,
           runSettled: (report) => Effect.sync(() => void settledRuns.push(report.status)),
+        }),
+        Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+          getInstance: () => Effect.undefined,
         }),
         Layer.mock(RuntimePolicy.RuntimePolicyV2)({
           resolve: resolveRuntimePolicy,
@@ -1235,6 +1245,67 @@ effectIt.effect.each([
       }
       expect(harness.projection().messages.at(-1)?.text).toBe(text);
     }),
+);
+
+effectIt.effect.each(["admitted", "denied"] as const)(
+  "records a sandbox run before a session opens: %s",
+  (outcome) =>
+    Effect.gen(function* () {
+      const store = yield* ComputeStore;
+      const harness = makeLocalCommandHarness({
+        text: "Ship it",
+        promptedTurn: true,
+        computeStore: Layer.succeed(ComputeStore, store),
+      });
+      const { id: threadId, projectId } = harness.projection().thread;
+      const binding: ComputeBinding = {
+        threadId,
+        workspaceId: ComputeWorkspaceId.make("workspace"),
+        target: { targetId: ComputeTargetId.make("target"), generation: 1 },
+        roots: ["/work"],
+        revision: 1,
+        state: "bound",
+        provider: "sbx",
+        environmentId: EnvironmentId.make("main"),
+        policyRevision: 1,
+        skillDigest: null,
+        snapshotDigest: null,
+      };
+      const { workspaceId, target, roots } = binding;
+      const workspace = { workspaceId, target, roots, revision: 1, snapshotDigest: null };
+      yield* store.workspaces.insert(workspace);
+      yield* store.bindings.insert({ threadId, revision: 1, binding });
+      const compute = { binding, grants: [], instructions: "", skillIndex: "" };
+      harness.resolveRuntimePolicy.mockReturnValue(
+        outcome === "admitted"
+          ? Effect.succeed({ cwd: "/work", runtimeMode: "full-access", compute } as never)
+          : (Effect.fail(
+              new RuntimePolicy.RuntimePolicyResolveError({
+                projectId,
+                providerInstanceId: harness.newInstanceId,
+                computeFailure: "Sandbox unavailable",
+                computeCode: "denied",
+              }),
+            ) as never),
+      );
+      const record = store.runs
+        .get(harness.attemptId)
+        .pipe(Effect.map((row) => row?.value.outcome ?? null));
+      let atOpen: string | null = null;
+      const open = harness.open.getMockImplementation();
+      harness.open.mockImplementation(
+        () =>
+          Effect.andThen(
+            Effect.map(record, (value) => (atOpen = value)),
+            open?.() ?? Effect.void,
+          ) as never,
+      );
+
+      yield* harness.start;
+
+      expect(yield* record).toBe(outcome);
+      expect(atOpen).toBe(outcome === "admitted" ? "admitted" : null);
+    }).pipe(Effect.provide(layerEmptyStore)),
 );
 
 effectIt.effect.each([true, false])(

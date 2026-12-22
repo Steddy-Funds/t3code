@@ -27,8 +27,10 @@ import {
   NodeId,
   threadAutonomy,
   ThreadId,
+  type ComputeFailureCode,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -50,7 +52,9 @@ import { withTurnStartReservation, withWorkspaceLease } from "../workspace/works
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import packageJson from "../../package.json" with { type: "json" };
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
   makeRestoreMissingWorktree,
@@ -101,6 +105,7 @@ import * as RunExecutionService from "./RunExecutionService.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import { launchBinding } from "../compute/Launch.ts";
 import { ComputeStore } from "../compute/ComputeStore.ts";
+import { admitRun, type RunAdmission } from "../compute/records/RunRecords.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import {
   isRestartNoteContinuation,
@@ -456,6 +461,7 @@ export const layer: Layer.Layer<
   | ProjectService.ProjectService
   | ProjectSetupScriptRunner.ProjectSetupScriptRunner
   | ProviderAuthService.ProviderAuthService
+  | ProviderInstanceRegistry.ProviderInstanceRegistry
   | ProjectionStore.ProjectionStoreV2
   | ProviderSessionManager.ProviderSessionManagerV2
   | RunExecutionService.RunExecutionServiceV2
@@ -481,6 +487,7 @@ export const layer: Layer.Layer<
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
     const currentBinding = yield* launchBinding;
     const computeStore = yield* ComputeStore;
+    const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree;
     const worktreeRestore = yield* ThreadWorktreeRestore;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
@@ -1204,6 +1211,46 @@ export const layer: Layer.Layer<
         return;
       }
       const computeBinding = yield* currentBinding(input.threadId);
+      const recordRun = Effect.fn("ProviderTurnStartService.recordRun")(function* (
+        admission: Pick<RunAdmission, "context" | "denied">,
+        runtimeMode = projection.thread.runtimeMode,
+      ) {
+        if (!computeBinding) return;
+        const instanceId = run.modelSelection.instanceId;
+        const instance = yield* providerInstances.getInstance(instanceId);
+        const version = instance && (yield* instance.snapshot.getSnapshot).version;
+        yield* admitRun(computeStore, {
+          ...admission,
+          attempt,
+          binding: admission.context?.binding ?? computeBinding,
+          runtimeMode,
+          interactionMode: projection.thread.interactionMode,
+          runtime: {
+            adapterVersion: packageJson.version,
+            driver: instance?.driverKind ?? providerThread.driver,
+            instanceId,
+            harnessVersion: version ?? "unknown",
+          },
+          startedAtMs: yield* Clock.currentTimeMillis,
+        });
+      });
+      const blockSandboxStart = Effect.fn("ProviderTurnStartService.blockSandboxStart")(function* (
+        signal: string,
+        denied: ComputeFailureCode,
+        error: Error,
+      ) {
+        yield* recordRun({ context: null, denied }).pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not record a refused sandbox run", { cause }),
+          ),
+        );
+        yield* settleStartFailure({
+          signal,
+          title: "Sandbox start blocked",
+          error,
+          message: error.message,
+        });
+      });
       if (computeBinding && isSlashCommandMessage(providerMessage)) {
         const message =
           "Native provider commands are unavailable in a sandbox. Use a compute tool in this thread.";
@@ -1428,12 +1475,11 @@ export const layer: Layer.Layer<
       if (resolvedPolicy._tag === "Failure") {
         const error = resolvedPolicy.failure;
         if (error._tag === "RuntimePolicyResolveError" && error.computeFailure) {
-          yield* settleStartFailure({
-            signal: "compute-start-failure",
-            title: "Sandbox start blocked",
+          yield* blockSandboxStart(
+            "compute-start-failure",
+            error.computeCode ?? "unavailable",
             error,
-            message: error.message,
-          });
+          );
           return;
         }
         if (error._tag !== "RuntimePolicyAboveCeilingError") return yield* error;
@@ -1447,13 +1493,11 @@ export const layer: Layer.Layer<
       }
       const resolvedRuntimePolicy = resolvedPolicy.success;
       if (resolvedRuntimePolicy.compute?.binding.revision !== computeBinding?.revision) {
-        const message = "This thread’s compute binding changed. Start a new turn.";
-        yield* settleStartFailure({
-          signal: "compute-binding-changed",
-          title: "Sandbox start blocked",
-          error: new Error(message),
-          message,
-        });
+        yield* blockSandboxStart(
+          "compute-binding-changed",
+          "stale_binding",
+          new Error("This thread’s compute binding changed. Start a new turn."),
+        );
         return;
       }
       const previousAttempt = projection.runs.findLast(
@@ -1553,6 +1597,19 @@ export const layer: Layer.Layer<
         brokenNativeThread &&
         providerThread.nativeThreadRef !== null &&
         !(yield* providerSessions.isLive(providerSessionId));
+      if (resolvedRuntimePolicy.compute) {
+        const { compute, runtimeMode } = resolvedRuntimePolicy;
+        const recorded = yield* Effect.result(recordRun({ context: compute }, runtimeMode));
+        if (recorded._tag === "Failure") {
+          yield* settleStartFailure({
+            signal: "compute-record-failure",
+            title: "Sandbox start blocked",
+            error: recorded.failure,
+            message: "T3 Code could not record this sandbox run. Send the message again.",
+          });
+          return;
+        }
+      }
       const sessionResult = yield* Effect.result(
         providerSessions.open({
           threadId: projection.thread.id,

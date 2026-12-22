@@ -1,4 +1,5 @@
 import {
+  ComputeFailureCode,
   isRuntimeModeAbove,
   managedRuntimeModeCeilingMessage,
   ModelSelection,
@@ -27,6 +28,7 @@ export class RuntimePolicyResolveError extends Schema.TaggedError<RuntimePolicyR
     projectId: ProjectId,
     providerInstanceId: ProviderInstanceId,
     computeFailure: Schema.optionalKey(Schema.String),
+    computeCode: Schema.optionalKey(ComputeFailureCode),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
@@ -160,6 +162,7 @@ export const layerFromProjectStore: Layer.Layer<
               new RuntimePolicyResolveError({
                 projectId: input.thread.projectId,
                 providerInstanceId: input.modelSelection.instanceId,
+                computeCode: code,
                 computeFailure: `Sandbox unavailable (${code}${reason ? " / " + reason : ""}). Check this thread’s compute binding.`,
               }),
           ),
@@ -168,6 +171,7 @@ export const layerFromProjectStore: Layer.Layer<
           return yield* new RuntimePolicyResolveError({
             projectId: input.thread.projectId,
             providerInstanceId: input.modelSelection.instanceId,
+            computeCode: "unsupported_surface",
             computeFailure:
               "This provider cannot isolate native tools for a sandbox. Choose Codex or Claude.",
           });

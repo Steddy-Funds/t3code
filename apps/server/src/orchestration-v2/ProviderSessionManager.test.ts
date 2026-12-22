@@ -1088,7 +1088,7 @@ it.effect("ProviderSessionManagerV2 never starts a provider that cannot run in a
           runtimePolicy: {
             ...runtimePolicy,
             cwd: null,
-            compute: { binding, authorized: [], instructions: "", skillIndex: "" },
+            compute: { binding, grants: [], instructions: "", skillIndex: "" },
           },
         })
         .pipe(Effect.flip);

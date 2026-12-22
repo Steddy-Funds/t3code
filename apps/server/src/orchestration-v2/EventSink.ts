@@ -41,6 +41,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as ComputeStore from "../compute/ComputeStore.ts";
 import { recordComputeChild } from "../compute/ChildGrants.ts";
+import { recordAttempt } from "../compute/records/RunRecords.ts";
 import { recordSettlement } from "../compute/Settlement.ts";
 import * as ThreadSnoozeLog from "./ThreadSnoozeLog.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
@@ -540,6 +541,8 @@ const layerBase: Layer.Layer<
             stored.event.type === "thread.deleted"
           )
             yield* recordSettlement(computeStore, stored);
+          if (stored.event.type === "run-attempt.updated")
+            yield* recordAttempt(computeStore, stored.event.payload, stored.event.occurredAt);
         }
         const sequence = storedEvents.at(-1)?.sequence;
         if (sequence !== undefined) {

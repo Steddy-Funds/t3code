@@ -39,6 +39,7 @@ import {
   written,
 } from "./Core.ts";
 import { recordStatus, type jobs } from "./Jobs.ts";
+import { addRunJob } from "./records/RunRecords.ts";
 import { channel, type ControllerPorts } from "./Routing.ts";
 import { restoreOffload } from "./Snapshots.ts";
 import { checkBound, verifyAccess, workspaceId } from "./WorkspaceAccess.ts";
@@ -271,6 +272,7 @@ export function dispatches(
             ...(offload ? { sourceSnapshotDigest: input.snapshotDigest } : {}),
           };
           yield* written(yield* store.jobs.insert(job));
+          if (actor.kind === "thread") yield* addRunJob(store, threadId, jobId);
           const dispatched: ComputeReceipt = {
             ...base,
             jobId,

@@ -49,7 +49,7 @@ const binding = {
   skillDigest: bundle.digest,
   snapshotDigest: "e".repeat(64),
 };
-const grant = { grantId: ComputeGrantId.make("grant"), revision: 3 } as ComputeGrant;
+const grant = { grantId: ComputeGrantId.make("grant"), revision: 3, scope: {} } as ComputeGrant;
 const metered: ComputeSandboxTarget = {
   ...target,
   kind: "sandbox",
@@ -72,11 +72,10 @@ const admission = (id: string) => ({
   binding,
   context: {
     binding,
-    authorized: [],
+    grants: [grant],
     instructions: "Worker rules.",
     skillIndex: "",
-  } as never,
-  grants: [grant],
+  },
   runtimeMode: "full-access" as const,
   interactionMode: "default" as const,
   runtime: {
@@ -121,17 +120,17 @@ it.layer(ComputeStore.layer.pipe(Layer.provide(Sqlite.layerMemory)))("run record
         digest: bundle.digest,
       });
 
-      // A retried start after a policy change does not rewrite the first admission.
-      yield* admitRun(store, { ...first, grants: [], runtimeMode: "approval-required" });
+      yield* admitRun(store, { ...first, startedAtMs: 1_200 });
       assert.deepStrictEqual(yield* record, admitted);
 
       yield* recordAttempt(store, { id, status: "running", completedAt: null }, at(1_500));
       const jobs = ["one", "two", "one"].map((name) => ComputeJobId.make(name));
-      yield* Effect.forEach(jobs, (job) => addRunJob(store, id, job), { concurrency: 3 });
+      yield* Effect.forEach(jobs, (job) => addRunJob(store, threadId, job), { concurrency: 3 });
       yield* setRunCheckpoint(store, id, CheckpointId.make("own"));
       yield* setRunCheckpoint(store, id, CheckpointId.make("later"));
       yield* recordAttempt(store, { id, status: "completed", completedAt: at(3_000) }, at(9_000));
       yield* recordAttempt(store, { id, status: "failed", completedAt: at(4_000) }, at(9_000));
+      yield* admitRun(store, { ...first, runtimeMode: "approval-required" });
       const ended = yield* record;
       assert.sameMembers([...(ended?.jobs ?? [])], jobs.slice(0, 2));
       assert.deepStrictEqual(ended, {
@@ -142,6 +141,40 @@ it.layer(ComputeStore.layer.pipe(Layer.provide(Sqlite.layerMemory)))("run record
         endedAtMs: 3_000,
         costMicros: 2_000,
       } as typeof ended);
+    }),
+  );
+
+  it.effect("keep both setups of an attempt that a crash cut and a restart started again", () =>
+    Effect.gen(function* () {
+      const store = yield* ComputeStore.ComputeStore;
+      const first = admission("crashed");
+      const { id } = first.attempt;
+      const record = store.runs.get(id).pipe(Effect.map((row) => row?.value));
+      yield* admitRun(store, first);
+      yield* recordAttempt(store, { id, status: "running", completedAt: null }, at(1_500));
+      const before = yield* record;
+      yield* recordAttempt(store, { id, status: "pending", completedAt: null }, at(2_000));
+      assert.deepStrictEqual(yield* record, before);
+
+      const runtime = { ...first.runtime, adapterVersion: "2" };
+      const context = { ...first.context, grants: [{ ...grant, revision: 4 }] };
+      const again = { ...first, context, runtime, startedAtMs: 5_000 };
+      yield* admitRun(store, again);
+      yield* admitRun(store, { ...again, startedAtMs: 5_100 });
+      yield* recordAttempt(store, { id, status: "cancelled", completedAt: at(8_200) }, at(9_000));
+      const ended = yield* record;
+      assert.deepStrictEqual(ended, {
+        ...before,
+        outcome: "cancelled",
+        endedAtMs: 8_200,
+        costMicros: ended?.costMicros,
+        restarts: ended?.restarts,
+      } as typeof ended);
+      const [restart, ...others] = ended?.restarts ?? [];
+      assert.lengthOf(others, 0);
+      assert.equal(restart?.startedAtMs, 5_000);
+      assert.deepEqual(restart?.runtime, { ...runtime, provider: "boat" });
+      assert.deepEqual(restart?.policy.grantRevisions, [{ grantId: grant.grantId, revision: 4 }]);
     }),
   );
 
@@ -161,7 +194,7 @@ it.layer(ComputeStore.layer.pipe(Layer.provide(Sqlite.layerMemory)))("run record
       });
       const local = RunAttemptId.make("local");
       yield* recordAttempt(store, { id: local, status: "completed", completedAt: null }, at(1));
-      yield* addRunJob(store, local, ComputeJobId.make("job"));
+      yield* addRunJob(store, ThreadId.make("local"), ComputeJobId.make("job"));
       assert.isNull(yield* store.runs.get(local));
     }),
   );

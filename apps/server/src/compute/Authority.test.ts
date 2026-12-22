@@ -463,111 +463,117 @@ it.effect("in Auto a thread has all of its own sandbox, and no machine or other 
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("lets threads in Auto and above create without a grant only while the budget says so", () =>
-  Effect.gen(function* () {
-    const { access, create, remove, resolve, store } = yield* family;
-    const adapterId = ComputeAdapterId.make("sbx:here");
-    yield* store.adapters.insert({
-      adapterId,
-      environmentId,
-      linkId: null,
-      provider: "sbx",
-      instanceId: ComputeProviderInstanceId.make("sbx"),
-      revision: 1,
-      name: "Docker",
-      enabled: true,
-      capabilities: ["create"],
-    });
-    const one = { cpuMillicores: 1, memoryBytes: 1, diskBytes: 1 };
-    const budget: ComputeBudget = {
-      policy: {
+it.effect(
+  "lets threads in Auto and above create without a grant only while the budget says so",
+  () =>
+    Effect.gen(function* () {
+      const { access, create, remove, resolve, store } = yield* family;
+      const adapterId = ComputeAdapterId.make("sbx:here");
+      yield* store.adapters.insert({
+        adapterId,
+        environmentId,
+        linkId: null,
+        provider: "sbx",
+        instanceId: ComputeProviderInstanceId.make("sbx"),
         revision: 1,
-        capMicros: 0,
-        startsAtMs: 0,
-        endsAtMs: 400_000,
-        maxTtlSeconds: 60,
-        quota: one,
-        rates: [{ adapterId, product: "small", hourlyMicros: 0 }],
-      },
-      reservedMicros: 0,
-      committedMicros: 0,
-    };
-    yield* store.budget.insert(budget);
-    const launched = ThreadId.make("launched");
-    const helper = ThreadId.make("helper");
-    const limited = ThreadId.make("limited");
-    const auto = ThreadId.make("auto");
-    const linked = ThreadId.make("linked");
-    const byAgent = { createdBy: "agent", creationSource: "mcp" } as const;
-    yield* create(launched, null, true, byAgent);
-    yield* create(limited, null, false);
-    yield* create(auto, null, true, { runtimeMode: "auto" });
-    yield* create(linked, null, true, {
-      linkOrigin: { sessionId: AuthSessionId.make("link"), label: "Other", access: "full-access" },
-    });
-    const scopes = (id: ThreadId) =>
-      resolve(id).pipe(Effect.map(({ grants }) => grants.map(({ scope }) => scope)));
-    const setTo = Effect.fnUntraced(function* (createWithoutAsking: ComputeAdapterId[]) {
-      const { version } = (yield* store.budget.get(1))!;
-      const policy = { ...budget.policy, createWithoutAsking };
-      assert.isTrue(yield* store.budget.replace({ ...budget, policy }, version));
-    });
-    assert.deepEqual(yield* scopes(launched), []);
-    assert.isUndefined(yield* access(launched));
+        name: "Docker",
+        enabled: true,
+        capabilities: ["create"],
+      });
+      const one = { cpuMillicores: 1, memoryBytes: 1, diskBytes: 1 };
+      const budget: ComputeBudget = {
+        policy: {
+          revision: 1,
+          capMicros: 0,
+          startsAtMs: 0,
+          endsAtMs: 400_000,
+          maxTtlSeconds: 60,
+          quota: one,
+          rates: [{ adapterId, product: "small", hourlyMicros: 0 }],
+        },
+        reservedMicros: 0,
+        committedMicros: 0,
+      };
+      yield* store.budget.insert(budget);
+      const launched = ThreadId.make("launched");
+      const helper = ThreadId.make("helper");
+      const limited = ThreadId.make("limited");
+      const auto = ThreadId.make("auto");
+      const linked = ThreadId.make("linked");
+      const byAgent = { createdBy: "agent", creationSource: "mcp" } as const;
+      yield* create(launched, null, true, byAgent);
+      yield* create(limited, null, false);
+      yield* create(auto, null, true, { runtimeMode: "auto" });
+      yield* create(linked, null, true, {
+        linkOrigin: {
+          sessionId: AuthSessionId.make("link"),
+          label: "Other",
+          access: "full-access",
+        },
+      });
+      const scopes = (id: ThreadId) =>
+        resolve(id).pipe(Effect.map(({ grants }) => grants.map(({ scope }) => scope)));
+      const setTo = Effect.fnUntraced(function* (createWithoutAsking: ComputeAdapterId[]) {
+        const { version } = (yield* store.budget.get(1))!;
+        const policy = { ...budget.policy, createWithoutAsking };
+        assert.isTrue(yield* store.budget.replace({ ...budget, policy }, version));
+      });
+      assert.deepEqual(yield* scopes(launched), []);
+      assert.isUndefined(yield* access(launched));
 
-    yield* setTo([adapterId]);
-    const allowed = { kind: "create" as const, adapterId, products: ["small"] };
-    assert.deepEqual(yield* scopes(launched), [allowed]);
-    assert.equal(yield* access(launched), "offered");
-    assert.deepEqual(yield* scopes(auto), [allowed]);
-    assert.equal(yield* access(auto), "offered");
-    for (const id of [limited, linked]) {
-      assert.deepEqual(yield* scopes(id), []);
-      assert.isUndefined(yield* access(id));
-    }
-    // A fork is a thread of its own, also once its source is gone. A side chat is not.
-    const lineage = {
-      rootThreadId: launched,
-      parentThreadId: launched,
-      relationshipToParent: "fork" as const,
-    };
-    const fork = ThreadId.make("fork");
-    const side = ThreadId.make("side");
-    const source = ThreadId.make("source");
-    yield* create(source, null, true, byAgent);
-    yield* setTo([]);
-    yield* create(fork, source, true, { lineage: { ...lineage, parentThreadId: source } });
-    yield* create(side, launched, true, { lineage: { ...lineage, sideChat: true } });
-    yield* setTo([adapterId]);
-    assert.deepEqual(yield* scopes(fork), [allowed]);
-    assert.deepEqual(yield* scopes(side), []);
-    yield* remove(source);
-    assert.deepEqual(yield* scopes(fork), [allowed]);
-    // The owner's children were recorded before this, without it. A new child inherits it.
-    assert.deepEqual(yield* scopes(child), [grant.scope]);
-    const parent = yield* resolve(launched);
-    yield* store.delegations.insert(delegation(parent, yield* create(helper, launched), 1_000));
-    assert.deepEqual(yield* scopes(helper), [allowed]);
+      yield* setTo([adapterId]);
+      const allowed = { kind: "create" as const, adapterId, products: ["small"] };
+      assert.deepEqual(yield* scopes(launched), [allowed]);
+      assert.equal(yield* access(launched), "offered");
+      assert.deepEqual(yield* scopes(auto), [allowed]);
+      assert.equal(yield* access(auto), "offered");
+      for (const id of [limited, linked]) {
+        assert.deepEqual(yield* scopes(id), []);
+        assert.isUndefined(yield* access(id));
+      }
+      // A fork is a thread of its own, also once its source is gone. A side chat is not.
+      const lineage = {
+        rootThreadId: launched,
+        parentThreadId: launched,
+        relationshipToParent: "fork" as const,
+      };
+      const fork = ThreadId.make("fork");
+      const side = ThreadId.make("side");
+      const source = ThreadId.make("source");
+      yield* create(source, null, true, byAgent);
+      yield* setTo([]);
+      yield* create(fork, source, true, { lineage: { ...lineage, parentThreadId: source } });
+      yield* create(side, launched, true, { lineage: { ...lineage, sideChat: true } });
+      yield* setTo([adapterId]);
+      assert.deepEqual(yield* scopes(fork), [allowed]);
+      assert.deepEqual(yield* scopes(side), []);
+      yield* remove(source);
+      assert.deepEqual(yield* scopes(fork), [allowed]);
+      // The owner's children were recorded before this, without it. A new child inherits it.
+      assert.deepEqual(yield* scopes(child), [grant.scope]);
+      const parent = yield* resolve(launched);
+      yield* store.delegations.insert(delegation(parent, yield* create(helper, launched), 1_000));
+      assert.deepEqual(yield* scopes(helper), [allowed]);
 
-    yield* store.grants.insert({
-      ...grant,
-      grantId: ComputeGrantId.make("created"),
-      threadId: launched,
-      scope: { kind: "sandbox", target: ref(target), roots, operations: ["bind", "exec"] },
-    });
-    assert.equal(yield* access(launched), "open");
-    assert.equal(yield* access(owner), "granted");
+      yield* store.grants.insert({
+        ...grant,
+        grantId: ComputeGrantId.make("created"),
+        threadId: launched,
+        scope: { kind: "sandbox", target: ref(target), roots, operations: ["bind", "exec"] },
+      });
+      assert.equal(yield* access(launched), "open");
+      assert.equal(yield* access(owner), "granted");
 
-    yield* setTo([]);
-    assert.deepEqual(yield* scopes(helper), []);
-    assert.deepEqual(
-      (yield* scopes(launched)).map(({ kind }) => kind),
-      ["sandbox"],
-    );
-    yield* setTo([adapterId]);
-    yield* TestClock.setTime(400_000);
-    assert.deepEqual(yield* scopes(helper), []);
-  }).pipe(Effect.provide(layer)),
+      yield* setTo([]);
+      assert.deepEqual(yield* scopes(helper), []);
+      assert.deepEqual(
+        (yield* scopes(launched)).map(({ kind }) => kind),
+        ["sandbox"],
+      );
+      yield* setTo([adapterId]);
+      yield* TestClock.setTime(400_000);
+      assert.deepEqual(yield* scopes(helper), []);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("lets any top-level thread of this server hold a machine, and no other thread", () =>

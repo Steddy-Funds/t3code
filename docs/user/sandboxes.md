@@ -99,7 +99,7 @@ Select the cube under an agent's reply to see that run: how long it took, where 
 
 **Run again in a new sandbox…** opens a new thread with the same message, model, files and skills. Change what you like, then send it. The first thread stays as it is. Attachments don't come along, so add them again. Phones and tablets show the details only.
 
-T3 Code keeps the files of ended runs for 14 days, and removes the oldest sooner when files and logs reach 5 GB together. Then you can't run it again or save its log, but its other details stay.
+T3 Code keeps the files of an ended run for 14 days, and its log until you delete the thread. When files and logs reach 5 GB together, the oldest files go first, and logs only when no files are left. Without its files you can't run it again, but its other details stay.
 
 ## Bring commits out
 

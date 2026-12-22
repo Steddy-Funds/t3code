@@ -8,9 +8,9 @@ import { attempt } from "./Failure.ts";
 import { entryBlobs, readBase } from "./Manifest.ts";
 import { runLogName } from "./RunLogs.ts";
 
-/** How long what an ended run left is kept: its log, and the files it started from. */
-const KEPT_MS = 14 * 24 * 60 * 60_000;
-/** And how much of it in all. */
+/** How long the files an ended run started from are kept. Its log has no such end. */
+const FILES_KEPT_MS = 14 * 24 * 60 * 60_000;
+/** How much of both is kept in all. */
 const KEPT_BYTES = 5 * 1024 ** 3;
 
 /** What a restore of the snapshot reads, with the size of each. Null for what is gone. */
@@ -30,9 +30,9 @@ export async function snapshotContents(blobs: Blobs, snapshot: ComputeSnapshotMa
 
 /**
  * Drops from before `beforeMs` the snapshots nothing names and the content nothing needs. What ended
- * runs left goes when its time is up or its thread is deleted, and before that when there is too much
- * of it: files before logs, and of each what does not fit after that of later runs. A run record
- * always keeps its list of files and its instructions, and a skill bundle its files.
+ * runs left goes when its thread is deleted, and before that when there is too much of it: files
+ * before logs, and of each what does not fit after that of later runs. Files also go when their time
+ * is up. A run record always keeps its list of files and its instructions, and a skill bundle its files.
  */
 export const removeUnused = Effect.fn("ComputeWorkspaces.removeUnused")(function* (
   store: Store,
@@ -49,9 +49,10 @@ export const removeUnused = Effect.fn("ComputeWorkspaces.removeUnused")(function
   for (const { value: snapshot } of yield* store.snapshots.inUse(beforeMs))
     for (const id of (yield* attempt(() => snapshotContents(blobs, snapshot))).keys()) used.add(id);
 
-  const { ended, sizeBytes: logBytes } = yield* removeLogs(store, logs, beforeMs - KEPT_MS);
+  const { ended, sizeBytes: logBytes } = yield* removeLogs(store, logs);
   let room = KEPT_BYTES - logBytes;
-  for (const digest of new Set(ended.flatMap(({ snapshots }) => snapshots))) {
+  const recent = ended.filter(({ endedAtMs }) => (endedAtMs ?? 0) > beforeMs - FILES_KEPT_MS);
+  for (const digest of new Set(recent.flatMap(({ snapshots }) => snapshots))) {
     const snapshot = yield* store.snapshots.get(digest);
     if (!snapshot) continue;
     const contents = yield* attempt(() => snapshotContents(blobs, snapshot.value));
@@ -64,11 +65,10 @@ export const removeUnused = Effect.fn("ComputeWorkspaces.removeUnused")(function
   yield* attempt(() => blobs.retain(used, beforeMs));
 });
 
-/** Returns the ended runs that still keep what they left, the last to end first. */
+/** Returns the ended runs of threads that still exist, the last to end first. */
 const removeLogs = Effect.fn("ComputeWorkspaces.removeLogs")(function* (
   store: Store,
   directory: string,
-  endedAfterMs: number,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   // Read before the runs, so that it names no log of a run that starts meanwhile.
@@ -76,7 +76,7 @@ const removeLogs = Effect.fn("ComputeWorkspaces.removeLogs")(function* (
     ? new Set(yield* fileSystem.readDirectory(directory))
     : new Set<string>();
   const runs = yield* store.runs.kept();
-  const ended = runs.filter(({ endedAtMs }) => endedAtMs !== null && endedAtMs > endedAfterMs);
+  const ended = runs.filter(({ endedAtMs }) => endedAtMs !== null);
   const going = runs.filter(({ endedAtMs }) => endedAtMs === null);
   for (const { attemptId } of going) names.delete(runLogName(attemptId));
   let sizeBytes = 0;

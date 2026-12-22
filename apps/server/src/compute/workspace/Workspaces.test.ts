@@ -291,7 +291,7 @@ describe("ComputeWorkspaces", () => {
         assert.isNotNull(yield* Effect.promise(() => blobs.size(later.digest)));
         assert.deepStrictEqual(NodeFS.readdirSync(logs), [NodePath.basename(log)]);
         assert.isNull(yield* store.snapshots.get(unnamed.digest));
-        // What an ended run left stays for two weeks. Its files go first when there is no room.
+        // An ended run's files stay for two weeks and go first when there is no room, its log last.
         const day = 24 * 60 * 60_000;
         const endedAtMs = 1e13;
         yield* store.runs.replace({ ...run, endedAtMs, outcome: "succeeded" }, 1);
@@ -302,7 +302,11 @@ describe("ComputeWorkspaces", () => {
         yield* clean(endedAtMs + 13 * day);
         assert.isNull(yield* workspaces.keptBytes(later));
         assert.isTrue(NodeFS.existsSync(log));
-        yield* clean(endedAtMs + 15 * day);
+        NodeFS.truncateSync(log, 3);
+        yield* clean(endedAtMs + 400 * day);
+        assert.strictEqual((yield* workspaces.runFile(run, "log"))?.sizeBytes, 3);
+        NodeFS.truncateSync(log, 5 * 1024 ** 3 + 1);
+        yield* clean(endedAtMs + 400 * day);
         assert.isNull(yield* workspaces.runFile(run, "log"));
         // The list of what it started from stays.
         assert.deepStrictEqual((yield* store.snapshots.get(later.digest))?.value, later);

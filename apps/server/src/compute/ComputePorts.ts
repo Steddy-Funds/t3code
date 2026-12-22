@@ -191,6 +191,8 @@ export interface ComputeBringRequest
     Partial<Pick<ComputeBringCommitsInput, "expectedHead" | "branch">> {
   /** What an agent calls its work. It names the thread's branch unless that has one. */
   readonly name?: string;
+  /** One of the thread's own branches, or words for a further one, which is then its newest. */
+  readonly layer?: string;
 }
 
 export interface ComputeChildWorkInput {

@@ -117,6 +117,8 @@ A sandbox isn't signed in to your Git server. T3 Code takes the commits out and 
 
 T3 Code only adds commits to that branch. If the agent rewrote commits that were already brought, or the branch is checked out somewhere, the commits go to a new branch beside it. Git hooks on your machine don't run. The agent can open and update a pull request from that branch, but can't merge it.
 
+For larger work, you can ask the agent for several pull requests on top of each other. Each gets a branch of its own. What you push yourself goes to the newest one.
+
 All commits stay behind if one of them holds a file such as `.env`, a changed submodule, or a new Git LFS file. The dialog names the file and can ask the agent to take it out. At most 100 commits go at once.
 
 If the sandbox has ended, you can still bring the commits from its last snapshot.

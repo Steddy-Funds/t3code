@@ -166,6 +166,7 @@ interface HarnessOptions {
   readonly git?: Partial<GitManager.GitManager["Service"]>;
   /** Makes the caller a thread in a sandbox, with its commits out on this branch or not at all. */
   readonly sandboxBranch?: string | null;
+  readonly earlierBranches?: readonly string[];
   readonly managedPolicy?: Parameters<typeof ServerSettings.layerTest>[1];
 }
 
@@ -223,6 +224,7 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
         uncommitted: 0,
         branch: sandboxBranch ?? "t3/not-out-yet",
         ...(sandboxBranch === null ? {} : { named: true as const }),
+        ...(options.earlierBranches && { earlier: options.earlierBranches }),
         branchState: "pushed",
         remote: "github.com/t3tools/t3code",
       },
@@ -1372,6 +1374,7 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
           const opened: Array<unknown> = [];
           const harness = yield* makeHarness({
             sandboxBranch,
+            earlierBranches: ["t3/billing"],
             thread: { ...makeThread([]), runtimeMode: "approval-required", branch: "main" },
             git: {
               createPullRequest: (input) =>
@@ -1404,6 +1407,8 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
           expect(yield* Ref.get(harness.commands)).toMatchObject([
             { number: 43, source: "created" },
           ]);
+          yield* harness.call("pull_request_create", { ...args, head: "t3/billing" });
+          expect(opened[1]).toMatchObject({ pushedBranch: "t3/billing" });
         }),
       );
 
@@ -1428,6 +1433,18 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
           ])
             expect((yield* comment(target).pipe(Effect.flip)).message).toContain(sandboxBranch);
           expect(asked).toEqual([43, 43]);
+
+          // In layers it reaches each layer's. Without a number that is the newest one's.
+          const layers = yield* makeHarness({
+            sandboxBranch,
+            earlierBranches: ["older-work"],
+            thread,
+            pullRequests,
+          });
+          asked.length = 0;
+          yield* layers.call("pull_request_respond", { body: "Done." });
+          yield* layers.call("pull_request_respond", { number: 41, body: "Done." });
+          expect(asked).toEqual([43, 41]);
 
           const none = yield* makeHarness({
             sandboxBranch,

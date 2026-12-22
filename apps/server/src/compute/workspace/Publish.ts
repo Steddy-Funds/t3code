@@ -54,6 +54,11 @@ function pushProblem(stderr: string): PushProblem {
   };
 }
 
+export const branchNamed = (words: string) => {
+  const name = sanitizeBranchFragment(words.replace(/^t3\//, "")).replaceAll("/", "-");
+  return `t3/${name.slice(0, 48).replace(/-+$/, "")}`;
+};
+
 /** The project's side of a thread's branch: its name, where it is and how it gets to the remote. */
 export const makePublish = Effect.gen(function* () {
   const driver = yield* GitVcsDriver;
@@ -69,8 +74,7 @@ export const makePublish = Effect.gen(function* () {
 
   /** `t3/` and a readable name no branch here or on a remote has yet. */
   const freeName = Effect.fn("ComputeWorkspaces.freeName")(function* (cwd: string, wanted: string) {
-    const words = sanitizeBranchFragment(wanted.replace(/^t3\//, "")).replaceAll("/", "-");
-    const name = `t3/${words.slice(0, 48).replace(/-+$/, "")}`;
+    const name = branchNamed(wanted);
     const refs = yield* run(cwd, [
       "for-each-ref",
       "--format=%(refname)",

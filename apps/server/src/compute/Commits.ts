@@ -10,8 +10,17 @@ import * as Effect from "effect/Effect";
 import type * as Semaphore from "effect/Semaphore";
 
 import type { ComputeActor, ComputeBringRequest, ComputeCommitsRequest } from "./ComputePorts.ts";
-import { failure, fingerprint, publicResult, readBinding, required, written } from "./Core.ts";
+import {
+  failure,
+  fingerprint,
+  ownBranches,
+  publicResult,
+  readBinding,
+  required,
+  written,
+} from "./Core.ts";
 import type { ControllerPorts } from "./Routing.ts";
+import { branchNamed } from "./workspace/Publish.ts";
 import { checkBound, isGone, workspaceAccess } from "./WorkspaceAccess.ts";
 
 type Bound = Pick<ComputeCommitsInput, "threadId" | "bindingRevision">;
@@ -19,6 +28,19 @@ type Bound = Pick<ComputeCommitsInput, "threadId" | "bindingRevision">;
 /** `own`, or the name beside it that the server chose because `own` was taken. */
 const isOwn = (branch: string, own: string) =>
   branch === own || (branch.startsWith(`${own}-`) && /^\d+$/.test(branch.slice(own.length + 1)));
+
+const settled = (work: ComputeWork | undefined) => (work?.named ? work.branch : undefined);
+
+/** The branch of its own that an agent means. A taken name got a number, and it may not say so. */
+function madeBefore(work: ComputeWork | undefined, layer: string) {
+  if (!work?.named) return undefined;
+  const branches = ownBranches(work);
+  const name = branchNamed(layer);
+  return (
+    branches.find((branch) => branch === layer || branch === name) ??
+    branches.find((branch) => isOwn(branch, name))
+  );
+}
 
 export function commitsOut(
   ports: ControllerPorts,
@@ -34,10 +56,10 @@ export function commitsOut(
     actor: ComputeActor,
     input: ComputeCommitsRequest,
   ) {
-    const { threadId, bindingRevision, branch } = input;
+    const { threadId, bindingRevision, branch, own } = input;
     const authority = yield* policy.resolve(actor, threadId);
     const person = actor.kind === "client";
-    if (!person && branch && !branch.startsWith("t3/"))
+    if (!person && branch && branch !== own && !branch.startsWith("t3/"))
       return yield* failure("denied", "permission");
     // An agent at work must hear that its newest commits are out of reach.
     const orSaved = person || input.orSaved === true;
@@ -83,10 +105,17 @@ export function commitsOut(
     yield* store.transaction(
       Effect.gen(function* () {
         const { row, status } = yield* readBinding(store, threadId, bindingRevision);
-        const kept = status.work?.named ? status.work.branch : undefined;
+        const kept = settled(status.work);
         // Commits came out while this ran, and settled another name.
         if (!row || (kept && kept !== branch && kept !== before)) return;
-        const work: ComputeWork = { ...seen, ...(brought || kept ? { named: true } : {}) };
+        const earlier = [...(status.work?.earlier ?? []), ...(kept ? [kept] : [])].filter(
+          (name) => name !== branch,
+        );
+        const work: ComputeWork = {
+          ...seen,
+          ...(brought || kept ? { named: true } : {}),
+          ...(earlier.length ? { earlier } : {}),
+        };
         if (status.work && fingerprint(work) === fingerprint(status.work)) return;
         yield* written(yield* store.bindings.replace({ ...status, work }, row.version));
       }),
@@ -117,18 +146,30 @@ export function commitsOut(
       uncommitted,
       branch,
       name,
+      layer,
       push,
     }: ComputeBringRequest,
   ) {
     const bound = { threadId, bindingRevision };
     const { status } = yield* readBinding(store, threadId, bindingRevision);
-    const own = yield* ownBranch(threadId, status.work, name);
-    const typed = branch === undefined || branch === own ? undefined : branch;
-    // A branch that was there before, or a second one a person names, stays theirs.
+    const before = settled(status.work);
+    const made = layer === undefined ? undefined : madeBefore(status.work, layer);
+    const own =
+      made ??
+      (yield* before !== undefined && layer !== undefined
+        ? workspaces.branchName(threadId, layer)
+        : ownBranch(threadId, status.work, name ?? layer));
+    // An agent that names a branch means that one, so its work never goes to one beside it.
+    const typed = made ?? (branch === own ? undefined : branch);
+    // A branch that was there before, or a second one a person names, stays theirs. What goes to
+    // an earlier layer changes nothing about the newest.
     const mine =
-      typed === undefined ||
-      isOwn(typed, own) ||
-      (!status.work?.named && (yield* workspaces.branch(threadId, typed)).branchState === "none");
+      made !== undefined
+        ? made === before
+        : typed === undefined ||
+          isOwn(typed, own) ||
+          (before === undefined &&
+            (yield* workspaces.branch(threadId, typed)).branchState === "none");
     const found = yield* read(actor, {
       ...bound,
       own,
@@ -140,10 +181,10 @@ export function commitsOut(
       ...(uncommitted === undefined ? {} : { uncommitted }),
     });
     if (!found.applied) return found;
-    const note = (before: string | undefined) =>
-      mine ? save(bound, before, found.branch, { ...found, commits: [] }, true) : Effect.void;
+    const note = (replaced: string | undefined) =>
+      mine ? save(bound, replaced, found.branch, { ...found, commits: [] }, true) : Effect.void;
     // The name is settled before a push that can take minutes.
-    yield* note(status.work?.named && own);
+    yield* note(before);
     if (!push) return found;
     const pushed = yield* workspaces.push(threadId, found);
     yield* note(found.branch);

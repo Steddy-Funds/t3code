@@ -2395,6 +2395,37 @@ it.effect("keeps the first name a thread's commits came out under, whoever gave 
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("an agent works in layers on branches the thread made", () =>
+  Effect.gen(function* () {
+    const { service } = yield* fixture([docker, boat]);
+    const { revision: bindingRevision } = yield* service.bind(owner, bind);
+    const bound = { threadId, bindingRevision };
+    const work = Effect.map(service.binding(owner, { threadId }), (status) => status.work);
+    const push = (layer?: string) =>
+      Effect.map(
+        service.bringCommits(owner, { ...bound, ...(layer && { layer }), push: true }),
+        ({ branch }) => branch,
+      );
+    assert.equal(yield* push(), "t3/thread");
+    assert.equal(yield* push("retries"), "t3/retries");
+    const layers = { branch: "t3/retries", earlier: ["t3/thread"], named: true as const };
+    assert.deepInclude(yield* work, layers);
+
+    // The newest layer stays the thread's branch, so work on top never lands in a lower one.
+    for (const [layer, branch] of [
+      ["t3/thread", "t3/thread"],
+      [undefined, "t3/retries"],
+      ["Retries", "t3/retries"],
+    ] as const)
+      assert.equal(yield* push(layer), branch);
+    yield* service.capture(owner, { ...bound, clientRequestId: "turn" });
+    assert.deepInclude(yield* work, layers);
+
+    // Only a branch the thread made is taken as it is. Any other name makes a new one.
+    assert.equal(yield* push("main"), "t3/main");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("goes on in a new sandbox from the last snapshot once the old one is gone", () =>
   Effect.gen(function* () {
     const { service, state, store } = yield* fixture([docker, boat]);

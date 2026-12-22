@@ -11,6 +11,8 @@ import {
   EnvironmentId,
   type AuthEnvironmentScope,
   type PreviewService,
+  PreviewTabId,
+  ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as NodeFSP from "node:fs/promises";
@@ -42,7 +44,12 @@ import * as BrowserRun from "./BrowserRun.ts";
 import * as DesktopBrowserChannel from "./DesktopBrowserChannel.ts";
 import * as PreviewManager from "./Manager.ts";
 import * as PreviewAgentActivity from "./PreviewAgentActivity.ts";
+import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import * as McpToolAccess from "../mcp/McpToolAccess.ts";
+import { liveThreadsLayer } from "../mcp/McpToolAccess.testkit.ts";
 import * as PreviewAutomationBroker from "../mcp/PreviewAutomationBroker.ts";
+import * as PreviewHandlers from "../mcp/toolkits/preview/handlers.ts";
+import { PreviewSnapshotToolkit, PreviewStandardToolkit } from "../mcp/toolkits/preview/tools.ts";
 import * as PreviewBrowser from "./PreviewBrowser.ts";
 import * as PreviewTunnel from "./PreviewTunnel.ts";
 import * as ServerBrowser from "./ServerBrowser.ts";
@@ -137,7 +144,6 @@ const serverBrowser = ServerBrowser.layer.pipe(
       endpoint: Effect.succeedNone,
       check: Effect.succeed({ _tag: "NotConfigured" } as const),
     }),
-    PreviewAutomationBroker.layer,
     DesktopBrowserChannel.layer,
     PreviewAgentActivity.layer,
     Layer.succeed(ServerEnvironment.ServerEnvironment, {
@@ -145,6 +151,7 @@ const serverBrowser = ServerBrowser.layer.pipe(
       getDescriptor: Effect.die("unused descriptor"),
     }),
   ]),
+  Layer.provideMerge(PreviewAutomationBroker.layer),
   Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-compute-browser-" })),
   Layer.provide(NodeCrypto.layer),
 );
@@ -514,6 +521,78 @@ it.layer(live, { excludeTestServices: true })("sandbox previews", (it) => {
       );
       assert.equal(yield* probe(foreign.service, []), `worker ${foreign.service.port},no cookie`);
       for (const decoy of [main, foreign.main, plain]) assert.equal(decoy.connections(), 0);
+    }),
+  );
+
+  it.effect("lets an agent look at the page its own sandbox serves, and at no other", () =>
+    Effect.gen(function* () {
+      const { services, manager, main, threadId, port, bind, startService } = yield* setup;
+      const browser = yield* Layer.build(serverBrowser).pipe(Effect.provide(services));
+      const other = yield* bind(ThreadId.make("other"));
+      const foreign = yield* startService(other.threadId, other.revision);
+      const foreignTab = yield* manager.open({
+        threadId: other.threadId,
+        url: `http://localhost:${foreign.service.port}/`,
+        runtime: "server",
+      });
+      const standard = yield* PreviewStandardToolkit.pipe(
+        Effect.provide(McpToolAccess.HandlersLayer.layer(PreviewHandlers.layerStandard)),
+      );
+      const snapshots = yield* PreviewSnapshotToolkit.pipe(
+        Effect.provide(McpToolAccess.HandlersLayer.layer(PreviewHandlers.layerSnapshot)),
+      );
+      const asAgent = <S extends { readonly encodedResult: unknown }, E, R, E2, R2>(
+        call: Effect.Effect<Stream.Stream<S, E, R>, E2, R2>,
+      ) =>
+        Stream.unwrap(call).pipe(
+          Stream.runCollect,
+          Effect.map((results) => Object(results.at(-1)?.encodedResult)),
+          Effect.provideService(McpInvocationContext.McpInvocationContext, {
+            compute: "bound",
+            environmentId: EnvironmentId.make("compute-preview"),
+            requestNamespace: "agent",
+            thread: {
+              threadId,
+              providerSessionId: "agent",
+              providerInstanceId: ProviderInstanceId.make("codex"),
+            },
+            client: undefined,
+            capabilities: new Set(["preview"] as const),
+            issuedAt: 1,
+          }),
+          Effect.provide(Layer.merge(liveThreadsLayer, Layer.succeedContext(browser))),
+          Effect.timeout("20 seconds"),
+        );
+      const open = (page: Parameters<typeof standard.handle<"preview_open">>[1]) =>
+        asAgent(standard.handle("preview_open", page));
+      const look = (page: Parameters<typeof snapshots.handle<"preview_snapshot">>[1]) =>
+        asAgent(snapshots.handle("preview_snapshot", page));
+      const servedOn = (port: number) => ({ kind: "environment-port" as const, port });
+
+      const title = `worker ${port},no cookie`;
+      const opened = yield* open({ target: { ...servedOn(port), path: "/probe" } });
+      assert.deepInclude(opened, { url: `http://localhost:${port}/probe`, title });
+      // Downloads name files of the machine the browser is on, and profiles are its user's.
+      assert.notProperty(opened, "downloads");
+      assert.notProperty(opened, "profiles");
+      const seen = yield* look({ includeImage: true });
+      assert.deepInclude(seen, { title });
+      assert.match(seen.screenshot.data, /^iVBOR/);
+
+      for (const [attempt, reason] of [
+        [open({ url: "https://example.com/" }), "only what the sandbox serves"],
+        [open({ target: servedOn(foreign.service.port) }), "failed: ERR_SOCKS_CONNECTION_FAILED"],
+        [
+          open({ target: servedOn(foreign.service.port), reuseExistingTab: false }),
+          "runs no service",
+        ],
+        [look({ tabId: PreviewTabId.make(foreignTab.tabId) }), "was not found"],
+        [look({ save: true }), "includeImage=true without save"],
+      ] as const) {
+        const error = yield* attempt.pipe(Effect.asVoid, Effect.flip);
+        assert.include(error.message, reason);
+      }
+      for (const decoy of [main, foreign.main]) assert.equal(decoy.connections(), 0);
     }),
   );
 

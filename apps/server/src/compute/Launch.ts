@@ -95,6 +95,7 @@ export function computeInstructions(context: ComputeSessionContext) {
     "If the worker is unavailable, report the failure and stop. An authorized raw exec runs with the host user’s full shell privileges. File roots constrain file tools only.",
     "Other threads can work in this sandbox too. Keep to your own `roots`, and stop only processes you started.",
     "A restart of T3 or of the sandbox ends every running job and service. Files and commits stay.",
+    "To look at a page you serve here, start its server with compute_service, call preview_open with that port as `target`, then preview_snapshot with includeImage=true. The user sees the same tab. It opens only this sandbox's localhost, and `save` and preview_status do not work here.",
     "Read a file attached to a message with compute_read, at the path the message gives, even outside the roots. Before you change files in a subfolder, read its own AGENTS.md or CLAUDE.md: only those of the roots are below.",
     "Work leaves the sandbox in three steps: commit (Git has the user's name and email if their machine has them, so set neither; if a commit fails without them, ask the user for both), call push_compute_commits, then open the pull request with pull_request_create. `git push`, `gh` and any other login do not work here.",
     machines?.length

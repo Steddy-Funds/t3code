@@ -71,6 +71,8 @@ After a restart or a dropped connection, T3 Code reconnects to a sandbox that st
 
 Pages the agent serves on `localhost` in the sandbox open in the [built-in browser](./browser.md). In the desktop and mobile apps, open the page in a new tab after the agent restarts its server.
 
+Ask the agent to look at its page, and it opens the page in the browser on the T3 Code server and sees it as you do, in a tab of the same thread. It can open only what its own sandbox serves. It can't click, type or upload there, and it can't send you the picture, so look at the tab yourself.
+
 ## Let agents move themselves
 
 With **Create without asking** on, tell the agent in any thread with full access to do its work in a sandbox. It joins one that runs already and has room, in a folder of its own, or creates one within your spending limits. Then it goes on with the task there. Ask for a new sandbox if you want one for this thread alone. It starts from the project's current commit, so have it commit what it needs first.

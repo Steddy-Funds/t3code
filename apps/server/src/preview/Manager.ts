@@ -146,6 +146,16 @@ export const loopbackUrl = (rawUrl: string) => {
   return local ? url : null;
 };
 
+/** The page of a dev server on `port`, as the thread that runs it names it. */
+export const localPageUrl = (target: {
+  readonly port: number;
+  readonly protocol?: "http" | "https" | undefined;
+  readonly path?: string | undefined;
+}) => {
+  const path = target.path ?? "";
+  return `${target.protocol ?? "http"}://localhost:${target.port}${path.startsWith("/") || path === "" ? path : `/${path}`}`;
+};
+
 const SANDBOX_HOST = "sandbox.invalid";
 
 /**

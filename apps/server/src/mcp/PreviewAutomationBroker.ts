@@ -541,7 +541,12 @@ export const make = Effect.gen(function* PreviewAutomationBrokerMake() {
       const assignmentKey = hostAssignmentKey(input.scope);
       const assigned = assignments.get(assignmentKey);
       const assignedConnection = assigned ? current.clients.get(assigned.clientId) : undefined;
-      const hasLiveAssignment = assignedConnection?.environmentId === input.scope.environmentId;
+      // Only the server's own browser reaches a sandbox and keeps its tabs apart from this machine.
+      const mayHost = (host: ClientConnection) =>
+        host.environmentId === input.scope.environmentId &&
+        (!McpInvocationContext.isComputeBound(input.scope.compute) ||
+          host.clientId === SERVER_BROWSER_AUTOMATION_CLIENT_ID);
+      const hasLiveAssignment = assignedConnection !== undefined && mayHost(assignedConnection);
       // Pin interactions to one desktop runtime so cookie/DOM state cannot jump between hosts.
       const ownsTargetTab = (host: ClientConnection, visibleOnly = false) =>
         host.liveTabs.some(
@@ -556,11 +561,7 @@ export const make = Effect.gen(function* PreviewAutomationBrokerMake() {
           : hasLiveAssignment
             ? undefined
             : Array.from(current.clients.values())
-                .filter(
-                  (host) =>
-                    host.environmentId === input.scope.environmentId &&
-                    supportsOperation(host, input.operation),
-                )
+                .filter((host) => mayHost(host) && supportsOperation(host, input.operation))
                 .sort(
                   (left, right) =>
                     Number(input.tabId !== undefined && ownsTargetTab(right)) -

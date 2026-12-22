@@ -304,6 +304,8 @@ const ownBranch = new Set([
   "ci_logs",
 ]);
 export const isOwnBranchTool = (name: string) => ownBranch.has(name);
+/** In a sandbox they show the pages it serves, and no other `preview_` tool is offered. */
+const ownPage = new Set(["preview_open", "preview_snapshot"]);
 const ownThread = new Set([
   "orchestrator_capabilities",
   "t3_thread_launch",
@@ -321,4 +323,5 @@ export const isBoundTool = (name: string, own: boolean) =>
   isComputeTool(name) ||
   isDelegationTool(name) ||
   isOwnBranchTool(name) ||
+  ownPage.has(name) ||
   (own && ownThread.has(name));

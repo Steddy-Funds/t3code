@@ -180,6 +180,8 @@ const DESKTOP_PAINT_CAPTURE = {
 const REVEAL_VIEWER_WAIT_MS = 1000;
 // A desktop panel's shown report waits on the renderer's layout, which a busy machine can push past a second.
 const REVEAL_DESKTOP_SHOWN_WAIT_MS = 3000;
+const isBrowserInstalling = Schema.is(PreviewBrowser.PreviewBrowserInstallingError);
+
 const NOT_VISIBLE_REASON =
   "No client has this tab on screen: the user is not looking at this thread, or its browser panel shows something else. The tab stays in this thread's browser panel. If the user should see it, tell them to open it there; opening it again will not show it.";
 
@@ -1474,7 +1476,13 @@ const make = Effect.gen(function* () {
       return context;
     } catch (cause) {
       await release();
-      throw cause;
+      if (isBrowserInstalling(cause)) throw cause;
+      runFork(Effect.logWarning("no browser for a sandboxed thread", { threadId, cause }));
+      // An agent in the sandbox reads this, and the cause can name files of this machine.
+      throw new ServerBrowserPage.ServerBrowserOperationError({
+        tag: "PreviewAutomationExecutionError",
+        message: "The browser on the T3 Code server did not start.",
+      });
     }
   };
 
@@ -2634,10 +2642,9 @@ const make = Effect.gen(function* () {
   const resolveNavigationUrl = (input: PreviewAutomationNavigateInput) => {
     if (input.url !== undefined) return normalizePreviewUrl(input.url);
     const target = input.target!;
-    if (target.kind === "url") return normalizePreviewUrl(target.url);
-
-    const path = target.path ?? "";
-    return `${target.protocol ?? "http"}://localhost:${target.port}${path.startsWith("/") || path === "" ? path : `/${path}`}`;
+    return target.kind === "url"
+      ? normalizePreviewUrl(target.url)
+      : PreviewManager.localPageUrl(target);
   };
 
   /** A pending dialog also leaves the probe unanswered, but its script is waiting, not stuck. */

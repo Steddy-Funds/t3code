@@ -15,6 +15,8 @@ import {
   type ComputeSessionContext,
 } from "@t3tools/contracts";
 import * as CodexClient from "effect-codex-app-server/client";
+import { McpSchema, McpServer } from "effect/ai";
+import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -187,10 +189,25 @@ it.effect("gets the sandbox tools from T3's own MCP server and reads a file thro
         getDescriptor: Effect.die("unused"),
       }),
     );
+    const pictured = Layer.effectDiscard(
+      Effect.flatMap(McpServer.McpServer, (server) =>
+        // oxlint-disable-next-line t3code/no-raw-mcp-registration -- It stands in for a tool that answers with a picture.
+        server.addTool({
+          tool: new McpSchema.Tool({ name: "preview_snapshot", inputSchema: { type: "object" } }),
+          annotations: Context.empty(),
+          handle: () =>
+            Effect.succeed(
+              new McpSchema.CallToolResult({
+                content: [{ type: "image", data: Uint8Array.of(1, 2, 3), mimeType: "image/png" }],
+              }),
+            ),
+        }),
+      ),
+    );
     const reads: unknown[] = [];
     const sent: unknown[] = [];
     const server = McpHttpServer.layerMcpTransport(
-      Layer.merge(McpHttpServer.layerToolSearch, McpHttpServer.layerComputeTools),
+      Layer.mergeAll(McpHttpServer.layerToolSearch, McpHttpServer.layerComputeTools, pictured),
     ).pipe(
       Layer.provide(Layer.succeed(ComputeStore, store)),
       Layer.provide(
@@ -263,6 +280,10 @@ it.effect("gets the sandbox tools from T3's own MCP server and reads a file thro
     assert.include(JSON.stringify(reply.contentItems), "guest marker");
     assert.deepEqual(reads, [
       { actor: { kind: "thread", threadId }, operation: { kind: "read", path: "marker" } },
+    ]);
+    const snapshot = { ...call, callId: "look", tool: "preview_snapshot", arguments: {} };
+    assert.deepEqual((yield* bridge.call(snapshot)).contentItems, [
+      { type: "inputImage", imageUrl: "data:image/png;base64,AQID" },
     ]);
     const cut = yield* bridge.call({
       ...call,

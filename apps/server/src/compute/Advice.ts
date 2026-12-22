@@ -6,7 +6,6 @@ import type {
   ComputeProvider,
   ComputeResources,
   ComputeTargetRef,
-  ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -25,7 +24,7 @@ const usd = (micros: number) => micros / 1_000_000;
 const reasonOf = ({ shared, distinctThreads }: ComputeEligibility, current: boolean) => {
   if (current) return "This thread works here.";
   if (shared)
-    return "It runs for another thread and has room. This thread would get a folder of its own there.";
+    return "Use this one. This thread gets a new folder of its own there, with its own project. It does not touch the other thread's files.";
   return distinctThreads
     ? "This thread may use it. Other threads work there too."
     : "This thread may use it, and no thread works there now.";
@@ -38,9 +37,6 @@ export interface ComputeAdvice {
       readonly name: string;
       readonly provider: ComputeProvider;
       readonly reason: string;
-      /** Of a thread that works in it. Absent while no thread works there. */
-      readonly project?: string;
-      readonly sameProject?: boolean;
       readonly readingAgeSeconds: number;
       readonly threads: number;
       readonly threadsOnHost?: number;
@@ -64,7 +60,7 @@ export interface ComputeAdvice {
 
 /** What T3 would choose for a thread, best first, and what a new sandbox would cost it. */
 export function advice(
-  { store, policy, workspaces }: ControllerPorts,
+  { store, policy }: ControllerPorts,
   list: (
     actor: ComputeActor,
     input: ComputeListInput,
@@ -79,41 +75,32 @@ export function advice(
     const now = yield* Clock.currentTimeMillis;
     const current = (yield* readBinding(store, threadId)).status.binding?.target;
     const { items } = inventoryView(yield* observe(store));
-    const projectOf = (id: ThreadId) =>
-      workspaces.project(id).pipe(Effect.orElseSucceed(() => null));
-    const own = yield* projectOf(threadId);
-    const sandboxes = yield* Effect.forEach(listed, (option) =>
-      Effect.gen(function* () {
-        const { target, available, activeJobs, distinctThreads, roots, operations } = option;
-        const { environmentId, provider, cost, sample, expiresAtMs } = target;
-        const beside = items.filter(
-          (item) =>
-            item.target.environmentId === environmentId && item.target.provider === provider,
-        );
-        const [holder] = items.find((item) => sameTarget(item.target, target))?.threadIds ?? [];
-        const project = holder ? yield* projectOf(holder) : null;
-        return {
-          target: ref(target),
-          name: target.name,
-          provider,
-          reason: reasonOf(option, current !== undefined && sameTarget(current, target)),
-          ...(project && { project: project.title, sameProject: project.id === own?.id }),
-          readingAgeSeconds: Math.round((now - sample.receivedAtMs) / 1000),
-          available,
-          activeJobs,
-          threads: distinctThreads,
-          // Each Boat sandbox has a machine of its own, so only Docker's share one.
-          ...(provider === "sbx" && {
-            threadsOnHost: new Set(beside.flatMap((item) => item.threadIds)).size,
-          }),
-          hourlyUsd: cost.kind === "metered" ? usd(cost.hourlyMicros) : 0,
-          ...(expiresAtMs !== null && { endsAtMs: expiresAtMs }),
-          ...(option.shared && { shared: option.shared }),
-          roots,
-          operations,
-        };
-      }),
-    );
+    const sandboxes = listed.map((option) => {
+      const { target, available, activeJobs, distinctThreads, roots, operations } = option;
+      const { environmentId, provider, cost, sample, expiresAtMs } = target;
+      const beside = items.filter(
+        (item) => item.target.environmentId === environmentId && item.target.provider === provider,
+      );
+      return {
+        target: ref(target),
+        name: target.name,
+        provider,
+        reason: reasonOf(option, current !== undefined && sameTarget(current, target)),
+        readingAgeSeconds: Math.round((now - sample.receivedAtMs) / 1000),
+        available,
+        activeJobs,
+        threads: distinctThreads,
+        // Each Boat sandbox has a machine of its own, so only Docker's share one.
+        ...(provider === "sbx" && {
+          threadsOnHost: new Set(beside.flatMap((item) => item.threadIds)).size,
+        }),
+        hourlyUsd: cost.kind === "metered" ? usd(cost.hourlyMicros) : 0,
+        ...(expiresAtMs !== null && { endsAtMs: expiresAtMs }),
+        ...(option.shared && { shared: option.shared }),
+        roots,
+        operations,
+      };
+    });
     const { grants } = yield* policy.resolve(actor, threadId);
     const next = grants.some(({ scope }) => scope.kind === "create")
       ? yield* nextSandbox(store, threadId)

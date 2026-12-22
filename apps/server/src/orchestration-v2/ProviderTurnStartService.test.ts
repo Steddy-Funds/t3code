@@ -1384,6 +1384,41 @@ effectIt.effect.each([{ to: "a sandbox" }, { to: "this machine" }])(
     }).pipe(Effect.provide(layerEmptyStore)),
 );
 
+effectIt.effect.each([{ held: true }, { held: false }])(
+  "starts on this machine after a return meanwhile, unless it was held: $held",
+  ({ held }) =>
+    Effect.gen(function* () {
+      const harness = yield* sandboxHarness({});
+      const store = yield* ComputeStore;
+      const sandboxed = harness.projection();
+      const threadId = sandboxed.thread.id;
+      harness.resolveRuntimePolicy.mockImplementationOnce(() =>
+        Effect.gen(function* () {
+          const row = yield* store.bindings.get(threadId);
+          yield* store.bindings.replace({ threadId, revision: 2, binding: null }, row!.version);
+          if (held)
+            harness.setProjection({
+              ...sandboxed,
+              runs: sandboxed.runs.map((run) => ({ ...run, heldForPerson: true as const })),
+            });
+          return { cwd: "/tmp", runtimeMode: "full-access" } as never;
+        }).pipe(Effect.orDie),
+      );
+      harness.resolveRuntimePolicy.mockReturnValue(
+        Effect.succeed({ cwd: "/tmp", runtimeMode: "full-access" } as never),
+      );
+
+      yield* Effect.exit(harness.start);
+
+      const { turnItems } = harness.projection();
+      expect(harness.open.mock.calls).toMatchObject(
+        held ? [] : [[{ runtimePolicy: { cwd: "/tmp" } }]],
+      );
+      const failure = turnItems.find((item) => item.type === "error");
+      expect(failure?.type === "error" && failure.failure.class).toBe(held && "validation_error");
+    }).pipe(Effect.provide(layerEmptyStore)),
+);
+
 const reportFile = (id: string): ChatAttachment => ({
   type: "file",
   id,

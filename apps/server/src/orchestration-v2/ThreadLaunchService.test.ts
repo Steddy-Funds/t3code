@@ -161,6 +161,7 @@ interface HarnessOptions {
   readonly serverSettings?: Parameters<typeof ServerSettings.layerTest>[0];
   readonly getLaunchSettings?: ServerSettings.ServerSettingsService["Service"]["getSettings"];
   readonly providers?: ReadonlyArray<ServerProvider>;
+  readonly refreshedProviders?: ReadonlyArray<ServerProvider>;
   readonly git?: Partial<GitWorkflow.GitWorkflowService["Service"]>;
   readonly dispatch?: (
     command: Parameters<ThreadManagement.ThreadManagementService["Service"]["dispatch"]>[0],
@@ -271,7 +272,7 @@ function makeHarness(options: HarnessOptions = {}) {
       generateBranchName,
     }),
     layerServerSettings,
-    ProviderRegistryMock.layer(options.providers),
+    ProviderRegistryMock.layer(options.providers, options.refreshedProviders),
     options.taskFolders ??
       Layer.mock(TaskFolders.TaskFolders)({ plan: () => Effect.succeed(null) }),
     options.managedFolders ??
@@ -3445,13 +3446,16 @@ it.effect.each([{ requested: "werkstatt/baseline", blocking: "werkstatt" }])(
     }),
 );
 
-const layerStarts = (startSandbox: ComputeService["Service"]["startSandbox"]) => {
+const layerStarts = (
+  startSandbox: ComputeService["Service"]["startSandbox"],
+  parentFiles: ComputeService["Service"]["parentFiles"] = () => Effect.succeed(null),
+) => {
   const dropSandbox = vi.fn(() => Effect.void);
   const layer = layerStub({
     startPlace: () => Effect.succeed({ default: "sandbox" as const }),
     binding: (_, { threadId }) => Effect.succeed({ threadId, revision: 0, binding: null }),
     bound: () => Effect.succeed(false),
-    parentFiles: () => Effect.succeed(null),
+    parentFiles,
     startSandbox,
     dropSandbox,
   });
@@ -3594,10 +3598,13 @@ it.effect(
   "runs the message of a failed new sandbox here once a person took the thread back",
   () => {
     const made: Array<unknown> = [];
-    const { layer: compute, dropSandbox } = layerStarts(({ source }) => {
-      made.push(source);
-      return Effect.fail(cannotStart({ reason: "no_room" }));
-    });
+    const { layer: compute, dropSandbox } = layerStarts(
+      ({ source }) => {
+        made.push(source);
+        return Effect.fail(cannotStart({ reason: "no_room" }));
+      },
+      () => Effect.succeed("d".repeat(64)),
+    );
     const harness = makeHarness({
       adapters: [{ ...adapter, computeV1: true }],
       compute,
@@ -3615,8 +3622,14 @@ it.effect(
         }),
         place: "sandbox",
       });
-      const [failed] = (yield* awaitRunStatus(threadId, "failed")).runs;
+      const { runs: launched, turnItems } = yield* awaitRunStatus(threadId, "failed");
+      const [failed] = launched;
       if (!failed) return assert.fail("expected the failed run");
+      // It works from another thread's files, so that thread's agent reads why.
+      assert.match(
+        latestRootProviderFailure(failed, turnItems)?.message ?? "",
+        /no room for another sandbox.*Isolation "shared"/,
+      );
       const event = {
         id: EventId.make("event:launch:left"),
         type: "run.updated" as const,
@@ -3663,6 +3676,7 @@ it.effect("gives up a failed sandbox for this machine, without what agents wrote
   return Effect.gen(function* () {
     const launches = yield* ThreadLaunch.ThreadLaunchService;
     const threads = yield* ThreadManagement.ThreadManagementService;
+    const events = yield* EventSink.EventSinkV2;
     const { threadId, projection } = yield* launches.launch({
       ...launchInput({
         command: "command:launch:held",
@@ -3713,8 +3727,67 @@ it.effect("gives up a failed sandbox for this machine, without what agents wrote
         ["queued", true],
       ],
     );
+    // A completed turn lets the other messages without a person through, not these.
+    const now = yield* DateTime.now;
+    yield* events.write({
+      events: [
+        {
+          id: EventId.make("event:launch:held:completed"),
+          type: "run.updated",
+          threadId,
+          runId: runs[0]!.id,
+          occurredAt: now,
+          payload: { ...runs[0]!, status: "completed", startedAt: now, completedAt: now },
+        },
+      ],
+    });
+    yield* threads.streamStoredEventsFrom({ threadId }).pipe(
+      Stream.filter(
+        ({ event }) =>
+          event.type === "run.updated" &&
+          event.payload.id === runs[1]!.id &&
+          event.payload.status === "starting",
+      ),
+      Stream.runHead,
+    );
+    const after = yield* threads.getThreadProjection(threadId);
+    assert.deepInclude(after.runs[2], { status: "queued", queueHeld: true });
   }).pipe(Effect.provide(harness.layer));
 });
+
+it.effect(
+  "makes no sandbox for an agent whose version it has to look up first and is too old",
+  () => {
+    const making = vi.fn(() => Effect.succeed({}));
+    const provider = (installedVersion: string | null) =>
+      ({ instanceId: modelSelection.instanceId, installedVersion, version: null }) as never;
+    const harness = makeHarness({
+      adapters: [{ ...adapter, computeV1: true }],
+      compute: layerStarts(making).layer,
+      git: sandboxGit,
+      providers: [provider(null)],
+      refreshedProviders: [provider("0.177.4")],
+    });
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const { threadId } = yield* launches.launch({
+        ...launchInput({
+          command: "command:launch:old-agent",
+          thread: "thread:launch:old-agent",
+          message: "First message",
+        }),
+        place: "sandbox",
+      });
+      const { turnItems } = yield* awaitRunStatus(threadId, "failed");
+      const item = turnItems.find(({ type }) => type === "error");
+      assert.equal(
+        item?.type === "error" && item.failure.sandbox?.problem?.reason,
+        "agent_version",
+      );
+      expect(making).not.toHaveBeenCalled();
+    }).pipe(Effect.provide(harness.layer));
+  },
+);
 
 it.effect("gives up a sandbox that is being made, for this machine", () => {
   const making = Deferred.makeUnsafe<void>();

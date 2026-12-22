@@ -3142,14 +3142,14 @@ it.effect(
         scopes: ["orchestration:read", "filesystem:read", "compute:admin"],
       };
       const denied = [
-        service.run(other, run),
-        service.run(reader, run),
-        service.runs(other, { threadId }),
-        service.runFile(other, file),
-        service.runFile(reader, file),
-        service.runFile(admin, { ...file, threadId: otherId }),
+        Effect.flip(service.run(other, run)),
+        Effect.flip(service.run(reader, run)),
+        Effect.flip(service.runs(other, { threadId })),
+        Effect.flip(service.runFile(other, file)),
+        Effect.flip(service.runFile(reader, file)),
+        Effect.flip(service.runFile(admin, { ...file, threadId: otherId })),
       ];
-      for (const read of denied) assert.equal((yield* read.pipe(Effect.flip)).code, "denied");
+      for (const refused of denied) assert.equal((yield* refused).code, "denied");
       assert.equal(
         (yield* service.run(other, { ...run, threadId: otherId }).pipe(Effect.flip)).code,
         "not_found",

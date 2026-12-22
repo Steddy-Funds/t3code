@@ -46,5 +46,8 @@ describe("relocation", () => {
 });
 
 it("tells an agent of the end 30 and 10 minutes before", () => {
-  assert.deepEqual([31, 30, 11, 10, 1].map((left) => noticesDue(minutes(left))), [0, 1, 1, 2, 2]);
+  assert.deepEqual(
+    [31, 30, 11, 10, 1].map((left) => noticesDue(minutes(left))),
+    [0, 1, 1, 2, 2],
+  );
 });

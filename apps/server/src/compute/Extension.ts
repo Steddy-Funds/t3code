@@ -130,7 +130,7 @@ export function extension(ports: ControllerPorts, refusals: Refusals) {
   ) {
     const { value: receipt, version } = yield* required(yield* store.operations.get(operationId));
     const more = yield* moreTime(store, target, receipt);
-    if (!more || "problem" in more) return more;
+    if (!more || !("untilMs" in more)) return more;
     const { untilMs, before, next } = more;
     if (next) {
       const added = next.reservedMicros - before.reservedMicros;

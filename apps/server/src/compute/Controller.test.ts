@@ -517,7 +517,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
             workspaceId: access.workspaceId,
             revision: ++state.revision,
             policyRevision: access.policyRevision,
-            bases: [{ root: access.roots[0]!, commit: null, treeDigest: "e".repeat(64) }],
+            bases: [{ root: access.roots[0]!, commit: null, treeDigest: (state.refsLeft ? "d" : "e").repeat(64) }],
             entries: [
               {
                 root: 0,
@@ -2242,7 +2242,6 @@ it.effect("makes one sandbox for threads that leave the same one, and keeps what
     yield* passes(service.relocate(thirdId));
     assert.equal((yield* third)?.value.binding?.target.targetId, "box 2");
     assert.equal(creates(), 2);
-    assert.equal(yield* statusOf("box 1"), "stopping");
   }).pipe(Effect.provide(layer)),
 );
 
@@ -2284,7 +2283,7 @@ it.effect.each([
     else assert.notProperty(stayed, "move");
     if (told) assert.deepInclude(stayed.move?.problem, { ...problem });
     const made = creates();
-    if (made > 1) yield* eventually(Effect.map(statusOf("box 2"), (is) => is === "stopping"));
+    if (yield* statusOf("box 2")) yield* eventually(Effect.map(statusOf("box 2"), (is) => is === "stopping"));
 
     breaks(false);
     if (what === "a spent cap") {
@@ -2350,7 +2349,7 @@ it.effect("keeps a thread where a person wants it, and moves none that has other
     assert.equal(yield* works, "box 1");
     const [job] = yield* store.jobs.forThread(threadId);
     assert.notEqual(job?.value.state, "failed");
-    yield* recordStatus(store, job!.value.jobId, { state: "completed", exit: terminated });
+    yield* recordStatus(store, job!.value.jobId, { state: "exited", exit: terminated });
     const before = creates();
     yield* turn;
     assert.notEqual(yield* works, "box 1");

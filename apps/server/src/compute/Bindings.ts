@@ -408,7 +408,14 @@ export function bindings(
         // Taken back, or ended, which leaves nothing to plan.
         if (over || !status.move || status.move.problem)
           return yield* failure("stale_binding", "workspace");
-        if (!(yield* isQuiet(ports, prior, input.quietSinceMs, input.turnWaits ? threadId : undefined)))
+        if (
+          !(yield* isQuiet(
+            ports,
+            prior,
+            input.quietSinceMs,
+            input.turnWaits ? threadId : undefined,
+          ))
+        )
           return yield* failure("busy", "workspace");
       } else if (!over) {
         if (!input.acceptRecoveryGap || actor.kind !== "client")

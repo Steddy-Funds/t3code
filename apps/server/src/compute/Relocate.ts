@@ -81,11 +81,11 @@ export const movesByItself = Effect.fn("ComputeRelocate.movesByItself")(function
 export const readRelocation = Effect.fn("ComputeRelocate.read")(function* (
   { store, policy }: Pick<ControllerPorts, "store" | "policy">,
   refusals: Refusals,
-  { threadId, binding, stays, move, switching }: ComputeBindingStatus,
+  { threadId, binding, stays, move }: ComputeBindingStatus,
   failedAtMs: number | null,
 ) {
   if (binding?.state !== "bound" || binding.emptiedAtMs !== undefined) return null;
-  if ((move && !move.problem) || (switching && !switching.problem)) return null;
+  if (move && !move.problem) return null;
   const { target: at, workspaceId } = binding;
   const target = (yield* store.targets.get(at.targetId))?.value;
   const now = yield* Clock.currentTimeMillis;

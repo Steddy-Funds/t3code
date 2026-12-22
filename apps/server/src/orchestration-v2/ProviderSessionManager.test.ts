@@ -1178,6 +1178,68 @@ it.effect(
     }),
 );
 
+it.effect("ProviderSessionManagerV2 runs shared sessions beside a thread in a sandbox", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    yield* Effect.gen(function* () {
+      const { bindings } = yield* ComputeStore.ComputeStore;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      const providerInstanceId = modelSelection.instanceId;
+      const shared = idAllocator.derive.providerSession({ providerInstanceId });
+      const open = Effect.fn(function* (threadId: ThreadId, binding?: ComputeBinding) {
+        const providerSessionId = binding
+          ? idAllocator.derive.sandboxSession({ providerInstanceId, threadId })
+          : shared;
+        const compute = binding && { binding, grants: [], instructions: "", skillIndex: "" };
+        yield* manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy: compute ? { ...runtimePolicy, cwd: null, compute } : runtimePolicy,
+        });
+        const { openCount, closeCount } = yield* Ref.get(state);
+        return [openCount, closeCount];
+      });
+      const [first, second, moving] = ["first", "second", "moving"].map((name) =>
+        ThreadId.make(`thread-beside-sandbox-${name}`),
+      ) as [ThreadId, ThreadId, ThreadId];
+      for (const threadId of [first, second, moving])
+        yield* eventSink.write({
+          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+        });
+
+      assert.deepEqual(yield* open(first), [1, 0]);
+      assert.deepEqual(yield* open(moving), [1, 0]);
+      const binding = sandboxBinding(moving);
+      yield* bindings.insert({ threadId: moving, revision: 1, binding });
+      yield* manager.detach({ providerSessionId: shared, threadId: moving });
+      assert.deepEqual(yield* open(moving, binding), [2, 0]);
+      assert.deepEqual(yield* open(second), [2, 0]);
+
+      yield* bindings.replace({ threadId: moving, revision: 2, binding: null }, 1);
+      yield* manager.detach({
+        providerSessionId: idAllocator.derive.sandboxSession({
+          providerInstanceId,
+          threadId: moving,
+        }),
+        threadId: moving,
+      });
+      assert.deepEqual(yield* open(moving), [2, 1]);
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          capabilities: CodexCapabilities,
+          sandboxSignedInUntilMs: 10 * 60_000,
+        }).pipe(Layer.provideMerge(layerCompute)),
+      ),
+    );
+  }),
+);
+
 it.effect("ProviderSessionManagerV2 never starts a provider that cannot run in a sandbox", () =>
   Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);

@@ -977,9 +977,25 @@ export const layer: Layer.Layer<
       captureStartingRun(run);
       const rootNode = projection.nodes.find((candidate) => candidate.id === run.rootNodeId);
       const attempt = projection.attempts.find((candidate) => candidate.id === run.activeAttemptId);
-      const providerThread = projection.providerThreads.find(
+      const storedProviderThread = projection.providerThreads.find(
         (candidate) => candidate.id === run.providerThreadId,
       );
+      const storedSessionId = storedProviderThread?.providerSessionId;
+      const computeBinding = yield* currentBinding(input.threadId);
+      const sharedSessionId = idAllocator.derive.providerSession(run);
+      const sandboxSessionId = idAllocator.derive.sandboxSession({
+        providerInstanceId: run.providerInstanceId,
+        threadId: input.threadId,
+      });
+      // Only here is it known where the turn runs, so a thread changes sessions here both ways.
+      const [leaves, takes] = computeBinding
+        ? [sharedSessionId, sandboxSessionId]
+        : [sandboxSessionId, sharedSessionId];
+      const changesSession = storedSessionId === leaves;
+      const providerThread =
+        storedProviderThread && changesSession
+          ? { ...storedProviderThread, providerSessionId: takes }
+          : storedProviderThread;
       const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
       const checkpointScope = projection.checkpointScopes.find(
         (candidate) => candidate.id === rootNode?.checkpointScopeId,
@@ -1229,7 +1245,6 @@ export const layer: Layer.Layer<
         });
         return;
       }
-      const computeBinding = yield* currentBinding(input.threadId);
       const recordRun = Effect.fn("ProviderTurnStartService.recordRun")(function* (
         admission: Pick<RunAdmission, "context" | "denied">,
         runtimeMode = projection.thread.runtimeMode,
@@ -1576,7 +1591,7 @@ export const layer: Layer.Layer<
       const abandonedTurn = abandonedTurns.at(-1)?.turn;
       let providerTurns = projection.providerTurns;
       if (abandonedTurn !== undefined) {
-        const liveSession = yield* providerSessions.get(providerSessionId);
+        const liveSession = yield* providerSessions.get(storedSessionId ?? providerSessionId);
         if (Option.isSome(liveSession)) {
           // The run already ended without stopping its provider — a failed start, an
           // ignored Stop, or an interrupt that never confirmed. Recover that exact
@@ -1665,6 +1680,36 @@ export const layer: Layer.Layer<
           });
           return;
         }
+      }
+      if (changesSession) {
+        // First, because it unloads what is stored under the session it leaves.
+        yield* providerSessions
+          .detach({ providerSessionId: leaves, threadId, detail: "The thread moved." })
+          .pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("Could not leave the previous provider session", { cause }),
+            ),
+          );
+        const movedAt = yield* DateTime.now;
+        // Before the next session opens: a stop or a restart finds that one by this ID.
+        const moved = yield* eventSink.writeIfRunCurrent({
+          threadId,
+          runId: run.id,
+          activeAttemptId: attempt.id,
+          expectedStatus: "starting",
+          events: [
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "provider-thread.updated",
+              threadId,
+              driver: providerThread.driver,
+              providerInstanceId: providerThread.providerInstanceId,
+              occurredAt: movedAt,
+              payload: { ...providerThread, updatedAt: movedAt },
+            },
+          ],
+        });
+        if (!moved.committed) return;
       }
       const liveSandbox = computeBinding
         ? Option.getOrUndefined(yield* providerSessions.get(providerSessionId))

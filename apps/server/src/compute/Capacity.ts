@@ -63,8 +63,9 @@ import {
   type ControllerPorts,
 } from "./Routing.ts";
 
+/** Where the thread that a sandbox is made for works in it. */
+export const CREATED_ROOT = "/home/t3-job/project";
 /** What a thread may do in a sandbox it created. */
-const CREATED_ROOT = "/home/t3-job/project";
 const CREATED_OPERATIONS: ReadonlyArray<ComputeSandboxPermission> = [
   "bind",
   "read",

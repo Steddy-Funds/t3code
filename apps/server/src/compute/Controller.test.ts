@@ -376,12 +376,28 @@ const fixture = Effect.fn("compute.fixture")(function* (
         Effect.gen(function* () {
           if (actor.kind !== "client" && actor.threadId !== id)
             return yield* failure("denied", "permission");
+          const bound = (yield* store.bindings.get(id).pipe(Effect.orDie))?.value.binding;
           const live = (yield* store.grants
             .forThread(threadId)
             .pipe(Effect.mapError(() => failure("unavailable", "storage"))))
             .map((row) => row.value)
             .filter((g) => g.revokedAtMs === null)
-            .filter((g) => state.allowCreate || g.scope.kind !== "create");
+            .filter((g) => state.allowCreate || g.scope.kind !== "create")
+            .map(({ scope, ...g }) => ({
+              ...g,
+              // The real worker keeps a second thread out of the first one's folder.
+              scope:
+                scope.kind === "sandbox"
+                  ? {
+                      ...scope,
+                      roots:
+                        bound?.roots ??
+                        (id === threadId
+                          ? scope.roots
+                          : scope.roots.map((root) => `${root}-${id}`)),
+                    }
+                  : scope,
+            }));
           return {
             threadId: id,
             namespace: fingerprint([actor, id]),
@@ -827,7 +843,7 @@ it.effect.each(["free", "hourly"] as const)(
   "lets another thread use a %s sandbox the setting made while it has room",
   (price) =>
     Effect.gen(function* () {
-      const { service, start, state, store } = yield* bySetting();
+      const { service, start, state, store, requests } = yield* bySetting();
       if (price === "hourly") state.hourlyMicros = 1;
       yield* start;
       const { binding } = yield* service.binding(owner, { threadId });
@@ -876,7 +892,12 @@ it.effect.each(["free", "hourly"] as const)(
           clientRequestId: `command in ${cwd}`,
           operation: { kind: "exec", cwd, command: "true" },
         });
-      yield* run();
+      const result = yield* run();
+      if (result.kind !== "job") return assert.fail("a command must have a tracked job");
+      const { jobId } = result.job;
+      const job = yield* service.job(guest, { threadId: guestId, jobId });
+      assert.equal(job.state, "running");
+      assert.deepEqual(requests.at(-1)?.context.roots, [`${own}`]);
       const stop = { threadId: guestId, clientRequestId: "stop", target };
       assert.equal((yield* service.stop(guest, stop).pipe(Effect.flip)).code, "denied");
       const { holds: [hold] = [], sharedWith } = yield* service.binding(owner, { threadId });
@@ -1110,6 +1131,63 @@ it.effect.each(["saved", "brought", "unsaved"] as const)(
       yield* run(startedAtMs, startedAtMs);
       assert.equal(yield* news, "");
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("leaves its earlier sandbox to the fork that works there", () =>
+  Effect.gen(function* () {
+    const { service, start, state, store, grant } = yield* bySetting();
+    yield* start;
+    const { revision, binding } = yield* service.binding(owner, { threadId });
+    if (!binding) return assert.fail("the thread must be in a sandbox");
+    const forkId = ThreadId.make("fork");
+    const fork = { ...binding, threadId: forkId };
+    yield* store.bindings.insert({ threadId: forkId, revision, binding: fork });
+    const saved = yield* service.capture(owner, {
+      threadId,
+      bindingRevision: revision,
+      clientRequestId: "save",
+    });
+    if (saved.kind !== "captured") return assert.fail("the snapshot must be complete");
+    const [first] = state.targets;
+    state.targets = [first!, boat];
+    const operations = ["bind", "replace"] as const;
+    yield* store.grants.insert(
+      grant("boat", { kind: "sandbox", target: ref(boat), operations: [...operations], roots }),
+    );
+    yield* service.list(owner, { threadId });
+    const moveTo = (target: typeof binding.target, bindingRevision: number) =>
+      service.replace(admin, {
+        threadId,
+        bindingRevision,
+        clientRequestId: `move to ${target.targetId}`,
+        target,
+        snapshotDigest: saved.snapshot.digest,
+        acceptRecoveryGap: true,
+      });
+    const { revision: moved } = yield* moveTo(ref(boat), revision);
+    const back = yield* Effect.flip(moveTo(binding.target, moved));
+    assert.deepInclude(back, { code: "busy", reason: "roots" });
+
+    state.targets = [first!];
+    yield* service.list(owner, { threadId });
+    state.createdName = "next";
+    const next = yield* service.startSandbox({
+      threadId,
+      source: null,
+      onProgress: () => Effect.void,
+    });
+    assert.equal(next.targetName, "next");
+
+    const { revision: atNext } = yield* service.binding(owner, { threadId });
+    const leave = { threadId, bindingRevision: atNext, clientRequestId: "leave" };
+    const { revision: expectedRevision } = yield* service.unbind(admin, leave);
+    const beside = yield* service.bind(owner, {
+      ...bind,
+      expectedRevision,
+      target: binding.target,
+    });
+    assert.deepEqual(beside.binding?.roots, binding.roots);
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect("creates an hourly sandbox with its reservation already paid", () =>
@@ -2166,7 +2244,7 @@ it.effect(
           workspaceId: access.workspaceId,
           revision,
           policyRevision: 1,
-          bases: [{ root: "/src", commit: null, treeDigest: "e".repeat(64) }],
+          bases: [{ root: access.roots[0]!, commit: null, treeDigest: "e".repeat(64) }],
           entries: files,
           withheld: [],
           withheldCount: 0,

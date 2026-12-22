@@ -26,12 +26,14 @@ import type { ComputeStoreError, Stored } from "./ComputeStore.ts";
 import {
   failure,
   fingerprint,
+  isShared,
   operationId,
   publicResult,
   readBinding,
   ref,
   required,
   sameTarget,
+  storedGrantId,
   updateReceipt,
   written,
   type Store,
@@ -260,11 +262,17 @@ export function jobs(ports: ControllerPorts) {
       yield* store.operations.get(job.operationId),
       "idempotency",
     );
+    const { grantId } = receipt;
     const { value: grant } = yield* required(
-      receipt.grantId ? yield* store.grants.get(receipt.grantId) : null,
+      grantId ? yield* store.grants.get(storedGrantId(grantId)) : null,
       "grant",
     );
     if (grant.scope.kind === "create") return yield* failure("denied", "grant");
+    // In a shared sandbox the thread has a folder of its own.
+    const own =
+      grantId && isShared({ grantId })
+        ? (yield* store.workspaces.get(job.workspaceId))?.value.roots
+        : undefined;
     const { connection, request } = yield* connect(
       {
         threadId: job.threadId,
@@ -275,7 +283,7 @@ export function jobs(ports: ControllerPorts) {
         grants: [grant],
       },
       job,
-      grant.scope,
+      { ...grant.scope, roots: own ?? grant.scope.roots },
       { kind: job.state === "cancel_requested" ? "cancel" : "inspect", jobId },
     );
     const result = yield* connection

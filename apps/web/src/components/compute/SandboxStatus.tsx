@@ -104,10 +104,17 @@ export function SaveToo({
   threadRef,
   status: { connection, leftOut, saveProblem },
   binding,
-  onApproval = (exceptions) => openSandboxDialog(threadRef, { kind: "approve", exceptions }),
+  onApproval,
 }: BoundProps & { readonly onApproval?: (exceptions: ComputeCaptureExceptions) => void }) {
   const allowed = useAtomValue(computeEnvironment.capture.permissionAtom(threadRef.environmentId));
-  const { pending, error, save } = useSandboxCapture({ threadRef, binding, onApproval });
+  const { pending, error, save } = useSandboxCapture({
+    threadRef,
+    binding,
+    onApproval: (exceptions) =>
+      onApproval
+        ? onApproval(exceptions)
+        : openSandboxDialog(threadRef, { kind: "approve", exceptions }),
+  });
   if (
     !allowed ||
     saveProblem ||
@@ -139,7 +146,7 @@ export function SandboxNote({ status, binding }: Pick<BoundProps, "status" | "bi
   return note ? (
     <div role="status" className="flex flex-col gap-0.5">
       <span className="font-medium">{note.title}</span>
-      <span className="text-muted-foreground">{note.detail}</span>
+      <span className="text-muted-foreground wrap-anywhere">{note.detail}</span>
       {reason ? <span className="text-muted-foreground">{reason}</span> : null}
     </div>
   ) : binding.failure ? (

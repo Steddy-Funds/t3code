@@ -2124,6 +2124,18 @@ const make = Effect.gen(function* () {
       return yield* new ThreadLaunchBaseRefRequiredError();
     });
 
+  const chooseMachine: ThreadLaunchService["Service"]["chooseMachine"] = Effect.fn(
+    "ThreadLaunchService.chooseMachine",
+  )(function* ({ commandId, ...input }) {
+    const receipt = yield* receipts
+      .getByCommandId(commandId)
+      .pipe(Effect.orElseSucceed(() => Option.none()));
+    // An accepted launch keeps what it asked for, and its retry must replay whatever changed.
+    return Option.isSome(receipt) && receipt.value.status === "accepted"
+      ? null
+      : yield* sandboxStart.chooseMachine(input);
+  });
+
   const childWorktreeRepositories: ThreadLaunchService["Service"]["childWorktreeRepositories"] =
     Effect.fn("ThreadLaunchService.childWorktreeRepositories")(function* (input) {
       const parentFolder =
@@ -2171,16 +2183,7 @@ const make = Effect.gen(function* () {
     prepareRun,
     threadStart: sandboxStart.threadStart,
     startMachines: sandboxStart.startMachines,
-    chooseMachine: ({ commandId, ...input }) =>
-      receipts.getByCommandId(commandId).pipe(
-        Effect.orElseSucceed(() => Option.none()),
-        Effect.flatMap((receipt) =>
-          // An accepted launch keeps what it asked for, and its retry must replay whatever changed.
-          Option.isSome(receipt) && receipt.value.status === "accepted"
-            ? Effect.succeed(null)
-            : sandboxStart.chooseMachine(input),
-        ),
-      ),
+    chooseMachine,
     placeOf: sandboxStart.placeOf,
     checkRun: sandboxStart.checkRun,
   });

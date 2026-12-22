@@ -23,6 +23,7 @@ import {
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -501,23 +502,21 @@ it.live("gives the machine chosen for a start with its first turn, and tells the
   Effect.gen(function* () {
     const { cards, home, live, projections, service, start, told } = yield* setupStart;
     assert.deepEqual(yield* live, []);
-    const before = Date.now();
-    const atRelease = yield* Effect.gen(function* () {
-      let grants: Effect.Success<typeof live> = [];
-      yield* start(
-        administrator,
-        live.pipe(
-          Effect.map((found) => {
-            grants = found;
-          }),
-        ),
-      );
-      return grants;
-    });
+    const before = yield* Clock.currentTimeMillis;
+    let atRelease: Effect.Success<typeof live> = [];
+    yield* start(
+      administrator,
+      live.pipe(
+        Effect.map((found) => {
+          atRelease = found;
+        }),
+      ),
+    );
+    const after = yield* Clock.currentTimeMillis;
     const [grant] = atRelease;
     assert.lengthOf(atRelease, 1);
     assert.isDefined(grant);
-    assert.isTrue(grant.expiresAtMs >= before + HOUR && grant.expiresAtMs <= Date.now() + HOUR);
+    assert.isTrue(grant.expiresAtMs >= before + HOUR && grant.expiresAtMs <= after + HOUR);
     assert.deepInclude(grant.scope, { kind: "raw", roots: [home], operations: ["read", "write"] });
     assert.deepInclude((yield* cards)[0], {
       machineStatus: "allowed",

@@ -64,7 +64,8 @@ const ACCESS_TEXT = {
   message: "Access to a machine starts with a thread's first message.",
   mode: "Only a thread in Full access and out of Plan mode can use a machine. Change the mode, or start without the machine.",
   machine: "That machine is no longer linked with full access. Choose another one, or none.",
-  folders: "Access can't be given to one of these folders. Use full paths, outside folders with logins such as .ssh.",
+  folders:
+    "Access can't be given to one of these folders. Use full paths, outside folders with logins such as .ssh.",
   unread: "The machine you chose could not be checked. Try again, or start without it.",
 };
 
@@ -236,10 +237,7 @@ export const make = Effect.gen(function* () {
 
   /** Hands a prepared run to its agent, with the machine chosen for it. */
   const release = (
-    {
-      commandId,
-      machineAccess,
-    }: Pick<SandboxPreparation, "commandId" | "machineAccess">,
+    { commandId, machineAccess }: Pick<SandboxPreparation, "commandId" | "machineAccess">,
     threadId: ThreadId,
     runId: RunId,
   ) =>

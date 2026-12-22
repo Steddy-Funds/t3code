@@ -246,7 +246,9 @@ export function clientRpcRequiredScopes(
       return [
         AuthOrchestrationOperateScope,
         ...computeRpcScopes[WS_METHODS.computeGrant],
-        ...COMPUTE_LEVEL_OPERATIONS[machineAccess.level].flatMap((op) => computeOperationScopes[op]),
+        ...COMPUTE_LEVEL_OPERATIONS[machineAccess.level].flatMap(
+          (op) => computeOperationScopes[op],
+        ),
       ];
     }
     case WS_METHODS.computeDispatch: {

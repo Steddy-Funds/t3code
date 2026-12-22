@@ -24,6 +24,7 @@ import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
+import type { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import {
   latestActiveRun,
   type ThreadManagementService,
@@ -213,7 +214,11 @@ function allowedText(
 
 type AnswerInput = Pick<ComputeAnswerMachineInput, "threadId" | "clientRequestId" | "turnItemId">;
 
-const undo = (service: Service, actor: ComputeActor, { threadId, grantId, revision }: ComputeGrant) =>
+const undo = (
+  service: Service,
+  actor: ComputeActor,
+  { threadId, grantId, revision }: ComputeGrant,
+) =>
   service.revoke(actor, {
     threadId,
     clientRequestId: ComputeClientRequestId.make(`undo:${grantId}`),
@@ -271,7 +276,7 @@ const allow = Effect.fn("MachineAccess.allow")(function* (
   service: Service,
   actor: ComputeActor,
   card: PendingCard,
-  clientRequestId: ComputeClientRequestId,
+  clientRequestId: AnswerInput["clientRequestId"],
   tell: (grant: ComputeGrant) => string | null,
 ) {
   const { threadId, request } = card;
@@ -382,7 +387,12 @@ export const startWithMachine = Effect.fn("MachineAccess.start")(function* <E, R
 
 /** What the first turn of a thread is told of the machine it was started with. */
 export const startMachineText = Effect.fn("MachineAccess.startText")(
-  function* (threads: Pick<Threads, "getThreadRecords">, service: Service, threadId: ThreadId, runId: RunId) {
+  function* (
+    threads: Pick<ProjectionStoreV2["Service"], "getThreadRecords">,
+    service: Service,
+    threadId: ThreadId,
+    runId: RunId,
+  ) {
     const { turnItems } = yield* threads.getThreadRecords(threadId, ["turnItems"], {
       turnItemTypes: ["machine_request"],
       messageRoles: [],

@@ -55,6 +55,7 @@ import type {
   ComputeThreadInput,
   ComputeThreadStart,
   ComputeUnbindInput,
+  EnvironmentId,
   PreviewService,
   ThreadId,
 } from "@t3tools/contracts";

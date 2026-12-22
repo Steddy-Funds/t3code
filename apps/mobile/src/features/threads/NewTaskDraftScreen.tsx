@@ -6,6 +6,10 @@ import {
   computePlaceReason,
 } from "@t3tools/client-runtime/state/compute-start";
 import {
+  computeAccessDetail,
+  computeAccessLabel,
+} from "@t3tools/client-runtime/state/compute-start-access";
+import {
   computeUncommittedDetail,
   computeUncommittedLabel,
   computeUncommittedShortLabel,
@@ -773,7 +777,11 @@ export function NewTaskDraftScreen(props: {
     navigation.navigate("NewTaskProject", { incomingShareId: props.incomingShareId });
   };
   const openContextPicker = (
-    routeName: "NewTaskBranch" | "NewTaskEnvironment" | "NewTaskRepositories",
+    routeName:
+      | "NewTaskBranch"
+      | "NewTaskEnvironment"
+      | "NewTaskRepositories"
+      | "NewTaskMachineAccess",
   ) => {
     if (isComposerInteractionLocked) {
       return;
@@ -950,6 +958,31 @@ export function NewTaskDraftScreen(props: {
     (flow.worktreeRepositoryChoices?.length ?? 0) > 0;
   const { placeOffer, uncommitted } = flow;
   const inSandbox = flow.place === "sandbox";
+  const { accessChoice } = flow;
+  const accessLabel = accessChoice
+    ? computeAccessLabel(accessChoice, flow.accessMachineName, flow.runtimeMode, m)
+    : "";
+  const accessControl = accessChoice ? (
+    <View className="min-w-0 shrink">
+      <ComposerInlineControl
+        accessibilityHint={gt`Chooses a machine this thread may use`}
+        accessibilityLabel={
+          accessChoice.given
+            ? `${accessLabel}: ${computeAccessDetail(accessChoice.given, m).join(", ")}`
+            : accessLabel
+        }
+        chevronDirection="right"
+        disabled={
+          isComposerInteractionLocked ||
+          (accessChoice.problem !== undefined && accessChoice.chosen === undefined)
+        }
+        icon="desktopcomputer"
+        label={accessLabel}
+        maxWidth="100%"
+        onPress={() => openContextPicker("NewTaskMachineAccess")}
+      />
+    </View>
+  ) : null;
   const workspaceControls = (
     <View className="flex-row flex-wrap items-center gap-x-1 px-2">
       {placeOffer === null ? (
@@ -1076,6 +1109,7 @@ export function NewTaskDraftScreen(props: {
           />
         </View>
       )}
+      {accessControl}
       {uncommitted ? (
         <ComposerInlineControl
           accessibilityLabel={computeUncommittedLabel(uncommitted.count, m)}
@@ -1121,7 +1155,11 @@ export function NewTaskDraftScreen(props: {
         </View>
       ) : null}
       {viewportHeight < SHORT_DRAFT_VIEWPORT_HEIGHT ? contextControls : null}
-      {flow.canChooseWorkspace ? workspaceControls : null}
+      {flow.canChooseWorkspace ? (
+        workspaceControls
+      ) : accessControl ? (
+        <View className="flex-row px-2">{accessControl}</View>
+      ) : null}
     </View>
   );
 

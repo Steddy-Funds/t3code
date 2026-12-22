@@ -13,6 +13,7 @@ import {
   AuthOrchestrationOperateScope,
   type ChatAttachment,
   CommandId,
+  ComputeStartAccess,
   EnvironmentId,
   MessageId,
   ModelSelection,
@@ -79,6 +80,8 @@ const QueuedNewChat = Schema.Struct({
   place: Schema.optional(Schema.Literals(["sandbox", "machine"])),
   /** A pull request whose worktree the thread runs in, checked out at its head first. */
   pullRequestReference: Schema.optional(Schema.String),
+  /** The machine a person gives the thread; its time counts from the start, not from the tap. */
+  machineAccess: Schema.optional(ComputeStartAccess),
   /** Context chips the first message carries, such as the pull request it is about. */
   context: Schema.optional(OrchestrationMessageContext),
   createdAt: Schema.String,
@@ -361,6 +364,7 @@ async function deliver(chat: QueuedNewChat) {
               branch: workspace.branch,
               worktreePath: workspace.worktreePath,
               ...(chat.place === undefined ? {} : { place: chat.place }),
+              ...(chat.machineAccess === undefined ? {} : { machineAccess: chat.machineAccess }),
               createdAt: chat.createdAt,
             },
             ...(isWorktree

@@ -52,9 +52,7 @@ export function computeAccessChoice({
     (machine) => place === "sandbox" || machine.environmentId !== environmentId,
   );
   if (machines.length === 0 && !chosen) return null;
-  const linked = offer?.machines.some(
-    (machine) => machine.environmentId === chosen?.environmentId,
-  );
+  const linked = offer?.machines.some((machine) => machine.environmentId === chosen?.environmentId);
   const problem = several
     ? "several"
     : (offer?.problem ?? (chosen && linked === false ? "unlinked" : undefined));
@@ -119,9 +117,7 @@ export const computeAccessDetail = (
 ): readonly string[] => [
   computeAccessLevelLabel(level, resolve),
   ...folders,
-  resolve(
-    msg`For ${{ duration: computeAccessDurationLabel(durationMs, resolve) }} from the start`,
-  ),
+  resolve(msg`For ${{ duration: computeAccessDurationLabel(durationMs, resolve) }} from the start`),
 ];
 
 /** What a person fills in. Nothing of it counts until they say so. */

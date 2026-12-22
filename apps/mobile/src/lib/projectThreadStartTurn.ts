@@ -3,6 +3,7 @@ import {
   MessageId,
   ThreadId,
   type ChatAttachment,
+  type ComputeStartAccess,
   type ModelSelection,
   type OrchestrationMessageContext,
   type ProjectId,
@@ -42,6 +43,7 @@ export interface ProjectThreadStartTurnSpec {
   readonly place?: "sandbox" | "machine";
   /** Tracked repositories a new worktree takes, by path; absent leaves the choice to the server. */
   readonly worktreeRepositories?: ReadonlyArray<string>;
+  readonly machineAccess?: ComputeStartAccess;
 }
 
 export function buildProjectThreadStartTurnInput(
@@ -78,6 +80,7 @@ export function buildProjectThreadStartTurnInput(
         branch: spec.branch,
         worktreePath: isWorktree ? null : spec.worktreePath,
         ...(spec.place === undefined ? {} : { place: spec.place }),
+        ...(spec.machineAccess === undefined ? {} : { machineAccess: spec.machineAccess }),
         createdAt: spec.createdAt,
       },
       ...(isWorktree

@@ -1049,9 +1049,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       workspaceStrategy,
       ...(bootstrap?.group === undefined ? {} : { group: bootstrap.group }),
       ...(bootstrap?.place === undefined ? {} : { place: bootstrap.place }),
-      ...(bootstrap?.machineAccess === undefined
-        ? {}
-        : { machineAccess: bootstrap.machineAccess }),
+      ...(bootstrap?.machineAccess === undefined ? {} : { machineAccess: bootstrap.machineAccess }),
       initialMessage: {
         messageId: input.message.messageId,
         text: input.message.text,

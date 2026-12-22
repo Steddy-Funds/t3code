@@ -78,7 +78,7 @@ import {
 } from "@t3tools/contracts";
 import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3tools/shared/model";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
-import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
+import { latestExecutedRun, runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveModelFavoriteSlug } from "@t3tools/shared/serverSettings";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
@@ -2811,8 +2811,9 @@ const make = Effect.gen(function* () {
       return;
     if (yield* compute.bound(threadId).pipe(Effect.orElseSucceed(() => false))) return;
     const { runs } = yield* loadThreadRecords(threadId, ["runs"]);
-    // Its sandbox is still being made.
-    if (runs.at(-1)?.place === "sandbox") return;
+    // Its sandbox is still being made. A run keeps its place after that.
+    const latest = latestExecutedRun(runs);
+    if (latest?.status === "preparing" && latest.place === "sandbox") return;
     if (answers) {
       const { messages } = yield* threadManagement
         .getThreadRecords(caller, ["messages"], { messageRoles: ["user"] })

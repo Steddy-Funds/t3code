@@ -29,7 +29,7 @@ export const mayUseMachine = (scope: McpInvocationScope, environmentId: Environm
 /** `what` starts the refusal, such as "This thread". */
 export const machineRefused = (what: string) =>
   refused(
-    `${what} runs on the machine, and you work in a sandbox. Call request_machine_access for that machine, or ask the user. Nothing was changed.`,
+    `${what} runs on the machine, and you work in a sandbox. Call request_machine_access for that machine with access "run", or ask the user. Nothing was changed.`,
   );
 
 /** Where an agent's new thread runs. A place it names but can't have is refused, never replaced. */
@@ -71,8 +71,12 @@ export const agentThreadPlace = Effect.fn("mcp.agentThreadPlace")(function* (
     );
   // A folder or place that was named needs no reason.
   const reason =
-    asked || folder || start?.default !== "sandbox"
+    asked || folder
       ? undefined
-      : (obstacle ?? (decided.problem && why(decided.problem)));
+      : decided.problem
+        ? why(decided.problem)
+        : start?.default === "sandbox"
+          ? obstacle
+          : undefined;
   return { place: "machine", ...(reason && { placeReason: reason }) };
 });

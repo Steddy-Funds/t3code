@@ -10,6 +10,7 @@ import {
   MessageId,
   NodeId,
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
+  ComputeFailure,
   type ComputeStartPlace,
   type ComputeStartProblem,
   type OrchestratorMcpCapabilitiesResult,
@@ -3012,6 +3013,7 @@ describe("OrchestratorMcpService provider resolution", () => {
         Layer.provideMerge(ServerSettings.layerTest()),
       );
       let problem: ComputeStartProblem | undefined;
+      let startReadable = true;
       let ownSandbox: ThreadId | undefined;
       const prepared: string[] = [];
       const layerTest = OrchestratorMcpService.layer.pipe(
@@ -3029,7 +3031,9 @@ describe("OrchestratorMcpService provider resolution", () => {
           layerOnMachine({
             isNonGitProject: () => Effect.succeed(false),
             threadStart: () =>
-              Effect.sync(() => ({ default: "sandbox", ...(problem && { problem }) })),
+              startReadable
+                ? Effect.sync(() => ({ default: "sandbox", ...(problem && { problem }) }))
+                : Effect.fail(new ComputeFailure({ code: "unavailable" })),
             placeOf: ({ place, initialMessage }) =>
               Effect.sync(() => {
                 if (place) return { place };
@@ -3166,10 +3170,37 @@ describe("OrchestratorMcpService provider resolution", () => {
         const send = (caller: McpInvocationScope, threadId: ThreadId, clientRequestId: string) =>
           service.sendToThread(caller, { threadId, message: "Hello.", clientRequestId });
         yield* send(sandboxed, inside.threadId, "to-sandbox");
+        yield* send(sandboxed, byDefault.threadId, "to-start");
         const other = ThreadId.make("thread:mcp-place-other");
         yield* open(other);
-        const unasked = yield* send(sandboxed, other, "unasked").pipe(Effect.flip);
-        assert.include(unasked.message, "request_machine_access");
+        // The first has left its sandbox since, the second never got one.
+        for (const change of [
+          { type: "prepared-run.release", threadId: inside.threadId, runId: inside.runId! },
+          {
+            type: "prepared-run.fail",
+            threadId: byDefault.threadId,
+            runId: byDefault.runId!,
+            failure: {
+              class: "validation_error",
+              message: "No room",
+              code: null,
+              retryable: false,
+            },
+          },
+        ] as const)
+          yield* orchestrator.dispatch({
+            ...change,
+            commandId: CommandId.make(`place:${change.type}`),
+          });
+        assert.equal(
+          (yield* orchestrator.getThreadProjection(inside.threadId)).runs[0]?.place,
+          "sandbox",
+        );
+        for (const threadId of [other, inside.threadId, byDefault.threadId]) {
+          const unasked = yield* send(sandboxed, threadId, `unasked:${threadId}`).pipe(Effect.flip);
+          assert.include(unasked.message, "request_machine_access");
+        }
+        yield* send(allowed, inside.threadId, "with-access");
         yield* orchestrator.dispatch({
           type: "message.dispatch",
           createdBy: "agent",
@@ -3188,6 +3219,12 @@ describe("OrchestratorMcpService provider resolution", () => {
         const instead = yield* create(scope, { prompt });
         assert.equal(instead.place, "machine");
         assert.include(instead.placeReason, "submodules");
+        problem = { reason: "other" };
+        startReadable = false;
+        const unread = yield* create(scope, { prompt });
+        assert.include(unread.placeReason, "sandbox");
+        startReadable = true;
+        problem = { reason: "submodules" };
         const impossible = yield* create(scope, { prompt, place: "sandbox" }).pipe(Effect.flip);
         assert.include(impossible.message, "submodules");
         const nowhere = yield* create(sandboxed, { prompt }).pipe(Effect.flip);

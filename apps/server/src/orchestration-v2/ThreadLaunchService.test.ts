@@ -1,5 +1,6 @@
 import { layerStub, layerUnbound } from "../compute/ComputeService.testkit.ts";
 import type { ComputeService } from "../compute/ComputeService.ts";
+import { failure } from "../compute/Core.ts";
 import { cannotStart } from "../compute/Start.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
@@ -3645,6 +3646,76 @@ it.effect(
   },
 );
 
+it.effect("gives up a failed sandbox for this machine, without what agents wrote to it", () => {
+  const making = Deferred.makeUnsafe<void>();
+  const written = Deferred.makeUnsafe<void>();
+  const compute = layerStarts(() =>
+    Deferred.succeed(making, undefined).pipe(
+      Effect.andThen(Deferred.await(written)),
+      Effect.andThen(Effect.fail(cannotStart({ reason: "no_room" }))),
+    ),
+  );
+  const harness = makeHarness({
+    adapters: [{ ...adapter, computeV1: true }],
+    compute: compute.layer,
+    git: sandboxGit,
+  });
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const { threadId, projection } = yield* launches.launch({
+      ...launchInput({
+        command: "command:launch:held",
+        thread: "thread:launch:held",
+        message: "First message",
+      }),
+    });
+    yield* Deferred.await(making);
+    for (const sender of [
+      { createdBy: "user", creationSource: "web" },
+      {
+        createdBy: "agent",
+        creationSource: "mcp",
+        senderThreadId: ThreadId.make("thread:launch:other"),
+      },
+    ] as const)
+      yield* threads.sendToThread({
+        ...sender,
+        projectId,
+        commandId: CommandId.make(`command:launch:held:${sender.createdBy}`),
+        threadId,
+        messageId: MessageId.make(`message:launch:held:${sender.createdBy}`),
+        text: "Next message",
+        attachments: [],
+        mode: "auto",
+      });
+    yield* Deferred.succeed(written, undefined);
+    yield* awaitRunStatus(threadId, "failed");
+    yield* threads.streamStoredEventsFrom({ threadId }).pipe(
+      Stream.filter(
+        ({ event }) => event.type === "run.updated" && event.payload.queueHeld === true,
+      ),
+      Stream.take(2),
+      Stream.runDrain,
+    );
+    yield* launches.retryPreparation({
+      commandId: CommandId.make("command:launch:held:machine"),
+      threadId,
+      runId: projection.runs[0]!.id,
+      place: "machine",
+    });
+    const { runs } = yield* awaitRunStatus(threadId, "starting");
+    assert.deepEqual(
+      runs.map(({ status, queueHeld }) => [status, queueHeld === true]),
+      [
+        ["starting", false],
+        ["queued", false],
+        ["queued", true],
+      ],
+    );
+  }).pipe(Effect.provide(harness.layer));
+});
+
 it.effect("gives up a sandbox that is being made, for this machine", () => {
   const making = Deferred.makeUnsafe<void>();
   const compute = layerStarts(() =>
@@ -3678,9 +3749,13 @@ it.effect("gives up a sandbox that is being made, for this machine", () => {
 });
 
 it.effect("chooses a sandbox only for a thread that can work there", () => {
+  let readable = true;
   const harness = makeHarness({
     adapters: [{ ...adapter, computeV1: true }, claudeAdapter],
-    compute: layerStarts(() => Effect.die("nothing starts")).layer,
+    compute: layerStub({
+      startPlace: () =>
+        readable ? Effect.succeed({ default: "sandbox" }) : Effect.fail(failure("unavailable")),
+    }),
     git: sandboxGit,
   });
   return Effect.gen(function* () {
@@ -3720,5 +3795,7 @@ it.effect("chooses a sandbox only for a thread that can work there", () => {
         reason,
       );
     }
+    readable = false;
+    assert.deepEqual(yield* placeOf(thread), { place: "machine", problem: { reason: "other" } });
   }).pipe(Effect.provide(harness.layer));
 });

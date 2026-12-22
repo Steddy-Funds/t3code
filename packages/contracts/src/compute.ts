@@ -137,6 +137,7 @@ export const ComputeStartProblem = Schema.Struct({
     "submodules",
     "repositories",
     "subfolder",
+    "emptying",
     "limits_ended",
     "no_room",
     "spending_cap",

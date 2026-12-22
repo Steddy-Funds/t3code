@@ -29,7 +29,7 @@ export const productSize = (provider: ComputeProvider, product: string) =>
 
 /**
  * The cheapest product of each provider, in their fixed order: of those `rights` name, or else of
- * those that may be used without asking.
+ * those that may be used without asking. There are none while all of those are being emptied.
  */
 export const readChoices = Effect.fn("ComputeAllowance.readChoices")(function* (
   store: Store,
@@ -37,6 +37,7 @@ export const readChoices = Effect.fn("ComputeAllowance.readChoices")(function* (
 ) {
   const budget = (yield* store.budget.get(1))?.value;
   const choices = [];
+  let emptying = false;
   const adapterIds = rights?.map((right) => right.adapterId) ?? budget?.policy.createWithoutAsking;
   for (const adapterId of new Set(adapterIds)) {
     const adapter = (yield* store.adapters.get(adapterId))?.value;
@@ -48,10 +49,12 @@ export const readChoices = Effect.fn("ComputeAllowance.readChoices")(function* (
             true),
       )
       .sort((a, b) => a.hourlyMicros - b.hourlyMicros);
-    if (adapter && takesNew(adapter) && rate) choices.push({ adapter, rate });
+    if (!adapter || !rate) continue;
+    if (takesNew(adapter)) choices.push({ adapter, rate });
+    else emptying ||= takesNew({ ...adapter, draining: false });
   }
   choices.sort((a, b) => providerRank(a.adapter.provider) - providerRank(b.adapter.provider));
-  return budget && choices.length ? { budget, choices } : null;
+  return budget && (choices.length || emptying) ? { budget, choices } : null;
 });
 
 /** What is in the way of a sandbox that costs this much, if the spending limit is. */
@@ -107,6 +110,7 @@ export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
 ) {
   const found = yield* readChoices(store, rights);
   if (!found || (yield* Clock.currentTimeMillis) < found.budget.policy.startsAtMs) return null;
+  if (!found.choices.length) return { problem: { reason: "emptying" } as const };
   let first: ComputeStartProblem | null = null;
   for (const { adapter, rate } of found.choices) {
     const allowed = yield* allowance(store, threadId, found.budget, adapter, rate);

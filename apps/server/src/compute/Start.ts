@@ -61,6 +61,7 @@ const TEXT: Record<ComputeStartProblem["reason"], string> = {
   submodules: "A project with submodules can't be copied to a sandbox.",
   repositories: "A sandbox gets one repository, and this project has several.",
   subfolder: "Only a repository's top folder can go into a sandbox yet.",
+  emptying: "The sandbox provider is being emptied and takes no new sandboxes.",
   limits_ended: "The spending limits for sandboxes have ended.",
   no_room: "There is no room for another sandbox.",
   spending_cap: "The spending limit for sandboxes is reached.",
@@ -207,9 +208,15 @@ export function starts(
     const now = yield* Clock.currentTimeMillis;
     if (!found || now < found.budget.policy.startsAtMs) return null;
     const { startInSandbox, endsAtMs } = found.budget.policy;
+    const problem: ComputeStartProblem | null =
+      now >= endsAtMs
+        ? { reason: "limits_ended", limitsEndAtMs: endsAtMs }
+        : found.choices.length
+          ? null
+          : { reason: "emptying" };
     const place: ComputeThreadStart = {
       default: startInSandbox === false ? "machine" : "sandbox",
-      ...(now >= endsAtMs && { problem: { reason: "limits_ended", limitsEndAtMs: endsAtMs } }),
+      ...(problem && { problem }),
     };
     return place;
   }, publicResult);
@@ -291,7 +298,8 @@ export function starts(
       publicResult,
       Effect.mapError(() => cannotStart({ reason: "other" }, start)),
     );
-    if (!found) return yield* cannotStart({ reason: "other" }, start);
+    if (!found?.choices.length)
+      return yield* cannotStart({ reason: found ? "emptying" : "other" }, start);
     let firstRefusal: ComputeStartFailure | null = null;
     let full: ComputeQuotaUse | undefined;
     const tryAll = Effect.gen(function* () {

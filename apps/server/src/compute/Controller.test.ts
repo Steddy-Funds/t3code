@@ -1353,7 +1353,10 @@ it.effect("empties a provider once its threads are quiet and can go on at anothe
         const { revision } = yield* drain(true, 1);
         yield* pass(3);
         assert.equal(yield* old, "running");
+        const emptying = { reason: "emptying" } as const;
+        assert.deepEqual(yield* service.startPlace(), { default: "sandbox", problem: emptying });
         yield* useOnly(docker, boat);
+        assert.deepEqual(yield* service.startPlace(), { default: "sandbox" });
         yield* pass(1);
         assert.equal(yield* old, "stopping");
         assert.isTrue((yield* status).continues);

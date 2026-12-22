@@ -3067,7 +3067,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             Layer.mock(RemoteDelegation.RemoteDelegation)({}),
             Layer.mock(ScheduledTaskService.ScheduledTaskService)({
               list: () => Effect.succeed({ tasks: scheduled ? [scheduled] : [] }),
-              delete: () => Effect.void,
+              delete: (task) => Effect.succeed(task),
             }),
           ),
         ),

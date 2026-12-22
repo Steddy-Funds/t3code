@@ -126,6 +126,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import { firstLineTitle } from "./firstLineTitle.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
+import { refusal } from "../compute/Refusals.ts";
 import { problemText } from "../compute/workspace/Commits.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -2171,11 +2172,7 @@ const make = Effect.gen(function* () {
         ...(problem && { problem: problemText(problem, found) }),
       };
     },
-    Effect.catch((error) =>
-      Effect.succeed({
-        problem: `Its sandbox could not be read: ${error.message}. Call task_status again to retry.`,
-      }),
-    ),
+    Effect.catch((error) => Effect.succeed({ problem: refusal("task_status", error).message })),
   );
 
   const readTask = Effect.fn("OrchestratorMcpService.readTask")(function* (

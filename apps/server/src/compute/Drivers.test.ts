@@ -438,6 +438,8 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
   it.effect("does not adopt a name collision or an ID that came back", () =>
     Effect.gen(function* () {
       const { start, write, calls } = yield* host();
+      // It has nothing to clean up, so no stop in the background puts the old list back.
+      yield* write("asleep", "");
       const drivers = yield* start;
       const route = yield* routeTo(drivers, "sbx");
       const input = yield* provision("sbx");

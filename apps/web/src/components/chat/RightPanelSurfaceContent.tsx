@@ -34,8 +34,7 @@ import { getConfiguredPreviewUrls } from "../preview/previewEmptyStateLogic";
 import { pullRequestPanelContext } from "../pullRequest/pullRequestDetail.logic";
 import { PullRequestDetailGhost } from "../pullRequest/PullRequestGhosts";
 import { PullRequestsUnavailableState } from "../pullRequest/PullRequestsUnavailableState";
-import { useThreadSandboxed } from "../../state/compute";
-import { SandboxCopyNote, SandboxFileOr } from "../compute/SandboxStatus";
+import { SandboxCopyGate, SandboxFileOr } from "../compute/SandboxCopy";
 import { ThreadImagesPanel } from "./imageComments/ThreadImagesPanel";
 import {
   loadIssueDetailPanel,
@@ -125,7 +124,6 @@ export function RightPanelSurfaceContent(props: {
 }) {
   const { surface, threadRef, visible, onCloseSurface } = props;
   const gt = useGT();
-  const sandboxed = useThreadSandboxed(props.serverThreadRef);
   if (surface === null) return null;
   switch (surface.kind) {
     case "preview":
@@ -153,18 +151,19 @@ export function RightPanelSurfaceContent(props: {
     case "diff":
       return (
         <Suspense fallback={null}>
-          <SandboxCopyNote threadRef={props.serverThreadRef} />
-          <DiffPanel
-            key={scopedThreadKey(threadRef)}
-            mode="embedded"
-            composerDraftTarget={props.reviewDraftTarget}
-            threadRef={props.serverThreadRef}
-            workspaceMutationId={props.workspaceRevision}
-            visible={visible}
-            {...(props.onSendReviewComments
-              ? { onSendReviewComments: props.onSendReviewComments }
-              : {})}
-          />
+          <SandboxCopyGate threadRef={props.serverThreadRef}>
+            <DiffPanel
+              key={scopedThreadKey(threadRef)}
+              mode="embedded"
+              composerDraftTarget={props.reviewDraftTarget}
+              threadRef={props.serverThreadRef}
+              workspaceMutationId={props.workspaceRevision}
+              visible={visible}
+              {...(props.onSendReviewComments
+                ? { onSendReviewComments: props.onSendReviewComments }
+                : {})}
+            />
+          </SandboxCopyGate>
         </Suspense>
       );
     case "pull-request": {
@@ -353,48 +352,44 @@ export function RightPanelSurfaceContent(props: {
       const attachment = surface.kind === "file" ? surface.attachment : undefined;
       if (!attachment && (files.projectName === null || !files.workspaceRoot)) return null;
       const panel = (
-        <>
-          {attachment ? null : <SandboxCopyNote threadRef={props.serverThreadRef} />}
-          <FilePreviewPanel
-            key={`${props.environmentId}:${
-              attachment ? `attachment:${attachment.id}` : files.workspaceRoot
-            }`}
-            environmentId={props.environmentId}
-            cwd={files.workspaceRoot ?? ""}
-            projectName={files.projectName ?? ""}
-            projectId={files.projectId}
-            threadRef={threadRef}
-            composerDraftTarget={props.reviewDraftTarget}
-            keybindings={props.keybindings}
-            availableEditors={files.availableEditors}
-            openInShortcutEnabled={visible}
-            relativePath={surface.kind === "file" ? surface.relativePath : null}
-            {...(attachment ? { attachment } : {})}
-            revealLine={surface.kind === "file" ? (surface.revealLine ?? null) : null}
-            revealRequestId={surface.kind === "file" ? surface.revealRequestId : 0}
-            onOpenFile={files.onOpenFile}
-            onAttachFile={files.onAttachFile}
-            onNavigateFolder={(relativePath, folderTrail, keepSource) =>
-              useRightPanelStore
-                .getState()
-                .navigateFolder(threadRef, surface.id, relativePath, folderTrail, keepSource)
-            }
-            folderTrail={surface.folderTrail}
-            onPendingChange={files.onPendingChange}
-            selectedFilePending={surface.kind === "file" && files.pendingSurfaceIds.has(surface.id)}
-            workspaceMutationId={props.workspaceMutationId}
-            {...(props.onSendReviewComments
-              ? { onSendReviewComments: props.onSendReviewComments }
-              : {})}
-          />
-        </>
+        <FilePreviewPanel
+          key={`${props.environmentId}:${
+            attachment ? `attachment:${attachment.id}` : files.workspaceRoot
+          }`}
+          environmentId={props.environmentId}
+          cwd={files.workspaceRoot ?? ""}
+          projectName={files.projectName ?? ""}
+          projectId={files.projectId}
+          threadRef={threadRef}
+          composerDraftTarget={props.reviewDraftTarget}
+          keybindings={props.keybindings}
+          availableEditors={files.availableEditors}
+          openInShortcutEnabled={visible}
+          relativePath={surface.kind === "file" ? surface.relativePath : null}
+          {...(attachment ? { attachment } : {})}
+          revealLine={surface.kind === "file" ? (surface.revealLine ?? null) : null}
+          revealRequestId={surface.kind === "file" ? surface.revealRequestId : 0}
+          onOpenFile={files.onOpenFile}
+          onAttachFile={files.onAttachFile}
+          onNavigateFolder={(relativePath, folderTrail, keepSource) =>
+            useRightPanelStore
+              .getState()
+              .navigateFolder(threadRef, surface.id, relativePath, folderTrail, keepSource)
+          }
+          folderTrail={surface.folderTrail}
+          onPendingChange={files.onPendingChange}
+          selectedFilePending={surface.kind === "file" && files.pendingSurfaceIds.has(surface.id)}
+          workspaceMutationId={props.workspaceMutationId}
+          {...(props.onSendReviewComments
+            ? { onSendReviewComments: props.onSendReviewComments }
+            : {})}
+        />
       );
       return (
         <Suspense fallback={null}>
-          {sandboxed && props.serverThreadRef && surface.kind === "file" && !attachment ? (
+          {props.serverThreadRef && surface.kind === "file" && !attachment ? (
             <SandboxFileOr
               threadRef={props.serverThreadRef}
-              cwd={files.workspaceRoot ?? ""}
               path={surface.relativePath}
               revision={props.workspaceMutationId}
               revealLine={surface.revealLine ?? null}
@@ -402,8 +397,10 @@ export function RightPanelSurfaceContent(props: {
             >
               {panel}
             </SandboxFileOr>
-          ) : (
+          ) : attachment ? (
             panel
+          ) : (
+            <SandboxCopyGate threadRef={props.serverThreadRef}>{panel}</SandboxCopyGate>
           )}
         </Suspense>
       );

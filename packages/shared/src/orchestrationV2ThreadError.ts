@@ -83,6 +83,10 @@ export function runLacksWorkspace(
   );
 }
 
+/** A sandbox start that a person stopped. A later message makes a sandbox for itself. */
+export const stoppedSandboxStart = (run: OrchestrationV2Run): boolean =>
+  run.status === "interrupted" && run.place === "sandbox" && runLacksWorkspace(run, null);
+
 /**
  * Work started now would run in the project checkout, not the worktree the thread asked for. A
  * failed or interrupted setup leaves the request standing until a worktree exists or later work

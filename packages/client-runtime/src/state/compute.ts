@@ -12,6 +12,8 @@ import {
   type ComputeReuseCost,
   type ComputeTargetRef,
   type EnvironmentId,
+  type OrchestrationV2Run,
+  type ScopedThreadRef,
   type ThreadId,
   type VcsStatusResult,
   WS_METHODS,
@@ -22,15 +24,17 @@ import * as Effect from "effect/Effect";
 import type * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult, type Atom, AtomRegistry } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
+import { parseScopedThreadKey } from "../environment/scoped.ts";
 import { errorDisplayMessage } from "../errors/translatable.ts";
 import {
   type EnvironmentRpcInput,
   type EnvironmentUnaryRpcTag,
   isLostTransportCause,
 } from "../rpc/client.ts";
+import { threadInSandbox } from "../worktreeSetup.ts";
 import { createCommandPermissions } from "./commandPermissions.ts";
 import { formatGiB } from "./machineFormat.ts";
 import {
@@ -498,6 +502,36 @@ export function computeActions(
     actions.add("replace");
   return actions;
 }
+
+/**
+ * Whether an open thread is in a sandbox or waits for one. Mounting it loads the thread's runs.
+ * Nothing announces a binding, so each step of a start reads it again.
+ */
+export const createOpenThreadSandboxedAtom = <E>(options: {
+  readonly supported: (environmentId: EnvironmentId) => Atom.Atom<boolean>;
+  readonly binding: (
+    ref: ScopedThreadRef,
+  ) => Atom.Atom<AsyncResult.AsyncResult<ComputeBindingStatus, E>>;
+  readonly runs: (
+    ref: ScopedThreadRef,
+  ) => Atom.Atom<ReadonlyArray<Pick<OrchestrationV2Run, "id" | "status" | "startedAt" | "place">>>;
+}) =>
+  Atom.family((threadKey: string) => {
+    const ref = parseScopedThreadKey(threadKey);
+    if (ref === null) return Atom.make(false);
+    const binding = options.binding(ref);
+    const runs = options.runs(ref);
+    const step = Atom.make((get) => {
+      const run = get(runs).findLast(({ status }) => status !== "queued");
+      return run?.place === "sandbox" ? `${run.id}:${run.status}` : null;
+    });
+    const reread = Atom.make((get) => get.subscribe(step, () => get.refresh(binding)));
+    return Atom.make((get) => {
+      if (!get(options.supported(ref.environmentId))) return false;
+      get(reread);
+      return threadInSandbox(Option.getOrNull(AsyncResult.value(get(binding))), get(runs));
+    });
+  });
 
 /** Whether the thread is bound, once the server has said so. Rejects when it gives no answer. */
 export const awaitBound = <E>(

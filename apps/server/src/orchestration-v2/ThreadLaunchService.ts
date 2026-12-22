@@ -316,14 +316,6 @@ export class ThreadLaunchService extends Context.Service<
     readonly prepareRun: (input: ThreadLaunchPreparationInput) => Effect.Effect<void>;
     readonly threadStart: SandboxStart["threadStart"];
     readonly placeOf: SandboxStart["placeOf"];
-    /** Tries for the thread's sandbox again if the newest run never got it. */
-    readonly retrySandbox: (
-      input: Omit<ThreadLaunchPreparationInput, "runId">,
-    ) => Effect.Effect<
-      void,
-      | Orchestrator.OrchestratorV2Error
-      | ThreadManagement.ThreadManagementProviderInstanceDisabledError
-    >;
   }
 >()("t3/orchestration-v2/ThreadLaunchService") {}
 
@@ -1961,22 +1953,14 @@ const make = Effect.gen(function* () {
     }).pipe(Effect.uninterruptible);
   }, Effect.scoped);
 
-  const retrySandbox: ThreadLaunchService["Service"]["retrySandbox"] = Effect.fn(
-    "ThreadLaunchService.retrySandbox",
-  )(function* ({ commandId, threadId }) {
-    const { runs } = yield* threads
-      .getThreadRecords(threadId, ["runs"])
-      .pipe(
-        Effect.mapError(
-          (cause) => new Orchestrator.OrchestratorProjectionError({ threadId, cause }),
-        ),
-      );
-    const run = latestExecutedRun(runs);
-    if (
-      run?.place === "sandbox" &&
-      (run.status === "failed" || run.status === "interrupted") &&
-      runLacksWorkspace(run, null)
-    )
+  const makeRequestedSandbox = Effect.fn("ThreadLaunchService.makeRequestedSandbox")(function* ({
+    threadId,
+    runId,
+  }: WorktreeSetupTracker.SandboxRequest) {
+    const commandId = CommandId.make(`server:sandbox-start:${yield* randomUuidV4}`);
+    if (runId) return yield* prepareRun({ commandId, threadId, runId });
+    const run = latestExecutedRun((yield* threads.getThreadRecords(threadId, ["runs"])).runs);
+    if (run?.place === "sandbox" && run.status === "failed" && runLacksWorkspace(run, null))
       yield* retryPreparation({ commandId, threadId, runId: run.id });
   });
 
@@ -2055,6 +2039,16 @@ const make = Effect.gen(function* () {
       return repositories;
     });
 
+  yield* setupTracker.sandboxRequests.pipe(
+    Stream.runForEach((request) =>
+      makeRequestedSandbox(request).pipe(
+        Effect.ignoreCause({ log: true }),
+        Effect.forkIn(preparationScope),
+      ),
+    ),
+    Effect.forkScoped,
+  );
+
   return ThreadLaunchService.of({
     launch,
     checkWorktreeBase,
@@ -2065,7 +2059,6 @@ const make = Effect.gen(function* () {
     prepareRun,
     threadStart: sandboxStart.threadStart,
     placeOf: sandboxStart.placeOf,
-    retrySandbox,
   });
 });
 

@@ -12891,6 +12891,121 @@
   "32960d3c4af89549": "Use skills from a repository",
   "866cecc561d501f9": "Commit, the full hash",
   "ba0d621ecf6c2e7c": "Skills and the files they need, one a line",
+  "0b9ef2fedfa06934": ["Push ", ["branch"], "…"],
+  "01d6f43b17c2aeac": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Get ", ["count"], " commit…"],
+        "other": ["Get ", ["count"], " commits…"]
+      }
+    ]
+  ],
+  "b3e5255081c0d998": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Push ", ["count"], " commit…"],
+        "other": ["Push ", ["count"], " commits…"]
+      }
+    ]
+  ],
+  "f90ab3275e5ea0c5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uncommitted file"],
+        "other": [["count"], " uncommitted files"]
+      }
+    ]
+  ],
+  "20bf98d0d72fad93": "Commits from the sandbox",
+  "515e2f0c2463f4c6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit from the sandbox"],
+        "other": [["count"], " commits from the sandbox"]
+      }
+    ]
+  ],
+  "6a9b0023221920d3": "Loading commits",
+  "a58daaf61fb23163": ["Bring to ", ["machine"]],
+  "d7d8811687d95cf2": ["Push to ", ["remote"]],
+  "183f730e10aa2148": ["From the last saved files (", ["time"], ")"],
+  "4aac3df10e042338": "Everything is pushed.",
+  "0767caf4e3351687": ["Everything is on ", ["machine"], "."],
+  "dfa4280847af3996": "The sandbox has no new commits.",
+  "a85b47a3f605095c": "Commits",
+  "7b41e8631090473c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uncommitted file stays in the sandbox"],
+        "other": [["count"], " uncommitted files stay in the sandbox"]
+      }
+    ]
+  ],
+  "240350cb4788fb61": ["Couldn’t push ", ["branch"]],
+  "e33bd2957b95b10e": ["Couldn’t bring ", ["branch"]],
+  "8edf502f870f3691": "Ask for a pull request",
+  "873a5052f9f4472c": "Open in a worktree",
+  "222755476f7e0bc8": ["Pushed ", ["branch"]],
+  "62e56510442c59bc": [["branch"], " is on ", ["machine"]],
+  "d5628089e372e490": [["git"], " refused the push"],
+  "67033087f8728b3e": [["machine"], " can’t sign in to ", ["git"]],
+  "0341be39c8ae60a0": [["machine"], " can’t reach ", ["git"]],
+  "0bfb7a6de9751845": ["The branch is on ", ["machine"], "."],
+  "b74b9d4e24645978": "These commits replace ones already brought",
+  "deca23a29e5f35ef": "The thread’s branch is checked out",
+  "fc54f84ccdcf7155": ["The earlier branch stays as it is. These commits go to ", ["branch"], "."],
+  "b43d810c3c1e3461": "A file",
+  "4f6a209486e62341": ["It is in commit ", ["commit"], "."],
+  "0b16064d86bd94d8": [["branch"], " has other commits"],
+  "f81f53bc93592045": "Choose another name.",
+  "38bb5aaf837a0719": [["branch"], " is checked out"],
+  "3fcd0106ae7013c0": "More than 100 commits",
+  "832bb49782821898": [["count"], " commits"],
+  "e78f15ca1f099ae8": "At most 100 go at once.",
+  "ae35d955f05b7424": "Ask the agent to squash them",
+  "421195a8ef8c5cf3": "Submodule changes can’t be brought here",
+  "009ec8347c5e1e51": "Ask the agent to undo it",
+  "e12208045c0e9010": "New LFS files can’t be brought here",
+  "43930697f52876b0": "These commits can’t be brought here",
+  "4c93797b1f24ef99": "They no longer build on the commit the sandbox started from.",
+  "f6627b01b1ddb97f": "Git’s own check refuses them.",
+  "4528bd231a5c0cee": "Ask the agent to make them again",
+  "1d942e60f0d7ba72": [["file"], " can’t leave the sandbox"],
+  "8c7776a79b30ed03": "Ask the agent to take it out",
+  "e6fe3975ce75accd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["And ", ["count"], " more like it."],
+        "other": ["And ", ["count"], " more like it."]
+      }
+    ]
+  ],
+  "331f1df296094ced": "Ask the agent to commit",
+  "ce1c953e4161d880": "Ask for a pull request",
+  "8e6085787a409721": "Couldn’t read the commits",
+  "057a3b6e8e2a5bcc": "Close",
+  "5da7502a46c1d75d": "Bringing",
+  "0fbd6d01c7d5c1d6": "Pushing",
+  "d909cc1335ca7bb0": "Branch",
+  "232f6f5fc157165f": "Git hooks don’t run.",
+  "0d77317043269532": "Open Settings",
+  "e0685fd9688a1419": ["Open ", ["machine"], "’s copy"],
+  "edc384b3e5fab116": ["These are ", ["machine"], "’s files. This thread’s are in its sandbox."],
+  "d95c0ec500affcbd": "Hide",
+  "a6659f0381292ed3": "This thread’s files are in its sandbox.",
+  "0c4d5cb2ebc1f038": "The sandbox has no such file.",
   "1985556666eb4e8a": "Run in a sandbox",
   "c2e60f56d82c0c52": "No sandbox is running.",
   "7e7c36c9d3a8ee40": "No running sandbox is available to this thread. An administrator has to set one up or give it access.",
@@ -12916,6 +13031,16 @@
   "eeab50854085cc43": "Move to another sandbox",
   "a24ebe6d3068cc24": ["Return to ", ["machine"], "?"],
   "556e58b8567a34ff": ["Return to ", ["machine"]],
+  "cfa35781c247be99": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit stays in the sandbox."],
+        "other": [["count"], " commits stay in the sandbox."]
+      }
+    ]
+  ],
   "375363f10c25d4ae": [
     "The thread continues with its files on ",
     ["machine"],
@@ -12933,7 +13058,6 @@
   "6449dae5aecc19fd": "Stop…",
   "27b769c70e767413": "Create a sandbox…",
   "7b5c76d217b7e4da": "To create one, first turn on a provider and save spending limits.",
-  "0d77317043269532": "Open Settings",
   "fbef88b9aac20aa4": "Folders",
   "9e3146a978674bd9": "Release",
   "3fb1e5934faa3b86": "Status",
@@ -12953,6 +13077,8 @@
   "86a08e8d5a67fad3": "No other running sandbox is available to this thread. An administrator has to set one up or give it access.",
   "08eee758a857280b": "Only the current branch comes along, with its last 100 commits. Other branches and stashes stay behind.",
   "98b33cb86baa13d8": "Lose the changes made since that snapshot",
+  "d8c3e5c650d93e02": "Push them first",
+  "f5be9300a44952d7": "Get them first",
   "537ec701af9e7cd6": "Copy contents",
   "ed8a4521c09af687": "Only its text files can be shown.",
   "1e49d200deca1618": "The sandbox has no such file.",
@@ -13035,7 +13161,6 @@
   "da9fc3b3f4c44b57": ["Runs in a sandbox: ", ["provider"], " on ", ["host"]],
   "c5d1815fceeb6de9": ["Sandbox: ", ["state"]],
   "b640ef8bf9d50222": "Choose a sandbox…",
-  "a2f9a0558c324178": "This thread’s files are in its sandbox. These are the main machine’s.",
   "5e21f3a8755f865d": "Manage",
   "bca1d5056c6db56d": [["resources"], " free"],
   "c64ef5b624fb8d22": "Until it stops",

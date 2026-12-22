@@ -32,7 +32,8 @@ import { ThreadRepositorySections } from "./ThreadRepositorySections";
 import { ThreadServersPanel } from "./ThreadServersPanel";
 import { ThreadSitesPanel } from "./ThreadSitesPanel";
 import { ThreadDetailsResources } from "./ThreadDetailsResources";
-import { useThreadSandboxed } from "../../state/compute";
+import { useOpenThreadSandboxed } from "../../state/compute";
+import { SandboxWork } from "../compute/SandboxCommits";
 import { ThreadDetailsSandbox } from "../compute/SandboxStatus";
 import {
   ThreadDetailsContext,
@@ -156,7 +157,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
       : null,
   );
   const taskFolder = taskFolderQuery.data?.taskFolder ?? null;
-  const sandboxed = useThreadSandboxed(
+  const sandboxed = useOpenThreadSandboxed(
     props.isServerThread ? scopeThreadRef(props.environmentId, props.threadId) : null,
   );
   // A task folder's plain project directory can sit inside someone else's repository.
@@ -314,6 +315,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 {...(props.draftId ? { draftId: props.draftId } : {})}
                 {...(props.onOpenChanges ? { onOpenChanges: props.onOpenChanges } : {})}
               />
+            ) : sandboxed && density === "full" && visible.gitActions ? (
+              <SandboxWork threadRef={activeThreadRef} />
             ) : null,
           repositories: show.repositories ? (
             <ThreadRepositorySections

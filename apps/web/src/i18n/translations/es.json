@@ -13110,6 +13110,129 @@
   "32960d3c4af89549": "Usar skills de un repositorio",
   "866cecc561d501f9": "Commit, el hash completo",
   "ba0d621ecf6c2e7c": "Skills y los archivos que necesitan, uno por línea",
+  "0b9ef2fedfa06934": ["Hacer push de ", ["branch"], "…"],
+  "01d6f43b17c2aeac": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Traer ", ["count"], " commit…"],
+        "other": ["Traer ", ["count"], " commits…"]
+      }
+    ]
+  ],
+  "b3e5255081c0d998": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Hacer push de ", ["count"], " commit…"],
+        "other": ["Hacer push de ", ["count"], " commits…"]
+      }
+    ]
+  ],
+  "f90ab3275e5ea0c5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archivo sin commit"],
+        "other": [["count"], " archivos sin commit"]
+      }
+    ]
+  ],
+  "20bf98d0d72fad93": "Commits del sandbox",
+  "515e2f0c2463f4c6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit del sandbox"],
+        "other": [["count"], " commits del sandbox"]
+      }
+    ]
+  ],
+  "6a9b0023221920d3": "Cargando commits",
+  "a58daaf61fb23163": ["Traer a ", ["machine"]],
+  "d7d8811687d95cf2": ["Hacer push a ", ["remote"]],
+  "183f730e10aa2148": ["De los últimos archivos guardados (", ["time"], ")"],
+  "4aac3df10e042338": "Todo está subido.",
+  "0767caf4e3351687": ["Todo está en ", ["machine"], "."],
+  "dfa4280847af3996": "El sandbox no tiene commits nuevos.",
+  "a85b47a3f605095c": "Commits",
+  "7b41e8631090473c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " archivo sin commit se queda en el sandbox"],
+        "other": [["count"], " archivos sin commit se quedan en el sandbox"]
+      }
+    ]
+  ],
+  "240350cb4788fb61": ["No se pudo hacer push de ", ["branch"]],
+  "e33bd2957b95b10e": ["No se pudo traer ", ["branch"]],
+  "8edf502f870f3691": "Pedir un pull request",
+  "873a5052f9f4472c": "Abrir en un worktree",
+  "222755476f7e0bc8": ["Push de ", ["branch"], " hecho"],
+  "62e56510442c59bc": [["branch"], " está en ", ["machine"]],
+  "d5628089e372e490": [["git"], " rechazó el push"],
+  "67033087f8728b3e": [["machine"], " no puede iniciar sesión en ", ["git"]],
+  "0341be39c8ae60a0": [["machine"], " no puede conectarse con ", ["git"]],
+  "0bfb7a6de9751845": ["La rama está en ", ["machine"], "."],
+  "b74b9d4e24645978": "Estos commits sustituyen a otros ya traídos",
+  "deca23a29e5f35ef": "La rama del hilo está en uso en un checkout",
+  "fc54f84ccdcf7155": [
+    "La rama anterior se queda como está. Estos commits van a ",
+    ["branch"],
+    "."
+  ],
+  "b43d810c3c1e3461": "Un archivo",
+  "4f6a209486e62341": ["Está en el commit ", ["commit"], "."],
+  "0b16064d86bd94d8": [["branch"], " tiene otros commits"],
+  "f81f53bc93592045": "Elige otro nombre.",
+  "38bb5aaf837a0719": [["branch"], " está en uso en un checkout"],
+  "3fcd0106ae7013c0": "Más de 100 commits",
+  "832bb49782821898": [["count"], " commits"],
+  "e78f15ca1f099ae8": "Como máximo van 100 a la vez.",
+  "ae35d955f05b7424": "Pedir al agente que los combine",
+  "421195a8ef8c5cf3": "Los cambios de submódulos no se pueden traer",
+  "009ec8347c5e1e51": "Pedir al agente que lo deshaga",
+  "e12208045c0e9010": "Los archivos LFS nuevos no se pueden traer",
+  "43930697f52876b0": "Estos commits no se pueden traer",
+  "4c93797b1f24ef99": "Ya no parten del commit con el que empezó el sandbox.",
+  "f6627b01b1ddb97f": "La comprobación de Git los rechaza.",
+  "4528bd231a5c0cee": "Pedir al agente que los rehaga",
+  "1d942e60f0d7ba72": [["file"], " no puede salir del sandbox"],
+  "8c7776a79b30ed03": "Pedir al agente que lo quite",
+  "e6fe3975ce75accd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Y ", ["count"], " más como este."],
+        "other": ["Y ", ["count"], " más como este."]
+      }
+    ]
+  ],
+  "331f1df296094ced": "Pedir al agente que haga commit",
+  "ce1c953e4161d880": "Pedir un pull request",
+  "8e6085787a409721": "No se pudieron leer los commits",
+  "057a3b6e8e2a5bcc": "Cerrar",
+  "5da7502a46c1d75d": "Trayendo",
+  "0fbd6d01c7d5c1d6": "Haciendo push",
+  "d909cc1335ca7bb0": "Rama",
+  "232f6f5fc157165f": "Los hooks de Git no se ejecutan.",
+  "0d77317043269532": "Abrir ajustes",
+  "e0685fd9688a1419": ["Abrir la copia de ", ["machine"]],
+  "edc384b3e5fab116": [
+    "Estos son los archivos de ",
+    ["machine"],
+    ". Los de este hilo están en su sandbox."
+  ],
+  "d95c0ec500affcbd": "Ocultar",
+  "a6659f0381292ed3": "Los archivos de este hilo están en su sandbox.",
+  "0c4d5cb2ebc1f038": "El sandbox no tiene ese archivo.",
   "1985556666eb4e8a": "Ejecutar en un sandbox",
   "c2e60f56d82c0c52": "No hay ningún sandbox en ejecución.",
   "7e7c36c9d3a8ee40": "Este hilo no tiene disponible ningún sandbox en ejecución. Un administrador tiene que configurar uno o darle acceso.",
@@ -13135,6 +13258,16 @@
   "eeab50854085cc43": "Mover a otro sandbox",
   "a24ebe6d3068cc24": ["¿Volver a ", ["machine"], "?"],
   "556e58b8567a34ff": ["Volver a ", ["machine"]],
+  "cfa35781c247be99": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit se queda en el sandbox."],
+        "other": [["count"], " commits se quedan en el sandbox."]
+      }
+    ]
+  ],
   "375363f10c25d4ae": [
     "El hilo continúa con sus archivos en ",
     ["machine"],
@@ -13152,7 +13285,6 @@
   "6449dae5aecc19fd": "Detener…",
   "27b769c70e767413": "Crear un sandbox…",
   "7b5c76d217b7e4da": "Para crear uno, primero activa un proveedor y guarda los límites de gasto.",
-  "0d77317043269532": "Abrir ajustes",
   "fbef88b9aac20aa4": "Carpetas",
   "9e3146a978674bd9": "Liberar",
   "3fb1e5934faa3b86": "Estado",
@@ -13172,6 +13304,8 @@
   "86a08e8d5a67fad3": "Este hilo no tiene disponible ningún otro sandbox en ejecución. Un administrador tiene que configurar uno o darle acceso.",
   "08eee758a857280b": "Solo se traslada la rama actual, con sus últimos 100 commits. Las demás ramas y los stashes se quedan atrás.",
   "98b33cb86baa13d8": "Perder los cambios hechos desde esa instantánea",
+  "d8c3e5c650d93e02": "Hacer push primero",
+  "f5be9300a44952d7": "Traerlos primero",
   "537ec701af9e7cd6": "Copiar contenido",
   "ed8a4521c09af687": "Solo se pueden mostrar los archivos de texto del sandbox.",
   "1e49d200deca1618": "Ese archivo no existe en el sandbox.",
@@ -13261,7 +13395,6 @@
   "da9fc3b3f4c44b57": ["Se ejecuta en un sandbox: ", ["provider"], " en ", ["host"]],
   "c5d1815fceeb6de9": ["Sandbox: ", ["state"]],
   "b640ef8bf9d50222": "Elegir un sandbox…",
-  "a2f9a0558c324178": "Los archivos de este hilo están en su sandbox. Estos son los del equipo principal.",
   "5e21f3a8755f865d": "Gestionar",
   "bca1d5056c6db56d": [["resources"], " libres"],
   "c64ef5b624fb8d22": "Hasta que se detenga",

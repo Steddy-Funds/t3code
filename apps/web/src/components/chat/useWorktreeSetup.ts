@@ -2,6 +2,7 @@ import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import type {
   ComputeStartPlace,
   EnvironmentId,
+  ProjectId,
   RunId,
   ScopedThreadRef,
   ThreadId,
@@ -17,6 +18,7 @@ import { vcsEnvironment } from "../../state/vcs";
 import { useTerminalUiStateStore } from "../../terminalUiStateStore";
 import type { Thread } from "../../types";
 import { focusTerminal } from "../../lib/terminalFocus";
+import { ensureWorktreeLayoutApproved } from "../../worktreeLayoutApproval";
 import {
   holdWorktreeSetupSnapshot,
   resolveVisibleWorktreeSetup,
@@ -40,6 +42,8 @@ export function useWorktreeSetup(input: {
     | { readonly id: ThreadId; readonly worktreePath: string | null }
     | undefined;
   readonly threadRef: ScopedThreadRef | null;
+  readonly project: { readonly id: ProjectId; readonly title: string } | null;
+  readonly onError: (threadId: ThreadId, message: string) => void;
   readonly serverProjection: ThreadStructure | null;
   readonly activityRun: Thread["latestRun"] | null;
   readonly localPreparing: boolean;
@@ -51,6 +55,8 @@ export function useWorktreeSetup(input: {
     ownerKey,
     activeThread,
     threadRef,
+    project,
+    onError,
     serverProjection,
     activityRun,
     localPreparing,
@@ -158,9 +164,21 @@ export function useWorktreeSetup(input: {
       input: { threadId: threadRef.threadId, runId, ...(place ? { place } : {}) },
     }).finally(() => retryingWorkspacePreparationRunIds.delete(runId));
   });
-  const sandboxRunId = sandboxStartRun(runs)?.id ?? null;
-  const startSandboxRun = useStableCallback((place?: ComputeStartPlace) => {
-    if (sandboxRunId !== null) retryPreparation(sandboxRunId, place);
+  const sandboxRun = sandboxStartRun(runs);
+  const sandboxRunId = sandboxRun?.id ?? null;
+  const startSandboxRun = useStableCallback(async (place?: ComputeStartPlace) => {
+    if (sandboxRunId === null || !threadRef) return;
+    // The send asked for no approval, because a sandbox doesn't run the project's own commands.
+    if (place === "machine" && project && sandboxRun?.workspacePreparation?.type === "worktree") {
+      const approval = await ensureWorktreeLayoutApproved({
+        environmentId: threadRef.environmentId,
+        projectId: project.id,
+        projectTitle: project.title,
+      });
+      if (approval.status === "blocked") onError(threadRef.threadId, approval.message);
+      if (approval.status !== "proceed") return;
+    }
+    retryPreparation(sandboxRunId, place);
   });
   // Failed bootstrap deletes threads and terminals; expose terminals only for active threads.
   const setupThreadRef =

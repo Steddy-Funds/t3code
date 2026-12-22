@@ -1201,6 +1201,16 @@ it.effect("connects again after a start or a dropped line, and says when the san
       .binding(owner, { threadId })
       .pipe(Effect.map((status) => status.connection));
     const session = service.session(owner, { threadId });
+    const run = Effect.fnUntraced(function* (id: string) {
+      const context = yield* session;
+      if (!context) return assert.fail("a bound thread needs a session");
+      const attempt = { id: RunAttemptId.make(id), runId: RunId.make(id) };
+      const startedAtMs = yield* Clock.currentTimeMillis;
+      const { binding } = context;
+      yield* admitRun(store, { ...admission, attempt, binding, context, startedAtMs });
+      return context.endedJobs?.map(({ kind }) => kind);
+    });
+    assert.isUndefined(yield* run("first"));
     yield* send("before the start");
     assert.equal(yield* connection, "ready");
 
@@ -1220,7 +1230,10 @@ it.effect("connects again after a start or a dropped line, and says when the san
     assert.isFalse(yield* reconcile(ports));
     assert.lengthOf(yield* store.jobs.active(), 2);
     yield* TestClock.adjust("1 minute");
-    yield* reconcile(ports);
+    // The next turn hears once of the job that the restart ended.
+    assert.deepEqual(yield* run("second"), ["exec"]);
+    yield* TestClock.adjust("1 second");
+    assert.isUndefined(yield* run("third"));
     assert.lengthOf(yield* store.jobs.active(), 1);
 
     state.unlisted = true;

@@ -14,6 +14,7 @@ import {
   orchestrationV2WorktreePending,
   runLacksWorkspace,
   runRanAfter,
+  stoppedSandboxStart,
   usageLimitBlockedRun,
 } from "@t3tools/shared/orchestrationV2ThreadError";
 import { threadIssueKeysEqual } from "@t3tools/contracts";
@@ -265,6 +266,11 @@ import { newGroupFor } from "./threadGroups.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
+import {
+  WORKSPACE_PREPARATION_INPUT,
+  workspacePreparationFailureItem,
+  workspacePreparationItem,
+} from "./WorkspacePreparation.ts";
 import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
 
 /** A class lives only while the pin does. */
@@ -904,7 +910,6 @@ function delegatedTasksStopEffect(command: {
   };
 }
 
-const WORKSPACE_PREPARATION_INPUT = "Preparing workspace";
 const LOAD_PAUSE_INTERRUPT_REASON = "Paused: this machine is under load";
 /** How long automatic settlement waits for a queued turn to start. */
 export const QUEUED_TURN_START_GRACE_MS = 2 * 60 * 1_000;
@@ -1184,6 +1189,7 @@ function worktreeSetupPending(
   return projection.runs.some(
     (run) =>
       (run.status === "failed" || run.status === "interrupted") &&
+      !stoppedSandboxStart(run) &&
       runLacksWorkspace(run, projection.thread.worktreePath),
   );
 }
@@ -9084,6 +9090,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       activeRun === undefined &&
       (dispatchMode.type === "queue_after_active" || dispatchMode.type === "start_immediately") &&
       (latestRun?.status === "failed" || latestRun?.status === "interrupted") &&
+      !stoppedSandboxStart(latestRun) &&
       runLacksWorkspace(latestRun, projection.thread.worktreePath)
         ? latestRun
         : undefined;
@@ -9886,27 +9893,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       };
       const preparationTurnItem: OrchestrationV2TurnItem | null =
         dispatchMode.type === "defer_start"
-          ? {
-              id: idAllocator.derive.turnItemFromProviderItem({
-                driver: adapter.driver,
-                nativeItemId: `workspace-preparation:${runId}`,
-              }),
-              threadId: command.threadId,
-              runId,
-              nodeId: rootNodeId,
-              providerThreadId,
-              providerTurnId: null,
-              nativeItemRef: null,
-              parentItemId: null,
+          ? workspacePreparationItem({
+              driver: adapter.driver,
+              run,
               ordinal: turnItem.ordinal + 1,
-              status: "running",
-              title: WORKSPACE_PREPARATION_INPUT,
-              startedAt: now,
-              completedAt: null,
-              updatedAt: now,
-              type: "command_execution",
-              input: WORKSPACE_PREPARATION_INPUT,
-            }
+              now,
+            })
           : null;
       const emitEvent = emit(events, command);
       yield* emitEvent({
@@ -14685,30 +14677,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       nodeId: state.rootNode.id,
       providerInstanceId: state.run.providerInstanceId,
       occurredAt: now,
-      payload: {
-        id: idAllocator.derive.turnItemFromProviderItem({
-          driver: state.providerThread.driver,
-          nativeItemId: `workspace-preparation-failure:${state.run.id}`,
-        }),
-        threadId: command.threadId,
-        runId: state.run.id,
-        nodeId: state.rootNode.id,
-        providerThreadId: state.providerThread.id,
-        providerTurnId: null,
-        nativeItemRef: null,
-        parentItemId: null,
+      payload: workspacePreparationFailureItem({
+        driver: state.providerThread.driver,
+        run: state.run,
         ordinal: yield* nextTurnItemOrdinal(projection),
-        status: "failed",
-        title: "Workspace preparation failed",
-        startedAt: now,
-        completedAt: now,
-        updatedAt: now,
-        type: "error",
-        failure: {
-          ...command.failure,
-          code: ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
-        },
-      },
+        now,
+        failure: command.failure,
+      }),
     });
     yield* emitEvent({
       type: "run.updated",
@@ -19329,6 +19304,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }),
       );
     }
+    // Held behind a sandbox that was never made, a message is another try for it.
+    if (
+      command.type === "message.dispatch" &&
+      committed.storedEvents.some(
+        ({ event }) => event.type === "run.created" && event.payload.queueHeld === true,
+      )
+    )
+      yield* worktreeSetupTracker.requestSandbox({ threadId: command.threadId });
     if (
       command.type === "notification.delivery.accept" ||
       // A steer restart that settled a wake can reserve the next one for its siblings.

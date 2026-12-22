@@ -1,4 +1,5 @@
 import type { ComputeSessionContext, ThreadId } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { ComputeStore } from "./ComputeStore.ts";
 import { failure, publicResult, sameTarget } from "./Core.ts";
@@ -44,12 +45,26 @@ export function computeInstructions(context: ComputeSessionContext) {
     authorized: grants.map((grant) => grant.scope),
   };
   return [
+    "This thread works in a T3 sandbox. There is no sudo, apt or Docker in it: install packages with npm, pip and the like, into the project or the home folder. A move to another sandbox leaves behind what Git ignores, such as node_modules.",
     "Use T3 compute tools for every workspace operation. A target override applies to one call. Keep the same clientRequestId on retry.",
     "If the worker is unavailable, report the failure and stop. An authorized raw exec runs with the host user’s full shell privileges. File roots constrain file tools only.",
+    "A restart of T3 or of the sandbox ends every running job and service. Files and commits stay.",
+    "Read a file attached to a message with compute_read, at the path the message gives, even outside the roots. Before you change files in a subfolder, read its own AGENTS.md or CLAUDE.md: only those of the roots are below.",
+    "Work leaves the sandbox in three steps: commit, call push_compute_commits, then open the pull request with pull_request_create. `git push`, `gh` and any other login do not work here.",
     JSON.stringify(location),
     instructions ? "Workspace instructions\n" + instructions : "",
     skillIndex ? "Available skills\n" + skillIndex : "",
   ]
     .filter(Boolean)
     .join("\n\n");
+}
+
+/** Said once, on the first turn after they ended. The agent may still count on them. */
+export function endedJobsText({ endedJobs }: ComputeSessionContext) {
+  if (!endedJobs?.length) return "";
+  const jobs = endedJobs.map(
+    ({ jobId, kind, endedAtMs }) =>
+      `- ${kind} ${jobId}, ${DateTime.formatIso(DateTime.makeUnsafe(endedAtMs))}`,
+  );
+  return `These jobs have ended since your last turn, because T3 or the sandbox restarted or their time was up. Nothing started them again. Start those you still need.\n${jobs.join("\n")}`;
 }

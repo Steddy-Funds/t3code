@@ -1,22 +1,45 @@
-import type { OrchestrationV2Run, WorktreeSetupSnapshot } from "@t3tools/contracts";
+import type {
+  ComputeBindingStatus,
+  OrchestrationV2Run,
+  WorktreeSetupSnapshot,
+} from "@t3tools/contracts";
 import type { ThreadStructureTurnItem } from "./state/models.ts";
 import * as DateTime from "effect/DateTime";
 
 type SetupRun = Pick<
   OrchestrationV2Run,
-  "startedAt" | "status" | "userMessageId" | "requestedAt" | "place"
+  "startedAt" | "status" | "userMessageId" | "requestedAt" | "place" | "workspacePreparation"
 >;
 
 /** The run that waits for a sandbox, or whose sandbox was never made. */
-export function sandboxStartRun<Run extends Pick<SetupRun, "startedAt" | "status" | "place">>(
-  runs: ReadonlyArray<Run>,
-): Run | null {
+export function sandboxStartRun<
+  Run extends Pick<SetupRun, "startedAt" | "status" | "place" | "workspacePreparation">,
+>(runs: ReadonlyArray<Run>): Run | null {
   const latest = runs.findLast((run) => run.status !== "queued");
   return latest?.place === "sandbox" &&
+    latest.workspacePreparation !== undefined &&
     latest.startedAt === null &&
     (latest.status === "preparing" || latest.status === "failed" || latest.status === "interrupted")
     ? latest
     : null;
+}
+
+const ACTIVE = new Set<SetupRun["status"]>(["preparing", "starting", "running", "waiting"]);
+
+/**
+ * Whether nothing of the thread is on its machine: it is in a sandbox, or its message waits for
+ * one. `status` is null until the server has answered.
+ */
+export function threadInSandbox(
+  status: Pick<ComputeBindingStatus, "binding" | "revision"> | null,
+  runs: ReadonlyArray<Pick<SetupRun, "startedAt" | "status" | "place">>,
+): boolean {
+  if (status === null) return runs.some((run) => run.place === "sandbox");
+  if (status.binding !== null) return true;
+  const latest = runs.findLast((run) => run.status !== "queued");
+  if (latest?.place !== "sandbox") return false;
+  // One that returned to its machine has a later revision.
+  return ACTIVE.has(latest.status) || (latest.startedAt === null && status.revision === 0);
 }
 
 const SANDBOX_STAGES = (["fetch", "checkout", "agent"] as const).map((id) => ({

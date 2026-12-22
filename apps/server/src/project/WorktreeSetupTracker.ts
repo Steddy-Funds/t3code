@@ -1,4 +1,5 @@
 import type {
+  RunId,
   ThreadId,
   WorktreeSetupSnapshot,
   WorktreeSetupStage,
@@ -29,6 +30,11 @@ export class WorkspaceRetryStopped extends Context.Reference<Effect.Effect<boole
   "t3/project/WorktreeSetupTracker/WorkspaceRetryStopped",
   { defaultValue: () => Effect.succeed(false) },
 ) {}
+
+export interface SandboxRequest {
+  readonly threadId: ThreadId;
+  readonly runId?: RunId;
+}
 
 export class WorktreeSetupTracker extends Context.Service<
   WorktreeSetupTracker,
@@ -83,6 +89,9 @@ export class WorktreeSetupTracker extends Context.Service<
       Scope.Scope
     >;
     readonly stopWorkspaceRetries: (threadId: ThreadId) => Effect.Effect<void>;
+    /** Asks for a waiting run's sandbox, or without a run for another try of the thread's own. */
+    readonly requestSandbox: (request: SandboxRequest) => Effect.Effect<void>;
+    readonly sandboxRequests: Stream.Stream<SandboxRequest>;
     readonly get: (threadId: ThreadId) => Effect.Effect<WorktreeSetupSnapshot | null>;
     readonly stream: (threadId: ThreadId) => Stream.Stream<WorktreeSetupSnapshot | null>;
   }
@@ -148,6 +157,7 @@ export const make = Effect.gen(function* () {
   >();
   const workspaceRetries = new Map<ThreadId, Set<Deferred.Deferred<void>>>();
   const workspaceFailures = new Map<ThreadId, string>();
+  const requests = yield* Queue.unbounded<SandboxRequest>();
   const changes = yield* PubSub.unbounded<{
     readonly threadId: ThreadId;
     readonly snapshot: WorktreeSetupSnapshot | null;
@@ -444,6 +454,12 @@ export const make = Effect.gen(function* () {
       { bufferSize: 1, strategy: "sliding" },
     );
 
+  const requestSandbox: WorktreeSetupTracker["Service"]["requestSandbox"] = Effect.fn(
+    "WorktreeSetupTracker.requestSandbox",
+  )(function* (request) {
+    yield* Queue.offer(requests, request);
+  });
+
   return WorktreeSetupTracker.of({
     begin,
     update,
@@ -460,6 +476,8 @@ export const make = Effect.gen(function* () {
     workspaceFailure,
     trackWorkspaceRetry,
     stopWorkspaceRetries,
+    requestSandbox,
+    sandboxRequests: Stream.fromQueue(requests),
     get,
     stream,
   });

@@ -13,7 +13,7 @@ import { compareSemverVersions } from "@t3tools/shared/semver";
 
 import { failure } from "../../compute/Core.ts";
 import { HarnessRefused } from "../../compute/HarnessProfile.ts";
-import { computeInstructions } from "../../compute/Launch.ts";
+import { computeInstructions, endedJobsText } from "../../compute/Launch.ts";
 import { isBoundTool } from "../../compute/Tools.ts";
 
 const dynamicSupport = Schema.decodeUnknownEffect(
@@ -75,7 +75,10 @@ export const preflight = Effect.fn("ComputeCodex.preflight")(function* (
 const refused: CodexSchema.DynamicToolCallResponse = {
   success: false,
   contentItems: [
-    { type: "inputText", text: "Sandbox tool denied or unavailable. Stop if the binding changed." },
+    {
+      type: "inputText",
+      text: "T3 did not run this call. Try it once more. If that fails too, stop and tell the user.",
+    },
   ],
 };
 
@@ -205,5 +208,8 @@ export const start = (
     .pipe(Effect.flatMap(acceptStart));
 
 export const turnContext = (context: ComputeSessionContext) => ({
-  t3_compute: { kind: "application" as const, value: computeInstructions(context) },
+  t3_compute: {
+    kind: "application" as const,
+    value: [computeInstructions(context), endedJobsText(context)].filter(Boolean).join("\n\n"),
+  },
 });

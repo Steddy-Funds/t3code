@@ -1,6 +1,7 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { formatMicros } from "@t3tools/client-runtime/state/compute";
+import { computeUnsavedOf, formatMicros } from "@t3tools/client-runtime/state/compute";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   COMPUTE_MICROS,
   type ComputeSignIn,
@@ -18,15 +19,17 @@ import type {
   ComputeProviderEntry,
   ComputeProviders,
   EnvironmentId,
+  ThreadId,
 } from "@t3tools/contracts";
 import { ChevronDownIcon, GripVerticalIcon } from "lucide-react";
 import { part, plural, T, useGT, useMessages } from "gt-react";
 import { useId, useState } from "react";
 
 import { cn } from "~/lib/utils";
-import { useComputeProviderRequests } from "~/state/computeProvidersStandIn";
+import { useComputeProviderRequests } from "~/state/computeProviders";
 import { formatLastDay } from "~/timestampFormat";
 import { parseAmount } from "../compute/sandbox.logic";
+import { UnsavedThreads } from "../compute/UnsavedThreads";
 import { useSandboxRequest } from "../compute/useSandboxRequest";
 import {
   AlertDialog,
@@ -63,11 +66,14 @@ interface RowProps {
 type Setup = NonNullable<ComputeProviderEntry["setup"]>;
 
 /** Changes one provider, a request at a time. */
-function useProviderChange({ environmentId, compute, entry }: Omit<RowProps, "machine">) {
+function useProviderChange(
+  { environmentId, compute, entry }: Omit<RowProps, "machine">,
+  signInBy = entry.setup?.account?.by ?? "machine",
+) {
   const m = useMessages();
   const requests = useComputeProviderRequests(environmentId);
   const request = useSandboxRequest((failure) =>
-    computeProviderFailureCopy(failure, entry.provider, compute, m),
+    computeProviderFailureCopy(failure, entry.provider, signInBy, compute, m),
   );
   const offered = computeOfferedSizes(entry, compute.setup?.kinds ?? []);
   return {
@@ -180,7 +186,7 @@ export function ComputeProviderRow({
           <>
             {entry.state === "signed_out" && !open ? (
               <Button size="xs" variant="outline" onClick={() => onOpenChange(true)}>
-                <T>Sign in</T>
+                {setup.account?.by === "key" ? gt`Replace key` : gt`Sign in`}
               </Button>
             ) : null}
             <Switch
@@ -221,7 +227,7 @@ function ProviderEditor({
 }: RowProps & { readonly setup: Setup; readonly title: string }) {
   const { compute, entry, machine } = props;
   const gt = useGT();
-  const { pending, error, save, send, requests, offered } = useProviderChange(props);
+  const { pending, error, save, offered } = useProviderChange(props);
   const [removing, setRemoving] = useState(false);
   const limits = compute.setup?.budget?.policy;
   const kind = compute.setup?.kinds.find(({ provider }) => provider === entry.provider);
@@ -299,42 +305,86 @@ function ProviderEditor({
           <T>Remove…</T>
         </Button>
       </div>
-      <AlertDialog open={removing} onOpenChange={setRemoving}>
-        <AlertDialogPopup>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{gt`Remove ${{ provider: title }}?`}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {entry.running > 0
-                ? gt`${plural({ count: entry.running }, { one: part`${{ count: entry.running }} sandbox still runs there.`, other: part`${{ count: entry.running }} sandboxes still run there.` })}`
-                : setup.account?.by === "key"
-                  ? gt`Its API key is deleted from ${{ machine }}.`
-                  : gt`You can add it again at any time.`}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>
-              <T>Cancel</T>
-            </AlertDialogClose>
-            <Button
-              variant="destructive"
-              disabled={pending}
-              onClick={() => {
-                setRemoving(false);
-                void send(
-                  requests.removeProvider({
-                    adapterId: entry.adapterId,
-                    expectedRevision: setup.revision,
-                    stopRunning: entry.running > 0,
-                  }),
-                );
-              }}
-            >
-              {entry.running > 0 ? gt`Stop them and remove` : gt`Remove`}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogPopup>
-      </AlertDialog>
+      {removing ? (
+        <RemoveDialog {...props} setup={setup} title={title} onClose={() => setRemoving(false)} />
+      ) : null}
     </>
+  );
+}
+
+function RemoveDialog({
+  setup,
+  title,
+  onClose,
+  ...props
+}: RowProps & {
+  readonly setup: Setup;
+  readonly title: string;
+  readonly onClose: () => void;
+}) {
+  const { environmentId, entry, machine } = props;
+  const gt = useGT();
+  const { pending, error, send, requests } = useProviderChange(props);
+  const [unsaved, setUnsaved] = useState<ReturnType<typeof computeUnsavedOf>>(null);
+  const running = entry.running > 0;
+  const remove = async (withoutSaving?: readonly ThreadId[]) => {
+    setUnsaved(null);
+    const result = await send(
+      requests.removeProvider({
+        adapterId: entry.adapterId,
+        expectedRevision: setup.revision,
+        stopRunning: running,
+        ...(withoutSaving && { withoutSaving }),
+      }),
+      onClose,
+    );
+    if (result._tag === "Failure") setUnsaved(computeUnsavedOf(squashAtomCommandFailure(result)));
+  };
+  return (
+    <AlertDialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <AlertDialogPopup>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{gt`Remove ${{ provider: title }}?`}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {running
+              ? gt`${plural({ count: entry.running }, { one: part`${{ count: entry.running }} sandbox still runs there.`, other: part`${{ count: entry.running }} sandboxes still run there.` })}`
+              : setup.account?.by === "key"
+                ? gt`Its API key is deleted from ${{ machine }}.`
+                : gt`You can add it again at any time.`}
+          </AlertDialogDescription>
+          {unsaved ? (
+            <UnsavedThreads environmentId={environmentId} unsaved={unsaved} />
+          ) : (
+            <ComputeError>{error}</ComputeError>
+          )}
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogClose render={<Button variant="outline" />}>
+            <T>Cancel</T>
+          </AlertDialogClose>
+          <Button
+            variant="destructive"
+            disabled={pending}
+            onClick={() => void remove(unsaved?.map(({ threadId }) => threadId))}
+          >
+            {pending
+              ? running
+                ? gt`Stopping…`
+                : gt`Removing…`
+              : unsaved
+                ? gt`Remove without saving`
+                : running
+                  ? gt`Stop them and remove`
+                  : gt`Remove`}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
   );
 }
 
@@ -346,9 +396,10 @@ function AccountRow({
 }: RowProps & { readonly setup: Setup; readonly machineAccount: string | undefined }) {
   const { entry } = props;
   const gt = useGT();
-  const { pending, error, save, send, requests, clear } = useProviderChange(props);
+  const m = useMessages();
   const signedOut = entry.state === "signed_out";
   const [signIn, setSignIn] = useState<ComputeSignIn | null>(signedOut ? emptyKey : null);
+  const { pending, error, save, send, requests, clear } = useProviderChange(props, signIn?.by);
   const [check, setCheck] = useState<ComputeProviderCheck | null>(null);
   const start = (next: ComputeSignIn | null) => {
     setSignIn(next);
@@ -370,7 +421,7 @@ function AccountRow({
       status={
         signedOut ? (
           <span className="text-destructive">
-            {account.name ? gt`${{ account: account.name }} is signed out` : gt`Signed out`}
+            {[account.name, computeProviderTrouble(entry, m)].filter(Boolean).join(" · ")}
           </span>
         ) : (
           [account.name, account.by === "key" ? gt`API key saved` : gt`This machine's sign-in`]

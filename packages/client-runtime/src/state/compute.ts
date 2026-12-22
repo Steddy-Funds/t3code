@@ -8,6 +8,7 @@ import {
   ComputeFailureReason,
   type ComputeInventory,
   type ComputeProvider,
+  type ComputeProviders,
   type ComputeResources,
   type ComputeReuseCost,
   type ComputeTargetRef,
@@ -33,6 +34,7 @@ import { parseScopedThreadKey, scopedThreadKey } from "../environment/scoped.ts"
 import { errorDisplayMessage } from "../errors/translatable.ts";
 import {
   type EnvironmentRpcInput,
+  type EnvironmentRpcSuccess,
   type EnvironmentUnaryRpcTag,
   isLostTransportCause,
 } from "../rpc/client.ts";
@@ -155,11 +157,45 @@ export function createComputeEnvironmentAtoms<R, E>(
     idleTtlMs: 0,
   });
 
+  const providerFeed = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "compute:providers",
+    tag: WS_METHODS.computeSubscribeProviders,
+    idleTtlMs: 0,
+  });
+  const changedProviders = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make<ComputeProviders | null>(null).pipe(
+      Atom.withLabel(`compute:changed-providers:${environmentId}`),
+    ),
+  );
+  /** A change answers with the list as it is then, which the stream may bring much later. */
+  const providers = Atom.family((environmentId: EnvironmentId) => {
+    const feed = providerFeed({ environmentId, input: {} });
+    return Atom.readable(
+      (get) => {
+        const changed = get(changedProviders(environmentId));
+        return AsyncResult.map(get(feed), (seen) =>
+          changed !== null && changed.observedAtMs >= seen.observedAtMs ? changed : seen,
+        );
+      },
+      (refresh) => refresh(feed),
+    ).pipe(Atom.withLabel(`compute:providers:${environmentId}`));
+  });
+  const showProviders = (
+    registry: AtomRegistry.AtomRegistry,
+    environmentId: EnvironmentId,
+    changed: ComputeProviders,
+  ) => registry.set(changedProviders(environmentId), changed);
+
   const command = <
     TTag extends EnvironmentUnaryRpcTag,
     Input extends EnvironmentRpcInput<TTag> & { readonly clientRequestId: string },
   >(
     tag: TTag,
+    onSuccess?: (
+      registry: AtomRegistry.AtomRegistry,
+      environmentId: EnvironmentId,
+      result: EnvironmentRpcSuccess<TTag>,
+    ) => void,
   ) => {
     const base = createEnvironmentRpcCommand<R, E, TTag, Input>(runtime, {
       label: tag,
@@ -178,8 +214,12 @@ export function createComputeEnvironmentAtoms<R, E>(
                 : tag,
           ),
       },
+      onSuccess: ({ environmentId }, registry, result) =>
+        Effect.sync(() => onSuccess?.(registry, environmentId, result)),
       onSettled: ({ environmentId, input }, registry) =>
         Effect.sync(() => {
+          if (onSuccess !== undefined || tag === WS_METHODS.computeSetBudget)
+            registry.refresh(providerFeed({ environmentId, input: {} }));
           // The stream resends only now and then, but starts with the current state.
           registry.refresh(inventory({ environmentId, input: {} }));
           if (!("threadId" in input)) return;
@@ -239,6 +279,16 @@ export function createComputeEnvironmentAtoms<R, E>(
     revoke: command(WS_METHODS.computeRevoke),
     answerMachine: command(WS_METHODS.computeAnswerMachine),
     setBudget: command(WS_METHODS.computeSetBudget),
+    providers,
+    testProvider: createEnvironmentRpcCommand(runtime, {
+      label: WS_METHODS.computeTestProvider,
+      tag: WS_METHODS.computeTestProvider,
+      onSettled: ({ environmentId }, registry) =>
+        Effect.sync(() => registry.refresh(providerFeed({ environmentId, input: {} }))),
+    }),
+    saveProvider: command(WS_METHODS.computeSaveProvider, showProviders),
+    removeProvider: command(WS_METHODS.computeRemoveProvider, showProviders),
+    orderProviders: command(WS_METHODS.computeOrderProviders, showProviders),
     configureAdapter: command(WS_METHODS.computeConfigureAdapter),
   };
 }
@@ -280,6 +330,17 @@ export function computeCostMicros(hourlyMicros: number, ttlSeconds: number): num
   return Math.ceil((hourlyMicros * ttlSeconds) / 3600);
 }
 
+/** An hour costs fractions of a cent, which a price rounded like an amount would hide. */
+export const formatHourly = (micros: number): string => {
+  const digits = micros === 0 || micros >= 100_000 ? 2 : micros >= 1_000 ? 3 : 6;
+  return new Intl.NumberFormat(undefined, {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: Math.min(digits, 3),
+    maximumFractionDigits: digits,
+  }).format(micros / 1_000_000);
+};
+
 // The server counts from the moment every provider has listed its sandboxes, up to 15 seconds later.
 const LEASE_DELAY_SECONDS = 20;
 
@@ -313,7 +374,7 @@ export function computeCostLabel(
     case "included":
       return resolve(msg({ context: "sandbox that adds no cost" })`No extra cost`);
     case "metered":
-      return resolve(msg`${{ price: formatMicros(cost.hourlyMicros) }} an hour`);
+      return resolve(msg`${{ price: formatHourly(cost.hourlyMicros) }} an hour`);
     case "unknown":
       return resolve(msg("Cost unknown"));
   }

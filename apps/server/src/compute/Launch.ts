@@ -99,8 +99,9 @@ export function computeInstructions(context: ComputeSessionContext) {
     "Other threads can work in this sandbox too. Keep to your own `roots`, and stop only processes you started.",
     "A restart of T3 or of the sandbox ends every running job and service. Files and commits stay.",
     "Read a file attached to a message with compute_read, at the path the message gives, even outside the roots. Before you change files in a subfolder, read its own AGENTS.md or CLAUDE.md: only those of the roots are below.",
-    "Work leaves the sandbox in three steps: commit (Git has the user's name and email if their machine has them, so set neither; if a commit fails without them, ask the user for both), call push_compute_commits, then open the pull request with pull_request_create. `gh` may be installed, but nothing here is signed in, so it and `git push` fail: use the pull_request_* tools, and ci_logs for checks.",
-    `\`docker\` may be installed too, but no Docker runs here and you can't start one. ${machines?.length ? "For work that needs it, call request_machine_access for one of the `machines` below." : "Tell the user what you could not run without it."}`,
+    "Work leaves the sandbox in three steps: commit (Git has the user's name and email if their machine has them, so set neither; if a commit fails without them, ask the user for both), call push_compute_commits, then open the pull request with pull_request_create. `gh` may be installed, but nothing here is signed in, so it and `git push` fail.",
+    `The pull_request_* tools and ci_logs work without a login, but only for the pull request of this thread's own branch: read and edit it, answer its comments, see its checks. ${machines?.length ? "For any other, use `gh` on one of the `machines` below." : "Tell the user if the work needs any other."}`,
+    `\`docker\` may be installed too, but no Docker runs here and you can't start one. ${machines?.length ? "For work that needs it, use one of the `machines` below." : "Tell the user what you could not run without it."}`,
     "The Git history here is a copy of at most the last 100 commits, without a remote on purpose: `git fetch`, `git pull` and `origin/…` don't work, and `git log`, `git blame` and merge bases end at its oldest commit.",
     projectToolsText(tools),
     machines?.length

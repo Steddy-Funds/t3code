@@ -15,31 +15,32 @@ export const recordComputeChild = Effect.fn("ComputePolicy.recordChild")(functio
   if (!parentId) return;
   const store = yield* ComputeStore;
   const threads = yield* ProjectionStoreV2;
-  const existing = yield* store.delegations.get(child.id);
-  if (existing) {
-    if (existing.value.parentThreadId !== parentId) return yield* failure("denied", "policy");
-    return;
-  }
+  if (yield* store.delegations.get(child.id)) return;
   const parent = yield* threads
     .findThread(parentId)
     .pipe(Effect.mapError(() => failure("unavailable", "storage")));
   const current = (yield* store.bindings.get(parentId))?.value.binding;
-  if (!parent || parent.deletedAt) {
-    if (current) return yield* failure("denied", "policy");
-    return;
-  }
+  if ((!parent || parent.deletedAt) && !current) return;
   const authority = yield* effectiveAuthority(
     store,
     threads,
     { kind: "thread", threadId: parentId },
     parentId,
+  ).pipe(
+    // The child inherits nothing, but its thread is still created.
+    Effect.orElseSucceed(() => ({
+      threadId: parentId,
+      runtimeMode: child.runtimeMode,
+      interactionMode: child.interactionMode,
+      grants: [],
+    })),
   );
   const edge = delegation(authority, child, yield* Clock.currentTimeMillis);
   yield* written(yield* store.delegations.insert(edge));
   if (!current) return;
   const safe =
     current.state === "bound" &&
-    child.projectId === parent.projectId &&
+    child.projectId === parent?.projectId &&
     child.worktreePath === parent.worktreePath &&
     child.branch === parent.branch &&
     child.lineage.relationshipToParent === "subagent" &&

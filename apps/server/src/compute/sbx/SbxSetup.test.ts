@@ -43,6 +43,15 @@ const machine = Effect.fn(function* () {
       while [ ! -e "$at/approve" ]; do [ -e "$at/refuse" ] && exit 1; sleep 0.05; done
       touch "$at/signed-in" ;;
   esac`;
+  // Nothing else is on the PATH, so that no test can reach what is really installed here.
+  for (const tool of ["sh", "env", "cat", "cp", "rm", "touch", "sleep", "true"])
+    yield* Effect.promise(async () => {
+      const here = await NodeFSP.access(`/bin/${tool}`).then(
+        () => `/bin/${tool}`,
+        () => `/usr/bin/${tool}`,
+      );
+      await NodeFSP.symlink(here, file(tool));
+    });
   yield* put("os-release", 'ID=ubuntu\nVERSION_ID="24.04"\n');
   yield* put("kvm");
   yield* put("calls");
@@ -75,7 +84,7 @@ const machine = Effect.fn(function* () {
     Effect.provideService(HostProcess.Architecture, "x64"),
     Effect.provideService(HostProcess.KernelRelease, "6.8.0"),
     Effect.provideService(HostProcess.Username, "me"),
-    Effect.provideService(HostProcess.Environment, { PATH: `${folder}:/usr/bin:/bin` }),
+    Effect.provideService(HostProcess.Environment, { PATH: folder }),
   );
   const states = yield* Queue.unbounded<ComputeSetupState | null>();
   yield* setup.changes.pipe(

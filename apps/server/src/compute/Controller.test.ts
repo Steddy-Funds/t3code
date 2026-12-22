@@ -38,6 +38,7 @@ import {
   type ComputeWorkerResult,
   type OrchestrationV2AppThread,
   ProjectId,
+  type RuntimeMode,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -233,6 +234,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     recovers: null as ComputeFailure | null,
     revoked: false,
     changing: false,
+    runtimeMode: "full-access" as RuntimeMode,
     fail: false,
     refuses: null as ComputeFailure | null,
     providerRefuses: null as ComputeFailure | null,
@@ -703,7 +705,7 @@ const nextBudget = {
 /** A thread the user started, with nothing granted: the setting alone lets it have a sandbox. */
 const bySetting = Effect.fn("compute.bySetting")(function* () {
   const made = yield* fixture([]);
-  const { store } = made;
+  const { store, state } = made;
   yield* revokeCreate(store);
   const at = yield* DateTime.now;
   const instanceId = ProviderInstanceId.make("codex");
@@ -740,7 +742,14 @@ const bySetting = Effect.fn("compute.bySetting")(function* () {
   const threads = {
     findThread: (id: ThreadId) =>
       Effect.succeed(
-        id === otherId ? task : { ...thread, id, lineage: { ...thread.lineage, rootThreadId: id } },
+        id === otherId
+          ? task
+          : {
+              ...thread,
+              id,
+              runtimeMode: state.runtimeMode,
+              lineage: { ...thread.lineage, rootThreadId: id },
+            },
       ),
   };
   const ports: ControllerPorts = {
@@ -1056,7 +1065,7 @@ it.effect("starts with the next provider when the first doesn't answer", () =>
 
 it.effect("stops a start without waiting for its create, whose sandbox is then ended", () =>
   Effect.gen(function* () {
-    const { start, state, calls } = yield* bySetting();
+    const { service, start, state, calls } = yield* bySetting();
     const creating = yield* Deferred.make<void>();
     const answer = yield* Deferred.make<void>();
     state.whileCreating = Deferred.succeed(creating, undefined).pipe(
@@ -1072,7 +1081,12 @@ it.effect("stops a start without waiting for its create, whose sandbox is then e
     const second = yield* Effect.forkChild(start);
     yield* Deferred.succeed(answer, undefined);
     assert.equal((yield* Fiber.join(second)).targetName, "second");
-    assert.include(calls, "stop");
+    const stops = () => calls.filter((call) => call === "stop").length;
+    assert.equal(stops(), 1);
+    // The thread may no longer stop it, but T3 still ends what it made.
+    state.runtimeMode = "auto-accept-edits";
+    yield* service.dropSandbox(threadId);
+    yield* eventually(Effect.sync(() => stops() === 2));
   }).pipe(Effect.provide(layer)),
 );
 

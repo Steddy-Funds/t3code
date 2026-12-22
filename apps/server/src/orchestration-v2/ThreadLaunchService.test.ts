@@ -985,8 +985,8 @@ const awaitRunStatus = Effect.fn(function* (threadId: ThreadId, status: string) 
 
 it.effect("starts a thread in its sandbox, and again for the next message after a failure", () => {
   const sources: Array<unknown> = [];
-  const compute = layerStarts(({ source }) => {
-    sources.push(source);
+  const compute = layerStarts(({ source, fresh }) => {
+    sources.push({ ...source, fresh });
     return sources.length === 1
       ? Effect.fail(cannotStart({ reason: "no_answer" }, { adapterName: "Docker Sandboxes" }))
       : Effect.succeed({ adapterName: "Docker Sandboxes" });
@@ -1004,7 +1004,7 @@ it.effect("starts a thread in its sandbox, and again for the next message after 
         command: "command:launch:sandbox",
         thread: "thread:launch:sandbox",
         message: "First message",
-        workspace: { type: "worktree", baseRef: "main" },
+        workspace: { type: "worktree", baseRef: "main", newSandbox: true },
       }),
       place: "sandbox",
     });
@@ -1038,8 +1038,8 @@ it.effect("starts a thread in its sandbox, and again for the next message after 
     assert.equal(started.runs[0]?.id, failed?.id);
     assert.isUndefined(started.runs[0]?.workspacePreparation);
     assert.deepEqual(sources, [
-      { commit: "a".repeat(40), branch: "main" },
-      { commit: "a".repeat(40), branch: "main" },
+      { commit: "a".repeat(40), branch: "main", fresh: true },
+      { commit: "a".repeat(40), branch: "main", fresh: true },
     ]);
     assert.isNull(started.thread.worktreePath);
   }).pipe(Effect.provide(harness.layer));

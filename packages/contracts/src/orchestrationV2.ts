@@ -991,6 +991,8 @@ const WorktreeLaunchStrategy = Schema.Struct({
   ),
   /** `repositories` were picked for an agent that could not name them: a discovered one that fails is skipped. */
   discoveredOptional: Schema.optional(Schema.Boolean),
+  /** Only for a sandbox: it joins none that runs. */
+  newSandbox: Schema.optional(Schema.Literal(true)),
 });
 
 const ExistingWorkspaceLaunchStrategies = [

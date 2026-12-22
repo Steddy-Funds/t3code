@@ -45,7 +45,7 @@ Threads in a [project with several repositories](./multi-repo-projects.md) stay 
 
 An agent on the machine can give a child its own copy of the project. That copy is then in a sandbox, and when the child is done, T3 Code puts its commits on a branch in your project and tells the agent the name.
 
-An agent in a sandbox gives each task it hands out files of its own too: in the agent's own sandbox if it has room, else in another one with room or a new one. They start as the agent's files are then, uncommitted changes included. The agent brings the work back as a branch and merges it. When no sandbox has room and none can be made, the agent hears what is in use, and can run the task in its own folder instead.
+An agent in a sandbox gives each task it hands out files of its own too: in the agent's own sandbox if it has room, else in another one with room or a new one. For a task that should have a new sandbox in any case, tell the agent so. They start as the agent's files are then, uncommitted changes included. The agent brings the work back as a branch and merges it. When no sandbox has room and none can be made, the agent hears what is in use, and can run the task in its own folder instead.
 
 If a sandbox can't be created, your message stays in the thread with the reason. Choose **Try again**, or run it on the machine. T3 Code never moves it there by itself. On the machine, messages that other agents had sent for the sandbox end as **Message not run**, except the one you choose to run there.
 

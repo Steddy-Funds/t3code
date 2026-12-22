@@ -104,6 +104,7 @@ export type ThreadLaunchWorkspaceStrategy =
       readonly startFromOrigin?: boolean | undefined;
       readonly repositories?: ReadonlyArray<{ readonly path: string }> | undefined;
       readonly discoveredOptional?: boolean | undefined;
+      readonly newSandbox?: true | undefined;
     };
 
 export interface ThreadLaunchInitialMessage {

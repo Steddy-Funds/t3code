@@ -226,6 +226,10 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
     }),
   ),
   place: OrchestratorMcpPlace,
+  newSandbox: Schema.optional(Schema.Boolean).annotate({
+    description:
+      "True only when the user asks for a separate sandbox for this task. It costs a start and hourly time of its own.",
+  }),
   mode: Schema.optional(
     Schema.Literals(["async", "wait"]).annotate({
       description:

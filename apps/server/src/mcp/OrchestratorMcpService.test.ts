@@ -17,6 +17,7 @@ import {
   type ComputeStartPlace,
   type ComputeStartProblem,
   type OrchestratorMcpCapabilitiesResult,
+  type OrchestratorMcpDelegateTaskInput,
   type OrchestratorMcpThreadListResult,
   type Project,
   OrchestratorMcpTarget,
@@ -3488,7 +3489,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             .pipe(Effect.map(({ threads }) => threads[0]!));
         const delegate = (
           caller: McpInvocationScope,
-          input: { readonly isolation?: "shared" | "worktree"; readonly place?: ComputeStartPlace },
+          input: Pick<OrchestratorMcpDelegateTaskInput, "isolation" | "place" | "newSandbox">,
         ) => service.delegateTask(caller, { task: "Look around.", mode: "async", ...input });
         const prompt = "Start work.";
         const fromParentCommit = { type: "worktree" as const, baseRef: "a".repeat(40) };
@@ -3537,6 +3538,11 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         assert.equal(byItself.place, "sandbox");
         const task = yield* lastRun(byItself.childThreadId!);
         assert.include(task, { status: "preparing", place: "sandbox" });
+        assert.notProperty(task?.workspacePreparation, "newSandbox");
+        const apart = yield* delegate(sandboxed, { newSandbox: true });
+        assert.include((yield* lastRun(apart.childThreadId!))?.workspacePreparation, {
+          newSandbox: true,
+        });
         const beside = yield* delegate(sandboxed, { isolation: "shared" });
         assert.isUndefined((yield* lastRun(beside.childThreadId!))?.workspacePreparation);
         const helper: McpInvocationScope = { ...scope, compute: "bound" };

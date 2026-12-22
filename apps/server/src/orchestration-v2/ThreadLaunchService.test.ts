@@ -27,7 +27,7 @@ import * as Stream from "effect/Stream";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
-import type { ComputeService } from "../compute/ComputeService.ts";
+import { ComputeService } from "../compute/ComputeService.ts";
 import { layerStub, layerUnbound, sandboxBinding } from "../compute/ComputeService.testkit.ts";
 import { failure } from "../compute/Core.ts";
 import { cannotStart } from "../compute/Start.ts";

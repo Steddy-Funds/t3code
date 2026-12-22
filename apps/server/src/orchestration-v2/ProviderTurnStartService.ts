@@ -3900,7 +3900,10 @@ export const layer: Layer.Layer<
     });
 
     const recordSwitch = Effect.fn("ProviderTurnStartService.recordSwitch")(
-      function* ({ threadId, runId }: { readonly threadId: ThreadId; readonly runId: RunId }, machine: string) {
+      function* (
+        { threadId, runId }: { readonly threadId: ThreadId; readonly runId: RunId },
+        machine: string,
+      ) {
         const now = yield* DateTime.now;
         yield* eventSink.write({
           events: [

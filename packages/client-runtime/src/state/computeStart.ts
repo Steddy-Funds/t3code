@@ -516,7 +516,9 @@ export function computeSwitchNote(
   const saved =
     savedAtMs === undefined
       ? resolve(msg("Not in a sandbox."))
-      : resolve(msg`Not in a sandbox. Its last one is saved from ${{ time: formatTime(savedAtMs) }}.`);
+      : resolve(
+          msg`Not in a sandbox. Its last one is saved from ${{ time: formatTime(savedAtMs) }}.`,
+        );
   const kept = commitsLeft
     ? resolve(msg("Commits that didn’t fit in the project are back when it returns."))
     : uncommitted > 0

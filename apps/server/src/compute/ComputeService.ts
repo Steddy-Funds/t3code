@@ -203,7 +203,10 @@ export class ComputeService extends Context.Service<
     readonly applySwitch: (
       threadId: ThreadId,
       onward?: boolean,
-    ) => Effect.Effect<{ readonly machine: string; readonly asked: boolean } | null, ComputeFailure>;
+    ) => Effect.Effect<
+      { readonly machine: string; readonly asked: boolean } | null,
+      ComputeFailure
+    >;
     /** Whether the next turn waits for a sandbox to come back to. */
     readonly returning: (threadId: ThreadId) => Effect.Effect<boolean, ComputeFailure>;
     /** Waits while the thread changes sandboxes. A turn that began meanwhile would be refused. */

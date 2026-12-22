@@ -451,6 +451,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
               ...(source.kind === "revision" && {
                 startCommit: source.commit.startsWith("refs/") ? "b".repeat(40) : source.commit,
               }),
+              ...(state.onMachine.head && { startCommit: "a".repeat(40) }),
               workspaceId: access.workspaceId,
               target: access.target,
               roots: access.roots,
@@ -463,7 +464,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
         Effect.as(
           Effect.suspend(() => state.whileSaving),
           {
-            digest: fingerprint([access.workspaceId, state.leftOut]),
+            digest: fingerprint([access.workspaceId, state.leftOut, state.refsLeft]),
             workspaceId: access.workspaceId,
             revision: ++state.revision,
             policyRevision: access.policyRevision,

@@ -350,7 +350,10 @@ export function useSandboxSwitch(
 }
 
 /** Takes a switch back, tries one that failed again, or ends the work on the machine. */
-export function SandboxSwitchActions({ threadRef, status }: Pick<BoundProps, "threadRef" | "status">) {
+export function SandboxSwitchActions({
+  threadRef,
+  status,
+}: Pick<BoundProps, "threadRef" | "status">) {
   const { allowed, pending, error, switchTo } = useSandboxSwitch(threadRef, status);
   const { switching, onMachine } = status;
   if (!allowed || (!switching && !onMachine)) return null;
@@ -362,12 +365,7 @@ export function SandboxSwitchActions({ threadRef, status }: Pick<BoundProps, "th
         </span>
       ) : null}
       {switching?.problem ? (
-        <Button
-          size="xs"
-          variant="ghost"
-          disabled={pending}
-          onClick={() => switchTo(switching.to)}
-        >
+        <Button size="xs" variant="ghost" disabled={pending} onClick={() => switchTo(switching.to)}>
           <T>Try again</T>
         </Button>
       ) : null}

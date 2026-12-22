@@ -34,7 +34,7 @@ What a sandbox may reach on your computer and local network is decided by your D
 Save a price for a kind of sandbox, then turn on **Create without asking** for its provider in **Settings → Environments → Sandboxes**. Three things change for every thread with full access on this T3 Code server:
 
 - **New threads start in a sandbox of their own**, with 2 CPU and 4 GB of memory, for up to 4 hours. The sandbox starts from the branch you pick, without your uncommitted changes. Choose **Current checkout** or **New worktree** in the message box to start a thread on the machine instead. If a thread can't have a sandbox, the message box says why before you send.
-- **Threads your agents, schedules, and `t3 thread start` start get a sandbox too**, unless they ask for the machine. If one can't have a sandbox, it runs on the machine and the result says why. An agent that works in a sandbox itself can't start one on the machine unless you gave it access there.
+- **Threads your agents, schedules, and `t3 thread start` start get a sandbox too**, unless they name a machine: then they run there from the start. If one can't have a sandbox, it runs on the machine and the result says why. From a sandbox, only the agent of a thread of your own with full access can start one on a machine. Any other needs your access there first.
 - **Threads can create more sandboxes** at your saved prices and work in them, and so can the threads they start.
 
 Your spending cap and other limits still apply. The settings show what is in use now and how many more sandboxes fit. When a new sandbox doesn't fit, T3 Code first stops sandboxes it started that have been quiet for 5 minutes, the longest first. Their threads go on in a new sandbox with their files. To let threads create sandboxes but start on the machine, turn off **Start new threads in a sandbox**.
@@ -65,7 +65,7 @@ If T3 Code or an agent made the sandbox, your next message starts a new one with
 2. Pick a running sandbox the thread has access to. One that is billed by the hour asks you to reserve it first and shows the price. One that T3 Code made for another thread needs no reservation, and this thread gets a folder of its own there.
 3. Choose the files to start from, then choose **Use this sandbox**. A thread's first sandbox starts from the project's current commit. Uncommitted changes don't come along, so commit what the agent needs first.
 
-A cube in the header shows that the thread is in a sandbox, and the thread details show its provider, machine, folders, the time left, when its files were last saved, and the threads that share it. Select the cube to change anything. Phones and tablets show the sandbox above the composer, where you can also cancel or retry a move. Change anything else on the web or desktop.
+A cube in the header shows that the thread is in a sandbox, and the thread details show its provider, machine, folders, the time left, when its files were last saved, and the threads that share it. Select the cube to change anything. Phones and tablets show the sandbox above the composer, where you can also cancel or retry a move, and [switch to your machine and back](#work-on-your-machine-for-a-while). Change anything else on the web or desktop.
 
 After a restart or a dropped connection, T3 Code reconnects to a sandbox that still runs, and a message you send meanwhile waits a moment for it. A sandbox that stopped isn't started again: see [When a sandbox ends](#when-a-sandbox-ends).
 
@@ -76,6 +76,21 @@ Pages the agent serves on `localhost` in the sandbox open in the [built-in brows
 With **Create without asking** on, tell the agent in any thread with full access to do its work in a sandbox. It joins one that runs already and has room, in a folder of its own, or creates one within your spending limits. Then it goes on with the task there. Ask for a new sandbox if you want one for this thread alone. It starts from the project's current commit, so have it commit what it needs first.
 
 If the move fails, the thread stays on your machine and the agent tells you why. To bring a thread back, select the cube in its header.
+
+## Work on your machine for a while
+
+Some work needs what only your machine has: a login, a tool, Docker, or a device. The agent of a thread with full access can take its whole thread there by itself, and goes back to a sandbox when that work is done. Name the machine in your message to have it do so, or tell it to stay in its sandbox. It can go to the machine that runs T3 Code, and to a [linked one](./remote-access.md#link-another-environment) whose link gives full access.
+
+You can do the same: open **Sandbox…** and choose **Switch to** your machine, or use the button above the composer on phones and tablets.
+
+- **It takes effect with the next message**, never in the middle of a turn. When the agent asked for it, T3 Code goes on by itself. Until then you can cancel.
+- **The sandbox is saved first.** Its commits come to a branch in your project. Files in no commit stay in the save. If something can't be saved, the thread stays in its sandbox and says why.
+- **On the machine, the agent works in the project's folder** as in any other thread there, beside your own uncommitted changes. The header and the line above the message box name the machine for as long as it works there, and the conversation shows each switch.
+- **Back to a sandbox** ends it with one click. The new sandbox starts with the files of the last one and the commits made on the machine. Changes the agent didn't commit there stay in the project's folder.
+
+Subagents and other threads that this one started stay where they are. Threads that others started for it, and threads without full access, can't switch by themselves, but you can switch them.
+
+When a thread goes on to a linked machine, only its commits come along. If its sandbox has files in no commit, it stops on this machine and tells you. To bring it back, [continue it here](./remote-access.md#continue-a-thread-on-another-machine) from there.
 
 ## What is different in a sandbox
 
@@ -140,7 +155,7 @@ Stop anything still running in the sandbox before you return.
 
 Under **Access** you choose what each thread may use and until when, and can revoke it at any time. Revoking also stops everything still running with that access, including in threads this one started. A job counts as running until the sandbox confirms that it ended.
 
-When an agent in a sandbox needs something only a machine has, such as a tool, a login or a file, it can ask for that machine. The request appears in the thread with the reason, the time, and whether it wants to read folders or run commands. An administrator can allow it for that long, 1 hour unless the agent asks for another time. The agent's own work stays in the sandbox, and only the calls it makes to the machine run there. End it early under **Access**.
+A thread with full access [goes to the machine itself](#work-on-your-machine-for-a-while) when its work needs it. A request for access to a machine appears in the thread with the reason, the time, and whether it wants to read folders or run commands. An administrator can allow it for that long, 1 hour unless the agent asks for another time. The agent's own work stays in the sandbox, and only the calls it makes to the machine run there. End it early under **Access**.
 
 A thread can also get access to a machine itself, this one or a linked one, without a sandbox. Reading and changing files there is limited to the folders you list and runs no commands. **Run commands** is different: commands run as the user T3 Code runs as and can reach everything that user can, whatever folders you list. If a command there leaves a background program that T3 Code can't find, the command still ends, and its output says that something may still be running. Threads started by a thread with full access get the same access.
 

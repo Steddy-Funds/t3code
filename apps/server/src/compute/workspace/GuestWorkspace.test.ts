@@ -10,6 +10,7 @@ import * as NodeStream from "node:stream";
 
 import { digest } from "../Core.ts";
 import { bundleBytes } from "../skills/Install.ts";
+import { attempt } from "./Failure.ts";
 import { runTo } from "./Git.ts";
 import { baseBytes, manifestBytes, readBase, readManifest } from "./Manifest.ts";
 import {
@@ -292,7 +293,7 @@ describe("GuestWorkspace", () => {
       const output = new NodeStream.PassThrough().resume();
       const options = { cwd: "/", timeoutMs: 200 };
       const run = () => runTo("sh", ["-c", "kill -STOP $$"], options, output);
-      yield* Effect.flip(Effect.tryPromise(run));
+      assert.strictEqual((yield* Effect.flip(attempt(run))).code, "unavailable");
     }),
   );
 

@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The standalone guest and the controller share one content store.
 import type { ComputeDigest } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
@@ -68,7 +69,7 @@ export async function openBlobs(directory: string): Promise<Blobs> {
   };
   const renew = async (id: ComputeDigest) => {
     try {
-      const now = new Date();
+      const now = DateTime.toDateUtc(DateTime.nowUnsafe());
       await NodeFSP.utimes(path(id), now, now);
       return true;
     } catch (error) {

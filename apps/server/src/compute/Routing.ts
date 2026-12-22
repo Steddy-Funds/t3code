@@ -212,16 +212,24 @@ const refreshAdapter = Effect.fn("ComputeController.refreshAdapter")(function* (
   );
 });
 
+/** Asks every provider what it runs, or only that of `target`, so no other one holds it up. */
 export const refresh = Effect.fn("ComputeController.refresh")(function* (
   ports: ControllerPorts,
   authority: Pick<ComputeAuthority, "namespace" | "runtimeMode" | "interactionMode">,
+  target?: ComputeTargetRef,
 ) {
-  const adapters = yield* ports.store.adapters.all();
-  yield* Effect.forEach(
-    adapters.filter((a) => a.value.enabled && a.value.capabilities.includes("inventory")),
-    ({ value }) => refreshAdapter(ports, value, authority),
-    { concurrency: 4, discard: true },
+  const { store } = ports;
+  const only = target && (yield* store.targets.get(target.targetId))?.value.adapterId;
+  const adapters = (yield* store.adapters.all()).filter(
+    ({ value }) =>
+      value.enabled &&
+      value.capabilities.includes("inventory") &&
+      (!only || value.adapterId === only),
   );
+  yield* Effect.forEach(adapters, ({ value }) => refreshAdapter(ports, value, authority), {
+    concurrency: 4,
+    discard: true,
+  });
 }, publicResult);
 
 /** Gives a sandbox T3 is connecting to, after a start or a dropped line, a moment to answer. */
@@ -238,6 +246,6 @@ export const awaitConnection = Effect.fn("ComputeController.awaitConnection")(fu
     if (connection === "stopped") return yield* failure("unavailable", "generation");
     if (connection !== "connecting" || now >= until) return;
     yield* Effect.sleep("1 second");
-    yield* refresh(ports, authority);
+    yield* refresh(ports, authority, target);
   }
 }, publicResult);

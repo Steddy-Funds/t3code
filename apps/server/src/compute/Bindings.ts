@@ -212,7 +212,7 @@ export function bindings(
     const authority = yield* policy.resolve(actor, threadId);
     yield* openThread(store, threadId);
     const current = yield* checkBound(ports, authority, status.revision);
-    yield* refresh(ports, authority);
+    yield* refresh(ports, authority, current.target);
     yield* awaitConnection(ports, authority, current.target);
     yield* verifyAccess(ports, authority, current.target);
     const access = workspaceAccess(ports, actor, authority, current, "bind");

@@ -216,6 +216,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
   const state = {
     unknown: false,
     silent: null as ComputeProvider | null,
+    hanging: null as ComputeProvider | null,
     title: "thread",
     brought: [] as string[],
     pushed: [] as string[],
@@ -283,6 +284,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     inventory: (route) =>
       Effect.gen(function* () {
         calls.push("inventory");
+        if (state.hanging === route.adapter.provider) return yield* Effect.never;
         if (state.unlisted) return yield* failure("unavailable", "provider");
         return state.targets.filter((t) => t.adapterId === route.adapter.adapterId);
       }),
@@ -1836,12 +1838,15 @@ it.effect("connects again after a start or a dropped line, and says when the san
     yield* store.transaction(recoverPreparations(store));
     assert.equal(yield* connection, "connecting");
     assert.isTrue(yield* reconcile(ports));
+    // Only its own provider is asked, so another one that does not answer holds nothing up.
+    state.hanging = "boat";
     const waiting = yield* Effect.forkChild(Effect.all([session, send("while connecting")]));
     yield* TestClock.adjust("5 seconds");
     assert.isUndefined(waiting.pollUnsafe());
     state.targets = [{ ...docker, connection: "ready" }];
     yield* TestClock.adjust("1 second");
     yield* Fiber.join(waiting);
+    state.hanging = null;
     assert.equal(yield* connection, "ready");
     assert.isFalse(yield* reconcile(ports));
     assert.lengthOf(yield* store.jobs.active(), 2);

@@ -629,6 +629,14 @@ const sandboxTools: ReadonlyArray<ApiTool> = computeTools.map((tool) => ({
 const decodeComputeFailure = Schema.decodeUnknownOption(Contracts.ComputeFailure);
 const decodeComputeQuota = Schema.decodeUnknownOption(Contracts.ComputeQuotaUse);
 const decodeBindingStatus = Schema.decodeUnknownOption(Contracts.ComputeBindingStatus);
+/** `$mode` beside a `$computeFailure`: the thread's modes, which the refusal can name. */
+const decodeMode = Schema.decodeUnknownOption(
+  Schema.Struct({
+    runtimeMode: Contracts.RuntimeMode,
+    interactionMode: Contracts.ProviderInteractionMode,
+    own: Schema.Boolean,
+  }),
+);
 /**
  * `{"$computeFailure": {"code": …}}` and `{"$machineRefused": "That thread"}` fail a call. So does
  * `{"$sandboxStopped": {"ended": …}, "$cutOff": true}`, for a call its ended sandbox had been sent.
@@ -646,8 +654,9 @@ const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unk
       message: "",
       ...mock.$computeFailure,
     });
+    const mode = Option.getOrUndefined(decodeMode(mock.$mode));
     return Option.isSome(failure)
-      ? { mock, failed: JSON.stringify(refusal(name, failure.value)) }
+      ? { mock, failed: JSON.stringify(refusal(name, failure.value, mode)) }
       : { mock };
   }
   if (isRecord(mock.$sandboxStopped)) {

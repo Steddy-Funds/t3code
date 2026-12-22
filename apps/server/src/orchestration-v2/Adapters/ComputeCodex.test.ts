@@ -199,10 +199,11 @@ it.effect("gets the sandbox tools from T3's own MCP server and reads a file thro
             Effect.succeed({
               threadId,
               namespace: "a".repeat(64),
-              runtimeMode: "full-access",
+              runtimeMode: "auto-accept-edits",
               interactionMode: "default",
               policyRevision: binding.policyRevision,
               grants: [],
+              own: true,
             }),
           bind: () => Effect.succeed({ threadId, revision: binding.revision, binding }),
           binding: () =>
@@ -219,6 +220,7 @@ it.effect("gets the sandbox tools from T3's own MCP server and reads a file thro
           dispatch: (actor, { operation }) =>
             Effect.gen(function* () {
               if (operation.kind === "exec") return yield* failure("outcome_unknown");
+              if (operation.kind === "git") return yield* failure("denied", "grant");
               reads.push({ actor, operation });
               return {
                 kind: "content" as const,
@@ -277,6 +279,21 @@ it.effect("gets the sandbox tools from T3's own MCP server and reads a file thro
     assert.match(
       JSON.stringify(cut.contentItems),
       /reached its time limit.*may have run until then.*saved as of 1970-01-01T00:00:00.000Z.*goes on in a new sandbox/,
+    );
+    const barred = yield* bridge.call({
+      ...call,
+      callId: "barred",
+      tool: "compute_git",
+      arguments: {
+        bindingRevision: binding.revision,
+        clientRequestId: "barred",
+        args: ["status"],
+        cwd: "/src",
+      },
+    });
+    assert.match(
+      JSON.stringify(barred.contentItems),
+      /Auto-accept edits mode.*The user can switch it to Full access/,
     );
     const moved = yield* bridge.call({
       ...call,

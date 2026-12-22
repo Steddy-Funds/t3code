@@ -1,6 +1,7 @@
 import type { ComputeBindingStatus, ComputeFailure, ComputeResources } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
+import type { ComputeAuthority } from "./ComputePorts.ts";
 import { cannotStart } from "./Start.ts";
 
 /** Refused calls here leave the thread outside a sandbox, where its other tools still work. */
@@ -169,20 +170,43 @@ function explain(failure: Refused) {
   }
 }
 
-function message(tool: string, failure: Refused) {
-  const { what, stop } = explain(failure);
+type Mode = Pick<ComputeAuthority, "runtimeMode" | "interactionMode" | "own">;
+
+const MODES: Record<Mode["runtimeMode"], string | null> = {
+  "approval-required": "in Supervised mode, where it can only read in a sandbox",
+  "auto-accept-edits":
+    "in Auto-accept edits mode, where it can read and change files in its sandbox but run nothing",
+  auto: "in Auto mode, where it can read and change files in its sandbox but run nothing",
+  "full-access": null,
+};
+
+/** A narrow mode takes most rights away, and new ones from the thread's menu don't bring them back. */
+function narrowed({ runtimeMode, interactionMode, own }: Mode) {
+  const plan = interactionMode === "plan";
+  const now = plan ? "in plan mode, where it can only read in a sandbox" : MODES[runtimeMode];
+  if (!now) return null;
+  const change = plan ? "turn plan mode off" : "switch it to Full access";
+  return `This thread is ${now}. ${own ? `The user can ${change} beside the message box.` : "It has that mode from the thread that started it."}`;
+}
+
+function message(tool: string, failure: Refused, mode?: Mode) {
+  const byMode =
+    mode && failure.code === "denied" && failure.reason === "grant" ? narrowed(mode) : null;
+  const { what, stop } = byMode ? forUser(byMode) : explain(failure);
   if (!stop) return what;
-  return outside.has(tool)
-    ? `${what} Stop here and tell the user. Do not do the work on this machine instead, unless they say so: ${NOT_A_SANDBOX}.`
+  if (outside.has(tool))
+    return `${what} Stop here and tell the user. Do not do the work on this machine instead, unless they say so: ${NOT_A_SANDBOX}.`;
+  return byMode
+    ? `${what} Do what the mode allows, and tell the user what is left and why.`
     : `${what} Stop here and tell the user.`;
 }
 
 /** What an agent reads when its compute tool was refused: why, and what to do now. */
-export const refusal = (tool: string, failure: Refused) => ({
+export const refusal = (tool: string, failure: Refused, mode?: Mode) => ({
   code: failure.code,
   reason: failure.reason,
   operationId: failure.operationId,
-  message: message(tool, failure),
+  message: message(tool, failure, mode),
 });
 
 const ENDED: Record<NonNullable<ComputeBindingStatus["ended"]>["reason"], string> = {

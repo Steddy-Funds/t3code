@@ -4,7 +4,6 @@
  */
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
-const GIB = 1024 ** 3;
 
 /** The first time it is paid for. */
 export const FIRST_TTL_SECONDS = (4 * HOUR) / 1000;

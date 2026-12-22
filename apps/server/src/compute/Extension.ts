@@ -100,9 +100,7 @@ export function extension(ports: ControllerPorts, refusals: Refusals) {
       yield* written(yield* store.operations.replace({ ...receipt, quote: next }, version));
     }
     if (grant.expiresAtMs < untilMs)
-      yield* written(
-        yield* store.grants.replace({ ...grant, expiresAtMs: latest }, right.version),
-      );
+      yield* written(yield* store.grants.replace({ ...grant, expiresAtMs: latest }, right.version));
     const adapter = yield* getAdapter(store, target.adapterId, "create");
     const rights = {
       namespace,

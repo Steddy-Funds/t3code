@@ -28,13 +28,7 @@ import {
   type Store,
 } from "./Core.ts";
 import { extension, refusalKey, type Refusals } from "./Extension.ts";
-import {
-  doneIdleAfter,
-  drainIdleAfter,
-  idleAfter,
-  retryAfter,
-  settledAfter,
-} from "./Limits.ts";
+import { doneIdleAfter, drainIdleAfter, idleAfter, retryAfter, settledAfter } from "./Limits.ts";
 import { dimensions } from "./Placement.ts";
 import { getAdapter, route, type ControllerPorts } from "./Routing.ts";
 import { isExpecting, type Arrivals } from "./Sharing.ts";

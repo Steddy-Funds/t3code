@@ -25,6 +25,7 @@ import {
   RunId,
   ThreadId,
   type ComputeAdapter,
+  type ComputeBudget,
   type ComputeCaptureResult,
   type ComputeFailure,
   type ComputeGrant,
@@ -2452,8 +2453,9 @@ it.effect.each([
     const { binding, revision: bindingRevision } = yield* service.binding(owner, { threadId });
     const { target } = binding!;
     const at = Effect.fnUntraced(function* (hours: number) {
-      if (how !== "unreachable") yield* answersAt(store, now + hours * hour);
-      yield* TestClock.setTime(now + hours * hour);
+      const time = Math.round(now + hours * hour);
+      if (how !== "unreachable") yield* answersAt(store, time, target.targetId);
+      yield* TestClock.setTime(time);
       const { value } = (yield* store.targets.get(target.targetId))!;
       const { committedMicros, reservedMicros } = (yield* store.budget.get(1))!.value;
       return [(value.expiresAtMs! - now) / hour, committedMicros, reservedMicros];
@@ -2543,7 +2545,7 @@ it.effect.each([
     if (how !== "allowed a day") return;
     // It was made under the earlier limit.
     yield* raise({ maxTtlSeconds: 240 * 3600 });
-    assert.deepEqual(yield* at(24 - 0.05), [25, 50, 0]);
+    assert.deepEqual(yield* at(24 - 0.05), [26, 52, 0]);
     assert.notProperty(yield* told, "cannotExtend");
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
@@ -3320,8 +3322,9 @@ it.effect("starts a task from its parent's files, in a sandbox of what is left",
 const answersAt = Effect.fnUntraced(function* (
   store: ComputeStore.ComputeStore["Service"],
   time: number,
+  targetId = docker.targetId,
 ) {
-  const row = yield* store.targets.get(docker.targetId);
+  const row = yield* store.targets.get(targetId);
   if (!row) return assert.fail("expected the sandbox");
   const seen = { ...sample, sampledAtMs: time, receivedAtMs: time };
   yield* store.targets.replace({ ...row.value, lastPingAtMs: time, sample: seen }, row.version);

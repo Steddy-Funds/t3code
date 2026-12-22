@@ -1,6 +1,6 @@
 // Boat, through its signed-in CLI. `boat new` sends its request once, without an idempotency key, so
 // a create carries our operation ID as a label: a lost answer is looked up by it, never sent again.
-import type { ComputeSandboxTarget } from "@t3tools/contracts";
+import type { ComputeFailure, ComputeSandboxTarget } from "@t3tools/contracts";
 import { isCommandAvailable } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -90,7 +90,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
   const boat = Effect.fnUntraced(function* (
     args: ReadonlyArray<string>,
     timeout?: "2 minutes",
-    late = failure("unavailable", "provider"),
+    late: ComputeFailure = failure("unavailable", "provider"),
   ) {
     const { code, stdout } = yield* runner
       .run({
@@ -100,9 +100,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
       })
       .pipe(
         Effect.mapError(({ _tag }) =>
-          _tag === "ProcessTimeoutError"
-            ? late
-            : failure("unavailable", "provider"),
+          _tag === "ProcessTimeoutError" ? late : failure("unavailable", "provider"),
         ),
       );
     if (code === 0) return stdout;

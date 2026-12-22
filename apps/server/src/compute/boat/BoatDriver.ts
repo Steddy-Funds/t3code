@@ -11,6 +11,7 @@ import * as Schema from "effect/Schema";
 
 import * as ProcessRunner from "../../processRunner.ts";
 import { failure } from "../Core.ts";
+import { BOATS_OWN_MEMORY } from "../Limits.ts";
 import { sandboxName, type SandboxProvider, type SandboxRow } from "../SandboxProvider.ts";
 
 const LABEL = "t3Operation";
@@ -119,6 +120,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
   const provider: SandboxProvider = {
     label: "Boat",
     local: false,
+    ownMemoryBytes: BOATS_OWN_MEMORY,
     available: isCommandAvailable(command).pipe(Effect.provideContext(services)),
     list,
     quote: Effect.fn("BoatDriver.quote")(function* (input, expiresAtMs) {

@@ -39,8 +39,10 @@ export const OWN_SIZE = { ...SHARED_SIZE, cpuMillicores: 2000, memoryBytes: 4 * 
 export const LEAST = { cpuMillicores: 1000, memoryBytes: 2 * GIB, diskBytes: GIB };
 /** What a thread that waits for its next message keeps of that. */
 export const IDLE_SHARE = 1 / 4;
-/** What Boat's agent and its snapshots of new files take of a sandbox. */
+/** What jobs leave to Boat's agent, its snapshots of new files, the system and T3's worker. */
 export const BOATS_OWN_MEMORY = 1.5 * GIB;
+/** The same in Docker's, where nothing but the system and the worker runs beside the jobs. */
+export const DOCKERS_OWN_MEMORY = 0.75 * GIB;
 /** What stays free on the disk beside a new copy, for what the thread installs and builds. */
 export const SPARE_DISK = 3 * GIB;
 /** Room is what was free over about this long, so an install of two minutes doesn't fill one. */

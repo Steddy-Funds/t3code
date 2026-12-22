@@ -65,7 +65,7 @@ Each thread has its own account in the sandbox, with its own home folder, projec
 
 Some things are shared:
 
-- **CPU, memory, disk, and network.** A command can use all that is free, except what another thread has reserved, so a heavy one slows the others down.
+- **CPU, memory, disk, and network.** A command can use all that is free, except what another thread has reserved, so a heavy one slows the others down. All commands together get the sandbox's memory without the part it needs itself: about 3.1 of 4 GB with Docker Sandboxes, 2.3 of 4 GB in Boat's `small`, and 6.2 of 8 GB in its `default`. One that takes more is stopped.
 - **Ports.** When two dev servers want the same port, the second one can't start there. The agent picks another. Commands of one thread can reach a server that another one runs.
 - **What runs.** Commands can list the other threads' processes with their command lines, and see the sandbox's load.
 

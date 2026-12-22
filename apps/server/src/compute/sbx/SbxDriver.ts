@@ -8,6 +8,7 @@ import * as Schema from "effect/Schema";
 
 import * as ProcessRunner from "../../processRunner.ts";
 import { failure } from "../Core.ts";
+import { DOCKERS_OWN_MEMORY } from "../Limits.ts";
 import { runCli, sandboxName, type SandboxProvider, type SandboxRow } from "../SandboxProvider.ts";
 
 const MIB = 1024 * 1024;
@@ -68,6 +69,7 @@ export const makeSbx = Effect.fn("SbxDriver.make")(function* (command: string) {
   const provider: SandboxProvider = {
     label: "Docker Sandboxes",
     local: true,
+    ownMemoryBytes: DOCKERS_OWN_MEMORY,
     available: isCommandAvailable(command).pipe(Effect.provideContext(services)),
     list,
     quote: Effect.fn("SbxDriver.quote")(function* (input, expiresAtMs) {

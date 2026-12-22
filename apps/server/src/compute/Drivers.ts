@@ -373,7 +373,8 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     const target = { targetId, generation };
     const { created } = session;
     session.created = null;
-    const script = start(target, operationId());
+    const { driver } = yield* instanceOf(sandbox);
+    const script = start(target, operationId(), driver.ownMemoryBytes);
     const { child, guest, answer } = yield* enter(sandbox, script, created).pipe(
       Effect.catchIf(isBusy, () =>
         enter(sandbox, script).pipe(

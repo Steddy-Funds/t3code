@@ -57,7 +57,11 @@ export const go = (workerBytes = 0, nodeBytes = 0) =>
  * before it looks at the owner, so a late one is either killed or refused, also halfway. The image
  * may have no Node, so it gets the pinned one, which it downloads if the host sends none.
  */
-export const start = ({ targetId, generation }: ComputeTargetRef, owner: string) => `umask 022
+export const start = (
+  { targetId, generation }: ComputeTargetRef,
+  owner: string,
+  ownMemoryBytes: number,
+) => `umask 022
 mkdir -p -m 0700 ${STATE}
 echo ${owner} > ${STATE}/owner
 for group in ${WORKER_GROUP} ${JOB_GROUPS}; do
@@ -111,4 +115,4 @@ fi
 # A login shell may start from its own PATH.
 echo 'case ":$PATH:" in *:${NODE_BIN}:*) ;; *) PATH="$PATH:${NODE_BIN}" ;; esac' \\
   > /etc/profile.d/t3-compute.sh
-exec ${NODE_BIN}/node ${ROOT}/worker/node_modules/compute-worker.mjs supervise ${targetId} ${generation} "$image_path:${NODE_BIN}"`;
+exec ${NODE_BIN}/node ${ROOT}/worker/node_modules/compute-worker.mjs supervise ${targetId} ${generation} "$image_path:${NODE_BIN}" ${ownMemoryBytes}`;

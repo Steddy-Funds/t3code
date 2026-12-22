@@ -32,6 +32,8 @@ export interface SandboxProvider {
   readonly label: string;
   /** Its sandboxes run on this host, so sending one a file is faster than having it download it. */
   readonly local: boolean;
+  /** Memory of each sandbox that jobs must leave free, whatever is free when its worker starts. */
+  readonly ownMemoryBytes: number;
   /** Whether its client is on the host. The provider is not contacted. */
   readonly available: Effect.Effect<boolean>;
   /** The complete listing, or a failure. A partial one could pass for proof that a sandbox ended. */

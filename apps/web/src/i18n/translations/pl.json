@@ -27581,5 +27581,8 @@
   "10c3638d0c60eb2d": "Bez piaskownicy",
   "d45e37ea292f15a2": "Każdy model uruchamia się we własnej piaskownicy.",
   "ed2a49ba479f0c69": "Każdy model uruchamia się we własnej piaskownicy albo we własnym worktree, jeśli jego agent nie może w niej działać.",
-  "6da7fbd1a94d55d5": "Wątki w tej piaskownicy"
+  "6da7fbd1a94d55d5": "Wątki w tej piaskownicy",
+  "b2f0b69f3005fa52": "Nie można jej stąd ponownie uruchomić.",
+  "0a4b085e95686882": "Zatrzymanie kończy to, co te wątki w niej uruchomiły. Ich pliki są najpierw zapisywane, jeśli to możliwe, co może potrwać dwie minuty.",
+  "16d131ad0de999e7": "Zatrzymaj piaskownicę"
 }

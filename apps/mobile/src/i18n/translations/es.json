@@ -15531,5 +15531,9 @@
   "6556a9510af2abd8": ["Se detiene: ", ["time"]],
   "aa45e138e873a9ef": ["hasta ", ["until"], ", máximo ", ["price"]],
   "9ce5b65e946b7361": ["hasta ", ["until"]],
-  "10c3638d0c60eb2d": "Sin sandbox"
+  "10c3638d0c60eb2d": "Sin sandbox",
+  "b2f0b69f3005fa52": "No se puede volver a iniciar desde aquí.",
+  "0a4b085e95686882": "Al detenerlo, termina lo que estos hilos ejecutan en él. Antes se guardan sus archivos si es posible, lo que puede tardar dos minutos.",
+  "16d131ad0de999e7": "Detener sandbox",
+  "2de369b3318ad385": ["¿Detener ", ["sandbox"], "?"]
 }

@@ -4,6 +4,7 @@ import {
   type FleetSandbox,
   fleetSandboxDetails,
   fleetSandboxLabel,
+  fleetSandboxStopNote,
   fleetSandboxUse,
 } from "@t3tools/client-runtime/state/compute-fleet";
 import type { ScopedThreadRef } from "@t3tools/contracts";
@@ -11,16 +12,18 @@ import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 
 import { SandboxView } from "~/components/compute/SandboxView";
+import { useSandboxRequest } from "~/components/compute/useSandboxRequest";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogPopup } from "~/components/ui/dialog";
-import { useSandboxHostName } from "~/state/compute";
+import { computeEnvironment, useSandboxHostName } from "~/state/compute";
 import { useThreadShell } from "~/state/entities";
+import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { openFleetSandboxAtom, sandboxFleetAtom } from "./fleetSandboxes";
 import { useUpcomingTime } from "./SandboxRow";
 
-/** What a sandbox's row opens: all of its numbers and its threads. */
+/** What a sandbox's row opens: all of its numbers, its threads, and the way to stop it. */
 export function FleetSandboxDialog() {
   const [openId, setOpenId] = useAtom(openFleetSandboxAtom);
   const sandbox = useAtomValue(sandboxFleetAtom).sandboxes.find(
@@ -51,17 +54,43 @@ function Sandbox({
   const gt = useGT();
   const m = useMessages();
   const time = useUpcomingTime();
-  const { target, environmentId, threadIds } = sandbox;
+  const { target, environmentId, threadIds, state } = sandbox;
   const hostName = useSandboxHostName(environmentId)(target.environmentId);
+  const mayStop = useAtomValue(computeEnvironment.stopSandbox.permissionAtom(environmentId));
+  const stop = useAtomCommand(computeEnvironment.stopSandbox, { reportFailure: false });
+  const { pending, error, send } = useSandboxRequest();
+  const stops = mayStop && state !== "ended";
   return (
     <SandboxView
       title={computeShortName(target.name)}
       description={`${computeProviderName(target.provider, m)} · ${fleetSandboxLabel(sandbox, hostName, m)}`}
-      error={null}
+      error={error}
       footer={
-        <Button variant="outline" size="sm" onClick={onClose}>
-          <T context="button that closes the dialog">Close</T>
-        </Button>
+        <>
+          <Button variant="outline" size="sm" onClick={onClose}>
+            <T context="button that closes the dialog">Close</T>
+          </Button>
+          {stops ? (
+            <Button
+              variant="destructive"
+              size="sm"
+              disabled={pending}
+              onClick={() =>
+                void send(
+                  stop({
+                    environmentId,
+                    input: {
+                      target: { targetId: target.targetId, generation: target.generation },
+                    },
+                  }),
+                  onClose,
+                )
+              }
+            >
+              {pending ? gt`Stopping…` : gt`Stop sandbox`}
+            </Button>
+          ) : null}
+        </>
       }
     >
       <ul className="flex flex-col gap-1 text-muted-foreground tabular-nums">
@@ -81,6 +110,7 @@ function Sandbox({
           </ul>
         )}
       </div>
+      {stops ? <p>{fleetSandboxStopNote(sandbox, m)}</p> : null}
     </SandboxView>
   );
 }

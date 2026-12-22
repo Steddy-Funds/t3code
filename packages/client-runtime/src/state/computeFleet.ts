@@ -220,6 +220,16 @@ export function fleetSandboxUse({ threadIds, activeJobs }: FleetSandbox, resolve
   ].join(" · ");
 }
 
+/** What stopping it does, for the person who is about to. */
+export const fleetSandboxStopNote = ({ threadIds }: FleetSandbox, resolve: M) =>
+  threadIds.length === 0
+    ? resolve(msg("It cannot be started again from here."))
+    : resolve(
+        msg(
+          "Stopping ends what these threads run in it. Their files are saved first where possible, which can take two minutes.",
+        ),
+      );
+
 export const fleetBudgetLabel = (
   { committedMicros, reservedMicros, policy }: ComputeBudget,
   resolve: M,

@@ -25486,5 +25486,8 @@
   "10c3638d0c60eb2d": "No sandbox",
   "d45e37ea292f15a2": "Each model starts in its own sandbox.",
   "ed2a49ba479f0c69": "Each model starts in its own sandbox, or in its own worktree where its agent can’t run in one.",
-  "6da7fbd1a94d55d5": "Threads in this sandbox"
+  "6da7fbd1a94d55d5": "Threads in this sandbox",
+  "b2f0b69f3005fa52": "It cannot be started again from here.",
+  "0a4b085e95686882": "Stopping ends what these threads run in it. Their files are saved first where possible, which can take two minutes.",
+  "16d131ad0de999e7": "Stop sandbox"
 }

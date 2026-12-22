@@ -201,7 +201,7 @@ function explainDeploy({ code, reason }: Refused) {
       );
     case "invalid_request roots":
       return forAgent(
-        "Name the folder on the machine by its full path or from ~/, without symbolic links in it. T3 fills none that hold logins or settings, such as .ssh or .config, none whose programs start by themselves, and none of its own.",
+        "Name the folder on the machine by its full path or from ~/, without symbolic links in it. T3 fills no folder for logins or settings such as .ssh, .config or .local, not ~/bin or Library/LaunchAgents, and none of its own.",
       );
     case "invalid_request workspace":
       return forAgent(

@@ -10,6 +10,8 @@ import { failure, publicResult, sandboxScope, written } from "./Core.ts";
 // Commit the ceiling with thread.created. A child cannot gain a later grant by changing modes.
 export const recordComputeChild = Effect.fn("ComputePolicy.recordChild")(function* (
   child: OrchestrationV2AppThread,
+  /** It gets files of its own, so the parent's sandbox is not its place. */
+  separate: boolean,
 ) {
   const parentId = localParent(child);
   if (!parentId) return;
@@ -37,7 +39,7 @@ export const recordComputeChild = Effect.fn("ComputePolicy.recordChild")(functio
   );
   const edge = delegation(authority, child, yield* Clock.currentTimeMillis);
   yield* written(yield* store.delegations.insert(edge));
-  if (!current) return;
+  if (!current || separate) return;
   const safe =
     current.state === "bound" &&
     child.projectId === parent?.projectId &&

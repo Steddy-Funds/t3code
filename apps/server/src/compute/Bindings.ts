@@ -4,6 +4,7 @@ import type {
   ComputeBindingStatus,
   ComputeBindInput,
   ComputeContinueInput,
+  ComputeDigest,
   ComputeFailure,
   ComputeOperationId,
   ComputeReplaceInput,
@@ -48,6 +49,12 @@ import {
   workspaceAccess,
   workspaceId,
 } from "./WorkspaceAccess.ts";
+
+/** The first bind of a child, to its parent's files. Only the server starts one. */
+type StartFromParent = Omit<ComputeBindInput, "source"> & {
+  readonly parentSnapshot: ComputeDigest;
+};
+type AnyBind = ComputeBindInput | ComputeReplaceInput | StartFromParent;
 
 type Preparing = {
   readonly next: ComputeBinding;
@@ -182,6 +189,9 @@ export function bindings(
         ? [{ jobId: value.jobId, kind: value.kind, endedAtMs: value.exit.confirmedAtMs }]
         : [],
     );
+    const workspace = (yield* store.workspaces.get(current.workspaceId))?.value;
+    const inherited =
+      workspace?.parentSnapshot && (yield* store.snapshots.get(workspace.parentSnapshot))?.value;
     const { mayAsk, machines } = yield* policy.machines(live);
     const sandbox = (yield* store.targets.get(current.target.targetId))?.value;
     const host = machines.find(({ environmentId }) => environmentId === current.environmentId);
@@ -189,6 +199,7 @@ export function bindings(
       ...(sandbox && { sandboxName: sandbox.name }),
       ...(host && { hostName: host.name }),
       machines: mayAsk ? machines : machines.filter(({ access }) => access),
+      ...(inherited && inherited.entries.length && { parentChanges: true }),
       ...(endedJobs.length && { endedJobs }),
       binding: { ...current, policyRevision: live.policyRevision },
       grants: live.grants.map(({ grantId, revision, scope }) => ({ grantId, revision, scope })),
@@ -210,7 +221,7 @@ export function bindings(
 
   const prepare = Effect.fn("ComputeController.prepare")(function* (
     actor: ComputeActor,
-    input: ComputeBindInput | ComputeReplaceInput,
+    input: AnyBind,
     receipt: ComputeReceipt,
   ) {
     const { threadId, target } = input;
@@ -229,6 +240,16 @@ export function bindings(
     const prior = status.binding;
     const over = prior !== null && (yield* isGone(store, prior));
     let snapshot: ComputeSnapshotManifest | null = null;
+    const digest = replace
+      ? input.snapshotDigest
+      : "parentSnapshot" in input
+        ? input.parentSnapshot
+        : null;
+    if (digest) {
+      snapshot = (yield* required(yield* store.snapshots.get(digest), "digest")).value;
+      if (fingerprint(snapshot.bases.map((b) => b.root)) !== fingerprint(scope.roots))
+        return yield* failure("snapshot_mismatch", "roots");
+    }
     if (replace) {
       if (
         !prior ||
@@ -242,10 +263,6 @@ export function bindings(
       // Not the workspace's latest: a subagent in the same workspace saves its own snapshots.
       if (prior.snapshotDigest !== input.snapshotDigest)
         return yield* failure("snapshot_mismatch", "digest");
-      snapshot = (yield* required(yield* store.snapshots.get(input.snapshotDigest), "digest"))
-        .value;
-      if (fingerprint(snapshot.bases.map((b) => b.root)) !== fingerprint(scope.roots))
-        return yield* failure("snapshot_mismatch", "roots");
       if (!over && (!input.acceptRecoveryGap || actor.kind !== "client"))
         return yield* failure("approval_required", "recovery_gap");
     } else if (
@@ -339,12 +356,12 @@ export function bindings(
 
   const bindOrReplace = Effect.fn("ComputeController.bindOrReplace")(function* (
     actor: ComputeActor,
-    input: ComputeBindInput | ComputeReplaceInput,
+    input: AnyBind,
   ) {
     const initial = yield* policy.resolve(actor, input.threadId);
     const receipt = yield* newReceipt(
       initial.namespace,
-      "source" in input ? "bind" : "replace",
+      "snapshotDigest" in input ? "replace" : "bind",
       input,
     );
     if (!(yield* replay(store, receipt))) yield* refresh(ports, initial);
@@ -369,7 +386,9 @@ export function bindings(
         )
           return yield* failure("snapshot_mismatch", "workspace");
         const context = yield* ports.workspaces.context(access, next);
-        return yield* store.transaction(publish(actor, state, workspace, context.skillDigest));
+        const { parentSnapshot } = "parentSnapshot" in input ? input : workspace;
+        const filled = { ...workspace, ...(parentSnapshot && { parentSnapshot }) };
+        return yield* store.transaction(publish(actor, state, filled, context.skillDigest));
       }, publicResult),
       (result, exit) => {
         if ("replayed" in result || Exit.isSuccess(exit)) return Effect.void;
@@ -456,6 +475,7 @@ export function bindings(
     session,
     attach,
     bind: bindOrReplace,
+    startFromParent: bindOrReplace,
     replace: bindOrReplace,
     continueIn,
     leave,

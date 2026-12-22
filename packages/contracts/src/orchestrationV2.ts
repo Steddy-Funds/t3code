@@ -1033,6 +1033,8 @@ export const OrchestrationV2Run = Schema.Struct({
    * Once it is ready, `workspacePreparation` is gone and this stays.
    */
   place: Schema.optional(Schema.Literal("sandbox")),
+  /** That sandbox takes the place of the thread's last one, which ended. */
+  continuesSandbox: Schema.optional(Schema.Literal(true)),
   /** Starts a new provider conversation; earlier runs stay visible but never reach the provider. */
   freshContext: Schema.optional(Schema.Boolean),
   /** The JSON Schema of the result this run was asked to return as data. */

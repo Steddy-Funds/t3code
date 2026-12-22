@@ -592,9 +592,10 @@ it.effect("gives a child's commits to its parent's sandbox, also what it left un
         openBlobs(NodePath.join(stateDir, "compute", "blobs")),
       );
       const digest = yield* Effect.promise(() => blobs.put(manifestBytes(moved)));
-      yield* store.workspaces.insert(
-        yield* workspaces.restore(child.access, { ...began, ...moved, digest }),
-      );
+      const files = { ...began, ...moved, digest };
+      yield* store.snapshots.insert(files);
+      const started = yield* workspaces.restore(child.access, files);
+      yield* store.workspaces.insert({ ...started, parentSnapshot: digest });
       const before = everything(project);
       const own = "t3-child/look";
       const wanted = { threadId, bindingRevision: 1, own, apply: false, packed: true };
@@ -624,24 +625,32 @@ it.effect("gives a child's commits to its parent's sandbox, also what it left un
       assert.isFalse(exists(parent.root, "one.md"));
       assert.strictEqual(text(parent.root, "run.sh"), "echo the parent goes on\n");
 
-      // Staged and then changed again, new, and deleted: what the files are now counts.
+      // Staged and then changed again, new, and deleted: what the files are now counts. The
+      // parent's change to run.sh is there too, and is not the child's.
       write(child.root, "one.md", "staged\n");
       git(child.root, "add", "one.md");
       write(child.root, "one.md", "changed again\n");
       write(child.root, "new.md", "new\n");
       write(child.root, ".env.local", "TOKEN=stays\n");
       NodeFS.rmSync(NodePath.join(child.root, "same.txt"));
+      const uncommitted = Effect.gen(function* () {
+        const saved = snapshotOf(yield* workspaces.capture(child.access, input));
+        return (yield* workspaces.commits(saved, wanted)).uncommitted;
+      });
+      assert.strictEqual(yield* uncommitted, 3);
       const all = yield* give(true);
       assert.strictEqual(all.branch, own);
       assert.strictEqual(git(parent.root, "rev-parse", `${own}~1`).trim(), head);
       assert.sameMembers(git(parent.root, "diff", "--name-status", head, own).trim().split("\n"), [
         "A\tnew.md",
         "M\tone.md",
-        "M\trun.sh",
         "D\tsame.txt",
       ]);
       assert.strictEqual(git(parent.root, "show", `${own}:one.md`), "changed again\n");
       assert.strictEqual(git(child.root, "rev-parse", "HEAD").trim(), head);
+
+      write(child.root, "run.sh", "echo the child goes on\n");
+      assert.strictEqual(yield* uncommitted, 4);
 
       // The child went another way, and nothing of the first branch is lost.
       git(child.root, "commit", "-qm", "two");

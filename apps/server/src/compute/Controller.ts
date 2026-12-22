@@ -25,13 +25,14 @@ export function makeController(ports: ControllerPorts, previews: Previews = new 
     jobs(ports);
   const { recoverCreate, ...sandboxes } = capacity(ports, notRunning);
   const { leave, startFromParent, ...bound } = bindings(ports, notRunning);
+  const saved = snapshots(ports);
   return ComputeService.of({
-    ...administration(ports, deliverCancel),
+    ...administration(ports, deliverCancel, saved.capture),
     ...sandboxes,
     ...advice(ports, sandboxes.list),
     ...bound,
     ...starts(ports, { ...sandboxes, recoverCreate }, { ...bound, leave, startFromParent }),
-    ...snapshots(ports),
+    ...saved,
     job,
     cancel,
     terminal,

@@ -33,7 +33,6 @@ import { ThreadServersPanel } from "./ThreadServersPanel";
 import { ThreadSitesPanel } from "./ThreadSitesPanel";
 import { ThreadDetailsResources } from "./ThreadDetailsResources";
 import { useOpenThreadSandboxed } from "../../state/compute";
-import { SandboxWork } from "../compute/SandboxCommits";
 import { ThreadDetailsSandbox } from "../compute/SandboxStatus";
 import { ThreadDetailsCost } from "./ThreadDetailsCost";
 import {
@@ -241,7 +240,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         // Section flags follow the rows that will render, so no empty section steals the divider rule.
         const show = {
           environment: density === "full" && visible.environment,
-          workspace: density === "full" && visible.workspace,
+          // A sandboxed thread works in neither a checkout nor a worktree here; its own block says where.
+          workspace: density === "full" && visible.workspace && !sandboxed,
           openIn: density !== "essential" && visible.openIn && props.showOpenInPicker,
           scripts: visible.scripts && props.activeProjectScripts !== undefined,
           branch: offersGit && folderIsRepo && visible.branch,
@@ -273,7 +273,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             <BranchToolbar
               {...runContextProps}
               panelSection="machine"
-              badgeWorkspaceMode={!show.workspace}
+              badgeWorkspaceMode={!show.workspace && !sandboxed}
             />
           ) : null,
           workspace: show.workspace ? (
@@ -342,8 +342,6 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 {...(props.draftId ? { draftId: props.draftId } : {})}
                 {...(props.onOpenChanges ? { onOpenChanges: props.onOpenChanges } : {})}
               />
-            ) : sandboxed && density === "full" && visible.gitActions ? (
-              <SandboxWork threadRef={activeThreadRef} />
             ) : null,
           repositories: show.repositories ? (
             <ThreadRepositorySections

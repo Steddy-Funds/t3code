@@ -5,7 +5,12 @@ import {
   createThreadSandboxAtoms,
 } from "@t3tools/client-runtime/state/compute";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
-import type { ComputeThreadStart, OrchestrationV2Run, ScopedThreadRef } from "@t3tools/contracts";
+import type {
+  ComputeThreadStart,
+  EnvironmentId,
+  OrchestrationV2Run,
+  ScopedThreadRef,
+} from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react-native";
 
@@ -13,6 +18,8 @@ import { connectionAtomRuntime } from "../connection/runtime";
 import { uuidv4 } from "../lib/uuid";
 import { appAtomRegistry } from "./atom-registry";
 import { useThreadShell } from "./entities";
+import { useLinkedEnvironments } from "./peerLinks";
+import { environmentIdentitiesAtom } from "./presentation";
 import { useEnvironmentQuery } from "./query";
 import { serverEnvironment } from "./server";
 import { environmentThreadDetails } from "./threads";
@@ -35,6 +42,18 @@ const sandboxes = createThreadSandboxAtoms({
 
 export const computeAdminAtom = sandboxes.adminAtom;
 export const confirmThreadSandboxed = sandboxes.confirm;
+
+/** Names the machine a sandbox runs on, which this app need not be connected to. */
+export function useSandboxHostName(environmentId: EnvironmentId, host: EnvironmentId) {
+  const gt = useGT();
+  const linked = useLinkedEnvironments(environmentId);
+  const connected = useAtomValue(environmentIdentitiesAtom);
+  return (
+    connected.find((machine) => machine.environmentId === host)?.label ??
+    linked.get(host) ??
+    gt`Another machine`
+  );
+}
 
 /** Names the agent that works in a thread. */
 export function useThreadAgentName(threadRef: ScopedThreadRef) {

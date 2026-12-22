@@ -162,7 +162,15 @@ export function createComputeEnvironmentAtoms<R, E>(
       concurrency: {
         mode: "serial",
         key: ({ environmentId, input }) =>
-          requestKey(environmentId, "threadId" in input ? input.threadId : tag),
+          requestKey(
+            environmentId,
+            "threadId" in input
+              ? input.threadId
+              : // Stopping one sandbox can take minutes and holds no other up.
+                tag === WS_METHODS.computeStopSandbox && "target" in input
+                ? input.target
+                : tag,
+          ),
       },
       onSettled: ({ environmentId, input }, registry) =>
         Effect.sync(() => {
@@ -218,6 +226,7 @@ export function createComputeEnvironmentAtoms<R, E>(
     lease: command(WS_METHODS.computeLease),
     release: command(WS_METHODS.computeRelease),
     stop: command(WS_METHODS.computeStop),
+    stopSandbox: command(WS_METHODS.computeStopSandbox),
     grant: command(WS_METHODS.computeGrant),
     revoke: command(WS_METHODS.computeRevoke),
     answerMachine: command(WS_METHODS.computeAnswerMachine),

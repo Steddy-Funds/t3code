@@ -140,6 +140,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.computeLease]: "compute",
   [WS_METHODS.computeRelease]: "compute",
   [WS_METHODS.computeStop]: "compute",
+  [WS_METHODS.computeStopSandbox]: "compute",
   [WS_METHODS.computeDispatch]: "compute",
   [WS_METHODS.computeCapture]: "compute",
   [WS_METHODS.computeCommits]: "compute",

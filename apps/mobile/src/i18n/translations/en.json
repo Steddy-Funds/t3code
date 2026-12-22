@@ -15216,5 +15216,52 @@
   "6520d0d272ea69a0": ["Idle ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Idle ", ["hours"], " h"],
   "6c0f803ddd9a0880": "To go on, move or return the thread in T3 Code on the web or desktop.",
-  "478c57c99bcac1a1": "Sandbox setup"
+  "478c57c99bcac1a1": "Sandbox setup",
+  "19df0160cfbbce63": "Starting",
+  "a21501dbf35f2d7b": "Running",
+  "4231d44ca8366ed8": "Stopping",
+  "fcd03c07807a6e6f": "Stopped",
+  "6e4244c979b3a465": "Failed",
+  "a897e40be854c3fb": "Deleted",
+  "5549da51d591aa97": "Unknown",
+  "ebc709db9d69dce2": "Idle",
+  "529562804f87ab7e": "Shared",
+  "e4a99ebc172fefa6": "Reserved",
+  "d397b4c987d030bb": "Not reporting",
+  "14ec9a682dc943c7": ["seen ", ["age"], " ago"],
+  "202796bbf78e8e80": ["shares ", ["host"]],
+  "d95855c349d15cb6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread"],
+        "other": [["count"], " threads"]
+      }
+    ]
+  ],
+  "9ce36f94a794ad36": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " running job"],
+        "other": [["count"], " running jobs"]
+      }
+    ]
+  ],
+  "171154da713a0ed3": [["spent"], " of ", ["cap"], " spent or reserved"],
+  "a37b291e95377c9a": ["Could not read the sandboxes: ", ["reason"]],
+  "00aa2be94be95913": ["CPU ", ["used"], " of ", ["total"]],
+  "b75d5a80b26637e6": ["Memory ", ["used"], " of ", ["total"], " GB"],
+  "6422410c3a862339": ["Disk ", ["used"], " of ", ["total"], " GB"],
+  "53ed0f6261917a93": "Never reported",
+  "bb1d195de06bdbc8": ["Reported ", ["age"], " ago"],
+  "cde0a1933c345337": ["Shared use until ", ["until"], ", up to ", ["price"]],
+  "36b9ee9c264e76c4": ["Reserved by one thread until ", ["until"], ", up to ", ["price"]],
+  "29bdcddd899ad270": ["Reserved by one thread until ", ["until"]],
+  "6556a9510af2abd8": ["Stops at ", ["time"]],
+  "aa45e138e873a9ef": ["until ", ["until"], ", up to ", ["price"]],
+  "9ce5b65e946b7361": ["until ", ["until"]],
+  "10c3638d0c60eb2d": "No sandbox"
 }

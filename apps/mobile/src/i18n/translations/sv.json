@@ -15330,5 +15330,52 @@
   "6520d0d272ea69a0": ["Inaktiv ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Inaktiv ", ["hours"], " h"],
   "6c0f803ddd9a0880": "Flytta eller återför tråden i T3 Code på webben eller datorn för att fortsätta.",
-  "478c57c99bcac1a1": "Sandlådans förberedelse"
+  "478c57c99bcac1a1": "Sandlådans förberedelse",
+  "19df0160cfbbce63": "Startar",
+  "a21501dbf35f2d7b": "Körs",
+  "4231d44ca8366ed8": "Stoppas",
+  "fcd03c07807a6e6f": "Stoppad",
+  "6e4244c979b3a465": "Misslyckades",
+  "a897e40be854c3fb": "Borttagen",
+  "5549da51d591aa97": "Okänd",
+  "ebc709db9d69dce2": "Inaktiv",
+  "529562804f87ab7e": "Delad",
+  "e4a99ebc172fefa6": "Reserverad",
+  "d397b4c987d030bb": "Svarar inte",
+  "14ec9a682dc943c7": ["sågs för ", ["age"], " sedan"],
+  "202796bbf78e8e80": ["delar ", ["host"]],
+  "d95855c349d15cb6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tråd"],
+        "other": [["count"], " trådar"]
+      }
+    ]
+  ],
+  "9ce36f94a794ad36": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " jobb som körs"],
+        "other": [["count"], " jobb som körs"]
+      }
+    ]
+  ],
+  "171154da713a0ed3": [["spent"], " av ", ["cap"], " använt eller reserverat"],
+  "a37b291e95377c9a": ["Det gick inte att läsa sandlådorna: ", ["reason"]],
+  "00aa2be94be95913": ["CPU ", ["used"], " av ", ["total"]],
+  "b75d5a80b26637e6": ["Minne ", ["used"], " av ", ["total"], " GB"],
+  "6422410c3a862339": ["Disk ", ["used"], " av ", ["total"], " GB"],
+  "53ed0f6261917a93": "Har aldrig svarat",
+  "bb1d195de06bdbc8": ["Svarade för ", ["age"], " sedan"],
+  "cde0a1933c345337": ["Delad användning till ", ["until"], ", högst ", ["price"]],
+  "36b9ee9c264e76c4": ["Reserverad av en tråd till ", ["until"], ", högst ", ["price"]],
+  "29bdcddd899ad270": ["Reserverad av en tråd till ", ["until"]],
+  "6556a9510af2abd8": ["Stoppas ", ["time"]],
+  "aa45e138e873a9ef": ["till ", ["until"], ", högst ", ["price"]],
+  "9ce5b65e946b7361": ["till ", ["until"]],
+  "10c3638d0c60eb2d": "Ingen sandlåda"
 }

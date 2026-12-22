@@ -15467,5 +15467,52 @@
   "6520d0d272ea69a0": ["Ocioso há ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Ocioso há ", ["hours"], " h"],
   "6c0f803ddd9a0880": "Para continuar, mova ou devolva a thread no T3 Code na web ou no desktop.",
-  "478c57c99bcac1a1": "Preparação do sandbox"
+  "478c57c99bcac1a1": "Preparação do sandbox",
+  "19df0160cfbbce63": "Iniciando",
+  "a21501dbf35f2d7b": "Em execução",
+  "4231d44ca8366ed8": "Parando",
+  "fcd03c07807a6e6f": "Parado",
+  "6e4244c979b3a465": "Falhou",
+  "a897e40be854c3fb": "Excluído",
+  "5549da51d591aa97": "Desconhecido",
+  "ebc709db9d69dce2": "Ocioso",
+  "529562804f87ab7e": "Compartilhado",
+  "e4a99ebc172fefa6": "Reservado",
+  "d397b4c987d030bb": "Sem resposta",
+  "14ec9a682dc943c7": ["visto há ", ["age"]],
+  "202796bbf78e8e80": ["compartilha ", ["host"]],
+  "d95855c349d15cb6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread"],
+        "other": [["count"], " threads"]
+      }
+    ]
+  ],
+  "9ce36f94a794ad36": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tarefa em execução"],
+        "other": [["count"], " tarefas em execução"]
+      }
+    ]
+  ],
+  "171154da713a0ed3": [["spent"], " de ", ["cap"], " gastos ou reservados"],
+  "a37b291e95377c9a": ["Não foi possível ler os sandboxes: ", ["reason"]],
+  "00aa2be94be95913": ["CPU ", ["used"], " de ", ["total"]],
+  "b75d5a80b26637e6": ["Memória ", ["used"], " de ", ["total"], " GB"],
+  "6422410c3a862339": ["Disco ", ["used"], " de ", ["total"], " GB"],
+  "53ed0f6261917a93": "Nunca respondeu",
+  "bb1d195de06bdbc8": ["Última resposta há ", ["age"]],
+  "cde0a1933c345337": ["Uso compartilhado até ", ["until"], ", no máximo ", ["price"]],
+  "36b9ee9c264e76c4": ["Reservado por um thread até ", ["until"], ", no máximo ", ["price"]],
+  "29bdcddd899ad270": ["Reservado por um thread até ", ["until"]],
+  "6556a9510af2abd8": ["Para: ", ["time"]],
+  "aa45e138e873a9ef": ["até ", ["until"], ", no máximo ", ["price"]],
+  "9ce5b65e946b7361": ["até ", ["until"]],
+  "10c3638d0c60eb2d": "Sem sandbox"
 }

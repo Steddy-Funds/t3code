@@ -13,7 +13,7 @@ export const CLUSTER_HISTORY_MS = 300_000;
 const STEP_MS = 5_000;
 export const CLUSTER_POINTS = CLUSTER_HISTORY_MS / STEP_MS;
 // Clients sample every 5 s; a slow link may miss a few reads before the machine counts as gone.
-export const SAMPLE_HOLDS_MS = 20_000;
+const SAMPLE_HOLDS_MS = 20_000;
 
 /** One measurement, live or with the history before it. */
 export interface ClusterReading {
@@ -24,6 +24,8 @@ export interface ClusterReading {
     "cpuUtilization" | "cpuCount" | "memoryTotalBytes" | "memoryAvailableBytes"
   > | null;
   readonly stressed?: boolean;
+  /** How long it counts, for what is read less often than the machines. */
+  readonly holdsMs?: number;
   /** Percent of each logical core; absent where only the total is known. */
   readonly perCore?: ReadonlyArray<number> | undefined;
   readonly history?: MachineHistory | undefined;
@@ -54,7 +56,7 @@ export interface ClusterMachine extends Pick<Sample, "cpu" | "memory" | "perCore
   readonly label: string;
   readonly stressed: boolean;
   /** Its last five minutes, oldest first, as far as they are known. */
-  readonly samples: ReadonlyArray<Pick<Sample, "atMs" | "perCore">>;
+  readonly samples: ReadonlyArray<Pick<Sample, "atMs" | "untilMs" | "perCore">>;
 }
 
 export interface ClusterTotal {
@@ -89,6 +91,8 @@ export interface ClusterTotal {
 
 interface Sample {
   readonly atMs: number;
+  /** Past this it is too old to stand for the present. */
+  readonly untilMs: number;
   readonly cpu: ClusterPool | null;
   readonly memory: ClusterPool | null;
   /** Percent of each logical core; a machine that reports only its average has it on each. */
@@ -126,7 +130,7 @@ function coresOf({ totals, perCore }: ClusterReading): ReadonlyArray<number> {
 }
 
 function recordReading(log: SampleLog | undefined, reading: ClusterReading): SampleLog {
-  const { totals, history } = reading;
+  const { totals, history, holdsMs = SAMPLE_HOLDS_MS } = reading;
   let samples = log?.samples ?? [];
   if (totals === null) return log ?? { history: undefined, samples, stressed: false };
   if (history !== undefined && history !== log?.history) {
@@ -134,12 +138,16 @@ function recordReading(log: SampleLog | undefined, reading: ClusterReading): Sam
       history,
       reading.receivedAtMs,
     );
-    const seeded = Array.from(cpu, (percent, index): Sample => ({
-      atMs: endAtMs - (cpu.length - 1 - index) * stepMs,
-      cpu: pool(percent / 100, totals.cpuCount),
-      memory: pool(memoryUsed[index]! / 100, totals.memoryTotalBytes),
-      perCore: perCore.map((core) => core[index]!),
-    }));
+    const seeded = Array.from(cpu, (percent, index): Sample => {
+      const atMs = endAtMs - (cpu.length - 1 - index) * stepMs;
+      return {
+        atMs,
+        untilMs: atMs + holdsMs,
+        cpu: pool(percent / 100, totals.cpuCount),
+        memory: pool(memoryUsed[index]! / 100, totals.memoryTotalBytes),
+        perCore: perCore.map((core) => core[index]!),
+      };
+    });
     const startMs = seeded[0]?.atMs ?? Infinity;
     samples = [...samples.filter((sample) => sample.atMs < startMs), ...seeded];
   }
@@ -150,6 +158,7 @@ function recordReading(log: SampleLog | undefined, reading: ClusterReading): Sam
     ...samples.filter((sample) => sample.atMs < atMs),
     {
       atMs,
+      untilMs: atMs + holdsMs,
       cpu: pool(cpuUtilization, cpuCount),
       memory: pool(Math.max(0, 1 - memoryAvailableBytes / memoryTotalBytes), memoryTotalBytes),
       perCore: coresOf(reading),
@@ -164,7 +173,7 @@ function samplesAt(samples: ReadonlyArray<Sample>, times: ReadonlyArray<number>)
   return times.map((atMs) => {
     while (next < samples.length && samples[next]!.atMs <= atMs) next += 1;
     const newest = samples[next - 1];
-    return newest !== undefined && atMs - newest.atMs <= SAMPLE_HOLDS_MS ? newest : undefined;
+    return newest !== undefined && atMs <= newest.untilMs ? newest : undefined;
   });
 }
 

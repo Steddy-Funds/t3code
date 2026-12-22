@@ -773,7 +773,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
         ]
       : []),
     ...activityMenuItems,
-    ...(hasDevin && editorCwd !== null
+    ...(hasDevin && editorCwd !== null && !sandboxed
       ? [
           {
             id: "thread-open-in-devin",

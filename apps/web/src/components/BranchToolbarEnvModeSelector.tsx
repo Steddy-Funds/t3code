@@ -12,7 +12,7 @@ import {
   type EnvMode,
   type WorkspaceChoice,
 } from "./BranchToolbar.logic";
-import { type DraftPlace, SandboxBlockedIcon, SandboxItemContent } from "./BranchToolbarSandbox";
+import { type DraftPlace, SandboxItemContent, useEachModelStarts } from "./BranchToolbarSandbox";
 import { useComposerMenuProps } from "./chat/composerEventScope";
 import { PreviousWorktreeItemContent } from "./PreviousWorktreeItemContent";
 import {
@@ -56,6 +56,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
 }: BranchToolbarEnvModeSelectorProps) {
   const gt = useGT();
   const m = useMessages();
+  const eachModelStarts = useEachModelStarts(draftPlace);
   const composerFloatingLayerProps = useComposerMenuProps();
   const shortcutLabel = shortcutLabelForCommand(
     useAtomValue(primaryServerKeybindingsAtom),
@@ -112,7 +113,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
         render={lockedRow}
         label={
           forceNewWorktree
-            ? gt`Each model starts in its own worktree.`
+            ? eachModelStarts
             : (activeWorktreePath ??
               resolveLockedWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m))
         }
@@ -146,7 +147,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
         }
         label={
           <>
-            {workspaceLabel}
+            {forceNewWorktree ? eachModelStarts : workspaceLabel}
             {shortcutLabel ? ` · ${shortcutLabel}` : null}
           </>
         }
@@ -164,7 +165,6 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
           <SelectValue />
         </ComposerContextLabel>
       </SharedTooltipTrigger>
-      {draftPlace ? <SandboxBlockedIcon {...draftPlace} /> : null}
       <SelectPopup
         alignItemWithTrigger={false}
         {...composerFloatingLayerProps}

@@ -2269,7 +2269,7 @@ export default function ChatView(props: ChatViewProps) {
       isDraftHeroState,
       persistInActiveThreads: settings.persistComposerContextStrip,
       hasActiveProject: activeProject !== null && !showProviderSubagentBar,
-      isGitRepo,
+      isGitRepo: isGitRepo && !sandboxed,
       showEnvironmentIndicator: showComposerEnvironmentIndicator,
     });
   const terminalShortcutLabelOptions = {
@@ -2844,6 +2844,7 @@ export default function ChatView(props: ChatViewProps) {
           place,
           runtimeMode,
           blocked: computePlaceBlocked(placeOffer, draftThread?.place, activeWorktreePath !== null),
+          chosen: draftThread?.place !== undefined,
           base: activeThreadBranch,
         }
       : undefined;
@@ -2874,14 +2875,15 @@ export default function ChatView(props: ChatViewProps) {
       ? (draftThread?.worktreeRepositories ?? rememberedWorktreeRepositories)
       : undefined,
   }).strategyRepositories;
-  const localCheckoutBranchMismatch = isServerThread
-    ? resolveLocalCheckoutBranchMismatch({
-        effectiveEnvMode: envMode,
-        activeWorktreePath,
-        activeThreadBranch,
-        currentGitBranch: gitStatusQuery.data?.refName ?? null,
-      })
-    : null;
+  const localCheckoutBranchMismatch =
+    isServerThread && !sandboxed
+      ? resolveLocalCheckoutBranchMismatch({
+          effectiveEnvMode: envMode,
+          activeWorktreePath,
+          activeThreadBranch,
+          currentGitBranch: gitStatusQuery.data?.refName ?? null,
+        })
+      : null;
   const publishComposerOverlayHeight = (height: number) => {
     // A docked overlay spans the column; it reserves width, not height.
     if (composerDock.docked) return;
@@ -3741,7 +3743,7 @@ export default function ChatView(props: ChatViewProps) {
     sendEnvMode,
     worktreeRepositories,
     // With several models the server decides for each: not every agent works in a sandbox.
-    place: multipleModelSelections !== null && place ? draftThread?.place : place,
+    place: multipleModelSelections !== null && place === "sandbox" ? draftThread?.place : place,
     startFromOrigin,
     localCheckoutBranchMismatch,
     logicalProjectEnvironments,
@@ -4798,7 +4800,7 @@ export default function ChatView(props: ChatViewProps) {
                                   projectId={activeThread.projectId}
                                   worktreePath={activeThread.worktreePath}
                                   isServerThread={isServerThread}
-                                  showGitControls={workspaceModesOffered}
+                                  showGitControls={workspaceModesOffered && !sandboxed}
                                   showBranchControls={isGitRepo}
                                   {...(routeKind === "draft" && draftId ? { draftId } : {})}
                                   onEnvModeChange={onEnvModeChangeStable}

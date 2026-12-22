@@ -7,6 +7,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   computeNewSandboxLabel,
+  computePlaceBlockedLabel,
   computePlaceReason,
 } from "@t3tools/client-runtime/state/compute-start";
 import {
@@ -535,17 +536,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
         />
       ) : (
         <View>
-          <InlineControl
-            icon={workspaceIcon}
-            label={workspaceLabel}
-            onPress={() => {}}
-            chevron
-            suffix={
-              placeBlocked ? (
-                <Icon name="info.circle" size={13} color={theme.iconMuted} />
-              ) : undefined
-            }
-          />
+          <InlineControl icon={workspaceIcon} label={workspaceLabel} onPress={() => {}} chevron />
           <MenuOverlay
             accessibilityTitle={m(msg`Workspace: ${{ workspace: workspaceLabel }}`)}
             items={[
@@ -584,6 +575,21 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
           />
         </View>
       )}
+      {placeBlocked ? (
+        <View
+          layout={{
+            minHeight: 44,
+            justifyContent: "center",
+            flexShrink: 1,
+            paddingLeft: 8,
+            paddingRight: 8,
+          }}
+        >
+          <Text fontSize={14} color={theme.muted} iosRenderer="label">
+            {computePlaceBlockedLabel(placeBlocked, context.runtimeMode, m)}
+          </Text>
+        </View>
+      ) : null}
       {worktree && !inSandbox && (context.repositoryChoices?.length ?? 0) > 0 ? (
         <InlineControl
           icon="folder.badge.plus"

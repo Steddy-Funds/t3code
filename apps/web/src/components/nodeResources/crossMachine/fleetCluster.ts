@@ -1,3 +1,4 @@
+import { fleetSandboxSources } from "@t3tools/client-runtime/state/compute-fleet";
 import {
   type Cluster,
   foldCluster,
@@ -13,7 +14,7 @@ import { documentVisibleAtom } from "../documentVisible";
 import { workerHubsAtom } from "../workerHubs";
 import { crossMachineSnapshotAtom } from "./CrossMachineRow";
 import { orderedMachinesAtom } from "./fleetOrder";
-import { fleetSandboxesAtom } from "./fleetSandboxes";
+import { sandboxFleetAtom } from "./fleetSandboxes";
 import { linkedMachineFrameAtom, linkedSnapshotAtom } from "./linkedMachines";
 
 /** CPU and memory over the whole page, in the table's order, from the streams its rows hold open. */
@@ -39,7 +40,7 @@ export const fleetClusterAtom = Atom.make((get): Cluster => {
           : get(linkedSnapshotAtom(linkedMachineFrameAtom(machine.linked, visible))),
       ),
     ),
-    ...get(fleetSandboxesAtom).map((sandbox) => sandbox.source),
+    ...fleetSandboxSources(get(sandboxFleetAtom)),
     ...sleepingWorkers(
       get(workerHubsAtom).map((hub) => hub.status),
       listed,

@@ -63,6 +63,7 @@ const untouched: ComputeService["Service"] = {
   lease: unexpected,
   release: unexpected,
   stop: unexpected,
+  stopSandbox: unexpected,
   dispatch: unexpected,
   job: unexpected,
   cancel: unexpected,

@@ -2,6 +2,7 @@ import { T, useGT, useMessages, Var } from "gt-react-native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   computeNewSandboxLabel,
+  computePlaceBlockedLabel,
   computePlaceReason,
 } from "@t3tools/client-runtime/state/compute-start";
 import {
@@ -1023,22 +1024,17 @@ export function NewTaskDraftScreen(props: {
                 })}
             label={inSandbox ? computeNewSandboxLabel(m) : workspaceLabel}
             maxWidth="100%"
-            {...(flow.placeBlocked
-              ? {
-                  suffix: (
-                    <SymbolView
-                      name="info.circle"
-                      size={13}
-                      tintColorClassName="accent-icon-muted"
-                      type="monochrome"
-                    />
-                  ),
-                }
-              : {})}
           />
         </Menu>
       )}
 
+      {flow.placeBlocked ? (
+        <View className="min-h-8 min-w-0 shrink justify-center px-2">
+          <Text className="text-sm text-foreground-muted">
+            {computePlaceBlockedLabel(flow.placeBlocked, flow.runtimeMode, m)}
+          </Text>
+        </View>
+      ) : null}
       {offersRepositoryChoice ? (
         <View className="min-w-0 shrink">
           <ComposerInlineControl

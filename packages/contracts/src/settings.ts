@@ -84,7 +84,7 @@ import {
   McpServerProjectOverrides,
   McpServers,
 } from "./agentTools.ts";
-import { SavedValues } from "./savedValues.ts";
+import { SavedValuePatch, SavedValues } from "./savedValues.ts";
 
 export const TimestampFormat = Schema.Literals(["locale", "12-hour", "24-hour"]);
 export type TimestampFormat = typeof TimestampFormat.Type;
@@ -2457,7 +2457,11 @@ export const ServerSettingsPatch = Schema.Struct({
   defaultModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   defaultRuntimeMode: Schema.optionalKey(RuntimeMode),
   fallbackModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
-  /** Replaces each project's override set; null removes it. Omitted providerInstances retains its stored value. */
+  /**
+   * Replaces each project's override set; null removes it. Omitted providerInstances retains its
+   * stored value. Of savedValues only what holds a value is taken, since an older app sends back
+   * what it once read: `projectSavedValues` switches and removes them.
+   */
   projectSettingsOverrides: Schema.optionalKey(
     Schema.Record(
       ProjectId,
@@ -2603,6 +2607,13 @@ export const ServerSettingsPatch = Schema.Struct({
   removeProjectMcpServer: Schema.optionalKey(
     Schema.Struct({ projectId: ProjectId, name: McpServerName }),
   ),
+  /** Changes only the saved values it names. `null` removes one, or all of a project. */
+  projectSavedValues: Schema.optionalKey(
+    Schema.Record(
+      ProjectId,
+      Schema.NullOr(Schema.Record(TrimmedNonEmptyString, Schema.NullOr(SavedValuePatch))),
+    ),
+  ),
   disabledSkills: Schema.optionalKey(DisabledSkills),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
@@ -2672,9 +2683,10 @@ export function requiredScopesForServerSettingsPatch(
   }
   // So is a login. Switching a saved one on or off, or removing it, is a setting.
   if (
-    Object.values(patch.projectSettingsOverrides ?? {}).some((entry) =>
-      Object.values(entry?.savedValues ?? {}).some(({ value }) => value !== ""),
-    )
+    [
+      ...Object.values(patch.projectSettingsOverrides ?? {}).map((entry) => entry?.savedValues),
+      ...Object.values(patch.projectSavedValues ?? {}),
+    ].some((values) => Object.values(values ?? {}).some((saved) => saved?.value))
   ) {
     changesProviders = true;
   }

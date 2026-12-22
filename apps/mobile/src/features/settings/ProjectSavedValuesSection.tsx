@@ -5,7 +5,6 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   projectSavedValues,
-  savedValuePatch,
   SAVED_VALUES_DESCRIPTION,
 } from "@t3tools/client-runtime/state/saved-values";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
@@ -43,7 +42,7 @@ export function ProjectSavedValuesSection(props: {
     setSaving(true);
     const result = await updateSettings({
       environmentId,
-      input: { patch: savedValuePatch(config.settings, projectId, name, change) },
+      input: { patch: { projectSavedValues: { [projectId]: { [name]: change } } } },
     });
     setSaving(false);
     if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
@@ -70,7 +69,7 @@ export function ProjectSavedValuesSection(props: {
                 onPress={() =>
                   Dialog.confirm({
                     title: gt`Remove ${{ name }}?`,
-                    message: gt`Commands can no longer use it. You can add it again on the web or desktop.`,
+                    message: gt`Commands can no longer use it. Also revoke the key where it came from, since a sandbox can still hold a copy. You can add it again on the web or desktop.`,
                     confirmText: gt({ context: "verb, deletes a saved login or key" })`Remove`,
                     destructive: true,
                     onConfirm: () => void save(name, null),

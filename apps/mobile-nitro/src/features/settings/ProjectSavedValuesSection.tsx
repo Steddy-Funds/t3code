@@ -6,7 +6,6 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   projectSavedValues,
-  savedValuePatch,
   SAVED_VALUES_DESCRIPTION,
 } from "@t3tools/client-runtime/state/saved-values";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
@@ -46,7 +45,7 @@ export function ProjectSavedValuesSection(props: {
       serverEnvironment.updateSettings,
       {
         environmentId,
-        input: { patch: savedValuePatch(config.settings, projectId, name, change) },
+        input: { patch: { projectSavedValues: { [projectId]: { [name]: change } } } },
       },
       { reportFailure: false },
     );
@@ -62,7 +61,7 @@ export function ProjectSavedValuesSection(props: {
   const remove = (name: string) =>
     void confirmAlert({
       title: m(msg`Remove ${{ name }}?`),
-      message: m(msg("Commands can no longer use it. You can add it again on the web or desktop.")),
+      message: m(msg("Commands can no longer use it. Also revoke the key where it came from, since a sandbox can still hold a copy. You can add it again on the web or desktop.")),
       confirmTitle: m(msg({ context: "verb, deletes a saved login or key" })`Remove`),
       destructive: true,
     }).then((confirmed) => {

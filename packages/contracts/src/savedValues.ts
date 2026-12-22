@@ -16,6 +16,13 @@ export const SavedValue = Schema.Struct({
 });
 export type SavedValue = typeof SavedValue.Type;
 
+/** What to change of one. Only a new one needs a `value`. */
+export const SavedValuePatch = Schema.Struct({
+  enabled: Schema.optionalKey(Schema.Boolean),
+  value: Schema.optionalKey(Schema.String),
+});
+export type SavedValuePatch = typeof SavedValuePatch.Type;
+
 /**
  * By the environment variable that holds each. What `savedValueNameProblem` refuses still decodes, since
  * one bad entry would otherwise drop all of them.

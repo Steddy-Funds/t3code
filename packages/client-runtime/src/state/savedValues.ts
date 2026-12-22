@@ -5,7 +5,6 @@ import {
   SAVED_VALUE_MIN_CHARS,
   savedValueNameProblem,
   type ServerSettings,
-  type ServerSettingsPatch,
 } from "@t3tools/contracts";
 import { type M, msg } from "gt-i18n";
 
@@ -20,24 +19,10 @@ export const projectSavedValues = (settings: Overrides, projectId: ProjectId) =>
     .map(([name, { enabled }]) => ({ name, enabled }))
     .sort((a, b) => a.name.localeCompare(b.name));
 
-/** `null` removes it. */
-export function savedValuePatch(
-  settings: Overrides,
-  projectId: ProjectId,
-  name: string,
-  change: { readonly value: string } | { readonly enabled: boolean } | null,
-): ServerSettingsPatch {
-  const entry = settings.projectSettingsOverrides[projectId] ?? {};
-  const { [name]: stored, ...others } = entry.savedValues ?? {};
-  const changed =
-    change && "value" in change
-      ? { enabled: stored?.enabled ?? true, value: change.value }
-      : change && stored && { ...stored, enabled: change.enabled };
-  return {
-    projectSettingsOverrides: {
-      [projectId]: { ...entry, savedValues: { ...others, ...(changed && { [name]: changed }) } },
-    },
-  };
+/** What to save of a typed text. Programs refuse a key of several lines without its last line break. */
+export function savedValueOf(typed: string) {
+  const text = typed.trim();
+  return text.includes("\n") ? `${text}\n` : text;
 }
 
 export function savedValueNameError(name: string, resolve: M): string | null {

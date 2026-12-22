@@ -3,12 +3,13 @@ import {
   projectSavedValues,
   savedValueError,
   savedValueNameError,
-  savedValuePatch,
+  savedValueOf,
   SAVED_VALUES_DESCRIPTION,
 } from "@t3tools/client-runtime/state/saved-values";
 import {
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
+  type SavedValuePatch,
   type ServerSettings,
 } from "@t3tools/contracts";
 import { PlusIcon } from "lucide-react";
@@ -20,6 +21,15 @@ import { useEnvironments } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -34,7 +44,7 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
-import { SecretInput } from "./SecretInput";
+import { SecretTextarea } from "./SecretInput";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 
 /** Values are kept by one server, so each checkout has its own. */
@@ -89,15 +99,17 @@ function CheckoutSavedValues({
   const [saving, setSaving] = useState(false);
   /** The name to replace the value of, or "" to add one. */
   const [editing, setEditing] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
   const values = projectSavedValues(settings, projectId);
   const canSwitch = canChange && isConnected && !saving;
   const canSave = canSwitch && canManageLogins;
 
-  const save = async (name: string, change: Parameters<typeof savedValuePatch>[3]) => {
+  /** `null` removes it. */
+  const save = async (name: string, change: SavedValuePatch | null) => {
     setSaving(true);
     const result = await updateSettings({
       environmentId,
-      input: { patch: savedValuePatch(settings, projectId, name, change) },
+      input: { patch: { projectSavedValues: { [projectId]: { [name]: change } } } },
     });
     setSaving(false);
     if (result._tag === "Success") return true;
@@ -143,7 +155,7 @@ function CheckoutSavedValues({
                 variant="ghost"
                 disabled={!canSwitch}
                 aria-label={gt`Remove ${{ name }}`}
-                onClick={() => void save(name, null)}
+                onClick={() => setRemoving(name)}
               >
                 <T context="verb, deletes a saved login or key">Remove</T>
               </Button>
@@ -162,6 +174,40 @@ function CheckoutSavedValues({
           <T>This connection cannot add values.</T>
         </p>
       ) : null}
+      {removing === null ? null : (
+        <AlertDialog open onOpenChange={(open) => !open && setRemoving(null)}>
+          <AlertDialogPopup>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                <T>
+                  Remove <Var>{removing}</Var>?
+                </T>
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                <T>
+                  Commands can no longer use it. Also revoke the key where it came from, since a
+                  sandbox can still hold a copy.
+                </T>
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogClose render={<Button variant="outline" />}>
+                <T>Cancel</T>
+              </AlertDialogClose>
+              <Button
+                variant="destructive"
+                disabled={!canSwitch}
+                onClick={() => {
+                  setRemoving(null);
+                  void save(removing, null);
+                }}
+              >
+                <T context="verb, deletes a saved login or key">Remove</T>
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogPopup>
+        </AlertDialog>
+      )}
       {editing === null ? null : (
         <SavedValueDialog
           name={editing}
@@ -197,7 +243,7 @@ function SavedValueDialog({
   const [typedValue, setValue] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const name = typedName.trim();
-  const value = typedValue.trim();
+  const value = savedValueOf(typedValue);
   const nameError =
     savedValueNameError(name, m) ??
     (!replaced && taken.includes(name) ? gt`This project already has ${{ name }}.` : null);
@@ -223,9 +269,18 @@ function SavedValueDialog({
           </DialogTitle>
           <DialogDescription>
             <T>
-              Nobody can read it here again. Agents can use it as soon as it is saved, for anything
-              the key allows.
+              These settings never show it again. Agents can use it as soon as it is saved, for
+              anything the key allows. If a command writes it to a file, people who can open the
+              thread’s files see it there.
             </T>
+            {replaced ? (
+              <>
+                {" "}
+                <T>
+                  Also revoke the old key where it came from, since a sandbox can still hold a copy.
+                </T>
+              </>
+            ) : null}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -265,7 +320,7 @@ function SavedValueDialog({
               <Label htmlFor={`${formId}-value`}>
                 <T context="field label: the login or key to save">Value</T>
               </Label>
-              <SecretInput
+              <SecretTextarea
                 id={`${formId}-value`}
                 autoFocus={replaced !== ""}
                 placeholder={gt`Paste the login or key`}

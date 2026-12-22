@@ -88,7 +88,7 @@ import type { Refusals } from "./Extension.ts";
 import { emptying } from "./Emptying.ts";
 import { newsText, returnedText, returnProblemText, takenBackText } from "./Launch.ts";
 import { closeEnded, recordStatus } from "./Jobs.ts";
-import { SHARED_SIZE } from "./Limits.ts";
+import { SHARED_SIZES } from "./Limits.ts";
 import { rawTarget } from "./Policy.ts";
 import { mapResources } from "./Placement.ts";
 import { ownMachine, rawHost } from "./RawHost.ts";
@@ -1146,7 +1146,7 @@ it.effect("starts a thread with the Docker and the size of its project, or says 
     const next = yield* store.targets.get(ComputeTargetId.make("next"));
     assert.equal(next?.value.status, "running");
     assert.isUndefined(next?.value.docker);
-    assert.deepInclude(yield* made, SHARED_SIZE);
+    assert.deepInclude(yield* made, SHARED_SIZES[0]);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -1620,12 +1620,15 @@ it.effect.each(["sbx", "boat"] as const)(
         yield* start(task);
         before = thread;
       }
-      assert.equal(calls.filter((call) => call === "create").length, 2);
+      // Docker's has 8 CPU and 16 GB. For Boat only the half of that has a price.
+      assert.equal(calls.filter((call) => call === "create").length, provider === "sbx" ? 1 : 2);
     }).pipe(Effect.provide(layer)),
 );
 
 it.effect.each([
-  ["whole", {}, "default"],
+  ["whole", {}, "large"],
+  ["no price for the large one", {}, "default"],
+  ["most of what is left to spend", { capMicros: 319 }, "default"],
   ["the cap", { capMicros: 40 }, "small"],
   [
     "the CPUs",
@@ -1641,6 +1644,11 @@ it.effect.each([
     "three projects",
     { quota: { cpuMillicores: 8000, memoryBytes: 16 * GIB, diskBytes: 100 * GIB } },
     "default",
+  ],
+  [
+    "one more of the least",
+    { quota: { cpuMillicores: 10_000, memoryBytes: 20 * GIB, diskBytes: 100 * GIB } },
+    "large",
   ],
 ] as const)(
   "makes a sandbox for several threads, or a smaller one where the limits need it: %s",
@@ -1658,9 +1666,11 @@ it.effect.each([
           ...limits,
           revision: 3,
           rates: [
+            { adapterId, product: "xlarge", hourlyMicros: 41 },
+            { adapterId, product: "large", hourlyMicros: 40 },
             { adapterId, product: "default", hourlyMicros: 20 },
             { adapterId, product: "small", hourlyMicros: 10 },
-          ],
+          ].filter(({ product: one }) => one !== "large" || why !== "no price for the large one"),
           createWithoutAsking: [adapterId],
         },
       });
@@ -1685,12 +1695,12 @@ it.effect.each([
       );
       assert.deepEqual(yield* products, why === "two projects" ? ["small", "small"] : [product]);
       if (product === "small") return;
-      const names = yield* Effect.forEach(["second", "third", "fourth"], (id) =>
-        start(ThreadId.make(id)),
-      );
-      // Boat itself takes the room of the fourth.
-      assert.deepEqual(names, ["box 1", "box 1", "box 2"]);
-      if (why === "whole") return;
+      // Boat itself takes the room of one more.
+      const beside = product === "large" ? 6 : 2;
+      for (let i = 0; i < beside; i++)
+        assert.equal(yield* start(ThreadId.make(`beside ${i}`)), "box 1");
+      assert.equal(yield* start(ThreadId.make("another")), "box 2");
+      if (why !== "three projects") return;
       assert.equal(yield* start(ThreadId.make("fifth")), "box 3");
       assert.deepEqual(yield* products, ["default", "small", "small"]);
     }).pipe(Effect.provide(layer)),
@@ -1749,6 +1759,22 @@ it.effect("starts a task in its parent's sandbox, also when another one is fulle
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect.each(["free", "paid by the hour"] as const)(
+  "starts a task in a sandbox its parent made itself, where no other thread is sent: %s",
+  (cost) =>
+    Effect.gen(function* () {
+      const { service, start, state, store } = yield* roomy;
+      if (cost !== "free") state.hourlyMicros = 2;
+      const input = { ...create, maxCostMicros: 100, ttlSeconds: 4 * 3600 };
+      const made = yield* service.create(owner, input);
+      yield* service.bind(owner, { ...bind, target: ref(made) });
+      yield* store.delegations.insert(childOf(threadId, otherId));
+      assert.equal(yield* start(otherId), "box 1");
+      assert.equal(yield* start(thirdId), "box 2");
+      assert.equal(yield* start(fourthId), "box 2");
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect.each([
   "other project",
   "full",
@@ -1765,6 +1791,7 @@ it.effect.each([
   (why) =>
     Effect.gen(function* () {
       const { service, start, state, store } = yield* roomy;
+      if (why === "too small") state.project = { docker: false, size: "medium" };
       yield* start(threadId);
       if (why === "no Docker") state.project = { docker: true, size: "standard" };
       if (why === "too small") state.project = { docker: false, size: "large" };

@@ -423,6 +423,18 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
     }),
   );
 
+  it.effect("asks Docker for no more than this host has", () =>
+    Effect.gen(function* () {
+      const { start, calls } = yield* host();
+      const drivers = yield* start;
+      const resources = { cpuMillicores: 9_999_000, memoryBytes: 2 ** 50, diskBytes: GIB };
+      yield* drivers.create(yield* routeTo(drivers, "sbx"), yield* provision("sbx", { resources }));
+      const [create = ""] = (yield* calls).filter((call) => call.includes(" create "));
+      const memory = Math.floor(NodeOS.totalmem() / 2 / 1024 ** 2);
+      assert.include(create, ` --cpus ${NodeOS.availableParallelism()} --memory ${memory}m `);
+    }),
+  );
+
   it.effect(
     "creates one sbx sandbox without a host folder and stops it when its worker fails",
     () =>

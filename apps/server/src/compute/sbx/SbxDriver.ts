@@ -9,7 +9,7 @@ import * as Schema from "effect/Schema";
 
 import * as ProcessRunner from "../../processRunner.ts";
 import { failure } from "../Core.ts";
-import { DOCKERS_OWN_MEMORY, SHARED_SIZE } from "../Limits.ts";
+import { DOCKERS_OWN_MEMORY, SHARED_SIZES } from "../Limits.ts";
 import {
   isInstalled,
   runCli,
@@ -108,8 +108,8 @@ export const makeSbx = Effect.fn("SbxDriver.make")(function* (command: string) {
         0,
         Math.floor(
           Math.min(
-            (cores * 1000) / SHARED_SIZE.cpuMillicores,
-            NodeOS.freemem() / SHARED_SIZE.memoryBytes,
+            (cores * 1000) / SHARED_SIZES[1].cpuMillicores,
+            NodeOS.freemem() / SHARED_SIZES[1].memoryBytes,
           ),
         ),
       );
@@ -135,6 +135,8 @@ export const makeSbx = Effect.fn("SbxDriver.make")(function* (command: string) {
       if ((yield* list).some((row) => row.name === name))
         return yield* failure("request_conflict", "idempotency");
       yield* claim(name);
+      // One runs on this host, whose size the server that asks may not know.
+      const cores = NodeOS.availableParallelism();
       // Without a path, sbx mounts no host folder. Its default MCP mode lets a process inside attach
       // any server registered on the host.
       const created = yield* sbx(
@@ -144,9 +146,9 @@ export const makeSbx = Effect.fn("SbxDriver.make")(function* (command: string) {
           "--name",
           name,
           "--cpus",
-          String(Math.floor(resources.cpuMillicores / 1000)),
+          String(Math.min(Math.floor(resources.cpuMillicores / 1000), cores)),
           "--memory",
-          `${Math.floor(resources.memoryBytes / MIB)}m`,
+          `${Math.floor(Math.min(resources.memoryBytes, NodeOS.totalmem() / 2) / MIB)}m`,
           "--skills",
           "off",
           "--static-mcp",

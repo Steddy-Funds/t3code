@@ -123,8 +123,8 @@ export const computeSizeChoices = (
     };
   });
 
-/** The size T3 makes for several threads. */
-const SHARED = { cpuMillicores: 4000, memoryBytes: 8 * 1024 ** 3 };
+/** The largest T3 makes for several threads. */
+const SHARED = { cpuMillicores: 8000, memoryBytes: 16 * 1024 ** 3 };
 
 /** A new provider starts with its smallest size, and with each up to the one several threads share. */
 export const computeFirstSizes = (

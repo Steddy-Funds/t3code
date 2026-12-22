@@ -253,7 +253,11 @@ function allowedText({ request }: Card, { scope, expiresAtMs }: ComputeGrant) {
       `The user lets you put files in ${folders[0]} on ${machineName} until ${until}, as often as you need. Call compute_deploy with that machine and folder.`,
       ...(command === undefined
         ? [`It starts nothing there. ${rest}`]
-        : [`Each time, this command then runs in that folder, and you get its output:`, command, rest]),
+        : [
+            `Each time, this command then runs in that folder, and you get its output:`,
+            command,
+            rest,
+          ]),
     ].join("\n\n");
   }
   const what =

@@ -373,6 +373,7 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
       readonly attachments?: ProviderAdapter.ProviderAdapterTurnMessage["attachments"];
       readonly modelSelection?: ModelSelection;
       readonly appContext?: ProviderAdapter.ProviderAdapterTurnInput["appContext"];
+      readonly createdBy?: ProviderAdapter.ProviderAdapterTurnMessage["createdBy"];
     } = {},
   ) =>
     harness.session.steerTurn({
@@ -384,7 +385,7 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
         nativeTurnId: `turn:${turn.attemptId}`,
       }),
       message: {
-        createdBy: "user",
+        createdBy: opts.createdBy ?? "user",
         creationSource: "web",
         messageId:
           opts.messageId ??
@@ -3948,7 +3949,11 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
             ? [content]
             : (content ?? []).map((b) => (b.type === "text" ? b.text : ""));
         assert.isFalse(blocks.some((b) => b.startsWith("/review")));
-        assert.include(blocks.join("\n"), "$review the diff");
+        // Claude acts on file references in the last block only, so history stays out of it.
+        assert.deepEqual(blocks, [
+          `Ultrathink:\n${history}`,
+          "User message:\nStart the long task.",
+        ]);
 
         const needsOwnTurn = (prompt: string) =>
           h.adapter.needsOwnTurn!({ text: prompt, providerThreadId: h.providerThread.id });
@@ -3978,6 +3983,26 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
       assert.equal(steer?.priority, "next");
       assert.isTrue(steer?.client_composed);
       assert.isUndefined(command?.client_composed);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("leaves the files named in a message nobody typed for the agent to read", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({ modelSelection: CLAUDE_TEST_RESTART_MODEL_SELECTION });
+      const text = "Look at @notes.md";
+      const turn = yield* h.startTurn(text, { createdBy: "agent", creationSource: "mcp" });
+      yield* h.steerTurn(turn, text, { createdBy: "system" });
+      yield* h.steerTurn(turn, "/review @notes.md", { createdBy: "agent" });
+      yield* h.steerTurn(turn, text);
+      const [agent, system, command, user] = h.claude.offers();
+      assert.equal(agent?.message.content, text);
+      assert.isTrue(agent?.client_composed);
+      assert.isTrue(system?.client_composed);
+      // Composed messages run no command, so this one keeps its meaning and escapes the file.
+      assert.isUndefined(command?.client_composed);
+      assert.equal(command?.message.content, "/review @\u2060notes.md");
+      assert.equal(user?.message.content, text);
+      assert.isUndefined(user?.client_composed);
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 

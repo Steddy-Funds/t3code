@@ -154,12 +154,14 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
           argsMustContain: "--setting-sources  --disable-slash-commands",
           argsMustNotContain: "ENDPOINT",
           expectedTools: "Read,Grep,Glob,Bash",
+          stdinMustContain: "See @\u2060notes.md",
           settingsLog,
           claudeConfig: { homePath: home, launchArgs: `--settings '${launchSettings}'` },
         },
         (textGeneration) =>
           textGeneration.generateReviewGuide({
             ...reviewGuideInput,
+            description: "See @notes.md",
             cwd: process.cwd(),
             projectCwd: process.cwd(),
           }),
@@ -328,9 +330,10 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
             title: "Use instance settings",
           },
         }),
-        argsMustContain: `"env":{"ANTHROPIC_VERTEX_PROJECT_ID":"vertex-project-a"}`,
+        // Without the deny rule Claude opens files that the described work names.
+        argsMustContain: `"env":{"ANTHROPIC_VERTEX_PROJECT_ID":"vertex-project-a"},"permissions":{"deny":["Read"]}`,
         claudeConfig: {
-          launchArgs: `--settings '{"env":{"ANTHROPIC_VERTEX_PROJECT_ID":"vertex-project-a"}}'`,
+          launchArgs: `--settings '{"env":{"ANTHROPIC_VERTEX_PROJECT_ID":"vertex-project-a"},"permissions":{"allow":["Read"]}}'`,
         },
       },
       (textGeneration) =>

@@ -20,6 +20,7 @@ import {
 } from "@t3tools/shared/toolActivity";
 import { field, text } from "../unknownField.ts";
 import { shouldPrepareBackgroundCompaction } from "../BackgroundCompaction.ts";
+import { INLINE_USER_HEADING } from "../ContextHandoffDelivery.ts";
 import { mergeWorkflowAgentMetadata, type WorkflowAgentMetadata } from "../workflowAgentAnswers.ts";
 import {
   initialWorkflowAgentTranscriptCursor,
@@ -226,6 +227,7 @@ import {
   readClaudeInChromeDefaultEnabled,
 } from "../../provider/Drivers/ClaudeChrome.ts";
 import {
+  escapeClaudeFileReferences,
   hasClaudeSkillMention,
   planClaudeSkillDispatch,
   type ClaudeSkillTarget,
@@ -3624,6 +3626,39 @@ function isSupportedClaudeImageMimeType(
   return supportedClaudeImageMimeTypes.has(mimeType);
 }
 
+// Claude opens the files that a message's last text block names as `@path`. Handed-over context
+// goes in a block before it, so only what the user typed can do that.
+const claudePromptBlocks = (text: string, typedFrom = 0) => {
+  const split = typedFrom - INLINE_USER_HEADING.length;
+  return split > 0
+    ? [
+        { type: "text" as const, text: text.slice(0, split).trimEnd() },
+        { type: "text" as const, text: text.slice(split).trimStart() },
+      ]
+    : [{ type: "text" as const, text }];
+};
+
+// Nobody typed this message, so the agent decides which of the files it names to read.
+// A command must stay a command, and its arguments name files the same way.
+const withoutClaudeFileReferences = (message: SDKUserMessage): SDKUserMessage => {
+  const { content } = message.message;
+  const last = typeof content === "string" ? undefined : content.at(-1);
+  const prompt = typeof content === "string" ? content : last?.type === "text" ? last.text : "";
+  if (!/^\/[^\s/]+(?:\s|$)/u.test(prompt)) return { ...message, client_composed: true };
+  const text = escapeClaudeFileReferences(prompt);
+  return {
+    ...message,
+    message: {
+      ...message.message,
+      content:
+        typeof content === "string" ? text : [...content.slice(0, -1), { type: "text", text }],
+    },
+  };
+};
+
+const typedByUser = (message: ProviderAdapter.ProviderAdapterTurnMessage) =>
+  message.createdBy === "user" && message.scheduledTaskId === undefined;
+
 export function makeClaudeUserMessage(input: {
   readonly text: string;
   readonly priority?: SDKUserMessage["priority"];
@@ -3639,6 +3674,7 @@ export function makeClaudeUserMessage(input: {
       : planClaudeSkillDispatch(input.text, input.skills, input.skillMentionsFrom);
   // Claude runs `/goal` only when it opens the prompt, so a goal stays one block.
   const isGoalCommand = parseGoalCommand({ text: input.text }) !== null;
+  const blocks = claudePromptBlocks(input.text, input.skillMentionsFrom);
   return {
     type: "user",
     message: {
@@ -3652,7 +3688,9 @@ export function makeClaudeUserMessage(input: {
                 : [{ type: "text" as const, text: dispatch.leadingText }]),
               { type: "text" as const, text: dispatch.commandText },
             ]
-          : input.text,
+          : blocks.length > 1
+            ? blocks
+            : input.text,
     },
     parent_tool_use_id: null,
     ...(input.priority === undefined ? {} : { priority: input.priority }),
@@ -3951,7 +3989,7 @@ const makeClaudeUserMessageWithAttachments = Effect.fnUntraced(function* (input:
               : [{ type: "text", text: dispatch.leadingText }]),
             { type: "text", text: dispatch.commandText },
           ]
-        : [{ type: "text", text: textWithAttachmentPaths }],
+        : claudePromptBlocks(textWithAttachmentPaths, input.skillMentionsFrom),
     ),
   );
   input.pdfReservation.budget.pending.bytes += textBytes;
@@ -4065,7 +4103,7 @@ const makeClaudeUserMessageWithAttachments = Effect.fnUntraced(function* (input:
   if (dispatch) {
     content.push({ type: "text", text: dispatch.commandText });
   } else if (textWithAttachmentPaths.length > 0) {
-    content.push({ type: "text", text: textWithAttachmentPaths });
+    content.push(...claudePromptBlocks(textWithAttachmentPaths, input.skillMentionsFrom));
   }
 
   return {
@@ -16151,12 +16189,15 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
                       agentPath: adapterOptions.isolated ? sandboxAttachmentPath : undefined,
                     }).pipe(
                       Effect.map((message) => {
+                        const prompt = typedByUser(turnInput.message)
+                          ? message
+                          : withoutClaudeFileReferences(message);
                         const withContext = withClaudeAppContext(
-                          message,
+                          prompt,
                           unseenClaudeAppContext(appContext, delivered),
                           pdfReservation,
                         );
-                        appContextSent = withContext !== message;
+                        appContextSent = withContext !== prompt;
                         return withContext;
                       }),
                       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
@@ -16773,7 +16814,9 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
             // A second slash in the first word identifies a path, so send it literally.
             const steerMessage: SDKUserMessage = /^\/[^\s/]*\//u.test(promptText)
               ? { ...prompt, client_composed: true }
-              : prompt;
+              : typedByUser(turnInput.message)
+                ? prompt
+                : withoutClaudeFileReferences(prompt);
             // Notes this turn's prompt or an earlier steer already carried are not sent again.
             const appContext = turnInput.appContext ?? [];
             const seenAppContext =

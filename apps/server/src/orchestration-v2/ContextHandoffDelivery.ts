@@ -26,9 +26,11 @@ export const isSlashCommandMessage = (message: {
   readonly text: string;
 }): boolean => message.role === "user" && SLASH_COMMAND.test(message.text);
 
+export const INLINE_USER_HEADING = "User message:\n";
+
 /** The provider prompt for a turn that carries inline context ahead of the user's text. */
 export const withInlineContext = (context: string, userText: string): string =>
-  context === "" ? userText : `${context}\n\nUser message:\n${userText}`;
+  context === "" ? userText : `${context}\n\n${INLINE_USER_HEADING}${userText}`;
 
 export const scheduledResponseContext = (response: string): string => {
   const text = response.trim();

@@ -37,6 +37,7 @@ import {
   hasClaudeManagedMcpConfig,
   makeClaudeEnvironment,
 } from "../provider/Drivers/ClaudeHome.ts";
+import { escapeClaudeFileReferences } from "../provider/Drivers/ClaudeSkillDispatch.ts";
 import { readClaudeUserSettings } from "../provider/Drivers/ClaudeSkills.ts";
 import { readClaudeLaunchArgSettings } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
@@ -287,7 +288,11 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
             ),
             launchArgSettings,
           )
-        : launchArgSettings),
+        : {
+            ...launchArgSettings,
+            // The text describes other people's work, and a file it names is not part of it.
+            permissions: { deny: ["Read"] },
+          }),
       disableAllHooks: true,
       ...(typeof thinking === "boolean" ? { alwaysThinkingEnabled: thinking } : {}),
       ...(fastMode ? { fastMode: true } : {}),
@@ -310,6 +315,8 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
           )
       : settingsJson;
 
+    // An investigation may read, but what the change's author wrote opens no file by itself.
+    const promptText = investigate ? escapeClaudeFileReferences(prompt) : prompt;
     // `claude -p` accepts images only as content blocks of a stream-json user message.
     const apiModelId = resolveClaudeCatalogApiModelId(catalog, resolvedModelSelection);
     const imageBlocks = textOnlyModels.has(apiModelId) ? [] : yield* readImageBlocks(attachments);
@@ -319,7 +326,10 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
             operation,
             {
               type: "user",
-              message: { role: "user", content: [{ type: "text", text: prompt }, ...imageBlocks] },
+              message: {
+                role: "user",
+                content: [{ type: "text", text: promptText }, ...imageBlocks],
+              },
             },
             "Failed to encode Claude CLI input.",
           )}\n`
@@ -330,7 +340,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       withImages: boolean,
     ) {
       const streamJson = withImages && imageStdin !== undefined;
-      const stdin = streamJson ? imageStdin : prompt;
+      const stdin = streamJson ? imageStdin : promptText;
       const managedMcpConfig = yield* hasClaudeManagedMcpConfig();
       const spawnCommand = yield* resolveSpawnCommand(
         claudeSettings.binaryPath || "claude",

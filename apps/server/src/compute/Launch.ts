@@ -112,7 +112,7 @@ function continuedText({ continued, binding, sandboxName, hostName }: ComputeSes
   if (!continued) return "";
   const { savedAtMs, withheldCount, refsLeft } = continued;
   const withheld = withheldCount
-    ? `${withheldCount} files were left out because their names suggest credentials, also from other branches and stashes. \`git stash pop\` fails for a stash that had one.`
+    ? `${withheldCount === 1 ? "1 file was" : `${withheldCount} files were`} left out for a name that suggests credentials, also from other branches and stashes. \`git stash pop\` fails for a stash that had one.`
     : "";
   if (continued.planned)
     return [

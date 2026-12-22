@@ -264,6 +264,7 @@ describe("GuestWorkspace", () => {
         commitAll(root);
         write(root, "loose.md", "loose\n");
         write(root, "ignored/.env", "TOKEN=x\n");
+        repository(NodePath.join(root, "ignored/tool"));
         git(root, "branch", "aside");
         git(root, "stash", "-u");
       },
@@ -287,6 +288,40 @@ describe("GuestWorkspace", () => {
         commitAll(root);
         git(root, "rm", "-q", "server.key");
         git(root, "commit", "-qm", "gone");
+      },
+    ],
+    [
+      "a folder closed to it",
+      // Nothing is closed to root, so then it is saved.
+      process.getuid?.() === 0 ? whole : unsaved,
+      (root) => {
+        write(root, "closed/note.md", "note\n");
+        NodeFS.chmodSync(NodePath.join(root, "closed"), 0);
+      },
+    ],
+    [
+      "a repository in a folder with tracked files",
+      unsaved,
+      (root) => {
+        git(NodePath.join(root, "folder"), "init", "-q");
+        commitAll(NodePath.join(root, "folder"));
+      },
+    ],
+    [
+      "new files that its case setting hides",
+      unsaved,
+      (root) => {
+        git(root, "config", "core.ignoreCase", "true");
+        write(root, "SAME.txt", "another\n");
+      },
+    ],
+    [
+      "new files that its own list hides",
+      unsaved,
+      (root) => {
+        git(root, "config", "core.excludesFile", ".git/description");
+        write(root, ".git/description", "loose.md\n");
+        write(root, "loose.md", "loose\n");
       },
     ],
     ["a tag", unsaved, (root) => void git(root, "tag", "v1")],
@@ -339,7 +374,7 @@ describe("GuestWorkspace", () => {
       const id = captured(yield* send(capture));
       const saved = contentDigest(readManifest(yield* fetchBlob({ send, ...guest }, id)));
       later?.(root);
-      const listing = () => NodeFS.readdirSync(dir, { recursive: true }).toSorted();
+      const listing = () => NodeChildProcess.spawnSync("find", [dir], { encoding: "utf8" }).stdout;
       const before = listing();
       const refused = yield* Effect.flip(send({ kind: "empty", saved: null }));
       assert.strictEqual(refused.code, "stale_binding");

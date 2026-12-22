@@ -258,6 +258,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
     createdName: "created",
     createdSample: sample,
     projects: new Map<ThreadId, ProjectId>(),
+    tasks: new Set([otherId]),
+    sideChat: null as ThreadId | null,
     stops: false,
     skills: null as ComputeSkillSource | null,
     keptBytes: 1 as number | null,
@@ -453,6 +455,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
       grantScope: () => Effect.fail(failure("denied", "permission")),
       inTurn: () => Effect.sync(() => state.inTurn),
       projectOf: (id) => Effect.sync(() => state.projects.get(id) ?? ProjectId.make("project")),
+      isSideChat: (id) => Effect.sync(() => state.sideChat === id),
       thisMachine: Effect.succeed("Workshop"),
       machines: () => Effect.succeed({ mayAsk: false, machines: [] }),
     },
@@ -822,23 +825,19 @@ const bySetting = Effect.fn("compute.bySetting")(function* () {
     snoozedAt: null,
     lastVisitedAt: null,
   };
-  const task: OrchestrationV2AppThread = {
-    ...thread,
-    id: otherId,
-    lineage: { ...thread.lineage, parentThreadId: threadId, relationshipToParent: "subagent" },
+  const task: OrchestrationV2AppThread["lineage"] = {
+    ...thread.lineage,
+    parentThreadId: threadId,
+    relationshipToParent: "subagent",
   };
   const threads = {
     findThread: (id: ThreadId) =>
-      Effect.succeed(
-        id === otherId
-          ? task
-          : {
-              ...thread,
-              id,
-              runtimeMode: id === threadId ? state.runtimeMode : thread.runtimeMode,
-              lineage: { ...thread.lineage, rootThreadId: id },
-            },
-      ),
+      Effect.succeed({
+        ...thread,
+        id,
+        runtimeMode: id === threadId ? state.runtimeMode : thread.runtimeMode,
+        lineage: state.tasks.has(id) ? task : { ...thread.lineage, rootThreadId: id },
+      }),
   };
   const ports: ControllerPorts = {
     ...made.ports,
@@ -1378,6 +1377,7 @@ it.effect.each([
   "changed at the last moment",
   "waiting",
   "called back",
+  "a side chat",
 ] as const)(
   "deletes a task's files from its parent's sandbox only once it is over and all is saved: %s",
   (how) =>
@@ -1392,6 +1392,9 @@ it.effect.each([
           inheritedGrantIds: [ComputeGrantId.make(`setting:${docker.adapterId}`)],
           createdAtMs: now,
         });
+      // Room for the parent and two tasks.
+      const size = mapResources((key) => 2 * state.createdSample.total[key]);
+      state.createdSample = { ...state.createdSample, total: size, available: size };
       yield* start(threadId);
       yield* childOf(otherId, threadId);
       yield* start(otherId);
@@ -1401,6 +1404,18 @@ it.effect.each([
       const { target } = binding!;
       const run = runOf(otherId, { endedAtMs: now + 60_000, outcome: "succeeded" });
       yield* store.runs.insert({ ...run, target });
+      if (how === "over") {
+        state.tasks.add(thirdId);
+        yield* childOf(thirdId, threadId);
+        yield* start(thirdId);
+        yield* store.runs.insert({
+          ...run,
+          threadId: thirdId,
+          attemptId: RunAttemptId.make("third"),
+          target,
+        });
+      }
+      if (how === "a side chat") state.sideChat = otherId;
       if (how === "partly saved") state.refsLeft = 1;
       // Its own subagent, which works on the machine.
       if (how === "waiting") {
@@ -1474,7 +1489,7 @@ it.effect.each([
       if (how !== "over" && how !== "saved by a person meanwhile") {
         assert.deepEqual(emptied(), []);
         assert.notEqual((yield* status).connection, "stopped");
-        if (how === "waiting" || how === "called back") return;
+        if (how === "waiting" || how === "called back" || how === "a side chat") return;
         // Another save can't take more until the task changes something.
         yield* pass(4);
         assert.equal(saves, 1);
@@ -1485,7 +1500,8 @@ it.effect.each([
         assert.equal(saves, 2);
         return;
       }
-      assert.deepEqual(emptied(), [[otherId, binding!.workspaceId]]);
+      assert.deepEqual(emptied()[0], [otherId, binding!.workspaceId]);
+      assert.lengthOf(emptied(), how === "over" ? 2 : 1);
       if (how === "saved by a person meanwhile") {
         yield* Deferred.succeed(landed, undefined);
         const { code } = yield* Effect.flip(Fiber.join(yield* Deferred.await(person)));
@@ -1497,6 +1513,9 @@ it.effect.each([
       assert.isNull(yield* store.targets.get(over.binding!.target.targetId));
       assert.deepInclude(over, { connection: "stopped", continues: true });
       assert.notProperty(over, "changedSinceSave");
+      assert.notProperty(over, "sharedWith");
+      const digest = over.binding!.snapshotDigest!;
+      yield* service.snapshot(other, { threadId: otherId, digest, offset: 0, limit: 1 });
       assert.notProperty(yield* service.binding(owner, { threadId }), "sharedWith");
       // Its next message goes on from the save, here in the same sandbox.
       const { snapshotDigest } = over.binding!;

@@ -28,8 +28,8 @@ export const scratch = Effect.acquireRelease(
   ),
   (path) =>
     Effect.sync(() => {
-      // Installed skill folders are read-only, even to their owner.
-      NodeChildProcess.execFileSync("chmod", ["-R", "u+w", path]);
+      // Installed skill folders are read-only, and some folders closed, even to their owner.
+      NodeChildProcess.execFileSync("chmod", ["-R", "u+rwx", path]);
       NodeFS.rmSync(path, { recursive: true, force: true });
     }),
 );

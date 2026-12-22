@@ -3,7 +3,7 @@ import * as NodeStream from "node:stream";
 
 import { failure } from "../Core.ts";
 import { historyLimit, present } from "./Base.ts";
-import { gitRecords, gitText, runTo, type GitOptions } from "./Git.ts";
+import { git, gitRecords, gitText, runTo, type GitOptions } from "./Git.ts";
 import type { WorkspaceBase } from "./Manifest.ts";
 import { namePolicy } from "./Policy.ts";
 import { readFiles } from "./Reader.ts";
@@ -12,7 +12,9 @@ import { headEntries, indexEntries, type RootState } from "./Tree.ts";
 /** In `.git`: what a snapshot has, and what Git writes there by itself. */
 const usualFiles =
   /^\.git\/(?:HEAD|ORIG_HEAD|FETCH_HEAD|COMMIT_EDITMSG|config|description|index|packed-refs|shallow|gc\.log|branches|info|info\/refs|hooks|hooks\/[^/]+\.sample|(?:logs|objects|refs)(?:\/.*)?)$/s;
-const usualSettings = /^(?:core|extensions|user|branch|remote\.withheld)\./;
+/** The two of `core` hide new files from Git, so no snapshot has them. */
+const usualSettings =
+  /^(?:core\.(?!ignorecase$|excludesfile$)|(?:extensions|user|branch|remote\.withheld)\.)/;
 const savedRefs = /^refs\/(?:heads\/|stash$)/;
 
 const isWithheld = (path: string) => namePolicy(path) === "withheld";
@@ -39,7 +41,7 @@ async function checkFiles(options: GitOptions, { commit, git, withheld }: RootSt
   return asCommitted && !here;
 }
 
-async function gitFiles({ cwd, user }: GitOptions) {
+async function find({ cwd, user }: GitOptions, args: readonly string[]) {
   const chunks: Buffer[] = [];
   const output = new NodeStream.Writable({
     write(chunk: Buffer, _encoding, done) {
@@ -47,9 +49,27 @@ async function gitFiles({ cwd, user }: GitOptions) {
       done();
     },
   });
-  const list = ["-P", ".git", "-mindepth", "1", "-maxdepth", "2", "-print0"];
-  await runTo("find", list, { cwd, user }, output);
+  await runTo("find", ["-P", ...args], { cwd, user }, output);
   return Buffer.concat(chunks).toString("utf8").split("\0").filter(Boolean);
+}
+
+const gitFiles = (options: GitOptions) =>
+  find(options, [".git", "-mindepth", "1", "-maxdepth", "2", "-print0"]);
+
+/** What Git passes over without a word: folders closed to it, and repositories in tracked folders. */
+async function checkPassedOver(options: GitOptions, { git: tracked }: RootState) {
+  const closed = ["-type", "d", "(", "!", "-readable", "-o", "!", "-executable", ")"];
+  const hits = ["(", ...closed, "-o", "-path", "./*/.git", ")", "-prune", "-printf", "%P\\0"];
+  const found = await find(options, [".", ...hits]);
+  if (!found.length || !tracked) return !found.length;
+  const input = found.join("\0") + "\0";
+  // It fails for a path in a submodule.
+  const ignored = await git(["check-ignore", "-z", "--stdin"], {
+    ...options,
+    input,
+    allow: [1, 128],
+  });
+  return ignored?.toString("utf8") === input;
 }
 
 /** Every commit made since `start`, also one no branch has any more, and the files in them. */
@@ -101,6 +121,7 @@ export async function checkWhole(
     base &&
     !base.beside?.left &&
     (await checkFiles(options, state)) &&
+    (await checkPassedOver(options, state)) &&
     (!state.git ||
       ((await gitFiles(options)).every((path) => usualFiles.test(path)) &&
         (await gitRecords(["config", "--local", "--name-only", "-z", "--list"], options)).every(

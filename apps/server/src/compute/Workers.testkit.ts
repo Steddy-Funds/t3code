@@ -207,6 +207,7 @@ export const makeWorkers = Effect.gen(function* () {
       grantScope: denied,
       inTurn: () => Effect.succeed(false),
       projectOf: () => Effect.succeed(null),
+      isSideChat: () => Effect.succeed(false),
       thisMachine: Effect.succeed("Workshop"),
       machines: () => Effect.succeed({ mayAsk: false, machines: [] }),
     },

@@ -26242,7 +26242,7 @@
   "fce902e315d66dac": "Docker Sandboxes ist installiert.",
   "23b292c2d7668656": ["Limits für alles auf ", ["machine"]],
   "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " GB in Verwendung"],
-  "ae76be447e20bee2": "Verknüpfte Rechner, die du einschaltest, bekommen Sandboxes von den Anbietern hier, bei denen „Ohne Nachfrage erstellen“ eingeschaltet ist. Was sie nutzen, zählt zu den Limits oben.",
+  "05fc5c3ed3d2a693": "Verknüpfte Rechner, die du einschaltest, bekommen Sandboxes von den Anbietern hier, bei denen „Ohne Nachfrage erstellen“ eingeschaltet ist. Auch die Threads, die sie hier starten, bekommen eine, statt im Ordner des Projekts zu arbeiten. Was sie nutzen, zählt zu den Limits oben.",
   "fd22687cbd3524a3": "Nicht erlaubt",
   "23ddf84cc3a9ccbe": "Füge zuerst einen Anbieter hinzu.",
   "29acba70a10f0d09": "Gib eine Zahl über 0 ein",

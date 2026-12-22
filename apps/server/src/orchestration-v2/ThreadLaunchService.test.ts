@@ -1647,7 +1647,8 @@ it.live("chooses a sandbox only for a thread that can work there", () => {
       assert.deepEqual(yield* placeOf({ ...thread, ...change }), {
         place: "machine",
         ...(rule && { rule }),
-        ...(rule === "link" && { linkRefusal: linkRefusal(linkOrigin, "Workshop", "new", "not_allowed"),
+        ...(rule === "link" && {
+          linkRefusal: linkRefusal(linkOrigin, "Workshop", "new", "not_allowed"),
         }),
       });
     const over = yield* placeOf({ ...thread, linkOrigin: { ...linkOrigin, sessionId: "ended" } });

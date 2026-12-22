@@ -3741,7 +3741,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                     completionWake: "settled_only",
                   });
                   const parent = yield* orchestrator.getThreadProjection(parentThreadId);
-                  return { taskId: parent.subagents[0]!.id };
+                  return { taskId: parent.subagents[0]!.id, place: "machine" as const };
                 }).pipe(Effect.orDie),
               runStatus: () => Effect.succeed(null),
             }),

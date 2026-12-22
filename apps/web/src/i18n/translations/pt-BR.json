@@ -26182,7 +26182,7 @@
   "fce902e315d66dac": "O Docker Sandboxes está instalado.",
   "23b292c2d7668656": ["Limites para tudo em ", ["machine"]],
   "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " GB em uso"],
-  "ae76be447e20bee2": "As máquinas vinculadas que você ativar recebem sandboxes dos provedores daqui que estão com “Criar sem perguntar” ativado. O que elas usam conta nos limites acima.",
+  "05fc5c3ed3d2a693": "As máquinas vinculadas que você ativar recebem sandboxes dos provedores daqui que estão com “Criar sem perguntar” ativado. As threads que elas iniciam aqui também recebem um, em vez de trabalhar na pasta do projeto. O que elas usam conta nos limites acima.",
   "fd22687cbd3524a3": "Não permitida",
   "23ddf84cc3a9ccbe": "Adicione um provedor primeiro.",
   "29acba70a10f0d09": "Digite um número maior que 0",

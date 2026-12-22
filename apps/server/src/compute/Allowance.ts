@@ -49,10 +49,8 @@ export const linkState = Effect.fn("ComputeAllowance.linkState")(function* (
   return links.includes(link) ? "allowed" : "not_allowed";
 });
 
-export const isLinkAllowed = (
-  ports: Pick<ControllerPorts, "store" | "linkName">,
-  link: string,
-) => Effect.map(linkState(ports, link), (state) => state === "allowed");
+export const isLinkAllowed = (ports: Pick<ControllerPorts, "store" | "linkName">, link: string) =>
+  Effect.map(linkState(ports, link), (state) => state === "allowed");
 
 /** How the providers compare that a linked machine lends. One that doesn't answer comes last. */
 const compareLent = Effect.fnUntraced(function* (

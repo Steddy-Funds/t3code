@@ -395,30 +395,30 @@ const make = Effect.gen(function* () {
           },
         });
       const launched = yield* launch(input.place).pipe(
-          Effect.catchIf(
-            (error) => error.code === "invalid_request" && UNKNOWN_PLACE.test(error.message),
-            () =>
-              input.place === "machine"
-                ? launch(undefined)
-                : new OrchestratorMcpFailure({
-                    code: "invalid_request",
-                    message:
-                      "That machine runs a T3 Code version that starts no thread in a sandbox. Update it, or omit place to run the task on it. Nothing was started.",
-                  }),
-          ),
-          Effect.catchIf(
-            (error) =>
-              input.isolation === "worktree" &&
-              error.code === "invalid_request" &&
-              error.message.includes("baseRef"),
-            () =>
-              new OrchestratorMcpFailure({
-                code: "invalid_request",
-                message:
-                  'This linked environment does not yet support isolation "worktree" on delegate_task. Update the peer, omit isolation, or use t3_thread_launch with environmentId and an explicit workspaceStrategy.baseRef.',
-              }),
-          ),
-        );
+        Effect.catchIf(
+          (error) => error.code === "invalid_request" && UNKNOWN_PLACE.test(error.message),
+          () =>
+            input.place === "machine"
+              ? launch(undefined)
+              : new OrchestratorMcpFailure({
+                  code: "invalid_request",
+                  message:
+                    "That machine runs a T3 Code version that starts no thread in a sandbox. Update it, or omit place to run the task on it. Nothing was started.",
+                }),
+        ),
+        Effect.catchIf(
+          (error) =>
+            input.isolation === "worktree" &&
+            error.code === "invalid_request" &&
+            error.message.includes("baseRef"),
+          () =>
+            new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message:
+                'This linked environment does not yet support isolation "worktree" on delegate_task. Update the peer, omit isolation, or use t3_thread_launch with environmentId and an explicit workspaceStrategy.baseRef.',
+            }),
+        ),
+      );
       const link = yield* links.get(target.environmentId).pipe(
         Effect.map(Option.getOrUndefined),
         Effect.orElseSucceed(() => undefined),

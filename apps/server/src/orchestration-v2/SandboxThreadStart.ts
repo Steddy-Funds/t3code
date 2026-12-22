@@ -22,7 +22,7 @@ import * as Schema from "effect/Schema";
 import { ComputeService } from "../compute/ComputeService.ts";
 import { isFailure } from "../compute/Core.ts";
 import { linkRefusal } from "../compute/Refusals.ts";
-import { cannotStart, ComputeStartFailure, withShared } from "../compute/Start.ts";
+import { cannotStart, ComputeStartFailure, modeProblem, withShared } from "../compute/Start.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";

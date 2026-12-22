@@ -23,7 +23,7 @@ import * as Schedule from "effect/Schedule";
 
 import { currentBudget } from "./Accounting.ts";
 import { administrator } from "./Administration.ts";
-import { allowance, isLinkAllowed, linkState, readChoices } from "./Allowance.ts";
+import { allowance, linkState, readChoices } from "./Allowance.ts";
 import { stopTarget, type capacity } from "./Capacity.ts";
 import type { ComputeActor, ComputeLender, ComputeTransport } from "./ComputePorts.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";

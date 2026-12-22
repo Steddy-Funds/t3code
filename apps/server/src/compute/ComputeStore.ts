@@ -104,6 +104,8 @@ export class ComputeStore extends Context.Service<
       readonly byRequest: (key: ComputeReceiptKey) => Read<ComputeReceipt>;
       readonly pending: () => Rows<ComputeReceipt>;
       readonly provisions: (nowMs: number) => Rows<ComputeReceipt>;
+      /** Creates that came over a link, whose sandboxes may still run. */
+      readonly lent: (adapterId: ComputeAdapterId, nowMs: number) => Rows<ComputeReceipt>;
       /** Commands and changes the thread sent since then, and those still on their way. */
       readonly sentSince: (threadId: ThreadId, sinceMs: number) => Rows<ComputeReceipt>;
       /** Its create and its stops, the newest first. */
@@ -156,7 +158,7 @@ export class ComputeStore extends Context.Service<
   }
 >()("t3/compute/ComputeStore") {}
 
-/** Of how many offloaded jobs whose files a thread has not brought these files are kept. */
+/** Of how many offloaded jobs that may have changed files a thread's last saves are kept. */
 export const OFFLOADS_KEPT = 10;
 
 export const make = Effect.gen(function* () {
@@ -265,13 +267,15 @@ export const make = Effect.gen(function* () {
     FROM (
       SELECT job.active, json_array(json_extract(job.record_json, '$.sourceSnapshotDigest'),
           json_extract(workspace.record_json, '$.snapshotDigest')) AS digests,
-        row_number() OVER (PARTITION BY job.thread_id
-          ORDER BY json_extract(job.record_json, '$.startedAtMs') DESC, job.rowid DESC) AS place
+        -- A job that never started or changed nothing takes no place.
+        count(*) FILTER (WHERE json_extract(job.record_json, '$.exit') IS NOT NULL
+            AND json_extract(workspace.record_json, '$.unchanged') IS NULL)
+          OVER (PARTITION BY job.thread_id
+            ORDER BY json_extract(job.record_json, '$.startedAtMs') DESC, job.rowid DESC) AS place
       FROM compute_jobs AS job JOIN compute_targets AS target ON target.target_id = job.target_id
         LEFT JOIN compute_workspaces AS workspace
           ON workspace.workspace_id = json_extract(job.record_json, '$.workspaceId')
       WHERE json_extract(job.record_json, '$.sourceSnapshotDigest') IS NOT NULL
-        AND json_extract(workspace.record_json, '$.brought') IS NULL
         AND target.status NOT IN ('stopped', 'deleted')
         AND json_extract(target.record_json, '$.generation')
           = json_extract(job.record_json, '$.target.generation')
@@ -347,6 +351,11 @@ export const make = Effect.gen(function* () {
         verb = 'create' AND state <> 'failed'
         AND json_extract(record_json, '$.peerSession') IS NULL
         AND json_extract(record_json, '$.quote.validUntilMs') > ${now}`),
+      lent: (id, now) =>
+        operations.select(sql`
+        verb = 'create' AND state <> 'failed'
+        AND json_extract(record_json, '$.lentTo.adapterId') = ${id}
+        AND json_extract(record_json, '$.lentTo.validUntilMs') > ${now}`),
       sentSince: (id, sinceMs) =>
         operations.select(sql`
         thread_id = ${id} AND verb IN ('dispatch', 'offload')

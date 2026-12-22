@@ -38,8 +38,12 @@ import type {
   ComputeMachine,
   ComputeMachineRequest,
   ComputeOffloadInput,
+  ComputeOrderProvidersInput,
   ComputePlaceInput,
+  ComputeProviderCheck,
+  ComputeProviders,
   ComputeReleaseInput,
+  ComputeRemoveProviderInput,
   ComputeMoveInput,
   ComputeReplaceInput,
   ComputeRevokeInput,
@@ -47,6 +51,7 @@ import type {
   ComputeRunInput,
   ComputeRunRecord,
   ComputeSandboxStart,
+  ComputeSaveProviderInput,
   ComputeSandboxes,
   ComputeSandboxTarget,
   ComputeSessionContext,
@@ -56,6 +61,7 @@ import type {
   ComputeStopInput,
   ComputeStopSandboxInput,
   ComputeTerminalInput,
+  ComputeTestProviderInput,
   ComputeThreadInput,
   ComputeThreadStart,
   ComputeUnbindInput,
@@ -124,6 +130,14 @@ export class ComputeService extends Context.Service<
     readonly revoke: Call<ComputeRevokeInput, ComputeGrant>;
     readonly setBudget: Call<ComputeSetBudgetInput, ComputeBudget>;
     readonly configureAdapter: Call<ComputeConfigureAdapterInput, ComputeAdapter>;
+    /** Money and accounts only for administrators. */
+    readonly subscribeProviders: (
+      actor: ComputeActor,
+    ) => Stream.Stream<ComputeProviders, ComputeFailure>;
+    readonly testProvider: Call<ComputeTestProviderInput, ComputeProviderCheck>;
+    readonly saveProvider: Call<ComputeSaveProviderInput, ComputeProviders>;
+    readonly removeProvider: Call<ComputeRemoveProviderInput, ComputeProviders>;
+    readonly orderProviders: Call<ComputeOrderProvidersInput, ComputeProviders>;
     readonly inventory: (actor: ComputeActor) => Effect.Effect<ComputeInventory, ComputeFailure>;
     readonly subscribeInventory: (
       actor: ComputeActor,

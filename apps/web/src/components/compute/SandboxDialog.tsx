@@ -38,7 +38,6 @@ import {
   type openSandboxDialog,
   sandboxDialog,
   useSandboxHostName,
-  useSandboxSettingsId,
 } from "~/state/compute";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useOwnerWindow } from "~/lib/ownerWindow";
@@ -577,13 +576,12 @@ function SetUpFirst({
   readonly onClose: () => void;
 }) {
   const view = useOwnerWindow();
-  const hash = useSandboxSettingsId(environmentId);
   return (
     <p>
-      <T>To create one, first turn on a provider and save spending limits.</T>{" "}
+      <T>To create one, first add a compute provider.</T>{" "}
       <Link
-        to="/settings/connections"
-        hash={hash}
+        to="/settings/compute"
+        search={{ machine: environmentId }}
         className="underline"
         onClick={() => {
           if (view !== window) void window.desktopBridge?.revealWindow();

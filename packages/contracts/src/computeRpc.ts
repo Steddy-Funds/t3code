@@ -13,6 +13,7 @@ import {
 } from "./baseSchemas.ts";
 import {
   ComputeAdapter,
+  ComputeAdapterId,
   ComputeBindingStatus,
   ComputeBudget,
   ComputeBudgetPolicy,
@@ -33,7 +34,9 @@ import {
   ComputeMachineRequest,
   ComputeMoveTo,
   ComputeProvider,
+  ComputeProviderCheck,
   ComputeProviderInstanceId,
+  ComputeProviders,
   ComputeRawScope,
   ComputeResourceRequest,
   ComputeRoots,
@@ -41,6 +44,7 @@ import {
   ComputeSandboxTarget,
   ComputeStartPlace,
   ComputeStartProblem,
+  ComputeStrategy,
   ComputeTargetRef,
 } from "./compute.ts";
 import {
@@ -192,6 +196,85 @@ export const ComputeConfigureAdapterInput = Schema.Struct({
 });
 export type ComputeConfigureAdapterInput = typeof ComputeConfigureAdapterInput.Type;
 
+/** A key only ever goes to the server. Nothing gives it back. */
+const ComputeAccountInput = Schema.Union([
+  Schema.Struct({ by: Schema.Literal("machine") }),
+  Schema.Struct({
+    by: Schema.Literal("key"),
+    key: TrimmedNonEmptyString.check(Schema.isMaxLength(4096)),
+  }),
+]);
+
+/** Tries a saved provider, or an account before it is saved. Creates nothing. */
+export const ComputeTestProviderInput = Schema.Union([
+  Schema.Struct({ adapterId: ComputeAdapterId }),
+  Schema.Struct({ provider: ComputeProvider, account: ComputeAccountInput }),
+]);
+export type ComputeTestProviderInput = typeof ComputeTestProviderInput.Type;
+
+/** Adds or changes one. A new account is tried first, and nothing is saved if that fails. */
+export const ComputeSaveProviderInput = Schema.Struct({
+  clientRequestId: ComputeClientRequestId,
+  /** Absent: a new one. */
+  adapterId: Schema.optionalKey(ComputeAdapterId),
+  /** 0 for a new one. */
+  expectedRevision: NonNegativeInt,
+  provider: ComputeProvider,
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
+  enabled: Schema.Boolean,
+  /** Absent: unchanged, or the machine's own for a new one. */
+  account: Schema.optionalKey(ComputeAccountInput),
+  /** Those that are on. A price is only needed where the provider doesn't tell it. */
+  sizes: Schema.Array(
+    Schema.Struct({
+      product: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+      hourlyMicros: Schema.optionalKey(NonNegativeInt),
+    }),
+  ).check(Schema.isMaxLength(64)),
+  createWithoutAsking: Schema.Boolean,
+  capMicros: Schema.optionalKey(NonNegativeInt),
+  /**
+   * A new total for everything, saved in the same step. Only with a person's yes to these two
+   * values, and only while the budget is still the one they saw.
+   */
+  total: Schema.optionalKey(
+    Schema.Struct({
+      expectedRevision: PositiveInt,
+      capMicros: NonNegativeInt,
+      endsAtMs: PositiveInt,
+    }),
+  ),
+  /** The limits for everything, needed while there are none. Ignored after that. */
+  limits: Schema.optionalKey(
+    Schema.Struct({
+      capMicros: NonNegativeInt,
+      endsAtMs: PositiveInt,
+      maxTtlSeconds: PositiveInt,
+      quota: ComputeResourceRequest,
+    }),
+  ),
+});
+export type ComputeSaveProviderInput = typeof ComputeSaveProviderInput.Type;
+
+export const ComputeRemoveProviderInput = Schema.Struct({
+  clientRequestId: ComputeClientRequestId,
+  adapterId: ComputeAdapterId,
+  expectedRevision: PositiveInt,
+  /** Without it, one whose sandboxes still run stays, and the request fails as `running`. */
+  stopRunning: Schema.Boolean,
+  /** As for stopping one sandbox. */
+  withoutSaving: Schema.optionalKey(Schema.Array(ThreadId)),
+});
+export type ComputeRemoveProviderInput = typeof ComputeRemoveProviderInput.Type;
+
+export const ComputeOrderProvidersInput = Schema.Struct({
+  clientRequestId: ComputeClientRequestId,
+  /** Those left out come after these, as they were. */
+  adapterIds: Schema.Array(ComputeAdapterId).check(Schema.isMaxLength(256)),
+  strategy: ComputeStrategy,
+});
+export type ComputeOrderProvidersInput = typeof ComputeOrderProvidersInput.Type;
+
 export const ComputeThreadStartInput = Schema.Struct({
   projectId: ProjectId,
   providerInstanceId: ProviderInstanceId,
@@ -322,6 +405,11 @@ export const COMPUTE_WS_METHODS = {
   computeSetBudget: "compute.setBudget",
   computeConfigureAdapter: "compute.configureAdapter",
   computeSubscribeInventory: "compute.subscribeInventory",
+  computeSubscribeProviders: "compute.subscribeProviders",
+  computeTestProvider: "compute.testProvider",
+  computeSaveProvider: "compute.saveProvider",
+  computeRemoveProvider: "compute.removeProvider",
+  computeOrderProviders: "compute.orderProviders",
   computeSubscribeSandboxes: "compute.subscribeSandboxes",
   computeCreate: "compute.create",
   computeLease: "compute.lease",
@@ -383,6 +471,32 @@ export const WsComputeRpcs = [
     success: ComputeInventory,
     error,
     stream: true,
+  }),
+  Rpc.make(M.computeSubscribeProviders, {
+    payload: Empty,
+    success: ComputeProviders,
+    error,
+    stream: true,
+  }),
+  Rpc.make(M.computeTestProvider, {
+    payload: ComputeTestProviderInput,
+    success: ComputeProviderCheck,
+    error,
+  }),
+  Rpc.make(M.computeSaveProvider, {
+    payload: ComputeSaveProviderInput,
+    success: ComputeProviders,
+    error,
+  }),
+  Rpc.make(M.computeRemoveProvider, {
+    payload: ComputeRemoveProviderInput,
+    success: ComputeProviders,
+    error,
+  }),
+  Rpc.make(M.computeOrderProviders, {
+    payload: ComputeOrderProvidersInput,
+    success: ComputeProviders,
+    error,
   }),
   Rpc.make(M.computeSubscribeSandboxes, {
     payload: Empty,

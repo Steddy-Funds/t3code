@@ -25170,6 +25170,10 @@
   "aa6264e104264833": "Sin coste adicional",
   "6d4ba75fa556904d": [["price"], " por hora"],
   "563850c207aad291": "Coste desconocido",
+  "40b2764462ccfde8": "Al plan del proveedor no le quedan inicios por ahora",
+  "6e943b057aa27f4a": ["Al plan de ", ["provider"], " no le quedan inicios por ahora"],
+  "6d4b9f13541464a6": ["Al plan del proveedor no le quedan inicios hasta las ", ["time"]],
+  "2bb698ac0cc15e41": ["Al plan de ", ["provider"], " no le quedan inicios hasta las ", ["time"]],
   "2d2c2ccfd714000a": [
     ["cpu"],
     " CPU · ",
@@ -25316,36 +25320,7 @@
   "8e052dbae6bb304d": "Cuánto tiempo",
   "a58f34fd5523a6b8": "Atrás",
   "98c4241702fd8c7f": "Durante",
-  "7d460f67fb1fbbd8": ["Sandboxes, ", ["machine"]],
-  "e6ff6b53d52bd4dd": "Requiere acceso de administrador",
   "b02f9542743cf457": [["provider"], " en ", ["machine"]],
-  "a774aa2c6c2279af": "Precio por hora en dólares",
-  "750281e013db36cf": ["Quitar el precio de ", ["product"]],
-  "b9de7d14f4f74836": ["Precio de ", ["sandbox"]],
-  "5254691684294cc0": "Los límites de gasto han vencido. Guarda primero una fecha posterior.",
-  "71934d243cc4a326": "Guarda primero un precio.",
-  "b25fcb75ef8734b7": [
-    "Necesitas acceso de administrador para cambiar esto. Usa la app de escritorio en ",
-    {
-      "i": 1,
-      "k": "machine",
-      "v": "v"
-    },
-    ", o detén T3 Code allí, ejecuta ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "t3 serve"
-    },
-    " en un terminal y abre el enlace de emparejamiento que muestra."
-  ],
-  "5f02563057861e1e": "Gastar como máximo, $",
-  "0106f75485fdfd2b": "Hasta",
-  "f7ee9e475078ca3b": "Precios de los sandboxes nuevos, $ por hora",
-  "44d7289e095e99dd": "Guardar límites",
-  "5f97429c78186aba": "Crear sin preguntar",
-  "eac9f4d410183ab7": "Los hilos con acceso completo, y los hilos que inician, pueden crear sandboxes y trabajar en ellos por su cuenta, dentro de los límites de arriba.",
-  "dd244731761249f2": "sandbox cómputo docker boat presupuesto gasto límite precio tarifas límites",
   "e5af8050272decd4": "Sandbox…",
   "9ea20e3d3433f19a": "Lo que este hilo puede usar",
   "1ccaa54d7ccba326": ["Sandboxes nuevos: ", ["products"]],
@@ -25425,7 +25400,6 @@
   "cd0b6f6d8b609d22": "Reservar…",
   "6449dae5aecc19fd": "Detener…",
   "27b769c70e767413": "Crear un sandbox…",
-  "7b5c76d217b7e4da": "Para crear uno, primero activa un proveedor y guarda los límites de gasto.",
   "0d77317043269532": "Abrir ajustes",
   "fbef88b9aac20aa4": "Carpetas",
   "9e3146a978674bd9": "Liberar",
@@ -25815,29 +25789,6 @@
   "58a56cb3f0905132": "Mostrar más",
   "b640ef8bf9d50222": "Elegir un sandbox…",
   "c64ef5b624fb8d22": "Hasta que se detenga",
-  "78393691b472db8e": ["En uso ahora: ", ["resources"], "."],
-  "e3444d767a4de36f": [
-    [
-      "room",
-      "plural",
-      {
-        "one": [
-          "Hay sitio para ",
-          ["room"],
-          " más de 2 CPU y 4 GB, el tamaño que recibe un hilo nuevo."
-        ],
-        "other": [
-          "Hay sitio para ",
-          ["room"],
-          " más de 2 CPU y 4 GB, el tamaño que recibe un hilo nuevo."
-        ]
-      }
-    ]
-  ],
-  "7905ca568b9f699d": "Cada hilo que inicies tendrá el suyo, y puedes elegir otro espacio de trabajo.",
-  "2604cda6c76d03e0": "Primero activa un proveedor arriba.",
-  "89ea6e2e71785f09": "Todos los sandboxes juntos",
-  "3745af77e98ed10f": "Iniciar los hilos nuevos en un sandbox",
   "19df0160cfbbce63": "Iniciando",
   "a21501dbf35f2d7b": "En ejecución",
   "4231d44ca8366ed8": "Deteniendo",
@@ -25862,16 +25813,6 @@
   "16d131ad0de999e7": "Detener sandbox",
   "ecbe1d22c00cc6cf": "No con varios repositorios",
   "655716f840c37b98": "Ahora no hay sitio. T3 Code intenta hacer sitio cuando envías un mensaje.",
-  "77a11d7649e0ac84": "No acepta sandboxes nuevos mientras lo vacías.",
-  "ce2a43e717404483": "No acepta sandboxes ni hilos nuevos. Los sandboxes sin actividad se guardan y se detienen en cuanto sus hilos pueden seguir en otro proveedor.",
-  "971bd450daa3c22e": [
-    "Vaciar ",
-    {
-      "i": 1,
-      "k": "provider",
-      "v": "v"
-    }
-  ],
   "facb8dffcc1c485d": "Movido a otro sandbox",
   "99b09728cd0f4bc6": "Sus archivos se trasladaron. Los comandos y terminales del anterior terminaron.",
   "fec2c48214bc50ec": "El hilo no se movió",
@@ -25892,7 +25833,6 @@
   "1d943aa083cb9b14": "El proveedor se está vaciando",
   "4f8dcb3b829c667c": [["provider"], " se está vaciando"],
   "40850512b9d574cf": "No acepta sandboxes nuevos.",
-  "bb4d0c3327ec1af6": "Los hilos nuevos se inician en la máquina mientras vacías el proveedor de arriba.",
   "b2ad7ce8c6cf5aab": "No se detuvo: parte del trabajo de ese sandbox no se pudo guardar.",
   "31510330c09c50fd": "Al detenerlo, termina lo que estos hilos ejecutan en él. Antes se guardan sus archivos, lo que puede tardar 10 minutos en un proyecto grande. Si algo no se puede guardar, el sandbox no se detiene y tú decides.",
   "940d60ca8f6eb023": "todo lo que hizo allí",
@@ -26056,5 +25996,158 @@
   "a64356a7bd1f1a4d": "Sin guardar, así que estos tampoco se trasladan:",
   "9ebdff3b117e9934": "No están en la instantánea, así que también se pierden:",
   "48d0946c736b25b0": "Guardar también…",
-  "75d13466f5e7b20b": "Mover de todos modos"
+  "75d13466f5e7b20b": "Mover de todos modos",
+  "25ac437b1efccbf7": ["Vuelve a conectar ", ["label"], " para configurar su cómputo."],
+  "f8846cf90974c5de": "Conecta un entorno para configurar su cómputo.",
+  "1385dbf1d12edecf": "Medio",
+  "fd5b7317e3d19217": "Cualquier tamaño dentro de los límites",
+  "41b4630ecbf9b06d": "Configurar",
+  "151e72ceefa8aa93": [["provider"], " se añadió."],
+  "f7efa7d50fb2de34": ["No está instalado en ", ["machine"]],
+  "20fb9b2fa519d081": "Ya añadido",
+  "38ee56480b59a7aa": "Se paga por hora",
+  "848b0328bfb7edd9": ["Gratis, se ejecuta en ", ["machine"]],
+  "b164d69984171c0a": [
+    "Añade un lugar donde los hilos de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " puedan obtener un sandbox."
+  ],
+  "bb17337ea2e3faf6": "Pega la clave",
+  "57625397fb49833e": ["Clave de API de ", ["provider"]],
+  "7bf4c70d50dee034": "Funciona",
+  "69a884e0636c4ba8": ["Sesión iniciada como ", ["account"]],
+  "f6c830ff4428355f": [
+    [
+      "canStart",
+      "plural",
+      {
+        "one": ["Puede iniciarse ", ["canStart"], " sandbox más"],
+        "other": ["Pueden iniciarse ", ["canStart"], " sandboxes más"]
+      }
+    ]
+  ],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": ["Queda ", ["startsLeft"], " inicio hoy"],
+        "other": ["Quedan ", ["startsLeft"], " inicios hoy"]
+      }
+    ]
+  ],
+  "d5cf3f6d1054309e": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": ["Queda ", ["hours"], " hora"],
+        "other": ["Quedan ", ["hours"], " horas"]
+      }
+    ]
+  ],
+  "b28af8797e3e77da": ["Precio de ", ["size"], " por hora en dólares"],
+  "d4e24aeac2602b89": "Cómo instalarlo",
+  "c29443cf02d905d6": "Obtener una clave",
+  "efaff85d7c31ee42": "Quitar sin guardar",
+  "a8bace16c3342056": "Detenerlos y quitar",
+  "a4581b9283039748": "Dónde se inician los hilos nuevos sin sandbox.",
+  "83d8b9f8fb73587d": "Tamaños",
+  "d0494b4567492de6": "Crear sin preguntar",
+  "c19d1699db180a09": "Cualquier hilo con acceso completo puede crear estos tamaños dentro de los límites.",
+  "a7d19562b84fd978": "Gastar como máximo",
+  "d457710f6f112a21": "Durante 30 días",
+  "9f3e919446555b1d": "Gastar como máximo, en dólares",
+  "e3896bae7f8c267a": "Escribe un importe",
+  "4a85326f9631445e": "Probando la cuenta…",
+  "9842e2fb725a4e46": "Cómputo",
+  "383416192e8b9061": "No se pudo cargar la configuración de cómputo",
+  "7227fa8bd55c5c1e": "Nuevos hilos",
+  "7702859da7df6d12": "Usar",
+  "6b58011d2ff3e275": "Aún no hay cómputo",
+  "d82c3596fbd06735": "GB de memoria",
+  "56ecc0b266ef892a": "GB de disco",
+  "39aa464fa7a9225f": "hasta el",
+  "258f6af841a8ba4b": "Inicio de sesión de esta máquina",
+  "356b0e7ee6589a78": "No incluido en el plan de esta cuenta",
+  "1715c10ed87db238": "por hora",
+  "aeb26bf6fcbadb8b": "Reemplazar la clave",
+  "7a1900b7ac10f58e": ["Abrir ", ["label"]],
+  "993fea416f9d8fb2": ["Ejecuta esto en ", ["machine"]],
+  "65b2bd09ed92bcab": ["¿Quitar ", ["provider"], "?"],
+  "eb2e189946330783": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Todavía se ejecuta allí ", ["count"], " sandbox."],
+        "other": ["Todavía se ejecutan allí ", ["count"], " sandboxes."]
+      }
+    ]
+  ],
+  "7d59925d43e72a4e": ["Su clave de API se elimina de ", ["machine"], "."],
+  "d89380afe4ef3998": "Puedes volver a añadirlo cuando quieras.",
+  "5df1ea09c83e12e6": "sandbox compute cómputo docker boat clave de api api key cuenta inicio de sesión presupuesto gasto tope precio límites",
+  "820c3ac983ea2d1f": "Clave de API guardada",
+  "43298722f2bdead2": "Inicio de sesión de esta máquina",
+  "ecea0195303bda42": "Probando…",
+  "25399d867af4b902": "Probar",
+  "44b35526644a4fe0": "Reemplazar",
+  "d253b9898166cedc": "Cambiar",
+  "f7d14c96c5d91e13": "Guardar",
+  "b9c3a5637be6f951": "Quitar…",
+  "7a9fa34d83e55726": "Guardar",
+  "9afcb96d75abe0b7": ["Actualiza T3 Code en ", ["machine"], " para usar sandboxes"],
+  "8c3ded6b0f8a0bd9": "Cargando proveedores",
+  "9cf75e036e699e58": ["Solo un administrador de ", ["machine"], " puede cambiar esto."],
+  "d578d82dac66005c": [
+    "Usa la app de escritorio en ",
+    ["machine"],
+    ", o detén T3 Code allí, ejecuta ",
+    ["command"],
+    " en un terminal y abre el enlace de emparejamiento que muestra."
+  ],
+  "43727ec155766b43": "Iniciar los hilos nuevos en un sandbox",
+  "cc8f36aa90eb7829": "Activa primero «Crear sin preguntar» en un proveedor.",
+  "ba98f6a574e9b161": "Qué proveedor usar",
+  "9f474e86422d0d00": ["Los hilos se ejecutan en ", ["machine"], "."],
+  "fce902e315d66dac": "Docker Sandboxes está instalado.",
+  "23b292c2d7668656": ["Límites para todo en ", ["machine"]],
+  "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " GB en uso"],
+  "29acba70a10f0d09": "Escribe un número mayor que 0",
+  "58f46a36b3d8d908": "En uso en total",
+  "794c049bf3ac60c1": "Memoria, GB",
+  "13b22287749dc4a5": "Disco, GB",
+  "64346e96037cbfd4": ["Terminó el ", ["day"], ". No hay sandboxes nuevos."],
+  "acbafc74a70c4e1c": [["spent"], " gastados o reservados"],
+  "671f522bdabba151": "Último día",
+  "5c8aaae994c7aaa6": "Elige hoy o un día posterior",
+  "f302dd6801b4f249": "Ejecución más larga",
+  "54ec02b457afd686": "Para crear uno, primero añade un proveedor de cómputo.",
+  "9543493432101abc": "Gratis",
+  "94bc15c79340d20d": "Ningún tamaño activado",
+  "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " gastados"],
+  "7a8628f111077e3f": [["price"], " · ", ["spent"], " de ", ["cap"]],
+  "7e0ed517909cb10c": "Clave caducada o revocada",
+  "6ac112d1fd762a45": "Sesión cerrada",
+  "57a22d22bafcb893": "Sin respuesta",
+  "8721281582dcfc14": "No se está ejecutando",
+  "dbc0086c962f29f7": "No instalado",
+  "bcf5d2b8ea0f4f9f": "Necesita un ajuste",
+  "c39cf12adbdb25a9": ["uno que aún se está creando (", ["machine"], ")"],
+  "989bb7fc96132d63": ["Detén primero estos en la máquina que los creó: ", ["sandboxes"]],
+  "5c28b49792e6fb96": [["provider"], " no aceptó esta clave."],
+  "67dcd19023516c74": [["provider"], " no aceptó este inicio de sesión."],
+  "750a5e2194c6d8f4": [["provider"], " ya usa esta cuenta."],
+  "e2ef5a4ac97fbcd5": "Otro proveedor ya usa esta cuenta.",
+  "3d41d78981c9996d": "Todavía hay sandboxes en ejecución allí.",
+  "2c251a5b230cc4b9": "En este orden",
+  "32e74876a2aadd64": "Primero el más barato",
+  "873ccdd1042ae1dd": "Primero el que tenga más espacio",
+  "c41559fcf7726518": "Primero las Machines inactivas",
+  "fbaa14665a8dfcca": ["Fija el límite para todo en ", ["cap"], ", hasta el ", ["day"]],
+  "9a82e35c026be23f": ["Hasta el ", ["day"], ", dentro de los ", ["cap"], " para todo"]
 }

@@ -287,7 +287,7 @@ export function capacity(
             return yield* failure("request_conflict", "generation");
           yield* recordTarget(store, adapter, target, now);
           yield* getTarget(store, target);
-          yield* charge(store, maxCostMicros, "commit");
+          yield* charge(store, adapter.adapterId, maxCostMicros, "commit");
           // Revoked or switched off while the provider was creating: nothing more comes from it.
           const grant = yield* policy.resolve(actor, threadId).pipe(
             Effect.map((authority) =>
@@ -339,7 +339,7 @@ export function capacity(
 
   /** Frees the quota and the money of a create that made nothing. One that has ended is paid for. */
   const createFailed = Effect.fn("ComputeController.createFailed")(function* (
-    { operationId, maxCostMicros }: ComputeProvision,
+    { operationId, adapterId, maxCostMicros }: ComputeProvision,
     error: ComputeFailure,
   ) {
     if (!refused(error)) return yield* unknownOutcome(store, operationId);
@@ -347,7 +347,7 @@ export function capacity(
       Effect.gen(function* () {
         if (!(yield* waiting(operationId))) return;
         const ended = error.code === "not_found" && error.reason === "expired";
-        yield* charge(store, maxCostMicros, ended ? "commit" : "release");
+        yield* charge(store, adapterId, maxCostMicros, ended ? "commit" : "release");
         yield* updateReceipt(store, operationId, { state: "failed", failure: error });
       }),
     );
@@ -419,7 +419,7 @@ export function capacity(
         }
         const quote = budgetQuote(budget, { ...input, resources }, receipt.createdAtMs);
         if (isFailure(quote)) return yield* quote;
-        yield* charge(store, quote.reservedMicros, "reserve");
+        yield* charge(store, adapterId, quote.reservedMicros, "reserve");
         yield* written(
           yield* store.operations.insert({
             ...receipt,

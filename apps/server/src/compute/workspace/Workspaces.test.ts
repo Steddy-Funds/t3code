@@ -1032,16 +1032,20 @@ it.effect("brings the files back even if a branch or stash can't come along whol
   }).pipe(Effect.scoped),
 );
 
-it.effect.each([1, 101])(
-  "gives a job's files to a thread with %d commits that only its sandbox has",
-  (own) =>
+it.effect.each([
+  [1, "own.md"],
+  [101, "own.md"],
+  [1, ".env.test"],
+] as const)(
+  "gives a job's files to a thread with %d commits that only its sandbox has, of %s",
+  ([own, file]) =>
     Effect.gen(function* () {
       const dir = yield* scratch;
       yield* Effect.gen(function* () {
         const { access, root } = yield* startedFrom(dir);
         const workspaces = yield* ComputeWorkspaces;
         const store = yield* ComputeStore.ComputeStore;
-        write(root, "own.md", "the thread's own\n");
+        write(root, file, "the thread's own\n");
         commitAll(root, "own");
         for (let at = 1; at < own; at++) git(root, "commit", "-q", "--allow-empty", "-m", "own");
         const from = git(root, "rev-parse", "HEAD").trim();

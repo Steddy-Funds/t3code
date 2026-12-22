@@ -89,7 +89,10 @@ const pair = Effect.gen(function* () {
           }).pipe(Effect.andThen(Deferred.await(finished))),
     channel: () =>
       Effect.succeed({
-        request: () => Effect.die("unexpected worker access"),
+        request: ({ command }) =>
+          command.kind === "pack"
+            ? Effect.fail(failure("unsupported_surface"))
+            : Effect.die("unexpected worker access"),
         events: () => Stream.die("unexpected worker access"),
         tunnel: (_request, outgoing) =>
           Stream.concat(Stream.make(new TextEncoder().encode("connected ")), outgoing),
@@ -201,7 +204,7 @@ it.effect(
             HttpClient.execute,
             Effect.provide(FetchHttpClient.layer),
           );
-        // A thread that may edit may have its sandbox packed. This adapter just has no worker.
+        // A thread that may edit may have its sandbox packed. This one just can't.
         const context = {
           threadId: "thread",
           bindingRevision: 1,

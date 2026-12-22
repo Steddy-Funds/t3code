@@ -15621,5 +15621,96 @@
   "940d60ca8f6eb023": "alles, was er dort gemacht hat",
   "ab2a77238dcb6be9": ["alles seit ", ["time"]],
   "2a783beac5eec439": "Ohne Speichern stoppen",
-  "001723b7dff358ad": "Ohne Speichern stoppen?"
+  "001723b7dff358ad": "Ohne Speichern stoppen?",
+  "c514b8f9d01cc139": "Details zum Lauf",
+  "b3244829b8a473a6": "Der Lauf konnte nicht geladen werden.",
+  "673d55913b71fbaf": "Erneut ausführen geht nicht: Die Dateien wurden entfernt.",
+  "2cbf61ed8ee0a398": "Erneut ausführen kannst du ihn im Web oder auf dem Desktop.",
+  "151a025ec193075e": ["Früherer Versuch, ", ["time"]],
+  "bf8a7a623a901bfd": "Nicht gestartet",
+  "8e87a705b94895b2": "Läuft",
+  "abf353ad9fc0ef97": "Unbekannt",
+  "41094461f2e04ec7": ["Lauf um ", ["time"]],
+  "d97cf755e1188f77": "Der Agent hat ihn nie erhalten.",
+  "65bb534a369f071c": ["Neue Sandbox · Commit ", ["commit"]],
+  "a723d253ecdbc387": ["Neue Sandbox · Dateien von ", ["time"]],
+  "d0043e6607526634": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Test"],
+        "other": [["count"], " Tests"]
+      }
+    ]
+  ],
+  "cc3b2207a8bb176a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Git-Befehl"],
+        "other": [["count"], " Git-Befehle"]
+      }
+    ]
+  ],
+  "82e3685f54b31d4b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Terminal"],
+        "other": [["count"], " Terminals"]
+      }
+    ]
+  ],
+  "c02b17f7f0e89622": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Dienst"],
+        "other": [["count"], " Dienste"]
+      }
+    ]
+  ],
+  "d9ff927049e4af14": "fehlgeschlagen",
+  "75d66e48cfb790de": "gestoppt",
+  "d90e970d0ca6e834": "nicht gestartet",
+  "a6ba5e8a79c2d6a2": "Ende unbekannt",
+  "b066d67b87703dff": "läuft noch",
+  "108bcb413c1b129a": "Sandboxes erstellen",
+  "2e996df5ebce8e2b": "Eine andere Sandbox verwenden",
+  "7eb938ecdb5dee8c": ["Befehle auf ", ["machine"], " ausführen"],
+  "33e48e039832e607": ["Dateien auf ", ["machine"], " lesen und ändern"],
+  "8b49f164b0d03301": ["Dateien auf ", ["machine"], " lesen"],
+  "0628d7688f4e3ef4": ["Commit ", ["commit"]],
+  "350b431c88cee2fc": ["Gespeichert: ", ["time"]],
+  "1d162d656bd3dbc8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Gespeichert: ", ["time"], ", ", ["count"], " Datei ohne Commit"],
+        "other": ["Gespeichert: ", ["time"], ", ", ["count"], " Dateien ohne Commit"]
+      }
+    ]
+  ],
+  "956adcc722552806": "Entfernt",
+  "f5a25b147001c5ef": "Dauer",
+  "9da47f31bd1f0434": ["Neustart ", ["time"], " mit anderer Einrichtung"],
+  "3aea645444f83b88": "Ausgeführt in",
+  "b02f9542743cf457": [["provider"], " auf ", ["machine"]],
+  "0e41d5b23fff4d46": "Anweisungen",
+  "c875c98e242876f6": "Deine und die des Projekts",
+  "ba30007427030d21": "Keine",
+  "3e8b6e548f2f31b2": [["count"], " aus ", ["repository"], " bei ", ["commit"]],
+  "f9b2b1de6e5fba04": "Erlaubt",
+  "d9e1765307098ba6": "Gestartet",
+  "d57eef71f53204b9": "Kosten",
+  "e5cb24b0dea0bdb7": "Nichts zusätzlich",
+  "c56e785c4113d6ed": [["cost"], " für die Sandbox"],
+  "7a2f3c01c674b630": "Protokoll des Agenten",
+  "f109cc3aef13d280": "Erneut ausführen geht nicht: Die Dateien wurden entfernt.",
+  "eef178581e5989d8": "Erneut ausführen kannst du ihn im Web oder auf dem Desktop."
 }

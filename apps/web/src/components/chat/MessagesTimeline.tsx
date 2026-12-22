@@ -122,6 +122,7 @@ import {
 import { type ThreadFindMatch } from "./threadFind";
 import { useThreadFindNavigation } from "./useThreadFindNavigation";
 import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
+import { runsWithDetails } from "@t3tools/client-runtime/state/compute-run";
 import { SandboxStartCard } from "../compute/SandboxStartCard";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
@@ -156,6 +157,7 @@ import { UserMessageRow } from "./TimelineUserMessageRow";
 import {
   AssistantTimelineRow,
   AssistantMetaTimelineRow,
+  RunMetaTimelineRow,
   ProposedPlanTimelineRow,
   HtmlRenderTimelineRow,
   MachineCardTimelineRow,
@@ -253,6 +255,7 @@ const TIMELINE_MAINTAIN_SCROLL_AT_END = {
   },
 } as const satisfies MaintainScrollAtEndOptions;
 const EMPTY_RUN_IDS: ReadonlySet<RunId> = new Set();
+const NO_DETAIL_RUNS: ReadonlyMap<RunId, string> = new Map();
 const EMPTY_TIMELINE_ENTRIES: ReadonlyArray<TimelineEntry> = [];
 const TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH = {
   ...TIMELINE_MAINTAIN_SCROLL_AT_END,
@@ -791,6 +794,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const pendingApprovalRequestIds = new Set(
     pendingApprovals.filter(isVisiblePendingApproval).map((approval) => approval.requestId),
   );
+  // Run status/timestamps change per stream event; keep them out of shared row context.
+  const runs = useStableHandoffRuns(runsProp);
+  const detailRuns = canOperateThread ? runsWithDetails(runs) : NO_DETAIL_RUNS;
   const rawRows = useIncrementalTimelineRows(`${listIdentityKey}\0${workspaceRoot ?? ""}`, {
     timelineEntries,
     pendingApprovalRequestIds,
@@ -811,6 +817,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     worktreeSetup,
     toolCallVisibility,
     revealedMessageId,
+    detailRuns,
   });
   const rows = useStableRows(rawRows, listIdentityKey);
   // A long turn can page its user message out; that thread opens at the end like any other.
@@ -892,8 +899,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
     (approval) =>
       isVisiblePendingApproval(approval) && !matchedApprovalRequestIds.has(approval.requestId),
   );
-  // Run status/timestamps change per stream event; keep them out of shared row context.
-  const runs = useStableHandoffRuns(runsProp);
   const minimapItems = deriveTimelineMinimapItems(rows);
   const minimapRowIndices = minimapItems.map((item) => item.rowIndex);
   const restoreRowIndex = restoringThreadPosition
@@ -1546,6 +1551,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     windowsHost,
     skills,
     runs,
+    detailRuns,
     activeThreadEnvironmentId,
     onRevertToTurnCount,
     onReplyToMessage: replyToMessage,
@@ -2267,6 +2273,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
         <AssistantTimelineRow row={row} />
       ) : null}
       {row.kind === "assistant-meta" ? <AssistantMetaTimelineRow row={row} /> : null}
+      {row.kind === "run-meta" ? <RunMetaTimelineRow row={row} /> : null}
       {row.kind === "proposed-plan" ? <ProposedPlanTimelineRow row={row} /> : null}
       {row.kind === "html-render" ? <HtmlRenderTimelineRow row={row} /> : null}
       {row.kind === "machine-card" ? <MachineCardTimelineRow row={row} /> : null}

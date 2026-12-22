@@ -9,6 +9,7 @@ import {
   TASK_FOLDER_DEFAULT_REPOSITORIES_MAX,
   WORKTREE_SETUP_STAGE_ORDER,
   type ChatAttachment,
+  type ComputeRunInput,
   type ComputeStartPlace,
   type MessageId,
   type ModelSelection,
@@ -85,7 +86,12 @@ import * as TaskFolders from "../workspace/TaskFolders.ts";
 const BRANCH_NAME_TIMEOUT = "20 seconds";
 
 export type ThreadLaunchWorkspaceStrategy =
-  | { readonly type: "root"; readonly branch?: string | undefined }
+  | {
+      readonly type: "root";
+      readonly branch?: string | undefined;
+      /** A sandbox gets the files and skills this run started with. */
+      readonly fromRun?: ComputeRunInput | undefined;
+    }
   | {
       readonly type: "existing_worktree";
       readonly worktreePath: string;
@@ -347,6 +353,7 @@ export class ThreadLaunchService extends Context.Service<
     readonly prepareRun: (input: ThreadLaunchPreparationInput) => Effect.Effect<void>;
     readonly threadStart: SandboxStart["threadStart"];
     readonly placeOf: SandboxStart["placeOf"];
+    readonly checkRun: SandboxStart["checkRun"];
   }
 >()("t3/orchestration-v2/ThreadLaunchService") {}
 
@@ -2158,6 +2165,7 @@ const make = Effect.gen(function* () {
     prepareRun,
     threadStart: sandboxStart.threadStart,
     placeOf: sandboxStart.placeOf,
+    checkRun: sandboxStart.checkRun,
   });
 });
 

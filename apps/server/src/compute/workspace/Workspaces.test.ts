@@ -6,9 +6,11 @@ import {
   ComputeTargetId,
   ComputeWorkspaceId,
   EventId,
+  MessageId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  RunId,
   ThreadId,
   type ComputeCommitProblem,
   type ComputeSkillSource,
@@ -40,6 +42,7 @@ import { openBlobs } from "./Blobs.ts";
 import { problemText } from "./Commits.ts";
 import { baseBytes, manifestBytes, packsOf, readBase } from "./Manifest.ts";
 import { removeUnused } from "./Retention.ts";
+import { runLogName, runLogs } from "./RunLogs.ts";
 import { ComputeWorkspaces, layer as layerWorkspaces } from "./Workspaces.ts";
 import {
   bindingOf,
@@ -55,6 +58,7 @@ import {
 } from "./Workspaces.testkit.ts";
 
 const threadId = ThreadId.make("thread-a");
+const again = ThreadId.make("thread-again");
 const target = { targetId: ComputeTargetId.make("target"), generation: 1 };
 const remote = "https://example.test/approved/skills.git";
 type Command = Parameters<ComputeWorkspaceAccess["request"]>[0];
@@ -295,15 +299,36 @@ describe("ComputeWorkspaces", () => {
           revision: 1,
           binding: bindingOf(threadId, { snapshotDigest: snapshot.digest }),
         });
-        yield* removeUnused(store, blobs, 0);
+        const logs = runLogs(stateDir);
+        const log = NodePath.join(logs, runLogName(run.attemptId));
+        write(logs, "unknown.jsonl", "{}\n");
+        write(logs, NodePath.basename(log), "{}\n");
+        const clean = (beforeMs: number) =>
+          removeUnused(store, blobs, logs, beforeMs).pipe(Effect.provide(NodeServices.layer));
+        yield* clean(0);
         assert.isNotNull(yield* Effect.promise(() => blobs.size(later.digest)));
-        yield* removeUnused(store, blobs, Infinity);
+        yield* clean(Infinity);
         assert.isNotNull(yield* Effect.promise(() => blobs.size(later.digest)));
+        assert.deepStrictEqual(NodeFS.readdirSync(logs), [NodePath.basename(log)]);
         assert.isNull(yield* store.snapshots.get(unnamed.digest));
-        // Once the run has ended, only the list of what it started from stays.
-        yield* store.runs.replace({ ...run, endedAtMs: 2, outcome: "succeeded" }, 1);
-        yield* removeUnused(store, blobs, Infinity);
-        assert.isNull(yield* Effect.promise(() => blobs.size(later.digest)));
+        // An ended run's files stay for two weeks and go first when there is no room, its log last.
+        const day = 24 * 60 * 60_000;
+        const endedAtMs = 1e13;
+        yield* store.runs.replace({ ...run, endedAtMs, outcome: "succeeded" }, 1);
+        yield* clean(endedAtMs + 13 * day);
+        assert.isAbove((yield* workspaces.keptBytes(later)) ?? 0, 0);
+        assert.strictEqual((yield* workspaces.runFile(run, "log"))?.sizeBytes, 3);
+        NodeFS.truncateSync(log, 5 * 1024 ** 3);
+        yield* clean(endedAtMs + 13 * day);
+        assert.isNull(yield* workspaces.keptBytes(later));
+        assert.isTrue(NodeFS.existsSync(log));
+        NodeFS.truncateSync(log, 3);
+        yield* clean(endedAtMs + 400 * day);
+        assert.strictEqual((yield* workspaces.runFile(run, "log"))?.sizeBytes, 3);
+        NodeFS.truncateSync(log, 5 * 1024 ** 3 + 1);
+        yield* clean(endedAtMs + 400 * day);
+        assert.isNull(yield* workspaces.runFile(run, "log"));
+        // The list of what it started from stays.
         assert.deepStrictEqual((yield* store.snapshots.get(later.digest))?.value, later);
         assert.isNotNull(yield* Effect.promise(() => blobs.size(snapshot.digest)));
 
@@ -722,9 +747,22 @@ it.effect("sends after a commit only what the last full save lacks, and keeps th
 
       // The full one came with a snapshot that nothing names any more.
       assert.isTrue(yield* store.snapshots.insert(saved));
+      const clean = (beforeMs: number) =>
+        removeUnused(store, blobs, runLogs(stateDir), beforeMs).pipe(
+          Effect.provide(NodeServices.layer),
+        );
+      const endedAtMs = 1e13;
+      const ended = { snapshotDigest: saved.digest, endedAtMs, outcome: "succeeded" as const };
+      yield* store.runs.insert(runOf(threadId, ended));
+      yield* clean(endedAtMs + 1);
+      const sizes = yield* Effect.forEach([full, added], (id) =>
+        Effect.promise(() => blobs.size(id)),
+      );
+      const both = sizes.reduce<number>((sum, size) => sum + (size ?? Infinity), 0);
+      assert.isAbove((yield* workspaces.keptBytes(saved)) ?? 0, both);
       const binding = bindingOf(threadId, { snapshotDigest: saved.digest });
       yield* store.bindings.insert({ threadId, revision: 1, binding });
-      yield* removeUnused(store, blobs, Infinity);
+      yield* clean(Infinity);
 
       NodeFS.renameSync(root, `${root}-lost`);
       const { access: next, stateDir: guestDir } = sandbox(dir, "work-b");
@@ -759,6 +797,7 @@ it.effect("sends after a commit only what the last full save lacks, and keeps th
       assert.notDeepEqual(renewed, whole);
 
       NodeFS.rmSync(blobs.path(full));
+      assert.isNull(yield* workspaces.keptBytes(saved));
       const { access: third, state: asked } = sandbox(dir, "work-c", {
         root: NodePath.join(dir, "third"),
       });
@@ -1368,6 +1407,38 @@ describe("ComputeWorkspaces context", () => {
           commit: merged,
           selection: ["skills/build", "channels.yaml"],
         });
+        // A thread that starts from a run gets that run's, whatever the agent loads now.
+        const { store, now } = yield* addThread(NodePath.join(dir, "again"), again, "again");
+        const { runs } = yield* ComputeStore.ComputeStore;
+        const earlier = { ...source!, commit: "a".repeat(40) };
+        const run = runOf(threadId, { skills: { ...earlier, digest: "b".repeat(64) } });
+        yield* runs.insert(run);
+        yield* store.apply({
+          id: EventId.make("event-run-again"),
+          type: "run.created",
+          threadId: again,
+          occurredAt: now,
+          payload: {
+            id: RunId.make("run-again"),
+            threadId: again,
+            ordinal: 1,
+            providerInstanceId: codexProvider.instanceId,
+            modelSelection: { instanceId: codexProvider.instanceId, model: "test" },
+            providerThreadId: null,
+            userMessageId: MessageId.make("message-again"),
+            rootNodeId: null,
+            activeAttemptId: null,
+            status: "preparing",
+            place: "sandbox",
+            workspacePreparation: { type: "root", fromRun: { threadId, runId: run.runId } },
+            requestedAt: now,
+            startedAt: null,
+            completedAt: null,
+            checkpointId: null,
+            contextHandoffId: null,
+          },
+        });
+        assert.deepStrictEqual(yield* workspaces.approvedSkills(again), earlier);
         assert.isTrue(yield* workspaces.skillDisabled(threadId, "OFF"));
         assert.isFalse(yield* workspaces.skillDisabled(threadId, "build"));
 

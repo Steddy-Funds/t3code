@@ -17,6 +17,7 @@ import { moves } from "./Moves.ts";
 import { connectionOf } from "./Placement.ts";
 import { reclaim, watchPreview, type Previews } from "./Reclaim.ts";
 import { refresh, type ControllerPorts } from "./Routing.ts";
+import { runs } from "./Runs.ts";
 import { snapshots } from "./Snapshots.ts";
 import { starts } from "./Start.ts";
 import { captureUnattended } from "./workspace/AutoCapture.ts";
@@ -56,6 +57,7 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     settled,
     turnStopped,
     ...saved,
+    ...runs(ports),
     job,
     cancel,
     terminal,

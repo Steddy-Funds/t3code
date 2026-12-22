@@ -9,6 +9,7 @@ import {
   computePlaceBlockedLabel,
   computePlaceReason,
 } from "@t3tools/client-runtime/state/compute-start";
+import { computeRunAgainLabel } from "@t3tools/client-runtime/state/compute-run";
 import type {
   ComputeStartPlace,
   ComputeStartProblem,
@@ -19,9 +20,11 @@ import type {
 import { useGT, useMessages } from "gt-react";
 import { BoxIcon, InfoIcon, TriangleAlertIcon } from "lucide-react";
 
+import type { DraftFromRun } from "~/composerDraftStore";
 import { useEnvironmentQueryData } from "~/state/query";
 import { vcsEnvironment } from "~/state/vcs";
 import { ComposerContextLabel } from "./ComposerContextLabel";
+import { useSandboxTime } from "./compute/SandboxStatus";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 /** Where the draft's thread will run, on a server that can start it in a sandbox. */
@@ -35,6 +38,16 @@ export interface DraftPlace {
   readonly chosen: boolean;
   /** The branch it starts from, or null for whatever the checkout is on. */
   readonly base: string | null;
+  /** The run it takes its files from, in place of a branch. */
+  readonly fromRun: DraftFromRun | undefined;
+}
+
+export function useSandboxPlaceLabel(draftPlace: DraftPlace | undefined) {
+  const m = useMessages();
+  const formatTime = useSandboxTime();
+  return draftPlace?.fromRun
+    ? computeRunAgainLabel(draftPlace.fromRun.files, formatTime, m)
+    : computeNewSandboxLabel(m);
 }
 
 /** Several models were asked at once: where each of them starts. */

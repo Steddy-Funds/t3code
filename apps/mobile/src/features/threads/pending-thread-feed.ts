@@ -1,5 +1,6 @@
 import {
   isCompactionCommandMessage,
+  type RunId,
   type ThreadGuestMessage,
   type ThreadGuestShare,
 } from "@t3tools/contracts";
@@ -8,6 +9,7 @@ import {
   type ThreadFeedEntry,
 } from "@t3tools/client-runtime/work-log/thread-feed";
 import { scopedThreadKey } from "../../lib/scopedEntities";
+import { withRunDetailRows } from "@t3tools/client-runtime/state/compute-run";
 import { threadHasCaughtUpTo } from "@t3tools/client-runtime/state/threads";
 import { resolveUserMessageGrouping } from "@t3tools/client-runtime/user-message";
 import { mSource, msg } from "gt-react-native";
@@ -68,8 +70,20 @@ export interface PendingFoldFeedEntry {
   readonly messageId: string;
 }
 
+/** Opens the details of a sandbox run that ended without a reply. */
+export interface RunDetailsFeedEntry {
+  readonly type: "run-details";
+  readonly id: string;
+  readonly createdAt: string;
+  readonly runId: RunId;
+}
+
 /** A row of the thread feed's list. */
-export type ThreadFeedRow = PendingThreadFeedEntry | GuestPendingFeedEntry | PendingFoldFeedEntry;
+export type ThreadFeedRow =
+  | PendingThreadFeedEntry
+  | GuestPendingFeedEntry
+  | PendingFoldFeedEntry
+  | RunDetailsFeedEntry;
 
 export type GroupedThreadFeedRow = ThreadFeedRow & {
   readonly userMessageGrouping: ReturnType<typeof resolveUserMessageGrouping>;
@@ -115,9 +129,30 @@ export function createThreadFeedGrouping() {
   };
 }
 
+export const addRunDetailRows = (
+  feed: ReadonlyArray<ThreadFeedRow>,
+  detailRuns: ReadonlyMap<RunId, string>,
+) =>
+  withRunDetailRows<ThreadFeedRow>(feed, detailRuns, {
+    startOf: (row) =>
+      row.type === "message" && row.message.role === "user" ? row.message.runId : undefined,
+    footerOf: (row) =>
+      row.type === "message" &&
+      row.message.role === "assistant" &&
+      (row.message.text.trim() !== "" || row.message.attachments.length > 0)
+        ? row.message.runId
+        : null,
+    detailRow: (runId, createdAt) => ({
+      type: "run-details",
+      id: `run-details:${runId}`,
+      createdAt,
+      runId,
+    }),
+  });
+
 /** Waiting guest messages go after the transcript, oldest first. */
 export function appendGuestPendingMessages(
-  presentedFeed: ReadonlyArray<PendingThreadFeedEntry | PendingFoldFeedEntry>,
+  presentedFeed: ReadonlyArray<ThreadFeedRow>,
   share: ThreadGuestShare | null,
   resolve: MessageResolver = mSource,
 ): ReadonlyArray<ThreadFeedRow> {

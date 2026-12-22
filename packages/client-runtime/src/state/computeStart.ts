@@ -58,7 +58,7 @@ export const computeNewSandboxLabel = (resolve: M) => resolve(msg("New sandbox")
 const lastDay = (endsAtMs: number) =>
   new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(endsAtMs - 1);
 
-function runtimeModeName(mode: RuntimeMode, resolve: M): string {
+export function runtimeModeName(mode: RuntimeMode, resolve: M): string {
   switch (mode) {
     case "approval-required":
       return resolve(msg({ context: "permission mode, agent asks before acting" })`Supervised`);

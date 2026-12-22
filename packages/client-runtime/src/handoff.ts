@@ -19,8 +19,9 @@ import { REASONING_EFFORT_OPTION_IDS } from "./state/threadExecution.ts";
 
 export type HandoffTimelineRun = Pick<
   OrchestrationV2Run,
-  "id" | "ordinal" | "providerInstanceId" | "modelSelection"
->;
+  "id" | "ordinal" | "providerInstanceId" | "modelSelection" | "inSandbox"
+> &
+  Partial<Pick<OrchestrationV2Run, "completedAt">>;
 
 export type HandoffEndpoints = ReturnType<typeof resolveHandoffEndpoints>;
 

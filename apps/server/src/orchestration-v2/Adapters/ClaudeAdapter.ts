@@ -209,6 +209,7 @@ import {
   harnessProfile,
 } from "../../compute/HarnessProfile.ts";
 import { isolatedRuntime } from "../../compute/IsolatedRuntime.ts";
+import { makeRunLog, type RunLog } from "../../compute/workspace/RunLogs.ts";
 import { threadInSandbox } from "../../compute/Launch.ts";
 import { sandboxAttachmentPath } from "../../compute/workspace/Attach.ts";
 import { readUserInstructions } from "../../compute/workspace/Instructions.ts";
@@ -6599,6 +6600,7 @@ export interface ClaudeAdapterOptions {
   readonly modelCatalog?: Effect.Effect<ClaudeModelCatalog>;
   readonly environment: NodeJS.ProcessEnv;
   readonly attachmentsDir: string;
+  readonly stateDir: string;
   readonly fileSystem: FileSystem.FileSystem;
   readonly path: Path.Path;
   readonly random: SecureRandom.SecureRandom["Service"];
@@ -18313,12 +18315,21 @@ const isolatedQueryRunner = (
   runner: ClaudeAgentSdkQueryRunnerShape,
   profile: Effect.Success<ReturnType<typeof harnessProfile>>,
   context: ComputeSessionContext,
+  log: RunLog,
 ): ClaudeAgentSdkQueryRunnerShape => ({
   ...runner,
   open: Effect.fn("ClaudeAdapter.openIsolatedQuery")(function* (input) {
+    const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
     const session = yield* runner.open({
       ...input,
-      options: ComputeClaude.isolatedOptions(input.options, profile, context),
+      options: {
+        ...ComputeClaude.isolatedOptions(input.options, profile, context),
+        sessionStore: {
+          append: (_key, entries) => runPromise(log.append(entries)),
+          // Claude then goes on from its own copy in the profile.
+          load: () => Promise.resolve(null),
+        },
+      },
     });
     const refuse = (detail: string) =>
       session.close.pipe(
@@ -18380,17 +18391,18 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     ) {
       const { home, source } = yield* readSignIn();
       const profile = yield* harnessProfile(fileSystem, "claude", source, home, options.renewLogin);
+      const log = makeRunLog(fileSystem, options.stateDir);
       const isolated = yield* makeHostClaudeAdapter({
         ...options,
         isolated: true,
         settings: { ...settings, homePath: profile.profile, launchArgs: "" },
         environment: profile.env,
-        queryRunner: isolatedQueryRunner(options.queryRunner, profile, compute),
+        queryRunner: isolatedQueryRunner(options.queryRunner, profile, compute, log),
       });
       return isolatedRuntime(
         yield* isolated.openSession(input),
         compute,
-        { modelSelection: input.modelSelection, signedInUntilMs: profile.signedInUntilMs },
+        { modelSelection: input.modelSelection, signedInUntilMs: profile.signedInUntilMs, log },
         ComputeClaude.turnPreamble(compute),
       );
     },
@@ -18460,6 +18472,7 @@ export const createClaudeAdapter = Effect.fn("ClaudeAdapterDriver.create")(
       settings: { ...config, enabled, binaryPath },
       environment: claudeEnvironment,
       attachmentsDir: serverConfig.attachmentsDir,
+      stateDir: serverConfig.stateDir,
       fileSystem,
       path,
       random,

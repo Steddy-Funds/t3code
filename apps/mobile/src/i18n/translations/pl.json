@@ -16727,5 +16727,106 @@
   "940d60ca8f6eb023": "wszystko, co tam zrobił",
   "ab2a77238dcb6be9": ["wszystko od: ", ["time"]],
   "2a783beac5eec439": "Zatrzymaj bez zapisywania",
-  "001723b7dff358ad": "Zatrzymaj bez zapisywania?"
+  "001723b7dff358ad": "Zatrzymaj bez zapisywania?",
+  "c514b8f9d01cc139": "Szczegóły uruchomienia",
+  "b3244829b8a473a6": "Nie udało się wczytać uruchomienia.",
+  "673d55913b71fbaf": "Nie można uruchomić ponownie: pliki zostały usunięte.",
+  "2cbf61ed8ee0a398": "Uruchom ponownie w przeglądarce lub aplikacji na komputer.",
+  "151a025ec193075e": ["Wcześniejsza próba, ", ["time"]],
+  "bf8a7a623a901bfd": "Nie uruchomiono",
+  "8e87a705b94895b2": "Działa",
+  "abf353ad9fc0ef97": "Nieznane",
+  "41094461f2e04ec7": ["Uruchomienie: ", ["time"]],
+  "d97cf755e1188f77": "Nie dotarło do agenta.",
+  "65bb534a369f071c": ["Nowa piaskownica · commit ", ["commit"]],
+  "a723d253ecdbc387": ["Nowa piaskownica · pliki z ", ["time"]],
+  "d0043e6607526634": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " test"],
+        "few": [["count"], " testy"],
+        "many": [["count"], " testów"],
+        "other": [["count"], " testu"]
+      }
+    ]
+  ],
+  "cc3b2207a8bb176a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " polecenie Git"],
+        "few": [["count"], " polecenia Git"],
+        "many": [["count"], " poleceń Git"],
+        "other": [["count"], " polecenia Git"]
+      }
+    ]
+  ],
+  "82e3685f54b31d4b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " terminal"],
+        "few": [["count"], " terminale"],
+        "many": [["count"], " terminali"],
+        "other": [["count"], " terminala"]
+      }
+    ]
+  ],
+  "c02b17f7f0e89622": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " usługa"],
+        "few": [["count"], " usługi"],
+        "many": [["count"], " usług"],
+        "other": [["count"], " usługi"]
+      }
+    ]
+  ],
+  "d9ff927049e4af14": "niepowodzenie",
+  "75d66e48cfb790de": "zatrzymano",
+  "d90e970d0ca6e834": "nie uruchomiono",
+  "a6ba5e8a79c2d6a2": "wynik nieznany",
+  "b066d67b87703dff": "nadal działa",
+  "108bcb413c1b129a": "Tworzenie piaskownic",
+  "2e996df5ebce8e2b": "Używanie innej piaskownicy",
+  "7eb938ecdb5dee8c": ["Uruchamianie poleceń na ", ["machine"]],
+  "33e48e039832e607": ["Odczyt i zmiana plików na ", ["machine"]],
+  "8b49f164b0d03301": ["Odczyt plików na ", ["machine"]],
+  "0628d7688f4e3ef4": ["Commit ", ["commit"]],
+  "350b431c88cee2fc": ["Zapisano: ", ["time"]],
+  "1d162d656bd3dbc8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Zapisano: ", ["time"], ", ", ["count"], " plik bez commita"],
+        "few": ["Zapisano: ", ["time"], ", ", ["count"], " pliki bez commita"],
+        "many": ["Zapisano: ", ["time"], ", ", ["count"], " plików bez commita"],
+        "other": ["Zapisano: ", ["time"], ", ", ["count"], " pliku bez commita"]
+      }
+    ]
+  ],
+  "956adcc722552806": "Usunięto",
+  "f5a25b147001c5ef": "Czas trwania",
+  "9da47f31bd1f0434": ["Ponowny start: ", ["time"], ", z inną konfiguracją"],
+  "3aea645444f83b88": "Uruchomiono w",
+  "b02f9542743cf457": [["provider"], " na ", ["machine"]],
+  "0e41d5b23fff4d46": "Instrukcje",
+  "c875c98e242876f6": "Twoje i projektu",
+  "ba30007427030d21": "Brak",
+  "3e8b6e548f2f31b2": [["count"], " z ", ["repository"], ", commit ", ["commit"]],
+  "f9b2b1de6e5fba04": "Dozwolone",
+  "d9e1765307098ba6": "Uruchomiono",
+  "d57eef71f53204b9": "Koszt",
+  "e5cb24b0dea0bdb7": "Bez dodatkowych kosztów",
+  "c56e785c4113d6ed": [["cost"], " za piaskownicę"],
+  "7a2f3c01c674b630": "Dziennik agenta",
+  "f109cc3aef13d280": "Nie można uruchomić ponownie: pliki zostały usunięte.",
+  "eef178581e5989d8": "Uruchom ponownie w przeglądarce lub aplikacji na komputer."
 }

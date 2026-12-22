@@ -143,3 +143,6 @@ export const sandboxDialog = createThreadDialog<"move" | "return" | "commits">(
   "compute:dialog-thread",
 );
 export const openSandboxDialog = sandboxDialog.open;
+
+/** Opens on a run of the thread. */
+export const runDialog = createThreadDialog<RunId>("compute:run-dialog");

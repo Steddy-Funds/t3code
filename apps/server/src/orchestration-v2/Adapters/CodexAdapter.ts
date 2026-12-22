@@ -122,6 +122,7 @@ import {
   harnessProfile,
 } from "../../compute/HarnessProfile.ts";
 import { isolatedRuntime } from "../../compute/IsolatedRuntime.ts";
+import { makeRunLog } from "../../compute/workspace/RunLogs.ts";
 import { failure } from "../../compute/Core.ts";
 import { threadInSandbox } from "../../compute/Launch.ts";
 import { sandboxAttachmentPath } from "../../compute/workspace/Attach.ts";
@@ -11469,12 +11470,14 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               ),
           ),
         };
-        return compute && isolated
-          ? isolatedRuntime(runtime, compute, {
-              modelSelection: input.modelSelection,
-              signedInUntilMs: isolated.signedInUntilMs,
-            })
-          : runtime;
+        if (!compute || !isolated) return runtime;
+        const log = makeRunLog(fileSystem, serverConfig.stateDir);
+        yield* Effect.forkScoped(ComputeCodex.keepLog(client, log));
+        return isolatedRuntime(runtime, compute, {
+          modelSelection: input.modelSelection,
+          signedInUntilMs: isolated.signedInUntilMs,
+          log,
+        });
       },
       (effect, input) =>
         effect.pipe(

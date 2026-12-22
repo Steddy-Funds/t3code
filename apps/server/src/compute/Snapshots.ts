@@ -3,7 +3,6 @@ import type {
   ComputeCaptureResult,
   ComputeFailure,
   ComputeOffloadInput,
-  ComputeRunInput,
   ComputeSnapshotInput,
   ComputeSnapshotManifest,
   ComputeSnapshotSummary,
@@ -255,15 +254,6 @@ export function snapshots(ports: ControllerPorts) {
     };
   }, publicResult);
 
-  const runRecord = Effect.fn("ComputeService.runRecord")(function* (
-    actor: ComputeActor,
-    input: ComputeRunInput,
-  ) {
-    yield* policy.resolve(actor, input.threadId);
-    const { value } = yield* required(yield* store.runs.get(input.attemptId));
-    if (value.threadId !== input.threadId) return yield* failure("denied", "permission");
-    return value;
-  }, publicResult);
   const saveParent = Effect.fnUntraced(function* (threadId: ThreadId) {
     const parentId = yield* taskParent(store, threadId);
     if (!parentId || (yield* readBinding(store, threadId)).status.binding) return null;
@@ -293,5 +283,5 @@ export function snapshots(ports: ControllerPorts) {
     return yield* parentUnsaved(failure("approval_required", "workspace"), paths);
   });
   const bringChildWork = childWork(ports, { lockOf, capture, bringCommits, readCommits });
-  return { parentFiles, capture, commits, bringCommits, bringChildWork, snapshot, runRecord };
+  return { parentFiles, capture, commits, bringCommits, bringChildWork, snapshot };
 }

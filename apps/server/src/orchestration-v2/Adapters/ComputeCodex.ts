@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import { McpClient, McpProtocol } from "effect/ai";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
@@ -15,6 +16,7 @@ import { failure } from "../../compute/Core.ts";
 import { HarnessRefused } from "../../compute/HarnessProfile.ts";
 import { computeInstructions, newsText } from "../../compute/Launch.ts";
 import { isBoundTool } from "../../compute/Tools.ts";
+import type { RunLog } from "../../compute/workspace/RunLogs.ts";
 
 const dynamicSupport = Schema.decodeUnknownEffect(
   Schema.fromJsonString(
@@ -163,6 +165,8 @@ export const startParams = (model: string, tools: Bridge["tools"]) => ({
   model,
   isolatedDynamicTools: true,
   ephemeral: true,
+  // An ephemeral thread writes no transcript, so the run's log is made of these.
+  experimentalRawEvents: true,
   environments: [],
   dynamicTools: tools,
   baseInstructions:
@@ -206,6 +210,12 @@ export const start = (
   client.raw
     .request("thread/start", startParams(model, bridge.tools))
     .pipe(Effect.flatMap(acceptStart));
+
+export const keepLog = (client: CodexClient.CodexAppServerClient["Service"], log: RunLog) =>
+  client.raw.notifications.pipe(
+    Stream.filter(({ method }) => method === "rawResponseItem/completed"),
+    Stream.runForEach(({ params }) => log.append([params])),
+  );
 
 export const turnContext = (context: ComputeSessionContext) => ({
   t3_compute: {

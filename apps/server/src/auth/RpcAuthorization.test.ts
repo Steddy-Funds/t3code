@@ -28,6 +28,7 @@ import {
   type EnvironmentAuthorizationError,
   mcpClientScopes,
   MessageId,
+  RunAttemptId,
   RunId,
   WS_METHODS,
   WsRpcGroup,
@@ -1031,6 +1032,16 @@ it.effect("separates host file URLs from readable attachment URLs", () =>
         requiredPermission: AuthFilesystemReadScope,
       });
     }
+    expect(
+      yield* client[WS_METHODS.assetsCreateUrl]({
+        resource: {
+          _tag: "compute-run-file",
+          threadId: ThreadId.make("thread"),
+          attemptId: RunAttemptId.make("attempt"),
+          file: "log",
+        },
+      }).pipe(Effect.flip),
+    ).toMatchObject({ requiredPermission: AuthOrchestrationOperateScope });
     expect(handled).toBe(2);
   }),
 );

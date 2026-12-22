@@ -527,15 +527,18 @@ export function bindings(
         // The worker hears of the new revision only once it is published. It refuses older ones
         // from then on, and after a failed move the thread is still at the old one.
         const access = workspaceAccess(ports, actor, authority, { ...next, revision }, "bind");
-        const workspace = yield* Effect.gen(function* () {
-          // Binding to the files that are there replaces none of them.
-          if (!("source" in input && input.source.kind === "worker"))
-            yield* files.keep(actor, authority, { ...next, revision }, "bind");
-          if ("source" in input) return yield* ports.workspaces.prepare(access, input.source);
-          return yield* snapshot
-            ? ports.workspaces.restore(access, snapshot)
-            : failure("snapshot_mismatch", "digest");
-        }).pipe(files.alone(next));
+        // Binding to the files that are there replaces none of them. A job sent later is refused
+        // while the thread moves.
+        if (!("source" in input && input.source.kind === "worker"))
+          yield* files
+            .keep(actor, authority, { ...next, revision }, "bind")
+            .pipe(files.alone(next));
+        const workspace =
+          "source" in input
+            ? yield* ports.workspaces.prepare(access, input.source)
+            : snapshot
+              ? yield* ports.workspaces.restore(access, snapshot)
+              : yield* failure("snapshot_mismatch", "digest");
         if (
           !matchesWorkspace(next, workspace) ||
           (snapshot && snapshot.digest !== workspace.snapshotDigest) ||

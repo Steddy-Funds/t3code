@@ -1,17 +1,45 @@
-import { ComputeBinding, ComputeFailure } from "@t3tools/contracts";
+import { describe, expect, it } from "@effect/vitest";
+import {
+  AuthAdministrativeClientScopes,
+  type AuthSessionState,
+  ComputeBinding,
+  ComputeFailure,
+  EnvironmentId,
+  WS_METHODS,
+} from "@t3tools/contracts";
 import { mFallback } from "gt-i18n";
 import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { describe, expect, it } from "vite-plus/test";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { vi } from "vite-plus/test";
 
+import { AVAILABLE_CONNECTION_STATE } from "../connection/model.ts";
+import { EnvironmentRegistry } from "../connection/registry.ts";
+import { EnvironmentSupervisor } from "../connection/supervisor.ts";
 import {
   computeActions,
   computeCostMicros,
   computeErrorCopy,
+  createComputeEnvironmentAtoms,
   createComputeRequestIds,
   formatMicros,
 } from "./compute.ts";
+
+vi.mock("./session.ts", () => ({
+  createEnvironmentSessionAtoms: () => ({ sessionStateAtom: () => administrator }),
+}));
+const administrator = Atom.make(
+  AsyncResult.success({
+    authenticated: true,
+    permissions: AuthAdministrativeClientScopes,
+  } as unknown as AuthSessionState),
+);
 
 const failed = (code: ComputeFailure["code"], reason?: ComputeFailure["reason"]) =>
   Exit.fail(new ComputeFailure({ code, ...(reason ? { reason } : {}) }));
@@ -55,6 +83,54 @@ it.each([
 ] as const)("offers what the server accepts for a binding %s", (_name, patch, actions) => {
   expect([...computeActions({ ...binding, ...patch })]).toEqual(actions);
 });
+
+it.effect("shows a setting this client changed without waiting for the next inventory", () =>
+  Effect.gen(function* () {
+    const environmentId = EnvironmentId.make("env");
+    let enabled = false;
+    const client = {
+      // Like the server: the current state on subscribing, then nothing until a timer fires.
+      [WS_METHODS.computeSubscribeInventory]: () =>
+        Stream.sync(() => ({ enabled })).pipe(Stream.concat(Stream.never)),
+      [WS_METHODS.computeConfigureAdapter]: () =>
+        Effect.sync(() => {
+          enabled = true;
+        }),
+    };
+    const supervisor = {
+      session: yield* SubscriptionRef.make(Option.some({ client })),
+      state: yield* SubscriptionRef.make({ ...AVAILABLE_CONNECTION_STATE, phase: "connected" }),
+    } as unknown as EnvironmentSupervisor["Service"];
+    const runtime = Atom.runtime(
+      Layer.succeed(EnvironmentRegistry, {
+        run: (_id, effect) => Effect.provideService(effect, EnvironmentSupervisor, supervisor),
+        followStream: (_id, stream) =>
+          Stream.provideService(stream, EnvironmentSupervisor, supervisor),
+      } as EnvironmentRegistry["Service"]),
+    );
+    const registry = AtomRegistry.make();
+    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+    const compute = createComputeEnvironmentAtoms(runtime, { newId: () => "request" });
+    const inventory = compute.inventory(environmentId);
+    registry.mount(inventory);
+    const shown = (expected: boolean) =>
+      AtomRegistry.toStream(registry, inventory).pipe(
+        Stream.map((result) => AsyncResult.getOrElse(result, () => null)),
+        Stream.filter(
+          (value) => value !== null && "enabled" in value && value.enabled === expected,
+        ),
+        Stream.runHead,
+      );
+    yield* shown(false);
+    yield* Effect.promise(() =>
+      compute.configureAdapter.run(registry, {
+        environmentId,
+        input: { expectedRevision: 0, environmentId, provider: "sbx", enabled: true },
+      }),
+    );
+    yield* shown(true);
+  }),
+);
 
 it("never shows a small price as free, and rounds a stay up as the server charges it", () => {
   expect(formatMicros(400)).toContain("0.0004");

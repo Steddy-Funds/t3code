@@ -137,6 +137,8 @@ export function createComputeEnvironmentAtoms<R, E>(
       },
       onSettled: ({ environmentId, input }, registry) =>
         Effect.sync(() => {
+          // The stream resends only now and then, but starts with the current state.
+          registry.refresh(inventory({ environmentId, input: {} }));
           if (!("threadId" in input)) return;
           const target = { environmentId, input: { threadId: input.threadId as ThreadId } };
           registry.refresh(binding(target));

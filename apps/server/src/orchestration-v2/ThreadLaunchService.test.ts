@@ -1486,12 +1486,17 @@ it.effect.each([
     },
   );
   return Effect.gen(function* () {
-    const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+    const threads = yield* ThreadManagement.ThreadManagementService;
     yield* launch;
     const first = yield* say("agent", "Go on");
     if (ends === "interrupted") {
       yield* Deferred.await(waits);
-      assert.isTrue(yield* tracker.cancel(threadId));
+      yield* threads.dispatch({
+        type: "run.interrupt",
+        commandId: CommandId.make("command:launch:switched:stop"),
+        threadId,
+        runId: (yield* threads.getThreadProjection(threadId)).runs[0]!.id,
+      });
     }
     yield* first(ends);
 

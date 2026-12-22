@@ -123,9 +123,7 @@ it.effect.each([
         ]
       : [],
     providerSessions: [],
-    providerThreads: inSandbox
-      ? [{ id: "provider-thread", driver: "codex" }]
-      : [],
+    providerThreads: inSandbox ? [{ id: "provider-thread", driver: "codex" }] : [],
     providerTurns:
       scenario === "starting-steered"
         ? [
@@ -146,9 +144,7 @@ it.effect.each([
         userMessageId,
         queuePosition: 1,
         providerInstanceId: ProviderInstanceId.make("codex"),
-        ...(inSandbox
-          ? { place: "sandbox", providerThreadId: "provider-thread" }
-          : {}),
+        ...(inSandbox ? { place: "sandbox", providerThreadId: "provider-thread" } : {}),
         ...(scenario === "running-resume"
           ? { usageLimitContinuationOfRunId: RunId.make("run_queued_restart_limited") }
           : {}),
@@ -239,16 +235,16 @@ it.effect.each([
               },
             ]
           : // A run that opens with two messages carries a queued agent message merged into its turn.
-          ["message_queued_restart", "message_merged_restart"]
-            .slice(0, scenario === "starting-merged" ? 2 : scenario === "starting-agent" ? 1 : 0)
-            .map((messageId) => ({
-              id: `item:${messageId}`,
-              type: "user_message",
-              runId,
-              messageId,
-              inputIntent: "queued_turn",
-              status: "completed",
-            })),
+            ["message_queued_restart", "message_merged_restart"]
+              .slice(0, scenario === "starting-merged" ? 2 : scenario === "starting-agent" ? 1 : 0)
+              .map((messageId) => ({
+                id: `item:${messageId}`,
+                type: "user_message",
+                runId,
+                messageId,
+                inputIntent: "queued_turn",
+                status: "completed",
+              })),
   } as unknown as OrchestrationV2ThreadProjection;
   const layer = ProviderRuntimeRecovery.layer.pipe(
     Layer.provide(ServerSettings.layerTest()),

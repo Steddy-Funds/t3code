@@ -1107,8 +1107,15 @@ it.effect("neither saves nor brings out a file that holds a saved value", () =>
           },
         },
       });
+      const retired = [token, "npm_replaced_4567"].map((value) => ({
+        name: "NPM_TOKEN",
+        value,
+        retiredAtMs: 1,
+      }));
+      Object.assign(settings, { retiredSavedValues: () => Effect.succeed(retired) });
       assert.deepEqual(yield* workspaces.savedValues(threadId), [
         { name: "NPM_TOKEN", value: token, enabled: false },
+        { name: "NPM_TOKEN", value: "npm_replaced_4567", enabled: false },
       ]);
       const holding = {
         root: 0,

@@ -90,6 +90,8 @@ export const ComputeFailureReason = Schema.Literals([
   /** Git still lists conflicts there, of a merge, rebase, cherry-pick or stash. */
   "merge",
   "submodule",
+  /** The sandbox started before an update that this needs. */
+  "outdated",
 ]);
 export type ComputeFailureReason = typeof ComputeFailureReason.Type;
 

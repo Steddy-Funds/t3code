@@ -1424,6 +1424,11 @@ it.effect("never rewrites a branch or moves it under a checkout", () =>
       const rewritten = yield* chosen;
       assert.deepEqual(rewritten.problems, [{ rule: "diverged", commit: first }]);
       assert.include(problemText(rewritten.problems[0]!, rewritten), first.slice(0, 12));
+      const listed = Effect.map(bring(false), ({ commits, brought }) =>
+        [commits, brought ?? []].map((rows) => rows.map(({ id }) => id)),
+      );
+      const other = git(root, "rev-parse", "HEAD").trim();
+      assert.deepEqual(yield* listed, [[other], [first]]);
 
       git(root, "reset", "-q", "--soft", first);
       write(root, "two.md", "two\n");
@@ -1431,6 +1436,7 @@ it.effect("never rewrites a branch or moves it under a checkout", () =>
       git(project, "worktree", "add", "-q", NodePath.join(dir, "tree"), branch);
       assert.deepEqual((yield* chosen).problems, [{ rule: "checked_out", commit: head }]);
 
+      assert.deepEqual(yield* listed, [[head, first], [first]]);
       // Nobody chose the thread's own name, so its commits go beside it.
       const next = `${branch}-2`;
       const beside = {
@@ -1441,6 +1447,7 @@ it.effect("never rewrites a branch or moves it under a checkout", () =>
       assert.deepInclude(yield* bring(), beside);
       write(root, "three.md", "three\n");
       const last = commitAll(root, "three");
+      assert.deepEqual(yield* listed, [[last], [head, first]]);
       assert.deepInclude(yield* bring(), beside);
       assert.strictEqual(git(project, "rev-parse", next).trim(), last);
       assert.strictEqual(git(project, "rev-parse", branch).trim(), first);

@@ -1246,7 +1246,7 @@ export function computeFailureCopy(
         : resolve(msg("The sandbox can’t be reached."));
     case "unsupported_surface":
       if (reason === "merge" || reason === "submodule") return saveProblem(reason, resolve);
-      if (reason === "protocol")
+      if (reason === "outdated")
         return resolve(
           msg("This sandbox started before an update and can’t show what a single commit changed."),
         );

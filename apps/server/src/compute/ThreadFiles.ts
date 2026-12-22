@@ -35,7 +35,7 @@ export const isShut = ({ code, reason }: ComputeFailure) => {
 
 /** The sandbox started before an update that this read needs. */
 const isOlder = ({ code, reason }: ComputeFailure) =>
-  code === "unsupported_surface" && reason === "protocol";
+  code === "unsupported_surface" && reason === "outdated";
 
 /** Reads of a thread's own files. None of them waits for a save or takes part in one. */
 export function threadFiles(ports: ControllerPorts) {

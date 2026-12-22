@@ -211,9 +211,16 @@ export function SandboxCommits({
   const branch = (typed ?? found?.branch ?? "").trim();
   const remote = work?.remote ?? null;
   const count = found?.commits.length ?? 0;
+  const listed = new Set(found?.commits.map(({ id }) => id));
+  const brought = new Set(found?.brought?.map(({ id }) => id));
   const rows = [
-    ...(found?.commits ?? []).map((commit) => ({ commit, here: found?.applied === true })),
-    ...(found?.brought ?? []).map((commit) => ({ commit, here: true })),
+    ...(found?.commits ?? []).map((commit) => ({
+      commit,
+      here: found?.applied === true || brought.has(commit.id),
+    })),
+    ...(found?.brought ?? [])
+      .filter(({ id }) => !listed.has(id))
+      .map((commit) => ({ commit, here: true })),
   ];
   const taken = found?.problems.some(({ rule }) => isTakenBranch(rule)) ?? false;
   const blocked =

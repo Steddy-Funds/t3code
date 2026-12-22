@@ -175,7 +175,10 @@ export const ComputeCommits = Schema.Struct({
   applied: Schema.Boolean,
   /** Not on `branch` before this, newest first. */
   commits: Schema.Array(ComputeCommitRow),
-  /** Already on `branch` before this and on no remote yet, newest first. */
+  /**
+   * On this machine before this and on no remote yet. With `instead` also those of the thread's
+   * earlier branches, and some of these can be among `commits` too.
+   */
   brought: Schema.optionalKey(Schema.Array(ComputeCommitRow)),
   /** Files between `base` and `head` that can run code on the forge. */
   ciFiles: Schema.Array(Schema.String),

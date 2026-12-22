@@ -393,6 +393,11 @@ export async function importCommits(
   const view = await open("view", [NodePath.join(sent.cwd, "objects"), objects]);
   if (!(await descends(head, start, view)))
     return cut ? refuse("too_many") : refuse("history", start);
+  if (tip && !packed) {
+    const unpushed = [`--max-count=${commitLimit}`, tip, `^${start}`, "--not", "--remotes"];
+    const { commits: brought } = await readCommits(unpushed, project);
+    if (brought.length) Object.assign(outcome, { brought });
+  }
   if (tip && !(await descends(head, tip, view))) return refuse("diverged", tip);
   const undone = gone && (await undoneChanges(gone, head, view));
   if (undone) Object.assign(outcome, { undone });
@@ -410,11 +415,6 @@ export async function importCommits(
   if (total > commitLimit) return refuse("too_many", head, total);
   const { commits, files } = await readCommits(range, view);
   outcome.commits = commits;
-  if (tip && !packed) {
-    const unpushed = [`--max-count=${commitLimit}`, tip, `^${start}`, "--not", "--remotes"];
-    const { commits: brought } = await readCommits(unpushed, project);
-    if (brought.length) Object.assign(outcome, { brought });
-  }
   if (!files) return refuse("missing_content");
   const report = (rule: ComputeCommitProblem["rule"], { commit, path }: Introduced) =>
     problems.push({ rule, commit, ...(path ? { path } : {}) });

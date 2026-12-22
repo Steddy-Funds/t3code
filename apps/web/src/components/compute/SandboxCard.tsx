@@ -405,8 +405,7 @@ function Happened({
       </p>
     ) : null;
   const blocked = status.cannotContinue?.reason;
-  const limited =
-    blocked === "limits_ended" || blocked === "spending_cap" || blocked === "no_room";
+  const limited = blocked === "limits_ended" || blocked === "spending_cap" || blocked === "no_room";
   return (
     <div className="flex items-start justify-between gap-3">
       <SharedTooltipTrigger

@@ -12,6 +12,7 @@ import {
   latestExecutedRun,
   latestRootProviderFailure,
   orchestrationV2WorktreePending,
+  runLacksWorkspace,
   runRanAfter,
   usageLimitBlockedRun,
 } from "@t3tools/shared/orchestrationV2ThreadError";
@@ -969,7 +970,7 @@ function threadCreateInitialMessage(
   command: Extract<OrchestrationV2Command, { readonly type: "thread.create" }>,
 ): Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }> | undefined {
   if (command.initialMessage === undefined) return undefined;
-  const { workspaceStrategy, ...message } = command.initialMessage;
+  const { workspaceStrategy, place, ...message } = command.initialMessage;
   return {
     ...message,
     type: "message.dispatch",
@@ -979,7 +980,7 @@ function threadCreateInitialMessage(
     dispatchMode:
       workspaceStrategy === undefined
         ? { type: "start_immediately" }
-        : { type: "defer_start", workspaceStrategy },
+        : { type: "defer_start", workspaceStrategy, ...(place && { place }) },
     createdBy: command.createdBy,
     creationSource: command.creationSource,
   };
@@ -1180,14 +1181,10 @@ function delegatedTaskTerminalStatus(
 function worktreeSetupPending(
   projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
 ): boolean {
-  return (
-    projection.thread.worktreePath === null &&
-    projection.runs.some(
-      (run) =>
-        (run.status === "failed" || run.status === "interrupted") &&
-        run.startedAt === null &&
-        run.workspacePreparation?.type === "worktree",
-    )
+  return projection.runs.some(
+    (run) =>
+      (run.status === "failed" || run.status === "interrupted") &&
+      runLacksWorkspace(run, projection.thread.worktreePath),
   );
 }
 
@@ -2880,9 +2877,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const worktreeMissing =
         endedRunId !== undefined &&
         failedRun?.id === endedRunId &&
-        failedRun.startedAt === null &&
-        failedRun.workspacePreparation?.type === "worktree" &&
-        projection.thread.worktreePath === null;
+        runLacksWorkspace(failedRun, projection.thread.worktreePath);
       const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
       const instanceDisabled = instanceDisabledForProject(
         settings,
@@ -9089,9 +9084,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       activeRun === undefined &&
       (dispatchMode.type === "queue_after_active" || dispatchMode.type === "start_immediately") &&
       (latestRun?.status === "failed" || latestRun?.status === "interrupted") &&
-      latestRun.startedAt === null &&
-      latestRun.workspacePreparation?.type === "worktree" &&
-      projection.thread.worktreePath === null
+      runLacksWorkspace(latestRun, projection.thread.worktreePath)
         ? latestRun
         : undefined;
     // A launch without a message prepares its worktree with no run to queue behind; a message
@@ -9795,7 +9788,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? {}
           : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
         ...(dispatchMode.type === "defer_start" && dispatchMode.workspaceStrategy !== undefined
-          ? { workspacePreparation: dispatchMode.workspaceStrategy }
+          ? {
+              workspacePreparation: dispatchMode.workspaceStrategy,
+              ...(dispatchMode.place && { place: dispatchMode.place }),
+            }
           : {}),
         ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
         ...wakeWorkStartedAt(projection, command),
@@ -14522,7 +14518,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         occurredAt: now,
         payload: {
           ...state.preparationItem,
-          title: command.phase === "worktree" ? "Preparing worktree" : "Starting setup script",
+          title: {
+            worktree: "Preparing worktree",
+            sandbox: "Creating a sandbox",
+            setup: "Starting setup script",
+          }[command.phase],
           updatedAt: now,
         },
       });
@@ -14598,6 +14598,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           updatedAt: now,
         },
       });
+      const { workspacePreparation: _ready, ...inSandbox } = state.run;
       yield* emitEvent({
         type: "run.updated",
         threadId: command.threadId,
@@ -14605,7 +14606,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         nodeId: state.rootNode.id,
         providerInstanceId: state.run.providerInstanceId,
         occurredAt: now,
-        payload: { ...state.run, status: "starting" },
+        payload: { ...(state.run.place ? inSandbox : state.run), status: "starting" },
       });
       yield* Ref.update(effects, (existing) => [
         ...existing,
@@ -14761,9 +14762,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       state === null ||
       state.run.workspacePreparation === undefined ||
       (state.run.status === "interrupted"
-        ? state.run.workspacePreparation.type !== "worktree" ||
-          state.run.startedAt !== null ||
-          state.preparationItem.status !== "interrupted"
+        ? !runLacksWorkspace(state.run, null) || state.preparationItem.status !== "interrupted"
         : failureItem === undefined) ||
       projection.thread.archivedAt !== null ||
       projection.thread.deletedAt !== null
@@ -14825,10 +14824,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       type: "node.updated",
       payload: { ...state.rootNode, status: "pending", completedAt: null },
     });
+    const { place: earlierPlace, ...retried } = state.run;
+    const place = command.place ?? earlierPlace;
     yield* emitEvent({
       ...scope,
       type: "run.updated",
-      payload: { ...state.run, status: "preparing", completedAt: null },
+      payload: {
+        ...retried,
+        ...(place === "sandbox" && { place }),
+        status: "preparing",
+        completedAt: null,
+      },
     });
     // Messages held by this preparation follow the run again. A later run's hold stays in place.
     const preparationOwnsQueue = latestExecutedRun(projection.runs)?.id === state.run.id;
@@ -18833,7 +18839,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
         // A later run can finish while an older worktree setup still blocks the queue.
         if (
-          thread.worktreePath === null &&
           worktreeSetupPending(
             yield* loadProjectionForCommand(command, ["runs"], {
               runStatuses: ["failed", "interrupted"],

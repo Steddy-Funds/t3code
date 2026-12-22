@@ -1,4 +1,6 @@
-import { layerUnbound } from "../compute/ComputeService.testkit.ts";
+import { layerStub, layerUnbound } from "../compute/ComputeService.testkit.ts";
+import type { ComputeService } from "../compute/ComputeService.ts";
+import { cannotStart } from "../compute/Start.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
@@ -11,7 +13,7 @@ import * as Path from "effect/Path";
 import * as ServerConfig from "../config.ts";
 import { createPendingAttachmentId, resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
-import { assert, it, vi } from "@effect/vitest";
+import { assert, expect, it, vi } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
   ChatAttachmentId,
@@ -160,6 +162,7 @@ interface HarnessOptions {
     command: Parameters<ThreadManagement.ThreadManagementService["Service"]["dispatch"]>[0],
     dispatch: ThreadManagement.ThreadManagementService["Service"]["dispatch"],
   ) => ReturnType<ThreadManagement.ThreadManagementService["Service"]["dispatch"]>;
+  readonly compute?: Layer.Layer<ComputeService>;
   readonly isGitRepository?: CheckpointStore.CheckpointStore["Service"]["isGitRepository"];
 }
 
@@ -292,6 +295,8 @@ function makeHarness(options: HarnessOptions = {}) {
       Layer.mergeAll(
         layerOrchestrator,
         layerExternalServices,
+        layerRegistry,
+        options.compute ?? layerUnbound,
         layerLaunchThreads,
         layerReceipts,
         ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layer), Layer.provide(layerDatabase)),
@@ -2319,6 +2324,9 @@ it.effect("shared intake preserves durable attachment bytes after a lost launch 
         resolveClientWorkspaceStrategy: launches.resolveClientWorkspaceStrategy,
         retryPreparation: launches.retryPreparation,
         prepareRun: launches.prepareRun,
+        threadStart: launches.threadStart,
+        placeOf: launches.placeOf,
+        retrySandbox: launches.retrySandbox,
       }),
       Effect.flip,
     );
@@ -3431,3 +3439,152 @@ it.effect.each([{ requested: "werkstatt/baseline", blocking: "werkstatt" }])(
       }).pipe(Effect.provide(harness.layer));
     }),
 );
+
+const layerStarts = (startSandbox: ComputeService["Service"]["startSandbox"]) => {
+  const dropSandbox = vi.fn(() => Effect.void);
+  const layer = layerStub({
+    startPlace: () => Effect.succeed({ default: "sandbox" as const }),
+    startSandbox,
+    dropSandbox,
+  });
+  return { dropSandbox, layer };
+};
+const sandboxGit = {
+  resolveCommit: () => Effect.succeed({ commitSha: "a".repeat(40) }),
+  hasCommit: () => Effect.succeed(true),
+} satisfies HarnessOptions["git"];
+const awaitRunStatus = Effect.fn(function* (threadId: ThreadId, status: string) {
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  yield* threads.streamStoredEventsFrom({ threadId }).pipe(
+    Stream.filter(({ event }) => event.type === "run.updated" && event.payload.status === status),
+    Stream.runHead,
+  );
+  return yield* threads.getThreadProjection(threadId);
+});
+
+it.effect("starts a thread in its sandbox, and again for the next message after a failure", () => {
+  const sources: Array<unknown> = [];
+  const compute = layerStarts(({ source }) => {
+    sources.push(source);
+    return sources.length === 1
+      ? Effect.fail(cannotStart({ reason: "no_answer" }, { adapterName: "Docker Sandboxes" }))
+      : Effect.succeed({ adapterName: "Docker Sandboxes" });
+  });
+  const harness = makeHarness({
+    adapters: [{ ...adapter, computeV1: true }],
+    compute: compute.layer,
+    git: sandboxGit,
+  });
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const { threadId } = yield* launches.launch({
+      ...launchInput({
+        command: "command:launch:sandbox",
+        thread: "thread:launch:sandbox",
+        message: "First message",
+        workspace: { type: "worktree", baseRef: "main" },
+      }),
+      place: "sandbox",
+    });
+    const projection = yield* awaitRunStatus(threadId, "failed");
+    const [failed] = projection.runs;
+    const item = projection.turnItems.find(({ type }) => type === "error");
+    assert.equal(failed?.place, "sandbox");
+    assert.deepEqual(item?.type === "error" && item.failure.sandbox, {
+      adapterName: "Docker Sandboxes",
+      problem: { reason: "no_answer" },
+    });
+
+    const second = yield* threads.sendToThread({
+      projectId,
+      commandId: CommandId.make("command:launch:sandbox:next"),
+      threadId,
+      messageId: MessageId.make("message:launch:sandbox:next"),
+      text: "Next message",
+      attachments: [],
+      mode: "auto",
+      createdBy: "user",
+      creationSource: "web",
+    });
+    assert.equal(second.delivery, "queued");
+    yield* launches.retrySandbox({ commandId: CommandId.make("command:launch:again"), threadId });
+    const started = yield* awaitRunStatus(threadId, "starting");
+    assert.equal(started.runs[0]?.id, failed?.id);
+    assert.isUndefined(started.runs[0]?.workspacePreparation);
+    assert.deepEqual(sources, [
+      { commit: "a".repeat(40), branch: "main" },
+      { commit: "a".repeat(40), branch: "main" },
+    ]);
+    // It has its sandbox, so another message is no reason to make one.
+    yield* launches.retrySandbox({ commandId: CommandId.make("command:launch:third"), threadId });
+    assert.lengthOf(sources, 2);
+    assert.isNull(started.thread.worktreePath);
+    expect(harness.createWorktree).not.toHaveBeenCalled();
+  }).pipe(Effect.provide(harness.layer));
+});
+
+it.effect("gives up a sandbox that is being made, for this machine", () => {
+  const making = Deferred.makeUnsafe<void>();
+  const compute = layerStarts(() =>
+    Deferred.succeed(making, undefined).pipe(Effect.andThen(Effect.never)),
+  );
+  const harness = makeHarness({
+    adapters: [{ ...adapter, computeV1: true }],
+    compute: compute.layer,
+    git: sandboxGit,
+  });
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const { threadId, projection } = yield* launches.launch({
+      ...launchInput({
+        command: "command:launch:give-up",
+        thread: "thread:launch:give-up",
+        message: "First message",
+      }),
+      place: "sandbox",
+    });
+    yield* Deferred.await(making);
+    yield* launches.retryPreparation({
+      commandId: CommandId.make("command:launch:give-up:machine"),
+      threadId,
+      runId: projection.runs[0]!.id,
+      place: "machine",
+    });
+    const { runs } = yield* awaitRunStatus(threadId, "starting");
+    assert.isUndefined(runs[0]?.place);
+    expect(compute.dropSandbox).toHaveBeenCalledTimes(1);
+  }).pipe(Effect.provide(harness.layer));
+});
+
+it.effect("chooses a sandbox only for a thread that can work there", () => {
+  const harness = makeHarness({
+    adapters: [{ ...adapter, computeV1: true }, claudeAdapter],
+    compute: layerStarts(() => Effect.die("nothing starts")).layer,
+    git: sandboxGit,
+  });
+  return Effect.gen(function* () {
+    const { placeOf, threadStart } = yield* ThreadLaunch.ThreadLaunchService;
+    const thread = {
+      projectId,
+      providerInstanceId: modelSelection.instanceId,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+    } as const;
+    const root = { type: "root" } as const;
+    assert.equal(yield* placeOf(thread, root), "sandbox");
+    assert.equal(yield* placeOf({ ...thread, place: "machine" }, root), "machine");
+    assert.equal(
+      yield* placeOf(thread, { type: "existing_worktree", worktreePath: "/wt" }),
+      "machine",
+    );
+    for (const [change, reason] of [
+      [{ providerInstanceId: claudeModelSelection.instanceId }, "agent"],
+      [{ runtimeMode: "approval-required" }, "access_mode"],
+      [{ interactionMode: "plan" }, "interaction_mode"],
+    ] as const) {
+      assert.equal(yield* placeOf({ ...thread, ...change }, root), "machine");
+      assert.equal((yield* threadStart({ ...thread, ...change }))?.problem?.reason, reason);
+    }
+  }).pipe(Effect.provide(harness.layer));
+});

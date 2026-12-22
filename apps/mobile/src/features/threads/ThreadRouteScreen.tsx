@@ -6,7 +6,11 @@ import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
 import { buildProjectThreadStartTurnInput } from "../../lib/projectThreadStartTurn";
 import { useWorktreeSetup } from "./use-worktree-setup";
-import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
+import {
+  recordedSandboxStart,
+  sandboxStartRun,
+  worktreeSetupAgentStarted,
+} from "@t3tools/client-runtime/worktree-setup";
 import { AppBar } from "../../components/ui/AppBar";
 import {
   StackActions,
@@ -1293,6 +1297,10 @@ function ThreadRouteContent(
       workspacePreparationRetryRunIds(selectedThreadDetail.runs, selectedThreadDetail.turnItems)
         .size > 0,
     runs: selectedThreadDetail?.runs ?? [],
+    recorded:
+      selectedThreadDetail === null
+        ? null
+        : recordedSandboxStart(selectedThreadDetail.runs, selectedThreadDetail.turnItems),
     userMessages: [
       ...composer.selectedThreadFeed.flatMap((entry) =>
         entry.type === "message" && entry.message.role === "user" ? [entry.message] : [],
@@ -1308,6 +1316,8 @@ function ThreadRouteContent(
       ? worktreeSetup.phase === "running" && !worktreeSetupAgentStarted(worktreeSetup)
       : (selectedThreadDetail?.runs.some((run) => run.status === "preparing") ?? false);
   const cancelWorktreeSetup = useAtomCommand(vcsEnvironment.cancelWorktreeSetup);
+  const retrySetup = useAtomCommand(threadEnvironment.retryWorkspacePreparation, "retry setup");
+  const sandboxRunId = sandboxStartRun(selectedThreadDetail?.runs ?? [])?.id ?? null;
   const handleCancelWorktreeSetup = () => {
     if (!selectedThread) return;
     return cancelWorktreeSetup({
@@ -1410,7 +1420,9 @@ function ThreadRouteContent(
     }
     return {
       kind: "preparing",
-      preparingWorktree: selectedThreadCreation.message.creation?.workspaceMode === "worktree",
+      preparingWorktree:
+        selectedThreadCreation.message.creation?.workspaceMode === "worktree" &&
+        selectedThreadCreation.message.creation.place !== "sandbox",
       serverOwned: false,
     };
   })();
@@ -1572,6 +1584,19 @@ function ThreadRouteContent(
                 turnStarted: setupTurnStartedAt !== null,
                 onCancel: () => void handleCancelWorktreeSetup(),
                 onWorkLocally: setupMessage && selectedThreadProject ? handleWorkLocally : null,
+                environmentId: selectedThread.environmentId,
+                onStartAgain:
+                  sandboxRunId === null
+                    ? null
+                    : (place) =>
+                        retrySetup({
+                          environmentId: selectedThread.environmentId,
+                          input: {
+                            threadId: selectedThread.id,
+                            runId: sandboxRunId,
+                            ...(place ? { place } : {}),
+                          },
+                        }),
               }
             : null
         }

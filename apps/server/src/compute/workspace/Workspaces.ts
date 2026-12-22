@@ -335,12 +335,27 @@ const make = Effect.gen(function* () {
     return checkouts;
   });
 
+  /** Some providers only look for skills when asked about a folder, which may not have happened yet. */
+  const threadSkills = Effect.fn("ComputeWorkspaces.threadSkills")(function* (threadId: ThreadId) {
+    const { instanceId } = (yield* storage(projections.getThread(threadId))).modelSelection;
+    const cwd = yield* projectFolder(threadId);
+    const provider = (yield* providers.refreshWorkspaceSnapshot({ instanceId, cwd })).find(
+      (candidate) => candidate.instanceId === instanceId,
+    );
+    const scanned = provider?.workspaceSnapshots?.find((snapshot) => snapshot.cwd === cwd);
+    return scanned?.skills ?? provider?.skills ?? [];
+  });
+
   /** The approved repository must already be here. Nothing is cloned or fetched. */
   const skillRepository = Effect.fn("ComputeWorkspaces.skillRepository")(function* (
+    threadId: ThreadId,
     source: ComputeSkillSource,
   ) {
     const wanted = normalizeGitRemoteUrl(source.repository);
-    const linked = yield* linkedSkills((yield* providers.getProviders).flatMap((p) => p.skills));
+    const linked = yield* linkedSkills([
+      ...(yield* threadSkills(threadId)),
+      ...(yield* providers.getProviders).flatMap((p) => p.skills),
+    ]);
     const roots = (yield* storage(projects.list())).map((project) => project.workspaceRoot);
     for (const root of [...linked.keys(), ...roots]) {
       const identity = yield* identities.resolve(root);
@@ -375,14 +390,8 @@ const make = Effect.gen(function* () {
    */
   const approvedSkills = Effect.fn("ComputeWorkspaces.approvedSkills")(
     function* (threadId: ThreadId) {
-      const thread = yield* storage(projections.getThread(threadId));
-      const cwd = yield* projectFolder(threadId);
-      const provider = (yield* providers.getProviders).find(
-        ({ instanceId }) => instanceId === thread.modelSelection.instanceId,
-      );
-      const scanned = provider?.workspaceSnapshots?.find((snapshot) => snapshot.cwd === cwd);
       const disabled = yield* disabledSkills(threadId);
-      const linked = yield* linkedSkills(scanned?.skills ?? provider?.skills ?? []);
+      const linked = yield* linkedSkills(yield* threadSkills(threadId));
       for (const [checkout, names] of linked) {
         const identity = yield* identities.resolve(checkout);
         if (!identity) continue;
@@ -415,6 +424,7 @@ const make = Effect.gen(function* () {
     disabledSkills(threadId).pipe(Effect.map((disabled) => isSkillDisabled(disabled, name)));
 
   const skillBundle = Effect.fn("ComputeWorkspaces.skillBundle")(function* (
+    threadId: ThreadId,
     source: ComputeSkillSource,
     disabled: ReadonlyArray<string>,
     bound: ComputeDigest | null,
@@ -424,7 +434,7 @@ const make = Effect.gen(function* () {
     // A bound thread keeps its bundle until the grant or the binding changes.
     const current = bound ? yield* storage(store.skillBundles.get(bound)) : null;
     if (current && sourceOf(current.value) === sourceOf(source)) return current.value;
-    const cwd = yield* skillRepository(source);
+    const cwd = yield* skillRepository(threadId, source);
     const bundle = yield* Effect.tryPromise({
       try: () => buildSkillBundle(cwd, source, disabled, blobs),
       catch: (error) =>
@@ -507,7 +517,12 @@ const make = Effect.gen(function* () {
     if (instructions) yield* attempt(() => blobs.put(Buffer.from(instructions, "utf8")));
     if (!access.skills) return { instructions, skillIndex: "", skillDigest: null };
     const disabled = yield* disabledSkills(access.threadId);
-    const bundle = yield* skillBundle(access.skills, disabled, binding.skillDigest);
+    const bundle = yield* skillBundle(
+      access.threadId,
+      access.skills,
+      disabled,
+      binding.skillDigest,
+    );
     yield* installSkills(access, bundle);
     const index = yield* attempt(() => skillIndex(bundle, disabled, blobs));
     return { instructions, skillIndex: index, skillDigest: bundle.digest };

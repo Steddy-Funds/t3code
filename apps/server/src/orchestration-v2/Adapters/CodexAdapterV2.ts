@@ -104,7 +104,7 @@ import type {
 import * as CodexClient from "effect-codex-app-server/client";
 import * as ComputeCodex from "./ComputeCodex.ts";
 import { codexRoute } from "../../compute/CodexRoute.ts";
-import { harnessOpenError, harnessProfile } from "../../compute/HarnessProfile.ts";
+import { canSignIn, harnessOpenError, harnessProfile } from "../../compute/HarnessProfile.ts";
 import { isolatedRuntime } from "../../compute/IsolatedRuntime.ts";
 import { sandboxAttachmentPath } from "../../compute/workspace/Attach.ts";
 import * as CodexErrors from "effect-codex-app-server/errors";
@@ -2489,6 +2489,16 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
     instanceId: adapterOptions.instanceId,
     driver: CODEX_PROVIDER,
     computeV1: true,
+    computeSignIn: Effect.gen(function* () {
+      const runtime = yield* adapterOptions.resolveRuntime ?? Effect.undefined;
+      const source = runtime?.environment ?? adapterOptions.environment;
+      const settings = runtime?.config ?? adapterOptions.settings;
+      const route = yield* codexRoute(fileSystem, source, settings);
+      return yield* canSignIn(fileSystem, "codex", source, settings.homePath, route);
+    }).pipe(
+      Effect.scoped,
+      Effect.orElseSucceed(() => false),
+    ),
     checksVersionAtHandshake: adapterOptions.compatibility !== undefined,
     getCapabilities: Effect.fn("CodexAdapterV2.getCapabilities")(function () {
       return Effect.succeed(CodexProviderCapabilitiesV2);

@@ -407,7 +407,10 @@ export const ChatHeader = memo(function ChatHeader({
             </WorkspaceBreadcrumbSeparator>
           </>
         ) : null}
-        <WorkspaceBreadcrumbItem current className="min-w-10 flex-1">
+        <WorkspaceBreadcrumbItem
+          current
+          className="min-w-10 flex-1 has-[[data-sandbox-badge]]:max-sm:min-w-32"
+        >
           {renamingTitle !== null ? (
             <input
               autoFocus

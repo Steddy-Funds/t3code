@@ -1,7 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   computeActions,
-  computeConnection,
   computeProviderName,
   computeShortName,
   computeWithheldLabel,
@@ -675,7 +674,7 @@ function CurrentSandbox({ threadRef, status, binding, go, onClose }: BoundProps)
   const allowed = useAtomValue(computeEnvironment.unbind.permissionAtom(environmentId));
   const hostName = useSandboxHostName(environmentId);
   const capture = useCapture({ threadRef, binding, go });
-  const connection = computeConnection(status);
+  const connection = status.connection;
   const actions = computeActions(binding, connection);
   // A sandbox that never got ready holds no work yet, so the same one can be tried again.
   const retry =
@@ -697,10 +696,10 @@ function CurrentSandbox({ threadRef, status, binding, go, onClose }: BoundProps)
         </>
       }
     >
-      <SandboxNote threadRef={threadRef} binding={binding} connection={connection} />
+      <SandboxNote threadRef={threadRef} status={status} binding={binding} />
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5">
         <Fact term={<T context="noun, the state something is in">Status</T>}>
-          <SandboxState binding={binding} connection={connection} />
+          <SandboxState status={status} binding={binding} />
         </Fact>
         {status.targetName ? (
           <Fact term={<T context="noun, what something is called">Name</T>}>
@@ -710,7 +709,7 @@ function CurrentSandbox({ threadRef, status, binding, go, onClose }: BoundProps)
           </Fact>
         ) : null}
         <Fact term={<T context="noun, the product that runs a sandbox">Provider</T>}>
-          {computeProviderName(binding.provider, m)}
+          {computeProviderName(binding.provider, m, status.adapterName)}
         </Fact>
         <Fact term={<T>Runs on</T>}>{hostName(binding.environmentId)}</Fact>
         <Fact term={<T>Folders</T>}>
@@ -1040,7 +1039,7 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
       }
     >
       <p>
-        {computeConnection(status) === "stopped"
+        {status.connection === "stopped"
           ? gt`The thread continues with its files on ${{ machine }}. Changes made in the sandbox don’t come along.`
           : gt`The thread continues with its files on ${{ machine }}. Files changed in the sandbox stay in the sandbox.`}
       </p>

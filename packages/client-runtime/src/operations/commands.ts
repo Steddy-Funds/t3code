@@ -15,6 +15,7 @@ import {
   OrchestrationV2CheckpointUnavailableError,
   WS_METHODS,
   type ChatAttachment,
+  type ComputeStartPlace,
   MessageId,
   type ModelSelection,
   type NodeId,
@@ -203,6 +204,8 @@ interface StartThreadBootstrap {
     readonly createdAt: string;
     /** The group the new thread starts in. */
     readonly group?: ThreadGroup;
+    /** Where the thread runs; absent leaves the choice to the server. */
+    readonly place?: "sandbox" | "machine" | undefined;
   };
   /**
    * Avoids a round trip to fetch thread metadata when preparing a worktree for a loaded thread.
@@ -322,6 +325,8 @@ export interface ReorderQueuedRunInput extends ThreadCommandInput {
 
 export interface RetryWorkspacePreparationInput extends ThreadCommandInput {
   readonly runId: RunId;
+  /** Absent: where the run was to start before. */
+  readonly place?: ComputeStartPlace;
 }
 
 export interface EditQueuedRunInput extends ThreadCommandInput {
@@ -1022,6 +1027,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       interactionMode: input.interactionMode,
       workspaceStrategy,
       ...(bootstrap?.group === undefined ? {} : { group: bootstrap.group }),
+      ...(bootstrap?.place === undefined ? {} : { place: bootstrap.place }),
       initialMessage: {
         messageId: input.message.messageId,
         text: input.message.text,
@@ -1413,6 +1419,7 @@ export const retryWorkspacePreparation = Effect.fn("EnvironmentCommands.retryWor
       commandId: yield* allocateCommandId(input),
       threadId: input.threadId,
       runId: input.runId,
+      ...(input.place === undefined ? {} : { place: input.place }),
     });
   },
 );

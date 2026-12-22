@@ -1254,6 +1254,7 @@
   "f164c9289b344ca4": ["auf ", ["label"]],
   "688481c7d3782a33": "Neuer Worktree",
   "83a00a8b00f571db": "Aktueller Checkout",
+  "7320cf4b863ff9f5": ["Arbeitsbereich: ", ["workspace"]],
   "715bb3406a22f84d": "Jedes Repository startet von seinem eigenen Standard-Branch",
   "5f0a36b3db7db055": "Dateien öffnen",
   "265adff271fa10c4": "Verbinde in den Einstellungen eine Umgebung, um einen Thread zu starten.",
@@ -3971,6 +3972,13 @@
   "2ac326714c36ea39": "Stoppen",
   "fab1b6c87b210073": "Ohne Antwort schließen",
   "c6fddc4b4b84daae": "Diese Verbindung kann keine Antworten absenden.",
+  "26ae99e654c28a70": "Dieser Rechner",
+  "034c7e16b16c6e4f": "Dieser Agent",
+  "52a9e566676cab87": ["Auf ", ["machine"], " ausführen"],
+  "54346cbaeca965aa": "Kopieren",
+  "09a369936c59b5bf": ["Hol den Thread im Web oder auf dem Desktop auf ", ["machine"], " zurück."],
+  "4613958e305723c0": [["more"], " weitere"],
+  "71b92dfc83a9577d": [["title"], " und ", ["others"], " weitere"],
   "d842d00ea0b81447": "Branch",
   "7a101aceb8045610": [
     [
@@ -4003,7 +4011,6 @@
   "db30c2a1ad04dfa0": "Gastnachrichten warten",
   "8d28dd7db37deb81": "Gastlink konnte nicht erstellt werden.",
   "28c84c847635a0eb": "Sende ihn an eine Person. Er kann einmal verwendet werden und läuft nach 24 Stunden ab.",
-  "54346cbaeca965aa": "Kopieren",
   "f44720e2f763e775": "Der Gast sieht den Thread genauso wie du, einschließlich Befehlsausgaben und der Überlegungen des Agenten. Jede Nachricht, die der Gast sendet, wartet auf dich.",
   "4ed77e52e0fef492": "Dieser Thread wurde gelöscht.",
   "1074b03709914a69": "Aktiver Link wird gesucht…",
@@ -8193,7 +8200,29 @@
     ["disk"],
     " GB Speicherplatz"
   ],
-  "b8e1f75281f96cc0": "Gestoppt",
+  "a6015569ea3c515b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " nicht committete Änderung bleibt zurück"],
+        "other": [["shown"], " nicht committete Änderungen bleiben zurück"]
+      }
+    ]
+  ],
+  "04025e3775ce09d5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " bleibt zurück"],
+        "other": [["shown"], " bleiben zurück"]
+      }
+    ]
+  ],
+  "6c9406b241807a97": ["und ", ["rest"], " weitere"],
+  "7b3629da2f6dd16d": "Committe sie, damit sie mitkommen.",
+  "12a2866108b77a09": "Beendet",
   "0fe5d3853d3ecbba": "Wird vorbereitet",
   "595d9869a41b4e95": "Bereit",
   "929a1ae45397cfb5": "Verbindet",
@@ -8204,8 +8233,17 @@
   "d94d6e2ab602c9ae": "Wird abgeschlossen",
   "e580e017cff4a0da": "Verbindung zur Sandbox wird wiederhergestellt",
   "6d5c7dd4a5067865": "Eine Nachricht, die du jetzt sendest, wartet einen Moment darauf.",
-  "3cc49072f87c5799": "Diese Sandbox wurde gestoppt",
+  "123db36a7facd2a8": "Sandbox beendet",
+  "7ed80d7a0352d87d": "Deine nächste Nachricht startet eine neue. Von ihren Dateien wurde nichts gesichert.",
+  "902110bf15a5da4a": "Deine nächste Nachricht startet eine neue.",
+  "ed9bacd429a3c87d": "Deine nächste Nachricht startet eine neue mit den zuletzt gesicherten Dateien.",
+  "6493fb9c132a3d44": [
+    "Deine nächste Nachricht startet eine neue mit den Dateien von ",
+    ["time"],
+    "."
+  ],
   "2e323b126e2154e3": "Sie hat keinen Snapshot, daher sind die dort gemachten Änderungen verloren.",
+  "a60092cb75f09de6": "Ihre Dateien sind gesichert.",
   "98c4f9f5e2c52a34": "Ihr letzter Snapshot enthält ihre Dateien. Spätere Änderungen sind verloren.",
   "b9c7280c5641e79a": [
     "Ihre Dateien sind bis ",
@@ -8220,6 +8258,9 @@
     ["time"],
     " gesichert."
   ],
+  "921fc5ec4c3fb92d": [["time"], " beendet, weil niemand sie benutzt hat."],
+  "6f47c94508a62c91": [["time"], " beendet, als ihre Threads erledigt waren."],
+  "e953b05bfec4827f": "Keine Skills in dieser Sandbox",
   "dc5e6321a4f44ff9": [
     ["count"],
     " Dateien mit Zugangsdaten bleiben zurück: ",
@@ -8264,6 +8305,15 @@
   "bbcb70710a36b731": "Für diese Art von Sandbox ist kein Preis festgelegt.",
   "3b8f31674c562c9d": "Die Ausgabenlimits decken diesen Zeitraum nicht ab.",
   "e20d76dd95c5c7f2": "Das ist mehr CPU, Arbeitsspeicher oder Speicherplatz, als das Budget erlaubt.",
+  "e097e8fb5337e02d": [
+    "Kein Platz dafür. Alle Sandboxes zusammen dürfen ",
+    ["limit"],
+    " nutzen, belegt sind ",
+    ["inUse"],
+    ". Diese braucht ",
+    ["asked"],
+    "."
+  ],
   "094d4e8848e3f625": "Damit würde das Ausgabenlimit überschritten.",
   "a97d8f2a6739ce19": "Es kam keine Antwort, es kann also geklappt haben. Ein neuer Versuch prüft die erste Anfrage.",
   "1e72c893c8dc7c6f": "Der Snapshot passt nicht mehr zu den Dateien. Erstelle einen neuen.",
@@ -8273,6 +8323,84 @@
   "b0e6a3f41db36fc2": "Eine andere Sandbox-Änderung läuft gerade. Versuche es gleich noch einmal.",
   "6275f3b4d0a1be3c": "Das existiert nicht mehr.",
   "ca525ade4402ab9c": "Der Server hat diese Werte abgelehnt.",
+  "ae2f6df44eb584eb": "Neue Sandbox",
+  "bd992b8d589981a8": "Beaufsichtigt",
+  "575aecafdb7dbe30": "Auto",
+  "146383b2e0d8d552": "Nur Codex und Claude",
+  "b819cb41cf8e4dc8": "Braucht ein neueres Codex",
+  "d0affc656f713e9d": ["Braucht Codex ", ["version"], " oder neuer"],
+  "1b7f8fcbc6e32eaf": "Braucht einen API-Schlüssel oder ein Token für Claude",
+  "bb5974dfb898bb6e": ["Nicht mit „", ["mode"], "“"],
+  "1c77d7322f52f372": "Nicht im Planmodus",
+  "a1d8d8d6db9babad": "Braucht ein Git-Repository",
+  "0270c948591b5cf3": "Braucht einen ersten Commit",
+  "6a610553c231bfa0": "Nicht mit Git-Submodulen",
+  "7d761d9c26b5742e": "Ausgabenlimits abgelaufen",
+  "31f7174f9ad464b3": ["Ausgabenlimits am ", ["day"], " abgelaufen"],
+  "133d5146c6edbcc4": "Für diesen Thread nicht verfügbar",
+  "fa573a27b9e5048b": [["cpu"], " CPU · ", ["memory"], " GB"],
+  "82e7611c92ba3176": "Der Sandbox-Anbieter",
+  "9754a05005797367": "Sandbox erstellen",
+  "16e73dea6ac14140": "Dateien wiederherstellen",
+  "1c1f6a7782fe141d": "Projekt kopieren",
+  "f39cd41fb306c90f": [["branch"], " kopieren"],
+  "85084a869b90f29c": "Sandbox bereit",
+  "fd9f22f821fc72e3": ["Neue Sandbox bereit · Dateien von ", ["time"]],
+  "47791ef5f246e6a4": "Sandbox wird erstellt",
+  "20da0db983614a70": "Sandbox abgebrochen",
+  "b93d541398c19563": "Die Sandbox wurde nicht erstellt",
+  "d341b987aa7f64d2": "Kein Platz für eine weitere Sandbox",
+  "aff058fc395d7d77": [
+    ["machine"],
+    " erlaubt ",
+    ["disk"],
+    " GB Speicherplatz für alle Sandboxes zusammen."
+  ],
+  "1e4b855643ddfa7f": [
+    ["machine"],
+    " erlaubt ",
+    ["cpu"],
+    " CPU und ",
+    ["memory"],
+    " GB für alle Sandboxes zusammen."
+  ],
+  "1917eb2be237fefe": "Ausgabenlimit erreicht",
+  "e49d5d5a797e3149": [
+    ["used"],
+    " von ",
+    ["limit"],
+    " sind bis ",
+    ["day"],
+    " ausgegeben oder reserviert."
+  ],
+  "fa579b66cc044a65": ["Sie sind am ", ["day"], " abgelaufen."],
+  "54cb42617a374258": [["provider"], " ist abgemeldet"],
+  "ccf58550e32a948e": ["Melde dich auf ", ["machine"], " bei ", ["provider"], " an."],
+  "025a19ff3bac49c1": [["provider"], " läuft nicht"],
+  "7c9f325323cb5878": ["Starte es auf ", ["machine"], "."],
+  "bddb7f75d22eff64": [["provider"], " hat nicht geantwortet"],
+  "01ae4bc2f6ea0a9e": [["provider"], " braucht eine Einstellung"],
+  "58d3be25954cfaee": ["Führe dies auf ", ["machine"], " aus:"],
+  "0856f970c2ae4f87": "Dateien konnten nicht wiederhergestellt werden",
+  "0d1d608237d15c25": "Projekt konnte nicht kopiert werden",
+  "e000e7d0c7c1b778": [["branch"], " konnte nicht kopiert werden"],
+  "85131faaedecb059": [["agent"], " kann nicht in einer Sandbox laufen"],
+  "b8fe07e5a1ee79fc": "Das können nur Codex und Claude.",
+  "075529ec18d5c6d9": "Die Anmeldung liegt im Schlüsselbund des Mac, den eine Sandbox nicht nutzen kann. Füge in den Einstellungen einen API-Schlüssel oder ein Token hinzu.",
+  "d802f935285037a1": ["Das kann ein Administrator von ", ["machine"], " ändern."],
+  "40471d6820e5cc7c": [
+    [
+      "sandboxes",
+      "plural",
+      {
+        "one": [["sandboxes"], " Sandbox belegt alles."],
+        "other": [["sandboxes"], " Sandboxes belegen alles."]
+      }
+    ]
+  ],
+  "0dc834eefaf503ca": "Arbeitet",
+  "6520d0d272ea69a0": [["minutes"], " min ungenutzt"],
+  "85ee2e4146b2f510": [["hours"], " h ungenutzt"],
   "7a852a806bf97a90": "Diese Umgebung war mit diesem Konto über T3 Connect nicht erreichbar.",
   "2cab5cc58b8bf952": "Die Versionen der Geräte-Tools wurden nicht geprüft.",
   "faf9a54c3da0cfa0": "Geräte-Hub",
@@ -13980,6 +14108,7 @@
   "432b9348e3be0d06": "Der Server konnte die Triage nicht vorbereiten.",
   "d709f5b9ca38b7d9": "Wird gesendet…",
   "55122b5dbc32e6d1": "Anbietererkennung fehlgeschlagen.",
+  "478c57c99bcac1a1": "Sandbox-Einrichtung",
   "346e42415ac6d374": "Frühere Ausgabe nicht angezeigt",
   "fcbb0fb807f28ffe": "Anbieterkonto anzeigen",
   "ee1504893044fff8": "Thread maximieren",

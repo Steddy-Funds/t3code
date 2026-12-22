@@ -6,6 +6,7 @@ import {
   type TurnFoldReplyEntry,
 } from "@t3tools/client-runtime/turn-fold-replies";
 import {
+  sandboxStartMessage,
   worktreeSetupAgentStarted,
   worktreeSetupSettledTurn,
 } from "@t3tools/client-runtime/worktree-setup";
@@ -2736,23 +2737,23 @@ export function deriveMessagesTimelineRows(
         ? [{ index, sentAt: row.createdAt }]
         : [],
     );
-    const firstUserRowIndex = userRows[0]?.index ?? -1;
+    const sentAt = userRows.map((row) => row.sentAt);
+    // Unlike a worktree, a sandbox can be made for a later message.
+    const inSandbox = input.worktreeSetup.sandbox !== undefined;
+    const userRowIndex =
+      userRows[inSandbox ? sandboxStartMessage(input.worktreeSetup, sentAt) : 0]?.index ?? -1;
     const workingRowIndex = setupOwnsWorkingSlot
       ? nextRows.findIndex((row) => row.kind === "working")
       : -1;
     // A background setup that settles after a follow-up belongs at the end of that turn.
-    const lateTurn = setupHandedOff
-      ? worktreeSetupSettledTurn(
-          input.worktreeSetup,
-          userRows.map((row) => row.sentAt),
-        )
-      : -1;
+    const lateTurn =
+      setupHandedOff && !inSandbox ? worktreeSetupSettledTurn(input.worktreeSetup, sentAt) : -1;
     if (lateTurn > 0) {
       nextRows.splice(userRows[lateTurn + 1]?.index ?? nextRows.length, 0, setupRow);
     } else if (workingRowIndex >= 0) {
       nextRows.splice(workingRowIndex + 1, 0, setupRow);
     } else {
-      const insertAt = firstUserRowIndex >= 0 ? firstUserRowIndex + 1 : nextRows.length;
+      const insertAt = userRowIndex >= 0 ? userRowIndex + 1 : nextRows.length;
       nextRows.splice(
         insertAt,
         0,

@@ -2717,7 +2717,7 @@ export const layerWsRpc = (
           sessionId: currentSessionId,
           scopes: currentSession.scopes,
         }),
-        [WS_METHODS.computeThreadStart]: () => Effect.succeed(null),
+        [WS_METHODS.computeThreadStart]: (input) => threadLaunch.threadStart(input),
         [WS_METHODS.issuesList]: (input) => issues.list(input),
         [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
         [WS_METHODS.issuesComments]: (input) => issues.comments(input),
@@ -2766,6 +2766,22 @@ export const layerWsRpc = (
                           managesProviders:
                             currentSession.scopes.includes(AuthProvidersManageScope),
                         },
+                      ).pipe(
+                        // Queued behind a sandbox that was never made, it is another try for that.
+                        Effect.tap(({ storedEvents }) =>
+                          command.type === "message.dispatch" &&
+                          storedEvents.some(
+                            ({ event }) =>
+                              event.type === "run.created" && event.payload.status === "queued",
+                          )
+                            ? threadLaunch
+                                .retrySandbox({
+                                  commandId: CommandId.make(`${command.commandId}:sandbox`),
+                                  threadId: command.threadId,
+                                })
+                                .pipe(Effect.ignoreCause({ log: true }))
+                            : Effect.void,
+                        ),
                       )
                   ).pipe(Effect.provide(intakeContext)),
                 )
@@ -3056,51 +3072,69 @@ export const layerWsRpc = (
             Effect.andThen(
               startup
                 .enqueueCommand(
-                  threadLaunch.resolveClientWorkspaceStrategy(input).pipe(
-                    Effect.tap((workspaceStrategy) =>
-                      threadLaunch.checkWorktreeBase({
-                        commandId: input.commandId,
-                        projectId: input.projectId,
-                        workspaceStrategy,
-                      }),
-                    ),
-                    Effect.flatMap((workspaceStrategy) =>
-                      ThreadMessageIntake.launchThread({
-                        commandId: input.commandId,
-                        ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
-                        ...(input.reuseExistingThread === undefined
-                          ? {}
-                          : { reuseExistingThread: input.reuseExistingThread }),
-                        projectId: input.projectId,
-                        title: input.title,
-                        ...(input.generateTitle === undefined
-                          ? {}
-                          : { generateTitle: input.generateTitle }),
-                        modelSelection: input.modelSelection,
-                        runtimeMode: input.runtimeMode,
-                        interactionMode: input.interactionMode,
-                        workspaceStrategy,
-                        ...(input.group === undefined ? {} : { group: input.group }),
-                        ...(input.initialMessage === undefined
-                          ? {}
-                          : {
-                              initialMessage: {
-                                ...(input.initialMessage.messageId === undefined
-                                  ? {}
-                                  : { messageId: input.initialMessage.messageId }),
-                                text: input.initialMessage.text,
-                                attachments: input.initialMessage.attachments,
-                                ...(input.initialMessage.context === undefined
-                                  ? {}
-                                  : { context: input.initialMessage.context }),
-                              },
-                            }),
-                        createdBy: "user",
-                        creationSource: input.creationSource ?? "web",
-                      }),
-                    ),
-                    Effect.provide(intakeContext),
-                  ),
+                  Effect.gen(function* () {
+                    const workspaceStrategy =
+                      yield* threadLaunch.resolveClientWorkspaceStrategy(input);
+                    const { modelSelection, projectId, runtimeMode, interactionMode } = input;
+                    const providerInstanceId = modelSelection.instanceId;
+                    // Without a message there is no turn yet that could wait for a sandbox.
+                    const place = input.initialMessage
+                      ? yield* threadLaunch.placeOf(
+                          {
+                            projectId,
+                            providerInstanceId,
+                            runtimeMode,
+                            interactionMode,
+                            place: input.place,
+                          },
+                          workspaceStrategy,
+                        )
+                      : "machine";
+                    const inSandbox = place === "sandbox" && { place };
+                    yield* threadLaunch.checkWorktreeBase({
+                      commandId: input.commandId,
+                      projectId: input.projectId,
+                      // A sandbox makes no branch here that could be taken already.
+                      workspaceStrategy:
+                        inSandbox && workspaceStrategy.type === "worktree"
+                          ? { ...workspaceStrategy, branch: undefined }
+                          : workspaceStrategy,
+                    });
+                    return yield* ThreadMessageIntake.launchThread({
+                      commandId: input.commandId,
+                      ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
+                      ...(input.reuseExistingThread === undefined
+                        ? {}
+                        : { reuseExistingThread: input.reuseExistingThread }),
+                      projectId: input.projectId,
+                      title: input.title,
+                      ...(input.generateTitle === undefined
+                        ? {}
+                        : { generateTitle: input.generateTitle }),
+                      modelSelection: input.modelSelection,
+                      runtimeMode: input.runtimeMode,
+                      interactionMode: input.interactionMode,
+                      workspaceStrategy,
+                      ...inSandbox,
+                      ...(input.group === undefined ? {} : { group: input.group }),
+                      ...(input.initialMessage === undefined
+                        ? {}
+                        : {
+                            initialMessage: {
+                              ...(input.initialMessage.messageId === undefined
+                                ? {}
+                                : { messageId: input.initialMessage.messageId }),
+                              text: input.initialMessage.text,
+                              attachments: input.initialMessage.attachments,
+                              ...(input.initialMessage.context === undefined
+                                ? {}
+                                : { context: input.initialMessage.context }),
+                            },
+                          }),
+                      createdBy: "user",
+                      creationSource: input.creationSource ?? "web",
+                    });
+                  }).pipe(Effect.provide(intakeContext)),
                 )
                 .pipe(
                   // A resumed launch is a retry of one already counted.

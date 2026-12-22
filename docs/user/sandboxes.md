@@ -1,6 +1,6 @@
 # Sandboxes
 
-Let a thread work in a sandbox instead of on your machine. The agent's commands, its file changes, and the thread's terminals run in the sandbox, while the conversation stays in T3 Code. Threads run on their own machine until you choose otherwise, thread by thread.
+Let a thread work in a sandbox instead of on your machine. The agent's commands, its file changes, and the thread's terminals run in the sandbox, while the conversation stays in T3 Code. Once you let T3 Code [create sandboxes without asking](#start-new-threads-in-a-sandbox), new threads start in one of their own. Until then, you choose it thread by thread.
 
 Codex and Claude threads can run in a sandbox. Sandboxes come from [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/) or Boat, and the provider's CLI must be installed and signed in on the machine that runs T3 Code. Codex must be version 0.179.0 or later. A sandbox thread calls the same model endpoint as the provider's other threads, but the MCP servers, hooks, and instructions in your Codex and Claude settings don't apply to it.
 
@@ -17,11 +17,9 @@ Links from `t3 pair` or **Settings → Sharing & access** don't give administrat
 
 With administrator access:
 
-1. In **Settings → Connections → Sandboxes**, turn on Docker Sandboxes or Boat for the machine that should run them. Then set the most you want to spend and until when, the largest sandbox you allow, and an hourly price for each kind of sandbox you plan to create. Enter `0` for sandboxes that cost nothing extra. The spending cap starts at $0, which allows only those.
+1. In **Settings → Connections → Sandboxes**, turn on Docker Sandboxes or Boat for the machine that should run them. Then set the most you want to spend and until when, the CPU, memory and disk that all sandboxes together may use, and an hourly price for each kind of sandbox you plan to create. Enter `0` for sandboxes that cost nothing extra. The spending cap starts at $0, which allows only those.
 2. Right-click a thread and choose **Sandbox…**, then **Create a sandbox…**. The first time, give the thread access to create that kind of sandbox. You see the most it can cost before you confirm.
 3. The thread that creates a sandbox can work in its `/home/t3-job/project` folder until its access to create sandboxes ends. One billed by the hour is reserved for that thread and paid for until it ends. For other threads, folders or skills, give access yourself. Folders must be below `/home/t3-job`.
-
-To skip that access step, save a price for a kind of sandbox, then turn on **Create without asking** for its provider in the same settings. Every thread with full access on this T3 Code server, and the threads it starts, can then create sandboxes at your saved prices and work in them. Your spending cap and other limits still apply. Forks and child threads made before you turned it on aren't covered: give those access yourself. Turning it off stops new sandboxes, while existing ones run until they end. It stops by itself when the spending limits end.
 
 If Docker Sandboxes can open a browser on the host, T3 Code creates nothing. Run this on that machine, then try again:
 
@@ -31,15 +29,34 @@ sbx settings set browser.enabled false
 
 What a sandbox may reach on your computer and local network is decided by your Docker Sandboxes network policy, not by T3 Code. T3 Code creates sandboxes without any MCP server. If you load one yourself with `sbx mcp load`, jobs in that sandbox can use its tools, and a local one runs on your computer, outside the sandbox.
 
+## Start new threads in a sandbox
+
+Save a price for a kind of sandbox, then turn on **Create without asking** for its provider in **Settings → Connections → Sandboxes**. Two things change for every thread with full access on this T3 Code server:
+
+- **New threads start in a sandbox of their own**, with 2 CPU and 4 GB of memory, for up to 4 hours. The sandbox starts from the branch you pick, without your uncommitted changes. Choose **Current checkout** or **New worktree** in the message box to start a thread on the machine instead. If a thread can't have a sandbox, the message box says why before you send.
+- **Threads can create more sandboxes** at your saved prices and work in them, and so can the threads they start.
+
+Your spending cap and other limits still apply. The settings show what is in use now and how many more sandboxes fit. To let threads create sandboxes but start on the machine, turn off **Start new threads in a sandbox**.
+
+If a sandbox can't be created, your message stays in the thread with the reason. Choose **Try again**, or run it on the machine. T3 Code never moves it there by itself.
+
+Forks and child threads made before you turned on **Create without asking** aren't covered: give those access yourself. Turning it off stops new sandboxes, while existing ones run until they end. It stops by itself when the spending limits end.
+
+## When a sandbox ends
+
+A sandbox has a time limit. T3 Code also stops one billed by the hour when nobody has used it for 60 minutes, and one whose threads are all settled. Its files are saved first.
+
+If the thread got or created its sandbox by itself, your next message starts a new one with the saved files, and the agent goes on there. The line above the message box says so, with the time of the files if later changes were lost. If you picked the sandbox yourself, you choose what comes next: [another sandbox or your machine](#move-or-go-back).
+
 ## Move a thread into a sandbox
 
 1. Open **Sandbox…** from the thread's menu or the command palette.
 2. Pick a running sandbox the thread has access to. One that is billed by the hour asks you to reserve it first and shows the price.
 3. Choose the files to start from, then choose **Use this sandbox**. A thread's first sandbox starts from the project's current commit. Uncommitted changes don't come along, so commit what the agent needs first.
 
-A badge in the header shows that the thread is in a sandbox, and the thread details show its provider, machine, folders, and last snapshot. Select the badge to change anything. Phones and tablets show the sandbox above the composer, and you change it on the web or desktop.
+A cube in the header shows that the thread is in a sandbox, and the thread details show its provider, machine, folders, and last snapshot. Select the cube to change anything. Phones and tablets show the sandbox above the composer, and you change it on the web or desktop.
 
-After a restart or a dropped connection, T3 Code reconnects to a sandbox that still runs, and a message you send meanwhile waits a moment for it. A sandbox that stopped isn't started again. The thread then says so above the composer, with the time of the last snapshot, and you choose to [move to another sandbox or go back](#move-or-go-back). Changes made after that snapshot are lost.
+After a restart or a dropped connection, T3 Code reconnects to a sandbox that still runs, and a message you send meanwhile waits a moment for it. A sandbox that stopped isn't started again: see [When a sandbox ends](#when-a-sandbox-ends).
 
 Pages the agent serves on `localhost` in the sandbox open in the [built-in browser](./browser.md) of the desktop and mobile apps. When the agent restarts its server, open the page in a new tab.
 
@@ -47,7 +64,7 @@ Pages the agent serves on `localhost` in the sandbox open in the [built-in brows
 
 With **Create without asking** on, tell the agent in any thread with full access to do its work in a sandbox. It creates one within your spending limits, moves its thread there, and goes on with the task. It starts from the project's current commit, so have it commit what it needs first.
 
-If the move fails, the thread stays on your machine and the agent tells you why. To bring a thread back, select its badge.
+If the move fails, the thread stays on your machine and the agent tells you why. To bring a thread back, select the cube in its header.
 
 ## What is different in a sandbox
 
@@ -105,5 +122,5 @@ A thread that created a sandbox billed by the hour keeps it reserved, even when 
 ## If something doesn't work
 
 - **One of these folders can't be used**: choose folders below `/home/t3-job`.
-- **No running sandbox has room**: stop work in one, or create another. T3 Code never creates or pays for one by itself, and agents do only with the access you gave them.
+- **No running sandbox has room**: stop work in one, or create another. Or raise the limits in **Settings → Connections → Sandboxes**: they count all sandboxes together.
 - **The sandbox can't be reached**: nothing runs on your machine in its place. Try again when the sandbox is back, move the thread to another one, or return to your machine.

@@ -1,14 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
-  type ComputeConnection,
-  computeConnection,
   computeConnectionNote,
   computeFailureCopy,
   computeNeedsAttention,
   computeProviderName,
   computeShortName,
   computeStateLabel,
+  computeStopReason,
   computeWithheldLabel,
+  NO_SANDBOX_SKILLS,
 } from "@t3tools/client-runtime/state/compute";
 import type { ComputeBinding, ComputeBindingStatus, ScopedThreadRef } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react-native";
@@ -17,7 +17,7 @@ import { Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
-import { computeEnvironment, useThreadCompute } from "../../state/compute";
+import { computeEnvironment, savedAtLabel, useThreadCompute } from "../../state/compute";
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { environmentIdentitiesAtom } from "../../state/presentation";
 import { useEnvironmentQuery } from "../../state/query";
@@ -43,7 +43,7 @@ function BoundSandbox({
   const m = useMessages();
   const [expanded, setExpanded] = useState(false);
   const name = status.targetName;
-  const connection = computeConnection(status);
+  const connection = status.connection;
   const linked = useLinkedEnvironments(threadRef.environmentId);
   const connected = useAtomValue(environmentIdentitiesAtom);
   const host =
@@ -52,7 +52,7 @@ function BoundSandbox({
     gt`Another machine`;
   const sandbox = name ? computeShortName(name) : gt`Sandbox`;
   const state = computeStateLabel(binding, connection, m);
-  const attention = computeNeedsAttention(binding, connection);
+  const attention = computeNeedsAttention(binding, status);
   return (
     <View className="px-4 pb-2">
       <Pressable
@@ -76,9 +76,9 @@ function BoundSandbox({
           tintColorClassName="accent-icon-subtle"
         />
       </Pressable>
-      <SandboxNote threadRef={threadRef} binding={binding} connection={connection} />
+      <SandboxNote threadRef={threadRef} status={status} binding={binding} />
       {expanded ? (
-        <SandboxDetails threadRef={threadRef} binding={binding} name={name} host={host} />
+        <SandboxDetails threadRef={threadRef} status={status} binding={binding} host={host} />
       ) : null}
     </View>
   );
@@ -87,13 +87,14 @@ function BoundSandbox({
 /** What happened to a sandbox that is not ready, and what is saved of it. */
 function SandboxNote({
   threadRef: { environmentId, threadId },
+  status,
   binding,
-  connection,
 }: {
   readonly threadRef: ScopedThreadRef;
+  readonly status: ComputeBindingStatus;
   readonly binding: ComputeBinding;
-  readonly connection: ComputeConnection | undefined;
 }) {
+  const { connection, continues = false } = status;
   const m = useMessages();
   const digest = binding.snapshotDigest;
   const lost = connection === "stopped" || connection === "unreachable";
@@ -107,21 +108,15 @@ function SandboxNote({
   );
   const note = computeConnectionNote(
     binding,
-    connection,
-    page &&
-      new Date(page.snapshot.verifiedAtMs).toLocaleString(undefined, {
-        month: "short",
-        day: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-      }),
+    status,
+    page && savedAtLabel(page.snapshot.verifiedAtMs),
     m,
   );
   return note ? (
     <View accessibilityLiveRegion="polite" className="gap-0.5 pl-5 pb-1">
       <Text className="text-xs text-foreground">{note.title}</Text>
       <Text className="text-xs text-foreground-muted">{note.detail}</Text>
-      {lost ? (
+      {lost && !continues ? (
         <Text className="text-xs text-foreground-muted">
           <T>To go on, move or return the thread in T3 Code on the web or desktop.</T>
         </Text>
@@ -132,16 +127,17 @@ function SandboxNote({
 
 function SandboxDetails({
   threadRef: { environmentId, threadId },
+  status,
   binding,
-  name,
   host,
 }: {
   readonly threadRef: ScopedThreadRef;
+  readonly status: ComputeBindingStatus;
   readonly binding: ComputeBinding;
-  readonly name: ComputeBindingStatus["targetName"];
   readonly host: string;
 }) {
   const m = useMessages();
+  const { targetName: name, stoppedByT3 } = status;
   const digest = binding.snapshotDigest;
   const { data: page } = useEnvironmentQuery(
     digest === null
@@ -155,13 +151,21 @@ function SandboxDetails({
     <View className="gap-1 pl-5">
       {name ? <Text className="text-xs text-foreground-muted">{name}</Text> : null}
       <Text className="text-xs text-foreground-muted">
-        {computeProviderName(binding.provider, m)} · {host}
+        {computeProviderName(binding.provider, m, status.adapterName)} · {host}
       </Text>
       {binding.roots.map((root) => (
         <Text key={root} className="font-mono text-xs text-foreground-muted">
           {root}
         </Text>
       ))}
+      {stoppedByT3 ? (
+        <Text className="text-xs text-foreground-muted">
+          {computeStopReason(stoppedByT3, savedAtLabel(stoppedByT3.atMs), m)}
+        </Text>
+      ) : null}
+      {binding.state === "bound" && binding.skillDigest === null ? (
+        <Text className="text-xs text-foreground-muted">{m(NO_SANDBOX_SKILLS)}</Text>
+      ) : null}
       {binding.failure ? (
         <Text accessibilityLiveRegion="polite" className="text-xs text-danger-foreground">
           {computeFailureCopy(binding.failure, m)}

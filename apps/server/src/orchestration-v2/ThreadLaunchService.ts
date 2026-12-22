@@ -1,10 +1,12 @@
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
+import { latestExecutedRun, runLacksWorkspace } from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   CommandId,
   type ChatAttachment,
+  type ComputeStartPlace,
   type MessageId,
   type ModelSelection,
   type OrchestrationV2Actor,
@@ -69,6 +71,7 @@ import * as Orchestrator from "./Orchestrator.ts";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import { DispatchModeLimit } from "./DispatchModeLimit.ts";
+import * as SandboxThreadStart from "./SandboxThreadStart.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
@@ -118,6 +121,8 @@ export interface ThreadLaunchInput {
   /** The group a new thread starts in. */
   readonly group?: ThreadGroup;
   readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
+  /** Its first turn waits for a sandbox. `workspaceStrategy` then names the commit to copy. */
+  readonly place?: "sandbox" | undefined;
   readonly initialMessage?: ThreadLaunchInitialMessage;
   readonly importedNativeThread?: {
     readonly ref: {
@@ -139,7 +144,7 @@ export interface ThreadLaunchInput {
 
 type PreparationInput = Pick<
   ThreadLaunchInput,
-  "commandId" | "projectId" | "workspaceStrategy" | "initialMessage" | "linkOrigin"
+  "commandId" | "projectId" | "workspaceStrategy" | "initialMessage" | "linkOrigin" | "place"
 > & {
   readonly reusedWorktree?: { readonly baseRef: string };
   /** Set when an agent asked for this run, with the thread it asked from if it has one. */
@@ -255,6 +260,8 @@ export class ThreadLaunchRepositoryUnusableError extends Schema.TaggedError<Thre
   }
 }
 
+type SandboxStart = Effect.Success<typeof SandboxThreadStart.make>;
+
 export class ThreadLaunchService extends Context.Service<
   ThreadLaunchService,
   {
@@ -297,13 +304,23 @@ export class ThreadLaunchService extends Context.Service<
       input: Pick<ThreadLaunchInput, "projectId" | "workspaceStrategy">,
     ) => Effect.Effect<ThreadLaunchWorkspaceStrategy>;
     readonly retryPreparation: (
-      input: ThreadLaunchPreparationInput,
+      input: ThreadLaunchPreparationInput & { readonly place?: ComputeStartPlace | undefined },
     ) => Effect.Effect<
       Orchestrator.OrchestratorV2DispatchResult,
       | Orchestrator.OrchestratorV2Error
       | ThreadManagement.ThreadManagementProviderInstanceDisabledError
     >;
     readonly prepareRun: (input: ThreadLaunchPreparationInput) => Effect.Effect<void>;
+    readonly threadStart: SandboxStart["threadStart"];
+    readonly placeOf: SandboxStart["placeOf"];
+    /** Tries for the thread's sandbox again if the newest run never got it. */
+    readonly retrySandbox: (
+      input: Omit<ThreadLaunchPreparationInput, "runId">,
+    ) => Effect.Effect<
+      void,
+      | Orchestrator.OrchestratorV2Error
+      | ThreadManagement.ThreadManagementProviderInstanceDisabledError
+    >;
   }
 >()("t3/orchestration-v2/ThreadLaunchService") {}
 
@@ -338,6 +355,7 @@ const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const sandboxStart = yield* SandboxThreadStart.make;
   // A project-folder launch that names no branch records the folder's checkout, as the composer does.
   const launchBranch = (strategy: ThreadLaunchWorkspaceStrategy, workspaceRoot: string) =>
     strategy.type === "root" && strategy.branch === undefined
@@ -1361,7 +1379,7 @@ const make = Effect.gen(function* () {
   });
 
   const failPreparedRun = (
-    input: Pick<PreparationInput, "commandId">,
+    input: Pick<PreparationInput, "commandId" | "place">,
     threadId: ThreadId,
     runId: RunId | null,
     cause: unknown,
@@ -1374,17 +1392,22 @@ const make = Effect.gen(function* () {
         cause,
       });
     }
+    const sandbox =
+      input.place === "sandbox" ? SandboxThreadStart.startFailureOf(cause) : undefined;
     const persistFailure = threads.dispatch({
       type: "prepared-run.fail",
       commandId: CommandId.make(`${input.commandId}:fail`),
       threadId,
       runId,
-      failure: makeProviderFailure({
-        cause,
-        message: failureDetail(cause),
-        class: "validation_error",
-        retryable: false,
-      }),
+      failure: {
+        ...makeProviderFailure({
+          cause,
+          message: sandbox?.message ?? failureDetail(cause),
+          class: "validation_error",
+          retryable: false,
+        }),
+        ...(sandbox && { sandbox: sandbox.start }),
+      },
     });
     const runIsPreparing = threads.getThreadRecords(threadId, ["runs"], { runIds: [runId] }).pipe(
       Effect.map((current) =>
@@ -1461,19 +1484,21 @@ const make = Effect.gen(function* () {
     reservation: CommandId = input.commandId,
   ) {
     // Hold before forking, so a message sent once the launch returns sees the pending worktree.
+    const inSandbox = input.place === "sandbox";
     const holdsWorkspace =
-      input.workspaceStrategy.type === "worktree" || input.reusedWorktree !== undefined;
+      inSandbox ||
+      input.workspaceStrategy.type === "worktree" ||
+      input.reusedWorktree !== undefined;
     const releaseWorkspace = holdsWorkspace
       ? yield* setupTracker.holdWorkspace(threadId)
       : Effect.void;
     const preparation = Effect.gen(function* () {
-      const prepare = prepareInBackground(input, threadId, runId, releaseWorkspace);
-      if (
-        runId === null ||
-        (input.workspaceStrategy.type !== "worktree" && input.reusedWorktree === undefined)
-      ) {
-        return yield* prepare;
-      }
+      const prepare = Effect.gen(function* () {
+        if (inSandbox && runId !== null)
+          yield* sandboxStart.prepare(input, threadId, runId, releaseWorkspace);
+        else yield* prepareInBackground(input, threadId, runId, releaseWorkspace);
+      });
+      if (runId === null || !holdsWorkspace) return yield* prepare;
       const afterSequence = yield* threads.getThreadEventSequence(threadId);
       const projection = yield* threads.getThreadRecords(threadId, ["runs"], { runIds: [runId] });
       if (projection.runs.find((run) => run.id === runId)?.status !== "preparing") return;
@@ -1499,12 +1524,22 @@ const make = Effect.gen(function* () {
           runId === null && holdsWorkspace && !Cause.hasInterruptsOnly(cause)
             ? setupTracker.failWorkspace(threadId, failureDetail(Cause.squash(cause)))
             : Effect.void,
-          failPreparedRun(
-            input,
-            threadId,
-            runId,
-            Cause.hasInterruptsOnly(cause) ? "Worktree setup cancelled." : Cause.squash(cause),
-          ),
+          // Ends as a stopped run does, so its card says that it was cancelled.
+          inSandbox && runId !== null && Cause.hasInterruptsOnly(cause)
+            ? threads
+                .dispatch({
+                  type: "run.interrupt",
+                  commandId: CommandId.make(`${input.commandId}:cancel`),
+                  threadId,
+                  runId,
+                })
+                .pipe(Effect.ignoreCause)
+            : failPreparedRun(
+                input,
+                threadId,
+                runId,
+                Cause.hasInterruptsOnly(cause) ? "Worktree setup cancelled." : Cause.squash(cause),
+              ),
         ),
       ),
       Effect.ignoreCause,
@@ -1599,9 +1634,12 @@ const make = Effect.gen(function* () {
               },
             )
           : input.workspaceStrategy;
-      const initialBranch = yield* Effect.interruptible(
-        launchBranch(workspaceStrategy, project.workspaceRoot),
-      );
+      const place = input.place && { place: input.place };
+      // A sandbox has a branch of its own, and none is made here.
+      const initialBranch =
+        place && workspaceStrategy.type === "worktree"
+          ? null
+          : yield* Effect.interruptible(launchBranch(workspaceStrategy, project.workspaceRoot));
       const initialWorktreePath =
         workspaceStrategy.type === "existing_worktree" ? workspaceStrategy.worktreePath : null;
       const initialMessage =
@@ -1659,7 +1697,7 @@ const make = Effect.gen(function* () {
               creationSource: input.creationSource,
               ...(initialMessage === undefined
                 ? {}
-                : { initialMessage: { ...initialMessage, workspaceStrategy } }),
+                : { initialMessage: { ...initialMessage, workspaceStrategy, ...place } }),
             });
       const claimed = yield* claimDispatch.pipe(
         Effect.mapError(
@@ -1697,7 +1735,7 @@ const make = Effect.gen(function* () {
               commandId: messageCommandId,
               threadId,
               modelSelection: input.modelSelection,
-              dispatchMode: { type: "defer_start", workspaceStrategy },
+              dispatchMode: { type: "defer_start", workspaceStrategy, ...place },
               createdBy: input.createdBy,
               creationSource: input.creationSource,
             })
@@ -1787,7 +1825,7 @@ const make = Effect.gen(function* () {
                 : retryStrategy;
           // The thread's link decides, as it does when preparation is retried: a request
           // that reuses a thread names none.
-          const { linkOrigin: _requestLinkOrigin, ...preparation } = input;
+          const { linkOrigin: _requestLinkOrigin, place: _requestPlace, ...preparation } = input;
           // The accepted run's message says who asked, as it does when preparation is
           // retried: a request that repeats the launch may name someone else.
           const acceptedRun = current?.runs.find((run) => run.id === runId);
@@ -1819,6 +1857,7 @@ const make = Effect.gen(function* () {
               commandId,
               ...askedBy,
               workspaceStrategy: preparationStrategy,
+              place: acceptedRun?.place,
               ...(committedThread.linkOrigin === undefined
                 ? {}
                 : { linkOrigin: committedThread.linkOrigin }),
@@ -1888,8 +1927,11 @@ const make = Effect.gen(function* () {
             new Orchestrator.OrchestratorProjectionError({ threadId: input.threadId, cause }),
         ),
       );
+    const onMachine = input.place === "machine";
+    if (onMachine && runs[0]?.status === "preparing" && runs[0].place)
+      yield* setupTracker.cancel(input.threadId);
     // The interrupted preparation can still be removing its checkout.
-    if (runs[0]?.status === "interrupted")
+    if (onMachine || runs[0]?.status === "interrupted")
       yield* Effect.raceFirst(setupTracker.awaitWorkspaceRelease(input.threadId), retry.awaitStop);
     return yield* Effect.gen(function* () {
       const dispatched = yield* threads
@@ -1898,12 +1940,41 @@ const make = Effect.gen(function* () {
           commandId: input.commandId,
           threadId: input.threadId,
           runId: input.runId,
+          ...(input.place && { place: input.place }),
         })
         .pipe(Effect.provideService(WorktreeSetupTracker.WorkspaceRetryStopped, retry.isStopped));
-      yield* prepareRun(input);
+      // Bound to a sandbox, the thread would still run there.
+      const left = onMachine ? yield* Effect.exit(sandboxStart.drop(input.threadId)) : Exit.void;
+      if (Exit.isSuccess(left)) yield* prepareRun(input);
+      else
+        yield* failPreparedRun(
+          { commandId: input.commandId },
+          input.threadId,
+          input.runId,
+          Cause.squash(left.cause),
+        );
       return dispatched;
     }).pipe(Effect.uninterruptible);
   }, Effect.scoped);
+
+  const retrySandbox: ThreadLaunchService["Service"]["retrySandbox"] = Effect.fn(
+    "ThreadLaunchService.retrySandbox",
+  )(function* ({ commandId, threadId }) {
+    const { runs } = yield* threads
+      .getThreadRecords(threadId, ["runs"])
+      .pipe(
+        Effect.mapError(
+          (cause) => new Orchestrator.OrchestratorProjectionError({ threadId, cause }),
+        ),
+      );
+    const run = latestExecutedRun(runs);
+    if (
+      run?.place === "sandbox" &&
+      (run.status === "failed" || run.status === "interrupted") &&
+      runLacksWorkspace(run, null)
+    )
+      yield* retryPreparation({ commandId, threadId, runId: run.id });
+  });
 
   const scheduleRunPreparation = Effect.fn("ThreadLaunchService.scheduleRunPreparation")(function* (
     input: ThreadLaunchPreparationInput,
@@ -1916,6 +1987,7 @@ const make = Effect.gen(function* () {
     });
     const message = messages.find((candidate) => candidate.id === run.userMessageId);
     const reuse =
+      run.place === undefined &&
       workspacePreparation.type === "worktree" &&
       thread.worktreePath !== null &&
       thread.branch !== null
@@ -1933,6 +2005,7 @@ const make = Effect.gen(function* () {
         commandId: input.commandId,
         projectId: thread.projectId,
         workspaceStrategy: reuse?.strategy ?? workspacePreparation,
+        place: run.place,
         ...(thread.linkOrigin === undefined ? {} : { linkOrigin: thread.linkOrigin }),
         ...askedByAgent(thread, message),
         ...(reuse === null ? {} : { reusedWorktree: reuse.reusedWorktree }),
@@ -1986,6 +2059,9 @@ const make = Effect.gen(function* () {
     resolveClientWorkspaceStrategy,
     retryPreparation,
     prepareRun,
+    threadStart: sandboxStart.threadStart,
+    placeOf: sandboxStart.placeOf,
+    retrySandbox,
   });
 });
 

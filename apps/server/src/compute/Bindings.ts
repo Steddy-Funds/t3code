@@ -88,6 +88,16 @@ export const lastSave = Effect.fn("ComputeController.lastSave")(function* (
   return atMs === undefined ? null : { atMs, refsLeft: snapshot?.refsLeft };
 });
 
+/** That the thread went on in a new sandbox is news only until its next run has started. */
+const continuedNews = Effect.fn("ComputeController.continuedNews")(function* (
+  store: Store,
+  { threadId, continued }: ComputeBindingStatus,
+) {
+  if (!continued) return {};
+  const lastRun = (yield* store.runs.latest(threadId))?.value;
+  return (lastRun?.startedAtMs ?? 0) < continued.atMs ? { continued } : {};
+});
+
 /**
  * Ends a bind or move that was never published. A move goes back to the binding it started from,
  * at the same revision, so the jobs, terminals and previews there still belong to it.
@@ -178,8 +188,10 @@ export function bindings(
         value.threadId !== threadId && value.binding?.state === "bound" ? [value.threadId] : [],
     );
     const adapter = target && (yield* store.adapters.get(target.adapterId))?.value;
+    const { continued: _, ...current } = status;
     return {
-      ...status,
+      ...current,
+      ...(yield* continuedNews(store, status)),
       ...(connection && { connection }),
       ...ended,
       ...(saved && { savedAtMs: saved.atMs }),
@@ -234,8 +246,6 @@ export function bindings(
     const workspace = (yield* store.workspaces.get(current.workspaceId))?.value;
     const inherited =
       workspace?.parentSnapshot && (yield* store.snapshots.get(workspace.parentSnapshot))?.value;
-    const { continued } = status;
-    const lastRun = continued && (yield* store.runs.latest(threadId))?.value;
     const { mayAsk, machines } = yield* policy.machines(live);
     const sandbox = (yield* store.targets.get(current.target.targetId))?.value;
     const host = machines.find(({ environmentId }) => environmentId === current.environmentId);
@@ -245,7 +255,7 @@ export function bindings(
       machines: mayAsk ? machines : machines.filter(({ access }) => access),
       ...(inherited && inherited.entries.length && { parentChanges: true }),
       ...(endedJobs.length && { endedJobs }),
-      ...(continued && (lastRun?.startedAtMs ?? 0) < continued.atMs && { continued }),
+      ...(yield* continuedNews(store, status)),
       binding: { ...current, policyRevision: live.policyRevision },
       grants: ownGrants(live.grants, current.target).map(({ grantId, revision, scope }) => ({
         grantId,

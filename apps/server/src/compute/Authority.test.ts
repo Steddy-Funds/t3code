@@ -675,6 +675,12 @@ it("tells an agent to stop where only the user can help, and what still fits whe
     refusalText("compute_exec", { code: "denied", reason: "grant" }),
     /tell the user\.$/,
   );
+  const barred = { code: "denied", reason: "grant" } as const;
+  const plan = { runtimeMode: "full-access", interactionMode: "plan", own: true } as const;
+  // It can go on with what the mode allows, but not on this machine.
+  assert.match(refusalText("compute_exec", barred, plan), /turn plan mode off.*Do what the mode/);
+  assert.match(refusalText("create_compute", barred, plan), /turn plan mode off.*Stop here/);
+  assert.notInclude(refusalText("compute_exec", barred, { ...plan, own: false }), "The user can");
   assert.notInclude(refusalText("bind_compute", { code: "stale_binding" }), "Stop here");
   const withheld = refusalText("compute_write", { code: "denied", reason: "withheld" });
   assert.match(withheld, /T3 keeps files with names.*Use another name/);

@@ -17,7 +17,7 @@ const lastOf = (size: number) => Math.max(0, Math.ceil(size / chunkBytes) - 1);
 
 /** Sends the file at `path` to the worker's store, unless that has it. */
 export const send = Effect.fn("ComputeTransfer.send")(function* (
-  access: ComputeWorkspaceAccess,
+  access: Pick<ComputeWorkspaceAccess, "request">,
   digest: ComputeDigest,
   path: string,
   size: number,

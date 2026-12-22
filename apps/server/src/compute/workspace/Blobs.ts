@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The standalone guest and the controller share one content store.
-import type { ComputeDigest } from "@t3tools/contracts";
+import type { ComputeDigest, ComputeWorkspaceId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -62,6 +62,26 @@ export async function readChunk(path: string, total: number, offset: number) {
   return { bytes, final: offset + bytes.length === total };
 }
 
+/** Writes one part of a file at its place, and with `end` cuts the file off there. */
+export async function writeChunk(path: string, offset: number, bytes: Uint8Array, end?: number) {
+  const { O_CREAT, O_WRONLY } = NodeFS.constants;
+  const file = await NodeFSP.open(path, O_CREAT | O_WRONLY, 0o600);
+  try {
+    for (let at = 0; at < bytes.length;)
+      at += (await file.write(bytes, at, bytes.length - at, offset + at)).bytesWritten;
+    if (end !== undefined) await file.truncate(end);
+  } finally {
+    await file.close();
+  }
+}
+
+/** Where a workspace keeps its content, within the worker's own folder. */
+export const workspaceFolder = (id: ComputeWorkspaceId) => NodePath.join("workspaces", digest(id));
+const partialOf = (path: string) => `${path}.part`;
+/** The file that `stage` fills until its final chunk, within the worker's own folder. */
+export const partialPath = (id: ComputeWorkspaceId, blob: ComputeDigest) =>
+  partialOf(NodePath.join(workspaceFolder(id), "blobs", blob));
+
 /** A caller that gave up leaves its write running, so a retry waits for it here. */
 const stages = new Map<string, Promise<void>>();
 
@@ -117,16 +137,8 @@ export async function openBlobs(directory: string): Promise<Blobs> {
     if ((await size(id)) !== null) return;
     const end = offset + bytes.length;
     if (end > sizeLimit) throw failure("invalid_request", "quota");
-    const partial = `${path(id)}.part`;
-    const { O_CREAT, O_WRONLY } = NodeFS.constants;
-    const file = await NodeFSP.open(partial, O_CREAT | O_WRONLY, 0o600);
-    try {
-      for (let at = 0; at < bytes.length;)
-        at += (await file.write(bytes, at, bytes.length - at, offset + at)).bytesWritten;
-      if (final) await file.truncate(end);
-    } finally {
-      await file.close();
-    }
+    const partial = partialOf(path(id));
+    await writeChunk(partial, offset, bytes, final ? end : undefined);
     if (!final) return;
     if ((await hashFile(partial)) !== id) {
       await NodeFSP.rm(partial, { force: true });

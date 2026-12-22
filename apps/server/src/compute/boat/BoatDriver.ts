@@ -197,6 +197,8 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
       return row;
     }),
     stop: ({ resourceId }) => boat(["stop", resourceId], "2 minutes").pipe(Effect.asVoid),
+    put: (resourceId, from, to) =>
+      boat(["files", "put", resourceId, from, to], "2 minutes").pipe(Effect.asVoid),
     // One string: the CLI hands it to the sandbox's shell, as `boat ssh ID "cd repo && npm test"`.
     shell: ({ resourceId }, script) => ({
       command,

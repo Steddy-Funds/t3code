@@ -53,6 +53,12 @@ export interface SandboxProvider {
     claim: (mark: string) => Effect.Effect<void, ComputeFailure>,
   ) => Effect.Effect<SandboxRow, ComputeFailure>;
   readonly stop: (row: SandboxRow) => Effect.Effect<void, ComputeFailure>;
+  /** Copies a file of this host to the sandbox, faster than the worker's connection. Wakes none. */
+  readonly put?: (
+    resourceId: string,
+    from: string,
+    to: string,
+  ) => Effect.Effect<void, ComputeFailure>;
   /** Runs `script` as root. It may start a stopped sandbox: see `BOOT_GUARD`. */
   readonly shell: (
     row: SandboxRow,

@@ -112,6 +112,11 @@ export interface ComputeTransport {
   ) => Result<ComputeAdapter>;
   readonly inventory: (route: ComputeRoute) => Result<ReadonlyArray<ComputeSandboxTarget>>;
   readonly create: (route: ComputeRoute, input: ComputeProvision) => Result<ComputeSandboxTarget>;
+  /**
+   * The sandbox an earlier `create` made whose answer was lost, now managed. Only `not_found` with
+   * `provider` says that there is none, and one that still turns up is then stopped.
+   */
+  readonly recover: (route: ComputeRoute, input: ComputeProvision) => Result<ComputeSandboxTarget>;
   readonly stop: (route: ComputeRoute, target: ComputeTargetRef) => Result<void>;
   readonly channel: (route: ComputeRoute, target: ComputeTargetRef) => Result<ComputeWorkerChannel>;
 }

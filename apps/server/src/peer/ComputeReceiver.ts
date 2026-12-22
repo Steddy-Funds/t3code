@@ -1,5 +1,6 @@
 import {
   ComputeOperationId,
+  type ComputeAdapter,
   type ComputeAdapterResult,
   type ComputeFailure,
   type ComputePeerRequest,
@@ -43,6 +44,11 @@ export interface Receiver {
 
 export type Message = ComputePeerRequest | ComputeRawPeerRequest;
 
+const capabilityFor = (
+  kind: Exclude<ComputePeerRequest["command"]["kind"], "enrollment">,
+): ComputeAdapter["capabilities"][number] =>
+  kind === "worker" ? "channel" : kind === "recover" ? "create" : kind;
+
 const local = Effect.fn("ComputeReceiver.local")(function* (
   receiver: Receiver,
   message: ComputePeerRequest,
@@ -65,12 +71,9 @@ const local = Effect.fn("ComputeReceiver.local")(function* (
     !adapter.enabled
   )
     return yield* failure("unsupported_surface", "provider");
-  if (
-    command.kind !== "enrollment" &&
-    !adapter.capabilities.includes(command.kind === "worker" ? "channel" : command.kind)
-  )
+  if (command.kind !== "enrollment" && !adapter.capabilities.includes(capabilityFor(command.kind)))
     return yield* failure("unsupported_surface", "provider");
-  if (command.kind === "create" || command.kind === "stop") {
+  if (command.kind === "create" || command.kind === "recover" || command.kind === "stop") {
     if (runtimeMode !== "full-access" || interactionMode !== "default")
       return yield* failure("denied", "permission");
     if (
@@ -148,6 +151,8 @@ const dispatch = Effect.fn("ComputeReceiver.dispatch")(function* (
       return { kind: "inventory", targets: yield* receiver.drivers.inventory(route) };
     case "create":
       return { kind: "created", target: yield* receiver.drivers.create(route, command.request) };
+    case "recover":
+      return { kind: "created", target: yield* receiver.drivers.recover(route, command.request) };
     case "stop": {
       yield* receiver.drivers.stop(route, command.target);
       return { kind: "stopping" };

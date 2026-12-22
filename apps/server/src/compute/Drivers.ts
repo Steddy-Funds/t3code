@@ -168,6 +168,9 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     row.expiresAtMs > startedAt - KEEP_ENDED_MS;
   const managed = new Map(saved.sandboxes.filter(kept).map((row) => [row.targetId, row]));
   const claims = new Map(saved.claims.filter(kept).map((claim) => [claim.name, claim]));
+  /** Marks of creates this server is still waiting for. */
+  const creating = new Set<string>();
+  const recovering = yield* Semaphore.make(1);
   const save = Effect.suspend(() =>
     writeSaved({ sandboxes: [...managed.values()], claims: [...claims.values()] }),
   ).pipe(
@@ -480,6 +483,59 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       : Effect.fail(failure("denied", "generation"));
   };
 
+  const targetOf = (
+    { adapter: { environmentId, provider } }: ComputeRoute,
+    { targetId, generation, adapterId, resourceId, product, expiresAtMs, cost }: Managed,
+    row: SandboxRow,
+  ) =>
+    ({
+      kind: "sandbox",
+      targetId,
+      generation,
+      adapterId,
+      environmentId,
+      provider,
+      resourceId,
+      product,
+      name: row.name.trim().slice(0, 256) || resourceId,
+      status: row.status,
+      channelReady: false,
+      connection: "connecting",
+      managed: true,
+      lastPingAtMs: null,
+      expiresAtMs,
+      sample: null,
+      cost,
+    }) satisfies ComputeSandboxTarget;
+
+  /** From here on the sandbox is T3's own, until it ends. */
+  const adopt = Effect.fn("ComputeDrivers.adopt")(function* (
+    route: ComputeRoute,
+    worker: WorkerBundle,
+    row: SandboxRow,
+    { product, expiresAtMs, cost }: Pick<Managed, "product" | "expiresAtMs" | "cost">,
+  ) {
+    const { adapterId } = route.adapter;
+    const { resourceId, createdAt } = row;
+    const targetId = ComputeTargetId.make(fingerprint([adapterId, resourceId]));
+    const sandbox: Managed = {
+      adapterId,
+      targetId,
+      generation: (managed.get(targetId)?.generation ?? 0) + 1,
+      resourceId,
+      createdAt,
+      product,
+      expiresAtMs,
+      cost,
+    };
+    managed.set(targetId, sandbox);
+    if (row.claim) claims.delete(row.claim);
+    yield* expire(sandbox);
+    yield* save;
+    yield* open(sandbox, worker, row);
+    return targetOf(route, sandbox, row);
+  });
+
   if (options.worker)
     for (const sandbox of managed.values())
       if (sandbox.expiresAtMs > startedAt) yield* open(sandbox, options.worker, null);
@@ -549,11 +605,12 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     }),
 
     create: Effect.fn("ComputeDrivers.create")(function* (route, input) {
-      const { adapterId, environmentId, provider: kind } = route.adapter;
+      const { adapterId } = route.adapter;
       yield* stored;
       const provider = yield* supported(route, "create");
       if (!options.worker || input.adapterId !== adapterId)
         return yield* failure("unsupported_surface", "provider");
+      const mark = provider.mark(input.operationId);
       const now = yield* Clock.currentTimeMillis;
       const expiresAtMs = Math.min(input.validUntilMs, now + input.ttlSeconds * 1000);
       const ttlSeconds = Math.floor((expiresAtMs - now) / 1000);
@@ -562,6 +619,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       // Has it at hand by the time that the sandbox runs.
       if (provider.local) yield* options.node(hostBuild).pipe(Effect.ignore, Effect.forkIn(scope));
       let sent = false;
+      creating.add(mark);
       const row = yield* provider
         .create(input, ttlSeconds, (name) =>
           Effect.gen(function* () {
@@ -584,43 +642,58 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
               ? failure("unavailable", "quota")
               : error,
           ),
+          Effect.ensuring(Effect.sync(() => creating.delete(mark))),
         );
-      const targetId = ComputeTargetId.make(fingerprint([adapterId, row.resourceId]));
-      const sandbox: Managed = {
-        adapterId,
-        targetId,
-        generation: (managed.get(targetId)?.generation ?? 0) + 1,
-        resourceId: row.resourceId,
-        createdAt: row.createdAt,
+      return yield* adopt(route, options.worker, row, {
         product: input.product,
         expiresAtMs,
         cost,
-      };
-      managed.set(targetId, sandbox);
-      if (row.claim) claims.delete(row.claim);
-      yield* expire(sandbox);
-      yield* save;
-      yield* open(sandbox, options.worker, row);
-      return {
-        kind: "sandbox",
-        targetId,
-        generation: sandbox.generation,
-        adapterId,
-        environmentId,
-        provider: kind,
-        resourceId: row.resourceId,
-        product: input.product,
-        name: row.name.trim().slice(0, 256) || row.resourceId,
-        status: row.status,
-        channelReady: false,
-        connection: "connecting",
-        managed: true,
-        lastPingAtMs: null,
-        expiresAtMs,
-        sample: null,
-        cost,
-      } satisfies ComputeSandboxTarget;
+      });
     }, Effect.uninterruptible),
+
+    recover: Effect.fn("ComputeDrivers.recover")(function* (route, input) {
+      yield* stored;
+      const provider = yield* supported(route, "create");
+      const { worker } = options;
+      const { adapterId, product, operationId } = input;
+      if (!worker || adapterId !== route.adapter.adapterId)
+        return yield* failure("unsupported_surface", "provider");
+      const mark = provider.mark(operationId);
+      const none = failure("not_found", "provider");
+      const look = Effect.gen(function* () {
+        if (creating.has(mark)) return yield* failure("busy", "provider");
+        const row = (yield* provider.list).find((row) => row.claim === mark);
+        const claim = claims.get(mark);
+        if (!row) return yield* claim ? none : Effect.succeed(null);
+        const known = managed.get(ComputeTargetId.make(fingerprint([adapterId, row.resourceId])));
+        const mine = known?.createdAt === row.createdAt ? known : null;
+        if (!mine && !claim) return yield* failure("unavailable", "generation");
+        if (ENDED.has(row.status)) return null;
+        if (row.product !== product) return yield* failure("unavailable", "protocol");
+        const expiresAtMs = mine?.expiresAtMs ?? claim?.expiresAtMs ?? 0;
+        const cost = mine?.cost ?? (yield* provider.quote(input, expiresAtMs));
+        if (!mine) return yield* adopt(route, worker, row, { product, expiresAtMs, cost });
+        return targetOf(route, mine, row);
+      }).pipe(recovering.withPermits(1), Effect.uninterruptible);
+      const found = yield* look.pipe(
+        Effect.retry({
+          while: ({ code }) => code === "not_found",
+          times: 5,
+          schedule: Schedule.spaced("1 second"),
+        }),
+        Effect.tapError(({ code }) => {
+          const claim = claims.get(mark);
+          return code === "not_found" && claim
+            ? haltClaimed(claim).pipe(
+                Effect.retry({ times: 90, schedule: Schedule.spaced("10 seconds") }),
+                Effect.ignore,
+                Effect.forkIn(scope),
+              )
+            : Effect.void;
+        }),
+      );
+      return found ?? (yield* none);
+    }),
 
     stop: Effect.fn("ComputeDrivers.stop")(function* (route, target) {
       yield* stored;

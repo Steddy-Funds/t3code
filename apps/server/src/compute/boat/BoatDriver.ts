@@ -118,6 +118,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
         validUntilMs: expiresAtMs,
       };
     }),
+    mark: (operationId) => operationId,
     create: Effect.fn("BoatDriver.create")(function* ({ operationId, product }, ttlSeconds, claim) {
       const claimed = list.pipe(
         Effect.map((rows) => rows.filter((row) => row.claim === operationId)),

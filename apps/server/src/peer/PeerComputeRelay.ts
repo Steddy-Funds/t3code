@@ -239,6 +239,14 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
       if (result.kind !== "created") return yield* failure("unavailable", "protocol");
       return result.target;
     }),
+    recover: Effect.fn("PeerComputeRelay.recover")(function* (route, request) {
+      const result = yield* call(
+        envelope(route, { kind: "recover", request }),
+        route.adapter.linkId,
+      );
+      if (result.kind !== "created") return yield* failure("unavailable", "protocol");
+      return result.target;
+    }),
     stop: Effect.fn("PeerComputeRelay.stop")(function* (route, target) {
       const result = yield* call(envelope(route, { kind: "stop", target }), route.adapter.linkId);
       if (result.kind !== "stopping") return yield* failure("unavailable", "protocol");

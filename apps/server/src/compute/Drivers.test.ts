@@ -23,7 +23,7 @@ import * as Layer from "effect/Layer";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import type { ComputeRoute } from "./ComputePorts.ts";
-import { digest } from "./Core.ts";
+import { digest, ref } from "./Core.ts";
 import { make } from "./Drivers.ts";
 
 const environmentId = EnvironmentId.make("host");
@@ -498,6 +498,36 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       yield* called(`sbx --no-input stop ${name} --json`, before);
       for (const call of (yield* calls).slice(before))
         if (call !== `sbx --no-input stop ${name} --json`) assert.match(call, READ_ONLY);
+    }),
+  );
+
+  it.effect("takes over the sandbox of a create without an answer, or says there is none", () =>
+    Effect.gen(function* () {
+      const { start, calls, write } = yield* host();
+      yield* write("lost", "");
+      const input = yield* provision("sbx");
+      yield* Effect.gen(function* () {
+        const drivers = yield* start;
+        const lost = yield* failed(drivers.create(yield* routeTo(drivers, "sbx"), input));
+        assert.equal(lost.code, "outcome_unknown");
+      }).pipe(Effect.scoped);
+      const drivers = yield* start;
+      const route = yield* routeTo(drivers, "sbx");
+      const none = { code: "not_found", reason: "provider" } as const;
+      const never = { ...input, operationId: ComputeOperationId.make("never sent") };
+      assert.deepEqual(yield* failed(drivers.recover(route, never)), none);
+      const [target, again] = yield* Effect.all(
+        [drivers.recover(route, input), drivers.recover(route, input)],
+        { concurrency: 2 },
+      );
+      assert.deepInclude(target, { resourceId: "sb-new", generation: 1, managed: true });
+      assert.deepEqual(ref(again), ref(target));
+      assert.equal((yield* calls).filter((call) => call.includes(" create ")).length, 1);
+      yield* write("refuse", "");
+      yield* write("sbx.json", []);
+      const second = { ...input, operationId: ComputeOperationId.make("create-2") };
+      assert.equal((yield* failed(drivers.create(route, second))).code, "outcome_unknown");
+      assert.deepEqual(yield* failed(drivers.recover(route, second)), none);
     }),
   );
 

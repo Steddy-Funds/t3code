@@ -161,6 +161,7 @@ export const makeWorkers = Effect.gen(function* () {
     enrolled: () => Effect.succeed(adapter),
     inventory: () => inventory,
     create: denied,
+    recover: denied,
     stop: denied,
     channel: (_, target) => {
       const worker = workers.find((candidate) => sameTarget(candidate.target, target));

@@ -86,6 +86,7 @@ export const makeSbx = Effect.fn("SbxDriver.make")(function* (command: string) {
         quota: resources,
       };
     }),
+    mark: sandboxName,
     create: Effect.fn("SbxDriver.create")(function* ({ operationId, resources }, _ttl, claim) {
       // Any process inside could open pages in the user's own browser. Only this host setting stops it.
       const browser = yield* sbx(["settings", "get", "browser.enabled", "--json"]);

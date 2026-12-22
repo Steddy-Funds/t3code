@@ -41,9 +41,11 @@ export interface SandboxProvider {
     input: ComputeProvision,
     expiresAtMs: number,
   ) => Effect.Effect<ComputeReuseCost, ComputeFailure>;
+  /** What `create` passes to `claim` for an operation. */
+  readonly mark: (operationId: ComputeOperationId) => string;
   /**
    * `claim` must succeed before anything is sent, with a mark that no other sandbox has and that
-   * the listing reports. A sandbox whose create gets no answer is found and stopped by it.
+   * the listing reports. A sandbox whose create gets no answer is found by it.
    */
   readonly create: (
     input: ComputeProvision,

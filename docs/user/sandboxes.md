@@ -69,7 +69,7 @@ A cube in the header shows that the thread is in a sandbox, and the thread detai
 
 After a restart or a dropped connection, T3 Code reconnects to a sandbox that still runs, and a message you send meanwhile waits a moment for it. A sandbox that stopped isn't started again: see [When a sandbox ends](#when-a-sandbox-ends).
 
-Pages the agent serves on `localhost` in the sandbox open in the [built-in browser](./browser.md) of the desktop and mobile apps. When the agent restarts its server, open the page in a new tab.
+Pages the agent serves on `localhost` in the sandbox open in the [built-in browser](./browser.md). In the desktop and mobile apps, open the page in a new tab after the agent restarts its server.
 
 ## Let agents move themselves
 
@@ -81,7 +81,7 @@ If the move fails, the thread stays on your machine and the agent tells you why.
 
 - **Your machine's copy stays as it was.** The Files and Changes panels say so and show that copy only when you open it. To get the agent's work, [bring its commits out](#bring-commits-out). **Open in** is hidden until the thread returns. A link to a text file the agent made in the sandbox opens it from there on the web and desktop, read-only.
 - **No system packages.** Commands run without `sudo` or Docker, so install tools inside the project or your home folder there.
-- **No built-in browser on the web.** While a thread is in a sandbox, its browser works only in the desktop and mobile apps. Moving a thread into a sandbox closes the browser tabs it has open on the T3 Code server.
+- **A separate browser on the web.** On the web, each browser tab of a thread in a sandbox starts signed out, whatever profile you pick. It opens the sandbox's pages and public sites, but no files from your machine and no sites on your private network. Moving a thread into or out of a sandbox closes the browser tabs it has open on the T3 Code server.
 - **A restart of T3 Code ends running commands.** So does a lost connection. Files and commits stay, but commands, dev servers, and terminals in the sandbox end. The agent hears about it with your next message and can start them again. Docker Sandboxes also stops a sandbox about 30 seconds after T3 Code quits.
 - **No rewind.** A thread in a sandbox can't go back to an earlier message.
 

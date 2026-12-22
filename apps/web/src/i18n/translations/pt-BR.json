@@ -6306,6 +6306,7 @@
   "0f8bee1d8602ddf7": "Reconectar",
   "42ca532c7d78db39": "Não foi possível redimensionar a viewport do navegador",
   "1559aff73eae2b24": "Não foi possível carregar as configurações salvas do navegador.",
+  "3c9926a06238b6ac": "Enquanto este thread estiver em um sandbox, o navegador dele não pode abrir arquivos da sua máquina.",
   "34c59c18996e6305": "O navegador integrado não está disponível neste runtime.",
   "1045cbe6ba1ca0f2": "Não é possível abrir links.",
   "d59edc0d2a9000c6": [
@@ -25235,7 +25236,6 @@
   "b0e6a3f41db36fc2": "Outra alteração de sandbox está em andamento. Tente novamente em instantes.",
   "6275f3b4d0a1be3c": "Isso não existe mais.",
   "ca525ade4402ab9c": "O servidor recusou estes valores.",
-  "cf66581e95952b35": "Enquanto este thread estiver em um sandbox, o navegador dele só funciona nos apps para desktop e celular.",
   "6a779efbb1b26851": [
     "localhost:",
     ["port"],
@@ -25291,6 +25291,7 @@
   ],
   "aa11731d51928f83": "Criar um sandbox",
   "a9f909a90c4ce91e": "A aba do navegador no servidor foi fechada",
+  "d0dc7335c9fca2b4": "Abra a página de novo para vê-la a partir do sandbox.",
   "537f89799a952b5b": ["Criar por ", ["price"]],
   "26aee86fba60817a": "Tipo de sandbox",
   "db26d851da457c37": "Nenhum outro thread pode usá-lo até o tempo acabar ou você liberá-lo.",

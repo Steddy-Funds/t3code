@@ -6186,6 +6186,7 @@
   "0f8bee1d8602ddf7": "Reconnect",
   "42ca532c7d78db39": "Unable to resize browser viewport",
   "1559aff73eae2b24": "Saved browser settings could not be loaded.",
+  "3c9926a06238b6ac": "While this thread is in a sandbox, its browser can't open files from your machine.",
   "34c59c18996e6305": "The integrated browser is unavailable in this runtime.",
   "1045cbe6ba1ca0f2": "Link opening is unavailable.",
   "d59edc0d2a9000c6": [
@@ -24910,7 +24911,6 @@
   "b0e6a3f41db36fc2": "Another sandbox change is in progress. Try again in a moment.",
   "6275f3b4d0a1be3c": "That no longer exists.",
   "ca525ade4402ab9c": "The server refused these values.",
-  "cf66581e95952b35": "While this thread is in a sandbox, its browser works only in the desktop and mobile apps.",
   "6a779efbb1b26851": [
     "localhost:",
     ["port"],
@@ -24959,6 +24959,7 @@
   "094f10000dc041fc": ["At most ", ["total"], ": ", ["hourly"], " an hour for ", ["duration"]],
   "aa11731d51928f83": "Create a sandbox",
   "a9f909a90c4ce91e": "The browser tab on the server was closed",
+  "d0dc7335c9fca2b4": "Open the page again to see it from the sandbox.",
   "537f89799a952b5b": ["Create for ", ["price"]],
   "26aee86fba60817a": "Kind of sandbox",
   "db26d851da457c37": "No other thread can use it until the time is up or you release it.",

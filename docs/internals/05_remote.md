@@ -72,6 +72,11 @@ through `/api/preview/tunnel` on the environment's own origin:
   listeners serve only connections the system attributes to the current OS user (`/proc/net/tcp`
   on Linux, `lsof` on macOS), and a connection whose owner cannot be read is refused. On Windows
   the listeners do not check the owner.
+- **The server's browser reaches a sandbox the same way.** A tab of a sandboxed thread gets a browser
+  context of its own, in a Chrome apart from the one that holds the profiles, behind a proxy of its
+  own: loopback names go through the tunnel's checks to that sandbox, and of the rest only public
+  addresses connect. Never give such a tab a context that can also reach this machine: one
+  `localhost` cookie jar, or one missed address, would join the sandbox to it.
 
 ## Access and process ownership are separate
 

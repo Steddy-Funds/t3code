@@ -6306,6 +6306,7 @@
   "0f8bee1d8602ddf7": "Volver a conectar",
   "42ca532c7d78db39": "No se puede cambiar el tamaño del viewport",
   "1559aff73eae2b24": "No se pudieron cargar los ajustes guardados del navegador.",
+  "3c9926a06238b6ac": "Mientras este hilo esté en un sandbox, su navegador no puede abrir archivos de tu máquina.",
   "34c59c18996e6305": "El navegador integrado no está disponible en este entorno de ejecución.",
   "1045cbe6ba1ca0f2": "No se pueden abrir enlaces.",
   "d59edc0d2a9000c6": [
@@ -25232,7 +25233,6 @@
   "b0e6a3f41db36fc2": "Hay otro cambio de sandbox en curso. Inténtalo de nuevo en un momento.",
   "6275f3b4d0a1be3c": "Eso ya no existe.",
   "ca525ade4402ab9c": "El servidor rechazó estos valores.",
-  "cf66581e95952b35": "Mientras este hilo esté en un sandbox, su navegador solo funciona en las apps de escritorio y móvil.",
   "6a779efbb1b26851": [
     "localhost:",
     ["port"],
@@ -25288,6 +25288,7 @@
   ],
   "aa11731d51928f83": "Crear un sandbox",
   "a9f909a90c4ce91e": "Se cerró la pestaña del navegador en el servidor",
+  "d0dc7335c9fca2b4": "Vuelve a abrir la página para verla desde el sandbox.",
   "537f89799a952b5b": ["Crear por ", ["price"]],
   "26aee86fba60817a": "Tipo de sandbox",
   "db26d851da457c37": "Ningún otro hilo puede usarlo hasta que se acabe el tiempo o lo liberes.",

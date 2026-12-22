@@ -6369,6 +6369,7 @@
   "0f8bee1d8602ddf7": "Neu verbinden",
   "42ca532c7d78db39": "Größe des Browser-Viewports kann nicht geändert werden",
   "1559aff73eae2b24": "Gespeicherte Browsereinstellungen konnten nicht geladen werden.",
+  "3c9926a06238b6ac": "Solange dieser Thread in einer Sandbox läuft, kann sein Browser keine Dateien von deinem Rechner öffnen.",
   "34c59c18996e6305": "Der integrierte Browser ist in dieser Laufzeitumgebung nicht verfügbar.",
   "1045cbe6ba1ca0f2": "Links können nicht geöffnet werden.",
   "d59edc0d2a9000c6": [
@@ -25292,7 +25293,6 @@
   "b0e6a3f41db36fc2": "Eine andere Sandbox-Änderung läuft gerade. Versuche es gleich noch einmal.",
   "6275f3b4d0a1be3c": "Das existiert nicht mehr.",
   "ca525ade4402ab9c": "Der Server hat diese Werte abgelehnt.",
-  "cf66581e95952b35": "Solange dieser Thread in einer Sandbox läuft, funktioniert sein Browser nur in der Desktop- und der Mobil-App.",
   "6a779efbb1b26851": [
     "localhost:",
     ["port"],
@@ -25341,6 +25341,7 @@
   "094f10000dc041fc": ["Höchstens ", ["total"], ": ", ["hourly"], " pro Stunde für ", ["duration"]],
   "aa11731d51928f83": "Sandbox erstellen",
   "a9f909a90c4ce91e": "Der Browser-Tab auf dem Server wurde geschlossen",
+  "d0dc7335c9fca2b4": "Öffne die Seite erneut, um sie aus der Sandbox zu sehen.",
   "537f89799a952b5b": ["Für ", ["price"], " erstellen"],
   "26aee86fba60817a": "Art der Sandbox",
   "db26d851da457c37": "Kein anderer Thread kann sie verwenden, bis die Zeit um ist oder du sie freigibst.",

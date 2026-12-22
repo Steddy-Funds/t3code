@@ -21,7 +21,6 @@ import {
   readThreadPreviewState,
   reconcilePreviewServerSessions,
 } from "~/previewStateStore";
-import { SANDBOX_BROWSER_HINT } from "~/browser/previewRuntime";
 import { toastManager } from "~/components/ui/toast";
 import { isElectron } from "~/env";
 import { previewEnvironment } from "~/state/preview";
@@ -99,7 +98,7 @@ export function createPreviewSessionSyncAtom<EList = unknown, EEvents = unknown>
               id: `preview-sandboxed:${threadKey}`,
               type: "info",
               title: m(msg("The browser tab on the server was closed")),
-              description: m(SANDBOX_BROWSER_HINT),
+              description: m(msg("Open the page again to see it from the sandbox.")),
             }),
           );
         }

@@ -6341,6 +6341,7 @@
   "0f8bee1d8602ddf7": "Se reconnecter",
   "42ca532c7d78db39": "Impossible de redimensionner la fenêtre d’affichage du navigateur",
   "1559aff73eae2b24": "Impossible de charger les paramètres du navigateur enregistrés.",
+  "3c9926a06238b6ac": "Tant que ce fil est dans un bac à sable, son navigateur ne peut pas ouvrir les fichiers de votre machine.",
   "34c59c18996e6305": "Le navigateur intégré n’est pas disponible dans cet environnement d’exécution.",
   "1045cbe6ba1ca0f2": "L’ouverture de liens n’est pas disponible.",
   "d59edc0d2a9000c6": [
@@ -25340,7 +25341,6 @@
   "b0e6a3f41db36fc2": "Une autre modification du bac à sable est en cours. Réessayez dans un instant.",
   "6275f3b4d0a1be3c": "Cela n’existe plus.",
   "ca525ade4402ab9c": "Le serveur a refusé ces valeurs.",
-  "cf66581e95952b35": "Tant que ce fil est dans un sandbox, son navigateur ne fonctionne que dans les applications de bureau et mobile.",
   "6a779efbb1b26851": [
     "localhost:",
     ["port"],
@@ -25396,6 +25396,7 @@
   ],
   "aa11731d51928f83": "Créer un bac à sable",
   "a9f909a90c4ce91e": "L’onglet du navigateur sur le serveur a été fermé",
+  "d0dc7335c9fca2b4": "Rouvrez la page pour la voir depuis le bac à sable.",
   "537f89799a952b5b": ["Créer pour ", ["price"]],
   "26aee86fba60817a": "Type de bac à sable",
   "db26d851da457c37": "Aucun autre fil ne peut l’utiliser jusqu’à la fin de la durée ou jusqu’à ce que vous le libériez.",

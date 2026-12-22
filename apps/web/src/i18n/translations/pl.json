@@ -7028,6 +7028,7 @@
   "0f8bee1d8602ddf7": "Połącz ponownie",
   "42ca532c7d78db39": "Nie można zmienić rozmiaru viewportu przeglądarki",
   "1559aff73eae2b24": "Nie udało się wczytać zapisanych ustawień przeglądarki.",
+  "3c9926a06238b6ac": "Dopóki ten wątek jest w piaskownicy, jego przeglądarka nie może otwierać plików z Twojego komputera.",
   "34c59c18996e6305": "Zintegrowana przeglądarka jest niedostępna w tym środowisku uruchomieniowym.",
   "1045cbe6ba1ca0f2": "Otwieranie linków jest niedostępne.",
   "d59edc0d2a9000c6": [
@@ -26944,7 +26945,6 @@
   "b0e6a3f41db36fc2": "Trwa inna zmiana piaskownicy. Spróbuj ponownie za chwilę.",
   "6275f3b4d0a1be3c": "To już nie istnieje.",
   "ca525ade4402ab9c": "Serwer odrzucił te wartości.",
-  "cf66581e95952b35": "Dopóki ten wątek jest w piaskownicy, jego przeglądarka działa tylko w aplikacji desktopowej i mobilnej.",
   "6a779efbb1b26851": [
     "localhost:",
     ["port"],
@@ -27004,6 +27004,7 @@
   ],
   "aa11731d51928f83": "Utwórz piaskownicę",
   "a9f909a90c4ce91e": "Karta przeglądarki na serwerze została zamknięta",
+  "d0dc7335c9fca2b4": "Otwórz stronę ponownie, aby zobaczyć ją z piaskownicy.",
   "537f89799a952b5b": ["Utwórz za ", ["price"]],
   "26aee86fba60817a": "Rodzaj piaskownicy",
   "db26d851da457c37": "Żaden inny wątek nie może jej używać, dopóki nie minie czas albo jej nie zwolnisz.",

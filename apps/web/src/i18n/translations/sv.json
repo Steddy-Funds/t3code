@@ -6259,6 +6259,7 @@
   "0f8bee1d8602ddf7": "Återanslut",
   "42ca532c7d78db39": "Det gick inte att ändra storlek på webbläsarens visningsyta",
   "1559aff73eae2b24": "Sparade webbläsarinställningar kunde inte läsas in.",
+  "3c9926a06238b6ac": "Medan den här tråden är i en sandlåda kan dess webbläsare inte öppna filer från din dator.",
   "34c59c18996e6305": "Den integrerade webbläsaren är inte tillgänglig i den här körmiljön.",
   "1045cbe6ba1ca0f2": "Det går inte att öppna länkar.",
   "d59edc0d2a9000c6": [
@@ -25049,7 +25050,6 @@
   "b0e6a3f41db36fc2": "En annan ändring av sandlådan pågår. Försök igen om en stund.",
   "6275f3b4d0a1be3c": "Det finns inte längre.",
   "ca525ade4402ab9c": "Servern godtog inte värdena.",
-  "cf66581e95952b35": "Medan den här tråden är i en sandbox fungerar dess webbläsare bara i skrivbords- och mobilappen.",
   "6a779efbb1b26851": [
     "localhost:",
     ["port"],
@@ -25098,6 +25098,7 @@
   "094f10000dc041fc": ["Högst ", ["total"], ": ", ["hourly"], " per timme i ", ["duration"]],
   "aa11731d51928f83": "Skapa en sandlåda",
   "a9f909a90c4ce91e": "Webbläsarfliken på servern stängdes",
+  "d0dc7335c9fca2b4": "Öppna sidan igen för att se den från sandlådan.",
   "537f89799a952b5b": ["Skapa för ", ["price"]],
   "26aee86fba60817a": "Typ av sandlåda",
   "db26d851da457c37": "Ingen annan tråd kan använda den förrän tiden är ute eller du släpper den.",

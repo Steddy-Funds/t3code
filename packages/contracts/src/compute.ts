@@ -496,6 +496,8 @@ export const ComputeBindingStatus = Schema.Struct({
   /** Only `compute.binding` returns the fields below. */
   targetName: Schema.optionalKey(Id),
   adapterName: Schema.optionalKey(Id),
+  /** When the provider ends the sandbox. Absent for one that isn't made for a time. */
+  expiresAtMs: Schema.optionalKey(PositiveInt),
   holds: Schema.optionalKey(Schema.Array(ComputeHold)),
   /** T3 stopped the thread's sandbox itself: nobody used it, or the thread was settled. */
   stoppedByT3: Schema.optionalKey(

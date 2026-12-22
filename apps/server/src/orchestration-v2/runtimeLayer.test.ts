@@ -498,6 +498,7 @@ const layerManagedProjectFoldersNoop = Layer.succeed(ManagedProjectFolders.Manag
 });
 
 const layerThreadLaunchBase = ThreadLaunchService.layer.pipe(
+  Layer.provide(layerUnbound),
   Layer.provide(
     Layer.mergeAll(
       layerProjectSetupScriptRunnerNoScript,

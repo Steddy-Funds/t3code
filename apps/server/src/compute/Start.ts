@@ -94,6 +94,7 @@ const createProblem = (
   if (code === "denied" && reason === "provider")
     return { reason: "needs_setting", command: "sbx settings set browser.enabled false" };
   if (code === "unsupported_surface" && reason === "provider") return { reason: "not_running" };
+  if (reason === "signed_out") return { reason: "signed_out" };
   if (code === "unavailable")
     return { reason: reason === "quota" && provider === "sbx" ? "not_running" : "no_answer" };
   return { reason: refused(error) ? "other" : "no_answer" };

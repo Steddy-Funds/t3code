@@ -1016,6 +1016,8 @@ export class ProviderAdapterV2 extends Context.Service<
     readonly driver: ProviderDriverKind;
     /** Absent unless this adapter can disable native workspace access before startup. */
     readonly computeV1?: true;
+    /** Whether its login on this machine works in a sandbox session. Reads only. */
+    readonly computeSignIn?: Effect.Effect<boolean>;
     /**
      * Set when `openSession` rates the version the runtime reports at its handshake. The host then
      * skips its own check, which only knows the version from the last status probe.

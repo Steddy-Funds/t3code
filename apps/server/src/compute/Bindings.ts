@@ -133,11 +133,14 @@ export function bindings(
     const now = yield* Clock.currentTimeMillis;
     const connection = place && connectionOf(target, place, now);
     const stoppedByT3 = connection === "stopped" ? yield* stopOf(store, place!) : null;
+    const adapter = target && (yield* store.adapters.get(target.adapterId))?.value;
     return {
       ...status,
       ...(connection && { connection }),
       ...(stoppedByT3 && { stoppedByT3 }),
       ...(target && { targetName: target.name }),
+      ...(adapter && { adapterName: adapter.name }),
+      ...(target?.expiresAtMs && { expiresAtMs: target.expiresAtMs }),
       ...(holds.length && { holds }),
     };
   }, publicResult);

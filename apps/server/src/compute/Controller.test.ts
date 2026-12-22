@@ -868,7 +868,9 @@ it.effect(
       assert.equal((yield* store.holds.get(active.holdId))?.value.state, "draining");
       assert.equal((yield* store.holds.get(unused.holdId))?.value.state, "released");
       assert.equal((yield* store.holds.get(theirs.holdId))?.value.state, "held");
-      assert.equal((yield* service.inventory(admin)).items[0]?.distinctThreads, 2);
+      const [item] = (yield* service.inventory(admin)).items;
+      assert.equal(item?.distinctThreads, 2);
+      assert.sameMembers([...item!.threadIds], [threadId, otherId]);
       yield* settle(5, null);
       const fresh = yield* service.place(owner, { ...request, clientRequestId: "new" });
       yield* settle(4, now);

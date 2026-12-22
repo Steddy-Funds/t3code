@@ -492,6 +492,7 @@ export const ComputeInventoryItem = Schema.Struct({
   reserved: ComputeResources,
   activeJobs: NonNegativeInt,
   distinctThreads: NonNegativeInt,
+  threadIds: Schema.Array(ThreadId),
   holds: Schema.Array(ComputeHold),
 });
 export type ComputeInventoryItem = typeof ComputeInventoryItem.Type;

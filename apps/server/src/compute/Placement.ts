@@ -134,6 +134,7 @@ function occupancy(observation: Observation, target: ComputeSandboxTarget) {
       !observation.adapters.some((a) => a.adapterId === target.adapterId && a.enabled),
     activeJobs: jobs.length,
     distinctThreads: owners.size,
+    threadIds: [...owners],
     holds,
     reserved: sumHolds(holds),
   };

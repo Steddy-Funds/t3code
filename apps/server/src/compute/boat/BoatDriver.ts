@@ -1,17 +1,29 @@
-// Boat, through its signed-in CLI. `boat new` sends its request once, without an idempotency key, so
+// Boat, through its CLI, as the account that `env` names, or else as the CLI's own. `boat new` sends its request once, without an idempotency key, so
 // a create carries our operation ID as a label: a lost answer is looked up by it, never sent again.
-import type { ComputeSandboxTarget } from "@t3tools/contracts";
-import { isCommandAvailable } from "@t3tools/shared/shell";
+import {
+  ComputeFailure,
+  type ComputeProviderCheck,
+  type ComputeSandboxTarget,
+  type ComputeSize,
+  NonNegativeInt,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 
 import * as ProcessRunner from "../../processRunner.ts";
 import { failure } from "../Core.ts";
-import { sandboxName, type SandboxProvider, type SandboxRow } from "../SandboxProvider.ts";
+import {
+  isInstalled,
+  sandboxName,
+  type SandboxProvider,
+  type SandboxRow,
+} from "../SandboxProvider.ts";
 
 const LABEL = "t3Operation";
 const GIB = 1024 ** 3;
@@ -32,6 +44,10 @@ export const boatSize = (product: string) => {
   return { cpuMillicores, memoryBytes };
 };
 
+const SIZES: ReadonlyArray<ComputeSize> = Object.entries(TYPES).map(
+  ([product, { hourlyMicros, ...size }]) => ({ product, size, hourlyMicros }),
+);
+
 const Sandbox = Schema.Struct({
   id: Schema.String.check(Schema.isPattern(/^bx_[23456789abcdefghjkmnpqrstuvwxyz]{8}$/)),
   name: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -46,11 +62,51 @@ const Listing = Schema.Struct({
     Schema.Struct({ nextCursor: Schema.NullOr(Schema.String), hasMore: Schema.Boolean }),
   ),
 });
-const Limits = Schema.Struct({ nextStartDollars: Schema.Number });
-const Refusal = Schema.Struct({ event: Schema.Literal("error"), status: Schema.Number });
+const Limits = Schema.Struct({
+  /** Null when nothing can start now, whatever `canStart` says. */
+  nextStartDollars: Schema.NullOr(Schema.Number),
+  startWindowFull: Schema.optionalKey(
+    Schema.NullOr(Schema.Struct({ freesAt: Schema.optionalKey(Schema.NullOr(Schema.String)) })),
+  ),
+  starts: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Struct({
+        unlimited: Schema.optionalKey(Schema.Boolean),
+        day: Schema.optionalKey(
+          Schema.NullOr(
+            Schema.Struct({ remaining: Schema.optionalKey(Schema.NullOr(NonNegativeInt)) }),
+          ),
+        ),
+      }),
+    ),
+  ),
+  canStart: Schema.optionalKey(Schema.Boolean),
+  activeSandboxes: Schema.optionalKey(Schema.Number),
+  maxActiveSandboxes: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+  machineTypes: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ type: Schema.String, available: Schema.Boolean })),
+  ),
+  planIncluded: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Struct({ vmHoursRemaining: Schema.optionalKey(Schema.NullOr(Schema.Finite)) }),
+    ),
+  ),
+});
+const Status = Schema.Struct({
+  account: Schema.Struct({
+    signedIn: Schema.Boolean,
+    identifier: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  }),
+});
+const Refusal = Schema.Struct({
+  event: Schema.Literal("error"),
+  code: Schema.optionalKey(Schema.String),
+  status: Schema.optionalKey(Schema.Number),
+});
 
 const readListing = Schema.decodeEffect(Schema.fromJsonString(Listing));
 const readLimits = Schema.decodeEffect(Schema.fromJsonString(Limits));
+const readStatus = Schema.decodeEffect(Schema.fromJsonString(Status));
 const readRefusal = Schema.decodeEffect(Schema.fromJsonString(Refusal));
 
 const STATUS: Record<string, ComputeSandboxTarget["status"]> = {
@@ -76,6 +132,23 @@ const rowOf = ({ id, name, state, type, createdAt, labels }: typeof Sandbox.Type
   claim: labels?.[LABEL] ?? null,
 });
 
+/**
+ * When the plan has starts again, if all it includes are used. Null: Boat doesn't say. Past those,
+ * Boat may charge for the start itself, which no quote covers.
+ */
+const startsAgainAtMs = ({ nextStartDollars, startWindowFull }: typeof Limits.Type) => {
+  if (nextStartDollars === 0 && !startWindowFull) return undefined;
+  const at = Option.map(DateTime.make(startWindowFull?.freesAt ?? ""), DateTime.toEpochMillis);
+  return Option.getOrNull(at);
+};
+
+const noStarts = (againAtMs: number | null) =>
+  new ComputeFailure({
+    code: "busy",
+    reason: "rate",
+    ...(againAtMs !== null && { startsAgainAtMs: againAtMs }),
+  });
+
 const protocol = () => failure("unavailable", "protocol");
 
 /**
@@ -84,7 +157,20 @@ const protocol = () => failure("unavailable", "protocol");
  */
 const STEADY_LINE = "modprobe tcp_bbr && sysctl -w net.ipv4.tcp_congestion_control=bbr";
 
-export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string) {
+/** One account, whose key only ever reaches the CLI by its environment. */
+export const boatAccount = (folder: string, key: string): NodeJS.ProcessEnv => ({
+  XDG_CONFIG_HOME: folder,
+  BOAT_API_KEY: key,
+  // What the server's own environment says is about the machine's account.
+  BOAT_ORG: undefined,
+  BOAT_KEY_FILE: undefined,
+  BOAT_PRIVATE_KEY: undefined,
+});
+
+export const makeBoat = Effect.fn("BoatDriver.make")(function* (
+  command: string,
+  env?: NodeJS.ProcessEnv,
+) {
   const runner = yield* ProcessRunner.ProcessRunner;
   const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
   const boat = Effect.fnUntraced(function* (args: ReadonlyArray<string>, timeout?: "2 minutes") {
@@ -92,6 +178,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
       .run({
         command,
         args: ["--no-update", "--json", ...args],
+        env,
         timeout: timeout ?? "10 seconds",
       })
       .pipe(Effect.mapError(() => failure("unavailable", "provider")));
@@ -108,10 +195,79 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
     return listing.sandboxes.map(rowOf);
   });
 
+  const limits = Effect.suspend(() => boat(["limits", "--all"])).pipe(
+    Effect.flatMap((text) => readLimits(text).pipe(Effect.mapError(protocol))),
+  );
+
+  const check = Effect.gen(function* () {
+    const [plan, { account }] = yield* Effect.all(
+      [
+        limits,
+        boat(["status"]).pipe(
+          Effect.flatMap((text) => readStatus(text).pipe(Effect.mapError(protocol))),
+        ),
+      ],
+      { concurrency: 2 },
+    );
+    if (!account.signedIn) return yield* failure("unavailable", "signed_out");
+    const { maxActiveSandboxes: most, activeSandboxes = 0 } = plan;
+    const offered = new Map(plan.machineTypes?.map(({ type, available }) => [type, available]));
+    const againAtMs = startsAgainAtMs(plan);
+    const startsLeft = plan.starts?.unlimited ? null : plan.starts?.day?.remaining;
+    const checked: ComputeProviderCheck = {
+      ...(account.identifier && { account: account.identifier.slice(0, 256) }),
+      canStart:
+        plan.canStart === false || againAtMs !== undefined
+          ? 0
+          : typeof most === "number"
+            ? Math.max(0, Math.floor(most - activeSandboxes))
+            : null,
+      ...(againAtMs !== undefined && { startsAgainAtMs: againAtMs }),
+      ...(typeof startsLeft === "number" && { startsLeft }),
+      hoursLeft: plan.planIncluded?.vmHoursRemaining ?? null,
+      sizes: SIZES.map((size) =>
+        offered.get(size.product) === false ? { ...size, unavailable: true } : size,
+      ),
+    };
+    return checked;
+  });
+
+  // One string: the CLI hands it to the sandbox's shell, as `boat ssh ID "cd repo && npm test"`.
+  const shell: SandboxProvider["shell"] = ({ resourceId }, script) => ({
+    command,
+    args: ["--no-update", "ssh", resourceId, `sudo -n sh -c '${script.replaceAll("'", `'\\''`)}'`],
+    ...(env && { env }),
+  });
+
+  const first = yield* Semaphore.make(1);
+  let hasKey = false;
+  /**
+   * The first `boat ssh` on a machine makes its SSH key and says so on stdout, where the worker's
+   * frames belong. So the first one of this server comes here, where nobody reads that. `boat exec`
+   * needs no key and takes a second less.
+   */
+  const steadyLine = Effect.fnUntraced(function* (row: SandboxRow) {
+    const done = yield* Effect.gen(function* () {
+      if (hasKey) return false;
+      const { code } = yield* runner.run({ ...shell(row, STEADY_LINE), timeout: "20 seconds" });
+      return (hasKey = code === 0);
+    }).pipe(
+      first.withPermits(1),
+      Effect.orElseSucceed(() => false),
+    );
+    if (!done)
+      yield* boat(["exec", row.resourceId, "--", "sudo", "-n", "sh", "-c", STEADY_LINE]).pipe(
+        Effect.ignore,
+      );
+  });
+
   const provider: SandboxProvider = {
     label: "Boat",
     local: false,
-    available: isCommandAvailable(command).pipe(Effect.provideContext(services)),
+    available: isInstalled(command).pipe(Effect.provideContext(services)),
+    sizes: SIZES,
+    check,
+    room: (checked) => (checked ? (checked.canStart ?? Infinity) : 0),
     list,
     quote: Effect.fn("BoatDriver.quote")(function* (input, expiresAtMs) {
       const { product, resources, ttlSeconds, maxCostMicros, policyRevision } = input;
@@ -133,18 +289,10 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
       const claimed = list.pipe(
         Effect.map((rows) => rows.filter((row) => row.claim === operationId)),
       );
-      const [earlier, limits] = yield* Effect.all(
-        [
-          claimed,
-          boat(["limits", "--all"]).pipe(
-            Effect.flatMap((text) => readLimits(text).pipe(Effect.mapError(protocol))),
-          ),
-        ],
-        { concurrency: 2 },
-      );
+      const [earlier, plan] = yield* Effect.all([claimed, limits], { concurrency: 2 });
       if (earlier.length) return yield* failure("request_conflict", "idempotency");
-      // Past the plan's included starts, Boat charges for the start itself. No quote covers that.
-      if (limits.nextStartDollars > 0) return yield* failure("budget_exceeded", "cap");
+      const againAtMs = startsAgainAtMs(plan);
+      if (againAtMs !== undefined) return yield* noStarts(againAtMs);
       yield* claim(operationId);
       const answer = yield* runner
         .run({
@@ -165,6 +313,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
             "--name",
             sandboxName(operationId),
           ],
+          env,
           timeout: "5 minutes",
         })
         .pipe(Effect.option);
@@ -172,9 +321,9 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
         ? yield* readRefusal(answer.value.stdout.trim()).pipe(Effect.option)
         : Option.none();
       if (Option.isSome(refusal)) {
-        const { status } = refusal.value;
+        const { status = 0, code } = refusal.value;
         if (status === 401) return yield* failure("unavailable", "signed_out");
-        if (status === 429) return yield* failure("busy", "rate");
+        if (status === 429 || code === "rate_limited") return yield* noStarts(null);
         if (status >= 400 && status < 500 && status !== 408 && status !== 409)
           return yield* failure("unavailable", "quota");
       }
@@ -191,24 +340,13 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (command: string)
       );
       const [row] = rows;
       if (!row || rows.length > 1 || row.product !== product) return yield* lost;
-      yield* boat(["exec", row.resourceId, "--", "sudo", "-n", "sh", "-c", STEADY_LINE]).pipe(
-        Effect.ignore,
-      );
+      yield* steadyLine(row);
       return row;
     }),
     stop: ({ resourceId }) => boat(["stop", resourceId], "2 minutes").pipe(Effect.asVoid),
     put: (resourceId, from, to) =>
       boat(["files", "put", resourceId, from, to], "2 minutes").pipe(Effect.asVoid),
-    // One string: the CLI hands it to the sandbox's shell, as `boat ssh ID "cd repo && npm test"`.
-    shell: ({ resourceId }, script) => ({
-      command,
-      args: [
-        "--no-update",
-        "ssh",
-        resourceId,
-        `sudo -n sh -c '${script.replaceAll("'", `'\\''`)}'`,
-      ],
-    }),
+    shell,
   };
   return provider;
 });

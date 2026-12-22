@@ -24854,6 +24854,10 @@
   "aa6264e104264833": "No extra cost",
   "6d4ba75fa556904d": [["price"], " an hour"],
   "563850c207aad291": "Cost unknown",
+  "40b2764462ccfde8": "The provider’s plan has no starts left for now",
+  "6e943b057aa27f4a": [["provider"], "’s plan has no starts left for now"],
+  "6d4b9f13541464a6": ["The provider’s plan has no starts left until ", ["time"]],
+  "2bb698ac0cc15e41": [["provider"], "’s plan has no starts left until ", ["time"]],
   "2d2c2ccfd714000a": [["cpu"], " CPU · ", ["memory"], " GB memory · ", ["disk"], " GB disk"],
   "0fe5d3853d3ecbba": "Preparing",
   "595d9869a41b4e95": "Ready",
@@ -24981,38 +24985,7 @@
   "8e052dbae6bb304d": "How long",
   "a58f34fd5523a6b8": "Back",
   "98c4241702fd8c7f": "For",
-  "7d460f67fb1fbbd8": ["Sandboxes, ", ["machine"]],
-  "e6ff6b53d52bd4dd": "Needs administrator access",
   "b02f9542743cf457": [["provider"], " on ", ["machine"]],
-  "a774aa2c6c2279af": "Price an hour in dollars",
-  "750281e013db36cf": ["Remove the price for ", ["product"]],
-  "b9de7d14f4f74836": ["Price for ", ["sandbox"]],
-  "5254691684294cc0": "The spending limits have ended. Save a later date first.",
-  "71934d243cc4a326": "Save a price for it first.",
-  "b25fcb75ef8734b7": [
-    "You need administrator access to change this. Use the desktop app on",
-    " ",
-    {
-      "i": 1,
-      "k": "machine",
-      "v": "v"
-    },
-    ", or stop T3 Code there, run",
-    " ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "t3 serve"
-    },
-    " in a terminal, and open the pairing link it prints."
-  ],
-  "5f02563057861e1e": "Spend at most, $",
-  "0106f75485fdfd2b": "Until",
-  "f7ee9e475078ca3b": "Prices for new sandboxes, $ an hour",
-  "44d7289e095e99dd": "Save limits",
-  "5f97429c78186aba": "Create without asking",
-  "eac9f4d410183ab7": "Threads with full access, and the threads they start, can create sandboxes and work in them on their own, within the limits above.",
-  "dd244731761249f2": "sandbox compute docker boat budget spending cap price rates limits",
   "e5af8050272decd4": "Sandbox…",
   "9ea20e3d3433f19a": "What this thread may use",
   "1ccaa54d7ccba326": ["New sandboxes: ", ["products"]],
@@ -25091,7 +25064,6 @@
   "cd0b6f6d8b609d22": "Reserve…",
   "6449dae5aecc19fd": "Stop…",
   "27b769c70e767413": "Create a sandbox…",
-  "7b5c76d217b7e4da": "To create one, first turn on a provider and save spending limits.",
   "0d77317043269532": "Open Settings",
   "fbef88b9aac20aa4": "Folders",
   "9e3146a978674bd9": "Release",
@@ -25272,6 +25244,8 @@
   "ccf58550e32a948e": ["Sign in to ", ["provider"], " on ", ["machine"], "."],
   "025a19ff3bac49c1": [["provider"], " isn’t running"],
   "7c9f325323cb5878": ["Start it on ", ["machine"], "."],
+  "c279957cf44f0ac5": "The new sandbox didn’t answer",
+  "7e20f0bd77fe754d": "It was stopped. Try again to get another one.",
   "bddb7f75d22eff64": [["provider"], " didn’t answer"],
   "01ae4bc2f6ea0a9e": [["provider"], " needs a setting"],
   "58d3be25954cfaee": ["Run this on ", ["machine"], ":"],
@@ -25450,21 +25424,6 @@
   "1a92f659204eb689": ["Files saved ", ["time"]],
   "b640ef8bf9d50222": "Choose a sandbox…",
   "c64ef5b624fb8d22": "Until it stops",
-  "78393691b472db8e": ["In use now: ", ["resources"], "."],
-  "e3444d767a4de36f": [
-    [
-      "room",
-      "plural",
-      {
-        "one": ["Room for ", ["room"], " more of 2 CPU and 4 GB, the size a new thread gets."],
-        "other": ["Room for ", ["room"], " more of 2 CPU and 4 GB, the size a new thread gets."]
-      }
-    ]
-  ],
-  "7905ca568b9f699d": "Each thread you start gets its own, and you can pick another workspace for it.",
-  "2604cda6c76d03e0": "Turn on a provider above first.",
-  "89ea6e2e71785f09": "All sandboxes together",
-  "3745af77e98ed10f": "Start new threads in a sandbox",
   "19df0160cfbbce63": "Starting",
   "a21501dbf35f2d7b": "Running",
   "4231d44ca8366ed8": "Stopping",
@@ -25489,16 +25448,6 @@
   "16d131ad0de999e7": "Stop sandbox",
   "ecbe1d22c00cc6cf": "Not with several repositories",
   "655716f840c37b98": "There is no room right now. T3 Code tries to make some when you send a message.",
-  "77a11d7649e0ac84": "It takes no new sandboxes while you empty it.",
-  "ce2a43e717404483": "It takes no new sandboxes or threads. Quiet sandboxes are saved and stopped once their threads can go on at another provider.",
-  "971bd450daa3c22e": [
-    "Empty ",
-    {
-      "i": 1,
-      "k": "provider",
-      "v": "v"
-    }
-  ],
   "facb8dffcc1c485d": "Moved to another sandbox",
   "99b09728cd0f4bc6": "Its files came along. Commands and terminals in the old one ended.",
   "fec2c48214bc50ec": "The thread wasn’t moved",
@@ -25519,7 +25468,6 @@
   "1d943aa083cb9b14": "The provider is being emptied",
   "4f8dcb3b829c667c": [["provider"], " is being emptied"],
   "40850512b9d574cf": "It takes no new sandboxes.",
-  "bb4d0c3327ec1af6": "New threads start on the machine while you empty the provider above.",
   "b2ad7ce8c6cf5aab": "Not stopped: some of the work in that sandbox couldn’t be saved.",
   "31510330c09c50fd": "Stopping ends what these threads run in it. Their files are saved first, which can take 10 minutes for a large project. If something can’t be saved, the sandbox isn’t stopped and you decide.",
   "940d60ca8f6eb023": "everything it did there",
@@ -25658,5 +25606,158 @@
   "a64356a7bd1f1a4d": "Not saved, so these don’t come along either:",
   "9ebdff3b117e9934": "Not in the snapshot, so these are lost too:",
   "48d0946c736b25b0": "Save too…",
-  "75d13466f5e7b20b": "Move anyway"
+  "75d13466f5e7b20b": "Move anyway",
+  "25ac437b1efccbf7": ["Reconnect ", ["label"], " to set up its compute."],
+  "f8846cf90974c5de": "Connect an environment to set up its compute.",
+  "1385dbf1d12edecf": "Medium",
+  "fd5b7317e3d19217": "Any size inside the limits",
+  "41b4630ecbf9b06d": "Set up",
+  "151e72ceefa8aa93": [["provider"], " is added."],
+  "f7efa7d50fb2de34": ["Not installed on ", ["machine"]],
+  "20fb9b2fa519d081": "Already added",
+  "38ee56480b59a7aa": "Paid by the hour",
+  "848b0328bfb7edd9": ["Free, runs on ", ["machine"]],
+  "b164d69984171c0a": [
+    "Add a place where threads on ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " can get a sandbox."
+  ],
+  "bb17337ea2e3faf6": "Paste the key",
+  "57625397fb49833e": [["provider"], " API key"],
+  "7bf4c70d50dee034": "It works",
+  "69a884e0636c4ba8": ["Signed in as ", ["account"]],
+  "f6c830ff4428355f": [
+    [
+      "canStart",
+      "plural",
+      {
+        "one": [["canStart"], " more sandbox can start"],
+        "other": [["canStart"], " more sandboxes can start"]
+      }
+    ]
+  ],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": [["startsLeft"], " start left today"],
+        "other": [["startsLeft"], " starts left today"]
+      }
+    ]
+  ],
+  "d5cf3f6d1054309e": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " hour left"],
+        "other": [["hours"], " hours left"]
+      }
+    ]
+  ],
+  "b28af8797e3e77da": ["Price of ", ["size"], " an hour in dollars"],
+  "d4e24aeac2602b89": "How to install",
+  "c29443cf02d905d6": "Get a key",
+  "efaff85d7c31ee42": "Remove without saving",
+  "a8bace16c3342056": "Stop them and remove",
+  "a4581b9283039748": "Where new threads start without a sandbox.",
+  "83d8b9f8fb73587d": "Sizes",
+  "d0494b4567492de6": "Create without asking",
+  "c19d1699db180a09": "Any thread with full access may create these sizes, inside the limits.",
+  "a7d19562b84fd978": "Spend at most",
+  "d457710f6f112a21": "For 30 days",
+  "9f3e919446555b1d": "Spend at most, in dollars",
+  "e3896bae7f8c267a": "Type an amount",
+  "4a85326f9631445e": "Trying the account…",
+  "9842e2fb725a4e46": "Compute",
+  "383416192e8b9061": "Couldn't load compute settings",
+  "7227fa8bd55c5c1e": "New threads",
+  "7702859da7df6d12": "Use",
+  "6b58011d2ff3e275": "No compute yet",
+  "d82c3596fbd06735": "GB memory",
+  "56ecc0b266ef892a": "GB disk",
+  "39aa464fa7a9225f": "until",
+  "258f6af841a8ba4b": "This machine's sign-in",
+  "356b0e7ee6589a78": "Not in this account's plan",
+  "1715c10ed87db238": "an hour",
+  "aeb26bf6fcbadb8b": "Replace key",
+  "7a1900b7ac10f58e": ["Open ", ["label"]],
+  "993fea416f9d8fb2": ["Run this on ", ["machine"]],
+  "65b2bd09ed92bcab": ["Remove ", ["provider"], "?"],
+  "eb2e189946330783": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " sandbox still runs there."],
+        "other": [["count"], " sandboxes still run there."]
+      }
+    ]
+  ],
+  "7d59925d43e72a4e": ["Its API key is deleted from ", ["machine"], "."],
+  "d89380afe4ef3998": "You can add it again at any time.",
+  "5df1ea09c83e12e6": "sandbox compute docker boat api key account sign in budget spending cap price rates limits",
+  "820c3ac983ea2d1f": "API key saved",
+  "43298722f2bdead2": "This machine's sign-in",
+  "ecea0195303bda42": "Testing…",
+  "25399d867af4b902": "Test",
+  "44b35526644a4fe0": "Replace",
+  "d253b9898166cedc": "Change",
+  "f7d14c96c5d91e13": "Save",
+  "b9c3a5637be6f951": "Remove…",
+  "7a9fa34d83e55726": "Save",
+  "9afcb96d75abe0b7": ["Update T3 Code on ", ["machine"], " to use sandboxes"],
+  "8c3ded6b0f8a0bd9": "Loading providers",
+  "9cf75e036e699e58": ["Only an administrator of ", ["machine"], " can change this."],
+  "d578d82dac66005c": [
+    "Use the desktop app on ",
+    ["machine"],
+    ", or stop T3 Code there, run ",
+    ["command"],
+    " in a terminal, and open the pairing link it prints."
+  ],
+  "43727ec155766b43": "Start new threads in a sandbox",
+  "cc8f36aa90eb7829": "Turn on Create without asking for a provider first.",
+  "ba98f6a574e9b161": "Which provider to use",
+  "9f474e86422d0d00": ["Threads run on ", ["machine"], "."],
+  "fce902e315d66dac": "Docker Sandboxes is installed.",
+  "23b292c2d7668656": ["Limits for everything on ", ["machine"]],
+  "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " GB in use"],
+  "29acba70a10f0d09": "Type a number above 0",
+  "58f46a36b3d8d908": "In use together",
+  "794c049bf3ac60c1": "Memory, GB",
+  "13b22287749dc4a5": "Disk, GB",
+  "64346e96037cbfd4": ["Ended ", ["day"], ". No new sandboxes."],
+  "acbafc74a70c4e1c": [["spent"], " spent or reserved"],
+  "671f522bdabba151": "Last day",
+  "5c8aaae994c7aaa6": "Pick today or a later day",
+  "f302dd6801b4f249": "Longest run",
+  "54ec02b457afd686": "To create one, first add a compute provider.",
+  "9543493432101abc": "Free",
+  "94bc15c79340d20d": "No size turned on",
+  "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " spent"],
+  "7a8628f111077e3f": [["price"], " · ", ["spent"], " of ", ["cap"]],
+  "7e0ed517909cb10c": "Key expired or revoked",
+  "6ac112d1fd762a45": "Signed out",
+  "57a22d22bafcb893": "No answer",
+  "8721281582dcfc14": "Not running",
+  "dbc0086c962f29f7": "Not installed",
+  "bcf5d2b8ea0f4f9f": "Needs one setting",
+  "c39cf12adbdb25a9": ["one still being made (", ["machine"], ")"],
+  "989bb7fc96132d63": ["Stop these on the machine that made them first: ", ["sandboxes"]],
+  "5c28b49792e6fb96": [["provider"], " didn’t accept this key."],
+  "67dcd19023516c74": [["provider"], " didn’t accept this sign-in."],
+  "750a5e2194c6d8f4": [["provider"], " already uses this account."],
+  "e2ef5a4ac97fbcd5": "Another provider already uses this account.",
+  "3d41d78981c9996d": "Sandboxes still run there.",
+  "2c251a5b230cc4b9": "In this order",
+  "32e74876a2aadd64": "Cheapest first",
+  "873ccdd1042ae1dd": "Most room first",
+  "c41559fcf7726518": "Idle machines first",
+  "fbaa14665a8dfcca": ["Sets the limit for everything to ", ["cap"], ", until ", ["day"]],
+  "9a82e35c026be23f": ["Until ", ["day"], ", inside the ", ["cap"], " for everything"]
 }

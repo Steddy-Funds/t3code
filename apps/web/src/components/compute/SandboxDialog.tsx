@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   COMPUTE_APPROVAL_NOTE,
+  COMPUTE_NOT_SAVED,
   computeActions,
   computeApprovalFiles,
   computeLeftOutFile,
@@ -755,7 +756,7 @@ function CurrentSandbox({ threadRef, status, binding, go, onClose }: BoundProps)
               connection === "stopped" ? (
                 <T context="about files that are gone">Lost</T>
               ) : (
-                <T>Not saved</T>
+                m(COMPUTE_NOT_SAVED)
               )
             }
           >

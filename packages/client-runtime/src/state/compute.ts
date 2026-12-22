@@ -622,7 +622,7 @@ export function computeLeftOutFile({ path, reason, sizeBytes }: LeftOutFile, res
       return resolve(msg`${{ path }} (link out of the project)`);
     case "repository":
       return resolve(msg`${{ path }} (Git repository)`);
-    case undefined:
+    default:
       return path;
   }
 }

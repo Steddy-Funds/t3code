@@ -34,7 +34,6 @@ import { useQuietThreadShell } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { formatDayAwareTimestamp } from "~/timestampFormat";
-import { ThreadDetailsControl } from "../chat/ThreadDetailsControl";
 import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
   THREAD_DETAILS_PANEL_LABEL_CLASS,
@@ -60,7 +59,14 @@ import { SandboxView } from "./SandboxView";
 import { useSandboxRequest } from "./useSandboxRequest";
 
 /** What a sandboxed thread has to bring out, where other threads commit and push. */
-export function SandboxWork({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+export function SandboxWork({
+  threadRef,
+  onLeave,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  /** Closes what the rows stand in, before one of them opens something else. */
+  readonly onLeave?: (() => void) | undefined;
+}) {
   const gt = useGT();
   const allowed = useAtomValue(
     computeEnvironment.bringCommits.permissionAtom(threadRef.environmentId),
@@ -70,22 +76,24 @@ export function SandboxWork({ threadRef }: { readonly threadRef: ScopedThreadRef
   const { newCommits: count, uncommitted, branch, branchState, remote } = work;
   if (count > 0 || (remote !== null && branchState === "here"))
     return (
-      <ThreadDetailsControl
-        size="xs"
-        variant="ghost"
-        part="row"
+      <Button
+        size="sm"
+        className="w-full"
         disabled={!allowed}
-        onClick={() => openSandboxDialog(threadRef, "commits")}
+        onClick={() => {
+          onLeave?.();
+          openSandboxDialog(threadRef, "commits");
+        }}
       >
-        <UploadIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
-        <span className={THREAD_DETAILS_PANEL_LABEL_CLASS}>
+        <UploadIcon aria-hidden />
+        <span className="min-w-0 truncate">
           {count === 0
             ? gt`Push ${{ branch }}…`
             : remote === null
               ? gt`${plural({ count }, { one: part`Get ${{ count }} commit…`, other: part`Get ${{ count }} commits…` })}`
               : gt`${plural({ count }, { one: part`Push ${{ count }} commit…`, other: part`Push ${{ count }} commits…` })}`}
         </span>
-      </ThreadDetailsControl>
+      </Button>
     );
   return (
     <>
@@ -94,7 +102,7 @@ export function SandboxWork({ threadRef }: { readonly threadRef: ScopedThreadRef
           icon={<GitBranchIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />}
           action={
             branchState === "pushed" ? (
-              <AskForPullRequest threadRef={threadRef} branch={branch} />
+              <AskForPullRequest threadRef={threadRef} branch={branch} onLeave={onLeave} />
             ) : null
           }
         >
@@ -110,7 +118,10 @@ export function SandboxWork({ threadRef }: { readonly threadRef: ScopedThreadRef
             <Button
               variant="outline"
               size="xs"
-              onClick={() => writeHandoffToComposer(threadRef, { prompt: COMMIT_PROMPT })}
+              onClick={() => {
+                onLeave?.();
+                writeHandoffToComposer(threadRef, { prompt: COMMIT_PROMPT });
+              }}
             >
               <T>Ask the agent to commit</T>
             </Button>
@@ -133,7 +144,7 @@ function WorkRow({
   readonly children: ReactNode;
 }) {
   return (
-    <div className="flex min-h-8 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-1 text-xs">
+    <div className="flex min-h-8 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-1">
       <span className="flex min-w-0 max-w-full grow items-center gap-1.5 whitespace-nowrap">
         {icon}
         <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 text-ellipsis")}>
@@ -148,9 +159,11 @@ function WorkRow({
 function AskForPullRequest({
   threadRef,
   branch,
+  onLeave,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly branch: string;
+  readonly onLeave: (() => void) | undefined;
 }) {
   const thread = useQuietThreadShell(threadRef);
   const { number } = useThreadDisplayedPullRequest(
@@ -164,7 +177,10 @@ function AskForPullRequest({
     <Button
       variant="outline"
       size="xs"
-      onClick={() => writeHandoffToComposer(threadRef, { prompt: pullRequestPrompt(branch) })}
+      onClick={() => {
+        onLeave?.();
+        writeHandoffToComposer(threadRef, { prompt: pullRequestPrompt(branch) });
+      }}
     >
       <T>Ask for a pull request</T>
     </Button>

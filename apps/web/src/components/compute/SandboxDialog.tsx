@@ -1,20 +1,18 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   COMPUTE_APPROVAL_NOTE,
-  COMPUTE_NOT_SAVED,
   computeActions,
   computeApprovalFiles,
   computeLeftOutFile,
   computeMoving,
   computeProviderName,
   computeShortName,
-  computeWithheldLabel,
   formatMicros,
   grantableTargets,
   sameComputeTarget,
 } from "@t3tools/client-runtime/state/compute";
 import { computeTargetStatusLabel } from "@t3tools/client-runtime/state/compute-fleet";
-import { computeMoveNote } from "@t3tools/client-runtime/state/compute-start";
+import { computeMostCost } from "@t3tools/client-runtime/state/compute-start";
 import type {
   ComputeBinding,
   ComputeBindingStatus,
@@ -24,19 +22,19 @@ import type {
   ComputeInventory,
   ComputeMoveTo,
   ComputeSandboxTarget,
-  ComputeSnapshotPage,
   EnvironmentId,
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
-import { T, useGT, useMessages, Var, plural, part } from "gt-react";
+import { T, useGT, useMessages, plural, part } from "gt-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import {
   computeAdminAtom,
   computeEnvironment,
-  type openSandboxDialog,
   sandboxDialog,
+  type SandboxDialogStep,
+  useNewSandboxChoices,
   useSandboxHostName,
 } from "~/state/compute";
 import { useClientSettings } from "~/hooks/useSettings";
@@ -47,21 +45,19 @@ import { formatDateTimeTimestamp } from "~/timestampFormat";
 import { DialogWindow } from "../DialogWindow";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { Checkbox } from "../ui/checkbox";
 import { Dialog, DialogPopup } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
 import { GrantForm, type GrantPreset, SandboxAccess } from "./SandboxAccess";
+import { SandboxCard, SandboxStanding } from "./SandboxCard";
 import { SandboxCommits } from "./SandboxCommits";
 import { CreateSandboxForm, ReserveSandboxForm } from "./SandboxSpend";
 import { newSandboxes, takesNew } from "./sandbox.logic";
 import { SandboxStart, useSandboxStart } from "./SandboxStart";
 import {
-  SandboxMoveActions,
-  SandboxNote,
-  SandboxState,
+  LastSaved,
   SaveToo,
   useSandboxSnapshot,
-  useSaveProblem,
+  Withheld,
 } from "./SandboxStatus";
 import { SandboxTargets } from "./SandboxTargets";
 import { Fact, SandboxName, SandboxView } from "./SandboxView";
@@ -79,9 +75,13 @@ type Step =
       readonly exceptions: ComputeCaptureExceptions;
       readonly back: Step;
     }
+  | { readonly kind: "new" }
   | { readonly kind: "move" }
   | { readonly kind: "return" }
   | { readonly kind: "commits" };
+
+const stepOf = (step: SandboxDialogStep): Step =>
+  typeof step === "string" ? { kind: step } : { ...step, back: { kind: "overview" } };
 
 interface StepProps {
   readonly threadRef: ScopedThreadRef;
@@ -99,7 +99,7 @@ export function SandboxDialogHost() {
     <DialogWindow key={request.id} onWindowClosed={close}>
       <SandboxDialog
         threadRef={request.threadRef}
-        initial={request.step ?? "overview"}
+        initial={request.step ? stepOf(request.step) : { kind: "overview" }}
         onClose={close}
       />
     </DialogWindow>
@@ -112,14 +112,12 @@ function SandboxDialog({
   onClose,
 }: {
   readonly threadRef: ScopedThreadRef;
-  readonly initial: NonNullable<Parameters<typeof openSandboxDialog>[1]> | "overview";
+  readonly initial: Step;
   readonly onClose: () => void;
 }) {
   const { environmentId, threadId } = threadRef;
   const gt = useGT();
-  const [step, setStep] = useState<Step>(
-    typeof initial === "string" ? { kind: initial } : { ...initial, back: { kind: "overview" } },
-  );
+  const [step, setStep] = useState(initial);
   const [created, setCreated] = useState<ComputeSandboxTarget | null>(null);
   const query = useEnvironmentQuery(
     computeEnvironment.binding({ environmentId, input: { threadId } }),
@@ -220,6 +218,8 @@ function SandboxStep({
       return (
         <ApproveFiles {...props} binding={binding} exceptions={step.exceptions} back={step.back} />
       );
+    case "new":
+      return <NewSandbox {...props} binding={binding} />;
     case "move":
       return <MoveSandbox {...props} binding={binding} created={created} />;
     case "return":
@@ -674,190 +674,95 @@ function Reservation({
 }
 
 function CurrentSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
-  const { environmentId } = threadRef;
   const gt = useGT();
-  const m = useMessages();
-  const admin = useAtomValue(computeAdminAtom(environmentId));
-  const allowed = useAtomValue(computeEnvironment.unbind.permissionAtom(environmentId));
-  const hostName = useSandboxHostName(environmentId);
-  const onApproval = (exceptions: ComputeCaptureExceptions) =>
-    go({ kind: "approve", exceptions, back: { kind: "overview" } });
-  const capture = useSandboxCapture({ threadRef, binding, onApproval });
-  const problem = useSaveProblem(status);
-  const connection = status.connection;
-  const actions = computeActions(binding, connection);
-  const moving = computeMoving(status);
-  const note = computeMoveNote(status, hostName(environmentId), m);
-  // A sandbox that never got ready holds no work yet, so the same one can be tried again.
-  const retry =
-    binding.state === "blocked" && binding.snapshotDigest === null && connection !== "stopped";
   return (
     <SandboxView
-      title={status.targetName ? computeShortName(status.targetName) : gt`Sandbox`}
-      error={capture.error}
+      title={gt`Sandbox`}
+      description={<SandboxStanding status={status} binding={binding} />}
+      error={null}
       footer={
-        <>
-          {admin ? (
-            <Button variant="ghost" size="sm" onClick={() => go({ kind: "access" })}>
-              <T context="noun, what a thread may use">Access</T>
-            </Button>
-          ) : null}
-          <Button size="sm" onClick={onClose}>
-            <T context="button that closes the dialog">Done</T>
-          </Button>
-        </>
+        <Button size="sm" onClick={onClose}>
+          <T context="button that closes the dialog">Done</T>
+        </Button>
       }
     >
-      <SandboxNote status={status} binding={binding} />
-      {problem ? (
-        <p role="status" className="text-warning-foreground">
-          {problem}
-        </p>
-      ) : null}
-      {note ? (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <div role="status" className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="font-medium">{note.title}</span>
-            <span className="text-muted-foreground wrap-anywhere">{note.detail}</span>
-          </div>
-          <SandboxMoveActions threadRef={threadRef} status={status} binding={binding} />
-        </div>
-      ) : null}
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5">
-        <Fact term={<T context="noun, the state something is in">Status</T>}>
-          <SandboxState status={status} binding={binding} />
-        </Fact>
-        {status.targetName ? (
-          <Fact term={<T context="noun, what something is called">Name</T>}>
-            <span className="select-all">
-              <Var>{status.targetName}</Var>
-            </span>
-          </Fact>
-        ) : null}
-        <Fact term={<T context="noun, the product that runs a sandbox">Provider</T>}>
-          {computeProviderName(binding.provider, m, status.adapterName)}
-        </Fact>
-        <Fact term={<T>Runs on</T>}>{hostName(binding.environmentId)}</Fact>
-        <Fact term={<T>Folders</T>}>
-          {binding.roots.map((root) => (
-            <span key={root} className="block font-mono text-xs leading-5">
-              {root}
-            </span>
-          ))}
-        </Fact>
-        <Fact term={<T>Last snapshot</T>}>
-          <LastSnapshot threadRef={threadRef} digest={binding.snapshotDigest} />
-        </Fact>
-        {status.leftOut ? (
-          <Fact
-            term={
-              connection === "stopped" ? (
-                <T context="about files that are gone">Lost</T>
-              ) : (
-                m(COMPUTE_NOT_SAVED)
-              )
-            }
-          >
-            <LeftOutFiles leftOut={status.leftOut} roots={binding.roots} />
-            <SaveToo
-              threadRef={threadRef}
-              status={status}
-              binding={binding}
-              onApproval={onApproval}
-            />
-          </Fact>
-        ) : null}
-      </dl>
-      <Reservations threadRef={threadRef} status={status} />
-      {allowed && retry ? <TryAgain threadRef={threadRef} binding={binding} /> : null}
-      {allowed ? (
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!actions.has("capture") || capture.pending}
-            onClick={() => void capture.save()}
-          >
-            <T>Take snapshot</T>
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={moving || !(actions.has("move") || actions.has("replace"))}
-            onClick={() => go({ kind: "move" })}
-          >
-            <T>Move to another sandbox…</T>
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => go({ kind: "return" })}>
-            {gt`Return to ${{ machine: hostName(environmentId) }}…`}
-          </Button>
-        </div>
-      ) : null}
+      <SandboxCard
+        threadRef={threadRef}
+        status={status}
+        binding={binding}
+        onLeave={onClose}
+        onShow={(next) => go(stepOf(next))}
+      />
     </SandboxView>
   );
 }
 
-function TryAgain({ threadRef, binding }: Pick<BoundProps, "threadRef" | "binding">) {
-  const { source, field } = useSandboxStart(threadRef, binding.roots, binding.revision === 1);
-  const bind = useAtomCommand(computeEnvironment.bind, { reportFailure: false });
+/** What comes along into a new sandbox, what doesn't, and the most it costs. */
+function NewSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
+  const { environmentId, threadId } = threadRef;
+  const gt = useGT();
+  const m = useMessages();
+  const [choice] = useNewSandboxChoices(threadRef);
+  const allowed = useAtomValue(computeEnvironment.move.permissionAtom(environmentId));
+  const move = useAtomCommand(computeEnvironment.move, { reportFailure: false });
   const { pending, error, send } = useSandboxRequest();
+  const { leftOut, sharedWith = [] } = status;
+  const cost = choice ? computeMostCost(choice, m) : null;
+  const possible =
+    allowed && computeActions(binding, status.connection).has("move") && !computeMoving(status);
   return (
-    <div className="flex flex-col items-start gap-3">
-      <SandboxStart {...field} />
-      <Button
-        size="sm"
-        disabled={pending || source === null}
-        onClick={() => {
-          if (source === null) return;
-          void send(
-            bind({
-              environmentId: threadRef.environmentId,
-              input: {
-                threadId: binding.threadId,
-                expectedRevision: binding.revision,
-                target: binding.target,
-                source,
-              },
-            }),
-          );
-        }}
-      >
-        <T>Try again</T>
-      </Button>
-      {error ? (
-        <p role="alert" className="text-destructive">
-          {error}
+    <SandboxView
+      title={gt`Go on in a new sandbox?`}
+      description={
+        <T>
+          The thread’s files come along as they are, with its commits, branches and stashes. Running
+          commands and terminals end.
+        </T>
+      }
+      error={error}
+      footer={
+        <>
+          <Button variant="outline" size="sm" onClick={onClose}>
+            <T>Cancel</T>
+          </Button>
+          <Button
+            size="sm"
+            disabled={pending || !possible || choice === undefined}
+            onClick={() => {
+              if (choice === undefined) return;
+              void send(
+                move({
+                  environmentId,
+                  input: {
+                    threadId,
+                    bindingRevision: binding.revision,
+                    to: { kind: "new", adapterId: choice.adapterId },
+                    ...(leftOut ? { withoutFiles: leftOut } : {}),
+                  },
+                }),
+                onClose,
+              );
+            }}
+          >
+            <T>Start new sandbox</T>
+          </Button>
+        </>
+      }
+    >
+      <StaysBehind
+        threadRef={threadRef}
+        status={status}
+        binding={binding}
+        go={go}
+        back={{ kind: "new" }}
+      />
+      {sharedWith.length > 0 ? (
+        <p>
+          <T>Only this thread moves.</T>
         </p>
       ) : null}
-    </div>
-  );
-}
-
-function LastSnapshot({
-  threadRef,
-  digest,
-}: {
-  readonly threadRef: ScopedThreadRef;
-  readonly digest: ComputeBinding["snapshotDigest"];
-}) {
-  const gt = useGT();
-  const format = useClientSettings((settings) => settings.timestampFormat);
-  const page = useSandboxSnapshot(threadRef, digest);
-  if (digest === null) return gt({ context: "no snapshot was taken yet" })`None yet`;
-  if (page === null) return digest.slice(0, 12);
-  const { verifiedAtMs, pathCount } = page.snapshot;
-  const at = formatDateTimeTimestamp(new Date(verifiedAtMs).toISOString(), format);
-  return (
-    <>
-      {gt`${plural(
-        { count: pathCount },
-        {
-          one: part`${{ at }}, ${{ count: pathCount }} changed file`,
-          other: part`${{ at }}, ${{ count: pathCount }} changed files`,
-        },
-      )}`}
-      <Withheld page={page} />
-    </>
+      {cost ? <p>{cost}</p> : null}
+    </SandboxView>
   );
 }
 
@@ -954,13 +859,13 @@ function ApproveFiles({
   });
   return (
     <SandboxView
-      title={gt`Include these files in the snapshot?`}
+      title={gt`Save these files too?`}
       description={m(COMPUTE_APPROVAL_NOTE)}
       error={error}
       onBack={() => go(back)}
       footer={
         <Button size="sm" disabled={pending} onClick={() => void save(exceptions)}>
-          <T>Include and take snapshot</T>
+          <T context="verb, save files">Save</T>
         </Button>
       }
     >
@@ -998,10 +903,9 @@ function MoveSandbox({
   const move = useAtomCommand(computeEnvironment.move, { reportFailure: false });
   const replace = useAtomCommand(computeEnvironment.replace, { reportFailure: false });
   const { pending, error, send } = useSandboxRequest();
-  const [accepted, setAccepted] = useState(false);
   const { snapshotDigest, revision: bindingRevision } = binding;
   const { leftOut } = status;
-  // While the sandbox answers, everything in it comes along. Otherwise only a snapshot is left.
+  // While the sandbox answers, everything in it comes along. Otherwise only the last save is left.
   const planned = computeActions(binding, status.connection).has("move");
   const fresh = planned && inventory ? newSandboxes(inventory) : [];
   const madeNew =
@@ -1025,7 +929,7 @@ function MoveSandbox({
           input: { threadId, bindingRevision, to, ...(leftOut ? { withoutFiles: leftOut } : {}) },
         })
       );
-    return target && snapshotDigest !== null && accepted
+    return target && snapshotDigest !== null
       ? replace({
           environmentId,
           input: { threadId, bindingRevision, snapshotDigest, target, acceptRecoveryGap: true },
@@ -1034,7 +938,7 @@ function MoveSandbox({
   };
   return (
     <SandboxView
-      title={gt`Move to another sandbox`}
+      title={gt`Move to a sandbox you choose`}
       description={
         planned ? (
           <T>
@@ -1042,7 +946,10 @@ function MoveSandbox({
             Running commands and terminals end.
           </T>
         ) : (
-          <T>The new sandbox starts from the last snapshot. Running commands and terminals end.</T>
+          <T>
+            The thread goes on with the files saved last. The current branch comes along with its
+            last 100 commits. So do other local branches and stashes.
+          </T>
         )
       }
       error={error ?? targets.error}
@@ -1060,7 +967,7 @@ function MoveSandbox({
               pending ||
               (planned
                 ? to === null || computeMoving(status)
-                : target === undefined || snapshotDigest === null || !accepted)
+                : target === undefined || snapshotDigest === null)
             }
             onClick={() => {
               const sent = request();
@@ -1104,58 +1011,72 @@ function MoveSandbox({
         onCreate={() => go({ kind: "create", back: { kind: "move" } })}
         onClose={onClose}
       />
+      <Reservations threadRef={threadRef} status={status} />
       {planned ? (
-        <>
-          <LeftBehind threadRef={threadRef} status={status} digest={snapshotDigest} />
-          {leftOut ? (
-            <div className="flex flex-col items-start gap-1">
-              <p>
-                <T>Not saved, so these don’t come along either:</T>
-              </p>
-              <LeftOutFiles leftOut={leftOut} roots={binding.roots} />
-              <SaveToo
-                threadRef={threadRef}
-                status={status}
-                binding={binding}
-                onApproval={(exceptions) =>
-                  go({ kind: "approve", exceptions, back: { kind: "move" } })
-                }
-              />
-            </div>
-          ) : null}
-        </>
+        <StaysBehind
+          threadRef={threadRef}
+          status={status}
+          binding={binding}
+          go={go}
+          back={{ kind: "move" }}
+        />
       ) : (
         <>
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4">
-            <Fact term={<T>Last snapshot</T>}>
-              <LastSnapshot threadRef={threadRef} digest={snapshotDigest} />
+            <Fact term={<T>Files saved</T>}>
+              <LastSaved threadRef={threadRef} digest={snapshotDigest} />
             </Fact>
           </dl>
-          <p>
-            <T>
-              The current branch comes along, with its last 100 commits. So do other local branches
-              and stashes.
-            </T>
-          </p>
+          {status.connection === "unreachable" ? (
+            <p className="text-warning-foreground">
+              <T>Changes made after that stay in the old sandbox.</T>
+            </p>
+          ) : null}
           {leftOut ? (
             <div className="flex flex-col gap-1">
               <p>
-                <T>Not in the snapshot, so these are lost too:</T>
+                {status.connection === "unreachable" ? (
+                  <T>Not saved, so these stay there too:</T>
+                ) : (
+                  <T>Not saved, so these are lost:</T>
+                )}
               </p>
               <LeftOutFiles leftOut={leftOut} roots={binding.roots} />
             </div>
           ) : null}
-          <label className="flex cursor-pointer items-start gap-2.5">
-            <Checkbox
-              className="mt-0.5"
-              checked={accepted}
-              onCheckedChange={(checked) => setAccepted(checked === true)}
-            />
-            <T>Lose the changes made since that snapshot</T>
-          </label>
         </>
       )}
     </SandboxView>
+  );
+}
+
+/** What a move leaves in the old sandbox, also the files a person can still have saved. */
+function StaysBehind({
+  threadRef,
+  status,
+  binding,
+  go,
+  back,
+}: Omit<BoundProps, "onClose"> & { readonly back: Step }) {
+  const { leftOut } = status;
+  return (
+    <>
+      <LeftBehind threadRef={threadRef} status={status} digest={binding.snapshotDigest} />
+      {leftOut ? (
+        <div className="flex flex-col items-start gap-1">
+          <p>
+            <T>Not saved, so these don’t come along either:</T>
+          </p>
+          <LeftOutFiles leftOut={leftOut} roots={binding.roots} />
+          <SaveToo
+            threadRef={threadRef}
+            status={status}
+            binding={binding}
+            onApproval={(exceptions) => go({ kind: "approve", exceptions, back })}
+          />
+        </div>
+      ) : null}
+    </>
   );
 }
 
@@ -1186,20 +1107,6 @@ function LeftBehind({
       {page ? <Withheld page={page} /> : null}
     </div>
   );
-}
-
-function Withheld({ page }: { readonly page: ComputeSnapshotPage }) {
-  const m = useMessages();
-  const { withheldCount } = page.snapshot;
-  return withheldCount > 0 ? (
-    <span className="block text-warning-foreground">
-      {computeWithheldLabel(
-        withheldCount,
-        page.withheld.map(({ path }) => path),
-        m,
-      )}
-    </span>
-  ) : null;
 }
 
 function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {

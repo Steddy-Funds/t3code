@@ -1,0 +1,562 @@
+import { useAtomValue } from "@effect/atom-react";
+import {
+  COMPUTE_NOT_SAVED,
+  computeActions,
+  computeConnectionNote,
+  computeEndReason,
+  computeFailureCopy,
+  computeLeftOutLabel,
+  computeMoving,
+  computeNeedsAttention,
+  computeProviderName,
+  computeSharedLabel,
+  computeStateLabel,
+  computeTimeLeft,
+  NO_SANDBOX_SKILLS,
+} from "@t3tools/client-runtime/state/compute";
+import { computeMoveNote } from "@t3tools/client-runtime/state/compute-start";
+import type {
+  ComputeBinding,
+  ComputeBindingStatus,
+  EnvironmentId,
+  ScopedThreadRef,
+  ThreadId,
+} from "@t3tools/contracts";
+import { msg, T, useGT, useMessages } from "gt-react";
+import { BoxIcon, ChevronDownIcon } from "lucide-react";
+import { type ReactNode, useState } from "react";
+
+import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
+import { useNowMinuteMs } from "~/hooks/useNowMinute";
+import {
+  computeAdminAtom,
+  computeEnvironment,
+  openSandboxDialog,
+  type SandboxDialogStep,
+  useNewSandboxChoices,
+  useOpenThreadSandboxed,
+  useSandboxHostName,
+  useThreadCompute,
+} from "~/state/compute";
+import { useQuietThreadShell } from "~/state/entities";
+import { useEnvironmentQuery } from "~/state/query";
+import { useAtomCommand } from "~/state/use-atom-command";
+import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
+import { Button, InlineButton } from "../ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { Skeleton } from "../ui/skeleton";
+import { SandboxWork } from "./SandboxCommits";
+import { SandboxStart, useSandboxStart } from "./SandboxStart";
+import {
+  AskAgain,
+  LastSaved,
+  SandboxMoveActions,
+  SaveToo,
+  useSandboxTime,
+  useSaveProblem,
+} from "./SandboxStatus";
+import { useSandboxCapture, useSandboxRequest } from "./useSandboxRequest";
+
+interface BoundProps {
+  readonly threadRef: ScopedThreadRef;
+  readonly status: ComputeBindingStatus;
+  readonly binding: ComputeBinding;
+}
+
+const NAME_TARGET = {
+  target: "sandbox name",
+  unavailableMessage: msg("Clipboard API is unavailable while copying the sandbox name."),
+  failureMessage: msg("Failed to copy the sandbox name to the clipboard."),
+};
+
+/** The header's mark on a thread that runs in a sandbox, and nothing on any other thread. */
+export function SandboxBadge({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  const status = useThreadCompute(threadRef);
+  const sandboxed = useOpenThreadSandboxed(threadRef);
+  if (status === null) return sandboxed ? <UnreadCube threadRef={threadRef} /> : null;
+  return status.binding ? (
+    <BoundCube threadRef={threadRef} status={status} binding={status.binding} />
+  ) : null;
+}
+
+/** Thread details: where the thread runs. Absent while it runs on its own machine. */
+export function ThreadDetailsSandbox({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  const gt = useGT();
+  const status = useThreadCompute(threadRef);
+  const sandboxed = useOpenThreadSandboxed(threadRef);
+  if (status === null ? !sandboxed : status.binding === null) return null;
+  return (
+    <ThreadDetailsSection
+      headingId="thread-details-sandbox-heading"
+      title={gt`Sandbox`}
+      actions={
+        status?.binding ? <SandboxStanding status={status} binding={status.binding} /> : null
+      }
+    >
+      <div className="px-2.5 text-xs">
+        {status?.binding ? (
+          <SandboxCard
+            threadRef={threadRef}
+            status={status}
+            binding={status.binding}
+            onShow={(step) => openSandboxDialog(threadRef, step)}
+          />
+        ) : (
+          <UnreadCard threadRef={threadRef} />
+        )}
+      </div>
+    </ThreadDetailsSection>
+  );
+}
+
+function Cube({
+  tone,
+  label,
+  hint,
+  words,
+  open,
+  onOpenChange,
+  standing,
+  children,
+}: {
+  readonly tone: "quiet" | "grey" | "attention";
+  readonly label: string;
+  readonly hint: string;
+  readonly words?: string | undefined;
+  readonly open?: boolean;
+  readonly onOpenChange?: (open: boolean) => void;
+  readonly standing?: ReactNode;
+  readonly children: ReactNode;
+}) {
+  return (
+    <Popover
+      {...(open === undefined ? {} : { open })}
+      {...(onOpenChange ? { onOpenChange } : {})}
+    >
+      <SharedTooltipTrigger
+        render={
+          <PopoverTrigger
+            render={
+              <Button
+                size="micro"
+                variant={
+                  tone === "attention"
+                    ? "ghost-warning"
+                    : tone === "quiet"
+                      ? "ghost"
+                      : "ghost-muted"
+                }
+                aria-label={label}
+                data-sandbox-badge
+              />
+            }
+          />
+        }
+        label={hint}
+      >
+        <BoxIcon aria-hidden />
+        {words ? <span className="max-sm:hidden">{words}</span> : null}
+      </SharedTooltipTrigger>
+      <PopoverPopup align="start" width="md">
+        <div className="flex flex-col gap-2 text-xs">
+          <div className="flex items-center justify-between gap-3">
+            <PopoverTitle>
+              <T>Sandbox</T>
+            </PopoverTitle>
+            {standing}
+          </div>
+          {children}
+        </div>
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+function BoundCube({ threadRef, status, binding }: BoundProps) {
+  const { connection } = status;
+  const gt = useGT();
+  const m = useMessages();
+  const [open, setOpen] = useState(false);
+  const host = useSandboxHostName(threadRef.environmentId)(binding.environmentId);
+  const attention = computeNeedsAttention(binding, status);
+  const problem = useSaveProblem(status);
+  const note = computeConnectionNote(binding, status, useSandboxTime(), m);
+  const left = computeTimeLeft(status, useNowMinuteMs(), m);
+  const state =
+    problem && !attention ? m(COMPUTE_NOT_SAVED) : computeStateLabel(binding, connection, m);
+  return (
+    <Cube
+      tone={
+        attention || problem || left?.soon
+          ? "attention"
+          : connection === "ready"
+            ? "quiet"
+            : "grey"
+      }
+      label={gt`Sandbox: ${{ state }}`}
+      hint={
+        note
+          ? note.title
+          : binding.failure
+            ? computeFailureCopy(binding.failure, m)
+            : (problem ?? gt`Sandbox on ${{ host }}`)
+      }
+      words={problem ? state : left?.soon ? left.label : undefined}
+      open={open}
+      onOpenChange={setOpen}
+      standing={<SandboxStanding status={status} binding={binding} />}
+    >
+      <SandboxCard
+        threadRef={threadRef}
+        status={status}
+        binding={binding}
+        onLeave={() => setOpen(false)}
+        onShow={(step) => {
+          setOpen(false);
+          openSandboxDialog(threadRef, step);
+        }}
+      />
+    </Cube>
+  );
+}
+
+const useUnread = ({ environmentId, threadId }: ScopedThreadRef) =>
+  useEnvironmentQuery(computeEnvironment.binding({ environmentId, input: { threadId } })).error !==
+  null;
+
+function UnreadCube({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  const gt = useGT();
+  const failed = useUnread(threadRef);
+  const label = failed ? gt`Couldn’t read the sandbox` : gt`Sandbox`;
+  return (
+    <Cube tone={failed ? "attention" : "grey"} label={label} hint={label}>
+      <UnreadCard threadRef={threadRef} />
+    </Cube>
+  );
+}
+
+/** The card before the server has said anything of the sandbox, or when it can't. */
+function UnreadCard({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  const gt = useGT();
+  return useUnread(threadRef) ? (
+    <div role="alert" className="flex items-center justify-between gap-3">
+      <span className="text-warning-foreground">{gt`Couldn’t read the sandbox`}</span>
+      <AskAgain threadRef={threadRef} />
+    </div>
+  ) : (
+    <div role="status" aria-label={gt`Loading`} className="flex flex-col gap-3 py-1">
+      <Skeleton className="h-3 w-2/3" />
+      <Skeleton className="h-3 w-1/2" />
+      <Skeleton className="h-7 w-full" />
+    </div>
+  );
+}
+
+/** Beside the card's heading: the time left, or what the sandbox does in place of running. */
+export function SandboxStanding({ status, binding }: Pick<BoundProps, "status" | "binding">) {
+  const m = useMessages();
+  const left = computeTimeLeft(status, useNowMinuteMs(), m);
+  const attention = computeNeedsAttention(binding, status) || left?.soon;
+  return (
+    <span
+      className={
+        attention
+          ? "text-warning-foreground text-xs tabular-nums"
+          : "text-muted-foreground text-xs tabular-nums"
+      }
+    >
+      {binding.state === "bound" && left
+        ? left.label
+        : computeStateLabel(binding, status.connection, m)}
+    </span>
+  );
+}
+
+/** Where the thread runs, what is saved of it, and the ways on. */
+export function SandboxCard({
+  threadRef,
+  status,
+  binding,
+  onShow,
+  onLeave,
+}: BoundProps & {
+  readonly onShow: (step: SandboxDialogStep) => void;
+  readonly onLeave?: () => void;
+}) {
+  const { connection, targetName, leftOut, sharedWith = [] } = status;
+  const { environmentId } = threadRef;
+  const m = useMessages();
+  const hostName = useSandboxHostName(environmentId);
+  const allowed = useAtomValue(computeEnvironment.unbind.permissionAtom(environmentId));
+  const provider = computeProviderName(binding.provider, m, status.adapterName);
+  const place = `${provider} · ${hostName(binding.environmentId)}`;
+  const move = computeMoveNote(status, hostName(environmentId), m);
+  // A sandbox that never got ready holds no work yet, so the same one can be tried again.
+  const retry =
+    binding.state === "blocked" && binding.snapshotDigest === null && connection !== "stopped";
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-col divide-y divide-border/65 *:py-2 *:first:pt-0 *:last:pb-0">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          {targetName ? (
+            <SharedTooltipTrigger label={targetName} render={<span className="truncate" />}>
+              {place}
+            </SharedTooltipTrigger>
+          ) : (
+            <span className="truncate">{place}</span>
+          )}
+          {binding.state === "bound" && binding.skillDigest === null ? (
+            <span className="text-muted-foreground">{m(NO_SANDBOX_SKILLS)}</span>
+          ) : null}
+        </div>
+        <Happened status={status} binding={binding} />
+        {connection === "ready" ? (
+          <SavedLine threadRef={threadRef} status={status} binding={binding} onShow={onShow} />
+        ) : null}
+        {connection === "ready" && leftOut ? (
+          <div className="flex min-w-0 items-center justify-between gap-3">
+            <SharedTooltipTrigger
+              label={computeLeftOutLabel(leftOut, m)}
+              render={<span className="min-w-0 truncate text-warning-foreground" />}
+            >
+              {computeLeftOutLabel(leftOut, m)}
+            </SharedTooltipTrigger>
+            <SaveToo
+              threadRef={threadRef}
+              status={status}
+              binding={binding}
+              onApproval={(exceptions) => onShow({ kind: "approve", exceptions })}
+            />
+          </div>
+        ) : null}
+        {sharedWith[0] ? (
+          <SharedLine environmentId={environmentId} first={sharedWith[0]} others={sharedWith} />
+        ) : null}
+        {move ? (
+          <div className="flex flex-col gap-1">
+            <div role="status" className="flex flex-col gap-0.5">
+              <span className="font-medium">{move.title}</span>
+              <span className="text-muted-foreground wrap-anywhere">{move.detail}</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 empty:hidden">
+              <SandboxMoveActions threadRef={threadRef} status={status} binding={binding} />
+            </div>
+          </div>
+        ) : null}
+      </div>
+      {allowed && retry ? <StartAgain threadRef={threadRef} binding={binding} /> : null}
+      <div className="flex flex-col gap-2 empty:hidden">
+        <SandboxWork threadRef={threadRef} onLeave={onLeave} />
+        {allowed ? (
+          <WaysOn threadRef={threadRef} status={status} binding={binding} onShow={onShow} />
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** What happened to a sandbox that is not ready. Why it ended is on hover. */
+function Happened({ status, binding }: Pick<BoundProps, "status" | "binding">) {
+  const m = useMessages();
+  const formatTime = useSandboxTime();
+  const note = computeConnectionNote(binding, status, formatTime, m);
+  const reason = status.ended ? computeEndReason(status.ended, formatTime, m) : null;
+  if (note === null)
+    return binding.failure ? (
+      <p role="status" className="text-warning-foreground wrap-anywhere">
+        {computeFailureCopy(binding.failure, m)}
+      </p>
+    ) : null;
+  return (
+    <SharedTooltipTrigger
+      label={reason}
+      disabled={reason === null}
+      render={<p role="status" className="text-muted-foreground wrap-anywhere" />}
+    >
+      {note.detail}
+    </SharedTooltipTrigger>
+  );
+}
+
+function SavedLine({
+  threadRef,
+  status,
+  binding,
+  onShow,
+}: BoundProps & { readonly onShow: (step: SandboxDialogStep) => void }) {
+  const { savedAtMs, connection } = status;
+  const gt = useGT();
+  const formatTime = useSandboxTime();
+  const problem = useSaveProblem(status);
+  const allowed = useAtomValue(computeEnvironment.capture.permissionAtom(threadRef.environmentId));
+  const { pending, error, save } = useSandboxCapture({
+    threadRef,
+    binding,
+    onApproval: (exceptions) => onShow({ kind: "approve", exceptions }),
+  });
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex min-w-0 items-center justify-between gap-3">
+        {problem ? (
+          <SharedTooltipTrigger
+            label={problem}
+            render={<span className="min-w-0 truncate text-warning-foreground" />}
+          >
+            <T>Couldn’t save files</T>
+          </SharedTooltipTrigger>
+        ) : savedAtMs === undefined ? (
+          <span className="text-muted-foreground">
+            <T>Not saved yet</T>
+          </span>
+        ) : (
+          <SharedTooltipTrigger
+            label={<LastSaved threadRef={threadRef} digest={binding.snapshotDigest} />}
+            render={<span className="min-w-0 truncate" />}
+          >
+            {gt`Files saved ${{ time: formatTime(savedAtMs) }}`}
+          </SharedTooltipTrigger>
+        )}
+        {allowed && computeActions(binding, connection).has("capture") ? (
+          <InlineButton disabled={pending} onClick={() => void save()}>
+            {pending ? <T>Saving…</T> : <T>Save now</T>}
+          </InlineButton>
+        ) : null}
+      </div>
+      {error ? (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function SharedLine({
+  environmentId,
+  first,
+  others,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly first: ThreadId;
+  readonly others: readonly ThreadId[];
+}) {
+  const m = useMessages();
+  const sharer = useQuietThreadShell({ environmentId, threadId: first });
+  return (
+    <SharedTooltipTrigger
+      label={
+        <ul>
+          {others.map((threadId) => (
+            <SharerName key={threadId} environmentId={environmentId} threadId={threadId} />
+          ))}
+        </ul>
+      }
+      render={<div className="truncate" />}
+    >
+      {computeSharedLabel(others.length, sharer?.title, m)}
+    </SharedTooltipTrigger>
+  );
+}
+
+function SharerName(threadRef: ScopedThreadRef) {
+  const gt = useGT();
+  const thread = useQuietThreadShell(threadRef);
+  return <li>{thread?.title ?? gt`A thread that isn’t loaded here`}</li>;
+}
+
+/** The next sandbox, the thread's own machine, and what few people need under More. */
+function WaysOn({
+  threadRef,
+  status,
+  binding,
+  onShow,
+}: BoundProps & { readonly onShow: (step: SandboxDialogStep) => void }) {
+  const { connection, continues, cannotContinue, targetName } = status;
+  const { environmentId } = threadRef;
+  const gt = useGT();
+  const machine = useSandboxHostName(environmentId)(environmentId);
+  const admin = useAtomValue(computeAdminAtom(environmentId));
+  const choices = useNewSandboxChoices(threadRef);
+  const { copyToClipboard } = useCopyToClipboard({ target: NAME_TARGET });
+  const actions = computeActions(binding, connection);
+  const moves = !computeMoving(status) && (actions.has("move") || actions.has("replace"));
+  // Ended, and somebody had chosen it by hand: no message goes on without another choice.
+  const choose = connection === "stopped" && !continues && !cannotContinue && moves;
+  return (
+    <>
+      <div className="flex flex-wrap gap-2">
+        {choose ? (
+          <Button size="sm" variant="outline" onClick={() => onShow("move")}>
+            <T>Choose a sandbox…</T>
+          </Button>
+        ) : actions.has("move") && choices.length > 0 ? (
+          <Button size="sm" variant="outline" disabled={!moves} onClick={() => onShow("new")}>
+            <T>New sandbox…</T>
+          </Button>
+        ) : null}
+        <Button size="sm" variant="outline" onClick={() => onShow("return")}>
+          {gt`Use ${{ machine }}…`}
+        </Button>
+      </div>
+      <Menu>
+        <MenuTrigger render={<InlineButton tone="muted" className="self-start" />}>
+          <T context="menu with more actions">More</T>
+          <ChevronDownIcon aria-hidden className="size-3" />
+        </MenuTrigger>
+        <MenuPopup align="start">
+          <MenuItem disabled={!moves} onClick={() => onShow("move")}>
+            <T>Move to a sandbox I choose…</T>
+          </MenuItem>
+          {admin ? (
+            <MenuItem onClick={() => onShow("access")}>
+              <T context="menu item, what a thread may use">Access…</T>
+            </MenuItem>
+          ) : null}
+          {targetName ? (
+            <MenuItem onClick={() => copyToClipboard(targetName)}>
+              <T>Copy sandbox name</T>
+            </MenuItem>
+          ) : null}
+        </MenuPopup>
+      </Menu>
+    </>
+  );
+}
+
+function StartAgain({ threadRef, binding }: Pick<BoundProps, "threadRef" | "binding">) {
+  const { source, field } = useSandboxStart(threadRef, binding.roots, binding.revision === 1);
+  const bind = useAtomCommand(computeEnvironment.bind, { reportFailure: false });
+  const { pending, error, send } = useSandboxRequest();
+  return (
+    <div className="flex flex-col items-start gap-3">
+      <SandboxStart {...field} />
+      <Button
+        size="sm"
+        disabled={pending || source === null}
+        onClick={() => {
+          if (source === null) return;
+          void send(
+            bind({
+              environmentId: threadRef.environmentId,
+              input: {
+                threadId: binding.threadId,
+                expectedRevision: binding.revision,
+                target: binding.target,
+                source,
+              },
+            }),
+          );
+        }}
+      >
+        <T>Try again</T>
+      </Button>
+      {error ? (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}

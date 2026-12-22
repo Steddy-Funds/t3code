@@ -512,7 +512,7 @@ export function computeConnectionNote(
         detail: [
           endedDetail(status, time, resolve),
           ...(leftOut
-            ? [resolve(msg`Lost: ${{ files: computeLeftOutNames(leftOut, resolve) }}`)]
+            ? [computeLostLabel(leftOut, resolve)]
             : []),
         ].join(" "),
       };
@@ -521,7 +521,7 @@ export function computeConnectionNote(
         title: resolve(msg("This sandbox doesn’t answer")),
         detail: [
           time === null
-            ? resolve(msg("It may still be running. It has no snapshot of its files."))
+            ? resolve(msg("It may still be running. None of its files are saved."))
             : resolve(msg`It may still be running. Its files are saved up to ${{ time }}.`),
           ...(leftOut ? [computeLeftOutLabel(leftOut, resolve)] : []),
         ].join(" "),
@@ -559,13 +559,56 @@ function endedDetail(
   if (time === null)
     return continues
       ? resolve(msg("Your next message starts a new one. None of its files were saved."))
-      : resolve(msg("It has no snapshot, so the changes made there are lost."));
+      : resolve(msg("None of its files were saved."));
   if (continues)
     return resolve(msg`Your next message starts a new one with the files of ${{ time }}.`);
   // `changedSinceSave` says no more than that then.
   return leftOut
     ? resolve(msg`Its files are saved up to ${{ time }}.`)
     : resolve(msg`Its files are saved up to ${{ time }}. Later changes are lost.`);
+}
+
+/**
+ * The line above the composer for a sandbox that ended or doesn't answer: what the next message
+ * does. Null while it runs, and while it reconnects.
+ */
+export function computeSandboxRow(
+  { state }: Pick<ComputeBinding, "state">,
+  { connection, continues, cannotContinue, savedAtMs, changedSinceSave }: SandboxStatus,
+  formatTime: (atMs: number) => string,
+  resolve: M,
+): string | null {
+  if (state === "bound" && connection === "unreachable")
+    return resolve(msg("The sandbox doesn’t answer"));
+  if (connection !== "stopped" || (state !== "bound" && state !== "blocked")) return null;
+  switch (cannotContinue?.reason) {
+    case undefined:
+      break;
+    case "limits_ended":
+      return resolve(msg("Sandbox ended · spending limits ended"));
+    case "no_room":
+      return resolve(msg("Sandbox ended · no room for a new one right now"));
+    case "spending_cap":
+      return resolve(msg("Sandbox ended · spending limit reached"));
+    case "emptying":
+      return resolve(msg("Sandbox ended · its provider takes no new ones"));
+    default:
+      return resolve(msg("Sandbox ended · this thread can’t have a new one"));
+  }
+  if (!changedSinceSave)
+    return continues
+      ? resolve(msg("Sandbox ended · your next message starts a new one"))
+      : resolve(msg("Sandbox ended"));
+  if (savedAtMs === undefined)
+    return continues
+      ? resolve(msg("Sandbox ended · your next message starts a new one without its changes"))
+      : resolve(msg("Sandbox ended · none of its files were saved"));
+  const time = formatTime(savedAtMs);
+  return continues
+    ? resolve(
+        msg`Sandbox ended · your next message starts a new one with the files of ${{ time }}`,
+      )
+    : resolve(msg`Sandbox ended · its files are saved up to ${{ time }}`);
 }
 
 /** Why the sandbox ended, or null when that isn't known. */
@@ -703,6 +746,10 @@ export function computeLeftOutNames(
 
 export const computeLeftOutLabel = (leftOut: ComputeLeftOut, resolve: M) =>
   resolve(msg`Not saved: ${{ files: computeLeftOutNames(leftOut, resolve) }}`);
+
+/** The same files, once their sandbox has ended. */
+export const computeLostLabel = (leftOut: ComputeLeftOut, resolve: M) =>
+  resolve(msg`Lost: ${{ files: computeLeftOutNames(leftOut, resolve) }}`);
 
 /** Whether a person can have any of these saved too. */
 export const computeCanSaveToo = ({ files }: ComputeLeftOut) =>

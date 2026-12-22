@@ -21,7 +21,7 @@ import { createThreadDialog } from "../components/chat/threadOverlayRetention";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { randomUUID } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { useThreadShell } from "./entities";
+import { useQuietThreadShell, useThreadShell } from "./entities";
 import { useEnvironmentIdentities, useEnvironmentProviders } from "./environments";
 import { useLinkedEnvironments } from "./peerLinks";
 import { environmentSummaries } from "./presentation";
@@ -126,12 +126,30 @@ export function useNewThreadPlace(thread: ComputeNewThread | null): ComputeThrea
   return useEnvironmentQueryData(thread !== null && supported ? sandboxes.startAtom(thread) : null);
 }
 
-export const sandboxDialog = createThreadDialog<
+/** The providers a new sandbox for this thread can be made at now, the first one tried first. */
+export function useNewSandboxChoices({ environmentId, threadId }: ScopedThreadRef) {
+  const shell = useQuietThreadShell({ environmentId, threadId });
+  const start = useNewThreadPlace(
+    shell && {
+      environmentId,
+      projectId: shell.projectId,
+      providerInstanceId: shell.modelSelection.instanceId,
+      runtimeMode: shell.runtimeMode,
+      interactionMode: shell.interactionMode,
+    },
+  );
+  return start?.problem === undefined ? (start?.choices ?? []) : [];
+}
+
+export type SandboxDialogStep =
+  | "new"
   | "move"
   | "return"
   | "commits"
-  | { readonly kind: "approve"; readonly exceptions: ComputeCaptureExceptions }
->("compute:dialog-thread");
+  | "access"
+  | { readonly kind: "approve"; readonly exceptions: ComputeCaptureExceptions };
+
+export const sandboxDialog = createThreadDialog<SandboxDialogStep>("compute:dialog-thread");
 export const openSandboxDialog = sandboxDialog.open;
 
 /** Opens on a run of the thread. */

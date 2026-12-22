@@ -1,20 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
-  COMPUTE_NOT_SAVED,
   computeActions,
   computeCanSaveToo,
-  computeConnectionNote,
   computeEndReason,
-  computeFailureCopy,
-  computeLeftOutLabel,
+  computeLostLabel,
   computeMoving,
   computeNeedsAttention,
-  computeProviderName,
+  computeSandboxRow,
   computeSaveProblemLabel,
-  computeSharedLabel,
-  computeStateLabel,
-  computeTimeLeft,
-  NO_SANDBOX_SKILLS,
+  computeWithheldLabel,
 } from "@t3tools/client-runtime/state/compute";
 import { computeMoveNote, computeMoveWithout } from "@t3tools/client-runtime/state/compute-start";
 import type {
@@ -22,50 +16,28 @@ import type {
   ComputeBindingStatus,
   ComputeCaptureExceptions,
   ComputeMoveTo,
+  ComputeSnapshotPage,
   ScopedThreadRef,
 } from "@t3tools/contracts";
-import { T, useGT, useMessages } from "gt-react";
-import { BoxIcon } from "lucide-react";
+import { part, plural, T, useGT, useMessages } from "gt-react";
+import { BoxIcon, EllipsisIcon } from "lucide-react";
 
-import { useNowMinuteMs } from "~/hooks/useNowMinute";
 import { useClientSettings } from "~/hooks/useSettings";
-import {
-  computeEnvironment,
-  openSandboxDialog,
-  useSandboxHostName,
-  useThreadCompute,
-} from "~/state/compute";
-import { useThreadShell } from "~/state/entities";
-import { useEnvironmentQueryData } from "~/state/query";
+import { computeEnvironment, openSandboxDialog, useSandboxHostName } from "~/state/compute";
+import { useEnvironmentQuery, useEnvironmentQueryData } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { formatDayAwareTimestamp } from "~/timestampFormat";
+import { formatDateTimeTimestamp, formatDayAwareTimestamp } from "~/timestampFormat";
 import type { ComposerBannerStackItem } from "../chat/ComposerBannerStack";
-import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
-import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { SandboxWork } from "./SandboxCommits";
-import { SandboxName } from "./SandboxView";
+import { Spinner } from "../ui/spinner";
 import { useSandboxCapture, useSandboxRequest } from "./useSandboxRequest";
 
-interface BoundProps {
+export interface BoundProps {
   readonly threadRef: ScopedThreadRef;
   readonly status: ComputeBindingStatus;
   readonly binding: ComputeBinding;
-}
-
-export function SandboxState({ status, binding }: Pick<BoundProps, "status" | "binding">) {
-  const m = useMessages();
-  const variant = computeNeedsAttention(binding, status)
-    ? "warning"
-    : status.connection === "ready"
-      ? "success"
-      : "secondary";
-  return (
-    <Badge variant={variant} size="sm">
-      {computeStateLabel(binding, status.connection, m)}
-    </Badge>
-  );
 }
 
 /** The snapshot's times and counts, or null without one or while it loads. */
@@ -137,81 +109,13 @@ export function SaveToo({
   );
 }
 
-/** What happened to a sandbox that is not ready, and what is saved of it. */
-export function SandboxNote({ status, binding }: Pick<BoundProps, "status" | "binding">) {
-  const m = useMessages();
-  const formatTime = useSandboxTime();
-  const note = computeConnectionNote(binding, status, formatTime, m);
-  const reason = status.ended ? computeEndReason(status.ended, formatTime, m) : null;
-  return note ? (
-    <div role="status" className="flex flex-col gap-0.5">
-      <span className="font-medium">{note.title}</span>
-      <span className="text-muted-foreground wrap-anywhere">{note.detail}</span>
-      {reason ? <span className="text-muted-foreground">{reason}</span> : null}
-    </div>
-  ) : binding.failure ? (
-    <p role="status" className="text-error-foreground">
-      {computeFailureCopy(binding.failure, m)}
-    </p>
-  ) : null;
-}
-
-/** The header's mark on a thread that runs in a sandbox, and nothing on any other thread. */
-export function SandboxBadge({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
-  const status = useThreadCompute(threadRef);
-  return status?.binding ? (
-    <BoundBadge threadRef={threadRef} status={status} binding={status.binding} />
-  ) : null;
-}
-
-function BoundBadge({ threadRef, status, binding }: BoundProps) {
-  const { connection, targetName: name } = status;
-  const gt = useGT();
-  const m = useMessages();
-  const host = useSandboxHostName(threadRef.environmentId)(binding.environmentId);
-  const attention = computeNeedsAttention(binding, status);
-  const problem = useSaveProblem(status);
-  const state =
-    problem && !attention ? m(COMPUTE_NOT_SAVED) : computeStateLabel(binding, connection, m);
-  const note = computeConnectionNote(binding, status, useSandboxTime(), m);
-  const left = computeTimeLeft(status, useNowMinuteMs(), m);
-  const place = gt`Runs in a sandbox: ${{ provider: computeProviderName(binding.provider, m, status.adapterName) }} on ${{ host }}`;
-  return (
-    <SharedTooltipTrigger
-      render={
-        <Badge
-          variant={attention || problem || left?.soon ? "warning" : note ? "secondary" : "info"}
-          size="sm"
-          data-sandbox-badge
-          render={
-            <button
-              type="button"
-              aria-label={gt`Sandbox: ${{ state }}`}
-              onClick={() => openSandboxDialog(threadRef)}
-            />
-          }
-        />
-      }
-      label={
-        note
-          ? note.title
-          : binding.failure
-            ? computeFailureCopy(binding.failure, m)
-            : (problem ?? (name ? `${place} · ${name}` : place))
-      }
-    >
-      <BoxIcon aria-hidden className="size-3" />
-      {/* The row at the composer says the rest. */}
-      {note === null && (attention || problem || left?.soon) ? (
-        <span className="max-sm:hidden">{attention || problem ? state : left?.label}</span>
-      ) : null}
-    </SharedTooltipTrigger>
-  );
-}
-
-/** At the composer: what happened to a sandbox that is not ready, or how a move goes, and the ways on. */
+/**
+ * At the composer: what happened to a sandbox that is not ready, or how a move goes, and the ways
+ * on. `sending` is whether a message waits for an answer.
+ */
 export function useSandboxBannerItem(
   threadRef: ScopedThreadRef | null,
+  sending: boolean,
 ): ComposerBannerStackItem | null {
   const m = useMessages();
   const formatTime = useSandboxTime();
@@ -225,21 +129,30 @@ export function useSandboxBannerItem(
         }),
   );
   if (threadRef === null || !status?.binding) return null;
-  const { binding, connection } = status;
-  const note = computeConnectionNote(binding, status, formatTime, m);
-  if (note !== null) {
-    const connecting = connection === "connecting";
+  const { binding, connection, leftOut } = status;
+  const id = `sandbox:${threadRef.threadId}:${connection}`;
+  if (binding.state === "bound" && connection === "connecting")
+    return sending
+      ? { id, variant: "info", icon: <BoxIcon />, title: <T>Waiting for the sandbox</T> }
+      : null;
+  const row = computeSandboxRow(binding, status, formatTime, m);
+  if (row !== null) {
+    const reason = status.ended ? computeEndReason(status.ended, formatTime, m) : null;
     return {
-      id: `sandbox:${threadRef.threadId}:${connection}`,
-      variant: connecting ? "info" : computeNeedsAttention(binding, status) ? "warning" : "default",
+      id,
+      variant: computeNeedsAttention(binding, status) ? "warning" : "default",
       icon: <BoxIcon />,
-      title: note.title,
-      description: note.detail,
-      ...(connecting
-        ? {}
-        : {
-            actions: <SandboxWaysOn threadRef={threadRef} status={status} binding={binding} />,
-          }),
+      title: reason ? (
+        <SharedTooltipTrigger label={reason} render={<span />}>
+          {row}
+        </SharedTooltipTrigger>
+      ) : (
+        row
+      ),
+      ...(leftOut && connection === "stopped"
+        ? { description: computeLostLabel(leftOut, m) }
+        : {}),
+      actions: <SandboxWaysOn threadRef={threadRef} status={status} binding={binding} />,
     };
   }
   const move = computeMoveNote(status, hostName(threadRef.environmentId), m);
@@ -307,99 +220,106 @@ export function SandboxMoveActions({ threadRef, status, binding }: BoundProps) {
   );
 }
 
+/** The one next step, or none where the next message is it. The sandbox's card has the others. */
 function SandboxWaysOn({ threadRef, status, binding }: BoundProps) {
   const { connection, continues, cannotContinue } = status;
   const gt = useGT();
   const { environmentId } = threadRef;
   const machine = useSandboxHostName(environmentId)(environmentId);
   const allowed = useAtomValue(computeEnvironment.unbind.permissionAtom(environmentId));
-  return allowed ? (
-    <>
-      {!continues && !cannotContinue && computeActions(binding, connection).has("replace") ? (
-        <Button size="xs" variant="ghost" onClick={() => openSandboxDialog(threadRef, "move")}>
-          {connection === "stopped" ? <T>Choose a sandbox…</T> : <T>Move to another sandbox…</T>}
-        </Button>
-      ) : null}
-      <Button size="xs" variant="ghost" onClick={() => openSandboxDialog(threadRef, "return")}>
-        {gt`Return to ${{ machine }}…`}
-      </Button>
-    </>
-  ) : null;
-}
-
-/** Thread details: where the thread runs. Absent while it runs on its own machine. */
-export function ThreadDetailsSandbox({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
-  const status = useThreadCompute(threadRef);
-  return status?.binding ? (
-    <SandboxSection threadRef={threadRef} status={status} binding={status.binding} />
-  ) : null;
-}
-
-function SandboxSection({ threadRef, status, binding }: BoundProps) {
-  const { targetName: name, connection, savedAtMs, leftOut, sharedWith = [] } = status;
-  const gt = useGT();
-  const m = useMessages();
-  const formatTime = useSandboxTime();
-  const left = computeTimeLeft(status, useNowMinuteMs(), m);
-  const problem = useSaveProblem(status);
-  const { environmentId } = threadRef;
-  const [other] = sharedWith;
-  const sharer = useThreadShell(other ? { environmentId, threadId: other } : null);
-  const host = useSandboxHostName(threadRef.environmentId)(binding.environmentId);
-  return (
-    <ThreadDetailsSection
-      headingId="thread-details-sandbox-heading"
-      title={gt`Sandbox`}
-      actions={
-        <Button variant="ghost-muted" size="xs" onClick={() => openSandboxDialog(threadRef)}>
-          <T context="verb, change the sandbox">Manage</T>
-        </Button>
-      }
-    >
-      <div className="flex flex-col gap-1 px-2.5 text-xs">
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="flex min-w-0 font-medium">
-            {name ? <SandboxName name={name} /> : gt`Sandbox`}
-          </span>
-          <SandboxState status={status} binding={binding} />
-          {left ? (
-            <span className="shrink-0 text-muted-foreground tabular-nums">{left.label}</span>
-          ) : null}
-        </span>
-        <span className="text-muted-foreground wrap-anywhere">
-          {computeProviderName(binding.provider, m, status.adapterName)} · {host}
-        </span>
-        {binding.roots.map((root) => (
-          <span key={root} className="font-mono text-muted-foreground wrap-anywhere">
-            {root}
-          </span>
-        ))}
-        {binding.state === "bound" && binding.skillDigest === null ? (
-          <span className="text-muted-foreground">{m(NO_SANDBOX_SKILLS)}</span>
+  const replaces = computeActions(binding, connection).has("replace");
+  if (connection === "unreachable")
+    return (
+      <>
+        <AskAgain threadRef={threadRef} />
+        {allowed ? (
+          <Menu>
+            <MenuTrigger
+              render={<Button size="icon-xs" variant="ghost" aria-label={gt`More ways to go on`} />}
+            >
+              <EllipsisIcon />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              {replaces ? (
+                <MenuItem onClick={() => openSandboxDialog(threadRef, "move")}>
+                  <T>Move to another sandbox…</T>
+                </MenuItem>
+              ) : null}
+              <MenuItem onClick={() => openSandboxDialog(threadRef, "return")}>
+                {gt`Return to ${{ machine }}…`}
+              </MenuItem>
+            </MenuPopup>
+          </Menu>
         ) : null}
-        {problem ? (
-          <span className="text-warning-foreground">{problem}</span>
-        ) : connection === "ready" && savedAtMs !== undefined ? (
-          <span className="text-muted-foreground">
-            {gt`Files saved ${{ time: formatTime(savedAtMs) }}`}
-          </span>
-        ) : null}
-        {connection === "ready" && leftOut ? (
-          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="text-warning-foreground wrap-anywhere">
-              {computeLeftOutLabel(leftOut, m)}
-            </span>
-            <SaveToo threadRef={threadRef} status={status} binding={binding} />
-          </span>
-        ) : null}
-        {other ? (
-          <span className="text-muted-foreground wrap-anywhere">
-            {computeSharedLabel(sharedWith.length, sharer?.title, m)}
-          </span>
-        ) : null}
-        <SandboxNote status={status} binding={binding} />
-      </div>
-      <SandboxWork threadRef={threadRef} />
-    </ThreadDetailsSection>
+      </>
+    );
+  if (!allowed || (continues && !cannotContinue)) return null;
+  return replaces && !cannotContinue ? (
+    <Button size="xs" variant="ghost" onClick={() => openSandboxDialog(threadRef, "move")}>
+      <T>Choose a sandbox…</T>
+    </Button>
+  ) : (
+    <Button size="xs" variant="ghost" onClick={() => openSandboxDialog(threadRef, "return")}>
+      {gt`Return to ${{ machine }}…`}
+    </Button>
   );
+}
+
+/** Asks the server about the sandbox now, and not at the next poll. */
+export function AskAgain({
+  threadRef: { environmentId, threadId },
+}: {
+  readonly threadRef: ScopedThreadRef;
+}) {
+  const { refresh, isPending } = useEnvironmentQuery(
+    computeEnvironment.binding({ environmentId, input: { threadId } }),
+  );
+  return (
+    <Button size="xs" variant="outline" disabled={isPending} onClick={refresh}>
+      <T>Try again</T>
+    </Button>
+  );
+}
+
+/** When the last save was, how many files it holds, and which it left for their names. */
+export function LastSaved({
+  threadRef,
+  digest,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly digest: ComputeBinding["snapshotDigest"];
+}) {
+  const gt = useGT();
+  const format = useClientSettings((settings) => settings.timestampFormat);
+  const page = useSandboxSnapshot(threadRef, digest);
+  if (digest === null) return gt`Not saved yet`;
+  if (page === null) return <Spinner size="xs" />;
+  const { verifiedAtMs, pathCount } = page.snapshot;
+  const at = formatDateTimeTimestamp(new Date(verifiedAtMs).toISOString(), format);
+  return (
+    <>
+      {gt`${plural(
+        { count: pathCount },
+        {
+          one: part`${{ at }}, ${{ count: pathCount }} changed file`,
+          other: part`${{ at }}, ${{ count: pathCount }} changed files`,
+        },
+      )}`}
+      <Withheld page={page} />
+    </>
+  );
+}
+
+export function Withheld({ page }: { readonly page: ComputeSnapshotPage }) {
+  const m = useMessages();
+  const { withheldCount } = page.snapshot;
+  return withheldCount > 0 ? (
+    <span className="block text-warning-foreground">
+      {computeWithheldLabel(
+        withheldCount,
+        page.withheld.map(({ path }) => path),
+        m,
+      )}
+    </span>
+  ) : null;
 }

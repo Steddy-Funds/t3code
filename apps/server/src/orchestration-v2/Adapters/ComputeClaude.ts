@@ -128,13 +128,26 @@ export const reportsUnexpectedTools = (message: SDKMessage) =>
   (message.tools.some((name) => !name.startsWith(TOOL_PREFIX)) ||
     message.plugins.some(({ path }) => path !== "builtin"));
 
+const preamble = (...parts: string[]) =>
+  `<t3_compute>\n${parts.filter(Boolean).join("\n\n")}\n</t3_compute>\n\n`;
+const UNCHANGED = "The workspace and permissions you were last given are current.";
+
 /** Also keeps a message from starting with `/`, which Claude Code would run as a command. */
-export const turnPreamble = (opened: ComputeSessionContext) => (current: ComputeSessionContext) => {
-  const instructions = computeInstructions(current);
-  const now =
-    instructions === computeInstructions(opened)
-      ? "The workspace and permissions in your instructions are current."
-      : `These replace the workspace and permissions in your instructions.\n\n${instructions}`;
-  const text = [now, newsText(current)].filter(Boolean).join("\n\n");
-  return `<t3_compute>\n${text}\n</t3_compute>\n\n`;
+export const turnPreamble = (opened: ComputeSessionContext) => {
+  const first = computeInstructions(opened);
+  let told = first;
+  return {
+    turn: (current: ComputeSessionContext) => {
+      const instructions = computeInstructions(current);
+      const now =
+        instructions === told
+          ? UNCHANGED
+          : `These replace the workspace and permissions you were given before.\n\n${instructions}`;
+      told = instructions;
+      return preamble(now, newsText(current));
+    },
+    steer: preamble(UNCHANGED),
+    /** Claude keeps its system prompt then, but not what replaced a part of it later. */
+    compacted: () => void (told = first),
+  };
 };

@@ -34,6 +34,7 @@ import {
   CheckpointId,
   ClaudeSettings,
   type ComputeSessionContext,
+  ComputeJobId,
   ComputeTargetId,
   ComputeWorkspaceId,
   EnvironmentId,
@@ -11372,6 +11373,41 @@ describe("ClaudeAdapter sandbox threads", () => {
       const sent = JSON.stringify(offered[0]?.message.content);
       assert.match(sent, /<t3_compute>.*<\/t3_compute>.*\/init/);
       assert.include(sent, "saved at: /opt/t3-compute/attachments/thread-claude-sandbox-data.csv]");
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("tells a sandbox turn what is new once, and a message to that turn none of it", () =>
+    Effect.gen(function* () {
+      const { runtime, input, offered } = yield* startBound({
+        mcpServerStatus: Effect.succeed([sandboxServer]),
+        context: "mcp_tools",
+      });
+      const changed: ComputeSessionContext = {
+        ...compute,
+        instructions: "changed instructions",
+        endedJobs: [{ jobId: ComputeJobId.make("job-dev"), kind: "service", endedAtMs: 0 }],
+      };
+      const runtimePolicy = { ...input.runtimePolicy, compute: changed };
+      yield* runtime.startTurn({ ...input, runtimePolicy });
+      const { derive } = yield* IdAllocator.IdAllocatorV2;
+      yield* runtime.steerTurn({
+        ...input,
+        providerTurnId: derive.providerTurn({
+          driver: ClaudeAdapter.CLAUDE_PROVIDER,
+          nativeTurnId: `turn:${input.attemptId}`,
+        }),
+        message: { ...input.message, messageId: MessageId.make("steer"), attachments: [] },
+      });
+      const [turn = "", steer = ""] = offered.map(({ message }) => JSON.stringify(message.content));
+      assert.match(turn, /changed instructions.*service job-dev/);
+      assert.match(steer, /<t3_compute>.*<\/t3_compute>.*\/init/);
+      assert.notMatch(steer, /changed instructions|job-dev/);
+
+      const preamble = ComputeClaude.turnPreamble(compute);
+      const next = () => preamble.turn(changed).includes("changed instructions");
+      assert.deepEqual([next(), next()], [true, false]);
+      preamble.compacted();
+      assert.deepEqual([next(), next()], [true, false]);
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 

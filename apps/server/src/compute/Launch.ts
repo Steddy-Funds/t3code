@@ -102,7 +102,7 @@ export function computeInstructions(context: ComputeSessionContext) {
     "Work leaves the sandbox in three steps: commit (Git has the user's name and email if their machine has them, so set neither; if a commit fails without them, ask the user for both), call push_compute_commits, then open the pull request with pull_request_create. `gh` may be installed, but nothing here is signed in, so it and `git push` fail.",
     `The pull_request_* tools and ci_logs work without a login, but only for the pull request of this thread's own branch: read and edit it, answer its comments, see its checks. ${machines?.length ? "For any other, use `gh` on one of the `machines` below." : "Tell the user if the work needs any other."}`,
     `\`docker\` may be installed too, but no Docker runs here and you can't start one. ${machines?.length ? "For work that needs it, use one of the `machines` below." : "Tell the user what you could not run without it."}`,
-    "The Git history here is a copy of at most the last 100 commits, without a remote on purpose: `git fetch`, `git pull` and `origin/…` don't work, and `git log`, `git blame` and merge bases end at its oldest commit.",
+    "The Git history here is a copy of at most the last 100 commits, without a remote on purpose: `git fetch`, `git pull` and `origin/…` don't work, and `git log`, `git blame` and merge bases end at its oldest commit. For an earlier one Git says `bad object` or `unknown revision`: nothing is damaged.",
     projectToolsText(tools),
     machines?.length
       ? "`machines` below are the user's own, outside this sandbox. One with `access` is yours to use until it expires: pass its target to a compute tool. For another, call request_machine_access when the work needs what only that machine has, such as a login, `gh`, `orch` or Docker, and go on with the rest until the answer comes."
@@ -224,12 +224,12 @@ export const returnedText = (
     "Its paths, commands and services are not here either. Before you go on, compare `git status` and `git log` with what you remember.",
   ].join(" ");
 
-/** Said once, on the first turn after they ended. The agent may still count on them. */
+/** Said once, on the next turn. The agent may still count on them. */
 function endedJobsText({ endedJobs }: ComputeSessionContext) {
   if (!endedJobs?.length) return "";
   const jobs = endedJobs.map(
     ({ jobId, kind, endedAtMs }) =>
       `- ${kind} ${jobId}, ${DateTime.formatIso(DateTime.makeUnsafe(endedAtMs))}`,
   );
-  return `These jobs have ended since your last turn, because the turn was stopped, T3 or the sandbox restarted, the thread moved or their time was up. Nothing started them again. Start those you still need.\n${jobs.join("\n")}`;
+  return `These jobs have ended since your last turn began, because the turn was stopped, T3 or the sandbox restarted, the thread moved or their time was up. Nothing started them again. Start those you still need.\n${jobs.join("\n")}`;
 }

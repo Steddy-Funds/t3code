@@ -264,6 +264,8 @@ export const make = Effect.gen(function* () {
   const inThread = sql`json_extract(compute_runs.record_json, '$.threadId') NOT IN (
     SELECT thread_id FROM orchestration_v2_projection_threads WHERE deleted_at IS NOT NULL)`;
   const reachedAgent = sql`json_extract(record_json, '$.outcome') NOT IN ('admitted', 'denied')`;
+  const sent = (path: string) => sql`(SELECT json_extract(record_json, ${path})
+    FROM compute_operations WHERE operation_id = compute_jobs.operation_id)`;
   const skills = table("compute_skill_bundles", "digest", ComputeSkillBundle, (b) => b.digest);
   // What an attempt was admitted with is fixed; only its progress may change.
   const admitted = (json: string | Statement.Fragment) => sql`json_remove(${json},
@@ -367,12 +369,15 @@ export const make = Effect.gen(function* () {
       forThread: (id) => jobs.select(sql`thread_id = ${id} AND active = 1`),
       forTarget: (id) => jobs.select(sql`target_id = ${id} AND active = 1`),
       forHold: (id) => jobs.select(sql`hold_id = ${id} AND active = 1`),
+      // A command that failed while the last turn still ran had given its result there.
       cutOff: (id) =>
         jobs.select(sql`thread_id = ${id}
-          AND (state = 'failed' OR state = 'cancelled' AND EXISTS (
-            SELECT 1 FROM compute_operations AS sent
-            WHERE sent.operation_id = compute_jobs.operation_id
-              AND json_extract(sent.record_json, '$.endedWithTurn')))
+          AND (state = 'failed' AND (${sent("$.foreground")} IS NULL
+              OR json_extract(record_json, '$.exit.confirmedAtMs') > coalesce((
+                SELECT json_extract(record_json, '$.endedAtMs') FROM compute_runs
+                WHERE json_extract(record_json, '$.threadId') = ${id} AND ${reachedAgent}
+                ORDER BY json_extract(record_json, '$.startedAtMs') DESC LIMIT 1), 0))
+            OR state = 'cancelled' AND ${sent("$.endedWithTurn")})
           AND json_extract(record_json, '$.kind') <> 'terminal'
           AND json_extract(record_json, '$.exit.kind') = 'terminated'
           AND json_extract(record_json, '$.exit.confirmedAtMs') > (

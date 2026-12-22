@@ -2416,12 +2416,12 @@ it.effect("connects again after a start or a dropped line, and says when the san
   Effect.gen(function* () {
     const { service, ports, store, state, started } = yield* fixture([docker]);
     const { revision: bindingRevision } = yield* service.bind(owner, bind);
-    const send = (clientRequestId: string) =>
+    const send = (clientRequestId: string, detached = true) =>
       service.dispatch(owner, {
         threadId,
         bindingRevision,
         clientRequestId,
-        operation: { kind: "exec", cwd: "/src", command: "serve", detached: true },
+        operation: { kind: "exec", cwd: "/src", command: "serve", detached },
       });
     const connection = service
       .binding(owner, { threadId })
@@ -2469,6 +2469,23 @@ it.effect("connects again after a start or a dropped line, and says when the san
     assert.isUndefined(yield* run("third"));
     assert.lengthOf(yield* store.jobs.active(), 1);
 
+    // The agent got the result of a command that failed while its turn still ran.
+    yield* TestClock.adjust("1 second");
+    const waitedFor = yield* send("fails in the turn", false);
+    if (waitedFor.kind !== "job") return assert.fail("a command must have a tracked job");
+    const { jobId } = waitedFor.job;
+    started.delete(jobId);
+    assert.equal((yield* service.job(owner, { threadId, jobId })).state, "failed");
+    yield* TestClock.adjust("1 second");
+    const third = {
+      id: RunAttemptId.make("third"),
+      status: "completed",
+      completedAt: null,
+    } as const;
+    yield* recordAttempt(store, third, yield* DateTime.now);
+    assert.isUndefined(yield* run("fourth"));
+    assert.lengthOf(yield* store.jobs.active(), 1);
+
     state.unlisted = true;
     assert.isTrue(yield* reconcile(ports));
     assert.equal(yield* connection, "connecting");
@@ -2491,7 +2508,8 @@ it.effect("connects again after a start or a dropped line, and says when the san
 it.effect("runs a terminal, a service and three commands at once in a 2-CPU sandbox", () =>
   Effect.gen(function* () {
     const gib = 1024 ** 3;
-    const size = { cpuMillicores: 2000, memoryBytes: 8 * gib, diskBytes: 20 * gib };
+    // Where these tests run as a job themselves, no command may get more disk than that job has.
+    const size = { cpuMillicores: 2000, memoryBytes: 8 * gib, diskBytes: gib };
     const machine = yield* realWorker;
     const { store, service } = yield* fixture(
       [

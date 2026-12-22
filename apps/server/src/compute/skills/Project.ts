@@ -22,11 +22,14 @@ interface ProjectSkill {
   readonly text: string;
 }
 
-const absent = <A>(empty: A) =>
+const orEmpty = <A, E extends { readonly code: string }, R>(
+  effect: Effect.Effect<ReadonlyArray<A>, E, R>,
+) =>
   Effect.catchIf(
+    effect,
     // Not there, kept back, or a link that leads out of the root.
-    ({ code }: { readonly code: string }) => code === "not_found" || code === "denied",
-    () => Effect.succeed(empty),
+    ({ code }) => code === "not_found" || code === "denied",
+    () => Effect.succeed<ReadonlyArray<A>>([]),
   );
 
 /** The files of one root's skills and commands. A command has the name of a skill only once. */
@@ -34,7 +37,7 @@ const find = Effect.fnUntraced(function* (access: ComputeWorkspaceAccess, root: 
   const list = (path: string) =>
     access.request({ kind: "dispatch", operation: { kind: "list", path } }).pipe(
       Effect.map((result) => (result.kind === "entries" ? result.entries : [])),
-      absent([]),
+      orEmpty,
     );
   const found = new Map<string, string>();
   const add = (name: string, file: string) => {
@@ -95,7 +98,7 @@ export const projectSkills = Effect.fn("ComputeWorkspaces.projectSkills")(functi
           Effect.map((result) =>
             result.kind === "content" ? [{ name, file, text: describe(result.content) }] : [],
           ),
-          absent([]),
+          orEmpty,
         );
     const files = (yield* find(access, root)).slice(0, fileLimit);
     const skills = (yield* Effect.forEach(files, read, { concurrency: 8 })).flat();

@@ -59,5 +59,7 @@ export function safeLink(path: string, destination: string, inSandbox = false) {
   if (up > folder.length || rest.includes("..")) return false;
   // From inside `.claude/skills`, `../settings.json` names a withheld file without saying so.
   const target = [...folder.slice(0, folder.length - up), ...rest].join("/");
-  return !sensitiveParts(rest.join("/"), inSandbox).length && policyOf(target, inSandbox) !== "withheld";
+  return (
+    !sensitiveParts(rest.join("/"), inSandbox).length && policyOf(target, inSandbox) !== "withheld"
+  );
 }

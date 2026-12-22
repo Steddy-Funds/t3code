@@ -64,7 +64,8 @@ export function resolvePath(
     /^\/(?:proc|dev|sys|run)(?:\/|$)/.test(absolute)
   )
     throw denied();
-  if (withheld(absolute.replaceAll(NodePath.sep, "/"), jobRights)) throw failure("denied", "withheld");
+  if (withheld(absolute.replaceAll(NodePath.sep, "/"), jobRights))
+    throw failure("denied", "withheld");
   return absolute;
 }
 
@@ -326,7 +327,12 @@ async function run(
     case "patch":
       return {
         kind: "changed",
-        paths: await patch(roots, await rootDirectory(roots, op.cwd, jobRights), op.patch, jobRights),
+        paths: await patch(
+          roots,
+          await rootDirectory(roots, op.cwd, jobRights),
+          op.patch,
+          jobRights,
+        ),
       };
   }
 }

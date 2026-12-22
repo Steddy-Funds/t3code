@@ -464,7 +464,8 @@ export function problemText(
     case "checked_out":
       return `Branch ${branch} is checked out in a folder on the user's machine, so T3 does not move it. The user has to switch that folder to another branch first.`;
     case "withheld_file":
-      if (path && mayLack(path)) return `${where} adds or changes ${file}. ${ownToolsStay} Leave the file out. ${rewrite}`;
+      if (path && mayLack(path))
+        return `${where} adds or changes ${file}. ${ownToolsStay} Leave the file out. ${rewrite}`;
       return `${where} adds or changes ${file}. Files with this name can hold credentials, so T3 never takes them out of a sandbox. Leave the file out. ${rewrite}`;
     case "missing_content":
       return `${where} contains ${file}, but its content is not in this sandbox, because the user's machine kept it back. Leave the file out. ${rewrite}`;

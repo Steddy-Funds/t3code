@@ -545,10 +545,10 @@ const make = Effect.gen(function* () {
       .join("\n\n");
     // A run record names these by digest, so the text has to outlive the worker.
     if (instructions) yield* attempt(() => blobs.put(Buffer.from(instructions, "utf8")));
-    const own = yield* projectSkills(access);
-    if (!access.skills && !own.length) return { instructions, skillIndex: "", skillDigest: null };
+    const found = yield* projectSkills(access);
+    if (!access.skills && !found.length) return { instructions, skillIndex: "", skillDigest: null };
     const disabled = yield* disabledSkills(access.threadId);
-    const ownIndex = projectSkillIndex(own, disabled);
+    const ownIndex = projectSkillIndex(found, disabled);
     if (!access.skills) return { instructions, skillIndex: ownIndex, skillDigest: null };
     const bundle = yield* skillBundle(
       access.threadId,

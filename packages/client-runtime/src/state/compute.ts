@@ -288,7 +288,7 @@ export function computeStateLabel(
   connection: ComputeConnection | undefined,
   resolve: M,
 ): string {
-  if (connection === "stopped" && state !== "replacing")
+  if (connection === "stopped" && (state === "bound" || state === "blocked"))
     return resolve(msg({ context: "sandbox state" })`Stopped`);
   switch (state) {
     case "preparing":
@@ -323,7 +323,7 @@ export function computeConnectionNote(
   savedAt: string | null,
   resolve: M,
 ): { readonly title: string; readonly detail: string } | null {
-  if (state === "replacing") return null;
+  if (state !== "bound" && !(state === "blocked" && connection === "stopped")) return null;
   switch (connection) {
     case "connecting":
       return {
@@ -386,7 +386,7 @@ export function computeActions(
   connection: ComputeConnection | undefined,
 ): ReadonlySet<ComputeAction> {
   const actions = new Set<ComputeAction>(["unbind"]);
-  if (binding.state === "bound" && connection !== "stopped") actions.add("capture");
+  if (binding.state === "bound" && (connection ?? "ready") === "ready") actions.add("capture");
   if ((binding.state === "bound" || binding.state === "blocked") && binding.snapshotDigest !== null)
     actions.add("replace");
   return actions;

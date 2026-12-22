@@ -108,7 +108,7 @@ it("moves a thread to a new sandbox from the server's offer alone", () => {
       binding,
       { connection: "ready" },
       start,
-      { chosen: undefined, hold: undefined, gone: false },
+      { chosen: undefined, gone: false },
       { picked: null, accepted: false, wanted: { size: "standard", isTask: false } },
     );
   const { fresh, move } = choose(offer);

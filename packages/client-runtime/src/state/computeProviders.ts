@@ -252,6 +252,8 @@ export function computeProviderTrouble(
       return resolve(msg({ context: "a program on the machine" })`Not installed`);
     case "needs_setting":
       return resolve(msg("Needs one setting"));
+    case "not_allowed":
+      return resolve(msg("Not allowed there yet"));
   }
 }
 

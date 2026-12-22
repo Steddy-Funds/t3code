@@ -62,16 +62,21 @@ export function useEachModelStarts(draftPlace: DraftPlace | undefined) {
 export function SandboxItemContent({
   offer,
   runtimeMode,
-}: Pick<DraftPlace, "offer" | "runtimeMode">) {
+}: {
+  readonly offer: ComputeThreadStart | null;
+  readonly runtimeMode: RuntimeMode;
+}) {
   const m = useMessages();
   return (
     <span className="flex min-w-0 items-start gap-1.5">
       <BoxIcon className="mt-1 size-3 shrink-0" />
       <span className="flex min-w-0 flex-col">
         <span>{computeNewSandboxLabel(m)}</span>
-        <span className="text-muted-foreground text-xs wrap-anywhere">
-          {computePlaceNote(offer, runtimeMode, m)}
-        </span>
+        {offer ? (
+          <span className="text-muted-foreground text-xs wrap-anywhere">
+            {computePlaceNote(offer, runtimeMode, m)}
+          </span>
+        ) : null}
       </span>
     </span>
   );

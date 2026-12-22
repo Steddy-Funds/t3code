@@ -931,6 +931,8 @@ export const ComputeSessionContext = Schema.Struct({
   hostName: Schema.optionalKey(Id),
   /** Those the thread may use now, and those it may ask for. */
   machines: Schema.optionalKey(Schema.Array(ComputeMachine)),
+  /** It goes to one of them without asking. */
+  maySwitch: Schema.optionalKey(Schema.Literal(true)),
   /** Set until the thread's first run in the new sandbox. */
   continued: Schema.optionalKey(ComputeContinued),
   /** Jobs that were cut off since the thread's last run, which its agent may still count on. */

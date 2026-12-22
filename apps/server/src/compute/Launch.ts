@@ -98,6 +98,7 @@ export function computeInstructions(context: ComputeSessionContext) {
     docker,
     hostName,
     machines,
+    maySwitch,
     savedValues,
   } = context;
   const location = {
@@ -125,7 +126,9 @@ export function computeInstructions(context: ComputeSessionContext) {
     "Read a file attached to a message with compute_read, at the path the message gives, even outside the roots. Before you change files in a subfolder, read its own AGENTS.md or CLAUDE.md: only those of the roots are below.",
     "Work leaves the sandbox in three steps: commit (Git has the user's name and email if their machine has them, so set neither; if a commit fails without them, ask the user for both), call push_compute_commits, then open the pull request with pull_request_create. `git push`, `gh` and any other login do not work here.",
     machines?.some(({ access }) => !access)
-      ? "`machines` below are the user's own, outside this sandbox. When the work needs what only one of them has, such as a login, `gh` or `orch`, or the user asks for it, call switch_to_machine: the whole thread goes on there, without asking the user. If the task needs it throughout, switch before you start any of it. Work that a sandbox can do stays here. For one with `access`, you can also pass its target to a compute tool until that expires."
+      ? maySwitch
+        ? "`machines` below are the user's own, outside this sandbox. When the work needs what only one of them has, such as a login, `gh` or `orch`, or the user asks for it, call switch_to_machine: the whole thread goes on there, without asking the user. If the task needs it throughout, switch before you start any of it. Work that a sandbox can do stays here. For one with `access`, you can also pass its target to a compute tool until that expires."
+        : "`machines` below are the user's own, outside this sandbox. When the work needs what only one of them has, such as a login, `gh` or `orch`, call request_machine_access and go on with the rest until the answer comes: this thread goes to none by itself. One with `access` is yours to use until that expires: pass its target to a compute tool."
       : machines?.length
         ? "`machines` below are the user's own, outside this sandbox, and this thread may use them until its access expires: pass one's target to a compute tool."
         : "",

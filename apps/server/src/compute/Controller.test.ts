@@ -407,7 +407,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
           digest: fingerprint(access.workspaceId),
           workspaceId: access.workspaceId,
           revision: 2,
-          policyRevision: 1,
+          policyRevision: access.policyRevision,
           checkpointId: null,
           bases: [{ root: access.roots[0]!, commit: null, treeDigest: "e".repeat(64) }],
           entries: [
@@ -468,7 +468,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
           : Effect.succeed({
               workspaceId: access.workspaceId,
               target: access.target,
-              roots,
+              roots: access.roots,
               revision: manifest.revision,
               snapshotDigest: manifest.digest,
             }),
@@ -682,7 +682,14 @@ const bySetting = Effect.fn("compute.bySetting")(function* () {
     snoozedAt: null,
     lastVisitedAt: null,
   };
-  const threads = { findThread: () => Effect.succeed(thread) };
+  const task: OrchestrationV2AppThread = {
+    ...thread,
+    id: otherId,
+    lineage: { ...thread.lineage, parentThreadId: threadId, relationshipToParent: "subagent" },
+  };
+  const threads = {
+    findThread: (id: ThreadId) => Effect.succeed(id === otherId ? task : thread),
+  };
   const ports: ControllerPorts = {
     ...made.ports,
     policy: {
@@ -960,110 +967,131 @@ it.effect("creates an hourly sandbox with its reservation already paid", () =>
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect.each(["hourly", "free"] as const)("stops an unused %s sandbox", (price) =>
-  Effect.gen(function* () {
-    const { ports, state, store, calls, grant } = yield* fixture([]);
-    const minute = 60_000;
-    const until = now + 240 * minute;
-    const previews: Previews = new Map();
-    const service = makeController(ports, previews);
-    const { policy } = budget;
-    const limits = { ...policy, capMicros: 4, endsAtMs: until, maxTtlSeconds: 14_400 };
-    yield* service.setBudget(admin, { ...budget, policy: limits });
-    const scope = { kind: "create" as const, adapterId: docker.adapterId, products: ["small"] };
-    yield* revokeCreate(store);
-    yield* store.grants.insert({ ...grant("long", scope), expiresAtMs: until });
-    state.hourlyMicros = price === "hourly" ? 1 : null;
-    const paid = { ...create, ttlSeconds: 14_400, maxCostMicros: 4 };
-    const created = yield* service.create(owner, paid);
-    state.targets = [created];
-    const { revision } = yield* service.bind(owner, { ...bind, target: ref(created) });
-    const thread = { threadId, bindingRevision: revision };
-    const started = yield* service.dispatch(owner, {
-      ...thread,
-      clientRequestId: "service",
-      operation: { kind: "service", cwd: ".", command: "serve", port: 3000 },
-    });
-    if (started.kind !== "job") return assert.fail("a service must have a job");
-    yield* recordStatus(store, started.job.jobId, { state: "running", handle: "process" });
+it.effect.each(["hourly", "free", "started", "task"] as const)(
+  "stops an unused %s sandbox",
+  (price) =>
+    Effect.gen(function* () {
+      const { ports, state, store, calls, grant } = yield* fixture([]);
+      const minute = 60_000;
+      const until = now + 240 * minute;
+      const previews: Previews = new Map();
+      const service = makeController(ports, previews);
+      const { policy } = budget;
+      const limits = { ...policy, capMicros: 4, endsAtMs: until, maxTtlSeconds: 14_400 };
+      yield* service.setBudget(admin, { ...budget, policy: limits });
+      const scope = { kind: "create" as const, adapterId: docker.adapterId, products: ["small"] };
+      yield* revokeCreate(store);
+      yield* store.grants.insert({ ...grant("long", scope), expiresAtMs: until });
+      state.hourlyMicros = price === "hourly" ? 1 : null;
+      // One that T3 made by itself is given up while idle, also where it costs nothing.
+      const byItself = price === "started" || price === "task";
+      const clientRequestId = byItself ? "start:0" : create.clientRequestId;
+      const paid = { ...create, clientRequestId, ttlSeconds: 14_400, maxCostMicros: 4 };
+      const created = yield* service.create(owner, paid);
+      state.targets = [created];
+      const { revision } = yield* service.bind(owner, { ...bind, target: ref(created) });
+      const thread = { threadId, bindingRevision: revision };
+      const started = yield* service.dispatch(owner, {
+        ...thread,
+        clientRequestId: "service",
+        operation: { kind: "service", cwd: ".", command: "serve", port: 3000 },
+      });
+      if (started.kind !== "job") return assert.fail("a service must have a job");
+      yield* recordStatus(store, started.job.jobId, { state: "running", handle: "process" });
 
-    let reachable = true;
-    let tries = 0;
-    yield* stopUnused(ports, previews, (actor, input) => {
-      tries++;
-      return reachable
-        ? service.capture(actor, input)
-        : Effect.fail(failure("unavailable", "channel"));
-    }).pipe(Effect.forkScoped);
-    const at = Effect.fnUntraced(function* (minutes: number) {
-      for (let time = yield* Clock.currentTimeMillis; time < now + minutes * minute;) {
-        const seen = { ...sample, sampledAtMs: time, receivedAtMs: time };
-        const cost = { ...docker.cost, validUntilMs: until };
-        const live = { lastPingAtMs: time, sample: seen, ...(price === "free" && { cost }) };
-        state.targets = state.targets.map((listed) => ({ ...listed, ...live }));
-        const row = yield* store.targets.get(created.targetId);
-        if (row) yield* store.targets.replace({ ...row.value, ...live }, row.version);
-        time += minute / 6;
-        yield* TestClock.setTime(time);
+      let reachable = true;
+      let tries = 0;
+      yield* stopUnused(ports, previews, (actor, input) => {
+        tries++;
+        return reachable
+          ? service.capture(actor, input)
+          : Effect.fail(failure("unavailable", "channel"));
+      }).pipe(Effect.forkScoped);
+      const at = Effect.fnUntraced(function* (minutes: number) {
+        for (let time = yield* Clock.currentTimeMillis; time < now + minutes * minute;) {
+          const seen = { ...sample, sampledAtMs: time, receivedAtMs: time };
+          const cost = { ...docker.cost, validUntilMs: until };
+          const live = { lastPingAtMs: time, sample: seen, ...(price !== "hourly" && { cost }) };
+          state.targets = state.targets.map((listed) => ({ ...listed, ...live }));
+          const row = yield* store.targets.get(created.targetId);
+          if (row) yield* store.targets.replace({ ...row.value, ...live }, row.version);
+          time += minute / 6;
+          yield* TestClock.setTime(time);
+        }
+        return calls.includes("stop");
+      });
+
+      if (price === "task") {
+        yield* store.delegations.insert({
+          threadId,
+          parentThreadId: otherId,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          inheritedGrantIds: [],
+          createdAtMs: now,
+        });
+        const run = runOf(threadId, { endedAtMs: now + 10 * minute, outcome: "succeeded" });
+        yield* store.runs.insert({ ...run, target: ref(created) });
+        assert.isFalse(yield* at(4));
+        assert.isTrue(yield* at(16));
+        return;
       }
-      return calls.includes("stop");
-    });
 
-    // Someone looks at its page. The service alone does not keep it.
-    const watching = yield* service
-      .tunnel(admin, { threadId, serviceJobId: started.job.jobId, port: 3000 }, Stream.never)
-      .pipe(Stream.runDrain, Effect.forkScoped);
-    assert.isFalse(yield* at(70));
-    yield* Fiber.interrupt(watching);
-    // A run too short for any look to see it.
-    const run = runOf(threadId, { endedAtMs: now + 80 * minute, outcome: "succeeded" });
-    yield* store.runs.insert({ ...run, target: ref(created) });
-    assert.isFalse(yield* at(135));
-    const [idle] = (yield* service.inventory(admin)).items;
-    assert.equal(idle?.idleSinceMs, now + 80 * minute);
+      // Someone looks at its page. The service alone does not keep it.
+      const watching = yield* service
+        .tunnel(admin, { threadId, serviceJobId: started.job.jobId, port: 3000 }, Stream.never)
+        .pipe(Stream.runDrain, Effect.forkScoped);
+      assert.isFalse(yield* at(70));
+      yield* Fiber.interrupt(watching);
+      // A run too short for any look to see it.
+      const run = runOf(threadId, { endedAtMs: now + 80 * minute, outcome: "succeeded" });
+      yield* store.runs.insert({ ...run, target: ref(created) });
+      assert.isFalse(yield* at(135));
+      const [idle] = (yield* service.inventory(admin)).items;
+      assert.equal(idle?.idleSinceMs, now + 80 * minute);
 
-    reachable = false;
-    assert.equal(tries, 0);
-    assert.isFalse(yield* at(142));
-    assert.equal(tries, price === "hourly" ? 1 : 0);
-    reachable = true;
-    assert.equal(yield* at(146), price === "hourly");
-    if (price === "free") {
-      // A fork that still works here keeps it, from its source's agent too.
-      const edge = {
-        threadId: otherId,
-        parentThreadId: threadId,
-        runtimeMode: "full-access" as const,
-        interactionMode: "default" as const,
-        inheritedGrantIds: [],
-        fork: true,
-        createdAtMs: now,
-      };
-      yield* store.delegations.insert(edge);
-      yield* service.bind(other, { ...bind, threadId: otherId, target: ref(created) });
-      const early = { threadId, clientRequestId: "early", target: ref(created) };
-      assert.equal((yield* service.stop(owner, early).pipe(Effect.flip)).code, "busy");
-      const settle = (id: ThreadId, minutes: number) =>
-        store.transaction(
-          applySettlement(store, {
-            threadId: id,
-            sequence: 1,
-            settledAtMs: now + minutes * minute,
-          }),
-        );
-      yield* settle(threadId, 146);
-      assert.isFalse(yield* at(148));
-      yield* settle(otherId, 148);
-      assert.isFalse(yield* at(148.5));
-      assert.isTrue(yield* at(150));
-    }
-    const status = yield* service.binding(owner, { threadId });
-    assert.equal(status.connection, "stopped");
-    assert.equal(status.stoppedByT3?.reason, price === "hourly" ? "idle" : "settled");
-    assert.isAtLeast(status.stoppedByT3?.atMs ?? 0, now + 145 * minute);
-    assert.isNotNull(status.binding?.snapshotDigest);
-    assert.lengthOf(yield* store.jobs.forTarget(created.targetId), 0);
-  }).pipe(Effect.scoped, Effect.provide(layer)),
+      reachable = false;
+      assert.equal(tries, 0);
+      assert.isFalse(yield* at(142));
+      assert.equal(tries, price === "free" ? 0 : 1);
+      reachable = true;
+      assert.equal(yield* at(146), price !== "free");
+      if (price === "free") {
+        // A fork that still works here keeps it, from its source's agent too.
+        const edge = {
+          threadId: otherId,
+          parentThreadId: threadId,
+          runtimeMode: "full-access" as const,
+          interactionMode: "default" as const,
+          inheritedGrantIds: [],
+          fork: true,
+          createdAtMs: now,
+        };
+        yield* store.delegations.insert(edge);
+        yield* service.bind(other, { ...bind, threadId: otherId, target: ref(created) });
+        const early = { threadId, clientRequestId: "early", target: ref(created) };
+        assert.equal((yield* service.stop(owner, early).pipe(Effect.flip)).code, "busy");
+        const settle = (id: ThreadId, minutes: number) =>
+          store.transaction(
+            applySettlement(store, {
+              threadId: id,
+              sequence: 1,
+              settledAtMs: now + minutes * minute,
+            }),
+          );
+        yield* settle(threadId, 146);
+        assert.isFalse(yield* at(148));
+        yield* settle(otherId, 148);
+        assert.isFalse(yield* at(148.5));
+        assert.isTrue(yield* at(150));
+      }
+      const status = yield* service.binding(owner, { threadId });
+      assert.equal(status.connection, "stopped");
+      assert.equal(status.stoppedByT3?.reason, price === "free" ? "settled" : "idle");
+      assert.isAtLeast(status.stoppedByT3?.atMs ?? 0, now + 145 * minute);
+      assert.isNotNull(status.binding?.snapshotDigest);
+      assert.lengthOf(yield* store.jobs.forTarget(created.targetId), 0);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 it.effect("retains ambiguous create exposure across retries without a second provider call", () =>
@@ -1645,9 +1673,9 @@ it.effect("brings a child's work to where its parent works", () =>
     const saved = Effect.map(service.binding(other, { threadId: childThreadId }), (status) =>
       Boolean(status.binding?.snapshotDigest),
     );
-    assert.isFalse(yield* saved);
-    yield* bring(true);
+    // Only what was saved tells the child's own changes from those it started with.
     assert.isTrue(yield* saved);
+    yield* bring(true);
 
     const old = (yield* store.targets.get(boat.targetId))!;
     yield* store.targets.replace({ ...old.value, status: "stopped" }, old.version);
@@ -1657,6 +1685,51 @@ it.effect("brings a child's work to where its parent works", () =>
     // Never the other way round.
     const back = { threadId: childThreadId, childThreadId: threadId };
     assert.equal((yield* service.bringChildWork(other, back).pipe(Effect.flip)).code, "not_found");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("starts a task from its parent's files, in a smaller sandbox", () =>
+  Effect.gen(function* () {
+    const { service, start, state, store } = yield* bySetting();
+    yield* start;
+    assert.isNull(yield* service.parentFiles(otherId));
+    yield* store.delegations.insert({
+      threadId: otherId,
+      parentThreadId: threadId,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      inheritedGrantIds: [ComputeGrantId.make(`setting:${docker.adapterId}`)],
+      createdAtMs: now,
+    });
+    const snapshotDigest = yield* service.parentFiles(otherId);
+    if (!snapshotDigest) return assert.fail("expected the parent's files");
+    const { binding: parent } = yield* service.binding(owner, { threadId });
+    assert.equal(parent?.snapshotDigest, snapshotDigest);
+
+    state.createdName = "task";
+    yield* service.startSandbox({
+      threadId: otherId,
+      source: { snapshotDigest },
+      onProgress: () => Effect.void,
+    });
+    const { binding } = yield* service.binding(other, { threadId: otherId });
+    assert.deepInclude(binding, { state: "bound", snapshotDigest });
+    assert.notEqual(binding?.workspaceId, parent?.workspaceId);
+    assert.isTrue((yield* service.session(other, { threadId: otherId }))?.parentChanges);
+    const workspace = yield* store.workspaces.get(binding!.workspaceId);
+    assert.equal(workspace?.value.parentSnapshot, snapshotDigest);
+    assert.isNull(yield* service.parentFiles(otherId));
+    const sizes = [];
+    for (const id of [threadId, otherId]) {
+      const receipt = yield* store.operations.byRequest({
+        namespace: fingerprint(["thread", id]),
+        threadId: id,
+        verb: "create",
+        clientRequestId: "start:0",
+      });
+      sizes.push(receipt?.value.quote?.resources.cpuMillicores);
+    }
+    assert.deepEqual(sizes, [2000, 1000]);
   }).pipe(Effect.provide(layer)),
 );
 

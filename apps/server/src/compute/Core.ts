@@ -102,6 +102,18 @@ export const readBinding = Effect.fn("ComputeController.readBinding")(function* 
   return { status, row };
 });
 
+/** Begins the request id of every sandbox T3 makes for a thread by itself. */
+export const START = "start:";
+
+/** The thread it does a task for. A fork works for the user, as any thread of theirs. */
+export const taskParent = Effect.fn("ComputeController.taskParent")(function* (
+  store: Store,
+  threadId: ThreadId,
+) {
+  const edge = (yield* store.delegations.get(threadId))?.value;
+  return edge && !edge.fork ? edge.parentThreadId : null;
+});
+
 /** The thread and every thread above it, or only up to the fork or thread it works for. */
 export const lineage = Effect.fn("ComputeController.lineage")(function* (
   store: Store,

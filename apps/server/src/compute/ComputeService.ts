@@ -14,6 +14,7 @@ import type {
   ComputeDispatchInput,
   ComputeDispatchResult,
   ComputeEligibility,
+  ComputeDigest,
   ComputeFailure,
   ComputeGrant,
   ComputeGrantInput,
@@ -160,8 +161,15 @@ export class ComputeService extends Context.Service<
     /** Where new threads start. Null where no sandbox can be made without asking. */
     readonly startPlace: () => Effect.Effect<ComputeThreadStart | null, ComputeFailure>;
     /**
+     * Saves what a sandboxed thread's task starts from: that thread's files as they are now. Null
+     * where the task starts from a commit or has files already.
+     */
+    readonly parentFiles: (
+      threadId: ThreadId,
+    ) => Effect.Effect<ComputeDigest | null, ComputeFailure>;
+    /**
      * Makes a thread its own sandbox and binds it: from its last snapshot if an earlier one ended,
-     * else from the commit. Asked again, it uses the one that is there. Interrupting it, or a
+     * else from the source. Asked again, it uses the one that is there. Interrupting it, or a
      * failure, stops the sandbox.
      */
     readonly startSandbox: (

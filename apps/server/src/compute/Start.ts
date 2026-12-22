@@ -2,6 +2,7 @@ import {
   type ComputeAdapter,
   type ComputeAdapterId,
   type ComputeBudget,
+  type ComputeDigest,
   type ComputeFailure,
   ComputeSandboxStart,
   type ComputeSandboxTarget,
@@ -29,13 +30,18 @@ import {
   ref,
   refused,
   sameTarget,
+  START,
+  taskParent,
 } from "./Core.ts";
 import { connectionOf, dimensions, hasEnded, providerRank } from "./Placement.ts";
 import { awaitConnection, transport, type ControllerPorts } from "./Routing.ts";
 
 const GIB = 1024 ** 3;
 const WANTED = { cpuMillicores: 2000, memoryBytes: 4 * GIB, diskBytes: 20 * GIB };
+/** A thread that does one task for another. */
+const WANTED_FOR_TASK = { cpuMillicores: 1000, memoryBytes: 2 * GIB, diskBytes: 20 * GIB };
 const LEAST = { cpuMillicores: 1000, memoryBytes: 2 * GIB, diskBytes: GIB };
+const toGib = (bytes: number) => Math.round((bytes / GIB) * 10) / 10;
 const MAX_TTL_SECONDS = 4 * 60 * 60;
 /** Between choosing the time and charging for it. A create past the limits' end is refused. */
 const SPARE_SECONDS = 5;
@@ -67,6 +73,11 @@ export class ComputeStartFailure extends Schema.TaggedError<ComputeStartFailure>
   { start: ComputeSandboxStart },
 ) {
   override get message(): string {
+    const { quota } = this.start.problem ?? {};
+    if (quota) {
+      const { inUse, limit } = quota;
+      return `There is no room for another sandbox: ${inUse.cpuMillicores / 1000} of ${limit.cpuMillicores / 1000} CPUs and ${toGib(inUse.memoryBytes)} of ${toGib(limit.memoryBytes)} GB of memory are in use.`;
+    }
     return TEXT[this.start.problem?.reason ?? "other"];
   }
 }
@@ -77,7 +88,11 @@ export const cannotStart = (problem: ComputeStartProblem, start: ComputeSandboxS
 export interface ComputeStartInput {
   readonly threadId: ThreadId;
   /** Null when it can't be read. Then only a saved snapshot can fill the sandbox. */
-  readonly source: { readonly commit: string; readonly branch?: string } | null;
+  readonly source:
+    | { readonly commit: string; readonly branch?: string }
+    /** Its parent's files, from `parentFiles`. */
+    | { readonly snapshotDigest: ComputeDigest }
+    | null;
   readonly onProgress: (
     stage: "create" | "copy",
     start: ComputeSandboxStart,
@@ -128,7 +143,12 @@ export function starts(
     recoverCreate,
     stop,
   }: Pick<ReturnType<typeof capacity>, "create" | "recoverCreate" | "stop">,
-  { bind, continueIn, leave }: Pick<ReturnType<typeof bindings>, "bind" | "continueIn" | "leave">,
+  {
+    bind,
+    startFromParent,
+    continueIn,
+    leave,
+  }: Pick<ReturnType<typeof bindings>, "bind" | "startFromParent" | "continueIn" | "leave">,
 ) {
   const { store, policy } = ports;
   const actorOf = (threadId: ThreadId) => ({ kind: "thread", threadId }) as const;
@@ -168,7 +188,7 @@ export function starts(
         namespace: fingerprint(["thread", threadId]),
         threadId,
         verb: "create",
-        clientRequestId: `start:${receipts.length}`,
+        clientRequestId: `${START}${receipts.length}`,
       }))?.value;
       if (!receipt) return receipts;
       receipts.push(receipt);
@@ -227,6 +247,10 @@ export function starts(
     );
     if (!found) return yield* cannotStart({ reason: "other" }, start);
     const { policy: limits } = found.budget;
+    const parent = yield* taskParent(store, threadId).pipe(
+      Effect.mapError(() => cannotStart({ reason: "other" }, start)),
+    );
+    const wanted = parent ? WANTED_FOR_TASK : WANTED;
     let firstRefusal: ComputeStartFailure | null = null;
     for (const { adapter, rate } of found.choices) {
       if (stopped()) break;
@@ -249,9 +273,9 @@ export function starts(
       const { inUse, sandboxes } = yield* quotaUse(store, now).pipe(
         Effect.mapError(() => no({ reason: "other" })),
       );
-      const resources = { ...WANTED };
+      const resources = { ...wanted };
       for (const key of dimensions)
-        resources[key] = Math.min(WANTED[key], limits.quota[key] - inUse[key]);
+        resources[key] = Math.min(wanted[key], limits.quota[key] - inUse[key]);
       if (dimensions.some((key) => resources[key] < LEAST[key]))
         return yield* no({
           reason: "no_room",
@@ -272,7 +296,7 @@ export function starts(
           Effect.andThen(
             create(actorOf(threadId), {
               threadId,
-              clientRequestId: `start:${earlier.length}`,
+              clientRequestId: `${START}${earlier.length}`,
               adapterId,
               product: rate.product,
               resources,
@@ -347,6 +371,14 @@ export function starts(
       if (continued) return { restoredAtMs: continued.savedAtMs };
     }
     if (!source) return yield* failure("not_found", "workspace");
+    if ("snapshotDigest" in source) {
+      yield* startFromParent(actor, {
+        ...request,
+        expectedRevision: status.revision,
+        parentSnapshot: source.snapshotDigest,
+      });
+      return {};
+    }
     yield* bind(actor, {
       ...request,
       clientRequestId: operationId(),
@@ -360,7 +392,8 @@ export function starts(
     input: ComputeStartInput,
   ) {
     const { threadId, source, onProgress } = input;
-    const commit: ComputeSandboxStart = source ? { commit: source.commit } : {};
+    const commit: ComputeSandboxStart =
+      source && "commit" in source ? { commit: source.commit } : {};
     return yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         const ending = endings.get(threadId);

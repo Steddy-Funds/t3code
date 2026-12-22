@@ -3445,6 +3445,7 @@ const layerStarts = (startSandbox: ComputeService["Service"]["startSandbox"]) =>
   const dropSandbox = vi.fn(() => Effect.void);
   const layer = layerStub({
     startPlace: () => Effect.succeed({ default: "sandbox" as const }),
+    parentFiles: () => Effect.succeed(null),
     startSandbox,
     dropSandbox,
   });

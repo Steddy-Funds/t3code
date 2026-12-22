@@ -224,7 +224,11 @@ export const make = Effect.gen(function* () {
   const snapshots = table("compute_snapshots", "digest", ComputeSnapshotManifest, (s) => s.digest);
   const boundSnapshots = sql`SELECT json_extract(record_json, '$.binding.snapshotDigest')
     FROM compute_bindings
-    WHERE json_extract(record_json, '$.binding.snapshotDigest') IS NOT NULL`;
+    WHERE json_extract(record_json, '$.binding.snapshotDigest') IS NOT NULL
+    UNION SELECT json_extract(workspace.record_json, '$.parentSnapshot')
+    FROM compute_bindings AS bound JOIN compute_workspaces AS workspace
+      ON workspace.workspace_id = json_extract(bound.record_json, '$.binding.workspaceId')
+    WHERE json_extract(workspace.record_json, '$.parentSnapshot') IS NOT NULL`;
   const runSnapshots = sql`SELECT named.value
     FROM compute_runs, json_tree(compute_runs.record_json) AS named
     WHERE named.key = 'snapshotDigest' AND named.value IS NOT NULL`;

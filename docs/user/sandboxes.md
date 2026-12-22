@@ -43,13 +43,15 @@ These still run on the machine: threads without a first message, threads that co
 
 An agent on the machine can give a child its own copy of the project. That copy is then in a sandbox, and when the child is done, T3 Code puts its commits on a branch in your project and tells the agent the name.
 
+An agent in a sandbox gives each task it hands out a sandbox of its own too, with 1 CPU and 2 GB of memory. It starts with the agent's files as they are then, uncommitted changes included. The agent brings the work back as a branch in its own sandbox and merges it there. When there is no room for another sandbox, the agent hears what is in use, and can run the task in its own sandbox instead.
+
 If a sandbox can't be created, your message stays in the thread with the reason. Choose **Try again**, or run it on the machine. T3 Code never moves it there by itself.
 
 Forks and child threads made before you turned on **Create without asking** aren't covered: give those access yourself. Turning it off stops new sandboxes, while existing ones run until they end. It stops by itself when the spending limits end.
 
 ## When a sandbox ends
 
-A sandbox has a time limit. T3 Code also stops one billed by the hour when nobody has used it for 60 minutes, and one whose threads are all settled. Its files are saved first.
+A sandbox has a time limit. T3 Code also stops one when nobody has used it for 60 minutes, if it is billed by the hour or T3 Code started it for a thread by itself. One for a task that an agent in a sandbox handed out stops 5 minutes after the task is done. A sandbox whose threads are all settled stops too. The files are saved first.
 
 If the thread got or created its sandbox by itself, your next message starts a new one with the saved files, and the agent goes on there. The line above the message box says so, with the time of the files if later changes were lost. If you picked the sandbox yourself, you choose what comes next: [another sandbox or your machine](#move-or-go-back).
 

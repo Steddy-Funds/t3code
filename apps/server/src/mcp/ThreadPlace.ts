@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect";
 
 import { cannotStart } from "../compute/Start.ts";
 import type { ThreadLaunchService } from "../orchestration-v2/ThreadLaunchService.ts";
-import type { McpInvocationScope } from "./McpInvocationContext.ts";
+import { isComputeBound, type McpInvocationScope } from "./McpInvocationContext.ts";
 
 type Launches = Pick<ThreadLaunchService["Service"], "placeOf" | "threadStart">;
 
@@ -24,7 +24,7 @@ const why = (problem: ComputeStartProblem) => cannotStart(problem).message;
 
 /** Whether this caller may start or steer work that runs on a machine itself, not in a sandbox. */
 export const mayUseMachine = (scope: McpInvocationScope, environmentId: EnvironmentId) =>
-  scope.compute !== "bound_root" || scope.machines?.includes(environmentId) === true;
+  !isComputeBound(scope.compute) || scope.machines?.includes(environmentId) === true;
 
 /** `what` starts the refusal, such as "This thread". */
 export const machineRefused = (what: string) =>

@@ -171,7 +171,9 @@ export interface ComputeCommitsRequest extends ComputeCommitsInput {
   readonly expectedHead?: string;
   /** What was saved last will do when the sandbox is out of reach. For a person it always does. */
   readonly orSaved?: boolean;
-  /** With what the last snapshot has uncommitted, as one more commit. */
+  /** Reads only the last snapshot. */
+  readonly saved?: boolean;
+  /** With what that snapshot has uncommitted, as one more commit. */
   readonly uncommitted?: boolean;
   /** Adds the checked commits as a pack. */
   readonly packed?: boolean;
@@ -179,7 +181,7 @@ export interface ComputeCommitsRequest extends ComputeCommitsInput {
 
 export interface ComputeBringRequest
   extends
-    Pick<ComputeCommitsRequest, "orSaved" | "uncommitted">,
+    Pick<ComputeCommitsRequest, "orSaved" | "saved" | "uncommitted">,
     Omit<ComputeBringCommitsInput, "clientRequestId" | "expectedHead" | "branch">,
     Partial<Pick<ComputeBringCommitsInput, "expectedHead" | "branch">> {
   /** What an agent calls its work. It names the thread's branch unless that has one. */

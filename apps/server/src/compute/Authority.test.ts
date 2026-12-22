@@ -10,6 +10,7 @@ import {
   ComputeWorkspaceId,
   EnvironmentId,
   EventId,
+  MessageId,
   ProjectId,
   ProviderInstanceId,
   RunId,
@@ -19,6 +20,7 @@ import {
   type ComputeProcessOperation,
   type ComputeRawPeerRequest,
   type OrchestrationV2AppThread,
+  type OrchestrationV2Run,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -84,6 +86,7 @@ const family = Effect.gen(function* () {
     parentThreadId: ThreadId | null,
     full = true,
     origin: Partial<OrchestrationV2AppThread> = {},
+    workspacePreparation?: OrchestrationV2Run["workspacePreparation"],
   ) => {
     const thread: OrchestrationV2AppThread = {
       id,
@@ -125,6 +128,34 @@ const family = Effect.gen(function* () {
             occurredAt: now,
             payload: thread,
           },
+          ...(workspacePreparation
+            ? [
+                {
+                  id: EventId.make("run-" + id),
+                  type: "run.created" as const,
+                  threadId: id,
+                  occurredAt: now,
+                  payload: {
+                    id: RunId.make("run-" + id),
+                    threadId: id,
+                    ordinal: 1,
+                    providerInstanceId,
+                    modelSelection: thread.modelSelection,
+                    providerThreadId: null,
+                    userMessageId: MessageId.make("message-" + id),
+                    rootNodeId: null,
+                    activeAttemptId: null,
+                    status: "preparing" as const,
+                    workspacePreparation,
+                    requestedAt: now,
+                    startedAt: null,
+                    completedAt: null,
+                    checkpointId: null,
+                    contextHandoffId: null,
+                  },
+                },
+              ]
+            : []),
         ],
       })
       .pipe(Effect.as(thread));
@@ -261,6 +292,11 @@ it.effect("a subagent, fork or side chat starts in its source's sandbox at its r
         revision: 3,
         binding: { ...binding, threadId: id },
       });
+    // One that gets files of its own waits for them, and is still held to its parent's rights.
+    const separate = ThreadId.make("separate");
+    yield* create(separate, owner, true, {}, { type: "worktree", baseRef: "main" });
+    assert.isNull(yield* store.bindings.get(separate));
+    assert.equal((yield* store.delegations.get(separate))?.value.parentThreadId, owner);
     // Only the fork is a thread of its own.
     assert.deepEqual(
       shared.map((thread) => thread.fork),

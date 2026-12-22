@@ -242,13 +242,21 @@ export const make = Effect.gen(function* () {
       // A person can choose a sandbox where it isn't the default, and things change before a retry.
       const start = yield* threadStart({ ...thread, projectId });
       if (!start || start.problem) return yield* cannotStart(start?.problem ?? { reason: "other" });
-      const source = yield* readSource(strategy, project.workspaceRoot).pipe(
+      const snapshotDigest = yield* compute.parentFiles(threadId).pipe(
+        Effect.tapError(({ code, reason }) =>
+          Effect.logWarning("Could not save the parent's files", { threadId, code, reason }),
+        ),
+        Effect.mapError(({ code }) =>
+          cannotStart({ reason: code === "unavailable" ? "no_answer" : "copy" }),
+        ),
+      );
+      const fromCommit = readSource(strategy, project.workspaceRoot).pipe(
         Effect.tapError((cause) => Effect.logWarning("Could not read the commit to copy", cause)),
         Effect.mapError(() => cannotStart({ reason: "copy" })),
       );
       const ready = yield* compute.startSandbox({
         threadId,
-        source,
+        source: snapshotDigest ? { snapshotDigest } : yield* fromCommit,
         onProgress: Effect.fnUntraced(function* (stage, sandbox) {
           yield* show(sandbox);
           if (stage === "create") return;

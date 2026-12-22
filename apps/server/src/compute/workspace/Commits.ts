@@ -12,7 +12,7 @@ import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
-import { failure } from "../Core.ts";
+import { failure, fingerprint } from "../Core.ts";
 import type { Blobs } from "./Blobs.ts";
 import {
   git,
@@ -195,15 +195,36 @@ const isCheckedOut = async (options: GitOptions, branch: string) =>
     await gitLine(["for-each-ref", "--format=%(worktreepath)", `refs/heads/${branch}`], options),
   );
 
+/** Without the changes a child found at its start and left as they were. */
+function ownChanges(
+  entries: readonly ComputeSnapshotEntry[],
+  inherited: readonly ComputeSnapshotEntry[],
+) {
+  // One path can have a staged state and another one in the worktree.
+  const states = (all: readonly ComputeSnapshotEntry[]) => {
+    const byPath = new Map<string, string>();
+    for (const { path, layer, value } of sortEntries(all))
+      byPath.set(path, `${byPath.get(path) ?? ""}${fingerprint([layer, value])}`);
+    return byPath;
+  };
+  const [now, before] = [states(entries), states(inherited)];
+  return entries.filter(({ path }) => now.get(path) !== before.get(path));
+}
+
 /** What a snapshot says of the commits. Its pack also holds the ones before the start. */
-export async function savedCommits({ bases, entries }: ComputeSnapshotManifest, blobs: Blobs) {
+export async function savedCommits(
+  { bases, entries }: ComputeSnapshotManifest,
+  blobs: Blobs,
+  inherited: readonly ComputeSnapshotEntry[] = [],
+) {
   const [saved, ...others] = bases;
   if (!saved || others.length) throw failure("unsupported_surface", "roots");
   const { commit: head, pack, shallow } = readBase(await blobs.read(saved.treeDigest));
-  const uncommitted = new Set(entries.map(({ path }) => path)).size;
+  const changes = ownChanges(entries, inherited);
+  const uncommitted = new Set(changes.map(({ path }) => path)).size;
   const cut = shallow.length > 0;
   const found = { head, uncommitted, ahead: 0, pack: pack?.digest ?? null, cut };
-  return { kind: "commits" as const, ...found, changes: entries };
+  return { kind: "commits" as const, ...found, changes };
 }
 
 /** Commits what a snapshot has beside `head`, staged or not. */

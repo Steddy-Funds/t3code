@@ -49,7 +49,7 @@ export function commitsOut(
       return yield* workspaces.commits(value, input);
     });
     const { status } = yield* readBinding(store, threadId, bindingRevision);
-    if (input.uncommitted) return yield* saved(status.binding?.snapshotDigest ?? null);
+    if (input.saved) return yield* saved(status.binding?.snapshotDigest ?? null);
     if (orSaved && status.binding && (yield* isGone(store, status.binding)))
       return yield* saved(status.binding.snapshotDigest);
     const binding = yield* checkBound(ports, authority, bindingRevision);
@@ -113,6 +113,7 @@ export function commitsOut(
       bindingRevision,
       expectedHead,
       orSaved,
+      saved,
       uncommitted,
       branch,
       name,
@@ -135,6 +136,7 @@ export function commitsOut(
       ...(typed === undefined ? {} : { branch: typed }),
       ...(expectedHead === undefined ? {} : { expectedHead }),
       ...(orSaved === undefined ? {} : { orSaved }),
+      ...(saved === undefined ? {} : { saved }),
       ...(uncommitted === undefined ? {} : { uncommitted }),
     });
     if (!found.applied) return found;

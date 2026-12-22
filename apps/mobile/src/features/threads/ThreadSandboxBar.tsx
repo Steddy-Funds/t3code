@@ -25,6 +25,7 @@ import {
   savedAtLabel,
 } from "@t3tools/client-runtime/state/compute";
 import { computeMoveNote, computeMoveWithout } from "@t3tools/client-runtime/state/compute-start";
+import { COMMIT_PROMPT, computeWorkLabel } from "@t3tools/client-runtime/state/compute-work";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -36,7 +37,7 @@ import type {
   ComputeMoveTo,
   ScopedThreadRef,
 } from "@t3tools/contracts";
-import { T, useGT, useMessages } from "gt-react-native";
+import { part, plural, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
@@ -45,11 +46,21 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { useNowMinuteMs } from "../../lib/clock";
-import { computeEnvironment, useSandboxHostName, useThreadCompute } from "../../state/compute";
+import {
+  computeAdminAtom,
+  computeEnvironment,
+  useSandboxHostName,
+  useThreadCompute,
+} from "../../state/compute";
 import { useThreadShell } from "../../state/entities";
-import { environmentIdentitiesAtom } from "../../state/presentation";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
+import {
+  askAgent,
+  ReturnFromSandbox,
+  SandboxSheetButton,
+  useThreadMachineName,
+} from "./SandboxSheet";
 
 /** Above the composer: the sandbox this thread runs in, and nothing on any other thread. */
 export function ThreadSandboxBar({
@@ -118,7 +129,7 @@ function BoundSandbox({
       </Pressable>
       {startShown ? null : (
         <>
-          <SandboxNote status={status} binding={binding} />
+          <SandboxNote threadRef={threadRef} status={status} binding={binding} />
           <SandboxMove threadRef={threadRef} status={status} binding={binding} />
         </>
       )}
@@ -137,9 +148,11 @@ function BoundSandbox({
 
 /** What happened to a sandbox that is not ready, and what is saved of it. */
 function SandboxNote({
+  threadRef,
   status,
   binding,
 }: {
+  readonly threadRef: ScopedThreadRef;
   readonly status: ComputeBindingStatus;
   readonly binding: ComputeBinding;
 }) {
@@ -152,15 +165,15 @@ function SandboxNote({
       <Text className="text-xs text-foreground">{note.title}</Text>
       <Text className="text-xs text-foreground-muted">{note.detail}</Text>
       {lost && !continues ? (
-        <Text className="text-xs text-foreground-muted">
-          <T>To go on, move or return the thread in T3 Code on the web or desktop.</T>
-        </Text>
+        <View className="-ml-5">
+          <ReturnFromSandbox threadRef={threadRef} tone="text" size="compact" />
+        </View>
       ) : null}
     </View>
   ) : null;
 }
 
-/** How a move to another sandbox goes. It is started on the web or desktop. */
+/** How a move to another sandbox goes. */
 function SandboxMove({
   threadRef: { environmentId, threadId },
   status,
@@ -173,9 +186,7 @@ function SandboxMove({
   const gt = useGT();
   const m = useMessages();
   const allowed = useAtomValue(computeEnvironment.move.permissionAtom(environmentId));
-  const machine =
-    useAtomValue(environmentIdentitiesAtom).find((known) => known.environmentId === environmentId)
-      ?.label ?? gt`This machine`;
+  const machine = useThreadMachineName(environmentId);
   const send = useAtomCommand(computeEnvironment.move, { reportFailure: false });
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -387,9 +398,71 @@ function SandboxDetails({
           )}
         </Text>
       ) : null}
-      <Text className="text-xs text-foreground-muted">
-        <T>Change this in T3 Code on the web or desktop.</T>
-      </Text>
+      <SandboxActions
+        threadRef={{ environmentId, threadId }}
+        status={status}
+        binding={binding}
+      />
     </View>
+  );
+}
+
+/** What a person can do with the sandbox here. Choosing and sharing one stays on the web. */
+function SandboxActions({
+  threadRef,
+  status,
+  binding,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly status: ComputeBindingStatus;
+  readonly binding: ComputeBinding;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const { environmentId } = threadRef;
+  const mayBring = useAtomValue(computeEnvironment.bringCommits.permissionAtom(environmentId));
+  // The price and the provider of a new sandbox are an administrator's to see.
+  const admin = useAtomValue(computeAdminAtom(environmentId));
+  const { work } = status;
+  const commits = work ? computeWorkLabel(work, m) : null;
+  const uncommitted = commits === null ? (work?.uncommitted ?? 0) : 0;
+  return (
+    <>
+      {uncommitted > 0 ? (
+        <Text className="text-xs text-foreground-muted">
+          {gt`${plural({ count: uncommitted }, { one: part`${{ count: uncommitted }} uncommitted file`, other: part`${{ count: uncommitted }} uncommitted files` })}`}
+        </Text>
+      ) : null}
+      <View className="-ml-5 flex-row flex-wrap">
+        {commits !== null ? (
+          <SandboxSheetButton
+            threadRef={threadRef}
+            step="commits"
+            label={commits}
+            tone="text"
+            size="compact"
+            disabled={!mayBring}
+          />
+        ) : uncommitted > 0 ? (
+          <Button
+            label={gt`Ask the agent to commit`}
+            tone="text"
+            size="compact"
+            onPress={() => askAgent(threadRef, COMMIT_PROMPT)}
+          />
+        ) : null}
+        {admin && computeActions(binding, status.connection).has("move") ? (
+          <SandboxSheetButton
+            threadRef={threadRef}
+            step="new"
+            label={gt`New sandbox…`}
+            tone="text"
+            size="compact"
+            disabled={computeMoving(status)}
+          />
+        ) : null}
+        <ReturnFromSandbox threadRef={threadRef} tone="text" size="compact" />
+      </View>
+    </>
   );
 }

@@ -26,8 +26,8 @@ import { Button } from "../../components/ui/Button";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { computeAdminAtom, computeEnvironment, useThreadAgentName } from "../../state/compute";
 import { useThreadShell } from "../../state/entities";
-import { environmentIdentitiesAtom } from "../../state/presentation";
 import { useEnvironmentQuery } from "../../state/query";
+import { ReturnFromSandbox, useThreadMachineName } from "./SandboxSheet";
 import {
   SetupElapsed,
   SetupHeaderLabel,
@@ -49,10 +49,7 @@ export function SandboxStartCard({
   const m = useMessages();
   const running = snapshot.phase === "running";
   const [busy, setBusy] = useState(false);
-  const connected = useAtomValue(environmentIdentitiesAtom);
-  const machine =
-    connected.find((candidate) => candidate.environmentId === environmentId)?.label ??
-    gt`This machine`;
+  const machine = useThreadMachineName(environmentId);
   const shell = useThreadShell({ environmentId, threadId: snapshot.threadId });
   const agent = useThreadAgentName({ environmentId, threadId: snapshot.threadId });
   const admin = useAtomValue(computeAdminAtom(environmentId));
@@ -146,9 +143,10 @@ export function SandboxStartCard({
             />
           ) : null}
           {continues ? (
-            <Text className="text-xs text-foreground-secondary">
-              {gt`Return to ${{ machine }} on the web or desktop.`}
-            </Text>
+            <ReturnFromSandbox
+              threadRef={{ environmentId, threadId: snapshot.threadId }}
+              fullWidth
+            />
           ) : onStartAgain ? (
             <Button
               label={gt`Run on ${{ machine }}`}

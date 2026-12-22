@@ -3899,15 +3899,24 @@ it.effect("chooses a sandbox only for a thread that can work there", () => {
     assert.deepEqual(yield* placeOf({ ...thread, reuseExistingThread: true, place: "sandbox" }), {
       place: "sandbox",
     });
-    for (const change of [
-      { place: "machine" },
-      { workspaceStrategy: inFolder },
-      { initialMessage: undefined },
-      { reuseExistingThread: true },
-      { place: "sandbox", linkOrigin: { sessionId: "link", label: "Peer", access: "full-access" } },
-      { place: "sandbox", workflowRun: { workflowRunId: "run", stepId: "step" } },
-    ] as ReadonlyArray<object>)
-      assert.deepEqual(yield* placeOf({ ...thread, ...change }), { place: "machine" });
+    // A client that names a sandbox gets the start that fails, with its reason.
+    assert.deepEqual(yield* placeOf({ ...thread, workspaceStrategy: inFolder, place: "sandbox" }), {
+      place: "sandbox",
+      rule: "folder",
+    });
+    const linkOrigin = { sessionId: "link", label: "Peer", access: "full-access" };
+    for (const [change, rule] of [
+      [{ place: "machine" }],
+      [{ workspaceStrategy: inFolder }, "folder"],
+      [{ initialMessage: undefined }, "message"],
+      [{ reuseExistingThread: true }],
+      [{ place: "sandbox", linkOrigin }, "link"],
+      [{ place: "sandbox", workflowRun: { workflowRunId: "run", stepId: "step" } }],
+    ] as ReadonlyArray<[object, ("folder" | "link" | "message")?]>)
+      assert.deepEqual(yield* placeOf({ ...thread, ...change }), {
+        place: "machine",
+        ...(rule && { rule }),
+      });
     for (const [change, reason] of [
       [{ modelSelection: claudeModelSelection }, "agent"],
       [{ runtimeMode: "approval-required" }, "access_mode"],

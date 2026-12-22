@@ -39,6 +39,13 @@ export interface SandboxPreparation {
   readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
 }
 
+interface SandboxPlace {
+  readonly place: ComputeStartPlace;
+  readonly rule?: "message" | "link" | "folder";
+  /** Why it can't have the sandbox it would get by default. */
+  readonly problem?: ComputeStartProblem;
+}
+
 /** Starts threads in a sandbox of their own: where one may, from which commit, and its progress. */
 export const make = Effect.gen(function* () {
   const compute = yield* ComputeService;
@@ -128,7 +135,7 @@ export const make = Effect.gen(function* () {
     return start;
   });
 
-  /** Where a new thread runs, and why not in a sandbox where that is the default. */
+  /** Where a new thread runs. `rule` keeps it on the machine whatever the default says. */
   const placeOf = Effect.fn("SandboxThreadStart.placeOf")(function* ({
     place,
     initialMessage,
@@ -152,17 +159,17 @@ export const make = Effect.gen(function* () {
     readonly initialMessage?: object | undefined;
     readonly reuseExistingThread?: boolean | undefined;
   }) {
-    const machine: { place: ComputeStartPlace; problem?: ComputeStartProblem } = {
-      place: "machine",
-    };
+    const inFolder =
+      strategy.type === "existing_worktree" ||
+      (strategy.type === "worktree" && Boolean(strategy.repositories?.length));
     // Without a message there is no turn yet that could wait for a sandbox.
-    if (!initialMessage) return machine;
+    const rule = !initialMessage ? "message" : linkOrigin ? "link" : inFolder ? "folder" : null;
+    const machine: SandboxPlace = { place: "machine", ...(rule && { rule }) };
     // Neither has the right to make a sandbox without someone being asked.
-    if (linkOrigin || workflowRun) return machine;
+    if (!initialMessage || linkOrigin || workflowRun) return machine;
     if (place) return { ...machine, place };
     // A thread that exists stays where it is.
-    if (reuseExistingThread || strategy.type === "existing_worktree") return machine;
-    if (strategy.type === "worktree" && strategy.repositories?.length) return machine;
+    if (reuseExistingThread || inFolder) return machine;
     const start = yield* threadStart({
       ...input,
       providerInstanceId: modelSelection.instanceId,

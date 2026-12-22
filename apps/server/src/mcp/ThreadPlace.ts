@@ -22,6 +22,12 @@ const refused = (message: string) =>
 
 const why = (problem: ComputeStartProblem) => cannotStart(problem).message;
 
+const OBSTACLES = {
+  message: "A thread without a first message starts on the machine.",
+  link: "Work for another machine's agent runs on this machine.",
+  folder: "A sandbox can't use a folder of the machine.",
+} as const;
+
 /** Whether this caller may start or steer work that runs on a machine itself, not in a sandbox. */
 export const mayUseMachine = (scope: McpInvocationScope, environmentId: EnvironmentId) =>
   !isComputeBound(scope.compute) || scope.machines?.includes(environmentId) === true;
@@ -40,43 +46,28 @@ export const agentThreadPlace = Effect.fn("mcp.agentThreadPlace")(function* (
   /** Set where this thread can't have a sandbox for a reason of its own. */
   onlyMachine?: string,
 ): Effect.fn.Return<AgentThreadPlace, OrchestratorMcpFailure> {
-  const { place: asked, workspaceStrategy: strategy } = input;
-  const start = yield* launches
+  const { place: asked } = input;
+  const { place, rule, problem } = onlyMachine
+    ? { place: "machine" as const }
+    : yield* launches.placeOf(input);
+  const obstacle = onlyMachine ?? (rule && OBSTACLES[rule]);
+  const threadStart = launches
     .threadStart({ ...input, providerInstanceId: input.modelSelection.instanceId })
     .pipe(Effect.orElseSucceed(() => null));
-  const folder =
-    strategy.type === "existing_worktree" ||
-    (strategy.type === "worktree" && Boolean(strategy.repositories?.length));
-  const obstacle =
-    onlyMachine ??
-    (input.initialMessage
-      ? undefined
-      : "A thread without a first message starts on the machine.") ??
-    (input.linkOrigin ? "Work for another machine's agent runs on this machine." : undefined);
   if (asked === "sandbox") {
-    const problem =
+    const start = obstacle ? null : yield* threadStart;
+    const refusal =
       obstacle ??
-      (folder ? "A sandbox can't use a folder of the machine." : undefined) ??
       (start ? start.problem && why(start.problem) : "The user hasn't set up sandboxes here.");
-    if (problem) return yield* refused(`${problem} Nothing was started.`);
-    return { place: "sandbox" };
+    if (refusal) return yield* refused(`${refusal} Nothing was started.`);
+    return { place };
   }
-  const decided: AgentThreadPlace & { readonly problem?: ComputeStartProblem } = onlyMachine
-    ? { place: "machine" }
-    : yield* launches.placeOf(input);
-  if (decided.place === "sandbox") return { place: "sandbox" };
+  if (place === "sandbox") return { place };
   if (!mayUseMachine(scope, scope.environmentId))
-    return yield* machineRefused(
-      decided.problem ? `${why(decided.problem)} So the thread` : "That thread",
-    );
+    return yield* machineRefused(problem ? `${why(problem)} So the thread` : "That thread");
   // A folder or place that was named needs no reason.
-  const reason =
-    asked || folder
-      ? undefined
-      : decided.problem
-        ? why(decided.problem)
-        : start?.default === "sandbox"
-          ? obstacle
-          : undefined;
-  return { place: "machine", ...(reason && { placeReason: reason }) };
+  if (asked || rule === "folder") return { place };
+  if (problem) return { place, placeReason: why(problem) };
+  const byDefault = obstacle && (yield* threadStart)?.default;
+  return { place, ...(byDefault === "sandbox" && { placeReason: obstacle }) };
 });

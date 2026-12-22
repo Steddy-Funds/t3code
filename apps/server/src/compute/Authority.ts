@@ -13,6 +13,7 @@ import {
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
+import { currentBudget } from "./Accounting.ts";
 import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
 import {
   failure,
@@ -60,7 +61,8 @@ const createWithoutAsking = Effect.fn("ComputePolicy.createWithoutAsking")(funct
   threadId: ThreadId,
   now: number,
 ) {
-  const policy = (yield* store.budget.get(1))?.value.policy;
+  const budget = (yield* currentBudget(store))?.value;
+  const policy = budget?.policy;
   const grants: ComputeGrant[] = [];
   if (!policy) return grants;
   const counts = now >= policy.startsAtMs && now < policy.endsAtMs;
@@ -80,7 +82,10 @@ const createWithoutAsking = Effect.fn("ComputePolicy.createWithoutAsking")(funct
       issuer: "setting",
       revision: 1,
       scope: { kind: "create", adapterId, products },
-      expiresAtMs: lent ? now + LENT_FOR_MS : policy.endsAtMs,
+      // A sandbox may run on into the next month, whose budget gives the right again.
+      expiresAtMs: lent
+        ? now + LENT_FOR_MS
+        : policy.endsAtMs + (budget?.monthlyFromMs === undefined ? 0 : policy.maxTtlSeconds * 1000),
       revokedAtMs: null,
     });
   }

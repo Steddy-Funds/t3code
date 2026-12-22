@@ -30,6 +30,7 @@ import { LINK_EXPIRES_AT_HEADER } from "../mcp/McpInvocationContext.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { isLent, receive, receiveWorker, type Receiver } from "./ComputeReceiver.ts";
 import { CORRELATION_HEADER, PEER_COMPUTE_PATH, TUNNEL_HEADER } from "./PeerComputeRelay.ts";
+import { LINK_CLIENT_NAME_PREFIX } from "./PeerLinks.ts";
 
 const decode = Schema.decodeUnknownEffect(ComputePeerMessage);
 // Raw access has no tunnels.
@@ -125,7 +126,12 @@ const layerRoutes = (receiver: Receiver) =>
       }
       // A create can take minutes. Blank lines before the reply carry the headers at once and
       // keep the connection open through proxies.
-      const reply = receive(receiver, caller.sessionId, message, caller.label).pipe(
+      const reply = receive(
+        receiver,
+        caller.sessionId,
+        message,
+        caller.label.replace(LINK_CLIENT_NAME_PREFIX, ""),
+      ).pipe(
         Effect.match({
           onSuccess: (result): ComputePeerResponse => ({ kind: "result", result }),
           onFailure: (failure) => ({ kind: "failure", failure }),

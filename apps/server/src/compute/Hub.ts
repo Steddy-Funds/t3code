@@ -20,6 +20,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Schedule from "effect/Schedule";
 
+import { currentBudget } from "./Accounting.ts";
 import { administrator } from "./Administration.ts";
 import { allowance, readChoices } from "./Allowance.ts";
 import { stopTarget, type capacity } from "./Capacity.ts";
@@ -73,7 +74,7 @@ export function hub(
     return known !== undefined && sameTarget(known, target);
   };
   const isAllowed = Effect.fnUntraced(function* (link: string) {
-    return (yield* store.budget.get(1))?.value.links?.includes(link) ?? false;
+    return (yield* currentBudget(store))?.value.links?.includes(link) ?? false;
   });
   const namespaceOf = (link: string) => fingerprint(["lent", link]);
 
@@ -142,7 +143,7 @@ export function hub(
     let first: ComputeFailure | null = null;
     let count = 0;
     for (const { adapter, rate } of own) {
-      const budget = (yield* required(yield* store.budget.get(1), "policy")).value;
+      const budget = (yield* required(yield* currentBudget(store), "policy")).value;
       const allowed = yield* allowance(store, resources, budget, adapter, rate);
       if ("problem" in allowed) {
         first ??= refusalOf(allowed.problem);
@@ -306,7 +307,7 @@ export function hub(
     moved: ComputeMovedSpending,
   ) {
     if (!(yield* isAllowed(link))) return yield* failure("denied", "grant");
-    const { value, version } = yield* required(yield* store.budget.get(1), "policy");
+    const { value, version } = yield* required(yield* currentBudget(store), "policy");
     const known = new Map((value.moved ?? []).map(({ id, micros }) => [id, micros]));
     let committedMicros = value.committedMicros;
     for (const { id, micros } of moved) {
@@ -328,7 +329,7 @@ export function hub(
   const lent: ComputeLender["lent"] = Effect.fn("ComputeHub.lent")(function* (link, moved) {
     heard.set(link, yield* Clock.currentTimeMillis);
     if (moved?.length) yield* store.transaction(count(link, moved));
-    const budget = (yield* store.budget.get(1))?.value;
+    const budget = (yield* currentBudget(store))?.value;
     const allowed = yield* isAllowed(link);
     const own = (yield* store.adapters.all())
       .map((row) => row.value)
@@ -365,7 +366,7 @@ export function hub(
 
   /** The machines that may create here, and those that would like to. */
   const links = Effect.fn("ComputeHub.links")(function* () {
-    const allowed = (yield* store.budget.get(1))?.value.links ?? [];
+    const allowed = (yield* currentBudget(store))?.value.links ?? [];
     const all = yield* made();
     const found = [];
     for (const link of new Set([...allowed, ...heard.keys(), ...all.map((one) => one.link)])) {
@@ -389,7 +390,7 @@ export function hub(
       Effect.gen(function* () {
         if (yield* replay(store, receipt)) return;
         if (!known.includes(link)) return yield* failure("not_found", "link");
-        const { value, version } = yield* required(yield* store.budget.get(1), "policy");
+        const { value, version } = yield* required(yield* currentBudget(store), "policy");
         // Those whose link has ended go too.
         const others = (value.links ?? []).filter((one) => one !== link && known.includes(one));
         yield* written(

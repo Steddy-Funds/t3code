@@ -27,9 +27,11 @@ import * as Exit from "effect/Exit";
 import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
+import * as Struct from "effect/Struct";
 
-import { quotaUse, settleEnded } from "./Accounting.ts";
-import { administrator, unsavedWork, withPolicy } from "./Administration.ts";
+import { currentBudget, quotaUse, settleEnded } from "./Accounting.ts";
+import { administrator, checkMonth, unsavedWork, withPolicy } from "./Administration.ts";
+import { renewalOf } from "./Allowance.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeService } from "./ComputeService.ts";
@@ -191,6 +193,7 @@ export function providers(
     const check = Result.isSuccess(checked) ? checked.success : null;
     const accountName = check?.account ?? account.name;
     const own = budget && providerBudgets(budget, [adapter]).find((o) => o.adapterId === adapterId);
+    const renewsAtMs = own ? renewalOf(own) : null;
     const entry: ComputeProviderEntry = {
       adapterId,
       environmentId: adapter.environmentId,
@@ -212,6 +215,10 @@ export function providers(
           createWithoutAsking: budget?.policy.createWithoutAsking?.includes(adapterId) ?? false,
           ...(own?.capMicros !== undefined && { capMicros: own.capMicros }),
           usedMicros: own?.usedMicros ?? 0,
+          ...(own?.monthlyFromMs !== undefined && {
+            monthlyFromMs: own.monthlyFromMs,
+            ...(renewsAtMs !== null && { renewsAtMs }),
+          }),
         },
       }),
     };
@@ -252,7 +259,7 @@ export function providers(
   const read = Effect.fn("ComputeProviders.read")(function* (forAdmin: boolean) {
     const observedAtMs = yield* Clock.currentTimeMillis;
     const adapters = yield* added;
-    const budget = (yield* store.budget.get(1))?.value ?? null;
+    const budget = (yield* currentBudget(store))?.value ?? null;
     const order = budget && providerBudgets(budget, adapters).map((one) => one.adapterId);
     const sorted = order
       ? order.flatMap((id) => adapters.filter((adapter) => adapter.adapterId === id))
@@ -366,17 +373,21 @@ export function providers(
 
     /** What the providers it replaces have spent here, and what may still be due for them. */
     const spending = Effect.gen(function* () {
-      const budget = (yield* store.budget.get(1))?.value;
+      const budget = (yield* currentBudget(store))?.value;
       const all = yield* added;
       const known = budget ? providerBudgets(budget, all) : [];
       return yield* Effect.forEach(replaces, (id) => {
         const adapter = all.find((one) => one.adapterId === id);
         if (!adapter || !isOwn(adapter) || !budget)
           return Effect.fail(failure("not_found", "provider"));
-        const micros = known.find((one) => one.adapterId === id)?.usedMicros ?? 0;
+        const entry = known.find((one) => one.adapterId === id);
         // It names the period too, since the same provider spends anew in the next one.
-        const period = fingerprint([environmentId, id, budget.policy.startsAtMs]);
-        return Effect.succeed({ adapterId: id, moved: { id: period, micros } });
+        const from = entry?.countsFromMs ?? budget.policy.startsAtMs;
+        const moved = {
+          id: fingerprint([environmentId, id, from]),
+          micros: entry?.usedMicros ?? 0,
+        };
+        return Effect.succeed({ adapterId: id, moved });
       });
     });
     const save = Effect.fnUntraced(function* (counted: Effect.Success<typeof spending>) {
@@ -411,7 +422,7 @@ export function providers(
           ),
         );
       }
-      const budget = yield* store.budget.get(1);
+      const budget = yield* currentBudget(store);
       const startsAtMs = yield* Clock.currentTimeMillis;
       const value: ComputeBudget = budget?.value ?? {
         policy: {
@@ -434,9 +445,10 @@ export function providers(
           revision: value.policy.revision + 1,
           createWithoutAsking: input.createWithoutAsking ? [...others, adapterId] : others,
         },
+        // Nothing more is spent there, in a later month neither, until a person gives it a limit.
         providers: providerBudgets(value, yield* added).map((one) =>
           now.some((old) => old.adapterId === one.adapterId)
-            ? { ...one, capMicros: one.usedMicros }
+            ? { ...Struct.omit(one, ["monthlyFromMs"]), capMicros: 0 }
             : one,
         ),
       });
@@ -462,7 +474,16 @@ export function providers(
     actor: ComputeActor,
     input: ComputeSaveProviderInput,
   ) {
-    const { account: given, provider, name, enabled, capMicros, limits, total } = input;
+    const {
+      account: given,
+      provider,
+      name,
+      enabled,
+      capMicros,
+      monthlyFromMs,
+      limits,
+      total,
+    } = input;
     const namespace = yield* administrator(ports, actor);
     // The key stays out of the record of the request, its digest too.
     const request = { ...input, account: given && { by: given.by } };
@@ -556,7 +577,7 @@ export function providers(
             : yield* store.adapters.insert(next),
         );
 
-        const budget = yield* store.budget.get(1);
+        const budget = yield* currentBudget(store);
         const now = yield* Clock.currentTimeMillis;
         const known = budget?.value.policy;
         // Without a price the ones there were counted for nothing, as with only a linked machine.
@@ -564,7 +585,7 @@ export function providers(
         const before: Omit<ComputeBudget["policy"], "revision"> | undefined = renewed
           ? {
               ...known,
-              ...limits,
+              ...Struct.omit(limits, ["monthlyFromMs"]),
               startsAtMs: known && now < known.endsAtMs ? known.startsAtMs : now,
               rates: [],
             }
@@ -590,14 +611,24 @@ export function providers(
         const changed =
           budget && !total && !renewed
             ? { ...budget.value, policy }
-            : yield* withPolicy(budget?.value, policy);
+            : yield* withPolicy(
+                budget?.value,
+                policy,
+                renewed ? (limits.monthlyFromMs ?? null) : undefined,
+              );
         const spent = { ...changed, policy: budget?.value.policy ?? policy };
+        if (capMicros !== undefined)
+          yield* checkMonth(
+            monthlyFromMs,
+            budget?.value.providers?.find((one) => one.adapterId === adapterId)?.monthlyFromMs,
+          );
         yield* replaceBudget(budget, {
           ...changed,
           providers: providerBudgets(spent, yield* added).map((one) => {
             if (one.adapterId !== adapterId) return one;
-            const { usedMicros } = one;
-            return { adapterId, usedMicros, ...(capMicros !== undefined && { capMicros }) };
+            const { capMicros: _cap, monthlyFromMs: _month, ...counted } = one;
+            if (capMicros === undefined) return counted;
+            return { ...counted, capMicros, ...(monthlyFromMs !== undefined && { monthlyFromMs }) };
           }),
         });
         yield* written(
@@ -638,10 +669,6 @@ export function providers(
     const ask = (unsaved: readonly ComputeUnsaved[]) =>
       new ComputeFailure({ code: "approval_required", reason: "unsaved", unsaved });
 
-    // The last listing it is asked for. What that doesn't show as stopped counts in full.
-    const settled = Effect.gen(function* () {
-      if (yield* isUnsettled(adapterId)) yield* lookAt(value, namespace);
-    });
     const remove = store.transaction(
       Effect.gen(function* () {
         if (yield* replay(store, receipt)) return;
@@ -655,7 +682,7 @@ export function providers(
             row.version,
           ),
         );
-        const budget = yield* store.budget.get(1);
+        const budget = yield* currentBudget(store);
         if (budget) {
           const { policy } = budget.value;
           yield* replaceBudget(budget, {
@@ -669,9 +696,10 @@ export function providers(
               ),
             },
             // What it spent stays part of the total, so its entry stays too.
-            providers: providerBudgets(budget.value, [row.value, ...(yield* added)]).map((one) =>
-              one.adapterId === adapterId ? { adapterId, usedMicros: one.usedMicros } : one,
-            ),
+            providers: providerBudgets(budget.value, [row.value, ...(yield* added)]).map((one) => {
+              const { capMicros: _cap, monthlyFromMs: _month, ...counted } = one;
+              return one.adapterId === adapterId ? counted : one;
+            }),
           });
         }
         yield* written(
@@ -683,7 +711,7 @@ export function providers(
 
     const targets = yield* toStop;
     if (!targets.length) {
-      yield* Effect.andThen(settled, remove);
+      yield* remove;
       return yield* read(true);
     }
     // All are asked about before anything changes, so that a person can still leave it as it is.
@@ -710,6 +738,10 @@ export function providers(
       if (more.length) return yield* ask(more);
       if (failures[0]) return yield* failures[0];
     });
+    // Nobody asks it again after this. What it doesn't show as stopped then counts in full.
+    const lastLook = Effect.gen(function* () {
+      if (yield* isUnsettled(adapterId)) yield* lookAt(value, namespace);
+    }).pipe(Effect.ignore);
     // Nothing new may start while the others stop. If one doesn't, all is as it was before.
     yield* Effect.acquireUseRelease(
       store.transaction(
@@ -719,7 +751,7 @@ export function providers(
           return row;
         }),
       ),
-      () => stopAll.pipe(Effect.andThen(settled), Effect.andThen(remove)),
+      () => stopAll.pipe(Effect.andThen(lastLook), Effect.andThen(remove)),
       (before, exit) =>
         Exit.isFailure(exit)
           ? store.adapters.replace(before.value, before.version + 1).pipe(Effect.ignore)
@@ -738,7 +770,7 @@ export function providers(
     yield* store.transaction(
       Effect.gen(function* () {
         if (yield* replay(store, receipt)) return;
-        const budget = yield* required(yield* store.budget.get(1), "policy");
+        const budget = yield* required(yield* currentBudget(store), "policy");
         const known = providerBudgets(budget.value, yield* added);
         const first = [...new Set(adapterIds)].flatMap((id) =>
           known.filter((one) => one.adapterId === id),

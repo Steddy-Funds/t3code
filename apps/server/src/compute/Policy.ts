@@ -36,6 +36,7 @@ import { effectiveAuthority, mayEdit, ownPrimary, readThread } from "./Authority
 import type { ComputeActor, ComputeAuthority, ComputePolicyPort } from "./ComputePorts.ts";
 import { ComputeStore } from "./ComputeStore.ts";
 import { admin, failure, fingerprint, publicResult, sameTarget } from "./Core.ts";
+import { sensitiveName } from "./worker/Files.ts";
 import { getAdapter, getTarget } from "./Routing.ts";
 
 export class ComputePolicy extends Context.Service<ComputePolicy, ComputePolicyPort>()(
@@ -141,6 +142,17 @@ export const validGrantRoot = (root: string) =>
           part.toLowerCase(),
         ),
     );
+
+/** A machine runs or reads some folders by itself, so files that land there act without a yes. */
+export const validDeployFolder = (folder: string) =>
+  validGrantRoot(folder) &&
+  !folder.split("/").some((part) => sensitiveName(part)) &&
+  !/\/Library\/LaunchAgents(?:\/|$)/i.test(folder);
+/** Only the machine knows where that is. */
+export const inHome = (folder: string) => folder.startsWith("~/");
+/** The same for a folder as an agent names it. */
+export const mayNameFolder = (folder: string) =>
+  validDeployFolder(inHome(folder) ? folder.slice(1) : folder);
 
 const make = Effect.gen(function* () {
   const store = yield* ComputeStore;
@@ -253,6 +265,7 @@ const make = Effect.gen(function* () {
       mayAsk: yield* mayHoldRaw(thread),
       mayAskToDeploy: yield* mayHoldRaw(thread, true),
       machines: found,
+      projectId: thread.projectId,
     };
   });
 
@@ -274,7 +287,8 @@ const make = Effect.gen(function* () {
       yield* getAdapter(store, scope.adapterId, "create").pipe(publicResult);
       return scope;
     }
-    if (!scope.roots.every(validGrantRoot) || new Set(scope.roots).size !== scope.roots.length)
+    const valid = scope.kind === "raw" && scope.deploy ? validDeployFolder : validGrantRoot;
+    if (!scope.roots.every(valid) || new Set(scope.roots).size !== scope.roots.length)
       return yield* failure("denied", "roots");
     if (scope.kind === "sandbox") {
       const target = yield* getTarget(store, scope.target).pipe(publicResult);
@@ -282,7 +296,8 @@ const make = Effect.gen(function* () {
       return scope;
     }
     const { deploy, roots, operations } = scope;
-    if (!(yield* mayHoldRaw(thread, deploy !== undefined))) return yield* failure("denied", "permission");
+    if (!(yield* mayHoldRaw(thread, deploy !== undefined)))
+      return yield* failure("denied", "permission");
     const target = yield* currentRaw(own, links, scope.environmentId);
     if (!target) return yield* failure("denied", "link");
     return { kind: "raw", target, roots, operations, ...(deploy && { deploy }) };

@@ -176,7 +176,7 @@ export const ComputeDeployInput = Schema.Struct({
   machine: TrimmedNonEmptyString,
   /** A folder or file in the sandbox. */
   path: ComputePath,
-  /** On the machine. It holds exactly what was sent, and nothing else. */
+  /** On the machine, by its full path or from `~/`. It holds exactly what was sent. */
   folder: ComputePath,
 });
 export type ComputeDeployInput = typeof ComputeDeployInput.Type;
@@ -187,8 +187,8 @@ export interface ComputeDeployment {
   /** Absent when the call repeats one that had already started the command. */
   readonly files?: number;
   readonly sizeBytes?: number;
-  /** What was in the folder before, if anything of it had changed since the last time. */
-  readonly kept?: string;
+  /** Where earlier content is that was changed since, or came from another project. */
+  readonly kept?: ReadonlyArray<string>;
   /** The command that was approved with the folder. */
   readonly job?: ComputeJob;
   readonly output?: ComputeCommandOutput;

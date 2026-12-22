@@ -1565,13 +1565,22 @@ describe("a delivery to a machine", () => {
       yield* Effect.gen(function* () {
         const main = yield* ComputeWorkspaces;
         const { access, root } = sandbox(dir, "work");
-        const deliver = Effect.gen(function* () {
-          const archive = yield* main.pack(access, "dist");
-          yield* main.send({ request }, archive);
-          const result = yield* request({ kind: "deliver", digest: archive.digest, folder });
-          assert.equal(result.kind, "delivered");
+        const step = { kind: "deliver" as const, folder };
+        const deliverFor = Effect.fn(function* (projectId: string) {
+          yield* request({ ...step, step: "check" });
+          const { digest } = yield* Effect.tap(main.pack(access, "dist"), (archive) =>
+            main.send({ request }, archive),
+          );
+          yield* request({
+            ...step,
+            step: "unpack",
+            digest,
+            projectId: ProjectId.make(projectId),
+          });
+          const result = yield* request({ ...step, step: "swap" });
           return result.kind === "delivered" ? result : assert.fail();
         });
+        const deliver = deliverFor("notes");
         write(root, "dist/run.sh", "echo one\n");
         NodeFS.chmodSync(NodePath.join(root, "dist/run.sh"), 0o755);
         write(root, "dist/assets/large.bin", Buffer.alloc(500_000, 7));
@@ -1592,30 +1601,36 @@ describe("a delivery to a machine", () => {
         assert.isFalse(exists(folder, "gone.txt"));
 
         write(folder, "notes.db", "the user's notes");
-        const { kept } = yield* deliver;
-        assert.isDefined(kept);
-        assert.equal(text(kept, "notes.db"), "the user's notes");
+        const { kept = [] } = yield* deliver;
+        assert.lengthOf(kept, 1);
+        assert.equal(text(kept[0]!, "notes.db"), "the user's notes");
         assert.isFalse(exists(folder, "notes.db"));
+
+        // Nothing says that the last answer arrived, so its folder is named until something does.
+        const { kept: all = [] } = yield* deliverFor("another project");
+        assert.deepEqual(all.slice(0, 1), kept);
+        assert.lengthOf(all, 2);
+        assert.equal(text(all[1]!, "run.sh"), "echo two\n");
+        yield* request({ ...step, step: "discard", named: all });
+        assert.deepEqual(yield* deliverFor("another project"), { kind: "delivered", files: 3 });
+        for (const path of all) NodeFS.rmSync(path, { recursive: true });
 
         // T3 stopped between moving the last delivery away and putting the new one there.
         const beside = (name: string) => NodePath.join(NodePath.dirname(folder), name);
         const claims = NodePath.join(dir, "t3", "compute", "deploys", "folders");
         const [claim = ""] = NodeFS.readdirSync(claims);
         const [staging, aside] = [beside(".t3-deploy-half"), beside("notes.before-crash")];
-        NodeFS.rmSync(kept, { recursive: true });
         NodeFS.renameSync(folder, aside);
         write(staging, "run.sh", "ec");
         const before = JSON.parse(text(claims, claim)) as object;
         write(claims, claim, JSON.stringify({ ...before, staging, aside }));
-        assert.deepEqual(yield* deliver, { kind: "delivered", files: 3 });
+        assert.deepEqual(yield* deliverFor("another project"), { kind: "delivered", files: 3 });
         assert.deepEqual(NodeFS.readdirSync(NodePath.dirname(folder)), ["notes"]);
 
         // Another folder than the one that was delivered, though it can get the same inode number.
         NodeFS.rmSync(folder, { recursive: true });
         write(folder, "own.txt", "the user's own");
-        const refused = yield* main
-          .send({ request }, yield* main.pack(access, "dist"))
-          .pipe(Effect.flip);
+        const refused = yield* request({ ...step, step: "check" }).pipe(Effect.flip);
         assert.equal(`${refused.code} ${refused.reason}`, "busy roots");
         assert.deepEqual(NodeFS.readdirSync(folder), ["own.txt"]);
       }).pipe(Effect.provide(layerMain(dir)));
@@ -1649,9 +1664,13 @@ describe("a delivery to a machine", () => {
         const id = digest(bytes);
         const base64 = bytes.toString("base64");
         yield* request({ kind: "stageBlob", digest: id, offset: 0, base64, final: true });
-        const { code, reason } = yield* request({ kind: "deliver", digest: id, folder: to }).pipe(
-          Effect.flip,
-        );
+        const { code, reason } = yield* request({
+          kind: "deliver",
+          step: "unpack",
+          folder: to,
+          digest: id,
+          projectId: ProjectId.make("notes"),
+        }).pipe(Effect.flip);
         return `${code} ${reason}`;
       });
       const link = (path: string, linkpath: string): Entry => ({

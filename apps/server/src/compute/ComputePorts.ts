@@ -37,6 +37,7 @@ import type {
   ProviderInteractionMode,
   RuntimeMode,
   ScheduledTaskId,
+  ProjectId,
   ThreadId,
 } from "@t3tools/contracts";
 import type * as Effect from "effect/Effect";
@@ -95,6 +96,7 @@ export interface ComputePolicyPort {
     /** The same for the right to fill one folder there, which holds in more modes. */
     readonly mayAskToDeploy: boolean;
     readonly machines: ReadonlyArray<ComputeMachine>;
+    readonly projectId: ProjectId;
   }>;
   /** The machine itself, as a grant names it. Null when it is not linked with full access now. */
   readonly machineTarget: (environmentId: EnvironmentId) => Result<ComputeRawTarget | null>;
@@ -134,8 +136,6 @@ export interface ComputeTransport {
 }
 
 export interface ComputePeerPort extends ComputeTransport {
-  /** Fails if T3 on that machine is too old for a grant that only deploys. */
-  readonly takesDeployGrant: (target: ComputeRawTarget) => Result<void>;
   readonly raw: (
     authority: ComputeAuthority,
     target: ComputeRawTarget,
@@ -268,7 +268,7 @@ export interface ComputeWorkspacePort {
     access: ComputeWorkspaceAccess,
     snapshot: ComputeSnapshotManifest,
   ) => Result<ComputeWorkspace>;
-  /** Makes one archive of a folder or file in the sandbox and copies it here, for an hour. */
+  /** Makes one archive of a folder or file in the sandbox and copies it here. It stays for an hour. */
   readonly pack: (access: ComputeWorkspaceAccess, path: string) => Result<ComputeArchive>;
   readonly send: (
     to: Pick<ComputeWorkspaceAccess, "request">,

@@ -305,7 +305,7 @@ export const make = Effect.gen(function* () {
     delegations: delegations.immutable,
     grants: {
       ...grants.mutable,
-      forThread: (id) => grants.select(sql`thread_id = ${id}`),
+      forThread: (id) => grants.select(sql`thread_id = ${id} ORDER BY rowid`),
       bySetting: (now) =>
         grants.select(sql`json_extract(record_json, '$.issuer') = 'setting'
           AND json_extract(record_json, '$.expiresAtMs') > ${now}`),

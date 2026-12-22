@@ -71,8 +71,11 @@ export function rawHost(
             command.kind === "deliver")
         )
           return (
-            deploy?.(principal, folder, command) ??
-            Effect.fail(failure("unsupported_surface", "workspace"))
+            deploy?.(
+              { principal, server: fingerprint([session]), threadId: context.threadId },
+              folder,
+              command,
+            ) ?? Effect.fail(failure("unsupported_surface", "workspace"))
           );
         if (command.kind !== "start")
           return exec?.request(request) ?? Effect.fail(failure("denied", "grant"));

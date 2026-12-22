@@ -293,11 +293,6 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
       };
       return channel;
     }),
-    takesDeployGrant: Effect.fn("PeerComputeRelay.takesDeployGrant")(function* (target) {
-      const { capabilities } = yield* resolve(target.environmentId, target.linkId);
-      if (!capabilities.computeDeployGrantV1)
-        return yield* failure("unsupported_surface", "protocol");
-    }),
     raw: Effect.fn("PeerComputeRelay.raw")(function* (authority, target) {
       yield* resolve(target.environmentId, target.linkId);
       const channel: ComputeWorkerChannel = {

@@ -1,6 +1,7 @@
 import {
   CommandId,
   ComputeClientRequestId,
+  ComputeGrantId,
   MessageId,
   TurnItemId,
   type ComputeAnswerMachineInput,
@@ -10,7 +11,10 @@ import {
   type ComputeMachine,
   type ComputeMachineRequest,
   type ComputeRawPermission,
+  type ComputeRawTarget,
   type ComputeThreadInput,
+  type ComputeWorkerCommand,
+  type ComputeWorkspaceId,
   type OrchestrationV2TurnItem,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -23,11 +27,12 @@ import {
   latestActiveRun,
   type ThreadManagementService,
 } from "../orchestration-v2/ThreadManagementService.ts";
-import type { ComputeActor } from "./ComputePorts.ts";
+import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
 import type { ComputeService } from "./ComputeService.ts";
-import { failure, publicResult } from "./Core.ts";
-import { validGrantRoot } from "./Policy.ts";
-import type { ControllerPorts } from "./Routing.ts";
+import { failure, operationId, publicResult, ref } from "./Core.ts";
+import { mayNameFolder, validGrantRoot } from "./Policy.ts";
+import { rawChannel, type ControllerPorts } from "./Routing.ts";
+import { workspaceId } from "./WorkspaceAccess.ts";
 
 type Threads = Pick<ThreadManagementService["Service"], "dispatch" | "getThreadRecords">;
 type Service = ComputeService["Service"];
@@ -49,8 +54,75 @@ export function machineNamed(machines: readonly ComputeMachine[], name: string) 
   return named.length === 1 ? named[0] : undefined;
 }
 
+/**
+ * Asks a machine about one folder, with the right to fill only that one. The right is never stored:
+ * whoever calls this has checked where it comes from. A folder that starts with `~/` can only be
+ * looked up with it.
+ */
+export const machineFolder = Effect.fn("MachineAccess.machineFolder")(function* (
+  ports: ControllerPorts,
+  authority: ComputeAuthority,
+  {
+    target,
+    folder,
+    expiresAtMs,
+    ...binding
+  }: {
+    readonly target: ComputeRawTarget;
+    readonly folder: string;
+    readonly expiresAtMs: number;
+    readonly workspaceId: ComputeWorkspaceId;
+    readonly bindingRevision: number;
+  },
+) {
+  const { threadId, policyRevision, runtimeMode } = authority;
+  const roots = [folder];
+  const grant: ComputeGrant = {
+    threadId,
+    issuer: "mode",
+    revision: 1,
+    // Not the name of the grant it comes from: that one can end during a copy that goes on.
+    grantId: ComputeGrantId.make(`deploy:${target.targetId}`),
+    expiresAtMs,
+    revokedAtMs: null,
+    scope:
+      runtimeMode === "full-access"
+        ? { kind: "raw", target, roots, operations: ["exec"] }
+        : { kind: "raw", target, roots, operations: ["read"], deploy: {} },
+  };
+  const channel = yield* rawChannel(ports, { ...authority, grants: [grant] }, target);
+  return (command: ComputeWorkerCommand) =>
+    channel
+      .request({
+        version: 1,
+        operationId: operationId(),
+        target: ref(target),
+        command,
+        context: { ...binding, threadId, policyRevision, roots },
+      })
+      .pipe(
+        Effect.mapError((error) => {
+          if (error.code !== "unavailable" || error.reason === "storage") return error;
+          // Its answer can be lost after the files are in place.
+          return command.kind === "deliver" && command.step === "swap"
+            ? failure("outcome_unknown", "link")
+            : failure("unavailable", "link");
+        }),
+        publicResult,
+      );
+});
+
+/** The full path of a folder that a delivery can fill, or why it can't. */
+export const fillable = Effect.fn("MachineAccess.fillable")(function* (
+  tell: Effect.Success<ReturnType<typeof machineFolder>>,
+  folder: string,
+) {
+  const found = yield* tell({ kind: "deliver", step: "check", folder });
+  return found.kind === "folder" ? found.path : yield* failure("unavailable", "protocol");
+});
+
 export function machineAccess(ports: ControllerPorts) {
-  const { environmentId, peers, policy, store, workspaces } = ports;
+  const { environmentId, policy, store, workspaces } = ports;
 
   const machines = Effect.fn("ComputeService.machines")(function* (
     actor: ComputeActor,
@@ -71,27 +143,36 @@ export function machineAccess(ports: ControllerPorts) {
     input: ComputeAskMachineInput,
   ) {
     const { deploy } = input;
-    const found = yield* policy.machines(yield* policy.resolve(actor, input.threadId));
+    const authority = yield* policy.resolve(actor, input.threadId);
+    const found = yield* policy.machines(authority);
     if (!(deploy ? found.mayAskToDeploy : found.mayAsk)) return yield* failure("denied", "policy");
     // It may put files there without asking, so a card would only cost the user a click.
     if (deploy && deploy.command === undefined && found.mayAsk)
       return yield* failure("invalid_request", "grant");
     const machine = machineNamed(found.machines, input.machine ?? environmentId);
     if (!machine) return yield* failure("not_found", "link");
-    const folders =
+    let folders =
       input.folders ??
       (input.access === "run" && !deploy && machine.environmentId === environmentId
         ? [yield* startFolder(input.threadId)]
         : []);
-    if (!folders.length || !folders.every(validGrantRoot))
-      return yield* failure("invalid_request", "roots");
     if (deploy) {
-      if (folders.length !== 1 || input.access !== "run")
+      const [folder, ...others] = folders;
+      if (!folder || others.length || input.access !== "run" || !mayNameFolder(folder))
         return yield* failure("invalid_request", "roots");
       const target = yield* policy.machineTarget(machine.environmentId);
       if (!target) return yield* failure("not_found", "link");
-      if (target.environmentId !== environmentId) yield* peers.takesDeployGrant(target);
-    }
+      const tell = yield* machineFolder(ports, authority, {
+        target,
+        folder,
+        expiresAtMs: (yield* Clock.currentTimeMillis) + MINUTE,
+        workspaceId: workspaceId(),
+        bindingRevision: 0,
+      });
+      // The user reads the full path, and is not asked for a folder that would then be refused.
+      folders = [yield* fillable(tell, folder)];
+    } else if (!folders.length || !folders.every(validGrantRoot))
+      return yield* failure("invalid_request", "roots");
     const budget = (yield* store.budget.get(1))?.value.policy;
     const longest = budget ? budget.maxTtlSeconds * 1000 : 24 * 60 * MINUTE;
     return {

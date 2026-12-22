@@ -5,6 +5,7 @@ import {
   NonNegativeInt,
   PortSchema,
   PositiveInt,
+  ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
@@ -134,8 +135,35 @@ export const ComputeWorkerCommand = Schema.Union([
   }),
   Schema.Struct({ kind: Schema.Literal("events"), jobId: ComputeJobId, after: NonNegativeInt }),
   Schema.Struct({ kind: Schema.Literal("tunnel"), serviceJobId: ComputeJobId, port: PortSchema }),
-  /** Only for a machine itself: puts a staged archive there as the whole content of `folder`. */
-  Schema.Struct({ kind: Schema.Literal("deliver"), digest: ComputeDigest, folder: ComputePath }),
+  // Only for a machine itself: makes a staged archive the whole content of `folder`.
+  /** Whether `folder` can be filled, and where it is. Only here may it start with `~/`. */
+  Schema.Struct({
+    kind: Schema.Literal("deliver"),
+    step: Schema.Literal("check"),
+    folder: ComputePath,
+  }),
+  /** Unpacks beside `folder`, which stays as it is. */
+  Schema.Struct({
+    kind: Schema.Literal("deliver"),
+    step: Schema.Literal("unpack"),
+    folder: ComputePath,
+    digest: ComputeDigest,
+    /** Another project's delivery is kept when this one takes its place. */
+    projectId: ProjectId,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("deliver"),
+    step: Schema.Literal("swap"),
+    folder: ComputePath,
+  }),
+  /** Removes what was sent and not put in place. */
+  Schema.Struct({
+    kind: Schema.Literal("deliver"),
+    step: Schema.Literal("discard"),
+    folder: ComputePath,
+    /** Kept folders that the agent has heard of. Any other is named again next time. */
+    named: Schema.optionalKey(Schema.Array(ComputePath)),
+  }),
   /** Only for a machine itself: runs the grant's own command, which this does not name. */
   Schema.Struct({
     kind: Schema.Literal("start"),
@@ -204,9 +232,11 @@ export const ComputeWorkerResult = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("delivered"),
     files: NonNegativeInt,
-    /** Where the last delivery went, because something in it had changed since. */
-    kept: Schema.optionalKey(ComputePath),
+    /** Where earlier content went that nobody else has: changed since, or another project's. */
+    kept: Schema.optionalKey(Schema.Array(ComputePath)),
   }),
+  /** Where a folder is that can be filled. */
+  Schema.Struct({ kind: Schema.Literal("folder"), path: ComputePath }),
   Schema.Struct({ kind: Schema.Literal("approval"), exceptions: ComputeCaptureExceptions }),
   Schema.Struct({
     kind: Schema.Literal("commits"),

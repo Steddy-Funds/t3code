@@ -10,6 +10,7 @@ import {
   ComputeProviderInstanceId,
   ComputeTargetId,
   EnvironmentId,
+  ProjectId,
   ThreadId,
   type ComputeAdapter,
   type ComputeFailure,
@@ -189,7 +190,7 @@ export const makeWorkers = Effect.gen(function* () {
     environmentId,
     store,
     drivers: transport,
-    peers: { ...transport, raw: denied, takesDeployGrant: denied },
+    peers: { ...transport, raw: denied },
     machine: denied,
     verifyClient: () => Effect.void,
     policy: {
@@ -207,7 +208,8 @@ export const makeWorkers = Effect.gen(function* () {
       grantScope: denied,
       inTurn: () => Effect.succeed(false),
       thisMachine: Effect.succeed("Workshop"),
-      machines: () => Effect.succeed({ mayAsk: false, machines: [] }),
+      machines: () =>
+        Effect.succeed({ mayAsk: false, machines: [], projectId: ProjectId.make("project") }),
       machineTarget: () => Effect.succeed(null),
     },
     workspaces: {

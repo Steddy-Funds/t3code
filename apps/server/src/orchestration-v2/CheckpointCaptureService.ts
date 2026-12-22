@@ -127,7 +127,10 @@ export const layer: Layer.Layer<
       // A sandbox run's files are on its worker. Its checkpoint keeps its place in the history, but
       // the host checkout under the same thread is not what the run changed.
       const binding = yield* currentBinding(input.threadId);
-      const withoutFiles = sideChat || computeRun !== null || binding !== null;
+      // A turn in which the thread moved to a sandbox has no record: its files are still the host's.
+      // Neither has a sandbox turn that never started, and that one changed nothing here.
+      const withoutFiles =
+        sideChat || computeRun !== null || (binding !== null && rootNode.startedAt === null);
       // The thread's next turn waits for this effect, so the sandbox is saved beside it.
       if (binding?.state === "bound")
         yield* captureQuietly(captureSandbox, binding, `turn:${run.id}`).pipe(

@@ -14,6 +14,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
+  RunAttemptId,
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -28,7 +29,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { layerStub, layerUnbound } from "../compute/ComputeService.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ComputeStore from "../compute/ComputeStore.ts";
-import { sandboxBinding } from "../compute/workspace/Workspaces.testkit.ts";
+import { bindingOf, sandboxBinding } from "../compute/workspace/Workspaces.testkit.ts";
 import * as CheckpointDiffQuery from "../checkpointing/CheckpointDiffQuery.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -1166,10 +1167,12 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
       }),
   );
 
-  it.effect.each(["side-chat", "sandbox"])(
-    "completes a %s run with a missing checkpoint and never touches git",
+  it.effect.each(["side-chat", "sandbox", "unstarted sandbox", "just moved"])(
+    "completes a %s run, reading this server's files only if the run changed them",
     (kind) =>
       Effect.gen(function* () {
+        const bound = kind !== "side-chat";
+        const attemptId = RunAttemptId.make(`attempt:checkpoint-capture-${kind}`);
         const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
         const now = yield* DateTime.now;
         const sideChatThreadId = ThreadId.make(`thread:checkpoint-capture-${kind}`);
@@ -1259,7 +1262,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
               providerThreadId: sideChatProviderThreadId,
               userMessageId: MessageId.make(`message:checkpoint-capture-${kind}`),
               rootNodeId: sideChatRootNodeId,
-              activeAttemptId: null,
+              activeAttemptId: attemptId,
               status: "waiting",
               requestedAt: now,
               startedAt: now,
@@ -1288,7 +1291,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
               nativeItemRef: null,
               runtimeRequestId: null,
               checkpointScopeId: sideChatScopeId,
-              startedAt: now,
+              startedAt: kind === "unstarted sandbox" ? null : now,
               completedAt: null,
             },
           },
@@ -1315,8 +1318,44 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         ];
         yield* Effect.forEach(events, (candidate) => projectionStore.apply(candidate));
         const compute = yield* ComputeStore.make;
-        if (kind === "sandbox") yield* compute.bindings.insert(sandboxBinding(sideChatThreadId));
-        const gitUnavailable = () => Effect.die("this run must not snapshot the host worktree");
+        if (bound) yield* compute.bindings.insert(sandboxBinding(sideChatThreadId));
+        if (kind === "sandbox") {
+          const { target, workspaceId, provider } = bindingOf(sideChatThreadId);
+          yield* compute.runs.insert({
+            threadId: sideChatThreadId,
+            runId: sideChatRunId,
+            attemptId,
+            target,
+            bindingRevision: 1,
+            workspaceId,
+            workspaceRevision: 1,
+            checkpointId: null,
+            snapshotDigest: null,
+            instructionsDigest: null,
+            skills: null,
+            runtime: {
+              provider,
+              adapterVersion: "1",
+              driver,
+              instanceId: providerInstanceId,
+              harnessVersion: "1",
+            },
+            policy: {
+              revision: 1,
+              runtimeMode: "approval-required",
+              interactionMode: "default",
+              grantRevisions: [],
+              digest: "a".repeat(64),
+            },
+            jobs: [],
+            startedAtMs: 1,
+            endedAtMs: null,
+            costMicros: null,
+            outcome: "admitted",
+          });
+        }
+        let filesRead = false;
+        const gitUnavailable = () => Effect.die("this folder is not a repository");
         const saved = yield* Ref.make<ReadonlyArray<ThreadId>>([]);
         const layerCapture = CheckpointCaptureService.layer.pipe(
           Layer.provide(
@@ -1336,7 +1375,11 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
                     IdAllocator.layer,
                     layerNoTrackedFolders,
                     Layer.mock(CheckpointStore.CheckpointStore)({
-                      isGitRepository: gitUnavailable,
+                      isGitRepository: () =>
+                        Effect.sync(() => {
+                          filesRead = true;
+                          return false;
+                        }),
                       captureCheckpoint: gitUnavailable,
                       hasCheckpointRef: gitUnavailable,
                     }),
@@ -1362,7 +1405,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
             })
             .pipe(Effect.andThen(Effect.yieldNow)),
         ).pipe(Effect.provide(layerCapture));
-        assert.deepEqual(yield* Ref.get(saved), kind === "sandbox" ? [sideChatThreadId] : []);
+        assert.deepEqual(yield* Ref.get(saved), bound ? [sideChatThreadId] : []);
 
         const { checkpoints, runs } = yield* projectionStore.getThreadRecords(sideChatThreadId, [
           "runs",
@@ -1371,6 +1414,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         assert.equal(runs[0]?.status, "completed");
         const checkpoint = checkpoints.find((candidate) => candidate.id === runs[0]?.checkpointId);
         assert.equal(checkpoint?.status, "missing");
+        assert.equal(filesRead, kind === "just moved");
       }),
   );
 

@@ -376,7 +376,7 @@ export function computeFailureCopy(
         case "rate":
           return resolve(msg("No price is set for this kind of sandbox."));
         case "ttl":
-          return resolve(msg("That is longer than the budget allows."));
+          return resolve(msg("The spending limits don't cover that time."));
         case "quota":
           return resolve(msg("That is more CPU, memory or disk than the budget allows."));
         default:

@@ -11,7 +11,7 @@ import { PlusIcon, XIcon } from "lucide-react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
-import { useNowMinute } from "~/hooks/useNowMinute";
+import { useNowMinuteMs } from "~/hooks/useNowMinute";
 import { randomUUID } from "~/lib/utils";
 import {
   computeAdminAtom,
@@ -204,7 +204,7 @@ function BudgetForm({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const now = Date.parse(useNowMinute());
+  const now = useNowMinuteMs();
   const hostName = useSandboxHostName(environmentId);
   const save = useAtomCommand(computeEnvironment.setBudget, { reportFailure: false });
   const { pending, error, send } = useSandboxRequest();

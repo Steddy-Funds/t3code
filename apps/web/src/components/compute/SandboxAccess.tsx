@@ -18,7 +18,7 @@ import { T, useGT, useMessages, Var } from "gt-react";
 import { type ReactNode, useState } from "react";
 
 import { useClientSettings } from "~/hooks/useSettings";
-import { useNowMinute } from "~/hooks/useNowMinute";
+import { useNowMinuteMs } from "~/hooks/useNowMinute";
 import { ensureLocalApi } from "~/localApi";
 import { computeEnvironment, useSandboxHostName } from "~/state/compute";
 import { useProjects, useQuietThreadShell } from "~/state/entities";
@@ -65,7 +65,7 @@ export function SandboxAccess({
 }) {
   const { environmentId, threadId } = threadRef;
   const gt = useGT();
-  const now = Date.parse(useNowMinute());
+  const now = useNowMinuteMs();
   const grants = useEnvironmentQuery(
     computeEnvironment.grants({ environmentId, input: { threadId } }),
   );

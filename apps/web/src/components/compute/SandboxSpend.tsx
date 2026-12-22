@@ -8,7 +8,7 @@ import type { ComputeAdapterId, ComputeEligibility, ScopedThreadRef } from "@t3t
 import { T, useGT, useMessages } from "gt-react";
 import { type ReactNode, useState } from "react";
 
-import { useNowMinute } from "~/hooks/useNowMinute";
+import { useNowMinuteMs } from "~/hooks/useNowMinute";
 import { computeEnvironment, useSandboxHostName } from "~/state/compute";
 import { useEnvironmentQueryData } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -114,7 +114,7 @@ export function CreateSandboxForm({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const now = Date.parse(useNowMinute());
+  const now = useNowMinuteMs();
   const duration = useDurationLabel();
   const hostName = useSandboxHostName(environmentId);
   const inventory = useEnvironmentQueryData(computeEnvironment.inventory(environmentId));

@@ -3,6 +3,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Jobs need their own process group, and exit proof needs the raw child events.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeStringDecoder from "node:string_decoder";
 import * as NodeUtil from "node:util";
@@ -42,6 +43,7 @@ import {
   limited,
   signalProcess,
   takeSample,
+  usedMemory,
   type JobAccount,
 } from "./Processes.ts";
 
@@ -181,6 +183,9 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
   const scope = yield* Effect.scope;
   const jobs = new Map<string, Job>();
   const bindings = new Map<ThreadId, number>();
+  // A job may be allowed the whole sandbox, but what already runs here needs its share.
+  const margin = NodeOS.totalmem() / 10;
+  const spareMemory = options.account ? NodeOS.freemem() - margin : Infinity;
   const environment = Object.fromEntries(
     Object.entries(options.environment).filter(([name]) => ENVIRONMENT.test(name)),
   );
@@ -194,7 +199,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
   const signalAll = (job: Job, signal: NodeJS.Signals) =>
     alive(job).pipe(
       Effect.map((live) => {
-        for (const { pid } of live) signalProcess(pid, signal);
+        for (const pid of live) signalProcess(pid, signal);
       }),
       Effect.ignore,
     );
@@ -240,21 +245,26 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     expiresAtMs: number,
     resources: ComputeResourceRequest | null,
   ) {
+    let measureAt = 0;
     while (!job.exit) {
-      const left = expiresAtMs - (yield* Clock.currentTimeMillis);
+      const now = yield* Clock.currentTimeMillis;
+      const left = expiresAtMs - now;
       if (left <= 0) return yield* stop(job);
-      if (resources) {
+      // A job can fill what is left within a second, so look more often once it gets tight.
+      if (resources && (now >= measureAt || NodeOS.freemem() < 2 * margin)) {
+        measureAt = now + 1000;
         const live = yield* alive(job).pipe(Effect.orElseSucceed(() => []));
-        if (live.reduce((sum, { rss }) => sum + rss, 0) > resources.memoryBytes) {
+        const used = yield* Effect.promise(() => usedMemory(live));
+        if (used > Math.min(resources.memoryBytes, spareMemory)) {
           push(
             job,
             job.operation.kind === "terminal" ? "pty" : "stderr",
-            "\nStopped: this job used more memory than it reserved.\n",
+            "\nStopped: this job used more memory than it is allowed.\n",
           );
           return yield* stop(job);
         }
       }
-      yield* Effect.sleep(Math.min(left, resources ? 1000 : 60_000));
+      yield* Effect.sleep(Math.min(left, resources ? 100 : 60_000));
     }
   });
 

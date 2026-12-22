@@ -25,23 +25,31 @@ async function linuxProcesses(marker: string, leader: number) {
         const environ = await read(`/proc/${pid}/environ`);
         if (!environ?.split("\0").includes(`${JOB_MARKER}=${marker}`)) return null;
       }
-      const status = (await read(`/proc/${pid}/status`)) ?? "";
-      return { pid: Number(pid), rss: Number(/^VmRSS:\s+(\d+)/m.exec(status)?.[1] ?? 0) * 1024 };
+      return Number(pid);
     }),
   );
-  return found.filter((entry) => entry !== null);
+  return found.filter((pid) => pid !== null);
+}
+
+/** Memory that processes hold together. A page they share counts once, unlike in a sum of RSS. */
+export async function usedMemory(pids: readonly number[]) {
+  const sizes = await Promise.all(
+    pids.map(async (pid) => {
+      const rollup = (await read(`/proc/${pid}/smaps_rollup`)) ?? "";
+      return Number(/^Pss:\s+(\d+)/m.exec(rollup)?.[1] ?? 0) * 1024;
+    }),
+  );
+  return sizes.reduce((sum, size) => sum + size, 0);
 }
 
 async function posixProcesses(leader: number) {
   if (!leader) return [];
-  const { stdout } = await exec("ps", ["-axo", "pid=,pgid=,stat=,rss="], {
+  const { stdout } = await exec("ps", ["-axo", "pid=,pgid=,stat="], {
     maxBuffer: 16 * 1024 * 1024,
   });
   return lines(stdout).flatMap((line) => {
-    const [pid, group, state, rss] = line.trim().split(/\s+/);
-    return Number(group) === leader && !state?.startsWith("Z")
-      ? [{ pid: Number(pid), rss: Number(rss) * 1024 }]
-      : [];
+    const [pid, group, state] = line.trim().split(/\s+/);
+    return Number(group) === leader && !state?.startsWith("Z") ? [Number(pid)] : [];
   });
 }
 
@@ -82,7 +90,10 @@ export const asAccount = ({ uid, gid }: JobAccount, command: Command): Command =
 
 let nextCpu = 0;
 
-/** Wraps a command so the kernel holds it to its reserved cores and file size. */
+/**
+ * Wraps a command so the kernel holds it to its reserved cores and file size. A job that fills
+ * memory faster than the supervisor looks is also what the kernel kills first, not the supervisor.
+ */
 export async function limited(
   command: Command,
   { cpuMillicores, diskBytes }: { cpuMillicores: number; diskBytes: number },
@@ -97,7 +108,12 @@ export async function limited(
   const count = Math.min(cpus.length, Math.ceil(cpuMillicores / 1000));
   const picked = Array.from({ length: count }, (_, index) => cpus[(nextCpu + index) % cpus.length]);
   nextCpu = (nextCpu + count) % cpus.length;
-  return ["taskset", "-c", picked.join(","), "prlimit", `--fsize=${diskBytes}`, "--", ...command];
+  return [
+    ...["choom", "-n", "1000", "--"],
+    ...["taskset", "-c", picked.join(",")],
+    ...["prlimit", `--fsize=${diskBytes}`, "--"],
+    ...command,
+  ];
 }
 
 export async function takeSample(path: string, now: number): Promise<ComputeSample> {

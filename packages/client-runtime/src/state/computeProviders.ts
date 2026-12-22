@@ -63,16 +63,72 @@ export const computeEndOfDay = (day: Date): number =>
   // oxlint-disable-next-line effecttsgo/global-date -- the device's local calendar, outside any Effect.
   new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1).getTime();
 
-/** The day before an end, such as "Dec 27". */
-export const computeLastDay = (endsAtMs: number, locale: string): string =>
-  new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }).format(endsAtMs - 1);
+/** The last day before an end, such as "Dec 27", with its year unless that is this one. */
+export function computeLastDay(
+  endsAtMs: number,
+  nowMs: number,
+  locale: string | undefined,
+): string {
+  // oxlint-disable-next-line effecttsgo/global-date -- the device's local calendar, outside any Effect.
+  const [end, now] = [new Date(endsAtMs - 1), new Date(nowMs)];
+  return new Intl.DateTimeFormat(locale, {
+    month: "short",
+    day: "numeric",
+    ...(end.getFullYear() !== now.getFullYear() && { year: "numeric" }),
+  }).format(end);
+}
+
+const decimalMark = (locale: string | undefined) =>
+  new Intl.NumberFormat(locale).format(1.5).includes(",") ? "," : ".";
+
+/** A number as `computeAmount` reads it back: without grouping, and with the person's own decimal mark. */
+export const computeAmountText = (value: number, locale: string | undefined): string =>
+  String(value).replace(".", decimalMark(locale));
+
+const GROUPED = /^\d{1,3}(?:([.,])\d{3})(?:\1\d{3})*$/;
+/** "1,000" and "1.000" are a thousand to some and one to others. "0.125" is never grouped. */
+const EITHER_WAY = /^[1-9]\d{0,2}[.,]\d{3}$/;
+
+/** A number as typed: grouped or not, with either decimal mark. The person's own decides "1,000". */
+function readNumber(typed: string, mark: "," | "."): number | null {
+  const text = typed.trim().replace(/(\d)[\s'’](?=\d{3}(?!\d))/g, "$1");
+  const last = Math.max(text.lastIndexOf(","), text.lastIndexOf("."));
+  const grouped = EITHER_WAY.test(text)
+    ? text[last] !== mark
+    : text.indexOf(text[last] ?? "") !== last;
+  const whole = grouped || last === -1 ? text : text.slice(0, last);
+  const fraction = grouped || last === -1 ? "" : text.slice(last + 1);
+  if (/[.,]/.test(whole) && !GROUPED.test(whole)) return null;
+  const digits = whole.replace(/[.,]/g, "");
+  return /^\d*$/.test(digits + fraction) && digits + fraction !== ""
+    ? Number(`${digits || "0"}.${fraction || "0"}`)
+    : null;
+}
 
 /** An amount of `unit`s as typed, in the whole base units the server takes. Zero only if `min` is 0. */
-export function computeAmount(text: string, unit: number, min: 0 | 1 = 1): number | null {
-  const value = Number(text.trim().replace(",", "."));
-  if (text.trim() === "" || !Number.isFinite(value)) return null;
+export function computeAmount(
+  text: string,
+  locale: string | undefined,
+  unit: number,
+  min: 0 | 1 = 1,
+): number | null {
+  const value = readNumber(text, decimalMark(locale));
+  if (value === null) return null;
   const amount = Math.round(value * unit);
   return Number.isSafeInteger(amount) && amount >= min ? amount : null;
+}
+
+/** Said before an amount is saved that people of another language read otherwise. Null for any other. */
+export function computeAmountReading(
+  text: string,
+  locale: string | undefined,
+  resolve: M,
+): string | null {
+  if (!EITHER_WAY.test(text.trim())) return null;
+  const mark = decimalMark(locale);
+  const [read, other] = [mark, mark === "," ? "." : ","] as const;
+  const shown = (by: "," | ".") => computeAmountText(readNumber(text, by) ?? 0, locale);
+  return resolve(msg`Read as ${{ amount: shown(read) }}, not ${{ other: shown(other) }}`);
 }
 
 /** When the money counts from: a new period starts when the old one ended, and none in the future. */
@@ -121,20 +177,25 @@ export function computeNewTotal(
   };
 }
 
-/** Beside a provider's own limit: what everything may spend, or will once this is saved. */
-export const computeCapNote = (
+/** Beside a provider's own limit: what everything may spend, or will once a change to `total` is saved. */
+export function computeCapNote(
   policy: ComputeBudgetPolicy,
   total: ComputeProviderSave["total"],
+  nowMs: number,
   formatDay: (endsAtMs: number) => string,
   resolve: M,
-): string =>
-  total
-    ? resolve(
-        msg`Sets the limit for everything to ${{ cap: formatMicros(total.capMicros) }}, until ${{ day: formatDay(total.endsAtMs) }}`,
-      )
+): string {
+  const day = formatDay((total ?? policy).endsAtMs);
+  if (total)
+    return resolve(
+      msg`Sets the limit for everything to ${{ cap: formatMicros(total.capMicros) }}, until ${{ day }}`,
+    );
+  return policy.endsAtMs <= nowMs
+    ? resolve(msg`Ended ${{ day }}. No new sandboxes.`)
     : resolve(
-        msg`Until ${{ day: formatDay(policy.endsAtMs) }}, inside the ${{ cap: formatMicros(policy.capMicros) }} for everything`,
+        msg`Until ${{ day }}, inside the ${{ cap: formatMicros(policy.capMicros) }} for everything`,
       );
+}
 
 /** A size on offer, whether new sandboxes may have it, and the price typed for it. */
 export interface ComputeSizeChoice extends ComputeSize {
@@ -186,6 +247,7 @@ export function computeProviderDraft(
   { provider, sizes }: Pick<Kind, "provider" | "sizes">,
   { providers, setup }: Pick<ComputeProviders, "providers" | "setup">,
   nowMs: number,
+  locale: string | undefined,
   resolve: M,
 ): ComputeProviderDraft {
   const budget = setup?.budget;
@@ -198,7 +260,7 @@ export function computeProviderDraft(
     signIn: COMPUTE_EMPTY_KEY,
     sizes: computeFirstSizes(sizes),
     createWithoutAsking: true,
-    cap: String(left / COMPUTE_MICROS),
+    cap: computeAmountText(Math.floor(left / 10_000) / 100, locale),
   };
 }
 
@@ -211,10 +273,11 @@ export function computeDraftSave(
   draft: ComputeProviderDraft,
   policy: ComputeBudgetPolicy | undefined,
   nowMs: number,
+  locale: string | undefined,
 ) {
   const paid = computeIsPaid(sizes);
   const none = draft.cap.trim() === "";
-  const capMicros = paid && !none ? computeAmount(draft.cap, COMPUTE_MICROS, 0) : null;
+  const capMicros = paid && !none ? computeAmount(draft.cap, locale, COMPUTE_MICROS, 0) : null;
   const capInvalid = paid && (none ? policy === undefined : capMicros === null);
   const total = computeNewTotal(policy, capMicros, nowMs);
   const chosen = computeChosenSizes(draft.sizes);
@@ -251,9 +314,13 @@ export const computeTurnOn = (
 ) =>
   computeDraftSave(
     kind,
-    { ...computeProviderDraft(kind, compute, nowMs, resolve), signIn: { by: "machine" } },
+    {
+      ...computeProviderDraft(kind, compute, nowMs, undefined, resolve),
+      signIn: { by: "machine" },
+    },
     compute.setup?.budget?.policy,
     nowMs,
+    undefined,
   ).save;
 
 /** What a provider offers: as it last said, or as its kind does while it doesn't answer. */

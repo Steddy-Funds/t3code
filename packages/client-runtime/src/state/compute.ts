@@ -28,6 +28,7 @@ import {
   type VcsStatusResult,
   WS_METHODS,
 } from "@t3tools/contracts";
+import { sha256 } from "@noble/hashes/sha2";
 import { formatBytes } from "@t3tools/shared/formatBytes";
 import { type M, msg, part, plural } from "gt-i18n";
 import * as Cause from "effect/Cause";
@@ -50,10 +51,13 @@ import { ACTIVE_RUN, threadInSandbox } from "../worktreeSetup.ts";
 import { createCommandPermissions } from "./commandPermissions.ts";
 import { formatGiB } from "./machineFormat.ts";
 import {
+  type AtomCommandResult,
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
   createEnvironmentRpcSubscriptionAtomFamily,
   createGuardedEnvironmentRpcQueryAtomFamily,
+  isAtomCommandOutcomeUnknown,
+  squashAtomCommandFailure,
 } from "./runtime.ts";
 
 const isComputeFailure = Schema.is(ComputeFailure);
@@ -65,6 +69,9 @@ const carriesComputeFailure = Schema.is(
   }),
 );
 const requestKey = (...parts: readonly unknown[]) => JSON.stringify(parts);
+/** An unsettled request is remembered while the app runs, so not by its text, which can hold a key. */
+const requestDigest = (...parts: readonly unknown[]) =>
+  sha256(new TextEncoder().encode(requestKey(...parts))).join();
 
 /** The first attempt may have been applied, so only the same request id is safe to send again. */
 export function computeOutcomeUnknown(cause: Cause.Cause<unknown>): boolean {
@@ -252,7 +259,7 @@ export function createComputeEnvironmentAtoms<R, E>(
     type Request = Target<WithoutRequestId<Input>>;
     const run = (registry: AtomRegistry.AtomRegistry, { environmentId, input }: Request) =>
       Effect.suspend(() => {
-        const key = requestKey(tag, environmentId, input);
+        const key = requestDigest(tag, environmentId, input);
         return base
           .run(registry, {
             environmentId,
@@ -815,7 +822,7 @@ export function createThreadSandboxAtoms(options: {
     readonly environment: {
       readonly capabilities: Pick<
         ExecutionEnvironmentCapabilities,
-        "computeV1" | "computeSandboxRows"
+        "computeV1" | "computeSandboxRows" | "computeProviders"
       >;
     };
   } | null>;
@@ -833,6 +840,15 @@ export function createThreadSandboxAtoms(options: {
         environmentId !== null &&
         get(options.config(environmentId))?.environment.capabilities.computeV1 === true,
     ).pipe(Atom.withLabel(`compute:supported:${environmentId}`)),
+  );
+
+  /** Whether its compute settings can be read and changed. Servers with sandboxes had none at first. */
+  const providersSupportedAtom = Atom.family((environmentId: EnvironmentId | null) =>
+    Atom.make(
+      (get) =>
+        environmentId !== null &&
+        get(options.config(environmentId))?.environment.capabilities.computeProviders === true,
+    ).pipe(Atom.withLabel(`compute:providers-supported:${environmentId}`)),
   );
 
   /** Whether this connection administers sandboxes there. */
@@ -926,6 +942,7 @@ export function createThreadSandboxAtoms(options: {
   const sandboxedAtom = (ref: ScopedThreadRef | null) => sandboxed(keyOf(ref));
   return {
     supportedAtom,
+    providersSupportedAtom,
     adminAtom,
     allAtom,
     /** Whether the thread works in a sandbox, as far as this client has heard. */
@@ -1146,4 +1163,18 @@ export function computeErrorMessage(error: unknown, resolve: M): string {
     errorDisplayMessage(error, resolve) ??
     resolve(msg("The request failed."))
   );
+}
+
+/** Why a request failed. `copy` words the reasons its view knows more about. */
+export function computeRequestError(
+  result: Extract<AtomCommandResult<unknown, unknown>, { readonly _tag: "Failure" }>,
+  resolve: M,
+  copy?: (error: unknown) => string | null,
+): string {
+  if (isAtomCommandOutcomeUnknown(result))
+    return resolve(
+      msg("The connection dropped before this finished. It may still have taken effect."),
+    );
+  const error = squashAtomCommandFailure(result);
+  return copy?.(error) ?? computeErrorMessage(error, resolve);
 }

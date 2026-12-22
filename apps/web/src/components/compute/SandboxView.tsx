@@ -1,9 +1,11 @@
 import { computeShortName } from "@t3tools/client-runtime/state/compute";
-import { COMPUTE_DURATIONS } from "@t3tools/client-runtime/state/compute-providers";
-import { T, useGT, Var } from "gt-react";
+import {
+  COMPUTE_DURATIONS,
+  computeDurationLabel,
+} from "@t3tools/client-runtime/state/compute-providers";
+import { T, useGT, useMessages, Var } from "gt-react";
 import type { ReactNode } from "react";
 
-import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { Button } from "../ui/button";
 import {
   DialogDescription,
@@ -87,18 +89,6 @@ export function SandboxView({
   );
 }
 
-/** Labels that need no translation of their own: the browser names hours and days. */
-export function useDurationLabel() {
-  const locale = useFormattingLocale();
-  return (seconds: number) => {
-    const days = seconds / 86_400;
-    const [value, unit] = Number.isInteger(days) ? [days, "day"] : [seconds / 3600, "hour"];
-    return new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "long" }).format(
-      value,
-    );
-  };
-}
-
 export function DurationField({
   value,
   onChange,
@@ -111,11 +101,11 @@ export function DurationField({
   readonly durations?: readonly number[];
 }) {
   const gt = useGT();
-  const label = useDurationLabel();
+  const m = useMessages();
   const offered = durations ?? COMPUTE_DURATIONS.filter((seconds) => seconds <= maxSeconds);
   const items = offered.map((seconds) => ({
     value: seconds,
-    label: seconds === UNTIL_STOP ? gt`Until it stops` : label(seconds),
+    label: seconds === UNTIL_STOP ? gt`Until it stops` : computeDurationLabel(seconds, m),
   }));
   return (
     <label className="flex items-center justify-between gap-3">

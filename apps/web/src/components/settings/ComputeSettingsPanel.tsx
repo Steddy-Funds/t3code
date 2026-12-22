@@ -19,7 +19,9 @@ import {
   COMPUTE_STRATEGIES,
   COMPUTE_STRATEGY_LABELS,
   computeAmount,
+  computeAmountText,
   computeCreatesUnasked,
+  computeDurationLabel,
   computeLimitChange,
   computePeriodStart,
   computeStartsInSandbox,
@@ -37,11 +39,11 @@ import { T, useGT, useMessages } from "gt-react";
 import { type ReactNode, useState } from "react";
 
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
-import { useComputeSupported } from "~/state/compute";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
+import { useComputeProvidersSupported } from "~/state/compute";
 import { useComputeProviderRequests, useComputeProviders } from "~/state/computeProviders";
 import { endOfDayMs, lastDayOf } from "../compute/sandbox.logic";
 import { formatLastDay } from "~/timestampFormat";
-import { useDurationLabel } from "../compute/SandboxView";
 import { useSandboxRequest } from "../compute/useSandboxRequest";
 import { Button } from "../ui/button";
 import {
@@ -73,7 +75,7 @@ export function ComputeSettingsPanel({
   readonly environmentId: EnvironmentId;
   readonly machine: string;
 }) {
-  const supported = useComputeSupported(environmentId);
+  const supported = useComputeProvidersSupported(environmentId);
   const { data: compute, error, refresh } = useComputeProviders(supported ? environmentId : null);
   const budget = compute?.setup?.budget;
   if (!supported) return <NotSupported machine={machine} />;
@@ -441,16 +443,17 @@ function QuotaRow({
 }) {
   const gt = useGT();
   const { pending, error, save } = useLimitChange(environmentId, policy);
+  const locale = useFormattingLocale();
   const { quota } = policy;
   const saved = {
-    cpu: String(quota.cpuMillicores / 1000),
-    memory: String(quota.memoryBytes / GIB),
-    disk: String(quota.diskBytes / GIB),
+    cpu: computeAmountText(quota.cpuMillicores / 1000, locale),
+    memory: computeAmountText(quota.memoryBytes / GIB, locale),
+    disk: computeAmountText(quota.diskBytes / GIB, locale),
   };
   const [draft, setDraft] = useState(saved);
-  const cpuMillicores = computeAmount(draft.cpu, 1000);
-  const memoryBytes = computeAmount(draft.memory, GIB);
-  const diskBytes = computeAmount(draft.disk, GIB);
+  const cpuMillicores = computeAmount(draft.cpu, locale, 1000);
+  const memoryBytes = computeAmount(draft.memory, locale, GIB);
+  const diskBytes = computeAmount(draft.disk, locale, GIB);
   const next =
     cpuMillicores !== null && memoryBytes !== null && diskBytes !== null
       ? { cpuMillicores, memoryBytes, diskBytes }
@@ -511,14 +514,15 @@ function SpendRow({
   readonly spentMicros: number;
 }) {
   const gt = useGT();
+  const locale = useFormattingLocale();
   const now = useNowMinuteMs();
   const { pending, error, save } = useLimitChange(environmentId, policy);
   const saved = {
-    cap: String(policy.capMicros / COMPUTE_MICROS),
+    cap: computeAmountText(policy.capMicros / COMPUTE_MICROS, locale),
     lastDay: lastDayOf(policy.endsAtMs),
   };
   const [draft, setDraft] = useState(saved);
-  const capMicros = computeAmount(draft.cap, COMPUTE_MICROS, 0);
+  const capMicros = computeAmount(draft.cap, locale, COMPUTE_MICROS, 0);
   const endsAtMs = endOfDayMs(draft.lastDay);
   const dayInvalid = endsAtMs === null || endsAtMs <= now;
   const ended = policy.endsAtMs <= now;
@@ -586,11 +590,11 @@ function LongestRunRow({
   readonly policy: ComputeBudgetPolicy;
 }) {
   const gt = useGT();
-  const duration = useDurationLabel();
+  const m = useMessages();
   const { pending, error, save } = useLimitChange(environmentId, policy);
   const items = [...new Set([...COMPUTE_DURATIONS, policy.maxTtlSeconds])]
     .sort((a, b) => a - b)
-    .map((value) => ({ value, label: duration(value) }));
+    .map((value) => ({ value, label: computeDurationLabel(value, m) }));
   return (
     <SettingsRow
       title={gt`Longest run`}

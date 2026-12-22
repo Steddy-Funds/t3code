@@ -3328,6 +3328,7 @@
   "d457710f6f112a21": "Por 30 dias",
   "4a85326f9631445e": "Testando a conta…",
   "a48b34d1adb829b6": "Adicionando...",
+  "4ba472a56facdcf3": "Este provedor foi removido.",
   "4e4c434d64935a3a": "Valor",
   "428d92940f992eef": "API key entered · Tap to edit",
   "d4865d642a47cb99": "Replace saved API key",
@@ -7775,6 +7776,7 @@
   "b0e6a3f41db36fc2": "Outra alteração de sandbox está em andamento. Tente novamente em instantes.",
   "6275f3b4d0a1be3c": "Isso não existe mais.",
   "ca525ade4402ab9c": "O servidor recusou estes valores.",
+  "dbc2cdfdaafc5a58": "A conexão caiu antes de isto terminar. Mesmo assim, pode ter surtido efeito.",
   "7a852a806bf97a90": "Não foi possível acessar esse ambiente pelo T3 Connect com esta conta.",
   "2cab5cc58b8bf952": "As versões das ferramentas de dispositivo não foram verificadas.",
   "faf9a54c3da0cfa0": "Hub de dispositivos",
@@ -15595,6 +15597,7 @@
       }
     ]
   ],
+  "c8378318a0bad9bb": ["Lido como ", ["amount"], ", não ", ["other"]],
   "10c3638d0c60eb2d": "Sem sandbox",
   "b2f0b69f3005fa52": "Ele não pode ser iniciado de novo por aqui.",
   "16d131ad0de999e7": "Parar sandbox",

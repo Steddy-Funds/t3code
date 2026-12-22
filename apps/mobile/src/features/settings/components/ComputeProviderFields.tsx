@@ -5,6 +5,8 @@ import {
   type ComputeSignIn,
   type ComputeSizeChoice,
   computeAmount,
+  computeAmountReading,
+  computeAmountText,
   computeSizeLabel,
   computeSizeName,
   computeSizePrice,
@@ -14,22 +16,39 @@ import type { ComputeProvider } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { View } from "react-native";
 
+import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import type { AppSymbolName } from "../../../components/ui/AppSymbol";
 import { Button } from "../../../components/ui/Button";
 import * as Dialog from "../../../components/ui/Dialog";
+import { ErrorBanner } from "../../../components/ui/ErrorBanner";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListChoiceRow } from "../../../components/ui/ListChoiceRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { SecretTextInput } from "../../../components/ui/SecretTextInput";
+import { useFormattingLocale } from "../../../i18n/formattingLocale";
 import { tryOpenExternalUrl } from "../../../lib/openExternalUrl";
 import { SettingsSection } from "./SettingsSection";
 import { SettingsSwitchRow } from "./SettingsSwitchRow";
 
 export const COMPUTE_PROVIDER_SYMBOL: AppSymbolName = "cube";
 
-/** Asks for an amount, and says so when what was typed is none. */
+/** In place of a machine's providers until they are here. */
+export function ComputeLoading({ error }: { readonly error: string | null }) {
+  const gt = useGT();
+  return error === null ? (
+    <View accessible accessibilityLabel={gt`Loading providers`} className="items-center py-6">
+      <AppActivityIndicator />
+    </View>
+  ) : (
+    <ErrorBanner message={error} />
+  );
+}
+
+/** Asks for an amount, and again when what was typed is none or has two readings. */
 export function useAskAmount() {
   const gt = useGT();
+  const m = useMessages();
+  const locale = useFormattingLocale();
   return (question: {
     readonly title: string;
     readonly message?: string;
@@ -42,16 +61,26 @@ export function useAskAmount() {
     readonly onNone?: () => void;
   }) => {
     const { title, message, value, unit, min, onAmount, onNone } = question;
+    const confirmText = gt({ context: "button, save a changed limit" })`Save`;
     void Dialog.prompt({
       title,
       ...(message !== undefined && { message }),
-      initialValue: value === null ? "" : String(value / unit),
-      confirmText: gt({ context: "button, save a changed limit" })`Save`,
+      initialValue: value === null ? "" : computeAmountText(value / unit, locale),
+      confirmText,
       onConfirm: (text) => {
-        const amount = computeAmount(text, unit, min);
+        const amount = computeAmount(text, locale, unit, min);
+        const reading = computeAmountReading(text, locale, m);
         if (onNone && text.trim() === "") onNone();
-        else if (amount !== null) onAmount(amount);
-        else Dialog.alert(title, min === 0 ? gt`Type an amount` : gt`Type a number above 0`);
+        else if (amount === null)
+          Dialog.alert(title, min === 0 ? gt`Type an amount` : gt`Type a number above 0`);
+        else if (reading === null) onAmount(amount);
+        else
+          void Dialog.confirm({
+            title,
+            message: reading,
+            confirmText,
+            onConfirm: () => onAmount(amount),
+          });
       },
     });
   };
@@ -71,6 +100,7 @@ export function ComputeSignInFields({
   readonly value: ComputeSignIn;
   readonly disabled: boolean;
   readonly onChange: (next: ComputeSignIn) => void;
+  /** The keyboard's Done. On Android nothing else closes the keyboard then. */
   readonly onSubmit: () => void;
 }) {
   const gt = useGT();

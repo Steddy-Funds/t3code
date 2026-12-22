@@ -2,6 +2,7 @@ import { useNavigation, type StaticScreenProps } from "@react-navigation/native"
 import {
   COMPUTE_INSTALL_PAGES,
   type ComputeProviderDraft,
+  computeAmountReading,
   computeCapNote,
   computeCheckLabel,
   computeDraftSave,
@@ -21,6 +22,7 @@ import type {
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
+import { KeyboardController } from "react-native-keyboard-controller";
 
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -39,6 +41,7 @@ import {
 } from "../../state/compute";
 import {
   COMPUTE_PROVIDER_SYMBOL,
+  ComputeLoading,
   ComputeSignInFields,
   ComputeSizeRows,
 } from "./components/ComputeProviderFields";
@@ -59,15 +62,19 @@ export function SettingsComputeProviderNewRouteScreen({
   const gt = useGT();
   const navigation = useNavigation();
   const { environmentId, machine } = route.params;
-  const { data: compute, refresh } = useComputeProviders(environmentId);
+  const { data: compute, error, refresh } = useComputeProviders(environmentId);
   if (!compute?.setup)
     return (
       <FitSheet
         header={<SheetHeader title={gt`Add provider`} onClose={() => navigation.goBack()} />}
       >
-        <Text className="px-2 text-base text-foreground-muted">
-          {gt`Only an administrator of ${{ machine }} can change this.`}
-        </Text>
+        {compute ? (
+          <Text className="px-2 text-base text-foreground-muted">
+            {gt`Only an administrator of ${{ machine }} can change this.`}
+          </Text>
+        ) : (
+          <ComputeLoading error={error} />
+        )}
       </FitSheet>
     );
   return (
@@ -121,7 +128,12 @@ function AddProvider({
 
   if (check !== null && draft !== null)
     return (
-      <FitSheet header={<SheetHeader title={gt`Add provider`} onClose={onClose} />}>
+      <FitSheet
+        header={
+          // Adding turned the swipe off, and only a header that says so turns it on again.
+          <SheetHeader title={gt`Add provider`} dismissDisabled={false} onClose={onClose} />
+        }
+      >
         <Text textRole="headline" className="font-t3-bold text-foreground">
           {gt`${{ provider: draft.name.trim() }} is added.`}
         </Text>
@@ -146,7 +158,7 @@ function AddProvider({
               onPress={() => {
                 clear();
                 setProvider(option.provider);
-                setDraft(computeProviderDraft(option, compute, Date.now(), m));
+                setDraft(computeProviderDraft(option, compute, Date.now(), locale, m));
               }}
             />
           ))}
@@ -178,7 +190,8 @@ function AddProvider({
       </FitSheet>
     );
 
-  const { capInvalid, total, save } = computeDraftSave(kind, draft, limits, now);
+  const { capInvalid, total, save } = computeDraftSave(kind, draft, limits, now, locale);
+  const capReading = computeAmountReading(draft.cap, locale, m);
   const add = () => {
     if (!save || pending) return;
     const known = new Set(providers.map(({ adapterId }) => adapterId));
@@ -228,7 +241,7 @@ function AddProvider({
               change({ signIn });
               clear();
             }}
-            onSubmit={add}
+            onSubmit={() => void KeyboardController.dismiss()}
           />
         </View>
       ) : null}
@@ -267,9 +280,24 @@ function AddProvider({
             {capInvalid
               ? gt`Type an amount`
               : limits
-                ? computeCapNote(limits, total, (endsAtMs) => computeLastDay(endsAtMs, locale), m)
+                ? computeCapNote(
+                    limits,
+                    total,
+                    now,
+                    (endsAtMs) => computeLastDay(endsAtMs, now, locale),
+                    m,
+                  )
                 : gt`For 30 days`}
           </Text>
+          {capReading === null ? null : (
+            <Text
+              textRole="footnote"
+              accessibilityLiveRegion="polite"
+              className="px-1 text-foreground"
+            >
+              {capReading}
+            </Text>
+          )}
         </View>
       ) : null}
     </FitSheet>

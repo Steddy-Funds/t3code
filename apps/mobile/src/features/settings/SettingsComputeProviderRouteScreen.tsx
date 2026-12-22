@@ -48,6 +48,7 @@ import { useNowMinuteMs } from "../../lib/clock";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { useComputeProviders, useSandboxHostName } from "../../state/compute";
 import {
+  ComputeLoading,
   ComputeSignInFields,
   ComputeSizeRows,
   useAskAmount,
@@ -71,7 +72,8 @@ export function SettingsComputeProviderRouteScreen({
   const m = useMessages();
   const insets = useSafeAreaInsets();
   const { environmentId, adapterId } = route.params;
-  const { data: compute } = useComputeProviders(environmentId);
+  const { data: compute, error } = useComputeProviders(environmentId);
+  const machine = useSandboxHostName(environmentId, environmentId);
   const entry = compute?.providers.find((candidate) => candidate.adapterId === adapterId);
   return (
     <SettingsScreen
@@ -96,10 +98,14 @@ export function SettingsComputeProviderRouteScreen({
             entry={entry}
             setup={entry.setup}
           />
-        ) : (
+        ) : compute ? (
           <Text className="px-2 text-base text-foreground-muted">
-            {gt`Connect this environment to change its settings.`}
+            {entry
+              ? gt`Only an administrator of ${{ machine }} can change this.`
+              : gt`This provider was removed.`}
           </Text>
+        ) : (
+          <ComputeLoading error={error} />
         )}
       </ScrollView>
     </SettingsScreen>
@@ -248,7 +254,7 @@ function Account({
             <ListActionRow
               label={byKey ? gt`Replace key` : gt`Change`}
               disabled={pending}
-              onPress={() => start(byKey ? COMPUTE_EMPTY_KEY : { by: "machine" })}
+              onPress={() => start(COMPUTE_EMPTY_KEY)}
             />
           </>
         ) : null}
@@ -313,12 +319,12 @@ function Cap({
   if (!limits) return null;
   const saved = setup.capMicros ?? null;
   const note = (total: ReturnType<typeof computeNewTotal>) =>
-    computeCapNote(limits, total, (endsAtMs) => computeLastDay(endsAtMs, locale), m);
+    computeCapNote(limits, total, now, (endsAtMs) => computeLastDay(endsAtMs, now, locale), m);
   const title = gt`Spend at most, in dollars`;
   return (
     <ListActionRow
       label={gt`Spend at most`}
-      description={note(computeNewTotal(limits, saved, now))}
+      description={note(undefined)}
       detail={
         saved === null
           ? gt({ context: "a provider with no spending limit of its own" })`No own limit`

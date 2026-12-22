@@ -78,6 +78,9 @@ export const readCanUseSandbox = (environmentId: EnvironmentId) =>
 export const useComputeSupported = (environmentId: EnvironmentId | null) =>
   useAtomValue(sandboxes.supportedAtom(environmentId));
 
+export const useComputeProvidersSupported = (environmentId: EnvironmentId | null) =>
+  useAtomValue(sandboxes.providersSupportedAtom(environmentId));
+
 export const hasComputeSettingsAtom = Atom.make((get) =>
   get(environmentSummaries.identitiesAtom).some(({ environmentId }) =>
     get(sandboxes.supportedAtom(environmentId)),

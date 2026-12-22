@@ -33,14 +33,15 @@ import type { SettingsRoutes } from "../../routes.ts";
 import {
   computeProviderRequests,
   useComputeProviders,
+  useComputeProvidersSupported,
   useComputeRequest,
-  useComputeSupported,
   useSandboxHostName,
 } from "../../state/compute.ts";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { chooseOption, pickDate } from "../../ui/uikit.ts";
 import { useNowMinuteMs } from "../usage/UsageLimits.tsx";
 import {
+  ComputeLoading,
   type ComputeProviderProps,
   useAskAmount,
   useComputeProviderChange,
@@ -85,12 +86,12 @@ export function ComputeScreen() {
 
 function MachineCompute({ environmentId, machine }: MachineProps) {
   const m = useMessages();
-  const supported = useComputeSupported(environmentId);
+  const supported = useComputeProvidersSupported(environmentId);
   const { data: compute, error, refresh } = useComputeProviders(environmentId);
   if (!supported) return <Note>{m(msg`Update T3 Code on ${{ machine }} to use sandboxes`)}</Note>;
   if (compute === null)
     return error === null ? (
-      <Note>{m(msg("Loading providers"))}</Note>
+      <ComputeLoading error={null} />
     ) : (
       <GroupedSection>
         <TextBlock title={m(msg("Couldn't load compute settings"))} lines={[error]} tone="danger" />
@@ -349,6 +350,7 @@ function Limits({
       confirmText: m(msg({ context: "button, save a changed limit" })`Save`),
       initial: new Date(Math.max(endsAtMs - 1, now)),
       minimum: new Date(now),
+      dateOnly: true,
     });
     if (day === undefined) return;
     const next = computeEndOfDay(new Date(day));
@@ -413,7 +415,7 @@ function Limits({
         />
         <GroupedRow
           title={m(msg("Last day"))}
-          detail={computeLastDay(endsAtMs, locale)}
+          detail={computeLastDay(endsAtMs, now, locale)}
           disabled={pending}
           onPress={() => void pickLastDay()}
         />
@@ -426,7 +428,7 @@ function Limits({
       </GroupedSection>
       {ended ? (
         <Note tone="danger">
-          {m(msg`Ended ${{ day: computeLastDay(endsAtMs, locale) }}. No new sandboxes.`)}
+          {m(msg`Ended ${{ day: computeLastDay(endsAtMs, now, locale) }}. No new sandboxes.`)}
         </Note>
       ) : null}
       {error === null ? null : <Note tone="danger">{error}</Note>}

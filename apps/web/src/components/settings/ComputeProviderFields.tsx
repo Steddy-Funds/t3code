@@ -6,6 +6,8 @@ import {
   type ComputeSignIn,
   type ComputeSizeChoice,
   computeAmount,
+  computeAmountReading,
+  computeAmountText,
   computeCheckLabel,
   computeSignInReady,
   computeSizeLabel,
@@ -16,8 +18,9 @@ import { computeProviderName } from "@t3tools/client-runtime/state/compute";
 import type { ComputeProvider, ComputeProviderCheck } from "@t3tools/contracts";
 import { BoxIcon, ContainerIcon, ExternalLinkIcon, SailboatIcon } from "lucide-react";
 import { T, useGT, useMessages } from "gt-react";
-import { type ComponentProps, type ReactNode, useId } from "react";
+import { type ComponentProps, type ReactNode, useId, useState } from "react";
 
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { DraftInput } from "../ui/draft-input";
@@ -191,27 +194,69 @@ export function ComputeSizesField({
                 {computeSizePrice(hourlyMicros, m)}
               </span>
             ) : (
-              <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
-                $
-                <DraftInput
-                  size="sm"
-                  className="w-20"
-                  inputMode="decimal"
-                  disabled={disabled}
-                  aria-label={gt`Price of ${{ size: name }} an hour in dollars`}
-                  value={typedMicros === null ? "" : String(typedMicros / COMPUTE_MICROS)}
-                  onCommit={(text) => {
-                    const typed = computeAmount(text, COMPUTE_MICROS, 0);
-                    change(product, { typedMicros: typed, on: on && typed !== null });
-                  }}
-                />
-                <T>an hour</T>
-              </span>
+              <PriceInput
+                label={gt`Price of ${{ size: name }} an hour in dollars`}
+                micros={typedMicros}
+                disabled={disabled}
+                onCommit={(typed) =>
+                  change(product, { typedMicros: typed, on: on && typed !== null })
+                }
+              />
             )}
           </li>
         );
       })}
     </ul>
+  );
+}
+
+/** Saves as it loses focus, so a price with two readings waits for a yes. */
+function PriceInput({
+  label,
+  micros,
+  disabled,
+  onCommit,
+}: {
+  readonly label: string;
+  readonly micros: number | null;
+  readonly disabled: boolean;
+  readonly onCommit: (micros: number | null) => void;
+}) {
+  const m = useMessages();
+  const locale = useFormattingLocale();
+  const [unclear, setUnclear] = useState<string | null>(null);
+  const commit = (text: string) => {
+    setUnclear(null);
+    onCommit(computeAmount(text, locale, COMPUTE_MICROS, 0));
+  };
+  return (
+    <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
+      $
+      <DraftInput
+        size="sm"
+        className="w-20"
+        inputMode="decimal"
+        disabled={disabled}
+        aria-label={label}
+        value={
+          unclear ?? (micros === null ? "" : computeAmountText(micros / COMPUTE_MICROS, locale))
+        }
+        onCommit={(text) =>
+          computeAmountReading(text, locale, m) === null ? commit(text) : setUnclear(text)
+        }
+      />
+      <T>an hour</T>
+      {unclear === null ? null : (
+        <>
+          <span role="status" className="text-xs">
+            {computeAmountReading(unclear, locale, m)}
+          </span>
+          <Button size="xs" disabled={disabled} onClick={() => commit(unclear)}>
+            <T context="button, save a changed limit">Save</T>
+          </Button>
+        </>
+      )}
+    </span>
   );
 }
 
@@ -232,18 +277,27 @@ export function ComputeAmountInput({
   readonly disabled?: boolean;
   readonly onChange: (value: string) => void;
 }) {
+  const m = useMessages();
+  const reading = computeAmountReading(value, useFormattingLocale(), m);
   return (
-    <Input
-      size="sm"
-      className="w-18"
-      inputMode="decimal"
-      aria-label={label}
-      aria-invalid={invalid || undefined}
-      title={invalid ? reason : undefined}
-      disabled={disabled}
-      value={value}
-      onChange={(event) => onChange(event.currentTarget.value)}
-    />
+    <>
+      <Input
+        size="sm"
+        className="w-18"
+        inputMode="decimal"
+        aria-label={label}
+        aria-invalid={invalid || undefined}
+        title={invalid ? reason : undefined}
+        disabled={disabled}
+        value={value}
+        onChange={(event) => onChange(event.currentTarget.value)}
+      />
+      {reading ? (
+        <span role="status" className="text-xs text-muted-foreground">
+          {reading}
+        </span>
+      ) : null}
+    </>
   );
 }
 

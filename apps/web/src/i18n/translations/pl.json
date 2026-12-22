@@ -7283,6 +7283,7 @@
   "51739a26cade1165": "Nie można powiązać pull requesta",
   "18d85c7136c84604": "Nie można odwiązać pull requesta",
   "4a2528bddfc4b083": "Żądanie nie powiodło się.",
+  "dbc2cdfdaafc5a58": "Połączenie zerwało się, zanim to się zakończyło. Zmiana mogła mimo to wejść w życie.",
   "89345e9a975112a8": "Diagram Mermaid",
   "075797c48575b7e8": "Pokaż źródło Markdown",
   "20df453ecfaeffbd": "Pokaż wyrenderowany Markdown",
@@ -27542,6 +27543,7 @@
       }
     ]
   ],
+  "c8378318a0bad9bb": ["Odczytano jako ", ["amount"], ", nie ", ["other"]],
   "10c3638d0c60eb2d": "Bez piaskownicy",
   "d45e37ea292f15a2": "Każdy model uruchamia się we własnej piaskownicy.",
   "ed2a49ba479f0c69": "Każdy model uruchamia się we własnej piaskownicy albo we własnym worktree, jeśli jego agent nie może w niej działać.",

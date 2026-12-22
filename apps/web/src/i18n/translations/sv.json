@@ -6494,6 +6494,7 @@
   "51739a26cade1165": "Det gick inte att länka pull request",
   "18d85c7136c84604": "Det gick inte att ta bort länken till pull request",
   "4a2528bddfc4b083": "Begäran misslyckades.",
+  "dbc2cdfdaafc5a58": "Anslutningen bröts innan det här blev klart. Det kan ändå ha fått effekt.",
   "89345e9a975112a8": "Mermaid-diagram",
   "075797c48575b7e8": "Visa Markdown-källa",
   "20df453ecfaeffbd": "Visa renderad Markdown",
@@ -25621,6 +25622,7 @@
       }
     ]
   ],
+  "c8378318a0bad9bb": ["Läst som ", ["amount"], ", inte ", ["other"]],
   "10c3638d0c60eb2d": "Ingen sandlåda",
   "d45e37ea292f15a2": "Varje modell startar i sin egen sandlåda.",
   "ed2a49ba479f0c69": "Varje modell startar i sin egen sandlåda, eller i sin egen worktree om dess agent inte kan köras i en.",

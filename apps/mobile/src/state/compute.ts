@@ -1,17 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
-  computeErrorMessage,
+  computeRequestError,
   type ComputeNewThread,
   createComputeEnvironmentAtoms,
   createThreadSandboxAtoms,
 } from "@t3tools/client-runtime/state/compute";
 import { runsWithDetails } from "@t3tools/client-runtime/state/compute-run";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
-import {
-  type AtomCommandResult,
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthOrchestrationOperateScope,
   type ComputeThreadStart,
@@ -56,13 +52,13 @@ export const computeAdminAtom = sandboxes.adminAtom;
 export const allSandboxesAtom = sandboxes.allAtom;
 export const confirmThreadSandboxed = sandboxes.confirm;
 
-/** Whether a machine can keep its threads in sandboxes, as far as this app has heard. */
-export const useComputeSupported = (environmentId: EnvironmentId) =>
-  useAtomValue(sandboxes.supportedAtom(environmentId));
+/** Whether a machine's compute settings can be shown, as far as this app has heard. */
+export const useComputeProvidersSupported = (environmentId: EnvironmentId) =>
+  useAtomValue(sandboxes.providersSupportedAtom(environmentId));
 
 /** The providers of one machine, and their settings for an administrator of it. */
 export function useComputeProviders(environmentId: EnvironmentId) {
-  const supported = useComputeSupported(environmentId);
+  const supported = useComputeProvidersSupported(environmentId);
   return useEnvironmentQuery(supported ? computeEnvironment.providers(environmentId) : null);
 }
 
@@ -102,10 +98,7 @@ export function useComputeRequest(copy?: (error: unknown) => string | null) {
     const result = await request;
     setPending(false);
     if (result._tag === "Success") onDone?.(result.value);
-    else if (!isAtomCommandInterrupted(result)) {
-      const failure = squashAtomCommandFailure(result);
-      setError(copy?.(failure) ?? computeErrorMessage(failure, m));
-    }
+    else setError(computeRequestError(result, m, copy));
     return result;
   };
   return { pending, error, send, clear: () => setError(null) };

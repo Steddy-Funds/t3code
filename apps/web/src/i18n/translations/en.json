@@ -6421,6 +6421,7 @@
   "51739a26cade1165": "Unable to link pull request",
   "18d85c7136c84604": "Unable to unlink pull request",
   "4a2528bddfc4b083": "The request failed.",
+  "dbc2cdfdaafc5a58": "The connection dropped before this finished. It may still have taken effect.",
   "89345e9a975112a8": "Mermaid diagram",
   "075797c48575b7e8": "Show markdown source",
   "20df453ecfaeffbd": "Show rendered markdown",
@@ -25459,6 +25460,7 @@
       }
     ]
   ],
+  "c8378318a0bad9bb": ["Read as ", ["amount"], ", not ", ["other"]],
   "10c3638d0c60eb2d": "No sandbox",
   "d45e37ea292f15a2": "Each model starts in its own sandbox.",
   "ed2a49ba479f0c69": "Each model starts in its own sandbox, or in its own worktree where its agent can’t run in one.",

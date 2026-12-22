@@ -3435,6 +3435,7 @@
   "d457710f6f112a21": "Przez 30 dni",
   "4a85326f9631445e": "Sprawdzanie konta…",
   "a48b34d1adb829b6": "Dodawanie...",
+  "4ba472a56facdcf3": "Ten dostawca został usunięty.",
   "4e4c434d64935a3a": "Wartość",
   "428d92940f992eef": "API key entered · Tap to edit",
   "d4865d642a47cb99": "Replace saved API key",
@@ -8514,6 +8515,7 @@
   "b0e6a3f41db36fc2": "Trwa inna zmiana piaskownicy. Spróbuj ponownie za chwilę.",
   "6275f3b4d0a1be3c": "To już nie istnieje.",
   "ca525ade4402ab9c": "Serwer odrzucił te wartości.",
+  "dbc2cdfdaafc5a58": "Połączenie zerwało się, zanim to się zakończyło. Zmiana mogła mimo to wejść w życie.",
   "7a852a806bf97a90": "Nie udało się dotrzeć do tego środowiska przez T3 Connect z tego konta.",
   "2cab5cc58b8bf952": "Wersje narzędzi urządzenia nie zostały sprawdzone.",
   "faf9a54c3da0cfa0": "Centrum urządzeń",
@@ -16756,6 +16758,7 @@
       }
     ]
   ],
+  "c8378318a0bad9bb": ["Odczytano jako ", ["amount"], ", nie ", ["other"]],
   "10c3638d0c60eb2d": "Bez piaskownicy",
   "b2f0b69f3005fa52": "Nie można jej stąd ponownie uruchomić.",
   "16d131ad0de999e7": "Zatrzymaj piaskownicę",

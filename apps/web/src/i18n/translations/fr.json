@@ -6598,6 +6598,7 @@
   "51739a26cade1165": "Impossible d’associer la pull request",
   "18d85c7136c84604": "Impossible de dissocier la pull request",
   "4a2528bddfc4b083": "La requête a échoué.",
+  "dbc2cdfdaafc5a58": "La connexion a été interrompue avant la fin. L’opération a peut-être quand même pris effet.",
   "89345e9a975112a8": "Diagramme Mermaid",
   "075797c48575b7e8": "Afficher la source Markdown",
   "20df453ecfaeffbd": "Afficher le Markdown rendu",
@@ -25928,6 +25929,7 @@
       }
     ]
   ],
+  "c8378318a0bad9bb": ["Lu comme ", ["amount"], ", et non ", ["other"]],
   "10c3638d0c60eb2d": "Pas de bac à sable",
   "d45e37ea292f15a2": "Chaque modèle démarre dans son propre bac à sable.",
   "ed2a49ba479f0c69": "Chaque modèle démarre dans son propre bac à sable, ou dans son propre worktree si son agent ne peut pas y tourner.",

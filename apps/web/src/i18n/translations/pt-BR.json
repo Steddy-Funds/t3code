@@ -6557,6 +6557,7 @@
   "51739a26cade1165": "Não foi possível vincular o pull request",
   "18d85c7136c84604": "Não foi possível desvincular o pull request",
   "4a2528bddfc4b083": "A solicitação falhou.",
+  "dbc2cdfdaafc5a58": "A conexão caiu antes de isto terminar. Mesmo assim, pode ter surtido efeito.",
   "89345e9a975112a8": "Diagrama Mermaid",
   "075797c48575b7e8": "Mostrar o código Markdown",
   "20df453ecfaeffbd": "Mostrar o Markdown renderizado",
@@ -25814,6 +25815,7 @@
       }
     ]
   ],
+  "c8378318a0bad9bb": ["Lido como ", ["amount"], ", não ", ["other"]],
   "10c3638d0c60eb2d": "Sem sandbox",
   "d45e37ea292f15a2": "Cada modelo começa no próprio sandbox.",
   "ed2a49ba479f0c69": "Cada modelo começa no próprio sandbox, ou no próprio worktree se o agente dele não puder rodar em um.",

@@ -20,6 +20,7 @@ import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { useComputeProviderRequests } from "~/state/computeProviders";
 import { formatLastDay } from "~/timestampFormat";
 import { useSandboxRequest } from "../compute/useSandboxRequest";
@@ -79,13 +80,14 @@ export function AddComputeProviderDialog({
   const [check, setCheck] = useState<ComputeProviderCheck | null>(null);
 
   const now = useNowMinuteMs();
+  const locale = useFormattingLocale();
   const setUp = () => {
     if (!kind) return;
-    setDraft(computeProviderDraft(kind, compute, now, m));
+    setDraft(computeProviderDraft(kind, compute, now, locale, m));
     clear();
   };
 
-  const next = kind && draft ? computeDraftSave(kind, draft, limits, now) : null;
+  const next = kind && draft ? computeDraftSave(kind, draft, limits, now, locale) : null;
   const add = () => {
     if (!kind || !next?.save || pending) return;
     const known = new Set(providers.map(({ adapterId }) => adapterId));
@@ -243,7 +245,9 @@ export function AddComputeProviderDialog({
                 <SettingsRow
                   title={gt`Spend at most`}
                   status={
-                    limits ? computeCapNote(limits, next.total, formatLastDay, m) : gt`For 30 days`
+                    limits
+                      ? computeCapNote(limits, next.total, now, formatLastDay, m)
+                      : gt`For 30 days`
                   }
                   control={
                     <>

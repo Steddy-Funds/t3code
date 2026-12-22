@@ -30,7 +30,6 @@ import { useState } from "react";
 import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -46,11 +45,15 @@ import { useNowMinuteMs } from "../../lib/clock";
 import {
   useComputeProviderRequests,
   useComputeProviders,
+  useComputeProvidersSupported,
   useComputeRequest,
-  useComputeSupported,
   useSandboxHostName,
 } from "../../state/compute";
-import { COMPUTE_PROVIDER_SYMBOL, useAskAmount } from "./components/ComputeProviderFields";
+import {
+  COMPUTE_PROVIDER_SYMBOL,
+  ComputeLoading,
+  useAskAmount,
+} from "./components/ComputeProviderFields";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { SettingsProviderRow } from "./components/SettingsProviderRow";
 import { SettingsReorderRows } from "./components/SettingsReorderRows";
@@ -106,7 +109,7 @@ function MachineCompute({
   readonly machine: string;
 }) {
   const gt = useGT();
-  const supported = useComputeSupported(environmentId);
+  const supported = useComputeProvidersSupported(environmentId);
   const { data: compute, error, refresh } = useComputeProviders(environmentId);
   if (!supported)
     return (
@@ -114,9 +117,7 @@ function MachineCompute({
     );
   if (compute === null)
     return error === null ? (
-      <View accessible accessibilityLabel={gt`Loading providers`} className="items-center py-6">
-        <AppActivityIndicator />
-      </View>
+      <ComputeLoading error={null} />
     ) : (
       <EmptyState
         title={gt`Couldn't load compute settings`}
@@ -273,7 +274,7 @@ function Providers({
               title: computeProviderTitle(entry, m),
               row: <ProviderRow environmentId={environmentId} compute={compute} entry={entry} />,
             }))}
-            editable={several && strategy === "order" && !pending}
+            editable={several && strategy === "order"}
             onMove={(id, toId) => arrange(computeMoveProvider(providers, id, toId), strategy)}
           />
         </SettingsSection>
@@ -444,7 +445,7 @@ function Limits({
       </SettingsSection>
       {ended ? (
         <ErrorBanner
-          message={gt`Ended ${{ day: computeLastDay(endsAtMs, locale) }}. No new sandboxes.`}
+          message={gt`Ended ${{ day: computeLastDay(endsAtMs, now, locale) }}. No new sandboxes.`}
         />
       ) : null}
       {error === null ? null : <ErrorBanner message={error} />}
@@ -481,7 +482,7 @@ function LastDay({
     <>
       <ListActionRow
         label={gt`Last day`}
-        detail={computeLastDay(next, locale)}
+        detail={computeLastDay(next, now, locale)}
         disabled={disabled}
         onPress={() => setPicking((open) => !open)}
       />

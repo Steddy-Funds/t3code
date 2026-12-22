@@ -1,8 +1,8 @@
-import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import {
-  computeErrorMessage,
   type ComputeNewThread,
+  computeRequestError,
   createComputeEnvironmentAtoms,
   createThreadSandboxAtoms,
 } from "@t3tools/client-runtime/state/compute";
@@ -10,9 +10,7 @@ import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/stat
 import {
   type AtomCommand,
   type AtomCommandResult,
-  isAtomCommandInterrupted,
   runAtomCommand,
-  squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type {
   ComputeThreadStart,
@@ -56,18 +54,18 @@ export const computeAdminAtom = sandboxes.adminAtom;
 export const readThreadSandboxed = sandboxes.read;
 export const confirmThreadSandboxed = sandboxes.confirm;
 
-/** Whether a machine can keep its threads in sandboxes, as far as this app has heard. */
-export const useComputeSupported = (environmentId: EnvironmentId) =>
-  useAtomValue(sandboxes.supportedAtom(environmentId));
+/** Whether a machine's compute settings can be shown, as far as this app has heard. */
+export const useComputeProvidersSupported = (environmentId: EnvironmentId) =>
+  useAtomValue(sandboxes.providersSupportedAtom(environmentId));
 
 /** The providers of one machine, and their settings for an administrator of it. */
 export function useComputeProviders(environmentId: EnvironmentId) {
   const atom = computeEnvironment.providers(environmentId);
-  const result = useOptionalAtomValue(useComputeSupported(environmentId) ? atom : null);
+  const result = useOptionalAtomValue(useComputeProvidersSupported(environmentId) ? atom : null);
   return {
     data: result === null ? null : AsyncResult.getOrElse(result, () => null),
     error: result?._tag === "Failure" ? formatQueryError(result.cause) : null,
-    refresh: useAtomRefresh(atom),
+    refresh: () => appAtomRegistry.refresh(atom),
   };
 }
 
@@ -104,10 +102,7 @@ export function useComputeRequest() {
     const result = await request;
     setPending(false);
     if (result._tag === "Success") onDone?.(result.value);
-    else if (!isAtomCommandInterrupted(result)) {
-      const failure = squashAtomCommandFailure(result);
-      setError(copy?.(failure) ?? computeErrorMessage(failure, m));
-    }
+    else setError(computeRequestError(result, m, copy));
     return result;
   };
   return { pending, error, send };

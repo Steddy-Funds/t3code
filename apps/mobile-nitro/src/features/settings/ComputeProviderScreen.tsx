@@ -37,6 +37,7 @@ import { useTheme } from "../../ui/theme.ts";
 import { confirmAlert, prompt } from "../../ui/uikit.ts";
 import { useNowMinuteMs } from "../usage/UsageLimits.tsx";
 import {
+  ComputeLoading,
   type ComputeProviderProps,
   ComputeSizeRows,
   useAskAmount,
@@ -52,7 +53,8 @@ type EditorProps = ComputeProviderProps & { readonly setup: Setup };
 export function ComputeProviderScreen() {
   const m = useMessages();
   const { environmentId, adapterId } = useRoute().params as SettingsRoutes["ComputeProvider"];
-  const { data: compute } = useComputeProviders(environmentId);
+  const { data: compute, error } = useComputeProviders(environmentId);
+  const machine = useSandboxHostName(environmentId, environmentId);
   const entry = compute?.providers.find((candidate) => candidate.adapterId === adapterId);
   return (
     <SettingsPage>
@@ -63,8 +65,14 @@ export function ComputeProviderScreen() {
           entry={entry}
           setup={entry.setup}
         />
+      ) : compute ? (
+        <Note>
+          {entry
+            ? m(msg`Only an administrator of ${{ machine }} can change this.`)
+            : m(msg("This provider was removed."))}
+        </Note>
       ) : (
-        <Note>{m(msg("Connect this environment to change its settings."))}</Note>
+        <ComputeLoading error={error} />
       )}
     </SettingsPage>
   );
@@ -255,7 +263,7 @@ function Cap({
   if (!limits) return null;
   const saved = setup.capMicros ?? null;
   const note = (total: ReturnType<typeof computeNewTotal>) =>
-    computeCapNote(limits, total, (endsAtMs) => computeLastDay(endsAtMs, locale), m);
+    computeCapNote(limits, total, now, (endsAtMs) => computeLastDay(endsAtMs, now, locale), m);
   const title = m(msg("Spend at most, in dollars"));
   const change = async (capMicros: number) => {
     const total = computeNewTotal(limits, capMicros, now);
@@ -270,7 +278,7 @@ function Cap({
   return (
     <GroupedRow
       title={m(msg("Spend at most"))}
-      subtitle={note(computeNewTotal(limits, saved, now))}
+      subtitle={note(undefined)}
       detail={
         saved === null
           ? m(msg({ context: "a provider with no spending limit of its own" })`No own limit`)

@@ -4,6 +4,7 @@ import {
   COMPUTE_KEY_PAGES,
   type ComputeProviderDraft,
   type ComputeSignIn,
+  computeAmountReading,
   computeCapNote,
   computeCheckLabel,
   computeDraftSave,
@@ -33,7 +34,7 @@ import { Button } from "../../ui/Button.tsx";
 import { GroupedSection } from "../../ui/Grouped.tsx";
 import { alert } from "../../ui/uikit.ts";
 import { useNowMinuteMs } from "../usage/UsageLimits.tsx";
-import { ComputeSizeRows, useAskKey } from "./ComputeProviderFields.tsx";
+import { ComputeLoading, ComputeSizeRows, useAskKey } from "./ComputeProviderFields.tsx";
 import { ActionRow, ChoiceRow, FieldRow, Note, SettingsPage, ToggleRow } from "./controls.tsx";
 
 type Setup = NonNullable<ComputeProviders["setup"]>;
@@ -49,7 +50,7 @@ export function ComputeProviderNewScreen() {
   const m = useMessages();
   const { environmentId } = useRoute().params as SettingsRoutes["ComputeProviderNew"];
   const machine = useSandboxHostName(environmentId, environmentId);
-  const { data: compute, refresh } = useComputeProviders(environmentId);
+  const { data: compute, error, refresh } = useComputeProviders(environmentId);
   const [provider, setProvider] = useState<ComputeProvider | null>(null);
   const kinds = compute?.setup?.kinds;
   const kind = kinds?.find((candidate) => candidate.provider === provider);
@@ -84,8 +85,10 @@ export function ComputeProviderNewScreen() {
             />
           )}
         </>
-      ) : (
+      ) : compute ? (
         <Note>{m(msg`Only an administrator of ${{ machine }} can change this.`)}</Note>
+      ) : (
+        <ComputeLoading error={error} />
       )}
     </SettingsPage>
   );
@@ -140,16 +143,17 @@ function ProviderForm({ environmentId, compute, kind }: PageProps & { readonly k
   const { saveProvider } = computeProviderRequests(environmentId);
   const { pending, error, send } = useComputeRequest();
   const [draft, setDraft] = useState<ComputeProviderDraft>(() =>
-    computeProviderDraft(kind, compute, Date.now(), m),
+    computeProviderDraft(kind, compute, Date.now(), locale, m),
   );
   const change = (next: Partial<ComputeProviderDraft>) =>
     setDraft((current) => ({ ...current, ...next }));
   const limits = compute.setup?.budget?.policy;
   const byKey = draft.signIn.by === "key";
   const saveWith = (signIn: ComputeSignIn) =>
-    computeDraftSave(kind, { ...draft, signIn }, limits, now);
+    computeDraftSave(kind, { ...draft, signIn }, limits, now, locale);
   // The key is asked for last, so it is never kept here.
   const { capInvalid, total, save: ready } = saveWith({ by: "machine" });
+  const capReading = computeAmountReading(draft.cap, locale, m);
   const add = async () => {
     const key = kind.accounts && byKey ? await askKey() : null;
     if (key === undefined) return;
@@ -236,9 +240,16 @@ function ProviderForm({ environmentId, compute, kind }: PageProps & { readonly k
             {capInvalid
               ? m(msg("Type an amount"))
               : limits
-                ? computeCapNote(limits, total, (endsAtMs) => computeLastDay(endsAtMs, locale), m)
+                ? computeCapNote(
+                    limits,
+                    total,
+                    now,
+                    (endsAtMs) => computeLastDay(endsAtMs, now, locale),
+                    m,
+                  )
                 : m(msg("For 30 days"))}
           </Note>
+          {capReading === null ? null : <Note>{capReading}</Note>}
         </>
       ) : null}
       {error === null ? null : <Note tone="danger">{error}</Note>}

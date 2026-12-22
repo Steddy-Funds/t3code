@@ -9,6 +9,7 @@ import {
   type ComputeSignIn,
   computeAccountLabel,
   computeAmount,
+  computeAmountText,
   computeCapNote,
   computeChosenSizes,
   computeIsPaid,
@@ -36,6 +37,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { useId, useState } from "react";
 
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { cn } from "~/lib/utils";
 import { useComputeProviderRequests } from "~/state/computeProviders";
 import { useSandboxHostName } from "~/state/compute";
@@ -484,7 +486,7 @@ function AccountRow({
               size="sm"
               variant="outline"
               disabled={pending}
-              onClick={() => start(byKey ? COMPUTE_EMPTY_KEY : { by: "machine" })}
+              onClick={() => start(COMPUTE_EMPTY_KEY)}
             >
               {byKey ? gt`Replace` : gt`Change`}
             </Button>
@@ -547,16 +549,18 @@ function CapRow({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const saved = capMicros === null ? "" : String(capMicros / COMPUTE_MICROS);
+  const locale = useFormattingLocale();
+  const now = useNowMinuteMs();
+  const saved = capMicros === null ? "" : computeAmountText(capMicros / COMPUTE_MICROS, locale);
   const [draft, setDraft] = useState(saved);
   const none = draft.trim() === "";
-  const next = none ? null : computeAmount(draft, COMPUTE_MICROS, 0);
+  const next = none ? null : computeAmount(draft, locale, COMPUTE_MICROS, 0);
   const invalid = !none && next === null;
-  const total = computeNewTotal(limits, next, useNowMinuteMs());
+  const total = draft === saved ? undefined : computeNewTotal(limits, next, now);
   return (
     <SettingsRow
       title={gt`Spend at most`}
-      status={computeCapNote(limits, total, formatLastDay, m)}
+      status={computeCapNote(limits, total, now, formatLastDay, m)}
       control={
         <form
           className="flex items-center gap-2 text-sm"

@@ -38,6 +38,7 @@ import {
   computeCostMicros,
   computeErrorCopy,
   computeLeaseSeconds,
+  computeRequestError,
   computeStateLabel,
   createComputeEnvironmentAtoms,
   createComputeRequestIds,
@@ -45,6 +46,7 @@ import {
   formatMicros,
 } from "./compute.ts";
 import { createSandboxFleetAtom } from "./computeFleet.ts";
+import { computeAmount, computeAmountReading } from "./computeProviders.ts";
 import { createEnvironmentSessionAtoms } from "./session.ts";
 
 const failed = (code: ComputeFailure["code"], reason?: ComputeFailure["reason"]) =>
@@ -336,6 +338,33 @@ it("explains a sandbox reason under a service's own error, and leaves other erro
   );
   expect(computeErrorCopy({ _tag: "ProjectError", code: "not_found" }, mSource)).toBeNull();
 });
+
+it("says that a request the connection cut off may still have taken effect", () => {
+  expect(
+    computeRequestError(AsyncResult.failure(Cause.interrupt()), mSource, () => "Try another key."),
+  ).toBe("The connection dropped before this finished. It may still have taken effect.");
+});
+
+it.each([
+  ["1,000", "en", 1000, "Read as 1000, not 1"],
+  ["1.000", "en", 1, "Read as 1, not 1000"],
+  ["1.000", "de", 1000, "Read as 1000, not 1"],
+  ["1,250", "de", 1.25, "Read as 1,25, not 1250"],
+  ["10,50", "en", 10.5, null],
+  ["0.125", "de", 0.125, null],
+  ["1.000,50", "en", 1000.5, null],
+  ["1,000,000", "de", 1_000_000, null],
+  ["1 000", "fr", 1000, null],
+  ["1,00,0", "en", null, null],
+  ["ten", "en", null, null],
+])(
+  "reads the amount %s in %s, and says so where it has two readings",
+  (text, locale, value, said) => {
+    const micros = computeAmount(text, locale, 1_000_000);
+    expect(micros === null ? null : micros / 1_000_000).toBe(value);
+    expect(computeAmountReading(text, locale, mSource)).toBe(said);
+  },
+);
 
 it("counts on how long ago a sandbox was seen while its server can't be reached", () => {
   vi.useFakeTimers({ now: 1_000_000 });

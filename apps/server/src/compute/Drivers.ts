@@ -59,6 +59,7 @@ const Managed = Schema.Struct({
   resourceId: Schema.String,
   createdAt: Schema.NullOr(Schema.String),
   product: Schema.String,
+  docker: Schema.optionalKey(Schema.Literal(true)),
   expiresAtMs: NonNegativeInt,
   cost: ComputeReuseCost,
   /** The boot T3 first reached it in. Another one means that it stopped in between. */
@@ -336,7 +337,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     const target = { targetId, generation };
     const { created } = session;
     session.created = null;
-    const script = start(target, operationId());
+    const script = start(target, operationId(), sandbox.docker);
     const { child, guest, answer } = yield* enter(sandbox, script, created).pipe(
       Effect.catchIf(isBusy, () =>
         enter(sandbox, script).pipe(
@@ -485,7 +486,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
 
   const targetOf = (
     { adapter: { environmentId, provider } }: ComputeRoute,
-    { targetId, generation, adapterId, resourceId, product, expiresAtMs, cost }: Managed,
+    { targetId, generation, adapterId, resourceId, product, docker, expiresAtMs, cost }: Managed,
     row: SandboxRow,
   ) =>
     ({
@@ -497,6 +498,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       provider,
       resourceId,
       product,
+      ...(docker && { docker }),
       name: row.name.trim().slice(0, 256) || resourceId,
       status: row.status,
       channelReady: false,
@@ -513,7 +515,12 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     route: ComputeRoute,
     worker: WorkerBundle,
     row: SandboxRow,
-    { product, expiresAtMs, cost }: Pick<Managed, "product" | "expiresAtMs" | "cost">,
+    {
+      product,
+      docker,
+      expiresAtMs,
+      cost,
+    }: Pick<Managed, "product" | "docker" | "expiresAtMs" | "cost">,
   ) {
     const { adapterId } = route.adapter;
     const { resourceId, createdAt } = row;
@@ -525,6 +532,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       resourceId,
       createdAt,
       product,
+      ...(docker && { docker }),
       expiresAtMs,
       cost,
     };
@@ -589,6 +597,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
             provider,
             resourceId,
             product: mine?.product ?? row.product,
+            ...(mine?.docker && { docker: true as const }),
             name: name.trim().slice(0, 256) || resourceId,
             status,
             channelReady: sample !== null,
@@ -646,6 +655,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
         );
       return yield* adopt(route, options.worker, row, {
         product: input.product,
+        ...(input.docker && { docker: true as const }),
         expiresAtMs,
         cost,
       });
@@ -655,7 +665,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       yield* stored;
       const provider = yield* supported(route, "create");
       const { worker } = options;
-      const { adapterId, product, operationId } = input;
+      const { adapterId, product, docker, operationId } = input;
       if (!worker || adapterId !== route.adapter.adapterId)
         return yield* failure("unsupported_surface", "provider");
       const mark = provider.mark(operationId);
@@ -674,7 +684,13 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
         if (row.product !== product) return yield* failure("unavailable", "protocol");
         const expiresAtMs = mine?.expiresAtMs ?? claim?.expiresAtMs ?? 0;
         const cost = mine?.cost ?? (yield* provider.quote(input, expiresAtMs));
-        if (!mine) return yield* adopt(route, worker, row, { product, expiresAtMs, cost });
+        if (!mine)
+          return yield* adopt(route, worker, row, {
+            product,
+            ...(docker && { docker }),
+            expiresAtMs,
+            cost,
+          });
         return targetOf(route, mine, row);
       }).pipe(recovering.withPermits(1), Effect.uninterruptible);
       const found = yield* look.pipe(

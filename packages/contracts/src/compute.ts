@@ -274,6 +274,8 @@ export const ComputeSandboxTarget = Schema.Struct({
   provider: ComputeProvider,
   resourceId: Id,
   product: Id,
+  /** Its jobs may use Docker, which gives them root there. It is never shared with other threads. */
+  docker: Schema.optionalKey(Schema.Literal(true)),
   name: Id,
   status: Schema.Literals([
     "starting",
@@ -358,6 +360,7 @@ export const ComputeCreateRequest = Schema.Struct({
   adapterId: ComputeAdapterId,
   product: Id,
   resources: ComputeResourceRequest,
+  docker: Schema.optionalKey(Schema.Literal(true)),
   ttlSeconds: PositiveInt,
   maxCostMicros: NonNegativeInt,
 });
@@ -619,6 +622,8 @@ export const ComputeSessionContext = Schema.Struct({
   /** The sandbox started with uncommitted changes of the thread's parent. */
   parentChanges: Schema.optionalKey(Schema.Boolean),
   /** What the user calls the sandbox and the machine that runs it. */
+  /** Its jobs may use Docker. */
+  docker: Schema.optionalKey(Schema.Literal(true)),
   sandboxName: Schema.optionalKey(Id),
   hostName: Schema.optionalKey(Id),
   /** Those the thread may use now, and those it may ask for. */

@@ -90,9 +90,12 @@ const sharedGrants = Effect.fn("ComputePolicy.sharedGrants")(function* (
 ) {
   const binding = (yield* store.bindings.get(threadId))?.value.binding;
   const bound = binding?.state === "blocked" ? null : binding;
+  // With Docker a job becomes root there, and could read or change another thread's work.
+  const closed = (yield* store.targets.all()).flatMap(({ value }) => (value.docker ? [value] : []));
   return (yield* store.grants.bySetting(now)).flatMap(({ value }): ComputeGrant[] => {
     const { scope, revokedAtMs } = value;
     if (scope.kind !== "sandbox" || revokedAtMs !== null || value.threadId === threadId) return [];
+    if (closed.some((target) => sameTarget(target, scope.target))) return [];
     const operations = scope.operations.filter((op) => !KEPT.has(op));
     const grantId = sharedGrantId(value.grantId);
     const own = fingerprint(threadId).slice(0, 8);

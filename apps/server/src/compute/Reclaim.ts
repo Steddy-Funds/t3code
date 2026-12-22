@@ -357,9 +357,9 @@ export function reclaim(
   ) {
     for (const user of users) {
       const picked = yield* pickedProvider(store, user);
-      const { size } = yield* wantedFor(ports, user);
-      const choices =
-        (yield* readChoices(ports, size, yield* linkRights(ports, user)))?.choices ?? [];
+      const wanted = yield* wantedFor(ports, user);
+      const rights = yield* linkRights(ports, user);
+      const choices = (yield* readChoices(ports, wanted, rights))?.choices ?? [];
       const found = yield* Effect.findFirst(choices, ({ adapter }) =>
         picked && adapter.adapterId !== picked
           ? Effect.succeed(false)

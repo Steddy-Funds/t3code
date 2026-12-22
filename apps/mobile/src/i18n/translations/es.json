@@ -7742,6 +7742,33 @@
   "6e08f19e9577bcc0": ["El plan de ", ["provider"], " no permite ningún inicio ahora"],
   "6d4b9f13541464a6": ["Al plan del proveedor no le quedan inicios hasta las ", ["time"]],
   "2bb698ac0cc15e41": ["Al plan de ", ["provider"], " no le quedan inicios hasta las ", ["time"]],
+  "c7aa915f5c673e91": ["Hasta ", ["price"], " para iniciarlo si al plan no le quedan inicios"],
+  "4235d1a56df17965": ["El próximo inicio cuesta ", ["price"], "."],
+  "e5620d605b6531a8": [
+    "El próximo inicio cuesta ",
+    ["price"],
+    ", y el máximo para uno es ",
+    ["most"],
+    "."
+  ],
+  "b8c340b7acbc0377": [
+    "El próximo inicio cuesta ",
+    ["price"],
+    ". Este mes se han gastado ",
+    ["used"],
+    " de ",
+    ["most"],
+    " para inicios adicionales."
+  ],
+  "abdc042d0769bc77": [
+    "El próximo inicio cuesta ",
+    ["price"],
+    ". ",
+    ["used"],
+    " de ",
+    ["most"],
+    " están gastados o reservados."
+  ],
   "2d2c2ccfd714000a": [
     ["cpu"],
     " CPU · ",
@@ -16044,6 +16071,7 @@
       }
     ]
   ],
+  "2d945a3607082a2f": ["el próximo inicio cuesta ", ["price"]],
   "d5cf3f6d1054309e": [
     [
       "hours",

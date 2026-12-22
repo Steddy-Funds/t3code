@@ -24908,6 +24908,33 @@
   "6e08f19e9577bcc0": [["provider"], "’s plan allows no start right now"],
   "6d4b9f13541464a6": ["The provider’s plan has no starts left until ", ["time"]],
   "2bb698ac0cc15e41": [["provider"], "’s plan has no starts left until ", ["time"]],
+  "c7aa915f5c673e91": ["Up to ", ["price"], " to start it if the plan has no starts left"],
+  "4235d1a56df17965": ["The next start costs ", ["price"], "."],
+  "e5620d605b6531a8": [
+    "The next start costs ",
+    ["price"],
+    ", and the most for one is ",
+    ["most"],
+    "."
+  ],
+  "b8c340b7acbc0377": [
+    "The next start costs ",
+    ["price"],
+    ". This month ",
+    ["used"],
+    " of ",
+    ["most"],
+    " for extra starts is spent."
+  ],
+  "abdc042d0769bc77": [
+    "The next start costs ",
+    ["price"],
+    ". ",
+    ["used"],
+    " of ",
+    ["most"],
+    " is spent or reserved."
+  ],
   "2d2c2ccfd714000a": [["cpu"], " CPU · ", ["memory"], " GB memory · ", ["disk"], " GB disk"],
   "5be9979a169c490f": "Docker in sandboxes",
   "0a37868469e2e5e8": "New sandboxes can run Docker and Docker Compose. Only one thread and its subagents use each of them.",
@@ -25631,6 +25658,17 @@
   "d8d73d1a96f8b7c2": ["Should have stopped at ", ["time"]],
   "04278b7bc6735998": "That sandbox is about to stop.",
   "528118b3d676901f": ["At most ", ["total"], ": ", ["hourly"], " an hour until ", ["until"]],
+  "3bfdfcaa06d3a172": [
+    "At most ",
+    ["total"],
+    ": ",
+    ["hourly"],
+    " an hour for ",
+    ["duration"],
+    ", and up to ",
+    ["start"],
+    " to start it if the plan has no starts left"
+  ],
   "478c57c99bcac1a1": "Sandbox setup",
   "52a9e566676cab87": ["Run on ", ["machine"]],
   "8664629518d1d573": "Change limits",
@@ -25892,6 +25930,7 @@
       }
     ]
   ],
+  "2d945a3607082a2f": ["the next start costs ", ["price"]],
   "d5cf3f6d1054309e": [
     [
       "hours",
@@ -25974,6 +26013,12 @@
   "44b35526644a4fe0": "Replace",
   "d253b9898166cedc": "Change",
   "f7d14c96c5d91e13": "Save",
+  "b15992010c4b43b6": "Use extra starts that cost money",
+  "4a0ba2ad5147fc4c": "When the plan has no starts left, new sandboxes are paid from the wallet of this account.",
+  "45a082cf9b1b7d25": [["used"], " of ", ["cap"], " spent this month"],
+  "bff6fd32338d47dc": [["used"], " spent this month"],
+  "512617d484c474c4": "Most for one start",
+  "276003a6b0f2b4cb": "Most for a month",
   "40e725e1215be625": ["until ", ["day"]],
   "8ef3aa554a1e2330": "with everything",
   "b9c3a5637be6f951": "Remove…",

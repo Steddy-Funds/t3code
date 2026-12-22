@@ -7683,6 +7683,37 @@
   "6e08f19e9577bcc0": [["provider"], "s plan tillåter ingen start just nu"],
   "6d4b9f13541464a6": ["Leverantörens plan har inga starter kvar förrän ", ["time"]],
   "2bb698ac0cc15e41": [["provider"], "s plan har inga starter kvar förrän ", ["time"]],
+  "c7aa915f5c673e91": [
+    "Upp till ",
+    ["price"],
+    " för att starta den om planen inte har några starter kvar"
+  ],
+  "4235d1a56df17965": ["Nästa start kostar ", ["price"], "."],
+  "e5620d605b6531a8": [
+    "Nästa start kostar ",
+    ["price"],
+    ", och högst ",
+    ["most"],
+    " är tillåtet för en."
+  ],
+  "b8c340b7acbc0377": [
+    "Nästa start kostar ",
+    ["price"],
+    ". Den här månaden har ",
+    ["used"],
+    " av ",
+    ["most"],
+    " för extra starter använts."
+  ],
+  "abdc042d0769bc77": [
+    "Nästa start kostar ",
+    ["price"],
+    ". ",
+    ["used"],
+    " av ",
+    ["most"],
+    " är använt eller reserverat."
+  ],
   "2d2c2ccfd714000a": [["cpu"], " CPU · ", ["memory"], " GB minne · ", ["disk"], " GB disk"],
   "5be9979a169c490f": "Docker i sandlådor",
   "0a37868469e2e5e8": "Nya sandlådor kan köra Docker och Docker Compose. Var och en används bara av en tråd och dess subagenter.",
@@ -15889,6 +15920,7 @@
       }
     ]
   ],
+  "2d945a3607082a2f": ["nästa start kostar ", ["price"]],
   "d5cf3f6d1054309e": [
     [
       "hours",

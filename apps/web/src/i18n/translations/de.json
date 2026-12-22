@@ -25289,6 +25289,37 @@
     ["time"],
     " keine Starts mehr übrig"
   ],
+  "c7aa915f5c673e91": [
+    "Bis zu ",
+    ["price"],
+    " für den Start, wenn der Tarif keine Starts mehr hat"
+  ],
+  "4235d1a56df17965": ["Der nächste Start kostet ", ["price"], "."],
+  "e5620d605b6531a8": [
+    "Der nächste Start kostet ",
+    ["price"],
+    ", und für einen sind höchstens ",
+    ["most"],
+    " erlaubt."
+  ],
+  "b8c340b7acbc0377": [
+    "Der nächste Start kostet ",
+    ["price"],
+    ". In diesem Monat sind ",
+    ["used"],
+    " von ",
+    ["most"],
+    " für zusätzliche Starts ausgegeben."
+  ],
+  "abdc042d0769bc77": [
+    "Der nächste Start kostet ",
+    ["price"],
+    ". ",
+    ["used"],
+    " von ",
+    ["most"],
+    " sind ausgegeben oder reserviert."
+  ],
   "2d2c2ccfd714000a": [
     ["cpu"],
     " CPU · ",
@@ -26069,6 +26100,17 @@
   "d8d73d1a96f8b7c2": ["Hätte um ", ["time"], " stoppen sollen"],
   "04278b7bc6735998": "Diese Sandbox endet gleich.",
   "528118b3d676901f": ["Höchstens ", ["total"], ": ", ["hourly"], " pro Stunde bis ", ["until"]],
+  "3bfdfcaa06d3a172": [
+    "Höchstens ",
+    ["total"],
+    ": ",
+    ["hourly"],
+    " pro Stunde für ",
+    ["duration"],
+    " und bis zu ",
+    ["start"],
+    " für den Start, wenn der Tarif keine Starts mehr hat"
+  ],
   "478c57c99bcac1a1": "Sandbox-Einrichtung",
   "52a9e566676cab87": ["Auf ", ["machine"], " ausführen"],
   "8664629518d1d573": "Limits ändern",
@@ -26330,6 +26372,7 @@
       }
     ]
   ],
+  "2d945a3607082a2f": ["der nächste Start kostet ", ["price"]],
   "d5cf3f6d1054309e": [
     [
       "hours",
@@ -26412,6 +26455,12 @@
   "44b35526644a4fe0": "Ersetzen",
   "d253b9898166cedc": "Ändern",
   "f7d14c96c5d91e13": "Speichern",
+  "b15992010c4b43b6": "Zusätzliche Starts nutzen, die Geld kosten",
+  "4a0ba2ad5147fc4c": "Wenn der Tarif keine Starts mehr hat, werden neue Sandboxes aus dem Guthaben dieses Kontos bezahlt.",
+  "45a082cf9b1b7d25": [["used"], " von ", ["cap"], " in diesem Monat ausgegeben"],
+  "bff6fd32338d47dc": [["used"], " in diesem Monat ausgegeben"],
+  "512617d484c474c4": "Höchstens für einen Start",
+  "276003a6b0f2b4cb": "Höchstens für einen Monat",
   "40e725e1215be625": ["bis ", ["day"]],
   "8ef3aa554a1e2330": "zusammen mit allem",
   "b9c3a5637be6f951": "Entfernen…",

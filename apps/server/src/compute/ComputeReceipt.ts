@@ -57,6 +57,8 @@ export const ComputeQuote = Schema.Struct({
   ttlSeconds: PositiveInt,
   hourlyMicros: NonNegativeInt,
   reservedMicros: NonNegativeInt,
+  /** The part of `reservedMicros` that its start cost beyond the plan, and when it was reserved. */
+  start: Schema.optionalKey(Schema.Struct({ micros: PositiveInt, atMs: NonNegativeInt })),
   validUntilMs: PositiveInt,
 });
 export type ComputeQuote = typeof ComputeQuote.Type;

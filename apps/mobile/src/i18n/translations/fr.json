@@ -7794,6 +7794,37 @@
     " n’a plus de démarrages jusqu’à ",
     ["time"]
   ],
+  "c7aa915f5c673e91": [
+    "Jusqu’à ",
+    ["price"],
+    " pour le démarrer si le forfait n’a plus de démarrages"
+  ],
+  "4235d1a56df17965": ["Le prochain démarrage coûte ", ["price"], "."],
+  "e5620d605b6531a8": [
+    "Le prochain démarrage coûte ",
+    ["price"],
+    ", et le maximum pour un démarrage est de ",
+    ["most"],
+    "."
+  ],
+  "b8c340b7acbc0377": [
+    "Le prochain démarrage coûte ",
+    ["price"],
+    ". Ce mois-ci, ",
+    ["used"],
+    " sur ",
+    ["most"],
+    " ont été dépensés pour des démarrages supplémentaires."
+  ],
+  "abdc042d0769bc77": [
+    "Le prochain démarrage coûte ",
+    ["price"],
+    ". ",
+    ["used"],
+    " sur ",
+    ["most"],
+    " sont dépensés ou réservés."
+  ],
   "2d2c2ccfd714000a": [
     ["cpu"],
     " CPU · ",
@@ -16110,6 +16141,7 @@
       }
     ]
   ],
+  "2d945a3607082a2f": ["le prochain démarrage coûte ", ["price"]],
   "d5cf3f6d1054309e": [
     [
       "hours",

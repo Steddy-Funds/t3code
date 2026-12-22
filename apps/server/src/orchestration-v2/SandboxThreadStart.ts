@@ -429,7 +429,7 @@ export const make = Effect.gen(function* () {
             binding?.state === "bound"
             ? null
             : yield* fromRun ?? fromCommit,
-        fresh: fromRun !== null,
+        fresh: fromRun !== null || (strategy.type === "worktree" && strategy.newSandbox === true),
         onProgress: Effect.fnUntraced(function* (stage, sandbox) {
           yield* show(sandbox);
           if (stage === "create") return;

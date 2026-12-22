@@ -25223,6 +25223,33 @@
   "6e08f19e9577bcc0": ["El plan de ", ["provider"], " no permite ningún inicio ahora"],
   "6d4b9f13541464a6": ["Al plan del proveedor no le quedan inicios hasta las ", ["time"]],
   "2bb698ac0cc15e41": ["Al plan de ", ["provider"], " no le quedan inicios hasta las ", ["time"]],
+  "c7aa915f5c673e91": ["Hasta ", ["price"], " para iniciarlo si al plan no le quedan inicios"],
+  "4235d1a56df17965": ["El próximo inicio cuesta ", ["price"], "."],
+  "e5620d605b6531a8": [
+    "El próximo inicio cuesta ",
+    ["price"],
+    ", y el máximo para uno es ",
+    ["most"],
+    "."
+  ],
+  "b8c340b7acbc0377": [
+    "El próximo inicio cuesta ",
+    ["price"],
+    ". Este mes se han gastado ",
+    ["used"],
+    " de ",
+    ["most"],
+    " para inicios adicionales."
+  ],
+  "abdc042d0769bc77": [
+    "El próximo inicio cuesta ",
+    ["price"],
+    ". ",
+    ["used"],
+    " de ",
+    ["most"],
+    " están gastados o reservados."
+  ],
   "2d2c2ccfd714000a": [
     ["cpu"],
     " CPU · ",
@@ -25991,6 +26018,17 @@
   "d8d73d1a96f8b7c2": ["Debía detenerse: ", ["time"]],
   "04278b7bc6735998": "Ese sandbox está a punto de detenerse.",
   "528118b3d676901f": ["Como máximo ", ["total"], ": ", ["hourly"], " por hora hasta ", ["until"]],
+  "3bfdfcaa06d3a172": [
+    "Como máximo ",
+    ["total"],
+    ": ",
+    ["hourly"],
+    " por hora durante ",
+    ["duration"],
+    ", y hasta ",
+    ["start"],
+    " para iniciarlo si al plan no le quedan inicios"
+  ],
   "478c57c99bcac1a1": "Preparación del sandbox",
   "52a9e566676cab87": ["Ejecutar en ", ["machine"]],
   "8664629518d1d573": "Cambiar límites",
@@ -26252,6 +26290,7 @@
       }
     ]
   ],
+  "2d945a3607082a2f": ["el próximo inicio cuesta ", ["price"]],
   "d5cf3f6d1054309e": [
     [
       "hours",
@@ -26334,6 +26373,12 @@
   "44b35526644a4fe0": "Reemplazar",
   "d253b9898166cedc": "Cambiar",
   "f7d14c96c5d91e13": "Guardar",
+  "b15992010c4b43b6": "Usar inicios adicionales que cuestan dinero",
+  "4a0ba2ad5147fc4c": "Cuando al plan no le quedan inicios, los nuevos sandboxes se pagan con el saldo de esta cuenta.",
+  "45a082cf9b1b7d25": [["used"], " de ", ["cap"], " gastados este mes"],
+  "bff6fd32338d47dc": [["used"], " gastados este mes"],
+  "512617d484c474c4": "Máximo por inicio",
+  "276003a6b0f2b4cb": "Máximo por mes",
   "40e725e1215be625": ["hasta el ", ["day"]],
   "8ef3aa554a1e2330": "junto con todo",
   "b9c3a5637be6f951": "Quitar…",

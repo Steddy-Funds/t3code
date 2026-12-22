@@ -109,6 +109,7 @@ export type ThreadLaunchWorkspaceStrategy =
       readonly discoveredOptional?: boolean | undefined;
       readonly mergesInto?: string | undefined;
       readonly sandboxAdapterId?: ComputeAdapterId | undefined;
+      readonly newSandbox?: true | undefined;
     };
 
 export interface ThreadLaunchInitialMessage {

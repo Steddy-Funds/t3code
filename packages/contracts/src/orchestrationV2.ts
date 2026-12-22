@@ -1002,8 +1002,8 @@ export const OrchestrationV2Run = Schema.Struct({
   status: OrchestrationV2RunStatus,
   queuePosition: Schema.optional(Schema.NullOr(PositiveInt)),
   queueHeld: Schema.optional(Schema.Boolean),
-  /** Another agent wrote it to a sandbox the thread has left. Only a person lets it run here. */
-  heldForPerson: Schema.optional(Schema.Literal(true)),
+  /** Another agent wrote it for the thread's sandbox. Away from one it ends without a turn. */
+  forSandbox: Schema.optional(Schema.Literal(true)),
   /** The sender asked for a separate turn; it is not an ordering barrier for a later auto send. */
   explicitQueue: Schema.optional(Schema.Literal(true)),
   steerWhenReadyRunId: Schema.optional(RunId),
@@ -4288,8 +4288,8 @@ export const OrchestrationV2Command = Schema.Union([
      * and starts in the project's own default workspace.
      */
     place: Schema.optional(ComputeStartPlace),
-    /** Its message was for a sandbox the thread has left, so away from one it ends without a turn. */
-    heldForPerson: Schema.optional(Schema.Literal(true)),
+    /** T3 goes on after a return by itself, so the run stays marked although its place changes. */
+    forSandbox: Schema.optional(Schema.Literal(true)),
   }),
   Schema.Struct({
     type: Schema.Literal("subagent.stop"),

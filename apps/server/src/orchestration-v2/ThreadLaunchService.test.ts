@@ -403,6 +403,16 @@ function launchInput(input: {
   };
 }
 
+const byOtherAgent = (input: ReturnType<typeof launchInput>) => ({
+  ...input,
+  initialMessage: {
+    ...input.initialMessage!,
+    senderThreadId: ThreadId.make("thread:launch:other"),
+  },
+  createdBy: "agent" as const,
+  creationSource: "mcp" as const,
+});
+
 const forkSideChat = (
   threads: ThreadManagement.ThreadManagementService["Service"],
   sourceThreadId: ThreadId,
@@ -3619,15 +3629,16 @@ it.effect.each([
       const launches = yield* ThreadLaunch.ThreadLaunchService;
       const threads = yield* ThreadManagement.ThreadManagementService;
       const events = yield* EventSink.EventSinkV2;
+      const input = launchInput({
+        command: "command:launch:left",
+        thread: "thread:launch:left",
+        message: "First message",
+      });
       const { threadId } = yield* launches.launch({
-        ...launchInput({
-          command: "command:launch:left",
-          thread: "thread:launch:left",
-          message: "First message",
-        }),
+        ...(agent ? byOtherAgent(input) : input),
         place: "sandbox",
       });
-      const { runs: launched, turnItems, messages } = yield* awaitRunStatus(threadId, "failed");
+      const { runs: launched, turnItems } = yield* awaitRunStatus(threadId, "failed");
       const [failed] = launched;
       if (!failed) return assert.fail("expected the failed run");
       // It works from another thread's files, so that thread's agent reads why.
@@ -3635,30 +3646,18 @@ it.effect.each([
         latestRootProviderFailure(failed, turnItems)?.message ?? "",
         /no room for another sandbox.*Isolation "shared"/,
       );
-      const event = {
-        id: EventId.make("event:launch:left"),
-        type: "run.updated" as const,
-        threadId,
-        runId: failed.id,
-        occurredAt: yield* DateTime.now,
-        payload: { ...failed, continuesSandbox: true as const },
-      };
-      yield* events.write({ events: [event] });
-      if (agent)
-        yield* events.write({
-          events: [
-            {
-              ...event,
-              id: EventId.make("event:launch:left:author"),
-              type: "message.updated",
-              payload: {
-                ...messages[0]!,
-                createdBy: "agent",
-                senderThreadId: ThreadId.make("thread:launch:other"),
-              },
-            },
-          ],
-        });
+      yield* events.write({
+        events: [
+          {
+            id: EventId.make("event:launch:left"),
+            type: "run.updated",
+            threadId,
+            runId: failed.id,
+            occurredAt: yield* DateTime.now,
+            payload: { ...failed, continuesSandbox: true },
+          },
+        ],
+      });
       yield* threads.sendToThread({
         projectId,
         commandId: CommandId.make("command:launch:left:next"),
@@ -3682,7 +3681,7 @@ it.effect.each([
         );
       yield* awaitStart(failed.id);
       const [retried, next] = (yield* threads.getThreadProjection(threadId)).runs;
-      assert.equal(retried?.heldForPerson === true, agent);
+      assert.equal(retried?.forSandbox === true, agent);
       if (agent) {
         yield* awaitStart(next!.id);
         const after = yield* threads.getThreadProjection(threadId);
@@ -3704,101 +3703,81 @@ it.effect.each([
   },
 );
 
-it.effect("gives up a failed sandbox for this machine, without what agents wrote to it", () => {
-  const making = Deferred.makeUnsafe<void>();
-  const written = Deferred.makeUnsafe<void>();
-  const compute = layerStarts(() =>
-    Deferred.succeed(making, undefined).pipe(
-      Effect.andThen(Deferred.await(written)),
-      Effect.andThen(Effect.fail(cannotStart({ reason: "no_room" }))),
-    ),
-  );
-  const harness = makeHarness({
-    adapters: [{ ...adapter, computeV1: true }],
-    compute: compute.layer,
-    git: sandboxGit,
-  });
-  return Effect.gen(function* () {
-    const launches = yield* ThreadLaunch.ThreadLaunchService;
-    const threads = yield* ThreadManagement.ThreadManagementService;
-    const events = yield* EventSink.EventSinkV2;
-    const { threadId, projection } = yield* launches.launch({
-      ...launchInput({
-        command: "command:launch:held",
-        thread: "thread:launch:held",
-        message: "First message",
-      }),
-    });
-    yield* Deferred.await(making);
-    for (const sender of [
-      { createdBy: "user", creationSource: "web" },
-      {
-        createdBy: "agent",
-        creationSource: "mcp",
-        senderThreadId: ThreadId.make("thread:launch:other"),
-      },
-    ] as const)
-      yield* threads.sendToThread({
-        ...sender,
-        projectId,
-        commandId: CommandId.make(`command:launch:held:${sender.createdBy}`),
-        threadId,
-        messageId: MessageId.make(`message:launch:held:${sender.createdBy}`),
-        text: "Next message",
-        attachments: [],
-        mode: "auto",
-      });
-    yield* Deferred.succeed(written, undefined);
-    yield* awaitRunStatus(threadId, "failed");
-    yield* threads.streamStoredEventsFrom({ threadId }).pipe(
-      Stream.filter(
-        ({ event }) => event.type === "run.updated" && event.payload.queueHeld === true,
+it.effect(
+  "gives up a failed sandbox for this machine, with only the message a person chose",
+  () => {
+    const making = Deferred.makeUnsafe<void>();
+    const written = Deferred.makeUnsafe<void>();
+    const compute = layerStarts(() =>
+      Deferred.succeed(making, undefined).pipe(
+        Effect.andThen(Deferred.await(written)),
+        Effect.andThen(Effect.fail(cannotStart({ reason: "no_room" }))),
       ),
-      Stream.take(2),
-      Stream.runDrain,
     );
-    yield* launches.retryPreparation({
-      commandId: CommandId.make("command:launch:held:machine"),
-      threadId,
-      runId: projection.runs[0]!.id,
-      place: "machine",
+    const harness = makeHarness({
+      adapters: [{ ...adapter, computeV1: true }],
+      compute: compute.layer,
+      git: sandboxGit,
     });
-    const { runs } = yield* awaitRunStatus(threadId, "starting");
-    assert.deepEqual(
-      runs.map(({ status, queueHeld }) => [status, queueHeld === true]),
-      [
-        ["starting", false],
-        ["queued", false],
-        ["queued", true],
-      ],
-    );
-    // A completed turn lets the other messages without a person through, not these.
-    const now = yield* DateTime.now;
-    yield* events.write({
-      events: [
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const { threadId, projection } = yield* launches.launch(
+        byOtherAgent(
+          launchInput({
+            command: "command:launch:held",
+            thread: "thread:launch:held",
+            message: "First message",
+          }),
+        ),
+      );
+      assert.isTrue(projection.runs[0]?.forSandbox);
+      yield* Deferred.await(making);
+      for (const sender of [
+        { createdBy: "user", creationSource: "web" },
         {
-          id: EventId.make("event:launch:held:completed"),
-          type: "run.updated",
-          threadId,
-          runId: runs[0]!.id,
-          occurredAt: now,
-          payload: { ...runs[0]!, status: "completed", startedAt: now, completedAt: now },
+          createdBy: "agent",
+          creationSource: "mcp",
+          senderThreadId: ThreadId.make("thread:launch:other"),
         },
-      ],
-    });
-    yield* threads.streamStoredEventsFrom({ threadId }).pipe(
-      Stream.filter(
-        ({ event }) =>
-          event.type === "run.updated" &&
-          event.payload.id === runs[1]!.id &&
-          event.payload.status === "starting",
-      ),
-      Stream.runHead,
-    );
-    const after = yield* threads.getThreadProjection(threadId);
-    assert.deepInclude(after.runs[2], { status: "queued", queueHeld: true });
-  }).pipe(Effect.provide(harness.layer));
-});
+      ] as const)
+        yield* threads.sendToThread({
+          ...sender,
+          projectId,
+          commandId: CommandId.make(`command:launch:held:${sender.createdBy}`),
+          threadId,
+          messageId: MessageId.make(`message:launch:held:${sender.createdBy}`),
+          text: "Next message",
+          attachments: [],
+          mode: "auto",
+        });
+      yield* Deferred.succeed(written, undefined);
+      yield* awaitRunStatus(threadId, "failed");
+      yield* threads.streamStoredEventsFrom({ threadId }).pipe(
+        Stream.filter(
+          ({ event }) => event.type === "run.updated" && event.payload.queueHeld === true,
+        ),
+        Stream.take(2),
+        Stream.runDrain,
+      );
+      yield* launches.retryPreparation({
+        commandId: CommandId.make("command:launch:held:machine"),
+        threadId,
+        runId: projection.runs[0]!.id,
+        place: "machine",
+      });
+      const { runs } = yield* awaitRunStatus(threadId, "starting");
+      assert.deepEqual(
+        runs.map(({ status, queueHeld, forSandbox }) => [status, queueHeld === true, forSandbox]),
+        [
+          ["starting", false, undefined],
+          ["queued", false, undefined],
+          ["queued", false, true],
+        ],
+      );
+    }).pipe(Effect.provide(harness.layer));
+  },
+);
 
 it.effect(
   "makes no sandbox for an agent whose version it has to look up first and is too old",

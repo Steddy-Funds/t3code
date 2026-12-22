@@ -504,14 +504,6 @@ export interface OrchestratorV2Shape {
     threadId: ThreadId,
     options?: { readonly sourceRunId?: RunId; readonly completedRunId?: RunId },
   ) => Effect.Effect<void, OrchestratorProjectionError>;
-  /**
-   * Runs `leave`, which takes the thread out of its sandbox, while nothing can start or be queued.
-   * What other agents wrote for the sandbox then waits for a person instead of running here.
-   */
-  readonly leaveSandbox: <A, E, R>(
-    threadId: ThreadId,
-    leave: Effect.Effect<A, E, R>,
-  ) => Effect.Effect<A, E | OrchestratorProjectionError, R>;
   /** Commits cancellation with the child's Stop after descendants accept stopping. */
   readonly cancelDelegatedTask: <E, R>(input: {
     readonly parentThreadId: ThreadId;
@@ -1206,7 +1198,7 @@ function worktreeSetupPending(
 }
 
 /** Work another thread's agent asked for, not what T3 or the thread's own agent says. */
-export const sentByOtherAgent = (
+const sentByOtherAgent = (
   threadId: ThreadId,
   {
     createdBy,
@@ -1216,11 +1208,6 @@ export const sentByOtherAgent = (
 ) =>
   createdBy === "agent" &&
   (linkedSender !== undefined || (senderThreadId !== undefined && senderThreadId !== threadId));
-
-const releasedRun = ({
-  heldForPerson: _heldForPerson,
-  ...run
-}: OrchestrationV2Run): OrchestrationV2Run => ({ ...run, queueHeld: false });
 
 function nextQueuedRun(
   projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages">,
@@ -3933,8 +3920,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })),
     );
 
-  // Turns that ran in a sandbox when the thread left it. A steer they never read is no longer for it.
-  const runsLeftInSandbox = new Set<RunId>();
+  // What another agent writes for a sandbox must not run here once the thread is back.
+  const sandboxMark = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    message: Parameters<typeof sentByOtherAgent>[1],
+    runs: ReadonlyArray<OrchestrationV2Run>,
+    own: {
+      readonly place?: OrchestrationV2Run["place"] | undefined;
+      readonly steeredAttemptId?: OrchestrationV2Run["activeAttemptId"] | undefined;
+    } = {},
+  ) {
+    if (!sentByOtherAgent(threadId, message)) return {};
+    const latest = latestExecutedRun(runs);
+    // Once its sandbox had ended and no binding is left, a person took the thread back here.
+    const waits =
+      own.place === "sandbox" ||
+      (latest?.place === "sandbox" && !latest.continuesSandbox && runLacksWorkspace(latest, null));
+    const steered =
+      own.steeredAttemptId &&
+      (yield* computeStore.runs
+        .get(own.steeredAttemptId)
+        .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause }))));
+    return waits || steered || (yield* inSandbox(threadId)) ? { forSandbox: true as const } : {};
+  });
 
   // A hold waits for a person to review what they queued. Nobody reviews messages from agents,
   // the server or scheduled tasks, so a later completed run releases those unless it was stopped.
@@ -3942,12 +3950,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     threadId: ThreadId,
     completedRunId: RunId,
   ) {
-    const allHeld = yield* projectionStore.getHeldQueuedRuns(threadId);
-    // In a sandbox nothing waits for a return: it was refused, or the server stopped before it.
-    const held =
-      allHeld.some((run) => run.heldForPerson === true) && (yield* inSandbox(threadId))
-        ? allHeld
-        : allHeld.filter((run) => run.heldForPerson !== true);
+    const held = yield* projectionStore.getHeldQueuedRuns(threadId);
     if (held.length === 0) return;
     const projection = yield* projectionStore.getThreadRecords(
       threadId,
@@ -3983,7 +3986,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         runId: run.id,
         providerInstanceId: run.providerInstanceId,
         occurredAt: now,
-        payload: releasedRun(run),
+        payload: { ...run, queueHeld: false },
       })),
     );
   });
@@ -7975,8 +7978,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             }),
         ),
       );
+    const { forSandbox: _forSandbox, ...restarted } = targetRun;
     const restartedRun: OrchestrationV2Run = {
-      ...targetRun,
+      ...restarted,
+      ...(yield* sandboxMark(input.command.threadId, input, input.projection.runs)),
       providerInstanceId: input.modelSelection.instanceId,
       modelSelection: input.modelSelection,
       providerThreadId: restartProviderThread.id,
@@ -9202,12 +9207,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       (sentByUserFromClient || command.loadPauseContinuationOfRunId !== undefined) &&
       startsOrQueuesRun &&
       !worktreeSetupUnresolved
-        ? projection.runs.filter(
-            (run) =>
-              run.status === "queued" &&
-              run.queueHeld === true &&
-              (sentByUserFromClient || run.heldForPerson !== true),
-          )
+        ? projection.runs.filter((run) => run.status === "queued" && run.queueHeld === true)
         : [];
     // A load-pause continuation behind the run it continues goes first; the queue follows it.
     const continuationQueuesFirst =
@@ -9226,7 +9226,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerInstanceId: held.providerInstanceId,
         occurredAt: releasedAt,
         payload: {
-          ...(held.heldForPerson === true && !sentByUserFromClient ? held : releasedRun(held)),
+          ...held,
+          queueHeld: false,
           ...(continuationQueuesFirst
             ? { queuePosition: (held.queuePosition ?? held.ordinal) + 1 }
             : {}),
@@ -9332,10 +9333,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ),
             );
       const queueIsHeld = projection.runs.some(
-        (candidate) =>
-          candidate.status === "queued" &&
-          candidate.queueHeld === true &&
-          candidate.heldForPerson !== true,
+        (candidate) => candidate.status === "queued" && candidate.queueHeld === true,
       );
       // Buffered wakes need a T3 run for output the CLI already started producing.
       // Stop still holds wakes that arrive before the active run settles.
@@ -9395,11 +9393,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           queuedRunStop?.skipsHeldQueue !== true)
           ? { queueHeld: true }
           : {}),
-        ...(command.steerFollowUpOfRunId !== undefined &&
-        runsLeftInSandbox.has(command.steerFollowUpOfRunId) &&
-        sentByOtherAgent(command.threadId, command)
-          ? { queueHeld: true, heldForPerson: true as const }
-          : {}),
+        ...(yield* sandboxMark(command.threadId, command, projection.runs, {
+          steeredAttemptId: steerFollowUpSource?.activeAttemptId,
+        })),
         queuePosition:
           queuedRunStop !== undefined || continuationQueuesFirst
             ? 1
@@ -9516,7 +9512,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             providerInstanceId: queued.providerInstanceId,
             occurredAt: now,
             payload: {
-              ...(heldRunsToRelease.includes(queued) ? releasedRun(queued) : queued),
+              ...queued,
+              ...(heldRunsToRelease.includes(queued) ? { queueHeld: false } : {}),
               queuePosition: (queued.queuePosition ?? queued.ordinal) + 1,
             },
           });
@@ -9857,6 +9854,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ...(dispatchMode.place && { place: dispatchMode.place }),
             }
           : {}),
+        ...(yield* sandboxMark(
+          command.threadId,
+          command,
+          projection.runs,
+          dispatchMode.type === "defer_start" ? { place: dispatchMode.place } : {},
+        )),
         ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
         ...wakeWorkStartedAt(projection, command),
         ...(freshContext ? { freshContext: true } : {}),
@@ -10674,6 +10677,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       rootNodeId,
       activeAttemptId: attemptId,
       status: "starting",
+      ...(yield* sandboxMark(command.threadId, command, projection.runs)),
       queuePosition: null,
       requestedAt: now,
       startedAt: null,
@@ -14970,12 +14974,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       type: "node.updated",
       payload: { ...state.rootNode, status: "pending", completedAt: null },
     });
-    const {
-      place: earlierPlace,
-      continuesSandbox,
-      heldForPerson: _heldForPerson,
-      ...retried
-    } = state.run;
+    const { place: earlierPlace, continuesSandbox, forSandbox, ...retried } = state.run;
     const place = command.place ?? earlierPlace;
     yield* emitEvent({
       ...scope,
@@ -14983,36 +14982,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       payload: {
         ...retried,
         ...(place === "sandbox" && { place, ...(continuesSandbox && { continuesSandbox }) }),
-        ...(command.heldForPerson && { heldForPerson: true }),
+        ...((place === "sandbox" ? forSandbox : command.forSandbox) && { forSandbox: true }),
         status: "preparing",
         completedAt: null,
       },
     });
     const queued = projection.runs.filter((run) => run.status === "queued");
-    const { messages } =
-      earlierPlace === "sandbox" && place !== "sandbox" && queued.length > 0
-        ? yield* loadProjectionForCommand(command, ["messages"], {
-            messageIds: queued.map((run) => run.userMessageId),
-          })
-        : { messages: [] };
-    const fromOthers = new Set(
-      messages
-        .filter((message) => sentByOtherAgent(command.threadId, message))
-        .map((message) => message.id),
-    );
     // Messages held by this preparation follow the run again. A later run's hold stays in place.
     const preparationOwnsQueue = latestExecutedRun(projection.runs)?.id === state.run.id;
     for (const run of queued) {
-      if (run.heldForPerson === true) continue;
-      const waits = fromOthers.has(run.userMessageId);
-      if (!waits && (run.queueHeld !== true || !preparationOwnsQueue)) continue;
+      if (run.queueHeld !== true || !preparationOwnsQueue) continue;
       yield* emitEvent({
         type: "run.updated",
         threadId: command.threadId,
         runId: run.id,
         providerInstanceId: run.providerInstanceId,
         occurredAt: now,
-        payload: waits ? { ...run, queueHeld: true, heldForPerson: true } : releasedRun(run),
+        payload: { ...run, queueHeld: false },
       });
     }
   });
@@ -16161,9 +16147,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     now: DateTime.Utc,
   ) =>
     Effect.forEach(
-      runs.filter(
-        (run) => run.status === "queued" && run.queueHeld === true && run.heldForPerson !== true,
-      ),
+      runs.filter((run) => run.status === "queued" && run.queueHeld === true),
       (run) =>
         emit(
           events,
@@ -16174,7 +16158,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           runId: run.id,
           providerInstanceId: run.providerInstanceId,
           occurredAt: now,
-          payload: releasedRun(run),
+          payload: { ...run, queueHeld: false },
         }),
       { discard: true },
     );
@@ -19020,6 +19004,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           });
         }
         const now = yield* DateTime.now;
+        const here = !(yield* inSandbox(command.threadId));
         // A turn-end capture can defer the start; the selected message stays next in line.
         const messageOrder =
           selectedRun === undefined
@@ -19032,6 +19017,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ];
         for (const run of queued) {
           const position = messageOrder.indexOf(run);
+          const { forSandbox, ...released } = run;
           yield* emit(
             events,
             command,
@@ -19042,7 +19028,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             providerInstanceId: run.providerInstanceId,
             occurredAt: now,
             payload: {
-              ...releasedRun(run),
+              ...released,
+              ...(forSandbox && !here && { forSandbox }),
+              queueHeld: false,
               ...(position === -1 ? {} : { queuePosition: position + 1 }),
             },
           });
@@ -19943,9 +19931,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 candidate.activeAttemptId === turn.runAttemptId && candidate.status === "running",
             );
             if (run === undefined) return;
+            const here = !(yield* inSandbox(threadId));
             const pending = projection.runs
               .filter(
-                (queued) => queued.status === "queued" && queued.steerWhenReadyRunId === run.id,
+                (queued) =>
+                  queued.status === "queued" &&
+                  queued.steerWhenReadyRunId === run.id &&
+                  !(queued.forSandbox && here),
               )
               .toSorted(
                 (left, right) =>
@@ -20218,74 +20210,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       effect.pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause }))),
   );
 
-  const leaveSandbox: OrchestratorV2Shape["leaveSandbox"] = Effect.fn("Orchestrator.leaveSandbox")(
-    function* <A, E, R>(threadId: ThreadId, leave: Effect.Effect<A, E, R>) {
-      const hold = Effect.gen(function* () {
-        const { runs } = yield* projectionStore.getThreadRecords(threadId, ["runs"], {
-          runStatuses: ["queued", "starting", "running", "waiting"],
-        });
-        const { messages } = yield* projectionStore.getThreadRecords(threadId, ["messages"], {
-          messageIds: runs.map((run) => run.userMessageId),
-        });
-        const waiting = runs.filter(
-          (run) =>
-            run.heldForPerson !== true &&
-            messages.some(
-              (message) => message.id === run.userMessageId && sentByOtherAgent(threadId, message),
-            ),
-        );
-        const now = yield* DateTime.now;
-        const updated = (run: OrchestrationV2Run) => ({
-          type: "run.updated" as const,
-          threadId,
-          runId: run.id,
-          providerInstanceId: run.providerInstanceId,
-          occurredAt: now,
-          payload: run,
-        });
-        const queued = waiting.filter((run) => run.status === "queued");
-        if (queued.length > 0)
-          yield* writeSystemEvents(
-            queued.map((run) => updated({ ...run, queueHeld: true, heldForPerson: true })),
-          );
-        // Its start reads this once the thread has left, and gives up.
-        for (const run of waiting)
-          if (run.status === "starting" && run.activeAttemptId !== null)
-            yield* eventSink.writeIfRunCurrent({
-              threadId,
-              runId: run.id,
-              activeAttemptId: run.activeAttemptId,
-              expectedStatus: "starting",
-              events: [yield* makeSystemEvent(updated({ ...run, heldForPerson: true }))],
-            });
-        const undo = queued.length > 0 ? writeSystemEvents(queued.map(updated)) : Effect.void;
-        return { runs, undo };
-      }).pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
-      return yield* threadDispatch.withLock(
-        threadId,
-        Effect.uninterruptibleMask((restore) =>
-          Effect.gen(function* () {
-            if (!(yield* inSandbox(threadId))) return yield* restore(leave);
-            const { runs, undo } = yield* hold;
-            return yield* restore(leave).pipe(
-              // Whatever it says: one that is cut off or fails late can have left already.
-              Effect.onExit(() =>
-                Effect.gen(function* () {
-                  if (yield* inSandbox(threadId)) return yield* undo;
-                  for (const run of runs) if (isActiveRun(run)) runsLeftInSandbox.add(run.id);
-                }).pipe(
-                  Effect.catch((cause) =>
-                    Effect.logWarning("Messages stay held after a return", { threadId, cause }),
-                  ),
-                ),
-              ),
-            );
-          }),
-        ),
-      );
-    },
-  );
-
   const cancelDelegatedTask: OrchestratorV2Shape["cancelDelegatedTask"] = Effect.fn(
     "Orchestrator.cancelDelegatedTask",
   )(function* (input) {
@@ -20370,7 +20294,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     resumeQueuedRuns,
     recoverDelegatedTasks,
     recoverDelegatedTask,
-    leaveSandbox,
     cancelDelegatedTask,
     delegatedTaskResultPending,
     interruptRunFollowingRestart,

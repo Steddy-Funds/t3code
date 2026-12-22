@@ -555,6 +555,8 @@ interface ServerTab {
   readonly desktopMissed: boolean;
   readonly profileId: string | undefined;
   readonly openerTabId: string | undefined;
+  readonly sandboxed: boolean;
+  readonly family: TabFamily;
 
   readonly downloads: Array<ServerDownload>;
   fileChooser: {
@@ -612,6 +614,13 @@ interface ServerTab {
   capturing: number;
 }
 
+/** What a tab shares with its popups and theirs, so that a page can't multiply its limits. */
+interface TabFamily {
+  readonly popups: Set<Page>;
+  /** Bytes on disk of each download that isn't saved yet. */
+  readonly downloading: Map<Download, number>;
+}
+
 interface ServerDownload {
   readonly id: string;
   readonly fileName: string;
@@ -633,10 +642,35 @@ const SERVER_TAB_LIMIT = 32;
 const AGENT_TAB_IDLE_MS = 30 * 60 * 1000;
 const IDLE_SWEEP_INTERVAL = "1 minute";
 
+const POPUP_LIMIT = 16;
 const DOWNLOAD_LIMIT = 20;
 const ABORTED_NAVIGATION_DOWNLOAD_WAIT_MS = 5_000;
 const PAGE_CLOSE_GRACE_MS = 5_000;
-const DOWNLOAD_MAX_BYTES = 1024 * 1024 * 1024;
+const DOWNLOAD_CHECK_INTERVAL_MS = 250;
+/** What a tab and its popups may download at once, and what they may keep. */
+export const DownloadMaxBytes = Context.Reference<number>(
+  "t3/preview/ServerBrowser/DownloadMaxBytes",
+  { defaultValue: () => 1024 * 1024 * 1024 },
+);
+
+/**
+ * Bytes written so far. Chrome reports progress to the page that started a download, which for a
+ * popup's first request is none, and Playwright's public `path()` waits for the end.
+ */
+const writtenBytes = async (download: Download) => {
+  const { _artifact: artifact } = download as unknown as {
+    readonly _artifact?: { readonly _initializer?: { readonly absolutePath?: string } };
+  };
+  const path = artifact?._initializer?.absolutePath;
+  if (path === undefined) return 0;
+  const sizes = [path, `${path}.crdownload`].map((file) =>
+    NodeFSP.stat(file).then(
+      ({ size }) => size,
+      () => 0,
+    ),
+  );
+  return Math.max(...(await Promise.all(sizes)));
+};
 
 // Cut between grapheme clusters: half an emoji serializes to a lone surrogate escape, which
 // provider JSON parsers reject, and half a flag or joined emoji draws as a different character.
@@ -845,14 +879,12 @@ const make = Effect.gen(function* () {
   >();
 
   const closedPendingTabs = new Set<string>();
-  const adoptedPages = new Map<
-    string,
-    { readonly page: Page; readonly openerTabId: string; readonly desktopMissed: boolean }
-  >();
+  const adoptedPages = new Map<string, { readonly page: Page; readonly opener: ServerTab }>();
   const closedSessions = new Set<string>();
   let hostConnectionId: string | null = null;
   let viewerResizeOrder = 0;
 
+  const downloadMaxBytes = yield* DownloadMaxBytes;
   const contextsProvider = yield* ServerBrowserContextsProvider;
   const contexts = contextsProvider.create({
     profilesDir: NodePath.join(config.stateDir, "server-browser", "profiles"),
@@ -1499,6 +1531,10 @@ const make = Effect.gen(function* () {
   ): Promise<ServerTab> => {
     const adopted = adoptedPages.get(tabKey(snapshot.threadId, snapshot.tabId));
     adoptedPages.delete(tabKey(snapshot.threadId, snapshot.tabId));
+    const sandboxed = snapshot.sandboxed === true;
+    // The popup lives in its opener's context, which reaches what the thread could before it moved.
+    if (adopted && adopted.opener.sandboxed !== sandboxed)
+      throw new Error("The thread moved while its popup opened.");
     const desktop =
       adopted === undefined && (await desktopRenders(snapshot))
         ? await connectDesktop(snapshot)
@@ -1567,9 +1603,12 @@ const make = Effect.gen(function* () {
       },
       isolatedContext,
       desktop: desktop === null ? null : { close: desktop.close },
-      desktopMissed: adopted?.desktopMissed ?? (desktopChannel.available && desktop === null),
+      desktopMissed:
+        adopted?.opener.desktopMissed ?? (desktopChannel.available && desktop === null),
       profileId: snapshot.profileId,
-      openerTabId: adopted?.openerTabId,
+      openerTabId: adopted?.opener.tabId,
+      sandboxed,
+      family: adopted?.opener.family ?? { popups: new Set(), downloading: new Map() },
       downloads: [],
       fileChooser: null,
       dialog: null,
@@ -1909,6 +1948,21 @@ const make = Effect.gen(function* () {
     });
   };
 
+  /** The newest download stays, since none is larger than the limit. */
+  const evictOldestDownloads = async (family: TabFamily) => {
+    const kept = [...tabs.values()]
+      .filter((tab) => tab.family === family)
+      .flatMap(({ downloads }) => downloads.map((download) => ({ downloads, download })))
+      .toSorted((a, b) => a.download.completedAt.localeCompare(b.download.completedAt));
+    let bytes = kept.reduce((sum, { download }) => sum + download.sizeBytes, 0);
+    for (const { downloads, download } of kept) {
+      if (bytes <= downloadMaxBytes) return;
+      bytes -= download.sizeBytes;
+      downloads.splice(downloads.indexOf(download), 1);
+      await NodeFSP.rm(download.path, { force: true }).catch(constVoid);
+    }
+  };
+
   const saveDownload = async (tab: ServerTab, download: Download) => {
     const id = NodeCrypto.randomUUID();
     const path = NodePath.join(downloadDir(tab), id);
@@ -1916,6 +1970,15 @@ const make = Effect.gen(function* () {
       download.url() === tab.abortedNavigation?.url ? tab.abortedNavigation.generation : null;
     if (navigation !== null) clearAbortedNavigation(tab);
     let offered: { readonly id: string; readonly fileName: string } | undefined;
+    const { downloading } = tab.family;
+    downloading.set(download, 0);
+    const watch = setInterval(async () => {
+      const bytes = await writtenBytes(download);
+      if (!downloading.has(download)) return;
+      downloading.set(download, bytes);
+      const total = [...downloading.values()].reduce((sum, each) => sum + each, 0);
+      if (total > downloadMaxBytes) await download.cancel().catch(constVoid);
+    }, DOWNLOAD_CHECK_INTERVAL_MS);
     try {
       if (await download.failure()) return;
       await NodeFSP.mkdir(downloadDir(tab), { recursive: true, mode: 0o700 });
@@ -1925,7 +1988,7 @@ const make = Effect.gen(function* () {
       // saveAs copies with the process umask; a download should stay readable by its owner only.
       await NodeFSP.chmod(path, 0o600);
       const { size } = await NodeFSP.stat(path);
-      if (tab.closing || size > DOWNLOAD_MAX_BYTES) {
+      if (tab.closing || size > downloadMaxBytes) {
         await NodeFSP.rm(path, { force: true });
         return;
       }
@@ -1941,6 +2004,7 @@ const make = Effect.gen(function* () {
       for (const evicted of tab.downloads.splice(0, tab.downloads.length - DOWNLOAD_LIMIT)) {
         await NodeFSP.rm(evicted.path, { force: true }).catch(constVoid);
       }
+      await evictOldestDownloads(tab.family);
       offered = { id, fileName: saved.fileName };
       const shownInTab =
         navigation === tab.navigationGeneration && tab.page.url() === "about:blank";
@@ -1956,6 +2020,8 @@ const make = Effect.gen(function* () {
       await NodeFSP.rm(path, { force: true }).catch(constVoid);
       runFork(Effect.logWarning("server preview download failed", { cause }));
     } finally {
+      clearInterval(watch);
+      downloading.delete(download);
       if (navigation !== null && !tab.closing) {
         settleAbortedNavigation(tab, navigation, download.url(), offered);
       }
@@ -2159,10 +2225,13 @@ const make = Effect.gen(function* () {
   };
 
   const adoptPopup = async (opener: ServerTab, popup: Page) => {
-    if (opener.closing) {
+    const { popups } = opener.family;
+    for (const page of popups) if (page.isClosed()) popups.delete(page);
+    if (opener.closing || popups.size >= POPUP_LIMIT) {
       await popup.close().catch(constVoid);
       return;
     }
+    popups.add(popup);
     const url = popup.url();
 
     const controller = [...opener.viewers].find(
@@ -2180,11 +2249,7 @@ const make = Effect.gen(function* () {
           ? {}
           : { automationOwner: opener.control.agentId, reveal: false }),
         beforePublish: (snapshot) =>
-          adoptedPages.set(tabKey(snapshot.threadId, snapshot.tabId), {
-            page: popup,
-            openerTabId: opener.tabId,
-            desktopMissed: opener.desktopMissed,
-          }),
+          adoptedPages.set(tabKey(snapshot.threadId, snapshot.tabId), { page: popup, opener }),
       }),
     ).then(
       (tab) => {

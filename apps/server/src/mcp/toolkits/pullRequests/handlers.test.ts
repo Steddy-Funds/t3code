@@ -2157,17 +2157,20 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
             update: ({ body = state.body }) => Effect.sync(() => void (state.body = body)),
           },
         };
+        const inRemote = (...args: ReadonlyArray<string>) =>
+          git(dir, `--git-dir=${remote}`, ...args);
         /** The pictures that are up, and how many commits hold them. */
         const up = Effect.all([
-          git(remote, "ls-tree", "--name-only", "pr-images/43"),
-          git(remote, "rev-list", "--count", "pr-images/43"),
+          inRemote("ls-tree", "--name-only", "pr-images/43"),
+          inRemote("rev-list", "--count", "pr-images/43"),
         ]);
-        return { files, dir, folder, remote, hook, git, state, options, up };
+        return { files, dir, folder, remote, hook, inRemote, state, options, up };
       });
 
       it.effect("go to a branch of their own and into the body, all of them or none", () =>
         Effect.gen(function* () {
-          const { files, dir, folder, remote, hook, git, state, options, up } = yield* setup();
+          const { files, dir, folder, remote, hook, inRemote, state, options, up } =
+            yield* setup();
           const { call } = yield* makeHarness(options);
           yield* files.writeFile(`${folder}/page.png`, png(1));
           yield* files.writeFile(`${folder}/narrow.png`, png(2));
@@ -2229,7 +2232,7 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
           }).pipe(Effect.flip);
           expect(theirs.message).toContain("#44");
           expect(state.body).toBe(replaced.body);
-          expect(yield* git(remote, "for-each-ref", "--format=%(refname)")).toBe(
+          expect(yield* inRemote("for-each-ref", "--format=%(refname)")).toBe(
             "refs/heads/pr-images/43",
           );
         }).pipe(Effect.scoped),

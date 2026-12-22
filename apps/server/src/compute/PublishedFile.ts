@@ -25,7 +25,7 @@ export const publishedFiles = (ports: ControllerPorts) => ({
     const access = workspaceAccess(ports, actor, authority, binding, "capture");
     const parts: Buffer[] = [];
     let size = 0;
-    for (let more = true; more; ) {
+    for (let more = true; more;) {
       const operation = { kind: "read", path, encoding: "base64", offset: size } as const;
       const found = yield* access.request({ kind: "dispatch", operation });
       if (found.kind !== "content") return yield* failure("unavailable", "protocol");

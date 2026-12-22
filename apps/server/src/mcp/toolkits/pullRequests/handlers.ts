@@ -1174,7 +1174,9 @@ const make = Effect.gen(function* () {
         });
       const files = yield* Effect.forEach(images, ({ path: file, caption }) =>
         readPicture(thread.id, thread.worktreePath ?? project.workspaceRoot, file).pipe(
-          Effect.mapError((error) => (isForgeError(error) ? error.message : `${file} is not there.`)),
+          Effect.mapError((error) =>
+            isForgeError(error) ? error.message : `${file} is not there.`,
+          ),
           Effect.flatMap((bytes) => {
             const extension = pictureExtension(bytes);
             return extension === null
@@ -1743,7 +1745,8 @@ const make = Effect.gen(function* () {
           input.requestReviewers === undefined
         ) {
           return yield* new PullRequestNothingToDoError({
-            detail: "Pass title, body, images, ready, state, addLabels, removeLabels, or requestReviewers.",
+            detail:
+              "Pass title, body, images, ready, state, addLabels, removeLabels, or requestReviewers.",
           });
         }
         const { thread, project, target, ref } = yield* locate(input);

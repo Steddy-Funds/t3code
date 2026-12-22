@@ -263,5 +263,15 @@ it("says why T3 Code moves a thread, what stayed behind, and why it could not", 
     failed({ reason: "signed_out" }),
     failed({ reason: "copy" }, { withheld: [".env"] }),
     failed({ reason: "copy" }, { unsaved: "refs" }),
-  ]).toMatchInlineSnapshot();
+  ]).toMatchInlineSnapshot(`
+    [
+      "Moving to another sandbox | This one ends at 21:40.",
+      "Moving to another sandbox | The provider of this one is being emptied.",
+      "Moved to another sandbox | The last one was about to end. Its files came along. Commands and terminals in the old one ended. Files Git ignores were left behind: node_modules, .env, dist and 2 more.",
+      "Moved to another sandbox | Its files came along. Commands and terminals in the old one ended.",
+      "T3 Code found no other sandbox | The sandbox provider is signed out · Sign in to The sandbox provider on Laptop. This one ends at 21:40. The files are saved, and a message after that goes on from them.",
+      "T3 Code can’t move this thread to another sandbox | This one ends at 21:40. It would leave behind .env.",
+      "T3 Code can’t move this thread to another sandbox | This one ends at 21:40. Its other branches and stashes don’t all fit in a snapshot.",
+    ]
+  `);
 });

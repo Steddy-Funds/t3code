@@ -9,8 +9,8 @@ import { STOP_AHEAD_MS } from "./Drivers.ts";
 import { stopReason } from "./Reclaim.ts";
 import type { ControllerPorts } from "./Routing.ts";
 
-/** How late the last answer of a sandbox can be that then ran to its end. */
-const answersWithin = 3 * 60_000;
+/** How long before its time the last answer of a sandbox can be that ran until it was stopped. */
+const answersWithin = STOP_AHEAD_MS + 3 * 60_000;
 
 const reasonOf = (
   receipts: ReadonlyArray<ComputeReceipt>,

@@ -32,6 +32,7 @@ import {
   publicResult,
   required,
   sameTarget,
+  STOP_FAILED_MS,
   written,
   type Store,
 } from "./Core.ts";
@@ -242,9 +243,6 @@ export const relinked = Effect.fn("ComputeController.relinked")(
   (effect, _, adapter) => Effect.orElseSucceed(effect, () => adapter),
 );
 
-/** How long a listing may still say `running` after a stop, before the stop has failed. */
-const STOP_FAILED_MS = 5 * 60_000;
-
 /** When it was last asked to stop. */
 const stopAskedAt = Effect.fnUntraced(function* (store: Store, target: ComputeSandboxTarget) {
   const receipts = yield* store.operations.ofTarget(target.targetId);
@@ -286,8 +284,11 @@ export const refreshAdapter = Effect.fn("ComputeController.refreshAdapter")(func
           row?.value.status === "stopping" &&
           target.status === "running" &&
           receivedAtMs - (yield* stopAskedAt(store, row.value)) < STOP_FAILED_MS
-        )
+        ) {
+          const listed = { ...row.value, listedAtMs: receivedAtMs };
+          yield* written(yield* store.targets.replace(listed, row.version));
           continue;
+        }
         yield* recordTarget(store, adapter, target, receivedAtMs);
       }
       for (const { value, version } of targets) {

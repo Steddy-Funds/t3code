@@ -2436,32 +2436,49 @@ it.effect.each(["still runs", "can't be asked"] as const)(
   (how) =>
     Effect.gen(function* () {
       const { ports, service, state, store } = yield* fixture([]);
-      yield* service.setBudget(admin, hourly);
+      yield* service.setBudget(admin, {
+        ...hourly,
+        policy: { ...hourly.policy, capMicros: 100_000 },
+      });
       state.hourlyMicros = 36_000;
-      const { adapterId } = yield* service.create(owner, anHour);
+      const first = yield* service.create(owner, anHour);
+      const { adapterId } = first;
+      state.createdName = "second";
+      const second = yield* service.create(owner, { ...anHour, clientRequestId: "second" });
       yield* TestClock.setTime(now + 3_700_000);
       yield* reconcile(ports);
+      yield* TestClock.adjust("1 second");
       if (how === "can't be asked") {
         state.unlisted = true;
         state.providerRefuses = failure("denied", "provider");
       }
       const { revision } = (yield* store.adapters.get(adapterId))!.value;
-      const remove = (clientRequestId: string, overdueGone: boolean) =>
-        service.removeProvider(admin, {
-          clientRequestId,
-          adapterId,
-          expectedRevision: revision,
-          stopRunning: true,
-          overdueGone,
-        });
-      const refused = yield* Effect.forkChild(remove("no", false).pipe(Effect.flip));
-      yield* TestClock.adjust("55 seconds");
-      assert.deepInclude(yield* Fiber.join(refused), { reason: "running", overdue: true });
+      const remove = Effect.fnUntraced(function* (overdueGone: ReadonlyArray<ComputeTargetId>) {
+        const removal = yield* service
+          .removeProvider(admin, {
+            clientRequestId: `after ${overdueGone.length}`,
+            adapterId,
+            expectedRevision: revision,
+            stopRunning: true,
+            overdueGone,
+          })
+          .pipe(Effect.forkChild);
+        while (!removal.pollUnsafe()) yield* TestClock.adjust("5 seconds");
+        return yield* Fiber.join(removal);
+      });
       const removed = Effect.map(store.adapters.get(adapterId), (row) => row!.value.removed);
-      assert.isUndefined(yield* removed);
-      const gone = yield* Effect.forkChild(remove("yes", true));
-      yield* TestClock.adjust("55 seconds");
-      yield* Fiber.join(gone);
+      const agreed: ComputeTargetId[] = [];
+      const listed = how === "still runs" && { listed: true as const };
+      for (const asked of listed ? [[first], [second]] : [[first, second]]) {
+        const { overdue } = yield* remove(agreed).pipe(Effect.flip);
+        assert.deepEqual(
+          overdue,
+          asked.map(({ targetId, name }) => ({ targetId, name, ...listed })),
+        );
+        assert.isUndefined(yield* removed);
+        agreed.push(...asked.map(({ targetId }) => targetId));
+      }
+      yield* remove(agreed);
       assert.isTrue(yield* removed);
       yield* reconcile(ports);
       assert.lengthOf(yield* store.operations.unsettled(), 0);

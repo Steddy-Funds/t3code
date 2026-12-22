@@ -22,6 +22,7 @@ import {
   sameTarget,
   sandboxScope,
 } from "./Core.ts";
+import { hasEnded } from "./Placement.ts";
 import { channel, liveTarget, type ControllerPorts } from "./Routing.ts";
 
 export const verifyAccess = Effect.fn("ComputeController.verifyAccess")(function* (
@@ -65,6 +66,15 @@ export const checkBound = Effect.fn("ComputeController.checkBound")(function* (
     return yield* failure("denied", "grant");
   return binding;
 }, publicResult);
+
+/** Whether the sandbox a thread is bound to is gone for good. Then nothing newer is left behind. */
+export const isGone = Effect.fn("ComputeController.isGone")(function* (
+  store: ControllerPorts["store"],
+  { target }: ComputeBinding,
+) {
+  const row = yield* store.targets.get(target.targetId);
+  return !row || hasEnded(row.value, target, yield* Clock.currentTimeMillis);
+});
 
 export const workspaceId = () => ComputeWorkspaceId.make(operationId());
 

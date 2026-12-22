@@ -8,6 +8,7 @@ import {
   ProjectId,
   RunAttemptId,
   ThreadId,
+  TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import {
   ComputeAdapter,
@@ -200,6 +201,14 @@ export const ComputeReplaceInput = Schema.Struct({
   acceptRecoveryGap: Schema.optionalKey(Schema.Boolean),
 });
 export type ComputeReplaceInput = typeof ComputeReplaceInput.Type;
+
+export const ComputeCommitsInput = Schema.Struct({
+  threadId: ThreadId,
+  bindingRevision: PositiveInt,
+  /** Default: the thread's own branch. A thread can only choose names under `t3/`. */
+  branch: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
+});
+export type ComputeCommitsInput = typeof ComputeCommitsInput.Type;
 
 /** Moves a thread whose sandbox is gone. Only the server asks for it. */
 export const ComputeContinueInput = Schema.Struct({ ...BoundRequest, target: ComputeTargetRef });

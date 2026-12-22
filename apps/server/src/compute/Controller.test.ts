@@ -416,6 +416,23 @@ const fixture = Effect.fn("compute.fixture")(function* (
           withheldCount: 5000,
           verifiedAtMs: now,
         }),
+      commits: (from, { apply }) =>
+        ("request" in from
+          ? from.request({ kind: "commits", start: "a".repeat(40), tip: null })
+          : Effect.void
+        ).pipe(
+          Effect.as({
+            ...("request" in from ? {} : { savedAtMs: from.verifiedAtMs }),
+            branch: "t3/thread",
+            base: "a".repeat(40),
+            head: "b".repeat(40),
+            applied: apply,
+            commits: [],
+            ciFiles: [],
+            uncommitted: 0,
+            problems: [],
+          }),
+        ),
       restore: (access, manifest) =>
         state.fail
           ? Effect.fail(failure("unavailable", "workspace"))
@@ -1324,6 +1341,16 @@ it.effect("goes on in a new sandbox from the last snapshot once the old one is g
     const next = { threadId, bindingRevision, target: ref(boat) };
     const go = (clientRequestId: string) => service.continueIn(owner, { ...next, clientRequestId });
     assert.equal((yield* go("early").pipe(Effect.flip)).code, "busy");
+    const work = { threadId, bindingRevision, apply: true };
+    assert.isTrue((yield* service.commits(owner, work)).applied);
+    // An agent has its own branches. Only a person can choose one of the project's.
+    const main = { ...work, branch: "main" };
+    assert.equal((yield* service.commits(owner, main).pipe(Effect.flip)).code, "denied");
+    assert.notProperty(yield* service.commits(admin, main), "savedAtMs");
+    state.unknown = true;
+    assert.equal((yield* service.commits(owner, work).pipe(Effect.flip)).code, "unavailable");
+    assert.equal((yield* service.commits(admin, work)).savedAtMs, now);
+    state.unknown = false;
 
     const old = (yield* store.targets.get(docker.targetId))!;
     const stopped = { ...old.value, status: "stopped" as const };
@@ -1332,6 +1359,7 @@ it.effect("goes on in a new sandbox from the last snapshot once the old one is g
     for (const { value, version } of yield* store.grants.forThread(threadId))
       if (value.scope.kind === "sandbox" && value.scope.target.targetId === docker.targetId)
         yield* store.grants.replace({ ...value, revokedAtMs: now }, version);
+    assert.equal((yield* service.commits(admin, work)).savedAtMs, now);
     state.fail = true;
     assert.equal((yield* go("lost").pipe(Effect.flip)).code, "unavailable");
     const kept = yield* service.binding(owner, { threadId });

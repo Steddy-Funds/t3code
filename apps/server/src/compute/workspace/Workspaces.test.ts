@@ -14,6 +14,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
+  type ComputeCommitProblem,
   type ComputeSkillSource,
   type ComputeSnapshotManifest,
   type ServerProvider,
@@ -22,6 +23,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
@@ -37,6 +39,8 @@ import * as ComputeStore from "../ComputeStore.ts";
 import { failure } from "../Core.ts";
 import { files } from "../worker/Files.ts";
 import { openBlobs } from "./Blobs.ts";
+import { problemText } from "./Commits.ts";
+import { manifestBytes } from "./Manifest.ts";
 import { removeUnused } from "./Retention.ts";
 import { ComputeWorkspaces, layer as layerWorkspaces } from "./Workspaces.ts";
 import {
@@ -414,6 +418,317 @@ describe("ComputeWorkspaces", () => {
     }).pipe(Effect.scoped),
   );
 });
+
+/** A project on main, and a sandbox started from its `HEAD`. */
+const startedFrom = Effect.fn(function* (dir: string) {
+  const project = NodePath.join(dir, "project");
+  repository(project);
+  write(project, ".aws/settings", "committed long ago\n");
+  write(project, "big.bin", `${lfsPointer}oid sha256:${"1".repeat(64)}\nsize 1\n`);
+  git(project, "add", "-Af", ".");
+  git(project, "commit", "-qm", "third");
+  yield* addThread(project);
+  const workspaces = yield* ComputeWorkspaces;
+  const store = yield* ComputeStore.ComputeStore;
+  const { access, root } = sandbox(dir, "work-a");
+  const workspace = yield* workspaces.prepare(access, { kind: "revision", commit: "HEAD" });
+  yield* store.workspaces.insert(workspace);
+  const start = git(project, "rev-parse", "HEAD").trim();
+  assert.strictEqual(workspace.startCommit, start);
+  const bring = (apply = true, expectedHead?: string, branch?: string) =>
+    workspaces.commits(access, {
+      threadId,
+      bindingRevision: 1,
+      apply,
+      ...(expectedHead ? { expectedHead } : {}),
+      ...(branch ? { branch } : {}),
+    });
+  return { access, project, root, start, bring, workspace };
+});
+const lfsPointer = "version https://git-lfs.github.com/spec/v1\n";
+const commitAll = (root: string, message: string) => {
+  git(root, "add", "-Af", ".");
+  git(root, "commit", "-qm", message);
+  return git(root, "rev-parse", "HEAD").trim();
+};
+/** Commits a tree whose objects need not exist here, as no normal Git command would. */
+const commitTree = (root: string, tree: string) => {
+  const commit = git(root, "commit-tree", tree, "-p", "HEAD", "-m", "forged").trim();
+  git(root, "update-ref", "HEAD", commit);
+  return commit;
+};
+const stage = (root: string, mode: string, object: string, path: string) => {
+  git(root, "update-index", "--add", "--cacheinfo", `${mode},${object},${path}`);
+  return commitTree(root, git(root, "write-tree", "--missing-ok").trim());
+};
+const everything = (project: string) =>
+  [
+    git(project, "for-each-ref"),
+    git(project, "count-objects", "-v"),
+    git(project, "status", "--porcelain=v2", "--branch"),
+  ].join("\n");
+
+it.effect("brings a sandbox's commits to the thread's own branch and touches nothing else", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const { access, project, root, start, bring, workspace } = yield* startedFrom(dir);
+      const before = everything(project);
+      assert.deepInclude(yield* bring(), { head: start, applied: false, commits: [] });
+
+      git(root, "checkout", "-qb", "topic");
+      write(root, "side.md", "side\n");
+      commitAll(root, "side work");
+      git(root, "checkout", "-q", "feature/work");
+      git(root, "mv", "same.txt", "moved.txt");
+      git(root, "mv", "big.bin", "bigger.bin");
+      write(root, ".github/workflows/ci.yml", "on: push\n");
+      const second = commitAll(root, "rename, and a workflow");
+      git(root, "merge", "-q", "--no-ff", "-m", "merge topic", "topic");
+      const head = git(root, "rev-parse", "HEAD").trim();
+      write(root, "loose.md", "not committed\n");
+      write(root, ".env.local", "TOKEN=stays\n");
+
+      const seen = yield* bring(false);
+      assert.strictEqual(everything(project), before);
+      assert.deepInclude(seen, {
+        base: start,
+        head,
+        applied: false,
+        ciFiles: [".github/workflows/ci.yml"],
+        uncommitted: 1,
+        problems: [],
+      });
+      assert.sameMembers(
+        seen.commits.map(({ subject }) => subject),
+        ["merge topic", "rename, and a workflow", "side work"],
+      );
+      assert.strictEqual(seen.commits.find(({ id }) => id === second)?.files, 5);
+      assert.strictEqual(seen.commits[0]?.id, head);
+      assert.strictEqual((yield* bring(true, second).pipe(Effect.flip)).code, "busy");
+      assert.isTrue((yield* bring(true, head)).applied);
+      assert.strictEqual(git(project, "rev-parse", seen.branch).trim(), head);
+      git(project, "fsck", "--strict", "--connectivity-only");
+      assert.strictEqual(git(project, "rev-parse", "HEAD").trim(), start);
+      assert.isFalse(exists(project, "side.md"));
+      assert.deepInclude(yield* bring(), { applied: true, commits: [], problems: [] });
+
+      NodeFS.rmSync(NodePath.join(root, ".env.local"));
+      git(root, "revert", "--no-edit", "-m", "1", head);
+      git(root, "rm", "-q", "--sparse", "--cached", ".env");
+      const last = commitAll(root, "stop tracking a secret");
+      const next = yield* bring();
+      assert.deepInclude(next, { head: last, applied: true });
+      assert.lengthOf(next.commits, 2);
+      assert.strictEqual(git(project, "rev-parse", seen.branch).trim(), last);
+
+      // The sandbox is gone. Its last snapshot has the commits, for a branch of another name too.
+      const workspaces = yield* ComputeWorkspaces;
+      write(root, "loose.md", "changed since\n");
+      const saved = snapshotOf(yield* workspaces.capture(access, input));
+      const other = { threadId, bindingRevision: 1, apply: true, branch: "topic/mine" };
+      assert.deepInclude(yield* workspaces.commits(saved, other), {
+        branch: "topic/mine",
+        head: last,
+        applied: true,
+        uncommitted: 1,
+        savedAtMs: saved.verifiedAtMs,
+      });
+      assert.strictEqual(git(project, "rev-parse", "topic/mine").trim(), last);
+      const old = { ...other, branch: "before" };
+      git(project, "branch", old.branch, "HEAD~2");
+      assert.lengthOf((yield* workspaces.commits(access, old)).commits, 5);
+      const bad = workspaces.commits(access, { ...other, branch: "a..b" });
+      assert.strictEqual((yield* bad.pipe(Effect.flip)).code, "invalid_request");
+
+      // Where its history belongs moves on with the files.
+      const store = yield* ComputeStore.ComputeStore;
+      const kept = yield* store.snapshots.get(workspace.snapshotDigest ?? "");
+      const later = sandbox(dir, "work-b", { root: NodePath.join(dir, "later") });
+      if (!kept) return assert.fail("expected the first snapshot");
+      const moved = { ...kept.value, bases: [{ ...kept.value.bases[0]!, root: later.root }] };
+      const { digest: _digest, verifiedAtMs: _at, ...content } = moved;
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const blobs = yield* Effect.promise(() =>
+        openBlobs(NodePath.join(stateDir, "compute", "blobs")),
+      );
+      const digest = yield* Effect.promise(() => blobs.put(manifestBytes(content)));
+      const restored = yield* workspaces.restore(later.access, { ...moved, digest });
+      assert.strictEqual(restored.startCommit, start);
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
+const refusals: ReadonlyArray<{
+  readonly name: string;
+  readonly rule: ComputeCommitProblem["rule"];
+  readonly path?: string;
+  /** Returns the commit the refusal must name. */
+  readonly make: (root: string, start: string) => string;
+}> = [
+  {
+    name: "a file T3 keeps back, also when a later commit deletes it",
+    rule: "withheld_file",
+    path: "app/.env",
+    make: (root) => {
+      write(root, "app/.env", "TOKEN=new\n");
+      const commit = commitAll(root, "adds it");
+      NodeFS.rmSync(NodePath.join(root, "app/.env"));
+      commitAll(root, "deletes it");
+      return commit;
+    },
+  },
+  {
+    name: "the ID of a file that was kept back",
+    rule: "missing_content",
+    path: "notes.txt",
+    make: (root) => stage(root, "100644", git(root, "rev-parse", "HEAD:.env").trim(), "notes.txt"),
+  },
+  {
+    name: "the ID of a folder that was kept back",
+    rule: "missing_content",
+    path: "open/settings",
+    make: (root) => {
+      const listed = git(root, "ls-tree", "HEAD").replace("\t.aws\n", "\topen\n");
+      const file = NodePath.join(root, ".git", "tree");
+      NodeFS.writeFileSync(file, listed);
+      const tree = NodeChildProcess.execFileSync("git", ["mktree", "--missing"], {
+        cwd: root,
+        input: listed,
+        encoding: "utf8",
+      });
+      return commitTree(root, tree.trim());
+    },
+  },
+  {
+    name: "a submodule",
+    rule: "submodule",
+    path: "lib",
+    make: (root, start) => stage(root, "160000", start, "lib"),
+  },
+  {
+    name: "changed submodule settings",
+    rule: "submodule",
+    path: ".gitmodules",
+    make: (root) => {
+      write(root, ".gitmodules", '[submodule "x"]\n\tpath = x\n\turl = ../x\n');
+      return commitAll(root, "settings");
+    },
+  },
+  {
+    name: "a new LFS pointer",
+    rule: "lfs_pointer",
+    path: "video.mp4",
+    make: (root) => {
+      write(root, "video.mp4", `${lfsPointer}oid sha256:${"2".repeat(64)}\nsize 9\n`);
+      return commitAll(root, "a video");
+    },
+  },
+  {
+    name: "a link that leaves the repository",
+    rule: "unsafe_link",
+    path: "docs/link",
+    make: (root) => {
+      NodeFS.mkdirSync(NodePath.join(root, "docs"));
+      NodeFS.symlinkSync("../../outside", NodePath.join(root, "docs/link"));
+      return commitAll(root, "a link");
+    },
+  },
+  {
+    name: "a name other systems read as a path",
+    rule: "invalid_path",
+    path: "a\\b",
+    make: (root) => {
+      write(root, "a\\b", "x\n");
+      return commitAll(root, "a name");
+    },
+  },
+  {
+    name: "a history of its own",
+    rule: "history",
+    make: (root, start) => {
+      git(root, "checkout", "-q", "--orphan", "other");
+      commitAll(root, "all over again");
+      return start;
+    },
+  },
+  {
+    name: "too many commits",
+    rule: "too_many",
+    make: (root) => {
+      for (let at = 0; at < 101; at++) git(root, "commit", "-q", "--allow-empty", "-m", `${at}`);
+      return git(root, "rev-parse", "HEAD").trim();
+    },
+  },
+  {
+    name: "a malformed tree",
+    rule: "invalid_object",
+    make: (root) => {
+      const blob = Buffer.from(git(root, "rev-parse", "HEAD:run.sh").trim(), "hex");
+      const entry = (name: string) => [Buffer.from(`100644 ${name}\0`), blob];
+      const args = ["hash-object", "-t", "tree", "-w", "--literally", "--stdin"];
+      const input = Buffer.concat([...entry("z"), ...entry("a")]);
+      const tree = NodeChildProcess.execFileSync("git", args, { cwd: root, input });
+      return commitTree(root, tree.toString().trim());
+    },
+  },
+];
+
+it.effect.each(refusals)("refuses commits with $name", ({ rule, path, make }) =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const { project, root, start, bring } = yield* startedFrom(dir);
+      const before = everything(project);
+      const commit = make(root, start);
+      const result = yield* bring();
+      assert.isFalse(result.applied);
+      const extra = { ...(path && { path }), ...(rule === "too_many" && { count: 101 }) };
+      assert.deepEqual(result.problems, [{ rule, commit, ...extra }]);
+      assert.strictEqual(everything(project), before);
+      const said = problemText(result.problems[0]!, result);
+      if (rule !== "too_many") assert.include(said, commit.slice(0, 12));
+      if (path) assert.include(said, `\`${path}\``);
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("never rewrites a branch or moves it under a checkout", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const { project, root, bring } = yield* startedFrom(dir);
+      write(root, "one.md", "one\n");
+      const first = commitAll(root, "one");
+      const { branch } = yield* bring();
+      git(root, "commit", "-q", "--amend", "-m", "another one");
+      const chosen = bring(true, undefined, branch);
+      const rewritten = yield* chosen;
+      assert.deepEqual(rewritten.problems, [{ rule: "diverged", commit: first }]);
+      assert.include(problemText(rewritten.problems[0]!, rewritten), first.slice(0, 12));
+
+      git(root, "reset", "-q", "--soft", first);
+      write(root, "two.md", "two\n");
+      const head = commitAll(root, "two");
+      git(project, "worktree", "add", "-q", NodePath.join(dir, "tree"), branch);
+      assert.deepEqual((yield* chosen).problems, [{ rule: "checked_out", commit: head }]);
+
+      // Nobody chose the thread's own name, so its commits go beside it.
+      const next = `${branch}-2`;
+      const beside = {
+        branch: next,
+        applied: true,
+        instead: { branch: next, reason: "checked_out" as const },
+      };
+      assert.deepInclude(yield* bring(), beside);
+      write(root, "three.md", "three\n");
+      const last = commitAll(root, "three");
+      assert.deepInclude(yield* bring(), beside);
+      assert.strictEqual(git(project, "rev-parse", next).trim(), last);
+      assert.strictEqual(git(project, "rev-parse", branch).trim(), first);
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
 
 const mapping = `SKILLS = ".claude/skills"
 ANTIGRAVITY_AGENTS = ".gemini/AGENTS.md"
